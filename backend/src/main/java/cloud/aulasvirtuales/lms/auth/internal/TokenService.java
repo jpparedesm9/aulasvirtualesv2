@@ -47,12 +47,12 @@ public class TokenService {
     }
 
     public String issuePlatformToken(UUID platformUserId) {
-        return accessToken(platformUserId, TenantContext.PLATFORM, "platform", "es", Duration.ofHours(1));
+        return accessToken(platformUserId, TenantContext.PLATFORM, "platform", "es", props.platformTokenTtl());
     }
 
     /**
-     * noRollbackFor: al detectar reutilización la revocación de la familia debe confirmarse aunque se lance
-     * TOKEN_INVALID; el resto de rutas que lanzan lo hacen antes de escribir, así que no hay nada que deshacer.
+     * noRollbackFor: al detectar reutilización (o perder la carrera del claim) la revocación de la familia debe
+     * confirmarse aunque se lance TOKEN_INVALID. Las demás rutas que lanzan tras el claim lo dejan revocado a propósito.
      */
     @Transactional(noRollbackFor = DomainException.class)
     public TokenPair refresh(String rawRefresh, String userAgent, String ip) {
@@ -63,12 +63,16 @@ public class TokenService {
             refreshTokens.revokeFamily(current.getFamilyId(), now);
             throw new DomainException(ErrorCode.TOKEN_INVALID);
         }
+        if (refreshTokens.claim(current.getId(), now) == 0) {   // perdió la carrera con otro refresh → tratar como reutilización
+            refreshTokens.revokeFamily(current.getFamilyId(), now);
+            throw new DomainException(ErrorCode.TOKEN_INVALID);
+        }
         if (current.isExpired(now)) throw new DomainException(ErrorCode.TOKEN_INVALID);
         UserAccount user = accounts.findById(current.getUserId()).orElseThrow(() -> new DomainException(ErrorCode.TOKEN_INVALID));
         if (user.status() != UserAccount.UserStatusView.ACTIVE) throw new DomainException(ErrorCode.TOKEN_INVALID);
         TokenPair pair = issue(user.id(), user.locale(), current.getFamilyId(), userAgent, ip);
         UUID replacement = refreshTokens.findByTokenHash(hash(pair.refreshToken())).orElseThrow().getId();
-        current.revoke(replacement);
+        refreshTokens.markReplaced(current.getId(), replacement);
         return pair;
     }
 
@@ -78,6 +82,7 @@ public class TokenService {
     }
 
     private TokenPair issue(UUID userId, String locale, UUID family, String userAgent, String ip) {
+        if (TenantContext.isPlatform()) throw new DomainException(ErrorCode.TOKEN_INVALID);
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);

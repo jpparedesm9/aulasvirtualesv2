@@ -8,6 +8,19 @@ import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import com.jayway.jsonpath.JsonPath;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import cloud.aulasvirtuales.lms.identity.UserAccount;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
@@ -21,6 +34,7 @@ class AuthFlowTest extends AbstractIntegrationTest {
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
     @Autowired UserAccounts accounts;
+    @Autowired JwtKeys jwtKeys;
 
     TestFixtures.ProvisionedTenant a;
     TestFixtures.ProvisionedTenant b;
@@ -140,11 +154,97 @@ class AuthFlowTest extends AbstractIntegrationTest {
         String plainToken = json(login(a.host(), plainEmail, "PlainClave123"), "$.accessToken");
         String adminToken = json(login(a.host(), a.adminEmail(), a.adminPassword()), "$.accessToken");
 
-        assertThat(mvc.get().uri("/api/public/probe/guarded").header("Host", a.host())
+        assertThat(mvc.get().uri("/api/probe/guarded").header("Host", a.host())
                 .header("Authorization", "Bearer " + plainToken))
                 .hasStatus(403).bodyJson().extractingPath("$.code").isEqualTo("FORBIDDEN");
-        assertThat(mvc.get().uri("/api/public/probe/guarded").header("Host", a.host())
+        assertThat(mvc.get().uri("/api/probe/guarded").header("Host", a.host())
                 .header("Authorization", "Bearer " + adminToken)).hasStatusOk();
+    }
+
+    private MvcTestResult refresh(String host, String refreshToken) {
+        return mvc.post().uri("/api/auth/refresh").header("Host", host)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + refreshToken + "\"}").exchange();
+    }
+
+    @Test
+    void concurrentRefreshWithSameTokenYieldsExactlyOneSuccessAndRevokesFamily() throws Exception {
+        String refresh1 = json(login(a.host(), a.adminEmail(), a.adminPassword()), "$.refreshToken");
+        int n = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(n);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<MvcTestResult>> futures = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            futures.add(pool.submit(() -> { start.await(); return refresh(a.host(), refresh1); }));
+        }
+        start.countDown();
+        List<MvcTestResult> results = new ArrayList<>();
+        for (Future<MvcTestResult> f : futures) results.add(f.get());
+        pool.shutdown();
+
+        List<MvcTestResult> ok = results.stream().filter(r -> r.getResponse().getStatus() == 200).toList();
+        assertThat(ok).hasSize(1);
+        assertThat(results.stream().filter(r -> r.getResponse().getStatus() == 401)).hasSize(n - 1);
+        // el perdedor trata la carrera como reutilización: la familia entera queda revocada, también el token del ganador
+        assertThat(refresh(a.host(), json(ok.get(0), "$.refreshToken"))).hasStatus(401);
+    }
+
+    @Test
+    void invalidAuthorizationHeaderDoesNotBreakPublicRefresh() {
+        String refresh = json(login(a.host(), a.adminEmail(), a.adminPassword()), "$.refreshToken");
+        assertThat(mvc.post().uri("/api/auth/refresh").header("Host", a.host())
+                .header("Authorization", "Bearer garbage")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + refresh + "\"}"))
+                .hasStatusOk();
+    }
+
+    @Test
+    void tokenWithDifferentIssuerIs401() {
+        Instant now = Instant.now();
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer("https://evil.example")
+                .subject(a.adminUserId().toString())
+                .issuedAt(now).expiresAt(now.plusSeconds(300)).id(UUID.randomUUID().toString())
+                .claim("tid", a.tenantId().toString()).claim("kind", "user").claim("locale", "es").build();
+        String token = jwtKeys.encoder().encode(JwtEncoderParameters.from(
+                JwsHeader.with(SignatureAlgorithm.RS256).keyId(jwtKeys.keyId()).build(), claims)).getTokenValue();
+        assertThat(mvc.get().uri("/api/auth/me").header("Host", a.host()).header("Authorization", "Bearer " + token))
+                .hasStatus(401);
+    }
+
+    @Test
+    void tamperedSignatureIs401() {
+        String token = json(login(a.host(), a.adminEmail(), a.adminPassword()), "$.accessToken");
+        int sig = token.lastIndexOf('.') + 1;
+        int pos = sig + 20;
+        char swapped = token.charAt(pos) == 'A' ? 'B' : 'A';
+        String tampered = token.substring(0, pos) + swapped + token.substring(pos + 1);
+        assertThat(mvc.get().uri("/api/auth/me").header("Host", a.host()).header("Authorization", "Bearer " + tampered))
+                .hasStatus(401);
+    }
+
+    @Test
+    void platformTokenOnTenantHostIs401() {
+        String platformToken = json(login("aulasvirtuales.cloud", "root@aulasvirtuales.cloud", "RootPassw0rd!"), "$.accessToken");
+        assertThat(mvc.get().uri("/api/auth/me").header("Host", a.host()).header("Authorization", "Bearer " + platformToken))
+                .hasStatus(401);
+    }
+
+    @Test
+    void userTokenOnPlatformApiIs401() {
+        String userToken = json(login(a.host(), a.adminEmail(), a.adminPassword()), "$.accessToken");
+        assertThat(mvc.get().uri("/api/platform/tenants").header("Host", "aulasvirtuales.cloud")
+                .header("Authorization", "Bearer " + userToken)).hasStatus(401);
+    }
+
+    @Test
+    void suspendedUserLoginIs403AccountSuspended() {
+        String email = "susp@" + a.slug() + ".test";
+        TenantContext.runAs(a.tenantId(), () -> {
+            UserAccount u = accounts.create(new NewUser("susp", email, "Susp User", "SuspClave123", "es"));
+            accounts.update(u.id(), u.displayName(), u.locale(), u.timezone(), UserAccount.UserStatusView.SUSPENDED);
+        });
+        assertThat(login(a.host(), email, "SuspClave123")).hasStatus(403)
+                .bodyJson().extractingPath("$.code").isEqualTo("ACCOUNT_SUSPENDED");
     }
 
     @Test

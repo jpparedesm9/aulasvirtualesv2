@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.auth.AuthOutcome;
 import cloud.aulasvirtuales.lms.auth.AuthRequest;
 import cloud.aulasvirtuales.lms.auth.internal.AuthMethodRegistry;
+import cloud.aulasvirtuales.lms.auth.internal.AuthProperties;
 import cloud.aulasvirtuales.lms.auth.internal.TokenService;
 import cloud.aulasvirtuales.lms.auth.internal.security.RateLimitFilter;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
@@ -29,14 +30,16 @@ public class AuthController {
     private final UserAccounts accounts;
     private final PlatformAccounts platformAccounts;
     private final Permissions permissions;
+    private final AuthProperties props;
 
     public AuthController(AuthMethodRegistry methods, TokenService tokens, UserAccounts accounts,
-                          PlatformAccounts platformAccounts, Permissions permissions) {
+                          PlatformAccounts platformAccounts, Permissions permissions, AuthProperties props) {
         this.methods = methods;
         this.tokens = tokens;
         this.accounts = accounts;
         this.platformAccounts = platformAccounts;
         this.permissions = permissions;
+        this.props = props;
     }
 
     @PostMapping("/login")
@@ -44,7 +47,7 @@ public class AuthController {
         if (TenantContext.isPlatform()) {
             PlatformAccount p = platformAccounts.authenticate(body.login(), body.password())
                     .orElseThrow(() -> new DomainException(ErrorCode.INVALID_CREDENTIALS));
-            return new AuthDtos.TokenResponse(tokens.issuePlatformToken(p.id()), null, "Bearer", 3600);
+            return new AuthDtos.TokenResponse(tokens.issuePlatformToken(p.id()), null, "Bearer", props.platformTokenTtl().toSeconds());
         }
         AuthOutcome outcome = methods.authenticate(new AuthRequest(body.login(), body.password()));
         TokenService.TokenPair pair = tokens.issueUserTokens(outcome.userId(), outcome.locale(),

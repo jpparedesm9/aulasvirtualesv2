@@ -27,8 +27,8 @@ public class ProbeController {
     @GetMapping("/api/public/probe/whoami")
     public String whoami() { return TenantContext.currentOrPlatform().toString(); }
 
-    /** /api/public/** es permitAll, pero la seguridad de método sigue aplicando. */
-    @GetMapping("/api/public/probe/guarded")
+    /** Autenticado por la cadena (anyRequest); además exige la capability vía seguridad de método. */
+    @GetMapping("/api/probe/guarded")
     @PreAuthorize("@perm.has('users:manage')")
     public String guarded() { return "ok"; }
 }

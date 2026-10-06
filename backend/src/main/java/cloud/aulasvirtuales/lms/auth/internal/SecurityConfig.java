@@ -9,14 +9,20 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain api(HttpSecurity http, JwtKeys keys, PrincipalJwtConverter converter, ProblemAuthHandlers handlers) throws Exception {
+    SecurityFilterChain api(HttpSecurity http, JwtKeys keys, PrincipalJwtConverter converter, ProblemAuthHandlers handlers,
+                              BearerTokenResolver bearerTokenResolver) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(c -> { })   // sin bean CorsConfigurationSource es no-op; el de desarrollo llega en la Tarea 13
@@ -29,10 +35,28 @@ public class SecurityConfig {
                         .requestMatchers("/api/platform/**").hasAuthority("PLATFORM_ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(o -> o
+                        .bearerTokenResolver(bearerTokenResolver)
                         .jwt(j -> j.decoder(keys.decoder()).jwtAuthenticationConverter(converter))
                         .authenticationEntryPoint(handlers)
                         .accessDeniedHandler(handlers))
                 .exceptionHandling(e -> e.authenticationEntryPoint(handlers).accessDeniedHandler(handlers))
                 .build();
+    }
+
+    /**
+     * Un Authorization caducado/basura no debe romper endpoints públicos (p.ej. refresh con access token vencido):
+     * en ellos el Bearer se ignora. El resto de rutas lo valida como siempre.
+     */
+    @Bean
+    BearerTokenResolver bearerTokenResolver() {
+        DefaultBearerTokenResolver delegate = new DefaultBearerTokenResolver();
+        PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
+        RequestMatcher ignored = new OrRequestMatcher(
+                paths.matcher(HttpMethod.POST, "/api/auth/login"),
+                paths.matcher(HttpMethod.POST, "/api/auth/refresh"),
+                paths.matcher(HttpMethod.POST, "/api/auth/password-reset/**"),
+                paths.matcher("/api/public/**"),
+                paths.matcher("/.well-known/**"));
+        return request -> ignored.matches(request) ? null : delegate.resolve(request);
     }
 }

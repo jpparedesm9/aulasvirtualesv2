@@ -18,6 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.stereotype.Component;
@@ -35,7 +36,9 @@ public class JwtKeys {
         this.rsaKey = new RSAKey.Builder((RSAPublicKey) pair.getPublic()).privateKey(pair.getPrivate()).keyID(props.keyId()).build();
         JWKSource<SecurityContext> source = new ImmutableJWKSet<>(new JWKSet(rsaKey));
         this.encoder = new NimbusJwtEncoder(source);
-        this.decoder = NimbusJwtDecoder.withPublicKey((RSAPublicKey) pair.getPublic()).build();
+        NimbusJwtDecoder nimbus = NimbusJwtDecoder.withPublicKey((RSAPublicKey) pair.getPublic()).build();
+        nimbus.setJwtValidator(JwtValidators.createDefaultWithIssuer(props.issuer()));
+        this.decoder = nimbus;
     }
 
     private static KeyPair generate() throws Exception {

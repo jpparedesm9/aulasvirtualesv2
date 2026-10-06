@@ -17,14 +17,21 @@ public class PrincipalJwtConverter implements Converter<Jwt, AbstractAuthenticat
 
     @Override
     public AbstractAuthenticationToken convert(Jwt jwt) {
-        UUID tid = UUID.fromString(jwt.getClaimAsString("tid"));
+        UUID tid;
+        UUID subject;
+        try {
+            tid = UUID.fromString(jwt.getClaimAsString("tid"));
+            subject = UUID.fromString(jwt.getSubject());
+        } catch (RuntimeException e) {
+            throw new InvalidBearerTokenException("malformed tid/sub claim", e);
+        }
         if (!tid.equals(TenantContext.currentOrPlatform())) {
             throw new InvalidBearerTokenException("token issued for another tenant");
         }
-        String kind = jwt.getClaimAsString("kind");
-        AuthenticatedPrincipal.Kind k = "platform".equals(kind) ? AuthenticatedPrincipal.Kind.PLATFORM : AuthenticatedPrincipal.Kind.USER;
-        AuthenticatedPrincipal principal = new AuthenticatedPrincipal(UUID.fromString(jwt.getSubject()), tid, k, jwt.getClaimAsString("locale"));
-        List<SimpleGrantedAuthority> authorities = k == AuthenticatedPrincipal.Kind.PLATFORM
+        boolean platform = "platform".equals(jwt.getClaimAsString("kind")) && tid.equals(TenantContext.PLATFORM);
+        AuthenticatedPrincipal.Kind k = platform ? AuthenticatedPrincipal.Kind.PLATFORM : AuthenticatedPrincipal.Kind.USER;
+        AuthenticatedPrincipal principal = new AuthenticatedPrincipal(subject, tid, k, jwt.getClaimAsString("locale"));
+        List<SimpleGrantedAuthority> authorities = platform
                 ? List.of(new SimpleGrantedAuthority("PLATFORM_ADMIN"))
                 : List.of(new SimpleGrantedAuthority("ROLE_USER"));
         return new UsernamePasswordAuthenticationToken(principal, jwt, authorities);

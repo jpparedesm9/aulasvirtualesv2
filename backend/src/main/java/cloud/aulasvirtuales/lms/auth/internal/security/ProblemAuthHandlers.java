@@ -22,6 +22,7 @@ public class ProblemAuthHandlers implements AuthenticationEntryPoint, AccessDeni
 
     @Override
     public void commence(HttpServletRequest req, HttpServletResponse res, AuthenticationException e) throws IOException {
+        res.setHeader("WWW-Authenticate", "Bearer");
         problems.write(res, problems.problem(ErrorCode.UNAUTHORIZED));
     }
 

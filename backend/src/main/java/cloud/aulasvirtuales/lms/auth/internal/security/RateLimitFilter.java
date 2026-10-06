@@ -17,6 +17,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.ProblemDetail;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UrlPathHelper;
 
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
@@ -39,21 +40,27 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !"POST".equals(request.getMethod()) || !limits.containsKey(request.getRequestURI());
+        return !"POST".equals(request.getMethod()) || !limits.containsKey(path(request));
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
             throws ServletException, IOException {
-        String key = req.getRequestURI() + "|" + clientIp(req);
+        String path = path(req);
+        String key = path + "|" + clientIp(req);
         int count = counters.get(key, k -> new AtomicInteger()).incrementAndGet();
-        if (count > limits.get(req.getRequestURI())) {
+        if (count > limits.get(path)) {
             ProblemDetail pd = problems.problem(ErrorCode.RATE_LIMITED);
             res.setHeader("Retry-After", "60");
             problems.write(res, pd);
             return;
         }
         chain.doFilter(req, res);
+    }
+
+    /** Path decodificado y normalizado dentro de la aplicación: evita eludir el límite con %6Cogin, ;jsessionid, etc. */
+    private static String path(HttpServletRequest req) {
+        return UrlPathHelper.defaultInstance.getPathWithinApplication(req);
     }
 
     public static String clientIp(HttpServletRequest req) {

@@ -59,6 +59,7 @@ app:
     private-key-pem: ${AUTH_JWT_PRIVATE_KEY_PEM:}
     key-id: ${AUTH_JWT_KEY_ID:k1}
     reset-path: /reset-password
+    platform-token-ttl: 1h
   rate-limit:
     login-per-minute: 20
     refresh-per-minute: 60
