@@ -1,0 +1,108 @@
+package cloud.aulasvirtuales.lms.identity.internal;
+
+import cloud.aulasvirtuales.lms.identity.NewUser;
+import cloud.aulasvirtuales.lms.identity.UserAccount;
+import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.identity.internal.domain.AppUser;
+import cloud.aulasvirtuales.lms.identity.internal.domain.UserStatus;
+import cloud.aulasvirtuales.lms.identity.internal.repo.AppUserRepository;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.security.PasswordHasher;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional
+public class UserAccountService implements UserAccounts {
+
+    private final AppUserRepository users;
+    private final PasswordHasher hasher;
+    private final PasswordPolicy policy;
+    private final SecurityPolicies policies;
+    private final LoginAttemptService attempts;
+
+    public UserAccountService(AppUserRepository users, PasswordHasher hasher, PasswordPolicy policy,
+                              SecurityPolicies policies, LoginAttemptService attempts) {
+        this.users = users;
+        this.hasher = hasher;
+        this.policy = policy;
+        this.policies = policies;
+        this.attempts = attempts;
+    }
+
+    @Override
+    public UserAccount create(NewUser n) {
+        String username = n.username().trim().toLowerCase();
+        String email = n.email().trim();
+        if (users.existsByEmailIgnoreCase(email) || users.existsByUsername(username)) {
+            throw new DomainException(ErrorCode.CONFLICT);
+        }
+        policy.validate(n.rawPassword(), policies.passwordRules());
+        AppUser u = new AppUser(username, email, n.displayName().trim(), n.locale());
+        u.setPasswordHash(hasher.hash(n.rawPassword()));
+        return toView(users.save(u));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UserAccount> findByLogin(String emailOrUsername) {
+        String v = emailOrUsername.trim();
+        Optional<AppUser> byEmail = v.contains("@") ? users.findByEmailIgnoreCase(v) : Optional.empty();
+        return byEmail.or(() -> users.findByUsername(v.toLowerCase())).map(this::toView);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<UserAccount> findById(UUID id) {
+        return users.findById(id).map(this::toView);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<UserAccount> list(Pageable pageable) {
+        return users.findAll(pageable).map(this::toView);
+    }
+
+    @Override
+    public UserAccount update(UUID id, String displayName, String locale, String timezone, UserAccount.UserStatusView status) {
+        AppUser u = users.findById(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (displayName != null) u.setDisplayName(displayName.trim());
+        if (locale != null) u.setLocale(locale);
+        if (timezone != null) u.setTimezone(timezone);
+        if (status != null) u.setStatus(UserStatus.valueOf(status.name()));
+        return toView(u);
+    }
+
+    @Override
+    public boolean verifyPassword(UUID userId, String raw) {
+        AppUser u = users.findById(userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (!hasher.matches(raw, u.getPasswordHash())) return false;
+        if (hasher.needsRehash(u.getPasswordHash())) u.setPasswordHash(hasher.hash(raw));
+        return true;
+    }
+
+    @Override
+    public void changePassword(UUID userId, String raw) {
+        AppUser u = users.findById(userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        policy.validate(raw, policies.passwordRules());
+        u.setPasswordHash(hasher.hash(raw));
+    }
+
+    @Override
+    public void recordFailure(UUID userId) { attempts.failure(userId); }
+
+    @Override
+    public void recordSuccess(UUID userId) { attempts.success(userId); }
+
+    private UserAccount toView(AppUser u) {
+        return new UserAccount(u.getId(), u.getTenantId(), u.getUsername(), u.getEmail(), u.getDisplayName(),
+                UserAccount.UserStatusView.valueOf(u.getStatus().name()), u.getLocale(), u.getTimezone(),
+                u.getAuthMethod(), u.isLocked(Instant.now()));
+    }
+}
