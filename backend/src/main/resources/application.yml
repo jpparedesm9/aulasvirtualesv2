@@ -1,0 +1,67 @@
+spring:
+  application:
+    name: aulasvirtuales-backend
+  threads:
+    virtual:
+      enabled: true
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        jdbc.time_zone: UTC
+  flyway:
+    locations: classpath:db/migration
+  mvc:
+    problemdetails:
+      enabled: true
+  web:
+    locale: es
+  cache:
+    type: caffeine
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/aulas}
+    username: ${DB_USER:aulas}
+    password: ${DB_PASSWORD:aulas}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: framework
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+app:
+  tenancy:
+    base-domain: ${APP_BASE_DOMAIN:aulasvirtuales.cloud}
+    platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}
+    reserved-slugs: www,api,app,admin,mail,static,cdn,assets,status,docs,auth,login,platform,internal
+  auth:
+    issuer: ${AUTH_ISSUER:https://aulasvirtuales.cloud}
+    access-token-ttl: 15m
+    refresh-token-ttl: 30d
+    private-key-pem: ${AUTH_JWT_PRIVATE_KEY_PEM:}
+    key-id: ${AUTH_JWT_KEY_ID:k1}
+  platform:
+    bootstrap-admin-email: ${PLATFORM_ADMIN_EMAIL:}
+    bootstrap-admin-password: ${PLATFORM_ADMIN_PASSWORD:}
+  storage:
+    endpoint: ${S3_ENDPOINT:}
+    region: ${S3_REGION:us-east-1}
+    bucket: ${S3_BUCKET:aulas}
+    access-key: ${S3_ACCESS_KEY:}
+    secret-key: ${S3_SECRET_KEY:}
+    path-style: ${S3_PATH_STYLE:true}
+    public-base-url: ${S3_PUBLIC_BASE_URL:}
+    max-upload-bytes: 10485760

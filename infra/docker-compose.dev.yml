@@ -1,0 +1,34 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: aulas
+      POSTGRES_USER: aulas
+      POSTGRES_PASSWORD: aulas
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aulas -d aulas"]
+      interval: 5s
+      retries: 10
+  # minio/minio y minio/mc ya no se publican en Docker Hub ni Quay: imágenes Chainguard.
+  minio:
+    image: chainguard/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: minio12345
+    ports: ["9000:9000", "9001:9001"]
+    volumes: ["miniodata:/data"]
+  minio-init:
+    image: chainguard/minio-client:latest-dev
+    depends_on: [minio]
+    entrypoint: >
+      /bin/sh -c "
+      until mc alias set local http://minio:9000 minio minio12345; do sleep 1; done;
+      mc mb -p local/aulas || true;
+      mc anonymous set download local/aulas;
+      exit 0"
+volumes:
+  pgdata:
+  miniodata:

@@ -1,0 +1,12 @@
+app:
+  tenancy:
+    base-domain: aulasvirtuales.cloud
+    platform-hosts: aulasvirtuales.cloud,www.aulasvirtuales.cloud,localhost
+  auth:
+    issuer: https://aulasvirtuales.cloud
+  platform:
+    bootstrap-admin-email: root@aulasvirtuales.cloud
+    bootstrap-admin-password: RootPassw0rd!
+logging:
+  level:
+    org.hibernate.SQL: WARN
