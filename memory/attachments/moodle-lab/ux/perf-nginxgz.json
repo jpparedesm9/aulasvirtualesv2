@@ -1,0 +1,2886 @@
+[
+ {
+  "page": "login",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 23.100000000558794,
+   "dcl": 179.70000000018626,
+   "load": 524.5,
+   "lcp": 220,
+   "fcp": 220,
+   "cls": 0,
+   "dom": 86
+  },
+  "idle": 2271,
+  "tot": {
+   "n": 18,
+   "enc": 1306507,
+   "dec": 5548672,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 6303,
+    "dec": 19756,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174075,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 7,
+    "enc": 957250,
+    "dec": 4273425,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 7,
+    "enc": 10220,
+    "dec": 41711,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "media_videojs_get_language"
+  ],
+  "ajaxReqs": 1,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61048,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/jquery/jquery-3.7.1.min.js",
+    "enc": 30924,
+    "dec": 87531,
+    "ce": "gzip"
+   }
+  ]
+ },
+ {
+  "page": "login",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 23,
+   "dcl": 998.0999999996275,
+   "load": 2635.0999999996275,
+   "lcp": 1004,
+   "fcp": 1004,
+   "cls": 0,
+   "dom": 86
+  },
+  "idle": 4562,
+  "tot": {
+   "n": 18,
+   "enc": 1306548,
+   "dec": 5548672,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 6299,
+    "dec": 19756,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174083,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 7,
+    "enc": 957287,
+    "dec": 4273425,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 7,
+    "enc": 10220,
+    "dec": 41711,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "media_videojs_get_language"
+  ],
+  "ajaxReqs": 1,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766143,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172671,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/jquery/jquery-3.7.1.min.js",
+    "enc": 30924,
+    "dec": 87531,
+    "ce": "gzip"
+   }
+  ]
+ },
+ {
+  "page": "dashboard-alumno",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 99.40000000037253,
+   "dcl": 266.5,
+   "load": 612,
+   "lcp": 292,
+   "fcp": 292,
+   "cls": 0.049083415749164,
+   "dom": 1545
+  },
+  "idle": 2361,
+  "tot": {
+   "n": 31,
+   "enc": 1330362,
+   "dec": 5760831,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 22277,
+    "dec": 215806,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174075,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 7,
+    "enc": 957282,
+    "dec": 4273425,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 7,
+    "enc": 6250,
+    "dec": 10110,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 10,
+    "enc": 11819,
+    "dec": 47080,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 3,
+    "enc": 0,
+    "dec": 630,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "block_recentlyaccesseditems_get_recent_items",
+   "core_calendar_get_action_events_by_timesort",
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 3,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766144,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/my/",
+    "enc": 22277,
+    "dec": 215806,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "dashboard-alumno",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 110.5,
+   "dcl": 1293.2999999998137,
+   "load": 2860.2999999998137,
+   "lcp": 1192,
+   "fcp": 1192,
+   "cls": 0.04907767322676924,
+   "dom": 1545
+  },
+  "idle": 4831,
+  "tot": {
+   "n": 29,
+   "enc": 1329494,
+   "dec": 5760829,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 22275,
+    "dec": 215806,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174075,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 7,
+    "enc": 957285,
+    "dec": 4273425,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 7,
+    "enc": 6250,
+    "dec": 10110,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 8,
+    "enc": 10950,
+    "dec": 47078,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 3,
+    "enc": 0,
+    "dec": 630,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "block_recentlyaccesseditems_get_recent_items",
+   "core_calendar_get_action_events_by_timesort",
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 3,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/my/",
+    "enc": 22275,
+    "dec": 215806,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "curso-alumno",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 68.8999999994412,
+   "dcl": 241.59999999962747,
+   "load": 599.2000000001863,
+   "lcp": 260,
+   "fcp": 260,
+   "cls": 0,
+   "dom": 1036
+  },
+  "idle": 2354,
+  "tot": {
+   "n": 29,
+   "enc": 1328500,
+   "dec": 5734221,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 19189,
+    "dec": 182405,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174075,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 7,
+    "enc": 957266,
+    "dec": 4273425,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 5,
+    "enc": 6353,
+    "dec": 9386,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 3,
+    "enc": 0,
+    "dec": 630,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 10,
+    "enc": 12958,
+    "dec": 54595,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_courseformat_get_state",
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 2,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84175,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/course/view.php?id=2",
+    "enc": 19189,
+    "dec": 182405,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "curso-alumno",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 89,
+   "dcl": 1079,
+   "load": 2674.2999999998137,
+   "lcp": 1048,
+   "fcp": 1048,
+   "cls": 0,
+   "dom": 1036
+  },
+  "idle": 4720,
+  "tot": {
+   "n": 27,
+   "enc": 1327596,
+   "dec": 5734219,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 19188,
+    "dec": 182405,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174075,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 7,
+    "enc": 957287,
+    "dec": 4273425,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 5,
+    "enc": 6353,
+    "dec": 9386,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 3,
+    "enc": 0,
+    "dec": 630,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 8,
+    "enc": 12034,
+    "dec": 54593,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_courseformat_get_state",
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 2,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766143,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/course/view.php?id=2",
+    "enc": 19188,
+    "dec": 182405,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "quiz-intento",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 72.79999999981374,
+   "dcl": 273.79999999981374,
+   "load": 1100.9000000003725,
+   "lcp": 280,
+   "fcp": 280,
+   "cls": 0,
+   "dom": 1040
+  },
+  "idle": 2845,
+  "tot": {
+   "n": 33,
+   "enc": 4404136,
+   "dec": 20423293,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 18838,
+    "dec": 144140,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174075,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 15,
+    "enc": 4037081,
+    "dec": 19011759,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 2,
+    "enc": 2473,
+    "dec": 3273,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 1,
+    "enc": 0,
+    "dec": 213,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 11,
+    "enc": 13010,
+    "dec": 50128,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_courseformat_get_state",
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 2,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766145,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/requirejs.php/1791311630/core_form/events.js",
+    "enc": 766144,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/requirejs.php/1791311630/core/scroll_manager.js",
+    "enc": 766136,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/requirejs.php/1791311630/core_question/question_engine.js",
+    "enc": 766129,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/requirejs.php/1791311630/core_form/changechecker.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   }
+  ]
+ },
+ {
+  "page": "quiz-intento",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 67.90000000037253,
+   "dcl": 1085.5,
+   "load": 6315.200000000186,
+   "lcp": 1020,
+   "fcp": 1020,
+   "cls": 0,
+   "dom": 1040
+  },
+  "idle": 8226,
+  "tot": {
+   "n": 32,
+   "enc": 4403623,
+   "dec": 20423292,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 18839,
+    "dec": 144140,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174075,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 15,
+    "enc": 4037102,
+    "dec": 19011759,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 2,
+    "enc": 2473,
+    "dec": 3273,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 1,
+    "enc": 0,
+    "dec": 213,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 10,
+    "enc": 12475,
+    "dec": 50127,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_courseformat_get_state",
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 2,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766143,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/requirejs.php/1791311630/core_form/events.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/requirejs.php/1791311630/core/scroll_manager.js",
+    "enc": 766152,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/requirejs.php/1791311630/core_question/question_engine.js",
+    "enc": 766143,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/requirejs.php/1791311630/core_form/changechecker.js",
+    "enc": 766121,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   }
+  ]
+ },
+ {
+  "page": "foro",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 113.29999999981374,
+   "dcl": 275,
+   "load": 623.5,
+   "lcp": 304,
+   "fcp": 304,
+   "cls": 0,
+   "dom": 1262
+  },
+  "idle": 2430,
+  "tot": {
+   "n": 85,
+   "enc": 2219847,
+   "dec": 8769985,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 31199,
+    "dec": 258730,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 7,
+    "enc": 234716,
+    "dec": 1470857,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 38,
+    "enc": 1741220,
+    "dec": 6787435,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 7,
+    "enc": 5589,
+    "dec": 5615,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 1,
+    "enc": 0,
+    "dec": 213,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 2,
+    "enc": 184571,
+    "dec": 183692,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 29,
+    "enc": 22552,
+    "dec": 63443,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_courseformat_get_state",
+   "core_message_get_unsent_message",
+   "tiny_autosave_resume_session"
+  ],
+  "ajaxReqs": 3,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766144,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/requirejs.php/1791311630/tiny_html/codemirror-lazy.js",
+    "enc": 218443,
+    "dec": 742124,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/editor/tiny/loader.php/1791311630/tinymce.min.js",
+    "enc": 160263,
+    "dec": 456173,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/editor/tiny/loader.php/1791311630/themes/silver/theme.min.js",
+    "enc": 146482,
+    "dec": 447448,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/editor",
+    "enc": 34263,
+    "dec": 272251,
+    "ce": "gzip"
+   }
+  ]
+ },
+ {
+  "page": "foro",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 104.59999999962747,
+   "dcl": 1153.2000000001863,
+   "load": 2757.399999999441,
+   "lcp": 1080,
+   "fcp": 1080,
+   "cls": 0.03662718183380655,
+   "dom": 1262
+  },
+  "idle": 6739,
+  "tot": {
+   "n": 87,
+   "enc": 2220506,
+   "dec": 8769885,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 31202,
+    "dec": 258730,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 7,
+    "enc": 234716,
+    "dec": 1470857,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 38,
+    "enc": 1741228,
+    "dec": 6787435,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 7,
+    "enc": 5589,
+    "dec": 5615,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 1,
+    "enc": 0,
+    "dec": 213,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 2,
+    "enc": 184571,
+    "dec": 183692,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 31,
+    "enc": 23200,
+    "dec": 63343,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_courseformat_get_state",
+   "core_message_get_unsent_message",
+   "tiny_autosave_resume_session"
+  ],
+  "ajaxReqs": 3,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/requirejs.php/1791311630/tiny_html/codemirror-lazy.js",
+    "enc": 218443,
+    "dec": 742124,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/editor/tiny/loader.php/1791311630/tinymce.min.js",
+    "enc": 160277,
+    "dec": 456173,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/editor/tiny/loader.php/1791311630/themes/silver/theme.min.js",
+    "enc": 146513,
+    "dec": 447448,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/editor",
+    "enc": 34263,
+    "dec": 272251,
+    "ce": "gzip"
+   }
+  ]
+ },
+ {
+  "page": "dashboard-docente",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 131.90000000037253,
+   "dcl": 311.70000000018626,
+   "load": 658.1000000005588,
+   "lcp": 344,
+   "fcp": 344,
+   "cls": 0.04084456597110354,
+   "dom": 1626
+  },
+  "idle": 2404,
+  "tot": {
+   "n": 31,
+   "enc": 1351524,
+   "dec": 5833776,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 25454,
+    "dec": 242276,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 3,
+    "enc": 175576,
+    "dec": 1060828,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 9,
+    "enc": 978851,
+    "dec": 4345589,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 6,
+    "enc": 5116,
+    "dec": 8595,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 10,
+    "enc": 7868,
+    "dec": 18064,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 1,
+    "enc": 0,
+    "dec": 204,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "media_videojs_get_language",
+   "block_recentlyaccesseditems_get_recent_items",
+   "core_calendar_get_action_events_by_timesort",
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 4,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/my/",
+    "enc": 25454,
+    "dec": 242276,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "dashboard-docente",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 125.19999999925494,
+   "dcl": 1205.0999999996275,
+   "load": 2839.399999999441,
+   "lcp": 1088,
+   "fcp": 1088,
+   "cls": 0.04075980260804334,
+   "dom": 1626
+  },
+  "idle": 4885,
+  "tot": {
+   "n": 28,
+   "enc": 1349993,
+   "dec": 5833773,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 25344,
+    "dec": 242276,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 3,
+    "enc": 175553,
+    "dec": 1060828,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 9,
+    "enc": 978871,
+    "dec": 4345589,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 6,
+    "enc": 5116,
+    "dec": 8595,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 7,
+    "enc": 6450,
+    "dec": 18061,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 1,
+    "enc": 0,
+    "dec": 204,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "media_videojs_get_language",
+   "block_recentlyaccesseditems_get_recent_items",
+   "core_calendar_get_action_events_by_timesort",
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 4,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766143,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172640,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/my/",
+    "enc": 25344,
+    "dec": 242276,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "curso-docente",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 77.79999999981374,
+   "dcl": 255.5,
+   "load": 605.8999999994412,
+   "lcp": 276,
+   "fcp": 276,
+   "cls": 0,
+   "dom": 1068
+  },
+  "idle": 2363,
+  "tot": {
+   "n": 26,
+   "enc": 1322194,
+   "dec": 5707342,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 19892,
+    "dec": 190875,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174075,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 7,
+    "enc": 957288,
+    "dec": 4273425,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 6,
+    "enc": 6353,
+    "dec": 9494,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 3,
+    "enc": 0,
+    "dec": 630,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 6,
+    "enc": 5927,
+    "dec": 19138,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "media_videojs_get_language",
+   "core_courseformat_get_state",
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 3,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766144,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/course/view.php?id=2",
+    "enc": 19892,
+    "dec": 190875,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "curso-docente",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 75.80000000074506,
+   "dcl": 1157.2000000001863,
+   "load": 2744.7000000001863,
+   "lcp": 1112,
+   "fcp": 1112,
+   "cls": 0,
+   "dom": 1068
+  },
+  "idle": 4684,
+  "tot": {
+   "n": 26,
+   "enc": 1322185,
+   "dec": 5707342,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 19892,
+    "dec": 190875,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174075,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 7,
+    "enc": 957279,
+    "dec": 4273425,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 6,
+    "enc": 6353,
+    "dec": 9494,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 3,
+    "enc": 0,
+    "dec": 630,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 6,
+    "enc": 5927,
+    "dec": 19138,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "media_videojs_get_language",
+   "core_courseformat_get_state",
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 3,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/course/view.php?id=2",
+    "enc": 19892,
+    "dec": 190875,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "curso-docente-edicion",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 95.70000000018626,
+   "dcl": 282.70000000018626,
+   "load": 621.7000000001863,
+   "lcp": 308,
+   "fcp": 308,
+   "cls": 0.008553210951446684,
+   "dom": 1762
+  },
+  "idle": 2377,
+  "tot": {
+   "n": 35,
+   "enc": 1391168,
+   "dec": 6008920,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 33486,
+    "dec": 375071,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 3,
+    "enc": 175584,
+    "dec": 1060828,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 9,
+    "enc": 978844,
+    "dec": 4345589,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 10,
+    "enc": 11594,
+    "dec": 16522,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 3,
+    "enc": 0,
+    "dec": 630,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 2,
+    "enc": 184571,
+    "dec": 183692,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 7,
+    "enc": 7089,
+    "dec": 26588,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "media_videojs_get_language",
+   "core_courseformat_get_state",
+   "core_message_get_unsent_message",
+   "core_courseformat_file_handlers"
+  ],
+  "ajaxReqs": 4,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172671,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/course/view.php?id=2",
+    "enc": 33486,
+    "dec": 375071,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84175,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "curso-docente-edicion",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 102.5,
+   "dcl": 1295.5,
+   "load": 2871.800000000745,
+   "lcp": 1168,
+   "fcp": 1168,
+   "cls": 0.009203853618388077,
+   "dom": 1762
+  },
+  "idle": 4914,
+  "tot": {
+   "n": 35,
+   "enc": 1391118,
+   "dec": 6008920,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 33489,
+    "dec": 375071,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 3,
+    "enc": 175576,
+    "dec": 1060828,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 9,
+    "enc": 978799,
+    "dec": 4345589,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 10,
+    "enc": 11594,
+    "dec": 16522,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "other": {
+    "n": 3,
+    "enc": 0,
+    "dec": 630,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 2,
+    "enc": 184571,
+    "dec": 183692,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 7,
+    "enc": 7089,
+    "dec": 26588,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "media_videojs_get_language",
+   "core_courseformat_get_state",
+   "core_message_get_unsent_message",
+   "core_courseformat_file_handlers"
+  ],
+  "ajaxReqs": 4,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766143,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/course/view.php?id=2",
+    "enc": 33489,
+    "dec": 375071,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61048,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "calificador",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 162.8999999994412,
+   "dcl": 357.29999999981374,
+   "load": 371.3999999994412,
+   "lcp": 372,
+   "fcp": 372,
+   "cls": 0.004259317381293777,
+   "dom": 2773
+  },
+  "idle": 2468,
+  "tot": {
+   "n": 33,
+   "enc": 1377690,
+   "dec": 6435294,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 29661,
+    "dec": 377051,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 3,
+    "enc": 175576,
+    "dec": 1060828,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 9,
+    "enc": 978852,
+    "dec": 4345589,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 5,
+    "enc": 3631,
+    "dec": 5016,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 14,
+    "enc": 31311,
+    "dec": 488590,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "media_videojs_get_language",
+   "core_courseformat_get_state",
+   "core_message_get_unsent_message",
+   "gradereport_grader_get_users_in_report",
+   "core_courseformat_file_handlers",
+   "core_grades_get_gradeitems"
+  ],
+  "ajaxReqs": 6,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766144,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/ajax/service.php?sesskey=qixVuidgUz&info=gradereport_grader_get_users_in_report",
+    "enc": 18933,
+    "dec": 453014,
+    "ce": "gzip"
+   },
+   {
+    "u": "/grade/report/grader/index.php?id=2",
+    "enc": 29661,
+    "dec": 377051,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   }
+  ]
+ },
+ {
+  "page": "calificador",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 154.20000000018626,
+   "dcl": 1182.7000000001863,
+   "load": 2743.2000000001863,
+   "lcp": 1092,
+   "fcp": 1092,
+   "cls": 0.004965706902110926,
+   "dom": 2773
+  },
+  "idle": 4946,
+  "tot": {
+   "n": 30,
+   "enc": 1375942,
+   "dec": 6435329,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 29660,
+    "dec": 377058,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 3,
+    "enc": 175553,
+    "dec": 1060828,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 9,
+    "enc": 978859,
+    "dec": 4345589,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 5,
+    "enc": 3631,
+    "dec": 5016,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 11,
+    "enc": 29580,
+    "dec": 488618,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "media_videojs_get_language",
+   "core_courseformat_get_state",
+   "core_message_get_unsent_message",
+   "gradereport_grader_get_users_in_report",
+   "core_courseformat_file_handlers",
+   "core_grades_get_gradeitems"
+  ],
+  "ajaxReqs": 6,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766143,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172640,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/ajax/service.php?sesskey=qixVuidgUz&info=gradereport_grader_get_users_in_report",
+    "enc": 18933,
+    "dec": 453014,
+    "ce": "gzip"
+   },
+   {
+    "u": "/grade/report/grader/index.php?id=2",
+    "enc": 29660,
+    "dec": 377058,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   }
+  ]
+ },
+ {
+  "page": "participantes",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 138.29999999981374,
+   "dcl": 322.5,
+   "load": 665.7000000001863,
+   "lcp": 348,
+   "fcp": 348,
+   "cls": 0.000005742522394765504,
+   "dom": 1833
+  },
+  "idle": 2419,
+  "tot": {
+   "n": 23,
+   "enc": 1347654,
+   "dec": 5850375,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 27466,
+    "dec": 258773,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 3,
+    "enc": 175576,
+    "dec": 1060828,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 9,
+    "enc": 978822,
+    "dec": 4345589,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 2,
+    "enc": 0,
+    "dec": 276,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 7,
+    "enc": 7131,
+    "dec": 26689,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_courseformat_get_state",
+   "media_videojs_get_language",
+   "core_message_get_unsent_message",
+   "core_courseformat_file_handlers"
+  ],
+  "ajaxReqs": 4,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/user/index.php?id=2",
+    "enc": 27466,
+    "dec": 258773,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61048,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "participantes",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 137.90000000037253,
+   "dcl": 1265.9000000003725,
+   "load": 2778.600000000559,
+   "lcp": 1112,
+   "fcp": 1112,
+   "cls": 0,
+   "dom": 1833
+  },
+  "idle": 4811,
+  "tot": {
+   "n": 23,
+   "enc": 1347693,
+   "dec": 5850381,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 27463,
+    "dec": 258779,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 3,
+    "enc": 175576,
+    "dec": 1060828,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 9,
+    "enc": 978864,
+    "dec": 4345589,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 2,
+    "enc": 0,
+    "dec": 276,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 7,
+    "enc": 7131,
+    "dec": 26689,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_courseformat_get_state",
+   "media_videojs_get_language",
+   "core_message_get_unsent_message",
+   "core_courseformat_file_handlers"
+  ],
+  "ajaxReqs": 4,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766136,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/user/index.php?id=2",
+    "enc": 27463,
+    "dec": 258779,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "admin-plugins",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 265,
+   "dcl": 672.7000000001863,
+   "load": 673.2000000001863,
+   "lcp": 628,
+   "fcp": 628,
+   "cls": 0.000005742522394765504,
+   "dom": 6130
+  },
+  "idle": 2722,
+  "tot": {
+   "n": 108,
+   "enc": 1447228,
+   "dec": 6135245,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 34172,
+    "dec": 484233,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174052,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 7,
+    "enc": 957258,
+    "dec": 4273425,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 92,
+    "enc": 115259,
+    "dec": 127538,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 5,
+    "enc": 7828,
+    "dec": 36269,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 1,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766143,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172640,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/admin/plugins.php",
+    "enc": 34172,
+    "dec": 484233,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61048,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "admin-plugins",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 265.80000000074506,
+   "dcl": 2674.100000000559,
+   "load": 4191,
+   "lcp": 1496,
+   "fcp": 1496,
+   "cls": 0.0724129501572006,
+   "dom": 6130
+  },
+  "idle": 6131,
+  "tot": {
+   "n": 108,
+   "enc": 1447239,
+   "dec": 6135245,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 34168,
+    "dec": 484233,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174052,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 7,
+    "enc": 957273,
+    "dec": 4273425,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 92,
+    "enc": 115259,
+    "dec": 127538,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 5,
+    "enc": 7828,
+    "dec": 36269,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 1,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172640,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/admin/plugins.php",
+    "enc": 34168,
+    "dec": 484233,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "admin-busqueda",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 174.1000000005588,
+   "dcl": 343.40000000037253,
+   "load": 690.8000000007451,
+   "lcp": 384,
+   "fcp": 384,
+   "cls": 0,
+   "dom": 2141
+  },
+  "idle": 2445,
+  "tot": {
+   "n": 17,
+   "enc": 1322772,
+   "dec": 5765558,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 24937,
+    "dec": 241976,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174075,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 7,
+    "enc": 957273,
+    "dec": 4273425,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 1,
+    "enc": 0,
+    "dec": 108,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 5,
+    "enc": 7828,
+    "dec": 36269,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 1,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/admin/search.php",
+    "enc": 24937,
+    "dec": 241976,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "admin-busqueda",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 189.8999999994412,
+   "dcl": 1187.5,
+   "load": 2805.5,
+   "lcp": 1144,
+   "fcp": 1144,
+   "cls": 0,
+   "dom": 2141
+  },
+  "idle": 4746,
+  "tot": {
+   "n": 17,
+   "enc": 1322780,
+   "dec": 5765558,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 24937,
+    "dec": 241976,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 2,
+    "enc": 174075,
+    "dec": 1055560,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 7,
+    "enc": 957281,
+    "dec": 4273425,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 1,
+    "enc": 0,
+    "dec": 108,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 5,
+    "enc": 7828,
+    "dec": 36269,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 1,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766143,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/admin/search.php",
+    "enc": 24937,
+    "dec": 241976,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "admin-usuarios",
+  "profile": "cold",
+  "nav": {
+   "ttfb": 195.70000000018626,
+   "dcl": 409.59999999962747,
+   "load": 754.3999999994412,
+   "lcp": 380,
+   "fcp": 380,
+   "cls": 0,
+   "dom": 4098
+  },
+  "idle": 2506,
+  "tot": {
+   "n": 22,
+   "enc": 1357764,
+   "dec": 6040691,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 41927,
+    "dec": 452324,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 3,
+    "enc": 176424,
+    "dec": 1064162,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 9,
+    "enc": 972471,
+    "dec": 4329314,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 2,
+    "enc": 0,
+    "dec": 291,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 6,
+    "enc": 8283,
+    "dec": 36380,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 1,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766136,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172663,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/admin/user.php",
+    "enc": 41927,
+    "dec": 452324,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61048,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ },
+ {
+  "page": "admin-usuarios",
+  "profile": "cold-4g-cpu4",
+  "nav": {
+   "ttfb": 239.29999999981374,
+   "dcl": 1491.0999999996275,
+   "load": 2969.0999999996275,
+   "lcp": 1216,
+   "fcp": 1216,
+   "cls": 0,
+   "dom": 4098
+  },
+  "idle": 4922,
+  "tot": {
+   "n": 22,
+   "enc": 1357783,
+   "dec": 6040691,
+   "cached": 0
+  },
+  "agg": {
+   "doc": {
+    "n": 1,
+    "enc": 41941,
+    "dec": 452324,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "css": {
+    "n": 3,
+    "enc": 176401,
+    "dec": 1064162,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "js": {
+    "n": 9,
+    "enc": 972499,
+    "dec": 4329314,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "img": {
+    "n": 2,
+    "enc": 0,
+    "dec": 291,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "font": {
+    "n": 1,
+    "enc": 158659,
+    "dec": 158220,
+    "cached": 0,
+    "uncompressed": 0
+   },
+   "xhr": {
+    "n": 6,
+    "enc": 8283,
+    "dec": 36380,
+    "cached": 0,
+    "uncompressed": 0
+   }
+  },
+  "ajax": [
+   "core_message_get_unsent_message"
+  ],
+  "ajaxReqs": 1,
+  "top": [
+   {
+    "u": "/lib/requirejs.php/1791311630/core/first.js",
+    "enc": 766135,
+    "dec": 3674864,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/styles.php/boost/1791311630_1791301392/all",
+    "enc": 172640,
+    "dec": 1052658,
+    "ce": "gzip"
+   },
+   {
+    "u": "/admin/user.php",
+    "enc": 41941,
+    "dec": 452324,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/yui_combo.php?rollup/3.18.1/yui-moodlesimple-min.js",
+    "enc": 84182,
+    "dec": 272032,
+    "ce": "gzip"
+   },
+   {
+    "u": "/lib/javascript.php/1791311630/lib/polyfills/polyfill.js",
+    "enc": 61071,
+    "dec": 200103,
+    "ce": "gzip"
+   },
+   {
+    "u": "/theme/font.php/boost/core/1791311630/fa-solid-900.woff2",
+    "enc": 158659,
+    "dec": 158220,
+    "ce": ""
+   }
+  ]
+ }
+]

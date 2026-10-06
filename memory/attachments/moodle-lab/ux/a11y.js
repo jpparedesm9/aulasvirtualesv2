@@ -92,7 +92,9 @@ async function axeRun(pg, tags) {
   for (const [name, role, p] of PAGES) {
     const ctx = await b.newContext({ storageState: role ? st[role] : undefined, viewport: { width: 1366, height: 850 } }); const pg = await ctx.newPage();
     try {
-      await pg.goto(BASE + p, { waitUntil: 'networkidle', timeout: 90000 }).catch(() => {}); await pg.waitForTimeout(600);
+      if (name.includes('edicion')) { await pg.goto(BASE + '/course/view.php?id=2'); const sk = await pg.evaluate(() => M.cfg.sesskey); await pg.goto(BASE + '/course/view.php?id=2&edit=on&sesskey=' + sk, { waitUntil: 'networkidle' }); }
+      else await pg.goto(BASE + p, { waitUntil: 'networkidle', timeout: 90000 }).catch(() => {});
+      await pg.waitForTimeout(600);
       const r = { page: name, url: p };
       r.structure = await pg.evaluate(inPage.structure);
       r.axe = await axeRun(pg, ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']);
@@ -106,6 +108,7 @@ async function axeRun(pg, tags) {
       res.push(r);
       const v = r.axe.v; const c = { critical: 0, serious: 0, moderate: 0, minor: 0 }; v.forEach(x => c[x.impact] += x.nodes);
       console.log(name.padEnd(22), 'axe', JSON.stringify(c), v.map(x => x.id).join(','), '| h-jumps', r.structure.headingJumps, 'noLabel', r.structure.noLabel, 'nameless', r.structure.nameless, '| 200%', r.zoom200.sw > r.zoom200.cw + 2 ? 'OVERFLOW' : 'ok', '320', r.reflow320.sw > r.reflow320.cw + 2 ? 'OVERFLOW ' + r.reflow320.sw : 'ok');
+      if (name.includes('edicion')) { const sk2 = await pg.evaluate(() => M.cfg.sesskey).catch(() => ''); if (sk2) await pg.goto(BASE + '/course/view.php?id=2&edit=off&sesskey=' + sk2).catch(() => {}); }
     } catch (e) { console.log('ERR', name, e.message.slice(0, 120)); }
     await ctx.close();
   }

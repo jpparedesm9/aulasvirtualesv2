@@ -1,0 +1,17 @@
+editmode_toggle_ms {"on_median":1965,"off_median":1580,"runs":[{"on":1981,"off":1671},{"on":1960,"off":1559},{"on":1908,"off":1580},{"on":1965,"off":1572}]}
+exception_dialog_after_edit_on null
+activity_chooser {"median_ms":691,"runs":[{"ms":945,"ajax":["core_course_get_activity_chooser_footer","core_course_get_course_content_items"]},{"ms":691,"ajax":[]},{"ms":642,"ajax":[]},{"ms":679,"ajax":[]}]}
+cms [{"id":"3","name":"Small files"},{"id":"5","name":"Forum"},{"id":"1","name":"Assignment 1"},{"id":"2","name":"Page 1"},{"id":"4","name":"Big file 0"},{"id":"6","name":"Cuestionario Demo  Quiz"}]
+node:internal/process/promises:394
+    triggerUncaughtException(err, true /* fromPromise */);
+    ^
+
+locator.click: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for locator('li.activity[data-id="3"]').locator('[data-action=cmShow]:visible').first()[22m
+
+    at /home/user/aulasvirtualesv2/memory/attachments/moodle-lab/ux/interact.js:62:64 {
+  name: 'TimeoutError'
+}
+
+Node.js v22.22.0

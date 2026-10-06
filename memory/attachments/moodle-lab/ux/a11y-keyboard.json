@@ -1,0 +1,367 @@
+{
+ "skip_link": [
+  {
+   "p": "/login/index.php",
+   "first": {
+    "tag": "a",
+    "id": "",
+    "role": "",
+    "txt": "Skip to main content",
+    "type": "",
+    "inModal": false,
+    "inMenu": false,
+    "expanded": null
+   },
+   "visibleOnFocus": true,
+   "afterEnter": {
+    "id": "page-login-index",
+    "tag": "BODY",
+    "inMain": false,
+    "hash": "#maincontent"
+   }
+  },
+  {
+   "p": "/my/",
+   "first": {
+    "tag": "a",
+    "id": "",
+    "role": "",
+    "txt": "Skip to main content",
+    "type": "",
+    "inModal": false,
+    "inMenu": false,
+    "expanded": null
+   },
+   "visibleOnFocus": true,
+   "afterEnter": {
+    "id": "page-my-index",
+    "tag": "BODY",
+    "inMain": false,
+    "hash": "#maincontent"
+   }
+  },
+  {
+   "p": "/course/view.php?id=2",
+   "first": {
+    "tag": "a",
+    "id": "",
+    "role": "",
+    "txt": "Skip to main content",
+    "type": "",
+    "inModal": false,
+    "inMenu": false,
+    "expanded": null
+   },
+   "visibleOnFocus": true,
+   "afterEnter": {
+    "id": "page-course-view-topics",
+    "tag": "BODY",
+    "inMain": false,
+    "hash": "#maincontent"
+   }
+  },
+  {
+   "p": "/mod/forum/view.php?id=5",
+   "first": {
+    "tag": "button",
+    "id": "",
+    "role": "",
+    "txt": "Open course index",
+    "type": "submit",
+    "inModal": false,
+    "inMenu": false,
+    "expanded": null
+   },
+   "visibleOnFocus": true,
+   "afterEnter": null
+  },
+  {
+   "p": "/mod/assign/view.php?id=1",
+   "first": {
+    "tag": "button",
+    "id": "",
+    "role": "",
+    "txt": "Open course index",
+    "type": "submit",
+    "inModal": false,
+    "inMenu": false,
+    "expanded": null
+   },
+   "visibleOnFocus": true,
+   "afterEnter": null
+  },
+  {
+   "p": "/mod/page/view.php?id=2",
+   "first": {
+    "tag": "button",
+    "id": "",
+    "role": "",
+    "txt": "Open course index",
+    "type": "submit",
+    "inModal": false,
+    "inMenu": false,
+    "expanded": null
+   },
+   "visibleOnFocus": true,
+   "afterEnter": null
+  }
+ ],
+ "dashboard_tabs_to_main": {
+  "tabs": 9,
+  "d": {
+   "tag": "a",
+   "id": "",
+   "role": "",
+   "txt": "Skip Timeline",
+   "type": "",
+   "inModal": false,
+   "inMenu": false,
+   "expanded": null
+  }
+ },
+ "dashboard_tab_stops_total": {
+  "stops": 23,
+  "wrapped": true,
+  "first8": [
+   "aSkip to main content",
+   "ademo",
+   "aDashboard",
+   "divShow notification window with 3 new noti",
+   "amessage-drawer-toggle-6ac544a60fff56ac544a6006756Toggle messaging drawer",
+   "auser-menu-toggleUser menu",
+   "input6ac544a61032b6ac544a6006757-editingswitchon",
+   "buttonOpen block drawer"
+  ]
+ },
+ "usermenu_keyboard": {
+  "expandedAfterEnter": "true",
+  "focusAfterEnter": {
+   "tag": "a",
+   "id": "",
+   "role": "menuitem",
+   "txt": "Profile",
+   "type": "",
+   "inModal": false,
+   "inMenu": true,
+   "expanded": null
+  },
+  "afterArrowDown": {
+   "tag": "a",
+   "id": "",
+   "role": "menuitem",
+   "txt": "Grades",
+   "type": "",
+   "inModal": false,
+   "inMenu": true,
+   "expanded": null
+  },
+  "afterEscape": {
+   "tag": "a",
+   "id": "user-menu-toggle",
+   "role": "button",
+   "txt": "User menu",
+   "type": "",
+   "inModal": false,
+   "inMenu": false,
+   "expanded": "false"
+  }
+ },
+ "messaging_drawer_keyboard": {
+  "btn": {
+   "tag": "a",
+   "id": "user-menu-toggle",
+   "role": "button",
+   "txt": "User menu",
+   "type": "",
+   "inModal": false,
+   "inMenu": false,
+   "expanded": "false"
+  },
+  "afterEnter": {
+   "open": false,
+   "active": "Profile",
+   "inDrawer": false
+  },
+  "afterEscape": {
+   "open": false,
+   "inDrawer": false
+  }
+ },
+ "course_tabs_to_first_activity_menu": {
+  "tabs": 20,
+  "d": {
+   "tag": "a",
+   "id": "action-menu-toggle-2",
+   "role": "button",
+   "txt": "Edit",
+   "type": "",
+   "inModal": false,
+   "inMenu": false,
+   "expanded": "false"
+  }
+ },
+ "activity_menu_keyboard": {
+  "afterEnter": {
+   "tag": "a",
+   "id": "",
+   "role": "menuitem",
+   "txt": "Edit settings",
+   "type": "",
+   "inModal": false,
+   "inMenu": true,
+   "expanded": null
+  },
+  "arrow1": {
+   "tag": "a",
+   "id": "",
+   "role": "menuitem",
+   "txt": "Move",
+   "type": "",
+   "inModal": false,
+   "inMenu": true,
+   "expanded": null
+  },
+  "arrow2": {
+   "tag": "a",
+   "id": "",
+   "role": "menuitem",
+   "txt": "Move right",
+   "type": "",
+   "inModal": false,
+   "inMenu": true,
+   "expanded": null
+  },
+  "afterEscape": {
+   "tag": "a",
+   "id": "action-menu-toggle-2",
+   "role": "button",
+   "txt": "Edit",
+   "type": "",
+   "inModal": false,
+   "inMenu": false,
+   "expanded": "false"
+  }
+ },
+ "move_item_reachable_by_keyboard": {
+  "txt": "Move",
+  "act": "moveCm"
+ },
+ "move_modal_keyboard": {
+  "open": {
+   "inModalOrSidebar": true,
+   "txt": "Move activity\n                \n         ",
+   "role": null
+  },
+  "afterArrows": {
+   "tag": "div",
+   "id": "yui_3_18_1_1_1791313098052_237",
+   "role": "",
+   "txt": "Move activity Move Small files after: Ex",
+   "type": "",
+   "inModal": true,
+   "inMenu": false,
+   "expanded": null
+  },
+  "afterEscape": {
+   "modalOpen": false,
+   "active": "Skip to main content\n\n\n\n//<![CDATA[\ndocu",
+   "focusInMenu": false
+  }
+ },
+ "course_tabs_to_activity_chooser": {
+  "tabs": -1
+ },
+ "activity_chooser_keyboard": {
+  "opened": {
+   "modal": false,
+   "inModal": false,
+   "txt": ""
+  },
+  "tabsEscapedModalOf25": 25,
+  "afterEscape": {
+   "modal": false,
+   "active": "A"
+  }
+ },
+ "quiz_tabs_to_start_button": {
+  "tabs": 4,
+  "d": {
+   "tag": "button",
+   "id": "single_button6ac544d37ca325",
+   "role": "",
+   "txt": "Continue your attempt",
+   "type": "submit",
+   "inModal": false,
+   "inMenu": false,
+   "expanded": null
+  }
+ },
+ "quiz_url": "http://localhost:8080/mod/quiz/attempt.php?attempt=16529&cmid=6",
+ "quiz_tabs_to_first_answer_control": {
+  "tabs": 5,
+  "d": {
+   "tag": "input",
+   "id": "q16529:1_answertrue",
+   "role": "",
+   "txt": "1",
+   "type": "radio",
+   "inModal": false,
+   "inMenu": false,
+   "expanded": null
+  }
+ },
+ "quiz_answers_keyboard": [
+  {
+   "first": {
+    "type": "radio",
+    "q": "question-16529-1",
+    "tag": "INPUT"
+   },
+   "after": {
+    "id": "question-16529-1",
+    "checked": 1,
+    "text": ""
+   }
+  },
+  {
+   "first": {
+    "type": "",
+    "tag": "A"
+   },
+   "after": null
+  }
+ ],
+ "quiz_tabs_to_finish_link": {
+  "tabs": 7,
+  "d": {
+   "tag": "body",
+   "id": "page-mod-quiz-attempt",
+   "role": "",
+   "txt": "Skip to main content //<![CDATA[ documen",
+   "type": "",
+   "inModal": false,
+   "inMenu": false,
+   "expanded": null
+  }
+ },
+ "quiz_summary_page": {
+  "url": "/mod/quiz/attempt.php",
+  "answered": []
+ },
+ "quiz_tabs_to_submit": {
+  "tabs": -1
+ },
+ "quiz_confirm_modal": {
+  "modal": false,
+  "inModal": false,
+  "txt": "Remove flag"
+ },
+ "quiz_tabs_to_confirm": {
+  "tabs": -1
+ },
+ "quiz_final_url": {
+  "path": "/mod/quiz/attempt.php?attempt=16529&cmid=6",
+  "state": "Not yet answered",
+  "h": "Cuestionario Demo"
+ }
+}
