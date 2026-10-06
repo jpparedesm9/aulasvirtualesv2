@@ -22,7 +22,7 @@ $ep = enrol_get_plugin('manual'); $inst = $DB->get_record('enrol',['courseid'=>$
 foreach ([[$tid,'editingteacher'],[$s1,'student']] as [$u,$r]) { $rid=$DB->get_field('role','id',['shortname'=>$r]); if(!$DB->record_exists('user_enrolments',['enrolid'=>$inst->id,'userid'=>$u])) $ep->enrol_user($inst,$u,$rid); }
 echo "users $tid $s1 $s2\n";
 // ---- quiz y foro
-$mkmod = function($modname,$extra) use ($course,$DB){ if($DB->record_exists($modname,['course'=>$course->id])) return;
+$mkmod = function($modname,$extra) use ($course,$DB){ if($DB->record_exists($modname,['course'=>$course->id,'name'=>$extra['name']])) return;
   $m = (object)array_merge(['modulename'=>$modname,'module'=>$DB->get_field('modules','id',['name'=>$modname]),'course'=>$course->id,'section'=>1,'visible'=>1,'visibleoncoursepage'=>1,'introeditor'=>['text'=>'','format'=>FORMAT_HTML,'itemid'=>0],'cmidnumber'=>'','availabilityconditionsjson'=>'{"op":"&","c":[],"showc":[]}','completion'=>0], $extra);
   add_moduleinfo($m,$course); };
 $mkmod('quiz',['name'=>'LIVE_ws Quiz API','timeopen'=>0,'timeclose'=>0,'timelimit'=>0,'overduehandling'=>'autosubmit','graceperiod'=>0,'grade'=>10,'attempts'=>0,'grademethod'=>1,
@@ -37,7 +37,8 @@ if ($quiz && $DB->count_records("quiz_slots",["quizid"=>$quiz->id]) < 3) {
    $f=new stdClass;$f->category=$q->category;$f->name="WS TF $k";$f->questiontext=['text'=>"<p>Afirmacion WS $k</p>",'format'=>FORMAT_HTML];$f->defaultmark=1;$f->penalty=0.33;$f->generalfeedback=['text'=>'','format'=>FORMAT_HTML];$f->correctanswer=$k%2;$f->feedbacktrue=['text'=>'','format'=>FORMAT_HTML];$f->feedbackfalse=['text'=>'','format'=>FORMAT_HTML];$f->status='ready';$f->context=context::instance_by_id($cat->contextid);
    $q->name=$f->name;$q->questiontext=$f->questiontext['text'];$q->questiontextformat=FORMAT_HTML;$q->generalfeedback='';$q->generalfeedbackformat=FORMAT_HTML;$q->defaultmark=1;$q->penalty=0.33;$q->parent=0;$q->stamp=make_unique_id_code();
    $r=question_bank::get_qtype('truefalse')->save_question($q,$f); quiz_add_quiz_question($r->id,$quiz,0,1); }
-  \mod_quiz\grade_calculator::create(quiz_settings::create($quiz->id))->recompute_quiz_sumgrades(); echo "quiz slots 3\n"; }
+  echo "quiz slots 3\n"; }
+if ($quiz) \mod_quiz\grade_calculator::create(\mod_quiz\quiz_settings::create($quiz->id))->recompute_quiz_sumgrades();
 // ---- servicio externo propio
 $svcname = 'LIVE_ws_lab';
 $funcs = ['core_webservice_get_site_info','core_course_get_courses','core_course_get_contents','core_course_get_courses_by_field','core_enrol_get_enrolled_users','core_enrol_get_users_courses','core_user_create_users','core_user_get_users','core_user_get_users_by_field','enrol_manual_enrol_users',
