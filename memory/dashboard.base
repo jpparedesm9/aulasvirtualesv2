@@ -1,0 +1,34 @@
+filters:
+  and:
+    - 'file.ext == "md"'
+
+properties:
+  estado:
+    displayName: Estado
+  fecha:
+    displayName: Fecha
+
+views:
+  - type: table
+    name: "Decisiones por estado"
+    filters:
+      and:
+        - 'tipo == "adr"'
+    groupBy:
+      property: estado
+      direction: ASC
+    order:
+      - file.name
+      - estado
+      - fecha
+
+  - type: table
+    name: "Tareas pendientes"
+    filters:
+      and:
+        - 'tipo == "tarea"'
+        - 'estado != "hecha"'
+    order:
+      - file.name
+      - estado
+      - fecha
