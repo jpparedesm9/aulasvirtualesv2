@@ -20,6 +20,7 @@ tags: [moodle, moodle5, ejecucion, ux]
 | Caché caliente | misma página cargada dos veces, se mide la segunda |
 | Red móvil | "4G": 9 Mbps ↓/↑, RTT 85 ms (latencia por sentido) + CPU ×4. "Slow 4G": 1,6 Mbps ↓ / 750 kbps ↑, RTT 150 ms + CPU ×4 |
 | Sin gzip | cabecera `Accept-Encoding: identity` (no se puede apagar `gzip` de nginx: está a nivel `http` y un segundo `gzip off` duplicaría la directiva) |
+| Estado del docente | la edición se guarda en la **sesión del servidor** (`$USER->editing`): "Curso docente (edición)" se midió con `edit=on`; calificador y participantes se midieron después y por tanto **con edición activada** (comparables entre sí, no con la columna sin edición) |
 | Máquina | 4 vCPU compartidas con otros 2 agentes; los tiempos absolutos de escritorio (localhost, sin latencia) son optimistas: **vale la relación entre páginas y perfiles** |
 
 > [!warning] Incidencia del laboratorio

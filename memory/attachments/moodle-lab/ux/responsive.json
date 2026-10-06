@@ -205,15 +205,21 @@
  {
   "sw": 375,
   "cw": 375,
-  "interactive": 27,
-  "below44": 24,
-  "below24": 16,
+  "interactive": 57,
+  "below44": 53,
+  "below24": 22,
   "minFont": 11.25,
   "medFont": 15,
   "viewportMeta": "width=device-width, initial-scale=1.0",
   "visibleButtons": [
    "Side panel",
-   "Open course index"
+   "Open course index",
+   "Open block drawer",
+   "Bulk actions",
+   "No groups",
+   "Insert content in section 'Gen",
+   "No groups",
+   "No groups"
   ],
   "primaryVisible": [
    "",
@@ -223,10 +229,10 @@
   ],
   "drawers": {
    "courseindex": true,
-   "blocks": false,
+   "blocks": true,
    "courseindexOpen": false
   },
-  "bodyScrollH": 1137,
+  "bodyScrollH": 1588,
   "page": "curso-docente-edicion",
   "vp": "movil-375"
  },
@@ -394,15 +400,21 @@
  {
   "sw": 768,
   "cw": 768,
-  "interactive": 27,
-  "below44": 17,
-  "below24": 8,
+  "interactive": 55,
+  "below44": 37,
+  "below24": 15,
   "minFont": 11.25,
   "medFont": 15,
   "viewportMeta": "width=device-width, initial-scale=1.0",
   "visibleButtons": [
    "Open course index",
-   "Show footer"
+   "Open block drawer",
+   "Bulk actions",
+   "Insert content in section 'Gen",
+   "Insert content in section 'New",
+   "Availability",
+   "Move",
+   "Delete"
   ],
   "primaryVisible": [
    "demo",
@@ -416,10 +428,10 @@
   ],
   "drawers": {
    "courseindex": true,
-   "blocks": false,
+   "blocks": true,
    "courseindexOpen": false
   },
-  "bodyScrollH": 1024,
+  "bodyScrollH": 1192,
   "page": "curso-docente-edicion",
   "vp": "tablet-768"
  },

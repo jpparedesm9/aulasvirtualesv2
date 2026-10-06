@@ -10,7 +10,12 @@ movil-375 curso-alumno           overflow no interact 25 <44px 22 <24px 13 minFo
 movil-375 quiz                   overflow 379 interact 20 <44px 19 <24px 11 minFont 12 drawers {"courseindex":true,"blocks":true,"courseindexOpen":false} [ 'Side panel', 'Open course index', 'Open block drawer' ]
   drawers quiz {"menu-principal":{"drawerShown":["theme_boost-drawers-primary"],"primaryOpen":false,"sw":375,"backdrop":true,"escapeClosed":false},"indice":{"drawerShown":["theme_boost-drawers-courseindex"],"primaryOpen":false,"sw":375,"backdrop":true,"escapeClosed":false},"bloques":{"drawerShown":["theme_boost-dr
 movil-375 foro                   overflow no interact 26 <44px 23 <24px 12 minFont 15 drawers {"courseindex":true,"blocks":false,"courseindexOpen":false} [ 'Side panel', 'Open course index', 'Search forums' ]
-movil-375 curso-docente-edicion  overflow no interact 27 <44px 24 <24px 16 minFont 11.25 drawers {"courseindex":true,"blocks":false,"courseindexOpen":false} [ 'Side panel', 'Open course index' ]
+movil-375 curso-docente-edicion  overflow no interact 57 <44px 53 <24px 22 minFont 11.25 drawers {"courseindex":true,"blocks":true,"courseindexOpen":false} [
+  'Side panel',
+  'Open course index',
+  'Open block drawer',
+  'Bulk actions'
+]
 movil-375 calificador            overflow 1041 interact 99 <44px 95 <24px 30 minFont 14 drawers {"courseindex":true,"blocks":false,"courseindexOpen":false} [ 'Side panel', 'Open course index', 'Cell actions', 'Cell actions' ]
 tablet-768 dashboard              overflow no interact 22 <44px 18 <24px 6 minFont 15 drawers {"courseindex":false,"blocks":true,"courseindexOpen":false} [
   'Open block drawer',
@@ -21,5 +26,10 @@ tablet-768 dashboard              overflow no interact 22 <44px 18 <24px 6 minFo
 tablet-768 curso-alumno           overflow no interact 25 <44px 16 <24px 7 minFont 11.25 drawers {"courseindex":true,"blocks":false,"courseindexOpen":false} [ 'Open course index', 'Show footer' ]
 tablet-768 quiz                   overflow no interact 17 <44px 13 <24px 4 minFont 12 drawers {"courseindex":true,"blocks":true,"courseindexOpen":false} [ 'Open course index', 'Open block drawer', 'Show footer' ]
 tablet-768 foro                   overflow no interact 30 <44px 24 <24px 11 minFont 15 drawers {"courseindex":true,"blocks":false,"courseindexOpen":false} [ 'Open course index', 'Search forums', 'Show footer' ]
-tablet-768 curso-docente-edicion  overflow no interact 27 <44px 17 <24px 8 minFont 11.25 drawers {"courseindex":true,"blocks":false,"courseindexOpen":false} [ 'Open course index', 'Show footer' ]
+tablet-768 curso-docente-edicion  overflow no interact 55 <44px 37 <24px 15 minFont 11.25 drawers {"courseindex":true,"blocks":true,"courseindexOpen":false} [
+  'Open course index',
+  'Open block drawer',
+  'Bulk actions',
+  "Insert content in section 'Gen"
+]
 tablet-768 calificador            overflow 1194 interact 99 <44px 88 <24px 22 minFont 14 drawers {"courseindex":true,"blocks":false,"courseindexOpen":false} [ 'Open course index', 'Cell actions', 'Cell actions', 'Cell actions' ]

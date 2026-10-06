@@ -109,7 +109,7 @@
             - cell "No events, Saturday, 31 October"
             - cell
       - link "Full calendar":
-        - /url: http://localhost:8080/calendar/view.php?view=month&time=1791312937&course=1
+        - /url: http://localhost:8080/calendar/view.php?view=month&time=1791315621&course=1
       - text: •
       - link "Import or export calendars":
         - /url: http://localhost:8080/calendar/managesubscriptions.php?course=1

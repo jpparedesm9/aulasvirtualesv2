@@ -41,27 +41,51 @@ tags: [moodle, moodle5, sintesis, requisitos-no-funcionales, cobertura]
 | Calidad | tests dorados (notas, permisos, restricciones) + pruebas de contrato + carga reproducible en CI | [[moodle-profundo-pruebas-calidad]] |
 | Datos | JSON Schema para config de actividad/plugin; `jsonb` en lugar de EAV | `scorm_scoes_value`, `data_content`, `enrol.customint*` |
 
+## 3b. Requisitos añadidos en la segunda ronda de experimentos
+| Área | Requisito propuesto | Evidencia |
+|---|---|---|
+| Pool de conexiones | obligatorio (HikariCP/PgBouncer) | conexiones persistentes: +46 % a +90 % de throughput; PG 36→16 ms CPU/req ([[moodle-prueba-carga-ablacion-optimizaciones]]) |
+| Redis | para estado **compartido** entre nodos, no para velocidad (sesiones −6 %, MUC −13 % en un nodo) | ablación |
+| Frontend | ≤170 KB de JS inicial por ruta; sin descargas duplicadas | bundle AMD 3,67 MB × 5 copias en un intento de quiz ([[moodle-ejecucion-frontend-rendimiento-navegador]]) |
+| Accesibilidad | WCAG 2.2 AA con axe + teclado en CI | fallos 2.5.3, 2.5.8, 1.4.10, 2.4.3 ([[moodle-ejecucion-accesibilidad-wcag]]) |
+| Editor de curso | acciones con respuesta de diff (≤40 ms servidor, ≤2 KB) | `core_courseformat_update_course` ([[moodle-ejecucion-responsive-editor-reactivo]]) |
+| Motor de preguntas | estado y fracción guardados por separado; versión fija por intento | 362 comprobaciones, 356 OK ([[moodle-validacion-motor-preguntas]]) |
+| Pruebas | fixtures neutrales JSON con `esperado` y `esperado_recomendado` | 168 casos, 25 divergencias ([[moodle-golden-fixtures-guia]]) |
+| Integridad | arranque en frío en CI; FKs reales | categoría de preguntas inexistente enmascarada por la caché |
+| App móvil | contrato por **lista de funciones disponibles** (get_site_info) y errores con códigos | app 5.3: 378 funciones, 269 obligatorias ([[moodle-profundo-app-movil-funciones-ws]]) |
+| Soporte/versionado | ciclo semestral, LTS y fin de soporte explícitos | 5.0 ya sin parches de seguridad desde 2026-10-05 ([[moodle-profundo-notas-version-5x-roadmap]]) |
+
 ## 4. Cobertura: qué falta aún (honesto)
 | Hueco | Estado | Motivo |
 |---|---|---|
-| App móvil oficial (otro repositorio) | contrato de API estudiado (`moodle-profundo-contrato-app-movil-api`), app no revisada | no está en este árbol |
+| ~~App móvil oficial~~ | ✅ **cerrado**: código de la app 5.3.0 leído (arquitectura, login, 378 funciones, offline/sync/push) | [[moodle-profundo-app-movil-arquitectura-login]] |
 | Plugins de terceros reales | catálogo por conocimiento general, **no verificado** | moodle.org y el directorio de plugins están bloqueados por el proxy |
-| Notas de versión 5.0, roadmap, estadísticas de uso | no leídas | docs.moodle.org / moodledev.io inaccesibles |
-| Multinodo (Redis, réplicas, balanceo, caché compartida) | **no medido** | una sola máquina de 4 vCPU |
-| Navegador real en la carga (estáticos, resto de AJAX del dashboard) | no simulado | prueba a nivel HTTP; el coste real del dashboard es mayor |
+| ~~Notas de versión y roadmap~~ | ✅ **cerrado** vía `moodle/devdocs` en GitHub; sigue pendiente la **estadística de uso de plugins** (Marketplace) | [[moodle-profundo-notas-version-5x-roadmap]] |
+| Multinodo (balanceo, réplicas de lectura) | **no medido**; Redis local sí (ver ablación) | una sola máquina de 4 vCPU |
+| ~~Navegador real~~ | ✅ **parcialmente cerrado**: rendimiento de frontend en Chromium real, 4G y CPU x4; la **carga multiusuario con navegador real** sigue sin medirse | [[moodle-ejecucion-frontend-rendimiento-navegador]] |
 | LTI Deep Linking, `enrol_lti`, LTI 1.1/2, `autologin_key` (exige HTTPS), OAuth2 con proveedor real | no probados | sin plataforma externa/Internet |
 | Copia de seguridad automatizada completa y restauración en **otro** sitio | parcial | instancia única compartida |
 | Calificación de foro, concurrencia (cupos de *choice*, wiki), asignadores aleatorios del taller | no probados | acotado por tiempo/instancia compartida |
-| Accesibilidad con lector de pantalla, rendimiento móvil | no evaluados | requiere herramientas y dispositivos |
-| Moodle bajo `debug=0` y modo mantenimiento | no medido | la instancia usaba `debug=DEVELOPER` |
-| Carga en cuestionarios complejos (imágenes, cálculos, ensayos) | no medida | cuestionario de 10 verdadero/falso |
+| Accesibilidad | ✅ **parcialmente cerrado**: axe-core, teclado, contraste y reflow; **lectores de pantalla reales** y criterios 1.4.1/1.4.11/1.4.12/1.4.13/2.4.11 sin probar | [[moodle-ejecucion-accesibilidad-wcag]] |
+| `debug=0` | ✅ **cerrado**: +11 % de throughput | [[moodle-prueba-carga-ablacion-optimizaciones]]; modo mantenimiento sigue sin probar |
+| Carga con cuestionarios complejos | no medida a nivel HTTP | el coste del **motor** sí: 0,01–0,7 ms por pregunta en memoria y 15–25 ms por 10 preguntas persistidas ([[moodle-validacion-motor-preguntas]]) |
 > [!tip] Cómo cerrar los huecos restantes
 > (1) Medir multinodo con Redis y réplicas de lectura; (2) repetir la carga con navegador real (Playwright/k6 browser) y `debug=0`; (3) validar el contrato móvil contra la app oficial; (4) cuando haya salida a Internet, leer notas de versión y estadísticas del directorio de plugins; (5) incorporar al CI de la nueva plataforma los casos dorados como contrato.
 
+## 4b. Huecos que siguen abiertos tras la segunda ronda
+1. **Multinodo real** (balanceador, réplicas PostgreSQL, caché compartida bajo carga).
+2. **Carga multiusuario con navegador real** (el frontend se midió por página, no a escala).
+3. **Lectores de pantalla** y criterios WCAG sin automatizar.
+4. **Estadísticas de uso de plugins** del Marketplace y políticas de envío (wiki externo).
+5. **LTI Deep Linking / `enrol_lti`, OAuth2 con proveedor real, `autologin_key` (HTTPS), login por QR** (la app 5.3 no parece procesar `qrlogin`: no verificado).
+6. **Estadísticas de calidad de preguntas** (`question_statistics`) y GIFT/XML en vivo.
+7. **Backup automatizado completo y restore en otro sitio.**
+8. **Revisión legal** de la licencia GPL (el estudio no es asesoría legal).
+
 ## 5. Veredicto de cobertura
-- **Muy sólido** (leído + observado/validado): arquitectura, modelo de datos, permisos, matrícula, restricciones y finalización, libro de calificaciones, preguntas/cuestionario, backup/restore, API externa, cron/colas, seguridad y privacidad.
-- **Sólido** (leído, parcialmente observado): actividades de colaboración y contenido, informes y logs, filtros/editores/bloques.
-- **Superficial o no verificado:** ecosistema de terceros, app móvil, multinodo, accesibilidad, rendimiento en navegador.
+- **Muy sólido** (leído + observado/validado): arquitectura, modelo de datos, permisos, matrícula, restricciones y finalización, libro de calificaciones, **motor de preguntas**, cuestionario, backup/restore, API externa, cron/colas, **rendimiento y optimización**, seguridad y privacidad, **contrato de la app móvil**, **versionado y hoja de ruta oficial**.
+- **Sólido** (leído, parcialmente observado): actividades de colaboración y contenido, informes y logs, filtros/editores/bloques, **frontend y accesibilidad** (parcial).
+- **Superficial o no verificado:** ecosistema de terceros (uso real), multinodo, lectores de pantalla, aspectos legales.
 
 ## Lecciones para la nueva plataforma
 - Tratar los **casos dorados verificados** como contrato: portarlos tal cual a JUnit y mantenerlos como regresión.

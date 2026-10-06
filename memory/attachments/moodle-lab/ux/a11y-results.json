@@ -293,7 +293,7 @@
     "log": 2,
     "region": 4,
     "list": 1,
-    "listitem": 2,
+    "listitem": 4,
     "main": 1,
     "separator": 1,
     "group": 4,
@@ -306,7 +306,7 @@
    },
    "firstAnchor": "Skip to main content -> #maincontent",
    "tabindexPos": 0,
-   "domNodes": 1521
+   "domNodes": 1545
   },
   "axe": {
    "v": [
@@ -385,6 +385,14 @@
    },
    {
     "sel": "button",
+    "text": "Show more items",
+    "ratio": 14.05,
+    "size": 13.1,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
     "text": "Open block drawer",
     "ratio": 12.44,
     "size": 15,
@@ -403,14 +411,6 @@
     "sel": "button",
     "text": "Sort by dates",
     "ratio": 4.83,
-    "size": 15,
-    "need": 4.5,
-    "pass": true
-   },
-   {
-    "sel": "button",
-    "text": "New event",
-    "ratio": 5.36,
     "size": 15,
     "need": 4.5,
     "pass": true
@@ -552,10 +552,26 @@
     "pass": true
    },
    {
+    "sel": "small",
+    "text": "Curso Demo 101",
+    "ratio": 5.36,
+    "size": 13.1,
+    "need": 4.5,
+    "pass": true
+   },
+   {
     "sel": ".btn-primary",
     "text": "New event",
     "ratio": 5.36,
     "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-secondary",
+    "text": "Show more items",
+    "ratio": 14.05,
+    "size": 13.1,
     "need": 4.5,
     "pass": true
    },
@@ -1085,7 +1101,7 @@
  },
  {
   "page": "quiz-intento",
-  "url": "/mod/quiz/attempt.php?attempt=16529&cmid=6",
+  "url": "/mod/quiz/attempt.php?attempt=16787&cmid=6",
   "structure": {
    "lang": "en",
    "title": "Cuestionario Demo (page 1 of 10) | demo",
@@ -1930,7 +1946,7 @@
    "headings": 2,
    "headingSeq": "13",
    "headingJumps": 1,
-   "imgs": 1,
+   "imgs": 2,
    "imgNoAlt": 0,
    "imgEmptyAlt": 1,
    "nameless": 0,
@@ -1955,7 +1971,7 @@
     "none": 4,
     "menuitem": 13,
     "menu": 3,
-    "button": 10,
+    "button": 11,
     "dialog": 2,
     "img": 32,
     "log": 2,
@@ -1971,7 +1987,7 @@
    },
    "firstAnchor": "Skip to main content -> #maincontent",
    "tabindexPos": 0,
-   "domNodes": 911
+   "domNodes": 949
   },
   "axe": {
    "v": [
@@ -1999,7 +2015,7 @@
      ]
     }
    ],
-   "passes": 32,
+   "passes": 33,
    "ver": "4.14.0"
   },
   "axeBP": [
@@ -2194,6 +2210,22 @@
     "pass": true
    },
    {
+    "sel": "th",
+    "text": "Last modified",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Submission comments",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
     "sel": "input::placeholder",
     "text": "Search",
     "ratio": 7.1,
@@ -2221,6 +2253,13 @@
     "tag": "a",
     "txt": "New section",
     "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Comments (0)",
+    "outline": false,
     "shadow": true,
     "vis": true
    },
@@ -2273,13 +2312,6 @@
     "outline": false,
     "shadow": true,
     "vis": true
-   },
-   {
-    "tag": "button",
-    "txt": "Open course index",
-    "outline": true,
-    "shadow": true,
-    "vis": true
    }
   ],
   "zoom200": {
@@ -2311,7 +2343,7 @@
   "url": "/course/view.php?id=2",
   "structure": {
    "lang": "en",
-   "title": "Course: Curso Demo 101 | demo",
+   "title": "Edit course: Curso Demo 101 | demo",
    "landmarks": [
     "nav[Site navigation]",
     "nav",
@@ -2324,16 +2356,17 @@
    "headings": 4,
    "headingSeq": "1233",
    "headingJumps": 0,
-   "imgs": 6,
+   "imgs": 7,
    "imgNoAlt": 0,
-   "imgEmptyAlt": 6,
-   "nameless": 0,
-   "controls": 1,
+   "imgEmptyAlt": 1,
+   "nameless": 7,
+   "controls": 2,
    "noLabel": 0,
    "live": [
     "status/polite",
     "/polite",
     "log/",
+    "status/",
     "tabpanel/polite",
     "tabpanel/polite",
     "log/",
@@ -2344,19 +2377,21 @@
     "/polite"
    ],
    "roles": {
-    "status": 1,
+    "status": 2,
     "menubar": 2,
     "none": 18,
-    "menuitem": 28,
-    "menu": 4,
-    "button": 13,
+    "menuitem": 84,
+    "menu": 15,
+    "button": 24,
     "dialog": 2,
-    "img": 32,
+    "img": 58,
     "log": 2,
     "tree": 1,
     "treeitem": 8,
     "group": 7,
     "main": 1,
+    "listbox": 6,
+    "option": 18,
     "region": 1,
     "tablist": 1,
     "tab": 2,
@@ -2365,7 +2400,7 @@
    },
    "firstAnchor": "Skip to main content -> #maincontent",
    "tabindexPos": 0,
-   "domNodes": 1068
+   "domNodes": 1762
   },
   "axe": {
    "v": [
@@ -2385,7 +2420,7 @@
      "id": "aria-valid-attr-value",
      "impact": "critical",
      "help": "ARIA attributes must conform to valid values",
-     "nodes": 3,
+     "nodes": 11,
      "wcag": "wcag2a,wcag412",
      "ex": [
       "div[data-region=\"popover-region-toggle\"]",
@@ -2454,25 +2489,33 @@
    },
    {
     "sel": "button",
-    "text": "Starred\n                 ",
-    "ratio": 15.29,
+    "text": "Open block drawer",
+    "ratio": 12.44,
     "size": 15,
     "need": 4.5,
     "pass": true
    },
    {
     "sel": "button",
-    "text": "Group\n                   ",
-    "ratio": 15.29,
+    "text": "Bulk actions",
+    "ratio": 5.36,
     "size": 15,
     "need": 4.5,
     "pass": true
    },
    {
     "sel": "button",
-    "text": "Private\n                 ",
-    "ratio": 15.29,
-    "size": 15,
+    "text": "No groups",
+    "ratio": 16.2,
+    "size": 16,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "No groups",
+    "ratio": 16.2,
+    "size": 16,
     "need": 4.5,
     "pass": true
    },
@@ -2480,6 +2523,14 @@
     "sel": "h1",
     "text": "Curso Demo 101",
     "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Blocks",
+    "ratio": 15.37,
     "size": 30,
     "need": 3,
     "pass": true
@@ -2527,8 +2578,16 @@
    {
     "sel": "label",
     "text": "Edit mode",
-    "ratio": 16.2,
+    "ratio": 5.36,
     "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Select all",
+    "ratio": 16.2,
+    "size": 16.5,
     "need": 4.5,
     "pass": true
    },
@@ -2645,15 +2704,15 @@
     "vis": true
    },
    {
-    "tag": "a",
-    "txt": "Course",
-    "outline": false,
+    "tag": "button",
+    "txt": "Open block drawer",
+    "outline": true,
     "shadow": true,
     "vis": true
    },
    {
-    "tag": "a",
-    "txt": "General",
+    "tag": "button",
+    "txt": "Bulk actions",
     "outline": true,
     "shadow": true,
     "vis": true
@@ -2663,22 +2722,22 @@
    "sw": 683,
    "cw": 683,
    "wide": [
-    "DIV.message-app",
-    "DIV.closewidget",
-    "A.text-dark",
+    "DIV.drawerheader",
+    "BUTTON.btn",
     "I.icon",
-    "DIV.header-container"
+    "DIV.drawercontent",
+    "DIV.d-print-none"
    ]
   },
   "reflow320": {
    "sw": 320,
    "cw": 320,
    "wide": [
-    "DIV.message-app",
-    "DIV.closewidget",
-    "A.text-dark",
+    "DIV.drawerheader",
+    "BUTTON.btn",
     "I.icon",
-    "DIV.header-container"
+    "DIV.drawercontent",
+    "DIV.d-print-none"
    ]
   },
   "reflowAxe": []
@@ -2789,7 +2848,7 @@
      "nodes": 1,
      "wcag": "wcag2aa,wcag143",
      "ex": [
-      "#\\36 ac54411e5ada6ac54411d0dce25"
+      "#\\36 ac54e8eaefe46ac54e8e9ab2d25"
      ]
     },
     {
@@ -3228,8 +3287,8 @@
      "nodes": 2,
      "wcag": "wcag2aa,wcag143",
      "ex": [
-      "#core-filter_row-jointype-6ac5441678e676ac5441671b5a20",
-      "#core-filter_row-filtertype-6ac5441678e676ac5441671b5a20"
+      "#core-filter_row-jointype-6ac54e932a90e6ac54e932328520",
+      "#core-filter_row-filtertype-6ac54e932a90e6ac54e932328520"
      ]
     },
     {

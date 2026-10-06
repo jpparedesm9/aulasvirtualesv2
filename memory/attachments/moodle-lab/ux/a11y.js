@@ -1,4 +1,5 @@
 // Auditoría de accesibilidad con axe-core 4.14 (npm) + comprobaciones manuales automatizadas (Playwright).
+// Requiere: npm i axe-core (4.14.0) y AXE=/ruta/node_modules/axe-core/axe.min.js (por defecto ./node_modules/axe-core/axe.min.js)
 // Uso: node a11y.js   -> a11y-results.json
 const { chromium } = require('/opt/node-tools/node_modules/playwright');
 const fs = require('fs'), path = require('path');
