@@ -1,0 +1,12 @@
+
+### C2 digest: adelantar nextruntime del adhoc 617 y ejecutarlo (--id)  [1.0142121315002s wall, 0.25s cpu, reads=-4 writes=0]
+  config                                   +1 (now 582)
+  notifications                            +1 (now 1571)
+  user_private_key                         +1 (now 10)
+  task_adhoc                               -1 (now 607)
+  task_log                                 +1 (now 114)
+  forum_queue                              -2 (now 0)
+  forum_read                               +2 (now 5)
+  message_popup_notifications              +1 (now 1565)
+  logstore_standard_log                    +1 (now 75173)
+  LOG: \core\event\notification_sent x1; 

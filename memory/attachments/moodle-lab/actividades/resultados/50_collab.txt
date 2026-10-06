@@ -1,0 +1,169 @@
+
+### K1 crear wiki colaborativo (firstpagetitle=Portada, formato html)  [0.11506700515747s wall, 0.03s cpu, reads=506 writes=12]
+  course_modules                           +1 (now 465)
+  context                                  +1 (now 4462)
+  question_usages                          +1 (now 3298)
+  question_attempts                        +12 (now 32934)
+  question_attempt_steps                   +34 (now 95489)
+  question_attempt_step_data               +23 (now 65849)
+  quiz_attempts                            +1 (now 3299)
+  wiki                                     +1 (now 1)
+  block_recent_activity                    +1 (now 495)
+  logstore_standard_log                    +44 (now 86535)
+  LOG: \core\event\course_backup_created x1; \tool_recyclebin\event\category_bin_item_created x1; \core\event\grade_item_deleted x1; \mod_data\event\field_deleted x2; \core\event\role_unassigned x5; \core\event\user_enrolment_deleted x5; \core\event\enrol_instance_deleted x3; \core\event\course_content_deleted x1; \core\event\course_deleted x1; \core\event\course_created x1; \core\event\course_section_created x5; \core\event\enrol_instance_created x3; \core\event\user_enrolment_created x5; \core\event\role_assigned x5; \core\event\notification_sent x4; \core\event\course_module_created x1; 
+  {"id":"4","name":"WIKI_ACT","firstpagetitle":"Portada","wikimode":"collaborative","defaultformat":"html","forceformat":"0","editbegin":"0","editend":"0"}
+new_page: {"pageid":"4","warnings":[]}
+
+### K2 s1 crea la primera página (mod_wiki_external::new_page)  [0.13057994842529s wall, 0.04s cpu, reads=526 writes=11]
+  user_lastaccess                          +1 (now 610)
+  question_usages                          +1 (now 3300)
+  question_attempts                        +8 (now 32948)
+  question_attempt_steps                   +23 (now 95529)
+  question_attempt_step_data               +16 (now 65877)
+  quiz_attempts                            +1 (now 3300)
+  wiki_subwikis                            +1 (now 1)
+  wiki_pages                               +1 (now 1)
+  wiki_versions                            +2 (now 2)
+  wiki_links                               +1 (now 1)
+  logstore_standard_log                    +2 (now 86537)
+  LOG: \mod_wiki\event\page_created x1; \mod_wiki\event\page_updated x1; 
+  {"id":"4","wikiid":"4","groupid":"0","userid":"0"}
+  {"id":"4","subwikiid":"4","title":"Portada","cachedcontent":"<p>Hola <a class=\"wiki_newentry\" href=\"http:\/\/localhost:8080\/mod\/wiki\/create.php?swid=4&amp;title=Otra+p%C3%A1gina&amp;action=new\">Otra página<\/a><\/p>\n","timecreated":"1791304137","timemodified":"1791304137","timerendered":"1791304137","userid":"2011","pageviews":"0","readonly":"0"}
+  {"id":"10","pageid":"4","version":"0","contentformat":"html","userid":"2011","len":"0"}
+  {"id":"11","pageid":"4","version":"1","contentformat":"html","userid":"2011","len":"27"}
+  {"id":"10","subwikiid":"4","frompageid":"4","topageid":"0","tomissingpage":"Otra página"}
+edit_page: {"pageid":"4","warnings":[]}
+
+### K3 s2 edita la misma página (edit_page) -> nueva versión; sin bloqueo optimista en la API  [0.12637400627136s wall, 0.03s cpu, reads=515 writes=8]
+  user_lastaccess                          +1 (now 611)
+  question_usages                          +1 (now 3301)
+  question_attempts                        +7 (now 32962)
+  question_attempt_steps                   +21 (now 95570)
+  question_attempt_step_data               +15 (now 65905)
+  grade_grades                             -1 (now 2435)
+  grade_items_history                      +4 (now 4189)
+  grade_grades_history                     +3 (now 7241)
+  wiki_versions                            +1 (now 3)
+  wiki_links                               +1 (now 2)
+  logstore_standard_log                    +2 (now 86539)
+  LOG: \mod_wiki\event\page_updated x1; \mod_wiki\event\page_locks_deleted x1; 
+  {"id":"10","pageid":"4","version":"0","userid":"2011","timecreated":"1791304137"}
+  {"id":"11","pageid":"4","version":"1","userid":"2011","timecreated":"1791304137"}
+  {"id":"12","pageid":"4","version":"2","userid":"2012","timecreated":"1791304137"}
+  {"frompageid":"4","topageid":"0","tomissingpage":"Otra página"}
+  {"frompageid":"4","topageid":"0","tomissingpage":"Tercera"}
+  {"id":"4","title":"Portada","pageviews":"0"}
+
+### G1 crear glosario (defaultapproval=0, allowduplicatedentries=0, usedynalink=1, 2 categorías)  [0.15541100502014s wall, 0.04s cpu, reads=554 writes=24]
+  glossary                                 +1 (now 1)
+  course_modules                           +1 (now 466)
+  glossary_categories                      +1 (now 1)
+  context                                  +1 (now 4463)
+  question_usages                          +1 (now 3303)
+  question_attempts                        +8 (now 32977)
+  question_attempt_steps                   +24 (now 95614)
+  question_attempt_step_data               +15 (now 65934)
+  grade_categories                         +1 (now 48)
+  grade_items                              +1 (now 149)
+  grade_grades                             -2 (now 2435)
+  grade_categories_history                 +2 (now 589)
+  grade_items_history                      +10 (now 4204)
+  grade_grades_history                     +5 (now 7257)
+  quiz_attempts                            +1 (now 3303)
+  block_recent_activity                    +1 (now 496)
+  logstore_standard_log                    +3 (now 86592)
+  LOG: \core\event\course_module_created x1; \core\event\grade_item_created x1; \core\event\grade_item_updated x1; 
+  {"id":"4","name":"GLOSARIO_ACT","defaultapproval":"0","allowduplicatedentries":"0","usedynalink":"1","mainglossary":"0","displayformat":"dictionary","globalglossary":"0","entbypage":"10","completionentries":"1"}
+  {"id":"4","name":"Conceptos","usedynalink":"1","glossaryid":"4"}
+add_entry: {"entryid":"3","warnings":[]}
+
+### G2 s1 propone un término con alias (mod_glossary_external::add_entry)  [0.12234687805176s wall, 0.03s cpu, reads=503 writes=10]
+  glossary_entries                         +1 (now 1)
+  glossary_alias                           +2 (now 2)
+  context                                  +1 (now 4464)
+  glossary_entries_categories              +1 (now 1)
+  question_usages                          +1 (now 3304)
+  question_attempts                        +7 (now 32991)
+  question_attempt_steps                   +20 (now 95654)
+  question_attempt_step_data               +14 (now 65963)
+  grade_items                              -1 (now 148)
+  grade_categories_history                 +2 (now 591)
+  grade_items_history                      +22 (now 4243)
+  grade_grades_history                     +6 (now 7266)
+  logstore_standard_log                    +51 (now 86643)
+  LOG: \core\event\grade_deleted x5; \core\event\grade_item_deleted x17; \core\event\grade_item_created x18; \core\event\user_graded x7; \core\event\grade_item_updated x3; \mod_glossary\event\entry_created x1; 
+  {"id":"3","glossaryid":"4","userid":"2011","concept":"Moodle","approved":"0","usedynalink":"0","casesensitive":"0","fullmatch":"0","sourceglossaryid":"0"}
+  {"id":"5","entryid":"3","alias":"LMS"}
+  {"id":"6","entryid":"3","alias":"Aula virtual"}
+  {"id":"3","categoryid":"4","entryid":"3"}
+
+### G3 docente aprueba el término (glossary_entry approve vía mod_glossary\local\concept_cache + set_field como approve.php)  [0.098851203918457s wall, 0.02s cpu, reads=491 writes=2]
+  question_attempts                        +7 (now 33005)
+  question_attempt_steps                   +20 (now 95694)
+  question_attempt_step_data               +14 (now 65991)
+  grade_categories                         +1 (now 49)
+  grade_items                              -1 (now 150)
+  grade_grades                             -2 (now 2435)
+  grade_categories_history                 +5 (now 597)
+  grade_items_history                      +17 (now 4279)
+  grade_grades_history                     +8 (now 7283)
+  quiz_attempts                            +1 (now 3306)
+  logstore_standard_log                    +1 (now 86694)
+  LOG: \mod_glossary\event\entry_approved x1; 
+  {"id":"3","concept":"Moodle","approved":"1","timemodified":"1791304138"}
+EXCEPCION: core\exception\moodle_exception: This concept already exists. No duplicates allowed in this glossary.
+
+### G4 s2 intenta duplicar el término (allowduplicatedentries=0)  [0.11426186561584s wall, 0.03s cpu, reads=493 writes=0]
+  question_usages                          +1 (now 3307)
+  question_attempts                        +6 (now 33017)
+  question_attempt_steps                   +16 (now 95728)
+  question_attempt_step_data               +10 (now 66013)
+  grade_categories                         +2 (now 50)
+  grade_items                              +2 (now 153)
+  grade_grades                             -1 (now 2437)
+  grade_categories_history                 +5 (now 612)
+  grade_items_history                      +13 (now 4308)
+  grade_grades_history                     +4 (now 7296)
+  quiz_attempts                            +1 (now 3307)
+  logstore_standard_log                    +50 (now 86744)
+  LOG: \core\event\grade_item_updated x20; \core\event\user_graded x7; \core\event\grade_deleted x6; \core\event\grade_item_deleted x7; \core\event\grade_item_created x10; 
+
+### B1 crear base de datos (approval=1, 2 campos text/number, requiredentries=1)  [0.1289370059967s wall, 0.03s cpu, reads=512 writes=14]
+  course_modules                           +1 (now 467)
+  context                                  +1 (now 4465)
+  question_usages                          +1 (now 3308)
+  question_attempts                        +6 (now 33029)
+  question_attempt_steps                   +17 (now 95764)
+  question_attempt_step_data               +11 (now 66038)
+  data                                     +1 (now 1)
+  data_fields                              +2 (now 2)
+  quiz_attempts                            +1 (now 3308)
+  block_recent_activity                    +1 (now 497)
+  logstore_standard_log                    +3 (now 86747)
+  LOG: \core\event\course_module_created x1; \mod_data\event\field_created x2; 
+  {"id":"5","dataid":"3","type":"text","name":"Título","required":"1","param1":"1"}
+  {"id":"6","dataid":"3","type":"number","name":"Cantidad","required":"0","param1":""}
+  {"id":"3","name":"BD_ACT","approval":"1","requiredentries":"1","maxentries":"0","defaultsort":"0","defaultsortdir":"0","timeavailablefrom":"0"}
+add_entry: {"newentryid":2,"generalnotifications":[],"fieldnotifications":[]}
+
+### B2 s1 añade un registro (mod_data_external::add_entry)  [0.13477396965027s wall, 0.04s cpu, reads=524 writes=6]
+  course_modules_completion                +1 (now 130)
+  question_usages                          +1 (now 3309)
+  question_attempts                        +8 (now 33043)
+  question_attempt_steps                   +22 (now 95805)
+  question_attempt_step_data               +16 (now 66067)
+  data_records                             +1 (now 1)
+  data_content                             +2 (now 2)
+  logstore_standard_log                    +2 (now 86749)
+  LOG: \mod_data\event\record_created x1; \core\event\course_module_completion_updated x1; 
+  {"id":"2","dataid":"3","userid":"2011","groupid":"0","approved":"0","timecreated":"1791304139"}
+  {"id":"3","fieldid":"5","recordid":"2","content":"Registro 1","content1":null}
+  {"id":"4","fieldid":"6","recordid":"2","content":"42","content1":null}
+
+### B3 docente aprueba el registro (data_approve_entry)  [0.090130090713501s wall, 0.02s cpu, reads=489 writes=1]
+  question_attempts                        +6 (now 33055)
+  question_attempt_steps                   +18 (now 95840)
+  question_attempt_step_data               +12 (now 66091)
+  quiz_attempts                            +1 (now 3311)
+  {"id":"2","approved":"1"}
+(aprobado por set_field como hace approve en view.php; no hubo evento propio)

@@ -1,0 +1,21 @@
+ok assign estado
+ok assign editar
+ok assign enviada
+  submit flow done
+ok assign enviar
+ok scorm
+datamodel requests: 2
+   POST http://localhost:8080/mod/scorm/datamodel.php id=608&a=2&sesskey=tFcKxbxI1h&attempt=1&scoid=4&cmi__core__score__raw=85&cmi__core__score__max=100&cmi__core__score__min=0&cmi__core__lesson_location=page2&cmi__core__lesson_status=not%20attempted&cmi
+   POST http://localhost:8080/mod/scorm/datamodel.php id=608&a=2&sesskey=tFcKxbxI1h&attempt=1&scoid=4&cmi__core__lesson_status=passed&cmi__core__total_time=00%3A01%3A30.00
+ok h5p
+ok grader
+ok forum qanda
+ok forum rating
+ok workshop
+ok glossary
+ok data
+ok choice
+ok feedback
+ok progress
+ok lesson
+ok calendar

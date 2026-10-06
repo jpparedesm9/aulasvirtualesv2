@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><title>SCO</title>
+<script>
+function findAPI(w){var n=0;while(!w.API&&w.parent&&w.parent!=w&&n++<10)w=w.parent;return w.API||(window.opener&&window.opener.API)||null;}
+var api=null;
+function init(){api=findAPI(window); if(!api){document.title='NOAPI';return;}
+ window.__log=[];
+ window.__log.push('init='+api.LMSInitialize(''));
+ window.__log.push('status0='+api.LMSGetValue('cmi.core.lesson_status'));
+ window.__log.push('student='+api.LMSGetValue('cmi.core.student_name'));
+}
+function finish(score){ api.LMSSetValue('cmi.core.lesson_location','page2'); api.LMSSetValue('cmi.suspend_data','estado=ok');
+ api.LMSSetValue('cmi.core.score.raw',String(score)); api.LMSSetValue('cmi.core.score.min','0'); api.LMSSetValue('cmi.core.score.max','100');
+ api.LMSSetValue('cmi.core.session_time','00:01:30');
+ api.LMSSetValue('cmi.interactions.0.id','q1'); api.LMSSetValue('cmi.interactions.0.type','choice'); api.LMSSetValue('cmi.interactions.0.student_response','a'); api.LMSSetValue('cmi.interactions.0.result','correct');
+ window.__log.push('commit='+api.LMSCommit('')); window.__log.push('finish='+api.LMSFinish('')); document.getElementById('r').textContent='enviado '+score; }
+</script></head><body onload="init()"><h1>SCO mínimo</h1><button id="b85" onclick="finish(85)">Terminar con 85</button> <button id="b40" onclick="finish(40)">Terminar con 40</button><p id="r"></p></body></html>

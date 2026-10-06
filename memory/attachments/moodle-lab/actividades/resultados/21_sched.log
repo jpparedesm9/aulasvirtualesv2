@@ -1,0 +1,38 @@
+Execute scheduled task: Forum mailings and maintenance jobs (mod_forum\task\cron_task)
+... started 17:24:17. Current memory use 16.9 MB.
+Removing old digest records from 7 days ago.
+Removed all old digest records.
+Fetching unmailed posts.
+Done
+Processing post information
+Processed 7 posts
+Filling caches
+  Filling course cache
+  Done
+  Filling forum cache
+  Done
+  Filling discussion cache
+  Done
+  Filling user subscription cache
+  Done
+  Filling digest cache
+  Done
+All caches filled
+Queueing user tasks.
+  Processing 6 users
+    Queued 0 digests and 1 messages for 7
+    Queued 0 digests and 2 messages for 2011
+    Queued 0 digests and 4 messages for 2012
+    Queued 1 digests and 0 messages for 2013
+    Queued 0 digests and 2 messages for 2014
+    Queued 0 digests and 2 messages for 2010
+  Queued 1 digests, and 5 individual tasks for 11 post mails. Unique users: 6 (0 ignored)
+All tasks queued.
+... used 52 dbqueries
+... used 0.085797071456909 seconds
+... used 25.8 MB peak memory
+Scheduled task complete: Forum mailings and maintenance jobs (mod_forum\task\cron_task)
+
+real	0m0.274s
+user	0m0.180s
+sys	0m0.047s

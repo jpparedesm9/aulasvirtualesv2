@@ -1,0 +1,102 @@
+
+### F1 crear 3 foros (general forzado+ratings, qanda, eachuser)  [0.1858069896698s wall, 0.07s cpu, reads=723 writes=72]
+  course_modules                           +3 (now 31)
+  context                                  +3 (now 3897)
+  grade_categories                         +1 (now 14)
+  grade_items                              +3 (now 30)
+  grade_categories_history                 +2 (now 115)
+  grade_items_history                      +8 (now 769)
+  forum                                    +3 (now 18)
+  forum_subscriptions                      +5 (now 5)
+  block_recent_activity                    +3 (now 40)
+  logstore_standard_log                    +21 (now 75153)
+  LOG: \core\event\notification_sent x2; \core\event\role_assigned x2; \core\event\user_enrolment_created x1; \core\event\grade_item_created x3; \core\event\course_module_created x3; \mod_forum\event\subscription_created x5; \core\event\grade_item_updated x5; 
+  {"id":"33","name":"Announcements","type":"news","forcesubscribe":"1","trackingtype":"1","assessed":"0","scale":"0","grade_forum":"0","maxattachments":"1","maxbytes":"0","blockperiod":"0","blockafter":"0","warnafter":"0","lockdiscussionafter":"0","duedate":"0","cutoffdate":"0"}
+  {"id":"34","name":"FORO_GENERAL","type":"general","forcesubscribe":"2","trackingtype":"2","assessed":"1","scale":"5","grade_forum":"0","maxattachments":"1","maxbytes":"0","blockperiod":"0","blockafter":"0","warnafter":"0","lockdiscussionafter":"0","duedate":"0","cutoffdate":"0"}
+  {"id":"35","name":"FORO_QANDA","type":"qanda","forcesubscribe":"0","trackingtype":"1","assessed":"0","scale":"0","grade_forum":"0","maxattachments":"1","maxbytes":"0","blockperiod":"0","blockafter":"0","warnafter":"0","lockdiscussionafter":"0","duedate":"0","cutoffdate":"0"}
+  {"id":"36","name":"FORO_EACHUSER","type":"eachuser","forcesubscribe":"3","trackingtype":"1","assessed":"0","scale":"0","grade_forum":"10","maxattachments":"1","maxbytes":"0","blockperiod":"0","blockafter":"0","warnafter":"0","lockdiscussionafter":"0","duedate":"0","cutoffdate":"0"}
+  {"forum":"34","userid":"2010"}
+  {"forum":"34","userid":"2011"}
+  {"forum":"34","userid":"2012"}
+  {"forum":"34","userid":"2013"}
+  {"forum":"34","userid":"2014"}
+  {"id":"225","itemname":"FORO_GENERAL rating","itemnumber":"0","itemtype":"mod","itemmodule":"forum","iteminstance":"34","gradetype":"1","grademax":"5.00000","scaleid":null}
+  {"id":"226","itemname":"FORO_EACHUSER whole forum","itemnumber":"1","itemtype":"mod","itemmodule":"forum","iteminstance":"36","gradetype":"1","grademax":"10.00000","scaleid":null}
+discussion id=11
+
+### F2 s1 crea discusión (forum_add_discussion) en FORO_GENERAL  [0.098047971725464s wall, 0.03s cpu, reads=492 writes=4]
+  forum_discussions                        +1 (now 5)
+  forum_posts                              +1 (now 6)
+  logstore_standard_log                    +1 (now 75154)
+  LOG: \mod_forum\event\assessable_uploaded x1; 
+  {"id":"11","forum":"34","name":"Discusión de s1","firstpost":"18","userid":"2011","groupid":"-1","timemodified":"1791303848","usermodified":"2011","timestart":"0","timeend":"0","pinned":"0","timelocked":"0"}
+  {"id":"18","discussion":"11","parent":"0","userid":"2011","subject":"Discusión de s1","mailed":"0","mailnow":"0","deleted":"0","privatereplyto":"0","wordcount":"2","charcount":"8","created":"1791303848","modified":"1791303848"}
+  {"n":"0"}
+reply id=19
+
+### F3 s2 responde (forum_add_new_post)  [0.098493099212646s wall, 0.03s cpu, reads=503 writes=5]
+  forum_posts                              +1 (now 7)
+  logstore_standard_log                    +1 (now 75155)
+  LOG: \mod_forum\event\assessable_uploaded x1; 
+  {"id":"18","discussion":"11","parent":"0","userid":"2011","mailed":"0","mailnow":"0"}
+  {"id":"19","discussion":"11","parent":"18","userid":"2012","mailed":"0","mailnow":"0"}
+  {"id":"11","userid":"2011","usermodified":"2012","timemodified":"1791303849"}
+s3.trackforums puesto a 1 (default 0)\n
+### F4 s2 lee la discusión (forum_tp_mark_post_read) -> forum_read  [0.086867094039917s wall, 0.02s cpu, reads=491 writes=2]
+  forum_read                               +2 (now 2)
+  {"id":"8","userid":"2012","forumid":"34","discussionid":"11","postid":"18","firstread":"1791303849","lastread":"1791303849"}
+  {"id":"9","userid":"2012","forumid":"34","discussionid":"11","postid":"19","firstread":"1791303849","lastread":"1791303849"}
+
+forum_tp_count_forum_unread_posts: s3 (no leyó)=2 ; s2 (leyó)=0
+resultado: {"success":true,"warnings":[],"aggregate":4,"count":"1","itemid":19}
+
+### F5 docente califica (rating=4) el post de s2 (core_rating_external::add_rating)  [0.14650201797485s wall, 0.04s cpu, reads=564 writes=14]
+  user_lastaccess                          +1 (now 603)
+  grade_grades                             +3 (now 1470)
+  grade_grades_history                     +4 (now 4470)
+  rating                                   +1 (now 1)
+  logstore_standard_log                    +2 (now 75157)
+  LOG: \core\event\user_graded x2; 
+  {"id":"2","component":"mod_forum","ratingarea":"post","itemid":"19","scaleid":"5","rating":"4","userid":"2010","contextid":"3921"}
+  {"id":"1716","itemid":"225","userid":"2012","rawgrade":"4.00000","finalgrade":"4.00000","rawgrademax":"5.00000"}
+  {"id":"225","itemname":"FORO_GENERAL rating","itemnumber":"0","gradetype":"1","grademax":"5.00000","scaleid":null}
+
+### Q1 qanda: s1 pregunta; s3 intenta ver respuestas  [0.09617805480957s wall, 0.02s cpu, reads=491 writes=4]
+  forum_discussions                        +1 (now 6)
+  forum_posts                              +1 (now 8)
+  logstore_standard_log                    +1 (now 75158)
+  LOG: \mod_forum\event\assessable_uploaded x1; 
+qanda: usuario act_s3 ve la respuesta del docente? false
+qanda: usuario act_s2 ve la respuesta del docente? false
+qanda: usuario act_s1 ve la respuesta del docente? true
+qanda: tras responder s3 ve la respuesta del docente? false
+qanda: con post de s3 antiguo (>maxeditingtime=1800s) s3 ve la respuesta del docente? true
+
+### S1 s2 se suscribe al FORO_QANDA (forum_subscribe) y a una discusión  [0.092596054077148s wall, 0.02s cpu, reads=491 writes=2]
+  forum_subscriptions                      +1 (now 6)
+  logstore_standard_log                    +3 (now 75161)
+  LOG: \mod_forum\event\assessable_uploaded x2; \mod_forum\event\subscription_created x1; 
+  {"forum":"35","userid":"2012"}
+
+eachuser: s1 puede abrir 2ª discusión? false; s2 (no ha posteado)? true
+
+### D1 s3 pone digest completo (forum_set_user_maildigest) y s2 digest breve  [0.086102962493896s wall, 0.02s cpu, reads=493 writes=2]
+  forum_digests                            +1 (now 1)
+  logstore_standard_log                    +1 (now 75162)
+  LOG: \mod_forum\event\assessable_uploaded x1; 
+  {"userid":"2013","forum":"34","maildigest":"1"}
+  {"id":"2011","username":"act_s1","maildigest":"0","autosubscribe":"1","trackforums":"0"}
+  {"id":"2012","username":"act_s2","maildigest":"0","autosubscribe":"1","trackforums":"0"}
+  {"id":"2010","username":"act_teacher","maildigest":"0","autosubscribe":"1","trackforums":"0"}
+  {"id":"2014","username":"act_s4","maildigest":"0","autosubscribe":"1","trackforums":"0"}
+  {"id":"2013","username":"act_s3","maildigest":"0","autosubscribe":"1","trackforums":"1"}
+
+--- estado de cola antes del cron ---
+  {"id":"18","discussion":"11","userid":"2011","mailed":"0","mailnow":"0","created":"1791303848"}
+  {"id":"19","discussion":"11","userid":"2012","mailed":"0","mailnow":"0","created":"1791303849"}
+  {"id":"20","discussion":"12","userid":"2011","mailed":"0","mailnow":"1","created":"1791303849"}
+  {"id":"21","discussion":"12","userid":"2010","mailed":"0","mailnow":"0","created":"1791303849"}
+  {"id":"22","discussion":"12","userid":"2013","mailed":"0","mailnow":"0","created":"1791300249"}
+  {"id":"23","discussion":"13","userid":"2011","mailed":"0","mailnow":"0","created":"1791303849"}
+  {"classname":"\\quiz_statistics\\task\\recalculate","c":"2"}
+  {"classname":"\\core\\task\\send_login_notifications","c":"605"}

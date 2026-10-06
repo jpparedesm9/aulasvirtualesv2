@@ -1,0 +1,160 @@
+
+### A1 crear tarea (texto+archivo, borradores, workflow, 3 intentos, comentarios)  [0.14442992210388s wall, 0.05s cpu, reads=597 writes=45]
+  course_modules                           +1 (now 12)
+  event                                    +2 (now 5)
+  context                                  +1 (now 3848)
+  grade_categories                         +1 (now 4)
+  grade_items                              +2 (now 9)
+  grade_categories_history                 +2 (now 11)
+  grade_items_history                      +4 (now 34)
+  assign                                   +1 (now 3)
+  assign_plugin_config                     +13 (now 33)
+  block_recent_activity                    +1 (now 11)
+  logstore_standard_log                    +12 (now 73326)
+  LOG: \core\event\notification_sent x2; \core\event\role_assigned x2; \core\event\user_enrolment_created x1; \core\event\calendar_event_created x2; \core\event\grade_item_created x2; \core\event\course_module_created x1; \core\event\grade_item_updated x2; 
+  EVENT#7: TAREA_ACT1 is due type=due mod=assign/5 user=2 group=0 start=2026-10-09 17:21 dur=0
+  EVENT#8: TAREA_ACT1 is due to be graded type=gradingdue mod=assign/5 user=2 group=0 start=2026-10-13 17:21 dur=0
+cmid=17 id=5
+  {"id":"5","name":"TAREA_ACT1","duedate":"1791562916","allowsubmissionsfromdate":"1791300116","cutoffdate":"1791735716","gradingduedate":"1791908516","submissiondrafts":"1","markingworkflow":"1","attemptreopenmethod":"manual","maxattempts":"3","teamsubmission":"0","grade":"100"}
+  {"plugin":"comments","subtype":"assignsubmission","name":"enabled","value":"0"}
+  {"plugin":"editpdf","subtype":"assignfeedback","name":"enabled","value":"0"}
+  {"plugin":"file","subtype":"assignsubmission","name":"maxsubmissionsizebytes","value":"0"}
+  {"plugin":"offline","subtype":"assignfeedback","name":"enabled","value":"0"}
+  {"plugin":"onlinetext","subtype":"assignsubmission","name":"wordlimitenabled","value":"0"}
+save_submission=true
+
+### A2 estudiante guarda borrador (texto + archivo)  [0.16956806182861s wall, 0.05s cpu, reads=614 writes=16]
+  grade_grades                             +2 (now 1453)
+  grade_grades_history                     +2 (now 4063)
+  files                                    +4 (now 31)
+  assign_submission                        +1 (now 2)
+  assignsubmission_file                    +1 (now 2)
+  assignsubmission_onlinetext              +1 (now 2)
+  logstore_standard_log                    +4 (now 73330)
+  LOG: \assignsubmission_onlinetext\event\assessable_uploaded x1; \assignsubmission_onlinetext\event\submission_created x1; \assignsubmission_file\event\assessable_uploaded x1; \assignsubmission_file\event\submission_created x1; 
+  {"id":"9","assignment":"5","userid":"2011","status":"draft","attemptnumber":"0","latest":"1","groupid":"0","timecreated":"1791303716","timemodified":"1791303716"}
+  {"id":"1","submission":"1","onlinetext":"<p>Mi respuesta v1<\/p>","onlineformat":"1"}
+  {"id":"7","submission":"9","onlinetext":"<p>Mi respuesta v1<\/p>","onlineformat":"1"}
+  {"id":"1","submission":"1","numfiles":"1"}
+  {"id":"6","submission":"9","numfiles":"1"}
+  {"id":"36","component":"assignsubmission_file","filearea":"submission_files","itemid":"9","filename":"respuesta.txt","filesize":"15"}
+submit=true []
+
+### A3 estudiante pulsa "Enviar tarea" (borrador -> submitted)  [0.15195202827454s wall, 0.06s cpu, reads=551 writes=8]
+  notifications                            +1 (now 1534)
+  assign_user_mapping                      +4 (now 4)
+  message_popup_notifications              +1 (now 1532)
+  logstore_standard_log                    +2 (now 73332)
+  LOG: \core\event\notification_sent x1; \mod_assign\event\assessable_submitted x1; 
+  {"id":"9","userid":"2011","status":"submitted","attemptnumber":"0","latest":"1","timemodified":"1791303716"}
+
+### A4 docente califica (nota 80 + comentario) con workflow=inmarking  [0.14364695549011s wall, 0.04s cpu, reads=561 writes=8]
+  grade_grades_history                     +1 (now 4064)
+  assign_grades                            +1 (now 1)
+  assign_user_flags                        +1 (now 1)
+  assignfeedback_comments                  +1 (now 1)
+  logstore_standard_log                    +2 (now 73334)
+  LOG: \mod_assign\event\workflow_state_updated x1; \mod_assign\event\submission_graded x1; 
+  {"id":"4","assignment":"5","userid":"2011","grade":"80.00000","attemptnumber":"0","grader":"2010","timecreated":"1791303717","timemodified":"1791303717"}
+  {"id":"2","grade":"4","assignment":"5","commenttext":"<p>Buen trabajo, mejora la conclusión<\/p>"}
+  {"id":"1461","itemid":"12","userid":"2011","rawgrade":null,"finalgrade":null,"hidden":"0","locked":"0","overridden":"0","feedback":null}
+  {"id":"12","itemname":"TAREA_ACT1","itemmodule":"assign","grademax":"100.00000","gradepass":"0.00000","hidden":"0"}
+  {"userid":"2011","workflowstate":"inmarking"}
+
+### A5 docente cambia workflow a "released" (nota visible al estudiante)  [0.15140700340271s wall, 0.05s cpu, reads=593 writes=9]
+  grade_grades_history                     +2 (now 4066)
+  logstore_standard_log                    +4 (now 73338)
+  LOG: \mod_assign\event\workflow_state_updated x1; \core\event\user_graded x2; \mod_assign\event\submission_graded x1; 
+  {"id":"1461","itemid":"12","userid":"2011","finalgrade":"80.00000","hidden":"0"}
+  {"userid":"2011","workflowstate":"released"}
+
+### A6 docente abre nuevo intento (reopen manual) para s1  [0.17433190345764s wall, 0.05s cpu, reads=624 writes=11]
+  grade_grades_history                     +2 (now 4068)
+  assign_submission                        +1 (now 3)
+  logstore_standard_log                    +1 (now 73339)
+  LOG: \mod_assign\event\submission_graded x1; 
+  {"id":"9","userid":"2011","status":"submitted","attemptnumber":"0","latest":"0"}
+  {"id":"10","userid":"2011","status":"reopened","attemptnumber":"1","latest":"1"}
+
+### A7 estudiante envía intento 2  [0.1832799911499s wall, 0.06s cpu, reads=598 writes=12]
+  notifications                            +1 (now 1535)
+  files                                    +4 (now 35)
+  message_popup_notifications              +1 (now 1533)
+  assignsubmission_file                    +1 (now 3)
+  assignsubmission_onlinetext              +1 (now 3)
+  logstore_standard_log                    +6 (now 73345)
+  LOG: \assignsubmission_onlinetext\event\assessable_uploaded x1; \assignsubmission_onlinetext\event\submission_created x1; \assignsubmission_file\event\assessable_uploaded x1; \assignsubmission_file\event\submission_created x1; \core\event\notification_sent x1; \mod_assign\event\assessable_submitted x1; 
+  {"id":"9","userid":"2011","status":"submitted","attemptnumber":"0","latest":"0"}
+  {"id":"10","userid":"2011","status":"submitted","attemptnumber":"1","latest":"1"}
+  {"id":"1","submission":"1","t":"<p>Mi respuesta v1<\/p>"}
+  {"id":"7","submission":"9","t":"<p>Mi respuesta v1<\/p>"}
+  {"id":"8","submission":"10","t":"<p>Intento 2<\/p>"}
+
+### A8 docente concede extensión a s2 (save_user_extension)  [0.16222906112671s wall, 0.04s cpu, reads=499 writes=4]
+  event                                    +1 (now 6)
+  assign_user_flags                        +1 (now 2)
+  logstore_standard_log                    +2 (now 73347)
+  LOG: \mod_assign\event\extension_granted x1; \core\event\calendar_event_created x1; 
+  EVENT#9: TAREA_ACT1 is due (extension) type=extension mod=assign/5 user=2012 group=0 start=2026-10-16 17:21 dur=0
+  {"userid":"2011","extensionduedate":"0"}
+  {"userid":"2012","extensionduedate":"1792167718"}
+
+Después de cutoff pasado: s2 (con extensión) puede editar? true; s3 puede? false
+save=true []
+
+### A9 s2 envía con extensión tras cutoff  [0.15865802764893s wall, 0.05s cpu, reads=598 writes=11]
+  grade_grades                             +2 (now 1455)
+  grade_grades_history                     +2 (now 4070)
+  assign_submission                        +1 (now 4)
+  assignsubmission_file                    +1 (now 4)
+  assignsubmission_onlinetext              +1 (now 4)
+  logstore_standard_log                    +4 (now 73351)
+  LOG: \assignsubmission_onlinetext\event\assessable_uploaded x1; \assignsubmission_onlinetext\event\submission_created x1; \assignsubmission_file\event\assessable_uploaded x1; \assignsubmission_file\event\submission_created x1; 
+s3 save=true []
+  {"id":"11","userid":"2012","status":"draft","attemptnumber":"0"}
+  {"id":"12","userid":"2013","status":"draft","attemptnumber":"0"}
+
+### B1 crear grupo + tarea grupal (teamsubmission=1, requireallteammemberssubmit=0)  [0.1645839214325s wall, 0.05s cpu, reads=635 writes=57]
+  course_modules                           +1 (now 13)
+  event                                    +1 (now 7)
+  context                                  +1 (now 3849)
+  grade_items                              +1 (now 10)
+  grade_grades                             +3 (now 1460)
+  grade_items_history                      +5 (now 39)
+  grade_grades_history                     +3 (now 4075)
+  groups                                   +1 (now 1)
+  groups_members                           +2 (now 2)
+  assign                                   +1 (now 4)
+  assign_plugin_config                     +9 (now 42)
+  block_recent_activity                    +1 (now 12)
+  logstore_standard_log                    +14 (now 73365)
+  LOG: \assignsubmission_onlinetext\event\assessable_uploaded x1; \assignsubmission_onlinetext\event\submission_created x1; \assignsubmission_file\event\assessable_uploaded x1; \assignsubmission_file\event\submission_created x1; \core\event\group_created x1; \core\event\group_member_added x2; \core\event\calendar_event_created x1; \core\event\grade_item_created x1; \core\event\course_module_created x1; \core\event\grade_item_updated x4; 
+  EVENT#10: TAREA_GRUPAL_ACT is due type=due mod=assign/6 user=2 group=0 start=2026-10-08 17:21 dur=0
+
+### B2 s1 entrega por el grupo  [0.21464586257935s wall, 0.06s cpu, reads=629 writes=21]
+  notifications                            +1 (now 1536)
+  grade_grades_history                     +2 (now 4077)
+  assign_submission                        +3 (now 8)
+  assign_user_mapping                      +4 (now 8)
+  assignsubmission_onlinetext              +1 (now 6)
+  logstore_standard_log                    +4 (now 73369)
+  LOG: \assignsubmission_onlinetext\event\assessable_uploaded x1; \assignsubmission_onlinetext\event\submission_created x1; \core\event\notification_sent x1; \mod_assign\event\assessable_submitted x1; 
+  {"id":"13","userid":"0","groupid":"2","status":"submitted","attemptnumber":"0","latest":"1"}
+  {"id":"14","userid":"2011","groupid":"0","status":"submitted","attemptnumber":"0","latest":"1"}
+  {"id":"15","userid":"2012","groupid":"0","status":"submitted","attemptnumber":"0","latest":"1"}
+
+### B3 docente califica al grupo (applytoall=1)  [0.1684148311615s wall, 0.05s cpu, reads=650 writes=18]
+  grade_grades_history                     +4 (now 4081)
+  assign_grades                            +2 (now 3)
+  logstore_standard_log                    +6 (now 73375)
+  LOG: \core\event\user_graded x4; \mod_assign\event\submission_graded x2; 
+  {"id":"5","userid":"2011","grade":"70.00000","attemptnumber":"0"}
+  {"id":"6","userid":"2012","grade":"70.00000","attemptnumber":"0"}
+  {"userid":"2011","finalgrade":"70.00000"}
+  {"userid":"2012","finalgrade":"70.00000"}
+  {"userid":"2013","finalgrade":null}
+  {"userid":"0","groupid":"2","status":"submitted"}
+  {"userid":"2011","groupid":"0","status":"submitted"}
+  {"userid":"2012","groupid":"0","status":"submitted"}
+
+Submisión grupal: groupid=0 es la 'default group' para usuarios sin grupo; la fila del grupo tiene userid=0.
