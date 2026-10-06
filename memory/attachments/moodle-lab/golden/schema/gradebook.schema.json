@@ -1,0 +1,632 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Golden fixtures: libro de calificaciones",
+  "description": "Casos dorados neutrales del libro de calificaciones (validados contra Moodle 5.0.11).",
+  "type": "object",
+  "required": [
+    "esquema_version",
+    "dominio",
+    "instancia",
+    "casos",
+    "tolerancia_numerica"
+  ],
+  "properties": {
+    "esquema_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "instancia": {
+      "$ref": "#/$defs/instancia"
+    },
+    "dominio": {
+      "const": "gradebook"
+    },
+    "tolerancia_numerica": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "casos": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/caso"
+      }
+    }
+  },
+  "$defs": {
+    "divergencia": {
+      "type": "object",
+      "description": "Comportamiento de Moodle que la nueva plataforma NO debe copiar (o que debe decidir explicitamente).",
+      "required": [
+        "recomendacion",
+        "severidad",
+        "comportamiento_moodle",
+        "comportamiento_recomendado",
+        "justificacion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "recomendacion": {
+          "enum": [
+            "NO_COPIAR",
+            "DECIDIR"
+          ]
+        },
+        "severidad": {
+          "enum": [
+            "alta",
+            "media",
+            "baja"
+          ]
+        },
+        "comportamiento_moodle": {
+          "type": "string",
+          "minLength": 10
+        },
+        "comportamiento_recomendado": {
+          "type": "string",
+          "minLength": 10
+        },
+        "justificacion": {
+          "type": "string",
+          "minLength": 10
+        },
+        "esperado_recomendado": {
+          "description": "Valor/estructura que el test deberia exigir en la nueva plataforma (libre)."
+        },
+        "comprobaciones_afectadas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "verificacion": {
+      "type": "object",
+      "required": [
+        "estado",
+        "instancia"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "estado": {
+          "enum": [
+            "observado_coincide",
+            "corregido_tras_observar",
+            "no_ejecutado",
+            "divergente"
+          ],
+          "description": "observado_coincide: el valor observado coincide con el esperado original; corregido_tras_observar: el original difería y el fixture contiene el valor OBSERVADO; no_ejecutado: derivado de código, sin verificar."
+        },
+        "instancia": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "instancia": {
+      "type": "object",
+      "required": [
+        "producto",
+        "version"
+      ],
+      "properties": {
+        "producto": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "bd": {
+          "type": "string"
+        },
+        "php": {
+          "type": "string"
+        },
+        "fecha_ejecucion": {
+          "type": "string"
+        }
+      }
+    },
+    "nodo": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "tipo",
+            "clave",
+            "tipo_nota",
+            "min",
+            "max",
+            "nota"
+          ],
+          "properties": {
+            "tipo": {
+              "const": "item"
+            },
+            "clave": {
+              "type": "string"
+            },
+            "tipo_nota": {
+              "enum": [
+                "valor",
+                "escala",
+                "texto",
+                "ninguna"
+              ]
+            },
+            "escala": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Valores de la escala en orden ascendente (puntos 1..n)."
+            },
+            "min": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "max": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "nota": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "null = sin nota."
+            },
+            "peso": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "aggregationcoef: peso (WEIGHTED_MEAN), flag de extra (SIMPLE_WEIGHTED_MEAN/NATURAL), multiplicador (MEAN_WITH_EXTRA_CREDIT)."
+            },
+            "peso_natural": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "aggregationcoef2: peso sobrescrito en NATURAL (0..1)."
+            },
+            "sobrescribe_peso": {
+              "type": "boolean"
+            },
+            "excluida": {
+              "type": "boolean"
+            },
+            "oculto": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "tipo",
+            "clave",
+            "agregacion",
+            "solo_calificados",
+            "descartar_menores",
+            "conservar_mayores",
+            "min",
+            "max",
+            "hijos"
+          ],
+          "properties": {
+            "tipo": {
+              "const": "categoria"
+            },
+            "clave": {
+              "type": "string"
+            },
+            "agregacion": {
+              "enum": [
+                "MEAN",
+                "MEDIAN",
+                "MIN",
+                "MAX",
+                "MODE",
+                "WEIGHTED_MEAN",
+                "SIMPLE_WEIGHTED_MEAN",
+                "MEAN_WITH_EXTRA_CREDIT",
+                "NATURAL"
+              ]
+            },
+            "solo_calificados": {
+              "type": "boolean"
+            },
+            "descartar_menores": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "conservar_mayores": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "min": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "max": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "description": "null en NATURAL (se deriva de los hijos)."
+            },
+            "peso": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "peso_natural": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "sobrescribe_peso": {
+              "type": "boolean"
+            },
+            "hijos": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/nodo"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "caso": {
+      "type": "object",
+      "required": [
+        "id",
+        "fuente",
+        "tipo",
+        "grupo",
+        "titulo",
+        "ejecutado",
+        "verificacion",
+        "confianza",
+        "divergencia_moodle",
+        "notas",
+        "entrada",
+        "esperado"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Unico en todo el fichero (casos y comprobaciones)."
+        },
+        "fuente": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id(s) del caso original en las notas/scripts."
+        },
+        "grupo": {
+          "type": "string"
+        },
+        "titulo": {
+          "type": "string"
+        },
+        "ejecutado": {
+          "type": "boolean"
+        },
+        "verificacion": {
+          "$ref": "#/$defs/verificacion"
+        },
+        "confianza": {
+          "enum": [
+            "alta",
+            "media",
+            "baja"
+          ],
+          "description": "alta=observado y coincide con A; media=observado pero B/corregido/dependiente de implementacion; baja=no ejecutado."
+        },
+        "confianza_original": {
+          "enum": [
+            "A",
+            "B",
+            null
+          ]
+        },
+        "divergencia_moodle": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/divergencia"
+            }
+          ]
+        },
+        "notas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidencia": {
+          "type": "array",
+          "description": "Filas observadas que respaldan el caso (trazabilidad)."
+        },
+        "descripcion_original": {
+          "type": "string"
+        },
+        "tipo": {
+          "enum": [
+            "agregacion",
+            "raw_a_final",
+            "formula",
+            "visualizacion",
+            "visibilidad",
+            "api_publicacion",
+            "recalculo"
+          ]
+        },
+        "entrada": {
+          "type": "object"
+        },
+        "esperado": {
+          "type": "object"
+        },
+        "pasos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "accion"
+            ],
+            "properties": {
+              "accion": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "ejecutado": {
+                "const": false
+              }
+            },
+            "required": [
+              "ejecutado"
+            ]
+          },
+          "then": {
+            "properties": {
+              "verificacion": {
+                "properties": {
+                  "estado": {
+                    "const": "no_ejecutado"
+                  }
+                }
+              },
+              "confianza": {
+                "const": "baja"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tipo": {
+                "const": "agregacion"
+              }
+            },
+            "required": [
+              "tipo"
+            ]
+          },
+          "then": {
+            "properties": {
+              "entrada": {
+                "required": [
+                  "arbol"
+                ],
+                "properties": {
+                  "arbol": {
+                    "$ref": "#/$defs/nodo"
+                  },
+                  "opciones_sitio": {
+                    "type": "object"
+                  }
+                }
+              },
+              "esperado": {
+                "required": [
+                  "total"
+                ],
+                "properties": {
+                  "total": {
+                    "type": "object",
+                    "properties": {
+                      "nota": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "rango_max_usuario": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      },
+                      "max_item": {
+                        "type": [
+                          "number",
+                          "null"
+                        ]
+                      }
+                    }
+                  },
+                  "pesos": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  },
+                  "estados": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tipo": {
+                "enum": [
+                  "raw_a_final",
+                  "api_publicacion",
+                  "recalculo"
+                ]
+              },
+              "ejecutado": {
+                "const": true
+              }
+            },
+            "required": [
+              "tipo",
+              "ejecutado"
+            ]
+          },
+          "then": {
+            "required": [
+              "pasos"
+            ],
+            "properties": {
+              "esperado": {
+                "required": [
+                  "comprobaciones"
+                ],
+                "properties": {
+                  "comprobaciones": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "origen",
+                        "que",
+                        "despues_de",
+                        "valor"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "origen": {
+                          "type": "string"
+                        },
+                        "que": {
+                          "type": "string"
+                        },
+                        "despues_de": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "valor": {}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tipo": {
+                "const": "formula"
+              }
+            },
+            "required": [
+              "tipo"
+            ]
+          },
+          "then": {
+            "properties": {
+              "entrada": {
+                "required": [
+                  "items"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tipo": {
+                "const": "visualizacion"
+              },
+              "id": {
+                "not": {
+                  "const": "D-09"
+                }
+              }
+            },
+            "required": [
+              "tipo"
+            ]
+          },
+          "then": {
+            "properties": {
+              "esperado": {
+                "required": [
+                  "formateos"
+                ],
+                "properties": {
+                  "formateos": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "valor",
+                        "formato",
+                        "salida"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

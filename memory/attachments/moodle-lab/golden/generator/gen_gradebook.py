@@ -5,7 +5,7 @@ from pathlib import Path
 from common import INSTANCIA, ROOT, Grades, conv, divergencia, Steps
 
 SCHEMA_VERSION = "1.0.0"
-NOTE = ROOT.parent.parent / "knowledge" / "moodle" / "moodle-profundo-calificaciones-casos-dorados.md"
+NOTE = ROOT.parents[2] / "knowledge" / "moodle" / "moodle-profundo-calificaciones-casos-dorados.md"
 
 AGG = {"MEAN": "MEAN", "MEDIAN": "MEDIAN", "MIN": "MIN", "MAX": "MAX", "MODE": "MODE",
        "WM": "WEIGHTED_MEAN", "SWM": "SIMPLE_WEIGHTED_MEAN", "ECM": "MEAN_WITH_EXTRA_CREDIT", "SUM": "NATURAL"}
@@ -107,7 +107,7 @@ def agg_esperado(G, rid):
         elif chk.startswith("rawgrademax "):
             e.setdefault("notas_intermedias", {}).setdefault(chk[12:], {})["rango_max_usuario"] = val
         elif chk.startswith("aggregationcoef2 persistido "):
-            e.setdefault("pesos_persistidos_tras_normalizar", {})[chk[29:]] = val
+            e.setdefault("pesos_persistidos_tras_normalizar", {})[chk[len("aggregationcoef2 persistido "):]] = val
         elif chk == "keephigh tras guardar":
             e["conservar_mayores_persistido"] = val
         else:
@@ -289,7 +289,7 @@ def build(G):
     stepcase("R-07", "R-07", "raw_a_final", "raw_a_final", "Reescalar notas existentes manteniendo porcentaje", {"item": {"clave": "Q", **item_valor()}}, s,
              notas=["Precondicion: el item debe tener ya el nuevo grademax antes de reescalar (orden de pasos significativo)."])
     s = Steps("R-08"); pub(s, 8); s.p("recalcular_curso").p("sobrescribir_nota_final", item="Q", valor=9).p("recalcular_curso")
-    s.c("R-08|previo: final override=9, overridden>0", "final y marca de sobrescrita antes del nuevo envio", G.O("R-08", "previo: final override=9, overridden>0", raw=True))
+    s.c("R-08|previo: final override=9, overridden>0", "final y marca de sobrescrita antes del nuevo envio", dict(zip(("final", "sobrescrita"), (conv(x) if i == 0 else bool(int(x)) for i, x in enumerate(G.O("R-08", "previo: final override=9, overridden>0", raw=True).split("/"))))))
     pub(s, 5); s.p("recalcular_curso")
     s.c("R-08|rawgrade tras nuevo envio", "raw guardado tras nuevo envio del modulo", G.O("R-08", "rawgrade tras nuevo envio"))
     s.c("R-08|finalgrade sigue 9", "la nota final sobrescrita no cambia", G.O("R-08", "finalgrade sigue 9"))
@@ -301,7 +301,7 @@ def build(G):
     ret = lambda rid, chk: {"resultado": CODE[G.O(rid, chk)], "codigo_moodle": G.O(rid, chk)}
     s = Steps("U-01"); pub(s, 8)
     s.c("U-01|retorno grade_update crear item", "resultado de publicar nota creando el item", ret("U-01", "retorno grade_update crear ítem"))
-    s.c("U-01|raw/rawmin/rawmax", "raw/rawmin/rawmax guardados", G.O("U-01", "raw/rawmin/rawmax", raw=True))
+    s.c("U-01|raw/rawmin/rawmax", "raw/rawmin/rawmax guardados", dict(zip(("raw", "rawmin", "rawmax"), map(conv, G.O("U-01", "raw/rawmin/rawmax", raw=True).split("/")))))
     s.c("U-01|item marca needsupdate=1 (item sucio)", "item marcado como pendiente de recalculo", G.O("U-01", "ítem marca needsupdate=1 (ítem sucio)"))
     stepcase("U-01", "U-01", "api_publicacion", "api_publicacion", "Publicar nota crea el item y lo marca sucio", {"item": {"clave": "Q", "creacion_implicita": True, **item_valor()}}, s)
     s = Steps("U-02"); s.p("publicar_nota_actividad", item="Q", raw=15, rango_raw={"min": 0, "max": 20}).p("recalcular_curso")
@@ -312,7 +312,7 @@ def build(G):
     G.get("U-02", "timemodified sin cambio")
     s.c("U-02|retorno", "resultado de la repeticion", ret("U-02", "retorno"))
     stepcase("U-02", "U-02", "api_publicacion", "api_publicacion", "Repetir la misma nota no escribe historial", {"item": {"clave": "Q", **item_valor(20)}}, s,
-             notas=["Hallazgo: la fila 'repetir sin cambios: sin historial nuevo' falla (4 filas) si otro proceso escribe en grade_grades_history durante la ejecucion; comprobacion defectuosa (global), no un fallo de Moodle."],
+             notas=["Hallazgo: la fila 'repetir sin cambios: sin historial nuevo' fallo (4 filas) en la ejecucion completa y pasa (0) en aislamiento; la medicion es global sobre la tabla (probable escritura concurrente en la instancia compartida), no un fallo de Moodle."],
              estado="observado_coincide")
     s = Steps("U-03"); pub(s, 7); s.p("publicar_nota_actividad", item="Q", feedback="ok", raw=None, solo_feedback=True)
     s.c("U-03|rawgrade intacto", "raw no cambia al enviar solo feedback", G.O("U-03", "rawgrade intacto")); s.c("U-03|feedback", "feedback guardado", G.O("U-03", "feedback"))
@@ -338,7 +338,7 @@ def build(G):
     s.c("U-08|indice != userid: retorno", "resultado cuando la clave del lote no coincide con el userid", ret("U-08", "índice != userid: retorno"))
     stepcase("U-08", "U-08", "api_publicacion", "api_publicacion", "Lote con clave != userid se rechaza", {"item": {"clave": "Q", **item_valor()}}, s)
     s = Steps("U-09"); s.p("publicar_nota_actividad", item="Q", raw=3, crear_item={"tipo_nota": "escala", "escala": ["1", "2", "3", "4", "5"], "max_indicado": 100})
-    s.c("U-09|grademax/min", "max/min del item creado como escala (el max indicado se ignora)", G.O("U-09", "grademax/min", raw=True))
+    s.c("U-09|grademax/min", "max/min del item creado como escala (el max indicado se ignora)", dict(zip(("max", "min"), map(conv, G.O("U-09", "grademax/min", raw=True).split("/")))))
     stepcase("U-09", "U-09", "api_publicacion", "api_publicacion", "Item de escala fija max/min por la escala", {"item": {"clave": "Q", "tipo_nota": "escala", "escala": ["1", "2", "3", "4", "5"]}}, s)
     s = Steps("U-10"); pub(s, 3); s.p("borrar_item_via_api", item="Q")
     s.c("U-10|retorno", "resultado del borrado", ret("U-10", "retorno")); s.c("U-10|item borrado", "el item existe", G.O("U-10", "ítem borrado"))
@@ -354,7 +354,7 @@ def build(G):
              div=divergencia("NO_COPIAR", "baja", "El esquema permite items duplicados para la misma (modulo, instancia, itemnumber) y la API lo detecta en tiempo de ejecucion.",
                              "Restriccion UNIQUE (curso, tipo, modulo, instancia, numero_item) en BD; el estado es inalcanzable.", "Un invariante se garantiza mejor con una restriccion de BD."))
     s = Steps("U-13"); s.p("publicar_nota_actividad", item="Q", raw=4, fecha_calificada=1700000000, fecha_envio=1700000100, crear_item=item_valor())
-    s.c("U-13|timemodified=dategraded / timecreated=datesubmitted", "timemodified/timecreated de la celda", G.O("U-13", "timemodified=dategraded / timecreated=datesubmitted", raw=True))
+    s.c("U-13|timemodified=dategraded / timecreated=datesubmitted", "timemodified/timecreated de la celda", dict(zip(("timemodified", "timecreated"), map(conv, G.O("U-13", "timemodified=dategraded / timecreated=datesubmitted", raw=True).split("/")))))
     stepcase("U-13", "U-13", "api_publicacion", "api_publicacion", "Fechas de calificacion/envio del modulo se respetan", {"item": {"clave": "Q", **item_valor()}}, s)
 
     # ============================================================== FORMULAS (F)
@@ -469,7 +469,7 @@ def build(G):
     for k, r in enumerate(G.by_id["V-04"], 1):
         G.get("V-04", r[1])
         m = re.match(r"item=(\d+) celda=(\d+)", r[1])
-        rows.append({"id": f"V-04.{k}", "origen": f"V-04|{r[1]}", "item_hidden": sym(m.group(1)), "celda_hidden": sym(m.group(2)), "hidden_efectivo": sym(r[3])})
+        rows.append({"id": f"V-04.{k}", "origen": "V-04|item=%s celda=%s" % (sym(m.group(1)), sym(m.group(2))), "item_hidden": sym(m.group(1)), "celda_hidden": sym(m.group(2)), "hidden_efectivo": sym(r[3])})
     cases.append(mk(G, "V-04", "V-04", "visibilidad", "visibilidad", "Combinacion de hidden del item y de la celda (get_hidden)",
                     {"simbolos": {"0": "visible", "1": "oculto permanente", "T1": "oculto hasta T1", "T2": "oculto hasta T2 (T2>T1)"}},
                     {"combinaciones": rows}, None, ["Las marcas de tiempo del script (time()+1000/+5000) se normalizaron a simbolos T1<T2."], rids=["V-04"]))
@@ -517,7 +517,7 @@ def build(G):
              notas=["Mensaje observado: " + (G.by_id['G-02'][0][5] or "")])
     s = Steps("G-04"); s.p("recalcular_curso"); s.c("G-04|total inicial", "total", G.O("G-04", "total inicial"))
     s.p("marcar_sucio", item="A").p("bloquear_item", item="A", despues_de_recalcular=False)
-    s.c("G-04|set_locked con needsupdate=1: locked=0 y locktime programado", "locked/locktime>0 con el item sucio", G.O("G-04", "set_locked con needsupdate=1: locked=0 y locktime programado", raw=True))
+    s.c("G-04|set_locked con needsupdate=1: locked=0 y locktime programado", "locked/locktime>0 con el item sucio", dict(zip(("locked", "locktime_programado"), (conv(x) if i == 0 else bool(int(x)) for i, x in enumerate(G.O("G-04", "set_locked con needsupdate=1: locked=0 y locktime programado", raw=True).split("/"))))))
     s.p("recalcular_curso"); s.c("G-04|tras regrade: A locked", "A bloqueado tras recalcular", G.O("G-04", "tras regrade: A locked"))
     s.c("G-04|depends_on() de A bloqueado (no categoria)", "n.o de dependencias de un item bloqueado", G.O("G-04", "depends_on() de A bloqueado (no categoría)"))
     stepcase("G-04", "G-04", "recalculo", "recalculo", "El bloqueo de un item sucio se programa hasta el fin del regrade",
@@ -531,7 +531,7 @@ def build(G):
     s.c("G-06|dos llamadas needsupdate=1 async: tareas encoladas", "tareas encoladas por dos llamadas (deduplicadas)", G.O("G-06", "dos llamadas needsupdate=1 async: tareas encoladas"))
     stepcase("G-06", "G-06", "recalculo", "recalculo", "Dos regrades asincronos deduplican la tarea", {"arbol": build_tree({"root": {"agg": "MEAN"}, "items": {"A": A(6, 10)}})}, s)
     s = Steps("G-08"); s.p("recalcular_curso").p("cambiar_agregacion_categoria", categoria="Cat1", agregacion="NATURAL")
-    s.c("G-08|cambio de metodo marca categoria+curso (needsupdate)", "items categoria/curso sucios", G.O("G-08", "cambio de método marca categoría+curso (needsupdate)", raw=True))
+    s.c("G-08|cambio de metodo marca categoria+curso (needsupdate)", "items categoria/curso sucios", dict(zip(("categoria_sucia", "curso_sucio"), map(conv, G.O("G-08", "cambio de método marca categoría+curso (needsupdate)", raw=True).split("/")))))
     s.c("G-08|items manuales no marcados", "items manuales sucios", G.O("G-08", "ítems manuales no marcados"))
     stepcase("G-08", "G-08", "recalculo", "recalculo", "Cambiar el metodo de agregacion ensucia categoria y curso",
              {"arbol": build_tree({"root": {"agg": "SUM"}, "cats": {"Cat1": {"agg": "MEAN", "max": 100}}, "items": {"A": A(5, 10, cat="Cat1"), "B": A(8, 10)}})}, s)

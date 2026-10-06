@@ -73,7 +73,7 @@ def build(P):
     def caso(cid, titulo, consultas, delta=None, div=None, notas=None, conf="alta", fuente=None):
         row = P.row(cid)
         cases.append({
-            "id": cid, "fuente": fuente or cid, "grupo": "permisos", "titulo": titulo, "ejecutado": True,
+            "id": cid, "fuente": fuente or cid, "tipo": "permiso", "grupo": "permisos", "titulo": titulo, "ejecutado": True,
             "verificacion": {"estado": "observado_coincide" if row["ok"] == "OK" else "divergente", "instancia": "Moodle 5.0.11"},
             "confianza": conf, "confianza_original": None, "divergencia_moodle": div,
             "notas": ([row["why"]] if row["why"] else []) + (notas or []),
@@ -157,8 +157,6 @@ def build(P):
          [{"id": "G16x.1", "tipo": "is_enrolled", "usuario": "u12", "curso": "c45", "solo_activas": True, "esperado": v[0]},
           hc("G16x.2", "u12", CV, "c45", v[1])])
     q1("G17x", "Docente de c45 no tiene permisos en otro curso", "c46", "u11", CU)
-    # G17x usa CU en c46 (la consulta real); corregimos el contexto de la consulta
-    cases[-1]["consultas"][0]["contexto"] = "c46"
     q1("G18x", "ALLOW en el curso + PREVENT en el modulo: gana el mas cercano", "f212", "u10", RP,
        {"permisos_extra": [pe("student", RP, "c45", "ALLOW"), pe("student", RP, "f212", "PREVENT")]})
     q1("G19x", "PREVENT en el curso + ALLOW en el modulo: gana el mas cercano (reabre)", "f212", "u10", RP,

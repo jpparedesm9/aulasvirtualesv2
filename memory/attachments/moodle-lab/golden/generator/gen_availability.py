@@ -94,7 +94,7 @@ def build(P):
         rows = [P.row(r) for r in rids]
         allok = all(r["ok"] == "OK" for r in rows)
         why = [r["why"] for r in rows if r["why"]]
-        c = {"id": cid, "fuente": cid if len(rids) == 1 else ",".join(rids), "tipo": tipo, "grupo": "finalizacion" if tipo == "finalizacion" else "restricciones",
+        c = {"id": "AC-" + cid, "fuente": cid if len(rids) == 1 else ",".join(rids), "tipo": tipo, "grupo": "finalizacion" if tipo == "finalizacion" else "restricciones",
              "titulo": titulo, "ejecutado": True,
              "verificacion": {"estado": estado or ("observado_coincide" if allok else "corregido_tras_observar"), "instancia": "Moodle 5.0.11"},
              "confianza": conf if not (estado == "corregido_tras_observar") else "media", "confianza_original": None,
@@ -299,7 +299,7 @@ def build(P):
          ent([act("P", nodo("AND", [fecha(">=", T("T_FUT")), grupo("G1")], [True, True]))]), s, fuentes=["TC-11a", "TC-11b"],
          notas=["Se evalua con usuario 0 (sin contexto de usuario): las fechas no restringen listas, los grupos si; el docente aparece por bypass."])
     # ---------------------------------------------------------------- TC-X
-    a, b = P.parts("TC-X1", 2, sep="; ") if False else P.obs("TC-X1").split("; ")
+    a, b = P.obs("TC-X1").split("; ")
     s = S()
     s.c("TC-X1.1", "estado_acceso", a, origen="TC-X1", usuario="tch", actividad="P")
     s.p("cambio_rol", usuario="tch", rol="student", contexto="curso")
@@ -464,7 +464,7 @@ def build(P):
     s.c("TC-15-1.3", "criterio_cumplido", cc1[0], origen="TC-15-1", usuario="s15", criterio="actividad A")
     s.c("TC-15-1.4", "criterio_cumplido", cc1[1], origen="TC-15-1", usuario="s15", criterio="actividad B")
     s.p("fijar_nota_curso", usuario="s15", valor=65).p("agregar_finalizacion_curso", usuario="s15")
-    s.c("TC-15-2", "curso_completado", P.O("TC-15-2") is not None and False if P.O("TC-15-2") is None else True, usuario="s15", nota="nota de curso 65 < 70")
+    s.c("TC-15-2", "curso_completado", P.O("TC-15-2") is not None, usuario="s15", nota="nota de curso 65 < 70 (completed_at observado: null)")
     s.p("fijar_nota_curso", usuario="s15", valor=70).p("agregar_finalizacion_curso", usuario="s15")
     a3, b3 = P.obs("TC-15-3").split("|")
     s.c("TC-15-3.1", "curso_completado", a3 == "true", origen="TC-15-3", usuario="s15")
@@ -475,8 +475,6 @@ def build(P):
     s.c("TC-15-4", "curso_completado", P.O("TC-15-4"), usuario="s15", nota="monotonia: un curso completado no se reabre")
     caso("TC-15", "Finalizacion de curso: ANY(actividad) AND nota>=70; monotonia y evento unico", e15, s, tipo="finalizacion",
          fuentes=["TC-15-1", "TC-15-2", "TC-15-3", "TC-15-3b", "TC-15-4b", "TC-15-4"])
-    # TC-15-2: valor 'null' => curso no completado (False)
-    cases[-1]["esperado"]["comprobaciones"][4]["valor"] = False if P.O("TC-15-2") is None else True
     s = S(); s.p("completar_curso_prerrequisito", curso="pre", usuario="s15", hace_s=86400).p("revisar_criterio_curso", via="cron")
     s.c("TC-15-5", "fecha_criterio_igual_fecha_prerrequisito", P.O("TC-15-5"), usuario="s15", via="cron")
     caso("TC-15-5", "Criterio COURSE por el camino cron: toma la fecha de completado del prerrequisito",
