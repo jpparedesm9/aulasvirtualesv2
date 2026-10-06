@@ -342,10 +342,13 @@ flowchart LR
 
 ## 8. Casos de prueba dorados (derivados del código)
 
+> [!success] Validación empírica (2026-10-06)
+> Los 15 casos TC-01…TC-15 se ejecutaron en una instancia Moodle 5.0.11 real (PostgreSQL): **todos coinciden salvo el matiz de sensibilidad a mayúsculas de TC-10 (❌ corregido)** y tres matices de redacción (TC-08, TC-09, TC-15 paso 5). Resultados y script en [[moodle-validacion-permisos-restricciones-finalizacion]].
+
 > [!note] Convenciones
 > `now` = instante de evaluación. `S` = estudiante sin permisos de bypass. Estados: 0 INCOMPLETE, 1 COMPLETE, 2 PASS, 3 FAIL. "Fuente" = comportamiento verificado en el código de Moodle 5.0.11.
 
-### TC-01 · AND con `showc` mixto (condición compuesta + grupo)
+### TC-01 · AND con `showc` mixto (condición compuesta + grupo) ✅ verificado en instancia
 **Dado** `{"op":"&","showc":[true,false],"c":[{date >= T(futuro)},{group G}]}`.
 | Entrada | Esperado |
 |---|---|
@@ -355,24 +358,24 @@ flowchart LR
 | S en G, `now>=T` | `AVAILABLE` |
 Fuente: `tree.php:245-310` (`totallyhide`, `filter_nodes`).
 
-### TC-02 · OR con `show=true` y cortocircuito
+### TC-02 · OR con `show=true` y cortocircuito ✅ verificado en instancia
 **Dado** `{"op":"|","show":true,"c":[{group A},{completion X e=1}]}`.
 - S sin A, X=INCOMPLETE ⇒ `LOCKED_VISIBLE` con **ambos** motivos ("alguno de").
 - S sin A, X=COMPLETE ⇒ `AVAILABLE` (no se evalúa más).
 - Misma estructura con `show=false` y sin cumplir ⇒ `HIDDEN`.
 
-### TC-03 · "Ninguna de" (`!|`) con perfil y grupo
+### TC-03 · "Ninguna de" (`!|`) con perfil y grupo ✅ verificado en instancia
 **Dado** `{"op":"!|","showc":[true,true],"c":[{group 12},{profile city isequalto "Bogota"}]}`.
 - S en grupo 12 ⇒ no disponible. S ciudad "Bogota" ⇒ no disponible. S sin grupo y ciudad "Cali" ⇒ disponible.
 - Motivo para S en grupo 12: "No debe pertenecer al grupo 12" (texto negado).
 Fuente: `get_logic_flags` (negación propagada), `profile` bajo `not`.
 
-### TC-04 · Bypass `accessallgroups` bajo NOT
+### TC-04 · Bypass `accessallgroups` bajo NOT ✅ verificado en instancia
 **Dado** `{"op":"!|","showc":[true],"c":[{group 12}]}`; usuario U con permiso `accessAllGroups` **y** miembro del grupo 12 (sin permiso `ignoreAvailability`).
 **Esperado** `AVAILABLE` (la condición de grupo devuelve `true` sin aplicar el NOT al bypass). Un alumno S en el grupo 12 ⇒ `LOCKED_VISIBLE`.
 Fuente: `group/classes/condition.php:68-84`.
 
-### TC-05 · Límites de nota y ausencia de nota (con y sin NOT)
+### TC-05 · Límites de nota y ausencia de nota (con y sin NOT) ✅ verificado en instancia
 **Dado** `{"type":"grade","id":7,"min":50,"max":100}` con rango 0-100 de la actividad.
 | Nota del usuario | Esperado | Con `!&` envolviendo la hoja |
 |---|---|---|
@@ -383,7 +386,7 @@ Fuente: `group/classes/condition.php:68-84`.
 | 100 | **no cumple** (`max` exclusivo) | cumple |
 Fuente: `grade/classes/condition.php:110-125`.
 
-### TC-06 · Tabla de verdad de la condición de finalización
+### TC-06 · Tabla de verdad de la condición de finalización ✅ verificado en instancia
 Actividad objetivo A con `passgrade` exigido.
 | Estado de A | e=1 | e=0 | e=2 | e=3 |
 |---|---|---|---|---|
@@ -393,37 +396,38 @@ Actividad objetivo A con `passgrade` exigido.
 | 3 | no | **sí** | no | **sí** |
 Fuente: `completion/classes/condition.php:135-165`.
 
-### TC-07 · Objetivo borrado bajo NOT y "actividad previa"
+### TC-07 · Objetivo borrado bajo NOT y "actividad previa" ✅ verificado en instancia
 - `{"op":"!|","showc":[true],"c":[{completion cm:999 e:1}]}` con cm 999 inexistente ⇒ **no disponible** (la hoja devuelve `false` sin aplicar NOT).
 - Orden de curso: `[Página P (sin seguimiento), Quiz Q (automático), Foro F]`; F con `{"type":"completion","cm":-1,"e":1}` ⇒ la "previa" de F es **Q** (P se salta por no tener seguimiento). Si F fuera la primera actividad con seguimiento del curso ⇒ no hay previa ⇒ `false`.
 Fuente: `completion/classes/condition.php:135-190`, `:262-330`.
 
-### TC-08 · Cadena sección → actividad y actividad oculta
+### TC-08 · Cadena sección → actividad y actividad oculta ✅ verificado en instancia
 - Sección S1 con `{"op":"&","showc":[true],"c":[{date >= T futuro}]}`; actividad X en S1 **sin** restricción propia ⇒ X `available=false`, **sin** motivo propio (el motivo está en la sección); alumno la ve bloqueada vía la sección; docente (bypass) la ve normal.
 - Actividad con `visible=false` y restricción incumplida ⇒ no se genera texto de motivo (el alumno no la ve).
+- ✅ Matiz verificado en instancia: para X (sin restricción propia) en sección restringida, `cm->uservisible=false` y `cm->availableinfo` vacío; el motivo vive en `section->availableinfo`. El alumno ve la **sección** restringida, no la actividad.
 Fuente: `lib/modinfolib.php:2637-2655`, `info.php:175-205`.
 
-### TC-09 · Límites de fecha
-`{date >= T}`: `now==T` ⇒ cumple; `now==T-1s` ⇒ no. `{date < T}`: `now==T` ⇒ **no cumple**; `now==T-1s` ⇒ cumple. Si `T` cae en medianoche local, el texto de "hasta" muestra el **día anterior**. Duplicar el curso con desplazamiento de fechas de +7 días ⇒ todas las `t` +7d.
+### TC-09 · Límites de fecha ✅ verificado en instancia
+`{date >= T}`: `now==T` ⇒ cumple; `now==T-1s` ⇒ no. `{date < T}`: `now==T` ⇒ **no cumple**; `now==T-1s` ⇒ cumple. Si `T` cae en medianoche local, el texto de "hasta" muestra el **día anterior** (✅ verificado; la zona es la del usuario que **consulta** el texto, `$USER`, no la del evaluado). Duplicar el curso con desplazamiento de fechas de +7 días ⇒ todas las `t` +7d.
 Fuente: `date/classes/condition.php:94-125`, `:211-245`, `info.php:320`.
 
-### TC-10 · Operadores de perfil (decisión explícita de semántica)
+### TC-10 · Operadores de perfil (decisión explícita de semántica) ❌ corregido (ver tabla)
 | Condición | Valor del usuario | Moodle (PHP) |
 |---|---|---|
 | `isempty` | `"0"` | cumple (usa `empty()`) |
 | `doesnotcontain` con `v=""` | cualquiera | cumple |
-| `contains v="Bogota"` | `"bogota"` | **no** (sensible a mayúsculas en PHP) pero **sí** en el SQL de listados (`LIKE` insensible) |
+| `contains v="Bogota"` | `"bogota"` | **no** (sensible a mayúsculas en PHP) y **también no** en el SQL de listados con PostgreSQL (`$DB->sql_like(..., $casesensitive=true)` por defecto ⇒ `LIKE`). ❌ corregido: la versión previa decía "sí (LIKE insensible)"; ✅ verificado en instancia. Con MySQL de collation `_ci` sí sería insensible (depende del motor) |
 | campo inexistente / invitado | — | `false`; bajo NOT ⇒ `true` |
 **Decisión nueva plataforma**: elegir **insensible a mayúsculas y acentos** en ambos caminos (un único evaluador) y documentarlo; este caso fija la elección.
 Fuente: `profile/classes/condition.php:272-330`, `:606-650`.
 
-### TC-11 · Listados de participantes con condiciones "no permanentes"
+### TC-11 · Listados de participantes con condiciones "no permanentes" ✅ verificado en instancia
 - `{"op":"&", c:[date>=T futuro, group G]}`, usuarios `[u1∈G, u2∉G, t=docente]` ⇒ lista Moodle `{u1,t}` (la fecha **no** filtra).
 - `{"op":"|", c:[date>=T futuro, group G]}` ⇒ **todos** (un hijo que no restringe listas ⇒ "todos permitidos").
 **En la nueva plataforma** (exacto con `item_access`) el esperado es `{t}` y `{t}` respectivamente mientras `now<T`; el caso documenta la **diferencia deliberada** respecto a Moodle.
 Fuente: `tree.php:314-358`, `info.php:634-668`.
 
-### TC-12 · Compuesta final: grupo + finalización dependiente + fecha
+### TC-12 · Compuesta final: grupo + finalización dependiente + fecha ✅ verificado en instancia
 **Dado** el ítem B con `{"op":"&","showc":[false,true,true],"c":[{group G},{completion A e:1},{date >= T}]}`; A tiene seguimiento **automático** con regla "vista"; B tiene `completion=automatic, require_view`.
 1. S∉G ⇒ B `HIDDEN`.
 2. S∈G, A=0, `now<T` ⇒ B `LOCKED_VISIBLE` con motivos {completion A, fecha}.
@@ -433,7 +437,7 @@ Fuente: `tree.php:314-358`, `info.php:634-668`.
 6. Docente fuerza A a INCOMPLETE (override) ⇒ B vuelve a `LOCKED_VISIBLE`; **B conserva** su finalización (no es recursiva).
 Fuente: secuencia `completionlib.php:574-672` + `condition.php:135`.
 
-### TC-13 · Finalización automática: vista + nota + aprobado (reducción AND)
+### TC-13 · Finalización automática: vista + nota + aprobado (reducción AND) ✅ verificado en instancia
 Actividad con `require_view`, `require_grade`, `require_pass`, `gradepass=50`.
 | Paso | Estado reglas | Resultado |
 |---|---|---|
@@ -446,17 +450,17 @@ Actividad con `require_view`, `require_grade`, `require_pass`, `gradepass=50`.
 Prioridad de reducción: `INCOMPLETE > FAIL > PASS > COMPLETE`.
 Fuente: `completionlib.php:684-738`, `:1147-1184`, `:1583-1617`.
 
-### TC-14 · Override congelado
+### TC-14 · Override congelado ✅ verificado en instancia
 Actividad automática con regla "nota". Docente `override→COMPLETE` (`overridden_by=T`). Llega nota 0 ⇒ estado **se mantiene 1** (ignora recálculo). Docente `override→INCOMPLETE`; llega nueva nota válida ⇒ **se recalcula** (vuelve a 1/2/3). Intentar override sin permiso ⇒ `403`.
 Fuente: `completionlib.php:591-597`, `:628-635`.
 
-### TC-15 · Finalización de curso: agregación mixta, FAIL y monotonía
+### TC-15 · Finalización de curso: agregación mixta, FAIL y monotonía ✅ verificado en instancia
 **Dado** criterios: ACTIVITY{A,B} método **ANY**; GRADE ≥ 70; agregación `ROOT=ALL`. A sin `require_pass`; B con `require_pass`.
 1. A=3 (FAIL) ⇒ criterio ACTIVITY(A) **cumplido** (A no exige aprobado ⇒ FAIL cuenta). B=3 ⇒ **no** cumple (exige PASS).
 2. Nota de curso 65 ⇒ `ROOT = ANY-activity(true) AND grade(false)` ⇒ **no** completo.
 3. Tick: nota 70 ⇒ `criterion_progress(GRADE)`; agregación ⇒ `completed_at = max(timecompleted de los criterios)` ⇒ evento `CourseCompleted` una sola vez.
 4. Docente cambia A a INCOMPLETE o baja la nota a 50 ⇒ el curso **permanece completado** (monótono). Solo un reset administrativo lo reabre.
-5. Criterio `COURSE` (prerrequisito P): P completado el día D ⇒ criterio cumplido con `completed_at=D`.
+5. Criterio `COURSE` (prerrequisito P): P completado el día D ⇒ criterio cumplido con `completed_at=D` **por el camino cron** (`completion_criteria_course::cron` hace `mark_complete($record->timecompleted)`; ✅ verificado). ❌ matiz corregido: el camino `review()` on-demand llama `mark_complete()` sin fecha ⇒ `completed_at=now` (verificado). La nueva plataforma debe fijar siempre la fecha del prerrequisito.
 Fuente: `completion/classes/api.php:137-157`, `completionlib.php:1729-1897`, `completion_completion.php:158-175`.
 
 ## 9. Pruebas de propiedades (además de los dorados)

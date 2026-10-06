@@ -233,7 +233,7 @@ Tabla de verdad real (`is_available`, L135) sobre `completionstate` del usuario 
 - `is_field_condition_met`: `contains/startswith/endswith/isequalto` son **sensibles a mayúsculas** en PHP (`strpos`, `!==`); `doesnotcontain` con `v` vacío es siempre verdadero; `isempty` usa `empty()` (⇒ `"0"` cuenta como vacío); campo inexistente/invitado ⇒ valor `false` ⇒ condición `false` (bajo NOT se vuelve `true`).
 - Valor de custom field ausente ⇒ usa `defaultdata` del campo.
 - Para el usuario actual lee de `$USER`/`$USER->profile` (sin consulta); para otros, consulta directa.
-- **Aplica a listas de usuarios** y en SQL usa `sql_like` (por defecto **insensible** a mayúsculas) ⇒ **divergencia PHP vs SQL** en `contains/startswith/endswith`; igualdad en SQL es `=` (sensible en PostgreSQL). Decidir una semántica única en la nueva plataforma.
+- **Aplica a listas de usuarios** y en SQL usa `$DB->sql_like()` cuyo parámetro `$casesensitive` es **true por defecto** ⇒ ❌ corregido (✅ verificado en instancia PostgreSQL, ver [[moodle-validacion-permisos-restricciones-finalizacion]]): en PostgreSQL PHP y SQL coinciden (ambos sensibles); la divergencia aparece solo en motores con collation insensible (MySQL `_ci`) en `contains/startswith/endswith`; igualdad en SQL es `=` (sensible en PostgreSQL). Decidir una semántica única en la nueva plataforma.
 
 ## 6. Listados de participantes: `filter_user_list` / `get_user_list_sql`
 
