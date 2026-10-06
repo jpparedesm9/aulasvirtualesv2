@@ -1,11 +1,13 @@
 package cloud.aulasvirtuales.lms.tenancy.internal.resolve;
 
+import java.util.Locale;
+
 public final class HostNormalizer {
     private HostNormalizer() { }
 
     public static String normalize(String rawHost) {
         if (rawHost == null) return "";
-        String h = rawHost.trim().toLowerCase();
+        String h = rawHost.trim().toLowerCase(Locale.ROOT);
         if (h.startsWith("[")) {                       // IPv6 literal
             int end = h.indexOf(']');
             return end > 0 ? h.substring(1, end) : "";

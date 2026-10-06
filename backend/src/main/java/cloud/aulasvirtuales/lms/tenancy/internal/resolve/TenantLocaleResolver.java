@@ -1,11 +1,13 @@
 package cloud.aulasvirtuales.lms.tenancy.internal.resolve;
 
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.LocaleResolver;
 
@@ -21,16 +23,23 @@ public class TenantLocaleResolver implements LocaleResolver {
 
     @Override
     public Locale resolveLocale(HttpServletRequest request) {
-        List<String> supported = lookup.current().map(t -> t.supportedLocales()).orElse(PLATFORM_LOCALES);
-        String fallback = lookup.current().map(t -> t.defaultLocale()).orElse("es");
+        Optional<TenantInfo> tenant = lookup.current();
+        List<String> supported = tenant.map(TenantInfo::supportedLocales).orElse(PLATFORM_LOCALES);
+        String fallback = tenant.map(TenantInfo::defaultLocale).orElse("es");
 
-        String fromPrincipal = AuthenticatedPrincipal.find().map(AuthenticatedPrincipal::locale).orElse(null);
+        String fromPrincipal = AuthenticatedPrincipal.find().map(AuthenticatedPrincipal::locale)
+                .map(l -> Locale.forLanguageTag(l).getLanguage()).orElse(null);
         if (fromPrincipal != null && supported.contains(fromPrincipal)) return Locale.forLanguageTag(fromPrincipal);
 
-        if (request.getHeader("Accept-Language") != null) {
-            for (Locale.LanguageRange range : Locale.LanguageRange.parse(request.getHeader("Accept-Language"))) {
-                String lang = Locale.forLanguageTag(range.getRange()).getLanguage();
-                if (supported.contains(lang)) return Locale.forLanguageTag(lang);
+        String header = request.getHeader("Accept-Language");
+        if (header != null) {
+            try {
+                for (Locale.LanguageRange range : Locale.LanguageRange.parse(header)) {
+                    String lang = Locale.forLanguageTag(range.getRange()).getLanguage();
+                    if (supported.contains(lang)) return Locale.forLanguageTag(lang);
+                }
+            } catch (IllegalArgumentException malformed) {
+                // cabecera inválida (p. ej. "en_US" o "en;q=abc"): se ignora y se usa el idioma por defecto
             }
         }
         return Locale.forLanguageTag(fallback);

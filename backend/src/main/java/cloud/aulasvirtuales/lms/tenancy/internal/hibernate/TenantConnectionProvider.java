@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.tenancy.internal.hibernate;
 
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -46,8 +47,26 @@ public class TenantConnectionProvider implements MultiTenantConnectionProvider<U
         try (PreparedStatement ps = connection.prepareStatement(SET)) {
             ps.setString(1, "");
             ps.execute();
-        } finally {
-            connection.close();
+        } catch (SQLException | RuntimeException e) {
+            // Si el reset falla la conexión podría conservar el app.tenant_id de otro tenant: nunca vuelve al pool.
+            discard(connection, e);
+            throw e;
+        }
+        connection.close();
+    }
+
+    private void discard(Connection connection, Exception cause) {
+        try {
+            HikariDataSource hikari = dataSource instanceof HikariDataSource h ? h
+                    : dataSource.isWrapperFor(HikariDataSource.class) ? dataSource.unwrap(HikariDataSource.class)
+                    : null;
+            if (hikari != null) {
+                hikari.evictConnection(connection);
+            } else {
+                connection.abort(Runnable::run);
+            }
+        } catch (SQLException | RuntimeException suppressed) {
+            cause.addSuppressed(suppressed);
         }
     }
 

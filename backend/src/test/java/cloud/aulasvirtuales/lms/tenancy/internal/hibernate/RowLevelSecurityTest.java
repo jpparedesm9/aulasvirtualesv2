@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.tenancy.internal.hibernate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.identity.internal.domain.AppUser;
@@ -56,6 +57,10 @@ class RowLevelSecurityTest extends AbstractIntegrationTest {
     void platformContextSeesNoTenantRows() {
         var none = tx.execute(s -> users.findAll());
         assertThat(none).isEmpty();
+        // Sin filtro de Hibernate de por medio, la RLS sola tampoco deja ver filas de tenant en contexto de plataforma.
+        Long nativeCount = tx.execute(s ->
+                ((Number) em.createNativeQuery("SELECT count(*) FROM app_user").getSingleResult()).longValue());
+        assertThat(nativeCount).isZero();
     }
 
     @Test
@@ -74,5 +79,27 @@ class RowLevelSecurityTest extends AbstractIntegrationTest {
         int updated = TenantContext.runAs(tenantA, () -> tx.execute(s ->
                 em.createNativeQuery("UPDATE app_user SET display_name = 'hack' WHERE username = 'bruno'").executeUpdate()));
         assertThat(updated).isZero();
+    }
+
+    @Test
+    void withCheckRejectsInsertingRowForAnotherTenant() {
+        assertThatThrownBy(() -> TenantContext.runAs(tenantA, () -> tx.executeWithoutResult(s ->
+                em.createNativeQuery("""
+                        INSERT INTO app_user(id, tenant_id, username, email, status, display_name)
+                        VALUES (:id, :tenant, 'intruso', 'intruso@b.test', 'ACTIVE', 'Intruso')
+                        """)
+                        .setParameter("id", UUID.randomUUID())
+                        .setParameter("tenant", tenantB)
+                        .executeUpdate())))
+                .hasStackTraceContaining("row-level security");
+    }
+
+    @Test
+    void withCheckRejectsMovingOwnRowToAnotherTenant() {
+        assertThatThrownBy(() -> TenantContext.runAs(tenantA, () -> tx.executeWithoutResult(s ->
+                em.createNativeQuery("UPDATE app_user SET tenant_id = :b WHERE username = 'ana'")
+                        .setParameter("b", tenantB)
+                        .executeUpdate())))
+                .hasStackTraceContaining("row-level security");
     }
 }

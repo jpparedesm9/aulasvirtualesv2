@@ -17,7 +17,9 @@ CREATE TABLE tenant (
   settings          jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at        timestamptz NOT NULL DEFAULT now(),
   updated_at        timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT tenant_slug_format CHECK (slug ~ '^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?$')
+  CONSTRAINT tenant_slug_format CHECK (slug ~ '^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?$'),
+  -- el UUID cero es TenantContext.PLATFORM: ningún tenant real puede usarlo
+  CONSTRAINT tenant_id_not_zero CHECK (id <> '00000000-0000-0000-0000-000000000000')
 );
 
 CREATE TABLE tenant_domain (

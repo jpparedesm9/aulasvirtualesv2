@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.tenancy.TenantStatus;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.Tenant;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.TenantDomain;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantDomainRepository;
@@ -12,6 +13,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -21,6 +23,7 @@ class TenantResolutionTest extends AbstractIntegrationTest {
     @Autowired TenantRepository tenants;
     @Autowired TenantDomainRepository domains;
     @Autowired TransactionTemplate tx;
+    @Autowired TenantResolver resolver;
 
     UUID tenantId;
     String slug;
@@ -53,7 +56,42 @@ class TenantResolutionTest extends AbstractIntegrationTest {
         assertThat(mvc.get().uri("/api/public/probe/whoami").header("Host", "nadie.aulasvirtuales.cloud"))
                 .hasStatus(404).bodyJson().extractingPath("$.code").isEqualTo("TENANT_NOT_FOUND");
         assertThat(mvc.get().uri("/api/public/probe/whoami").header("Host", slug + ".pending.edu"))
-                .hasStatus(404);
+                .hasStatus(404)
+                .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+                .bodyJson().extractingPath("$.code").isEqualTo("TENANT_NOT_FOUND");
+    }
+
+    @Test
+    void suspendedTenantHostIs404Problem() {
+        tx.executeWithoutResult(s -> {
+            Tenant t = tenants.findById(tenantId).orElseThrow();
+            t.setStatus(TenantStatus.SUSPENDED);
+            tenants.save(t);
+        });
+        resolver.evict(tenantId);
+
+        assertThat(mvc.get().uri("/api/public/probe/whoami").header("Host", slug + ".aulasvirtuales.cloud"))
+                .hasStatus(404)
+                .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+                .bodyJson().extractingPath("$.code").isEqualTo("TENANT_NOT_FOUND");
+    }
+
+    @Test
+    void negativeCacheIsClearedByEvict() {
+        String lateHost = "late-" + slug + ".aulasvirtuales.cloud";
+        assertThat(mvc.get().uri("/api/public/probe/whoami").header("Host", lateHost)).hasStatus(404);
+
+        tx.executeWithoutResult(s -> {
+            TenantDomain d = TenantDomain.subdomain(tenants.findById(tenantId).orElseThrow(), lateHost);
+            d.setPrimary(false);
+            domains.save(d);
+        });
+        // El negativo sigue cacheado hasta que se expulsa.
+        assertThat(mvc.get().uri("/api/public/probe/whoami").header("Host", lateHost)).hasStatus(404);
+
+        resolver.evict(tenantId);
+        assertThat(mvc.get().uri("/api/public/probe/whoami").header("Host", lateHost))
+                .hasStatusOk().hasBodyTextEqualTo(tenantId.toString());
     }
 
     @Test

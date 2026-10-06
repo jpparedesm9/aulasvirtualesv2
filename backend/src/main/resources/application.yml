@@ -13,6 +13,10 @@ spring:
         jdbc.time_zone: UTC
   flyway:
     locations: classpath:db/migration
+    # Las migraciones corren con el rol dueño del esquema; la aplicación usa un rol sin SUPERUSER/BYPASSRLS.
+    url: ${DB_MIGRATION_URL:${DB_URL:jdbc:postgresql://localhost:5432/aulas}}
+    user: ${DB_MIGRATION_USER:aulas}
+    password: ${DB_MIGRATION_PASSWORD:aulas}
   mvc:
     problemdetails:
       enabled: true
@@ -22,8 +26,8 @@ spring:
     type: caffeine
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/aulas}
-    username: ${DB_USER:aulas}
-    password: ${DB_PASSWORD:aulas}
+    username: ${DB_USER:aulas_app}
+    password: ${DB_PASSWORD:aulas_app}
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:10}
 
@@ -46,6 +50,7 @@ app:
   tenancy:
     base-domain: ${APP_BASE_DOMAIN:aulasvirtuales.cloud}
     platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}
+    rls-guard: ${APP_RLS_GUARD:true}
     reserved-slugs: www,api,app,admin,mail,static,cdn,assets,status,docs,auth,login,platform,internal
   auth:
     issuer: ${AUTH_ISSUER:https://aulasvirtuales.cloud}

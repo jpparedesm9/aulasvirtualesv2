@@ -37,7 +37,7 @@ public abstract class AbstractIntegrationTest {
     }
 
     @DynamicPropertySource
-    static void storageProps(DynamicPropertyRegistry r) {
+    static void containerProps(DynamicPropertyRegistry r) {
         r.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         r.add("spring.datasource.username", () -> "aulas_app");
         r.add("spring.datasource.password", () -> "aulas_app");
