@@ -4,6 +4,11 @@ app:
     platform-hosts: aulasvirtuales.cloud,www.aulasvirtuales.cloud,localhost
   auth:
     issuer: https://aulasvirtuales.cloud
+  rate-limit:
+    login-per-minute: 1000
+    refresh-per-minute: 1000
+    registrations-per-minute: 1000
+    password-reset-per-minute: 5
   platform:
     bootstrap-admin-email: root@aulasvirtuales.cloud
     bootstrap-admin-password: RootPassw0rd!

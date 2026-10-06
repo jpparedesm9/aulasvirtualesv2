@@ -58,6 +58,12 @@ app:
     refresh-token-ttl: 30d
     private-key-pem: ${AUTH_JWT_PRIVATE_KEY_PEM:}
     key-id: ${AUTH_JWT_KEY_ID:k1}
+    reset-path: /reset-password
+  rate-limit:
+    login-per-minute: 20
+    refresh-per-minute: 60
+    registrations-per-minute: 5
+    password-reset-per-minute: 5
   platform:
     bootstrap-admin-email: ${PLATFORM_ADMIN_EMAIL:}
     bootstrap-admin-password: ${PLATFORM_ADMIN_PASSWORD:}

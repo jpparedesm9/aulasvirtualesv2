@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -25,4 +26,9 @@ public class ProbeController {
 
     @GetMapping("/api/public/probe/whoami")
     public String whoami() { return TenantContext.currentOrPlatform().toString(); }
+
+    /** /api/public/** es permitAll, pero la seguridad de método sigue aplicando. */
+    @GetMapping("/api/public/probe/guarded")
+    @PreAuthorize("@perm.has('users:manage')")
+    public String guarded() { return "ok"; }
 }
