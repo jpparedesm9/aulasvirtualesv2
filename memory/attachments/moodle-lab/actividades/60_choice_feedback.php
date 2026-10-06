@@ -1,0 +1,41 @@
+<?php
+require __DIR__.'/lib.php';
+require_once($CFG->dirroot.'/mod/choice/classes/external.php'); require_once($CFG->dirroot.'/mod/feedback/classes/external.php'); require_once($CFG->dirroot.'/mod/feedback/lib.php');
+$c=act_setup('LIVE_act_choicefb'); $t=act_user('act_teacher'); $s1=act_user('act_s1'); $s2=act_user('act_s2'); $s3=act_user('act_s3');
+// ============ CHOICE
+begin('H1 crear choice (3 opciones, limit por opción 1, publicar nombres, completion por elegir)');
+$ch=addmod('choice',$c,['name'=>'CHOICE_ACT','option'=>['Rojo','Verde','Azul'],'limitanswers'=>1,'limit'=>[1,1,1],'showresults'=>1,'publish'=>1,'allowmultiple'=>0,'allowupdate'=>1,'showunanswered'=>1,'completion'=>2,'completionsubmit'=>1]);
+end_();
+dump("select id,name,limitanswers,showresults,publish,allowmultiple,allowupdate,timeopen,timeclose,showpreview from {choice} where id=?",[$ch->id]);
+dump("select id,choiceid,text,maxanswers from {choice_options} where choiceid=? order by id",[$ch->id]);
+$opts=array_values($DB->get_records('choice_options',['choiceid'=>$ch->id],'id'));
+as_user($s1); begin('H2 s1 vota "Rojo" (submit_choice_response)');
+$r=\mod_choice_external::submit_choice_response($ch->id,[$opts[0]->id]); o("resp: ".json_encode($r)."\n"); end_();
+dump("select id,choiceid,userid,optionid,timemodified from {choice_answers} where choiceid=?",[$ch->id]);
+dump("select userid,completionstate from {course_modules_completion} where coursemoduleid=?",[$ch->cmid]);
+as_user($s2); begin('H3 s2 intenta votar "Rojo" (límite 1 alcanzado)');
+try{ $r=\mod_choice_external::submit_choice_response($ch->id,[$opts[0]->id]); o("resp: ".json_encode($r)."\n"); }catch(Throwable $x){ o("EXCEPCION: ".get_class($x).": ".$x->getMessage()."\n"); } end_();
+begin('H4 s1 cambia su voto a "Verde" (allowupdate=1)');
+as_user($s1); $r=\mod_choice_external::submit_choice_response($ch->id,[$opts[1]->id]); end_();
+dump("select id,userid,optionid from {choice_answers} where choiceid=? order by id",[$ch->id]);
+// ============ FEEDBACK
+as_admin();
+begin('Q1 crear feedback anónimo + 3 ítems (multichoice, numeric, textfield)');
+$fb=addmod('feedback',$c,['name'=>'FEEDBACK_ACT','anonymous'=>1,'multiple_submit'=>0,'publish_stats'=>1,'autonumbering'=>1,'completion'=>2,'completionsubmit'=>1]);
+$fg=gen()->get_plugin_generator('mod_feedback');
+$i1=$fg->create_item_multichoice($fb,['name'=>'¿Satisfecho?','presentation'=>'r>>>>>Sí|No','required'=>1]);
+$i2=$fg->create_item_numeric($fb,['name'=>'Nota 1-10','presentation'=>'1|10']);
+$i3=$fg->create_item_textfield($fb,['name'=>'Comentario','presentation'=>'30|100']);
+end_();
+dump("select id,name,anonymous,multiple_submit,publish_stats,autonumbering,page_after_submit from {feedback} where id=?",[$fb->id]);
+dump("select id,feedback,template,name,typ,hasvalue,position,required,presentation from {feedback_item} where feedback=? order by position",[$fb->id]);
+as_user($s1);
+begin('Q2 s1 contesta (launch_feedback + process_page, anónimo)');
+$r=\mod_feedback_external::launch_feedback($fb->id); 
+$resp=[['name'=>'multichoice_'.$i1->id,'value'=>1],['name'=>'numeric_'.$i2->id,'value'=>8],['name'=>'textfield_'.$i3->id,'value'=>'bien']];
+$r=\mod_feedback_external::process_page($fb->id,0,$resp,false); o("process_page: ".json_encode(array_diff_key($r,['warnings'=>1]))."\n"); end_();
+dump("select id,feedback,userid,anonymous_response,random_response,timemodified,courseid from {feedback_completed} where feedback=?",[$fb->id]);
+dump("select id,completed,item,value from {feedback_value}");
+dump("select userid,completionstate from {course_modules_completion} where coursemoduleid=?",[$fb->cmid]);
+begin('Q3 s1 intenta contestar de nuevo (multiple_submit=0)');
+try{ $r=\mod_feedback_external::process_page($fb->id,0,$resp,false); o("resp: ".json_encode(array_diff_key($r,['warnings'=>1]))."\n"); }catch(Throwable $x){ o("EXCEPCION: ".get_class($x).": ".$x->getMessage()."\n"); } end_();

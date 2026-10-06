@@ -1,0 +1,11 @@
+
+### C1 cron forum: scheduled_task cron_task + adhoc send_user_notifications/send_user_digests  [7.1129608154297s wall, 0.17s cpu, reads=-5 writes=0]
+  notifications                            +10 (now 1570)
+  user_private_key                         +5 (now 9)
+  task_adhoc                               +1 (now 608)
+  task_log                                 +6 (now 113)
+  forum_queue                              +2 (now 2)
+  message_popup_notifications              +7 (now 1564)
+  logstore_standard_log                    +10 (now 75172)
+  LOG: \core\event\notification_sent x10; 
+  ADHOC nuevas: \mod_forum\task\send_user_digests x1; 

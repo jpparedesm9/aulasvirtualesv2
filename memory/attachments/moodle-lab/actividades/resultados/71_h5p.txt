@@ -1,0 +1,54 @@
+
+### P1 crear h5pactivity con paquete real multiple-choice-2-6.h5p (fixture del código; sin red)  [0.16601991653442s wall, 0.06s cpu, reads=581 writes=33]
+  course_modules                           +1 (now 124)
+  context                                  +1 (now 4058)
+  question_usages                          +1 (now 3919)
+  question_attempts                        +9 (now 39142)
+  question_attempt_steps                   +26 (now 113490)
+  question_attempt_step_data               +18 (now 78263)
+  h5pactivity                              +1 (now 1)
+  grade_items                              -6 (now 50)
+  grade_grades                             -55 (now 2080)
+  grade_categories_history                 +3 (now 814)
+  grade_items_history                      +11 (now 4664)
+  grade_grades_history                     +55 (now 7833)
+  files                                    +4 (now 271)
+  course_modules_viewed                    -2 (now 17)
+  assign                                   -2 (now 26)
+  assign_plugin_config                     -14 (now 196)
+  block_recent_activity                    +1 (now 565)
+  logstore_standard_log                    +146 (now 89198)
+  LOG: \core\event\course_backup_created x3; \tool_recyclebin\event\category_bin_item_created x3; \core\event\grade_item_deleted x10; \core\event\role_unassigned x15; \core\event\user_enrolment_deleted x15; \core\event\enrol_instance_deleted x9; \core\event\course_content_deleted x3; \core\event\course_deleted x3; \core\event\course_created x1; \core\event\course_section_created x5; \core\event\enrol_instance_created x3; \core\event\user_enrolment_created x5; \core\event\role_assigned x5; \core\event\notification_sent x4; \core\event\grade_item_created x2; \core\event\course_module_created x1; \core\event\grade_item_updated x1; \tool_recyclebin\event\course_bin_item_deleted x1; \core\event\grade_deleted x47; \core\event\group_member_removed x2; \core\event\grouping_deleted x1; \core\event\group_deleted x2; \core\event\course_module_completion_updated x5; 
+  {"id":"2","name":"H5P_ACT","enabletracking":"1","grademethod":"1","reviewmode":"1","displayoptions":"15","grade":"100"}
+  {"id":"544","component":"mod_h5pactivity","filearea":"package","filename":"multiple-choice-2-6.h5p","filesize":"736671"}
+  {"n":"0"}
+  {"n":"0"}
+  {"id":"1272","itemname":"H5P_ACT","itemmodule":"h5pactivity","grademax":"100.00000"}
+post_statement: [true,true]
+
+### P2 s1 envía 2 sentencias xAPI (core_xapi_statement_post: completed contenido + subcontenido)  [0.13674712181091s wall, 0.04s cpu, reads=555 writes=15]
+  enrol                                    -3 (now 87)
+  user_enrolments                          -8 (now 3133)
+  course_modules                           -4 (now 116)
+  course_modules_completion                -5 (now 31)
+  course_sections                          -4 (now 124)
+  context                                  -5 (now 4049)
+  role_assignments                         -8 (now 3143)
+  question_usages                          +1 (now 3920)
+  question_attempts                        +6 (now 39152)
+  question_attempt_steps                   +17 (now 113519)
+  question_attempt_step_data               +12 (now 78283)
+  h5pactivity_attempts                     +1 (now 1)
+  grade_grades                             +2 (now 2082)
+  grade_grades_history                     +3 (now 7836)
+  h5pactivity_attempts_results             +2 (now 2)
+  cache_flags                              +1 (now 2315)
+  files                                    -1 (now 270)
+  backup_controllers                       +1 (now 130)
+  backup_logs                              +14 (now 2474)
+  logstore_standard_log                    +4 (now 89202)
+  LOG: \core\event\user_graded x2; \mod_h5pactivity\event\statement_received x2; 
+  {"id":"1","h5pactivityid":"2","userid":"2011","timecreated":"1791304267","attempt":"1","rawscore":"2","maxscore":"2","scaled":"1.00000","duration":"25","completion":"1","success":"1"}
+  {"id":"1","attemptid":"1","subcontent":"","interactiontype":"compound","rawscore":"2","maxscore":"2","duration":"25","completion":"1","success":"1"}
+  {"id":"2","attemptid":"1","subcontent":"111-222-333","interactiontype":"choice","rawscore":"1","maxscore":"1","duration":"20","completion":"1","success":"1"}
+  {"userid":"2011","itemid":"1272","finalgrade":"100.00000"}

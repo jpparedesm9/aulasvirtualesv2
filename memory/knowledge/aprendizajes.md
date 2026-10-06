@@ -19,4 +19,10 @@ Registro de lecciones y conocimiento acumulado.
 - Trampas de instalación: `max_input_vars≥5000`, el instalador descarga idiomas de Internet, el generador de datos exige `debug=DEVELOPER`. ([[moodle-laboratorio-ejecucion-real]])
 - Corrección: en matrícula manual `role_assignments.component` queda vacío; sólo los plugins con `roles_protected()` (cohort, meta…) llevan dueño `enrol_x`.
 
+- **Capacidad medida (4 vCPU):** ~93 ms de CPU por petición (58 PHP + 33 PostgreSQL), ~41 req/s, ≈10 usuarios activos por vCPU a ritmo de 15 s; los workers de PHP no ayudan (CPU-bound); login ~25/s como máximo. ([[moodle-prueba-carga-capacidad]])
+- El cron de Moodle se queda vivo `cron_keepalive`=180 s; en un sitio vacío el trabajo real fueron 17 s, casi todo compilar SCSS. ([[moodle-cron-colas-observado]])
+- Casos dorados verificados: gradebook 96/102, permisos+restricciones 119/120; la lógica numérica de Moodle es fiable y reutilizable como oráculo. ([[moodle-requisitos-verificados-y-cobertura]])
+- Moodle restore/copia con usuarios no escala (455–515 s para 1 506 usuarios y 2 301 intentos), sin rollback ni reanudación. ([[moodle-ejecucion-backup-restore]])
+- Higiene: los agentes pueden dejar credenciales de laboratorio en el repo (tokens); revisar `git ls-files` antes de cada push.
+
 Volver a [[00-index]] · [[estado-actual]]

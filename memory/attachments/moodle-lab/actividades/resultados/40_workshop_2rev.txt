@@ -1,0 +1,327 @@
+
+### W1 crear taller (strategy=accumulative, eval=best, nota envío 80 + nota evaluación 20)  [0.18833422660828s wall, 0.06s cpu, reads=607 writes=36]
+  course_modules                           +1 (now 142)
+  context                                  +1 (now 4073)
+  question_usages                          +3 (now 2421)
+  question_attempts                        +33 (now 24166)
+  question_attempt_steps                   +92 (now 70070)
+  question_attempt_step_data               +61 (now 48321)
+  grade_categories                         +1 (now 23)
+  grade_items                              +3 (now 60)
+  grade_categories_history                 +2 (now 458)
+  grade_items_history                      +5 (now 3057)
+  quiz_attempts                            +2 (now 2422)
+  workshop                                 +1 (now 1)
+  block_recent_activity                    +1 (now 152)
+  logstore_standard_log                    +49 (now 82772)
+  LOG: \core\event\course_backup_created x1; \tool_recyclebin\event\category_bin_item_created x1; \core\event\grade_item_deleted x3; \core\event\role_unassigned x5; \core\event\user_enrolment_deleted x5; \core\event\enrol_instance_deleted x3; \core\event\course_content_deleted x1; \core\event\course_deleted x1; \core\event\course_created x1; \core\event\course_section_created x5; \core\event\enrol_instance_created x3; \core\event\user_enrolment_created x5; \core\event\role_assigned x5; \core\event\notification_sent x4; \core\event\grade_item_created x3; \core\event\course_module_created x1; \core\event\grade_item_updated x2; 
+  {"id":"5","name":"TALLER_ACT","phase":"10","strategy":"accumulative","evaluation":"best","grade":"80.00000","gradinggrade":"20.00000","examplesmode":"0","useexamples":"0","usepeerassessment":"1","useselfassessment":"0","latesubmissions":"0","phaseswitchassessment":"0"}
+  {"id":"868","itemname":"TALLER_ACT (submission)","itemnumber":"0","grademax":"80.00000"}
+  {"id":"869","itemname":"TALLER_ACT (assessment)","itemnumber":"1","grademax":"20.00000"}
+
+### W2 definir formulario de evaluación (2 dimensiones accumulative, vía DB como lo haría save_edit_strategy_form)  [0.091040849685669s wall, 0.03s cpu, reads=488 writes=2]
+  question_usages                          +1 (now 2424)
+  question_attempts                        +11 (now 24189)
+  question_attempt_steps                   +34 (now 70137)
+  question_attempt_step_data               +22 (now 48368)
+  quiz_attempts                            +1 (now 2424)
+  workshopform_accumulative                +2 (now 2)
+
+### W3 fase setup -> submission (switch_phase 20)  [0.094937086105347s wall, 0.02s cpu, reads=489 writes=2]
+  question_usages                          +1 (now 2426)
+  question_attempts                        +11 (now 24211)
+  question_attempt_steps                   +34 (now 70201)
+  question_attempt_step_data               +23 (now 48412)
+  quiz_attempts                            +2 (now 2427)
+  logstore_standard_log                    +1 (now 82773)
+  LOG: \mod_workshop\event\phase_switched x1; 
+  {"id":"5","phase":"20","phaseswitchassessment":"0"}
+
+### W4.0 act_s1 envía su trabajo (mod_workshop_external::add_submission)  [0.10994696617126s wall, 0.03s cpu, reads=507 writes=4]
+  user_lastaccess                          +1 (now 606)
+  question_usages                          +2 (now 2429)
+  question_attempts                        +15 (now 24237)
+  question_attempt_steps                   +42 (now 70275)
+  question_attempt_step_data               +29 (now 48463)
+  quiz_attempts                            +1 (now 2429)
+  workshop_submissions                     +1 (now 1)
+  logstore_standard_log                    +3 (now 82776)
+  LOG: \mod_workshop\event\submission_created x1; \mod_workshop\event\submission_updated x1; \mod_workshop\event\assessable_uploaded x1; 
+
+### W4.1 act_s2 envía su trabajo (mod_workshop_external::add_submission)  [0.11464405059814s wall, 0.03s cpu, reads=506 writes=6]
+  user_lastaccess                          +1 (now 607)
+  context                                  +1 (now 4074)
+  question_usages                          +1 (now 2431)
+  question_attempts                        +12 (now 24259)
+  question_attempt_steps                   +34 (now 70338)
+  question_attempt_step_data               +24 (now 48507)
+  quiz_attempts                            +1 (now 2431)
+  workshop_submissions                     +1 (now 2)
+  logstore_standard_log                    +3 (now 82779)
+  LOG: \mod_workshop\event\submission_created x1; \mod_workshop\event\submission_updated x1; \mod_workshop\event\assessable_uploaded x1; 
+
+### W4.2 act_s3 envía su trabajo (mod_workshop_external::add_submission)  [0.079229116439819s wall, 0.02s cpu, reads=503 writes=4]
+  user_lastaccess                          +1 (now 608)
+  question_usages                          +1 (now 2433)
+  question_attempts                        +12 (now 24281)
+  question_attempt_steps                   +36 (now 70404)
+  question_attempt_step_data               +24 (now 48552)
+  quiz_attempts                            +2 (now 2434)
+  workshop_submissions                     +1 (now 3)
+  logstore_standard_log                    +3 (now 82782)
+  LOG: \mod_workshop\event\submission_created x1; \mod_workshop\event\submission_updated x1; \mod_workshop\event\assessable_uploaded x1; 
+  {"id":"7","workshopid":"5","authorid":"2011","title":"Trabajo de act_s1","grade":null,"gradeover":null,"published":"0","late":"0","feedbackauthor":null,"timecreated":"1791304014"}
+  {"id":"8","workshopid":"5","authorid":"2012","title":"Trabajo de act_s2","grade":null,"gradeover":null,"published":"0","late":"0","feedbackauthor":null,"timecreated":"1791304014"}
+  {"id":"9","workshopid":"5","authorid":"2013","title":"Trabajo de act_s3","grade":null,"gradeover":null,"published":"0","late":"0","feedbackauthor":null,"timecreated":"1791304014"}
+
+### W5 submission -> assessment (20 -> 30)  [0.098779916763306s wall, 0.03s cpu, reads=489 writes=2]
+  course                                   +1 (now 37)
+  course_sections                          +4 (now 166)
+  course_format_options                    +2 (now 73)
+  context                                  +1 (now 4075)
+  question_usages                          +1 (now 2435)
+  question_attempts                        +11 (now 24301)
+  question_attempt_steps                   +32 (now 70462)
+  question_attempt_step_data               +21 (now 48592)
+  groups                                   +2 (now 11)
+  groupings                                +1 (now 5)
+  groupings_groups                         +1 (now 5)
+  quiz_attempts                            +2 (now 2436)
+  logstore_standard_log                    +1 (now 82783)
+  LOG: \mod_workshop\event\phase_switched x1; 
+
+### W6 asignación de pares (add_allocation: s1->s2,s3; s2->s1,s3; s3->s1,s2)  [0.08625602722168s wall, 0.02s cpu, reads=502 writes=6]
+  course_modules                           +2 (now 144)
+  context                                  +3 (now 4078)
+  question_usages                          +1 (now 2437)
+  question_attempts                        +11 (now 24324)
+  question_attempt_steps                   +31 (now 70527)
+  question_attempt_step_data               +21 (now 48637)
+  page                                     +2 (now 88)
+  quiz_attempts                            +1 (now 2438)
+  workshop_assessments                     +6 (now 6)
+  block_recent_activity                    +2 (now 155)
+  {"id":"13","submissionid":"8","reviewerid":"2011","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304014"}
+  {"id":"14","submissionid":"9","reviewerid":"2011","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304014"}
+  {"id":"15","submissionid":"7","reviewerid":"2012","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304014"}
+  {"id":"16","submissionid":"9","reviewerid":"2012","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304014"}
+  {"id":"17","submissionid":"7","reviewerid":"2013","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304014"}
+  {"id":"18","submissionid":"8","reviewerid":"2013","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304014"}
+  update_assessment -> {"status":true,"rawgrade":100,"warnings":[]}
+
+### W7 act_s1 evalúa la entrega 8 (update_assessment)  [0.15389013290405s wall, 0.07s cpu, reads=503 writes=5]
+  user_enrolments                          +1 (now 3139)
+  course_modules                           +4 (now 149)
+  notifications                            +2 (now 1643)
+  context                                  +4 (now 4082)
+  role_assignments                         +2 (now 3145)
+  question_usages                          +2 (now 2440)
+  question_attempts                        +19 (now 24353)
+  question_attempt_steps                   +55 (now 70612)
+  question_attempt_step_data               +38 (now 48696)
+  grade_categories                         +1 (now 24)
+  grade_items                              +2 (now 62)
+  grade_grades                             +1 (now 2069)
+  grade_categories_history                 +2 (now 460)
+  grade_items_history                      +2 (now 3059)
+  grade_grades_history                     +1 (now 6301)
+  page                                     +3 (now 92)
+  quiz_attempts                            +2 (now 2441)
+  workshop_grades                          +2 (now 2)
+  message_popup_notifications              +1 (now 1637)
+  block_recent_activity                    +4 (now 160)
+  logstore_standard_log                    +1 (now 82784)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":100,"warnings":[]}
+
+### W7 act_s1 evalúa la entrega 9 (update_assessment)  [0.10056900978088s wall, 0.03s cpu, reads=501 writes=5]
+  course_modules                           +4 (now 154)
+  course_modules_completion                +1 (now 33)
+  context                                  +3 (now 4087)
+  question_usages                          +2 (now 2443)
+  question_attempts                        +14 (now 24378)
+  question_attempt_steps                   +38 (now 70683)
+  question_attempt_step_data               +27 (now 48745)
+  page                                     +2 (now 99)
+  quiz_attempts                            +1 (now 2443)
+  workshop_grades                          +2 (now 4)
+  block_recent_activity                    +2 (now 166)
+  logstore_standard_log                    +1 (now 82835)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":86.66667,"warnings":[]}
+
+### W7 act_s2 evalúa la entrega 7 (update_assessment)  [0.10536909103394s wall, 0.03s cpu, reads=501 writes=5]
+  question_usages                          +1 (now 2445)
+  question_attempts                        +10 (now 24398)
+  question_attempt_steps                   +28 (now 70743)
+  question_attempt_step_data               +19 (now 48786)
+  backup_controllers                       +1 (now 35)
+  backup_logs                              +11 (now 666)
+  quiz_attempts                            +1 (now 2445)
+  workshop_grades                          +2 (now 6)
+  logstore_standard_log                    +1 (now 82836)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":86.66667,"warnings":[]}
+
+### W7 act_s2 evalúa la entrega 9 (update_assessment)  [0.11424994468689s wall, 0.03s cpu, reads=501 writes=5]
+  course                                   +1 (now 38)
+  course_modules                           -1 (now 155)
+  course_format_options                    +2 (now 75)
+  question_usages                          +1 (now 2447)
+  question_attempts                        +13 (now 24422)
+  question_attempt_steps                   +38 (now 70813)
+  question_attempt_step_data               +25 (now 48834)
+  files                                    +2 (now 83)
+  backup_logs                              +2 (now 674)
+  page                                     +3 (now 101)
+  quiz_attempts                            +2 (now 2448)
+  workshop_grades                          +2 (now 8)
+  block_recent_activity                    +4 (now 170)
+  logstore_standard_log                    +1 (now 82837)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":26.66667,"warnings":[]}
+
+### W7 act_s3 evalúa la entrega 7 (update_assessment)  [0.10578894615173s wall, 0.03s cpu, reads=501 writes=5]
+  course                                   +1 (now 40)
+  enrol                                    +6 (now 117)
+  user_enrolments                          +3 (now 3144)
+  course_modules                           +3 (now 161)
+  course_sections                          +6 (now 178)
+  course_format_options                    +2 (now 79)
+  context                                  +5 (now 4098)
+  role_assignments                         +3 (now 3150)
+  question_usages                          +1 (now 2449)
+  question_attempts                        +12 (now 24445)
+  question_attempt_steps                   +35 (now 70880)
+  question_attempt_step_data               +24 (now 48880)
+  page                                     +4 (now 107)
+  quiz_attempts                            +1 (now 2450)
+  workshop_grades                          +2 (now 10)
+  block_recent_activity                    +4 (now 176)
+  logstore_standard_log                    +1 (now 82838)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":26.66667,"warnings":[]}
+
+### W7 act_s3 evalúa la entrega 8 (update_assessment)  [0.10605883598328s wall, 0.03s cpu, reads=501 writes=5]
+  user_enrolments                          +1 (now 3146)
+  course_modules                           +4 (now 168)
+  notifications                            +2 (now 1646)
+  context                                  +4 (now 4104)
+  role_assignments                         +2 (now 3152)
+  question_usages                          +2 (now 2452)
+  question_attempts                        +12 (now 24468)
+  question_attempt_steps                   +35 (now 70946)
+  question_attempt_step_data               +25 (now 48926)
+  page                                     +5 (now 114)
+  quiz_attempts                            +1 (now 2452)
+  workshop_grades                          +2 (now 12)
+  block_recent_activity                    +5 (now 183)
+  logstore_standard_log                    +1 (now 82889)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  {"id":"13","submissionid":"8","reviewerid":"2011","grade":"100.00000","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"14","submissionid":"9","reviewerid":"2011","grade":"100.00000","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"15","submissionid":"7","reviewerid":"2012","grade":"86.66667","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"16","submissionid":"9","reviewerid":"2012","grade":"86.66667","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"17","submissionid":"7","reviewerid":"2013","grade":"26.66667","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"18","submissionid":"8","reviewerid":"2013","grade":"26.66667","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"1","assessmentid":"13","dimensionid":"5","grade":"10.00000","peercomment":"c0"}
+  {"id":"2","assessmentid":"13","dimensionid":"6","grade":"10.00000","peercomment":"c1"}
+  {"id":"3","assessmentid":"14","dimensionid":"5","grade":"10.00000","peercomment":"c0"}
+  {"id":"4","assessmentid":"14","dimensionid":"6","grade":"10.00000","peercomment":"c1"}
+  {"id":"5","assessmentid":"15","dimensionid":"5","grade":"8.00000","peercomment":"c0"}
+  {"id":"6","assessmentid":"15","dimensionid":"6","grade":"9.00000","peercomment":"c1"}
+  {"id":"7","assessmentid":"16","dimensionid":"5","grade":"8.00000","peercomment":"c0"}
+  {"id":"8","assessmentid":"16","dimensionid":"6","grade":"9.00000","peercomment":"c1"}
+  {"id":"9","assessmentid":"17","dimensionid":"5","grade":"2.00000","peercomment":"c0"}
+  {"id":"10","assessmentid":"17","dimensionid":"6","grade":"3.00000","peercomment":"c1"}
+  {"id":"11","assessmentid":"18","dimensionid":"5","grade":"2.00000","peercomment":"c0"}
+  {"id":"12","assessmentid":"18","dimensionid":"6","grade":"3.00000","peercomment":"c1"}
+
+### W8 assessment -> evaluation (30 -> 40)  [0.10279321670532s wall, 0.03s cpu, reads=489 writes=2]
+  course_modules                           +6 (now 179)
+  context                                  +6 (now 4115)
+  question_usages                          +1 (now 2454)
+  question_attempts                        +12 (now 24493)
+  question_attempt_steps                   +36 (now 71018)
+  question_attempt_step_data               +25 (now 48976)
+  course_modules_viewed                    +1 (now 15)
+  page                                     +3 (now 122)
+  quiz_attempts                            +1 (now 2455)
+  block_recent_activity                    +3 (now 191)
+  logstore_standard_log                    +1 (now 82890)
+  LOG: \mod_workshop\event\phase_switched x1; 
+  {"id":"13","submissionid":"8","reviewerid":"2011","grade":"100.00000","gradinggrade":null}
+  {"id":"14","submissionid":"9","reviewerid":"2011","grade":"100.00000","gradinggrade":null}
+  {"id":"15","submissionid":"7","reviewerid":"2012","grade":"86.66667","gradinggrade":null}
+  {"id":"16","submissionid":"9","reviewerid":"2012","grade":"86.66667","gradinggrade":null}
+  {"id":"17","submissionid":"7","reviewerid":"2013","grade":"26.66667","gradinggrade":null}
+  {"id":"18","submissionid":"8","reviewerid":"2013","grade":"26.66667","gradinggrade":null}
+
+### W9 recalcular: aggregate_submission_grades + evaluación "best" + aggregate_grading_grades  [0.11324691772461s wall, 0.03s cpu, reads=501 writes=14]
+  course                                   +1 (now 41)
+  enrol                                    +3 (now 120)
+  user_enrolments                          +1 (now 3147)
+  course_sections                          +4 (now 182)
+  course_format_options                    +2 (now 81)
+  context                                  +2 (now 4117)
+  role_assignments                         +1 (now 3153)
+  question_usages                          +2 (now 2457)
+  question_attempts                        +12 (now 24517)
+  question_attempt_steps                   +35 (now 71088)
+  question_attempt_step_data               +24 (now 49023)
+  grade_categories                         +1 (now 25)
+  grade_items                              +2 (now 64)
+  grade_categories_history                 +2 (now 462)
+  grade_items_history                      +5 (now 3064)
+  course_modules_viewed                    +1 (now 17)
+  assign                                   +1 (now 24)
+  assign_plugin_config                     +7 (now 182)
+  quiz_attempts                            +1 (now 2457)
+  workshop_aggregations                    +3 (now 3)
+  block_recent_activity                    +1 (now 192)
+  workshopeval_best_settings               +1 (now 1)
+  logstore_standard_log                    +3 (now 82893)
+  LOG: \mod_workshop\event\assessment_evaluated x3; 
+  {"id":"7","authorid":"2011","grade":"56.66667","gradeover":null}
+  {"id":"8","authorid":"2012","grade":"63.33334","gradeover":null}
+  {"id":"9","authorid":"2013","grade":"93.33334","gradeover":null}
+  {"id":"13","submissionid":"8","reviewerid":"2011","grade":"100.00000","gradinggrade":"100.00000"}
+  {"id":"14","submissionid":"9","reviewerid":"2011","grade":"100.00000","gradinggrade":"100.00000"}
+  {"id":"15","submissionid":"7","reviewerid":"2012","grade":"86.66667","gradinggrade":"100.00000"}
+  {"id":"16","submissionid":"9","reviewerid":"2012","grade":"86.66667","gradinggrade":"100.00000"}
+  {"id":"17","submissionid":"7","reviewerid":"2013","grade":"26.66667","gradinggrade":"100.00000"}
+  {"id":"18","submissionid":"8","reviewerid":"2013","grade":"26.66667","gradinggrade":"100.00000"}
+  {"id":"1","workshopid":"5","userid":"2011","gradinggrade":"100.00000"}
+  {"id":"2","workshopid":"5","userid":"2012","gradinggrade":"100.00000"}
+  {"id":"3","workshopid":"5","userid":"2013","gradinggrade":"100.00000"}
+
+### W10 evaluation -> closed (40 -> 50): empuja notas al libro  [0.23095393180847s wall, 0.06s cpu, reads=723 writes=56]
+  user_enrolments                          +2 (now 3149)
+  course_modules                           +2 (now 182)
+  course_modules_completion                +1 (now 38)
+  context                                  +2 (now 4119)
+  role_assignments                         +2 (now 3155)
+  question_usages                          +2 (now 2460)
+  question_attempts                        +24 (now 24553)
+  question_attempt_steps                   +69 (now 71191)
+  question_attempt_step_data               +47 (now 49095)
+  grade_items                              +2 (now 66)
+  grade_grades                             +16 (now 2087)
+  grade_items_history                      +14 (now 3078)
+  grade_grades_history                     +26 (now 6337)
+  course_modules_viewed                    +2 (now 19)
+  assign                                   +2 (now 26)
+  assign_plugin_config                     +14 (now 196)
+  quiz_attempts                            +3 (now 2461)
+  block_recent_activity                    +2 (now 194)
+  logstore_standard_log                    +13 (now 82956)
+  LOG: \core\event\user_graded x12; \mod_workshop\event\phase_switched x1; 
+  {"userid":"2011","itemid":"868","finalgrade":"45.33334","rawgrade":"45.33334"}
+  {"userid":"2012","itemid":"868","finalgrade":"50.66667","rawgrade":"50.66667"}
+  {"userid":"2013","itemid":"868","finalgrade":"74.66667","rawgrade":"74.66667"}
+  {"userid":"2011","itemid":"869","finalgrade":"20.00000","rawgrade":"20.00000"}
+  {"userid":"2012","itemid":"869","finalgrade":"20.00000","rawgrade":"20.00000"}
+  {"userid":"2013","itemid":"869","finalgrade":"20.00000","rawgrade":"20.00000"}
+  {"id":"868","itemname":"TALLER_ACT (submission)","itemnumber":"0","grademax":"80.00000"}
+  {"id":"869","itemname":"TALLER_ACT (assessment)","itemnumber":"1","grademax":"20.00000"}
+  {"id":"5","phase":"50"}

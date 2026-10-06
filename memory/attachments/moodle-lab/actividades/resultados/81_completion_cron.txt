@@ -1,0 +1,12 @@
+
+### Y1 cron: completion_regular_task (agregación periódica de finalización de curso)  [0.69119095802307s wall, 0.18s cpu, reads=-5 writes=0]
+  notifications                            +2 (now 1766)
+  question_usages                          +2 (now 4242)
+  question_attempts                        +22 (now 42375)
+  question_attempt_steps                   +65 (now 122867)
+  question_attempt_step_data               +46 (now 84731)
+  task_log                                 +1 (now 115)
+  quiz_attempts                            +2 (now 4243)
+  message_popup_notifications              +2 (now 1760)
+  logstore_standard_log                    +4 (now 89965)
+  LOG: \core\event\course_completed x2; \core\event\notification_sent x2; 

@@ -1,0 +1,197 @@
+Server Time: Tue, 06 Oct 2026 17:24:23 +0100
+
+Execute adhoc task: mod_forum\task\send_user_notifications
+Adhoc task id: 614
+Adhoc task custom data: ["3"]
+... started 17:24:23. Current memory use 14.2 MB.
+Sending messages to student1 (7)
+++ Not sending email due to $CFG->noemailever config setting ++
+* line 5629 of /lib/moodlelib.php: call to debugging()
+* line 102 of /message/output/email/message_output_email.php: call to email_to_user()
+* line 506 of /lib/classes/message/manager.php: call to message_output_email->send_message()
+* line 382 of /lib/classes/message/manager.php: call to core\message\manager::call_processors()
+* line 349 of /lib/classes/message/manager.php: call to core\message\manager::send_message_to_processors()
+* line 343 of /lib/messagelib.php: call to core\message\manager::send_message()
+* line 397 of /mod/forum/classes/task/send_user_notifications.php: call to message_send()
+* line 160 of /mod/forum/classes/task/send_user_notifications.php: call to mod_forum\task\send_user_notifications->send_post()
+* line 523 of /lib/classes/cron.php: call to mod_forum\task\send_user_notifications->execute()
+* line 302 of /lib/classes/cron.php: call to core\cron::run_inner_adhoc_task()
+* line 174 of /admin/cli/adhoc_task.php: call to core\cron::run_adhoc_tasks()
+  Post 3 sent
+Sent 1 messages with 0 failures
+Marking posts as read
+Marked 1 posts as read
+... used 49 dbqueries
+... used 0.16234493255615 seconds
+... used 31.4 MB peak memory
+Adhoc task complete: mod_forum\task\send_user_notifications
+Execute adhoc task: mod_forum\task\send_user_notifications
+Adhoc task id: 615
+Adhoc task custom data: ["18","19"]
+... started 17:24:24. Current memory use 29.8 MB.
+Sending messages to act_s1 (2011)
+++ Not sending email due to $CFG->noemailever config setting ++
+* line 5629 of /lib/moodlelib.php: call to debugging()
+* line 102 of /message/output/email/message_output_email.php: call to email_to_user()
+* line 506 of /lib/classes/message/manager.php: call to message_output_email->send_message()
+* line 382 of /lib/classes/message/manager.php: call to core\message\manager::call_processors()
+* line 349 of /lib/classes/message/manager.php: call to core\message\manager::send_message_to_processors()
+* line 343 of /lib/messagelib.php: call to core\message\manager::send_message()
+* line 397 of /mod/forum/classes/task/send_user_notifications.php: call to message_send()
+* line 160 of /mod/forum/classes/task/send_user_notifications.php: call to mod_forum\task\send_user_notifications->send_post()
+* line 523 of /lib/classes/cron.php: call to mod_forum\task\send_user_notifications->execute()
+* line 302 of /lib/classes/cron.php: call to core\cron::run_inner_adhoc_task()
+* line 174 of /admin/cli/adhoc_task.php: call to core\cron::run_adhoc_tasks()
+  Post 18 sent
+++ Not sending email due to $CFG->noemailever config setting ++
+* line 5629 of /lib/moodlelib.php: call to debugging()
+* line 102 of /message/output/email/message_output_email.php: call to email_to_user()
+* line 506 of /lib/classes/message/manager.php: call to message_output_email->send_message()
+* line 382 of /lib/classes/message/manager.php: call to core\message\manager::call_processors()
+* line 349 of /lib/classes/message/manager.php: call to core\message\manager::send_message_to_processors()
+* line 343 of /lib/messagelib.php: call to core\message\manager::send_message()
+* line 397 of /mod/forum/classes/task/send_user_notifications.php: call to message_send()
+* line 160 of /mod/forum/classes/task/send_user_notifications.php: call to mod_forum\task\send_user_notifications->send_post()
+* line 523 of /lib/classes/cron.php: call to mod_forum\task\send_user_notifications->execute()
+* line 302 of /lib/classes/cron.php: call to core\cron::run_inner_adhoc_task()
+* line 174 of /admin/cli/adhoc_task.php: call to core\cron::run_adhoc_tasks()
+  Post 19 sent
+Sent 2 messages with 0 failures
+Marking posts as read
+Marked 2 posts as read
+... used 55 dbqueries
+... used 0.040959119796753 seconds
+... used 32.0 MB peak memory
+Adhoc task complete: mod_forum\task\send_user_notifications
+Execute adhoc task: mod_forum\task\send_user_notifications
+Adhoc task id: 616
+Adhoc task custom data: ["18","19","22","20"]
+... started 17:24:24. Current memory use 30.7 MB.
+Sending messages to act_s2 (2012)
+++ Not sending email due to $CFG->noemailever config setting ++
+* line 5629 of /lib/moodlelib.php: call to debugging()
+* line 102 of /message/output/email/message_output_email.php: call to email_to_user()
+* line 506 of /lib/classes/message/manager.php: call to message_output_email->send_message()
+* line 382 of /lib/classes/message/manager.php: call to core\message\manager::call_processors()
+* line 349 of /lib/classes/message/manager.php: call to core\message\manager::send_message_to_processors()
+* line 343 of /lib/messagelib.php: call to core\message\manager::send_message()
+* line 397 of /mod/forum/classes/task/send_user_notifications.php: call to message_send()
+* line 160 of /mod/forum/classes/task/send_user_notifications.php: call to mod_forum\task\send_user_notifications->send_post()
+* line 523 of /lib/classes/cron.php: call to mod_forum\task\send_user_notifications->execute()
+* line 302 of /lib/classes/cron.php: call to core\cron::run_inner_adhoc_task()
+* line 174 of /admin/cli/adhoc_task.php: call to core\cron::run_adhoc_tasks()
+  Post 18 sent
+++ Not sending email due to $CFG->noemailever config setting ++
+* line 5629 of /lib/moodlelib.php: call to debugging()
+* line 102 of /message/output/email/message_output_email.php: call to email_to_user()
+* line 506 of /lib/classes/message/manager.php: call to message_output_email->send_message()
+* line 382 of /lib/classes/message/manager.php: call to core\message\manager::call_processors()
+* line 349 of /lib/classes/message/manager.php: call to core\message\manager::send_message_to_processors()
+* line 343 of /lib/messagelib.php: call to core\message\manager::send_message()
+* line 397 of /mod/forum/classes/task/send_user_notifications.php: call to message_send()
+* line 160 of /mod/forum/classes/task/send_user_notifications.php: call to mod_forum\task\send_user_notifications->send_post()
+* line 523 of /lib/classes/cron.php: call to mod_forum\task\send_user_notifications->execute()
+* line 302 of /lib/classes/cron.php: call to core\cron::run_inner_adhoc_task()
+* line 174 of /admin/cli/adhoc_task.php: call to core\cron::run_adhoc_tasks()
+  Post 19 sent
+++ Not sending email due to $CFG->noemailever config setting ++
+* line 5629 of /lib/moodlelib.php: call to debugging()
+* line 102 of /message/output/email/message_output_email.php: call to email_to_user()
+* line 506 of /lib/classes/message/manager.php: call to message_output_email->send_message()
+* line 382 of /lib/classes/message/manager.php: call to core\message\manager::call_processors()
+* line 349 of /lib/classes/message/manager.php: call to core\message\manager::send_message_to_processors()
+* line 343 of /lib/messagelib.php: call to core\message\manager::send_message()
+* line 397 of /mod/forum/classes/task/send_user_notifications.php: call to message_send()
+* line 160 of /mod/forum/classes/task/send_user_notifications.php: call to mod_forum\task\send_user_notifications->send_post()
+* line 523 of /lib/classes/cron.php: call to mod_forum\task\send_user_notifications->execute()
+* line 302 of /lib/classes/cron.php: call to core\cron::run_inner_adhoc_task()
+* line 174 of /admin/cli/adhoc_task.php: call to core\cron::run_adhoc_tasks()
+  Post 20 sent
+Sent 3 messages with 0 failures
+Marking posts as read
+Marked 3 posts as read
+... used 69 dbqueries
+... used 0.048708200454712 seconds
+... used 32.1 MB peak memory
+Adhoc task complete: mod_forum\task\send_user_notifications
+Execute adhoc task: mod_forum\task\send_user_notifications
+Adhoc task id: 618
+Adhoc task custom data: ["18","19"]
+... started 17:24:24. Current memory use 30.7 MB.
+Sending messages to act_s4 (2014)
+++ Not sending email due to $CFG->noemailever config setting ++
+* line 5629 of /lib/moodlelib.php: call to debugging()
+* line 102 of /message/output/email/message_output_email.php: call to email_to_user()
+* line 506 of /lib/classes/message/manager.php: call to message_output_email->send_message()
+* line 382 of /lib/classes/message/manager.php: call to core\message\manager::call_processors()
+* line 349 of /lib/classes/message/manager.php: call to core\message\manager::send_message_to_processors()
+* line 343 of /lib/messagelib.php: call to core\message\manager::send_message()
+* line 397 of /mod/forum/classes/task/send_user_notifications.php: call to message_send()
+* line 160 of /mod/forum/classes/task/send_user_notifications.php: call to mod_forum\task\send_user_notifications->send_post()
+* line 523 of /lib/classes/cron.php: call to mod_forum\task\send_user_notifications->execute()
+* line 302 of /lib/classes/cron.php: call to core\cron::run_inner_adhoc_task()
+* line 174 of /admin/cli/adhoc_task.php: call to core\cron::run_adhoc_tasks()
+  Post 18 sent
+++ Not sending email due to $CFG->noemailever config setting ++
+* line 5629 of /lib/moodlelib.php: call to debugging()
+* line 102 of /message/output/email/message_output_email.php: call to email_to_user()
+* line 506 of /lib/classes/message/manager.php: call to message_output_email->send_message()
+* line 382 of /lib/classes/message/manager.php: call to core\message\manager::call_processors()
+* line 349 of /lib/classes/message/manager.php: call to core\message\manager::send_message_to_processors()
+* line 343 of /lib/messagelib.php: call to core\message\manager::send_message()
+* line 397 of /mod/forum/classes/task/send_user_notifications.php: call to message_send()
+* line 160 of /mod/forum/classes/task/send_user_notifications.php: call to mod_forum\task\send_user_notifications->send_post()
+* line 523 of /lib/classes/cron.php: call to mod_forum\task\send_user_notifications->execute()
+* line 302 of /lib/classes/cron.php: call to core\cron::run_inner_adhoc_task()
+* line 174 of /admin/cli/adhoc_task.php: call to core\cron::run_adhoc_tasks()
+  Post 19 sent
+Sent 2 messages with 0 failures
+Marking posts as read
+Marked 2 posts as read
+... used 48 dbqueries
+... used 0.037620067596436 seconds
+... used 31.8 MB peak memory
+Adhoc task complete: mod_forum\task\send_user_notifications
+Execute adhoc task: mod_forum\task\send_user_notifications
+Adhoc task id: 619
+Adhoc task custom data: ["18","19"]
+... started 17:24:24. Current memory use 30.7 MB.
+Sending messages to act_teacher (2010)
+++ Not sending email due to $CFG->noemailever config setting ++
+* line 5629 of /lib/moodlelib.php: call to debugging()
+* line 102 of /message/output/email/message_output_email.php: call to email_to_user()
+* line 506 of /lib/classes/message/manager.php: call to message_output_email->send_message()
+* line 382 of /lib/classes/message/manager.php: call to core\message\manager::call_processors()
+* line 349 of /lib/classes/message/manager.php: call to core\message\manager::send_message_to_processors()
+* line 343 of /lib/messagelib.php: call to core\message\manager::send_message()
+* line 397 of /mod/forum/classes/task/send_user_notifications.php: call to message_send()
+* line 160 of /mod/forum/classes/task/send_user_notifications.php: call to mod_forum\task\send_user_notifications->send_post()
+* line 523 of /lib/classes/cron.php: call to mod_forum\task\send_user_notifications->execute()
+* line 302 of /lib/classes/cron.php: call to core\cron::run_inner_adhoc_task()
+* line 174 of /admin/cli/adhoc_task.php: call to core\cron::run_adhoc_tasks()
+  Post 18 sent
+++ Not sending email due to $CFG->noemailever config setting ++
+* line 5629 of /lib/moodlelib.php: call to debugging()
+* line 102 of /message/output/email/message_output_email.php: call to email_to_user()
+* line 506 of /lib/classes/message/manager.php: call to message_output_email->send_message()
+* line 382 of /lib/classes/message/manager.php: call to core\message\manager::call_processors()
+* line 349 of /lib/classes/message/manager.php: call to core\message\manager::send_message_to_processors()
+* line 343 of /lib/messagelib.php: call to core\message\manager::send_message()
+* line 397 of /mod/forum/classes/task/send_user_notifications.php: call to message_send()
+* line 160 of /mod/forum/classes/task/send_user_notifications.php: call to mod_forum\task\send_user_notifications->send_post()
+* line 523 of /lib/classes/cron.php: call to mod_forum\task\send_user_notifications->execute()
+* line 302 of /lib/classes/cron.php: call to core\cron::run_inner_adhoc_task()
+* line 174 of /admin/cli/adhoc_task.php: call to core\cron::run_adhoc_tasks()
+  Post 19 sent
+Sent 2 messages with 0 failures
+Marking posts as read
+Marked 2 posts as read
+... used 48 dbqueries
+... used 0.038726806640625 seconds
+... used 31.9 MB peak memory
+Adhoc task complete: mod_forum\task\send_user_notifications
+Ran 5 adhoc tasks found at Tue, 06 Oct 2026 17:24:23 +0100
+
+real	0m0.551s
+user	0m0.314s
+sys	0m0.075s

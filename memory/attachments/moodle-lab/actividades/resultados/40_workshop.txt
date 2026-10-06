@@ -1,0 +1,345 @@
+
+### W1 crear taller (strategy=accumulative, eval=best, nota envío 80 + nota evaluación 20)  [0.16713309288025s wall, 0.05s cpu, reads=607 writes=36]
+  course_modules                           +1 (now 236)
+  context                                  +1 (now 4183)
+  question_usages                          +2 (now 2664)
+  question_attempts                        +19 (now 26595)
+  question_attempt_steps                   +56 (now 77115)
+  question_attempt_step_data               +39 (now 53180)
+  grade_categories                         +1 (now 29)
+  grade_items                              +3 (now 86)
+  grade_categories_history                 +2 (now 473)
+  grade_items_history                      +5 (now 3205)
+  quiz_attempts                            +2 (now 2665)
+  workshop                                 +1 (now 1)
+  block_recent_activity                    +1 (now 251)
+  logstore_standard_log                    +8 (now 83480)
+  LOG: \core\event\notification_sent x1; \core\event\role_assigned x1; \core\event\grade_item_created x3; \core\event\course_module_created x1; \core\event\grade_item_updated x2; 
+  {"id":"6","name":"TALLER_ACT","phase":"10","strategy":"accumulative","evaluation":"best","grade":"80.00000","gradinggrade":"20.00000","examplesmode":"0","useexamples":"0","usepeerassessment":"1","useselfassessment":"0","latesubmissions":"0","phaseswitchassessment":"0"}
+  {"id":"897","itemname":"TALLER_ACT (submission)","itemnumber":"0","grademax":"80.00000"}
+  {"id":"898","itemname":"TALLER_ACT (assessment)","itemnumber":"1","grademax":"20.00000"}
+
+### W2 definir formulario de evaluación (2 dimensiones accumulative, vía DB como lo haría save_edit_strategy_form)  [0.097412109375s wall, 0.02s cpu, reads=488 writes=2]
+  question_usages                          +1 (now 2666)
+  question_attempts                        +9 (now 26613)
+  question_attempt_steps                   +27 (now 77167)
+  question_attempt_step_data               +18 (now 53216)
+  quiz_attempts                            +1 (now 2667)
+  workshopform_accumulative                +2 (now 2)
+
+### W3 fase setup -> submission (switch_phase 20)  [0.092180967330933s wall, 0.02s cpu, reads=489 writes=2]
+  question_usages                          +1 (now 2668)
+  question_attempts                        +9 (now 26631)
+  question_attempt_steps                   +26 (now 77217)
+  question_attempt_step_data               +18 (now 53251)
+  logstore_standard_log                    +1 (now 83481)
+  LOG: \mod_workshop\event\phase_switched x1; 
+  {"id":"6","phase":"20","phaseswitchassessment":"0"}
+
+### W4.0 act_s1 envía su trabajo (mod_workshop_external::add_submission)  [0.12197303771973s wall, 0.04s cpu, reads=507 writes=4]
+  user_lastaccess                          +1 (now 606)
+  question_usages                          +1 (now 2670)
+  question_attempts                        +11 (now 26650)
+  question_attempt_steps                   +31 (now 77274)
+  question_attempt_step_data               +22 (now 53290)
+  quiz_attempts                            +1 (now 2670)
+  workshop_submissions                     +1 (now 1)
+  logstore_standard_log                    +3 (now 83484)
+  LOG: \mod_workshop\event\submission_created x1; \mod_workshop\event\submission_updated x1; \mod_workshop\event\assessable_uploaded x1; 
+
+### W4.1 act_s2 envía su trabajo (mod_workshop_external::add_submission)  [0.10866212844849s wall, 0.03s cpu, reads=506 writes=6]
+  user_lastaccess                          +1 (now 607)
+  context                                  +1 (now 4184)
+  question_usages                          +1 (now 2672)
+  question_attempts                        +9 (now 26667)
+  question_attempt_steps                   +26 (now 77323)
+  question_attempt_step_data               +17 (now 53323)
+  quiz_attempts                            +1 (now 2672)
+  workshop_submissions                     +1 (now 2)
+  logstore_standard_log                    +3 (now 83487)
+  LOG: \mod_workshop\event\submission_created x1; \mod_workshop\event\submission_updated x1; \mod_workshop\event\assessable_uploaded x1; 
+
+### W4.2 act_s3 envía su trabajo (mod_workshop_external::add_submission)  [0.097661018371582s wall, 0.02s cpu, reads=503 writes=4]
+  user_lastaccess                          +1 (now 608)
+  question_usages                          +1 (now 2673)
+  question_attempts                        +9 (now 26684)
+  question_attempt_steps                   +26 (now 77373)
+  question_attempt_step_data               +18 (now 53358)
+  quiz_attempts                            +1 (now 2674)
+  workshop_submissions                     +1 (now 3)
+  logstore_standard_log                    +3 (now 83490)
+  LOG: \mod_workshop\event\submission_created x1; \mod_workshop\event\submission_updated x1; \mod_workshop\event\assessable_uploaded x1; 
+
+### W4.3 act_s4 envía su trabajo (mod_workshop_external::add_submission)  [0.11248302459717s wall, 0.03s cpu, reads=503 writes=5]
+  user_lastaccess                          +1 (now 609)
+  question_usages                          +1 (now 2675)
+  question_attempts                        +10 (now 26703)
+  question_attempt_steps                   +29 (now 77427)
+  question_attempt_step_data               +21 (now 53396)
+  quiz_attempts                            +1 (now 2676)
+  workshop_submissions                     +1 (now 4)
+  logstore_standard_log                    +3 (now 83493)
+  LOG: \mod_workshop\event\submission_created x1; \mod_workshop\event\submission_updated x1; \mod_workshop\event\assessable_uploaded x1; 
+  {"id":"10","workshopid":"6","authorid":"2011","title":"Trabajo de act_s1","grade":null,"gradeover":null,"published":"0","late":"0","feedbackauthor":null,"timecreated":"1791304039"}
+  {"id":"11","workshopid":"6","authorid":"2012","title":"Trabajo de act_s2","grade":null,"gradeover":null,"published":"0","late":"0","feedbackauthor":null,"timecreated":"1791304039"}
+  {"id":"12","workshopid":"6","authorid":"2013","title":"Trabajo de act_s3","grade":null,"gradeover":null,"published":"0","late":"0","feedbackauthor":null,"timecreated":"1791304040"}
+  {"id":"13","workshopid":"6","authorid":"2014","title":"Trabajo de act_s4","grade":null,"gradeover":null,"published":"0","late":"0","feedbackauthor":null,"timecreated":"1791304040"}
+
+### W5 submission -> assessment (20 -> 30)  [0.10346293449402s wall, 0.03s cpu, reads=489 writes=2]
+  question_usages                          +1 (now 2677)
+  question_attempts                        +8 (now 26720)
+  question_attempt_steps                   +25 (now 77477)
+  question_attempt_step_data               +17 (now 53430)
+  quiz_attempts                            +1 (now 2677)
+  logstore_standard_log                    +1 (now 83494)
+  LOG: \mod_workshop\event\phase_switched x1; 
+
+### W6 asignación de pares (add_allocation: cada uno de 4 evalúa a los otros 3 -> 12 asignaciones)  [0.11029195785522s wall, 0.03s cpu, reads=514 writes=12]
+  question_usages                          +1 (now 2679)
+  question_attempts                        +10 (now 26738)
+  question_attempt_steps                   +28 (now 77527)
+  question_attempt_step_data               +18 (now 53464)
+  quiz_attempts                            +1 (now 2679)
+  workshop_assessments                     +12 (now 12)
+  {"id":"19","submissionid":"11","reviewerid":"2011","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304040"}
+  {"id":"20","submissionid":"12","reviewerid":"2011","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304040"}
+  {"id":"21","submissionid":"13","reviewerid":"2011","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304040"}
+  {"id":"22","submissionid":"10","reviewerid":"2012","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304040"}
+  {"id":"23","submissionid":"12","reviewerid":"2012","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304040"}
+  {"id":"24","submissionid":"13","reviewerid":"2012","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304040"}
+  {"id":"25","submissionid":"10","reviewerid":"2013","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304040"}
+  {"id":"26","submissionid":"11","reviewerid":"2013","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304040"}
+  {"id":"27","submissionid":"13","reviewerid":"2013","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304040"}
+  {"id":"28","submissionid":"10","reviewerid":"2014","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304040"}
+  {"id":"29","submissionid":"11","reviewerid":"2014","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304040"}
+  {"id":"30","submissionid":"12","reviewerid":"2014","weight":"1","grade":null,"gradinggrade":null,"gradinggradeover":null,"timecreated":"1791304040"}
+  update_assessment -> {"status":true,"rawgrade":100,"warnings":[]}
+
+### W7 act_s1 evalúa la entrega 11 (update_assessment)  [0.13837313652039s wall, 0.06s cpu, reads=502 writes=5]
+  question_usages                          +2 (now 2681)
+  question_attempts                        +11 (now 26757)
+  question_attempt_steps                   +32 (now 77584)
+  question_attempt_step_data               +23 (now 53504)
+  quiz_attempts                            +1 (now 2681)
+  workshop_grades                          +2 (now 2)
+  logstore_standard_log                    +1 (now 83495)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":100,"warnings":[]}
+
+### W7 act_s1 evalúa la entrega 12 (update_assessment)  [0.11609482765198s wall, 0.03s cpu, reads=501 writes=5]
+  question_usages                          +2 (now 2683)
+  question_attempts                        +10 (now 26776)
+  question_attempt_steps                   +29 (now 77639)
+  question_attempt_step_data               +20 (now 53541)
+  quiz_attempts                            +1 (now 2683)
+  workshop_grades                          +2 (now 4)
+  logstore_standard_log                    +1 (now 83496)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":100,"warnings":[]}
+
+### W7 act_s1 evalúa la entrega 13 (update_assessment)  [0.11407089233398s wall, 0.03s cpu, reads=501 writes=5]
+  question_usages                          +1 (now 2684)
+  question_attempts                        +10 (now 26794)
+  question_attempt_steps                   +30 (now 77692)
+  question_attempt_step_data               +21 (now 53578)
+  quiz_attempts                            +1 (now 2685)
+  workshop_grades                          +2 (now 6)
+  logstore_standard_log                    +1 (now 83497)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":96.66667,"warnings":[]}
+
+### W7 act_s2 evalúa la entrega 10 (update_assessment)  [0.10951089859009s wall, 0.03s cpu, reads=501 writes=5]
+  question_usages                          +1 (now 2686)
+  question_attempts                        +7 (now 26809)
+  question_attempt_steps                   +21 (now 77734)
+  question_attempt_step_data               +16 (now 53608)
+  quiz_attempts                            +1 (now 2686)
+  workshop_grades                          +2 (now 8)
+  logstore_standard_log                    +1 (now 83498)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":96.66667,"warnings":[]}
+
+### W7 act_s2 evalúa la entrega 12 (update_assessment)  [0.12311601638794s wall, 0.03s cpu, reads=501 writes=5]
+  question_usages                          +1 (now 2688)
+  question_attempts                        +10 (now 26827)
+  question_attempt_steps                   +28 (now 77786)
+  question_attempt_step_data               +20 (now 53643)
+  quiz_attempts                            +1 (now 2688)
+  workshop_grades                          +2 (now 10)
+  logstore_standard_log                    +1 (now 83499)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":96.66667,"warnings":[]}
+
+### W7 act_s2 evalúa la entrega 13 (update_assessment)  [0.11077880859375s wall, 0.03s cpu, reads=501 writes=5]
+  question_usages                          +2 (now 2690)
+  question_attempts                        +12 (now 26847)
+  question_attempt_steps                   +33 (now 77844)
+  question_attempt_step_data               +23 (now 53683)
+  quiz_attempts                            +1 (now 2690)
+  workshop_grades                          +2 (now 12)
+  logstore_standard_log                    +1 (now 83500)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":93.33333,"warnings":[]}
+
+### W7 act_s3 evalúa la entrega 10 (update_assessment)  [0.12416911125183s wall, 0.03s cpu, reads=501 writes=5]
+  question_usages                          +1 (now 2691)
+  question_attempts                        +9 (now 26865)
+  question_attempt_steps                   +27 (now 77898)
+  question_attempt_step_data               +19 (now 53720)
+  quiz_attempts                            +1 (now 2692)
+  workshop_grades                          +2 (now 14)
+  logstore_standard_log                    +1 (now 83501)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":93.33333,"warnings":[]}
+
+### W7 act_s3 evalúa la entrega 11 (update_assessment)  [0.11904215812683s wall, 0.03s cpu, reads=501 writes=5]
+  question_usages                          +1 (now 2693)
+  question_attempts                        +10 (now 26885)
+  question_attempt_steps                   +31 (now 77956)
+  question_attempt_step_data               +21 (now 53760)
+  quiz_attempts                            +1 (now 2694)
+  workshop_grades                          +2 (now 16)
+  logstore_standard_log                    +1 (now 83502)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":93.33333,"warnings":[]}
+
+### W7 act_s3 evalúa la entrega 13 (update_assessment)  [0.10150408744812s wall, 0.03s cpu, reads=501 writes=5]
+  question_usages                          +1 (now 2695)
+  question_attempts                        +10 (now 26903)
+  question_attempt_steps                   +28 (now 78006)
+  question_attempt_step_data               +19 (now 53795)
+  quiz_attempts                            +1 (now 2696)
+  workshop_grades                          +2 (now 18)
+  logstore_standard_log                    +1 (now 83503)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":26.66667,"warnings":[]}
+
+### W7 act_s4 evalúa la entrega 10 (update_assessment)  [0.1025550365448s wall, 0.03s cpu, reads=501 writes=5]
+  question_usages                          +1 (now 2697)
+  question_attempts                        +10 (now 26920)
+  question_attempt_steps                   +28 (now 78056)
+  question_attempt_step_data               +20 (now 53830)
+  quiz_attempts                            +1 (now 2697)
+  workshop_grades                          +2 (now 20)
+  logstore_standard_log                    +1 (now 83504)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":26.66667,"warnings":[]}
+
+### W7 act_s4 evalúa la entrega 11 (update_assessment)  [0.11921405792236s wall, 0.03s cpu, reads=501 writes=5]
+  question_usages                          +1 (now 2699)
+  question_attempts                        +10 (now 26938)
+  question_attempt_steps                   +27 (now 78107)
+  question_attempt_step_data               +19 (now 53865)
+  quiz_attempts                            +1 (now 2699)
+  workshop_grades                          +2 (now 22)
+  logstore_standard_log                    +1 (now 83505)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  update_assessment -> {"status":true,"rawgrade":26.66667,"warnings":[]}
+
+### W7 act_s4 evalúa la entrega 12 (update_assessment)  [0.11479997634888s wall, 0.03s cpu, reads=501 writes=5]
+  question_usages                          +1 (now 2701)
+  question_attempts                        +9 (now 26956)
+  question_attempt_steps                   +27 (now 78161)
+  question_attempt_step_data               +18 (now 53901)
+  quiz_attempts                            +1 (now 2701)
+  workshop_grades                          +2 (now 24)
+  logstore_standard_log                    +1 (now 83506)
+  LOG: \mod_workshop\event\submission_assessed x1; 
+  {"id":"19","submissionid":"11","reviewerid":"2011","grade":"100.00000","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"20","submissionid":"12","reviewerid":"2011","grade":"100.00000","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"21","submissionid":"13","reviewerid":"2011","grade":"100.00000","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"22","submissionid":"10","reviewerid":"2012","grade":"96.66667","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"23","submissionid":"12","reviewerid":"2012","grade":"96.66667","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"24","submissionid":"13","reviewerid":"2012","grade":"96.66667","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"25","submissionid":"10","reviewerid":"2013","grade":"93.33333","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"26","submissionid":"11","reviewerid":"2013","grade":"93.33333","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"27","submissionid":"13","reviewerid":"2013","grade":"93.33333","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"28","submissionid":"10","reviewerid":"2014","grade":"26.66667","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"29","submissionid":"11","reviewerid":"2014","grade":"26.66667","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"30","submissionid":"12","reviewerid":"2014","grade":"26.66667","gradinggrade":null,"feedbackauthor":"<p>ok<\/p>"}
+  {"id":"13","assessmentid":"19","dimensionid":"7","grade":"10.00000","peercomment":"c0"}
+  {"id":"14","assessmentid":"19","dimensionid":"8","grade":"10.00000","peercomment":"c1"}
+  {"id":"15","assessmentid":"20","dimensionid":"7","grade":"10.00000","peercomment":"c0"}
+  {"id":"16","assessmentid":"20","dimensionid":"8","grade":"10.00000","peercomment":"c1"}
+  {"id":"17","assessmentid":"21","dimensionid":"7","grade":"10.00000","peercomment":"c0"}
+  {"id":"18","assessmentid":"21","dimensionid":"8","grade":"10.00000","peercomment":"c1"}
+  {"id":"19","assessmentid":"22","dimensionid":"7","grade":"9.00000","peercomment":"c0"}
+  {"id":"20","assessmentid":"22","dimensionid":"8","grade":"10.00000","peercomment":"c1"}
+  {"id":"21","assessmentid":"23","dimensionid":"7","grade":"9.00000","peercomment":"c0"}
+  {"id":"22","assessmentid":"23","dimensionid":"8","grade":"10.00000","peercomment":"c1"}
+  {"id":"23","assessmentid":"24","dimensionid":"7","grade":"9.00000","peercomment":"c0"}
+  {"id":"24","assessmentid":"24","dimensionid":"8","grade":"10.00000","peercomment":"c1"}
+
+### W8 assessment -> evaluation (30 -> 40)  [0.091249942779541s wall, 0.02s cpu, reads=489 writes=2]
+  question_usages                          +1 (now 2702)
+  question_attempts                        +10 (now 26975)
+  question_attempt_steps                   +28 (now 78216)
+  question_attempt_step_data               +20 (now 53940)
+  quiz_attempts                            +1 (now 2703)
+  logstore_standard_log                    +1 (now 83507)
+  LOG: \mod_workshop\event\phase_switched x1; 
+  {"id":"19","submissionid":"11","reviewerid":"2011","grade":"100.00000","gradinggrade":null}
+  {"id":"20","submissionid":"12","reviewerid":"2011","grade":"100.00000","gradinggrade":null}
+  {"id":"21","submissionid":"13","reviewerid":"2011","grade":"100.00000","gradinggrade":null}
+  {"id":"22","submissionid":"10","reviewerid":"2012","grade":"96.66667","gradinggrade":null}
+  {"id":"23","submissionid":"12","reviewerid":"2012","grade":"96.66667","gradinggrade":null}
+  {"id":"24","submissionid":"13","reviewerid":"2012","grade":"96.66667","gradinggrade":null}
+  {"id":"25","submissionid":"10","reviewerid":"2013","grade":"93.33333","gradinggrade":null}
+  {"id":"26","submissionid":"11","reviewerid":"2013","grade":"93.33333","gradinggrade":null}
+  {"id":"27","submissionid":"13","reviewerid":"2013","grade":"93.33333","gradinggrade":null}
+  {"id":"28","submissionid":"10","reviewerid":"2014","grade":"26.66667","gradinggrade":null}
+  {"id":"29","submissionid":"11","reviewerid":"2014","grade":"26.66667","gradinggrade":null}
+  {"id":"30","submissionid":"12","reviewerid":"2014","grade":"26.66667","gradinggrade":null}
+
+### W9 recalcular: aggregate_submission_grades + evaluación "best" + aggregate_grading_grades  [0.11046099662781s wall, 0.03s cpu, reads=501 writes=22]
+  question_usages                          +1 (now 2704)
+  question_attempts                        +10 (now 26993)
+  question_attempt_steps                   +30 (now 78269)
+  question_attempt_step_data               +21 (now 53976)
+  quiz_attempts                            +1 (now 2705)
+  workshop_aggregations                    +4 (now 4)
+  workshopeval_best_settings               +1 (now 1)
+  logstore_standard_log                    +4 (now 83511)
+  LOG: \mod_workshop\event\assessment_evaluated x4; 
+  {"id":"10","authorid":"2011","grade":"72.22222","gradeover":null}
+  {"id":"11","authorid":"2012","grade":"73.33333","gradeover":null}
+  {"id":"12","authorid":"2013","grade":"74.44445","gradeover":null}
+  {"id":"13","authorid":"2014","grade":"96.66667","gradeover":null}
+  {"id":"19","submissionid":"11","reviewerid":"2011","grade":"100.00000","gradinggrade":"99.86050"}
+  {"id":"20","submissionid":"12","reviewerid":"2011","grade":"100.00000","gradinggrade":"99.94740"}
+  {"id":"21","submissionid":"13","reviewerid":"2011","grade":"100.00000","gradinggrade":"100.00000"}
+  {"id":"22","submissionid":"10","reviewerid":"2012","grade":"96.66667","gradinggrade":"99.80780"}
+  {"id":"23","submissionid":"12","reviewerid":"2012","grade":"96.66667","gradinggrade":"100.00000"}
+  {"id":"24","submissionid":"13","reviewerid":"2012","grade":"96.66667","gradinggrade":"97.00000"}
+  {"id":"25","submissionid":"10","reviewerid":"2013","grade":"93.33333","gradinggrade":"100.00000"}
+  {"id":"26","submissionid":"11","reviewerid":"2013","grade":"93.33333","gradinggrade":"100.00000"}
+  {"id":"27","submissionid":"13","reviewerid":"2013","grade":"93.33333","gradinggrade":"94.00000"}
+  {"id":"28","submissionid":"10","reviewerid":"2014","grade":"26.66667","gradinggrade":"42.91310"}
+  {"id":"29","submissionid":"11","reviewerid":"2014","grade":"26.66667","gradinggrade":"45.86050"}
+  {"id":"30","submissionid":"12","reviewerid":"2014","grade":"26.66667","gradinggrade":"39.94740"}
+  {"id":"4","workshopid":"6","userid":"2011","gradinggrade":"99.93597"}
+  {"id":"5","workshopid":"6","userid":"2012","gradinggrade":"98.93593"}
+  {"id":"6","workshopid":"6","userid":"2013","gradinggrade":"98.00000"}
+  {"id":"7","workshopid":"6","userid":"2014","gradinggrade":"42.90700"}
+
+### W10 evaluation -> closed (40 -> 50): empuja notas al libro  [0.25601696968079s wall, 0.07s cpu, reads=794 writes=74]
+  question_usages                          +2 (now 2707)
+  question_attempts                        +22 (now 27025)
+  question_attempt_steps                   +66 (now 78362)
+  question_attempt_step_data               +45 (now 54040)
+  grade_grades                             +12 (now 2198)
+  grade_grades_history                     +24 (now 6515)
+  quiz_attempts                            +2 (now 2708)
+  logstore_standard_log                    +17 (now 83528)
+  LOG: \core\event\user_graded x16; \mod_workshop\event\phase_switched x1; 
+  {"userid":"2011","itemid":"897","finalgrade":"57.77778","rawgrade":"57.77778"}
+  {"userid":"2012","itemid":"897","finalgrade":"58.66666","rawgrade":"58.66666"}
+  {"userid":"2013","itemid":"897","finalgrade":"59.55556","rawgrade":"59.55556"}
+  {"userid":"2014","itemid":"897","finalgrade":"77.33334","rawgrade":"77.33334"}
+  {"userid":"2011","itemid":"898","finalgrade":"19.98719","rawgrade":"19.98719"}
+  {"userid":"2012","itemid":"898","finalgrade":"19.78719","rawgrade":"19.78719"}
+  {"userid":"2013","itemid":"898","finalgrade":"19.60000","rawgrade":"19.60000"}
+  {"userid":"2014","itemid":"898","finalgrade":"8.58140","rawgrade":"8.58140"}
+  {"id":"897","itemname":"TALLER_ACT (submission)","itemnumber":"0","grademax":"80.00000"}
+  {"id":"898","itemname":"TALLER_ACT (assessment)","itemnumber":"1","grademax":"20.00000"}
+  {"id":"6","phase":"50"}

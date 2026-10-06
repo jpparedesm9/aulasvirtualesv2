@@ -1,0 +1,131 @@
+
+### E1 crear actividades con fechas: assign, quiz, forum(duedate), choice, lesson, workshop -> tabla event  [0.26425099372864s wall, 0.09s cpu, reads=908 writes=170]
+  course_modules                           +7 (now 107)
+  event                                    +13 (now 20)
+  context                                  +7 (now 4022)
+  question_categories                      +2 (now 9)
+  question_usages                          +1 (now 4212)
+  question_attempts                        +10 (now 42073)
+  question_attempt_steps                   +31 (now 121992)
+  question_attempt_step_data               +22 (now 84127)
+  grade_categories                         +1 (now 18)
+  grade_items                              +5 (now 48)
+  grade_categories_history                 +2 (now 841)
+  grade_items_history                      +15 (now 4797)
+  lesson                                   +1 (now 2)
+  assign                                   +1 (now 15)
+  assign_plugin_config                     +9 (now 121)
+  choice                                   +1 (now 2)
+  choice_options                           +2 (now 5)
+  forum                                    +1 (now 21)
+  page                                     +1 (now 49)
+  quiz                                     +1 (now 5)
+  quiz_sections                            +1 (now 5)
+  quiz_attempts                            +1 (now 4212)
+  workshop                                 +1 (now 2)
+  block_recent_activity                    +7 (now 608)
+  logstore_standard_log                    +43 (now 89948)
+  LOG: \core\event\notification_sent x3; \core\event\role_assigned x3; \core\event\user_enrolment_created x2; \core\event\calendar_event_created x13; \core\event\grade_item_created x5; \core\event\course_module_created x7; \core\event\grade_item_updated x10; 
+  EVENT#76: CAL_ASSIGN is due type=due mod=assign/97 user=2 group=0 start=2026-10-09 17:32 dur=0
+  EVENT#77: CAL_ASSIGN is due to be graded type=gradingdue mod=assign/97 user=2 group=0 start=2026-10-12 17:32 dur=0
+  EVENT#78: CAL_QUIZ opens type=open mod=quiz/20 user=2 group=0 start=2026-10-07 17:32 dur=0
+  EVENT#79: CAL_QUIZ closes type=close mod=quiz/20 user=2 group=0 start=2026-10-08 17:32 dur=0
+  EVENT#80: CAL_FORUM is due type=due mod=forum/79 user=2 group=0 start=2026-10-11 17:32 dur=0
+  EVENT#81: CAL_CHOICE opens type=open mod=choice/8 user=2 group=0 start=2026-10-07 17:32 dur=0
+  EVENT#82: CAL_CHOICE closes type=close mod=choice/8 user=2 group=0 start=2026-10-08 17:32 dur=0
+  EVENT#83: CAL_LESSON opens type=open mod=lesson/8 user=2 group=0 start=2026-10-07 17:32 dur=0
+  EVENT#84: CAL_LESSON closes type=close mod=lesson/8 user=2 group=0 start=2026-10-09 17:32 dur=0
+  EVENT#85: CAL_WORKSHOP opens for submissions type=opensubmission mod=workshop/12 user=2 group=0 start=2026-10-07 17:32 dur=0
+  EVENT#86: CAL_WORKSHOP deadline for submissions type=closesubmission mod=workshop/12 user=2 group=0 start=2026-10-08 17:32 dur=0
+  EVENT#87: CAL_WORKSHOP opens for assessment type=openassessment mod=workshop/12 user=2 group=0 start=2026-10-09 17:32 dur=0
+  EVENT#88: CAL_WORKSHOP deadline for assessment type=closeassessment mod=workshop/12 user=2 group=0 start=2026-10-10 17:32 dur=0
+  {"id":"76","name":"CAL_ASSIGN is due","eventtype":"due","modulename":"assign","instance":"97","courseid":"144","userid":"2","groupid":"0","timestart":"1791563556","timeduration":"0","priority":null,"component":null,"type":"1"}
+  {"id":"77","name":"CAL_ASSIGN is due to be graded","eventtype":"gradingdue","modulename":"assign","instance":"97","courseid":"144","userid":"2","groupid":"0","timestart":"1791822756","timeduration":"0","priority":null,"component":null,"type":"1"}
+  {"id":"78","name":"CAL_QUIZ opens","eventtype":"open","modulename":"quiz","instance":"20","courseid":"144","userid":"2","groupid":"0","timestart":"1791390756","timeduration":"0","priority":null,"component":null,"type":"0"}
+  {"id":"79","name":"CAL_QUIZ closes","eventtype":"close","modulename":"quiz","instance":"20","courseid":"144","userid":"2","groupid":"0","timestart":"1791477156","timeduration":"0","priority":null,"component":null,"type":"1"}
+  {"id":"80","name":"CAL_FORUM is due","eventtype":"due","modulename":"forum","instance":"79","courseid":"144","userid":"2","groupid":"0","timestart":"1791736356","timeduration":"0","priority":null,"component":null,"type":"1"}
+  {"id":"81","name":"CAL_CHOICE opens","eventtype":"open","modulename":"choice","instance":"8","courseid":"144","userid":"2","groupid":"0","timestart":"1791390756","timeduration":"0","priority":null,"component":null,"type":"0"}
+  {"id":"82","name":"CAL_CHOICE closes","eventtype":"close","modulename":"choice","instance":"8","courseid":"144","userid":"2","groupid":"0","timestart":"1791477156","timeduration":"0","priority":null,"component":null,"type":"1"}
+  {"id":"83","name":"CAL_LESSON opens","eventtype":"open","modulename":"lesson","instance":"8","courseid":"144","userid":"2","groupid":"0","timestart":"1791390756","timeduration":"0","priority":null,"component":null,"type":"0"}
+  {"id":"84","name":"CAL_LESSON closes","eventtype":"close","modulename":"lesson","instance":"8","courseid":"144","userid":"2","groupid":"0","timestart":"1791563556","timeduration":"0","priority":null,"component":null,"type":"1"}
+  {"id":"85","name":"CAL_WORKSHOP opens for submissions","eventtype":"opensubmission","modulename":"workshop","instance":"12","courseid":"144","userid":"2","groupid":"0","timestart":"1791390756","timeduration":"0","priority":null,"component":null,"type":"0"}
+  {"id":"86","name":"CAL_WORKSHOP deadline for submissions","eventtype":"closesubmission","modulename":"workshop","instance":"12","courseid":"144","userid":"2","groupid":"0","timestart":"1791477156","timeduration":"0","priority":null,"component":null,"type":"1"}
+  {"id":"87","name":"CAL_WORKSHOP opens for assessment","eventtype":"openassessment","modulename":"workshop","instance":"12","courseid":"144","userid":"2","groupid":"0","timestart":"1791563556","timeduration":"0","priority":null,"component":null,"type":"0"}
+  {"id":"88","name":"CAL_WORKSHOP deadline for assessment","eventtype":"closeassessment","modulename":"workshop","instance":"12","courseid":"144","userid":"2","groupid":"0","timestart":"1791649956","timeduration":"0","priority":null,"component":null,"type":"1"}
+
+### X1 s1 "ve" la página (completion->set_module_viewed, lo que hace page/view.php)  [0.11562490463257s wall, 0.03s cpu, reads=535 writes=4]
+  course_modules_completion                +1 (now 22)
+  question_attempts                        +4 (now 42081)
+  question_attempt_steps                   +12 (now 122014)
+  question_attempt_step_data               +9 (now 84142)
+  course_modules_viewed                    +1 (now 9)
+  logstore_standard_log                    +2 (now 89950)
+  LOG: \core\event\course_module_completion_updated x2; 
+  {"id":"74","coursemoduleid":"661","userid":"2011","timecreated":"1791304357"}
+  {"id":"162","coursemoduleid":"661","userid":"2011","completionstate":"1","overrideby":null,"timemodified":"1791304357"}
+
+### X2 configurar finalización de curso (criterio de actividades: page+assign, agregación ALL)  [0.098955869674683s wall, 0.02s cpu, reads=495 writes=4]
+  course_completion_aggr_methd             +1 (now 3)
+  course_completion_criteria               +2 (now 7)
+  question_usages                          +1 (now 4214)
+  question_attempts                        +3 (now 42088)
+  question_attempt_steps                   +9 (now 122034)
+  question_attempt_step_data               +7 (now 84156)
+  {"id":"42","course":"144","criteriatype":"4","module":"page","moduleinstance":"661"}
+  {"id":"43","course":"144","criteriatype":"4","module":"assign","moduleinstance":"655"}
+  {"id":"20","course":"144","criteriatype":"4","method":"1","value":null}
+
+### X3a s1 guarda borrador (generator deja submissiondrafts=1): completionsubmit NO se cumple con status=draft  [0.15186500549316s wall, 0.04s cpu, reads=597 writes=16]
+  question_attempts                        +5 (now 42096)
+  question_attempt_steps                   +14 (now 122058)
+  question_attempt_step_data               +9 (now 84172)
+  grade_grades                             +5 (now 2033)
+  grade_grades_history                     +5 (now 7935)
+  assign_submission                        +1 (now 9)
+  quiz_attempts                            +1 (now 4215)
+  assignsubmission_onlinetext              +1 (now 7)
+  logstore_standard_log                    +2 (now 89952)
+  LOG: \assignsubmission_onlinetext\event\assessable_uploaded x1; \assignsubmission_onlinetext\event\submission_created x1; 
+  {"id":"19","status":"draft"}
+submit_for_grading=true []
+
+### X3b s1 pulsa Enviar (submit_for_grading) -> status=submitted  [0.15999102592468s wall, 0.06s cpu, reads=549 writes=8]
+  notifications                            +1 (now 1763)
+  question_attempts                        +5 (now 42105)
+  question_attempt_steps                   +15 (now 122083)
+  question_attempt_step_data               +10 (now 84189)
+  assign_user_mapping                      +4 (now 12)
+  quiz_attempts                            +1 (now 4216)
+  message_popup_notifications              +1 (now 1757)
+  logstore_standard_log                    +2 (now 89954)
+  LOG: \core\event\notification_sent x1; \mod_assign\event\assessable_submitted x1; 
+  {"id":"19","status":"submitted"}
+
+### X4 docente califica la tarea (completionusegrade)  [0.13041496276855s wall, 0.04s cpu, reads=605 writes=9]
+  question_attempts                        +5 (now 42113)
+  question_attempt_steps                   +14 (now 122107)
+  question_attempt_step_data               +9 (now 84206)
+  grade_grades_history                     +2 (now 7937)
+  assign_grades                            +1 (now 4)
+  logstore_standard_log                    +3 (now 89957)
+  LOG: \core\event\user_graded x2; \mod_assign\event\submission_graded x1; 
+
+### X5 s1 ve la tarea (falta la regla completionview) -> completa; se marca course_completions como pendiente de agregar  [0.14375400543213s wall, 0.04s cpu, reads=582 writes=13]
+  course_completion_crit_compl             +2 (now 6)
+  course_completions                       +1 (now 5)
+  course_modules_completion                +1 (now 23)
+  notifications                            +1 (now 1764)
+  question_attempts                        +5 (now 42121)
+  question_attempt_steps                   +15 (now 122131)
+  question_attempt_step_data               +11 (now 84223)
+  course_modules_viewed                    +1 (now 10)
+  message_popup_notifications              +1 (now 1758)
+  logstore_standard_log                    +4 (now 89961)
+  LOG: \core\event\course_module_completion_updated x2; \core\event\course_completed x1; \core\event\notification_sent x1; 
+  {"coursemoduleid":"661","userid":"2011","completionstate":"1","timemodified":"1791304357"}
+  {"coursemoduleid":"655","userid":"2011","completionstate":"1","timemodified":"1791304358"}
+  {"id":"27","course":"144","userid":"2011","timeenrolled":"0","timestarted":"1791304357","timecompleted":"1791304358","reaggregate":"0"}
+  {"id":"29","course":"144","userid":"2011","criteriaid":"42","timecompleted":"1791304357"}
+  {"id":"30","course":"144","userid":"2011","criteriaid":"43","timecompleted":"1791304358"}
+
+(la agregación de curso la hace la cron: completion_regular_task)

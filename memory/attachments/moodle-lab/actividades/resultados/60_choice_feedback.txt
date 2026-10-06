@@ -1,0 +1,96 @@
+
+### H1 crear choice (3 opciones, limit por opción 1, publicar nombres, completion por elegir)  [0.113116979599s wall, 0.03s cpu, reads=505 writes=15]
+  course_modules                           +1 (now 469)
+  context                                  +1 (now 4467)
+  question_usages                          +1 (now 3481)
+  question_attempts                        +10 (now 34757)
+  question_attempt_steps                   +29 (now 100775)
+  question_attempt_step_data               +20 (now 69494)
+  choice                                   +1 (now 1)
+  choice_options                           +3 (now 3)
+  quiz_attempts                            +1 (now 3481)
+  block_recent_activity                    +1 (now 500)
+  logstore_standard_log                    +43 (now 86916)
+  LOG: \core\event\course_backup_created x1; \tool_recyclebin\event\category_bin_item_created x1; \core\event\grade_item_created x1; \core\event\grade_item_deleted x1; \core\event\role_unassigned x5; \core\event\user_enrolment_deleted x5; \core\event\enrol_instance_deleted x3; \core\event\course_content_deleted x1; \core\event\course_deleted x1; \core\event\course_created x1; \core\event\course_section_created x5; \core\event\enrol_instance_created x3; \core\event\user_enrolment_created x5; \core\event\role_assigned x5; \core\event\notification_sent x4; \core\event\course_module_created x1; 
+  {"id":"2","name":"CHOICE_ACT","limitanswers":"1","showresults":"1","publish":"1","allowmultiple":"0","allowupdate":"1","timeopen":"0","timeclose":"0","showpreview":"0"}
+  {"id":"4","choiceid":"2","text":"Rojo","maxanswers":"1"}
+  {"id":"5","choiceid":"2","text":"Verde","maxanswers":"1"}
+  {"id":"6","choiceid":"2","text":"Azul","maxanswers":"1"}
+resp: {"answers":{"3":{"id":"3","choiceid":"2","userid":"2011","optionid":"4","timemodified":"1791304171"}},"warnings":[]}
+
+### H2 s1 vota "Rojo" (submit_choice_response)  [0.16788387298584s wall, 0.05s cpu, reads=535 writes=6]
+  course_modules_completion                +1 (now 131)
+  sessions                                 +2 (now 1635)
+  user_lastaccess                          +1 (now 612)
+  context                                  +1 (now 4468)
+  question_usages                          +1 (now 3482)
+  question_attempts                        +6 (now 34768)
+  question_attempt_steps                   +15 (now 100805)
+  question_attempt_step_data               +10 (now 69515)
+  choice_answers                           +1 (now 1)
+  quiz_attempts                            +1 (now 3482)
+  logstore_standard_log                    +2 (now 86918)
+  LOG: \core\event\course_module_completion_updated x1; \mod_choice\event\answer_created x1; 
+  {"id":"3","choiceid":"2","userid":"2011","optionid":"4","timemodified":"1791304171"}
+  {"userid":"2011","completionstate":"1"}
+EXCEPCION: core\exception\moodle_exception: One or more of the options you have selected have already been filled. Your response has not been saved. Please make another selection.
+
+### H3 s2 intenta votar "Rojo" (límite 1 alcanzado)  [0.10034394264221s wall, 0.02s cpu, reads=508 writes=1]
+  user_lastaccess                          +1 (now 613)
+  question_usages                          +1 (now 3483)
+  question_attempts                        +7 (now 34782)
+  question_attempt_steps                   +21 (now 100848)
+  question_attempt_step_data               +14 (now 69545)
+
+### H4 s1 cambia su voto a "Verde" (allowupdate=1)  [0.088701963424683s wall, 0.02s cpu, reads=500 writes=3]
+  sessions                                 +1 (now 1636)
+  question_attempts                        +7 (now 34794)
+  question_attempt_steps                   +21 (now 100882)
+  question_attempt_step_data               +14 (now 69568)
+  quiz_attempts                            +1 (now 3485)
+  logstore_standard_log                    +3 (now 86921)
+  LOG: \core\event\user_loggedin x1; \mod_choice\event\answer_deleted x1; \mod_choice\event\answer_created x1; 
+  {"id":"4","userid":"2011","optionid":"5"}
+
+### Q1 crear feedback anónimo + 3 ítems (multichoice, numeric, textfield)  [0.087284088134766s wall, 0.02s cpu, reads=509 writes=16]
+  course_modules                           +1 (now 470)
+  context                                  +1 (now 4469)
+  question_attempts                        +6 (now 34805)
+  question_attempt_steps                   +18 (now 100914)
+  question_attempt_step_data               +11 (now 69590)
+  feedback                                 +1 (now 1)
+  feedback_item                            +3 (now 3)
+  quiz_attempts                            +1 (now 3486)
+  block_recent_activity                    +1 (now 501)
+  logstore_standard_log                    +1 (now 86923)
+  LOG: \core\event\course_module_created x1; 
+  {"id":"2","name":"FEEDBACK_ACT","anonymous":"1","multiple_submit":"0","publish_stats":"1","autonumbering":"1","page_after_submit":"This is page after submit"}
+  {"id":"4","feedback":"2","template":"0","name":"¿Satisfecho?","typ":"multichoice","hasvalue":"1","position":"1","required":"1","presentation":"r>>>>>a|b|c|d|e"}
+  {"id":"5","feedback":"2","template":"0","name":"Nota 1-10","typ":"numeric","hasvalue":"1","position":"2","required":"0","presentation":"-|-"}
+  {"id":"6","feedback":"2","template":"0","name":"Comentario","typ":"textfield","hasvalue":"1","position":"3","required":"0","presentation":"20|30"}
+process_page: {"jumpto":0,"completed":true,"completionpagecontents":"<div class=\"no-overflow\"><div class=\"text_to_html\">This is page after submit<\/div><\/div>","siteaftersubmit":""}
+
+### Q2 s1 contesta (launch_feedback + process_page, anónimo)  [0.13342809677124s wall, 0.05s cpu, reads=539 writes=12]
+  course_modules_completion                +1 (now 132)
+  question_usages                          +1 (now 3487)
+  question_attempts                        +8 (now 34818)
+  question_attempt_steps                   +24 (now 100952)
+  question_attempt_step_data               +17 (now 69617)
+  feedback_completed                       +1 (now 1)
+  feedback_value                           +3 (now 3)
+  quiz_attempts                            +1 (now 3487)
+  logstore_standard_log                    +2 (now 86925)
+  LOG: \mod_feedback\event\response_submitted x1; \core\event\course_module_completion_updated x1; 
+  {"id":"2","feedback":"2","userid":"2011","anonymous_response":"1","random_response":"0","timemodified":"1791304171","courseid":"0"}
+  {"id":"4","completed":"2","item":"4","value":"1"}
+  {"id":"5","completed":"2","item":"5","value":"8"}
+  {"id":"6","completed":"2","item":"6","value":"bien"}
+  {"userid":"2011","completionstate":"1"}
+EXCEPCION: core\exception\moodle_exception: You have already submitted this feedback.
+
+### Q3 s1 intenta contestar de nuevo (multiple_submit=0)  [0.08766508102417s wall, 0.02s cpu, reads=494 writes=0]
+  question_usages                          +1 (now 3488)
+  question_attempts                        +5 (now 34827)
+  question_attempt_steps                   +13 (now 100977)
+  question_attempt_step_data               +8 (now 69633)
+  quiz_attempts                            +1 (now 3488)

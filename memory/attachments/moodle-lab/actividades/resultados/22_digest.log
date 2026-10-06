@@ -1,0 +1,33 @@
+Server Time: Tue, 06 Oct 2026 17:24:31 +0100
+
+Execute adhoc task: mod_forum\task\send_user_digests
+Adhoc task id: 617
+Adhoc task custom data: {"servermidnight":1791327600}
+... started 17:24:31. Current memory use 16.7 MB.
+Sending forum digests for act_s3 (2013)
+  Adding messages in discussion 11 (forum 34)
+    Adding post 18 in format 1 with HTML
+    Adding post 19 in format 1 with HTML
+  Added 2 messages to discussion 11
+PHP Warning:  Undefined property: stdClass::$noreplyaddress in /tmp/claude-0/-home-user-aulasvirtualesv2/0778e5aa-2760-55b3-91c5-0a5a13f90930/scratchpad/src/moodle/lib/classes/user.php on line 466
+++ Not sending email due to $CFG->noemailever config setting ++
+* line 5629 of /lib/moodlelib.php: call to debugging()
+* line 102 of /message/output/email/message_output_email.php: call to email_to_user()
+* line 506 of /lib/classes/message/manager.php: call to message_output_email->send_message()
+* line 382 of /lib/classes/message/manager.php: call to core\message\manager::call_processors()
+* line 349 of /lib/classes/message/manager.php: call to core\message\manager::send_message_to_processors()
+* line 343 of /lib/messagelib.php: call to core\message\manager::send_message()
+* line 598 of /mod/forum/classes/task/send_user_digests.php: call to message_send()
+* line 250 of /mod/forum/classes/task/send_user_digests.php: call to mod_forum\task\send_user_digests->send_mail()
+* line 523 of /lib/classes/cron.php: call to mod_forum\task\send_user_digests->execute()
+* line 348 of /lib/classes/cron.php: call to core\cron::run_inner_adhoc_task()
+* line 148 of /admin/cli/adhoc_task.php: call to core\cron::run_adhoc_task()
+Digest sent with 2 messages.
+... used 55 dbqueries
+... used 0.18703007698059 seconds
+... used 26.6 MB peak memory
+Adhoc task complete: mod_forum\task\send_user_digests
+
+real	0m0.454s
+user	0m0.285s
+sys	0m0.087s

@@ -1,0 +1,94 @@
+
+### L1 crear lección (nota 100, 3 intentos, retake, custom scoring)  [0.18667507171631s wall, 0.06s cpu, reads=580 writes=28]
+  course_modules                           +1 (now 39)
+  context                                  +1 (now 3943)
+  grade_categories                         +1 (now 16)
+  grade_items                              +2 (now 31)
+  grade_categories_history                 +2 (now 165)
+  grade_items_history                      +3 (now 997)
+  lesson                                   +1 (now 1)
+  block_recent_activity                    +1 (now 42)
+  logstore_standard_log                    +46 (now 75814)
+  LOG: \core\event\course_backup_created x1; \tool_recyclebin\event\category_bin_item_created x1; \core\event\grade_item_deleted x2; \core\event\role_unassigned x5; \core\event\user_enrolment_deleted x5; \core\event\enrol_instance_deleted x3; \core\event\course_content_deleted x1; \core\event\course_deleted x1; \core\event\course_created x1; \core\event\course_section_created x5; \core\event\enrol_instance_created x3; \core\event\user_enrolment_created x5; \core\event\role_assigned x5; \core\event\notification_sent x4; \core\event\grade_item_created x2; \core\event\course_module_created x1; \core\event\grade_item_updated x1; 
+
+### L2 crear 4 páginas (branch table, T/F, opción múltiple, contenido B)  [0.14156198501587s wall, 0.04s cpu, reads=500 writes=19]
+  lesson_pages                             +4 (now 4)
+  lesson_answers                           +7 (now 7)
+  logstore_standard_log                    +4 (now 75818)
+  LOG: \mod_lesson\event\page_created x4; 
+  {"id":"5","lessonid":"2","prevpageid":"0","nextpageid":"6","qtype":"20","title":"P1 Menú"}
+  {"id":"6","lessonid":"2","prevpageid":"5","nextpageid":"7","qtype":"2","title":"P2 TF"}
+  {"id":"7","lessonid":"2","prevpageid":"6","nextpageid":"8","qtype":"3","title":"P3 MC"}
+  {"id":"8","lessonid":"2","prevpageid":"7","nextpageid":"0","qtype":"20","title":"P4 Contenido B"}
+  {"id":"8","pageid":"5","jumpto":"-1","grade":"0","score":"0","answer":"Ruta A","response":null}
+  {"id":"9","pageid":"5","jumpto":"-1","grade":"0","score":"0","answer":"Ruta B","response":null}
+  {"id":"10","pageid":"6","jumpto":"-1","grade":"0","score":"1","answer":"TRUE answer for 2","response":null}
+  {"id":"11","pageid":"6","jumpto":"0","grade":"0","score":"0","answer":"FALSE answer for 2","response":null}
+  {"id":"12","pageid":"7","jumpto":"-1","grade":"0","score":"1","answer":"correct answer for 3","response":null}
+  {"id":"13","pageid":"7","jumpto":"0","grade":"0","score":"0","answer":"correct answer for 3","response":null}
+  {"id":"14","pageid":"8","jumpto":"-9","grade":"0","score":"0","answer":"Fin","response":null}
+
+Ramas fijadas por SQL: P1.A->P2, P1.B->P4, P3 correcta->EOL(-9)
+launch: page= 
+  process_page [P1->Ruta A]: newpageid=6 correct=0 feedback= maxattemptsreached=0 ongoingscore=You have earned 0 point(s) out of 0 point(s) thus far.
+  process_page [P2 incorrecta (queda en la página)]: newpageid=6 correct=0 feedback= maxattemptsreached=0 ongoingscore=You have earned 0 point(s) out of 1 point(s) thus far.
+  process_page [P2 correcta]: newpageid=7 correct=1 feedback= maxattemptsreached=0 ongoingscore=You have earned 1 point(s) out of 1 point(s) thus far.
+  process_page [P3 correcta -> EOL]: newpageid=-9 correct=1 feedback= maxattemptsreached=0 ongoingscore=You have earned 2 point(s) out of 2 point(s) thus far.
+finish: ["gradelesson=1","displayscorewithoutessays={\"score\":2,\"grade\":2}","yourcurrentgradeisoutof={\"grade\":\"100.0\",\"total\":\"100\"}","progresscompleted=75","gradeinfo={\"nquestions\":2,\"attempts\":3,\"total\":2,\"earned\":2,\"grade\":100,\"nmanual\":0,\"manualpoints\":0}"]
+
+### L3 s1 intento 1: launch + Ruta A, TF mal, TF bien, MC bien, finish  [0.30426788330078s wall, 0.12s cpu, reads=698 writes=23]
+  user_lastaccess                          +1 (now 604)
+  grade_grades                             +2 (now 1468)
+  grade_grades_history                     +3 (now 4610)
+  lesson_attempts                          +3 (now 3)
+  lesson_grades                            +1 (now 1)
+  lesson_timer                             +1 (now 1)
+  lesson_branch                            +1 (now 1)
+  logstore_standard_log                    +7 (now 75825)
+  LOG: \mod_lesson\event\lesson_started x1; \mod_lesson\event\question_answered x3; \mod_lesson\event\lesson_ended x1; \core\event\user_graded x2; 
+  {"id":"1","lessonid":"2","userid":"2011","pageid":"6","answerid":"11","retry":"0","correct":"0","useranswer":"FALSE answer for 2","timeseen":"1791303939"}
+  {"id":"2","lessonid":"2","userid":"2011","pageid":"6","answerid":"10","retry":"0","correct":"1","useranswer":"TRUE answer for 2","timeseen":"1791303939"}
+  {"id":"3","lessonid":"2","userid":"2011","pageid":"7","answerid":"12","retry":"0","correct":"1","useranswer":"correct answer for 3","timeseen":"1791303939"}
+  {"id":"2","lessonid":"2","userid":"2011","pageid":"5","retry":"0","flag":"0","timeseen":"1791303939","nextpageid":"6"}
+  {"id":"1","lessonid":"2","userid":"2011","grade":"100","late":"0","completed":"1791303939"}
+  {"id":"2","lessonid":"2","userid":"2011","starttime":"1791303939","lessontime":"1791303939","completed":"1"}
+  {"userid":"2011","itemid":"300","finalgrade":"100.00000"}
+  process_page [P1->Ruta B]: newpageid=8 correct=0 feedback= maxattemptsreached=0 ongoingscore=You have earned 0 point(s) out of 0 point(s) thus far.
+  process_page [P4 -> EOL]: newpageid=-9 correct=0 feedback= maxattemptsreached=0 ongoingscore=You have earned 0 point(s) out of 0 point(s) thus far.
+
+### L4 s1 retake (intento 2): Ruta B -> P4 -> fin  [0.13225102424622s wall, 0.03s cpu, reads=568 writes=10]
+  lesson_timer                             +1 (now 2)
+  lesson_branch                            +2 (now 3)
+  logstore_standard_log                    +2 (now 75827)
+  LOG: \mod_lesson\event\lesson_started x1; \mod_lesson\event\lesson_ended x1; 
+  {"id":"1","userid":"2011","pageid":"6","retry":"0","correct":"0"}
+  {"id":"2","userid":"2011","pageid":"6","retry":"0","correct":"1"}
+  {"id":"3","userid":"2011","pageid":"7","retry":"0","correct":"1"}
+  {"userid":"2011","pageid":"5","retry":"0","flag":"0"}
+  {"userid":"2011","pageid":"5","retry":"1","flag":"0"}
+  {"userid":"2011","pageid":"8","retry":"1","flag":"0"}
+  {"userid":"2011","grade":"100","completed":"1791303939"}
+  {"userid":"2011","finalgrade":"100.00000"}
+  process_page [P1->A]: newpageid=6 correct=0 feedback= maxattemptsreached=0 ongoingscore=You have earned 0 point(s) out of 0 point(s) thus far.
+  process_page [P2 mal]: newpageid=6 correct=0 feedback= maxattemptsreached=0 ongoingscore=You have earned 0 point(s) out of 1 point(s) thus far.
+  process_page [P2 bien]: newpageid=7 correct=1 feedback= maxattemptsreached=0 ongoingscore=You have earned 1 point(s) out of 1 point(s) thus far.
+  process_page [P3 mal]: newpageid=7 correct=0 feedback= maxattemptsreached=0 ongoingscore=You have earned 1 point(s) out of 2 point(s) thus far.
+
+### L5 s2 intento: Ruta A, TF mal, MC mal (cae a la página, sin salir)  [0.2241837978363s wall, 0.07s cpu, reads=694 writes=26]
+  user_lastaccess                          +1 (now 605)
+  context                                  +1 (now 3944)
+  grade_grades                             +2 (now 1470)
+  grade_grades_history                     +3 (now 4613)
+  lesson_attempts                          +3 (now 6)
+  lesson_grades                            +1 (now 2)
+  lesson_timer                             +1 (now 3)
+  lesson_branch                            +1 (now 4)
+  logstore_standard_log                    +7 (now 75834)
+  LOG: \mod_lesson\event\lesson_started x1; \mod_lesson\event\question_answered x3; \mod_lesson\event\lesson_ended x1; \core\event\user_graded x2; 
+  {"userid":"2011","grade":"100"}
+  {"userid":"2012","grade":"50"}
+  {"userid":"2011","finalgrade":"100.00000"}
+  {"userid":"2012","finalgrade":"50.00000"}
+  {"id":"4","userid":"2012","lessonid":"2","pageid":"6","retry":"0","correct":"0"}
+  {"id":"5","userid":"2012","lessonid":"2","pageid":"6","retry":"0","correct":"1"}
+  {"id":"6","userid":"2012","lessonid":"2","pageid":"7","retry":"0","correct":"0"}

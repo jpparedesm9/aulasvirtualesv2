@@ -1,0 +1,93 @@
+
+### M1 subir paquete SCORM 1.2 mínimo (draft -> mod_scorm "package") y crear actividad  [0.15275001525879s wall, 0.05s cpu, reads=595 writes=44]
+  course_modules                           +1 (now 490)
+  context                                  +1 (now 4494)
+  question_usages                          +1 (now 3756)
+  question_attempts                        +13 (now 37513)
+  question_attempt_steps                   +36 (now 108766)
+  question_attempt_step_data               +24 (now 75005)
+  grade_categories                         +1 (now 49)
+  grade_items                              +2 (now 158)
+  grade_categories_history                 +2 (now 660)
+  grade_items_history                      +3 (now 4468)
+  files                                    +7 (now 132)
+  quiz_attempts                            +1 (now 3756)
+  scorm                                    +1 (now 1)
+  scorm_scoes                              +2 (now 2)
+  scorm_scoes_data                         +3 (now 3)
+  block_recent_activity                    +1 (now 563)
+  logstore_standard_log                    +48 (now 87568)
+  LOG: \core\event\course_backup_created x1; \tool_recyclebin\event\category_bin_item_created x1; \core\event\grade_deleted x2; \core\event\grade_item_deleted x2; \core\event\role_unassigned x5; \core\event\user_enrolment_deleted x5; \core\event\enrol_instance_deleted x3; \core\event\course_content_deleted x1; \core\event\course_deleted x1; \core\event\course_created x1; \core\event\course_section_created x5; \core\event\enrol_instance_created x3; \core\event\user_enrolment_created x5; \core\event\role_assigned x5; \core\event\notification_sent x4; \core\event\grade_item_created x2; \core\event\course_module_created x1; \core\event\grade_item_updated x1; 
+  {"id":"2","name":"SCORM_ACT","scormtype":"local","reference":"act.zip","version":"SCORM_1.2","maxgrade":"100","grademethod":"1","whatgrade":"0","maxattempt":"0","sha1hash":"0270e4cff597e946279867f4891f8d84839dbb39","md5hash":"","revision":"1","launch":"4","completionstatusrequired":"6","completionscorerequired":"70"}
+  {"id":"3","scorm":"2","manifest":"ACT_SCORM_MIN","organization":"","parent":"\/","identifier":"ORG1","launch":"","scormtype":"","title":"Paquete mínimo ACT","sortorder":"1"}
+  {"id":"4","scorm":"2","manifest":"ACT_SCORM_MIN","organization":"ORG1","parent":"ORG1","identifier":"ITEM1","launch":"sco.html","scormtype":"sco","title":"SCO único","sortorder":"2"}
+  {"id":"4","scoid":"4","name":"isvisible","value":"true"}
+  {"id":"5","scoid":"4","name":"parameters","value":""}
+  {"id":"6","scoid":"4","name":"masteryscore","value":"70"}
+  {"id":"245","component":"mod_scorm","filearea":"package","itemid":"0","filepath":"\/","filename":"act.zip","filesize":"1414"}
+  {"id":"247","component":"mod_scorm","filearea":"content","itemid":"0","filepath":"\/","filename":"imsmanifest.xml","filesize":"1039"}
+  {"id":"249","component":"mod_scorm","filearea":"content","itemid":"0","filepath":"\/","filename":"sco.html","filesize":"1436"}
+  {"id":"1229","itemname":"SCORM_ACT","itemmodule":"scorm","grademax":"100.00000"}
+último intento previo=1
+
+### M2 s1 intento 1 vía scorm_insert_track (lo que invoca datamodel.php por cada LMSCommit)  [0.15371417999268s wall, 0.04s cpu, reads=610 writes=21]
+  course_modules_completion                +1 (now 146)
+  question_attempts                        +8 (now 37526)
+  question_attempt_steps                   +25 (now 108805)
+  question_attempt_step_data               +17 (now 75032)
+  grade_grades                             +2 (now 2494)
+  grade_grades_history                     +3 (now 7419)
+  quiz_attempts                            +1 (now 3758)
+  scorm_attempt                            +1 (now 1)
+  scorm_scoes_value                        +9 (now 9)
+  logstore_standard_log                    +5 (now 87573)
+  LOG: \core\event\user_graded x2; \mod_scorm\event\scoreraw_submitted x1; \core\event\course_module_completion_updated x1; \mod_scorm\event\status_submitted x1; 
+  {"id":"2","userid":"2011","scormid":"2","attempt":"1"}
+  {"id":"10","scoid":"4","attemptid":"2","elementid":"1","value":"1791304226","timemodified":"1791304226"}
+  {"id":"11","scoid":"4","attemptid":"2","elementid":"2","value":"passed","timemodified":"1791304226"}
+  {"id":"12","scoid":"4","attemptid":"2","elementid":"3","value":"page2","timemodified":"1791304226"}
+  {"id":"13","scoid":"4","attemptid":"2","elementid":"4","value":"estado=ok","timemodified":"1791304226"}
+  {"id":"14","scoid":"4","attemptid":"2","elementid":"5","value":"85","timemodified":"1791304226"}
+  {"id":"15","scoid":"4","attemptid":"2","elementid":"6","value":"100","timemodified":"1791304226"}
+  {"id":"16","scoid":"4","attemptid":"2","elementid":"7","value":"0","timemodified":"1791304226"}
+  {"id":"17","scoid":"4","attemptid":"2","elementid":"8","value":"00:01:30","timemodified":"1791304226"}
+  {"id":"18","scoid":"4","attemptid":"2","elementid":"9","value":"00:01:30","timemodified":"1791304226"}
+  {"id":"1","element":"x.start.time"}
+  {"id":"2","element":"cmi.core.lesson_status"}
+  {"id":"3","element":"cmi.core.lesson_location"}
+  {"id":"4","element":"cmi.suspend_data"}
+  {"id":"5","element":"cmi.core.score.raw"}
+  {"id":"6","element":"cmi.core.score.max"}
+  {"id":"7","element":"cmi.core.score.min"}
+  {"id":"8","element":"cmi.core.session_time"}
+  {"id":"9","element":"cmi.core.total_time"}
+  {"userid":"2011","itemid":"1229","finalgrade":"85.00000"}
+  {"userid":"2011","completionstate":"1"}
+
+scorm_grade_user(s1) = 85
+
+### M3 s1 intento 2 con nota 40 (whatgrade=highest -> sigue 85)  [0.089895963668823s wall, 0.02s cpu, reads=518 writes=5]
+  course_modules                           -2 (now 488)
+  course_modules_completion                -1 (now 145)
+  context                                  -3 (now 4491)
+  question_usages                          +1 (now 3759)
+  question_attempts                        +6 (now 37537)
+  question_attempt_steps                   +16 (now 108835)
+  question_attempt_step_data               +10 (now 75052)
+  grade_categories                         -1 (now 48)
+  grade_items                              -2 (now 156)
+  grade_grades                             -1 (now 2493)
+  grade_categories_history                 +1 (now 661)
+  grade_items_history                      +2 (now 4470)
+  grade_grades_history                     +1 (now 7420)
+  files                                    -1 (now 135)
+  course_modules_viewed                    -1 (now 63)
+  page                                     -9 (now 346)
+  quiz_attempts                            +1 (now 3759)
+  scorm_attempt                            +1 (now 2)
+  scorm_scoes_value                        +3 (now 12)
+  logstore_standard_log                    +2 (now 87575)
+  LOG: \mod_scorm\event\status_submitted x1; \mod_scorm\event\scoreraw_submitted x1; 
+  {"userid":"2011","attempt":"1","id":"2"}
+  {"userid":"2011","attempt":"2","id":"3"}
+  {"userid":"2011","finalgrade":"85.00000"}
