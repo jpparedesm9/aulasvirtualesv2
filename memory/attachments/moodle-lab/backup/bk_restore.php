@@ -30,6 +30,8 @@ $rc->set_status(backup::STATUS_AWAITING);
 $tw=0; foreach($tasks as $tk){ $tw+=$tk->get_weight(); }
 
 
+// Equivale a restore_controller::execute_plan(): marca 'restaurando' (grade_grade::notify_changed y pagelib lo consultan para no disparar finalización/bloques)
+$rp=new ReflectionProperty('restore_controller','executing'); $rp->setAccessible(true); $rp->setValue(null,1);
 $q0=$DB->perf_get_queries();
 foreach($tasks as $i=>$task){
   $task->build();
@@ -48,6 +50,7 @@ foreach($tasks as $i=>$task){
   } else { $a=microtime(true); $task->execute(); $timings[]=[get_class($task),microtime(true)-$a]; }
 }
 
+$rp->setValue(null,0);
 $rc->set_status(backup::STATUS_FINISHED_OK);
 $t3=microtime(true);
 $by=[]; foreach($timings as [$k,$v]){ $by[$k]=($by[$k]??0)+$v; } arsort($by);

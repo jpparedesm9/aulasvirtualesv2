@@ -62,6 +62,22 @@ tags: [moodle, moodle5, mapa, indice]
 - [[moodle-huella-datos-por-flujo]] — qué filas crea cada acción (matrícula, quiz, intento, nota, foro).
 - [[moodle-catalogo-ajustes-admin]] — 1 767 ajustes y defaults.
 
+## 6c. Pase profundo (algoritmos y plugins, leído en código)
+- Calificaciones: [[moodle-profundo-calificaciones-agregacion]] · [[moodle-profundo-calificaciones-recalculo]] · [[moodle-profundo-calificaciones-casos-dorados]]
+- Restricciones y finalización: [[moodle-profundo-availability-motor-restricciones]] · [[moodle-profundo-finalizacion-motor-estados]] · [[moodle-profundo-diseno-equivalente-restricciones-finalizacion]]
+- Permisos a escala: [[moodle-profundo-accessdata-cache-has-capability]] · [[moodle-profundo-pitfalls-escala-permisos]] · [[moodle-profundo-diseno-equivalente-spring-postgresql]]
+- Preguntas y informes: [[moodle-profundo-tipos-pregunta-comportamientos]] · [[moodle-profundo-qbank-plugins-formatos]] · [[moodle-profundo-repositorios-portfolio-plagio]] · [[moodle-profundo-informes-logstore-eventos]]
+- UI y contenido: [[moodle-profundo-bloques]] · [[moodle-profundo-filtros]] · [[moodle-profundo-editores-media]] · [[moodle-profundo-plantillas-pagina-bloques]]
+- Calidad, historia y ecosistema: [[moodle-profundo-pruebas-calidad]] · [[moodle-profundo-historia-4x-a-5x]] · [[moodle-profundo-contrato-app-movil-api]] · [[moodle-profundo-ecosistema-plugins]]
+
+## 6d. Validación y ejecución en vivo (observado)
+- Carga y cron: [[moodle-prueba-carga-capacidad]] · [[moodle-cron-colas-observado]]
+- Casos dorados contrastados: [[moodle-validacion-calificaciones-casos-dorados]] · [[moodle-validacion-permisos-restricciones-finalizacion]]
+- Actividades en funcionamiento: [[moodle-ejecucion-actividades-evaluativas]] · [[moodle-ejecucion-actividades-colaboracion]] · [[moodle-ejecucion-actividades-contenido-externo]] · [[moodle-ejecucion-actividades-completion-calendario]]
+- API: [[moodle-ejecucion-api-webservices]] · [[moodle-ejecucion-rest-v2-openapi]] · [[moodle-ejecucion-lti-descubrimiento]]
+- Backup y borrado: [[moodle-ejecucion-backup-restore]] · [[moodle-ejecucion-copia-reset-borrado]]
+- **Cierre:** [[moodle-requisitos-verificados-y-cobertura]] — requisitos no funcionales derivados y huecos pendientes.
+
 ## 7. Datos, operación y seguridad
 - [[moodle-modelo-datos-catalogo]] · [[moodle-operacion-despliegue]] · [[moodle-seguridad-privacidad]]
 - [[moodle-mapa-conceptos-glosario]] — glosario Moodle → término propuesto.
