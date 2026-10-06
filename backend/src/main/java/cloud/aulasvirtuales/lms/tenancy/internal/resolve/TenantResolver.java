@@ -20,6 +20,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Component
 public class TenantResolver implements TenantLookup {
@@ -81,7 +83,23 @@ public class TenantResolver implements TenantLookup {
         hostCache.invalidateAll();
     }
 
-    private TenantInfo toInfo(Tenant t) {
+    /**
+     * Invalida las cachés tras el commit de la transacción en curso (si la hay): evict dentro de la transacción
+     * permitiría a una lectura concurrente volver a cachear el estado anterior antes de que se confirme el cambio.
+     */
+    public void evictAfterCommit(UUID tenantId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() { evict(tenantId); }
+            });
+        } else {
+            evict(tenantId);
+        }
+    }
+
+    /** Proyección directa de la entidad (sin pasar por la caché): útil para responder con estado aún no confirmado. */
+    public TenantInfo toInfo(Tenant t) {
         String primary = domains.findByTenantIdOrderByCreatedAt(t.getId()).stream()
                 .filter(TenantDomain::isPrimary).map(TenantDomain::getHostname).findFirst()
                 .orElse(t.getSlug() + "." + props.baseDomain());

@@ -2,12 +2,12 @@ package cloud.aulasvirtuales.lms.tenancy.internal.web;
 
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.web.PageRequests;
 import cloud.aulasvirtuales.lms.shared.web.PageResponse;
 import cloud.aulasvirtuales.lms.tenancy.*;
 import cloud.aulasvirtuales.lms.tenancy.internal.TenantAdminService;
 import jakarta.validation.Valid;
 import java.util.UUID;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -28,7 +28,7 @@ public class PlatformTenantController {
 
     @GetMapping
     public PageResponse<TenantInfo> list(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
-        return PageResponse.of(admin.listAll(PageRequest.of(page, Math.min(size, 200), Sort.by("createdAt").descending())));
+        return PageResponse.of(admin.listAll(PageRequests.of(page, size, Sort.by("createdAt").descending())));
     }
 
     @PostMapping

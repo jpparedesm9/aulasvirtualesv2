@@ -85,4 +85,78 @@ class TenantUserAdminTest extends AbstractIntegrationTest {
         assertThat(mvc.put().uri("/api/tenant/settings").header("Host", t.host()).header("Authorization", "Bearer " + admin)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"settings\":{\"hack\":1}}")).hasStatus(422);
     }
+
+    private org.springframework.test.web.servlet.assertj.MvcTestResult put(String uri, String token, String body) {
+        return mvc.put().uri(uri).header("Host", t.host()).header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content(body).exchange();
+    }
+
+    @Test
+    void usersOfAnotherTenantAreNotFound() throws Exception {
+        TestFixtures.ProvisionedTenant other = fixtures.provision("usr-o");
+        String otherId = other.adminUserId().toString();
+        assertThat(mvc.get().uri("/api/tenant/users/" + otherId).header("Host", t.host()).header("Authorization", "Bearer " + admin))
+                .hasStatus(404);
+        assertThat(mvc.patch().uri("/api/tenant/users/" + otherId).header("Host", t.host()).header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":\"x\"}")).hasStatus(404);
+        assertThat(put("/api/tenant/users/" + otherId + "/roles", admin, "{\"roles\":[\"admin\"]}")).hasStatus(404);
+    }
+
+    @Test
+    void duplicateUserIsConflict() throws Exception {
+        createUser("repetido");
+        assertThat(mvc.post().uri("/api/tenant/users").header("Host", t.host()).header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"repetido\",\"email\":\"otro@%s.test\",\"displayName\":\"U\",\"password\":\"ClaveUser123\"}".formatted(t.slug())))
+                .hasStatus(409);
+    }
+
+    @Test
+    void adminCannotChangeOwnStatus() {
+        assertThat(mvc.patch().uri("/api/tenant/users/" + t.adminUserId()).header("Host", t.host()).header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"SUSPENDED\"}")).hasStatus(409);
+        // el resto de campos propios sí se pueden editar
+        assertThat(mvc.patch().uri("/api/tenant/users/" + t.adminUserId()).header("Host", t.host()).header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":\"Yo\"}")).hasStatusOk();
+    }
+
+    @Test
+    void lastAdminCannotLoseAdminRoleOrBeSuspended() throws Exception {
+        assertThat(put("/api/tenant/users/" + t.adminUserId() + "/roles", admin, "{\"roles\":[]}")).hasStatus(409);
+
+        // con un segundo administrador activo ya se puede suspender al primero
+        String second = createUser("segundo");
+        assertThat(put("/api/tenant/users/" + second + "/roles", admin, "{\"roles\":[\"admin\"]}")).hasStatusOk();
+        String secondToken = login("segundo", "ClaveUser123");
+        // el segundo admin suspende al primero: permitido, porque el segundo sigue activo
+        assertThat(mvc.patch().uri("/api/tenant/users/" + t.adminUserId()).header("Host", t.host()).header("Authorization", "Bearer " + secondToken)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"SUSPENDED\"}")).hasStatusOk();
+        // ahora el segundo es el último admin activo: no puede perder el rol
+        assertThat(put("/api/tenant/users/" + second + "/roles", secondToken, "{\"roles\":[]}")).hasStatus(409);
+    }
+
+    @Test
+    void settingsLocalesMustStayConsistent() {
+        String url = "/api/tenant/settings";
+        assertThat(put(url, admin, "{\"supportedLocales\":[\"en\"]}")).hasStatus(422);          // default es queda fuera
+        assertThat(put(url, admin, "{\"supportedLocales\":[null]}")).hasStatus(422);
+        assertThat(put(url, admin, "{\"supportedLocales\":[\"\"]}")).hasStatus(422);
+        assertThat(put(url, admin, "{\"supportedLocales\":[\"fr\"]}")).hasStatus(422);
+        assertThat(put(url, admin, "{\"defaultLocale\":\"fr\"}")).hasStatus(422);
+        assertThat(put(url, admin, "{\"defaultLocale\":\"en\",\"supportedLocales\":[\"en\",\"en\"]}")).hasStatusOk()
+                .bodyJson().extractingPath("$.supportedLocales").asArray().containsExactly("en");
+        assertThat(mvc.get().uri(url).header("Host", t.host()).header("Authorization", "Bearer " + admin))
+                .hasStatusOk().bodyJson().extractingPath("$.defaultLocale").isEqualTo("en");
+        // el estado inválido no se persistió: un default existente (en) no puede dejarse fuera
+        assertThat(put(url, admin, "{\"supportedLocales\":[\"es\"]}")).hasStatus(422);
+    }
+
+    @Test
+    void settingsSectionsMustHaveFlatNumericOrBooleanValues() {
+        String url = "/api/tenant/settings";
+        assertThat(put(url, admin, "{\"settings\":{\"lockout\":\"x\"}}")).hasStatus(422);
+        assertThat(put(url, admin, "{\"settings\":{\"lockout\":{\"threshold\":\"3\"}}}")).hasStatus(422);
+        assertThat(put(url, admin, "{\"settings\":{\"password\":{\"nested\":{\"a\":1}}}}")).hasStatus(422);
+        assertThat(put(url, admin, "{\"settings\":{\"password\":{\"minLength\":10,\"requireDigit\":false}}}")).hasStatusOk();
+    }
 }

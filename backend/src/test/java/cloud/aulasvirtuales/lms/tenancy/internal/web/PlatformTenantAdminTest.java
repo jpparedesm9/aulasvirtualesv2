@@ -53,4 +53,22 @@ class PlatformTenantAdminTest extends AbstractIntegrationTest {
     void platformEndpointsRejectAnonymous() {
         assertThat(mvc.get().uri("/api/platform/tenants").header("Host", "aulasvirtuales.cloud")).hasStatus(401);
     }
+
+    @Test
+    void tenantAdminCannotUsePlatformEndpoints() throws Exception {
+        TestFixtures.ProvisionedTenant t = fixtures.provision("plat-x");
+        String tenantAdmin = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", t.host()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"login\":\"%s\",\"password\":\"%s\"}".formatted(t.adminEmail(), t.adminPassword())).exchange()
+                .getResponse().getContentAsString(), "$.accessToken");
+        assertThat(mvc.get().uri("/api/platform/tenants").header("Host", t.host()).header("Authorization", "Bearer " + tenantAdmin))
+                .hasStatus(403);
+        assertThat(mvc.post().uri("/api/platform/tenants/" + t.tenantId() + "/suspend").header("Host", t.host())
+                .header("Authorization", "Bearer " + tenantAdmin)).hasStatus(403);
+    }
+
+    @Test
+    void paginationParametersAreClamped() {
+        assertThat(mvc.get().uri("/api/platform/tenants?page=-3&size=0").header("Host", "aulasvirtuales.cloud")
+                .header("Authorization", "Bearer " + root)).hasStatusOk().bodyJson().extractingPath("$.page").isEqualTo(0);
+    }
 }

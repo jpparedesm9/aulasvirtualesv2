@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.tenancy.TenantStatus;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.Tenant;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantRepository;
 import cloud.aulasvirtuales.lms.tenancy.internal.resolve.TenantResolver;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -34,22 +35,42 @@ public class TenantAdminService {
 
     public TenantInfo updateSettings(String name, String defaultLocale, List<String> supportedLocales, Map<String, Object> settings) {
         Tenant t = tenants.findById(TenantContext.require()).orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED));
-        if (name != null && !name.isBlank()) t.rename(name.trim());
+
+        List<String> effectiveSupported = t.getSupportedLocales();
         if (supportedLocales != null) {
-            if (supportedLocales.isEmpty() || !LOCALES.containsAll(supportedLocales)) throw new DomainException(ErrorCode.VALIDATION);
-            t.setSupportedLocales(supportedLocales);
+            Set<String> unique = new LinkedHashSet<>();
+            for (String l : supportedLocales) {
+                if (l == null || l.isBlank()) throw new DomainException(ErrorCode.VALIDATION);
+                unique.add(l);
+            }
+            if (unique.isEmpty() || !LOCALES.containsAll(unique)) throw new DomainException(ErrorCode.VALIDATION);
+            effectiveSupported = List.copyOf(unique);
         }
-        if (defaultLocale != null) {
-            if (!t.getSupportedLocales().contains(defaultLocale)) throw new DomainException(ErrorCode.VALIDATION);
-            t.setDefaultLocale(defaultLocale);
-        }
-        if (settings != null) {
-            if (!ALLOWED_SETTINGS.containsAll(settings.keySet())) throw new DomainException(ErrorCode.VALIDATION);
-            t.setSettings(settings);
-        }
+        String effectiveDefault = defaultLocale != null ? defaultLocale : t.getDefaultLocale();
+        if (!effectiveSupported.contains(effectiveDefault)) throw new DomainException(ErrorCode.VALIDATION);
+        if (settings != null) validateSettings(settings);
+
+        if (name != null && !name.isBlank()) t.rename(name.trim());
+        t.setSupportedLocales(effectiveSupported);
+        t.setDefaultLocale(effectiveDefault);
+        if (settings != null) t.setSettings(settings);
         tenants.flush();
-        resolver.evict(t.getId());
-        return resolver.byId(t.getId()).orElseThrow();
+        resolver.evictAfterCommit(t.getId());
+        return resolver.toInfo(t);   // estado aún sin confirmar: no pasa por la caché
+    }
+
+    /** Cada sección permitida es un objeto plano cuyos valores son números o booleanos. */
+    private static void validateSettings(Map<String, Object> settings) {
+        for (Map.Entry<String, Object> section : settings.entrySet()) {
+            if (!ALLOWED_SETTINGS.contains(section.getKey()) || !(section.getValue() instanceof Map<?, ?> values)) {
+                throw new DomainException(ErrorCode.VALIDATION);
+            }
+            for (Map.Entry<?, ?> v : values.entrySet()) {
+                if (!(v.getKey() instanceof String) || !(v.getValue() instanceof Number || v.getValue() instanceof Boolean)) {
+                    throw new DomainException(ErrorCode.VALIDATION);
+                }
+            }
+        }
     }
 
     @Transactional(readOnly = true)
@@ -61,7 +82,7 @@ public class TenantAdminService {
         Tenant t = tenants.findById(tenantId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         t.setStatus(status);
         tenants.flush();
-        resolver.evict(tenantId);
-        return resolver.byId(tenantId).orElseThrow();
+        resolver.evictAfterCommit(tenantId);
+        return resolver.toInfo(t);
     }
 }

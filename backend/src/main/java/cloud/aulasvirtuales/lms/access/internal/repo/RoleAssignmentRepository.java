@@ -16,4 +16,7 @@ public interface RoleAssignmentRepository extends JpaRepository<RoleAssignment, 
     List<RoleAssignment> findByUser(@Param("userId") UUID userId);
 
     List<RoleAssignment> findByUserIdAndNodeIdAndSourceType(UUID userId, Long nodeId, String sourceType);
+
+    @Query("select distinct ra.userId from RoleAssignment ra where ra.role.code = :code")
+    List<UUID> findUserIdsByRoleCode(@Param("code") String code);
 }

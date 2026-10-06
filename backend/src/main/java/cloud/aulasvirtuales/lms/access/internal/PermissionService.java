@@ -126,6 +126,12 @@ public class PermissionService implements Permissions {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<UUID> usersWithRole(String roleCode) {
+        return assignments.findUserIdsByRoleCode(roleCode);
+    }
+
+    @Override
     @Transactional
     public void assignRoles(UUID userId, List<String> roleCodes) {
         long systemId = systemNodeId();

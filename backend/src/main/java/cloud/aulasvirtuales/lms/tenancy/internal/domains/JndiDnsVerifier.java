@@ -1,11 +1,13 @@
 package cloud.aulasvirtuales.lms.tenancy.internal.domains;
 
+import cloud.aulasvirtuales.lms.tenancy.DnsLookupException;
 import cloud.aulasvirtuales.lms.tenancy.DnsVerifier;
 import java.util.ArrayList;
 import java.util.Hashtable;
 import java.util.List;
 import javax.naming.Context;
 import javax.naming.NamingEnumeration;
+import javax.naming.NameNotFoundException;
 import javax.naming.NamingException;
 import javax.naming.directory.Attribute;
 import javax.naming.directory.Attributes;
@@ -42,8 +44,12 @@ public class JndiDnsVerifier implements DnsVerifier {
             } finally {
                 ctx.close();
             }
+        } catch (NameNotFoundException e) {
+            log.debug("DNS TXT lookup for {}: name not found", fqdn);
+            return List.of();
         } catch (NamingException e) {
-            log.debug("DNS TXT lookup for {} failed: {}", fqdn, e.toString());
+            log.warn("DNS TXT lookup for {} failed: {}", fqdn, e.toString());
+            throw new DnsLookupException("DNS lookup failed for " + fqdn, e);
         }
         return out;
     }

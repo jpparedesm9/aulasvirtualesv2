@@ -11,4 +11,6 @@ public interface Permissions {
     List<RoleView> roles();
     List<String> rolesOf(UUID userId);
     void assignRoles(UUID userId, List<String> roleCodes);
+    /** Usuarios del tenant actual con una asignación (de cualquier origen) del rol dado. */
+    List<UUID> usersWithRole(String roleCode);
 }

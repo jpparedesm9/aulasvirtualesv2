@@ -105,4 +105,73 @@ class DomainAdminFlowTest extends AbstractIntegrationTest {
         assertThat(mvc.get().uri("/api/tenant/domains").header("Host", a.host()).header("Authorization", "Bearer " + plainToken))
                 .hasStatus(403).bodyJson().extractingPath("$.code").isEqualTo("FORBIDDEN");
     }
+
+    private MvcTestResult post(TestFixtures.ProvisionedTenant t, String token, String uri) {
+        return mvc.post().uri(uri).header("Host", t.host()).header("Authorization", "Bearer " + token).exchange();
+    }
+
+    private String createDomain(TestFixtures.ProvisionedTenant t, String token, String hostname) throws Exception {
+        return JsonPath.read(addDomain(t, token, hostname).getResponse().getContentAsString(), "$.id");
+    }
+
+    @Test
+    void domainIdsOfAnotherTenantAreNotFound() throws Exception {
+        String id = createDomain(a, tokenA, "iso-" + a.slug() + ".edu");
+        assertThat(post(b, tokenB, "/api/tenant/domains/" + id + "/verify")).hasStatus(404);
+        assertThat(post(b, tokenB, "/api/tenant/domains/" + id + "/primary")).hasStatus(404);
+        assertThat(mvc.delete().uri("/api/tenant/domains/" + id).header("Host", b.host()).header("Authorization", "Bearer " + tokenB))
+                .hasStatus(404);
+        // y sigue existiendo para su dueño
+        assertThat(mvc.get().uri("/api/tenant/domains").header("Host", a.host()).header("Authorization", "Bearer " + tokenA))
+                .hasStatusOk().bodyJson().extractingPath("$[*].id").asArray().contains(id);
+    }
+
+    @Test
+    void settingPrimaryOnPendingDomainIsRejected() throws Exception {
+        String id = createDomain(a, tokenA, "pend-" + a.slug() + ".edu");
+        assertThat(post(a, tokenA, "/api/tenant/domains/" + id + "/primary")).hasStatus(409)
+                .bodyJson().extractingPath("$.code").isEqualTo("DOMAIN_NOT_VERIFIED");
+    }
+
+    @Test
+    void failedVerificationLeavesDomainPending() throws Exception {
+        String custom = "fail-" + a.slug() + ".edu";
+        String id = createDomain(a, tokenA, custom);
+        assertThat(post(a, tokenA, "/api/tenant/domains/" + id + "/verify")).hasStatus(422);
+        assertThat(mvc.get().uri("/api/tenant/domains").header("Host", a.host()).header("Authorization", "Bearer " + tokenA))
+                .hasStatusOk().bodyJson().extractingPath("$[?(@.id=='" + id + "')].verificationStatus").asArray().containsExactly("PENDING");
+    }
+
+    @Test
+    void dnsInfrastructureFailureIsReportedAsVerificationFailure() throws Exception {
+        String custom = "dnsdown-" + a.slug() + ".edu";
+        String id = createDomain(a, tokenA, custom);
+        dns.failing.add("_aulasvirtuales-verify." + custom);
+        try {
+            assertThat(post(a, tokenA, "/api/tenant/domains/" + id + "/verify")).hasStatus(422)
+                    .bodyJson().extractingPath("$.code").isEqualTo("DOMAIN_VERIFICATION_FAILED");
+        } finally {
+            dns.failing.clear();
+        }
+    }
+
+    @Test
+    void subdomainCannotBeRemovedEvenWhenNotPrimary() throws Exception {
+        String custom = "keep-" + a.slug() + ".edu";
+        String body = addDomain(a, tokenA, custom).getResponse().getContentAsString();
+        String id = JsonPath.read(body, "$.id");
+        dns.records.put("_aulasvirtuales-verify." + custom, List.of((String) JsonPath.read(body, "$.txtRecordValue")));
+        assertThat(post(a, tokenA, "/api/tenant/domains/" + id + "/verify")).hasStatusOk();
+        assertThat(post(a, tokenA, "/api/tenant/domains/" + id + "/primary")).hasStatusOk();
+        List<String> subIds = JsonPath.read(mvc.get().uri("/api/tenant/domains").header("Host", a.host()).header("Authorization", "Bearer " + tokenA)
+                .exchange().getResponse().getContentAsString(), "$[?(@.kind=='SUBDOMAIN')].id");
+        assertThat(mvc.delete().uri("/api/tenant/domains/" + subIds.get(0)).header("Host", a.host()).header("Authorization", "Bearer " + tokenA))
+                .hasStatus(409);
+    }
+
+    @Test
+    void invalidHostnamesAreRejectedAndNeverTlsAllowed() throws Exception {
+        assertThat(addDomain(a, tokenA, "not_a_host")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("DOMAIN_INVALID");
+        assertThat(mvc.get().uri("/internal/tls/allow?domain=-bad.aulasvirtuales.cloud").header("Host", "10.0.0.1")).hasStatus(403);
+    }
 }

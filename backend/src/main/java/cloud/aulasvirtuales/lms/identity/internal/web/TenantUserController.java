@@ -6,6 +6,8 @@ import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import cloud.aulasvirtuales.lms.shared.web.PageRequests;
 import cloud.aulasvirtuales.lms.shared.web.PageResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -14,7 +16,6 @@ import jakarta.validation.constraints.Pattern;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -23,6 +24,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/tenant/users")
 public class TenantUserController {
+
+    private static final String ADMIN_ROLE = "admin";
 
     public record CreateUser(@NotBlank(message = "{validation.required}") @Pattern(regexp = "^[a-z0-9._-]{3,64}$") String username,
                              @NotBlank(message = "{validation.required}") @Email(message = "{validation.email}") String email,
@@ -45,7 +48,7 @@ public class TenantUserController {
     @GetMapping
     @PreAuthorize("@perm.has('users:view')")
     public PageResponse<UserAccount> list(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
-        return PageResponse.of(accounts.list(PageRequest.of(page, Math.min(size, 200), Sort.by("createdAt").descending())));
+        return PageResponse.of(accounts.list(PageRequests.of(page, size, Sort.by("createdAt").descending())));
     }
 
     @PostMapping
@@ -67,6 +70,13 @@ public class TenantUserController {
     @PatchMapping("/{id}")
     @PreAuthorize("@perm.has('users:manage')")
     public UserAccount patch(@PathVariable UUID id, @Valid @RequestBody PatchUser body) {
+        if (body.status() != null) {
+            UserAccount current = accounts.findById(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+            if (current.status() != body.status()) {
+                if (id.equals(AuthenticatedPrincipal.current().userId())) throw new DomainException(ErrorCode.CONFLICT);   // no se puede desactivar a sí mismo
+                if (body.status() != UserAccount.UserStatusView.ACTIVE) requireAnotherActiveAdminIfAdmin(id);
+            }
+        }
         return accounts.update(id, body.displayName(), body.locale(), body.timezone(), body.status());
     }
 
@@ -74,7 +84,18 @@ public class TenantUserController {
     @PreAuthorize("@perm.has('roles:manage')")
     public Map<String, List<String>> setRoles(@PathVariable UUID id, @RequestBody SetRoles body) {
         accounts.findById(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        permissions.assignRoles(id, body.roles() == null ? List.of() : body.roles());
+        List<String> wanted = body.roles() == null ? List.of() : body.roles();
+        if (!wanted.contains(ADMIN_ROLE)) requireAnotherActiveAdminIfAdmin(id);   // quitar admin: no puede ser el último
+        permissions.assignRoles(id, wanted);
         return Map.of("roles", permissions.rolesOf(id));
+    }
+
+    /** Si el usuario es administrador, debe existir otro administrador activo; si no, 409 (el tenant quedaría sin administración). */
+    private void requireAnotherActiveAdminIfAdmin(UUID userId) {
+        List<UUID> admins = permissions.usersWithRole(ADMIN_ROLE);
+        if (!admins.contains(userId)) return;
+        boolean another = admins.stream().filter(a -> !a.equals(userId))
+                .anyMatch(a -> accounts.findById(a).map(u -> u.status() == UserAccount.UserStatusView.ACTIVE).orElse(false));
+        if (!another) throw new DomainException(ErrorCode.CONFLICT);
     }
 }
