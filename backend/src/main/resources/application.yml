@@ -47,6 +47,7 @@ management:
         enabled: true
 
 app:
+  internal-token: ${INTERNAL_TOKEN:}
   tenancy:
     base-domain: ${APP_BASE_DOMAIN:aulasvirtuales.cloud}
     platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}
