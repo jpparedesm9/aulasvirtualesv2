@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -20,6 +22,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 @RestControllerAdvice
 public class ProblemAdvice extends ResponseEntityExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(ProblemAdvice.class);
     private static final String TYPE_BASE = "https://aulasvirtuales.cloud/problems/";
     private final Messages messages;
 
@@ -30,6 +33,26 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DomainException.class)
     public ProblemDetail handleDomain(DomainException ex) {
         return problem(ex.code(), ex.args());
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ProblemDetail handleUnexpected(Exception ex) {
+        log.error("Unhandled exception", ex);
+        return problem(ErrorCode.INTERNAL_ERROR);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(
+            Exception ex, Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
+        Object result = body;
+        if (body == null) {
+            result = ProblemDetail.forStatus(statusCode);
+        }
+        if (result instanceof ProblemDetail pd) {
+            pd.setType(URI.create(TYPE_BASE + "http-" + statusCode.value()));
+            pd.setProperty("code", "HTTP_" + statusCode.value());
+        }
+        return super.handleExceptionInternal(ex, result, headers, statusCode, request);
     }
 
     @Override
@@ -65,15 +88,46 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
         if (pd.getProperties() != null) {
             for (Map.Entry<String, Object> e : pd.getProperties().entrySet()) {
                 sb.append(',');
-                field(sb, e.getKey(), String.valueOf(e.getValue()));
+                string(sb, e.getKey()).append(':');
+                json(sb, e.getValue());
             }
         }
         response.getWriter().write(sb.append('}').toString());
     }
 
     private static StringBuilder field(StringBuilder sb, String key, String value) {
-        sb.append('"').append(key).append("\":");
+        string(sb, key).append(':');
+        return json(sb, value);
+    }
+
+    private static StringBuilder json(StringBuilder sb, Object value) {
         if (value == null) return sb.append("null");
+        if (value instanceof Number || value instanceof Boolean) return sb.append(value);
+        if (value instanceof Map<?, ?> map) {
+            sb.append('{');
+            boolean first = true;
+            for (Map.Entry<?, ?> e : map.entrySet()) {
+                if (!first) sb.append(',');
+                first = false;
+                string(sb, String.valueOf(e.getKey())).append(':');
+                json(sb, e.getValue());
+            }
+            return sb.append('}');
+        }
+        if (value instanceof Iterable<?> items) {
+            sb.append('[');
+            boolean first = true;
+            for (Object item : items) {
+                if (!first) sb.append(',');
+                first = false;
+                json(sb, item);
+            }
+            return sb.append(']');
+        }
+        return string(sb, value.toString());
+    }
+
+    private static StringBuilder string(StringBuilder sb, String value) {
         sb.append('"');
         for (char c : value.toCharArray()) {
             switch (c) {

@@ -42,4 +42,62 @@ class ProblemAdviceTest extends AbstractIntegrationTest {
                 .bodyJson()
                 .extractingPath("$.errors[0].field").isEqualTo("name");
     }
+
+    @Test
+    void conflictProblemHasStableShape() {
+        assertThat(mvc.get().uri("/api/public/probe/conflict")
+                .header("Host", "aulasvirtuales.cloud")
+                .header("Accept-Language", "en"))
+                .hasStatus(409)
+                .bodyJson()
+                .extractingPath("$.type").isEqualTo("https://aulasvirtuales.cloud/problems/slug-taken");
+        assertThat(mvc.get().uri("/api/public/probe/conflict")
+                .header("Host", "aulasvirtuales.cloud"))
+                .bodyJson().extractingPath("$.title").isEqualTo("Conflict");
+        assertThat(mvc.get().uri("/api/public/probe/conflict")
+                .header("Host", "aulasvirtuales.cloud"))
+                .bodyJson().extractingPath("$.status").isEqualTo(409);
+    }
+
+    @Test
+    void defaultsToSpanishWithoutAcceptLanguage() {
+        assertThat(mvc.get().uri("/api/public/probe/conflict")
+                .header("Host", "aulasvirtuales.cloud"))
+                .hasStatus(409)
+                .bodyJson().extractingPath("$.detail").isEqualTo("El subdominio demo ya está en uso.");
+    }
+
+    @Test
+    void fieldErrorMessagesAreLocalized() {
+        assertThat(validate("es")).bodyJson()
+                .extractingPath("$.errors[0].message").isEqualTo("Este campo es obligatorio.");
+        assertThat(validate("en")).bodyJson()
+                .extractingPath("$.errors[0].message").isEqualTo("This field is required.");
+    }
+
+    @Test
+    void malformedJsonIsConformantProblem() {
+        var result = mvc.post().uri("/api/public/probe/validate")
+                .header("Host", "aulasvirtuales.cloud")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{");
+        assertThat(result).hasStatus(400).bodyJson().extractingPath("$.code").isEqualTo("HTTP_400");
+        assertThat(result).bodyJson().extractingPath("$.type").asString().endsWith("/problems/http-400");
+    }
+
+    @Test
+    void unhandledExceptionBecomesInternalError() {
+        assertThat(mvc.get().uri("/api/public/probe/boom").header("Host", "aulasvirtuales.cloud"))
+                .hasStatus(500)
+                .bodyJson().extractingPath("$.code").isEqualTo("INTERNAL_ERROR");
+    }
+
+    private org.springframework.test.web.servlet.assertj.MvcTestResult validate(String lang) {
+        return mvc.post().uri("/api/public/probe/validate")
+                .header("Host", "aulasvirtuales.cloud")
+                .header("Accept-Language", lang)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"\"}")
+                .exchange();
+    }
 }

@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.shared.error;
 
+import java.util.Locale;
 import org.springframework.http.HttpStatus;
 
 public enum ErrorCode {
@@ -22,7 +23,8 @@ public enum ErrorCode {
     DOMAIN_NOT_VERIFIED(HttpStatus.CONFLICT, "error.domain.not-verified"),
     DOMAIN_VERIFICATION_FAILED(HttpStatus.UNPROCESSABLE_CONTENT, "error.domain.verification-failed"),
     THEME_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.theme.invalid"),
-    ASSET_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.asset.invalid");
+    ASSET_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.asset.invalid"),
+    INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;
     private final String messageKey;
@@ -34,5 +36,5 @@ public enum ErrorCode {
 
     public HttpStatus status() { return status; }
     public String messageKey() { return messageKey; }
-    public String slug() { return name().toLowerCase().replace('_', '-'); }
+    public String slug() { return name().toLowerCase(Locale.ROOT).replace('_', '-'); }
 }

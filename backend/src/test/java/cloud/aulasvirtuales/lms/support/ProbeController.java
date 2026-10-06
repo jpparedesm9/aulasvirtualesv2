@@ -20,6 +20,9 @@ public class ProbeController {
     @PostMapping("/api/public/probe/validate")
     public String validate(@Valid @RequestBody Body body) { return "ok"; }
 
+    @GetMapping("/api/public/probe/boom")
+    public String boom() { throw new IllegalStateException("boom"); }
+
     @GetMapping("/api/public/probe/whoami")
     public String whoami() { return TenantContext.currentOrPlatform().toString(); }
 }
