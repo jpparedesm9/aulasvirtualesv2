@@ -9,9 +9,11 @@ import cloud.aulasvirtuales.lms.tenancy.internal.domain.TenantDomain;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantDomainRepository;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantRepository;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 class TenantRepositoryTest extends AbstractIntegrationTest {
@@ -19,6 +21,7 @@ class TenantRepositoryTest extends AbstractIntegrationTest {
     @Autowired TenantRepository tenants;
     @Autowired TenantDomainRepository domains;
     @Autowired TransactionTemplate tx;
+    @Autowired JdbcClient jdbc;
 
     @Test
     void persistsTenantWithJsonSettingsAndDomains() {
@@ -33,6 +36,7 @@ class TenantRepositoryTest extends AbstractIntegrationTest {
         });
         Tenant loaded = tenants.findBySlug(slug).orElseThrow();
         assertThat(loaded.getSettings()).containsKey("lockout");
+        assertThat(((Map<?, ?>) loaded.getSettings().get("lockout")).get("threshold")).isEqualTo(3);
         assertThat(loaded.getSupportedLocales()).containsExactly("es", "en");
         assertThat(domains.findByTenantIdOrderByCreatedAt(t.getId())).hasSize(2);
         assertThat(domains.findByHostname(slug + ".example.edu").orElseThrow().isVerified()).isFalse();
@@ -46,6 +50,44 @@ class TenantRepositoryTest extends AbstractIntegrationTest {
             domains.save(TenantDomain.subdomain(tenant, slug + ".aulasvirtuales.cloud"));
             domains.save(TenantDomain.subdomain(tenant, slug + "-b.aulasvirtuales.cloud"));
             domains.flush();
-        })).isInstanceOf(DataIntegrityViolationException.class);
+        })).isInstanceOf(DataIntegrityViolationException.class)
+                .rootCause()
+                .hasMessageContaining("tenant_domain_one_primary");
+    }
+
+    @Test
+    void invalidSlugIsRejectedByDbCheck() {
+        assertThatThrownBy(() -> tenants.saveAndFlush(new Tenant("Bad Slug", "Slug inválido", "es")))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .rootCause()
+                .hasMessageContaining("tenant_slug_format");
+    }
+
+    @Test
+    void uppercaseHostnameIsRejectedByDbCheck() {
+        String slug = "upper-" + System.nanoTime() % 100000;
+        Tenant tenant = tenants.saveAndFlush(new Tenant(slug, "Hostname mayúscula", "es"));
+        assertThatThrownBy(() -> jdbc.sql("""
+                INSERT INTO tenant_domain(id, tenant_id, hostname, kind, is_primary, verification_status)
+                VALUES (:id, :tenantId, 'Upper.Example.edu', 'CUSTOM', false, 'PENDING')
+                """)
+                .param("id", UUID.randomUUID())
+                .param("tenantId", tenant.getId())
+                .update())
+                .rootCause()
+                .hasMessageContaining("tenant_domain_lowercase");
+    }
+
+    @Test
+    void appCurrentTenantReturnsNullWhenUnsetAndTheSetUuidWithinTransaction() {
+        UUID id = UUID.randomUUID();
+        UUID[] seen = new UUID[2];
+        tx.executeWithoutResult(s -> {
+            seen[0] = jdbc.sql("SELECT app_current_tenant()").query(UUID.class).optional().orElse(null);
+            jdbc.sql("SELECT set_config('app.tenant_id', :id, true)").param("id", id.toString()).query().singleRow();
+            seen[1] = jdbc.sql("SELECT app_current_tenant()").query(UUID.class).single();
+        });
+        assertThat(seen[0]).isNull();
+        assertThat(seen[1]).isEqualTo(id);
     }
 }

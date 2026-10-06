@@ -16,7 +16,7 @@ public class SlugPolicy {
     }
 
     public void validate(String slug) {
-        if (slug == null || slug.length() < 3 || !SLUG.matcher(slug).matches() || props.reservedSlugs().contains(slug)) {
+        if (slug == null || slug.length() < 3 || !SLUG.matcher(slug).matches() || props.reservedSlugs().stream().anyMatch(r -> r.equalsIgnoreCase(slug))) {
             throw new DomainException(ErrorCode.SLUG_INVALID, String.valueOf(slug));
         }
     }

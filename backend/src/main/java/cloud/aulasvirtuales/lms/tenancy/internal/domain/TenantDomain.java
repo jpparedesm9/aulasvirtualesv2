@@ -2,6 +2,8 @@ package cloud.aulasvirtuales.lms.tenancy.internal.domain;
 
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -43,7 +45,7 @@ public class TenantDomain {
     private TenantDomain(Tenant tenant, String hostname, DomainKind kind) {
         this.id = UUID.randomUUID();
         this.tenant = tenant;
-        this.hostname = hostname.toLowerCase();
+        this.hostname = Objects.requireNonNull(hostname, "hostname").toLowerCase(Locale.ROOT);
         this.kind = kind;
     }
 
