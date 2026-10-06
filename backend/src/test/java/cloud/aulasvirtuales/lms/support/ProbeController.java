@@ -1,0 +1,25 @@
+package cloud.aulasvirtuales.lms.support;
+
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class ProbeController {
+    public record Body(@NotBlank(message = "{validation.required}") String name) { }
+
+    @GetMapping("/api/public/probe/conflict")
+    public String conflict() { throw new DomainException(ErrorCode.SLUG_TAKEN, "demo"); }
+
+    @PostMapping("/api/public/probe/validate")
+    public String validate(@Valid @RequestBody Body body) { return "ok"; }
+
+    @GetMapping("/api/public/probe/whoami")
+    public String whoami() { return TenantContext.currentOrPlatform().toString(); }
+}

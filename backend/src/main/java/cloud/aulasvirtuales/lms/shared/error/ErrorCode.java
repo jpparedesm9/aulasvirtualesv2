@@ -1,0 +1,38 @@
+package cloud.aulasvirtuales.lms.shared.error;
+
+import org.springframework.http.HttpStatus;
+
+public enum ErrorCode {
+    TENANT_NOT_FOUND(HttpStatus.NOT_FOUND, "error.tenant.not-found"),
+    TENANT_REQUIRED(HttpStatus.BAD_REQUEST, "error.tenant.required"),
+    VALIDATION(HttpStatus.UNPROCESSABLE_CONTENT, "error.validation"),
+    CONFLICT(HttpStatus.CONFLICT, "error.conflict"),
+    NOT_FOUND(HttpStatus.NOT_FOUND, "error.not-found"),
+    UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "error.unauthorized"),
+    FORBIDDEN(HttpStatus.FORBIDDEN, "error.forbidden"),
+    INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "error.auth.invalid-credentials"),
+    ACCOUNT_LOCKED(HttpStatus.LOCKED, "error.auth.locked"),
+    ACCOUNT_SUSPENDED(HttpStatus.FORBIDDEN, "error.auth.suspended"),
+    PASSWORD_POLICY(HttpStatus.UNPROCESSABLE_CONTENT, "error.password.policy"),
+    TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "error.token.invalid"),
+    RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "error.rate-limited"),
+    SLUG_TAKEN(HttpStatus.CONFLICT, "error.slug.taken"),
+    SLUG_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.slug.invalid"),
+    DOMAIN_TAKEN(HttpStatus.CONFLICT, "error.domain.taken"),
+    DOMAIN_NOT_VERIFIED(HttpStatus.CONFLICT, "error.domain.not-verified"),
+    DOMAIN_VERIFICATION_FAILED(HttpStatus.UNPROCESSABLE_CONTENT, "error.domain.verification-failed"),
+    THEME_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.theme.invalid"),
+    ASSET_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.asset.invalid");
+
+    private final HttpStatus status;
+    private final String messageKey;
+
+    ErrorCode(HttpStatus status, String messageKey) {
+        this.status = status;
+        this.messageKey = messageKey;
+    }
+
+    public HttpStatus status() { return status; }
+    public String messageKey() { return messageKey; }
+    public String slug() { return name().toLowerCase().replace('_', '-'); }
+}
