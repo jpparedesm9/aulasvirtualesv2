@@ -66,7 +66,7 @@ Plantillas: `theme/boost/templates/` (`drawers.mustache`, `drawer.mustache`, `co
 | **Menu de usuario** | `core\output\user_menu` + `core_user\output\myprofile`; opciones del hook `core_user\hook\extend_user_menu`; "Cambiar rol a...", "Entrar como", "Cerrar sesion" (requiere `sesskey`) |
 | **Breadcrumbs** | `navbar.mustache` + `theme/boost/classes/boostnavbar.php` (`core\navigation\...navigation_node`) |
 | **Busqueda global** | `search/` + bloque; `core/search` |
-| Notificaciones/mensajes | popovers `message_popup` (`message/output/popup`): `popover-region.scss`, polling AJAX + Web Push (en 5.0 `message_airnotifier`/mobile) |
+| Notificaciones/mensajes | popovers `message_popup` (`message/output/popup`): `popover-region.scss`, polling AJAX; canales de salida `message/output/{popup,email,airnotifier,sms}` (`sms` es nuevo en 5.0) |
 | Idioma | `language_menu.mustache` |
 
 ## 5. Curso moderno (5.0)
@@ -82,16 +82,16 @@ Plantillas: `theme/boost/templates/` (`drawers.mustache`, `drawer.mustache`, `co
 ## 6. Panel (Dashboard) y bloques
 
 - `my/index.php` (panel), `my/courses.php` ("Mis cursos"), `my/indexsys.php` (plantilla por defecto del sitio), `my/classes/` (externals + privacy). Paginas guardadas en tabla `my_pages` (`userid`, `name`, `private`, `sortorder`) con **instancias de bloque** (`block_instances`, `block_positions`, `pagetypepattern`).
-- Bloques por defecto del panel: `myoverview` (cursos en progreso/futuros/pasados, vista tarjeta/lista/resumen, favoritos, ocultos), `timeline` (proximas entregas/eventos), `calendar_month`, `calendar_upcoming`, `recentlyaccesseditems`, `recentlyaccessedcourses`, `starredcourses`, `badges`, `completionstatus`, `private_files`, `online_users`, `news_items`, `tags`, `rss_client`, `html`... (42 plugins `blocks/*`).
+- Bloques por defecto del panel: `myoverview` (cursos en progreso/futuros/pasados, vista tarjeta/lista/resumen, favoritos, ocultos), `timeline` (proximas entregas/eventos), `calendar_month`, `calendar_upcoming`, `recentlyaccesseditems`, `recentlyaccessedcourses`, `starredcourses`, `badges`, `completionstatus`, `private_files`, `online_users`, `news_items`, `tags`, `rss_client`, `html`... (~42 plugins `blocks/*`).
 - Reinicio global: `admin/cli/dashboard_reset.php`; permitir personalizacion (`moodle/my:manageblocks`).
 - **No hay un "Learner dashboard" distinto en 5.0**: lo mas cercano son `block_myoverview` + `block_timeline` + `course/overview.php`.
 
 ## 7. Editor, ayudas y usabilidad
 
-- **TinyMCE 6** (`lib/editor/tiny/`, `\editor_tiny\manager`, `editor_tiny\plugin`): plugins Moodle en `lib/editor/tiny/plugins/` -- `accessibilitychecker`, `aiplacement` (asistente IA en editor, `ai/placement/editor`), `autosave`, `equation`, `h5p`, `html`, `link`, `media`, `noautolink`, `premium` (plugins premium de Tiny), `recordrtc`. **Atto fue eliminado**: `lib/editor/` solo tiene `tiny` y `textarea` (+ tema SCSS `$THEME->editor_scss`).
+- **TinyMCE 7.7.1** (`lib/editor/tiny/`, `\editor_tiny\manager`, `editor_tiny\plugin`): plugins Moodle en `lib/editor/tiny/plugins/` -- `accessibilitychecker`, `aiplacement` (asistente IA en editor, `ai/placement/editor`), `autosave`, `equation`, `h5p`, `html`, `link`, `media`, `noautolink`, `premium` (plugins premium de Tiny), `recordrtc`. **Atto fue eliminado**: `lib/editor/` solo tiene `tiny` y `textarea` (+ tema SCSS `$THEME->editor_scss`).
 - **Plantilla de formularios**: `moodleform` (`lib/formslib.php`) con `repeat_elements`, `add_action_buttons`, `setType()` obligatorio (PARAM_*), ayuda contextual `addHelpButton()` (`*_help`).
 - **Notificaciones tipo toast**: `core/toast` (`theme/boost/scss/moodle/toasts.scss`), modales (`core/modal*`), `core/notification`, `core/fragment` (carga de HTML parcial desde servidor), `core/ajax` (llamadas a web services via `lib/ajax/service.php` con `sesskey`), `core/pending` (para tests Behat).
-- **User tours** (`admin/tool/usertours`): tours guiados por pagina; tablas `tool_usertours_tours`, `tool_usertours_steps`; filtros de audiencia (`accessdate`, `category`, `course`, `courseformat`, `role`, `theme`, cohorte), exportacion/importacion JSON, 5.0 trae tours por defecto (panel, curso, calendario...). Biblioteca Shepherd + `core/popper2`.
+- **User tours** (`admin/tool/usertours`): tours guiados por pagina; tablas `tool_usertours_tours`, `tool_usertours_steps`; filtros de audiencia (`accessdate`, `category`, `course`, `courseformat`, `role`, `theme`, cohorte), exportacion/importacion JSON, 5.0 trae tours por defecto (panel, curso, calendario...). JS en `admin/tool/usertours/amd/src/` con `core/popper2`.
 - **Moodle App** (movil, aparte): se conecta por **web services** (`MOODLE_OFFICIAL_MOBILE_SERVICE` = `moodle_mobile_app`; `admin/tool/mobile/`: ajustes de la app, deteccion de URL `admin/tool/mobile/launch.php`, `tokenpluginfile.php`, push `message_airnotifier`; `$CFG->enablemobilewebservice`). Cada plugin declara `db/mobile.php` (`addons`) con plantillas+JS que la app ejecuta (CoreCourseModuleDelegate). Ver [[moodle-webservices-api-externa]].
 - **Informes** (Report builder): `reportbuilder/` UI de arrastrar y soltar para informes personalizados (fuentes de datos, filtros, audiencias, programacion) con tablas `reportbuilder_*`.
 - **Accesibilidad**: skip links (`lib/templates/skip_links.mustache`), foco gestionado en drawers/modales, bloque `accessreview` + `tool_brickfield` (ver [[moodle-seguridad-privacidad]]).
@@ -134,7 +134,7 @@ GET /course/view.php?id=2
 - `theme/classic/config.php` (`$THEME->parents = ['boost']`), `theme/{styles,javascript,image,font}.php`
 - `lib/classes/navigation/views/{primary,secondary,view}.php`, `lib/classes/output/`, `lib/templates/`, `lib/amd/src/` (`drawer.js`, `modal*.js`, `toast.js`, `fragment.js`, `ajax.js`, `local/reactive/*`)
 - `course/format/` (`classes/{base,stateactions,stateupdates,sectiondelegate}.php`, `amd/src/local/{courseeditor,content,courseindex}`, `templates/local/{content,courseindex}`, `classes/output/local/overview/`), `course/view.php`, `course/overview.php`, `course/format/{topics,weeks,social,singleactivity}`
-- `my/index.php`, `my/courses.php`, `blocks/{myoverview,timeline,calendar_month,...}`, `lib/classes/block_manager` (`blocklib.php`)
+- `my/index.php`, `my/courses.php`, `blocks/{myoverview,timeline,calendar_month,...}`, `lib/blocklib.php` (`block_manager`)
 - `lib/editor/tiny/`, `admin/tool/usertours/`, `admin/tool/mobile/`, `reportbuilder/`
 - `lib/classes/rtlcss.php`, `lib/classes/scss.php`, `lib/classes/output/icon_system_fontawesome.php`
 - `admin/cli/build_theme_css.php`, `admin/cli/purge_caches.php`, `Gruntfile.js`, `package.json`
