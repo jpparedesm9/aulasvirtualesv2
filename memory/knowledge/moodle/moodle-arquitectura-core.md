@@ -168,7 +168,7 @@ Ficheros estándar y qué hace cada uno (conteo en el repo, excl. tests):
 Convención legacy: `{componente}_{callback}()` descubierta por `get_plugins_with_function('callback','lib.php')` / `component_callback()`. Ejemplos reales de `mod/forum/lib.php`: `forum_supports($feature)` (feature flags `FEATURE_GROUPS`, `FEATURE_GRADE_HAS_GRADE`, `FEATURE_BACKUP_MOODLE2`...), `forum_add_instance`, `forum_pluginfile`, `mod_forum_inplace_editable`, `mod_forum_core_calendar_provide_event_action`. En 4.3+ muchos se migraron a **hooks** (`#[replaces_callbacks('after_config')]` en `core\hook\after_config`).
 
 ## 6. Tipos de actividad vs. API común
-Todo `mod` debe aportar `{mod}_add_instance`, `_update_instance`, `_delete_instance`, `_supports`; tablas con `course` + `name` + `intro`/`introformat`; fila en `course_modules` (cmid) y `modules`; contexto `CONTEXT_MODULE`; contexto de archivos por `component`+`filearea`+`itemid` en tabla `files` (almacén por SHA1 en `$CFG->dataroot/filedir`). Es el modelo que cualquier plataforma LMS reproduce: ver [[moodle-roles-capabilities]] y [[moodle-cursos-actividades]].
+Todo `mod` debe aportar `{mod}_add_instance`, `_update_instance`, `_delete_instance`, `_supports`; tablas con `course` + `name` + `intro`/`introformat`; fila en `course_modules` (cmid) y `modules`; contexto `CONTEXT_MODULE`; contexto de archivos por `component`+`filearea`+`itemid` en tabla `files` (almacén por SHA1 en `$CFG->dataroot/filedir`). Es el modelo que cualquier plataforma LMS reproduce: ver [[moodle-contextos-roles-capabilities]] y [[moodle-curso-modelo-datos-y-formatos]].
 
 ## 7. Dimensionamiento (medido sobre este checkout)
 

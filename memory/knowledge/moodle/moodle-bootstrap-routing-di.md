@@ -81,7 +81,7 @@ Pasos de seguridad estándar:
 |---|---|---|
 | `require_login($courseorid, $autologinguest, $cm)` | `lib/moodlelib.php:2262` | sesión válida, redirección a login, cambio de contraseña forzado, perfil completo, `sesskey` generado, políticas aceptadas (`policyagreed`), modo mantenimiento, curso oculto, **matrícula** (`is_enrolled`/auto-enrol), visibilidad del cm incl. restricciones de acceso (`availability`), actualiza `lastaccess`, fija `$COURSE` |
 | `require_course_login()` | `lib/moodlelib.php:2766` | idem pero permite invitados en portada/cursos con guest |
-| `require_capability($cap, $context)` / `has_capability()` | `lib/accesslib.php:872 / 432` | RBAC por contexto (ver [[moodle-roles-capabilities]]) |
+| `require_capability($cap, $context)` / `has_capability()` | `lib/accesslib.php:872 / 432` | RBAC por contexto (ver [[moodle-contextos-roles-capabilities]]; sesiones/auth en [[moodle-autenticacion-sesiones]]; API externa en [[moodle-webservices-api-externa]]) |
 | `require_sesskey()` / `confirm_sesskey()` | `lib/sessionlib.php:83/65` | CSRF en acciones POST |
 | `required_param()/optional_param()` + `PARAM_*` | `lib/moodlelib.php` | limpieza de entrada (ahora enum `core\param`) |
 
