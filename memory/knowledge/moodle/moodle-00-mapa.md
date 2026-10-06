@@ -8,7 +8,7 @@ tags: [moodle, moodle5, mapa, indice]
 # Moodle 5.0 — Mapa del conocimiento
 
 > [!info] Alcance
-> Estudio del código real de **Moodle 5.0.11** (rama `MOODLE_500_STABLE`, build 2026-10-05, `version 2025041411`, sin carpeta `public/` — llega en 5.1). Objetivo: extraer qué hacer, qué evitar y cómo mapearlo a nuestro stack (Spring Boot + PostgreSQL + Next.js). Síntesis para decidir: [[moodle-sintesis-nueva-plataforma]].
+> Estudio del código real y de una instalación **ejecutada** de **Moodle 5.0.11** (rama `MOODLE_500_STABLE`, build 2026-10-05, `version 2025041411`, sin carpeta `public/` — llega en 5.1). Objetivo: extraer qué hacer, qué evitar y cómo mapearlo a nuestro stack (Spring Boot + PostgreSQL + Next.js). Síntesis para decidir: [[moodle-sintesis-nueva-plataforma]].
 
 ## Cifras clave
 | Dato | Valor |
@@ -55,6 +55,12 @@ tags: [moodle, moodle5, mapa, indice]
 - [[moodle-webservices-api-externa]] · [[moodle-interoperabilidad-lti-oauth-estandares]]
 - [[moodle-ia-sms-comunicacion-pagos]] · [[moodle-mensajeria-calendario-social]]
 - [[moodle-busqueda-analitica-reportes]] · [[moodle-admin-tools-catalogo]]
+
+## 6b. Laboratorio ejecutado (verificación empírica)
+- [[moodle-laboratorio-ejecucion-real]] — instalación real, trampas, verificación de cifras, rendimiento.
+- [[moodle-flujos-funcionales-por-rol]] — historias de usuario admin/docente/estudiante con 45 capturas (`attachments/moodle-ui/`).
+- [[moodle-huella-datos-por-flujo]] — qué filas crea cada acción (matrícula, quiz, intento, nota, foro).
+- [[moodle-catalogo-ajustes-admin]] — 1 767 ajustes y defaults.
 
 ## 7. Datos, operación y seguridad
 - [[moodle-modelo-datos-catalogo]] · [[moodle-operacion-despliegue]] · [[moodle-seguridad-privacidad]]
