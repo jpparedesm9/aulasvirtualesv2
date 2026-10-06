@@ -13,8 +13,12 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -46,7 +50,12 @@ public class UserAccountService implements UserAccounts {
         policy.validate(n.rawPassword(), policies.passwordRules());
         AppUser u = new AppUser(username, email, n.displayName().trim(), n.locale());
         u.setPasswordHash(hasher.hash(n.rawPassword()));
-        return toView(users.save(u));
+        try {
+            return toView(users.saveAndFlush(u));
+        } catch (DataIntegrityViolationException e) {
+            // Duplicado concurrente que pasó los pre-chequeos: lo atrapa el índice único.
+            throw new DomainException(ErrorCode.CONFLICT);
+        }
     }
 
     @Override
@@ -66,7 +75,10 @@ public class UserAccountService implements UserAccounts {
     @Override
     @Transactional(readOnly = true)
     public Page<UserAccount> list(Pageable pageable) {
-        return users.findAll(pageable).map(this::toView);
+        Pageable effective = pageable.getSort().isUnsorted()
+                ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by("username"))
+                : pageable;
+        return users.findAll(effective).map(this::toView);
     }
 
     @Override
@@ -94,10 +106,13 @@ public class UserAccountService implements UserAccounts {
         u.setPasswordHash(hasher.hash(raw));
     }
 
+    /** NOT_SUPPORTED: LoginAttemptService es dueño de la única transacción (evita dos conexiones por login). */
     @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void recordFailure(UUID userId) { attempts.failure(userId); }
 
     @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void recordSuccess(UUID userId) { attempts.success(userId); }
 
     private UserAccount toView(AppUser u) {

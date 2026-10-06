@@ -13,8 +13,15 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.Tenant;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantRepository;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -81,5 +88,91 @@ class UserAccountServiceTest extends AbstractIntegrationTest {
                 .setPasswordHash("{bcrypt}" + new BCryptPasswordEncoder().encode("ViejaClave123")));
         assertThat(accounts.verifyPassword(u.id(), "ViejaClave123")).isTrue();
         assertThat(repo.findById(u.id()).orElseThrow().getPasswordHash()).startsWith("{argon2}");
+    }
+
+    @Test
+    void recordFailureSurvivesRollbackOfCaller() {
+        UserAccount u = accounts.create(new NewUser("rita", "rita@idn.test", "Rita", "ClaveLarga123", "es"));
+        tx.execute(status -> {
+            accounts.recordFailure(u.id());
+            status.setRollbackOnly();
+            return null;
+        });
+        int count = tx.execute(s -> repo.findById(u.id()).orElseThrow().getFailedLoginCount());
+        assertThat(count).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentFailuresAreNotLost() throws Exception {
+        UUID otherTenant = tx.execute(s -> {
+            Tenant t = new Tenant("conc-" + System.nanoTime() % 1_000_000, "Conc", "es");
+            t.setSettings(Map.of("lockout", Map.of("threshold", 10, "windowMinutes", 30, "durationMinutes", 15)));
+            return tenants.save(t).getId();
+        });
+        TenantContext.set(otherTenant);
+        UserAccount u = accounts.create(new NewUser("conc", "conc@idn.test", "Conc", "ClaveLarga123", "es"));
+
+        int threads = 20;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < threads; i++) {
+                futures.add(pool.submit(() -> {
+                    TenantContext.set(otherTenant);
+                    try {
+                        start.await();
+                        accounts.recordFailure(u.id());
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    } finally {
+                        TenantContext.clear();
+                    }
+                }));
+            }
+            start.countDown();
+            for (Future<?> f : futures) f.get(30, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(accounts.findById(u.id()).orElseThrow().locked()).isTrue();
+        int count = tx.execute(s -> repo.findById(u.id()).orElseThrow().getFailedLoginCount());
+        assertThat(count).isEqualTo(threads);
+    }
+
+    @Test
+    void duplicateEmailIsConflict() {
+        accounts.create(new NewUser("dup1", "dup@idn.test", "Dup", "ClaveLarga123", "es"));
+        assertThatThrownBy(() -> accounts.create(new NewUser("dup2", "DUP@idn.test", "Dup", "ClaveLarga123", "es")))
+                .isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.CONFLICT);
+    }
+
+    @Test
+    void duplicateUsernameIgnoringCaseIsConflict() {
+        accounts.create(new NewUser("dupuser", "a@idn.test", "A", "ClaveLarga123", "es"));
+        assertThatThrownBy(() -> accounts.create(new NewUser("DupUser", "b@idn.test", "B", "ClaveLarga123", "es")))
+                .isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.CONFLICT);
+    }
+
+    @Test
+    void changePasswordEnforcesPolicyThenNewPasswordVerifies() {
+        UserAccount u = accounts.create(new NewUser("cambio", "cambio@idn.test", "Cambio", "ClaveLarga123", "es"));
+        assertThatThrownBy(() -> accounts.changePassword(u.id(), "corta"))
+                .isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.PASSWORD_POLICY);
+        assertThat(accounts.verifyPassword(u.id(), "ClaveLarga123")).isTrue();
+
+        accounts.changePassword(u.id(), "NuevaClave456");
+        assertThat(accounts.verifyPassword(u.id(), "NuevaClave456")).isTrue();
+        assertThat(accounts.verifyPassword(u.id(), "ClaveLarga123")).isFalse();
+    }
+
+    @Test
+    void findByLoginIsCaseInsensitiveOnUsername() {
+        accounts.create(new NewUser("Laura", "laura2@idn.test", "Laura", "ClaveLarga123", "es"));
+        assertThat(accounts.findByLogin("LAURA")).isPresent();
+        assertThat(accounts.findByLogin("LAURA2@IDN.TEST")).isPresent();
     }
 }

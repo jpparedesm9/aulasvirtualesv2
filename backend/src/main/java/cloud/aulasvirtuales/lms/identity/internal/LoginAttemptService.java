@@ -21,11 +21,11 @@ public class LoginAttemptService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void failure(UUID userId) {
         SecurityPolicies.LockoutRules r = policies.lockoutRules();
-        users.findById(userId).ifPresent(u -> u.recordFailedLogin(Instant.now(), r.threshold(), r.window(), r.duration()));
+        users.findForUpdate(userId).ifPresent(u -> u.recordFailedLogin(Instant.now(), r.threshold(), r.window(), r.duration()));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void success(UUID userId) {
-        users.findById(userId).ifPresent(u -> u.recordSuccessfulLogin(Instant.now()));
+        users.findForUpdate(userId).ifPresent(u -> u.recordSuccessfulLogin(Instant.now()));
     }
 }

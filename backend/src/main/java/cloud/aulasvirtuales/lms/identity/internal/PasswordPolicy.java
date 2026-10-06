@@ -16,6 +16,8 @@ public class PasswordPolicy {
 
     private final Messages messages;
 
+    static final int MAX_LENGTH = 128;
+
     public PasswordPolicy(Messages messages) {
         this.messages = messages;
     }
@@ -27,7 +29,7 @@ public class PasswordPolicy {
         if (rules.requireDigit() && pwd.chars().noneMatch(Character::isDigit)) broken.add(messages.get("password.require-digit"));
         if (rules.requireUpper() && pwd.chars().noneMatch(Character::isUpperCase)) broken.add(messages.get("password.require-upper"));
         if (rules.requireSymbol() && pwd.chars().allMatch(Character::isLetterOrDigit)) broken.add(messages.get("password.require-symbol"));
-        if (pwd.length() > 128) broken.add("≤ 128");
+        if (pwd.length() > MAX_LENGTH) broken.add(messages.get("password.max-length", MAX_LENGTH));
         if (!broken.isEmpty()) throw new DomainException(ErrorCode.PASSWORD_POLICY, String.join(", ", broken));
     }
 }

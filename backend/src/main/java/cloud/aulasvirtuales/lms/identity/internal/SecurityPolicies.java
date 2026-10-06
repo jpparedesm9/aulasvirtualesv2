@@ -22,7 +22,7 @@ public class SecurityPolicies {
         Map<String, Object> p = section("password");
         PasswordPolicy.PolicyRules d = PasswordPolicy.PolicyRules.DEFAULT;
         return new PasswordPolicy.PolicyRules(
-                intOf(p, "minLength", d.minLength()),
+                clamp(intOf(p, "minLength", d.minLength()), 1, 128),
                 boolOf(p, "requireDigit", d.requireDigit()),
                 boolOf(p, "requireUpper", d.requireUpper()),
                 boolOf(p, "requireSymbol", d.requireSymbol()));
@@ -32,9 +32,9 @@ public class SecurityPolicies {
         Map<String, Object> l = section("lockout");
         LockoutRules d = LockoutRules.DEFAULT;
         return new LockoutRules(
-                intOf(l, "threshold", d.threshold()),
-                Duration.ofMinutes(intOf(l, "windowMinutes", (int) d.window().toMinutes())),
-                Duration.ofMinutes(intOf(l, "durationMinutes", (int) d.duration().toMinutes())));
+                clamp(intOf(l, "threshold", d.threshold()), 0, 100),
+                Duration.ofMinutes(clamp(intOf(l, "windowMinutes", (int) d.window().toMinutes()), 1, 1440)),
+                Duration.ofMinutes(clamp(intOf(l, "durationMinutes", (int) d.duration().toMinutes()), 1, 1440)));
     }
 
     @SuppressWarnings("unchecked")
@@ -48,6 +48,10 @@ public class SecurityPolicies {
 
     private static int intOf(Map<String, Object> m, String k, int def) {
         return m.get(k) instanceof Number n ? n.intValue() : def;
+    }
+
+    private static int clamp(int v, int min, int max) {
+        return Math.max(min, Math.min(max, v));
     }
 
     private static boolean boolOf(Map<String, Object> m, String k, boolean def) {
