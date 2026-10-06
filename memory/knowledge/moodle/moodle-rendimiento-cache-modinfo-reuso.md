@@ -34,9 +34,9 @@ get_fast_modinfo($courseorid, $userid = 0)         lib/modinfolib.php:2873
                      'canuselocalstore' => true, 'requirelockingbeforewrite' => true ]
 ```
 - **Application cache** compartida por todos los usuarios; el backend se configura en Administración (stores en `cache/stores/`: `file` por defecto, `redis`, `apcu`, `session`, `static`; Memcached/Mongo como plugins externos).
-- **Versionado en lugar de borrado**: `cache::get_versioned($key, $requiredversion)` / `set_versioned()` (`cache/classes/cache.php:438/840`). La "versión" es `course.cacherev`. Para invalidar, `rebuild_course_cache($courseid)` hace `increment_revision_number('course','cacherev','id = :id')` (UPDATE atómico `cacherev = max(time, cacherev+1)`), y no hace falta borrar nada: la próxima lectura ve versión distinta y reconstruye. Esto evita *cache stampede* con **lock por curso** (`acquire_lock($courseid)`; tras obtenerlo se vuelve a comprobar si otro proceso ya lo reconstruyó).
+- **Versionado en lugar de borrado**: `cache::get_versioned($key, $requiredversion)` / `set_versioned()` (`cache/classes/cache.php:438/840`). La "versión" es `course.cacherev`. Para invalidar, `rebuild_course_cache($courseid)` hace `increment_revision_number('course','cacherev','id = :id')` (UPDATE atómico: `cacherev` pasa a `time()` si es menor, o `cacherev+1` si ya es >= ahora; es decir, un contador monótono basado en timestamp), y no hace falta borrar nada: la próxima lectura ve versión distinta y reconstruye. Esto evita *cache stampede* con **lock por curso** (`acquire_lock($courseid)`; tras obtenerlo se vuelve a comprobar si otro proceso ya lo reconstruyó).
 - **Reconstrucción parcial**: `rebuild_course_cache(int $courseid, bool $clearonly, bool $partialrebuild)`; `purge_course_module_cache($courseid,$cmid)`, `purge_course_modules_cache(...)`, `purge_course_section_cache_by_id/by_number`: marcan `cacherev=-1` en el blob y eliminan sólo las entradas afectadas, de modo que `get_array_of_activities($course, $usecache=true)` sólo recalcula esas actividades/secciones. Se usa al editar una actividad (cambia un nombre) para no reconstruir 500 actividades.
-- Caché en memoria de la request: `course_modinfo::$instancecache` (últimos 10 cursos) y `$mincacherevs`.
+- Caché en memoria de la request: `course_modinfo::$instancecache` (máx. `MAX_MODINFO_CACHE_SIZE=10` cursos) y `$mincacherevs`.
 - Complementarias: `coursecattree`/`coursecat`/`coursecatrecords` (árbol de categorías, evento `changesincoursecat`), `coursecontacts` (TTL 3600, profesores mostrados en listados), `course_user_dates` (REQUEST; fechas relativas), `coursesectionspreferences` (REQUEST), `courseeditorstate` (SESSION, evento `changesincoursestate`), `completion` (APPLICATION, TTL 3600, estado de completion), `string`, `config`, `questiondata`, `userselections`.
 
 ### 1.3 Capa por usuario: `cm_info` / `section_info`
@@ -63,7 +63,7 @@ get_fast_modinfo($courseorid, $userid = 0)         lib/modinfolib.php:2873
 |---|---|
 | N actividades × `get_coursemodule_info` | cacheado en `coursemodinfo` y parcialmente reconstruido |
 | Restricciones de acceso (`availability` JSON) por usuario | evaluadas lazily en `cm_info::get_available()`; cada `availability_*` reutiliza info de grupos/completion ya cargada (`core_availability\info`) |
-| Estado de completion por usuario | cache `completion` (TTL 1 h) + `course_modules_completion` en una sola consulta (`completion_info::get_progress_all`) |
+| Estado de completion por usuario | cache `completion` (APPLICATION, TTL 3600; `completion_info::get_data()` en `lib/completionlib.php` ~L607) y consultas masivas sólo en informes (`get_progress_all`) |
 | Contenido de `label`/descripciones | `format_text` con filtros; cache de filtros por contexto (`filter_manager`) |
 | Bloques | `block_manager::load_blocks()` hace 1 consulta de `block_instances` por página y contexto |
 | Páginas grandes | `coursedisplay=COURSE_DISPLAY_MULTIPAGE` (una sección por página), colapso de secciones (`user_preferences`), `numsections` limitado por `maxsections` |
@@ -80,7 +80,7 @@ get_fast_modinfo($courseorid, $userid = 0)         lib/modinfolib.php:2873
 | **Duplicar sección** | `format::duplicate_section()` | copia sección y duplica cada cm | no | bajo-medio |
 | **Compartir** | MoodleNet | exporta `.mbz` | no | — |
 
-Detalle de rebuild al terminar un restore: `restore_rebuild_course_cache` (`backup/moodle2/restore_stepslib.php:782`) llama `rebuild_course_cache($courseid, true)` y marca `cacherev`; también `restore_decode_interlinks` reescribe enlaces internos y se reconstruye el índice de búsqueda (`restore_course_search_index`).
+Detalle de rebuild al terminar un restore: `restore_rebuild_course_cache` (`backup/moodle2/restore_stepslib.php:782`) llama `rebuild_course_cache($courseid)` (incrementa `cacherev`); también `restore_decode_interlinks` reescribe enlaces internos y se reconstruye el índice de búsqueda (`restore_course_search_index`).
 
 **Plantillas**: no existe "plantilla" como entidad; se usa un curso modelo (oculto, en una categoría de plantillas) copiado con el asistente. `course.originalcourseid` registra el origen de la copia/restauración (útil para trazabilidad). Fechas relativas (`relativedatesmode`) + reset/copy con "shift dates" resuelven la reutilización por periodos.
 
