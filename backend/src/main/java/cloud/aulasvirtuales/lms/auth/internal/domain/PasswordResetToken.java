@@ -25,7 +25,7 @@ public class PasswordResetToken {
         this.expiresAt = expiresAt;
     }
 
+    public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public boolean isUsable(Instant now) { return usedAt == null && expiresAt.isAfter(now); }
-    public void markUsed() { this.usedAt = Instant.now(); }
 }

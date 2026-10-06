@@ -81,6 +81,12 @@ public class TokenService {
         refreshTokens.findByTokenHash(hash(rawRefresh)).ifPresent(t -> t.revoke(null));
     }
 
+    /** Revoca todas las sesiones (todas las familias) del usuario; se usa al cambiar o restablecer la contraseña. */
+    @Transactional
+    public void revokeAllForUser(UUID userId) {
+        refreshTokens.revokeAllForUser(userId, Instant.now());
+    }
+
     private TokenPair issue(UUID userId, String locale, UUID family, String userAgent, String ip) {
         if (TenantContext.isPlatform()) throw new DomainException(ErrorCode.TOKEN_INVALID);
         byte[] bytes = new byte[32];
