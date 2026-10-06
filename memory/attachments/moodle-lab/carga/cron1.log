@@ -1,0 +1,621 @@
+Execute scheduled task: Cleanup old sessions (core\task\session_cleanup_task)
+... used 0.011157989501953 seconds
+Scheduled task complete: Cleanup old sessions (core\task\session_cleanup_task)
+Execute scheduled task: Remove expired cache entries (core\task\cache_cleanup_task)
+... used 0.00052809715270996 seconds
+Scheduled task complete: Remove expired cache entries (core\task\cache_cleanup_task)
+Execute scheduled task: Background processing for messaging (core\task\messaging_cleanup_task)
+... used 0.0049750804901123 seconds
+Scheduled task complete: Background processing for messaging (core\task\messaging_cleanup_task)
+Execute scheduled task: Send new user passwords (core\task\send_new_user_passwords_task)
+... used 0.00053310394287109 seconds
+Scheduled task complete: Send new user passwords (core\task\send_new_user_passwords_task)
+Execute scheduled task: Send failed login notifications (core\task\send_failed_login_notifications_task)
+Scheduled task complete: Send failed login notifications (core\task\send_failed_login_notifications_task)
+Execute scheduled task: Background processing for gradebook (core\task\grade_cron_task)
+... used 0.0079200267791748 seconds
+Scheduled task complete: Background processing for gradebook (core\task\grade_cron_task)
+Execute scheduled task: Calculate regular completion data (core\task\completion_regular_task)
+... used 0.052508115768433 seconds
+Scheduled task complete: Calculate regular completion data (core\task\completion_regular_task)
+Execute scheduled task: Background processing for portfolio plugins (core\task\portfolio_cron_task)
+Scheduled task complete: Background processing for portfolio plugins (core\task\portfolio_cron_task)
+Execute scheduled task: Background processing for legacy cron in plagiarism plugins (core\task\plagiarism_cron_task)
+Scheduled task complete: Background processing for legacy cron in plagiarism plugins (core\task\plagiarism_cron_task)
+Execute scheduled task: Send calendar notifications (core\task\calendar_cron_task)
+... used 0.0047621726989746 seconds
+Scheduled task complete: Send calendar notifications (core\task\calendar_cron_task)
+Execute scheduled task: Sync external blogs (core\task\blog_cron_task)
+... used 0.0033118724822998 seconds
+Scheduled task complete: Sync external blogs (core\task\blog_cron_task)
+Execute scheduled task: Background processing for cleaning up question previews (core\task\question_preview_cleanup_task)
+... used 0.013880968093872 seconds
+Scheduled task complete: Background processing for cleaning up question previews (core\task\question_preview_cleanup_task)
+Execute scheduled task: Add award badges adhoc tasks (core\task\badges_cron_task)
+... used 0.0035371780395508 seconds
+Scheduled task complete: Add award badges adhoc tasks (core\task\badges_cron_task)
+Execute scheduled task: Background processing for sending badges notifications (core\task\badges_message_task)
+... used 0.00051379203796387 seconds
+Scheduled task complete: Background processing for sending badges notifications (core\task\badges_message_task)
+Execute scheduled task: Global search indexing (core\task\search_index_task)
+... used 0.0018360614776611 seconds
+Scheduled task complete: Global search indexing (core\task\search_index_task)
+Execute scheduled task: Refresh OAuth tokens for service accounts (core\oauth2\refresh_system_tokens_task)
+... used 0.0018391609191895 seconds
+Scheduled task complete: Refresh OAuth tokens for service accounts (core\oauth2\refresh_system_tokens_task)
+Execute scheduled task: Analytics cleanup (core\task\analytics_cleanup_task)
+... used 0.0012099742889404 seconds
+Scheduled task complete: Analytics cleanup (core\task\analytics_cleanup_task)
+Execute scheduled task: Send report schedules (core_reportbuilder\task\send_schedules)
+... used 0.0015890598297119 seconds
+Scheduled task complete: Send report schedules (core_reportbuilder\task\send_schedules)
+Execute scheduled task: Automated backups report (core\task\automated_backup_report_task)
+... used 0.00024509429931641 seconds
+Scheduled task complete: Automated backups report (core\task\automated_backup_report_task)
+Execute scheduled task: Background processing for assignment module (mod_assign\task\cron_task)
+... used 0.028756141662598 seconds
+Scheduled task complete: Background processing for assignment module (mod_assign\task\cron_task)
+Execute scheduled task: Notify user of an assignment that is overdue (mod_assign\task\queue_all_assignment_overdue_notification_tasks)
+... used 0.0024869441986084 seconds
+Scheduled task complete: Notify user of an assignment that is overdue (mod_assign\task\queue_all_assignment_overdue_notification_tasks)
+Execute scheduled task: Forum mailings and maintenance jobs (mod_forum\task\cron_task)
+... used 0.0020039081573486 seconds
+Scheduled task complete: Forum mailings and maintenance jobs (mod_forum\task\cron_task)
+Execute scheduled task: Updating overdue quiz attempts (mod_quiz\task\update_overdue_attempts)
+... used 0.0040888786315918 seconds
+Scheduled task complete: Updating overdue quiz attempts (mod_quiz\task\update_overdue_attempts)
+Execute scheduled task: Background processing for SCORM (mod_scorm\task\cron_task)
+... used 0.012330055236816 seconds
+Scheduled task complete: Background processing for SCORM (mod_scorm\task\cron_task)
+Execute scheduled task: Background processing for workshop module (mod_workshop\task\cron_task)
+... used 0.00078892707824707 seconds
+Scheduled task complete: Background processing for workshop module (mod_workshop\task\cron_task)
+Execute scheduled task: Synchronise manual enrolments task (enrol_manual\task\sync_enrolments)
+... used 0.0014002323150635 seconds
+Scheduled task complete: Synchronise manual enrolments task (enrol_manual\task\sync_enrolments)
+Execute scheduled task: Manual enrolment send expiry notifications task (enrol_manual\task\send_expiry_notifications)
+... used 0.0022079944610596 seconds
+Scheduled task complete: Manual enrolment send expiry notifications task (enrol_manual\task\send_expiry_notifications)
+Execute scheduled task: Synchronise self enrolments task (enrol_self\task\sync_enrolments)
+... used 0.0035231113433838 seconds
+Scheduled task complete: Synchronise self enrolments task (enrol_self\task\sync_enrolments)
+Execute scheduled task: Self enrolment send expiry notifications task (enrol_self\task\send_expiry_notifications)
+... used 0.002842903137207 seconds
+Scheduled task complete: Self enrolment send expiry notifications task (enrol_self\task\send_expiry_notifications)
+Execute scheduled task: Process bulk batch accessibility checking (tool_brickfield\task\bulk_process_courses)
+... used 0.0033009052276611 seconds
+Scheduled task complete: Process bulk batch accessibility checking (tool_brickfield\task\bulk_process_courses)
+Execute scheduled task: Process bulk caching (tool_brickfield\task\bulk_process_caches)
+... used 0.0015769004821777 seconds
+Scheduled task complete: Process bulk caching (tool_brickfield\task\bulk_process_caches)
+Execute scheduled task: Process content analysis requests (tool_brickfield\task\process_analysis_requests)
+... used 0.0016660690307617 seconds
+Scheduled task complete: Process content analysis requests (tool_brickfield\task\process_analysis_requests)
+Execute scheduled task: Incoming email pickup (tool_messageinbound\task\pickup_task)
+... used 0.0089981555938721 seconds
+Scheduled task complete: Incoming email pickup (tool_messageinbound\task\pickup_task)
+Execute scheduled task: Cleanup event monitor events (tool_monitor\task\clean_events)
+... used 0.00011897087097168 seconds
+Scheduled task complete: Cleanup event monitor events (tool_monitor\task\clean_events)
+Execute scheduled task: Cleanup course recycle bin (tool_recyclebin\task\cleanup_course_bin)
+... used 0.0010960102081299 seconds
+Scheduled task complete: Cleanup course recycle bin (tool_recyclebin\task\cleanup_course_bin)
+Execute scheduled task: Cleanup category recycle bin (tool_recyclebin\task\cleanup_category_bin)
+... used 0.0010290145874023 seconds
+Scheduled task complete: Cleanup category recycle bin (tool_recyclebin\task\cleanup_category_bin)
+Execute scheduled task: Background processing for scheduled allocation (workshopallocation_scheduled\task\cron_task)
+... used 0.00069212913513184 seconds
+Scheduled task complete: Background processing for scheduled allocation (workshopallocation_scheduled\task\cron_task)
+Execute adhoc task: mod_qbank\task\transfer_question_categories
+... used 0.014332056045532 seconds
+Execute adhoc task: tool_installaddon\task\post_install
+... used 0.0010280609130859 seconds
+Execute adhoc task: core\task\build_installed_themes_task
+... used 16.277158021927 seconds
+Execute adhoc task: core\task\send_login_notifications
+... used 0.16547584533691 seconds
+Execute adhoc task: core\task\send_login_notifications
+... used 0.010958909988403 seconds
+Execute adhoc task: core\task\send_login_notifications
+... used 0.0085070133209229 seconds
+Ran 6 adhoc tasks found at Tue, 06 Oct 2026 16:43:12 +0100
+Cron completed at 16:43:28 in 17.0974 seconds. Memory used: 54.6 MB. Continuing to check for tasks for 163 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:29 +0100
+Cron completed at 16:43:29 in 0.006744 seconds. Memory used: 54.6 MB. Continuing to check for tasks for 162 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:30 +0100
+Cron completed at 16:43:30 in 0.0052960000000001 seconds. Memory used: 54.6 MB. Continuing to check for tasks for 161 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:31 +0100
+Cron completed at 16:43:31 in 0.007231 seconds. Memory used: 54.6 MB. Continuing to check for tasks for 160 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:32 +0100
+Cron completed at 16:43:32 in 0.0069060000000001 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 159 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:33 +0100
+Cron completed at 16:43:33 in 0.00576 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 158 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:34 +0100
+Cron completed at 16:43:34 in 0.006166 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 157 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:35 +0100
+Cron completed at 16:43:35 in 0.008453 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 156 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:36 +0100
+Cron completed at 16:43:36 in 0.0065470000000001 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 155 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:37 +0100
+Cron completed at 16:43:37 in 0.006534 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 154 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:38 +0100
+Cron completed at 16:43:38 in 0.006132 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 153 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:39 +0100
+Cron completed at 16:43:39 in 0.005683 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 152 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:40 +0100
+Cron completed at 16:43:40 in 0.009822 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 151 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:41 +0100
+Cron completed at 16:43:41 in 0.0075310000000001 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 150 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:42 +0100
+Cron completed at 16:43:42 in 0.005494 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 149 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:43 +0100
+Cron completed at 16:43:43 in 0.010351 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 148 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:44 +0100
+Cron completed at 16:43:44 in 0.009863 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 147 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:45 +0100
+Cron completed at 16:43:45 in 0.006179 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 146 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:46 +0100
+Cron completed at 16:43:46 in 0.006439 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 145 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:47 +0100
+Cron completed at 16:43:47 in 0.008624 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 144 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:48 +0100
+Cron completed at 16:43:48 in 0.007941 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 143 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:49 +0100
+Cron completed at 16:43:49 in 0.0079320000000001 seconds. Memory used: 54.7 MB. Continuing to check for tasks for 142 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:50 +0100
+Cron completed at 16:43:50 in 0.008348 seconds. Memory used: 54.8 MB. Continuing to check for tasks for 141 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:51 +0100
+Cron completed at 16:43:51 in 0.0063570000000001 seconds. Memory used: 54.8 MB. Continuing to check for tasks for 140 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:52 +0100
+Cron completed at 16:43:52 in 0.005959 seconds. Memory used: 54.8 MB. Continuing to check for tasks for 139 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:53 +0100
+Cron completed at 16:43:53 in 0.0078440000000001 seconds. Memory used: 54.8 MB. Continuing to check for tasks for 138 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:54 +0100
+Cron completed at 16:43:54 in 0.00579 seconds. Memory used: 54.8 MB. Continuing to check for tasks for 137 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:55 +0100
+Cron completed at 16:43:55 in 0.008009 seconds. Memory used: 54.8 MB. Continuing to check for tasks for 136 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:56 +0100
+Cron completed at 16:43:56 in 0.006018 seconds. Memory used: 54.8 MB. Continuing to check for tasks for 135 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:57 +0100
+Cron completed at 16:43:57 in 0.008363 seconds. Memory used: 54.8 MB. Continuing to check for tasks for 134 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:58 +0100
+Cron completed at 16:43:58 in 0.005787 seconds. Memory used: 54.8 MB. Continuing to check for tasks for 133 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:43:59 +0100
+Cron completed at 16:43:59 in 0.0052789999999999 seconds. Memory used: 54.8 MB. Continuing to check for tasks for 132 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:00 +0100
+Cron completed at 16:44:00 in 0.006726 seconds. Memory used: 54.8 MB. Continuing to check for tasks for 131 more seconds.
+Execute scheduled task: Pre-create attempts (mod_quiz\task\precreate_attempts)
+... used 0.00013279914855957 seconds
+Scheduled task complete: Pre-create attempts (mod_quiz\task\precreate_attempts)
+Execute scheduled task: Cleanup old sessions (core\task\session_cleanup_task)
+... used 0.0016078948974609 seconds
+Scheduled task complete: Cleanup old sessions (core\task\session_cleanup_task)
+Execute scheduled task: Send new user passwords (core\task\send_new_user_passwords_task)
+... used 0.00041604042053223 seconds
+Scheduled task complete: Send new user passwords (core\task\send_new_user_passwords_task)
+Execute scheduled task: Send failed login notifications (core\task\send_failed_login_notifications_task)
+Scheduled task complete: Send failed login notifications (core\task\send_failed_login_notifications_task)
+Execute scheduled task: Background processing for gradebook (core\task\grade_cron_task)
+... used 0.0013439655303955 seconds
+Scheduled task complete: Background processing for gradebook (core\task\grade_cron_task)
+Execute scheduled task: Calculate regular completion data (core\task\completion_regular_task)
+... used 0.021025896072388 seconds
+Scheduled task complete: Calculate regular completion data (core\task\completion_regular_task)
+Execute scheduled task: Background processing for portfolio plugins (core\task\portfolio_cron_task)
+Scheduled task complete: Background processing for portfolio plugins (core\task\portfolio_cron_task)
+Execute scheduled task: Background processing for legacy cron in plagiarism plugins (core\task\plagiarism_cron_task)
+Scheduled task complete: Background processing for legacy cron in plagiarism plugins (core\task\plagiarism_cron_task)
+Execute scheduled task: Send calendar notifications (core\task\calendar_cron_task)
+... used 0.0003349781036377 seconds
+Scheduled task complete: Send calendar notifications (core\task\calendar_cron_task)
+Execute scheduled task: Sync external blogs (core\task\blog_cron_task)
+... used 0.00056004524230957 seconds
+Scheduled task complete: Sync external blogs (core\task\blog_cron_task)
+Execute scheduled task: Background processing for cleaning up question previews (core\task\question_preview_cleanup_task)
+... used 0.0025100708007812 seconds
+Scheduled task complete: Background processing for cleaning up question previews (core\task\question_preview_cleanup_task)
+Execute scheduled task: Send report schedules (core_reportbuilder\task\send_schedules)
+... used 0.00045204162597656 seconds
+Scheduled task complete: Send report schedules (core_reportbuilder\task\send_schedules)
+Execute scheduled task: Automated backups report (core\task\automated_backup_report_task)
+Scheduled task complete: Automated backups report (core\task\automated_backup_report_task)
+Execute scheduled task: Background processing for assignment module (mod_assign\task\cron_task)
+... used 0.0039989948272705 seconds
+Scheduled task complete: Background processing for assignment module (mod_assign\task\cron_task)
+Execute scheduled task: Forum mailings and maintenance jobs (mod_forum\task\cron_task)
+... used 0.00092601776123047 seconds
+Scheduled task complete: Forum mailings and maintenance jobs (mod_forum\task\cron_task)
+Execute scheduled task: Updating overdue quiz attempts (mod_quiz\task\update_overdue_attempts)
+... used 0.0025210380554199 seconds
+Scheduled task complete: Updating overdue quiz attempts (mod_quiz\task\update_overdue_attempts)
+Execute scheduled task: Background processing for workshop module (mod_workshop\task\cron_task)
+... used 0.00054001808166504 seconds
+Scheduled task complete: Background processing for workshop module (mod_workshop\task\cron_task)
+Execute scheduled task: Incoming email pickup (tool_messageinbound\task\pickup_task)
+... used 0.00013589859008789 seconds
+Scheduled task complete: Incoming email pickup (tool_messageinbound\task\pickup_task)
+Execute scheduled task: Cleanup event monitor events (tool_monitor\task\clean_events)
+Scheduled task complete: Cleanup event monitor events (tool_monitor\task\clean_events)
+Execute scheduled task: Background processing for scheduled allocation (workshopallocation_scheduled\task\cron_task)
+... used 0.0005638599395752 seconds
+Scheduled task complete: Background processing for scheduled allocation (workshopallocation_scheduled\task\cron_task)
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:02 +0100
+Cron completed at 16:44:02 in 0.181754 seconds. Memory used: 55.3 MB. Continuing to check for tasks for 129 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:03 +0100
+Cron completed at 16:44:03 in 0.007241 seconds. Memory used: 55.3 MB. Continuing to check for tasks for 128 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:04 +0100
+Cron completed at 16:44:04 in 0.00812 seconds. Memory used: 55.3 MB. Continuing to check for tasks for 127 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:05 +0100
+Cron completed at 16:44:05 in 0.006609 seconds. Memory used: 55.3 MB. Continuing to check for tasks for 126 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:06 +0100
+Cron completed at 16:44:06 in 0.008123 seconds. Memory used: 55.3 MB. Continuing to check for tasks for 125 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:07 +0100
+Cron completed at 16:44:07 in 0.00737 seconds. Memory used: 55.3 MB. Continuing to check for tasks for 124 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:08 +0100
+Cron completed at 16:44:08 in 0.006311 seconds. Memory used: 55.3 MB. Continuing to check for tasks for 123 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:09 +0100
+Cron completed at 16:44:09 in 0.006873 seconds. Memory used: 55.3 MB. Continuing to check for tasks for 122 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:10 +0100
+Cron completed at 16:44:10 in 0.005305 seconds. Memory used: 55.3 MB. Continuing to check for tasks for 121 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:11 +0100
+Cron completed at 16:44:11 in 0.007946 seconds. Memory used: 55.3 MB. Continuing to check for tasks for 120 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:12 +0100
+Cron completed at 16:44:12 in 0.005909 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 119 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:13 +0100
+Cron completed at 16:44:13 in 0.005823 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 118 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:14 +0100
+Cron completed at 16:44:14 in 0.006343 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 117 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:15 +0100
+Cron completed at 16:44:15 in 0.005973 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 116 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:16 +0100
+Cron completed at 16:44:16 in 0.006174 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 115 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:17 +0100
+Cron completed at 16:44:17 in 0.006338 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 114 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:18 +0100
+Cron completed at 16:44:18 in 0.005456 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 113 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:19 +0100
+Cron completed at 16:44:19 in 0.006336 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 112 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:20 +0100
+Cron completed at 16:44:20 in 0.006267 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 111 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:21 +0100
+Cron completed at 16:44:21 in 0.009274 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 110 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:22 +0100
+Cron completed at 16:44:22 in 0.006592 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 109 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:23 +0100
+Cron completed at 16:44:23 in 0.008016 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 108 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:24 +0100
+Cron completed at 16:44:24 in 0.006623 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 107 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:25 +0100
+Cron completed at 16:44:25 in 0.005641 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 106 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:26 +0100
+Cron completed at 16:44:26 in 0.008362 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 105 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:27 +0100
+Cron completed at 16:44:27 in 0.005582 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 104 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:28 +0100
+Cron completed at 16:44:28 in 0.008016 seconds. Memory used: 55.4 MB. Continuing to check for tasks for 103 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:29 +0100
+Cron completed at 16:44:29 in 0.006015 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 102 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:30 +0100
+Cron completed at 16:44:30 in 0.007922 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 101 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:31 +0100
+Cron completed at 16:44:31 in 0.007243 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 100 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:32 +0100
+Cron completed at 16:44:32 in 0.005973 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 99 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:33 +0100
+Cron completed at 16:44:33 in 0.007489 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 98 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:34 +0100
+Cron completed at 16:44:34 in 0.008559 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 97 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:35 +0100
+Cron completed at 16:44:35 in 0.008462 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 96 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:36 +0100
+Cron completed at 16:44:36 in 0.005441 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 95 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:37 +0100
+Cron completed at 16:44:37 in 0.00738 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 94 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:38 +0100
+Cron completed at 16:44:38 in 0.008902 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 93 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:39 +0100
+Cron completed at 16:44:39 in 0.007853 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 92 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:40 +0100
+Cron completed at 16:44:40 in 0.005655 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 91 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:41 +0100
+Cron completed at 16:44:41 in 0.007235 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 90 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:42 +0100
+Cron completed at 16:44:42 in 0.006144 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 89 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:43 +0100
+Cron completed at 16:44:43 in 0.0073789999999999 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 88 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:44 +0100
+Cron completed at 16:44:44 in 0.007414 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 87 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:45 +0100
+Cron completed at 16:44:45 in 0.007098 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 86 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:46 +0100
+Cron completed at 16:44:46 in 0.006271 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 85 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:47 +0100
+Cron completed at 16:44:47 in 0.0068940000000001 seconds. Memory used: 55.5 MB. Continuing to check for tasks for 84 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:48 +0100
+Cron completed at 16:44:48 in 0.0078790000000001 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 83 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:49 +0100
+Cron completed at 16:44:49 in 0.0086850000000001 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 82 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:50 +0100
+Cron completed at 16:44:50 in 0.006103 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 81 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:51 +0100
+Cron completed at 16:44:51 in 0.006274 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 80 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:52 +0100
+Cron completed at 16:44:52 in 0.006462 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 79 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:53 +0100
+Cron completed at 16:44:53 in 0.007868 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 78 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:54 +0100
+Cron completed at 16:44:54 in 0.0083299999999999 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 77 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:55 +0100
+Cron completed at 16:44:55 in 0.005981 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 76 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:56 +0100
+Cron completed at 16:44:56 in 0.0067170000000001 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 75 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:57 +0100
+Cron completed at 16:44:57 in 0.005757 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 74 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:58 +0100
+Cron completed at 16:44:58 in 0.008744 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 73 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:44:59 +0100
+Cron completed at 16:44:59 in 0.008471 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 72 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:00 +0100
+Cron completed at 16:45:00 in 0.0058980000000001 seconds. Memory used: 55.6 MB. Continuing to check for tasks for 71 more seconds.
+Execute scheduled task: Add award badges adhoc tasks (core\task\badges_cron_task)
+... used 0.00066804885864258 seconds
+Scheduled task complete: Add award badges adhoc tasks (core\task\badges_cron_task)
+Execute scheduled task: Background processing for sending badges notifications (core\task\badges_message_task)
+... used 0.00044488906860352 seconds
+Scheduled task complete: Background processing for sending badges notifications (core\task\badges_message_task)
+Execute scheduled task: Background processing for SCORM (mod_scorm\task\cron_task)
+... used 0.00018882751464844 seconds
+Scheduled task complete: Background processing for SCORM (mod_scorm\task\cron_task)
+Execute scheduled task: Process bulk batch accessibility checking (tool_brickfield\task\bulk_process_courses)
+... used 0.0023910999298096 seconds
+Scheduled task complete: Process bulk batch accessibility checking (tool_brickfield\task\bulk_process_courses)
+Execute scheduled task: Process bulk caching (tool_brickfield\task\bulk_process_caches)
+... used 0.0017240047454834 seconds
+Scheduled task complete: Process bulk caching (tool_brickfield\task\bulk_process_caches)
+Execute scheduled task: Process content analysis requests (tool_brickfield\task\process_analysis_requests)
+... used 0.0018820762634277 seconds
+Scheduled task complete: Process content analysis requests (tool_brickfield\task\process_analysis_requests)
+Execute scheduled task: Cleanup old sessions (core\task\session_cleanup_task)
+... used 0.0031108856201172 seconds
+Scheduled task complete: Cleanup old sessions (core\task\session_cleanup_task)
+Execute scheduled task: Send new user passwords (core\task\send_new_user_passwords_task)
+... used 0.00066208839416504 seconds
+Scheduled task complete: Send new user passwords (core\task\send_new_user_passwords_task)
+Execute scheduled task: Send failed login notifications (core\task\send_failed_login_notifications_task)
+... used 0.00012397766113281 seconds
+Scheduled task complete: Send failed login notifications (core\task\send_failed_login_notifications_task)
+Execute scheduled task: Background processing for gradebook (core\task\grade_cron_task)
+... used 0.0023500919342041 seconds
+Scheduled task complete: Background processing for gradebook (core\task\grade_cron_task)
+Execute scheduled task: Calculate regular completion data (core\task\completion_regular_task)
+... used 0.02560019493103 seconds
+Scheduled task complete: Calculate regular completion data (core\task\completion_regular_task)
+Execute scheduled task: Background processing for portfolio plugins (core\task\portfolio_cron_task)
+Scheduled task complete: Background processing for portfolio plugins (core\task\portfolio_cron_task)
+Execute scheduled task: Background processing for legacy cron in plagiarism plugins (core\task\plagiarism_cron_task)
+Scheduled task complete: Background processing for legacy cron in plagiarism plugins (core\task\plagiarism_cron_task)
+Execute scheduled task: Send calendar notifications (core\task\calendar_cron_task)
+... used 0.00050806999206543 seconds
+Scheduled task complete: Send calendar notifications (core\task\calendar_cron_task)
+Execute scheduled task: Sync external blogs (core\task\blog_cron_task)
+... used 0.00052595138549805 seconds
+Scheduled task complete: Sync external blogs (core\task\blog_cron_task)
+Execute scheduled task: Background processing for cleaning up question previews (core\task\question_preview_cleanup_task)
+... used 0.0032281875610352 seconds
+Scheduled task complete: Background processing for cleaning up question previews (core\task\question_preview_cleanup_task)
+Execute scheduled task: Send report schedules (core_reportbuilder\task\send_schedules)
+... used 0.00056886672973633 seconds
+Scheduled task complete: Send report schedules (core_reportbuilder\task\send_schedules)
+Execute scheduled task: Automated backups report (core\task\automated_backup_report_task)
+Scheduled task complete: Automated backups report (core\task\automated_backup_report_task)
+Execute scheduled task: Background processing for assignment module (mod_assign\task\cron_task)
+... used 0.0043349266052246 seconds
+Scheduled task complete: Background processing for assignment module (mod_assign\task\cron_task)
+Execute scheduled task: Forum mailings and maintenance jobs (mod_forum\task\cron_task)
+... used 0.0011758804321289 seconds
+Scheduled task complete: Forum mailings and maintenance jobs (mod_forum\task\cron_task)
+Execute scheduled task: Updating overdue quiz attempts (mod_quiz\task\update_overdue_attempts)
+... used 0.002885103225708 seconds
+Scheduled task complete: Updating overdue quiz attempts (mod_quiz\task\update_overdue_attempts)
+Execute scheduled task: Background processing for workshop module (mod_workshop\task\cron_task)
+... used 0.0004580020904541 seconds
+Scheduled task complete: Background processing for workshop module (mod_workshop\task\cron_task)
+Execute scheduled task: Incoming email pickup (tool_messageinbound\task\pickup_task)
+... used 0.00013208389282227 seconds
+Scheduled task complete: Incoming email pickup (tool_messageinbound\task\pickup_task)
+Execute scheduled task: Cleanup event monitor events (tool_monitor\task\clean_events)
+Scheduled task complete: Cleanup event monitor events (tool_monitor\task\clean_events)
+Execute scheduled task: Background processing for scheduled allocation (workshopallocation_scheduled\task\cron_task)
+... used 0.00058102607727051 seconds
+Scheduled task complete: Background processing for scheduled allocation (workshopallocation_scheduled\task\cron_task)
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:01 +0100
+Cron completed at 16:45:01 in 0.263952 seconds. Memory used: 55.7 MB. Continuing to check for tasks for 70 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:02 +0100
+Cron completed at 16:45:02 in 0.0061910000000001 seconds. Memory used: 55.7 MB. Continuing to check for tasks for 69 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:03 +0100
+Cron completed at 16:45:03 in 0.007983 seconds. Memory used: 55.7 MB. Continuing to check for tasks for 68 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:04 +0100
+Cron completed at 16:45:04 in 0.006049 seconds. Memory used: 55.7 MB. Continuing to check for tasks for 67 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:06 +0100
+Cron completed at 16:45:06 in 0.038518 seconds. Memory used: 55.7 MB. Continuing to check for tasks for 65 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:07 +0100
+Cron completed at 16:45:07 in 0.006954 seconds. Memory used: 55.7 MB. Continuing to check for tasks for 64 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:08 +0100
+Cron completed at 16:45:08 in 0.006594 seconds. Memory used: 55.7 MB. Continuing to check for tasks for 63 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:09 +0100
+Cron completed at 16:45:09 in 0.007684 seconds. Memory used: 55.7 MB. Continuing to check for tasks for 62 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:10 +0100
+Cron completed at 16:45:10 in 0.006574 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 61 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:11 +0100
+Cron completed at 16:45:11 in 0.006643 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 60 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:12 +0100
+Cron completed at 16:45:12 in 0.007026 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 59 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:13 +0100
+Cron completed at 16:45:13 in 0.006378 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 58 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:14 +0100
+Cron completed at 16:45:14 in 0.005559 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 57 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:15 +0100
+Cron completed at 16:45:15 in 0.006183 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 56 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:16 +0100
+Cron completed at 16:45:16 in 0.006071 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 55 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:17 +0100
+Cron completed at 16:45:17 in 0.007688 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 54 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:18 +0100
+Cron completed at 16:45:18 in 0.007169 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 53 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:19 +0100
+Cron completed at 16:45:19 in 0.008637 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 52 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:20 +0100
+Cron completed at 16:45:20 in 0.008378 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 51 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:21 +0100
+Cron completed at 16:45:21 in 0.008047 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 50 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:22 +0100
+Cron completed at 16:45:22 in 0.006235 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 49 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:23 +0100
+Cron completed at 16:45:23 in 0.006724 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 48 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:24 +0100
+Cron completed at 16:45:24 in 0.006879 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 47 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:25 +0100
+Cron completed at 16:45:25 in 0.008625 seconds. Memory used: 55.8 MB. Continuing to check for tasks for 46 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:26 +0100
+Cron completed at 16:45:26 in 0.007566 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 45 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:27 +0100
+Cron completed at 16:45:27 in 0.005721 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 44 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:28 +0100
+Cron completed at 16:45:28 in 0.006414 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 43 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:29 +0100
+Cron completed at 16:45:29 in 0.005871 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 42 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:30 +0100
+Cron completed at 16:45:30 in 0.00624 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 41 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:31 +0100
+Cron completed at 16:45:31 in 0.006245 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 40 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:32 +0100
+Cron completed at 16:45:32 in 0.006934 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 39 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:33 +0100
+Cron completed at 16:45:33 in 0.006855 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 38 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:34 +0100
+Cron completed at 16:45:34 in 0.006454 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 37 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:35 +0100
+Cron completed at 16:45:35 in 0.005973 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 36 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:36 +0100
+Cron completed at 16:45:36 in 0.007806 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 35 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:37 +0100
+Cron completed at 16:45:37 in 0.007188 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 34 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:38 +0100
+Cron completed at 16:45:38 in 0.007505 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 33 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:39 +0100
+Cron completed at 16:45:39 in 0.006735 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 32 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:40 +0100
+Cron completed at 16:45:40 in 0.00705 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 31 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:41 +0100
+Cron completed at 16:45:41 in 0.005887 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 30 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:42 +0100
+Cron completed at 16:45:42 in 0.006424 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 29 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:43 +0100
+Cron completed at 16:45:43 in 0.006946 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 28 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:44 +0100
+Cron completed at 16:45:44 in 0.009192 seconds. Memory used: 55.9 MB. Continuing to check for tasks for 27 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:45 +0100
+Cron completed at 16:45:45 in 0.008848 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 26 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:46 +0100
+Cron completed at 16:45:46 in 0.006188 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 25 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:47 +0100
+Cron completed at 16:45:47 in 0.006427 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 24 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:48 +0100
+Cron completed at 16:45:48 in 0.006873 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 23 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:49 +0100
+Cron completed at 16:45:49 in 0.006127 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 22 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:50 +0100
+Cron completed at 16:45:50 in 0.005575 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 21 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:51 +0100
+Cron completed at 16:45:51 in 0.008058 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 20 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:52 +0100
+Cron completed at 16:45:52 in 0.005871 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 19 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:53 +0100
+Cron completed at 16:45:53 in 0.007401 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 18 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:54 +0100
+Cron completed at 16:45:54 in 0.006421 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 17 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:55 +0100
+Cron completed at 16:45:55 in 0.00795 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 16 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:56 +0100
+Cron completed at 16:45:56 in 0.006838 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 15 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:57 +0100
+Cron completed at 16:45:57 in 0.005242 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 14 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:58 +0100
+Cron completed at 16:45:58 in 0.005302 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 13 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:45:59 +0100
+Cron completed at 16:45:59 in 0.00638 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 12 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:46:00 +0100
+Cron completed at 16:46:00 in 0.005926 seconds. Memory used: 56.0 MB. Continuing to check for tasks for 11 more seconds.
+Execute scheduled task: Cleanup old sessions (core\task\session_cleanup_task)
+... used 0.0018360614776611 seconds
+Scheduled task complete: Cleanup old sessions (core\task\session_cleanup_task)
+Execute scheduled task: Send new user passwords (core\task\send_new_user_passwords_task)
+... used 0.00040817260742188 seconds
+Scheduled task complete: Send new user passwords (core\task\send_new_user_passwords_task)
+Execute scheduled task: Send failed login notifications (core\task\send_failed_login_notifications_task)
+Scheduled task complete: Send failed login notifications (core\task\send_failed_login_notifications_task)
+Execute scheduled task: Background processing for gradebook (core\task\grade_cron_task)
+... used 0.0015079975128174 seconds
+Scheduled task complete: Background processing for gradebook (core\task\grade_cron_task)
+Execute scheduled task: Calculate regular completion data (core\task\completion_regular_task)
+... used 0.019958972930908 seconds
+Scheduled task complete: Calculate regular completion data (core\task\completion_regular_task)
+Execute scheduled task: Background processing for portfolio plugins (core\task\portfolio_cron_task)
+Scheduled task complete: Background processing for portfolio plugins (core\task\portfolio_cron_task)
+Execute scheduled task: Background processing for legacy cron in plagiarism plugins (core\task\plagiarism_cron_task)
+Scheduled task complete: Background processing for legacy cron in plagiarism plugins (core\task\plagiarism_cron_task)
+Execute scheduled task: Send calendar notifications (core\task\calendar_cron_task)
+... used 0.00040912628173828 seconds
+Scheduled task complete: Send calendar notifications (core\task\calendar_cron_task)
+Execute scheduled task: Sync external blogs (core\task\blog_cron_task)
+... used 0.00065898895263672 seconds
+Scheduled task complete: Sync external blogs (core\task\blog_cron_task)
+Execute scheduled task: Background processing for cleaning up question previews (core\task\question_preview_cleanup_task)
+... used 0.002579927444458 seconds
+Scheduled task complete: Background processing for cleaning up question previews (core\task\question_preview_cleanup_task)
+Execute scheduled task: Send report schedules (core_reportbuilder\task\send_schedules)
+... used 0.00048303604125977 seconds
+Scheduled task complete: Send report schedules (core_reportbuilder\task\send_schedules)
+Execute scheduled task: Automated backups report (core\task\automated_backup_report_task)
+Scheduled task complete: Automated backups report (core\task\automated_backup_report_task)
+Execute scheduled task: Background processing for assignment module (mod_assign\task\cron_task)
+... used 0.0038559436798096 seconds
+Scheduled task complete: Background processing for assignment module (mod_assign\task\cron_task)
+Execute scheduled task: Forum mailings and maintenance jobs (mod_forum\task\cron_task)
+... used 0.00085282325744629 seconds
+Scheduled task complete: Forum mailings and maintenance jobs (mod_forum\task\cron_task)
+Execute scheduled task: Updating overdue quiz attempts (mod_quiz\task\update_overdue_attempts)
+... used 0.0030350685119629 seconds
+Scheduled task complete: Updating overdue quiz attempts (mod_quiz\task\update_overdue_attempts)
+Execute scheduled task: Background processing for workshop module (mod_workshop\task\cron_task)
+... used 0.00044918060302734 seconds
+Scheduled task complete: Background processing for workshop module (mod_workshop\task\cron_task)
+Execute scheduled task: Incoming email pickup (tool_messageinbound\task\pickup_task)
+Scheduled task complete: Incoming email pickup (tool_messageinbound\task\pickup_task)
+Execute scheduled task: Cleanup event monitor events (tool_monitor\task\clean_events)
+Scheduled task complete: Cleanup event monitor events (tool_monitor\task\clean_events)
+Execute scheduled task: Background processing for scheduled allocation (workshopallocation_scheduled\task\cron_task)
+... used 0.00059008598327637 seconds
+Scheduled task complete: Background processing for scheduled allocation (workshopallocation_scheduled\task\cron_task)
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:46:01 +0100
+Cron completed at 16:46:01 in 0.166842 seconds. Memory used: 56.1 MB. Continuing to check for tasks for 10 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:46:02 +0100
+Cron completed at 16:46:02 in 0.007014 seconds. Memory used: 56.1 MB. Continuing to check for tasks for 9 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:46:03 +0100
+Cron completed at 16:46:03 in 0.007281 seconds. Memory used: 56.1 MB. Continuing to check for tasks for 8 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:46:04 +0100
+Cron completed at 16:46:04 in 0.0064 seconds. Memory used: 56.1 MB. Continuing to check for tasks for 7 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:46:05 +0100
+Cron completed at 16:46:05 in 0.006095 seconds. Memory used: 56.1 MB. Continuing to check for tasks for 6 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:46:06 +0100
+Cron completed at 16:46:06 in 0.0070140000000001 seconds. Memory used: 56.1 MB. Continuing to check for tasks for 5 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:46:07 +0100
+Cron completed at 16:46:07 in 0.007171 seconds. Memory used: 56.1 MB. Continuing to check for tasks for 4 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:46:08 +0100
+Cron completed at 16:46:08 in 0.008215 seconds. Memory used: 56.1 MB. Continuing to check for tasks for 3 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:46:09 +0100
+Cron completed at 16:46:09 in 0.006696 seconds. Memory used: 56.1 MB. Continuing to check for tasks for 2 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:46:10 +0100
+Cron completed at 16:46:10 in 0.007 seconds. Memory used: 56.1 MB. Continuing to check for tasks for 1 more seconds.
+Ran 0 adhoc tasks found at Tue, 06 Oct 2026 16:46:11 +0100
+Cron completed at 16:46:11 in 0.006776 seconds. Memory used: 56.1 MB.
