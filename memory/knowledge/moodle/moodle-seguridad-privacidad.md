@@ -7,7 +7,7 @@ tags: [moodle, moodle5, seguridad, privacidad, gdpr, i18n, accesibilidad]
 
 # Moodle 5.0 - Seguridad, privacidad, accesibilidad e i18n
 
-Parte de [[moodle-00-mapa]]. Relacionado: [[moodle-modelo-datos-catalogo]] (RBAC, tablas `tool_dataprivacy_*`), [[moodle-operacion-despliegue]] (cookies, proxy, sesiones), [[moodle-usuarios-perfil]], [[moodle-webservices-api-externa]].
+Parte de [[moodle-00-mapa]]. Relacionado: [[moodle-autenticacion-sesiones]], [[moodle-contextos-roles-capabilities]], [[moodle-file-api-repositorios-contentbank-h5p]], [[moodle-admin-tools-catalogo]], [[moodle-modelo-datos-catalogo]] (RBAC, tablas `tool_dataprivacy_*`), [[moodle-operacion-despliegue]] (cookies, proxy, sesiones), [[moodle-usuarios-perfil]], [[moodle-webservices-api-externa]].
 
 > [!info] Alcance
 > Version 5.0.11 (`MOODLE_500_STABLE`). Todo lo citado se verifico leyendo el codigo; rutas relativas a la raiz del repo (no hay `public/`).

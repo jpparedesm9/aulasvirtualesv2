@@ -7,7 +7,7 @@ tags: [moodle, moodle5, ux, temas, boost, scss, navegacion, reactive]
 
 # Moodle 5.0 - Experiencia de usuario, temas y navegacion
 
-Parte de [[moodle-00-mapa]]. Relacionado: [[moodle-curso-modelo-datos-y-formatos]] (formatos de curso), [[moodle-operacion-despliegue]] (cache de temas/JS), [[moodle-seguridad-privacidad]] (accesibilidad), [[moodle-mapa-conceptos-glosario]].
+Parte de [[moodle-00-mapa]]. Relacionado: [[moodle-actividades-bloques-filtros-editores]], [[moodle-curso-modelo-datos-y-formatos]] (formatos de curso), [[moodle-operacion-despliegue]] (cache de temas/JS), [[moodle-seguridad-privacidad]] (accesibilidad), [[moodle-mapa-conceptos-glosario]].
 
 > [!info] Alcance
 > Moodle 5.0.11. El front-end es **servidor-renderizado (PHP + Mustache)** con "islas" de JS AMD/ES6 y un framework reactivo solo en la edicion de curso. No es una SPA.

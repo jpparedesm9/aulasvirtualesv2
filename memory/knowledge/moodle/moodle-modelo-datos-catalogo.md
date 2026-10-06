@@ -7,7 +7,7 @@ tags: [moodle, moodle5, modelo-datos, xmldb, postgresql]
 
 # Moodle 5.0 - Catalogo del modelo de datos
 
-Parte del mapa [[moodle-00-mapa]]. Complementa [[moodle-arquitectura-core]], [[moodle-operacion-despliegue]], [[moodle-seguridad-privacidad]] y [[moodle-mapa-conceptos-glosario]].
+Parte del mapa [[moodle-00-mapa]]. Complementa [[moodle-datos-dml-xmldb-upgrade]], [[moodle-contextos-roles-capabilities]], [[moodle-matricula-enrol]], [[moodle-banco-preguntas]], [[moodle-arquitectura-core]], [[moodle-operacion-despliegue]], [[moodle-seguridad-privacidad]] y [[moodle-mapa-conceptos-glosario]].
 
 > [!info] Metodo
 > Cifras obtenidas parseando **todos** los `db/install.xml` de la rama `MOODLE_500_STABLE` (v5.0.11, `version.php`: `$version = 2025041411.00`, `$branch = '500'`), excluyendo `tests/` y `node_modules/`. Un script Python (`xml.etree`) recorrio 83 ficheros XMLDB.

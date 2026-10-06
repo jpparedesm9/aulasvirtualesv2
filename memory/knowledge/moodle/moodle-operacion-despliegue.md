@@ -7,7 +7,7 @@ tags: [moodle, moodle5, operacion, despliegue, rendimiento, cron, cache]
 
 # Moodle 5.0 - Operacion, despliegue y rendimiento
 
-Parte de [[moodle-00-mapa]]. Ver tambien [[moodle-modelo-datos-catalogo]] (tablas `task_*`, `config*`, `sessions`, `logstore_standard_log`), [[moodle-arquitectura-core]] y [[moodle-seguridad-privacidad]].
+Parte de [[moodle-00-mapa]]. Ver tambien [[moodle-datos-dml-xmldb-upgrade]], [[moodle-eventos-hooks-tareas-cache]], [[moodle-rendimiento-cache-modinfo-reuso]], [[moodle-backup-restore-copia-cursos]], [[moodle-modelo-datos-catalogo]] (tablas `task_*`, `config*`, `sessions`, `logstore_standard_log`), [[moodle-arquitectura-core]] y [[moodle-seguridad-privacidad]].
 
 > [!info] Version estudiada
 > `version.php`: `$release = '5.0.11 (Build: 20261005)'`, `$version = 2025041411.00`, `$branch = '500'`, `MATURITY_STABLE`. **No existe `public/`**: en 5.0 el docroot sigue siendo la raiz del repo (`index.php`, `lib/`, `admin/` en la raiz). La separacion `public/` llega en 5.1 (`admin/environment.xml` ya contiene bloques `<MOODLE version="5.1" requires="4.2.3">`, `5.2`, `5.3` en la misma rama de codigo porque el fichero se comparte entre versiones). Moodle 5.0 solo se puede actualizar desde >= 4.2.3 (`<MOODLE version="5.0" requires="4.2.3">`).

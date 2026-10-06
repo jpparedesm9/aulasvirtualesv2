@@ -94,7 +94,7 @@ stateDiagram-v2
 
 ## 6. Plagio (`plagiarism/`)
 
-Subsistema de plugins `plagiarism_*` (API en `plagiarism/lib.php`, `plagiarism/classes`); no hay detector en el núcleo. Assign dispara eventos `assessable_uploaded`/`assessable_submitted` y llama a `plagiarism_print_disclosure($cmid)` y `plagiarism_get_links()`; los proveedores (Turnitin, Copyleaks, etc., externos) escuchan y guardan sus propios resultados. Activación global `enableplagiarism` y por actividad.
+Subsistema de plugins `plagiarism_*` (API en `plagiarism/lib.php`, `plagiarism/classes`); no hay detector en el núcleo. Assign dispara eventos `assessable_submitted` (y el evento core `assessable_uploaded` de los plugins de entrega) y llama a `plagiarism_print_disclosure($cmid)` y `plagiarism_get_links()`; los proveedores (Turnitin, Copyleaks, etc., externos) escuchan y guardan sus propios resultados. Activación global `enableplagiarism` y por actividad.
 
 ## 7. Eventos, privacidad y backup
 
