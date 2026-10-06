@@ -2,7 +2,9 @@ package cloud.aulasvirtuales.lms.platform.internal;
 
 import cloud.aulasvirtuales.lms.platform.PlatformAccount;
 import cloud.aulasvirtuales.lms.platform.PlatformAccounts;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.security.PasswordHasher;
+import cloud.aulasvirtuales.lms.shared.security.PasswordPolicy;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -14,14 +16,17 @@ public class PlatformAccountService implements PlatformAccounts {
 
     private final PlatformUserRepository users;
     private final PasswordHasher hasher;
+    private final PasswordPolicy passwordPolicy;
 
-    public PlatformAccountService(PlatformUserRepository users, PasswordHasher hasher) {
+    public PlatformAccountService(PlatformUserRepository users, PasswordHasher hasher, PasswordPolicy passwordPolicy) {
         this.users = users;
         this.hasher = hasher;
+        this.passwordPolicy = passwordPolicy;
     }
 
     @Override
     public Optional<PlatformAccount> authenticate(String email, String raw) {
+        if (email == null || raw == null) return Optional.empty();
         return users.findByEmailIgnoreCase(email.trim())
                 .filter(PlatformUser::isActive)
                 .filter(u -> hasher.matches(raw, u.getPasswordHash()))
@@ -40,6 +45,12 @@ public class PlatformAccountService implements PlatformAccounts {
     public void ensureBootstrapAdmin(String email, String rawPassword) {
         if (email == null || email.isBlank() || rawPassword == null || rawPassword.isBlank()) return;
         if (users.count() > 0) return;
+        try {
+            passwordPolicy.validate(rawPassword, PasswordPolicy.PolicyRules.DEFAULT);
+        } catch (DomainException e) {
+            throw new IllegalStateException("app.platform.bootstrap-admin-password does not meet the password policy: "
+                    + (e.args().length > 0 ? e.args()[0] : e.getMessage()), e);
+        }
         users.save(new PlatformUser(email.trim(), hasher.hash(rawPassword)));
     }
 }

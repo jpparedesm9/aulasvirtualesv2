@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.tenancy.TenantRegistration;
 import cloud.aulasvirtuales.lms.tenancy.TenantRegistrationResult;
 import cloud.aulasvirtuales.lms.tenancy.internal.SlugPolicy;
 import jakarta.validation.Valid;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -38,7 +39,7 @@ public class RegistrationController {
     @GetMapping("/slugs/{slug}/availability")
     public Map<String, Object> availability(@PathVariable String slug) {
         requirePlatformHost();
-        String s = slug.trim().toLowerCase();
+        String s = slug.trim().toLowerCase(Locale.ROOT);
         boolean available = provisioning.isSlugAvailable(s);
         return Map.of("slug", s, "available", available, "hostname", available ? slugs.hostnameFor(s) : "");
     }

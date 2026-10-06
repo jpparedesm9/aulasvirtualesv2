@@ -1,4 +1,4 @@
-package cloud.aulasvirtuales.lms.identity.internal;
+package cloud.aulasvirtuales.lms.shared.security;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

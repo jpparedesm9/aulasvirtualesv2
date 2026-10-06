@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.identity.internal.repo.AppUserRepository;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.PasswordHasher;
+import cloud.aulasvirtuales.lms.shared.security.PasswordPolicy;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;

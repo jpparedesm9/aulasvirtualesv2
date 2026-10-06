@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.identity.internal;
 
+import cloud.aulasvirtuales.lms.shared.security.PasswordPolicy;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.time.Duration;
 import java.util.Map;

@@ -21,6 +21,9 @@ public class PlatformBootstrap implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         accounts.ensureBootstrapAdmin(props.bootstrapAdminEmail(), props.bootstrapAdminPassword());
         boolean configured = props.bootstrapAdminEmail() != null && !props.bootstrapAdminEmail().isBlank();
+        if (configured && (props.bootstrapAdminPassword() == null || props.bootstrapAdminPassword().isBlank())) {
+            log.warn("app.platform.bootstrap-admin-email is set but bootstrap-admin-password is blank: no platform admin created");
+        }
         log.info("Platform bootstrap checked (admin email configured: {})", configured);
     }
 }

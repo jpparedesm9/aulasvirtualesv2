@@ -1,4 +1,4 @@
-package cloud.aulasvirtuales.lms.identity.internal;
+package cloud.aulasvirtuales.lms.shared.security;
 
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -16,7 +16,7 @@ public class PasswordPolicy {
 
     private final Messages messages;
 
-    static final int MAX_LENGTH = 128;
+    public static final int MAX_LENGTH = 128;
 
     public PasswordPolicy(Messages messages) {
         this.messages = messages;

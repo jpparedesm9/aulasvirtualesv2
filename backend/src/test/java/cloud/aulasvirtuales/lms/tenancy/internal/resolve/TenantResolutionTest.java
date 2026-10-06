@@ -77,6 +77,23 @@ class TenantResolutionTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void pendingTenantHostIs404UntilActivated() {
+        tx.executeWithoutResult(s -> {
+            Tenant t = tenants.findById(tenantId).orElseThrow();
+            t.setStatus(TenantStatus.PENDING);
+            tenants.save(t);
+        });
+        resolver.evict(tenantId);
+        assertThat(mvc.get().uri("/api/public/probe/whoami").header("Host", slug + ".aulasvirtuales.cloud"))
+                .hasStatus(404).bodyJson().extractingPath("$.code").isEqualTo("TENANT_NOT_FOUND");
+
+        tx.executeWithoutResult(s -> tenants.findById(tenantId).orElseThrow().setStatus(TenantStatus.ACTIVE));
+        resolver.evict(tenantId);
+        assertThat(mvc.get().uri("/api/public/probe/whoami").header("Host", slug + ".aulasvirtuales.cloud"))
+                .hasStatusOk().hasBodyTextEqualTo(tenantId.toString());
+    }
+
+    @Test
     void negativeCacheIsClearedByEvict() {
         String lateHost = "late-" + slug + ".aulasvirtuales.cloud";
         assertThat(mvc.get().uri("/api/public/probe/whoami").header("Host", lateHost)).hasStatus(404);

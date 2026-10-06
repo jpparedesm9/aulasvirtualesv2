@@ -50,7 +50,7 @@ public class TenantResolver implements TenantLookup {
         if (host.isEmpty() || isPlatformHost(host)) return Optional.empty();
         UUID id = hostCache.get(host, h -> domains.findByHostname(h)
                 .filter(TenantDomain::isVerified)
-                .filter(d -> d.getTenant().getStatus() != TenantStatus.SUSPENDED)
+                .filter(d -> d.getTenant().getStatus() == TenantStatus.ACTIVE)
                 .map(d -> d.getTenant().getId())
                 .orElse(TenantContext.PLATFORM));
         return TenantContext.PLATFORM.equals(id) ? Optional.empty() : Optional.of(id);

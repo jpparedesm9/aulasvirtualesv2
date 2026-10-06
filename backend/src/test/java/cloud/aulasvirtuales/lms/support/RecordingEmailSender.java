@@ -11,7 +11,15 @@ import org.springframework.stereotype.Component;
 @Primary
 public class RecordingEmailSender implements EmailSender {
     private final List<EmailMessage> sent = new CopyOnWriteArrayList<>();
-    @Override public void send(EmailMessage message) { sent.add(message); }
+    private volatile boolean failing;
+
+    @Override
+    public void send(EmailMessage message) {
+        if (failing) throw new IllegalStateException("mail down");
+        sent.add(message);
+    }
+
+    public void failing(boolean failing) { this.failing = failing; }
     public List<EmailMessage> sent() { return sent; }
-    public void clear() { sent.clear(); }
+    public void clear() { sent.clear(); failing = false; }
 }

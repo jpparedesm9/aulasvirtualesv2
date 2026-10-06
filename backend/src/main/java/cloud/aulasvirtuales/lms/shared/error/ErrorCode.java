@@ -19,6 +19,7 @@ public enum ErrorCode {
     RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "error.rate-limited"),
     SLUG_TAKEN(HttpStatus.CONFLICT, "error.slug.taken"),
     SLUG_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.slug.invalid"),
+    DOMAIN_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.domain.invalid"),
     DOMAIN_TAKEN(HttpStatus.CONFLICT, "error.domain.taken"),
     DOMAIN_NOT_VERIFIED(HttpStatus.CONFLICT, "error.domain.not-verified"),
     DOMAIN_VERIFICATION_FAILED(HttpStatus.UNPROCESSABLE_CONTENT, "error.domain.verification-failed"),

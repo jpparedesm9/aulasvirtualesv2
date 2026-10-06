@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.shared.i18n.Messages;
 import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
 import cloud.aulasvirtuales.lms.shared.mail.EmailSender;
 import cloud.aulasvirtuales.lms.tenancy.*;
+import cloud.aulasvirtuales.lms.tenancy.internal.HostnamePolicy;
 import cloud.aulasvirtuales.lms.tenancy.internal.SlugPolicy;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.Tenant;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.TenantDomain;
@@ -21,6 +22,7 @@ import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,6 +39,7 @@ public class TenantProvisioningService implements TenantProvisioning {
     private final TenantRepository tenants;
     private final TenantDomainRepository domains;
     private final SlugPolicy slugs;
+    private final HostnamePolicy hostnames;
     private final TenancyProperties props;
     private final List<TenantInitializer> initializers;
     private final TenantResolver resolver;
@@ -46,11 +49,12 @@ public class TenantProvisioningService implements TenantProvisioning {
     private final SecureRandom random = new SecureRandom();
 
     public TenantProvisioningService(TenantRepository tenants, TenantDomainRepository domains, SlugPolicy slugs,
-                                     TenancyProperties props, List<TenantInitializer> initializers, TenantResolver resolver,
+                                     HostnamePolicy hostnames, TenancyProperties props, List<TenantInitializer> initializers, TenantResolver resolver,
                                      EmailSender email, Messages messages, PlatformTransactionManager txManager) {
         this.tenants = tenants;
         this.domains = domains;
         this.slugs = slugs;
+        this.hostnames = hostnames;
         this.props = props;
         this.initializers = initializers.stream().sorted(Comparator.comparingInt(TenantInitializer::getOrder)).toList();
         this.resolver = resolver;
@@ -81,44 +85,76 @@ public class TenantProvisioningService implements TenantProvisioning {
         slugs.validate(slug);
         String custom = r.customDomain() == null || r.customDomain().isBlank() ? null : HostNormalizer.normalize(r.customDomain());
         String base = props.baseDomain();
-        if (custom != null && (custom.equals(base) || custom.endsWith("." + base) || !custom.contains("."))) {
-            throw new DomainException(ErrorCode.SLUG_INVALID, custom);   // un dominio propio no puede colgar del dominio base
+        if (custom != null && (!hostnames.isValid(custom) || custom.equals(base) || custom.endsWith("." + base))) {
+            throw new DomainException(ErrorCode.DOMAIN_INVALID, r.customDomain().trim());   // ni sintaxis inválida ni colgar del dominio base
+        }
+        String adminEmail = r.adminEmail().trim();
+        String institutionName = r.institutionName().trim();
+        String adminDisplayName = r.adminDisplayName().trim();
+        String subdomainHost = slugs.hostnameFor(slug);
+
+        // 0) Validación previa de los módulos: nada se escribe si los datos del administrador no son aceptables
+        TenantProvisioningContext pre = new TenantProvisioningContext(null, slug, institutionName, r.localeOrDefault(),
+                adminEmail, r.adminPassword(), adminDisplayName, subdomainHost);
+        for (TenantInitializer init : initializers) init.validate(pre);
+
+        // 1) Registro global (tenant PENDING: no resuelve por host hasta terminar) en su propia transacción
+        Created created;
+        try {
+            created = tx.execute(s -> {
+                if (tenants.existsBySlug(slug)) throw new DomainException(ErrorCode.SLUG_TAKEN, slug);
+                if (domains.existsByHostname(subdomainHost)) throw new DomainException(ErrorCode.SLUG_TAKEN, slug);
+                if (custom != null && domains.existsByHostname(custom)) throw new DomainException(ErrorCode.DOMAIN_TAKEN, custom);
+                Tenant tenant = new Tenant(slug, institutionName, r.localeOrDefault());
+                tenant.setStatus(TenantStatus.PENDING);
+                tenants.save(tenant);
+                domains.save(TenantDomain.subdomain(tenant, subdomainHost));
+                String token = null;
+                if (custom != null) {
+                    token = generateVerificationToken();
+                    domains.save(TenantDomain.custom(tenant, custom, token));
+                }
+                return new Created(tenant.getId(), subdomainHost, token);
+            });
+        } catch (DataIntegrityViolationException e) {
+            // Carrera entre dos registros: el que pierde choca con la restricción única al insertar
+            String cause = e.getMostSpecificCause().getMessage();
+            if (cause != null && cause.contains("tenant_domain")) {
+                throw new DomainException(ErrorCode.DOMAIN_TAKEN, custom != null ? custom : subdomainHost);
+            }
+            throw new DomainException(ErrorCode.SLUG_TAKEN, slug);
         }
 
-        // 1) Registro global en su propia transacción
-        Created created = tx.execute(s -> {
-            if (tenants.existsBySlug(slug)) throw new DomainException(ErrorCode.SLUG_TAKEN, slug);
-            String host = slugs.hostnameFor(slug);
-            if (domains.existsByHostname(host)) throw new DomainException(ErrorCode.SLUG_TAKEN, slug);
-            if (custom != null && domains.existsByHostname(custom)) throw new DomainException(ErrorCode.DOMAIN_TAKEN, custom);
-            Tenant tenant = tenants.save(new Tenant(slug, r.institutionName().trim(), r.localeOrDefault()));
-            domains.save(TenantDomain.subdomain(tenant, host));
-            String token = null;
-            if (custom != null) {
-                token = generateVerificationToken();
-                domains.save(TenantDomain.custom(tenant, custom, token));
-            }
-            return new Created(tenant.getId(), host, token);
-        });
-
-        // 2) Inicializadores de módulos (cada uno abre su transacción dentro del contexto del tenant)
-        TenantProvisioningContext ctx = new TenantProvisioningContext(created.tenantId(), slug, r.institutionName().trim(),
-                r.localeOrDefault(), r.adminEmail().trim(), r.adminPassword(), r.adminDisplayName().trim(), created.subdomainHost());
+        // 2) Inicializadores de módulos (cada uno abre su transacción dentro del contexto del tenant) y activación
+        TenantProvisioningContext ctx = new TenantProvisioningContext(created.tenantId(), slug, institutionName,
+                r.localeOrDefault(), adminEmail, r.adminPassword(), adminDisplayName, created.subdomainHost());
         try {
             for (TenantInitializer init : initializers) init.initialize(ctx);
-        } catch (RuntimeException e) {
+            tx.executeWithoutResult(s -> tenants.findById(created.tenantId()).orElseThrow().setStatus(TenantStatus.ACTIVE));
+        } catch (RuntimeException | Error e) {
             log.warn("Provisioning of tenant {} failed, rolling back: {}", slug, e.toString());
-            tx.executeWithoutResult(s -> tenants.deleteById(created.tenantId()));   // ON DELETE CASCADE limpia el resto
-            resolver.evict(created.tenantId());
+            try {
+                tx.executeWithoutResult(s -> tenants.deleteById(created.tenantId()));   // ON DELETE CASCADE limpia el resto
+            } catch (RuntimeException cleanupFailure) {
+                log.error("Rollback of tenant {} ({}) failed; manual cleanup required", slug, created.tenantId(), cleanupFailure);
+                e.addSuppressed(cleanupFailure);
+            } finally {
+                resolver.evict(created.tenantId());
+            }
             throw e;
         }
         resolver.evict(created.tenantId());
 
         String loginUrl = "https://" + created.subdomainHost();
         Locale locale = Locale.forLanguageTag(r.localeOrDefault());
-        email.send(new EmailMessage(ctx.adminEmail(),
-                messages.get(locale, "mail.welcome-admin.subject", ctx.name()),
-                messages.get(locale, "mail.welcome-admin.body", ctx.adminDisplayName(), loginUrl)));
+        try {
+            email.send(new EmailMessage(adminEmail,
+                    messages.get(locale, "mail.welcome-admin.subject", institutionName),
+                    messages.get(locale, "mail.welcome-admin.body", adminDisplayName, loginUrl)));
+        } catch (RuntimeException e) {
+            // El tenant ya está activo: el correo de bienvenida es de mejor esfuerzo
+            log.error("Welcome email for tenant {} to {} failed", slug, adminEmail, e);
+        }
 
         TenantRegistrationResult.CustomDomainInstructions instructions = custom == null ? null
                 : new TenantRegistrationResult.CustomDomainInstructions(custom, "PENDING", TXT_PREFIX + custom, created.token());

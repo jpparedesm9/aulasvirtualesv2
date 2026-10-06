@@ -7,11 +7,23 @@ import cloud.aulasvirtuales.lms.access.Capabilities;
 import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.support.FailingTenantInitializer;
 import cloud.aulasvirtuales.lms.support.RecordingEmailSender;
+import cloud.aulasvirtuales.lms.tenancy.TenantStatus;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantRepository;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -94,12 +106,92 @@ class RegistrationFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void failedInitializerRollsBackTenant() {
-        // contraseña sin dígito → incumple la política por defecto → identity falla → el tenant no debe quedar creado
+    void weakAdminPasswordIsRejectedBeforeAnythingIsWritten() {
+        // contraseña sin dígito → incumple la política por defecto → identity.validate falla antes de crear nada
         String slug = "rb-" + System.nanoTime() % 1_000_000;
         String bad = body(slug, null).replace("RectorClave123", "sinnumeros");
         assertThat(mvc.post().uri("/api/public/registrations").header("Host", "aulasvirtuales.cloud")
-                .contentType(MediaType.APPLICATION_JSON).content(bad)).hasStatus(422);
+                .contentType(MediaType.APPLICATION_JSON).content(bad))
+                .hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("PASSWORD_POLICY");
         assertThat(tenants.findBySlug(slug)).isEmpty();
+        assertThat(mvc.get().uri("/api/public/tenant").header("Host", slug + ".aulasvirtuales.cloud")).hasStatus(404);
+    }
+
+    @Test
+    void failureInLaterInitializerRollsBackTenantAfterIdentityAndAccessCommitted() {
+        String slug = "rbc-" + System.nanoTime() % 1_000_000;
+        FailingTenantInitializer.FAIL.set(true);
+        assertThat(mvc.post().uri("/api/public/registrations").header("Host", "aulasvirtuales.cloud")
+                .contentType(MediaType.APPLICATION_JSON).content(body(slug, null)))
+                .hasStatus(500);
+        // identity y access ya habían confirmado su trabajo: el borrado en cascada debe dejar el tenant sin rastro
+        assertThat(tenants.findBySlug(slug)).isEmpty();
+        assertThat(mvc.get().uri("/api/public/tenant").header("Host", slug + ".aulasvirtuales.cloud")).hasStatus(404);
+        // y el slug vuelve a estar disponible
+        FailingTenantInitializer.FAIL.set(false);
+        assertThat(mvc.post().uri("/api/public/registrations").header("Host", "aulasvirtuales.cloud")
+                .contentType(MediaType.APPLICATION_JSON).content(body(slug, null))).hasStatus(201);
+    }
+
+    @AfterEach void resetFailing() { FailingTenantInitializer.FAIL.set(false); }
+
+    @Test
+    void concurrentRegistrationsOfTheSameSlugYieldExactlyOneCreated() throws Exception {
+        String slug = "race-" + System.nanoTime() % 1_000_000;
+        int n = 4;
+        CountDownLatch ready = new CountDownLatch(n);
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(n);
+        try {
+            List<Future<Integer>> futures = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                futures.add(pool.submit(() -> {
+                    ready.countDown();
+                    go.await();
+                    return mvc.post().uri("/api/public/registrations").header("Host", "aulasvirtuales.cloud")
+                            .contentType(MediaType.APPLICATION_JSON).content(body(slug, null)).exchange()
+                            .getResponse().getStatus();
+                }));
+            }
+            ready.await();
+            go.countDown();
+            List<Integer> statuses = new ArrayList<>();
+            for (Future<Integer> f : futures) statuses.add(f.get(60, TimeUnit.SECONDS));
+            assertThat(statuses).filteredOn(st -> st == 201).hasSize(1);
+            assertThat(statuses).filteredOn(st -> st == 409).hasSize(n - 1);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void welcomeMailFailureDoesNotBreakRegistration() {
+        String slug = "mail-" + System.nanoTime() % 1_000_000;
+        mails.failing(true);
+        assertThat(mvc.post().uri("/api/public/registrations").header("Host", "aulasvirtuales.cloud")
+                .contentType(MediaType.APPLICATION_JSON).content(body(slug, null))).hasStatus(201);
+        assertThat(tenants.findBySlug(slug).orElseThrow().getStatus()).isEqualTo(TenantStatus.ACTIVE);
+        assertThat(mvc.get().uri("/api/public/tenant").header("Host", slug + ".aulasvirtuales.cloud")).hasStatusOk();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"evil.com/path", "a..b.edu", "10.0.0.1", "under_score.edu", "nodots", "x.aulasvirtuales.cloud", "aulasvirtuales.cloud"})
+    void invalidCustomDomainsAre422(String domain) {
+        String slug = "bad-" + System.nanoTime() % 1_000_000;
+        assertThat(mvc.post().uri("/api/public/registrations").header("Host", "aulasvirtuales.cloud")
+                .contentType(MediaType.APPLICATION_JSON).content(body(slug, domain)))
+                .hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("DOMAIN_INVALID");
+        assertThat(tenants.findBySlug(slug)).isEmpty();
+    }
+
+    @Test
+    void customDomainAlreadyRegisteredIs409() {
+        String slug = "cd1-" + System.nanoTime() % 1_000_000;
+        String domain = "aulas." + slug + ".edu";
+        assertThat(mvc.post().uri("/api/public/registrations").header("Host", "aulasvirtuales.cloud")
+                .contentType(MediaType.APPLICATION_JSON).content(body(slug, domain))).hasStatus(201);
+        assertThat(mvc.post().uri("/api/public/registrations").header("Host", "aulasvirtuales.cloud")
+                .contentType(MediaType.APPLICATION_JSON).content(body("cd2-" + slug, domain)))
+                .hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("DOMAIN_TAKEN");
     }
 }
