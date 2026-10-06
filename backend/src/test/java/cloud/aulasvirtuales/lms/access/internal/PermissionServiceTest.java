@@ -1,19 +1,23 @@
 package cloud.aulasvirtuales.lms.access.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.access.Capabilities;
 import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.access.internal.domain.Permission;
 import cloud.aulasvirtuales.lms.access.internal.domain.Role;
+import cloud.aulasvirtuales.lms.access.internal.domain.RoleAssignment;
 import cloud.aulasvirtuales.lms.access.internal.domain.RoleCapability;
 import cloud.aulasvirtuales.lms.access.internal.domain.ScopeNode;
+import cloud.aulasvirtuales.lms.access.internal.repo.RoleAssignmentRepository;
 import cloud.aulasvirtuales.lms.access.internal.repo.RoleCapabilityRepository;
 import cloud.aulasvirtuales.lms.access.internal.repo.RoleRepository;
 import cloud.aulasvirtuales.lms.access.internal.repo.ScopeNodeRepository;
 import cloud.aulasvirtuales.lms.identity.internal.domain.AppUser;
 import cloud.aulasvirtuales.lms.identity.internal.repo.AppUserRepository;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.internal.domain.Tenant;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantRepository;
@@ -33,6 +37,7 @@ class PermissionServiceTest extends AbstractIntegrationTest {
     @Autowired AppUserRepository users;
     @Autowired RoleRepository roles;
     @Autowired RoleCapabilityRepository roleCaps;
+    @Autowired RoleAssignmentRepository assignments;
     @Autowired ScopeNodeRepository nodes;
     @Autowired TransactionTemplate tx;
 
@@ -101,5 +106,96 @@ class PermissionServiceTest extends AbstractIntegrationTest {
         String childPath = tx.execute(s -> nodes.findById(child).orElseThrow().getPath());
         assertThat(systemPath).isEqualTo(String.valueOf(system));
         assertThat(childPath).isEqualTo(system + "." + child);
+    }
+
+    private long childNode() {
+        long system = permissions.systemNodeId();
+        return tx.execute(s -> nodes.save(ScopeNode.childOf(nodes.findById(system).orElseThrow(), (short) 50, UUID.randomUUID())).getId());
+    }
+
+    @Test
+    void assignRolesIsIdempotentAndKeepsRetainedRoles() {
+        permissions.assignRoles(plainId, List.of("admin"));
+        permissions.assignRoles(plainId, List.of("admin"));
+        assertThat(permissions.rolesOf(plainId)).containsExactly("admin");
+        permissions.assignRoles(plainId, List.of("admin", "user"));
+        assertThat(permissions.rolesOf(plainId)).containsExactly("admin", "user");
+        permissions.assignRoles(plainId, List.of("user", "user", "user"));
+        assertThat(permissions.rolesOf(plainId)).containsExactly("user");
+        assertThat(permissions.has(plainId, Capabilities.ROLES_MANAGE)).isFalse();
+    }
+
+    @Test
+    void assignRolesWithUnknownCodeFailsWithoutChangingAnything() {
+        permissions.assignRoles(plainId, List.of("admin"));
+        assertThatThrownBy(() -> permissions.assignRoles(plainId, List.of("user", "nope")))
+                .isInstanceOf(DomainException.class);
+        assertThat(permissions.rolesOf(plainId)).containsExactly("admin");
+    }
+
+    @Test
+    void assignRolesWithEmptyListKeepsProvisioningAssignment() {
+        permissions.assignRoles(adminId, List.of());
+        assertThat(permissions.has(adminId, Capabilities.USERS_MANAGE)).isTrue();
+        assertThat(permissions.rolesOf(adminId)).containsExactly("admin");
+    }
+
+    @Test
+    void initializeTenantWorksWithoutPresetTenantContext() {
+        UUID other = tx.execute(s -> tenants.save(new Tenant("init-" + System.nanoTime() % 1_000_000, "Init", "es")).getId());
+        UUID otherAdmin = TenantContext.runAs(other, () ->
+                tx.execute(s -> users.save(new AppUser("boss", "boss@init.test", "Boss", "es")).getId()));
+        TenantContext.clear();
+        permissions.initializeTenant(other, otherAdmin);
+        TenantContext.set(other);
+        assertThat(permissions.has(otherAdmin, Capabilities.USERS_MANAGE)).isTrue();
+        assertThat(permissions.systemNodeId()).isPositive();
+    }
+
+    @Test
+    void prohibitOnARoleTheUserDoesNotHoldIsIgnored() {
+        tx.executeWithoutResult(s -> {
+            Role guest = roles.save(new Role("guest", "Guest", null, 20));
+            roleCaps.save(new RoleCapability(guest, Capabilities.USERS_MANAGE, nodes.findById(permissions.systemNodeId()).orElseThrow(), Permission.PROHIBIT));
+        });
+        service.evictAll();
+        assertThat(permissions.has(adminId, Capabilities.USERS_MANAGE)).isTrue();
+    }
+
+    @Test
+    void preventOnAnotherRoleDoesNotBlockAllowOnAdminRole() {
+        long child = childNode();
+        tx.executeWithoutResult(s -> {
+            ScopeNode childNode = nodes.findById(child).orElseThrow();
+            roleCaps.save(new RoleCapability(roles.findByCode("user").orElseThrow(), Capabilities.USERS_MANAGE, childNode, Permission.PREVENT));
+            roleCaps.save(new RoleCapability(roles.findByCode("admin").orElseThrow(), Capabilities.USERS_MANAGE, childNode, Permission.ALLOW));
+        });
+        service.evictAll();
+        assertThat(permissions.has(adminId, Capabilities.USERS_MANAGE, child)).isTrue();
+    }
+
+    @Test
+    void roleAssignedAtChildGrantsThereButNotAtSystem() {
+        long system = permissions.systemNodeId();
+        long child = childNode();
+        tx.executeWithoutResult(s -> assignments.save(new RoleAssignment(plainId,
+                roles.findByCode("admin").orElseThrow(), nodes.findById(child).orElseThrow(), "manual", "")));
+        service.evictAll();
+        assertThat(permissions.has(plainId, Capabilities.USERS_MANAGE, child)).isTrue();
+        assertThat(permissions.has(plainId, Capabilities.USERS_MANAGE, system)).isFalse();
+    }
+
+    @Test
+    void otherTenantsUserHasNothingHereAndSystemNodesDiffer() {
+        long systemA = permissions.systemNodeId();
+        UUID tenantB = tx.execute(s -> tenants.save(new Tenant("accb-" + System.nanoTime() % 1_000_000, "AccB", "es")).getId());
+        UUID adminB = TenantContext.runAs(tenantB, () ->
+                tx.execute(s -> users.save(new AppUser("adminb", "adminb@acc.test", "AdminB", "es")).getId()));
+        permissions.initializeTenant(tenantB, adminB);
+        assertThat(TenantContext.runAs(tenantB, () -> permissions.has(adminB, Capabilities.USERS_MANAGE))).isTrue();
+        assertThat(TenantContext.runAs(tenantB, permissions::systemNodeId)).isNotEqualTo(systemA);
+        // bajo el contexto del tenant A el administrador de B no tiene nada
+        assertThat(permissions.has(adminB, Capabilities.USERS_MANAGE)).isFalse();
+        assertThat(permissions.rolesOf(adminB)).isEmpty();
     }
 }

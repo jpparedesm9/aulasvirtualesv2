@@ -32,10 +32,11 @@ CREATE TABLE role (
   tenant_id uuid NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
   code      text NOT NULL,
   name      text NOT NULL,
-  archetype text,                               -- 'MANAGER' | 'AUTHENTICATED' | NULL
+  archetype text CHECK (archetype IS NULL OR archetype IN ('MANAGER','AUTHENTICATED')), -- 'MANAGER' | 'AUTHENTICATED' | NULL
   sort_order int NOT NULL DEFAULT 0,
   UNIQUE (tenant_id, code)
 );
+CREATE UNIQUE INDEX role_one_authenticated ON role(tenant_id) WHERE archetype = 'AUTHENTICATED';
 ALTER TABLE role ENABLE ROW LEVEL SECURITY;
 ALTER TABLE role FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON role

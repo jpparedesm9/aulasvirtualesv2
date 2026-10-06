@@ -14,7 +14,11 @@ import java.time.Duration;
 import java.util.*;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -26,15 +30,19 @@ public class PermissionService implements Permissions {
     private final RoleRepository roles;
     private final RoleCapabilityRepository roleCaps;
     private final RoleAssignmentRepository assignments;
+    private final TransactionTemplate newTx;
     private final Cache<Key, Boolean> cache = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofSeconds(60)).maximumSize(100_000).build();
 
     public PermissionService(ScopeNodeRepository nodes, RoleRepository roles,
-                             RoleCapabilityRepository roleCaps, RoleAssignmentRepository assignments) {
+                             RoleCapabilityRepository roleCaps, RoleAssignmentRepository assignments,
+                             PlatformTransactionManager txManager) {
         this.nodes = nodes;
         this.roles = roles;
         this.roleCaps = roleCaps;
         this.assignments = assignments;
+        this.newTx = new TransactionTemplate(txManager);
+        this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Override
@@ -84,20 +92,24 @@ public class PermissionService implements Permissions {
                 .orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED)).getId();
     }
 
+    /**
+     * Crea el nodo SYSTEM, los roles base y la asignación del administrador en una transacción propia.
+     * {@code runAs} debe envolver a la transacción, nunca al revés: la sesión de Hibernate resuelve el tenant
+     * (y el {@code set_config} de la RLS) al abrirse la transacción, antes de ejecutar el cuerpo.
+     */
     @Override
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void initializeTenant(UUID tenantId, UUID adminUserId) {
-        TenantContext.runAs(tenantId, () -> {
+        TenantContext.runAs(tenantId, () -> newTx.executeWithoutResult(status -> {
             ScopeNode system = nodes.saveAndFlush(ScopeNode.system(tenantId));
             Role admin = roles.save(new Role("admin", "Administrador", Role.ARCHETYPE_MANAGER, 0));
-            Role user = roles.save(new Role("user", "Usuario", Role.ARCHETYPE_AUTHENTICATED, 10));
+            roles.save(new Role("user", "Usuario", Role.ARCHETYPE_AUTHENTICATED, 10));
             for (String cap : Capabilities.ALL) {
                 roleCaps.save(new RoleCapability(admin, cap, system, Permission.ALLOW));
             }
             assignments.save(new RoleAssignment(adminUserId, admin, system, "provisioning", tenantId.toString()));
             nodes.flush();
-        });
-        cache.invalidateAll();
+        }));
+        cache.invalidateAll(); // la transacción propia ya hizo commit
     }
 
     @Override
@@ -118,12 +130,36 @@ public class PermissionService implements Permissions {
     public void assignRoles(UUID userId, List<String> roleCodes) {
         long systemId = systemNodeId();
         ScopeNode system = nodes.findById(systemId).orElseThrow();
-        assignments.deleteAll(assignments.findByUserIdAndNodeIdAndSourceType(userId, systemId, "manual"));
-        for (String code : roleCodes) {
+        Map<UUID, Role> wanted = new LinkedHashMap<>();
+        for (String code : new LinkedHashSet<>(roleCodes)) {
             Role role = roles.findByCode(code).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-            assignments.save(new RoleAssignment(userId, role, system, "manual", ""));
+            wanted.put(role.getId(), role);
         }
-        cache.invalidateAll();
+        Set<UUID> alreadyAssigned = new HashSet<>();
+        List<RoleAssignment> toDelete = new ArrayList<>();
+        for (RoleAssignment a : assignments.findByUserIdAndNodeIdAndSourceType(userId, systemId, "manual")) {
+            UUID roleId = a.getRole().getId();
+            if (wanted.containsKey(roleId)) alreadyAssigned.add(roleId); else toDelete.add(a);
+        }
+        assignments.deleteAll(toDelete);
+        for (Role role : wanted.values()) {
+            if (!alreadyAssigned.contains(role.getId())) {
+                assignments.save(new RoleAssignment(userId, role, system, "manual", ""));
+            }
+        }
+        invalidateAfterCommit();
+    }
+
+    /** Invalida tras el commit para que un {@code has()} concurrente no vuelva a cachear datos previos. */
+    private void invalidateAfterCommit() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() { cache.invalidateAll(); }
+            });
+        } else {
+            cache.invalidateAll();
+        }
     }
 
     public void evictAll() { cache.invalidateAll(); }

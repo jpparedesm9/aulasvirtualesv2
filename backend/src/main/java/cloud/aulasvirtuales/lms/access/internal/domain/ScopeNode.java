@@ -30,10 +30,13 @@ public class ScopeNode {
     }
 
     public static ScopeNode childOf(ScopeNode parent, short level, UUID refId) {
+        if (parent.getId() == null || "0".equals(parent.getPath())) {
+            throw new IllegalArgumentException("el nodo padre debe estar persistido (id y path calculados)");
+        }
         ScopeNode n = new ScopeNode();
         n.level = level;
         n.refId = refId;
-        n.parentPath = parent.path;
+        n.parentPath = parent.getPath();
         return n;
     }
 
@@ -48,6 +51,4 @@ public class ScopeNode {
     public short getLevel() { return level; }
     public UUID getRefId() { return refId; }
     public String getPath() { return path; }
-    public long getVersion() { return version; }
-    public void bumpVersion() { version++; }
 }
