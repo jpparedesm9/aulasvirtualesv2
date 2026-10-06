@@ -1,0 +1,19 @@
+package cloud.aulasvirtuales.lms.access.internal.repo;
+
+import cloud.aulasvirtuales.lms.access.internal.domain.RoleAssignment;
+import java.util.Collection;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface RoleAssignmentRepository extends JpaRepository<RoleAssignment, UUID> {
+    @Query("select ra from RoleAssignment ra join fetch ra.role where ra.userId = :userId and ra.node.id in :nodeIds")
+    List<RoleAssignment> findByUserInNodes(@Param("userId") UUID userId, @Param("nodeIds") Collection<Long> nodeIds);
+
+    @Query("select ra from RoleAssignment ra join fetch ra.role where ra.userId = :userId")
+    List<RoleAssignment> findByUser(@Param("userId") UUID userId);
+
+    List<RoleAssignment> findByUserIdAndNodeIdAndSourceType(UUID userId, Long nodeId, String sourceType);
+}
