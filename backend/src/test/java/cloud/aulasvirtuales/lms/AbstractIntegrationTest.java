@@ -1,7 +1,6 @@
 package cloud.aulasvirtuales.lms;
 
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -19,8 +18,13 @@ import org.testcontainers.utility.DockerImageName;
 @ActiveProfiles("test")
 public abstract class AbstractIntegrationTest {
 
-    @ServiceConnection
-    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+    /**
+     * El usuario del contenedor es SUPERUSER y los superusuarios ignoran la RLS (incluso con FORCE). Por eso la
+     * aplicación se conecta con el rol {@code aulas_app} (sin SUPERUSER/BYPASSRLS, creado por el init script) y
+     * sólo Flyway usa el superusuario: igual que en producción, donde el rol de runtime no puede saltarse la RLS.
+     */
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")
+            .withInitScript("db-test-app-role.sql");
 
     // minio/minio ya no se publica en Docker Hub ni Quay; se usa la imagen mantenida por Chainguard.
     static final MinIOContainer MINIO = new MinIOContainer(
@@ -34,6 +38,12 @@ public abstract class AbstractIntegrationTest {
 
     @DynamicPropertySource
     static void storageProps(DynamicPropertyRegistry r) {
+        r.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        r.add("spring.datasource.username", () -> "aulas_app");
+        r.add("spring.datasource.password", () -> "aulas_app");
+        r.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+        r.add("spring.flyway.user", POSTGRES::getUsername);
+        r.add("spring.flyway.password", POSTGRES::getPassword);
         r.add("app.storage.endpoint", MINIO::getS3URL);
         r.add("app.storage.access-key", MINIO::getUserName);
         r.add("app.storage.secret-key", MINIO::getPassword);

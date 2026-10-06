@@ -1,0 +1,61 @@
+package cloud.aulasvirtuales.lms.tenancy.internal.resolve;
+
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.error.ProblemAdvice;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.MDC;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 10)
+public class TenantContextFilter extends OncePerRequestFilter {
+
+    private final TenantLookup lookup;
+    private final ProblemAdvice problems;
+
+    public TenantContextFilter(TenantLookup lookup, ProblemAdvice problems) {
+        this.lookup = lookup;
+        this.problems = problems;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String p = request.getRequestURI();
+        return p.startsWith("/actuator") || p.startsWith("/internal/");
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        String host = HostNormalizer.normalize(request.getServerName());
+        try {
+            if (lookup.isPlatformHost(host)) {
+                TenantContext.set(TenantContext.PLATFORM);
+                MDC.put("tenant", "platform");
+            } else {
+                Optional<UUID> tenantId = lookup.resolveHost(host);
+                if (tenantId.isEmpty()) {
+                    problems.write(response, problems.problem(ErrorCode.TENANT_NOT_FOUND, host));
+                    return;
+                }
+                TenantContext.set(tenantId.get());
+                MDC.put("tenant", tenantId.get().toString());
+            }
+            chain.doFilter(request, response);
+        } finally {
+            TenantContext.clear();
+            MDC.remove("tenant");
+        }
+    }
+}

@@ -82,8 +82,9 @@ class TenantRepositoryTest extends AbstractIntegrationTest {
     void appCurrentTenantReturnsNullWhenUnsetAndTheSetUuidWithinTransaction() {
         UUID id = UUID.randomUUID();
         UUID[] seen = new UUID[2];
+        // Fuera de una transacción JPA la conexión no pasa por TenantConnectionProvider: app.tenant_id está sin fijar.
+        seen[0] = jdbc.sql("SELECT app_current_tenant()").query(UUID.class).optional().orElse(null);
         tx.executeWithoutResult(s -> {
-            seen[0] = jdbc.sql("SELECT app_current_tenant()").query(UUID.class).optional().orElse(null);
             jdbc.sql("SELECT set_config('app.tenant_id', :id, true)").param("id", id.toString()).query().singleRow();
             seen[1] = jdbc.sql("SELECT app_current_tenant()").query(UUID.class).single();
         });
