@@ -22,7 +22,6 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -248,7 +247,6 @@ class AuthFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
-    @Disabled("hasta Tarea 9")
     void passwordResetRequestIsRateLimitedPerIp() {
         // límite 5/min en perfil test; IP propia para no interferir con otros tests
         int tooMany = 0;
