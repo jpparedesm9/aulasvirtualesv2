@@ -57,3 +57,12 @@ admin-plugins          cold-4g-cpu4      TTFB 324 FCP 1748 LCP 1748 DCL 2843 loa
 admin-plugins          warm-4g-cpu4      TTFB 286 FCP 640 LCP 640 DCL 1259 load 1266 req 107 enc 47 KB dec 5963 KB ajax 2
 admin-plugins          cold-slow4g-cpu4  TTFB 266 FCP 2928 LCP 2928 DCL 3953 load 9692 req 108 enc 1451 KB dec 5991 KB ajax 1
 admin-busqueda         cold              TTFB 166 FCP 340 LCP 340 DCL 320 load 646 req 17 enc 1326 KB dec 5630 KB ajax 1
+admin-busqueda         warm              TTFB 177 FCP 244 LCP 244 DCL 224 load 228 req 16 enc 34 KB dec 5602 KB ajax 2
+admin-busqueda         cold-4g-cpu4      TTFB 211 FCP 1212 LCP 1212 DCL 1265 load 2911 req 17 enc 1326 KB dec 5630 KB ajax 1
+admin-busqueda         warm-4g-cpu4      TTFB 172 FCP 400 LCP 400 DCL 436 load 438 req 16 enc 34 KB dec 5602 KB ajax 2
+admin-busqueda         cold-slow4g-cpu4  TTFB 173 FCP 2600 LCP 2600 DCL 2651 load 8334 req 17 enc 1326 KB dec 5630 KB ajax 1
+admin-usuarios         cold              TTFB 191 FCP 388 LCP 388 DCL 405 load 738 req 22 enc 1364 KB dec 5899 KB ajax 1
+admin-usuarios         warm              TTFB 184 FCP 280 LCP 280 DCL 270 load 389 req 20 enc 56 KB dec 5870 KB ajax 2
+admin-usuarios         cold-4g-cpu4      TTFB 199 FCP 1160 LCP 1160 DCL 1425 load 2961 req 22 enc 1365 KB dec 5899 KB ajax 1
+admin-usuarios         warm-4g-cpu4      TTFB 186 FCP 416 LCP 416 DCL 619 load 804 req 20 enc 56 KB dec 5870 KB ajax 2
+admin-usuarios         cold-slow4g-cpu4  TTFB 194 FCP 2712 LCP 2712 DCL 2971 load 8629 req 22 enc 1365 KB dec 5899 KB ajax 1

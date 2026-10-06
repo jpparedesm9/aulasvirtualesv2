@@ -1,0 +1,117 @@
+- status
+- link "Skip to main content":
+  - /url: "#maincontent"
+- navigation "Site navigation":
+  - link "demo":
+    - /url: http://localhost:8080/my/
+  - navigation:
+    - menubar:
+      - menuitem "Home"
+      - menuitem "Dashboard"
+      - menuitem "My courses"
+  - button "Show notification window with 3 new notifications"
+  - button "Toggle messaging drawer"
+  - button "User menu":
+    - img "Luis Estudiante": LE
+    - text: 
+  - text: Edit mode
+  - checkbox "Edit mode"
+- button "Open block drawer"
+- banner:
+  - heading "Dashboard" [level=1]
+- main:
+  - region "Main content blocks":
+    - heading "Main content blocks" [level=2]
+    - link "Skip Timeline":
+      - /url: "#sb-2"
+    - region "Timeline":
+      - heading "Timeline" [level=3]
+      - button "Filter timeline by date": Next 7 days 
+      - button "Sort timeline items": Sort by dates 
+      - search:
+        - text: Search by activity type or name
+        - textbox "Search by activity type or name"
+      - paragraph: No activities require action
+    - link "Skip Calendar":
+      - /url: "#sb-3"
+    - region "Calendar":
+      - heading "Calendar" [level=3]
+      - text: List of courses
+      - combobox "List of courses":
+        - option "All courses" [selected]
+        - option "Curso Demo 101"
+        - option "LIVE_bk_full (restore c2 con usuarios)"
+      - button "New event"
+      - 'link "Previous month: September"':
+        - /url: http://localhost:8080/calendar/view.php?view=month&time=1788217200
+        - text: September
+      - heading "October 2026" [level=4]
+      - 'link "Next month: November"':
+        - /url: http://localhost:8080/calendar/view.php?view=month&time=1793491200
+        - text: November
+      - table:
+        - rowgroup:
+          - row "Monday Tuesday Wednesday Thursday Friday Saturday Sunday":
+            - cell "Monday"
+            - cell "Tuesday"
+            - cell "Wednesday"
+            - cell "Thursday"
+            - cell "Friday"
+            - cell "Saturday"
+            - cell "Sunday"
+        - rowgroup:
+          - row "No events, Thursday, 1 October No events, Friday, 2 October No events, Saturday, 3 October No events, Sunday, 4 October":
+            - cell
+            - cell
+            - cell
+            - cell "No events, Thursday, 1 October"
+            - cell "No events, Friday, 2 October"
+            - cell "No events, Saturday, 3 October"
+            - cell "No events, Sunday, 4 October"
+          - row "No events, Monday, 5 October No events, Tuesday, 6 October No events, Wednesday, 7 October No events, Thursday, 8 October 1 event, Friday, 9 October Friday, 9 October events Evento manual de curso No events, Saturday, 10 October No events, Sunday, 11 October":
+            - cell "No events, Monday, 5 October"
+            - cell "No events, Tuesday, 6 October"
+            - cell "No events, Wednesday, 7 October"
+            - cell "No events, Thursday, 8 October"
+            - cell "1 event, Friday, 9 October Friday, 9 October events Evento manual de curso":
+              - text: 1 event, Friday, 9 October
+              - link "Friday, 9 October events":
+                - /url: "#"
+                - text: "9"
+              - list:
+                - listitem:
+                  - link "Evento manual de curso":
+                    - /url: http://localhost:8080/course/view.php?id=45
+            - cell "No events, Saturday, 10 October"
+            - cell "No events, Sunday, 11 October"
+          - row "No events, Monday, 12 October No events, Tuesday, 13 October No events, Wednesday, 14 October No events, Thursday, 15 October No events, Friday, 16 October No events, Saturday, 17 October No events, Sunday, 18 October":
+            - cell "No events, Monday, 12 October"
+            - cell "No events, Tuesday, 13 October"
+            - cell "No events, Wednesday, 14 October"
+            - cell "No events, Thursday, 15 October"
+            - cell "No events, Friday, 16 October"
+            - cell "No events, Saturday, 17 October"
+            - cell "No events, Sunday, 18 October"
+          - row "No events, Monday, 19 October No events, Tuesday, 20 October No events, Wednesday, 21 October No events, Thursday, 22 October No events, Friday, 23 October No events, Saturday, 24 October No events, Sunday, 25 October":
+            - cell "No events, Monday, 19 October"
+            - cell "No events, Tuesday, 20 October"
+            - cell "No events, Wednesday, 21 October"
+            - cell "No events, Thursday, 22 October"
+            - cell "No events, Friday, 23 October"
+            - cell "No events, Saturday, 24 October"
+            - cell "No events, Sunday, 25 October"
+          - row "No events, Monday, 26 October No events, Tuesday, 27 October No events, Wednesday, 28 October No events, Thursday, 29 October No events, Friday, 30 October No events, Saturday, 31 October":
+            - cell "No events, Monday, 26 October"
+            - cell "No events, Tuesday, 27 October"
+            - cell "No events, Wednesday, 28 October"
+            - cell "No events, Thursday, 29 October"
+            - cell "No events, Friday, 30 October"
+            - cell "No events, Saturday, 31 October"
+            - cell
+      - link "Full calendar":
+        - /url: http://localhost:8080/calendar/view.php?view=month&time=1791312937&course=1
+      - text: •
+      - link "Import or export calendars":
+        - /url: http://localhost:8080/calendar/managesubscriptions.php?course=1
+- contentinfo:
+  - button "Show footer"
