@@ -19,8 +19,11 @@ Proyecto en fase de **idea**. Repositorio vacío; solo se definió el stack base
 - Pase profundo (21 notas leídas en código) y **experimentos en vivo**: carga y capacidad, cron, validación de 222 casos dorados (gradebook, permisos, restricciones, finalización), actividades, API/REST v2/LTI y backup/restore. Cierre y huecos: [[moodle-requisitos-verificados-y-cobertura]].
 - ADR 0006–0009 propuestos (rendimiento, API, export/clonación de curso, casos dorados).
 
+- Segunda ronda de cierre: ablación de optimizaciones, contrato real de la app móvil (código de la app 5.3.0), notas de versión/roadmap/licencias desde `moodle/devdocs`, motor de preguntas validado (362 comprobaciones), frontend en navegador real, accesibilidad WCAG, y **fixtures JSON neutrales** (168 casos, 25 divergencias recomendadas). Estado final del estudio: [[moodle-requisitos-verificados-y-cobertura]].
+- ADR 0010–0012 propuestos (frontend/accesibilidad, fixtures con modos, licencia).
+
 ## En curso
-- Revisión de los ADR propuestos (0001–0009) y definición del alcance del MVP.
+- Revisión de los ADR propuestos (0001–0012) y definición del alcance del MVP. El estudio de Moodle se considera **completo salvo los huecos listados** en [[moodle-requisitos-verificados-y-cobertura]] §4b.
 
 ## Bloqueos
 - Ninguno.

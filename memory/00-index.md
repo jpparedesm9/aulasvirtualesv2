@@ -16,7 +16,7 @@ tags: [memoria, indice]
 - [[backlog]] — tareas pendientes
 - [[aprendizajes]] — conocimiento acumulado
 - [[dashboard.base|Dashboard]] — decisiones y tareas
-- [[moodle-00-mapa]] — conocimiento de Moodle 5 (83 notas: lectura, pase profundo, validación en vivo) · [[moodle-requisitos-verificados-y-cobertura]] · [[moodle-sintesis-nueva-plataforma]]
+- [[moodle-00-mapa]] — conocimiento de Moodle 5 (96 notas: lectura, pase profundo, validación en vivo, fuentes oficiales y fixtures) · [[moodle-requisitos-verificados-y-cobertura]] · [[moodle-sintesis-nueva-plataforma]]
 
 ## Stack
 - Backend: Spring Boot

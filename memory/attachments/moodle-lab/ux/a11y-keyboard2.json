@@ -1,0 +1,148 @@
+{
+ "skip_then_tab": [
+  {
+   "p": "/my/",
+   "nextFocusAfterSkip": {
+    "tag": "a",
+    "id": "",
+    "role": "",
+    "act": "",
+    "txt": "Skip Timeline",
+    "type": "",
+    "inModal": false,
+    "inMain": true,
+    "q": ""
+   }
+  },
+  {
+   "p": "/course/view.php?id=2",
+   "nextFocusAfterSkip": {
+    "tag": "a",
+    "id": "",
+    "role": "menuitem",
+    "act": "",
+    "txt": "Course",
+    "type": "",
+    "inModal": false,
+    "inMain": false,
+    "q": ""
+   }
+  },
+  {
+   "p": "/mod/forum/view.php?id=5",
+   "nextFocusAfterSkip": {
+    "tag": "a",
+    "id": "",
+    "role": "",
+    "act": "",
+    "txt": "Skip to main content",
+    "type": "",
+    "inModal": false,
+    "inMain": false,
+    "q": ""
+   }
+  }
+ ],
+ "messaging_drawer": {
+  "afterEnter": {
+   "drawerShown": false,
+   "ariaHidden": null,
+   "focus": "Close",
+   "inDrawer": true
+  },
+  "afterEscape": {
+   "drawerShown": false,
+   "focusInDrawer": false,
+   "active": "message-drawer-toggle-6ac5452722cd86ac5452712d046"
+  }
+ },
+ "course_edit_tab_sequence_tail": [
+  "a:yui_3_18_1_1_1791313197191_243:",
+  "button:dropwdownbutton_6ac5452d1203539:",
+  "a:action-menu-toggle-3:Edit",
+  "button:open-addingcontent:Insert content in sectio",
+  "a:addSection:",
+  "a:collapsesectionid2:New section",
+  "a:yui_3_18_1_1_1791313197191_259:New section",
+  "a:action-menu-toggle-4:Edit",
+  "button:open-addingcontent:Insert content before 'A",
+  "a:yui_3_18_1_1_1791313197191_264:Assignment 1",
+  "a:yui_3_18_1_1_1791313197191_272:",
+  "button:dropwdownbutton_6ac5452d1203566:",
+  "a:action-menu-toggle-5:Edit",
+  "a:yui_3_18_1_1_1791313197191_278:Page 1"
+ ],
+ "chooser_button_dom": {
+  "tag": "BUTTON",
+  "tabindex": "0",
+  "cls": "section-modchooser section-modchooser-link dropdown-item",
+  "visible": false
+ },
+ "chooser_modal": {
+  "opened": {
+   "modal": false,
+   "inModal": false,
+   "txt": "Skip to main content\ndemo\nHome\nDashboard"
+  },
+  "tabsEscapedOf30": 30,
+  "afterEscape": {
+   "modal": false,
+   "act": "closedrawer"
+  }
+ },
+ "quiz_start_tabs": 3,
+ "quiz_finish_link_reached_after_tabs": 27,
+ "quiz_questions": {
+  "total": 1,
+  "answeredByKeyboard": 1
+ },
+ "quiz_state_after_keyboard": [
+  {
+   "id": "question-16529-1",
+   "cls": "truefalse",
+   "checked": 1,
+   "text": "",
+   "sel": ""
+  }
+ ],
+ "quiz_summary": {
+  "path": "/mod/quiz/summary.php",
+  "rows": [
+   "",
+   "1 Answer saved",
+   "2 Not yet answered",
+   "3 Not yet answered",
+   "4 Not yet answered",
+   "5 Not yet answered",
+   "6 Not yet answered",
+   "7 Not yet answered",
+   "8 Not yet answered",
+   "9 Not yet answered",
+   "10 Not yet answered"
+  ]
+ },
+ "quiz_submit_tabs": 18,
+ "quiz_confirm_modal": {
+  "tag": "div",
+  "id": "",
+  "role": "",
+  "act": "",
+  "txt": "Submit all your answers and finish? Once",
+  "type": "",
+  "inModal": true,
+  "inMain": false,
+  "q": ""
+ },
+ "quiz_confirm_tabs": 3,
+ "quiz_final": {
+  "path": "/mod/quiz/review.php",
+  "summaryTable": [
+   "Status Finished",
+   "Started Tuesday, 6 October 2026, 7:42 PM",
+   "Completed Tuesday, 6 October 2026, 8:00 PM",
+   "Duration 17 mins 34 secs",
+   "Marks 1.00/16.00",
+   "Grade 0.63 out of 10.00 (6.25%)"
+  ]
+ }
+}

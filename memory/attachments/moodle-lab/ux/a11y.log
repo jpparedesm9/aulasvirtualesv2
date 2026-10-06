@@ -1,0 +1,13 @@
+login                  axe {"critical":0,"serious":0,"moderate":0,"minor":0}  | h-jumps 0 noLabel 0 nameless 0 | 200% ok 320 ok
+dashboard-alumno       axe {"critical":0,"serious":3,"moderate":0,"minor":0} label-content-name-mismatch | h-jumps 0 noLabel 0 nameless 0 | 200% ok 320 ok
+curso-alumno           axe {"critical":0,"serious":1,"moderate":0,"minor":0} label-content-name-mismatch | h-jumps 0 noLabel 0 nameless 0 | 200% ok 320 ok
+quiz-intento           axe {"critical":0,"serious":2,"moderate":0,"minor":0} label-content-name-mismatch | h-jumps 1 noLabel 0 nameless 0 | 200% OVERFLOW 320 OVERFLOW 324
+foro                   axe {"critical":0,"serious":2,"moderate":0,"minor":0} label-content-name-mismatch | h-jumps 0 noLabel 0 nameless 2 | 200% ok 320 ok
+tarea-alumno           axe {"critical":0,"serious":1,"moderate":0,"minor":0} label-content-name-mismatch | h-jumps 1 noLabel 0 nameless 0 | 200% ok 320 ok
+curso-docente-edicion  axe {"critical":0,"serious":1,"moderate":0,"minor":0} label-content-name-mismatch | h-jumps 0 noLabel 0 nameless 7 | 200% ok 320 ok
+calificador            axe {"critical":0,"serious":1,"moderate":0,"minor":0} label-content-name-mismatch | h-jumps 0 noLabel 0 nameless 0 | 200% OVERFLOW 320 OVERFLOW 1041
+participantes          axe {"critical":0,"serious":3,"moderate":0,"minor":0} label-content-name-mismatch,target-size | h-jumps 0 noLabel 0 nameless 20 | 200% ok 320 ok
+admin-plugins          axe {"critical":0,"serious":1,"moderate":0,"minor":0} label-content-name-mismatch | h-jumps 0 noLabel 0 nameless 0 | 200% ok 320 ok
+admin-ajustes          axe {"critical":0,"serious":1,"moderate":0,"minor":0} label-content-name-mismatch | h-jumps 0 noLabel 0 nameless 0 | 200% ok 320 ok
+perfil-preferencias    axe {"critical":0,"serious":1,"moderate":0,"minor":0} label-content-name-mismatch | h-jumps 0 noLabel 0 nameless 0 | 200% OVERFLOW 320 ok
+misc rgb(255, 255, 255) / rgb(29, 33, 37) | dark rgb(255, 255, 255) / rgb(29, 33, 37) { dark: 0, reduce: 56, size: 1047102, forced: 0, focusvisible: 44 }

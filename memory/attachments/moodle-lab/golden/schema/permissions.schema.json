@@ -1,0 +1,672 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Golden fixtures: permisos (roles/capabilities/contextos)",
+  "description": "Consultas (usuario, capability, contexto) con resultado esperado, sobre mundos jerarquicos.",
+  "type": "object",
+  "required": [
+    "esquema_version",
+    "dominio",
+    "instancia",
+    "casos",
+    "mundos"
+  ],
+  "properties": {
+    "esquema_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "instancia": {
+      "$ref": "#/$defs/instancia"
+    },
+    "dominio": {
+      "const": "permissions"
+    },
+    "mundos": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/mundo"
+      }
+    },
+    "casos": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/caso"
+      }
+    }
+  },
+  "$defs": {
+    "divergencia": {
+      "type": "object",
+      "description": "Comportamiento de Moodle que la nueva plataforma NO debe copiar (o que debe decidir explicitamente).",
+      "required": [
+        "recomendacion",
+        "severidad",
+        "comportamiento_moodle",
+        "comportamiento_recomendado",
+        "justificacion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "recomendacion": {
+          "enum": [
+            "NO_COPIAR",
+            "DECIDIR"
+          ]
+        },
+        "severidad": {
+          "enum": [
+            "alta",
+            "media",
+            "baja"
+          ]
+        },
+        "comportamiento_moodle": {
+          "type": "string",
+          "minLength": 10
+        },
+        "comportamiento_recomendado": {
+          "type": "string",
+          "minLength": 10
+        },
+        "justificacion": {
+          "type": "string",
+          "minLength": 10
+        },
+        "esperado_recomendado": {
+          "description": "Valor/estructura que el test deberia exigir en la nueva plataforma (libre)."
+        },
+        "comprobaciones_afectadas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "verificacion": {
+      "type": "object",
+      "required": [
+        "estado",
+        "instancia"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "estado": {
+          "enum": [
+            "observado_coincide",
+            "corregido_tras_observar",
+            "no_ejecutado",
+            "divergente"
+          ],
+          "description": "observado_coincide: el valor observado coincide con el esperado original; corregido_tras_observar: el original difería y el fixture contiene el valor OBSERVADO; no_ejecutado: derivado de código, sin verificar."
+        },
+        "instancia": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "instancia": {
+      "type": "object",
+      "required": [
+        "producto",
+        "version"
+      ],
+      "properties": {
+        "producto": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "bd": {
+          "type": "string"
+        },
+        "php": {
+          "type": "string"
+        },
+        "fecha_ejecucion": {
+          "type": "string"
+        }
+      }
+    },
+    "permiso_rol": {
+      "type": "object",
+      "required": [
+        "rol",
+        "capability",
+        "contexto",
+        "permiso"
+      ],
+      "properties": {
+        "rol": {
+          "type": "string"
+        },
+        "capability": {
+          "type": "string",
+          "pattern": "^[a-z_]+(/[a-z_0-9]+)?:[a-zA-Z_0-9]+$"
+        },
+        "contexto": {
+          "type": "string"
+        },
+        "permiso": {
+          "enum": [
+            "ALLOW",
+            "PREVENT",
+            "PROHIBIT"
+          ]
+        },
+        "es_override": {
+          "type": "boolean"
+        }
+      }
+    },
+    "mundo": {
+      "type": "object",
+      "required": [
+        "contextos",
+        "roles",
+        "permisos_base",
+        "usuarios",
+        "asignaciones",
+        "matriculas"
+      ],
+      "properties": {
+        "descripcion": {
+          "type": "string"
+        },
+        "contextos": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "tipo",
+              "padre"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tipo": {
+                "enum": [
+                  "sistema",
+                  "categoria",
+                  "curso",
+                  "modulo"
+                ]
+              },
+              "padre": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "modulo": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "arquetipo": {
+                "type": "string"
+              },
+              "implicito": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "permisos_base": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/permiso_rol"
+          }
+        },
+        "usuarios": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "tipo"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "tipo": {
+                "enum": [
+                  "normal",
+                  "invitado",
+                  "administrador_sitio",
+                  "anonimo"
+                ]
+              }
+            }
+          }
+        },
+        "asignaciones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "usuario",
+              "rol",
+              "contexto"
+            ]
+          }
+        },
+        "matriculas": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "usuario",
+              "curso",
+              "estado"
+            ],
+            "properties": {
+              "estado": {
+                "enum": [
+                  "active",
+                  "suspended",
+                  "none"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "consulta": {
+      "type": "object",
+      "required": [
+        "id",
+        "tipo",
+        "esperado"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "usuario": {
+          "type": "string"
+        },
+        "esperado": {},
+        "nota": {
+          "type": "string"
+        },
+        "delta": {
+          "type": "object"
+        },
+        "tipo": {
+          "enum": [
+            "has_capability",
+            "is_enrolled",
+            "usuarios_matriculados_con_capability",
+            "asignacion_rol_existe",
+            "cursos_accesibles"
+          ]
+        },
+        "capability": {
+          "type": "string"
+        },
+        "contexto": {
+          "type": "string"
+        },
+        "doanything": {
+          "type": "boolean"
+        },
+        "cambio_rol": {
+          "type": "object",
+          "required": [
+            "rol",
+            "contexto"
+          ]
+        },
+        "sesion_de": {
+          "type": "string"
+        },
+        "opciones": {
+          "type": "object"
+        },
+        "solo_activas": {
+          "type": "boolean"
+        },
+        "curso": {
+          "type": "string"
+        },
+        "rol": {
+          "type": "string"
+        },
+        "contiene": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "tipo": {
+                "const": "has_capability"
+              }
+            },
+            "required": [
+              "tipo"
+            ]
+          },
+          "then": {
+            "required": [
+              "usuario",
+              "capability",
+              "contexto"
+            ],
+            "properties": {
+              "esperado": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tipo": {
+                "const": "is_enrolled"
+              }
+            },
+            "required": [
+              "tipo"
+            ]
+          },
+          "then": {
+            "required": [
+              "usuario",
+              "curso",
+              "solo_activas"
+            ],
+            "properties": {
+              "esperado": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tipo": {
+                "const": "usuarios_matriculados_con_capability"
+              }
+            },
+            "required": [
+              "tipo"
+            ]
+          },
+          "then": {
+            "required": [
+              "contiene",
+              "curso",
+              "capability",
+              "solo_activas"
+            ],
+            "properties": {
+              "esperado": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tipo": {
+                "const": "asignacion_rol_existe"
+              }
+            },
+            "required": [
+              "tipo"
+            ]
+          },
+          "then": {
+            "required": [
+              "usuario",
+              "rol",
+              "contexto"
+            ],
+            "properties": {
+              "esperado": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "tipo": {
+                "const": "cursos_accesibles"
+              }
+            },
+            "required": [
+              "tipo"
+            ]
+          },
+          "then": {
+            "required": [
+              "usuario",
+              "capability"
+            ],
+            "properties": {
+              "esperado": {
+                "type": "object",
+                "required": [
+                  "incluye",
+                  "excluye"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "caso": {
+      "type": "object",
+      "required": [
+        "id",
+        "fuente",
+        "tipo",
+        "grupo",
+        "titulo",
+        "ejecutado",
+        "verificacion",
+        "confianza",
+        "divergencia_moodle",
+        "notas",
+        "entrada",
+        "consultas"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Unico en todo el fichero (casos y comprobaciones)."
+        },
+        "fuente": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Id(s) del caso original en las notas/scripts."
+        },
+        "grupo": {
+          "type": "string"
+        },
+        "titulo": {
+          "type": "string"
+        },
+        "ejecutado": {
+          "type": "boolean"
+        },
+        "verificacion": {
+          "$ref": "#/$defs/verificacion"
+        },
+        "confianza": {
+          "enum": [
+            "alta",
+            "media",
+            "baja"
+          ],
+          "description": "alta=observado y coincide con A; media=observado pero B/corregido/dependiente de implementacion; baja=no ejecutado."
+        },
+        "confianza_original": {
+          "enum": [
+            "A",
+            "B",
+            null
+          ]
+        },
+        "divergencia_moodle": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/divergencia"
+            }
+          ]
+        },
+        "notas": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidencia": {
+          "type": "array",
+          "description": "Filas observadas que respaldan el caso (trazabilidad)."
+        },
+        "descripcion_original": {
+          "type": "string"
+        },
+        "tipo": {
+          "const": "permiso"
+        },
+        "entrada": {
+          "type": "object",
+          "required": [
+            "mundo",
+            "delta"
+          ],
+          "properties": {
+            "mundo": {
+              "type": "string"
+            },
+            "delta": {
+              "type": "object",
+              "properties": {
+                "permisos_extra": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/permiso_rol"
+                  }
+                },
+                "asignaciones_extra": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "usuario",
+                      "rol",
+                      "contexto"
+                    ]
+                  }
+                },
+                "matriculas_cambios": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "usuario",
+                      "curso",
+                      "estado"
+                    ]
+                  }
+                },
+                "bloqueos_contexto": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "contexto",
+                      "aplica_a_admin"
+                    ]
+                  }
+                },
+                "usuarios_cambios": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "usuario"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "consultas": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/consulta"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "ejecutado": {
+                "const": false
+              }
+            },
+            "required": [
+              "ejecutado"
+            ]
+          },
+          "then": {
+            "properties": {
+              "verificacion": {
+                "properties": {
+                  "estado": {
+                    "const": "no_ejecutado"
+                  }
+                }
+              },
+              "confianza": {
+                "const": "baja"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

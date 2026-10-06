@@ -1,0 +1,26 @@
+{
+  "gradebook": {
+    "casos": 107,
+    "comprobaciones_explicitas": 92,
+    "filas_no_usadas": [],
+    "overrides": [
+      {
+        "id": "U-02",
+        "comprobacion": "repetir sin cambios: sin historial nuevo",
+        "observado_ejecucion_completa": "4",
+        "observado_aislado": "0"
+      }
+    ],
+    "n_filas": 317
+  },
+  "permissions": {
+    "casos": 22,
+    "comprobaciones_explicitas": 51,
+    "filas_no_usadas": []
+  },
+  "availability-completion": {
+    "casos": 39,
+    "comprobaciones_explicitas": 129,
+    "filas_no_usadas": []
+  }
+}

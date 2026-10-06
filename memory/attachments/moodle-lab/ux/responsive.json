@@ -1,0 +1,476 @@
+[
+ {
+  "sw": 375,
+  "cw": 375,
+  "interactive": 25,
+  "below44": 22,
+  "below24": 12,
+  "minFont": 15,
+  "medFont": 15,
+  "viewportMeta": "width=device-width, initial-scale=1.0",
+  "visibleButtons": [
+   "Side panel",
+   "Open block drawer",
+   "Filter timeline by date",
+   "Sort timeline items",
+   "New event"
+  ],
+  "primaryVisible": [
+   "",
+   "LE"
+  ],
+  "drawers": {
+   "courseindex": false,
+   "blocks": true,
+   "courseindexOpen": false
+  },
+  "bodyScrollH": 1386,
+  "page": "dashboard",
+  "vp": "movil-375",
+  "drawerStates": {
+   "menu-principal": {
+    "drawerShown": [
+     "theme_boost-drawers-primary"
+    ],
+    "primaryOpen": false,
+    "sw": 375,
+    "backdrop": true,
+    "escapeClosed": false
+   },
+   "indice": "no visible",
+   "bloques": {
+    "drawerShown": [
+     "theme_boost-drawers-blocks"
+    ],
+    "primaryOpen": false,
+    "sw": 375,
+    "backdrop": true,
+    "escapeClosed": false
+   },
+   "usuario": {
+    "drawerShown": [],
+    "primaryOpen": false,
+    "sw": 375,
+    "backdrop": true,
+    "escapeClosed": true
+   }
+  }
+ },
+ {
+  "sw": 375,
+  "cw": 375,
+  "interactive": 25,
+  "below44": 22,
+  "below24": 13,
+  "minFont": 11.25,
+  "medFont": 15,
+  "viewportMeta": "width=device-width, initial-scale=1.0",
+  "visibleButtons": [
+   "Side panel",
+   "Open course index"
+  ],
+  "primaryVisible": [
+   "",
+   "LE",
+   "Course",
+   "More"
+  ],
+  "drawers": {
+   "courseindex": true,
+   "blocks": false,
+   "courseindexOpen": false
+  },
+  "bodyScrollH": 1135,
+  "page": "curso-alumno",
+  "vp": "movil-375",
+  "drawerStates": {
+   "menu-principal": {
+    "drawerShown": [
+     "theme_boost-drawers-primary"
+    ],
+    "primaryOpen": false,
+    "sw": 375,
+    "backdrop": true,
+    "escapeClosed": false
+   },
+   "indice": {
+    "drawerShown": [
+     "theme_boost-drawers-courseindex"
+    ],
+    "primaryOpen": false,
+    "sw": 375,
+    "backdrop": true,
+    "escapeClosed": false
+   },
+   "bloques": "no visible",
+   "usuario": {
+    "drawerShown": [],
+    "primaryOpen": false,
+    "sw": 375,
+    "backdrop": true,
+    "escapeClosed": true
+   }
+  }
+ },
+ {
+  "sw": 379,
+  "cw": 375,
+  "interactive": 20,
+  "below44": 19,
+  "below24": 11,
+  "minFont": 12,
+  "medFont": 15,
+  "viewportMeta": "width=device-width, initial-scale=1.0",
+  "visibleButtons": [
+   "Side panel",
+   "Open course index",
+   "Open block drawer"
+  ],
+  "primaryVisible": [
+   "",
+   "LE"
+  ],
+  "drawers": {
+   "courseindex": true,
+   "blocks": true,
+   "courseindexOpen": false
+  },
+  "bodyScrollH": 995,
+  "page": "quiz",
+  "vp": "movil-375",
+  "drawerStates": {
+   "menu-principal": {
+    "drawerShown": [
+     "theme_boost-drawers-primary"
+    ],
+    "primaryOpen": false,
+    "sw": 375,
+    "backdrop": true,
+    "escapeClosed": false
+   },
+   "indice": {
+    "drawerShown": [
+     "theme_boost-drawers-courseindex"
+    ],
+    "primaryOpen": false,
+    "sw": 375,
+    "backdrop": true,
+    "escapeClosed": false
+   },
+   "bloques": {
+    "drawerShown": [
+     "theme_boost-drawers-blocks"
+    ],
+    "primaryOpen": false,
+    "sw": 375,
+    "backdrop": true,
+    "escapeClosed": false
+   },
+   "usuario": {
+    "drawerShown": [],
+    "primaryOpen": false,
+    "sw": 379,
+    "backdrop": true,
+    "escapeClosed": true
+   }
+  }
+ },
+ {
+  "sw": 375,
+  "cw": 375,
+  "interactive": 26,
+  "below44": 23,
+  "below24": 12,
+  "minFont": 15,
+  "medFont": 15,
+  "viewportMeta": "width=device-width, initial-scale=1.0",
+  "visibleButtons": [
+   "Side panel",
+   "Open course index",
+   "Search forums"
+  ],
+  "primaryVisible": [
+   "",
+   "LE"
+  ],
+  "drawers": {
+   "courseindex": true,
+   "blocks": false,
+   "courseindexOpen": false
+  },
+  "bodyScrollH": 1093,
+  "page": "foro",
+  "vp": "movil-375"
+ },
+ {
+  "sw": 375,
+  "cw": 375,
+  "interactive": 57,
+  "below44": 53,
+  "below24": 22,
+  "minFont": 11.25,
+  "medFont": 15,
+  "viewportMeta": "width=device-width, initial-scale=1.0",
+  "visibleButtons": [
+   "Side panel",
+   "Open course index",
+   "Open block drawer",
+   "Bulk actions",
+   "No groups",
+   "Insert content in section 'Gen",
+   "No groups",
+   "No groups"
+  ],
+  "primaryVisible": [
+   "",
+   "AD",
+   "Course",
+   "More"
+  ],
+  "drawers": {
+   "courseindex": true,
+   "blocks": true,
+   "courseindexOpen": false
+  },
+  "bodyScrollH": 1588,
+  "page": "curso-docente-edicion",
+  "vp": "movil-375"
+ },
+ {
+  "sw": 1041,
+  "cw": 375,
+  "interactive": 99,
+  "below44": 95,
+  "below24": 30,
+  "minFont": 14,
+  "medFont": 15,
+  "viewportMeta": "width=device-width, initial-scale=1.0",
+  "visibleButtons": [
+   "Side panel",
+   "Open course index",
+   "Cell actions",
+   "Cell actions",
+   "Cell actions",
+   "Cell actions",
+   "Cell actions",
+   "Cell actions"
+  ],
+  "primaryVisible": [
+   "",
+   "AD",
+   "Course",
+   "More"
+  ],
+  "drawers": {
+   "courseindex": true,
+   "blocks": false,
+   "courseindexOpen": false
+  },
+  "bodyScrollH": 2115,
+  "page": "calificador",
+  "vp": "movil-375"
+ },
+ {
+  "sw": 768,
+  "cw": 768,
+  "interactive": 22,
+  "below44": 18,
+  "below24": 6,
+  "minFont": 15,
+  "medFont": 15,
+  "viewportMeta": "width=device-width, initial-scale=1.0",
+  "visibleButtons": [
+   "Open block drawer",
+   "Filter timeline by date",
+   "Sort timeline items",
+   "New event",
+   "Show footer"
+  ],
+  "primaryVisible": [
+   "demo",
+   "Home",
+   "Dashboard",
+   "My courses",
+   "",
+   "LE"
+  ],
+  "drawers": {
+   "courseindex": false,
+   "blocks": true,
+   "courseindexOpen": false
+  },
+  "bodyScrollH": 1205,
+  "page": "dashboard",
+  "vp": "tablet-768"
+ },
+ {
+  "sw": 768,
+  "cw": 768,
+  "interactive": 25,
+  "below44": 16,
+  "below24": 7,
+  "minFont": 11.25,
+  "medFont": 15,
+  "viewportMeta": "width=device-width, initial-scale=1.0",
+  "visibleButtons": [
+   "Open course index",
+   "Show footer"
+  ],
+  "primaryVisible": [
+   "demo",
+   "Home",
+   "Dashboard",
+   "My courses",
+   "",
+   "LE",
+   "Course",
+   "Participants"
+  ],
+  "drawers": {
+   "courseindex": true,
+   "blocks": false,
+   "courseindexOpen": false
+  },
+  "bodyScrollH": 1024,
+  "page": "curso-alumno",
+  "vp": "tablet-768"
+ },
+ {
+  "sw": 768,
+  "cw": 768,
+  "interactive": 17,
+  "below44": 13,
+  "below24": 4,
+  "minFont": 12,
+  "medFont": 15,
+  "viewportMeta": "width=device-width, initial-scale=1.0",
+  "visibleButtons": [
+   "Open course index",
+   "Open block drawer",
+   "Show footer"
+  ],
+  "primaryVisible": [
+   "demo",
+   "Home",
+   "Dashboard",
+   "My courses",
+   "",
+   "LE"
+  ],
+  "drawers": {
+   "courseindex": true,
+   "blocks": true,
+   "courseindexOpen": false
+  },
+  "bodyScrollH": 1024,
+  "page": "quiz",
+  "vp": "tablet-768"
+ },
+ {
+  "sw": 768,
+  "cw": 768,
+  "interactive": 30,
+  "below44": 24,
+  "below24": 11,
+  "minFont": 15,
+  "medFont": 15,
+  "viewportMeta": "width=device-width, initial-scale=1.0",
+  "visibleButtons": [
+   "Open course index",
+   "Search forums",
+   "Show footer"
+  ],
+  "primaryVisible": [
+   "demo",
+   "Home",
+   "Dashboard",
+   "My courses",
+   "",
+   "LE"
+  ],
+  "drawers": {
+   "courseindex": true,
+   "blocks": false,
+   "courseindexOpen": false
+  },
+  "bodyScrollH": 1024,
+  "page": "foro",
+  "vp": "tablet-768"
+ },
+ {
+  "sw": 768,
+  "cw": 768,
+  "interactive": 55,
+  "below44": 37,
+  "below24": 15,
+  "minFont": 11.25,
+  "medFont": 15,
+  "viewportMeta": "width=device-width, initial-scale=1.0",
+  "visibleButtons": [
+   "Open course index",
+   "Open block drawer",
+   "Bulk actions",
+   "Insert content in section 'Gen",
+   "Insert content in section 'New",
+   "Availability",
+   "Move",
+   "Delete"
+  ],
+  "primaryVisible": [
+   "demo",
+   "Home",
+   "Dashboard",
+   "My courses",
+   "",
+   "AD",
+   "Course",
+   "Settings"
+  ],
+  "drawers": {
+   "courseindex": true,
+   "blocks": true,
+   "courseindexOpen": false
+  },
+  "bodyScrollH": 1192,
+  "page": "curso-docente-edicion",
+  "vp": "tablet-768"
+ },
+ {
+  "sw": 1194,
+  "cw": 768,
+  "interactive": 99,
+  "below44": 88,
+  "below24": 22,
+  "minFont": 14,
+  "medFont": 15,
+  "viewportMeta": "width=device-width, initial-scale=1.0",
+  "visibleButtons": [
+   "Open course index",
+   "Cell actions",
+   "Cell actions",
+   "Cell actions",
+   "Cell actions",
+   "Cell actions",
+   "Cell actions",
+   "Cell actions"
+  ],
+  "primaryVisible": [
+   "demo",
+   "Home",
+   "Dashboard",
+   "My courses",
+   "",
+   "AD",
+   "Course",
+   "Settings"
+  ],
+  "drawers": {
+   "courseindex": true,
+   "blocks": false,
+   "courseindexOpen": false
+  },
+  "bodyScrollH": 1806,
+  "page": "calificador",
+  "vp": "tablet-768"
+ }
+]

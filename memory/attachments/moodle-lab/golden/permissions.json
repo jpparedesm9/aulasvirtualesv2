@@ -1,0 +1,1425 @@
+{
+  "esquema_version": "1.0.0",
+  "dominio": "permissions",
+  "instancia": {
+    "producto": "Moodle",
+    "version": "5.0.11",
+    "bd": "PostgreSQL",
+    "php": "8.3",
+    "fecha_ejecucion": "2026-10-06"
+  },
+  "mundos": {
+    "W1": {
+      "descripcion": "Arbol: sistema > catA > {c45 > {f212 (foro), q213 (quiz)}, c46 > f214 (foro)}; sistema > catB > c50.",
+      "contextos": [
+        {
+          "id": "S",
+          "tipo": "sistema",
+          "padre": null
+        },
+        {
+          "id": "catA",
+          "tipo": "categoria",
+          "padre": "S"
+        },
+        {
+          "id": "catB",
+          "tipo": "categoria",
+          "padre": "S"
+        },
+        {
+          "id": "c45",
+          "tipo": "curso",
+          "padre": "catA"
+        },
+        {
+          "id": "c46",
+          "tipo": "curso",
+          "padre": "catA"
+        },
+        {
+          "id": "c50",
+          "tipo": "curso",
+          "padre": "catB"
+        },
+        {
+          "id": "f212",
+          "tipo": "modulo",
+          "modulo": "forum",
+          "padre": "c45"
+        },
+        {
+          "id": "q213",
+          "tipo": "modulo",
+          "modulo": "quiz",
+          "padre": "c45"
+        },
+        {
+          "id": "f214",
+          "tipo": "modulo",
+          "modulo": "forum",
+          "padre": "c46"
+        }
+      ],
+      "roles": [
+        {
+          "id": "student",
+          "arquetipo": "student"
+        },
+        {
+          "id": "editingteacher",
+          "arquetipo": "editingteacher"
+        },
+        {
+          "id": "manager",
+          "arquetipo": "manager"
+        },
+        {
+          "id": "user",
+          "arquetipo": "user",
+          "implicito": true,
+          "nota": "todo usuario autenticado, sin asignacion"
+        },
+        {
+          "id": "guest",
+          "arquetipo": "guest",
+          "implicito": true,
+          "nota": "cuenta de invitado"
+        }
+      ],
+      "permisos_base": [
+        {
+          "rol": "student",
+          "capability": "mod/forum:replypost",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "student",
+          "capability": "mod/forum:viewdiscussion",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "student",
+          "capability": "mod/quiz:attempt",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "editingteacher",
+          "capability": "mod/forum:replypost",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "editingteacher",
+          "capability": "mod/forum:viewdiscussion",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "editingteacher",
+          "capability": "moodle/course:update",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "manager",
+          "capability": "mod/forum:replypost",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "manager",
+          "capability": "mod/forum:viewdiscussion",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "manager",
+          "capability": "moodle/course:update",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "manager",
+          "capability": "moodle/course:view",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "manager",
+          "capability": "moodle/user:editownprofile",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "user",
+          "capability": "moodle/user:editownprofile",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "guest",
+          "capability": "mod/forum:viewdiscussion",
+          "contexto": "S",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "guest",
+          "capability": "moodle/user:editownprofile",
+          "contexto": "S",
+          "permiso": "PROHIBIT"
+        }
+      ],
+      "usuarios": [
+        {
+          "id": "u10",
+          "tipo": "normal"
+        },
+        {
+          "id": "u11",
+          "tipo": "normal"
+        },
+        {
+          "id": "u12",
+          "tipo": "normal"
+        },
+        {
+          "id": "u13",
+          "tipo": "normal",
+          "nota": "sin asignaciones ni matriculas"
+        },
+        {
+          "id": "guest",
+          "tipo": "invitado"
+        },
+        {
+          "id": "admin",
+          "tipo": "administrador_sitio"
+        },
+        {
+          "id": "anonimo",
+          "tipo": "anonimo",
+          "nota": "userid 0 / sin sesion"
+        }
+      ],
+      "asignaciones": [
+        {
+          "usuario": "u10",
+          "rol": "student",
+          "contexto": "c45",
+          "origen": "matricula"
+        },
+        {
+          "usuario": "u11",
+          "rol": "editingteacher",
+          "contexto": "c45",
+          "origen": "matricula"
+        },
+        {
+          "usuario": "u12",
+          "rol": "manager",
+          "contexto": "catA",
+          "origen": "asignacion_directa"
+        }
+      ],
+      "matriculas": [
+        {
+          "usuario": "u10",
+          "curso": "c45",
+          "estado": "active"
+        },
+        {
+          "usuario": "u11",
+          "curso": "c45",
+          "estado": "active"
+        }
+      ]
+    }
+  },
+  "casos": [
+    {
+      "id": "G01",
+      "fuente": "G01",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Alumno matriculado: permiso heredado del rol en el sistema",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {}
+      },
+      "consultas": [
+        {
+          "id": "G01.1",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": true
+        }
+      ],
+      "descripcion_original": "student en c45; foro 212"
+    },
+    {
+      "id": "G02",
+      "fuente": "G02",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Contexto fuera de la rama del usuario: sin rol aplicable",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {}
+      },
+      "consultas": [
+        {
+          "id": "G02.1",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "mod/forum:replypost",
+          "contexto": "f214",
+          "esperado": false
+        }
+      ],
+      "descripcion_original": "u10 en foro de otro curso (214)"
+    },
+    {
+      "id": "G03",
+      "fuente": "G03",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Override PREVENT del rol en el modulo anula el ALLOW heredado",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "permisos_extra": [
+            {
+              "rol": "student",
+              "capability": "mod/forum:replypost",
+              "contexto": "f212",
+              "permiso": "PREVENT",
+              "es_override": true
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G03.1",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": false
+        }
+      ],
+      "descripcion_original": "override PREVENT student en 212"
+    },
+    {
+      "id": "G04",
+      "fuente": "G04",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Override en un modulo no afecta al modulo hermano",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "La consulta se hace sobre q213 (hermano de f212 en c45); el override esta solo en f212."
+      ],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "permisos_extra": [
+            {
+              "rol": "student",
+              "capability": "mod/forum:replypost",
+              "contexto": "f212",
+              "permiso": "PREVENT",
+              "es_override": true
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G04.1",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "mod/forum:replypost",
+          "contexto": "q213",
+          "esperado": true
+        }
+      ],
+      "descripcion_original": "mismo override, hermano 213 (replypost no aplica al quiz; se mide en el foro 212 vs. cmid del quiz)"
+    },
+    {
+      "id": "G05",
+      "fuente": "G05",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Override ALLOW en el curso se hereda a sus modulos y no a otros cursos",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "permisos_extra": [
+            {
+              "rol": "student",
+              "capability": "moodle/course:update",
+              "contexto": "c45",
+              "permiso": "ALLOW",
+              "es_override": true
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G05.1",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "moodle/course:update",
+          "contexto": "c45",
+          "esperado": true
+        },
+        {
+          "id": "G05.2",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "moodle/course:update",
+          "contexto": "f212",
+          "esperado": true
+        },
+        {
+          "id": "G05.3",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "moodle/course:update",
+          "contexto": "c46",
+          "esperado": false
+        }
+      ],
+      "descripcion_original": "override ALLOW course:update en curso 45 (45,212,46)"
+    },
+    {
+      "id": "G06",
+      "fuente": "G06",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "PROHIBIT del rol en categoria no se levanta con ALLOW en el modulo; otro rol no se ve afectado",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "permisos_extra": [
+            {
+              "rol": "student",
+              "capability": "mod/forum:replypost",
+              "contexto": "catA",
+              "permiso": "PROHIBIT",
+              "es_override": true
+            },
+            {
+              "rol": "student",
+              "capability": "mod/forum:replypost",
+              "contexto": "f212",
+              "permiso": "ALLOW",
+              "es_override": true
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G06.1",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": false
+        },
+        {
+          "id": "G06.2",
+          "tipo": "has_capability",
+          "usuario": "u12",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": true
+        }
+      ],
+      "descripcion_original": "PROHIBIT en cat A + ALLOW en 212 (u10; u12)"
+    },
+    {
+      "id": "G07",
+      "fuente": "G07",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Un PREVENT sobre un rol no afecta a otro rol del mismo usuario que si tiene ALLOW",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "asignaciones_extra": [
+            {
+              "usuario": "u11",
+              "rol": "student",
+              "contexto": "c45"
+            }
+          ],
+          "permisos_extra": [
+            {
+              "rol": "editingteacher",
+              "capability": "mod/forum:replypost",
+              "contexto": "f212",
+              "permiso": "PREVENT",
+              "es_override": true
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G07.1",
+          "tipo": "has_capability",
+          "usuario": "u11",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": true
+        }
+      ],
+      "descripcion_original": "u11 ET+student; PREVENT ET en 212"
+    },
+    {
+      "id": "G08",
+      "fuente": "G08",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "PROHIBIT de uno de los roles del usuario domina sobre el ALLOW de otro",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "asignaciones_extra": [
+            {
+              "usuario": "u11",
+              "rol": "student",
+              "contexto": "c45"
+            }
+          ],
+          "permisos_extra": [
+            {
+              "rol": "student",
+              "capability": "mod/forum:replypost",
+              "contexto": "c45",
+              "permiso": "PROHIBIT",
+              "es_override": true
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G08.1",
+          "tipo": "has_capability",
+          "usuario": "u11",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": false
+        }
+      ],
+      "descripcion_original": "u11 ET+student; PROHIBIT student en 45"
+    },
+    {
+      "id": "G09",
+      "fuente": "G09",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Manager en categoria: capacidad en cursos hijos y lista de cursos accesibles",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "Observado: c45,c46 incluidos y c50 excluido"
+      ],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {}
+      },
+      "consultas": [
+        {
+          "id": "G09.1",
+          "tipo": "has_capability",
+          "usuario": "u12",
+          "capability": "moodle/course:update",
+          "contexto": "c46",
+          "esperado": true
+        },
+        {
+          "id": "G09.2",
+          "tipo": "has_capability",
+          "usuario": "u12",
+          "capability": "moodle/course:update",
+          "contexto": "c50",
+          "esperado": false
+        },
+        {
+          "id": "G09.3",
+          "tipo": "cursos_accesibles",
+          "usuario": "u12",
+          "capability": "moodle/course:update",
+          "esperado": {
+            "incluye": [
+              "c45",
+              "c46"
+            ],
+            "excluye": [
+              "c50"
+            ]
+          }
+        }
+      ],
+      "descripcion_original": "manager en cat A (46 / 50 / accessibleCourses)"
+    },
+    {
+      "id": "G10",
+      "fuente": "G10",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Cambio de rol (switch role) sustituye los roles reales dentro de su rama",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "rsw presente tras reset_caches=true",
+        "Sin switch: editingteacher no tiene mod/quiz:attempt. Con switch a student en c45: lo tiene y pierde course:update."
+      ],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {}
+      },
+      "consultas": [
+        {
+          "id": "G10.1",
+          "tipo": "has_capability",
+          "usuario": "u11",
+          "capability": "mod/quiz:attempt",
+          "contexto": "q213",
+          "esperado": false
+        },
+        {
+          "id": "G10.2",
+          "tipo": "has_capability",
+          "usuario": "u11",
+          "capability": "mod/quiz:attempt",
+          "contexto": "q213",
+          "esperado": true,
+          "cambio_rol": {
+            "rol": "student",
+            "contexto": "c45"
+          }
+        },
+        {
+          "id": "G10.3",
+          "tipo": "has_capability",
+          "usuario": "u11",
+          "capability": "moodle/course:update",
+          "contexto": "c45",
+          "esperado": false,
+          "cambio_rol": {
+            "rol": "student",
+            "contexto": "c45"
+          }
+        },
+        {
+          "id": "G10.4",
+          "tipo": "has_capability",
+          "usuario": "u11",
+          "capability": "moodle/course:update",
+          "contexto": "c46",
+          "esperado": false,
+          "cambio_rol": {
+            "rol": "student",
+            "contexto": "c45"
+          }
+        }
+      ],
+      "descripcion_original": "u11 ET; (a) sin switch quiz:attempt; (b) switch student en 45: attempt/213, course:update/45, /46"
+    },
+    {
+      "id": "G11",
+      "fuente": "G11",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Administrador del sitio: bypass, doanything=false y switch role",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "El switch role del admin solo afecta a la rama c45; en c46 sigue siendo siteadmin."
+      ],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {}
+      },
+      "consultas": [
+        {
+          "id": "G11.1",
+          "tipo": "has_capability",
+          "usuario": "admin",
+          "capability": "moodle/course:update",
+          "contexto": "c46",
+          "esperado": true
+        },
+        {
+          "id": "G11.2",
+          "tipo": "has_capability",
+          "usuario": "admin",
+          "capability": "moodle/course:update",
+          "contexto": "c46",
+          "esperado": false,
+          "doanything": false
+        },
+        {
+          "id": "G11.3",
+          "tipo": "has_capability",
+          "usuario": "admin",
+          "capability": "moodle/course:update",
+          "contexto": "c45",
+          "esperado": false,
+          "cambio_rol": {
+            "rol": "student",
+            "contexto": "c45"
+          }
+        },
+        {
+          "id": "G11.4",
+          "tipo": "has_capability",
+          "usuario": "admin",
+          "capability": "moodle/course:update",
+          "contexto": "c46",
+          "esperado": true,
+          "cambio_rol": {
+            "rol": "student",
+            "contexto": "c45"
+          }
+        },
+        {
+          "id": "G11.5",
+          "tipo": "has_capability",
+          "usuario": "admin",
+          "capability": "moodle/course:update",
+          "contexto": "c46",
+          "esperado": true,
+          "sesion_de": "u10",
+          "nota": "consulta hecha desde la sesion de otro usuario (el switch no se comparte)"
+        }
+      ],
+      "descripcion_original": "siteadmin: has; doanything=false; switch student en 45 -> 45, 46; consultado desde otro usuario"
+    },
+    {
+      "id": "G12",
+      "fuente": "G12",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Invitado: solo lectura",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {}
+      },
+      "consultas": [
+        {
+          "id": "G12.1",
+          "tipo": "has_capability",
+          "usuario": "guest",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": false
+        },
+        {
+          "id": "G12.2",
+          "tipo": "has_capability",
+          "usuario": "guest",
+          "capability": "moodle/user:editownprofile",
+          "contexto": "S",
+          "esperado": false
+        },
+        {
+          "id": "G12.3",
+          "tipo": "has_capability",
+          "usuario": "guest",
+          "capability": "mod/forum:viewdiscussion",
+          "contexto": "f212",
+          "esperado": true
+        }
+      ],
+      "descripcion_original": "guest: replypost, editownprofile, viewdiscussion"
+    },
+    {
+      "id": "G13",
+      "fuente": "G13",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Usuario autenticado sin asignaciones (rol implicito 'user') y usuario anonimo",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {}
+      },
+      "consultas": [
+        {
+          "id": "G13.1",
+          "tipo": "has_capability",
+          "usuario": "u13",
+          "capability": "moodle/user:editownprofile",
+          "contexto": "f212",
+          "esperado": true
+        },
+        {
+          "id": "G13.2",
+          "tipo": "has_capability",
+          "usuario": "u13",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": false
+        },
+        {
+          "id": "G13.3",
+          "tipo": "has_capability",
+          "usuario": "anonimo",
+          "capability": "moodle/user:editownprofile",
+          "contexto": "S",
+          "esperado": false
+        }
+      ],
+      "descripcion_original": "user sin RAs: editownprofile, replypost; anónimo (0) editownprofile"
+    },
+    {
+      "id": "G14",
+      "fuente": "G14",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Contexto bloqueado: solo lectura salvo gestores de bloqueo",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "contextlocking y contextlockappliestoadmin se activaron solo en memoria (ajustes de sitio no tocados)."
+      ],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "bloqueos_contexto": [
+            {
+              "contexto": "c45",
+              "aplica_a_admin": false
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G14.1",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": false
+        },
+        {
+          "id": "G14.2",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "mod/forum:viewdiscussion",
+          "contexto": "f212",
+          "esperado": true
+        },
+        {
+          "id": "G14.3",
+          "tipo": "has_capability",
+          "usuario": "u12",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": false
+        },
+        {
+          "id": "G14.4",
+          "tipo": "has_capability",
+          "usuario": "admin",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": true
+        },
+        {
+          "id": "G14.5",
+          "tipo": "has_capability",
+          "usuario": "admin",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": false,
+          "opciones": {
+            "bloqueo_aplica_a_admin": true
+          }
+        },
+        {
+          "id": "G14.6",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "moodle/site:managecontextlocks",
+          "contexto": "c45",
+          "esperado": false
+        },
+        {
+          "id": "G14.7",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "moodle/site:managecontextlocks",
+          "contexto": "c45",
+          "esperado": true,
+          "delta": {
+            "permisos_extra": [
+              {
+                "rol": "student",
+                "capability": "moodle/site:managecontextlocks",
+                "contexto": "c45",
+                "permiso": "ALLOW",
+                "es_override": true
+              }
+            ]
+          }
+        }
+      ],
+      "descripcion_original": "curso 45 bloqueado (contextlocking en memoria): u10 reply; u10 viewdiscussion; u12 reply; admin reply (sin / con lockAppliesToAdmin); managecontextlocks u10 sin cap / con ALLOW override"
+    },
+    {
+      "id": "G15",
+      "fuente": "G15",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Matricula suspendida: las asignaciones de rol siguen y has_capability sigue true; el acceso lo corta is_enrolled(solo activas)",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "NO_COPIAR",
+        "severidad": "alta",
+        "comportamiento_moodle": "has_capability(replypost) devuelve TRUE para un alumno con matricula suspendida (la asignacion de rol persiste); el corte lo hace require_login/is_enrolled en cada pagina.",
+        "comportamiento_recomendado": "Un unico punto de autorizacion que incluya el estado de la matricula: suspendida => ninguna capability de contexto de curso (salvo las de lectura propias definidas explicitamente).",
+        "justificacion": "Separar 'permiso' de 'acceso' obliga a recordar ambas comprobaciones en cada endpoint; olvidarla es una fuga de acceso.",
+        "esperado_recomendado": {
+          "G15.1": false
+        },
+        "comprobaciones_afectadas": [
+          "G15.1"
+        ]
+      },
+      "notas": [
+        "Para el test neutral se congelan los 6 valores de Moodle; el esperado_recomendado solo cambia G15.1 si el motor de autorizacion se unifica."
+      ],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "matriculas_cambios": [
+            {
+              "usuario": "u10",
+              "curso": "c45",
+              "estado": "suspended"
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G15.1",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": true
+        },
+        {
+          "id": "G15.2",
+          "tipo": "is_enrolled",
+          "usuario": "u10",
+          "curso": "c45",
+          "solo_activas": true,
+          "esperado": false
+        },
+        {
+          "id": "G15.3",
+          "tipo": "is_enrolled",
+          "usuario": "u10",
+          "curso": "c45",
+          "solo_activas": false,
+          "esperado": true
+        },
+        {
+          "id": "G15.4",
+          "tipo": "usuarios_matriculados_con_capability",
+          "contiene": "u10",
+          "curso": "c45",
+          "capability": "mod/forum:replypost",
+          "solo_activas": true,
+          "esperado": false
+        },
+        {
+          "id": "G15.5",
+          "tipo": "usuarios_matriculados_con_capability",
+          "contiene": "u10",
+          "curso": "c45",
+          "capability": "mod/forum:replypost",
+          "solo_activas": false,
+          "esperado": true
+        },
+        {
+          "id": "G15.6",
+          "tipo": "asignacion_rol_existe",
+          "usuario": "u10",
+          "rol": "student",
+          "contexto": "c45",
+          "esperado": true
+        }
+      ],
+      "descripcion_original": "matrícula suspendida u10: has replypost; is_enrolled onlyactive; is_enrolled any; enrolledWithCap(active) contiene; (any) contiene; RA intacto"
+    },
+    {
+      "id": "G16x",
+      "fuente": "G16x",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Manager de categoria: no matriculado en el curso pero con course:view",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {}
+      },
+      "consultas": [
+        {
+          "id": "G16x.1",
+          "tipo": "is_enrolled",
+          "usuario": "u12",
+          "curso": "c45",
+          "solo_activas": true,
+          "esperado": false
+        },
+        {
+          "id": "G16x.2",
+          "tipo": "has_capability",
+          "usuario": "u12",
+          "capability": "moodle/course:view",
+          "contexto": "c45",
+          "esperado": true
+        }
+      ],
+      "descripcion_original": "extra: manager de categoría NO está matriculado en 45 (is_enrolled) pero has course:view"
+    },
+    {
+      "id": "G17x",
+      "fuente": "G17x",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Docente de c45 no tiene permisos en otro curso",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {}
+      },
+      "consultas": [
+        {
+          "id": "G17x.1",
+          "tipo": "has_capability",
+          "usuario": "u11",
+          "capability": "moodle/course:update",
+          "contexto": "c46",
+          "esperado": false
+        }
+      ],
+      "descripcion_original": "extra: u11 ET en 45 consulta course:update en 46"
+    },
+    {
+      "id": "G18x",
+      "fuente": "G18x",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "ALLOW en el curso + PREVENT en el modulo: gana el mas cercano",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "permisos_extra": [
+            {
+              "rol": "student",
+              "capability": "mod/forum:replypost",
+              "contexto": "c45",
+              "permiso": "ALLOW",
+              "es_override": true
+            },
+            {
+              "rol": "student",
+              "capability": "mod/forum:replypost",
+              "contexto": "f212",
+              "permiso": "PREVENT",
+              "es_override": true
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G18x.1",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": false
+        }
+      ],
+      "descripcion_original": "extra: ALLOW en curso + PREVENT en módulo (el más cercano gana)"
+    },
+    {
+      "id": "G19x",
+      "fuente": "G19x",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "PREVENT en el curso + ALLOW en el modulo: gana el mas cercano (reabre)",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "permisos_extra": [
+            {
+              "rol": "student",
+              "capability": "mod/forum:replypost",
+              "contexto": "c45",
+              "permiso": "PREVENT",
+              "es_override": true
+            },
+            {
+              "rol": "student",
+              "capability": "mod/forum:replypost",
+              "contexto": "f212",
+              "permiso": "ALLOW",
+              "es_override": true
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G19x.1",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": true
+        }
+      ],
+      "descripcion_original": "extra: PREVENT en curso + ALLOW en módulo (el más cercano gana; el ALLOW del módulo reabre)"
+    },
+    {
+      "id": "G20x",
+      "fuente": "G20x",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "PREVENT en la categoria anula el ALLOW de la definicion del rol en el sistema",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "permisos_extra": [
+            {
+              "rol": "student",
+              "capability": "mod/forum:replypost",
+              "contexto": "catA",
+              "permiso": "PREVENT",
+              "es_override": true
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G20x.1",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": false
+        }
+      ],
+      "descripcion_original": "extra: PREVENT en categoría A (sin otro permiso más cercano) anula el ALLOW de /1"
+    },
+    {
+      "id": "G21x",
+      "fuente": "G21x",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Override ALLOW del rol implicito 'user' en un curso concede la capability a no matriculados",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "NO_COPIAR",
+        "severidad": "media",
+        "comportamiento_moodle": "Un override en el contexto del curso sobre el rol implicito 'user' concede la capability a CUALQUIER usuario autenticado, matriculado o no (u13 obtiene replypost).",
+        "comportamiento_recomendado": "Las capabilities de contexto de curso exigen matricula activa o un rol asignado explicitamente; los permisos publicos se modelan con un flag explicito, no con el rol implicito.",
+        "justificacion": "Evita concesiones involuntarias a todo el sitio por un override hecho 'para el curso'.",
+        "esperado_recomendado": {
+          "G21x.1": false
+        },
+        "comprobaciones_afectadas": [
+          "G21x.1"
+        ]
+      },
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "permisos_extra": [
+            {
+              "rol": "user",
+              "capability": "mod/forum:replypost",
+              "contexto": "c45",
+              "permiso": "ALLOW",
+              "es_override": true
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G21x.1",
+          "tipo": "has_capability",
+          "usuario": "u13",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": true
+        },
+        {
+          "id": "G21x.2",
+          "tipo": "has_capability",
+          "usuario": "u12",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": true
+        }
+      ],
+      "descripcion_original": "extra: override ALLOW del rol implícito \"user\" en curso 45: u13 (sin RAs, sin matrícula) obtiene replypost en 45"
+    },
+    {
+      "id": "G22x",
+      "fuente": "G22x",
+      "tipo": "permiso",
+      "grupo": "permisos",
+      "titulo": "Cuenta suspendida (user.suspended=1): has_capability no la mira",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "DECIDIR",
+        "severidad": "media",
+        "comportamiento_moodle": "El motor de capabilities ignora user.suspended; el bloqueo ocurre en autenticacion/sesion.",
+        "comportamiento_recomendado": "Mantener el motor puro, pero garantizar (con test de integracion) que una cuenta suspendida no obtiene sesion ni tokens validos; o que la autorizacion la compruebe.",
+        "justificacion": "Evita depender de que ninguna ruta salte la capa de autenticacion (p. ej. servicios web con token previo).",
+        "esperado_recomendado": {
+          "G22x.1": false
+        },
+        "comprobaciones_afectadas": [
+          "G22x.1"
+        ]
+      },
+      "notas": [],
+      "entrada": {
+        "mundo": "W1",
+        "delta": {
+          "usuarios_cambios": [
+            {
+              "usuario": "u10",
+              "cuenta_suspendida": true
+            }
+          ]
+        }
+      },
+      "consultas": [
+        {
+          "id": "G22x.1",
+          "tipo": "has_capability",
+          "usuario": "u10",
+          "capability": "mod/forum:replypost",
+          "contexto": "f212",
+          "esperado": true
+        }
+      ],
+      "descripcion_original": "extra: cuenta de usuario suspendida (user.suspended=1): has_capability no lo mira"
+    }
+  ],
+  "generado_desde": {
+    "scripts_php": [
+      "validacion-permisos-restricciones.php"
+    ],
+    "resultados_json": [
+      "source/perm_results.json"
+    ],
+    "generador": "golden/generate.py"
+  },
+  "convenciones": [
+    "`mundos`: arbol de contextos (sistema>categoria>curso>modulo), roles (con implicitos user/guest), `permisos_base` (role_capabilities en el sistema, leidas de la BD), usuarios, asignaciones y matriculas. Cada caso referencia un mundo y aplica un `delta`.",
+    "Permisos: ALLOW(1) / PREVENT(-1) / PROHIBIT(-1000). Un override es un permiso de rol en un contexto distinto del sistema.",
+    "Cada `consulta` lleva su `esperado`; `delta` y `cambio_rol` a nivel de consulta modifican el mundo solo para esa consulta. `sesion_de`: usuario que realiza la consulta cuando difiere del evaluado.",
+    "Regla verificada: primer permiso visto por rol de la hoja a la raiz; PROHIBIT corta; union de roles con PROHIBIT dominante; admin de sitio con bypass salvo doanything=false."
+  ]
+}

@@ -1,0 +1,29 @@
+login retry admin 0
+login retry student1 0
+login retry student1 1
+login                  cold              TTFB 23 FCP 220 LCP 220 DCL 179 load 524 req 18 enc 1275 KB dec 5418 KB ajax 1
+login                  cold-4g-cpu4      TTFB 23 FCP 1004 LCP 1004 DCL 998 load 2635 req 18 enc 1275 KB dec 5418 KB ajax 1
+dashboard-alumno       cold              TTFB 99 FCP 292 LCP 292 DCL 266 load 612 req 31 enc 1299 KB dec 5625 KB ajax 3
+dashboard-alumno       cold-4g-cpu4      TTFB 110 FCP 1192 LCP 1192 DCL 1293 load 2860 req 29 enc 1298 KB dec 5625 KB ajax 3
+curso-alumno           cold              TTFB 68 FCP 260 LCP 260 DCL 241 load 599 req 29 enc 1297 KB dec 5599 KB ajax 2
+curso-alumno           cold-4g-cpu4      TTFB 89 FCP 1048 LCP 1048 DCL 1079 load 2674 req 27 enc 1296 KB dec 5599 KB ajax 2
+quiz-intento           cold              TTFB 72 FCP 280 LCP 280 DCL 273 load 1100 req 33 enc 4300 KB dec 19944 KB ajax 2
+quiz-intento           cold-4g-cpu4      TTFB 67 FCP 1020 LCP 1020 DCL 1085 load 6315 req 32 enc 4300 KB dec 19944 KB ajax 2
+foro                   cold              TTFB 113 FCP 304 LCP 304 DCL 275 load 623 req 85 enc 2167 KB dec 8564 KB ajax 3
+foro                   cold-4g-cpu4      TTFB 104 FCP 1080 LCP 1080 DCL 1153 load 2757 req 87 enc 2168 KB dec 8564 KB ajax 3
+dashboard-docente      cold              TTFB 131 FCP 344 LCP 344 DCL 311 load 658 req 31 enc 1319 KB dec 5697 KB ajax 4
+dashboard-docente      cold-4g-cpu4      TTFB 125 FCP 1088 LCP 1088 DCL 1205 load 2839 req 28 enc 1318 KB dec 5697 KB ajax 4
+curso-docente          cold              TTFB 77 FCP 276 LCP 276 DCL 255 load 605 req 26 enc 1291 KB dec 5573 KB ajax 3
+curso-docente          cold-4g-cpu4      TTFB 75 FCP 1112 LCP 1112 DCL 1157 load 2744 req 26 enc 1291 KB dec 5573 KB ajax 3
+curso-docente-edicion  cold              TTFB 95 FCP 308 LCP 308 DCL 282 load 621 req 35 enc 1358 KB dec 5868 KB ajax 4
+curso-docente-edicion  cold-4g-cpu4      TTFB 102 FCP 1168 LCP 1168 DCL 1295 load 2871 req 35 enc 1358 KB dec 5868 KB ajax 4
+calificador            cold              TTFB 162 FCP 372 LCP 372 DCL 357 load 371 req 33 enc 1345 KB dec 6284 KB ajax 6
+calificador            cold-4g-cpu4      TTFB 154 FCP 1092 LCP 1092 DCL 1182 load 2743 req 30 enc 1343 KB dec 6284 KB ajax 6
+participantes          cold              TTFB 138 FCP 348 LCP 348 DCL 322 load 665 req 23 enc 1316 KB dec 5713 KB ajax 4
+participantes          cold-4g-cpu4      TTFB 137 FCP 1112 LCP 1112 DCL 1265 load 2778 req 23 enc 1316 KB dec 5713 KB ajax 4
+admin-plugins          cold              TTFB 265 FCP 628 LCP 628 DCL 672 load 673 req 108 enc 1413 KB dec 5991 KB ajax 1
+admin-plugins          cold-4g-cpu4      TTFB 265 FCP 1496 LCP 1496 DCL 2674 load 4191 req 108 enc 1413 KB dec 5991 KB ajax 1
+admin-busqueda         cold              TTFB 174 FCP 384 LCP 384 DCL 343 load 690 req 17 enc 1291 KB dec 5630 KB ajax 1
+admin-busqueda         cold-4g-cpu4      TTFB 189 FCP 1144 LCP 1144 DCL 1187 load 2805 req 17 enc 1291 KB dec 5630 KB ajax 1
+admin-usuarios         cold              TTFB 195 FCP 380 LCP 380 DCL 409 load 754 req 22 enc 1325 KB dec 5899 KB ajax 1
+admin-usuarios         cold-4g-cpu4      TTFB 239 FCP 1216 LCP 1216 DCL 1491 load 2969 req 22 enc 1325 KB dec 5899 KB ajax 1

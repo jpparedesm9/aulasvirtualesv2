@@ -25,4 +25,11 @@ Registro de lecciones y conocimiento acumulado.
 - Moodle restore/copia con usuarios no escala (455–515 s para 1 506 usuarios y 2 301 intentos), sin rollback ni reanudación. ([[moodle-ejecucion-backup-restore]])
 - Higiene: los agentes pueden dejar credenciales de laboratorio en el repo (tokens); revisar `git ls-files` antes de cada push.
 
+- **Ablación (4 vCPU):** conexiones PG persistentes +46 %/+90 %, `debug=0` +11 %, log apagado +4 %; Redis local no acelera (sesiones −6 %, MUC −13 %): sirve para compartir estado entre nodos. ([[moodle-prueba-carga-ablacion-optimizaciones]])
+- Las cachés de Moodle enmascaran datos dañados (categoría de preguntas inexistente) hasta el primer arranque en frío; no hay FKs que lo impidan.
+- App móvil oficial: contrato duro por lista de funciones de `get_site_info`; Moodle devuelve errores con HTTP 200 y la app los detecta por `exception`. ([[moodle-profundo-app-movil-arquitectura-login]])
+- Estado oficial a 2026-10-06: 5.0 sin soporte de seguridad desde 2026-10-05; 5.3 LTS vigente; ciclo semestral. Router es de 4.5, `public/` de 5.1. ([[moodle-profundo-notas-version-5x-roadmap]])
+- Frontend de Moodle: ~1,3 MB por página y bundle AMD de 3,67 MB descargado varias veces; accesibilidad sólida pero con fallos 2.5.3/2.5.8/1.4.10/2.4.3. ([[moodle-ejecucion-frontend-rendimiento-navegador]], [[moodle-ejecucion-accesibilidad-wcag]])
+- Motor de preguntas: estado ≠ nota (adaptive, interactive, CBM), la unidad equivocada solo penaliza, el intento conserva su versión. ([[moodle-validacion-motor-preguntas]])
+
 Volver a [[00-index]] · [[estado-actual]]

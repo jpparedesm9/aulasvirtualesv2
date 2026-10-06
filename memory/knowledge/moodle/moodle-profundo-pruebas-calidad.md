@@ -16,7 +16,7 @@ Parte del mapa [[moodle-00-mapa]]. Relacionadas: [[moodle-arquitectura-core]], [
 
 | Capa | Herramienta | Dónde está configurado | Qué cubre |
 |---|---|---|---|
-| Unitarias/integración PHP | PHPUnit 10.5 | `phpunit.xml.dist` (363 líneas, 60 `<testsuite>`) | Lógica de servidor con BD real |
+| Unitarias/integración PHP | PHPUnit 11 (`composer.lock` 11.5.55; el "10.5" inicial salía de la URL del XSD en `phpunit.xml.dist`; corregido el 2026-10-06 con [[moodle-profundo-guia-desarrollo-arquitectura-oficial]]) | `phpunit.xml.dist` (363 líneas, 60 `<testsuite>`) | Lógica de servidor con BD real |
 | Aceptación E2E | Behat + Mink + Gherkin | `behat.yml.dist` (stub; se genera por `admin/tool/behat`) | Flujos de UI con navegador (Selenium/Chrome) |
 | JS | AMD con Babel + Grunt; **sin Jest** | `Gruntfile.js`, `.grunt/tasks/*`, `package.json` | Compilación `amd/src` a `amd/build`; no hay tests unitarios JS |
 | Estilo PHP | PHP_CodeSniffer + `moodle-cs` | `phpcs.xml.dist` (3 líneas) | Coding style, phpdoc, compatibilidad PHP >= 8.2 |

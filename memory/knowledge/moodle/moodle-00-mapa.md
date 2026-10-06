@@ -70,12 +70,20 @@ tags: [moodle, moodle5, mapa, indice]
 - UI y contenido: [[moodle-profundo-bloques]] · [[moodle-profundo-filtros]] · [[moodle-profundo-editores-media]] · [[moodle-profundo-plantillas-pagina-bloques]]
 - Calidad, historia y ecosistema: [[moodle-profundo-pruebas-calidad]] · [[moodle-profundo-historia-4x-a-5x]] · [[moodle-profundo-contrato-app-movil-api]] · [[moodle-profundo-ecosistema-plugins]]
 
+## 6c-bis. Fuentes oficiales y app móvil (GitHub: `moodle/devdocs`, `moodlehq/moodleapp`)
+- [[moodle-profundo-notas-version-5x-roadmap]] · [[moodle-profundo-guia-desarrollo-arquitectura-oficial]] · [[moodle-profundo-entorno-dev-y-ci]] · [[moodle-profundo-politicas-plugins-licencias]]
+- App móvil: [[moodle-profundo-app-movil-arquitectura-login]] · [[moodle-profundo-app-movil-funciones-ws]] · [[moodle-profundo-app-movil-offline-sync-push]]
+
 ## 6d. Validación y ejecución en vivo (observado)
 - Carga y cron: [[moodle-prueba-carga-capacidad]] · [[moodle-cron-colas-observado]]
 - Casos dorados contrastados: [[moodle-validacion-calificaciones-casos-dorados]] · [[moodle-validacion-permisos-restricciones-finalizacion]]
 - Actividades en funcionamiento: [[moodle-ejecucion-actividades-evaluativas]] · [[moodle-ejecucion-actividades-colaboracion]] · [[moodle-ejecucion-actividades-contenido-externo]] · [[moodle-ejecucion-actividades-completion-calendario]]
 - API: [[moodle-ejecucion-api-webservices]] · [[moodle-ejecucion-rest-v2-openapi]] · [[moodle-ejecucion-lti-descubrimiento]]
 - Backup y borrado: [[moodle-ejecucion-backup-restore]] · [[moodle-ejecucion-copia-reset-borrado]]
+- Ablación de optimizaciones: [[moodle-prueba-carga-ablacion-optimizaciones]]
+- Motor de preguntas contrastado: [[moodle-validacion-motor-preguntas]]
+- Frontend y UX en navegador real: [[moodle-ejecucion-frontend-rendimiento-navegador]] · [[moodle-ejecucion-accesibilidad-wcag]] · [[moodle-ejecucion-responsive-editor-reactivo]]
+- **Fixtures dorados ejecutables:** [[moodle-golden-fixtures-guia]] (JSON + esquemas + validador en `attachments/moodle-lab/golden/`)
 - **Cierre:** [[moodle-requisitos-verificados-y-cobertura]] — requisitos no funcionales derivados y huecos pendientes.
 
 ## 7. Datos, operación y seguridad

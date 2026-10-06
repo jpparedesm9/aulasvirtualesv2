@@ -1,0 +1,4845 @@
+[
+ {
+  "page": "login",
+  "url": "/login/index.php",
+  "structure": {
+   "lang": "en",
+   "title": "Log in to the site | demo",
+   "landmarks": [
+    "main"
+   ],
+   "h1count": 1,
+   "headings": 2,
+   "headingSeq": "12",
+   "headingJumps": 0,
+   "imgs": 0,
+   "imgNoAlt": 0,
+   "imgEmptyAlt": 0,
+   "nameless": 0,
+   "controls": 2,
+   "noLabel": 0,
+   "live": [
+    "status/polite"
+   ],
+   "roles": {
+    "status": 1,
+    "main": 1
+   },
+   "firstAnchor": "Skip to main content -> #maincontent",
+   "tabindexPos": 0,
+   "domNodes": 86
+  },
+  "axe": {
+   "v": [],
+   "inc": [],
+   "passes": 25,
+   "ver": "4.14.0"
+  },
+  "axeBP": [],
+  "contrast": [
+   {
+    "sel": "a",
+    "text": "Skip to main content",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Lost password?",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Log in",
+    "ratio": 5.36,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Access as a guest",
+    "ratio": 14.05,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Cookies notice",
+    "ratio": 14.05,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h1",
+    "text": "Log in to Aulas Demo",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Some courses may allow gu",
+    "ratio": 16.2,
+    "size": 22.5,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Username",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Password",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-primary",
+    "text": "Log in",
+    "ratio": 5.36,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-secondary",
+    "text": "Access as a guest",
+    "ratio": 14.05,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-secondary",
+    "text": "Cookies notice",
+    "ratio": 14.05,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Username",
+    "ratio": 7.1,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Password",
+    "ratio": 7.1,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   }
+  ],
+  "focus": [
+   {
+    "tag": "a",
+    "txt": "Skip to main content",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Log in",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Lost password?",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Access as a guest",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Cookies notice",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Show footer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   null,
+   {
+    "tag": "a",
+    "txt": "Skip to main content",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   }
+  ],
+  "zoom200": {
+   "sw": 683,
+   "cw": 683,
+   "wide": []
+  },
+  "reflow320": {
+   "sw": 320,
+   "cw": 320,
+   "wide": []
+  },
+  "reflowAxe": []
+ },
+ {
+  "page": "dashboard-alumno",
+  "url": "/my/",
+  "structure": {
+   "lang": "en",
+   "title": "Dashboard | demo",
+   "landmarks": [
+    "nav[Site navigation]",
+    "nav",
+    "header",
+    "main",
+    "region[labelledby]",
+    "search",
+    "region[labelledby]"
+   ],
+   "h1count": 1,
+   "headings": 5,
+   "headingSeq": "12334",
+   "headingJumps": 0,
+   "imgs": 1,
+   "imgNoAlt": 0,
+   "imgEmptyAlt": 1,
+   "nameless": 0,
+   "controls": 3,
+   "noLabel": 0,
+   "live": [
+    "status/polite",
+    "/polite",
+    "log/",
+    "/polite",
+    "tabpanel/polite",
+    "tabpanel/polite",
+    "log/",
+    "alert/",
+    "/polite",
+    "/polite",
+    "/polite",
+    "/polite"
+   ],
+   "roles": {
+    "status": 1,
+    "menubar": 1,
+    "none": 4,
+    "menuitem": 17,
+    "menu": 3,
+    "button": 10,
+    "dialog": 2,
+    "img": 35,
+    "log": 2,
+    "region": 4,
+    "list": 1,
+    "listitem": 4,
+    "main": 1,
+    "separator": 1,
+    "group": 4,
+    "presentation": 1,
+    "tablist": 2,
+    "tab": 4,
+    "search": 1,
+    "tabpanel": 2,
+    "alert": 1
+   },
+   "firstAnchor": "Skip to main content -> #maincontent",
+   "tabindexPos": 0,
+   "domNodes": 1545
+  },
+  "axe": {
+   "v": [
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "help": "Elements must have their visible text as part of their accessible name",
+     "nodes": 3,
+     "wcag": "wcag21a,wcag253",
+     "ex": [
+      "#user-menu-toggle",
+      "button[aria-label=\"Filter timeline by date\"]"
+     ]
+    }
+   ],
+   "inc": [
+    {
+     "id": "aria-valid-attr-value",
+     "impact": "critical",
+     "help": "ARIA attributes must conform to valid values",
+     "nodes": 4,
+     "wcag": "wcag2a,wcag412",
+     "ex": [
+      "div[data-region=\"popover-region-toggle\"]",
+      "#user-menu-toggle"
+     ]
+    },
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "help": "Elements must meet minimum color contrast ratio thresholds",
+     "nodes": 3,
+     "wcag": "wcag2aa,wcag143",
+     "ex": [
+      "#calendar-course-filter-1",
+      ".previous > .arrow[aria-hidden=\"true\"]"
+     ]
+    }
+   ],
+   "passes": 36,
+   "ver": "4.14.0"
+  },
+  "axeBP": [],
+  "contrast": [
+   {
+    "sel": "a",
+    "text": "Skip to main content",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "demo",
+    "ratio": 21,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Show more items",
+    "ratio": 14.05,
+    "size": 13.1,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Open block drawer",
+    "ratio": 12.44,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Next 7 days",
+    "ratio": 4.83,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Sort by dates",
+    "ratio": 4.83,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".text-muted",
+    "text": "No activities require act",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h1",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Blocks",
+    "ratio": 15.37,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Main content blocks",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Messaging",
+    "ratio": 14.31,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Notifications",
+    "ratio": 16.2,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Recently accessed items",
+    "ratio": 16.2,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Timeline",
+    "ratio": 16.2,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Calendar",
+    "ratio": 16.2,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Edit mode",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "List of courses",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "My courses",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "3",
+    "ratio": 6.98,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "small",
+    "text": "Curso Demo 101",
+    "ratio": 5.36,
+    "size": 13.1,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "small",
+    "text": "Curso Demo 101",
+    "ratio": 5.36,
+    "size": 13.1,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "small",
+    "text": "Curso Demo 101",
+    "ratio": 5.36,
+    "size": 13.1,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-primary",
+    "text": "New event",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-secondary",
+    "text": "Show more items",
+    "ratio": 14.05,
+    "size": 13.1,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Monday\n                  ",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Tuesday\n                 ",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Wednesday\n               ",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Thursday\n                ",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search by activity type o",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   }
+  ],
+  "focus": [
+   {
+    "tag": "a",
+    "txt": "Skip to main content",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "demo",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Dashboard",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Show notification window wit",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Toggle messaging drawer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "User menu",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "on",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Open block drawer",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Skip Timeline",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Filter timeline by date",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Sort timeline items",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   }
+  ],
+  "zoom200": {
+   "sw": 683,
+   "cw": 683,
+   "wide": [
+    "DIV.drawerheader",
+    "BUTTON.btn",
+    "I.icon",
+    "DIV.drawercontent",
+    "DIV.d-print-none"
+   ]
+  },
+  "reflow320": {
+   "sw": 320,
+   "cw": 320,
+   "wide": [
+    "DIV.drawerheader",
+    "BUTTON.btn",
+    "I.icon",
+    "DIV.drawercontent",
+    "DIV.d-print-none"
+   ]
+  },
+  "reflowAxe": []
+ },
+ {
+  "page": "curso-alumno",
+  "url": "/course/view.php?id=2",
+  "structure": {
+   "lang": "en",
+   "title": "Course: Curso Demo 101 | demo",
+   "landmarks": [
+    "nav[Site navigation]",
+    "nav",
+    "header",
+    "nav",
+    "main"
+   ],
+   "h1count": 1,
+   "headings": 4,
+   "headingSeq": "1233",
+   "headingJumps": 0,
+   "imgs": 6,
+   "imgNoAlt": 0,
+   "imgEmptyAlt": 6,
+   "nameless": 0,
+   "controls": 0,
+   "noLabel": 0,
+   "live": [
+    "status/polite",
+    "/polite",
+    "log/",
+    "tabpanel/polite",
+    "tabpanel/polite",
+    "log/",
+    "alert/",
+    "/polite",
+    "/polite",
+    "/polite",
+    "/polite"
+   ],
+   "roles": {
+    "status": 1,
+    "menubar": 2,
+    "none": 10,
+    "menuitem": 19,
+    "menu": 4,
+    "button": 13,
+    "dialog": 2,
+    "img": 32,
+    "log": 2,
+    "tree": 1,
+    "treeitem": 8,
+    "group": 7,
+    "main": 1,
+    "region": 1,
+    "tablist": 1,
+    "tab": 2,
+    "tabpanel": 2,
+    "alert": 1
+   },
+   "firstAnchor": "Skip to main content -> #maincontent",
+   "tabindexPos": 0,
+   "domNodes": 1036
+  },
+  "axe": {
+   "v": [
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "help": "Elements must have their visible text as part of their accessible name",
+     "nodes": 1,
+     "wcag": "wcag21a,wcag253",
+     "ex": [
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "inc": [
+    {
+     "id": "aria-valid-attr-value",
+     "impact": "critical",
+     "help": "ARIA attributes must conform to valid values",
+     "nodes": 2,
+     "wcag": "wcag2a,wcag412",
+     "ex": [
+      "div[data-region=\"popover-region-toggle\"]",
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "passes": 30,
+   "ver": "4.14.0"
+  },
+  "axeBP": [
+   {
+    "id": "landmark-unique",
+    "impact": "moderate",
+    "help": "Landmarks should have a unique role or role/label/title (i.e. accessible name) combination",
+    "nodes": 1,
+    "wcag": "",
+    "ex": [
+     ".primary-navigation > .moremenu.navigation.observed"
+    ]
+   }
+  ],
+  "contrast": [
+   {
+    "sel": "a",
+    "text": "Skip to main content",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "demo",
+    "ratio": 21,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Open course index",
+    "ratio": 12.44,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Starred\n                 ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Group\n                   ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Private\n                 ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h1",
+    "text": "Curso Demo 101",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Section outline",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Messaging",
+    "ratio": 14.31,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Notifications",
+    "ratio": 16.2,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "General",
+    "ratio": 16.2,
+    "size": 22.5,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "New section",
+    "ratio": 16.2,
+    "size": 22.5,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "My courses",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "3",
+    "ratio": 6.98,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   }
+  ],
+  "focus": [
+   {
+    "tag": "a",
+    "txt": "Skip to main content",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "demo",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Home",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Show notification window wit",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Toggle messaging drawer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "User menu",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Open course index",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Course",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "General",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "General",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Collapse all\n               ",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Small files",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   }
+  ],
+  "zoom200": {
+   "sw": 683,
+   "cw": 683,
+   "wide": [
+    "DIV.message-app",
+    "DIV.closewidget",
+    "A.text-dark",
+    "I.icon",
+    "DIV.header-container"
+   ]
+  },
+  "reflow320": {
+   "sw": 320,
+   "cw": 320,
+   "wide": [
+    "DIV.message-app",
+    "DIV.closewidget",
+    "A.text-dark",
+    "I.icon",
+    "DIV.header-container"
+   ]
+  },
+  "reflowAxe": []
+ },
+ {
+  "page": "quiz-intento",
+  "url": "/mod/quiz/attempt.php?attempt=16787&cmid=6",
+  "structure": {
+   "lang": "en",
+   "title": "Cuestionario Demo (page 1 of 10) | demo",
+   "landmarks": [
+    "nav[Site navigation]",
+    "nav",
+    "header",
+    "nav[Breadcrumb]",
+    "main"
+   ],
+   "h1count": 1,
+   "headings": 3,
+   "headingSeq": "134",
+   "headingJumps": 1,
+   "imgs": 2,
+   "imgNoAlt": 0,
+   "imgEmptyAlt": 2,
+   "nameless": 0,
+   "controls": 2,
+   "noLabel": 0,
+   "live": [
+    "status/polite",
+    "/polite",
+    "log/",
+    "alert/",
+    "alert/",
+    "tabpanel/polite",
+    "tabpanel/polite",
+    "log/",
+    "alert/",
+    "/polite",
+    "/polite",
+    "/polite",
+    "/polite"
+   ],
+   "roles": {
+    "status": 1,
+    "menubar": 1,
+    "none": 4,
+    "menuitem": 13,
+    "menu": 3,
+    "button": 11,
+    "dialog": 2,
+    "img": 32,
+    "log": 2,
+    "tree": 1,
+    "treeitem": 8,
+    "group": 7,
+    "navigation": 1,
+    "main": 1,
+    "timer": 1,
+    "alert": 3,
+    "region": 1,
+    "tablist": 1,
+    "tab": 2,
+    "tabpanel": 2
+   },
+   "firstAnchor": "Skip to main content -> #maincontent",
+   "tabindexPos": 0,
+   "domNodes": 1040
+  },
+  "axe": {
+   "v": [
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "help": "Elements must have their visible text as part of their accessible name",
+     "nodes": 2,
+     "wcag": "wcag21a,wcag253",
+     "ex": [
+      "#user-menu-toggle",
+      "a[aria-label=\"Flagged\"]"
+     ]
+    }
+   ],
+   "inc": [
+    {
+     "id": "aria-valid-attr-value",
+     "impact": "critical",
+     "help": "ARIA attributes must conform to valid values",
+     "nodes": 2,
+     "wcag": "wcag2a,wcag412",
+     "ex": [
+      "div[data-region=\"popover-region-toggle\"]",
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "passes": 33,
+   "ver": "4.14.0"
+  },
+  "axeBP": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "help": "Heading levels should only increase by one",
+    "nodes": 1,
+    "wcag": "",
+    "ex": [
+     ".no"
+    ]
+   }
+  ],
+  "contrast": [
+   {
+    "sel": "a",
+    "text": "Skip to main content",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "demo",
+    "ratio": 21,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Open course index",
+    "ratio": 12.44,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Open block drawer",
+    "ratio": 12.44,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Starred\n                 ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Group\n                   ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h1",
+    "text": "Cuestionario Demo",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Blocks",
+    "ratio": 15.37,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Messaging",
+    "ratio": 14.31,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Notifications",
+    "ratio": 16.2,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Quiz navigation",
+    "ratio": 16.2,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Question 1",
+    "ratio": 15.37,
+    "size": 12,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "True",
+    "ratio": 15.76,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "False",
+    "ratio": 15.76,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "My courses",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "3",
+    "ratio": 6.98,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".breadcrumb a",
+    "text": "DEMO101",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".breadcrumb a",
+    "text": "New section",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-secondary",
+    "text": "Back",
+    "ratio": 14.05,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   }
+  ],
+  "focus": [
+   {
+    "tag": "button",
+    "txt": "Open course index",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Open block drawer",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "DEMO101",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "New section",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Back",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Flagged",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "1",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "Next page",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Show footer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   null,
+   {
+    "tag": "a",
+    "txt": "Skip to main content",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "demo",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   }
+  ],
+  "zoom200": {
+   "sw": 687,
+   "cw": 683,
+   "wide": [
+    "DIV.drawerheader",
+    "BUTTON.btn",
+    "I.icon",
+    "DIV.drawercontent",
+    "DIV.d-print-none"
+   ]
+  },
+  "reflow320": {
+   "sw": 324,
+   "cw": 320,
+   "wide": [
+    "DIV.drawerheader",
+    "BUTTON.btn",
+    "I.icon",
+    "DIV.drawercontent",
+    "DIV.d-print-none"
+   ]
+  },
+  "reflowAxe": []
+ },
+ {
+  "page": "foro",
+  "url": "/mod/forum/view.php?id=5",
+  "structure": {
+   "lang": "en",
+   "title": "Forum | demo",
+   "landmarks": [
+    "nav[Site navigation]",
+    "nav",
+    "header",
+    "nav[Breadcrumb]",
+    "main"
+   ],
+   "h1count": 1,
+   "headings": 1,
+   "headingSeq": "1",
+   "headingJumps": 0,
+   "imgs": 5,
+   "imgNoAlt": 0,
+   "imgEmptyAlt": 1,
+   "nameless": 2,
+   "controls": 3,
+   "noLabel": 0,
+   "live": [
+    "status/polite",
+    "/polite",
+    "log/",
+    "tabpanel/polite",
+    "tabpanel/polite",
+    "log/",
+    "alert/",
+    "/polite",
+    "/polite",
+    "/polite",
+    "/polite"
+   ],
+   "roles": {
+    "status": 1,
+    "menubar": 2,
+    "none": 4,
+    "menuitem": 22,
+    "menu": 5,
+    "button": 16,
+    "dialog": 2,
+    "img": 36,
+    "log": 2,
+    "tree": 1,
+    "treeitem": 8,
+    "group": 10,
+    "main": 1,
+    "application": 1,
+    "toolbar": 9,
+    "presentation": 1,
+    "navigation": 1,
+    "region": 1,
+    "tablist": 1,
+    "tab": 2,
+    "tabpanel": 2,
+    "alert": 1
+   },
+   "firstAnchor": "Skip to main content -> #maincontent",
+   "tabindexPos": 0,
+   "domNodes": 1262
+  },
+  "axe": {
+   "v": [
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "help": "Elements must have their visible text as part of their accessible name",
+     "nodes": 2,
+     "wcag": "wcag21a,wcag253",
+     "ex": [
+      "#user-menu-toggle",
+      ".author.px-3[scope=\"col\"] > a"
+     ]
+    }
+   ],
+   "inc": [
+    {
+     "id": "aria-valid-attr-value",
+     "impact": "critical",
+     "help": "ARIA attributes must conform to valid values",
+     "nodes": 4,
+     "wcag": "wcag2a,wcag412",
+     "ex": [
+      "div[data-region=\"popover-region-toggle\"]",
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "passes": 35,
+   "ver": "4.14.0"
+  },
+  "axeBP": [
+   {
+    "id": "region",
+    "impact": "moderate",
+    "help": "All page content should be contained by landmarks",
+    "nodes": 1,
+    "wcag": "",
+    "ex": [
+     ".activity-header"
+    ]
+   }
+  ],
+  "contrast": [
+   {
+    "sel": "a",
+    "text": "Skip to main content",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "demo",
+    "ratio": 21,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Open course index",
+    "ratio": 12.44,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Search forums",
+    "ratio": 4.58,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Starred\n                 ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Group\n                   ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h1",
+    "text": "Forum",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Messaging",
+    "ratio": 14.31,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Notifications",
+    "ratio": 16.2,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "My courses",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "3",
+    "ratio": 6.98,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".breadcrumb a",
+    "text": "DEMO101",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".breadcrumb a",
+    "text": "General",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-primary",
+    "text": "Add discussion topic",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-secondary",
+    "text": "Subscribe to forum",
+    "ratio": 14.05,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".activity-description",
+    "text": "Test forum 1",
+    "ratio": 15.37,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Status",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Discussion",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Started by",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Last post",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search forums",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   }
+  ],
+  "focus": [
+   {
+    "tag": "button",
+    "txt": "Open course index",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "DEMO101",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "General",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Help",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "Search forums",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Search forums",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Add discussion topic",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Subscribe to forum",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Sort by discussion name in d",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Sort by discussion starter n",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Sort by last post creation d",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Sort by number of replies in",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   }
+  ],
+  "zoom200": {
+   "sw": 683,
+   "cw": 683,
+   "wide": [
+    "TABLE.table",
+    "THEAD.",
+    "TR.",
+    "TH.text-center",
+    "TH.discussionsubscription"
+   ]
+  },
+  "reflow320": {
+   "sw": 320,
+   "cw": 320,
+   "wide": [
+    "TABLE.table",
+    "THEAD.",
+    "TR.",
+    "TH.author",
+    "TH.lastpost"
+   ]
+  },
+  "reflowAxe": []
+ },
+ {
+  "page": "tarea-alumno",
+  "url": "/mod/assign/view.php?id=1",
+  "structure": {
+   "lang": "en",
+   "title": "DEMO101: Assignment 1 | demo",
+   "landmarks": [
+    "nav[Site navigation]",
+    "nav",
+    "header",
+    "nav[Breadcrumb]",
+    "main"
+   ],
+   "h1count": 1,
+   "headings": 2,
+   "headingSeq": "13",
+   "headingJumps": 1,
+   "imgs": 2,
+   "imgNoAlt": 0,
+   "imgEmptyAlt": 1,
+   "nameless": 0,
+   "controls": 0,
+   "noLabel": 0,
+   "live": [
+    "status/polite",
+    "/polite",
+    "log/",
+    "tabpanel/polite",
+    "tabpanel/polite",
+    "log/",
+    "alert/",
+    "/polite",
+    "/polite",
+    "/polite",
+    "/polite"
+   ],
+   "roles": {
+    "status": 1,
+    "menubar": 1,
+    "none": 4,
+    "menuitem": 13,
+    "menu": 3,
+    "button": 11,
+    "dialog": 2,
+    "img": 32,
+    "log": 2,
+    "tree": 1,
+    "treeitem": 8,
+    "group": 7,
+    "main": 1,
+    "region": 1,
+    "tablist": 1,
+    "tab": 2,
+    "tabpanel": 2,
+    "alert": 1
+   },
+   "firstAnchor": "Skip to main content -> #maincontent",
+   "tabindexPos": 0,
+   "domNodes": 949
+  },
+  "axe": {
+   "v": [
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "help": "Elements must have their visible text as part of their accessible name",
+     "nodes": 1,
+     "wcag": "wcag21a,wcag253",
+     "ex": [
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "inc": [
+    {
+     "id": "aria-valid-attr-value",
+     "impact": "critical",
+     "help": "ARIA attributes must conform to valid values",
+     "nodes": 2,
+     "wcag": "wcag2a,wcag412",
+     "ex": [
+      "div[data-region=\"popover-region-toggle\"]",
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "passes": 33,
+   "ver": "4.14.0"
+  },
+  "axeBP": [
+   {
+    "id": "heading-order",
+    "impact": "moderate",
+    "help": "Heading levels should only increase by one",
+    "nodes": 1,
+    "wcag": "",
+    "ex": [
+     ".submissionstatustable > h3"
+    ]
+   },
+   {
+    "id": "region",
+    "impact": "moderate",
+    "help": "All page content should be contained by landmarks",
+    "nodes": 1,
+    "wcag": "",
+    "ex": [
+     ".activity-header"
+    ]
+   }
+  ],
+  "contrast": [
+   {
+    "sel": "a",
+    "text": "Skip to main content",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "demo",
+    "ratio": 21,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Open course index",
+    "ratio": 12.44,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Starred\n                 ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Group\n                   ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Private\n                 ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h1",
+    "text": "Assignment 1",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Messaging",
+    "ratio": 14.31,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Notifications",
+    "ratio": 16.2,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Submission status",
+    "ratio": 16.2,
+    "size": 26.3,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "My courses",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "3",
+    "ratio": 6.98,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".breadcrumb a",
+    "text": "DEMO101",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".breadcrumb a",
+    "text": "New section",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".activity-description",
+    "text": "Test assign 1",
+    "ratio": 15.37,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Submission status",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Grading status",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Last modified",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Submission comments",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   }
+  ],
+  "focus": [
+   {
+    "tag": "button",
+    "txt": "Open course index",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "DEMO101",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "New section",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Comments (0)",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Show footer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   null,
+   {
+    "tag": "a",
+    "txt": "Skip to main content",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "demo",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Home",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Show notification window wit",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Toggle messaging drawer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "User menu",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   }
+  ],
+  "zoom200": {
+   "sw": 683,
+   "cw": 683,
+   "wide": [
+    "DIV.message-app",
+    "DIV.closewidget",
+    "A.text-dark",
+    "I.icon",
+    "DIV.header-container"
+   ]
+  },
+  "reflow320": {
+   "sw": 320,
+   "cw": 320,
+   "wide": [
+    "DIV.message-app",
+    "DIV.closewidget",
+    "A.text-dark",
+    "I.icon",
+    "DIV.header-container"
+   ]
+  },
+  "reflowAxe": []
+ },
+ {
+  "page": "curso-docente-edicion",
+  "url": "/course/view.php?id=2",
+  "structure": {
+   "lang": "en",
+   "title": "Edit course: Curso Demo 101 | demo",
+   "landmarks": [
+    "nav[Site navigation]",
+    "nav",
+    "nav",
+    "header",
+    "nav",
+    "main"
+   ],
+   "h1count": 1,
+   "headings": 4,
+   "headingSeq": "1233",
+   "headingJumps": 0,
+   "imgs": 7,
+   "imgNoAlt": 0,
+   "imgEmptyAlt": 1,
+   "nameless": 7,
+   "controls": 2,
+   "noLabel": 0,
+   "live": [
+    "status/polite",
+    "/polite",
+    "log/",
+    "status/",
+    "tabpanel/polite",
+    "tabpanel/polite",
+    "log/",
+    "alert/",
+    "/polite",
+    "/polite",
+    "/polite",
+    "/polite"
+   ],
+   "roles": {
+    "status": 2,
+    "menubar": 2,
+    "none": 18,
+    "menuitem": 84,
+    "menu": 15,
+    "button": 24,
+    "dialog": 2,
+    "img": 58,
+    "log": 2,
+    "tree": 1,
+    "treeitem": 8,
+    "group": 7,
+    "main": 1,
+    "listbox": 6,
+    "option": 18,
+    "region": 1,
+    "tablist": 1,
+    "tab": 2,
+    "tabpanel": 2,
+    "alert": 1
+   },
+   "firstAnchor": "Skip to main content -> #maincontent",
+   "tabindexPos": 0,
+   "domNodes": 1762
+  },
+  "axe": {
+   "v": [
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "help": "Elements must have their visible text as part of their accessible name",
+     "nodes": 1,
+     "wcag": "wcag21a,wcag253",
+     "ex": [
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "inc": [
+    {
+     "id": "aria-valid-attr-value",
+     "impact": "critical",
+     "help": "ARIA attributes must conform to valid values",
+     "nodes": 11,
+     "wcag": "wcag2a,wcag412",
+     "ex": [
+      "div[data-region=\"popover-region-toggle\"]",
+      "#user-menu-toggle"
+     ]
+    },
+    {
+     "id": "target-size",
+     "impact": "serious",
+     "help": "All touch targets must be 24px large, or leave sufficient space",
+     "nodes": 6,
+     "wcag": "wcag22aa,wcag258",
+     "ex": [
+      "a[href$=\"#courseindexcollapse1\"]",
+      "#courseindexsection1 > .courseindex-link[data-action=\"togglecourseindexsection\"][data-for="
+     ]
+    }
+   ],
+   "passes": 32,
+   "ver": "4.14.0"
+  },
+  "axeBP": [
+   {
+    "id": "landmark-unique",
+    "impact": "moderate",
+    "help": "Landmarks should have a unique role or role/label/title (i.e. accessible name) combination",
+    "nodes": 1,
+    "wcag": "",
+    "ex": [
+     ".primary-navigation > .moremenu.navigation.observed"
+    ]
+   }
+  ],
+  "contrast": [
+   {
+    "sel": "a",
+    "text": "Skip to main content",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "demo",
+    "ratio": 21,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Open block drawer",
+    "ratio": 12.44,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Bulk actions",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "No groups",
+    "ratio": 16.2,
+    "size": 16,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "No groups",
+    "ratio": 16.2,
+    "size": 16,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h1",
+    "text": "Curso Demo 101",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Blocks",
+    "ratio": 15.37,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Section outline",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Messaging",
+    "ratio": 14.31,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Notifications",
+    "ratio": 16.2,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "General",
+    "ratio": 16.2,
+    "size": 22.5,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "New section",
+    "ratio": 16.2,
+    "size": 22.5,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Edit mode",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Select all",
+    "ratio": 16.2,
+    "size": 16.5,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "My courses",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "3",
+    "ratio": 6.98,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   }
+  ],
+  "focus": [
+   {
+    "tag": "a",
+    "txt": "Skip to main content",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "demo",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Home",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Show notification window wit",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Toggle messaging drawer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "User menu",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "on",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Close course index",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Course index options",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Expand\n                \n    ",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Open block drawer",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Bulk actions",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   }
+  ],
+  "zoom200": {
+   "sw": 683,
+   "cw": 683,
+   "wide": [
+    "DIV.drawerheader",
+    "BUTTON.btn",
+    "I.icon",
+    "DIV.drawercontent",
+    "DIV.d-print-none"
+   ]
+  },
+  "reflow320": {
+   "sw": 320,
+   "cw": 320,
+   "wide": [
+    "DIV.drawerheader",
+    "BUTTON.btn",
+    "I.icon",
+    "DIV.drawercontent",
+    "DIV.d-print-none"
+   ]
+  },
+  "reflowAxe": []
+ },
+ {
+  "page": "calificador",
+  "url": "/grade/report/grader/index.php?id=2&perpage=20",
+  "structure": {
+   "lang": "en",
+   "title": "Grader report | Curso Demo 101 | demo",
+   "landmarks": [
+    "nav[Site navigation]",
+    "nav",
+    "nav",
+    "header",
+    "nav",
+    "main",
+    "nav",
+    "search",
+    "nav[Page]"
+   ],
+   "h1count": 1,
+   "headings": 1,
+   "headingSeq": "1",
+   "headingJumps": 0,
+   "imgs": 3,
+   "imgNoAlt": 0,
+   "imgEmptyAlt": 0,
+   "nameless": 0,
+   "controls": 3,
+   "noLabel": 0,
+   "live": [
+    "status/polite",
+    "/polite",
+    "log/",
+    "/polite",
+    "/polite",
+    "/polite",
+    "/polite",
+    "tabpanel/polite",
+    "tabpanel/polite",
+    "log/",
+    "alert/",
+    "/polite",
+    "/polite",
+    "/polite",
+    "/polite"
+   ],
+   "roles": {
+    "status": 1,
+    "menubar": 2,
+    "none": 21,
+    "menuitem": 109,
+    "menu": 50,
+    "button": 10,
+    "dialog": 4,
+    "img": 52,
+    "log": 2,
+    "tree": 1,
+    "treeitem": 8,
+    "group": 12,
+    "main": 1,
+    "combobox": 4,
+    "listbox": 2,
+    "presentation": 3,
+    "option": 13,
+    "search": 2,
+    "separator": 5,
+    "region": 1,
+    "tablist": 1,
+    "tab": 2,
+    "tabpanel": 2,
+    "alert": 1
+   },
+   "firstAnchor": "Skip to main content -> #maincontent",
+   "tabindexPos": 0,
+   "domNodes": 2302
+  },
+  "axe": {
+   "v": [
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "help": "Elements must have their visible text as part of their accessible name",
+     "nodes": 1,
+     "wcag": "wcag21a,wcag253",
+     "ex": [
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "inc": [
+    {
+     "id": "aria-valid-attr-value",
+     "impact": "critical",
+     "help": "ARIA attributes must conform to valid values",
+     "nodes": 6,
+     "wcag": "wcag2a,wcag412",
+     "ex": [
+      "div[data-region=\"popover-region-toggle\"]",
+      "#user-menu-toggle"
+     ]
+    },
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "help": "Elements must meet minimum color contrast ratio thresholds",
+     "nodes": 1,
+     "wcag": "wcag2aa,wcag143",
+     "ex": [
+      "#\\36 ac54e8eaefe46ac54e8e9ab2d25"
+     ]
+    },
+    {
+     "id": "target-size",
+     "impact": "serious",
+     "help": "All touch targets must be 24px large, or leave sufficient space",
+     "nodes": 6,
+     "wcag": "wcag22aa,wcag258",
+     "ex": [
+      "a[href$=\"#courseindexcollapse1\"]",
+      "#courseindexsection1 > .courseindex-link[data-action=\"togglecourseindexsection\"][data-for="
+     ]
+    }
+   ],
+   "passes": 38,
+   "ver": "4.14.0"
+  },
+  "axeBP": [
+   {
+    "id": "landmark-unique",
+    "impact": "moderate",
+    "help": "Landmarks should have a unique role or role/label/title (i.e. accessible name) combination",
+    "nodes": 1,
+    "wcag": "",
+    "ex": [
+     ".primary-navigation > .moremenu.navigation.observed"
+    ]
+   }
+  ],
+  "contrast": [
+   {
+    "sel": "a",
+    "text": "Skip to main content",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "demo",
+    "ratio": 21,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Cell actions",
+    "ratio": 15.37,
+    "size": 16,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Cell actions",
+    "ratio": 15.37,
+    "size": 16,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Cell actions",
+    "ratio": 15.37,
+    "size": 16,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Cell actions",
+    "ratio": 15.37,
+    "size": 16,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h1",
+    "text": "Curso Demo 101",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Messaging",
+    "ratio": 14.31,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Notifications",
+    "ratio": 16.2,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Edit mode",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Show\n    \n            20\n",
+    "ratio": 16.2,
+    "size": 16.5,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "My courses",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "3",
+    "ratio": 6.98,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Participants",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Curso Demo 101Showing gra",
+    "ratio": 19.92,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "First name / Last name\n  ",
+    "ratio": 19.92,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Email address\n    \n      ",
+    "ratio": 19.92,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search users",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   }
+  ],
+  "focus": [
+   {
+    "tag": "a",
+    "txt": "Skip to main content",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "demo",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Home",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Show notification window wit",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Toggle messaging drawer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "User menu",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "on",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Close course index",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Course index options",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Expand\n                \n    ",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Grades",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Grader report",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   }
+  ],
+  "zoom200": {
+   "sw": 1041,
+   "cw": 683,
+   "wide": [
+    "TABLE.table",
+    "TBODY.",
+    "TR.",
+    "TH.category",
+    "DIV.d-flex"
+   ]
+  },
+  "reflow320": {
+   "sw": 1041,
+   "cw": 320,
+   "wide": [
+    "TABLE.table",
+    "TBODY.",
+    "TR.",
+    "TH.cell",
+    "TH.category"
+   ]
+  },
+  "reflowAxe": []
+ },
+ {
+  "page": "participantes",
+  "url": "/user/index.php?id=2&perpage=20",
+  "structure": {
+   "lang": "en",
+   "title": "DEMO101: Participants | demo",
+   "landmarks": [
+    "nav[Site navigation]",
+    "nav",
+    "nav",
+    "header",
+    "nav",
+    "main",
+    "nav",
+    "nav",
+    "nav",
+    "nav[Page]",
+    "nav[Page]"
+   ],
+   "h1count": 1,
+   "headings": 1,
+   "headingSeq": "1",
+   "headingJumps": 0,
+   "imgs": 0,
+   "imgNoAlt": 0,
+   "imgEmptyAlt": 0,
+   "nameless": 20,
+   "controls": 25,
+   "noLabel": 0,
+   "live": [
+    "status/polite",
+    "/polite",
+    "log/",
+    "tabpanel/polite",
+    "tabpanel/polite",
+    "log/",
+    "alert/",
+    "/polite",
+    "/polite",
+    "/polite",
+    "/polite"
+   ],
+   "roles": {
+    "status": 1,
+    "menubar": 2,
+    "none": 21,
+    "menuitem": 28,
+    "menu": 4,
+    "button": 81,
+    "dialog": 2,
+    "img": 133,
+    "log": 2,
+    "tree": 1,
+    "treeitem": 8,
+    "group": 10,
+    "main": 1,
+    "combobox": 1,
+    "listbox": 1,
+    "presentation": 3,
+    "option": 9,
+    "region": 1,
+    "tablist": 1,
+    "tab": 2,
+    "tabpanel": 2,
+    "alert": 1
+   },
+   "firstAnchor": "Skip to main content -> #maincontent",
+   "tabindexPos": 0,
+   "domNodes": 1808
+  },
+  "axe": {
+   "v": [
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "help": "Elements must have their visible text as part of their accessible name",
+     "nodes": 1,
+     "wcag": "wcag21a,wcag253",
+     "ex": [
+      "#user-menu-toggle"
+     ]
+    },
+    {
+     "id": "target-size",
+     "impact": "serious",
+     "help": "All touch targets must be 24px large, or leave sufficient space",
+     "nodes": 2,
+     "wcag": "wcag22aa,wcag258",
+     "ex": [
+      "#firstinitial_page-item_I > .page-link",
+      "#lastinitial_page-item_I > .page-link"
+     ]
+    }
+   ],
+   "inc": [
+    {
+     "id": "aria-valid-attr-value",
+     "impact": "critical",
+     "help": "ARIA attributes must conform to valid values",
+     "nodes": 4,
+     "wcag": "wcag2a,wcag412",
+     "ex": [
+      "div[data-region=\"popover-region-toggle\"]",
+      "#user-menu-toggle"
+     ]
+    },
+    {
+     "id": "color-contrast",
+     "impact": "serious",
+     "help": "Elements must meet minimum color contrast ratio thresholds",
+     "nodes": 2,
+     "wcag": "wcag2aa,wcag143",
+     "ex": [
+      "#core-filter_row-jointype-6ac54e932a90e6ac54e932328520",
+      "#core-filter_row-filtertype-6ac54e932a90e6ac54e932328520"
+     ]
+    },
+    {
+     "id": "target-size",
+     "impact": "serious",
+     "help": "All touch targets must be 24px large, or leave sufficient space",
+     "nodes": 6,
+     "wcag": "wcag22aa,wcag258",
+     "ex": [
+      "a[href$=\"#courseindexcollapse1\"]",
+      "#courseindexsection1 > .courseindex-link[data-action=\"togglecourseindexsection\"][data-for="
+     ]
+    }
+   ],
+   "passes": 36,
+   "ver": "4.14.0"
+  },
+  "axeBP": [
+   {
+    "id": "landmark-unique",
+    "impact": "moderate",
+    "help": "Landmarks should have a unique role or role/label/title (i.e. accessible name) combination",
+    "nodes": 2,
+    "wcag": "",
+    "ex": [
+     ".primary-navigation > .moremenu.navigation.observed",
+     ".pagination-centered.justify-content-center[aria-label=\"Page\"]:nth-child(3)"
+    ]
+   }
+  ],
+  "contrast": [
+   {
+    "sel": "a",
+    "text": "Skip to main content",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "demo",
+    "ratio": 21,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Add condition",
+    "ratio": 15.37,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Clear filters",
+    "ratio": 14.05,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Apply filters",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Starred\n                 ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h1",
+    "text": "Curso Demo 101",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Messaging",
+    "ratio": 14.31,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Notifications",
+    "ratio": 16.2,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Edit mode",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Match",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Filter type",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Select all",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "My courses",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "3",
+    "ratio": 6.98,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".badge",
+    "text": "Active",
+    "ratio": 5.27,
+    "size": 11.3,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".badge",
+    "text": "Active",
+    "ratio": 5.27,
+    "size": 11.3,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".badge",
+    "text": "Active",
+    "ratio": 5.27,
+    "size": 11.3,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".badge",
+    "text": "Active",
+    "ratio": 5.27,
+    "size": 11.3,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-primary",
+    "text": "Apply filters",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-secondary",
+    "text": "Clear filters",
+    "ratio": 14.05,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Select all",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "First name  / Last name",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Email address",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Roles",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   }
+  ],
+  "focus": [
+   {
+    "tag": "a",
+    "txt": "Skip to main content",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "demo",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Home",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Show notification window wit",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Toggle messaging drawer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "User menu",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "on",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Close course index",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Course index options",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Expand\n                \n    ",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Participants",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Enrolled users",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   }
+  ],
+  "zoom200": {
+   "sw": 683,
+   "cw": 683,
+   "wide": [
+    "DIV.message-app",
+    "DIV.closewidget",
+    "A.text-dark",
+    "I.icon",
+    "DIV.header-container"
+   ]
+  },
+  "reflow320": {
+   "sw": 322,
+   "cw": 320,
+   "wide": [
+    "TABLE.flexible",
+    "THEAD.",
+    "TR.",
+    "TH.header",
+    "DIV.commands"
+   ]
+  },
+  "reflowAxe": []
+ },
+ {
+  "page": "admin-plugins",
+  "url": "/admin/plugins.php",
+  "structure": {
+   "lang": "en",
+   "title": "Plugins overview | Plugins | Administration | demo",
+   "landmarks": [
+    "nav[Site navigation]",
+    "nav",
+    "header",
+    "nav",
+    "main"
+   ],
+   "h1count": 1,
+   "headings": 2,
+   "headingSeq": "12",
+   "headingJumps": 0,
+   "imgs": 411,
+   "imgNoAlt": 0,
+   "imgEmptyAlt": 411,
+   "nameless": 0,
+   "controls": 2,
+   "noLabel": 0,
+   "live": [
+    "status/polite",
+    "/polite",
+    "log/",
+    "tabpanel/polite",
+    "tabpanel/polite",
+    "log/",
+    "alert/",
+    "/polite",
+    "/polite",
+    "/polite",
+    "/polite"
+   ],
+   "roles": {
+    "status": 1,
+    "menubar": 2,
+    "none": 15,
+    "menuitem": 23,
+    "menu": 3,
+    "button": 10,
+    "dialog": 2,
+    "img": 33,
+    "log": 2,
+    "navigation": 1,
+    "main": 1,
+    "region": 1,
+    "group": 3,
+    "tablist": 1,
+    "tab": 2,
+    "tabpanel": 2,
+    "alert": 1
+   },
+   "firstAnchor": "Skip to main content -> #maincontent",
+   "tabindexPos": 0,
+   "domNodes": 6130
+  },
+  "axe": {
+   "v": [
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "help": "Elements must have their visible text as part of their accessible name",
+     "nodes": 1,
+     "wcag": "wcag21a,wcag253",
+     "ex": [
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "inc": [
+    {
+     "id": "aria-valid-attr-value",
+     "impact": "critical",
+     "help": "ARIA attributes must conform to valid values",
+     "nodes": 2,
+     "wcag": "wcag2a,wcag412",
+     "ex": [
+      "div[data-region=\"popover-region-toggle\"]",
+      "#user-menu-toggle"
+     ]
+    },
+    {
+     "id": "th-has-data-cells",
+     "impact": "serious",
+     "help": "Table headers in a data table must refer to data cells",
+     "nodes": 1,
+     "wcag": "wcag2a,wcag131",
+     "ex": [
+      "#plugins-control-panel"
+     ]
+    }
+   ],
+   "passes": 32,
+   "ver": "4.14.0"
+  },
+  "axeBP": [
+   {
+    "id": "landmark-unique",
+    "impact": "moderate",
+    "help": "Landmarks should have a unique role or role/label/title (i.e. accessible name) combination",
+    "nodes": 1,
+    "wcag": "",
+    "ex": [
+     ".primary-navigation > .moremenu.navigation.observed"
+    ]
+   }
+  ],
+  "contrast": [
+   {
+    "sel": "a",
+    "text": "Skip to main content",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "demo",
+    "ratio": 21,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Open block drawer",
+    "ratio": 12.44,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Search",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Check for available updat",
+    "ratio": 14.05,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Starred\n                 ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h1",
+    "text": "Aulas Demo",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Blocks",
+    "ratio": 15.37,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Plugins overview",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Messaging",
+    "ratio": 14.31,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Notifications",
+    "ratio": 16.2,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Admin bookmarks",
+    "ratio": 16.2,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Edit mode",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "My courses",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Site administration",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".badge",
+    "text": "411",
+    "ratio": 16.2,
+    "size": 11.3,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".badge",
+    "text": "0",
+    "ratio": 16.2,
+    "size": 11.3,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-primary",
+    "text": "Search",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-secondary",
+    "text": "Check for available updat",
+    "ratio": 14.05,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Plugin name",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Version",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Availability",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "th",
+    "text": "Actions",
+    "ratio": 21,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   }
+  ],
+  "focus": [
+   {
+    "tag": "a",
+    "txt": "Skip to main content",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "demo",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Site administration",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Show notification window wit",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Toggle messaging drawer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "User menu",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "on",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Open block drawer",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "Search",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Search",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Plugins",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Check for available updates",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   }
+  ],
+  "zoom200": {
+   "sw": 683,
+   "cw": 683,
+   "wide": [
+    "DIV.drawerheader",
+    "BUTTON.btn",
+    "I.icon",
+    "DIV.drawercontent",
+    "DIV.d-print-none"
+   ]
+  },
+  "reflow320": {
+   "sw": 320,
+   "cw": 320,
+   "wide": [
+    "DIV.drawerheader",
+    "BUTTON.btn",
+    "I.icon",
+    "DIV.drawercontent",
+    "DIV.d-print-none"
+   ]
+  },
+  "reflowAxe": []
+ },
+ {
+  "page": "admin-ajustes",
+  "url": "/admin/settings.php?section=themesettingsboost",
+  "structure": {
+   "lang": "en",
+   "title": "Error | demo",
+   "landmarks": [
+    "nav[Site navigation]",
+    "nav",
+    "header",
+    "nav",
+    "main"
+   ],
+   "h1count": 1,
+   "headings": 1,
+   "headingSeq": "1",
+   "headingJumps": 0,
+   "imgs": 0,
+   "imgNoAlt": 0,
+   "imgEmptyAlt": 0,
+   "nameless": 0,
+   "controls": 1,
+   "noLabel": 0,
+   "live": [
+    "status/polite",
+    "/polite",
+    "log/",
+    "tabpanel/polite",
+    "tabpanel/polite",
+    "log/",
+    "alert/",
+    "/polite",
+    "/polite",
+    "/polite",
+    "/polite"
+   ],
+   "roles": {
+    "status": 1,
+    "menubar": 2,
+    "none": 15,
+    "menuitem": 23,
+    "menu": 3,
+    "button": 10,
+    "dialog": 2,
+    "img": 33,
+    "log": 2,
+    "main": 1,
+    "region": 1,
+    "group": 3,
+    "tablist": 1,
+    "tab": 2,
+    "tabpanel": 2,
+    "alert": 1
+   },
+   "firstAnchor": "Skip to main content -> #maincontent",
+   "tabindexPos": 0,
+   "domNodes": 842
+  },
+  "axe": {
+   "v": [
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "help": "Elements must have their visible text as part of their accessible name",
+     "nodes": 1,
+     "wcag": "wcag21a,wcag253",
+     "ex": [
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "inc": [
+    {
+     "id": "aria-valid-attr-value",
+     "impact": "critical",
+     "help": "ARIA attributes must conform to valid values",
+     "nodes": 2,
+     "wcag": "wcag2a,wcag412",
+     "ex": [
+      "div[data-region=\"popover-region-toggle\"]",
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "passes": 29,
+   "ver": "4.14.0"
+  },
+  "axeBP": [
+   {
+    "id": "landmark-unique",
+    "impact": "moderate",
+    "help": "Landmarks should have a unique role or role/label/title (i.e. accessible name) combination",
+    "nodes": 1,
+    "wcag": "",
+    "ex": [
+     ".primary-navigation > .moremenu.navigation.observed"
+    ]
+   }
+  ],
+  "contrast": [
+   {
+    "sel": "a",
+    "text": "Skip to main content",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "demo",
+    "ratio": 21,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Continue",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Starred\n                 ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Group\n                   ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Private\n                 ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h1",
+    "text": "Aulas Demo",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Messaging",
+    "ratio": 14.31,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Notifications",
+    "ratio": 16.2,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "label",
+    "text": "Edit mode",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "My courses",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Site administration",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".btn-primary",
+    "text": "Continue",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   }
+  ],
+  "focus": [
+   {
+    "tag": "a",
+    "txt": "Skip to main content",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "demo",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Home",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Show notification window wit",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Toggle messaging drawer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "User menu",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "input",
+    "txt": "on",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "General",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "More information about this ",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Continue",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "button",
+    "txt": "Show footer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   null
+  ],
+  "zoom200": {
+   "sw": 683,
+   "cw": 683,
+   "wide": [
+    "DIV.message-app",
+    "DIV.closewidget",
+    "A.text-dark",
+    "I.icon",
+    "DIV.header-container"
+   ]
+  },
+  "reflow320": {
+   "sw": 320,
+   "cw": 320,
+   "wide": [
+    "DIV.message-app",
+    "DIV.closewidget",
+    "A.text-dark",
+    "I.icon",
+    "DIV.header-container"
+   ]
+  },
+  "reflowAxe": []
+ },
+ {
+  "page": "perfil-preferencias",
+  "url": "/user/preferences.php",
+  "structure": {
+   "lang": "en",
+   "title": "Preferences | demo",
+   "landmarks": [
+    "nav[Site navigation]",
+    "nav",
+    "header",
+    "main"
+   ],
+   "h1count": 1,
+   "headings": 5,
+   "headingSeq": "12333",
+   "headingJumps": 0,
+   "imgs": 0,
+   "imgNoAlt": 0,
+   "imgEmptyAlt": 0,
+   "nameless": 0,
+   "controls": 0,
+   "noLabel": 0,
+   "live": [
+    "status/polite",
+    "/polite",
+    "log/",
+    "tabpanel/polite",
+    "tabpanel/polite",
+    "log/",
+    "alert/",
+    "/polite",
+    "/polite",
+    "/polite",
+    "/polite"
+   ],
+   "roles": {
+    "status": 1,
+    "menubar": 1,
+    "none": 4,
+    "menuitem": 11,
+    "menu": 2,
+    "button": 11,
+    "dialog": 2,
+    "img": 33,
+    "log": 2,
+    "main": 1,
+    "region": 1,
+    "group": 3,
+    "tablist": 1,
+    "tab": 2,
+    "tabpanel": 2,
+    "alert": 1
+   },
+   "firstAnchor": "Skip to main content -> #maincontent",
+   "tabindexPos": 0,
+   "domNodes": 844
+  },
+  "axe": {
+   "v": [
+    {
+     "id": "label-content-name-mismatch",
+     "impact": "serious",
+     "help": "Elements must have their visible text as part of their accessible name",
+     "nodes": 1,
+     "wcag": "wcag21a,wcag253",
+     "ex": [
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "inc": [
+    {
+     "id": "aria-valid-attr-value",
+     "impact": "critical",
+     "help": "ARIA attributes must conform to valid values",
+     "nodes": 2,
+     "wcag": "wcag2a,wcag412",
+     "ex": [
+      "div[data-region=\"popover-region-toggle\"]",
+      "#user-menu-toggle"
+     ]
+    }
+   ],
+   "passes": 29,
+   "ver": "4.14.0"
+  },
+  "axeBP": [],
+  "contrast": [
+   {
+    "sel": "a",
+    "text": "Skip to main content",
+    "ratio": 5.36,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "demo",
+    "ratio": 21,
+    "size": 18.8,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "a",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Starred\n                 ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Group\n                   ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "button",
+    "text": "Private\n                 ",
+    "ratio": 15.29,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h1",
+    "text": "Luis Estudiante",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Preferences",
+    "ratio": 16.2,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h2",
+    "text": "Messaging",
+    "ratio": 14.31,
+    "size": 30,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Notifications",
+    "ratio": 16.2,
+    "size": 14,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "User account",
+    "ratio": 16.2,
+    "size": 26.3,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Blogs",
+    "ratio": 16.2,
+    "size": 26.3,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": "h3",
+    "text": "Badges",
+    "ratio": 16.2,
+    "size": 26.3,
+    "need": 3,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Home",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "Dashboard",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "My courses",
+    "ratio": 16.2,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": ".nav-link",
+    "text": "3",
+    "ratio": 6.98,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   },
+   {
+    "sel": "input::placeholder",
+    "text": "Search",
+    "ratio": 7.1,
+    "size": 15,
+    "need": 4.5,
+    "pass": true
+   }
+  ],
+  "focus": [
+   {
+    "tag": "a",
+    "txt": "Skip to main content",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "demo",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Home",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "div",
+    "txt": "Show notification window wit",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Toggle messaging drawer",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "User menu",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "LE",
+    "outline": false,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Message",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Edit profile",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Change password",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Preferred language",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   },
+   {
+    "tag": "a",
+    "txt": "Forum preferences",
+    "outline": true,
+    "shadow": true,
+    "vis": true
+   }
+  ],
+  "zoom200": {
+   "sw": 687,
+   "cw": 683,
+   "wide": [
+    "DIV.row",
+    "DIV.col-md-4",
+    "DIV.col-md-4",
+    "DIV.col-md-4",
+    "DIV.message-app"
+   ]
+  },
+  "reflow320": {
+   "sw": 320,
+   "cw": 320,
+   "wide": [
+    "DIV.message-app",
+    "DIV.closewidget",
+    "A.text-dark",
+    "I.icon",
+    "DIV.header-container"
+   ]
+  },
+  "reflowAxe": []
+ },
+ {
+  "page": "_misc",
+  "base": "rgb(255, 255, 255) / rgb(29, 33, 37)",
+  "dark": "rgb(255, 255, 255) / rgb(29, 33, 37)",
+  "css": {
+   "dark": 0,
+   "reduce": 56,
+   "size": 1047102,
+   "forced": 0,
+   "focusvisible": 44
+  },
+  "prefs": [
+   "http://localhost:8080/message/notificationpreferences.php",
+   "http://localhost:8080/user/preferences.php"
+  ],
+  "treeLines": 117
+ }
+]

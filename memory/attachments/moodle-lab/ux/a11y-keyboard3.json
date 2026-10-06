@@ -1,0 +1,48 @@
+{
+ "chooser_reached_after_tabs": 25,
+ "course_edit_tab_sequence_tail": [
+  "button:bulk-enable-6ac5456aa43fb6ac5456aa43fe1:Bul",
+  "a::Course",
+  "a:collapsesectionid1:General",
+  "a::General",
+  "a:collapsesections:Collapse all",
+  "a:action-menu-toggle-1:Edit",
+  "a::Small files",
+  "a::",
+  "a:action-menu-toggle-2:Edit",
+  "a::Forum",
+  "a::",
+  "button:dropwdownbutton_6ac5456aa43fe39:",
+  "a:action-menu-toggle-3:Edit",
+  "button:open-addingcontent:Insert content in sectio"
+ ],
+ "chooser_button_dom": {
+  "tag": "BUTTON",
+  "tabindex": "0",
+  "cls": "btn add-content d-flex justify-content-center align-items-ce",
+  "visible": true
+ },
+ "addingcontent_after_enter": {
+  "menu": true,
+  "items": [
+   "Activity or resource",
+   "Subsection"
+  ],
+  "focus": "Insert content in section 'General'",
+  "expanded": true
+ },
+ "chooser_modal": {
+  "opened": {
+   "modal": true,
+   "inModal": true,
+   "txt": "Add an activity or resource\nSearch for a",
+   "dialogRole": "dialog",
+   "ariaModal": "true"
+  },
+  "tabsEscapedOf30": 0,
+  "afterEscape": {
+   "modal": false,
+   "act": "BODY"
+  }
+ }
+}

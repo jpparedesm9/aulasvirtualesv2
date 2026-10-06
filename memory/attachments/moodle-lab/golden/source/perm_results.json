@@ -1,0 +1,962 @@
+[
+    {
+        "id": "G01",
+        "scen": "student en c45; foro 212",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G02",
+        "scen": "u10 en foro de otro curso (214)",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G03",
+        "scen": "override PREVENT student en 212",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G04",
+        "scen": "mismo override, hermano 213 (replypost no aplica al quiz; se mide en el foro 212 vs. cmid del quiz)",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G05",
+        "scen": "override ALLOW course:update en curso 45 (45,212,46)",
+        "exp": "true; true; false",
+        "obs": "true; true; false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G06",
+        "scen": "PROHIBIT en cat A + ALLOW en 212 (u10; u12)",
+        "exp": "false; true",
+        "obs": "false; true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G07",
+        "scen": "u11 ET+student; PREVENT ET en 212",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G08",
+        "scen": "u11 ET+student; PROHIBIT student en 45",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G09",
+        "scen": "manager en cat A (46 \/ 50 \/ accessibleCourses)",
+        "exp": "true; false; c45,c46 incluidos y c50 excluido",
+        "obs": "true; false; c45,c46 incluidos y c50 excluido",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G10",
+        "scen": "u11 ET; (a) sin switch quiz:attempt; (b) switch student en 45: attempt\/213, course:update\/45, \/46",
+        "exp": "false; true; false; false",
+        "obs": "false; true; false; false",
+        "ok": "OK",
+        "why": "rsw presente tras reset_caches=true"
+    },
+    {
+        "id": "G11",
+        "scen": "siteadmin: has; doanything=false; switch student en 45 -> 45, 46; consultado desde otro usuario",
+        "exp": "true; false; false; true; true",
+        "obs": "true; false; false; true; true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G12",
+        "scen": "guest: replypost, editownprofile, viewdiscussion",
+        "exp": "false; false; true",
+        "obs": "false; false; true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G13",
+        "scen": "user sin RAs: editownprofile, replypost; anónimo (0) editownprofile",
+        "exp": "true; false; false",
+        "obs": "true; false; false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G14",
+        "scen": "curso 45 bloqueado (contextlocking en memoria): u10 reply; u10 viewdiscussion; u12 reply; admin reply (sin \/ con lockAppliesToAdmin); managecontextlocks u10 sin cap \/ con ALLOW override",
+        "exp": "false; true; false; true; false; false; true",
+        "obs": "false; true; false; true; false; false; true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G15",
+        "scen": "matrícula suspendida u10: has replypost; is_enrolled onlyactive; is_enrolled any; enrolledWithCap(active) contiene; (any) contiene; RA intacto",
+        "exp": "true; false; true; false; true; true",
+        "obs": "true; false; true; false; true; true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G16x",
+        "scen": "extra: manager de categoría NO está matriculado en 45 (is_enrolled) pero has course:view",
+        "exp": "false; true",
+        "obs": "false; true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G17x",
+        "scen": "extra: u11 ET en 45 consulta course:update en 46",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G18x",
+        "scen": "extra: ALLOW en curso + PREVENT en módulo (el más cercano gana)",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G19x",
+        "scen": "extra: PREVENT en curso + ALLOW en módulo (el más cercano gana; el ALLOW del módulo reabre)",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G20x",
+        "scen": "extra: PREVENT en categoría A (sin otro permiso más cercano) anula el ALLOW de \/1",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G21x",
+        "scen": "extra: override ALLOW del rol implícito \"user\" en curso 45: u13 (sin RAs, sin matrícula) obtiene replypost en 45",
+        "exp": "true; true",
+        "obs": "true; true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "G22x",
+        "scen": "extra: cuenta de usuario suspendida (user.suspended=1): has_capability no lo mira",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-01a",
+        "scen": "AND [date>=T futuro (showc=true), group G (showc=false)]: S fuera de G, now<T",
+        "exp": "HIDDEN",
+        "obs": "HIDDEN",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-01b",
+        "scen": "idem: S en G, now<T (estado; el motivo solo debe ser fecha)",
+        "exp": "LOCKED_VISIBLE",
+        "obs": "LOCKED_VISIBLE",
+        "ok": "OK",
+        "why": "info='Available from 7 October 2026, 2:34 AM'"
+    },
+    {
+        "id": "TC-01b2",
+        "scen": "idem: texto del motivo contiene fecha y NO grupo",
+        "exp": "date-only",
+        "obs": "date-only",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-01c",
+        "scen": "idem: S fuera de G, now>=T",
+        "exp": "HIDDEN",
+        "obs": "HIDDEN",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-01d",
+        "scen": "idem: S en G, now>=T",
+        "exp": "AVAILABLE",
+        "obs": "AVAILABLE",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-02a",
+        "scen": "OR show=true [group G, completion X e=1]; S sin G, X incompleto",
+        "exp": "LOCKED_VISIBLE",
+        "obs": "LOCKED_VISIBLE",
+        "ok": "OK",
+        "why": "info='Not available unless any of: You belong to G1 The activity Page 2 is marked complete'"
+    },
+    {
+        "id": "TC-02a2",
+        "scen": "idem: el motivo menciona ambos (\"alguno de\" grupo y finalización)",
+        "exp": "both",
+        "obs": "both",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-02b",
+        "scen": "idem: X=COMPLETE",
+        "exp": "AVAILABLE",
+        "obs": "AVAILABLE",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-02c",
+        "scen": "OR show=false, sin cumplir ninguna",
+        "exp": "HIDDEN",
+        "obs": "HIDDEN",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-03a",
+        "scen": "NOT-OR [group G, city=Bogota]: S en G (city vacía)",
+        "exp": "LOCKED_VISIBLE",
+        "obs": "LOCKED_VISIBLE",
+        "ok": "OK",
+        "why": "info='Not available unless: You do not belong to G1'"
+    },
+    {
+        "id": "TC-03b",
+        "scen": "idem: S ciudad Bogota sin grupo",
+        "exp": "LOCKED_VISIBLE",
+        "obs": "LOCKED_VISIBLE",
+        "ok": "OK",
+        "why": "info='Not available unless: Your City\/town is not Bogota'"
+    },
+    {
+        "id": "TC-03c",
+        "scen": "idem: S sin grupo y ciudad Cali",
+        "exp": "AVAILABLE",
+        "obs": "AVAILABLE",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-03d",
+        "scen": "texto negado del motivo para S en G (\"must not belong to group\")",
+        "exp": "neg",
+        "obs": "neg",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-04a",
+        "scen": "NOT-OR [group G]; sAll miembro de G con accessallgroups (vía override student) y SIN ignoreavailability: cm->available",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": "ignoreavailability=false"
+    },
+    {
+        "id": "TC-04b",
+        "scen": "idem: estado",
+        "exp": "AVAILABLE",
+        "obs": "AVAILABLE",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-04c",
+        "scen": "idem: otro alumno en G también tiene accessallgroups por el override (mismo rol) => AVAILABLE",
+        "exp": "AVAILABLE",
+        "obs": "AVAILABLE",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-04d",
+        "scen": "sin override: alumno en G bajo NOT",
+        "exp": "LOCKED_VISIBLE",
+        "obs": "LOCKED_VISIBLE",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-05-1",
+        "scen": "grade min=50 max=100 (rango 0-100), nota sin nota: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-05-1N",
+        "scen": "idem envuelto en !&, nota sin nota: available",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-05-2",
+        "scen": "grade min=50 max=100 (rango 0-100), nota 49.99: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-05-2N",
+        "scen": "idem envuelto en !&, nota 49.99: available",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-05-3",
+        "scen": "grade min=50 max=100 (rango 0-100), nota 50: available",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-05-3N",
+        "scen": "idem envuelto en !&, nota 50: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-05-4",
+        "scen": "grade min=50 max=100 (rango 0-100), nota 99.99: available",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-05-4N",
+        "scen": "idem envuelto en !&, nota 99.99: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-05-5",
+        "scen": "grade min=50 max=100 (rango 0-100), nota 100: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-05-5N",
+        "scen": "idem envuelto en !&, nota 100: available",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s0e1",
+        "scen": "completion A estado=0, condición e=1: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s0e0",
+        "scen": "completion A estado=0, condición e=0: available",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s0e2",
+        "scen": "completion A estado=0, condición e=2: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s0e3",
+        "scen": "completion A estado=0, condición e=3: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s1e1",
+        "scen": "completion A estado=1, condición e=1: available",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s1e0",
+        "scen": "completion A estado=1, condición e=0: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s1e2",
+        "scen": "completion A estado=1, condición e=2: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s1e3",
+        "scen": "completion A estado=1, condición e=3: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s2e1",
+        "scen": "completion A estado=2, condición e=1: available",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s2e0",
+        "scen": "completion A estado=2, condición e=0: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s2e2",
+        "scen": "completion A estado=2, condición e=2: available",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s2e3",
+        "scen": "completion A estado=2, condición e=3: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s3e1",
+        "scen": "completion A estado=3, condición e=1: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s3e0",
+        "scen": "completion A estado=3, condición e=0: available",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s3e2",
+        "scen": "completion A estado=3, condición e=2: available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-06-s3e3",
+        "scen": "completion A estado=3, condición e=3: available",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-07a",
+        "scen": "NOT-OR [completion cm borrado e=1]: available (hoja devuelve false sin aplicar NOT)",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": "cm borrado de BD"
+    },
+    {
+        "id": "TC-07b",
+        "scen": "\"previa\" (-1): [P sin seguimiento, Q automático, F]; Q INCOMPLETE => F available",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-07c",
+        "scen": "idem Q COMPLETE => F available (la previa es Q, P se salta)",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-07d",
+        "scen": "F es la primera actividad con seguimiento (P sin seguimiento antes) => no hay previa",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-08a",
+        "scen": "sección 1 con date>=T futuro; actividad X sin restricción propia: cm->available (alumno)",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-08b",
+        "scen": "idem: X.uservisible\/availableinfo propio (esperado: no visible y SIN motivo propio) y sección no visible con motivo",
+        "exp": "uservisible=false|info=[]|sec_uservisible=false|sec_info=true",
+        "obs": "uservisible=false|info=[]|sec_uservisible=false|sec_info=true",
+        "ok": "OK",
+        "why": "estado de X medido con st(): HIDDEN (HIDDEN = sin motivo propio; el alumno ve la sección restringida)"
+    },
+    {
+        "id": "TC-08b2",
+        "scen": "idem: la sección tiene availableinfo con motivo",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": "secinfo=Available from 7 October 2026, 2:34 AM"
+    },
+    {
+        "id": "TC-08c",
+        "scen": "docente (bypass) ve X",
+        "exp": "AVAILABLE",
+        "obs": "AVAILABLE",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-08d",
+        "scen": "actividad visible=0 + restricción incumplida: estado alumno y sin texto de motivo",
+        "exp": "HIDDEN|info=[]",
+        "obs": "HIDDEN|info=[]",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-09a",
+        "scen": "date>=T: now==T; date<T: now==T; date>=T: now==T-1; date<T: now==T-1",
+        "exp": "true; false; false; true",
+        "obs": "true; false; false; true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-09b",
+        "scen": "date< T a medianoche (zona del usuario que consulta): texto \"until\" muestra el día anterior",
+        "exp": "prev",
+        "obs": "prev",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-09c",
+        "scen": "date>= T a medianoche: texto \"from\" muestra el mismo día",
+        "exp": "same",
+        "obs": "same",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-10a",
+        "scen": "profile isempty con city=\"0\"",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-10b",
+        "scen": "profile doesnotcontain v=\"\" ",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-10c",
+        "scen": "profile contains \"Bogota\" con valor \"bogota\" (camino PHP)",
+        "exp": "false",
+        "obs": "false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-10d",
+        "scen": "idem camino SQL (filter_user_list) con \"bogota\": la nota original decía LIKE insensible",
+        "exp": "true (LIKE insensible)",
+        "obs": "false (sql_like casesensitive=true por defecto)",
+        "ok": "DIFF",
+        "why": ""
+    },
+    {
+        "id": "TC-10e",
+        "scen": "profile campo personalizado inexistente: normal; bajo NOT",
+        "exp": "false; true",
+        "obs": "false; true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-10f",
+        "scen": "profile isempty para invitado: normal; bajo NOT (la nota dice false; bajo NOT => true)",
+        "exp": "false; true",
+        "obs": "false; true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-11a",
+        "scen": "lista AND [date>=T futuro, group G] sobre [sin (en G), sout, tch]",
+        "exp": "perm_sin,perm_tch",
+        "obs": "perm_sin,perm_tch",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-11b",
+        "scen": "lista OR [date>=T futuro, group G] (un hijo no restringe listas => todos)",
+        "exp": "perm_sin,perm_sout,perm_tch",
+        "obs": "perm_sin,perm_sout,perm_tch",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-X1",
+        "scen": "docente (ignoreavailability) con switch role a Student: antes del switch \/ durante el switch (uservisible)",
+        "exp": "AVAILABLE; false",
+        "obs": "AVAILABLE; false",
+        "ok": "OK",
+        "why": "info durante switch='Available from 7 October 2026, 2:34 AM'"
+    },
+    {
+        "id": "TC-X2",
+        "scen": "ciclo A requiere B y B requiere A (escrito directo en BD; Moodle no valida): available A, B",
+        "exp": "false; false",
+        "obs": "false; false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-X3",
+        "scen": "JSON laxo: t float; grade min string; showc no bool",
+        "exp": "exception; exception; exception",
+        "obs": "exception; exception; exception",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-X3b",
+        "scen": "extra: t como string numérico \"123\"",
+        "exp": "exception",
+        "obs": "exception",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-X4",
+        "scen": "grade con ítem borrado: sin NOT; bajo !&",
+        "exp": "false; true",
+        "obs": "false; true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-X5",
+        "scen": "group con id inexistente: sin NOT; bajo !|",
+        "exp": "false; true",
+        "obs": "false; true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-12-1",
+        "scen": "B: AND [group G (hide), completion A e=1, date>=T futuro]; S fuera de G",
+        "exp": "HIDDEN",
+        "obs": "HIDDEN",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-12-2",
+        "scen": "S en G, A=0, now<T: estado y motivos {finalización A, fecha}",
+        "exp": "LOCKED_VISIBLE|both",
+        "obs": "LOCKED_VISIBLE|both",
+        "ok": "OK",
+        "why": "info='Not available unless: The activity Page 43 is marked complete It is after 7 October 2026, 2:34 AM'"
+    },
+    {
+        "id": "TC-12-3",
+        "scen": "S ve A (set_module_viewed) => A=1; B sigue LOCKED con motivo solo fecha",
+        "exp": "1|LOCKED_VISIBLE|date-only",
+        "obs": "1|LOCKED_VISIBLE|date-only",
+        "ok": "OK",
+        "why": "info='Available from 7 October 2026, 2:34 AM'"
+    },
+    {
+        "id": "TC-12-4",
+        "scen": "now>=T => B AVAILABLE",
+        "exp": "AVAILABLE",
+        "obs": "AVAILABLE",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-12-5",
+        "scen": "S ve B => B=1; C {completion B e=1}: antes LOCKED, después AVAILABLE",
+        "exp": "LOCKED_VISIBLE|1|AVAILABLE",
+        "obs": "LOCKED_VISIBLE|1|AVAILABLE",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-12-6",
+        "scen": "override docente A=INCOMPLETE: A; B estado; B conserva finalización (no recursiva)",
+        "exp": "0|LOCKED_VISIBLE|1",
+        "obs": "0|LOCKED_VISIBLE|1",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-13-a",
+        "scen": "assign view+grade+passgrade(50): sin vista\/nota; vista sin nota; vista + nota 40 (sin intervención manual)",
+        "exp": "0; 0; 3",
+        "obs": "0; 0; 3",
+        "ok": "OK",
+        "why": "tras grade_update 40 estado=3"
+    },
+    {
+        "id": "TC-13-b",
+        "scen": "nota 60 (recalificación)",
+        "exp": "2",
+        "obs": 2,
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-13-c",
+        "scen": "nota vuelve a 40 desde PASS (sin estado bloqueado)",
+        "exp": "3",
+        "obs": 3,
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-13-d",
+        "scen": "ítem de nota OCULTO, require_pass, nota 40",
+        "exp": "0",
+        "obs": 0,
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-13-e",
+        "scen": "SIN require_pass, gradepass=50 visible, nota 40 (la nota dice 3=FAIL)",
+        "exp": "3",
+        "obs": 3,
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-13-f",
+        "scen": "extra: require_view+require_grade, sin gradepass, nota 10",
+        "exp": "1",
+        "obs": 1,
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-13-g",
+        "scen": "extra: nota 70 sin vista con require_view => INCOMPLETE (prioridad INCOMPLETE)",
+        "exp": "0",
+        "obs": 0,
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-13-h",
+        "scen": "extra: tras vista (nota ya 70) => PASS",
+        "exp": "2",
+        "obs": 2,
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-14a",
+        "scen": "override->COMPLETE (overrideby=admin); llega nota 0 (reqiere pass 50): estado",
+        "exp": "1 (overrideby=2)",
+        "obs": "1 (overrideby=2)",
+        "ok": "OK",
+        "why": "tras override: estado 1 overrideby=2"
+    },
+    {
+        "id": "TC-14b",
+        "scen": "override->INCOMPLETE; llega nota válida 60: se recalcula",
+        "exp": "0 -> 2",
+        "obs": "0 -> 2",
+        "ok": "OK",
+        "why": "overrideby tras override incompleto=2"
+    },
+    {
+        "id": "TC-14c",
+        "scen": "override sin capability moodle\/course:overridecompletion (alumno)",
+        "exp": "exception",
+        "obs": "exception",
+        "ok": "OK",
+        "why": "core\\exception\\required_capability_exception error\/nopermission"
+    },
+    {
+        "id": "TC-14d",
+        "scen": "extra: modo manual update_state(COMPLETE) como admin para otro usuario sin override",
+        "exp": "1",
+        "obs": 1,
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-14g",
+        "scen": "automático+vista: override COMPLETE; recálculo normal (UNKNOWN) ignorado; override INCOMPLETE; luego vista recalcula",
+        "exp": "1 | 1 | 0 | 1",
+        "obs": "1 | 1 | 0 | 1",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-14e",
+        "scen": "extra: nota completada=1; se borra grade_grades por SQL; update_state(INCOMPLETE hint) (hint==estado final no cortocircuita porque state actual=1): luego UNKNOWN",
+        "exp": "1 | 0 | 0",
+        "obs": "1 | 0 | 0",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-14f",
+        "scen": "isbulkupdate=true no dispara course_module_completion_updated; isbulk=false sí (eventos en logstore para el usuario)",
+        "exp": "0; 1",
+        "obs": "0; 1",
+        "ok": "OK",
+        "why": "logstore estándar habilitado?"
+    },
+    {
+        "id": "TC-15-1",
+        "scen": "A (sin require_pass) y B (require_pass) con nota 40: estados; criterios ACTIVITY(A), ACTIVITY(B) cumplidos",
+        "exp": "3,3|true,false",
+        "obs": "3,3|true,false",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-15-2",
+        "scen": "nota de curso 65.00000 (<70): ANY(activity)=true AND grade=false => curso NO completo",
+        "exp": "null",
+        "obs": "null",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-15-3",
+        "scen": "nota de curso 70.00000 => completa; completed_at = max(timecompleted de criterios)",
+        "exp": "true|true",
+        "obs": "true|true",
+        "ok": "OK",
+        "why": "timecompleted=1791311697 maxcrit=1791311697"
+    },
+    {
+        "id": "TC-15-3b",
+        "scen": "evento course_completed emitido una sola vez para (usuario, curso) tras 2 agregaciones",
+        "exp": "1",
+        "obs": 1,
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-15-4b",
+        "scen": "tras bajar nota\/override y re-agregar: sigue 1 solo evento course_completed",
+        "exp": "1",
+        "obs": 1,
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-15-4",
+        "scen": "nota baja a 50 y A forzado a INCOMPLETE: el curso permanece completado",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": ""
+    },
+    {
+        "id": "TC-15-5",
+        "scen": "criterio COURSE (prerrequisito completado hace 1 día), camino cron: crit.timecompleted = fecha del prerrequisito",
+        "exp": "true",
+        "obs": "true",
+        "ok": "OK",
+        "why": "crit.timecompleted=1791225297 prereq.timecompleted=1791225297"
+    },
+    {
+        "id": "TC-15-5b",
+        "scen": "extra: mismo prerrequisito por el camino review() on-demand: timecompleted = now (no la fecha D)",
+        "exp": "now",
+        "obs": "now",
+        "ok": "OK",
+        "why": "crit.timecompleted=1791311697"
+    }
+]

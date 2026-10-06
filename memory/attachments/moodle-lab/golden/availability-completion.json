@@ -1,0 +1,5241 @@
+{
+  "esquema_version": "1.0.0",
+  "dominio": "availability-completion",
+  "instancia": {
+    "producto": "Moodle",
+    "version": "5.0.11",
+    "bd": "PostgreSQL",
+    "php": "8.3",
+    "fecha_ejecucion": "2026-10-06"
+  },
+  "escenarios": {
+    "AV-BASE": {
+      "descripcion": "Curso con finalizacion habilitada y 3 secciones; grupos G1 (sIn, sAll) y G2 (agrupamiento Gp); 3 alumnos y 1 docente.",
+      "tiempos": {
+        "ahora": "instante real o fijado por paso fijar_reloj",
+        "T_FUT": "ahora + 7h",
+        "T_PAST": "ahora - 7h"
+      },
+      "grupos": [
+        {
+          "id": "G1",
+          "miembros": [
+            "sIn",
+            "sAll"
+          ]
+        },
+        {
+          "id": "G2",
+          "miembros": []
+        }
+      ],
+      "agrupamientos": [
+        {
+          "id": "Gp",
+          "grupos": [
+            "G2"
+          ]
+        }
+      ],
+      "usuarios": [
+        {
+          "id": "sIn",
+          "rol": "student",
+          "grupos": [
+            "G1"
+          ]
+        },
+        {
+          "id": "sOut",
+          "rol": "student",
+          "grupos": []
+        },
+        {
+          "id": "sAll",
+          "rol": "student",
+          "grupos": [
+            "G1"
+          ]
+        },
+        {
+          "id": "tch",
+          "rol": "editingteacher",
+          "grupos": []
+        }
+      ],
+      "permisos_relevantes": [
+        {
+          "rol": "editingteacher",
+          "capability": "moodle/course:ignoreavailabilityrestrictions",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "editingteacher",
+          "capability": "moodle/site:accessallgroups",
+          "permiso": "ALLOW"
+        },
+        {
+          "rol": "student",
+          "capability": "moodle/course:ignoreavailabilityrestrictions",
+          "permiso": "no definido"
+        }
+      ]
+    }
+  },
+  "casos": [
+    {
+      "id": "AC-TC-01",
+      "fuente": "TC-01a,TC-01b,TC-01b2,TC-01c,TC-01d",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "AND con hijo grupo oculto-si-falla y fecha visible-si-falla",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "showc=false del hijo fallido => la actividad se OCULTA; el motivo solo incluye hojas con showc=true que fallan."
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "fecha",
+                  "op": ">=",
+                  "t": {
+                    "ref": "T_FUT",
+                    "offset_s": 0
+                  }
+                },
+                {
+                  "tipo": "grupo",
+                  "grupo": "G1"
+                }
+              ],
+              "mostrar": [
+                true,
+                false
+              ]
+            }
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "fijar_reloj",
+          "valor": {
+            "ref": "T_FUT",
+            "offset_s": 10
+          }
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-01a",
+            "origen": "TC-01a",
+            "medida": "estado_acceso",
+            "despues_de": 0,
+            "valor": "HIDDEN",
+            "usuario": "sOut",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-01b",
+            "origen": "TC-01b",
+            "medida": "estado_acceso",
+            "despues_de": 0,
+            "valor": "LOCKED_VISIBLE",
+            "usuario": "sIn",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-01b2",
+            "origen": "TC-01b2",
+            "medida": "motivo",
+            "despues_de": 0,
+            "valor": {
+              "menciona": [
+                "fecha"
+              ],
+              "no_menciona": [
+                "grupo"
+              ]
+            },
+            "usuario": "sIn",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-01c",
+            "origen": "TC-01c",
+            "medida": "estado_acceso",
+            "despues_de": 1,
+            "valor": "HIDDEN",
+            "usuario": "sOut",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-01d",
+            "origen": "TC-01d",
+            "medida": "estado_acceso",
+            "despues_de": 1,
+            "valor": "AVAILABLE",
+            "usuario": "sIn",
+            "actividad": "P"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-01a",
+          "escenario": "AND [date>=T futuro (showc=true), group G (showc=false)]: S fuera de G, now<T",
+          "observado": "HIDDEN",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-01b",
+          "escenario": "idem: S en G, now<T (estado; el motivo solo debe ser fecha)",
+          "observado": "LOCKED_VISIBLE",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-01b2",
+          "escenario": "idem: texto del motivo contiene fecha y NO grupo",
+          "observado": "date-only",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-01c",
+          "escenario": "idem: S fuera de G, now>=T",
+          "observado": "HIDDEN",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-01d",
+          "escenario": "idem: S en G, now>=T",
+          "observado": "AVAILABLE",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-02",
+      "fuente": "TC-02a,TC-02a2,TC-02b,TC-02c",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "OR: motivo 'alguno de' y efecto de mostrar=false",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "X",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "manual",
+              "reglas": {}
+            },
+            "restriccion": null
+          },
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "OR",
+              "hijos": [
+                {
+                  "tipo": "grupo",
+                  "grupo": "G1"
+                },
+                {
+                  "tipo": "finalizacion",
+                  "actividad": "X",
+                  "estado": "COMPLETE"
+                }
+              ],
+              "mostrar": true
+            }
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "fijar_estado_finalizacion",
+          "usuario": "sOut",
+          "actividad": "X",
+          "estado": "COMPLETE"
+        },
+        {
+          "accion": "fijar_estado_finalizacion",
+          "usuario": "sOut",
+          "actividad": "X",
+          "estado": "INCOMPLETE"
+        },
+        {
+          "accion": "reemplazar_restriccion",
+          "actividad": "P",
+          "restriccion": {
+            "op": "OR",
+            "hijos": [
+              {
+                "tipo": "grupo",
+                "grupo": "G1"
+              },
+              {
+                "tipo": "finalizacion",
+                "actividad": "X",
+                "estado": "COMPLETE"
+              }
+            ],
+            "mostrar": false
+          }
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-02a",
+            "origen": "TC-02a",
+            "medida": "estado_acceso",
+            "despues_de": 0,
+            "valor": "LOCKED_VISIBLE",
+            "usuario": "sOut",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-02a2",
+            "origen": "TC-02a2",
+            "medida": "motivo",
+            "despues_de": 0,
+            "valor": {
+              "modo": "alguno_de",
+              "menciona": [
+                "grupo",
+                "finalizacion"
+              ]
+            },
+            "usuario": "sOut",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-02b",
+            "origen": "TC-02b",
+            "medida": "estado_acceso",
+            "despues_de": 1,
+            "valor": "AVAILABLE",
+            "usuario": "sOut",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-02c",
+            "origen": "TC-02c",
+            "medida": "estado_acceso",
+            "despues_de": 3,
+            "valor": "HIDDEN",
+            "usuario": "sOut",
+            "actividad": "P"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-02a",
+          "escenario": "OR show=true [group G, completion X e=1]; S sin G, X incompleto",
+          "observado": "LOCKED_VISIBLE",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-02a2",
+          "escenario": "idem: el motivo menciona ambos (\"alguno de\" grupo y finalización)",
+          "observado": "both",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-02b",
+          "escenario": "idem: X=COMPLETE",
+          "observado": "AVAILABLE",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-02c",
+          "escenario": "OR show=false, sin cumplir ninguna",
+          "observado": "HIDDEN",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-03",
+      "fuente": "TC-03a,TC-03b,TC-03c,TC-03d",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "NOR (ninguno de): motivo negado y estados",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "NOR",
+              "hijos": [
+                {
+                  "tipo": "grupo",
+                  "grupo": "G1"
+                },
+                {
+                  "tipo": "perfil",
+                  "campo": "city",
+                  "campo_personalizado": false,
+                  "op": "isequalto",
+                  "valor": "Bogota"
+                }
+              ],
+              "mostrar": [
+                true,
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "sCity",
+            "rol": "student",
+            "grupos": [],
+            "perfil": {
+              "city": "Bogota"
+            }
+          }
+        ],
+        "perfiles": {
+          "sOut": {
+            "city": "Cali"
+          }
+        }
+      },
+      "pasos": [],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-03a",
+            "origen": "TC-03a",
+            "medida": "estado_acceso",
+            "despues_de": 0,
+            "valor": "LOCKED_VISIBLE",
+            "usuario": "sIn",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-03b",
+            "origen": "TC-03b",
+            "medida": "estado_acceso",
+            "despues_de": 0,
+            "valor": "LOCKED_VISIBLE",
+            "usuario": "sCity",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-03c",
+            "origen": "TC-03c",
+            "medida": "estado_acceso",
+            "despues_de": 0,
+            "valor": "AVAILABLE",
+            "usuario": "sOut",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-03d",
+            "origen": "TC-03d",
+            "medida": "motivo",
+            "despues_de": 0,
+            "valor": {
+              "negado": true,
+              "menciona": [
+                "grupo"
+              ]
+            },
+            "usuario": "sIn",
+            "actividad": "P"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-03a",
+          "escenario": "NOT-OR [group G, city=Bogota]: S en G (city vacía)",
+          "observado": "LOCKED_VISIBLE",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-03b",
+          "escenario": "idem: S ciudad Bogota sin grupo",
+          "observado": "LOCKED_VISIBLE",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-03c",
+          "escenario": "idem: S sin grupo y ciudad Cali",
+          "observado": "AVAILABLE",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-03d",
+          "escenario": "texto negado del motivo para S en G (\"must not belong to group\")",
+          "observado": "neg",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-04",
+      "fuente": "TC-04a,TC-04b,TC-04c,TC-04d",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "accessallgroups hace que la condicion de grupo no restrinja (incluso bajo NOT)",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "ignoreavailability=false"
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "NOR",
+              "hijos": [
+                {
+                  "tipo": "grupo",
+                  "grupo": "G1"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "permisos_extra": [
+          {
+            "rol": "student",
+            "capability": "moodle/site:accessallgroups",
+            "contexto": "curso",
+            "permiso": "ALLOW",
+            "es_override": true
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "quitar_permiso",
+          "rol": "student",
+          "capability": "moodle/site:accessallgroups",
+          "contexto": "curso"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-04a",
+            "origen": "TC-04a",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": true,
+            "usuario": "sAll",
+            "actividad": "P",
+            "nota": "cm->available (condiciones, sin bypass de rol); ignoreavailability=false"
+          },
+          {
+            "id": "TC-04b",
+            "origen": "TC-04b",
+            "medida": "estado_acceso",
+            "despues_de": 0,
+            "valor": "AVAILABLE",
+            "usuario": "sAll",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-04c",
+            "origen": "TC-04c",
+            "medida": "estado_acceso",
+            "despues_de": 0,
+            "valor": "AVAILABLE",
+            "usuario": "sIn",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-04d",
+            "origen": "TC-04d",
+            "medida": "estado_acceso",
+            "despues_de": 1,
+            "valor": "LOCKED_VISIBLE",
+            "usuario": "sIn",
+            "actividad": "P"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-04a",
+          "escenario": "NOT-OR [group G]; sAll miembro de G con accessallgroups (vía override student) y SIN ignoreavailability: cm->available",
+          "observado": "true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-04b",
+          "escenario": "idem: estado",
+          "observado": "AVAILABLE",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-04c",
+          "escenario": "idem: otro alumno en G también tiene accessallgroups por el override (mismo rol) => AVAILABLE",
+          "observado": "AVAILABLE",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-04d",
+          "escenario": "sin override: alumno en G bajo NOT",
+          "observado": "LOCKED_VISIBLE",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-05",
+      "fuente": "TC-05-1,TC-05-1N,TC-05-2,TC-05-2N,TC-05-3,TC-05-3N,TC-05-4,TC-05-4N,TC-05-5,TC-05-5N",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Condicion de nota: minimo inclusivo, maximo EXCLUSIVO, y negacion",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "nota",
+                  "item": "gi",
+                  "min": 50,
+                  "max_exclusivo": 100
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "P2",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "NAND",
+              "hijos": [
+                {
+                  "tipo": "nota",
+                  "item": "gi",
+                  "min": 50,
+                  "max_exclusivo": 100
+                }
+              ],
+              "mostrar": true
+            }
+          }
+        ],
+        "items_nota": [
+          {
+            "id": "gi",
+            "min": 0,
+            "max": 100
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "u5",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "eliminar_nota",
+          "usuario": "u5",
+          "item": "gi"
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "u5",
+          "item": "gi",
+          "valor": 49.99
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "u5",
+          "item": "gi",
+          "valor": 50
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "u5",
+          "item": "gi",
+          "valor": 99.99
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "u5",
+          "item": "gi",
+          "valor": 100
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-05-1",
+            "origen": "TC-05-1",
+            "medida": "disponible",
+            "despues_de": 1,
+            "valor": false,
+            "usuario": "u5",
+            "actividad": "P",
+            "nota": "nota sin nota; condicion min=50 max=100 (max exclusivo)"
+          },
+          {
+            "id": "TC-05-1N",
+            "origen": "TC-05-1N",
+            "medida": "disponible",
+            "despues_de": 1,
+            "valor": true,
+            "usuario": "u5",
+            "actividad": "P2",
+            "nota": "nota sin nota; envuelto en NAND"
+          },
+          {
+            "id": "TC-05-2",
+            "origen": "TC-05-2",
+            "medida": "disponible",
+            "despues_de": 2,
+            "valor": false,
+            "usuario": "u5",
+            "actividad": "P",
+            "nota": "nota 49.99; condicion min=50 max=100 (max exclusivo)"
+          },
+          {
+            "id": "TC-05-2N",
+            "origen": "TC-05-2N",
+            "medida": "disponible",
+            "despues_de": 2,
+            "valor": true,
+            "usuario": "u5",
+            "actividad": "P2",
+            "nota": "nota 49.99; envuelto en NAND"
+          },
+          {
+            "id": "TC-05-3",
+            "origen": "TC-05-3",
+            "medida": "disponible",
+            "despues_de": 3,
+            "valor": true,
+            "usuario": "u5",
+            "actividad": "P",
+            "nota": "nota 50; condicion min=50 max=100 (max exclusivo)"
+          },
+          {
+            "id": "TC-05-3N",
+            "origen": "TC-05-3N",
+            "medida": "disponible",
+            "despues_de": 3,
+            "valor": false,
+            "usuario": "u5",
+            "actividad": "P2",
+            "nota": "nota 50; envuelto en NAND"
+          },
+          {
+            "id": "TC-05-4",
+            "origen": "TC-05-4",
+            "medida": "disponible",
+            "despues_de": 4,
+            "valor": true,
+            "usuario": "u5",
+            "actividad": "P",
+            "nota": "nota 99.99; condicion min=50 max=100 (max exclusivo)"
+          },
+          {
+            "id": "TC-05-4N",
+            "origen": "TC-05-4N",
+            "medida": "disponible",
+            "despues_de": 4,
+            "valor": false,
+            "usuario": "u5",
+            "actividad": "P2",
+            "nota": "nota 99.99; envuelto en NAND"
+          },
+          {
+            "id": "TC-05-5",
+            "origen": "TC-05-5",
+            "medida": "disponible",
+            "despues_de": 5,
+            "valor": false,
+            "usuario": "u5",
+            "actividad": "P",
+            "nota": "nota 100; condicion min=50 max=100 (max exclusivo)"
+          },
+          {
+            "id": "TC-05-5N",
+            "origen": "TC-05-5N",
+            "medida": "disponible",
+            "despues_de": 5,
+            "valor": true,
+            "usuario": "u5",
+            "actividad": "P2",
+            "nota": "nota 100; envuelto en NAND"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-05-1",
+          "escenario": "grade min=50 max=100 (rango 0-100), nota sin nota: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-05-1N",
+          "escenario": "idem envuelto en !&, nota sin nota: available",
+          "observado": "true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-05-2",
+          "escenario": "grade min=50 max=100 (rango 0-100), nota 49.99: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-05-2N",
+          "escenario": "idem envuelto en !&, nota 49.99: available",
+          "observado": "true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-05-3",
+          "escenario": "grade min=50 max=100 (rango 0-100), nota 50: available",
+          "observado": "true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-05-3N",
+          "escenario": "idem envuelto en !&, nota 50: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-05-4",
+          "escenario": "grade min=50 max=100 (rango 0-100), nota 99.99: available",
+          "observado": "true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-05-4N",
+          "escenario": "idem envuelto en !&, nota 99.99: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-05-5",
+          "escenario": "grade min=50 max=100 (rango 0-100), nota 100: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-05-5N",
+          "escenario": "idem envuelto en !&, nota 100: available",
+          "observado": "true",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-06",
+      "fuente": "TC-06-s0e1,TC-06-s0e0,TC-06-s0e2,TC-06-s0e3,TC-06-s1e1,TC-06-s1e0,TC-06-s1e2,TC-06-s1e3,TC-06-s2e1,TC-06-s2e0,TC-06-s2e2,TC-06-s2e3,TC-06-s3e1,TC-06-s3e0,TC-06-s3e2,TC-06-s3e3",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Tabla de verdad de la condicion de finalizacion (4 estados x 4 requeridos)",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "Cuadro: exige COMPLETE acepta COMPLETE y COMPLETE_PASS; exige COMPLETE_PASS solo PASS; exige COMPLETE_FAIL solo FAIL; exige INCOMPLETE acepta INCOMPLETE y FAIL."
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "A6",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "manual",
+              "reglas": {}
+            },
+            "restriccion": null
+          },
+          {
+            "id": "P1",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "finalizacion",
+                  "actividad": "A6",
+                  "estado": "COMPLETE"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "P0",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "finalizacion",
+                  "actividad": "A6",
+                  "estado": "INCOMPLETE"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "P2",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "finalizacion",
+                  "actividad": "A6",
+                  "estado": "COMPLETE_PASS"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "P3",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "finalizacion",
+                  "actividad": "A6",
+                  "estado": "COMPLETE_FAIL"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "u6",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "fijar_estado_finalizacion",
+          "usuario": "u6",
+          "actividad": "A6",
+          "estado": "INCOMPLETE"
+        },
+        {
+          "accion": "fijar_estado_finalizacion",
+          "usuario": "u6",
+          "actividad": "A6",
+          "estado": "COMPLETE"
+        },
+        {
+          "accion": "fijar_estado_finalizacion",
+          "usuario": "u6",
+          "actividad": "A6",
+          "estado": "COMPLETE_PASS"
+        },
+        {
+          "accion": "fijar_estado_finalizacion",
+          "usuario": "u6",
+          "actividad": "A6",
+          "estado": "COMPLETE_FAIL"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-06-s0e1",
+            "origen": "TC-06-s0e1",
+            "medida": "disponible",
+            "despues_de": 1,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P1",
+            "nota": "A6=INCOMPLETE; exige COMPLETE"
+          },
+          {
+            "id": "TC-06-s0e0",
+            "origen": "TC-06-s0e0",
+            "medida": "disponible",
+            "despues_de": 1,
+            "valor": true,
+            "usuario": "u6",
+            "actividad": "P0",
+            "nota": "A6=INCOMPLETE; exige INCOMPLETE"
+          },
+          {
+            "id": "TC-06-s0e2",
+            "origen": "TC-06-s0e2",
+            "medida": "disponible",
+            "despues_de": 1,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P2",
+            "nota": "A6=INCOMPLETE; exige COMPLETE_PASS"
+          },
+          {
+            "id": "TC-06-s0e3",
+            "origen": "TC-06-s0e3",
+            "medida": "disponible",
+            "despues_de": 1,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P3",
+            "nota": "A6=INCOMPLETE; exige COMPLETE_FAIL"
+          },
+          {
+            "id": "TC-06-s1e1",
+            "origen": "TC-06-s1e1",
+            "medida": "disponible",
+            "despues_de": 2,
+            "valor": true,
+            "usuario": "u6",
+            "actividad": "P1",
+            "nota": "A6=COMPLETE; exige COMPLETE"
+          },
+          {
+            "id": "TC-06-s1e0",
+            "origen": "TC-06-s1e0",
+            "medida": "disponible",
+            "despues_de": 2,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P0",
+            "nota": "A6=COMPLETE; exige INCOMPLETE"
+          },
+          {
+            "id": "TC-06-s1e2",
+            "origen": "TC-06-s1e2",
+            "medida": "disponible",
+            "despues_de": 2,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P2",
+            "nota": "A6=COMPLETE; exige COMPLETE_PASS"
+          },
+          {
+            "id": "TC-06-s1e3",
+            "origen": "TC-06-s1e3",
+            "medida": "disponible",
+            "despues_de": 2,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P3",
+            "nota": "A6=COMPLETE; exige COMPLETE_FAIL"
+          },
+          {
+            "id": "TC-06-s2e1",
+            "origen": "TC-06-s2e1",
+            "medida": "disponible",
+            "despues_de": 3,
+            "valor": true,
+            "usuario": "u6",
+            "actividad": "P1",
+            "nota": "A6=COMPLETE_PASS; exige COMPLETE"
+          },
+          {
+            "id": "TC-06-s2e0",
+            "origen": "TC-06-s2e0",
+            "medida": "disponible",
+            "despues_de": 3,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P0",
+            "nota": "A6=COMPLETE_PASS; exige INCOMPLETE"
+          },
+          {
+            "id": "TC-06-s2e2",
+            "origen": "TC-06-s2e2",
+            "medida": "disponible",
+            "despues_de": 3,
+            "valor": true,
+            "usuario": "u6",
+            "actividad": "P2",
+            "nota": "A6=COMPLETE_PASS; exige COMPLETE_PASS"
+          },
+          {
+            "id": "TC-06-s2e3",
+            "origen": "TC-06-s2e3",
+            "medida": "disponible",
+            "despues_de": 3,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P3",
+            "nota": "A6=COMPLETE_PASS; exige COMPLETE_FAIL"
+          },
+          {
+            "id": "TC-06-s3e1",
+            "origen": "TC-06-s3e1",
+            "medida": "disponible",
+            "despues_de": 4,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P1",
+            "nota": "A6=COMPLETE_FAIL; exige COMPLETE"
+          },
+          {
+            "id": "TC-06-s3e0",
+            "origen": "TC-06-s3e0",
+            "medida": "disponible",
+            "despues_de": 4,
+            "valor": true,
+            "usuario": "u6",
+            "actividad": "P0",
+            "nota": "A6=COMPLETE_FAIL; exige INCOMPLETE"
+          },
+          {
+            "id": "TC-06-s3e2",
+            "origen": "TC-06-s3e2",
+            "medida": "disponible",
+            "despues_de": 4,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P2",
+            "nota": "A6=COMPLETE_FAIL; exige COMPLETE_PASS"
+          },
+          {
+            "id": "TC-06-s3e3",
+            "origen": "TC-06-s3e3",
+            "medida": "disponible",
+            "despues_de": 4,
+            "valor": true,
+            "usuario": "u6",
+            "actividad": "P3",
+            "nota": "A6=COMPLETE_FAIL; exige COMPLETE_FAIL"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-06-s0e1",
+          "escenario": "completion A estado=0, condición e=1: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s0e0",
+          "escenario": "completion A estado=0, condición e=0: available",
+          "observado": "true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s0e2",
+          "escenario": "completion A estado=0, condición e=2: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s0e3",
+          "escenario": "completion A estado=0, condición e=3: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s1e1",
+          "escenario": "completion A estado=1, condición e=1: available",
+          "observado": "true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s1e0",
+          "escenario": "completion A estado=1, condición e=0: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s1e2",
+          "escenario": "completion A estado=1, condición e=2: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s1e3",
+          "escenario": "completion A estado=1, condición e=3: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s2e1",
+          "escenario": "completion A estado=2, condición e=1: available",
+          "observado": "true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s2e0",
+          "escenario": "completion A estado=2, condición e=0: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s2e2",
+          "escenario": "completion A estado=2, condición e=2: available",
+          "observado": "true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s2e3",
+          "escenario": "completion A estado=2, condición e=3: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s3e1",
+          "escenario": "completion A estado=3, condición e=1: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s3e0",
+          "escenario": "completion A estado=3, condición e=0: available",
+          "observado": "true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s3e2",
+          "escenario": "completion A estado=3, condición e=2: available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-06-s3e3",
+          "escenario": "completion A estado=3, condición e=3: available",
+          "observado": "true",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-07a",
+      "fuente": "TC-07a",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "NOR sobre una actividad borrada",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "NO_COPIAR",
+        "severidad": "alta",
+        "comportamiento_moodle": "Referencias colgantes (actividad/item de nota/grupo borrados) se evaluan de forma INCONSISTENTE: completion borrado => false incluso bajo NOT (TC-07a); item de nota o grupo inexistente => false normal pero TRUE bajo NOT (TC-X4, TC-X5). Moodle no limpia las condiciones al borrar el objetivo.",
+        "comportamiento_recomendado": "Integridad referencial: al borrar la actividad/item/grupo, eliminar o invalidar en cascada las condiciones que lo referencian (y avisar al docente); el evaluador trata cualquier referencia colgante como 'no disponible' de forma uniforme y nunca invierte por NOT.",
+        "justificacion": "Un NOT sobre un objeto borrado concede acceso por accidente (fallo de apertura); la inconsistencia entre tipos de condicion hace imposible razonar sobre el estado.",
+        "esperado_recomendado": {
+          "TC-07a": false,
+          "TC-X4.2": false,
+          "TC-X5.2": false
+        }
+      },
+      "notas": [
+        "cm borrado de BD"
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "dead",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "manual",
+              "reglas": {}
+            },
+            "restriccion": null
+          },
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "NOR",
+              "hijos": [
+                {
+                  "tipo": "finalizacion",
+                  "actividad": "dead",
+                  "estado": "COMPLETE"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "u6",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "borrar_actividad",
+          "actividad": "dead"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-07a",
+            "origen": "TC-07a",
+            "medida": "disponible",
+            "despues_de": 1,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P",
+            "nota": "la hoja con objetivo borrado devuelve false SIN aplicar el NOT"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-07a",
+          "escenario": "NOT-OR [completion cm borrado e=1]: available (hoja devuelve false sin aplicar NOT)",
+          "observado": "false",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-07bc",
+      "fuente": "TC-07b,TC-07c",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Condicion 'actividad previa' (-1): la previa es la ultima con seguimiento",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "P no tiene seguimiento y se salta; la previa de F es Q."
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": null
+          },
+          {
+            "id": "Q",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "ver": true
+              }
+            },
+            "restriccion": null
+          },
+          {
+            "id": "F",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "ver": true
+              }
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "finalizacion",
+                  "actividad": "PREVIA",
+                  "estado": "COMPLETE"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "u6",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "fijar_estado_finalizacion",
+          "usuario": "u6",
+          "actividad": "Q",
+          "estado": "INCOMPLETE"
+        },
+        {
+          "accion": "fijar_estado_finalizacion",
+          "usuario": "u6",
+          "actividad": "Q",
+          "estado": "COMPLETE"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-07b",
+            "origen": "TC-07b",
+            "medida": "disponible",
+            "despues_de": 1,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "F"
+          },
+          {
+            "id": "TC-07c",
+            "origen": "TC-07c",
+            "medida": "disponible",
+            "despues_de": 2,
+            "valor": true,
+            "usuario": "u6",
+            "actividad": "F"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-07b",
+          "escenario": "\"previa\" (-1): [P sin seguimiento, Q automático, F]; Q INCOMPLETE => F available",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-07c",
+          "escenario": "idem Q COMPLETE => F available (la previa es Q, P se salta)",
+          "observado": "true",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-07d",
+      "fuente": "TC-07d",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "'Actividad previa' sin ninguna previa con seguimiento => false",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": null
+          },
+          {
+            "id": "F",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "ver": true
+              }
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "finalizacion",
+                  "actividad": "PREVIA",
+                  "estado": "COMPLETE"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "u6",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-07d",
+            "origen": "TC-07d",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "F"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-07d",
+          "escenario": "F es la primera actividad con seguimiento (P sin seguimiento antes) => no hay previa",
+          "observado": "false",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-08",
+      "fuente": "TC-08a,TC-08b,TC-08b2,TC-08c,TC-08d",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Restriccion de seccion y actividad oculta",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "corregido_tras_observar",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "media",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "Matiz respecto a la nota original: el alumno ve la SECCION restringida con el motivo; la actividad dentro no se lista (HIDDEN, sin motivo propio).",
+        "estado de X medido con st(): HIDDEN (HIDDEN = sin motivo propio; el alumno ve la sección restringida)",
+        "secinfo=Available from 7 October 2026, 2:34 AM"
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "X",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": null
+          },
+          {
+            "id": "V",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": null
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "u6",
+            "rol": "student",
+            "grupos": []
+          }
+        ],
+        "secciones": [
+          {
+            "numero": 1,
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "fecha",
+                  "op": ">=",
+                  "t": {
+                    "ref": "T_FUT",
+                    "offset_s": 0
+                  }
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "reemplazar_restriccion",
+          "seccion": 1,
+          "restriccion": null
+        },
+        {
+          "accion": "reemplazar_restriccion",
+          "actividad": "V",
+          "restriccion": {
+            "op": "AND",
+            "hijos": [
+              {
+                "tipo": "fecha",
+                "op": ">=",
+                "t": {
+                  "ref": "T_FUT",
+                  "offset_s": 0
+                }
+              }
+            ],
+            "mostrar": [
+              true
+            ]
+          }
+        },
+        {
+          "accion": "ocultar_actividad",
+          "actividad": "V"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-08a",
+            "origen": "TC-08a",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "X",
+            "nota": "X sin restriccion propia, en una seccion restringida"
+          },
+          {
+            "id": "TC-08b",
+            "origen": "TC-08b",
+            "medida": "visibilidad_actividad_y_seccion",
+            "despues_de": 0,
+            "valor": {
+              "actividad_visible_para_usuario": false,
+              "motivo_propio_actividad": "",
+              "seccion_visible_para_usuario": false,
+              "seccion_con_motivo": true
+            },
+            "usuario": "u6",
+            "actividad": "X",
+            "seccion": 1
+          },
+          {
+            "id": "TC-08b2",
+            "origen": "TC-08b2",
+            "medida": "seccion_con_motivo",
+            "despues_de": 0,
+            "valor": true,
+            "usuario": "u6",
+            "seccion": 1
+          },
+          {
+            "id": "TC-08c",
+            "origen": "TC-08c",
+            "medida": "estado_acceso",
+            "despues_de": 0,
+            "valor": "AVAILABLE",
+            "usuario": "tch",
+            "actividad": "X"
+          },
+          {
+            "id": "TC-08d",
+            "origen": "TC-08d",
+            "medida": "estado_y_motivo",
+            "despues_de": 3,
+            "valor": {
+              "estado": "HIDDEN",
+              "motivo_vacio": true
+            },
+            "usuario": "u6",
+            "actividad": "V"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-08a",
+          "escenario": "sección 1 con date>=T futuro; actividad X sin restricción propia: cm->available (alumno)",
+          "observado": "false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-08b",
+          "escenario": "idem: X.uservisible/availableinfo propio (esperado: no visible y SIN motivo propio) y sección no visible con motivo",
+          "observado": "uservisible=false|info=[]|sec_uservisible=false|sec_info=true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-08b2",
+          "escenario": "idem: la sección tiene availableinfo con motivo",
+          "observado": "true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-08c",
+          "escenario": "docente (bypass) ve X",
+          "observado": "AVAILABLE",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-08d",
+          "escenario": "actividad visible=0 + restricción incumplida: estado alumno y sin texto de motivo",
+          "observado": "HIDDEN|info=[]",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-09a",
+      "fuente": "TC-09a",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Limites de fecha: '>=' inclusivo y '<' exclusivo",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "fecha",
+                  "op": ">=",
+                  "t": {
+                    "ref": "T3",
+                    "offset_s": 0
+                  }
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "P2",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "fecha",
+                  "op": "<",
+                  "t": {
+                    "ref": "T3",
+                    "offset_s": 0
+                  }
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "u6",
+            "rol": "student",
+            "grupos": []
+          }
+        ],
+        "tiempos_extra": {
+          "T3": "ahora + 3h"
+        }
+      },
+      "pasos": [
+        {
+          "accion": "fijar_reloj",
+          "valor": {
+            "ref": "T3",
+            "offset_s": 0
+          }
+        },
+        {
+          "accion": "fijar_reloj",
+          "valor": {
+            "ref": "T3",
+            "offset_s": -1
+          }
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-09a.1",
+            "origen": "TC-09a",
+            "medida": "disponible",
+            "despues_de": 1,
+            "valor": true,
+            "usuario": "u6",
+            "actividad": "P",
+            "nota": "date>=T con ahora==T"
+          },
+          {
+            "id": "TC-09a.2",
+            "origen": "TC-09a",
+            "medida": "disponible",
+            "despues_de": 1,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P2",
+            "nota": "date<T con ahora==T"
+          },
+          {
+            "id": "TC-09a.3",
+            "origen": "TC-09a",
+            "medida": "disponible",
+            "despues_de": 2,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "P",
+            "nota": "date>=T con ahora==T-1"
+          },
+          {
+            "id": "TC-09a.4",
+            "origen": "TC-09a",
+            "medida": "disponible",
+            "despues_de": 2,
+            "valor": true,
+            "usuario": "u6",
+            "actividad": "P2",
+            "nota": "date<T con ahora==T-1"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-09a",
+          "escenario": "date>=T: now==T; date<T: now==T; date>=T: now==T-1; date<T: now==T-1",
+          "observado": "true; false; false; true",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-09bc",
+      "fuente": "TC-09b,TC-09c",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Texto de fechas a medianoche (zona horaria del usuario que consulta)",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "corregido_tras_observar",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "media",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "Texto de interfaz: se congela solo la semantica (dia mostrado), no la cadena localizada."
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P3",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "fecha",
+                  "op": "<",
+                  "t": {
+                    "ref": "T_MED",
+                    "offset_s": 0
+                  }
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "P4",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "fecha",
+                  "op": ">=",
+                  "t": {
+                    "ref": "T_MED",
+                    "offset_s": 0
+                  }
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "u9",
+            "rol": "student",
+            "grupos": [],
+            "zona_horaria": "UTC"
+          }
+        ],
+        "tiempos_extra": {
+          "T_MED": "medianoche (zona del usuario que CONSULTA, no del evaluado) de dentro de 5 dias"
+        }
+      },
+      "pasos": [
+        {
+          "accion": "fijar_reloj",
+          "valor": {
+            "ref": "T_MED",
+            "offset_s": 3600
+          }
+        },
+        {
+          "accion": "fijar_reloj",
+          "valor": {
+            "ref": "T_MED",
+            "offset_s": -3600
+          }
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-09b",
+            "origen": "TC-09b",
+            "medida": "texto_fecha",
+            "despues_de": 1,
+            "valor": {
+              "dia_mostrado": "DIA_ANTERIOR_A_T"
+            },
+            "usuario": "u9",
+            "actividad": "P3",
+            "nota": "condicion '<' T (T = medianoche local); el texto 'hasta' muestra el dia anterior"
+          },
+          {
+            "id": "TC-09c",
+            "origen": "TC-09c",
+            "medida": "texto_fecha",
+            "despues_de": 2,
+            "valor": {
+              "dia_mostrado": "MISMO_DIA_QUE_T"
+            },
+            "usuario": "u9",
+            "actividad": "P4",
+            "nota": "condicion '>=' T; el texto 'desde' muestra el mismo dia"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-09b",
+          "escenario": "date< T a medianoche (zona del usuario que consulta): texto \"until\" muestra el día anterior",
+          "observado": "prev",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-09c",
+          "escenario": "date>= T a medianoche: texto \"from\" muestra el mismo día",
+          "observado": "same",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-10a",
+      "fuente": "TC-10a",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "isempty con valor '0' (cadena)",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "perfil",
+                  "campo": "city",
+                  "campo_personalizado": false,
+                  "op": "isempty"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s10",
+            "rol": "student",
+            "grupos": [],
+            "perfil": {
+              "city": "0"
+            }
+          }
+        ]
+      },
+      "pasos": [],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-10a",
+            "origen": "TC-10a",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": true,
+            "usuario": "s10",
+            "actividad": "P"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-10a",
+          "escenario": "profile isempty con city=\"0\"",
+          "observado": "true",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-10b",
+      "fuente": "TC-10b",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "doesnotcontain con valor vacio",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "perfil",
+                  "campo": "city",
+                  "campo_personalizado": false,
+                  "op": "doesnotcontain",
+                  "valor": ""
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s10",
+            "rol": "student",
+            "grupos": [],
+            "perfil": {
+              "city": "Cali"
+            }
+          }
+        ]
+      },
+      "pasos": [],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-10b",
+            "origen": "TC-10b",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": true,
+            "usuario": "s10",
+            "actividad": "P"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-10b",
+          "escenario": "profile doesnotcontain v=\"\" ",
+          "observado": "true",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-10c",
+      "fuente": "TC-10c",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "contains 'Bogota' con valor 'bogota' (camino individual)",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "DECIDIR",
+        "severidad": "baja",
+        "comportamiento_moodle": "'contains' es sensible a mayusculas en el camino PHP y en SQL sobre PostgreSQL (sql_like casesensitive=true por defecto); en MySQL con collation _ci el camino SQL seria insensible: el comportamiento depende del motor.",
+        "comportamiento_recomendado": "Definir explicitamente la regla (recomendado: insensible a mayusculas y acentos) y aplicarla con UN solo evaluador en lista (SQL) y en consulta individual.",
+        "justificacion": "La nota original asumia LIKE insensible; es un error. Evita divergencias entre listados y acceso real.",
+        "esperado_recomendado": true
+      },
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "perfil",
+                  "campo": "city",
+                  "campo_personalizado": false,
+                  "op": "contains",
+                  "valor": "Bogota"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s10",
+            "rol": "student",
+            "grupos": [],
+            "perfil": {
+              "city": "bogota"
+            }
+          }
+        ]
+      },
+      "pasos": [],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-10c",
+            "origen": "TC-10c",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": false,
+            "usuario": "s10",
+            "actividad": "P"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-10c",
+          "escenario": "profile contains \"Bogota\" con valor \"bogota\" (camino PHP)",
+          "observado": "false",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-10d",
+      "fuente": "TC-10d",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "contains en el camino de listado (SQL)",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "corregido_tras_observar",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "media",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "DECIDIR",
+        "severidad": "baja",
+        "comportamiento_moodle": "'contains' es sensible a mayusculas en el camino PHP y en SQL sobre PostgreSQL (sql_like casesensitive=true por defecto); en MySQL con collation _ci el camino SQL seria insensible: el comportamiento depende del motor.",
+        "comportamiento_recomendado": "Definir explicitamente la regla (recomendado: insensible a mayusculas y acentos) y aplicarla con UN solo evaluador en lista (SQL) y en consulta individual.",
+        "justificacion": "La nota original asumia LIKE insensible; es un error. Evita divergencias entre listados y acceso real.",
+        "esperado_recomendado": true
+      },
+      "notas": [
+        "Resultado de Moodle (PostgreSQL) = false (sensible). La nota original esperaba true; el script lo deja como DIFF."
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "perfil",
+                  "campo": "city",
+                  "campo_personalizado": false,
+                  "op": "contains",
+                  "valor": "Bogota"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s10",
+            "rol": "student",
+            "grupos": [],
+            "perfil": {
+              "city": "bogota"
+            }
+          }
+        ]
+      },
+      "pasos": [],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-10d",
+            "origen": "TC-10d",
+            "medida": "usuarios_filtrados_incluye",
+            "despues_de": 0,
+            "valor": false,
+            "usuario": "s10",
+            "actividad": "P",
+            "nota": "camino de listado (filter_user_list/SQL) con city='bogota' y condicion contains 'Bogota'"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-10d",
+          "escenario": "idem camino SQL (filter_user_list) con \"bogota\": la nota original decía LIKE insensible",
+          "observado": "false (sql_like casesensitive=true por defecto)",
+          "resultado": "DIFF"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-10e",
+      "fuente": "TC-10e",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Perfil: campo personalizado inexistente",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "NO_COPIAR",
+        "severidad": "media",
+        "comportamiento_moodle": "Condicion sobre un campo de perfil inexistente: false normal pero TRUE bajo NOT (la referencia colgante se invierte).",
+        "comportamiento_recomendado": "Ver divergencia de referencias colgantes (TC-07a): validar al guardar y rechazar campos inexistentes.",
+        "justificacion": "Mismo defecto de fondo que TC-X4/TC-X5.",
+        "esperado_recomendado": {
+          "TC-10e.2": false
+        }
+      },
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "Pn",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "perfil",
+                  "campo": "noexiste",
+                  "campo_personalizado": true,
+                  "op": "isequalto",
+                  "valor": "x"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "Pnot",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "NOR",
+              "hijos": [
+                {
+                  "tipo": "perfil",
+                  "campo": "noexiste",
+                  "campo_personalizado": true,
+                  "op": "isequalto",
+                  "valor": "x"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s10",
+            "rol": "student",
+            "grupos": [],
+            "perfil": {}
+          }
+        ]
+      },
+      "pasos": [],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-10e.1",
+            "origen": "TC-10e",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": false,
+            "usuario": "s10",
+            "actividad": "Pn",
+            "nota": "campo personalizado inexistente, sin NOT"
+          },
+          {
+            "id": "TC-10e.2",
+            "origen": "TC-10e",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": true,
+            "usuario": "s10",
+            "actividad": "Pnot",
+            "nota": "campo personalizado inexistente bajo NOR"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-10e",
+          "escenario": "profile campo personalizado inexistente: normal; bajo NOT",
+          "observado": "false; true",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-10f",
+      "fuente": "TC-10f",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Perfil: invitado",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "La nota original decia false para el caso bajo NOT; observado: false normal, true bajo NOT."
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "Pg",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "perfil",
+                  "campo": "city",
+                  "campo_personalizado": false,
+                  "op": "isempty"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "Pgn",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "NOR",
+              "hijos": [
+                {
+                  "tipo": "perfil",
+                  "campo": "city",
+                  "campo_personalizado": false,
+                  "op": "isempty"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "guest",
+            "rol": "guest",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-10f.1",
+            "origen": "TC-10f",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": false,
+            "usuario": "guest",
+            "actividad": "Pg",
+            "nota": "isempty(city) para invitado"
+          },
+          {
+            "id": "TC-10f.2",
+            "origen": "TC-10f",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": true,
+            "usuario": "guest",
+            "actividad": "Pgn",
+            "nota": "isempty(city) bajo NOR para invitado"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-10f",
+          "escenario": "profile isempty para invitado: normal; bajo NOT (la nota dice false; bajo NOT => true)",
+          "observado": "false; true",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-11",
+      "fuente": "TC-11a,TC-11b",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Filtrado de usuarios por restriccion (AND filtra, OR con hijo no filtrable => todos)",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "Se evalua con usuario 0 (sin contexto de usuario): las fechas no restringen listas, los grupos si; el docente aparece por bypass."
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "fecha",
+                  "op": ">=",
+                  "t": {
+                    "ref": "T_FUT",
+                    "offset_s": 0
+                  }
+                },
+                {
+                  "tipo": "grupo",
+                  "grupo": "G1"
+                }
+              ],
+              "mostrar": [
+                true,
+                true
+              ]
+            }
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "reemplazar_restriccion",
+          "actividad": "P",
+          "restriccion": {
+            "op": "OR",
+            "hijos": [
+              {
+                "tipo": "fecha",
+                "op": ">=",
+                "t": {
+                  "ref": "T_FUT",
+                  "offset_s": 0
+                }
+              },
+              {
+                "tipo": "grupo",
+                "grupo": "G1"
+              }
+            ],
+            "mostrar": true
+          }
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-11a",
+            "origen": "TC-11a",
+            "medida": "usuarios_con_acceso_en_lista",
+            "despues_de": 0,
+            "valor": [
+              "sIn",
+              "tch"
+            ],
+            "actividad": "P",
+            "candidatos": [
+              "sIn",
+              "sOut",
+              "tch"
+            ],
+            "nota": "filtrado de listado (p. ej. participantes con acceso)"
+          },
+          {
+            "id": "TC-11b",
+            "origen": "TC-11b",
+            "medida": "usuarios_con_acceso_en_lista",
+            "despues_de": 1,
+            "valor": [
+              "sIn",
+              "sOut",
+              "tch"
+            ],
+            "actividad": "P",
+            "candidatos": [
+              "sIn",
+              "sOut",
+              "tch"
+            ]
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-11a",
+          "escenario": "lista AND [date>=T futuro, group G] sobre [sin (en G), sout, tch]",
+          "observado": "perm_sin,perm_tch",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-11b",
+          "escenario": "lista OR [date>=T futuro, group G] (un hijo no restringe listas => todos)",
+          "observado": "perm_sin,perm_sout,perm_tch",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-X1",
+      "fuente": "TC-X1",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Docente con bypass: al cambiar de rol a Student se evaluan las restricciones como alumno",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "info durante switch='Available from 7 October 2026, 2:34 AM'"
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "P",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "fecha",
+                  "op": ">=",
+                  "t": {
+                    "ref": "T_FUT",
+                    "offset_s": 0
+                  }
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "cambio_rol",
+          "usuario": "tch",
+          "rol": "student",
+          "contexto": "curso"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-X1.1",
+            "origen": "TC-X1",
+            "medida": "estado_acceso",
+            "despues_de": 0,
+            "valor": "AVAILABLE",
+            "usuario": "tch",
+            "actividad": "P"
+          },
+          {
+            "id": "TC-X1.2",
+            "origen": "TC-X1",
+            "medida": "uservisible",
+            "despues_de": 1,
+            "valor": false,
+            "usuario": "tch",
+            "actividad": "P",
+            "nota": "durante el switch role"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-X1",
+          "escenario": "docente (ignoreavailability) con switch role a Student: antes del switch / durante el switch (uservisible)",
+          "observado": "AVAILABLE; false",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-X2",
+      "fuente": "TC-X2",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Ciclo A requiere B y B requiere A",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "NO_COPIAR",
+        "severidad": "alta",
+        "comportamiento_moodle": "Moodle permite guardar un ciclo de condiciones de finalizacion; ambas actividades quedan inaccesibles para alumnos para siempre (el docente solo las ve por bypass).",
+        "comportamiento_recomendado": "Detectar ciclos al guardar (grafo de dependencias entre actividades) y rechazar con 422 indicando el ciclo.",
+        "justificacion": "Un ciclo silencioso bloquea contenido sin ningun aviso.",
+        "esperado_recomendado": {
+          "guardar": "rechazado_422_ciclo"
+        }
+      },
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "A",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "finalizacion",
+                  "actividad": "B",
+                  "estado": "COMPLETE"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "B",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "finalizacion",
+                  "actividad": "A",
+                  "estado": "COMPLETE"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "u6",
+            "rol": "student",
+            "grupos": []
+          }
+        ],
+        "nota_entrada": "escrito directamente en BD: Moodle no valida ciclos al guardar"
+      },
+      "pasos": [],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-X2.1",
+            "origen": "TC-X2",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "A"
+          },
+          {
+            "id": "TC-X2.2",
+            "origen": "TC-X2",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "B"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-X2",
+          "escenario": "ciclo A requiere B y B requiere A (escrito directo en BD; Moodle no valida): available A, B",
+          "observado": "false; false",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-X3",
+      "fuente": "TC-X3,TC-X3b",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "JSON de restricciones laxo: tipos incorrectos lanzan excepcion",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "Neutral: el servidor debe rechazar con 422 cualquier payload con tipos incorrectos (t float/string, min string, showc no booleano)."
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": []
+      },
+      "pasos": [],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-X3.t_float",
+            "origen": "TC-X3",
+            "medida": "validacion_json",
+            "despues_de": 0,
+            "valor": {
+              "rechazado": true
+            },
+            "json_crudo": {
+              "op": "AND",
+              "c": [
+                {
+                  "type": "date",
+                  "d": ">=",
+                  "t": 1.5
+                }
+              ],
+              "showc": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "TC-X3.grade_min_string",
+            "origen": "TC-X3",
+            "medida": "validacion_json",
+            "despues_de": 0,
+            "valor": {
+              "rechazado": true
+            },
+            "json_crudo": {
+              "op": "AND",
+              "c": [
+                {
+                  "type": "grade",
+                  "id": 5,
+                  "min": "50"
+                }
+              ],
+              "showc": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "TC-X3.showc_no_bool",
+            "origen": "TC-X3",
+            "medida": "validacion_json",
+            "despues_de": 0,
+            "valor": {
+              "rechazado": true
+            },
+            "json_crudo": {
+              "op": "AND",
+              "c": [],
+              "showc": [
+                "x"
+              ]
+            }
+          },
+          {
+            "id": "TC-X3b.t_string_numerico",
+            "origen": "TC-X3b",
+            "medida": "validacion_json",
+            "despues_de": 0,
+            "valor": {
+              "rechazado": true
+            },
+            "json_crudo": {
+              "op": "AND",
+              "c": [
+                {
+                  "type": "date",
+                  "d": ">=",
+                  "t": "123"
+                }
+              ],
+              "showc": [
+                true
+              ]
+            }
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-X3",
+          "escenario": "JSON laxo: t float; grade min string; showc no bool",
+          "observado": "exception; exception; exception",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-X3b",
+          "escenario": "extra: t como string numérico \"123\"",
+          "observado": "exception",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-X4",
+      "fuente": "TC-X4",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Condicion de nota con item borrado",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "NO_COPIAR",
+        "severidad": "alta",
+        "comportamiento_moodle": "Referencias colgantes (actividad/item de nota/grupo borrados) se evaluan de forma INCONSISTENTE: completion borrado => false incluso bajo NOT (TC-07a); item de nota o grupo inexistente => false normal pero TRUE bajo NOT (TC-X4, TC-X5). Moodle no limpia las condiciones al borrar el objetivo.",
+        "comportamiento_recomendado": "Integridad referencial: al borrar la actividad/item/grupo, eliminar o invalidar en cascada las condiciones que lo referencian (y avisar al docente); el evaluador trata cualquier referencia colgante como 'no disponible' de forma uniforme y nunca invierte por NOT.",
+        "justificacion": "Un NOT sobre un objeto borrado concede acceso por accidente (fallo de apertura); la inconsistencia entre tipos de condicion hace imposible razonar sobre el estado.",
+        "esperado_recomendado": {
+          "TC-07a": false,
+          "TC-X4.2": false,
+          "TC-X5.2": false
+        },
+        "comprobaciones_afectadas": [
+          "TC-X4.2"
+        ]
+      },
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "Pplain",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "nota",
+                  "item": "del",
+                  "min": 50
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "Pnot",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "NAND",
+              "hijos": [
+                {
+                  "tipo": "nota",
+                  "item": "del",
+                  "min": 50
+                }
+              ],
+              "mostrar": true
+            }
+          }
+        ],
+        "items_nota": [
+          {
+            "id": "del",
+            "min": 0,
+            "max": 100
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "u6",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "borrar_item_nota",
+          "item": "del"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-X4.1",
+            "origen": "TC-X4",
+            "medida": "disponible",
+            "despues_de": 1,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "Pplain",
+            "nota": "item de nota borrado, sin NOT"
+          },
+          {
+            "id": "TC-X4.2",
+            "origen": "TC-X4",
+            "medida": "disponible",
+            "despues_de": 1,
+            "valor": true,
+            "usuario": "u6",
+            "actividad": "Pnot",
+            "nota": "item de nota borrado, bajo NAND"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-X4",
+          "escenario": "grade con ítem borrado: sin NOT; bajo !&",
+          "observado": "false; true",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-X5",
+      "fuente": "TC-X5",
+      "tipo": "restriccion",
+      "grupo": "restricciones",
+      "titulo": "Condicion de grupo con id inexistente",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "NO_COPIAR",
+        "severidad": "alta",
+        "comportamiento_moodle": "Referencias colgantes (actividad/item de nota/grupo borrados) se evaluan de forma INCONSISTENTE: completion borrado => false incluso bajo NOT (TC-07a); item de nota o grupo inexistente => false normal pero TRUE bajo NOT (TC-X4, TC-X5). Moodle no limpia las condiciones al borrar el objetivo.",
+        "comportamiento_recomendado": "Integridad referencial: al borrar la actividad/item/grupo, eliminar o invalidar en cascada las condiciones que lo referencian (y avisar al docente); el evaluador trata cualquier referencia colgante como 'no disponible' de forma uniforme y nunca invierte por NOT.",
+        "justificacion": "Un NOT sobre un objeto borrado concede acceso por accidente (fallo de apertura); la inconsistencia entre tipos de condicion hace imposible razonar sobre el estado.",
+        "esperado_recomendado": {
+          "TC-07a": false,
+          "TC-X4.2": false,
+          "TC-X5.2": false
+        },
+        "comprobaciones_afectadas": [
+          "TC-X5.2"
+        ]
+      },
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "Pplain",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "grupo",
+                  "grupo": "inexistente"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          },
+          {
+            "id": "Pnot",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "ninguno",
+              "reglas": {}
+            },
+            "restriccion": {
+              "op": "NOR",
+              "hijos": [
+                {
+                  "tipo": "grupo",
+                  "grupo": "inexistente"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "u6",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-X5.1",
+            "origen": "TC-X5",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": false,
+            "usuario": "u6",
+            "actividad": "Pplain",
+            "nota": "grupo inexistente, sin NOT"
+          },
+          {
+            "id": "TC-X5.2",
+            "origen": "TC-X5",
+            "medida": "disponible",
+            "despues_de": 0,
+            "valor": true,
+            "usuario": "u6",
+            "actividad": "Pnot",
+            "nota": "grupo inexistente, bajo NOR"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-X5",
+          "escenario": "group con id inexistente: sin NOT; bajo !|",
+          "observado": "false; true",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-12",
+      "fuente": "TC-12-1,TC-12-2,TC-12-3,TC-12-4,TC-12-5,TC-12-6",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Cadena A -> B (grupo/fecha/finalizacion) -> C con override docente",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "A",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "ver": true
+              }
+            },
+            "restriccion": null
+          },
+          {
+            "id": "B",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "ver": true
+              }
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "grupo",
+                  "grupo": "G1"
+                },
+                {
+                  "tipo": "finalizacion",
+                  "actividad": "A",
+                  "estado": "COMPLETE"
+                },
+                {
+                  "tipo": "fecha",
+                  "op": ">=",
+                  "t": {
+                    "ref": "T_FUT",
+                    "offset_s": 0
+                  }
+                }
+              ],
+              "mostrar": [
+                false,
+                true,
+                true
+              ]
+            }
+          },
+          {
+            "id": "C",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "ver": true
+              }
+            },
+            "restriccion": {
+              "op": "AND",
+              "hijos": [
+                {
+                  "tipo": "finalizacion",
+                  "actividad": "B",
+                  "estado": "COMPLETE"
+                }
+              ],
+              "mostrar": [
+                true
+              ]
+            }
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "ver_actividad",
+          "usuario": "sIn",
+          "actividad": "A"
+        },
+        {
+          "accion": "fijar_reloj",
+          "valor": {
+            "ref": "T_FUT",
+            "offset_s": 60
+          }
+        },
+        {
+          "accion": "ver_actividad",
+          "usuario": "sIn",
+          "actividad": "B"
+        },
+        {
+          "accion": "override_finalizacion",
+          "usuario": "sIn",
+          "actividad": "A",
+          "estado": "INCOMPLETE",
+          "por": "docente"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-12-1",
+            "origen": "TC-12-1",
+            "medida": "estado_acceso",
+            "despues_de": 0,
+            "valor": "HIDDEN",
+            "usuario": "sOut",
+            "actividad": "B"
+          },
+          {
+            "id": "TC-12-2.1",
+            "origen": "TC-12-2",
+            "medida": "estado_acceso",
+            "despues_de": 0,
+            "valor": "LOCKED_VISIBLE",
+            "usuario": "sIn",
+            "actividad": "B"
+          },
+          {
+            "id": "TC-12-2.2",
+            "origen": "TC-12-2",
+            "medida": "motivo",
+            "despues_de": 0,
+            "valor": {
+              "menciona": [
+                "finalizacion",
+                "fecha"
+              ]
+            },
+            "usuario": "sIn",
+            "actividad": "B"
+          },
+          {
+            "id": "TC-12-3.1",
+            "origen": "TC-12-3",
+            "medida": "estado_finalizacion",
+            "despues_de": 1,
+            "valor": "COMPLETE",
+            "usuario": "sIn",
+            "actividad": "A"
+          },
+          {
+            "id": "TC-12-3.2",
+            "origen": "TC-12-3",
+            "medida": "estado_acceso",
+            "despues_de": 1,
+            "valor": "LOCKED_VISIBLE",
+            "usuario": "sIn",
+            "actividad": "B"
+          },
+          {
+            "id": "TC-12-3.3",
+            "origen": "TC-12-3",
+            "medida": "motivo",
+            "despues_de": 1,
+            "valor": {
+              "menciona": [
+                "fecha"
+              ],
+              "no_menciona": [
+                "finalizacion"
+              ]
+            },
+            "usuario": "sIn",
+            "actividad": "B"
+          },
+          {
+            "id": "TC-12-4",
+            "origen": "TC-12-4",
+            "medida": "estado_acceso",
+            "despues_de": 2,
+            "valor": "AVAILABLE",
+            "usuario": "sIn",
+            "actividad": "B"
+          },
+          {
+            "id": "TC-12-5.1",
+            "origen": "TC-12-5",
+            "medida": "estado_acceso",
+            "despues_de": 2,
+            "valor": "LOCKED_VISIBLE",
+            "usuario": "sIn",
+            "actividad": "C",
+            "nota": "antes de ver B"
+          },
+          {
+            "id": "TC-12-5.2",
+            "origen": "TC-12-5",
+            "medida": "estado_finalizacion",
+            "despues_de": 3,
+            "valor": "COMPLETE",
+            "usuario": "sIn",
+            "actividad": "B"
+          },
+          {
+            "id": "TC-12-5.3",
+            "origen": "TC-12-5",
+            "medida": "estado_acceso",
+            "despues_de": 3,
+            "valor": "AVAILABLE",
+            "usuario": "sIn",
+            "actividad": "C",
+            "nota": "despues de ver B"
+          },
+          {
+            "id": "TC-12-6.1",
+            "origen": "TC-12-6",
+            "medida": "estado_finalizacion",
+            "despues_de": 4,
+            "valor": "INCOMPLETE",
+            "usuario": "sIn",
+            "actividad": "A"
+          },
+          {
+            "id": "TC-12-6.2",
+            "origen": "TC-12-6",
+            "medida": "estado_acceso",
+            "despues_de": 4,
+            "valor": "LOCKED_VISIBLE",
+            "usuario": "sIn",
+            "actividad": "B"
+          },
+          {
+            "id": "TC-12-6.3",
+            "origen": "TC-12-6",
+            "medida": "estado_finalizacion",
+            "despues_de": 4,
+            "valor": "COMPLETE",
+            "usuario": "sIn",
+            "actividad": "B",
+            "nota": "la finalizacion ya concedida de B no se revoca (no recursiva)"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-12-1",
+          "escenario": "B: AND [group G (hide), completion A e=1, date>=T futuro]; S fuera de G",
+          "observado": "HIDDEN",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-12-2",
+          "escenario": "S en G, A=0, now<T: estado y motivos {finalización A, fecha}",
+          "observado": "LOCKED_VISIBLE|both",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-12-3",
+          "escenario": "S ve A (set_module_viewed) => A=1; B sigue LOCKED con motivo solo fecha",
+          "observado": "1|LOCKED_VISIBLE|date-only",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-12-4",
+          "escenario": "now>=T => B AVAILABLE",
+          "observado": "AVAILABLE",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-12-5",
+          "escenario": "S ve B => B=1; C {completion B e=1}: antes LOCKED, después AVAILABLE",
+          "observado": "LOCKED_VISIBLE|1|AVAILABLE",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-12-6",
+          "escenario": "override docente A=INCOMPLETE: A; B estado; B conserva finalización (no recursiva)",
+          "observado": "0|LOCKED_VISIBLE|1",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-13-abc",
+      "fuente": "TC-13-a,TC-13-b,TC-13-c",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Finalizacion automatica por vista + nota + aprobado: transiciones",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "Prioridad de reduccion: INCOMPLETE > COMPLETE_FAIL > COMPLETE_PASS > COMPLETE.",
+        "tras grade_update 40 estado=3"
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "ASG",
+            "tipo": "assign",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "ver": true,
+                "usar_nota": true,
+                "requerir_aprobado": true
+              }
+            },
+            "restriccion": null,
+            "nota_aprobado": 50
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s13",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "ver_actividad",
+          "usuario": "s13",
+          "actividad": "ASG"
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "s13",
+          "actividad": "ASG",
+          "valor": 40
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "s13",
+          "actividad": "ASG",
+          "valor": 60
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "s13",
+          "actividad": "ASG",
+          "valor": 40
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-13-a.1",
+            "origen": "TC-13-a",
+            "medida": "estado_finalizacion",
+            "despues_de": 0,
+            "valor": "INCOMPLETE",
+            "usuario": "s13",
+            "actividad": "ASG",
+            "nota": "sin vista ni nota"
+          },
+          {
+            "id": "TC-13-a.2",
+            "origen": "TC-13-a",
+            "medida": "estado_finalizacion",
+            "despues_de": 1,
+            "valor": "INCOMPLETE",
+            "usuario": "s13",
+            "actividad": "ASG",
+            "nota": "vista sin nota"
+          },
+          {
+            "id": "TC-13-a.3",
+            "origen": "TC-13-a",
+            "medida": "estado_finalizacion",
+            "despues_de": 2,
+            "valor": "COMPLETE_FAIL",
+            "usuario": "s13",
+            "actividad": "ASG",
+            "nota": "vista + nota 40 (<50)"
+          },
+          {
+            "id": "TC-13-b",
+            "origen": "TC-13-b",
+            "medida": "estado_finalizacion",
+            "despues_de": 3,
+            "valor": "COMPLETE_PASS",
+            "usuario": "s13",
+            "actividad": "ASG",
+            "nota": "nota 60"
+          },
+          {
+            "id": "TC-13-c",
+            "origen": "TC-13-c",
+            "medida": "estado_finalizacion",
+            "despues_de": 4,
+            "valor": "COMPLETE_FAIL",
+            "usuario": "s13",
+            "actividad": "ASG",
+            "nota": "vuelve a 40 desde PASS"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-13-a",
+          "escenario": "assign view+grade+passgrade(50): sin vista/nota; vista sin nota; vista + nota 40 (sin intervención manual)",
+          "observado": "0; 0; 3",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-13-b",
+          "escenario": "nota 60 (recalificación)",
+          "observado": "2",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-13-c",
+          "escenario": "nota vuelve a 40 desde PASS (sin estado bloqueado)",
+          "observado": "3",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-13-d",
+      "fuente": "TC-13-d",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Item de nota oculto + requerir aprobado + nota 40",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "DECIDIR",
+        "severidad": "media",
+        "comportamiento_moodle": "Con el item de nota OCULTO y 'requerir aprobado', la actividad queda INCOMPLETE (no FAIL) aunque haya nota 40 y vista.",
+        "comportamiento_recomendado": "La finalizacion no debe depender de la visibilidad de la nota para el alumno; evaluar siempre con la nota real. Si se conserva, documentarlo como regla de privacidad.",
+        "justificacion": "Es un efecto colateral de ocultar la nota (para no filtrar el resultado), pero hace distinto el comportamiento de la finalizacion segun un flag de presentacion.",
+        "esperado_recomendado": "COMPLETE_FAIL"
+      },
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "ASG",
+            "tipo": "assign",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "ver": true,
+                "usar_nota": true,
+                "requerir_aprobado": true
+              }
+            },
+            "restriccion": null,
+            "nota_aprobado": 50
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s13",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "ocultar_item_nota",
+          "actividad": "ASG"
+        },
+        {
+          "accion": "ver_actividad",
+          "usuario": "s13",
+          "actividad": "ASG"
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "s13",
+          "actividad": "ASG",
+          "valor": 40
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-13-d",
+            "origen": "TC-13-d",
+            "medida": "estado_finalizacion",
+            "despues_de": 3,
+            "valor": "INCOMPLETE",
+            "usuario": "s13",
+            "actividad": "ASG"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-13-d",
+          "escenario": "ítem de nota OCULTO, require_pass, nota 40",
+          "observado": "0",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-13-e",
+      "fuente": "TC-13-e",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Sin 'requerir aprobado' pero con nota de aprobado: nota 40 => COMPLETE_FAIL",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "ASG",
+            "tipo": "assign",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "ver": true,
+                "usar_nota": true
+              }
+            },
+            "restriccion": null,
+            "nota_aprobado": 50
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s13",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "ver_actividad",
+          "usuario": "s13",
+          "actividad": "ASG"
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "s13",
+          "actividad": "ASG",
+          "valor": 40
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-13-e",
+            "origen": "TC-13-e",
+            "medida": "estado_finalizacion",
+            "despues_de": 2,
+            "valor": "COMPLETE_FAIL",
+            "usuario": "s13",
+            "actividad": "ASG",
+            "nota": "sin requerir aprobado; nota de aprobado 50 definida; nota 40"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-13-e",
+          "escenario": "SIN require_pass, gradepass=50 visible, nota 40 (la nota dice 3=FAIL)",
+          "observado": "3",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-13-f",
+      "fuente": "TC-13-f",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Vista + nota sin nota de aprobado => COMPLETE",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "ASG",
+            "tipo": "assign",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "ver": true,
+                "usar_nota": true
+              }
+            },
+            "restriccion": null,
+            "nota_aprobado": null
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s13",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "ver_actividad",
+          "usuario": "s13",
+          "actividad": "ASG"
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "s13",
+          "actividad": "ASG",
+          "valor": 10
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-13-f",
+            "origen": "TC-13-f",
+            "medida": "estado_finalizacion",
+            "despues_de": 2,
+            "valor": "COMPLETE",
+            "usuario": "s13",
+            "actividad": "ASG",
+            "nota": "vista + nota, sin nota de aprobado"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-13-f",
+          "escenario": "extra: require_view+require_grade, sin gradepass, nota 10",
+          "observado": "1",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-13-gh",
+      "fuente": "TC-13-g,TC-13-h",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Nota aprobada sin vista: INCOMPLETE hasta que se vea",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "ASG",
+            "tipo": "assign",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "ver": true,
+                "usar_nota": true,
+                "requerir_aprobado": true
+              }
+            },
+            "restriccion": null,
+            "nota_aprobado": 50
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s13",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "publicar_nota",
+          "usuario": "s13",
+          "actividad": "ASG",
+          "valor": 70
+        },
+        {
+          "accion": "ver_actividad",
+          "usuario": "s13",
+          "actividad": "ASG"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-13-g",
+            "origen": "TC-13-g",
+            "medida": "estado_finalizacion",
+            "despues_de": 1,
+            "valor": "INCOMPLETE",
+            "usuario": "s13",
+            "actividad": "ASG",
+            "nota": "nota 70 sin vista (la vista es obligatoria)"
+          },
+          {
+            "id": "TC-13-h",
+            "origen": "TC-13-h",
+            "medida": "estado_finalizacion",
+            "despues_de": 2,
+            "valor": "COMPLETE_PASS",
+            "usuario": "s13",
+            "actividad": "ASG",
+            "nota": "tras la vista"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-13-g",
+          "escenario": "extra: nota 70 sin vista con require_view => INCOMPLETE (prioridad INCOMPLETE)",
+          "observado": "0",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-13-h",
+          "escenario": "extra: tras vista (nota ya 70) => PASS",
+          "observado": "2",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-14ab",
+      "fuente": "TC-14a,TC-14b",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Override docente: COMPLETE se congela; INCOMPLETE se recalcula",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "tras override: estado 1 overrideby=2",
+        "overrideby tras override incompleto=2"
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "ASG",
+            "tipo": "assign",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "usar_nota": true,
+                "requerir_aprobado": true
+              }
+            },
+            "restriccion": null,
+            "nota_aprobado": 50
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s14",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "override_finalizacion",
+          "usuario": "s14",
+          "actividad": "ASG",
+          "estado": "COMPLETE",
+          "por": "admin"
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "s14",
+          "actividad": "ASG",
+          "valor": 0
+        },
+        {
+          "accion": "override_finalizacion",
+          "usuario": "s14",
+          "actividad": "ASG",
+          "estado": "INCOMPLETE",
+          "por": "admin"
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "s14",
+          "actividad": "ASG",
+          "valor": 60
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-14a",
+            "origen": "TC-14a",
+            "medida": "estado_finalizacion_con_override",
+            "despues_de": 2,
+            "valor": {
+              "estado": "COMPLETE",
+              "override_activo": true
+            },
+            "usuario": "s14",
+            "actividad": "ASG",
+            "nota": "override COMPLETE congelado frente a nota 0"
+          },
+          {
+            "id": "TC-14b.1",
+            "origen": "TC-14b",
+            "medida": "estado_finalizacion",
+            "despues_de": 3,
+            "valor": "INCOMPLETE",
+            "usuario": "s14",
+            "actividad": "ASG",
+            "nota": "tras override INCOMPLETE"
+          },
+          {
+            "id": "TC-14b.2",
+            "origen": "TC-14b",
+            "medida": "estado_finalizacion",
+            "despues_de": 4,
+            "valor": "COMPLETE_PASS",
+            "usuario": "s14",
+            "actividad": "ASG",
+            "nota": "override INCOMPLETE se recalcula con una nota valida"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-14a",
+          "escenario": "override->COMPLETE (overrideby=admin); llega nota 0 (reqiere pass 50): estado",
+          "observado": "1 (overrideby=2)",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-14b",
+          "escenario": "override->INCOMPLETE; llega nota válida 60: se recalcula",
+          "observado": "0 -> 2",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-14c",
+      "fuente": "TC-14c",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Un alumno no puede hacer override de finalizacion",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "core\\exception\\required_capability_exception error/nopermission"
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "ASG",
+            "tipo": "assign",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "usar_nota": true,
+                "requerir_aprobado": true
+              }
+            },
+            "restriccion": null,
+            "nota_aprobado": 50
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s14",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "override_finalizacion",
+          "usuario": "s14",
+          "actividad": "ASG",
+          "estado": "COMPLETE",
+          "por": "s14"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-14c",
+            "origen": "TC-14c",
+            "medida": "rechazo_por_permiso",
+            "despues_de": 1,
+            "valor": {
+              "rechazado": true,
+              "capability_requerida": "moodle/course:overridecompletion"
+            },
+            "usuario": "s14"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-14c",
+          "escenario": "override sin capability moodle/course:overridecompletion (alumno)",
+          "observado": "exception",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-14d",
+      "fuente": "TC-14d",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Modo manual: el docente fija COMPLETE directamente",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "M",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "manual",
+              "reglas": {}
+            },
+            "restriccion": null
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s14",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "fijar_estado_finalizacion",
+          "usuario": "s14",
+          "actividad": "M",
+          "estado": "COMPLETE",
+          "por": "admin"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-14d",
+            "origen": "TC-14d",
+            "medida": "estado_finalizacion",
+            "despues_de": 1,
+            "valor": "COMPLETE",
+            "usuario": "s14",
+            "actividad": "M",
+            "nota": "modo manual, fijado por el docente/admin"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-14d",
+          "escenario": "extra: modo manual update_state(COMPLETE) como admin para otro usuario sin override",
+          "observado": "1",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-14g",
+      "fuente": "TC-14g",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Automatica + vista: override COMPLETE congelado, override INCOMPLETE recalculable",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "PV",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "ver": true
+              }
+            },
+            "restriccion": null
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s9",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "override_finalizacion",
+          "usuario": "s9",
+          "actividad": "PV",
+          "estado": "COMPLETE",
+          "por": "admin"
+        },
+        {
+          "accion": "recalcular_finalizacion",
+          "usuario": "s9",
+          "actividad": "PV",
+          "pista": "UNKNOWN"
+        },
+        {
+          "accion": "override_finalizacion",
+          "usuario": "s9",
+          "actividad": "PV",
+          "estado": "INCOMPLETE",
+          "por": "admin"
+        },
+        {
+          "accion": "ver_actividad",
+          "usuario": "s9",
+          "actividad": "PV"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-14g.1",
+            "origen": "TC-14g",
+            "medida": "estado_finalizacion",
+            "despues_de": 1,
+            "valor": "COMPLETE",
+            "usuario": "s9",
+            "actividad": "PV"
+          },
+          {
+            "id": "TC-14g.2",
+            "origen": "TC-14g",
+            "medida": "estado_finalizacion",
+            "despues_de": 2,
+            "valor": "COMPLETE",
+            "usuario": "s9",
+            "actividad": "PV",
+            "nota": "el recalculo normal NO descongela un override COMPLETE"
+          },
+          {
+            "id": "TC-14g.3",
+            "origen": "TC-14g",
+            "medida": "estado_finalizacion",
+            "despues_de": 3,
+            "valor": "INCOMPLETE",
+            "usuario": "s9",
+            "actividad": "PV"
+          },
+          {
+            "id": "TC-14g.4",
+            "origen": "TC-14g",
+            "medida": "estado_finalizacion",
+            "despues_de": 4,
+            "valor": "COMPLETE",
+            "usuario": "s9",
+            "actividad": "PV",
+            "nota": "la vista recalcula un override INCOMPLETE"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-14g",
+          "escenario": "automático+vista: override COMPLETE; recálculo normal (UNKNOWN) ignorado; override INCOMPLETE; luego vista recalcula",
+          "observado": "1 | 1 | 0 | 1",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-14e",
+      "fuente": "TC-14e",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Recalculo de finalizacion tras borrar la nota por debajo (dato inconsistente)",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "media",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "Escenario de implementacion (borrado SQL de la nota). Util solo como prueba de que el recalculo parte de los datos y no de la pista."
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "ASG",
+            "tipo": "assign",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "usar_nota": true
+              }
+            },
+            "restriccion": null,
+            "nota_aprobado": null
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s7",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "publicar_nota",
+          "usuario": "s7",
+          "actividad": "ASG",
+          "valor": 10
+        },
+        {
+          "accion": "eliminar_nota_sin_recalculo",
+          "usuario": "s7",
+          "actividad": "ASG"
+        },
+        {
+          "accion": "recalcular_finalizacion",
+          "usuario": "s7",
+          "actividad": "ASG",
+          "pista": "INCOMPLETE"
+        },
+        {
+          "accion": "recalcular_finalizacion",
+          "usuario": "s7",
+          "actividad": "ASG",
+          "pista": "UNKNOWN"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-14e.1",
+            "origen": "TC-14e",
+            "medida": "estado_finalizacion",
+            "despues_de": 1,
+            "valor": "COMPLETE",
+            "usuario": "s7",
+            "actividad": "ASG"
+          },
+          {
+            "id": "TC-14e.2",
+            "origen": "TC-14e",
+            "medida": "estado_finalizacion",
+            "despues_de": 3,
+            "valor": "INCOMPLETE",
+            "usuario": "s7",
+            "actividad": "ASG",
+            "nota": "la pista se ignora: se recalcula desde los datos"
+          },
+          {
+            "id": "TC-14e.3",
+            "origen": "TC-14e",
+            "medida": "estado_finalizacion",
+            "despues_de": 4,
+            "valor": "INCOMPLETE",
+            "usuario": "s7",
+            "actividad": "ASG"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-14e",
+          "escenario": "extra: nota completada=1; se borra grade_grades por SQL; update_state(INCOMPLETE hint) (hint==estado final no cortocircuita porque state actual=1): luego UNKNOWN",
+          "observado": "1 | 0 | 0",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-14f",
+      "fuente": "TC-14f",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "La actualizacion masiva no emite evento de dominio; la individual si",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "media",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "Depende de tener el log de eventos habilitado en el laboratorio; el contrato util es 'recalculo masivo por job, sin eventos por fila'.",
+        "logstore estándar habilitado?"
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "M",
+            "tipo": "page",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "manual",
+              "reglas": {}
+            },
+            "restriccion": null
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s8",
+            "rol": "student",
+            "grupos": []
+          }
+        ]
+      },
+      "pasos": [
+        {
+          "accion": "fijar_estado_masivo",
+          "usuario": "s8",
+          "actividad": "M",
+          "estado": "COMPLETE",
+          "masivo": true
+        },
+        {
+          "accion": "fijar_estado_finalizacion",
+          "usuario": "s8",
+          "actividad": "M",
+          "estado": "INCOMPLETE",
+          "masivo": false
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-14f.1",
+            "origen": "TC-14f",
+            "medida": "eventos_emitidos",
+            "despues_de": 1,
+            "valor": 0,
+            "evento": "course_module_completion_updated",
+            "nota": "actualizacion masiva"
+          },
+          {
+            "id": "TC-14f.2",
+            "origen": "TC-14f",
+            "medida": "eventos_emitidos",
+            "despues_de": 2,
+            "valor": 1,
+            "evento": "course_module_completion_updated",
+            "nota": "actualizacion individual"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-14f",
+          "escenario": "isbulkupdate=true no dispara course_module_completion_updated; isbulk=false sí (eventos en logstore para el usuario)",
+          "observado": "0; 1",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-15",
+      "fuente": "TC-15-1,TC-15-2,TC-15-3,TC-15-3b,TC-15-4b,TC-15-4",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Finalizacion de curso: ANY(actividad) AND nota>=70; monotonia y evento unico",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "observado_coincide",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "alta",
+      "confianza_original": null,
+      "divergencia_moodle": null,
+      "notas": [
+        "timecompleted=1791311697 maxcrit=1791311697"
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [
+          {
+            "id": "A",
+            "tipo": "assign",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "usar_nota": true
+              }
+            },
+            "restriccion": null,
+            "nota_aprobado": 50
+          },
+          {
+            "id": "B",
+            "tipo": "assign",
+            "seccion": 1,
+            "visible": true,
+            "finalizacion": {
+              "modo": "automatico",
+              "reglas": {
+                "usar_nota": true,
+                "requerir_aprobado": true
+              }
+            },
+            "restriccion": null,
+            "nota_aprobado": 50
+          }
+        ],
+        "usuarios_extra": [
+          {
+            "id": "s15",
+            "rol": "student",
+            "grupos": []
+          }
+        ],
+        "criterios_curso": {
+          "criterios": [
+            {
+              "tipo": "actividad",
+              "actividades": [
+                "A",
+                "B"
+              ],
+              "agregacion": "ANY"
+            },
+            {
+              "tipo": "nota_curso",
+              "minimo": 70
+            }
+          ],
+          "agregacion_global": "ALL"
+        },
+        "nota_curso": {
+          "max": 100
+        }
+      },
+      "pasos": [
+        {
+          "accion": "publicar_nota",
+          "usuario": "s15",
+          "actividad": "A",
+          "valor": 40
+        },
+        {
+          "accion": "publicar_nota",
+          "usuario": "s15",
+          "actividad": "B",
+          "valor": 40
+        },
+        {
+          "accion": "fijar_nota_curso",
+          "usuario": "s15",
+          "valor": 65
+        },
+        {
+          "accion": "agregar_finalizacion_curso",
+          "usuario": "s15"
+        },
+        {
+          "accion": "fijar_nota_curso",
+          "usuario": "s15",
+          "valor": 70
+        },
+        {
+          "accion": "agregar_finalizacion_curso",
+          "usuario": "s15"
+        },
+        {
+          "accion": "fijar_nota_curso",
+          "usuario": "s15",
+          "valor": 50
+        },
+        {
+          "accion": "override_finalizacion",
+          "usuario": "s15",
+          "actividad": "A",
+          "estado": "INCOMPLETE",
+          "por": "admin"
+        },
+        {
+          "accion": "agregar_finalizacion_curso",
+          "usuario": "s15"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-15-1.1",
+            "origen": "TC-15-1",
+            "medida": "estado_finalizacion",
+            "despues_de": 2,
+            "valor": "COMPLETE_FAIL",
+            "usuario": "s15",
+            "actividad": "A",
+            "nota": "sin requerir aprobado"
+          },
+          {
+            "id": "TC-15-1.2",
+            "origen": "TC-15-1",
+            "medida": "estado_finalizacion",
+            "despues_de": 2,
+            "valor": "COMPLETE_FAIL",
+            "usuario": "s15",
+            "actividad": "B",
+            "nota": "requiriendo aprobado"
+          },
+          {
+            "id": "TC-15-1.3",
+            "origen": "TC-15-1",
+            "medida": "criterio_cumplido",
+            "despues_de": 2,
+            "valor": true,
+            "usuario": "s15",
+            "criterio": "actividad A"
+          },
+          {
+            "id": "TC-15-1.4",
+            "origen": "TC-15-1",
+            "medida": "criterio_cumplido",
+            "despues_de": 2,
+            "valor": false,
+            "usuario": "s15",
+            "criterio": "actividad B"
+          },
+          {
+            "id": "TC-15-2",
+            "origen": "TC-15-2",
+            "medida": "curso_completado",
+            "despues_de": 4,
+            "valor": false,
+            "usuario": "s15",
+            "nota": "nota de curso 65 < 70 (completed_at observado: null)"
+          },
+          {
+            "id": "TC-15-3.1",
+            "origen": "TC-15-3",
+            "medida": "curso_completado",
+            "despues_de": 6,
+            "valor": true,
+            "usuario": "s15"
+          },
+          {
+            "id": "TC-15-3.2",
+            "origen": "TC-15-3",
+            "medida": "fecha_completado_igual_max_criterios",
+            "despues_de": 6,
+            "valor": true,
+            "usuario": "s15"
+          },
+          {
+            "id": "TC-15-3b",
+            "origen": "TC-15-3b",
+            "medida": "eventos_emitidos",
+            "despues_de": 6,
+            "valor": 1,
+            "usuario": "s15",
+            "evento": "course_completed",
+            "nota": "tras 2 agregaciones"
+          },
+          {
+            "id": "TC-15-4b",
+            "origen": "TC-15-4b",
+            "medida": "eventos_emitidos",
+            "despues_de": 9,
+            "valor": 1,
+            "usuario": "s15",
+            "evento": "course_completed",
+            "nota": "tras bajar nota y re-agregar"
+          },
+          {
+            "id": "TC-15-4",
+            "origen": "TC-15-4",
+            "medida": "curso_completado",
+            "despues_de": 9,
+            "valor": true,
+            "usuario": "s15",
+            "nota": "monotonia: un curso completado no se reabre"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-15-1",
+          "escenario": "A (sin require_pass) y B (require_pass) con nota 40: estados; criterios ACTIVITY(A), ACTIVITY(B) cumplidos",
+          "observado": "3,3|true,false",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-15-2",
+          "escenario": "nota de curso 65.00000 (<70): ANY(activity)=true AND grade=false => curso NO completo",
+          "observado": "null",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-15-3",
+          "escenario": "nota de curso 70.00000 => completa; completed_at = max(timecompleted de criterios)",
+          "observado": "true|true",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-15-3b",
+          "escenario": "evento course_completed emitido una sola vez para (usuario, curso) tras 2 agregaciones",
+          "observado": "1",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-15-4b",
+          "escenario": "tras bajar nota/override y re-agregar: sigue 1 solo evento course_completed",
+          "observado": "1",
+          "resultado": "OK"
+        },
+        {
+          "id": "TC-15-4",
+          "escenario": "nota baja a 50 y A forzado a INCOMPLETE: el curso permanece completado",
+          "observado": "true",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-15-5",
+      "fuente": "TC-15-5",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Criterio COURSE por el camino cron: toma la fecha de completado del prerrequisito",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "corregido_tras_observar",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "media",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "NO_COPIAR",
+        "severidad": "media",
+        "comportamiento_moodle": "El instante de cumplimiento del criterio COURSE depende del camino: cron => fecha en que se completo el prerrequisito; review() bajo demanda => ahora (TC-15-5b).",
+        "comportamiento_recomendado": "Un unico camino y un unico valor: la fecha de cumplimiento es siempre la del prerrequisito.",
+        "justificacion": "Resultados distintos segun quien dispare la revision son un no determinismo evitable.",
+        "esperado_recomendado": {
+          "TC-15-5b": true
+        },
+        "comprobaciones_afectadas": [
+          "TC-15-5b"
+        ]
+      },
+      "notas": [
+        "crit.timecompleted=1791225297 prereq.timecompleted=1791225297"
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [],
+        "criterios_curso": {
+          "criterios": [
+            {
+              "tipo": "curso_prerrequisito",
+              "curso": "pre"
+            }
+          ]
+        }
+      },
+      "pasos": [
+        {
+          "accion": "completar_curso_prerrequisito",
+          "curso": "pre",
+          "usuario": "s15",
+          "hace_s": 86400
+        },
+        {
+          "accion": "revisar_criterio_curso",
+          "via": "cron"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-15-5",
+            "origen": "TC-15-5",
+            "medida": "fecha_criterio_igual_fecha_prerrequisito",
+            "despues_de": 2,
+            "valor": true,
+            "usuario": "s15",
+            "via": "cron"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-15-5",
+          "escenario": "criterio COURSE (prerrequisito completado hace 1 día), camino cron: crit.timecompleted = fecha del prerrequisito",
+          "observado": "true",
+          "resultado": "OK"
+        }
+      ]
+    },
+    {
+      "id": "AC-TC-15-5b",
+      "fuente": "TC-15-5b",
+      "tipo": "finalizacion",
+      "grupo": "finalizacion",
+      "titulo": "Criterio COURSE por revision bajo demanda: fecha = ahora",
+      "ejecutado": true,
+      "verificacion": {
+        "estado": "corregido_tras_observar",
+        "instancia": "Moodle 5.0.11"
+      },
+      "confianza": "media",
+      "confianza_original": null,
+      "divergencia_moodle": {
+        "recomendacion": "NO_COPIAR",
+        "severidad": "media",
+        "comportamiento_moodle": "El instante de cumplimiento del criterio COURSE depende del camino: cron => fecha en que se completo el prerrequisito; review() bajo demanda => ahora (TC-15-5b).",
+        "comportamiento_recomendado": "Un unico camino y un unico valor: la fecha de cumplimiento es siempre la del prerrequisito.",
+        "justificacion": "Resultados distintos segun quien dispare la revision son un no determinismo evitable.",
+        "esperado_recomendado": {
+          "TC-15-5b": true
+        },
+        "comprobaciones_afectadas": [
+          "TC-15-5b"
+        ]
+      },
+      "notas": [
+        "crit.timecompleted=1791311697"
+      ],
+      "entrada": {
+        "escenario": "AV-BASE",
+        "actividades": [],
+        "criterios_curso": {
+          "criterios": [
+            {
+              "tipo": "curso_prerrequisito",
+              "curso": "pre"
+            }
+          ]
+        }
+      },
+      "pasos": [
+        {
+          "accion": "completar_curso_prerrequisito",
+          "curso": "pre",
+          "usuario": "s15",
+          "hace_s": 86400
+        },
+        {
+          "accion": "revisar_criterio_curso",
+          "via": "bajo_demanda"
+        }
+      ],
+      "esperado": {
+        "comprobaciones": [
+          {
+            "id": "TC-15-5b",
+            "origen": "TC-15-5b",
+            "medida": "fecha_criterio",
+            "despues_de": 2,
+            "valor": "NOW",
+            "usuario": "s15",
+            "via": "bajo_demanda",
+            "nota": "AHORA en Moodle (no la fecha del prerrequisito)"
+          }
+        ]
+      },
+      "evidencia": [
+        {
+          "id": "TC-15-5b",
+          "escenario": "extra: mismo prerrequisito por el camino review() on-demand: timecompleted = now (no la fecha D)",
+          "observado": "now",
+          "resultado": "OK"
+        }
+      ]
+    }
+  ],
+  "generado_desde": {
+    "scripts_php": [
+      "validacion-permisos-restricciones.php"
+    ],
+    "resultados_json": [
+      "source/perm_results.json"
+    ],
+    "generador": "golden/generate.py"
+  },
+  "convenciones": [
+    "Arbol de condiciones: `{op: AND|OR|NAND|NOR, hijos, mostrar}`; `mostrar` es booleano en OR/NAND y lista por hijo en AND/NOR (false = ocultar la actividad si ese hijo falla). Hojas: fecha (>= desde, < hasta, exclusivo), grupo, finalizacion, nota (min inclusivo, max exclusivo), perfil.",
+    "Estado de acceso: AVAILABLE | LOCKED_VISIBLE (bloqueada con motivo) | HIDDEN (sin motivo). `disponible` = condiciones cumplidas sin bypass de rol; `uservisible` = incluye bypass.",
+    "Estados de finalizacion: INCOMPLETE, COMPLETE, COMPLETE_PASS, COMPLETE_FAIL (Moodle 0..3).",
+    "Tiempo simbolico: `{ref, offset_s}` (T_FUT = ahora+7h). El paso `fijar_reloj` cambia 'ahora'. Los textos de motivo se congelan como hojas mencionadas, no como cadena localizada.",
+    "`pasos` mutan el estado; `esperado.comprobaciones[].despues_de` indica cuantos pasos se han ejecutado al observar. Los ids de comprobacion son los de la tabla original (TC-xx)."
+  ]
+}

@@ -1,0 +1,213 @@
+{
+ "editmode_toggle_ms": {
+  "on_median": 1302,
+  "off_median": 1195,
+  "runs": [
+   {
+    "on": 1342,
+    "off": 1192
+   },
+   {
+    "on": 1294,
+    "off": 1195
+   },
+   {
+    "on": 1302,
+    "off": 1189
+   },
+   {
+    "on": 1297,
+    "off": 1203
+   }
+  ]
+ },
+ "exception_dialog_after_edit_on": null,
+ "activity_chooser": {
+  "median_ms": 440,
+  "runs": [
+   {
+    "ms": 556,
+    "ajax": [
+     "core_course_get_activity_chooser_footer",
+     "core_course_get_course_content_items"
+    ]
+   },
+   {
+    "ms": 432,
+    "ajax": []
+   },
+   {
+    "ms": 440,
+    "ajax": []
+   },
+   {
+    "ms": 421,
+    "ajax": []
+   }
+  ]
+ },
+ "cms": [
+  {
+   "id": "3",
+   "name": "Small files"
+  },
+  {
+   "id": "5",
+   "name": "Forum"
+  },
+  {
+   "id": "1",
+   "name": "Assignment 1"
+  },
+  {
+   "id": "2",
+   "name": "Page 1"
+  },
+  {
+   "id": "4",
+   "name": "Big file 0"
+  },
+  {
+   "id": "6",
+   "name": "Cuestionario Demo  Quiz"
+  }
+ ],
+ "hide_show": {
+  "median_ms": 328,
+  "median_server_wait": 33,
+  "median_res_bytes": 544,
+  "runs": [
+   {
+    "act": "cmHide",
+    "ms": 359,
+    "fn": "core_courseformat_update_course",
+    "wait": 36,
+    "dl": 1,
+    "res": 544,
+    "req": 115,
+    "args": "{\"action\":\"cm_hide\",\"courseid\":\"2\",\"ids\":[\"3\"]}"
+   },
+   {
+    "act": "cmShow",
+    "ms": 55,
+    "fn": "core_courseformat_update_course",
+    "wait": 31,
+    "dl": 1,
+    "res": 542,
+    "req": 115,
+    "args": "{\"action\":\"cm_show\",\"courseid\":\"2\",\"ids\":[\"3\"]}"
+   },
+   {
+    "act": "cmHide",
+    "ms": 365,
+    "fn": "core_courseformat_update_course",
+    "wait": 33,
+    "dl": 1,
+    "res": 544,
+    "req": 115,
+    "args": "{\"action\":\"cm_hide\",\"courseid\":\"2\",\"ids\":[\"3\"]}"
+   },
+   {
+    "act": "cmShow",
+    "ms": 26,
+    "fn": "core_courseformat_update_course",
+    "wait": 30,
+    "dl": 1,
+    "res": 542,
+    "req": 115,
+    "args": "{\"action\":\"cm_show\",\"courseid\":\"2\",\"ids\":[\"3\"]}"
+   }
+  ]
+ },
+ "indent": {
+  "median_res_bytes": 532,
+  "runs": [
+   {
+    "act": "cmMoveRight",
+    "ms": 65,
+    "wait": 27,
+    "res": 532,
+    "req": 120
+   },
+   {
+    "err": "locator.click: Timeout 5000ms exceeded.\nCall log:\n\u001b[2m  - wa"
+   }
+  ]
+ },
+ "diff_sample": {
+  "raw_bytes": 532,
+  "items": 1,
+  "summary": [
+   "cm:put:19f"
+  ],
+  "sample": "[{\"error\":false,\"data\":\"[{\\\"name\\\":\\\"cm\\\",\\\"action\\\":\\\"put\\\",\\\"fields\\\":{\\\"id\\\":\\\"5\\\",\\\"anchor\\\":\\\"module-5\\\",\\\"name\\\":\\\"Forum\\\",\\\"visible\\\":true,\\\"stealth\\\":false,\\\"sectionid\\\":\\\"1\\\",\\\"sectionnumber\\\":0,\\\"uservisible\\\":true,\\\"hascmrestrictions\\\":false,\\\"modname\\\":\\\"Forum\\\",\\\"indent\\\":\\\"1\\\",\\\"groupmode\\\":0,\\\"module\\\":\\\"forum\\\",\\\"plugin\\\":\\\"mod_forum\\\",\\\"hasdelegatedsection\\\":false,\\\"accessvisible\\\":true,\\\"url\\\":\\\"http:\\\\\\/\\\\\\/localhost:8080\\\\\\/mod\\\\\\/forum\\\\\\/view.php?id=5\\\",\\\"istrackeduser\\\":false,\\\"allowstealth\\\":false}}]\"}]"
+ },
+ "order_before_move": [
+  "3",
+  "5",
+  "1",
+  "2",
+  "4",
+  "6"
+ ],
+ "move_err_2": {
+  "e": "locator.click: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for locator('",
+  "modal": "Move activity Move Small files after: Collapse General Forum Small files Expand New section",
+  "calls": [
+   "core_courseformat_update_course {\"action\":\"cm_moveright\",\"courseid\":\"2\",\"ids\":[\"5\"]}",
+   "core_get_fragment {\"component\":\"core_courseformat\",\"callback\":\"cmitem\",\"contextid\":11,\"args\":[{\"name\":\"id\",\"value\":\"5\"},{\"name\":\"courseid\",\"value\":2},{\"name\":",
+   "core_courseformat_update_course {\"action\":\"cm_move\",\"courseid\":\"2\",\"ids\":[\"3\"],\"targetsectionid\":\"1\"}"
+  ]
+ },
+ "order_after_move": [
+  "5",
+  "3",
+  "1",
+  "2",
+  "4",
+  "6"
+ ],
+ "move_cm": [
+  {
+   "dir": "after Forum",
+   "open_modal_ms": 576,
+   "click_to_modal_closed_ms": 145,
+   "fn": "core_courseformat_update_course",
+   "wait": 34,
+   "dl": 1,
+   "res": 1510,
+   "req": 137,
+   "args": "{\"action\":\"cm_move\",\"courseid\":\"2\",\"ids\":[\"3\"],\"targetsectionid\":\"1\"}",
+   "ajax_in_window": [
+    "core_courseformat_update_course"
+   ]
+  },
+  {
+   "dir": "to start of section",
+   "open_modal_ms": 595,
+   "click_to_modal_closed_ms": 15049,
+   "ajax_in_window": []
+  }
+ ],
+ "move_diff_sample": {
+  "raw_bytes": 1510,
+  "args": "{\"action\":\"cm_move\",\"courseid\":\"2\",\"ids\":[\"3\"],\"targetsectionid\":\"1\"}",
+  "sample": "[{\"error\":false,\"data\":\"[{\\\"name\\\":\\\"cm\\\",\\\"action\\\":\\\"put\\\",\\\"fields\\\":{\\\"id\\\":\\\"3\\\",\\\"anchor\\\":\\\"module-3\\\",\\\"name\\\":\\\"Small files\\\",\\\"visible\\\":true,\\\"stealth\\\":false,\\\"sectionid\\\":\\\"1\\\",\\\"sectionnumber\\\":0,\\\"uservisible\\\":true,\\\"hascmrestrictions\\\":false,\\\"modname\\\":\\\"File\\\",\\\"indent\\\":0,\\\"groupmode\\\":0,\\\"module\\\":\\\"resource\\\",\\\"plugin\\\":\\\"mod_resource\\\",\\\"hasdelegatedsection\\\":false,\\\"accessvisible\\\":true,\\\"url\\\":\\\"http:\\\\\\/\\\\\\/localhost:8080\\\\\\/mod\\\\\\/resource\\\\\\/view.php?id=3\\\",\\\"istrackeduser\\\":false,\\\"allowstealth\\\":false}},{\\\"name\\\":\\\"cm\\\",\\\"action\\\":\\\"put\\\",\\\"fields\\\":{\\\"id\\\":\\\"3\\\",\\\"anchor\\\":\\\"module-3\\\",\\\"name\\\":\\\"Small files\\\",\\\"visible\\\":true,\\\"stealth\\\":false,\\\"sectionid\\\":\\\"1\\\",\\\"sectionnumber\\\":0,\\\"uservisible\\\":true,\\\"hascmrestrictions\\\":false,\\\"modname\\\":\\\"File\\\",\\\"indent\\\":0,\\\"groupmode\\\":0,\\\"module\\\":\\\"resource\\\",\\\"plugin\\\":\\\"mod_resource\\\",\\\"hasdelegatedsection\\\":false,\\\"accessvisible\\\":true,\\\"url\\\":\\\"http:\\\\\\/\\\\\\/localhost:8080\\\\\\/mod\\\\\\/resource\\\\\\/view.php?id=3\\\",\\\"istrackeduser\\\":false,\\\"allowstealth\\\":false}},{\\\"name\\\":\\\"section\\\",\\\"action\\\":\\\"put\\\",\\\"fields\\\":{\\\"id\\\":\\\"1\\\",\\\"section\\\":0,\\\"number\\\":0,\\\"title\\\":\\\"General\\\",\\\"hassummary\\\":false,\\\"rawtitle\\"
+ },
+ "get_state_full": {
+  "ms": 24,
+  "bytes": 3943,
+  "enc": null
+ },
+ "ajax_calls_seen": {
+  "media_videojs_get_language": 1,
+  "core_courseformat_get_state": 6,
+  "core_message_get_unsent_message": 11,
+  "core_courseformat_file_handlers": 1,
+  "core_change_editmode": 6,
+  "core_course_get_activity_chooser_footer": 1,
+  "core_course_get_course_content_items": 1,
+  "core_courseformat_update_course": 10,
+  "core_get_fragment": 9
+ }
+}
