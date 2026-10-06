@@ -1,0 +1,319 @@
+GC-01 | total | 71.66667 | 71.66667 | OK | 
+GC-01 | peso A | 0.33333 | 0.33333 | OK | 
+GC-01 | peso B | 0.33333 | 0.33333 | OK | 
+GC-01 | peso C | 0.33333 | 0.33333 | OK | 
+GC-01 | estado A | used | used | OK | 
+GC-01 | estado B | used | used | OK | 
+GC-01 | estado C | used | used | OK | 
+GC-02a | total | 70 | 70 | OK | 
+GC-02a | peso A | 0.5 | 0.5 | OK | 
+GC-02a | peso B | 0 | 0 | OK | 
+GC-02a | peso C | 0.5 | 0.5 | OK | 
+GC-02a | estado B | novalue | novalue | OK | 
+GC-02b | total | 46.66667 | 46.66667 | OK | 
+GC-02b | peso B | 0.33333 | 0.33333 | OK | 
+GC-02b | estado B | used | used | OK | 
+GC-03(only=1) | total | null | null | OK | 
+GC-03(only=0) | total | null | null | OK | 
+GC-04 | total | 75 | 75 | OK | 
+GC-05 | total | 45 | 45 | OK | 
+GC-06 | total | 78 | 78 | OK | 
+GC-06 | peso A | 0.6 | 0.6 | OK | 
+GC-06 | peso B | 0.4 | 0.4 | OK | 
+GC-06 | peso C | 0 | 0 | OK | 
+GC-07 | total | null | null | OK | 
+GC-08 | total | 66.25 | 66.25 | OK | 
+GC-08 | peso A | 0.125 | 0.125 | OK | 
+GC-08 | peso B | 0.25 | 0.25 | OK | 
+GC-08 | peso C | 0.625 | 0.625 | OK | 
+GC-09a | total | 93.33333 | 93.33333 | OK | 
+GC-09a | peso E | 0.33333 | 0.33333 | OK | 
+GC-09a | estado E | extra | extra | OK | 
+GC-09b | total | 100 | 100 | OK | 
+GC-09b | peso E | 0 | 0 | OK | 
+GC-10a | total | 85 | 85 | OK | 
+GC-10a | peso A | 0.5 | 0.5 | OK | 
+GC-10a | peso B | 0.5 | 0.5 | OK | 
+GC-10a | peso E | 0.5 | 0.5 | OK | 
+GC-10b | total | 72.5 | 72.5 | OK | 
+GC-11 | total | 100 | 100 | OK | 
+GC-11 | peso A | 0.5 | 0.5 | OK | 
+GC-11 | peso B | 0.5 | 0.5 | OK | 
+GC-11 | peso E | 0.075 | 0.075 | OK | 
+GC-12a | total | 70 | 70 | OK | 
+GC-12a | peso A | 0 | 0 | OK | 
+GC-12a | peso B | 0.5 | 0.5 | OK | 
+GC-12a | peso C | 0.5 | 0.5 | OK | 
+GC-12a | peso D | 0 | 0 | OK | 
+GC-12b | total | 60 | 60 | OK | 
+GC-12b | peso A | 0 | 0 | OK | 
+GC-12b | peso B | 1 | 1 | OK | 
+GC-12b | peso C | 0 | 0 | OK | 
+GC-12c | total | 40 | 40 | OK | 
+GC-12c | peso A | 1 | 1 | OK | 
+GC-12c | peso B | 0 | 0 | OK | 
+GC-12c | peso C | 0 | 0 | OK | 
+GC-12c | peso D | 0 | 0 | OK | 
+GC-12d | total | 100 | 100 | OK | 
+GC-12d | peso A | 0 | 0 | OK | 
+GC-12d | peso D | 1 | 1 | OK | 
+GC-13a | total | 80 | 80 | OK | 
+GC-13a | peso A | 0.5 | 0.5 | OK | 
+GC-13a | peso B | 0.5 | 0.5 | OK | 
+GC-13a | peso C | 0 | 0 | OK | 
+GC-13b | total | 80 | 80 | OK | 
+GC-13b | peso A | 0 | 0 | OK | 
+GC-13b | peso B | 0 | 0 | OK | 
+GC-13b | peso C | 0.5 | 0.5 | OK | 
+GC-13b | peso D | 0.5 | 0.5 | OK | 
+GC-13c | total | 90 | 90 | OK | 
+GC-13c | peso A | 0 | 0 | OK | 
+GC-13c | peso B | 0 | 0 | OK | 
+GC-13c | peso C | 1 | 1 | OK | 
+GC-14a | total | 80 | 80 | OK | 
+GC-14a | peso A | 0 | 0 | OK | 
+GC-14a | estado A | dropped | dropped | OK | 
+GC-14b(default) | total | 70 | 70 | OK | config por defecto 5.0: grade_keephigh forzado=0 => keephigh IGNORADO (valor esperado original 90)
+GC-14b(default) | estado A | used | used | OK | 
+GC-14b(default) | estado B | used | used | OK | 
+GC-14b(default) | estado C | used | used | OK | 
+GC-14b(default) | estado D | used | used | OK | 
+GC-14b-noforce | total | 90 | 90 | OK | keephigh=2 con el flag forzado desactivado SOLO en memoria ($CFG, no persistido)
+GC-14b-noforce | estado A | dropped | dropped | OK | 
+GC-14b-noforce | estado B | dropped | dropped | OK | 
+GC-14b-noforce | estado C | used | used | OK | 
+GC-14b-noforce | estado D | used | used | OK | 
+GC-14c | total | 80 | 80 | OK | 
+GC-14c | keephigh tras guardar | 0 | 0 | OK | 
+GC-15a | total | 70 | 70 | OK | 
+GC-15a | peso B | 0 | 0 | OK | 
+GC-15a | estado A | used | used | OK | 
+GC-15a | estado B | unknown | unknown | OK | 
+GC-15a | estado C | used | used | OK | 
+GC-15b | total | 70 | 70 | OK | 
+GC-15b | peso B | 0 | 0 | OK | 
+GC-15b | estado A | used | used | OK | 
+GC-15b | estado B | unknown | unknown | OK | 
+GC-15b | estado C | used | used | OK | 
+GC-16a | total | 75 | 75 | OK | 
+GC-16a | estado B | dropped | dropped | OK | 
+GC-16b | total | 100 | 100 | OK | 
+GC-16b | estado B | novalue | novalue | OK | 
+GC-16b | estado C | dropped | dropped | OK | 
+GC-17 | total | 70 | 70 | OK | 
+GC-17 | estado A | dropped | dropped | OK | 
+GC-17 | estado E | extra | extra | OK | 
+GC-17b | total | null | null | OK | 
+GC-18 | total | 53 | 53 | OK | 
+GC-18 | rawgrademax(usuario) | 80 | 80 | OK | 
+GC-18 | item grademax | 80 | 80 | OK | (solo informativo si difiere)
+GC-18 | peso A | 0.125 | 0.125 | OK | 
+GC-18 | peso B | 0.25 | 0.25 | OK | 
+GC-18 | peso C | 0.625 | 0.625 | OK | 
+GC-19a | total | 38 | 38 | OK | 
+GC-19a | rawgrademax(usuario) | 60 | 60 | OK | 
+GC-19a | item grademax | 80 | 80 | OK | 
+GC-19b | total | 38 | 38 | OK | 
+GC-19b | rawgrademax(usuario) | 80 | 80 | OK | 
+GC-19b | item grademax | 80 | 80 | OK | (solo informativo si difiere)
+GC-20a | total | 16 | 16 | OK | 
+GC-20a | rawgrademax(usuario) | 20 | 20 | OK | 
+GC-20a | item grademax | 20 | 20 | OK | (solo informativo si difiere)
+GC-20b | total | 19 | 19 | OK | 
+GC-20b | rawgrademax(usuario) | 40 | 40 | OK | 
+GC-20b | item grademax | 40 | 40 | OK | (solo informativo si difiere)
+GC-21a | total | 57.71429 | 57.71429 | OK | 
+GC-21a | rawgrademax(usuario) | 80 | 80 | OK | 
+GC-21a | item grademax | 80 | 80 | OK | (solo informativo si difiere)
+GC-21a | peso A | 0.5 | 0.5 | OK | 
+GC-21a | peso B | 0.14286 | 0.14286 | OK | 
+GC-21a | peso C | 0.35714 | 0.35714 | OK | 
+GC-21b | total | 23.35714 | 23.35715 | OK | 
+GC-21b | rawgrademax(usuario) | 30 | 30 | OK | 
+GC-21b | item grademax | 30 | 30 | OK | (solo informativo si difiere)
+GC-21b | peso A | 0.57143 | 0.57143 | OK | 
+GC-21b | peso B | 0.42857 | 0.42857 | OK | 
+GC-21b | peso C | 0 | 0 | OK | 
+GC-21b | aggregationcoef2 persistido A | 0.57143 | 0.57143 | OK | 
+GC-21b | aggregationcoef2 persistido B | 0.42857 | 0.42857 | OK | 
+GC-22 | total | 48 | 48 | OK | 
+GC-22 | rawgrademax(usuario) | 60 | 60 | OK | 
+GC-22 | item grademax | 70 | 70 | OK | 
+GC-22 | nota Sub | 8 | 8 | OK | 
+GC-22 | rawgrademax Sub | 10 | 10 | OK | 
+GC-23a | total | 26 | 26 | OK | 
+GC-23a | rawgrademax(usuario) | 30 | 30 | OK | 
+GC-23a | item grademax | 30 | 30 | OK | (solo informativo si difiere)
+GC-23a | peso E | 0.33333 | 0.33333 | OK | 
+GC-23b | total | 30 | 30 | OK | 
+GC-23b | rawgrademax(usuario) | 30 | 30 | OK | 
+GC-23b | item grademax | 30 | 30 | OK | (solo informativo si difiere)
+GC-23b | peso E | 0 | 0 | OK | 
+GC-24 | total | 11 | 11 | OK | 
+GC-24 | rawgrademax(usuario) | 15 | 15 | OK | 
+GC-24 | item grademax | 15 | 15 | OK | (solo informativo si difiere)
+GC-25 | total | 117.5 | 117.5 | OK | 
+GC-25 | rawgrademax(usuario) | 150 | 150 | OK | 
+GC-25 | item grademax | 150 | 150 | OK | (solo informativo si difiere)
+GC-25 | nota Cat1 | 77.5 | 77.5 | OK | 
+GC-26a | total | 70 | 70 | OK | 
+GC-26a | estado B | dropped | dropped | OK | 
+GC-26b | total | 38 | 38 | OK | 
+GC-26b | rawgrademax(usuario) | 60 | 60 | OK | 
+GC-26b | item grademax | 80 | 80 | OK | 
+GC-27 | total | 78.33333 | 78.33333 | OK | 
+GC-27 | nota Cat1 | 77.5 | 77.5 | OK | 
+F-01a | F final | 40 | 40 | OK | 
+F-01b | F final | null | null | OK | 
+F-02 | F final | 100 | 100 | OK | 
+F-03 | F final | 30 | 30 | OK | 
+F-04a(B=0) | F final | null | null | OK | 
+F-04a(B=0) | errores regrade | Could not calculate grades for grade item | Could not calculate grades for grade item | OK | texto del error contiene "Could not calculate"
+F-04b(B=null) | F final | null | null | OK | 
+F-05a | F final | 100 | 100 | OK | 
+F-05b | F final | 0 | 0 | OK | 
+F-06 | F final | 2.7 | 2.7 | OK | 
+F-07 | F final | 5 | 5 | OK | 
+F-08/G-03 | set_calculation X (devuelve) | true | true | OK | 
+F-08/G-03 | set_calculation Y (devuelve) | true | true | OK | 
+F-08/G-03 | regrade devuelve array de errores | true | true | OK | 
+F-08/G-03 | errores incluyen X e Y | true | true | OK | n.º errores=2
+F-08/G-03 | needsupdate X | 1 | 1 | OK | 
+F-08/G-03 | final X | null | null | OK | 
+F-08/G-03 | needsupdate Y | 1 | 1 | OK | 
+F-08/G-03 | final Y | null | null | OK | 
+F-08/G-03 | mensaje | Error in the calculation of grade item | Error in the calculation of grade item | OK | mensaje real: Error in the calculation of grade item X.
+F-09 | validate_formula(auto-ref) | Invalid formula | Invalid formula | OK | devuelve el string errorcalculationunknown (no hay variable indefinida explicita); esperado original: variable no definida
+F-10 | validate_formula(inexistente) | Invalid formula | Invalid formula | OK | esperado original: false
+R-01 | final | 8 | 8 | OK | 
+U-01 | retorno grade_update crear ítem | 0 | 0 | OK | 
+U-01 | raw/rawmin/rawmax | 8/0/10 | 8/0/10 | OK | 
+U-01 | ítem marca needsupdate=1 (ítem sucio) | 1 | 1 | OK | 
+R-02 | final tras 0..10 -> 0..20 + regrade | 16 | 16 | OK | 
+R-03 | final (mult .5, plus 2) | 10 | 10 | OK | 
+R-04 | final (mult 2) acotado | 20 | 20 | OK | 
+R-05 | final con grademin=grademax=5 | 5 | 5 | OK | 
+R-05b | final con grademax<grademin | null | null | OK | 
+R-06 | raw 3.6 | 4 | 4 | OK | 
+R-06 | raw 2.4 | 2 | 2 | OK | 
+R-06 | raw 2.5 | 3 | 3 | OK | 
+R-06 | raw 7 | 5 | 5 | OK | 
+R-06 | raw 0.2 | 1 | 1 | OK | 
+R-07 | rescale 0..10->0..20 (raw 8) | 16 | 16 | OK | 
+R-07 | 0..100 -> 0..1 rechazado (newrange<=1) | false | false | OK | 
+R-08 | previo: final override=9, overridden>0 | 9/1 | 9/1 | OK | 
+R-08 | rawgrade tras nuevo envio | 5 | 5 | OK | 
+R-08 | finalgrade sigue 9 | 9 | 9 | OK | 
+U-02 | repetir sin cambios: sin historial nuevo | 0 | 4 | DIFF | 
+U-02 | timemodified sin cambio | 1791311697 | 1791311697 | OK | 
+U-02 | retorno | 0 | 0 | OK | 
+U-03 | rawgrade intacto | 7 | 7 | OK | 
+U-03 | feedback | ok | ok | OK | 
+U-04 | finalgrade null | null | null | OK | 
+U-04 | timemodified null | null | null | OK | 
+U-05 | retorno | 0 | 0 | OK | 
+U-05 | ítem no creado | false | false | OK | 
+U-06 | set_locked ok tras regrade | true | true | OK | 
+U-06 | retorno (ITEM_LOCKED=4) | 4 | 4 | OK | 
+U-06 | nota no cambia | 5 | 5 | OK | 
+U-07 | retorno (GRADE_UPDATE_FAILED=1) | 1 | 1 | OK | 
+U-07 | la otra celda sí se aplica | 4 | 4 | OK | 
+U-07 | celda bloqueada intacta | 5 | 5 | OK | 
+U-08 | índice != userid: retorno | 1 | 1 | OK | 
+U-09 | grademax/min | 5/1 | 5/1 | OK | 
+U-10 | retorno | 0 | 0 | OK | 
+U-10 | ítem borrado | false | false | OK | 
+U-10 | borrar inexistente: retorno | 0 | 0 | OK | 
+U-11 | retorno | 0 | 0 | OK | 
+U-11 | celdas restantes | 0 | 0 | OK | 
+U-12 | retorno (MULTIPLE=2) | 2 | 2 | OK | 
+U-13 | timemodified=dategraded / timecreated=datesubmitted | 1700000000/1700000100 | 1700000000/1700000100 | OK | 
+D-01 | REAL dec=2 | 71.67 | 71.67 | OK | 
+D-01 | REAL dec=1 | 71.7 | 71.7 | OK | 
+D-01 | REAL dec=0 | 72 | 72 | OK | 
+D-02 | PERCENTAGE 53/80 | 66.25 % | 66.25 % | OK | 
+D-02 | PERCENTAGE dec=0 | 66 % | 66 % | OK | 
+D-02 | PERCENTAGE min==max |  |  | OK | 
+D-03 | PERCENTAGE 60 en 20..100 | 50.00 % | 50.00 % | OK | 
+D-04 | LETTER 100% | A | A | OK | 
+D-04 | LETTER 93% | A | A | OK | 
+D-04 | LETTER 92.99999% | A- | A- | OK | 
+D-04 | LETTER 90% | A- | A- | OK | 
+D-04 | LETTER 89.99999% | B+ | B+ | OK | 
+D-04 | LETTER 87% | B+ | B+ | OK | 
+D-04 | LETTER 83% | B | B | OK | 
+D-04 | LETTER 80% | B- | B- | OK | 
+D-04 | LETTER 77% | C+ | C+ | OK | 
+D-04 | LETTER 73% | C | C | OK | 
+D-04 | LETTER 70% | C- | C- | OK | 
+D-04 | LETTER 67% | D+ | D+ | OK | 
+D-04 | LETTER 60% | D | D | OK | 
+D-04 | LETTER 59.99999% | F | F | OK | 
+D-04 | LETTER 0% | F | F | OK | 
+D-05 | REAL_LETTER 17.5/20 | 17.50 (B+) | 17.50 (B+) | OK | 
+D-05 | LETTER_PERCENTAGE | B+ (87.50 %) | B+ (87.50 %) | OK | 
+D-06 | null | - | - | OK | 
+D-06 | TEXT |  |  | OK | 
+D-06 | NONE |  |  | OK | 
+D-07 | REAL 2 | Parcial | Parcial | OK | 
+D-07 | REAL 3.4 | Cumple | Cumple | OK | 
+D-07 | PERCENTAGE 2 | 50.00 % | 50.00 % | OK | 
+D-08 | LETTER 69.9% | Aprobado | Aprobado | OK | 
+D-08 | LETTER 95% | Sobresaliente | Sobresaliente | OK | 
+D-09 | grademax de usuario | 60 | 60 | OK | 
+D-09 | porcentaje con max usuario | 63.33333 | 63.33333 | OK | 
+D-09 | LETTER con rango de usuario | D | D | OK | 
+D-09 | REAL item (max 80) | 38.00 | 38.00 | OK | 
+V-01a | total alumno (=0) | null | null | OK | 
+V-01b | total recalculado sin A (=1) | 67.5 | 67.5 | OK | 
+V-01b | estado A en vista | dropped | dropped | OK | 
+V-01b | peso B en vista | 0.5 | 0.5 | OK | 
+V-01b | peso C en vista | 0.5 | 0.5 | OK | 
+V-01c | total real (=2) | 71.66667 | 71.66667 | OK | 
+V-01d | profesor: valor almacenado | 71.66667 | 71.66667 | OK | 
+V-02a | total (=1) | 45 | 45 | OK | 
+V-02a | max (=1) | 70 | 70 | OK | 
+V-02a | peso B | 0.28571 | 0.28571 | OK | 
+V-02a | peso C | 0.71429 | 0.71429 | OK | 
+V-02a | estado A | dropped | dropped | OK | 
+V-02b | total (=0) | null | null | OK | 
+V-03 | is_hidden() con T futuro | true | true | OK | 
+V-03 | is_hidden() con T pasado (sin guardar) | false | false | OK | 
+V-03 | is_hiddenuntil() | true | true | OK | 
+V-03 | is_hiddenuntil() con 1 | false | false | OK | 
+V-04 | item=1 celda=0 | 1 | 1 | OK | 
+V-04 | item=0 celda=1791312699 | 1791312699 | 1791312699 | OK | 
+V-04 | item=1791312699 celda=1791316699 | 1791316699 | 1791316699 | OK | 
+V-04 | item=1791316699 celda=1791312699 | 1791316699 | 1791316699 | OK | 
+V-04 | item=1791312699 celda=1 | 1 | 1 | OK | 
+V-04 | item=0 celda=1 | 1 | 1 | OK | 
+V-04 | item=0 celda=0 | 0 | 0 | OK | 
+V-05 | previo: cat oculta | 1 | 1 | OK | 
+V-05 | tras A->set_hidden(0): ítem total de la cat sigue oculto (esperado original: visible) | 1 | 1 | OK | grade_category::set_hidden(0,false) solo toca el objeto categoria, sin cascada no limpia su ítem
+V-05 | A->set_hidden(0,true) tampoco | 1 | 1 | OK | 
+V-05 | Cat->set_hidden(0,true) si limpia el total de la categoria | 0 | 0 | OK | 
+V-07 | F almacenado incluye A (8+6) | 14 | 14 | OK | 
+V-07 | F en unknowngrades | true | true | OK | en altered=false
+G-01 | total inicial | 17 | 17 | OK | 
+G-01 | regrade incremental devuelve true | true | true | OK | 
+G-01 | total tras A=9 | 21 | 21 | OK | 
+G-01 | Cat1 tras A=9 | 14 | 14 | OK | 
+G-01 | Cat2 intacta | 7 | 7 | OK | 
+G-01 | needsupdate antes del regrade (update_final_grade no marca) | {"course":0,"category":0,"A":0,"B":0,"C":0} | {"course":0,"category":0,"A":0,"B":0,"C":0} | OK | informativo
+G-01 | ningún ítem queda con needsupdate | 0 | 0 | OK | 
+G-01 | timemodified Cat2 sin escritura | 1791311699 | 1791311699 | OK | 
+G-02 | devuelve error (no true) | true | true | OK | mensajes=["Can not do fast regrading after updating of raw grades"]
+G-02 | total NO actualizado (sigue 10) | 10 | 10 | OK | 
+G-02 | ítem curso needsupdate=1 | 1 | 1 | OK | 
+G-02 | regrade completo posterior lo arregla | 14 | 14 | OK | 
+G-04 | total inicial | 80 | 80 | OK | 
+G-04 | set_locked con needsupdate=1: locked=0 y locktime programado | 0/1 | 0/1 | OK | esperado original: n/a (se bloquea tras el regrade)
+G-04 | tras regrade: A locked | true | true | OK | 
+G-04 | depends_on() de A bloqueado (no categoría) | 0 | 0 | OK | 
+G-05 | needsupdate=0 + async: retorna true | true | true | OK | 
+G-05 | no encola tarea | 0 | 0 | OK | 
+G-06 | dos llamadas needsupdate=1 async: tareas encoladas | 1 | 1 | OK | ret1=true ret2=true
+G-08 | cambio de método marca categoría+curso (needsupdate) | 1/1 | 1/1 | OK | 
+G-08 | ítems manuales no marcados | 0 | 0 | OK | 
+
+CHECKS=317 OK=316 DIFF=1

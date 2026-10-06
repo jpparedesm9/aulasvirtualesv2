@@ -1,0 +1,17 @@
+login retry admin 0
+login retry admin 1
+login retry teacher1 0
+login                  cold              TTFB 20 FCP 188 LCP 188 DCL 165 load 485 req 18 enc 1309 KB dec 5418 KB ajax 1
+login                  warm              TTFB 20 FCP 108 LCP 108 DCL 61 load 62 req 17 enc 6 KB dec 5413 KB ajax 0
+login                  cold-4g-cpu4      TTFB 21 FCP 1044 LCP 1044 DCL 1026 load 2658 req 18 enc 1309 KB dec 5418 KB ajax 1
+login                  warm-4g-cpu4      TTFB 20 FCP 292 LCP 292 DCL 281 load 282 req 17 enc 6 KB dec 5413 KB ajax 0
+login                  cold-slow4g-cpu4  TTFB 19 FCP 2544 LCP 2544 DCL 2541 load 8350 req 16 enc 1308 KB dec 5418 KB ajax 1
+dashboard-alumno       cold              TTFB 100 FCP 292 LCP 292 DCL 242 load 602 req 28 enc 1337 KB dec 5620 KB ajax 3
+dashboard-alumno       warm              TTFB 91 FCP 156 LCP 156 DCL 134 load 144 req 22 enc 33 KB dec 5588 KB ajax 4
+dashboard-alumno       cold-4g-cpu4      TTFB 98 FCP 1056 LCP 1056 DCL 1187 load 2704 req 26 enc 1337 KB dec 5620 KB ajax 3
+dashboard-alumno       warm-4g-cpu4      TTFB 100 FCP 392 LCP 392 DCL 451 load 456 req 22 enc 33 KB dec 5588 KB ajax 4
+dashboard-alumno       cold-slow4g-cpu4  TTFB 101 FCP 2588 LCP 2588 DCL 2650 load 8340 req 25 enc 1338 KB dec 5622 KB ajax 3
+curso-alumno           cold              TTFB 62 FCP 244 LCP 244 DCL 225 load 552 req 29 enc 1345 KB dec 5599 KB ajax 2
+curso-alumno           warm              TTFB 67 FCP 128 LCP 128 DCL 110 load 115 req 21 enc 33 KB dec 5563 KB ajax 3
+curso-alumno           cold-4g-cpu4      TTFB 71 FCP 1040 LCP 1040 DCL 1059 load 2667 req 27 enc 1344 KB dec 5599 KB ajax 2
+curso-alumno           warm-4g-cpu4      TTFB 67 FCP 316 LCP 316 DCL 335 load 337 req 21 enc 33 KB dec 5563 KB ajax 3
