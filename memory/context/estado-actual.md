@@ -1,7 +1,7 @@
 ---
 tipo: estado
 proyecto: "Aulas Virtuales v2"
-estado: idea
+estado: planificacion
 actualizado: 2026-10-06
 tags: [contexto, estado]
 ---
@@ -22,8 +22,11 @@ Proyecto en fase de **idea**. Repositorio vacío; solo se definió el stack base
 - Segunda ronda de cierre: ablación de optimizaciones, contrato real de la app móvil (código de la app 5.3.0), notas de versión/roadmap/licencias desde `moodle/devdocs`, motor de preguntas validado (362 comprobaciones), frontend en navegador real, accesibilidad WCAG, y **fixtures JSON neutrales** (168 casos, 25 divergencias recomendadas). Estado final del estudio: [[moodle-requisitos-verificados-y-cobertura]].
 - ADR 0010–0012 propuestos (frontend/accesibilidad, fixtures con modos, licencia).
 
+- **Diseño y plan de la base backend** (2026-10-06): spec `docs/superpowers/specs/2026-10-06-base-plataforma-multitenant-diseno.md` y plan de 14 tareas `docs/superpowers/plans/2026-10-06-base-plataforma-multitenant.md` (Spring Boot 4 + Modulith, PostgreSQL 17 con RLS, registro de instituciones por subdominio/dominio propio, JWT stateless, permisos rol×capability×nodo, temas por tokens, S3, i18n es/en, Docker/Caddy/Cloud Run). ADR 0013–0017 propuestos.
+
 ## En curso
-- Revisión de los ADR propuestos (0001–0012) y definición del alcance del MVP. El estudio de Moodle se considera **completo salvo los huecos listados** en [[moodle-requisitos-verificados-y-cobertura]] §4b.
+- Ejecutar el plan de la base backend (tareas 1–14). El frontend Next.js queda para la fase siguiente.
+- Revisión de los ADR propuestos (0001–0017). El estudio de Moodle se considera **completo salvo los huecos listados** en [[moodle-requisitos-verificados-y-cobertura]] §4b.
 
 ## Bloqueos
 - Ninguno.

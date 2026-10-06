@@ -8,6 +8,9 @@ tags: [tarea, backlog]
 
 Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `estado`, `fecha`, `tags`. Ver la vista en [[dashboard.base|Dashboard]].
 
+## Ejecutar el plan de la base backend
+- Tareas 1–14 de `docs/superpowers/plans/2026-10-06-base-plataforma-multitenant.md` (método de ejecución por decidir: subagentes o inline).
+
 ## Ideas iniciales
 - Definir alcance del MVP ([[objetivos]]).
 - Crear estructura monorepo (backend Spring Boot, frontend Next.js).

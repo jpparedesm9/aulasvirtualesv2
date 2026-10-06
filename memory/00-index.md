@@ -16,10 +16,12 @@ tags: [memoria, indice]
 - [[backlog]] — tareas pendientes
 - [[aprendizajes]] — conocimiento acumulado
 - [[dashboard.base|Dashboard]] — decisiones y tareas
+- Base backend: spec `docs/superpowers/specs/2026-10-06-base-plataforma-multitenant-diseno.md` · plan `docs/superpowers/plans/2026-10-06-base-plataforma-multitenant.md` · ADR [[0013-multitenancy-rls]] [[0014-resolucion-host-dominios]] [[0015-auth-jwt-stateless]] [[0016-temas-tokens]] [[0017-almacenamiento-s3]]
 - [[moodle-00-mapa]] — conocimiento de Moodle 5 (96 notas: lectura, pase profundo, validación en vivo, fuentes oficiales y fixtures) · [[moodle-requisitos-verificados-y-cobertura]] · [[moodle-sintesis-nueva-plataforma]]
 
 ## Stack
-- Backend: Spring Boot
-- Base de datos: PostgreSQL
+- Backend: Spring Boot 4 (Java 21, Spring Modulith), monolito modular multi-tenant
+- Base de datos: PostgreSQL 17 (RLS por tenant, Flyway)
+- Archivos: S3 (MinIO/R2/GCS interop)
 - Frontend: Next.js (compatible con despliegue en Cloudflare Pages)
 - Otras tecnologías: se añadirán durante el proyecto (registrar en [[aprendizajes]] y como ADR)

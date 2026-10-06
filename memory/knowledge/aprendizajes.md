@@ -33,3 +33,9 @@ Registro de lecciones y conocimiento acumulado.
 - Motor de preguntas: estado ≠ nota (adaptive, interactive, CBM), la unidad equivocada solo penaliza, el intento conserva su versión. ([[moodle-validacion-motor-preguntas]])
 
 Volver a [[00-index]] · [[estado-actual]]
+
+## 2026-10-06 — Diseño de la base backend
+- La trampa de Moodle a evitar primero no es funcional sino operativa: sesión en servidor + archivos en disco impiden escalar horizontalmente. La base se diseñó stateless desde el día 1 (JWT, S3, caches con TTL) antes de pensar en cursos.
+- Multi-tenancy: `tenant_id` + RLS **forzada** cuesta poco y convierte un bug de consulta en "cero filas" en vez de fuga de datos; la condición es que todo acceso a tablas de tenant pase por la conexión que fija `app.tenant_id` (JPA), nunca por `JdbcClient`.
+- Registro de instituciones: exigir siempre el slug y tratar el dominio propio como añadido verificable evita que una institución quede sin acceso si su DNS falla, y permite verificar TXT sin bloquear el alta.
+- Spring Boot 4 cambia nombres de starters y paquetes de test: el plan genera el proyecto con Initializr en lugar de fijar coordenadas a mano.
