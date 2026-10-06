@@ -83,6 +83,7 @@ class ProblemAdviceTest extends AbstractIntegrationTest {
                 .content("{");
         assertThat(result).hasStatus(400).bodyJson().extractingPath("$.code").isEqualTo("HTTP_400");
         assertThat(result).bodyJson().extractingPath("$.type").asString().endsWith("/problems/http-400");
+        assertThat(result).bodyJson().extractingPath("$.detail").asString().isNotBlank();
     }
 
     @Test

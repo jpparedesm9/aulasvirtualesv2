@@ -44,15 +44,12 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(
             Exception ex, Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
-        Object result = body;
-        if (body == null) {
-            result = ProblemDetail.forStatus(statusCode);
-        }
-        if (result instanceof ProblemDetail pd) {
+        ResponseEntity<Object> response = super.handleExceptionInternal(ex, body, headers, statusCode, request);
+        if (response != null && response.getBody() instanceof ProblemDetail pd) {
             pd.setType(URI.create(TYPE_BASE + "http-" + statusCode.value()));
             pd.setProperty("code", "HTTP_" + statusCode.value());
         }
-        return super.handleExceptionInternal(ex, result, headers, statusCode, request);
+        return response;
     }
 
     @Override
@@ -102,6 +99,8 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
 
     private static StringBuilder json(StringBuilder sb, Object value) {
         if (value == null) return sb.append("null");
+        if (value instanceof Double d && !Double.isFinite(d)) return sb.append("null");
+        if (value instanceof Float f && !Float.isFinite(f)) return sb.append("null");
         if (value instanceof Number || value instanceof Boolean) return sb.append(value);
         if (value instanceof Map<?, ?> map) {
             sb.append('{');
