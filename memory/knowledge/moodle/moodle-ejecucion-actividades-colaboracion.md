@@ -51,7 +51,7 @@ Estado previo a la cron: 6 posts con `mailed=0` (uno con `mailnow=1`, dos enveje
 | Paso | Comando | Resultado |
 |---|---|---|
 | C1a | `php admin/cli/scheduled_task.php --execute='\mod_forum\task\cron_task'` | 0,085 s, 52 consultas, 25,8 MB. Selecciona posts sin enviar (`mailed=0` y (`mailnow=1` o creados hace > `maxeditingtime` y < 2 días)): encontró **11 posts** (incluye posts de otros agentes del mismo servidor, p. ej. usuario 7), calculó destinatarios (suscripción + digest + lectura) y **encoló 6 adhoc**: 5 `\mod_forum\task\send_user_notifications` (una por usuario con `customdata` = lista de ids de post, p. ej. `["18","19"]`) y 1 `\mod_forum\task\send_user_digests` (`customdata={"servermidnight":...}`). Marca los posts con `mailed=1` y registra "Queued 1 digests, and 5 individual tasks for 11 post mails" |
-| C1b | `php admin/cli/adhoc_task.php --execute --classname='\mod_forum\task\send_user_notifications'` | 5 tareas ejecutadas en 0,55 s de pared / 0,31 s CPU de usuario; cada una ~48 consultas y 0,04 s. Crea `notifications` +10, `message_popup_notifications` +7, **`user_private_key` +5** (clave de "darse de baja" por usuario), `forum_queue` +2 (posts que van al digest), eventos `notification_sent` x10. Con `$CFG->noemailever=true` no sale correo (la salida muestra `debugging()` "Not sending email due to noemailever") |
+| C1b | `php admin/cli/adhoc_task.php --execute --classname='\mod_forum\task\send_user_notifications'` | 5 tareas ejecutadas en 0,55 s de pared / 0,31 s CPU de usuario; cada una ~48 consultas y 0,04 s. Crea `notifications` +10, `message_popup_notifications` +7, **`user_private_key` +5** (clave por usuario, presumiblemente para el enlace de darse de baja; CÓDIGO no verificado), `forum_queue` +2 (posts que van al digest), eventos `notification_sent` x10. Con `$CFG->noemailever=true` no sale correo (la salida muestra `debugging()` "Not sending email due to noemailever") |
 | C1c | `adhoc_task.php --execute --classname='\mod_forum\task\send_user_digests'` | **"Ran 0 adhoc tasks"**: el digest tiene `nextruntime` = próxima medianoche del servidor (`digesttime`), no se ejecuta hasta entonces |
 | C2 | adelantar `nextruntime` por SQL y `--execute --id=617` | 0,19 s CPU, 55 consultas: `forum_queue` -2, `notifications` +1 (un único mensaje con los 2 posts), `user_private_key` +1, `forum_read` +2 (el digest marca como leídos) |
 
@@ -85,7 +85,7 @@ Configuración: `defaultapproval=0` (las propuestas de alumnos requieren aprobac
 
 | Paso | Acción | Huella (OBSERVADO) |
 |---|---|---|
-| G1 | Crear glosario + categoría | `glossary` +1, `glossary_categories` +1 (`usedynalink=1`), `grade_items` sólo si se activa `assessed` |
+| G1 | Crear glosario + categoría | `glossary` +1, `glossary_categories` +1 (`usedynalink=1`) (el diff global mostró además `grade_items` +1 de la propia creación del curso/ítem del módulo; con `assessed=0` no se esperan notas) |
 | G2 | s1 propone "Moodle" con alias "LMS, Aula virtual" y categoría | `glossary_entries` +1 (**`approved=0`**, `concept`, `usedynalink=0`, `casesensitive=0`, `fullmatch=0`: el autoenlace por entrada es 0 aunque el glosario tenga 1), `glossary_alias` +2, `glossary_entries_categories` +1; evento `entry_created` |
 | G3 | Docente aprueba (`approved=1` + evento `entry_approved` + reseteo de `concept_cache`) | UPDATE de `glossary_entries.approved/timemodified`; sin filas nuevas |
 | G4 | s2 intenta crear el mismo concepto | `moodle_exception`: "This concept already exists. No duplicates allowed in this glossary" (sin escritura) |

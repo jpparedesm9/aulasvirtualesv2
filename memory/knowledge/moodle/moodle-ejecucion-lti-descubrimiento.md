@@ -154,7 +154,7 @@ Notas: `sub` es el id interno del usuario (no pseudónimo; el `subject_types_sup
 **Paso 4 - token de servicio** `POST /mod/lti/token.php` (`grant_type=client_credentials`, `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`, `client_assertion` = JWT RS256 firmado con la **clave privada de la herramienta** con `iss=sub=client_id`, `aud=<token endpoint>`, `jti`, `exp`+60 s, y `scope` solicitado):
 
 ```json
-200 {"access_token":"f44c43f293269892ae5d7672a2dfe3c7","token_type":"Bearer","expires_in":3600,"scope":"...lineitem ...score ...result.readonly ...contextmembership.readonly"}   (26 ms)
+200 {"access_token":"<redactado>","token_type":"Bearer","expires_in":3600,"scope":"...lineitem ...score ...result.readonly ...contextmembership.readonly"}   (26 ms)
 400 (firmado con otra clave) {"error":"Signature verification failed"}
 ```
 
