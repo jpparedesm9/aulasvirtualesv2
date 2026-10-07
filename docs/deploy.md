@@ -11,9 +11,13 @@
 2. **`INTERNAL_TOKEN` es OBLIGATORIO.** `GET /internal/tls/allow` queda abierto si el token está en blanco y
    `application-prod.yml` no puede forzarlo. El compose falla al interpolar si falta. Además `/internal/*` **no se publica**:
    la plantilla `routes` del `Caddyfile` responde 404 y solo Caddy llama al endpoint (ver §1, "Dominios propios").
-3. **Un `EmailSender` real.** `LoggingEmailSender` solo existe fuera de `prod` (vuelca los correos, con enlaces de
-   restablecimiento, al log). En `prod` hay que aportar un bean `EmailSender` (SMTP/API); sin él **el contexto no arranca, y es lo
-   previsto**: así nunca se envían correos "al log" por error. Hasta que exista, el perfil `prod` no inicia.
+3. **Correo: solo registro en el log hasta que aportes un `EmailSender` real.** `LoggingEmailSender` es el `EmailSender` por defecto y
+   siempre está activo: el perfil `prod` arranca, pero **no envía correo**; solo registra `to` y `subject` en el log y emite un WARN al
+   iniciar ("No hay proveedor de correo real configurado..."). En `prod` el cuerpo (que incluye los enlaces de restablecimiento de
+   contraseña) **no** se escribe en el log (`app.mail.log-body=false`, variable `MAIL_LOG_BODY`; ponla en `true` solo para depurar).
+   Mientras tanto no funcionan los flujos que dependen del correo (restablecer contraseña, avisos). Para enviar correo real, añade un
+   `@Component` que implemente `cloud.aulasvirtuales.lms.shared.mail.EmailSender` (SMTP con `spring-boot-starter-mail`, o la API de tu
+   proveedor) anotado `@Primary`: al haber otro bean marcado `@Primary`, es el que se inyecta y `LoggingEmailSender` queda como respaldo inerte.
 4. **El puerto de la app no se publica.** `server.forward-headers-strategy=framework` confía en `X-Forwarded-*` de cualquiera;
    solo es seguro si la app es alcanzable únicamente a través del proxy (Caddy, Cloud Run/Load Balancer). El compose productivo
    no declara `ports` en `app` (ni en `postgres` ni `minio`); no los añadas. En Cloud Run restringe el ingreso
@@ -75,33 +79,47 @@ devuelve 404. Resultado: el endpoint está protegido por token **y** no es alcan
 - **Roles (Cloud SQL).** El usuario `postgres` de Cloud SQL no es un superusuario real, pero no lo uses como rol de runtime. Crea los dos roles a mano:
 
   ```sql
-  -- como cloudsqlsuperuser (usuario postgres), conectado a la base `postgres`
+  -- 1) como `postgres` (cloudsqlsuperuser), conectado a la base `postgres`
   CREATE ROLE aulas LOGIN PASSWORD '<migraciones>';
+  GRANT aulas TO postgres;            -- necesario: sin ser miembro de `aulas`, CREATE DATABASE ... OWNER aulas falla
   CREATE DATABASE aulas OWNER aulas;
+  -- 2) conectado a la base `aulas`
   CREATE ROLE aulas_app LOGIN PASSWORD '<runtime>' NOSUPERUSER NOBYPASSRLS;
-  -- conectado a la base `aulas`
   GRANT USAGE ON SCHEMA public TO aulas_app;
   ALTER DEFAULT PRIVILEGES FOR ROLE aulas IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO aulas_app;
   ALTER DEFAULT PRIVILEGES FOR ROLE aulas IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO aulas_app;
   ```
 
+  **Extensiones.** Flyway V1 crea las extensiones `ltree` y `pgcrypto`; en Cloud SQL solo pueden crearlas los miembros de
+  `cloudsqlsuperuser`. Elige una opción antes del primer arranque:
+  (a) `GRANT cloudsqlsuperuser TO aulas;` (el rol de migraciones podrá crearlas; es el rol dueño, nunca el de runtime), o
+  (b) crearlas tú con el usuario `postgres` conectado a `aulas`: `CREATE EXTENSION IF NOT EXISTS ltree; CREATE EXTENSION IF NOT EXISTS pgcrypto;`
+  (V1 usa `CREATE EXTENSION IF NOT EXISTS`, así que las encontrará ya creadas; compruébalo con `\dx`).
+
   `DB_USER/DB_PASSWORD` = `aulas_app`; `DB_MIGRATION_USER/DB_MIGRATION_PASSWORD` = `aulas`. Los privilegios por defecto aplican a lo que
   cree `aulas` (Flyway) después; si ya hay tablas, concede también `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public` y
   `GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public` a `aulas_app`. Verifica con `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'aulas_app'` (ambos `false`).
-- Almacenamiento: bucket GCS con **interoperabilidad S3** (claves HMAC): `S3_ENDPOINT=https://storage.googleapis.com`, `S3_PATH_STYLE=true`,
-  `S3_PUBLIC_BASE_URL=https://storage.googleapis.com/<bucket>`; o Cloudflare R2 (`S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com`).
-  El endpoint ya es público; recuerda el requisito de origen distinto para `S3_PUBLIC_BASE_URL` y configura CORS del bucket para los orígenes de los tenants.
+- Almacenamiento: el esquema `pub`/`prv` exige que **solo** `t/*/pub/*` sea legible anónimamente (los `prv` solo con URL prefirmada). La app lo
+  consigue con una política de bucket S3 al arrancar (`putBucketPolicy`); si el proveedor no la soporta, ese paso falla, se registra un WARN y el
+  arranque continúa **sin** lectura pública. Opciones soportadas:
+  (a) **AWS S3 o MinIO** (APIs con política de bucket): funciona tal cual (`S3_ENDPOINT` público, `S3_PUBLIC_BASE_URL=https://<host>/<bucket>`).
+  (b) **GCS con interoperabilidad S3** (claves HMAC; `S3_ENDPOINT=https://storage.googleapis.com`, `S3_PATH_STYLE=true`): no hay API de política S3 y dar
+  `allUsers: objectViewer` al bucket expondría también `prv`. Deja el bucket privado y publica solo `pub` por delante con Cloud CDN: *backend bucket* + URL map con
+  regla de ruta `/t/*/pub/*` (el resto responde 404) y fija `S3_PUBLIC_BASE_URL` al host del CDN. Configura también el CORS del bucket para las subidas prefirmadas.
+  (c) **Cloudflare R2** (`S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com`): la lectura pública es todo-o-nada por bucket y no hay política por prefijo. Sirve el
+  bucket privado y expón solo `pub/` con un Worker (o dominio propio con regla) que limite las rutas a `/t/*/pub/*`, y apunta `S3_PUBLIC_BASE_URL` a ese host.
+  En todos los casos `S3_PUBLIC_BASE_URL` debe ser un origen distinto al de la app.
 - Despliegue:
 
   ```bash
   gcloud run deploy aulas-backend --image ... --region REGION --min-instances 1 --max-instances 20 --concurrency 80 --cpu 2 --memory 1Gi \
     --ingress internal-and-cloud-load-balancing \
-    --set-env-vars SPRING_PROFILES_ACTIVE=prod,APP_BASE_DOMAIN=aulasvirtuales.cloud,APP_PLATFORM_HOSTS=aulasvirtuales.cloud,www.aulasvirtuales.cloud \
+    --set-env-vars '^@^SPRING_PROFILES_ACTIVE=prod@APP_BASE_DOMAIN=aulasvirtuales.cloud@APP_PLATFORM_HOSTS=aulasvirtuales.cloud,www.aulasvirtuales.cloud' \
     --set-secrets AUTH_JWT_PRIVATE_KEY_PEM=jwt-key:latest,DB_PASSWORD=db-app-pass:latest,DB_MIGRATION_PASSWORD=db-mig-pass:latest,S3_SECRET_KEY=s3-secret:latest,INTERNAL_TOKEN=internal-token:latest
   ```
 
-  (más `DB_URL`, `DB_USER=aulas_app`, `DB_MIGRATION_URL`, `DB_MIGRATION_USER=aulas`, `S3_*` y `AUTH_ISSUER` en `--set-env-vars`; la lista con `,` dentro de un valor requiere
-  el delimitador alternativo de gcloud, p.ej. `--set-env-vars '^@^K=V@K2=a,b'`). Recuerda el `EmailSender` real (§0.3).
+  (añade `DB_URL`, `DB_USER=aulas_app`, `DB_MIGRATION_URL`, `DB_MIGRATION_USER=aulas`, `S3_*` y `AUTH_ISSUER` a ese mismo `--set-env-vars`, separados por `@`: el
+  prefijo `^@^` cambia el delimitador porque `APP_PLATFORM_HOSTS` contiene comas). Recuerda aportar un `EmailSender` real (§0.3).
 - `INTERNAL_TOKEN`: obligatorio también aquí. Si la verificación de certificados la hace Cloudflare for SaaS o Certificate Manager, el componente que llama a
   `/internal/tls/allow` debe enviar `X-Internal-Token`; no lo expongas sin él.
 - Probes: startup/liveness `GET /actuator/health/liveness`, readiness `GET /actuator/health/readiness`.
@@ -114,7 +132,7 @@ devuelve 404. Resultado: el endpoint está protegido por token **y** no es alcan
 Ver `infra/.env.example`. Obligatorias en producción: `DB_URL`, `DB_USER`, `DB_PASSWORD`, `DB_MIGRATION_URL`, `DB_MIGRATION_USER`, `DB_MIGRATION_PASSWORD`,
 `APP_BASE_DOMAIN`, `APP_PLATFORM_HOSTS`, `AUTH_ISSUER`, `AUTH_JWT_PRIVATE_KEY_PEM`, **`INTERNAL_TOKEN`**, `S3_ENDPOINT` (URL pública), `S3_BUCKET`, `S3_ACCESS_KEY`,
 `S3_SECRET_KEY`, `S3_PUBLIC_BASE_URL`, `PLATFORM_ADMIN_EMAIL`, `PLATFORM_ADMIN_PASSWORD` (solo primer arranque).
-Opcionales: `DB_POOL_SIZE` (8), `SPRINGDOC_ENABLED` (false), `APP_REPLICAS`, `APP_VERSION`. Nunca en producción: `APP_RLS_GUARD=false`.
+Opcionales: `DB_POOL_SIZE` (8), `SPRINGDOC_ENABLED` (false), `MAIL_LOG_BODY` (false en prod), `APP_REPLICAS`, `APP_VERSION`. Nunca en producción: `APP_RLS_GUARD=false`.
 
 ## 4. Logs y observabilidad
 

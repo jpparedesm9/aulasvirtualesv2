@@ -48,6 +48,9 @@ management:
 
 app:
   internal-token: ${INTERNAL_TOKEN:}
+  mail:
+    # LoggingEmailSender (el EmailSender por defecto) registra siempre to/subject; el cuerpo solo si es true.
+    log-body: ${MAIL_LOG_BODY:true}
   tenancy:
     base-domain: ${APP_BASE_DOMAIN:aulasvirtuales.cloud}
     platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}

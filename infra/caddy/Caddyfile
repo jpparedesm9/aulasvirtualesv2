@@ -17,11 +17,10 @@
 	}
 	lb_policy round_robin
 	lb_try_duration 5s
+	health_uri /actuator/health/readiness
 }
 
 (routes) {
-	encode zstd gzip
-
 	# /internal/* NO se publica: solo Caddy (listener interno de abajo) llama a /internal/tls/allow.
 	@internal path /internal /internal/*
 	handle @internal {
@@ -30,11 +29,13 @@
 
 	@api path /api/* /.well-known/* /actuator/health/*
 	handle @api {
+		encode zstd gzip
 		reverse_proxy {
 			import app_upstream
 		}
 	}
 	handle {
+		encode zstd gzip
 		# Frontend Next.js (fase siguiente). Mientras tanto responde 503.
 		respond "Frontend pendiente" 503
 	}
@@ -63,8 +64,11 @@ http://127.0.0.1:8081 {
 
 	# MinIO (S3) en s3.<dominio-base>: las URLs prefirmadas incluyen este host y los navegadores deben alcanzarlo.
 	# Se conserva el Host original (la firma SigV4 lo incluye).
+	# Sin compresión (no se re-comprimen respuestas de MinIO) y con cabeceras que neutralizan contenido activo (SVG público).
 	@s3 host s3.{$APP_BASE_DOMAIN}
 	handle @s3 {
+		header X-Content-Type-Options nosniff
+		header Content-Security-Policy "sandbox"
 		reverse_proxy minio:9000
 	}
 
