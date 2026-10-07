@@ -1,6 +1,6 @@
 import { __resetEnvForTests, env } from './env';
 
-const KEYS = ['API_BASE_URL', 'BFF_PROXY_TOKEN', 'APP_BASE_DOMAIN', 'CLIENT_IP_HEADER', 'COOKIE_SECURE', 'STORAGE_ORIGINS'] as const;
+const KEYS = ['API_BASE_URL', 'BFF_PROXY_TOKEN', 'APP_BASE_DOMAIN', 'CLIENT_IP_HEADER', 'COOKIE_SECURE', 'STORAGE_ORIGINS', 'APP_MODE', 'CF_ACCESS_CLIENT_ID', 'CF_ACCESS_CLIENT_SECRET'] as const;
 
 beforeEach(() => {
   for (const k of KEYS) vi.stubEnv(k, undefined as unknown as string);
@@ -20,7 +20,23 @@ describe('env', () => {
       CLIENT_IP_HEADER: 'x-forwarded-for',
       STORAGE_ORIGINS: '',
       COOKIE_SECURE: true,
+      APP_MODE: 'all',
+      CF_ACCESS_CLIENT_ID: '',
+      CF_ACCESS_CLIENT_SECRET: '',
     });
+  });
+  it('accepts the three app modes and rejects anything else', () => {
+    vi.stubEnv('APP_MODE', 'admin');
+    expect(env().APP_MODE).toBe('admin');
+    __resetEnvForTests();
+    vi.stubEnv('APP_MODE', 'weird');
+    expect(() => env()).toThrow();
+  });
+  it('reads the Cloudflare Access service token', () => {
+    vi.stubEnv('CF_ACCESS_CLIENT_ID', 'id.access');
+    vi.stubEnv('CF_ACCESS_CLIENT_SECRET', 'sec');
+    expect(env().CF_ACCESS_CLIENT_ID).toBe('id.access');
+    expect(env().CF_ACCESS_CLIENT_SECRET).toBe('sec');
   });
   it('treats empty strings as unset', () => {
     for (const k of KEYS) vi.stubEnv(k, '');

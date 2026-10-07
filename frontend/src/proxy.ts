@@ -21,6 +21,15 @@ const PASSTHROUGH = [/^\/bff\//, /^\/api\//, /^\/_next\//, /^\/brand\//, /^\/fav
 const PROTECTED_TENANT = [/^\/admin(\/|$)/, /^\/profile(\/|$)/, /^\/design(\/|$)/];
 const PROTECTED_PLATFORM = [/^\/console(\/|$)/];
 
+type AppMode = 'all' | 'public' | 'admin';
+/** Se lee de process.env (como STORAGE_ORIGINS): el proxy no usa env(). */
+function appMode(): AppMode {
+  const m = process.env.APP_MODE;
+  return m === 'public' || m === 'admin' ? m : 'all';
+}
+/** Rutas del portal superadmin tal como las ve el navegador (el proxy las reescribe a /platform/...). */
+const PLATFORM_ONLY = [/^\/login$/, /^\/console(\/|$)/];
+
 function isPrefetch(request: NextRequest): boolean {
   const h = request.headers;
   return h.has('next-router-prefetch') || h.get('purpose') === 'prefetch' || (h.get('sec-purpose') ?? '').includes('prefetch');
@@ -30,7 +39,8 @@ export function proxy(request: NextRequest) {
   const url = request.nextUrl;
   const host = normalizeHost(request.headers.get('host'));
   const baseDomain = process.env.APP_BASE_DOMAIN || 'localhost';
-  const kind: 'platform' | 'tenant' = isPlatformHost(host, baseDomain) ? 'platform' : 'tenant';
+  const mode = appMode();
+  const kind: 'platform' | 'tenant' = mode === 'admin' || isPlatformHost(host, baseDomain) ? 'platform' : 'tenant';
   const nonce = randomNonce();
 
   const requestHeaders = new Headers(request.headers);
@@ -51,6 +61,14 @@ export function proxy(request: NextRequest) {
 
   const path = url.pathname;
   const passthrough = PASSTHROUGH.some((re) => re.test(path));
+
+  if (!passthrough) {
+    const platformOnly = PLATFORM_ONLY.some((re) => re.test(path));
+    // Worker público: la consola y el login de plataforma no existen (los sirve el portal admin).
+    if (mode === 'public' && kind === 'platform' && platformOnly) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
+    // Portal admin: solo login y consola; la raíz lleva a la consola y todo lo demás al login.
+    if (mode === 'admin' && !platformOnly) return NextResponse.redirect(new URL(path === '/' ? '/console' : '/login', url.origin));
+  }
 
   if (!passthrough) {
     const access = request.cookies.get(COOKIE.access)?.value ?? null;

@@ -8,6 +8,11 @@ const shape = z.object({
   /** Orígenes S3/MinIO (separados por espacios) permitidos en img-src/connect-src de la CSP. */
   STORAGE_ORIGINS: z.string().default(''),
   COOKIE_SECURE: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+  /** all: dev/Docker (todo en un host) · public: Worker público (sin consola de plataforma) · admin: portal superadmin. */
+  APP_MODE: z.enum(['all', 'public', 'admin']).default('all'),
+  /** Service token de Cloudflare Access para llamar a la API protegida (solo el Worker admin lo define). */
+  CF_ACCESS_CLIENT_ID: z.string().default(''),
+  CF_ACCESS_CLIENT_SECRET: z.string().default(''),
 });
 
 /** Los valores vacíos (`FOO=`) se tratan como no definidos para que apliquen los defaults. */

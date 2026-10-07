@@ -226,3 +226,44 @@ describe('proxy', () => {
     expect(requestHeader(res, 'x-tenant-host')).toBe('inst.aulasvirtuales.cloud');
   });
 });
+
+describe('proxy app modes', () => {
+  const withMode = async (mode: string | undefined, fn: () => Promise<void>) => {
+    const previous = process.env.APP_MODE;
+    if (mode === undefined) delete process.env.APP_MODE; else process.env.APP_MODE = mode;
+    try { await fn(); } finally { if (previous === undefined) delete process.env.APP_MODE; else process.env.APP_MODE = previous; }
+  };
+  const adminReq = (path: string, cookie?: string) =>
+    new NextRequest(`https://admin.aulasvirtuales.cloud${path}`, { headers: { host: 'admin.aulasvirtuales.cloud', ...(cookie ? { cookie } : {}) } });
+
+  it('all (default) keeps the console and the login on the platform host', async () => {
+    await withMode(undefined, async () => {
+      expect(rewrittenTo(await proxy(platformReq('/login')))).toContain('/platform/login');
+      expect(redirectedTo(await proxy(platformReq('/console/tenants')))).toContain('/login?next=');
+    });
+  });
+
+  it('public hides the console and the platform login but keeps registration, tenants and the theme', async () => {
+    await withMode('public', async () => {
+      expect((await proxy(platformReq('/console/tenants'))).status).toBe(404);
+      expect((await proxy(platformReq('/login'))).status).toBe(404);
+      expect(rewrittenTo(await proxy(platformReq('/register')))).toContain('/platform/register');
+      expect(rewrittenTo(await proxy(tenantReq('/login')))).toContain('/tenant/login');
+      expect(rewrittenTo(await proxy(platformReq('/theme.css')))).toBe('');
+    });
+  });
+
+  it('admin treats every host as platform and only serves the login and the console', async () => {
+    await withMode('admin', async () => {
+      const login = await proxy(adminReq('/login'));
+      expect(rewrittenTo(login)).toContain('/platform/login');
+      expect(requestHeader(login, 'x-tenant-kind')).toBe('platform');
+      expect(redirectedTo(await proxy(adminReq('/')))).toContain('/console');
+      expect(redirectedTo(await proxy(adminReq('/register')))).toContain('/login');
+      expect(redirectedTo(await proxy(adminReq('/admin/users')))).toContain('/login');
+      expect(redirectedTo(await proxy(adminReq('/console/tenants')))).toContain('/login?next=');
+      const ok = await proxy(adminReq('/console/tenants', `av_at=${jwt(future())}; av_kind=PLATFORM`));
+      expect(rewrittenTo(ok)).toContain('/platform/console/tenants');
+    });
+  });
+});
