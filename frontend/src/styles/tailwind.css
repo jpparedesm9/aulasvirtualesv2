@@ -1,7 +1,16 @@
 @import 'tailwindcss';
 
 /* AulasVirtuales — primitivas fijas (no editables por tema) + puente a los tokens semánticos
-   que el tema inyecta en :root (ver lib/theme/css.ts). */
+   que el tema inyecta en :root (ver lib/theme/css.ts).
+
+   ESCALA DE ESPACIADO (¡no es la de Tailwind por defecto!)
+   Las claves enteras 0–13 de `--spacing-*` están redefinidas en px: 1=2, 2=4, 3=6, 4=8, 5=12, 6=16, 7=20, 8=24,
+   9=32, 10=40, 11=56, 12=72, 13=96. Las fraccionarias (0.5, 1.5, 2.5, 3.5, 4.5) y las claves ≥ 14 siguen siendo
+   múltiplos de 4 px (`calc(var(--spacing) * N)`). Por eso `size-4` = 8 px y `gap-2` = 4 px.
+   Equivalencias habituales: 4 px=*-2, 8 px=*-4, 12 px=*-5, 16 px=*-6, 24 px=*-8, 32 px=*-9, 40 px=*-10.
+   Tamaños semánticos que no caen en la escala (iconos, controles, avatares, texto) se declaran abajo:
+   `size-icon-sm|icon|icon-lg` (14/16/20), `h-control-sm|control|control-lg` (32/40/48),
+   `size-avatar-sm|md|lg|xl` (28/34/40/56), `text-2xs` (11), `text-stat` (32). */
 
 @theme {
   --color-*: initial;
@@ -37,6 +46,12 @@
   --spacing-0: 0; --spacing-1: 2px; --spacing-2: 4px; --spacing-3: 6px; --spacing-4: 8px; --spacing-5: 12px;
   --spacing-6: 16px; --spacing-7: 20px; --spacing-8: 24px; --spacing-9: 32px; --spacing-10: 40px;
   --spacing-11: 56px; --spacing-12: 72px; --spacing-13: 96px;
+  --spacing-icon-sm: 14px; --spacing-icon: 16px; --spacing-icon-lg: 20px;
+  --spacing-control-sm: 32px; --spacing-control: 40px; --spacing-control-lg: 48px;
+  --spacing-avatar-sm: 28px; --spacing-avatar-md: 34px; --spacing-avatar-lg: 40px; --spacing-avatar-xl: 56px;
+
+  --text-2xs: 11px; --text-2xs--line-height: 1.4;
+  --text-stat: 32px; --text-stat--line-height: 1;
 
   --shadow-xs: 0 1px 2px rgba(15, 15, 12, 0.04);
   --shadow-sm: 0 2px 6px rgba(15, 15, 12, 0.05), 0 1px 2px rgba(15, 15, 12, 0.04);
