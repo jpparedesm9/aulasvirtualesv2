@@ -40,13 +40,16 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus
+        include: health,info
   endpoint:
     health:
       probes:
         enabled: true
 
 app:
+  proxy:
+    # Proxies de confianza delante de la app (cada uno añade una entrada a X-Forwarded-For). 0 = IP del socket.
+    trusted-hops: ${PROXY_TRUSTED_HOPS:0}
   internal-token: ${INTERNAL_TOKEN:}
   mail:
     # LoggingEmailSender (el EmailSender por defecto) registra siempre to/subject; el cuerpo solo si es true.

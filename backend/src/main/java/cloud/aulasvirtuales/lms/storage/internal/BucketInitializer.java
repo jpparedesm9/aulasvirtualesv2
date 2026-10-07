@@ -1,7 +1,13 @@
 package cloud.aulasvirtuales.lms.storage.internal;
 
+import jakarta.annotation.PreDestroy;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -18,57 +24,116 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 /**
  * Crea el bucket si no existe y se asegura de que exista la política de lectura anónima SOLO de los objetos públicos
  * ({@code t/<tenant>/pub/...}); los privados ({@code prv}) solo se sirven con URL prefirmada. Nunca hace fallar el arranque.
+ *
+ * <p>Si el primer intento falla (p. ej. en el primer despliegue Caddy aún está obteniendo certificados y
+ * {@code https://s3.<dominio>} no responde), reintenta en segundo plano con espera creciente (10 s, 30 s, 60 s y luego
+ * cada 5 min, máximo {@value #MAX_RETRIES} reintentos) hasta que el bucket exista y el paso de política haya corrido.
  */
 @Component
 public class BucketInitializer implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(BucketInitializer.class);
+    static final int MAX_RETRIES = 24;
+    private static final long[] BACKOFF_SECONDS = {10, 30, 60};
+    private static final long STEADY_SECONDS = 300;
+
     private final S3Client s3;
     private final StorageProperties props;
+    private final ScheduledExecutorService retries;
+    private final AtomicBoolean done = new AtomicBoolean();
 
+    @Autowired
     public BucketInitializer(S3Client s3, StorageProperties props) {
+        this(s3, props, Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "bucket-initializer");
+            t.setDaemon(true);
+            return t;
+        }));
+    }
+
+    BucketInitializer(S3Client s3, StorageProperties props, ScheduledExecutorService retries) {
         this.s3 = s3;
         this.props = props;
+        this.retries = retries;
     }
 
     @Override
     public void run(ApplicationArguments args) {
+        if (!attempt()) scheduleRetry(1);
+    }
+
+    @PreDestroy
+    void shutdown() { retries.shutdownNow(); }
+
+    static long delaySeconds(int retry) {
+        return retry <= BACKOFF_SECONDS.length ? BACKOFF_SECONDS[retry - 1] : STEADY_SECONDS;
+    }
+
+    private void scheduleRetry(int retry) {
+        if (retry > MAX_RETRIES) {
+            log.error("Bucket {}: se agotaron los {} reintentos; configura el bucket y su política a mano (docs/deploy.md)",
+                    props.bucket(), MAX_RETRIES);
+            return;
+        }
         try {
-            ensureBucket();
-            ensurePublicReadPolicy();
-        } catch (Exception e) {
-            log.error("No se pudo preparar el bucket {}: {}", props.bucket(), e.toString());
+            retries.schedule(() -> {
+                if (done.get()) return;
+                if (attempt()) {
+                    log.info("Bucket {} preparado tras {} reintento(s)", props.bucket(), retry);
+                } else {
+                    scheduleRetry(retry + 1);
+                }
+            }, delaySeconds(retry), TimeUnit.SECONDS);
+        } catch (RuntimeException e) {
+            log.warn("No se pudo programar el reintento del bucket {}: {}", props.bucket(), e.toString());
         }
     }
 
-    private void ensureBucket() {
+    /** @return true cuando el bucket existe y el paso de política terminó (no hay nada más que reintentar). */
+    private boolean attempt() {
+        try {
+            boolean ok = ensureBucket() && ensurePublicReadPolicy();
+            if (ok) done.set(true);
+            return ok;
+        } catch (Exception e) {
+            log.error("No se pudo preparar el bucket {}: {}", props.bucket(), e.toString());
+            return false;
+        }
+    }
+
+    private boolean ensureBucket() {
         try {
             s3.headBucket(HeadBucketRequest.builder().bucket(props.bucket()).build());
+            return true;
         } catch (NoSuchBucketException e) {
             log.warn("Bucket {} no existe: creándolo (entorno de desarrollo/pruebas)", props.bucket());
             try {
                 s3.createBucket(CreateBucketRequest.builder().bucket(props.bucket()).build());
+                return true;
             } catch (BucketAlreadyOwnedByYouException | BucketAlreadyExistsException ignored) {
                 log.info("Bucket {} ya existe (creado en paralelo)", props.bucket());
+                return true;
             } catch (Exception ex) {
                 log.error("No se pudo crear el bucket {}: {}", props.bucket(), ex.toString());
+                return false;
             }
         } catch (Exception e) {
             log.error("No se pudo comprobar el bucket {}: {}", props.bucket(), e.toString());
+            return false;
         }
     }
 
-    private void ensurePublicReadPolicy() {
+    private boolean ensurePublicReadPolicy() {
         try {
             s3.getBucketPolicy(GetBucketPolicyRequest.builder().bucket(props.bucket()).build());
-            return;   // ya hay una política: no se pisa
+            return true;   // ya hay una política: no se pisa
         } catch (S3Exception e) {
             if (e.statusCode() != 404) {
                 log.warn("No se pudo leer la política del bucket {}: {}", props.bucket(), e.toString());
-                return;
+                return false;
             }
         } catch (Exception e) {
             log.warn("No se pudo leer la política del bucket {}: {}", props.bucket(), e.toString());
-            return;
+            return false;
         }
         String policy = """
             {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},
@@ -76,9 +141,11 @@ public class BucketInitializer implements ApplicationRunner {
             """.formatted(props.bucket());
         try {
             s3.putBucketPolicy(PutBucketPolicyRequest.builder().bucket(props.bucket()).policy(policy).build());
+            return true;
         } catch (Exception e) {
             log.warn("No se pudo aplicar la política de lectura pública a {} ({}). Los assets PUBLIC no serán accesibles hasta que se "
                     + "configure manualmente la lectura anónima de t/*/pub/* (o se sirvan por CDN/proxy).", props.bucket(), e.toString());
+            return false;
         }
     }
 }

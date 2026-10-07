@@ -29,7 +29,8 @@ public class LocalPasswordAuthMethod implements AuthMethod {
         if (found.isEmpty()) return Optional.empty();
         UserAccount u = found.get();
         if (!"LOCAL".equals(u.authMethod())) return Optional.empty();
-        if (u.status() == UserAccount.UserStatusView.SUSPENDED) throw new DomainException(ErrorCode.ACCOUNT_SUSPENDED);
+        // PENDING tampoco puede iniciar sesión (el refresh ya lo rechaza): se trata como cuenta no habilitada
+        if (u.status() != UserAccount.UserStatusView.ACTIVE) throw new DomainException(ErrorCode.ACCOUNT_SUSPENDED);
         if (u.locked()) throw new DomainException(ErrorCode.ACCOUNT_LOCKED);
         if (!accounts.verifyPassword(u.id(), req.password())) {
             accounts.recordFailure(u.id());

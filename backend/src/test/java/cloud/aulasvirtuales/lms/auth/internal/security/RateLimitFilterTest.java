@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 
 import cloud.aulasvirtuales.lms.shared.error.ProblemAdvice;
 import cloud.aulasvirtuales.lms.shared.i18n.Messages;
+import cloud.aulasvirtuales.lms.shared.web.ProxyProperties;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -13,7 +14,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class RateLimitFilterTest {
 
     private final Messages messages = mock(Messages.class);
-    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1));
+    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1), new ProxyProperties(1));
 
     private int post(String requestUri, String servletPath) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", requestUri);
@@ -42,5 +43,38 @@ class RateLimitFilterTest {
     void percentEncodedPathAloneIsLimitedToo() throws Exception {
         assertThat(post("/api/auth/%6Cogin", "/api/auth/login")).isEqualTo(200);
         assertThat(post("/api/auth/%6Cogin", "/api/auth/login")).isEqualTo(429);
+    }
+
+    private static MockHttpServletRequest withXff(String remote, String... xffValues) {
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/auth/login");
+        req.setRemoteAddr(remote);
+        for (String v : xffValues) req.addHeader("X-Forwarded-For", v);
+        return req;
+    }
+
+    @Test
+    void zeroHopsIgnoresForwardedHeaderAndUsesSocketAddress() {
+        assertThat(RateLimitFilter.clientIp(withXff("10.0.0.1", "spoofed"), 0)).isEqualTo("10.0.0.1");
+    }
+
+    @Test
+    void oneHopTakesTheRightmostEntry() {
+        assertThat(RateLimitFilter.clientIp(withXff("10.0.0.1", "a, b"), 1)).isEqualTo("b");
+    }
+
+    @Test
+    void twoHopsSkipTheClientSuppliedPrefix() {
+        assertThat(RateLimitFilter.clientIp(withXff("10.0.0.1", "spoof, client, lb"), 2)).isEqualTo("client");
+    }
+
+    @Test
+    void shortOrMissingChainFallsBackToSocketAddress() {
+        assertThat(RateLimitFilter.clientIp(withXff("10.0.0.1", "only"), 2)).isEqualTo("10.0.0.1");
+        assertThat(RateLimitFilter.clientIp(withXff("10.0.0.1"), 1)).isEqualTo("10.0.0.1");
+    }
+
+    @Test
+    void repeatedHeaderLinesAreTreatedAsOneChain() {
+        assertThat(RateLimitFilter.clientIp(withXff("10.0.0.1", "spoof", "client"), 1)).isEqualTo("client");
     }
 }

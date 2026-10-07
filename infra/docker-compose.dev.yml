@@ -26,12 +26,17 @@ services:
   minio-init:
     image: chainguard/minio-client:latest-dev
     depends_on: [minio]
-    entrypoint: >
-      /bin/sh -c "
-      until mc alias set local http://minio:9000 minio minio12345; do sleep 1; done;
-      mc mb -p local/aulas || true;
-      mc anonymous set download local/aulas;
-      exit 0"
+    # Política de lectura anónima SOLO sobre t/*/pub/* (los prv solo con URL prefirmada).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until mc alias set local http://minio:9000 minio minio12345; do sleep 1; done
+        mc mb -p local/aulas || true
+        cat > /tmp/policy.json <<EOF
+        {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::aulas/t/*/pub/*"]}]}
+        EOF
+        mc anonymous set-json /tmp/policy.json local/aulas
+        exit 0
 volumes:
   pgdata:
   miniodata:

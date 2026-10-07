@@ -1,12 +1,19 @@
 package cloud.aulasvirtuales.lms.storage.internal;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.times;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -24,11 +31,13 @@ class BucketInitializerTest {
 
     S3Client s3;
     BucketInitializer init;
+    ScheduledExecutorService scheduler;
 
     @BeforeEach
     void setUp() {
         s3 = mock(S3Client.class);
-        init = new BucketInitializer(s3, new StorageProperties("http://x", "us-east-1", "b", "k", "s", true, "", 1L, true));
+        scheduler = mock(ScheduledExecutorService.class);
+        init = new BucketInitializer(s3, new StorageProperties("http://x", "us-east-1", "b", "k", "s", true, "", 1L, true), scheduler);
     }
 
     private static S3Exception noPolicy() {
@@ -94,5 +103,52 @@ class BucketInitializerTest {
         when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenThrow(new IllegalStateException("network"));
 
         assertThatCode(() -> init.run(null)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void successOnFirstAttemptSchedulesNoRetry() {
+        when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenReturn(GetBucketPolicyResponse.builder().policy("{}").build());
+
+        init.run(null);
+
+        verify(scheduler, never()).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
+    }
+
+    @Test
+    void failureSchedulesRetryWithBackoffUntilItSucceeds() {
+        when(s3.headBucket(any(HeadBucketRequest.class)))
+                .thenThrow(new IllegalStateException("caddy aun sin certificado"))   // arranque
+                .thenThrow(new IllegalStateException("caddy aun sin certificado"))   // reintento 1
+                .thenReturn(null);                                                     // reintento 2 (head OK)
+        when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenThrow(noPolicy());
+
+        init.run(null);
+        ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
+        verify(scheduler).schedule(task.capture(), eq(10L), eq(TimeUnit.SECONDS));
+
+        task.getValue().run();   // reintento 1: falla, programa el 2 a 30 s
+        verify(scheduler).schedule(task.capture(), eq(30L), eq(TimeUnit.SECONDS));
+
+        task.getValue().run();   // reintento 2: head OK, política aplicada
+        verify(s3).putBucketPolicy(any(PutBucketPolicyRequest.class));
+        verify(scheduler, times(2)).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));   // no más reintentos
+    }
+
+    @Test
+    void backoffGrowsThenStaysAtFiveMinutesAndStopsAfterMaxRetries() {
+        assertThat(BucketInitializer.delaySeconds(1)).isEqualTo(10);
+        assertThat(BucketInitializer.delaySeconds(2)).isEqualTo(30);
+        assertThat(BucketInitializer.delaySeconds(3)).isEqualTo(60);
+        assertThat(BucketInitializer.delaySeconds(4)).isEqualTo(300);
+        assertThat(BucketInitializer.delaySeconds(BucketInitializer.MAX_RETRIES)).isEqualTo(300);
+
+        when(s3.headBucket(any(HeadBucketRequest.class))).thenThrow(new IllegalStateException("down"));
+        init.run(null);
+        ArgumentCaptor<Runnable> task = ArgumentCaptor.forClass(Runnable.class);
+        for (int i = 1; i <= BucketInitializer.MAX_RETRIES; i++) {
+            verify(scheduler, atLeastOnce()).schedule(task.capture(), anyLong(), any(TimeUnit.class));
+            task.getValue().run();
+        }
+        verify(scheduler, times(BucketInitializer.MAX_RETRIES)).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
     }
 }

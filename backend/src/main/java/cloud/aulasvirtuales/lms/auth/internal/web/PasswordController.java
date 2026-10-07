@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.auth.internal.web;
 import cloud.aulasvirtuales.lms.auth.internal.PasswordResetService;
 import cloud.aulasvirtuales.lms.auth.internal.TokenService;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.platform.PlatformAccounts;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
@@ -27,11 +28,14 @@ public class PasswordController {
     private final PasswordResetService resets;
     private final UserAccounts accounts;
     private final TokenService tokens;
+    private final PlatformAccounts platformAccounts;
 
-    public PasswordController(PasswordResetService resets, UserAccounts accounts, TokenService tokens) {
+    public PasswordController(PasswordResetService resets, UserAccounts accounts, TokenService tokens,
+                              PlatformAccounts platformAccounts) {
         this.resets = resets;
         this.accounts = accounts;
         this.tokens = tokens;
+        this.platformAccounts = platformAccounts;
     }
 
     @PostMapping("/password-reset/request")
@@ -50,6 +54,11 @@ public class PasswordController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void change(@Valid @RequestBody ChangeRequest body) {
         AuthenticatedPrincipal p = AuthenticatedPrincipal.current();
+        if (p.kind() == AuthenticatedPrincipal.Kind.PLATFORM) {
+            // los tokens de plataforma son sin estado y no hay refresh tokens que revocar
+            platformAccounts.changePassword(p.userId(), body.currentPassword(), body.newPassword());
+            return;
+        }
         if (p.kind() != AuthenticatedPrincipal.Kind.USER) throw new DomainException(ErrorCode.FORBIDDEN);
         if (!accounts.verifyPassword(p.userId(), body.currentPassword())) throw new DomainException(ErrorCode.INVALID_CREDENTIALS);
         accounts.changePassword(p.userId(), body.newPassword());

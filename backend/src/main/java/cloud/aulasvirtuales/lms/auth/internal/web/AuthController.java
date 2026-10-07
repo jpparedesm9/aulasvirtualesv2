@@ -15,6 +15,7 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.shared.web.ProxyProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -31,15 +32,18 @@ public class AuthController {
     private final PlatformAccounts platformAccounts;
     private final Permissions permissions;
     private final AuthProperties props;
+    private final ProxyProperties proxy;
 
     public AuthController(AuthMethodRegistry methods, TokenService tokens, UserAccounts accounts,
-                          PlatformAccounts platformAccounts, Permissions permissions, AuthProperties props) {
+                          PlatformAccounts platformAccounts, Permissions permissions, AuthProperties props,
+                          ProxyProperties proxy) {
         this.methods = methods;
         this.tokens = tokens;
         this.accounts = accounts;
         this.platformAccounts = platformAccounts;
         this.permissions = permissions;
         this.props = props;
+        this.proxy = proxy;
     }
 
     @PostMapping("/login")
@@ -51,14 +55,14 @@ public class AuthController {
         }
         AuthOutcome outcome = methods.authenticate(new AuthRequest(body.login(), body.password()));
         TokenService.TokenPair pair = tokens.issueUserTokens(outcome.userId(), outcome.locale(),
-                req.getHeader("User-Agent"), RateLimitFilter.clientIp(req));
+                req.getHeader("User-Agent"), RateLimitFilter.clientIp(req, proxy.trustedHops()));
         return new AuthDtos.TokenResponse(pair.accessToken(), pair.refreshToken(), "Bearer", pair.expiresInSeconds());
     }
 
     @PostMapping("/refresh")
     public AuthDtos.TokenResponse refresh(@Valid @RequestBody AuthDtos.RefreshRequest body, HttpServletRequest req) {
         if (TenantContext.isPlatform()) throw new DomainException(ErrorCode.TOKEN_INVALID);
-        TokenService.TokenPair pair = tokens.refresh(body.refreshToken(), req.getHeader("User-Agent"), RateLimitFilter.clientIp(req));
+        TokenService.TokenPair pair = tokens.refresh(body.refreshToken(), req.getHeader("User-Agent"), RateLimitFilter.clientIp(req, proxy.trustedHops()));
         return new AuthDtos.TokenResponse(pair.accessToken(), pair.refreshToken(), "Bearer", pair.expiresInSeconds());
     }
 

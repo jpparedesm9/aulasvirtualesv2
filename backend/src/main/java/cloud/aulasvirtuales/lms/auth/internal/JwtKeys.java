@@ -16,6 +16,8 @@ import java.util.Base64;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
@@ -31,8 +33,12 @@ public class JwtKeys {
     private final JwtEncoder encoder;
     private final JwtDecoder decoder;
 
-    public JwtKeys(AuthProperties props) throws Exception {
-        KeyPair pair = props.privateKeyPem() == null || props.privateKeyPem().isBlank() ? generate() : parse(props.privateKeyPem());
+    public JwtKeys(AuthProperties props, Environment env) throws Exception {
+        boolean blank = props.privateKeyPem() == null || props.privateKeyPem().isBlank();
+        if (blank && !env.acceptsProfiles(Profiles.of("dev", "test"))) {
+            throw new IllegalStateException("AUTH_JWT_PRIVATE_KEY_PEM es obligatoria fuera de dev/test");
+        }
+        KeyPair pair = blank ? generate() : parse(props.privateKeyPem());
         this.rsaKey = new RSAKey.Builder((RSAPublicKey) pair.getPublic()).privateKey(pair.getPrivate()).keyID(props.keyId()).build();
         JWKSource<SecurityContext> source = new ImmutableJWKSet<>(new JWKSet(rsaKey));
         this.encoder = new NimbusJwtEncoder(source);

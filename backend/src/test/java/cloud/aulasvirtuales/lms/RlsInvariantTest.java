@@ -1,0 +1,63 @@
+package cloud.aulasvirtuales.lms;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.core.env.Environment;
+
+/**
+ * Invariante de esquema: toda tabla del esquema public con columna {@code tenant_id} (salvo {@code tenant_domain}, que
+ * se consulta antes de conocer el tenant) tiene RLS activada y forzada y la política {@code tenant_isolation} con
+ * USING y WITH CHECK. Una tabla nueva con tenant_id obliga a actualizar {@link #EXPECTED}, y por tanto a revisar su RLS.
+ */
+class RlsInvariantTest extends AbstractIntegrationTest {
+
+    static final Set<String> EXPECTED = new TreeSet<>(Set.of("app_user", "refresh_token", "password_reset_token",
+            "tenant_auth_method", "scope_node", "role", "role_capability", "role_assignment", "asset", "tenant_theme"));
+
+    @Autowired Environment env;
+
+    private JdbcTemplate ownerJdbc() {
+        // credenciales del dueño del esquema (Flyway): las tablas y políticas son catálogos legibles por cualquier rol
+        return new JdbcTemplate(new DriverManagerDataSource(env.getRequiredProperty("spring.flyway.url"),
+                env.getRequiredProperty("spring.flyway.user"), env.getRequiredProperty("spring.flyway.password")));
+    }
+
+    private List<String> tenantTables(JdbcTemplate jdbc) {
+        return jdbc.queryForList("""
+                SELECT DISTINCT c.table_name FROM information_schema.columns c
+                JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+                WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id' AND t.table_type = 'BASE TABLE'
+                  AND c.table_name <> 'tenant_domain'
+                ORDER BY c.table_name""", String.class);
+    }
+
+    @Test
+    void everyTenantScopedTableIsExpectedAndProtectedByForcedRls() {
+        JdbcTemplate jdbc = ownerJdbc();
+        List<String> tables = tenantTables(jdbc);
+
+        assertThat(tables).containsExactlyInAnyOrderElementsOf(EXPECTED);
+
+        for (String table : tables) {
+            Map<String, Object> rel = jdbc.queryForMap(
+                    "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = ('public.' || quote_ident(?))::regclass", table);
+            assertThat(rel.get("relrowsecurity")).as("RLS activada en %s", table).isEqualTo(true);
+            assertThat(rel.get("relforcerowsecurity")).as("RLS forzada en %s", table).isEqualTo(true);
+
+            List<Map<String, Object>> policies = jdbc.queryForList(
+                    "SELECT qual, with_check FROM pg_policies WHERE schemaname = 'public' AND tablename = ? AND policyname = 'tenant_isolation'",
+                    table);
+            assertThat(policies).as("política tenant_isolation en %s", table).hasSize(1);
+            assertThat(policies.get(0).get("qual")).as("USING en %s", table).isNotNull();
+            assertThat(policies.get(0).get("with_check")).as("WITH CHECK en %s", table).isNotNull();
+        }
+    }
+}

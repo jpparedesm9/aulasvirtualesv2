@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.auth.internal.security;
 
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.error.ProblemAdvice;
+import cloud.aulasvirtuales.lms.shared.web.ProxyProperties;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.servlet.FilterChain;
@@ -10,6 +11,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.core.Ordered;
@@ -28,9 +32,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final Cache<String, AtomicInteger> counters = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(1)).maximumSize(200_000).build();
     private final ProblemAdvice problems;
+    private final int trustedHops;
 
-    public RateLimitFilter(ProblemAdvice problems, RateLimitProperties props) {
+    public RateLimitFilter(ProblemAdvice problems, RateLimitProperties props, ProxyProperties proxy) {
         this.problems = problems;
+        this.trustedHops = proxy.trustedHops();
         this.limits = Map.of(
                 "/api/auth/login", props.loginPerMinute(),
                 "/api/auth/refresh", props.refreshPerMinute(),
@@ -47,7 +53,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
             throws ServletException, IOException {
         String path = path(req);
-        String key = path + "|" + clientIp(req);
+        String key = path + "|" + clientIp(req, trustedHops);
         int count = counters.get(key, k -> new AtomicInteger()).incrementAndGet();
         if (count > limits.get(path)) {
             ProblemDetail pd = problems.problem(ErrorCode.RATE_LIMITED);
@@ -63,8 +69,22 @@ public class RateLimitFilter extends OncePerRequestFilter {
         return UrlPathHelper.defaultInstance.getPathWithinApplication(req);
     }
 
-    public static String clientIp(HttpServletRequest req) {
-        String xff = req.getHeader("X-Forwarded-For");
-        return xff == null || xff.isBlank() ? req.getRemoteAddr() : xff.split(",")[0].trim();
+    /**
+     * IP del cliente tras {@code trustedHops} proxies de confianza. Cada proxy añade (a la derecha) la IP de quien le
+     * habló, así que solo las últimas {@code trustedHops} entradas de X-Forwarded-For son fiables: se toma la de índice
+     * {@code size - trustedHops}. Con 0 saltos, o si la cabecera es más corta de lo esperado, se usa la IP del socket.
+     */
+    public static String clientIp(HttpServletRequest req, int trustedHops) {
+        if (trustedHops <= 0) return req.getRemoteAddr();
+        Enumeration<String> headers = req.getHeaders("X-Forwarded-For");
+        List<String> chain = new ArrayList<>();
+        while (headers != null && headers.hasMoreElements()) {
+            for (String part : headers.nextElement().split(",")) {
+                String ip = part.trim();
+                if (!ip.isEmpty()) chain.add(ip);
+            }
+        }
+        int idx = chain.size() - trustedHops;
+        return idx >= 0 ? chain.get(idx) : req.getRemoteAddr();
     }
 }

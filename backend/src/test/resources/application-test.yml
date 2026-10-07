@@ -1,4 +1,6 @@
 app:
+  proxy:
+    trusted-hops: 1
   tenancy:
     base-domain: aulasvirtuales.cloud
     platform-hosts: aulasvirtuales.cloud,www.aulasvirtuales.cloud,localhost

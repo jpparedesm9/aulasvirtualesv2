@@ -132,7 +132,13 @@ public class DomainService {
     public boolean isTlsAllowed(String rawHostname) {
         String h = HostNormalizer.normalize(rawHostname);
         if (!hostnames.isValid(h)) return false;
-        if (h.equals(props.baseDomain()) || h.endsWith("." + props.baseDomain())) return true;
+        if (h.equals(props.baseDomain())) return true;
+        // Solo UN nivel bajo el dominio base (<slug>.base): a.b.base permitiría órdenes ACME ilimitadas vía TLS bajo demanda.
+        String suffix = "." + props.baseDomain();
+        if (h.endsWith(suffix)) {
+            String label = h.substring(0, h.length() - suffix.length());
+            return !label.isEmpty() && label.indexOf('.') < 0;
+        }
         return domains.findByHostname(h).map(TenantDomain::isVerified).orElse(false);
     }
 

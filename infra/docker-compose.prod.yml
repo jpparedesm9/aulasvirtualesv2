@@ -30,6 +30,8 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: prod
       PORT: 8080
+      # Caddy es el único proxy delante: la IP del cliente es la última entrada de X-Forwarded-For.
+      PROXY_TRUSTED_HOPS: 1
       # Rol de runtime (NOSUPERUSER/NOBYPASSRLS, creado por postgres/init-prod) y rol de migraciones (dueño del esquema).
       DB_URL: ${DB_URL:-jdbc:postgresql://postgres:5432/aulas}
       DB_USER: ${DB_USER:-aulas_app}
@@ -93,7 +95,7 @@ services:
       retries: 20
 
   # minio/minio ya no se publica en Docker Hub: imagen Chainguard. El bucket y su política de lectura
-  # pública (solo t/*/pub/*) los crea la aplicación al arrancar; se expone al exterior solo vía Caddy (s3.<dominio-base>).
+  # pública (solo t/*/pub/*) los crea `minio-init`; se expone al exterior solo vía Caddy (s3.<dominio-base>).
   minio:
     image: chainguard/minio:latest
     restart: unless-stopped
@@ -102,6 +104,28 @@ services:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY:?S3_ACCESS_KEY es obligatoria}
       MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?S3_SECRET_KEY es obligatoria}
     volumes: ["miniodata:/data"]
+
+  # Job de un solo uso: crea el bucket y aplica la política de lectura anónima SOLO sobre t/*/pub/* hablando directamente con
+  # minio:9000 (sin depender de que Caddy ya tenga certificados). Idempotente. La app hace lo mismo con reintentos.
+  minio-init:
+    image: chainguard/minio-client:latest-dev
+    restart: "no"
+    depends_on: [minio]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:?S3_ACCESS_KEY es obligatoria}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?S3_SECRET_KEY es obligatoria}
+      S3_BUCKET: ${S3_BUCKET:-aulas}
+    entrypoint: ["/bin/sh", "-c"]
+    # $$ evita la interpolación de compose: las variables las expande el shell del contenedor.
+    command:
+      - |
+        set -e
+        until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do sleep 1; done
+        mc mb -p "local/$$S3_BUCKET"
+        cat > /tmp/policy.json <<EOF
+        {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::$$S3_BUCKET/t/*/pub/*"]}]}
+        EOF
+        mc anonymous set-json /tmp/policy.json "local/$$S3_BUCKET"
 
 volumes:
   pgdata:

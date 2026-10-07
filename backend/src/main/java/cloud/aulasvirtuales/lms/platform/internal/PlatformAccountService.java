@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.platform.internal;
 import cloud.aulasvirtuales.lms.platform.PlatformAccount;
 import cloud.aulasvirtuales.lms.platform.PlatformAccounts;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.PasswordHasher;
 import cloud.aulasvirtuales.lms.shared.security.PasswordPolicy;
 import java.util.Optional;
@@ -40,6 +41,17 @@ public class PlatformAccountService implements PlatformAccounts {
     @Transactional(readOnly = true)
     public Optional<PlatformAccount> findById(UUID id) {
         return users.findById(id).filter(PlatformUser::isActive).map(u -> new PlatformAccount(u.getId(), u.getEmail()));
+    }
+
+    @Override
+    public void changePassword(UUID id, String currentRaw, String newRaw) {
+        PlatformUser u = users.findById(id).filter(PlatformUser::isActive)
+                .orElseThrow(() -> new DomainException(ErrorCode.INVALID_CREDENTIALS));
+        if (currentRaw == null || !hasher.matches(currentRaw, u.getPasswordHash())) {
+            throw new DomainException(ErrorCode.INVALID_CREDENTIALS);
+        }
+        passwordPolicy.validate(newRaw, PasswordPolicy.PolicyRules.DEFAULT);
+        u.setPasswordHash(hasher.hash(newRaw));
     }
 
     public void ensureBootstrapAdmin(String email, String rawPassword) {

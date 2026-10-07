@@ -86,6 +86,7 @@ class DomainAdminFlowTest extends AbstractIntegrationTest {
     void wildcardSubdomainsAreAlwaysTlsAllowedAndUnknownAreNot() {
         assertThat(mvc.get().uri("/internal/tls/allow?domain=cualquiera.aulasvirtuales.cloud").header("Host", "10.0.0.1")).hasStatusOk();
         assertThat(mvc.get().uri("/internal/tls/allow?domain=aulasvirtuales.cloud").header("Host", "10.0.0.1")).hasStatusOk();
+        assertThat(mvc.get().uri("/internal/tls/allow?domain=a.b.aulasvirtuales.cloud").header("Host", "10.0.0.1")).hasStatus(403);
         assertThat(mvc.get().uri("/internal/tls/allow?domain=evil.example.com").header("Host", "10.0.0.1")).hasStatus(403);
     }
 

@@ -247,6 +247,17 @@ class AuthFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void pendingUserLoginIs403() {
+        String email = "pend@" + a.slug() + ".test";
+        TenantContext.runAs(a.tenantId(), () -> {
+            UserAccount u = accounts.create(new NewUser("pend", email, "Pend User", "PendClave123", "es"));
+            accounts.update(u.id(), u.displayName(), u.locale(), u.timezone(), UserAccount.UserStatusView.PENDING);
+        });
+        assertThat(login(a.host(), email, "PendClave123")).hasStatus(403)
+                .bodyJson().extractingPath("$.code").isEqualTo("ACCOUNT_SUSPENDED");
+    }
+
+    @Test
     void passwordResetRequestIsRateLimitedPerIp() {
         // límite 5/min en perfil test; IP propia para no interferir con otros tests
         int tooMany = 0;

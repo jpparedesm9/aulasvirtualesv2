@@ -214,14 +214,36 @@ class PasswordResetFlowTest extends AbstractIntegrationTest {
         assertThat(refresh(refresh)).isEqualTo(401);
     }
 
+    private int platformLogin(String password) {
+        return mvc.post().uri("/api/auth/login").header("Host", "aulasvirtuales.cloud").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"%s\"}".formatted(password)).exchange()
+                .getResponse().getStatus();
+    }
+
+    private int platformChange(String token, String current, String next) {
+        return mvc.post().uri("/api/auth/password/change").header("Host", "aulasvirtuales.cloud")
+                .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currentPassword\":\"%s\",\"newPassword\":\"%s\"}".formatted(current, next)).exchange()
+                .getResponse().getStatus();
+    }
+
     @Test
-    void platformPrincipalCannotChangePassword() throws Exception {
+    void platformAdminCanChangePassword() throws Exception {
+        String root = "RootPassw0rd!";
         String body = mvc.post().uri("/api/auth/login").header("Host", "aulasvirtuales.cloud").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange()
+                .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"%s\"}".formatted(root)).exchange()
                 .getResponse().getContentAsString();
-        String platformToken = JsonPath.read(body, "$.accessToken");
-        assertThat(mvc.post().uri("/api/auth/password/change").header("Host", "aulasvirtuales.cloud")
-                .header("Authorization", "Bearer " + platformToken).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"currentPassword\":\"RootPassw0rd!\",\"newPassword\":\"NuevaClave456\"}")).hasStatus(403);
+        String token = JsonPath.read(body, "$.accessToken");
+        try {
+            assertThat(platformChange(token, "incorrecta123", "NuevaClave456")).isEqualTo(401);
+            assertThat(platformChange(token, root, "corta")).isEqualTo(422);
+            assertThat(platformChange(token, root, "NuevaClave456")).isEqualTo(204);
+            assertThat(platformLogin(root)).isEqualTo(401);
+            assertThat(platformLogin("NuevaClave456")).isEqualTo(200);
+        } finally {
+            // el admin raíz es compartido por toda la suite: restaurar la contraseña original
+            platformChange(token, "NuevaClave456", root);
+        }
+        assertThat(platformLogin(root)).isEqualTo(200);
     }
 }
