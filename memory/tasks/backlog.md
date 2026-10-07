@@ -47,4 +47,7 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 - Anti-abuso en registro: expiración de dominios `PENDING` (anti-squatting) y verificación de email del admin.
 - Frontend/temas: el editor de temas no valida contraste; `text-status-*-fg` ([[0020-contraste-texto-estado]]) lo mitiga pero no lo garantiza para paletas arbitrarias. Valorar aviso de contraste en `/admin/theme` y revisar `fg.subtle`/`status.*` del catálogo.
 
+- Frontend/sesión: `?r=1`/`?b=1` residuales en la URL tras un refresh iniciado por el servidor: si el access caduca con la pestaña abierta y el usuario recarga, el proxy hace logout en vez de refresh (hallazgo de la re-revisión final, baja frecuencia). Mitigación: limpiar `r`/`b` con `history.replaceState` al montar `TenantShell`/`PlatformShell` ([[0018-frontend-bff-cloudflare]]).
+- Frontend/E2E: Playwright arranca `pnpm dev` en frío y Turbopack recompila + recarga la página durante axe («Execution context was destroyed»); mitigar calentando rutas antes de la suite (script `e2e:warm`) o `webServer` con `next build && next start`.
+
 Volver a [[00-index]] · [[estado-actual]]

@@ -36,6 +36,8 @@ Registro de lecciones y conocimiento acumulado.
 - Playwright: el nombre accesible de los campos obligatorios acaba en «(obligatorio)» (sr-only), así que `getByLabel('Usuario')` colisiona con otros controles y `exact` no vale; usar `getByRole('textbox', { name: /^Usuario/ })`. `getByRole('alert')` también casa con el `__next-route-announcer__` de Next: filtrar por texto (T15).
 - Los límites de rate limit del backend (login 20/min, registros 5/min por IP) rompen la repetición de la suite E2E: el perfil `dev` los sube; el tenant de prueba es un fixture por worker (T15).
 
+- E2E con `pnpm dev` en frío: Turbopack compila cada ruta en la primera visita y puede recargar la página entera mientras axe analiza («Execution context was destroyed») y colgar logins hasta el timeout; la misma suite pasa 6/6 con el dev server ya caliente (`reuseExistingServer`). Calentar rutas antes de la suite o usar `next build && next start` como `webServer` (T15, cierre).
+
 Volver a [[00-index]] · [[estado-actual]]
 
 ## 2026-10-06 — Diseño de la base backend
