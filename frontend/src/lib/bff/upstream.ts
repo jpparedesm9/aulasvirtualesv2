@@ -21,6 +21,7 @@ export interface UpstreamOpts {
   proxyToken: string;
   ipHeader: string;
   accessToken?: string | null;
+  extraHeaders?: Record<string, string>;
 }
 
 export function buildUpstreamRequest(incoming: Request, path: string, o: UpstreamOpts): Request {
@@ -35,6 +36,7 @@ export function buildUpstreamRequest(incoming: Request, path: string, o: Upstrea
   if (ip) headers.set('X-Forwarded-For', ip);
   if (o.proxyToken) headers.set('X-Proxy-Token', o.proxyToken);
   if (o.accessToken) headers.set('Authorization', `Bearer ${o.accessToken}`);
+  for (const [name, value] of Object.entries(o.extraHeaders ?? {})) headers.set(name, value);
   if (!headers.has('accept')) headers.set('Accept', 'application/json, application/problem+json');
   const method = incoming.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';

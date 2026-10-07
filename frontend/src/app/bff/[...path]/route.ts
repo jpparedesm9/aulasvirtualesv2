@@ -1,4 +1,5 @@
 import { env } from '@/lib/env';
+import { accessHeaders } from '@/lib/bff/access';
 import { readSession } from '@/lib/auth/session';
 import { assertSameOrigin } from '@/lib/security/csrf';
 import { buildUpstreamRequest, isAllowedPath, passthroughResponse } from '@/lib/bff/upstream';
@@ -16,7 +17,7 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
   if (csrf) return csrf;
   const { access } = readSession(req);
   const e = env();
-  const upstreamReq = buildUpstreamRequest(req, segments.map(encodeURIComponent).join('/'), { apiBaseUrl: e.API_BASE_URL, host: hostOf(req), proxyToken: e.BFF_PROXY_TOKEN, ipHeader: e.CLIENT_IP_HEADER, accessToken: access });
+  const upstreamReq = buildUpstreamRequest(req, segments.map(encodeURIComponent).join('/'), { apiBaseUrl: e.API_BASE_URL, host: hostOf(req), proxyToken: e.BFF_PROXY_TOKEN, ipHeader: e.CLIENT_IP_HEADER, accessToken: access, extraHeaders: accessHeaders(e) });
   try {
     return passthroughResponse(await fetch(upstreamReq));
   } catch {

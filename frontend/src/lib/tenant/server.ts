@@ -1,5 +1,6 @@
 import 'server-only';
 import { env } from '@/lib/env';
+import { accessHeaders } from '@/lib/bff/access';
 import aulasTokens from '@/lib/theme/fixtures/aulas.json';
 import { themeTokensSchema } from '@/lib/theme/schema';
 import type { ResolvedTheme, TenantInfo } from './types';
@@ -17,6 +18,7 @@ export async function fetchBackend(path: string, init: BackendInit): Promise<Res
   const h = new Headers(headers);
   h.set('X-Forwarded-Host', host);
   if (env().BFF_PROXY_TOKEN) h.set('X-Proxy-Token', env().BFF_PROXY_TOKEN);
+  for (const [name, value] of Object.entries(accessHeaders(env()))) h.set(name, value);
   if (accessToken) h.set('Authorization', `Bearer ${accessToken}`);
   if (acceptLanguage) h.set('Accept-Language', acceptLanguage);
   if (!h.has('Accept')) h.set('Accept', 'application/json, application/problem+json');

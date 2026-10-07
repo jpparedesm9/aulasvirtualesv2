@@ -1,4 +1,5 @@
 import { env } from '@/lib/env';
+import { accessHeaders } from '@/lib/bff/access';
 import { buildUpstreamRequest } from '@/lib/bff/upstream';
 import { normalizeHost } from '@/lib/tenant/host';
 
@@ -28,7 +29,7 @@ export async function postAuth(req: Request, path: string, body: unknown): Promi
     if (v) headers[name] = v;
   }
   const synthetic = new Request(`${new URL(req.url).origin}/`, { method: 'POST', headers, body: JSON.stringify(body) });
-  return fetch(buildUpstreamRequest(synthetic, path, { apiBaseUrl: e.API_BASE_URL, host: hostOf(req), proxyToken: e.BFF_PROXY_TOKEN, ipHeader: e.CLIENT_IP_HEADER }));
+  return fetch(buildUpstreamRequest(synthetic, path, { apiBaseUrl: e.API_BASE_URL, host: hostOf(req), proxyToken: e.BFF_PROXY_TOKEN, ipHeader: e.CLIENT_IP_HEADER, extraHeaders: accessHeaders(e) }));
 }
 
 export { safeNext } from '@/lib/auth/safe-next';
