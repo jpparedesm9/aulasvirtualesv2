@@ -87,7 +87,7 @@ describe('refresh', () => {
     expect(seen.refresh?.headers.get('cookie')).toBeNull();
   });
   it('GET never redirects off-host', async () => {
-    const bad = ['https://evil.example', '//evil.example', '/\\evil.example', '/\t/evil.com', '/\n/evil.com', '/\r/evil.com', '/ /evil.com', 'javascript:alert(1)'];
+    const bad = ['https://evil.example', '//evil.example', '/\\evil.example', '/\t/evil.com', '/\n/evil.com', '/\r/evil.com', '/ /evil.com', '/.//evil.com', '/a/..//evil.com', '/%2e//evil.com', '/..//evil.com', 'javascript:alert(1)'];
     for (const next of bad) {
       const res = await refreshGet(new Request(`https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=${encodeURIComponent(next)}`, { headers: { ...base, cookie: 'av_rt=rt-1' } }));
       expect(res.headers.get('location')).toBe('/');

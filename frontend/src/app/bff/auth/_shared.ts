@@ -40,7 +40,10 @@ export function safeNext(raw: string | null): string {
   try {
     const u = new URL(raw, 'http://x');
     if (u.origin !== 'http://x') return '/';
-    return u.pathname + u.search + u.hash;
+    const out = u.pathname + u.search + u.hash;
+    // El parser colapsa los dot-segments pero conserva los vacíos: `/.//evil.com` -> `//evil.com` (protocol-relative).
+    if (!u.pathname.startsWith('/') || u.pathname.startsWith('//') || out.startsWith('//') || out.startsWith('/\\')) return '/';
+    return out;
   } catch {
     return '/';
   }
