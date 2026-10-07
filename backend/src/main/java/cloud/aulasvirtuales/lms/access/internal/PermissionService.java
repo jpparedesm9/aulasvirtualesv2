@@ -13,6 +13,7 @@ import com.github.benmanes.caffeine.cache.Caffeine;
 import java.time.Duration;
 import java.util.*;
 import java.util.stream.Collectors;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -30,17 +31,19 @@ public class PermissionService implements Permissions {
     private final RoleRepository roles;
     private final RoleCapabilityRepository roleCaps;
     private final RoleAssignmentRepository assignments;
+    private final JdbcTemplate jdbc;
     private final TransactionTemplate newTx;
     private final Cache<Key, Boolean> cache = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofSeconds(60)).maximumSize(100_000).build();
 
     public PermissionService(ScopeNodeRepository nodes, RoleRepository roles,
                              RoleCapabilityRepository roleCaps, RoleAssignmentRepository assignments,
-                             PlatformTransactionManager txManager) {
+                             PlatformTransactionManager txManager, JdbcTemplate jdbc) {
         this.nodes = nodes;
         this.roles = roles;
         this.roleCaps = roleCaps;
         this.assignments = assignments;
+        this.jdbc = jdbc;
         this.newTx = new TransactionTemplate(txManager);
         this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -123,6 +126,13 @@ public class PermissionService implements Permissions {
     @Transactional(readOnly = true)
     public List<String> rolesOf(UUID userId) {
         return assignments.findByUser(userId).stream().map(a -> a.getRole().getCode()).distinct().sorted().toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> capabilitiesOf(UUID userId) {
+        List<String> all = jdbc.queryForList("SELECT code FROM capability ORDER BY code", String.class);
+        return all.stream().filter(code -> has(userId, code)).toList();
     }
 
     @Override

@@ -32,6 +32,7 @@ services:
       PORT: 8080
       # Caddy es el único proxy delante: la IP del cliente es la última entrada de X-Forwarded-For.
       PROXY_TRUSTED_HOPS: 1
+      PROXY_TOKEN: ${PROXY_TOKEN:?PROXY_TOKEN es obligatoria}
       # Rol de runtime (NOSUPERUSER/NOBYPASSRLS, creado por postgres/init-prod) y rol de migraciones (dueño del esquema).
       DB_URL: ${DB_URL:-jdbc:postgresql://postgres:5432/aulas}
       DB_USER: ${DB_USER:-aulas_app}

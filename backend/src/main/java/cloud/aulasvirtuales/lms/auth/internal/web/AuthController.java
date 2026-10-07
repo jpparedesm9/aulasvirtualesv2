@@ -6,7 +6,6 @@ import cloud.aulasvirtuales.lms.auth.AuthRequest;
 import cloud.aulasvirtuales.lms.auth.internal.AuthMethodRegistry;
 import cloud.aulasvirtuales.lms.auth.internal.AuthProperties;
 import cloud.aulasvirtuales.lms.auth.internal.TokenService;
-import cloud.aulasvirtuales.lms.auth.internal.security.RateLimitFilter;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.platform.PlatformAccount;
@@ -15,7 +14,7 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
-import cloud.aulasvirtuales.lms.shared.web.ProxyProperties;
+import cloud.aulasvirtuales.lms.shared.web.TrustedProxyResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -32,11 +31,11 @@ public class AuthController {
     private final PlatformAccounts platformAccounts;
     private final Permissions permissions;
     private final AuthProperties props;
-    private final ProxyProperties proxy;
+    private final TrustedProxyResolver proxy;
 
     public AuthController(AuthMethodRegistry methods, TokenService tokens, UserAccounts accounts,
                           PlatformAccounts platformAccounts, Permissions permissions, AuthProperties props,
-                          ProxyProperties proxy) {
+                          TrustedProxyResolver proxy) {
         this.methods = methods;
         this.tokens = tokens;
         this.accounts = accounts;
@@ -55,14 +54,14 @@ public class AuthController {
         }
         AuthOutcome outcome = methods.authenticate(new AuthRequest(body.login(), body.password()));
         TokenService.TokenPair pair = tokens.issueUserTokens(outcome.userId(), outcome.locale(),
-                req.getHeader("User-Agent"), RateLimitFilter.clientIp(req, proxy.trustedHops()));
+                req.getHeader("User-Agent"), proxy.clientIp(req));
         return new AuthDtos.TokenResponse(pair.accessToken(), pair.refreshToken(), "Bearer", pair.expiresInSeconds());
     }
 
     @PostMapping("/refresh")
     public AuthDtos.TokenResponse refresh(@Valid @RequestBody AuthDtos.RefreshRequest body, HttpServletRequest req) {
         if (TenantContext.isPlatform()) throw new DomainException(ErrorCode.TOKEN_INVALID);
-        TokenService.TokenPair pair = tokens.refresh(body.refreshToken(), req.getHeader("User-Agent"), RateLimitFilter.clientIp(req, proxy.trustedHops()));
+        TokenService.TokenPair pair = tokens.refresh(body.refreshToken(), req.getHeader("User-Agent"), proxy.clientIp(req));
         return new AuthDtos.TokenResponse(pair.accessToken(), pair.refreshToken(), "Bearer", pair.expiresInSeconds());
     }
 
@@ -77,9 +76,9 @@ public class AuthController {
         AuthenticatedPrincipal p = AuthenticatedPrincipal.current();
         if (p.kind() == AuthenticatedPrincipal.Kind.PLATFORM) {
             PlatformAccount acc = platformAccounts.findById(p.userId()).orElseThrow(() -> new DomainException(ErrorCode.UNAUTHORIZED));
-            return new AuthDtos.MeResponse(acc.id().toString(), "PLATFORM", acc.email(), acc.email(), "es", List.of("PLATFORM_ADMIN"));
+            return new AuthDtos.MeResponse(acc.id().toString(), "PLATFORM", acc.email(), acc.email(), "es", List.of("PLATFORM_ADMIN"), List.of("platform:*"));
         }
         UserAccount u = accounts.findById(p.userId()).orElseThrow(() -> new DomainException(ErrorCode.UNAUTHORIZED));
-        return new AuthDtos.MeResponse(u.id().toString(), "USER", u.email(), u.displayName(), u.locale(), permissions.rolesOf(u.id()));
+        return new AuthDtos.MeResponse(u.id().toString(), "USER", u.email(), u.displayName(), u.locale(), permissions.rolesOf(u.id()), permissions.capabilitiesOf(u.id()));
     }
 }

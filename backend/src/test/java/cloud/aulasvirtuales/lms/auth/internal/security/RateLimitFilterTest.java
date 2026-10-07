@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import cloud.aulasvirtuales.lms.shared.error.ProblemAdvice;
 import cloud.aulasvirtuales.lms.shared.i18n.Messages;
 import cloud.aulasvirtuales.lms.shared.web.ProxyProperties;
+import cloud.aulasvirtuales.lms.shared.web.TrustedProxyResolver;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -14,7 +15,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class RateLimitFilterTest {
 
     private final Messages messages = mock(Messages.class);
-    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1), new ProxyProperties(1));
+    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1), new TrustedProxyResolver(new ProxyProperties(1, "")));
 
     private int post(String requestUri, String servletPath) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", requestUri);

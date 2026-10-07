@@ -1,6 +1,7 @@
 app:
   proxy:
     trusted-hops: 1
+    token: test-proxy-token
   tenancy:
     base-domain: aulasvirtuales.cloud
     platform-hosts: aulasvirtuales.cloud,www.aulasvirtuales.cloud,localhost

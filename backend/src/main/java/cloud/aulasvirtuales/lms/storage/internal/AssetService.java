@@ -101,6 +101,13 @@ public class AssetService implements Assets {
                 .map(a -> storage.publicUrl(a.getStorageKey()));
     }
 
+    @Override
+    public StorageEndpoints endpoints() {
+        java.net.URI u = java.net.URI.create(props.endpoint());
+        String origin = u.getScheme() + "://" + u.getHost() + (u.getPort() == -1 ? "" : ":" + u.getPort());
+        return new StorageEndpoints(props.publicBaseUrl(), origin);
+    }
+
     private AssetView view(Asset a) {
         String url = a.getStatus() == Asset.Status.READY && a.getVisibility() == Asset.Visibility.PUBLIC
                 ? storage.publicUrl(a.getStorageKey()) : null;

@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.tenancy.internal.resolve;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.error.ProblemAdvice;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.shared.web.TrustedProxyResolver;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -23,10 +24,12 @@ public class TenantContextFilter extends OncePerRequestFilter {
 
     private final TenantLookup lookup;
     private final ProblemAdvice problems;
+    private final TrustedProxyResolver proxy;
 
-    public TenantContextFilter(TenantLookup lookup, ProblemAdvice problems) {
+    public TenantContextFilter(TenantLookup lookup, ProblemAdvice problems, TrustedProxyResolver proxy) {
         this.lookup = lookup;
         this.problems = problems;
+        this.proxy = proxy;
     }
 
     @Override
@@ -38,7 +41,7 @@ public class TenantContextFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String host = HostNormalizer.normalize(request.getServerName());
+        String host = HostNormalizer.normalize(proxy.host(request));
         try {
             if (lookup.isPlatformHost(host)) {
                 TenantContext.set(TenantContext.PLATFORM);

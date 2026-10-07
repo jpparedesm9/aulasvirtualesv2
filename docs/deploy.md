@@ -31,6 +31,7 @@
        `<IP del cliente>, <IP del LB>` al final de la cabecera; con `0` todos los clientes compartirían la IP del frontend de Google y
        con un valor menor el atacante podría falsificar su IP. Si pones Cloudflare delante del LB, suma un salto más.
      - Sin proxy (ejecución directa): `0`.
+   - **`PROXY_TOKEN`**: el frontend (BFF) se identifica con `X-Proxy-Token`; con token válido el backend toma la IP del cliente de `X-Forwarded-For` y el tenant de `X-Forwarded-Host` tal como los envía el BFF. Sin token válido se aplica `PROXY_TRUSTED_HOPS`.
 5. **S3 accesible desde los navegadores.** Las URLs prefirmadas incrustan `S3_ENDPOINT`; el navegador sube/baja directamente.
    - En el compose, MinIO se expone solo a través de Caddy en `s3.<dominio-base>` (`reverse_proxy minio:9000`) y
      `S3_ENDPOINT=https://s3.<dominio-base>` (nunca `http://minio:9000`). `S3_PUBLIC_BASE_URL=https://s3.<dominio-base>/<bucket>`.

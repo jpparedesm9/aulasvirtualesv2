@@ -10,4 +10,6 @@ public interface Assets {
     /** URL pública (asset PUBLIC) o GET prefirmado 10 min (PRIVATE). 409 si el asset no está READY. */
     String accessUrl(UUID assetId);
     Optional<String> publicUrl(UUID assetId);
+    /** Orígenes de storage que el frontend necesita para su CSP. */
+    StorageEndpoints endpoints();
 }

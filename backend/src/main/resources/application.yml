@@ -50,6 +50,8 @@ app:
   proxy:
     # Proxies de confianza delante de la app (cada uno añade una entrada a X-Forwarded-For). 0 = IP del socket.
     trusted-hops: ${PROXY_TRUSTED_HOPS:0}
+    # Secreto compartido con el BFF del frontend (X-Proxy-Token). Vacío = desactivado.
+    token: ${PROXY_TOKEN:}
   internal-token: ${INTERNAL_TOKEN:}
   mail:
     # LoggingEmailSender (el EmailSender por defecto) registra siempre to/subject; el cuerpo solo si es true.
