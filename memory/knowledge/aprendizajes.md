@@ -154,3 +154,8 @@ Volver a [[00-index]] · [[estado-actual]]
 - **E2E sin Docker:** backend con `spring-boot:run -Dspring-boot.run.profiles=dev` contra un Postgres local (`DB_URL`, `DB_MIGRATION_USER=postgres`, `PROXY_TOKEN=dev-proxy-token`) + `npx next dev` + `E2E_CHROMIUM=<ruta a chrome>` (la config de Playwright lo admite) y `pkill -f` mata el propio shell: cerrar por puerto (`fuser -k 3000/tcp 8080/tcp`). Los toasts duplican el texto en la región `aria-live`: en Playwright usar `.first()` o `exact`.
 - El E2E en 375 px encontró un desbordamiento del shell (botón de la paleta ⌘K sin `min-w-0`): comprobar siempre `scrollWidth - clientWidth` en móvil.
 
+
+## 2026-10-07 — Despliegue del backend con `pgrep -f` y tests sin S3
+- Un bucle de espera `until ! pgrep -f "docker compose"` dentro de `bash -c` **se detecta a sí mismo** (su línea de comandos contiene el patrón) y no termina nunca; el despliegue ya había acabado. Comprobar con `docker ps` y `tail /root/deploy.log` en lugar de esperar al bucle.
+- Los tests de integración no deben exigir S3: el almacenamiento real es R2 y `InMemoryObjectStorage` cubre los respaldos. Tras borrar tests, limpiar `target/surefire-reports`: los reportes viejos de clases borradas parecen fallos.
+- pnpm exige Node ≥ 24; con nvm: `PATH=~/.nvm/versions/node/v24.14.0/bin:$PATH`.
