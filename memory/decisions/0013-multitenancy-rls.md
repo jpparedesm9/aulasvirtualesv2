@@ -1,6 +1,6 @@
 ---
 tipo: adr
-estado: propuesta
+estado: aceptada
 fecha: 2026-10-06
 tags: [decision, arquitectura, multitenant, postgresql]
 ---
