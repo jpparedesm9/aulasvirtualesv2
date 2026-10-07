@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 
 @RestController
@@ -78,9 +79,10 @@ public class PlatformStorageController {
             String mode = cors.prepare(h.s3(), h.props().bucket(), baseDomain);
             settings.recordAudit(actor(), "storage.prepare_bucket", null, "cors=" + mode);
             return Map.of("cors", mode);
-        } catch (S3Exception e) {
-            settings.recordAudit(actor(), "storage.prepare_bucket", null, "failed http=" + e.statusCode());
-            throw new DomainException(ErrorCode.VALIDATION, "El proveedor rechazó la configuración de CORS (HTTP " + e.statusCode() + ")");
+        } catch (SdkException e) {
+            String reason = e instanceof S3Exception s3 ? "http=" + s3.statusCode() : e.getClass().getSimpleName();
+            settings.recordAudit(actor(), "storage.prepare_bucket", null, "failed " + reason);
+            throw new DomainException(ErrorCode.VALIDATION, "No se pudo configurar CORS en el proveedor (" + reason + ")");
         }
     }
 

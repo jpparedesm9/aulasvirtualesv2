@@ -117,4 +117,14 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
         int status = mvc.post().uri(BASE + "/prepare").header("Host", HOST).header("Authorization", "Bearer " + root).exchange().getResponse().getStatus();
         assertThat(status).isIn(200, 422);   // MinIO puede no implementar PutBucketCors: debe ser un error de validación claro, no un 500
     }
+
+    @Test
+    void testEndpointDoesNotPersistTheProposedConfiguration() {
+        String bucket = config.current().bucket();
+        String secret = config.current().secretKey();
+        mvc.post().uri(BASE + "/test").header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"bucket\":\"other-bucket-x\",\"secretKey\":\"proposed-secret-123\"}").exchange();
+        assertThat(config.current().bucket()).isEqualTo(bucket);
+        assertThat(config.current().secretKey()).isEqualTo(secret);
+    }
 }

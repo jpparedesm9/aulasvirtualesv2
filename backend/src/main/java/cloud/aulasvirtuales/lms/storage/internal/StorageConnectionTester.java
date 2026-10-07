@@ -19,17 +19,32 @@ public class StorageConnectionTester {
         long t0 = System.nanoTime();
         if (!p.isConfigured()) return new TestResult(false, "connect", "Falta el endpoint o las credenciales", 0);
         String step = "put";
+        boolean written = false;
+        boolean deleted = false;
         String key = "_platform_healthcheck/" + UUID.randomUUID();
         try (S3Clients.Holder h = S3Clients.build(p)) {
             h.s3().putObject(PutObjectRequest.builder().bucket(p.bucket()).key(key).contentType("text/plain").build(), RequestBody.fromString("ok"));
+            written = true;
             step = "get";
             String body = h.s3().getObjectAsBytes(GetObjectRequest.builder().bucket(p.bucket()).key(key).build()).asUtf8String();
             if (!"ok".equals(body)) return new TestResult(false, step, "El objeto leído no coincide con el escrito", ms(t0));
             step = "delete";
             h.s3().deleteObject(DeleteObjectRequest.builder().bucket(p.bucket()).key(key).build());
+            deleted = true;
             return new TestResult(true, "done", "Conexión correcta", ms(t0));
         } catch (Exception e) {
             return new TestResult(false, step, describe(e, p), ms(t0));
+        } finally {
+            if (written && !deleted) cleanup(p, key);
+        }
+    }
+
+    /** Borrado de mejor esfuerzo del objeto de prueba; nunca lanza. */
+    private static void cleanup(StorageProperties p, String key) {
+        try (S3Clients.Holder h = S3Clients.build(p)) {
+            h.s3().deleteObject(DeleteObjectRequest.builder().bucket(p.bucket()).key(key).build());
+        } catch (Exception ignored) {
+            // best effort
         }
     }
 
@@ -44,9 +59,10 @@ public class StorageConnectionTester {
             text = "HTTP " + s3.statusCode() + code;
         } else {
             String m = e.getMessage() == null ? "" : e.getMessage();
-            text = e.getClass().getSimpleName() + (m.isEmpty() ? "" : ": " + (m.length() > 200 ? m.substring(0, 200) : m));
+            text = e.getClass().getSimpleName() + (m.isEmpty() ? "" : ": " + m);
         }
-        return redact(redact(text, p.secretKey()), p.accessKey());
+        String clean = redact(redact(text, p.secretKey()), p.accessKey());
+        return clean.length() > 200 ? clean.substring(0, 200) : clean;
     }
 
     private static String redact(String text, String secret) {
