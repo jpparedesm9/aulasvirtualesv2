@@ -5,8 +5,6 @@ import { fontClassNames } from '@/lib/fonts';
 import { tenantRequest } from '@/lib/tenant/request';
 import { getTenant, getTheme } from '@/lib/tenant/server';
 import { themeAttributes, type ThemeHtmlAttributes } from '@/lib/theme/css';
-import { originOf } from '@/lib/security/csp';
-import { env } from '@/lib/env';
 import { ThemeStyle } from '@/components/theme/ThemeStyle';
 import type { ResolvedTheme } from '@/lib/tenant/types';
 
@@ -20,15 +18,6 @@ async function resolveTheme(): Promise<{ theme: ResolvedTheme | null; title: str
   const tenant = await getTenant(host);
   if (!tenant) return { theme: null, title: 'Aulas Virtuales' };
   const theme = await getTheme(host);
-  try {
-    const store = await cookies();
-    const value = [originOf(tenant.storage.publicBaseUrl), tenant.storage.uploadOrigin].filter(Boolean).join(' ');
-    if (store.get('av_csp')?.value !== value) {
-      store.set('av_csp', value, { path: '/', sameSite: 'lax', secure: env().COOKIE_SECURE, httpOnly: true, maxAge: 86400 });
-    }
-  } catch {
-    // La respuesta ya empezó a enviarse: esta carga va sin orígenes S3 en la CSP.
-  }
   return { theme, title: tenant.name };
 }
 

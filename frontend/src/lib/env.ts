@@ -5,6 +5,8 @@ const shape = z.object({
   BFF_PROXY_TOKEN: z.string().default(''),
   APP_BASE_DOMAIN: z.string().min(1).default('localhost'),
   CLIENT_IP_HEADER: z.enum(['x-forwarded-for', 'cf-connecting-ip', 'x-real-ip']).default('x-forwarded-for'),
+  /** Orígenes S3/MinIO (separados por espacios) permitidos en img-src/connect-src de la CSP. */
+  STORAGE_ORIGINS: z.string().default(''),
   COOKIE_SECURE: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
 });
 

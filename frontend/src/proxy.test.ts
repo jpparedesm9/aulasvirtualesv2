@@ -52,6 +52,21 @@ describe('proxy', () => {
     expect(redirectedTo(res)).toBe('https://aulasvirtuales.cloud/login?next=%2Fconsole%2Ftenants');
   });
 
+  it('adds STORAGE_ORIGINS to img-src and connect-src, and nothing when unset', async () => {
+    const req = () => new NextRequest('https://aulasvirtuales.cloud/register', { headers: { host: 'aulasvirtuales.cloud' } });
+    try {
+      process.env.STORAGE_ORIGINS = 'https://s3.example';
+      const csp = (await proxy(req())).headers.get('content-security-policy') ?? '';
+      expect(csp).toContain("img-src 'self' data: https://s3.example");
+      expect(csp).toContain("connect-src 'self' https://s3.example");
+      delete process.env.STORAGE_ORIGINS;
+      const bare = (await proxy(req())).headers.get('content-security-policy') ?? '';
+      expect(bare).toContain("img-src 'self' data:;");
+    } finally {
+      delete process.env.STORAGE_ORIGINS;
+    }
+  });
+
   it('does not expose internal segments: direct /tenant/x is re-prefixed and so unroutable', async () => {
     const res = await proxy(new NextRequest('https://aulasvirtuales.cloud/tenant/login', { headers: { host: 'aulasvirtuales.cloud' } }));
     expect(rewrittenTo(res)).toContain('/platform/tenant/login');

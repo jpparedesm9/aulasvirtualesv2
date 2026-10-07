@@ -1,6 +1,6 @@
 import { __resetEnvForTests, env } from './env';
 
-const KEYS = ['API_BASE_URL', 'BFF_PROXY_TOKEN', 'APP_BASE_DOMAIN', 'CLIENT_IP_HEADER', 'COOKIE_SECURE'] as const;
+const KEYS = ['API_BASE_URL', 'BFF_PROXY_TOKEN', 'APP_BASE_DOMAIN', 'CLIENT_IP_HEADER', 'COOKIE_SECURE', 'STORAGE_ORIGINS'] as const;
 
 beforeEach(() => {
   for (const k of KEYS) vi.stubEnv(k, undefined as unknown as string);
@@ -18,6 +18,7 @@ describe('env', () => {
       BFF_PROXY_TOKEN: '',
       APP_BASE_DOMAIN: 'localhost',
       CLIENT_IP_HEADER: 'x-forwarded-for',
+      STORAGE_ORIGINS: '',
       COOKIE_SECURE: true,
     });
   });
@@ -27,6 +28,11 @@ describe('env', () => {
     expect(env().APP_BASE_DOMAIN).toBe('localhost');
     expect(env().CLIENT_IP_HEADER).toBe('x-forwarded-for');
     expect(env().COOKIE_SECURE).toBe(true);
+    expect(env().STORAGE_ORIGINS).toBe('');
+  });
+  it('reads STORAGE_ORIGINS as a raw space-separated string', () => {
+    vi.stubEnv('STORAGE_ORIGINS', 'https://s3.a https://s3.b');
+    expect(env().STORAGE_ORIGINS).toBe('https://s3.a https://s3.b');
   });
   it('strips trailing slashes from API_BASE_URL', () => {
     vi.stubEnv('API_BASE_URL', 'https://api.example.com//');

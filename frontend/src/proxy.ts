@@ -9,7 +9,7 @@ import { isExpired } from '@/lib/auth/jwt';
  *  1. host → kind (platform|tenant) → reescritura al segmento interno /platform o /tenant (los route groups
  *     no sirven: su nombre no forma parte de la ruta y ambos definirían `/`). Una petición directa a
  *     /tenant/x se reescribe a /<kind>/tenant/x, que no existe → 404.
- *  2. CSP con nonce por respuesta (orígenes S3 del tenant vía cookie av_csp que fija el layout raíz)
+ *  2. CSP con nonce por respuesta (orígenes S3 de la plataforma desde STORAGE_ORIGINS, leído de process.env)
  *  3. guardias de sesión: rutas protegidas sin av_at → /login; access caducado con av_rt → /bff/auth/refresh
  * No hace I/O: nunca llama al backend.
  */
@@ -29,8 +29,7 @@ export function proxy(request: NextRequest) {
   requestHeaders.set('x-tenant-kind', kind);
   requestHeaders.set('x-nonce', nonce);
 
-  const extra = request.cookies.get('av_csp')?.value ?? '';
-  const origins = extra.split(' ').filter(Boolean);
+  const origins = (process.env.STORAGE_ORIGINS ?? '').split(/\s+/).filter(Boolean);
   const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: origins });
   // Next lee el nonce de la CSP de la *petición* para firmar sus scripts inline.
   requestHeaders.set('Content-Security-Policy', csp);
