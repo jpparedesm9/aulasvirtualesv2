@@ -1,0 +1,14 @@
+# Perfil del segundo proceso (portal superadmin): mismo jar, otro host. Uso: SPRING_PROFILES_ACTIVE=prod,platform
+# Solo la app pública ejecuta las migraciones; esta instancia arranca después de que `app` esté sana.
+spring:
+  flyway:
+    enabled: false
+app:
+  platform:
+    admin-api-enabled: true
+  tenancy:
+    # Host por el que llega el BFF del portal (X-Forwarded-Host): contexto PLATFORM.
+    platform-hosts: ${ADMIN_PLATFORM_HOSTS:admin.aulasvirtuales.cloud}
+  proxy:
+    # Token distinto al de la app pública: comprometer el Worker público no autoriza hosts de plataforma.
+    token: ${ADMIN_PROXY_TOKEN:}
