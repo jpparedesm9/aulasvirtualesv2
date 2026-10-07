@@ -78,4 +78,11 @@ class RateLimitFilterTest {
     void repeatedHeaderLinesAreTreatedAsOneChain() {
         assertThat(RateLimitFilter.clientIp(withXff("10.0.0.1", "spoof", "client"), 1)).isEqualTo("client");
     }
+
+    @Test
+    void platformStorageActionsAreLimitedToTenPerMinute() throws Exception {
+        String path = "/api/platform/settings/storage/test";
+        for (int i = 0; i < 10; i++) assertThat(post(path, path)).isEqualTo(200);
+        assertThat(post(path, path)).isEqualTo(429);
+    }
 }
