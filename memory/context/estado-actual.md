@@ -26,6 +26,8 @@ Proyecto en **construcción**: la base backend multi-tenant está implementada (
 
 - **Base backend implementada** (plan `docs/superpowers/plans/2026-10-06-base-plataforma-multitenant.md`): monolito modular Spring Boot 4 (módulos `shared`, `tenancy`, `identity`, `access`, `auth`, `theming`, `storage`, `platform`), multi-tenant por fila con RLS forzada ([[0013-multitenancy-rls]]), registro de instituciones con subdominio o dominio propio verificado por TXT y TLS bajo demanda ([[0014-resolucion-host-dominios]]), login local con JWT RS256 + refresh rotatorio y SPI `AuthMethod` ([[0015-auth-jwt-stateless]]), permisos rol×capability×nodo ([[0003-permisos-roles-contextos]]), temas por tokens con overrides ([[0016-temas-tokens]]), assets en S3 por URL prefirmada ([[0017-almacenamiento-s3]]), i18n es/en, Docker + Caddy + guía Cloud Run (`docs/deploy.md`). Cubierta por 225+ tests de integración (Testcontainers Postgres 17 + MinIO). ADR 0013–0017 pasan a *aceptada*. Lecciones: [[aprendizajes]].
 
+- **Revisión final de rama** (2026-10-06): 29 commits en `feature/base-backend`, 241 tests de integración verdes. Un hallazgo abierto y documentado: la IP de cliente para el rate limit no es fiable en Cloud Run con `forward-headers-strategy=framework` (seguro tras Caddy en servidor único) → corregir antes del primer despliegue en Cloud Run (ver [[backlog]]).
+
 ## En curso
 - Frontend Next.js (consume `GET /api/public/tenant`, `GET /api/public/theme`, `GET /api/public/auth-methods`, `POST /api/auth/*`).
 - Siguiente fase de dominio: categorías/cursos/secciones y matrícula ([[moodle-sintesis-nueva-plataforma]] §4 MVP), sobre `scope_node` niveles 40/50.
