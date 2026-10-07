@@ -34,7 +34,7 @@ Implementado el 2026-10-07; plan `docs/superpowers/plans/2026-10-07-portal-super
 
 ## Brechas conocidas aceptadas (revisión final)
 - `BucketInitializer` no se re-dispara al cambiar de bucket desde el portal (`done` no se reinicia): reiniciar `app` o añadir el reset.
-- El rol de runtime conserva UPDATE/DELETE sobre `platform_audit` (la spec pedía solo INSERT/SELECT): pendiente un V9 con REVOKE parametrizado por rol.
+- El rol de runtime conserva UPDATE/DELETE sobre `platform_audit` (la spec pedía solo INSERT/SELECT): pendiente un V10 con REVOKE (V9 ya es catálogo/matrícula/respaldos, ADR [[0023-matricula-metodos-roles-con-origen]]) parametrizado por rol.
 - La rotación de la clave maestra es manual (sin UI ni re-cifrado automático).
 - El origen `admin-api` valida solo la **presencia** de `Cf-Access-Jwt-Assertion`, no el JWT: la protección real es Access + `ADMIN_PROXY_TOKEN`.
 - `platform-access.ts` acepta `http://localhost*` sin tope (`ADMIN_URL` lo fija el operador).

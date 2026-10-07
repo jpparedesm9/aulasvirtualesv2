@@ -4,6 +4,9 @@ spring:
   flyway:
     enabled: false
 app:
+  # Las tareas periódicas (matrículas, respaldos programados) las ejecuta solo la app pública.
+  scheduling:
+    enabled: false
   platform:
     admin-api-enabled: true
   tenancy:
