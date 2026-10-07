@@ -3,7 +3,7 @@ tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
 actualizado: 2026-10-07
-tags: [contexto, estado, portal-superadmin]
+tags: [contexto, estado, portal-superadmin, matricula, respaldos]
 ---
 
 # Estado actual
@@ -43,8 +43,11 @@ Proyecto en **construcción**: la base backend multi-tenant está implementada (
 - **Portal superadmin (2026-10-07):** consola de plataforma separada de la app pública ([[0022-portal-superadmin-separado]], aceptada; plan `docs/superpowers/plans/2026-10-07-portal-superadmin.md`, spec `docs/superpowers/specs/2026-10-07-portal-superadmin-diseno.md`). Segundo proceso `platform-app` (`admin-api.`) y Worker `aulasvirtuales-admin` (`admin.`, `APP_MODE=admin`) detrás de Cloudflare Access (3 apps); ajustes cifrados en `platform_setting` (V8) con auditoría y recarga en caliente; R2 configurado desde el portal (bucket `aulasvirtualescloud`, `s3.aulasvirtuales.cloud`). Corte hecho: `/api/platform/**` cerrado en la app pública (`PLATFORM_ADMIN_API_ENABLED_APP=false`), smoke OK. Corregidos de paso: ruta específica `admin.*` para ganar al comodín y `trusted_proxies` en Caddy (el backend ya recibe el host real del tenant). Detalle en [[infra-produccion]] y `docs/deploy.md` §6; lecciones en [[aprendizajes]].
   - **Pendiente:** guardar una copia de `SETTINGS_MASTER_KEY` fuera del servidor (acción del usuario); ampliar el disco del CT 103 (20 GB) y añadirlo a los vzdump; el resto de brechas y mejoras está en [[backlog]] (V9 REVOKE sobre `platform_audit`, reset de `BucketInitializer`, rotación de clave con UI, `STORAGE_ORIGINS` dinámico, SMTP real, 2FA TOTP).
 
+- **Catálogo, matrícula y respaldos nativos (2026-10-07, rama `claude/festive-fermi-njgyvm`):** primera fase de dominio sobre el multitenant. (1) **Catálogo**: categorías en árbol y cursos (visibilidad, fechas) sobre `scope_node` niveles 40/50. (2) **Matrícula** al estilo Moodle mejorado ([[0023-matricula-metodos-roles-con-origen]]): métodos `MANUAL`/`SELF` (clave, cupo, ventana)/`COHORT`, matrículas con estado y ventana de fechas, roles de curso `teacher`/`assistant`/`student` asignados en el nodo del curso con origen `enrol`/`<id>`, cohortes con sincronización instantánea, importación CSV con vista previa, «mis cursos», reconciliación periódica. (3) **Respaldo y restauración nativos de toda la institución** ([[0024-respaldo-nativo-institucion]]): paquete ZIP versionado en S3, `BackupContributor` por módulo + test de cobertura, restauración transaccional con verificación SHA-256 y reasignación de `scope_node`, respaldo previo, importación de paquetes externos y política de respaldos programados. (4) **Regla de proyecto** ([[0025-archivos-solo-en-s3-videos-bunny]]): ningún archivo vive en la plataforma, todo en S3; los vídeos irán a bunny.net. Migración `V9` (con backfill de roles/capabilities para instituciones existentes). Tests: 35 nuevos (`CatalogFlowTest` 6, `EnrollmentFlowTest` 17, `BackupFlowTest` 12), más los existentes en verde salvo los que exigen MinIO (no hay Docker en esta sesión; ver [[aprendizajes]]). Spec: `docs/superpowers/specs/2026-10-07-matricula-y-respaldos-diseno.md`; cobertura frente a Moodle: [[matricula-moodle-vs-plataforma]]. **Solo backend**: sin UI todavía.
+
 ## En curso
-- Siguiente fase de dominio: categorías/cursos/secciones y matrícula ([[moodle-sintesis-nueva-plataforma]] §4 MVP), sobre `scope_node` niveles 40/50.
+- Frontend de catálogo/matrícula/cohortes/respaldos (el contrato HTTP está en la spec §4) y verificación de la suite completa con Testcontainers/MinIO en CI.
+- Siguiente fase de dominio: secciones/contenido del curso y grupos ([[moodle-sintesis-nueva-plataforma]] §4 MVP).
 
 ## Bloqueos
 - Ninguno.

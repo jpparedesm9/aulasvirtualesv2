@@ -31,13 +31,31 @@ public abstract class AbstractIntegrationTest {
             DockerImageName.parse("chainguard/minio:latest").asCompatibleSubstituteFor("minio/minio"))
             .withUserName("minio").withPassword("minio12345");
 
+    /**
+     * Modo sin Docker: con {@code -Dtest.external-db=jdbc:postgresql://host:puerto/bd} (Postgres propietario con el rol
+     * {@code aulas_app} creado por {@code db-test-app-role.sql}) no se arrancan contenedores y S3 queda sin configurar;
+     * los tests que necesitan MinIO deben saltarse o usar un {@code ObjectStorage} en memoria.
+     */
+    static final String EXTERNAL_DB = System.getProperty("test.external-db");
+
     static {
-        POSTGRES.start();
-        MINIO.start();
+        if (EXTERNAL_DB == null) {
+            POSTGRES.start();
+            MINIO.start();
+        }
     }
 
     @DynamicPropertySource
     static void containerProps(DynamicPropertyRegistry r) {
+        if (EXTERNAL_DB != null) {
+            r.add("spring.datasource.url", () -> EXTERNAL_DB);
+            r.add("spring.datasource.username", () -> "aulas_app");
+            r.add("spring.datasource.password", () -> "aulas_app");
+            r.add("spring.flyway.url", () -> EXTERNAL_DB);
+            r.add("spring.flyway.user", () -> "postgres");
+            r.add("spring.flyway.password", () -> "");
+            return;
+        }
         r.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         r.add("spring.datasource.username", () -> "aulas_app");
         r.add("spring.datasource.password", () -> "aulas_app");

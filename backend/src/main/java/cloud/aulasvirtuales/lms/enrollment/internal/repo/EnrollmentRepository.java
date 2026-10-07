@@ -1,0 +1,37 @@
+package cloud.aulasvirtuales.lms.enrollment.internal.repo;
+
+import cloud.aulasvirtuales.lms.enrollment.internal.domain.Enrollment;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface EnrollmentRepository extends JpaRepository<Enrollment, UUID> {
+    List<Enrollment> findByCourseId(UUID courseId);
+    List<Enrollment> findByMethodId(UUID methodId);
+    List<Enrollment> findByUserIdAndEffectiveTrue(UUID userId);
+    Optional<Enrollment> findByMethodIdAndUserId(UUID methodId, UUID userId);
+    Optional<Enrollment> findByIdAndCourseId(UUID id, UUID courseId);
+    boolean existsByCourseIdAndUserIdAndEffectiveTrue(UUID courseId, UUID userId);
+    long countByMethodId(UUID methodId);
+    List<Enrollment> findByCourseIdAndUserId(UUID courseId, UUID userId);
+    List<Enrollment> findByMethodIdAndUserIdIn(UUID methodId, Collection<UUID> userIds);
+
+    /** Matrículas cuyo estado efectivo (activa, dentro de ventana, método habilitado) difiere del reflejado en los roles. */
+    @Query(value = """
+            SELECT e.id FROM enrollment e JOIN enrol_method m ON m.id = e.method_id
+            WHERE e.effective <> (e.status = 'ACTIVE' AND m.status = 'ENABLED'
+                                  AND (e.starts_at IS NULL OR e.starts_at <= now()) AND (e.ends_at IS NULL OR e.ends_at > now()))
+            ORDER BY e.id LIMIT :limit""", nativeQuery = true)
+    List<UUID> findOutOfSync(@Param("limit") int limit);
+
+    /** Matrículas vencidas de métodos configurados para desmatricular al vencer. */
+    @Query(value = """
+            SELECT e.id FROM enrollment e JOIN enrol_method m ON m.id = e.method_id
+            WHERE m.expiry_action = 'UNENROL' AND e.ends_at IS NOT NULL AND e.ends_at <= now()
+            ORDER BY e.id LIMIT :limit""", nativeQuery = true)
+    List<UUID> findExpiredToUnenrol(@Param("limit") int limit);
+}

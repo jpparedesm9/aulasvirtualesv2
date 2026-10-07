@@ -20,7 +20,8 @@ import org.springframework.core.env.Environment;
 class RlsInvariantTest extends AbstractIntegrationTest {
 
     static final Set<String> EXPECTED = new TreeSet<>(Set.of("app_user", "refresh_token", "password_reset_token",
-            "tenant_auth_method", "scope_node", "role", "role_capability", "role_assignment", "asset", "tenant_theme"));
+            "tenant_auth_method", "scope_node", "role", "role_capability", "role_assignment", "asset", "tenant_theme",
+            "course_category", "course", "cohort", "cohort_member", "enrol_method", "enrollment", "backup_job", "backup_policy"));
 
     @Autowired Environment env;
 

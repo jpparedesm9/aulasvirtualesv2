@@ -16,4 +16,6 @@ Port `ObjectStorage` (AWS SDK v2, compatible con MinIO, R2 y GCS interop) y tabl
 ## Consecuencias
 El backend nunca transporta bytes; escala con el bucket; un mismo código sirve en servidor único y Cloud Run. Coste: no hay deduplicación por hash (se añadirá si el volumen lo justifica) y la limpieza de assets `PENDING` requiere una tarea programada.
 
+**Actualización 2026-10-07:** convertido en regla de proyecto (todo en S3; vídeos a bunny.net) en [[0025-archivos-solo-en-s3-videos-bunny]]; `ObjectStorage` gana `upload`/`download`/`putHeaders` para los respaldos del servidor.
+
 Relacionado: [[0013-multitenancy-rls]] · [[0016-temas-tokens]] · [[decisions/README|ADR]]

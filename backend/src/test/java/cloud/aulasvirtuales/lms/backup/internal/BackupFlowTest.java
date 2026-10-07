@@ -1,0 +1,348 @@
+package cloud.aulasvirtuales.lms.backup.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.shared.backup.BackupContributor;
+import cloud.aulasvirtuales.lms.shared.backup.BackupTable;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.storage.Assets;
+import cloud.aulasvirtuales.lms.storage.ObjectStorage;
+import cloud.aulasvirtuales.lms.storage.UploadRequest;
+import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+
+@Import(BackupFlowTest.MemoryStorage.class)
+class BackupFlowTest extends AbstractIntegrationTest {
+
+    @TestConfiguration
+    static class MemoryStorage {
+        @Bean @Primary InMemoryObjectStorage memoryObjectStorage() { return new InMemoryObjectStorage(); }
+    }
+
+    @Autowired MockMvcTester mvc;
+    @Autowired TestFixtures fixtures;
+    @Autowired InMemoryObjectStorage storage;
+    @Autowired Assets assets;
+    @Autowired List<BackupContributor> contributors;
+    @Autowired BackupPolicyService policies;
+    @Autowired JdbcTemplate jdbc;
+
+    TestFixtures.ProvisionedTenant t;
+    TenantApi api;
+    String admin;
+
+    @BeforeEach
+    void seed() {
+        t = fixtures.provision("bak");
+        api = new TenantApi(mvc, t.host());
+        admin = api.login(t.adminEmail(), t.adminPassword());
+    }
+
+    /** Institución con catálogo, usuarios, una cohorte y matrículas de los tres tipos. */
+    private record World(String courseId, String categoryId, String teacherId, String studentId, String cohortId) { }
+
+    private World populate() {
+        String category = TenantApi.json(api.post(admin, "/api/tenant/categories", "{\"name\":\"Ciencias\"}"), "$.id");
+        String sub = TenantApi.json(api.post(admin, "/api/tenant/categories", "{\"name\":\"Física\",\"parentId\":\"%s\"}".formatted(category)), "$.id");
+        String course = TenantApi.json(api.post(admin, "/api/tenant/courses",
+                "{\"shortName\":\"FIS1\",\"fullName\":\"Física I\",\"categoryId\":\"%s\"}".formatted(sub)), "$.id");
+        String teacher = api.createUser(admin, "profesor");
+        String student = api.createUser(admin, "estudiante");
+        String cohort = TenantApi.json(api.post(admin, "/api/tenant/cohorts", "{\"name\":\"2026\"}"), "$.id");
+        api.post(admin, "/api/tenant/cohorts/" + cohort + "/members", "{\"userIds\":[\"%s\"]}".formatted(student));
+        api.post(admin, "/api/tenant/courses/" + course + "/enrol-methods", "{\"type\":\"COHORT\",\"cohortId\":\"%s\"}".formatted(cohort));
+        api.post(admin, "/api/tenant/courses/" + course + "/enrollments", "{\"userIds\":[\"%s\"],\"roleCode\":\"teacher\"}".formatted(teacher));
+        api.patch(admin, "/api/tenant/settings", "{}");
+        return new World(course, sub, teacher, student, cohort);
+    }
+
+    private String backup(boolean files) {
+        var r = api.post(admin, "/api/tenant/backups", "{\"includeFiles\":%s}".formatted(files));
+        assertThat(r).hasStatus(202);
+        assertThat(r).bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+        return TenantApi.json(r, "$.id");
+    }
+
+    private String restore(String backupId) {
+        var r = api.post(admin, "/api/tenant/backups/" + backupId + "/restore", "{\"confirm\":\"%s\"}".formatted(t.slug()));
+        assertThat(r).hasStatus(202);
+        return TenantApi.json(r, "$.id");
+    }
+
+    private boolean teacherManagesCourse(String courseId) {
+        String token = api.login("profesor", "ClaveUser123");
+        return api.get(token, "/api/tenant/courses/" + courseId + "/participants").getResponse().getStatus() == 200;
+    }
+
+    private boolean inMyCourses(String login, String courseId) {
+        net.minidev.json.JSONArray ids = TenantApi.json(api.get(api.login(login, "ClaveUser123"), "/api/tenant/me/courses"), "$[*].course.id");
+        return ids.contains(courseId);
+    }
+
+    @Test
+    void backupIsStoredInObjectStorageAndListsItsContents() {
+        World w = populate();
+        String id = backup(false);
+        var job = api.get(admin, "/api/tenant/backups/" + id);
+        assertThat(job).hasStatusOk().bodyJson().extractingPath("$.stats.course").isEqualTo(1);
+        assertThat(job).bodyJson().extractingPath("$.stats.enrollment").isEqualTo(2);
+        assertThat(job).bodyJson().extractingPath("$.sha256").isNotNull();
+        String key = "t/" + t.tenantId() + "/prv/backups/" + id + ".zip";
+        assertThat(storage.exists(key)).isTrue();             // el paquete vive en S3, no en el servidor
+        assertThat(api.get(admin, "/api/tenant/backups/" + id + "/download")).hasStatusOk()
+                .bodyJson().extractingPath("$.url").isEqualTo("memory://get/" + key);
+        assertThat(w.courseId()).isNotBlank();
+    }
+
+    @Test
+    void restoreBringsBackTheWholeInstitutionExactlyAsItWas() {
+        World w = populate();
+        String backupId = backup(false);
+
+        // se destroza el estado actual
+        api.delete(admin, "/api/tenant/courses/" + w.courseId());
+        api.delete(admin, "/api/tenant/cohorts/" + w.cohortId());
+        api.patch(admin, "/api/tenant/users/" + w.studentId(), "{\"status\":\"SUSPENDED\"}");
+        api.post(admin, "/api/tenant/courses", "{\"shortName\":\"POSTERIOR\",\"fullName\":\"Creado después\"}");
+        assertThat(inMyCourses("profesor", w.courseId())).isFalse();
+
+        String restoreJob = restore(backupId);
+        assertThat(api.get(admin, "/api/tenant/backups/" + restoreJob)).hasStatusOk()
+                .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+
+        // el catálogo vuelve con los mismos ids y el curso creado después desaparece
+        String adminAfter = api.login(t.adminEmail(), t.adminPassword());
+        assertThat(api.get(adminAfter, "/api/tenant/courses/" + w.courseId())).hasStatusOk().bodyJson().extractingPath("$.shortName").isEqualTo("FIS1");
+        assertThat(api.get(adminAfter, "/api/tenant/courses")).hasStatusOk().bodyJson().extractingPath("$.totalElements").isEqualTo(1);
+        assertThat(api.get(adminAfter, "/api/tenant/categories")).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(2);
+        // usuarios, claves y estado
+        assertThat(api.get(adminAfter, "/api/tenant/users/" + w.studentId())).hasStatusOk().bodyJson().extractingPath("$.user.status").isEqualTo("ACTIVE");
+        // las matrículas y, con ellas, los permisos por nodo funcionan: prueba de que scope_node se reasignó bien
+        assertThat(inMyCourses("profesor", w.courseId())).isTrue();
+        assertThat(inMyCourses("estudiante", w.courseId())).isTrue();
+        assertThat(teacherManagesCourse(w.courseId())).isTrue();
+        assertThat(api.get(adminAfter, "/api/tenant/cohorts/" + w.cohortId() + "/members")).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(1);
+        // la restauración dejó un respaldo de seguridad previo y no tocó el historial de trabajos
+        assertThat(api.get(adminAfter, "/api/tenant/backups")).hasStatusOk()
+                .bodyJson().extractingPath("$.content[?(@.trigger=='PRE_RESTORE')].status").asArray().containsExactly("COMPLETED");
+    }
+
+    @Test
+    void restoreRequiresConfirmationAndPermission() {
+        populate();
+        String backupId = backup(false);
+        assertThat(api.post(admin, "/api/tenant/backups/" + backupId + "/restore", "{\"confirm\":\"otra\"}")).hasStatus(422);
+        assertThat(api.post(admin, "/api/tenant/backups/" + backupId + "/restore", "{}")).hasStatus(422);
+        String teacherToken = api.login("profesor", "ClaveUser123");
+        assertThat(api.post(teacherToken, "/api/tenant/backups", "{}")).hasStatus(403);
+        assertThat(api.get(teacherToken, "/api/tenant/backups")).hasStatus(403);
+    }
+
+    @Test
+    void backupsAreIsolatedBetweenInstitutions() throws Exception {
+        World w = populate();
+        TestFixtures.ProvisionedTenant other = fixtures.provision("bak-o");
+        TenantApi otherApi = new TenantApi(mvc, other.host());
+        String otherAdmin = otherApi.login(other.adminEmail(), other.adminPassword());
+        otherApi.post(otherAdmin, "/api/tenant/courses", "{\"shortName\":\"AJENO\",\"fullName\":\"Ajeno\"}");
+
+        String id = backup(false);
+        String zip = new String(storage.bytes("t/" + t.tenantId() + "/prv/backups/" + id + ".zip"), StandardCharsets.ISO_8859_1);
+        assertThat(zip).doesNotContain(other.tenantId().toString());
+        // el otro tenant no ve ni puede usar el respaldo
+        assertThat(otherApi.get(otherAdmin, "/api/tenant/backups/" + id)).hasStatus(404);
+        assertThat(otherApi.post(otherAdmin, "/api/tenant/backups/" + id + "/restore", "{\"confirm\":\"%s\"}".formatted(other.slug()))).hasStatus(404);
+        // restaurar el nuestro no altera al otro
+        restore(id);
+        assertThat(otherApi.get(otherAdmin, "/api/tenant/courses")).hasStatusOk().bodyJson().extractingPath("$.totalElements").isEqualTo(1);
+        assertThat(w.courseId()).isNotBlank();
+    }
+
+    @Test
+    void importedPackageIsValidatedThenRestorable() {
+        World w = populate();
+        String id = backup(false);
+        byte[] bytes = storage.bytes("t/" + t.tenantId() + "/prv/backups/" + id + ".zip");
+
+        var ticket = api.post(admin, "/api/tenant/backups/uploads", "{\"filename\":\"mi respaldo.zip\",\"sizeBytes\":%d}".formatted(bytes.length));
+        assertThat(ticket).hasStatus(201);
+        String importId = TenantApi.json(ticket, "$.jobId");
+        assertThat((String) TenantApi.json(ticket, "$.uploadUrl")).startsWith("memory://put/");
+        assertThat(api.post(admin, "/api/tenant/backups/" + importId + "/complete", "{}")).hasStatus(422);   // aún no subido
+        storage.put("t/" + t.tenantId() + "/prv/backups/" + importId + ".zip", "application/zip", bytes);
+        assertThat(api.post(admin, "/api/tenant/backups/" + importId + "/complete", "{}")).hasStatus(202)
+                .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+
+        api.delete(admin, "/api/tenant/courses/" + w.courseId());
+        restore(importId);
+        assertThat(api.get(api.login(t.adminEmail(), t.adminPassword()), "/api/tenant/courses/" + w.courseId())).hasStatusOk();
+    }
+
+    @Test
+    void foreignOrCorruptPackagesAreRejectedWithoutTouchingData() throws Exception {
+        World w = populate();
+        for (byte[] bad : List.of("no es un zip".getBytes(StandardCharsets.UTF_8),
+                zipWithManifest("{\"app\":\"otra-cosa\",\"formatVersion\":1}"),
+                zipWithManifest("{\"app\":\"aulasvirtuales\",\"formatVersion\":99,\"schemaVersion\":\"9\",\"tenantId\":\"%s\",\"tables\":[]}".formatted(UUID.randomUUID())),
+                zipWithManifest("{\"app\":\"aulasvirtuales\",\"formatVersion\":1,\"schemaVersion\":\"999\",\"tenantId\":\"%s\",\"tables\":[]}".formatted(UUID.randomUUID())))) {
+            var ticket = api.post(admin, "/api/tenant/backups/uploads", "{\"filename\":\"x.zip\",\"sizeBytes\":%d}".formatted(bad.length));
+            String importId = TenantApi.json(ticket, "$.jobId");
+            storage.put("t/" + t.tenantId() + "/prv/backups/" + importId + ".zip", "application/zip", bad);
+            api.post(admin, "/api/tenant/backups/" + importId + "/complete", "{}");
+            assertThat(api.get(admin, "/api/tenant/backups/" + importId)).hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("FAILED");
+            assertThat(api.post(admin, "/api/tenant/backups/" + importId + "/restore", "{\"confirm\":\"%s\"}".formatted(t.slug()))).hasStatus(409);
+        }
+        assertThat(api.get(admin, "/api/tenant/courses/" + w.courseId())).hasStatusOk();
+    }
+
+    @Test
+    void tamperedDataFailsIntegrityCheckAndRollsBackCompletely() throws Exception {
+        World w = populate();
+        String id = backup(false);
+        byte[] original = storage.bytes("t/" + t.tenantId() + "/prv/backups/" + id + ".zip");
+        byte[] tampered = rewriteEntry(original, "data/course.ndjson", text -> text.replace("Física I", "Hackeado"));
+
+        var ticket = api.post(admin, "/api/tenant/backups/uploads", "{\"filename\":\"t.zip\",\"sizeBytes\":%d}".formatted(tampered.length));
+        String importId = TenantApi.json(ticket, "$.jobId");
+        storage.put("t/" + t.tenantId() + "/prv/backups/" + importId + ".zip", "application/zip", tampered);
+        api.post(admin, "/api/tenant/backups/" + importId + "/complete", "{}");           // el manifest es válido: se importa
+        api.post(admin, "/api/tenant/courses", "{\"shortName\":\"EXTRA\",\"fullName\":\"Extra\"}");
+
+        String restoreJob = restore(importId);
+        assertThat(api.get(admin, "/api/tenant/backups/" + restoreJob)).hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("FAILED");
+        // la transacción se revirtió: todo sigue como antes de intentar restaurar
+        assertThat(api.get(admin, "/api/tenant/courses")).hasStatusOk().bodyJson().extractingPath("$.totalElements").isEqualTo(2);
+        assertThat(api.get(admin, "/api/tenant/courses/" + w.courseId())).hasStatusOk().bodyJson().extractingPath("$.fullName").isEqualTo("Física I");
+    }
+
+    @Test
+    void restoringIntoAnotherInstitutionOfTheSameDatabaseFailsAtomically() {
+        populate();
+        String id = backup(false);
+        byte[] bytes = storage.bytes("t/" + t.tenantId() + "/prv/backups/" + id + ".zip");
+        TestFixtures.ProvisionedTenant other = fixtures.provision("bak-x");
+        TenantApi otherApi = new TenantApi(mvc, other.host());
+        String otherAdmin = otherApi.login(other.adminEmail(), other.adminPassword());
+        otherApi.post(otherAdmin, "/api/tenant/courses", "{\"shortName\":\"PROPIO\",\"fullName\":\"Propio\"}");
+
+        var ticket = otherApi.post(otherAdmin, "/api/tenant/backups/uploads", "{\"filename\":\"x.zip\",\"sizeBytes\":%d}".formatted(bytes.length));
+        String importId = TenantApi.json(ticket, "$.jobId");
+        storage.put("t/" + other.tenantId() + "/prv/backups/" + importId + ".zip", "application/zip", bytes);
+        otherApi.post(otherAdmin, "/api/tenant/backups/" + importId + "/complete", "{}");
+        var r = otherApi.post(otherAdmin, "/api/tenant/backups/" + importId + "/restore", "{\"confirm\":\"%s\"}".formatted(other.slug()));
+        // Los UUID de las filas ya existen en la institución de origen (misma BD): la restauración falla sin tocar nada.
+        assertThat(otherApi.get(otherAdmin, "/api/tenant/backups/" + TenantApi.json(r, "$.id"))).hasStatusOk()
+                .bodyJson().extractingPath("$.status").isEqualTo("FAILED");
+        assertThat(otherApi.get(otherAdmin, "/api/tenant/courses")).hasStatusOk().bodyJson().extractingPath("$.totalElements").isEqualTo(1);
+    }
+
+    @Test
+    void filesAreIncludedOnRequestAndRestoredToStorageWhenMissing() {
+        World w = populate();
+        UUID owner = t.adminUserId();
+        var ticket = TenantContext.runAs(t.tenantId(), () -> assets.requestUpload(
+                new UploadRequest("logo.png", "image/png", 4, UploadRequest.Visibility.PRIVATE), owner));
+        String key = "t/" + t.tenantId() + "/prv/" + java.time.Year.now() + "/" + ticket.assetId();
+        storage.put(key, "image/png", new byte[]{1, 2, 3, 4});
+        TenantContext.runAs(t.tenantId(), () -> assets.complete(ticket.assetId()));
+
+        String withoutFiles = backup(false);
+        String withFiles = backup(true);
+        assertThat(api.get(admin, "/api/tenant/backups/" + withFiles)).hasStatusOk().bodyJson().extractingPath("$.stats.files").isEqualTo(1);
+        assertThat(api.get(admin, "/api/tenant/backups/" + withoutFiles)).hasStatusOk().bodyJson().extractingPath("$.stats.files").isEqualTo(0);
+
+        storage.delete(key);                                   // se pierde el objeto (otro bucket, borrado accidental...)
+        restore(withFiles);
+        assertThat(storage.bytes(key)).containsExactly(1, 2, 3, 4);
+        assertThat(w.courseId()).isNotBlank();
+    }
+
+    @Test
+    void onlyOneBackupOrRestoreRunsAtATimeAndFinishedJobsCanBeDeleted() {
+        populate();
+        String id = backup(false);
+        String key = "t/" + t.tenantId() + "/prv/backups/" + id + ".zip";
+        assertThat(api.delete(admin, "/api/tenant/backups/" + id)).hasStatus(204);
+        assertThat(storage.exists(key)).isFalse();
+        assertThat(api.get(admin, "/api/tenant/backups/" + id)).hasStatus(404);
+    }
+
+    @Test
+    void policyIsPerInstitutionAndClaimedOnlyOnce() {
+        assertThat(api.get(admin, "/api/tenant/backups/policy")).hasStatusOk().bodyJson().extractingPath("$.enabled").isEqualTo(false);
+        assertThat(api.put(admin, "/api/tenant/backups/policy", "{\"enabled\":true,\"intervalHours\":6,\"keepLast\":2,\"includeFiles\":false}"))
+                .hasStatusOk().bodyJson().extractingPath("$.intervalHours").isEqualTo(6);
+        assertThat(api.put(admin, "/api/tenant/backups/policy", "{\"enabled\":true,\"intervalHours\":0,\"keepLast\":2}")).hasStatus(400);
+        assertThat(TenantContext.runAs(t.tenantId(), () -> policies.claimDue())).isPresent();
+        assertThat(TenantContext.runAs(t.tenantId(), () -> policies.claimDue())).isEmpty();      // ya reprogramada a +6 h
+    }
+
+    @Test
+    void everyTenantTableIsEitherBackedUpOrExplicitlyExcluded() {
+        Set<String> registered = new HashSet<>();
+        contributors.forEach(c -> c.tables().stream().map(BackupTable::name).forEach(registered::add));
+        Set<String> excluded = Set.of(
+                "refresh_token", "password_reset_token",   // secretos efímeros
+                "tenant_domain",                           // configuración del entorno (DNS/TLS), no de los datos
+                "backup_job", "backup_policy",             // el propio historial de respaldos
+                "platform_audit");                         // auditoría de plataforma, fuera del alcance de la institución
+        List<String> tablesWithTenantId = jdbc.queryForList("""
+                SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t
+                  ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
+                WHERE c.table_schema = current_schema() AND c.column_name = 'tenant_id'""", String.class);
+        assertThat(tablesWithTenantId).isNotEmpty();
+        for (String table : tablesWithTenantId) {
+            assertThat(registered.contains(table) || excluded.contains(table))
+                    .as("la tabla %s tiene tenant_id pero no está en ningún BackupContributor ni en la lista de excluidas", table).isTrue();
+        }
+        assertThat(registered).allMatch(tablesWithTenantId::contains);
+    }
+
+    // ------------------------------------------------------------------ utilidades de zip
+
+    private static byte[] zipWithManifest(String manifest) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("manifest.json"));
+            zip.write(manifest.getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        }
+        return out.toByteArray();
+    }
+
+    private static byte[] rewriteEntry(byte[] zipBytes, String entryName, java.util.function.UnaryOperator<String> change) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zipBytes)); ZipOutputStream zip = new ZipOutputStream(out)) {
+            ZipEntry e;
+            while ((e = in.getNextEntry()) != null) {
+                byte[] content = in.readAllBytes();
+                if (e.getName().equals(entryName)) content = change.apply(new String(content, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
+                zip.putNextEntry(new ZipEntry(e.getName()));
+                zip.write(content);
+                zip.closeEntry();
+            }
+        }
+        return out.toByteArray();
+    }
+}

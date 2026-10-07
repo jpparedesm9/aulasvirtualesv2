@@ -17,7 +17,7 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 
 - Revisar y aceptar/rechazar ADR 0001–0005 (ver [[moodle-sintesis-nueva-plataforma]]).
 - Definir contrato `ActivityType` y bus de eventos ([[moodle-actividad-como-plugin]]).
-- ✅ Diseñar DDL de identity/access/catalog/enrollment (identity y access hechos; catalog y enrollment pendientes) a partir de [[moodle-contextos-roles-capabilities]] y [[moodle-matricula-enrol]].
+- ✅ Diseñar DDL de identity/access/catalog/enrollment (hechos: V9 añade catálogo, matrícula, cohortes y respaldos) a partir de [[moodle-contextos-roles-capabilities]] y [[moodle-matricula-enrol]].
 - Convertir las historias de [[moodle-flujos-funcionales-por-rol]] en épicas del MVP.
 - Portar los casos dorados verificados a JUnit ([[moodle-validacion-calificaciones-casos-dorados]], [[moodle-validacion-permisos-restricciones-finalizacion]]).
 - Montar escenario de carga reproducible (k6/Gatling) con la mezcla de [[moodle-prueba-carga-capacidad]].
@@ -40,7 +40,7 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 - Búsqueda real en la paleta ⌘K (hoy solo filtra navegación).
 - BFF: saltos de confianza configurables para `X-Forwarded-For` (hoy toma la última entrada: correcto tras Caddy o Cloud Run directo, no tras el Load Balancer de Google) — `frontend/src/lib/bff/upstream.ts`.
 - Frontend: validar `pnpm cf:preview` con `proxy.ts` (middleware Node «experimental» en OpenNext/Cloudflare) antes del primer despliegue en Workers.
-- Dominio: `catalog` (categorías, cursos, secciones) y `enrollment` sobre `scope_node` niveles 40/50 ([[0003-permisos-roles-contextos]]).
+- ✅ Dominio: `catalog` (categorías, cursos) y `enrollment` sobre `scope_node` niveles 40/50 ([[0003-permisos-roles-contextos]], [[0023-matricula-metodos-roles-con-origen]]). Pendiente de `catalog`: secciones del curso.
 - Auth: segundo `AuthMethod` (OIDC) y MFA (incluye 2FA TOTP para la plataforma); `tenant_auth_method` queda sin uso hasta el segundo `AuthMethod`.
 - Operación: Redis para `RateLimitFilter` y caches cuando haya >5 instancias; adaptador SMTP/API real para `EmailSender` (ya fuera de v1 del portal) y envío de correo asíncrono (`@Async`); pin de imágenes Docker.
 - Limpieza programada: barrido de assets `PENDING` (> 24 h) y de `refresh_token` expirados.
@@ -60,5 +60,14 @@ Contexto: [[0022-portal-superadmin-separado]], [[infra-produccion]].
 - BFF/frontend: tratar un 302 del upstream como «servicio no disponible» en vez de reenviarlo al navegador; `appMode()` estricto con valores desconocidos; tests de passthrough/CSP del modo admin en `proxy.test.ts`; ofrecer `ADMIN_URL`/enlaces desde el registro público.
 - Frontend: acotar la comprobación por prefijo `http://localhost*` de `frontend/src/lib/platform-access.ts` a `http://localhost` exacto o `http://localhost:<puerto>`.
 - Backend: deduplicar el flag `@Value("${app.platform.admin-api-enabled:true}")`.
+
+## Catálogo, matrícula y respaldos: pendientes tras la primera entrega (2026-10-07)
+Contexto: [[0023-matricula-metodos-roles-con-origen]], [[0024-respaldo-nativo-institucion]], [[0025-archivos-solo-en-s3-videos-bunny]], [[matricula-moodle-vs-plataforma]].
+- **Frontend** (nada hecho): catálogo y gestión de cursos, participantes + diálogo de matrícula (buscar usuarios, rol, fechas), métodos de matrícula, importación CSV con vista previa, autoservicio, «mis cursos», cohortes y consola de respaldos (crear/descargar/importar/restaurar/política). Contrato HTTP en `docs/superpowers/specs/2026-10-07-matricula-y-respaldos-diseno.md` §4. Respetar presupuesto de bundle y tests axe.
+- **CI:** ejecutar la suite completa con Testcontainers (+ MinIO): en esta sesión no había Docker y solo se corrió contra un Postgres local (los tests que exigen MinIO no se ejecutaron).
+- **Matrícula:** grupos/agrupamientos y matrícula a grupo; método `META` (cursos enlazados) y `category`; invitados sin matrícula (rol efímero); varios roles por matrícula; avisos de caducidad por correo (`expirynotify`, requiere envío asíncrono); pagos (`Payable`/`PaymentCompleted`) y entrada LTI; recuperar calificaciones al re-matricular; auditoría de altas/bajas; invalidación selectiva de la caché de permisos (hoy se vacía entera); paginación en BD de participantes (hoy en memoria, válido hasta unos miles); UI de edición de roles/permisos por curso.
+- **Catálogo:** secciones/contenido del curso, imagen del curso (asset), clonado/export/import/reset **por curso** ([[0008-export-clonado-curso]]), papelera (soft delete) y búsqueda de texto completo.
+- **Respaldos:** restaurar en otra institución de la misma BD (remapear UUID); streaming/multipart a S3 sin fichero temporal para instituciones muy grandes (en Cloud Run el temporal consume memoria); cifrado del paquete con clave del cliente; anonimización; notificación al terminar; limpieza programada de respaldos `PRE_RESTORE` antiguos y de objetos huérfanos en S3; reanudación de restauraciones; respaldo de los vídeos de bunny.net cuando exista el módulo.
+- **Vídeo:** módulo `media` con bunny.net (referencia en BD, URL firmada de reproducción) — regla en [[0025-archivos-solo-en-s3-videos-bunny]].
 
 Volver a [[00-index]] · [[estado-actual]]

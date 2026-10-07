@@ -16,4 +16,6 @@ Formato de intercambio de curso versionado (JSON/ZIP) y esquema estable, importa
 ## Consecuencias
 Operaciones de curso escalables y recuperables; coste: definir y versionar el formato de dominio.
 
+**Actualización 2026-10-07:** el respaldo/restauración de **toda la institución** ya está implementado ([[0024-respaldo-nativo-institucion]]); la exportación/clonación **por curso** sigue pendiente.
+
 Relacionado: [[moodle-requisitos-verificados-y-cobertura]] · [[moodle-sintesis-nueva-plataforma]] · [[decisions/README|ADR]]

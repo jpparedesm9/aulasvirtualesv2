@@ -11,6 +11,8 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.PasswordHasher;
 import cloud.aulasvirtuales.lms.shared.security.PasswordPolicy;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -80,6 +82,29 @@ public class UserAccountService implements UserAccounts {
                 ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), Sort.by("username"))
                 : pageable;
         return users.findAll(effective).map(this::toView);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UserAccount> findAllById(Collection<UUID> ids) {
+        return ids.isEmpty() ? List.of() : users.findAllById(ids).stream().map(this::toView).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<UserAccount> search(String query, Pageable pageable) {
+        return users.search(likePattern(query), pageable).map(this::toView);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> searchIds(String query, int limit) {
+        return users.searchIds(likePattern(query), PageRequest.of(0, Math.max(1, limit)));
+    }
+
+    private static String likePattern(String query) {
+        String q = query == null ? "" : query.trim().toLowerCase();
+        return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
     }
 
     @Override

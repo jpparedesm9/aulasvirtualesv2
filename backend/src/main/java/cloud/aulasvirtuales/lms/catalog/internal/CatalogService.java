@@ -1,0 +1,299 @@
+package cloud.aulasvirtuales.lms.catalog.internal;
+
+import cloud.aulasvirtuales.lms.access.Capabilities;
+import cloud.aulasvirtuales.lms.access.Permissions;
+import cloud.aulasvirtuales.lms.access.ScopeLevels;
+import cloud.aulasvirtuales.lms.catalog.CourseCreated;
+import cloud.aulasvirtuales.lms.catalog.CourseView;
+import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.catalog.internal.domain.Course;
+import cloud.aulasvirtuales.lms.catalog.internal.domain.CourseCategory;
+import cloud.aulasvirtuales.lms.catalog.internal.repo.CourseCategoryRepository;
+import cloud.aulasvirtuales.lms.catalog.internal.repo.CourseRepository;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import java.time.Instant;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+@Transactional
+public class CatalogService implements Courses {
+
+    private final CourseCategoryRepository categories;
+    private final CourseRepository courses;
+    private final Permissions permissions;
+    private final ApplicationEventPublisher events;
+
+    public CatalogService(CourseCategoryRepository categories, CourseRepository courses, Permissions permissions,
+                          ApplicationEventPublisher events) {
+        this.categories = categories;
+        this.courses = courses;
+        this.permissions = permissions;
+        this.events = events;
+    }
+
+    // ------------------------------------------------------------------ categorías
+
+    @Transactional(readOnly = true)
+    public List<CourseCategory> listCategories() {
+        UUID me = userId();
+        requireCapability(me, Capabilities.COURSE_BROWSE, permissions.systemNodeId());
+        List<CourseCategory> all = categories.findAllByOrderBySortOrderAscNameAsc();
+        if (permissions.has(me, Capabilities.CATEGORY_MANAGE)) return all;
+        Set<UUID> hidden = hiddenCategoryIds(all);
+        return all.stream().filter(c -> !hidden.contains(c.getId())).toList();
+    }
+
+    public CourseCategory createCategory(UUID parentId, String name, String idNumber, String description, Boolean visible, Integer sortOrder) {
+        UUID me = userId();
+        CourseCategory parent = parentId == null ? null : category(parentId);
+        long parentNode = parent == null ? permissions.systemNodeId() : parent.getNodeId();
+        requireCapability(me, Capabilities.CATEGORY_MANAGE, parentNode);
+        String number = blankToNull(idNumber);
+        if (number != null && categories.existsByIdNumber(number)) throw new DomainException(ErrorCode.CONFLICT);
+        UUID id = UUID.randomUUID();
+        long node = permissions.createNode(ScopeLevels.CATEGORY, id, parentNode);
+        CourseCategory c = new CourseCategory(id, parentId, node, name.trim());
+        c.setIdNumber(number);
+        if (description != null) c.setDescription(description);
+        if (visible != null) c.setVisible(visible);
+        if (sortOrder != null) c.setSortOrder(sortOrder);
+        return categories.saveAndFlush(c);
+    }
+
+    public CourseCategory updateCategory(UUID id, String name, String idNumber, String description, Boolean visible,
+                                         Integer sortOrder, UUID newParentId, boolean moveToRoot) {
+        UUID me = userId();
+        CourseCategory c = category(id);
+        requireCapability(me, Capabilities.CATEGORY_MANAGE, c.getNodeId());
+        if (name != null) c.setName(name.trim());
+        if (idNumber != null) {
+            String number = blankToNull(idNumber);
+            if (number != null && !number.equals(c.getIdNumber()) && categories.existsByIdNumber(number)) {
+                throw new DomainException(ErrorCode.CONFLICT);
+            }
+            c.setIdNumber(number);
+        }
+        if (description != null) c.setDescription(description);
+        if (visible != null) c.setVisible(visible);
+        if (sortOrder != null) c.setSortOrder(sortOrder);
+        if (newParentId != null || moveToRoot) {
+            if (newParentId != null && newParentId.equals(id)) throw new DomainException(ErrorCode.CONFLICT);
+            long parentNode = newParentId == null ? permissions.systemNodeId() : category(newParentId).getNodeId();
+            requireCapability(me, Capabilities.CATEGORY_MANAGE, parentNode);
+            permissions.moveNode(c.getNodeId(), parentNode);
+            c.setParentId(newParentId);
+        }
+        return categories.saveAndFlush(c);
+    }
+
+    public void deleteCategory(UUID id) {
+        CourseCategory c = category(id);
+        requireCapability(userId(), Capabilities.CATEGORY_MANAGE, c.getNodeId());
+        if (categories.existsByParentId(id) || courses.existsByCategoryId(id)) throw new DomainException(ErrorCode.CONFLICT);
+        categories.delete(c);
+        categories.flush();
+        permissions.deleteNode(c.getNodeId());
+    }
+
+    // ------------------------------------------------------------------ cursos
+
+    public Course createCourse(UUID categoryId, String shortName, String fullName, String idNumber, String summary,
+                               Boolean visible, Instant startAt, Instant endAt) {
+        UUID me = userId();
+        CourseCategory category = categoryId == null ? null : category(categoryId);
+        long parentNode = category == null ? permissions.systemNodeId() : category.getNodeId();
+        requireCapability(me, Capabilities.COURSE_CREATE, parentNode);
+        validateDates(startAt, endAt);
+        String code = shortName.trim();
+        String number = blankToNull(idNumber);
+        if (courses.existsByShortNameIgnoreCase(code) || (number != null && courses.existsByIdNumber(number))) {
+            throw new DomainException(ErrorCode.CONFLICT);
+        }
+        UUID id = UUID.randomUUID();
+        long node = permissions.createNode(ScopeLevels.COURSE, id, parentNode);
+        Course c = new Course(id, categoryId, node, code, fullName.trim());
+        c.setIdNumber(number);
+        if (summary != null) c.setSummary(summary);
+        if (visible != null) c.setVisible(visible);
+        c.setDates(startAt, endAt);
+        try {
+            courses.saveAndFlush(c);
+        } catch (DataIntegrityViolationException e) {
+            throw new DomainException(ErrorCode.CONFLICT);      // carrera con otro alta del mismo código
+        }
+        events.publishEvent(new CourseCreated(id));
+        return c;
+    }
+
+    public Course updateCourse(UUID id, String shortName, String fullName, String idNumber, String summary, Boolean visible,
+                               Instant startAt, Instant endAt, boolean datesGiven, UUID newCategoryId, boolean moveToRoot) {
+        UUID me = userId();
+        Course c = course(id);
+        requireCapability(me, Capabilities.COURSE_UPDATE, c.getNodeId());
+        if (shortName != null && !shortName.trim().equalsIgnoreCase(c.getShortName())) {
+            if (courses.existsByShortNameIgnoreCase(shortName.trim())) throw new DomainException(ErrorCode.CONFLICT);
+        }
+        if (shortName != null) c.setShortName(shortName.trim());
+        if (fullName != null) c.setFullName(fullName.trim());
+        if (idNumber != null) {
+            String number = blankToNull(idNumber);
+            if (number != null && !number.equals(c.getIdNumber()) && courses.existsByIdNumber(number)) {
+                throw new DomainException(ErrorCode.CONFLICT);
+            }
+            c.setIdNumber(number);
+        }
+        if (summary != null) c.setSummary(summary);
+        if (visible != null) c.setVisible(visible);
+        if (datesGiven) {
+            validateDates(startAt, endAt);
+            c.setDates(startAt, endAt);
+        }
+        if (newCategoryId != null || moveToRoot) {
+            long parentNode = newCategoryId == null ? permissions.systemNodeId() : category(newCategoryId).getNodeId();
+            requireCapability(me, Capabilities.COURSE_CREATE, parentNode);
+            permissions.moveNode(c.getNodeId(), parentNode);
+            c.setCategoryId(newCategoryId);
+        }
+        try {
+            return courses.saveAndFlush(c);
+        } catch (DataIntegrityViolationException e) {
+            throw new DomainException(ErrorCode.CONFLICT);
+        }
+    }
+
+    public void deleteCourse(UUID id) {
+        Course c = course(id);
+        requireCapability(userId(), Capabilities.COURSE_DELETE, c.getNodeId());
+        courses.delete(c);          // matrículas y métodos caen por ON DELETE CASCADE
+        courses.flush();
+        permissions.deleteNode(c.getNodeId());     // y con el nodo, las asignaciones de rol del curso
+    }
+
+    /** Curso visible para el usuario actual: 404 si está oculto y no tiene {@code course:viewhidden} sobre él. */
+    @Transactional(readOnly = true)
+    public Course visibleCourse(UUID id) {
+        Course c = course(id);
+        UUID me = userId();
+        if (isHiddenFor(c, me)) throw new DomainException(ErrorCode.NOT_FOUND);
+        return c;
+    }
+
+    @Transactional(readOnly = true)
+    public Page<Course> searchCourses(String query, UUID categoryId, boolean includeSubcategories, boolean includeHidden, Pageable pageable) {
+        UUID me = userId();
+        requireCapability(me, Capabilities.COURSE_BROWSE, permissions.systemNodeId());
+        boolean seesHidden = includeHidden && permissions.has(me, Capabilities.COURSE_VIEW_HIDDEN);
+        List<CourseCategory> all = categories.findAllByOrderBySortOrderAscNameAsc();
+        Set<UUID> filter = categoryId == null ? Set.of() : includeSubcategories ? subtree(all, categoryId) : Set.of(categoryId);
+        Set<UUID> hidden = seesHidden ? Set.of() : hiddenCategoryIds(all);
+        String pattern = "%" + (query == null ? "" : query.trim().toLowerCase().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")) + "%";
+        return courses.search(pattern, categoryId != null, filter.isEmpty() ? Set.of(UUID.randomUUID()) : filter,
+                !seesHidden, hidden.isEmpty() ? Set.of(UUID.randomUUID()) : hidden, false, Set.of(UUID.randomUUID()), pageable);
+    }
+
+    /** Cursos por id (p. ej. «mis cursos»): oculta los no visibles salvo que el usuario pueda verlos. */
+    @Transactional(readOnly = true)
+    public List<Course> coursesByIds(Collection<UUID> ids) {
+        if (ids.isEmpty()) return List.of();
+        return courses.findAllById(ids);
+    }
+
+    // ------------------------------------------------------------------ API para otros módulos
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<CourseView> find(UUID courseId) {
+        return courses.findById(courseId).map(CatalogService::view);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CourseView require(UUID courseId) {
+        return find(courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isHiddenFor(UUID courseId, UUID userId) {
+        return isHiddenFor(course(courseId), userId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CourseView> findAll(Collection<UUID> courseIds) {
+        return coursesByIds(courseIds).stream().map(CatalogService::view).toList();
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    public boolean isHiddenFor(Course c, UUID userId) {
+        if (permissions.has(userId, Capabilities.COURSE_VIEW_HIDDEN, c.getNodeId())) return false;
+        if (!c.isVisible()) return true;
+        if (c.getCategoryId() == null) return false;
+        return hiddenCategoryIds(categories.findAllByOrderBySortOrderAscNameAsc()).contains(c.getCategoryId());
+    }
+
+    private static Set<UUID> subtree(List<CourseCategory> all, UUID rootId) {
+        Map<UUID, List<UUID>> children = new HashMap<>();
+        for (CourseCategory c : all) if (c.getParentId() != null) children.computeIfAbsent(c.getParentId(), k -> new ArrayList<>()).add(c.getId());
+        Set<UUID> out = new HashSet<>();
+        Deque<UUID> stack = new ArrayDeque<>(List.of(rootId));
+        while (!stack.isEmpty()) {
+            UUID id = stack.pop();
+            if (out.add(id)) stack.addAll(children.getOrDefault(id, List.of()));
+        }
+        return out;
+    }
+
+    /** Categorías ocultas o con algún ancestro oculto. */
+    private static Set<UUID> hiddenCategoryIds(List<CourseCategory> all) {
+        Map<UUID, CourseCategory> byId = all.stream().collect(Collectors.toMap(CourseCategory::getId, Function.identity()));
+        Set<UUID> hidden = new HashSet<>();
+        for (CourseCategory c : all) {
+            UUID cursor = c.getId();
+            int guard = 0;
+            while (cursor != null && guard++ < 64) {
+                CourseCategory cur = byId.get(cursor);
+                if (cur == null) break;
+                if (!cur.isVisible()) { hidden.add(c.getId()); break; }
+                cursor = cur.getParentId();
+            }
+        }
+        return hidden;
+    }
+
+    private CourseCategory category(UUID id) {
+        return categories.findById(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    private Course course(UUID id) {
+        return courses.findById(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    private void requireCapability(UUID userId, String capability, long nodeId) {
+        if (!permissions.has(userId, capability, nodeId)) throw new DomainException(ErrorCode.FORBIDDEN);
+    }
+
+    private static UUID userId() { return AuthenticatedPrincipal.current().userId(); }
+
+    private static void validateDates(Instant startAt, Instant endAt) {
+        if (startAt != null && endAt != null && !endAt.isAfter(startAt)) throw new DomainException(ErrorCode.VALIDATION);
+    }
+
+    private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
+
+    static CourseView view(Course c) {
+        return new CourseView(c.getId(), c.getCategoryId(), c.getNodeId(), c.getShortName(), c.getFullName(), c.getIdNumber(),
+                c.getSummary(), c.isVisible(), c.getStartAt(), c.getEndAt());
+    }
+}

@@ -59,6 +59,12 @@ public class TenantResolver implements TenantLookup {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<UUID> activeTenantIds() {
+        return tenants.activeIds();
+    }
+
+    @Override
     public Optional<TenantInfo> current() {
         return TenantContext.current().filter(id -> !TenantContext.PLATFORM.equals(id)).flatMap(this::byId);
     }
@@ -78,6 +84,7 @@ public class TenantResolver implements TenantLookup {
         return loaded;
     }
 
+    @Override
     public void evict(UUID tenantId) {
         infoCache.invalidate(tenantId);
         hostCache.invalidateAll();

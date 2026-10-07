@@ -28,6 +28,8 @@ class TenantLocaleResolverTest {
             public TenantInfo require() { return tenant; }
             public Optional<TenantInfo> byId(UUID id) { return Optional.ofNullable(tenant); }
             public Optional<UUID> resolveHost(String host) { return Optional.empty(); }
+            public List<UUID> activeTenantIds() { return List.of(); }
+            public void evict(UUID tenantId) { }
             public boolean isPlatformHost(String host) { return false; }
         };
     }

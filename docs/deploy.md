@@ -392,3 +392,17 @@ Cambiar `SETTINGS_MASTER_KEY` en el `.env`, recrear `app` y `platform-app` y **r
 ### 6.11 Recursos del CT 103
 
 Dos procesos Java más Postgres e imágenes en un disco de 20 GB: vigilar disco y memoria (`docker system df`). Ampliar el disco y añadir el CT 103 a los respaldos `vzdump` está pendiente en el backlog del proyecto.
+
+## 7. Matrícula y respaldos (V9)
+
+- La migración `V9` añade catálogo, matrícula, cohortes y respaldos, y **da a las instituciones existentes** los roles `teacher`, `assistant` y
+  `student` y las capabilities nuevas (el rol `admin` recibe todas). Corre con el rol dueño; las políticas RLS se respetan fijando el tenant por vuelta.
+- **Archivos solo en S3.** El backend no guarda nada en disco: los respaldos son objetos `t/<tenant>/prv/backups/<id>.zip` del mismo bucket
+  (R2/MinIO). Para armar un paquete usa un **directorio temporal efímero** que se borra al terminar (`BACKUP_TEMP_DIR`, por defecto el temporal del
+  sistema). En Cloud Run ese disco es memoria: dimensiona la instancia según el tamaño de las instituciones que respaldes.
+- **Tareas periódicas** (reconciliación de matrículas cada minuto, respaldos programados cada 5 min): `APP_SCHEDULING_ENABLED=false` las apaga en
+  una instancia concreta. Son seguras con varias instancias (bloqueo asesor / reclamo atómico en SQL).
+- **Restaurar**: `POST /api/tenant/backups/{id}/restore` con `{"confirm":"<slug de la institución>"}`; hace antes un respaldo `PRE_RESTORE`. Para
+  mover una institución a otra instalación: descargar el paquete (`/download`), registrar la institución en el destino, `POST /backups/uploads`,
+  subir con la URL prefirmada, `POST /backups/{id}/complete` y restaurar.
+- Los respaldos de seguridad previos y los programados ocupan espacio en el bucket: ajusta `keepLast` en la política de cada institución.

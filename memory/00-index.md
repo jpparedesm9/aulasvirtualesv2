@@ -20,11 +20,12 @@ tags: [memoria, indice]
 - Producción: [[0021-produccion-ct103-aulasvirtualescloud]] · [[infra-produccion]] (CT 103, DNS, Cloudflare)
 - Frontend base: spec `docs/superpowers/specs/2026-10-06-frontend-base-diseno.md` · plan `docs/superpowers/plans/2026-10-06-frontend-base.md` · ADR [[0018-frontend-bff-cloudflare]] [[0020-contraste-texto-estado]] [[0019-tokens-tema-v2]] (presupuesto de bundle: [[0010-frontend-accesibilidad-presupuesto]]) · guía del código: `frontend/README.md` · despliegue: `docs/deploy.md`
 - Portal superadmin: spec `docs/superpowers/specs/2026-10-07-portal-superadmin-diseno.md` · plan `docs/superpowers/plans/2026-10-07-portal-superadmin.md` · ADR [[0022-portal-superadmin-separado]] · despliegue: `docs/deploy.md` §6
+- Catálogo, matrícula y respaldos: spec `docs/superpowers/specs/2026-10-07-matricula-y-respaldos-diseno.md` · ADR [[0023-matricula-metodos-roles-con-origen]] [[0024-respaldo-nativo-institucion]] [[0025-archivos-solo-en-s3-videos-bunny]] · cobertura frente a Moodle: [[matricula-moodle-vs-plataforma]] · despliegue: `docs/deploy.md` §7
 - [[moodle-00-mapa]] — conocimiento de Moodle 5 (96 notas: lectura, pase profundo, validación en vivo, fuentes oficiales y fixtures) · [[moodle-requisitos-verificados-y-cobertura]] · [[moodle-sintesis-nueva-plataforma]]
 
 ## Stack
 - Backend: Spring Boot 4 (Java 21, Spring Modulith), monolito modular multi-tenant
 - Base de datos: PostgreSQL 17 (RLS por tenant, Flyway)
-- Archivos: S3 (MinIO/R2/GCS interop)
+- Archivos: **solo S3** (MinIO/R2/GCS interop); los vídeos irán a bunny.net ([[0025-archivos-solo-en-s3-videos-bunny]]). Respaldos nativos de cada institución en S3 ([[0024-respaldo-nativo-institucion]])
 - Frontend: Next.js 16 con BFF (Docker/Caddy, Cloud Run y Cloudflare Workers vía OpenNext), Tailwind v4, next-intl
 - Otras tecnologías: se añadirán durante el proyecto (registrar en [[aprendizajes]] y como ADR)

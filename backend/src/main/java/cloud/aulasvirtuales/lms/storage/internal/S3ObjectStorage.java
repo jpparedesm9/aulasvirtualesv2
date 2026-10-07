@@ -1,9 +1,12 @@
 package cloud.aulasvirtuales.lms.storage.internal;
 
 import cloud.aulasvirtuales.lms.storage.ObjectStorage;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.core.sync.ResponseTransformer;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
@@ -34,6 +37,12 @@ public class S3ObjectStorage implements ObjectStorage {
     }
 
     @Override
+    public java.util.Map<String, String> putHeaders(String contentType) {
+        return config.current().conditionalPut() ? java.util.Map.of("Content-Type", contentType, "If-None-Match", "*")
+                : java.util.Map.of("Content-Type", contentType);
+    }
+
+    @Override
     public String presignGet(String key, Duration ttl) {
         S3Clients.Holder h = clients.requireConfigured();
         GetObjectRequest get = GetObjectRequest.builder().bucket(h.props().bucket()).key(key).build();
@@ -57,6 +66,19 @@ public class S3ObjectStorage implements ObjectStorage {
     public void delete(String key) {
         S3Clients.Holder h = clients.requireConfigured();
         h.s3().deleteObject(DeleteObjectRequest.builder().bucket(h.props().bucket()).key(key).build());
+    }
+
+    @Override
+    public void upload(String key, String contentType, Path file) {
+        S3Clients.Holder h = clients.requireConfigured();
+        h.s3().putObject(PutObjectRequest.builder().bucket(h.props().bucket()).key(key).contentType(contentType).build(),
+                RequestBody.fromFile(file));
+    }
+
+    @Override
+    public void download(String key, Path target) {
+        S3Clients.Holder h = clients.requireConfigured();
+        h.s3().getObject(GetObjectRequest.builder().bucket(h.props().bucket()).key(key).build(), ResponseTransformer.toFile(target));
     }
 
     @Override

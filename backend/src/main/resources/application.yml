@@ -84,6 +84,16 @@ app:
     admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}
     bootstrap-admin-email: ${PLATFORM_ADMIN_EMAIL:}
     bootstrap-admin-password: ${PLATFORM_ADMIN_PASSWORD:}
+  scheduling:
+    # Tareas periódicas: reconciliación de matrículas (ventanas de fechas, cohortes) y respaldos programados.
+    enabled: ${APP_SCHEDULING_ENABLED:true}
+  backup:
+    # false = ejecutar los trabajos en la propia petición (solo tests). Los paquetes viven siempre en S3.
+    async: true
+    # Espacio de trabajo efímero (se borra al terminar cada trabajo). Vacío = directorio temporal del sistema.
+    # En Cloud Run el disco es memoria: dimensionar la instancia según el tamaño de las instituciones.
+    temp-dir: ${BACKUP_TEMP_DIR:}
+    max-archive-bytes: 2147483648
   storage:
     endpoint: ${S3_ENDPOINT:}
     region: ${S3_REGION:us-east-1}

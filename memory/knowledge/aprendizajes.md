@@ -136,3 +136,15 @@ Lecciones observadas durante la implementación (entre paréntesis, la tarea del
 - Los paneles del navegador en segundo plano retrasan la hidratación selectiva de componentes lazy hasta la primera interacción: puede parecer que falta un toast tras recargar (T13).
 
 Volver a [[00-index]] · [[estado-actual]]
+
+## 2026-10-07 — catálogo, matrícula y respaldos
+- **`JdbcTemplate.query(psc, RowCallbackHandler)` posiciona cada fila** antes de llamar a `processRow`: hacer `while (rs.next())` dentro del handler se salta la primera fila (una tabla de 1 fila volcaba 0). Lo cazó el test de ida y vuelta del respaldo; usar `processRow` solo con la fila actual o un `ResultSetExtractor`.
+- **`ltree`:** `subpath(path, nlevel(viejo))` en el propio nodo da `invalid positions`; al reubicar un subárbol hay que tratar aparte el nodo raíz (`CASE WHEN nlevel(path) = nlevel(viejo) …`). Mover cualquier nodo exige rechazar ciclos (`new.path <@ old.path`).
+- **Migraciones con datos bajo RLS forzada:** el dueño no superusuario también está sujeto a la política; para el *backfill* de V9 se recorre `tenant` y se hace `set_config('app.tenant_id', id, true)` en cada vuelta (probado con un dueño `NOSUPERUSER`). `DefaultRoles` (Java) y el backfill (SQL) deben cambiar juntos.
+- **Restauración genérica:** `jsonb_populate_record` deja `NULL` en las columnas ausentes del JSON (no el `DEFAULT`) → insertar solo la intersección de columnas del paquete con las de la tabla (así un paquete de esquema anterior se restaura). Las FK autorreferenciadas (`course_category.parent_id`, `course.category_id`) son `DEFERRABLE` para insertar en cualquier orden con `SET CONSTRAINTS ALL DEFERRED`. Ids de `scope_node` (identidad global): reinsertar y recalcular el `ltree`.
+- **Un paquete de respaldo es entrada no confiable:** se fuerza `tenant_id`, las claves S3 deben empezar por `t/<tenant del paquete>/` (se reescriben al destino; `..` prohibido), se verifican filas + SHA-256 por tabla y hay tope de bytes descomprimidos.
+- **Jackson 3 (`tools.jackson`)**: `JsonNode.asString()`, `propertyNames()`; `ObjectMapper.writeValue(OutputStream…)` cierra el flujo → para entradas de un ZIP usar `writeValueAsBytes`.
+- **Probar sin Docker:** `AbstractIntegrationTest` acepta `-Dtest.external-db=jdbc:postgresql://localhost:5433/aulas` (Postgres con `contrib` y el rol `aulas_app` de `db-test-app-role.sql`; Flyway como `postgres`). S3 queda sin configurar, así que los tests de MinIO fallan en ese modo (esperado); los nuevos usan `InMemoryObjectStorage` con `@Import` de una `@TestConfiguration` `@Primary`. Para CI sigue valiendo Testcontainers.
+- **Test de cobertura de tablas de respaldo** (`BackupFlowTest.everyTenantTableIsEitherBackedUpOrExplicitlyExcluded`) y `RlsInvariantTest.EXPECTED`: añadir una tabla con `tenant_id` obliga a tocar ambos.
+- La caché de permisos (`PermissionService`, 60 s) se invalida entera tras cada asignación de rol: aceptable ahora, pero matricular masivamente en muchas instituciones la vacía continuamente → invalidación selectiva por usuario/tenant ([[backlog]]).
+

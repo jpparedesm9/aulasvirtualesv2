@@ -104,10 +104,11 @@ public class PermissionService implements Permissions {
     public void initializeTenant(UUID tenantId, UUID adminUserId) {
         TenantContext.runAs(tenantId, () -> newTx.executeWithoutResult(status -> {
             ScopeNode system = nodes.saveAndFlush(ScopeNode.system(tenantId));
-            Role admin = roles.save(new Role("admin", "Administrador", Role.ARCHETYPE_MANAGER, 0));
-            roles.save(new Role("user", "Usuario", Role.ARCHETYPE_AUTHENTICATED, 10));
-            for (String cap : Capabilities.ALL) {
-                roleCaps.save(new RoleCapability(admin, cap, system, Permission.ALLOW));
+            Role admin = null;
+            for (DefaultRoles.Def def : DefaultRoles.ALL) {
+                Role role = roles.save(new Role(def.code(), def.name(), def.archetype(), def.sortOrder()));
+                if ("admin".equals(def.code())) admin = role;
+                for (String cap : def.capabilities()) roleCaps.save(new RoleCapability(role, cap, system, Permission.ALLOW));
             }
             assignments.save(new RoleAssignment(adminUserId, admin, system, "provisioning", tenantId.toString()));
             nodes.flush();
@@ -120,6 +121,18 @@ public class PermissionService implements Permissions {
     public List<RoleView> roles() {
         return roles.findAllByOrderBySortOrder().stream()
                 .map(r -> new RoleView(r.getId(), r.getCode(), r.getName(), r.getArchetype())).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<RoleView> role(String code) {
+        return roles.findByCode(code).map(r -> new RoleView(r.getId(), r.getCode(), r.getName(), r.getArchetype()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RoleView> courseRoles() {
+        return roles().stream().filter(RoleView::isCourseRole).toList();
     }
 
     @Override
@@ -165,6 +178,65 @@ public class PermissionService implements Permissions {
         }
         invalidateAfterCommit();
     }
+
+    @Override
+    @Transactional
+    public long createNode(short level, UUID refId, long parentNodeId) {
+        ScopeNode parent = nodes.findById(parentNodeId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        ScopeNode child = nodes.saveAndFlush(ScopeNode.childOf(parent, level, refId));
+        nodes.flush();
+        return child.getId();
+    }
+
+    @Override
+    @Transactional
+    public void moveNode(long nodeId, long newParentNodeId) {
+        ScopeNode node = nodes.findById(nodeId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        ScopeNode parent = nodes.findById(newParentNodeId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (nodes.isWithin(parent.getId(), node.getId())) throw new DomainException(ErrorCode.CONFLICT);
+        String oldPath = node.getPath();
+        String newPath = parent.getPath() + "." + node.getId();
+        if (oldPath.equals(newPath)) return;
+        nodes.moveSubtree(oldPath, newPath);
+        invalidateAfterCommit();
+    }
+
+    @Override
+    @Transactional
+    public void deleteNode(long nodeId) {
+        ScopeNode node = nodes.findById(nodeId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        nodes.deleteSubtree(node.getPath());
+        invalidateAfterCommit();
+    }
+
+    @Override
+    @Transactional
+    public void assignRole(UUID userId, String roleCode, long nodeId, String sourceType, String sourceId) {
+        Role role = roles.findByCode(roleCode).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        ScopeNode node = nodes.findById(nodeId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        boolean exists = assignments.findByUserInNodes(userId, List.of(nodeId)).stream()
+                .anyMatch(a -> a.getRole().getId().equals(role.getId()) && a.getSourceType().equals(sourceType)
+                        && a.getSourceId().equals(sourceId));
+        if (!exists) assignments.save(new RoleAssignment(userId, role, node, sourceType, sourceId));
+        invalidateAfterCommit();
+    }
+
+    @Override
+    @Transactional
+    public void unassignRole(UUID userId, long nodeId, String sourceType, String sourceId) {
+        assignments.deleteBySource(userId, nodeId, sourceType, sourceId);
+        invalidateAfterCommit();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> rolesAt(UUID userId, long nodeId) {
+        return assignments.findByUserInNodes(userId, List.of(nodeId)).stream().map(a -> a.getRole().getCode())
+                .distinct().sorted().toList();
+    }
+
+    @Override
+    public void invalidateCaches() { cache.invalidateAll(); }
 
     /** Invalida tras el commit para que un {@code has()} concurrente no vuelva a cachear datos previos. */
     private void invalidateAfterCommit() {

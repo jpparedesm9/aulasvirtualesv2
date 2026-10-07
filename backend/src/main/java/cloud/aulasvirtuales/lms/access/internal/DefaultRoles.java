@@ -1,0 +1,24 @@
+package cloud.aulasvirtuales.lms.access.internal;
+
+import static cloud.aulasvirtuales.lms.access.Capabilities.*;
+
+import cloud.aulasvirtuales.lms.access.internal.domain.Role;
+import java.util.List;
+
+/**
+ * Roles y permisos iniciales de cada institución. La migración V9 aplica estos mismos valores a las instituciones que ya
+ * existían: cualquier cambio aquí exige una migración equivalente.
+ */
+final class DefaultRoles {
+    private DefaultRoles() { }
+
+    record Def(String code, String name, String archetype, int sortOrder, List<String> capabilities) { }
+
+    static final List<Def> ALL = List.of(
+            new Def("admin", "Administrador", Role.ARCHETYPE_MANAGER, 0, cloud.aulasvirtuales.lms.access.Capabilities.ALL),
+            new Def("user", "Usuario", Role.ARCHETYPE_AUTHENTICATED, 10, List.of(COURSE_BROWSE, ENROL_SELF)),
+            new Def("teacher", "Profesor", "EDITING_TEACHER", 20,
+                    List.of(COURSE_VIEW, COURSE_VIEW_HIDDEN, COURSE_UPDATE, ENROL_VIEW, ENROL_MANAGE, COHORT_VIEW)),
+            new Def("assistant", "Profesor sin edición", "TEACHER", 30, List.of(COURSE_VIEW, COURSE_VIEW_HIDDEN, ENROL_VIEW)),
+            new Def("student", "Estudiante", "STUDENT", 40, List.of(COURSE_VIEW)));
+}

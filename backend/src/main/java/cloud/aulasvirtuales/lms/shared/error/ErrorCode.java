@@ -26,6 +26,12 @@ public enum ErrorCode {
     THEME_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.theme.invalid"),
     ASSET_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.asset.invalid"),
     STORAGE_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "error.storage.not-configured"),
+    ENROLMENT_KEY_INVALID(HttpStatus.FORBIDDEN, "error.enrolment.key-invalid"),
+    ENROLMENT_CLOSED(HttpStatus.CONFLICT, "error.enrolment.closed"),
+    ENROLMENT_FULL(HttpStatus.CONFLICT, "error.enrolment.full"),
+    ENROLMENT_PROTECTED(HttpStatus.CONFLICT, "error.enrolment.protected"),
+    BACKUP_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.backup.invalid"),
+    BACKUP_BUSY(HttpStatus.CONFLICT, "error.backup.busy"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

@@ -1,0 +1,581 @@
+package cloud.aulasvirtuales.lms.enrollment.internal;
+
+import cloud.aulasvirtuales.lms.access.Capabilities;
+import cloud.aulasvirtuales.lms.access.Permissions;
+import cloud.aulasvirtuales.lms.access.RoleView;
+import cloud.aulasvirtuales.lms.catalog.CourseCreated;
+import cloud.aulasvirtuales.lms.catalog.CourseView;
+import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.enrollment.internal.domain.EnrolMethod;
+import cloud.aulasvirtuales.lms.enrollment.internal.domain.Enrollment;
+import cloud.aulasvirtuales.lms.enrollment.internal.repo.CohortMemberRepository;
+import cloud.aulasvirtuales.lms.enrollment.internal.repo.CohortRepository;
+import cloud.aulasvirtuales.lms.enrollment.internal.repo.EnrolMethodRepository;
+import cloud.aulasvirtuales.lms.enrollment.internal.repo.EnrollmentRepository;
+import cloud.aulasvirtuales.lms.identity.UserAccount;
+import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import cloud.aulasvirtuales.lms.shared.security.PasswordHasher;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Matrícula al estilo Moodle: el <i>método</i> decide cómo se entra al curso (manual, autoservicio, cohorte) y la
+ * <i>matrícula</i> es la participación de un usuario, con estado y ventana de fechas. El acceso real lo da un rol de curso
+ * asignado en el nodo del curso con origen {@code enrol}/<id de matrícula>: así cada método limpia solo lo suyo, y el
+ * usuario conserva el acceso mientras tenga otra matrícula vigente.
+ */
+@Service
+@Transactional
+public class EnrollmentService implements Enrollments {
+
+    static final String SOURCE = "enrol";
+    static final String DEFAULT_ROLE = "student";
+    private static final Logger log = LoggerFactory.getLogger(EnrollmentService.class);
+    private static final int MAX_KEY_ATTEMPTS = 20;
+
+    public record MethodSpec(EnrolMethod.Type type, String name, String roleCode, Long periodSeconds, Instant availableFrom,
+                             Instant availableTo, String key, Integer maxEnrolled, UUID cohortId, EnrolMethod.Action expiryAction,
+                             EnrolMethod.Action removedAction, Boolean enabled, boolean clearAvailability) { }
+
+    public record Participant(Enrollment enrollment, UserAccount user, EnrolMethod method) { }
+
+    public record MyCourse(CourseView course, List<String> roles, Instant endsAt) { }
+
+    public record SelfOption(UUID methodId, String name, boolean requiresKey, boolean open, boolean full, boolean enrolled,
+                             Instant availableFrom, Instant availableTo) { }
+
+    private final EnrolMethodRepository methods;
+    private final EnrollmentRepository enrollments;
+    private final CohortRepository cohorts;
+    private final CohortMemberRepository members;
+    private final Courses courses;
+    private final Permissions permissions;
+    private final UserAccounts accounts;
+    private final PasswordHasher hasher;
+    private final Cache<String, AtomicInteger> keyFailures = Caffeine.newBuilder().expireAfterWrite(Duration.ofMinutes(10)).maximumSize(50_000).build();
+
+    public EnrollmentService(EnrolMethodRepository methods, EnrollmentRepository enrollments, CohortRepository cohorts,
+                             CohortMemberRepository members, Courses courses, Permissions permissions, UserAccounts accounts,
+                             PasswordHasher hasher) {
+        this.methods = methods;
+        this.enrollments = enrollments;
+        this.cohorts = cohorts;
+        this.members = members;
+        this.courses = courses;
+        this.permissions = permissions;
+        this.accounts = accounts;
+        this.hasher = hasher;
+    }
+
+    // ================================================================== métodos de matrícula
+
+    /** Como {@code add_default_instance} de Moodle: cada curso nace con matrícula manual y un autoservicio deshabilitado. */
+    @EventListener
+    public void onCourseCreated(CourseCreated event) {
+        ensureManualMethod(event.courseId());
+        if (methods.findByCourseIdAndType(event.courseId(), EnrolMethod.Type.SELF).isEmpty()) {
+            EnrolMethod self = new EnrolMethod(event.courseId(), EnrolMethod.Type.SELF, DEFAULT_ROLE);
+            self.setStatus(EnrolMethod.Status.DISABLED);
+            self.setSortOrder(10);
+            methods.save(self);
+        }
+    }
+
+    EnrolMethod ensureManualMethod(UUID courseId) {
+        return methods.findByCourseIdAndType(courseId, EnrolMethod.Type.MANUAL).stream().findFirst().orElseGet(() -> {
+            EnrolMethod m = new EnrolMethod(courseId, EnrolMethod.Type.MANUAL, DEFAULT_ROLE);
+            return methods.save(m);
+        });
+    }
+
+    @Transactional(readOnly = true)
+    public List<EnrolMethod> listMethods(UUID courseId) {
+        CourseView c = courses.require(courseId);
+        require(Capabilities.ENROL_VIEW, c);
+        return methods.findByCourseIdOrderBySortOrderAscCreatedAtAsc(courseId);
+    }
+
+    public EnrolMethod createMethod(UUID courseId, MethodSpec spec) {
+        CourseView c = courses.require(courseId);
+        require(Capabilities.ENROL_CONFIG, c);
+        if (spec.type() == null) throw new DomainException(ErrorCode.VALIDATION);
+        String role = spec.roleCode() == null ? DEFAULT_ROLE : spec.roleCode();
+        requireCourseRole(role);
+        EnrolMethod m = new EnrolMethod(courseId, spec.type(), role);
+        if (spec.type() == EnrolMethod.Type.MANUAL && !methods.findByCourseIdAndType(courseId, EnrolMethod.Type.MANUAL).isEmpty()) {
+            throw new DomainException(ErrorCode.CONFLICT);
+        }
+        if (spec.type() == EnrolMethod.Type.COHORT) {
+            if (spec.cohortId() == null || !cohorts.existsById(spec.cohortId())) throw new DomainException(ErrorCode.VALIDATION);
+            if (methods.findByCohortId(spec.cohortId()).stream().anyMatch(o -> o.getCourseId().equals(courseId))) {
+                throw new DomainException(ErrorCode.CONFLICT);
+            }
+            m.setCohortId(spec.cohortId());
+        } else if (spec.cohortId() != null) {
+            throw new DomainException(ErrorCode.VALIDATION);
+        }
+        applySpec(m, spec, true);
+        methods.saveAndFlush(m);
+        if (m.getType() == EnrolMethod.Type.COHORT) syncCohortMethod(m);
+        return m;
+    }
+
+    public EnrolMethod updateMethod(UUID courseId, UUID methodId, MethodSpec spec) {
+        CourseView c = courses.require(courseId);
+        require(Capabilities.ENROL_CONFIG, c);
+        EnrolMethod m = methods.findByIdAndCourseId(methodId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (spec.type() != null && spec.type() != m.getType()) throw new DomainException(ErrorCode.VALIDATION);
+        if (spec.cohortId() != null && !spec.cohortId().equals(m.getCohortId())) throw new DomainException(ErrorCode.VALIDATION);
+        if (spec.roleCode() != null) requireCourseRole(spec.roleCode());
+        boolean wasEnabled = m.isEnabled();
+        applySpec(m, spec, false);
+        methods.saveAndFlush(m);
+        if (wasEnabled != m.isEnabled()) {
+            for (Enrollment e : enrollments.findByMethodId(m.getId())) syncRoles(e, m, c.nodeId(), false);
+        }
+        return m;
+    }
+
+    public void deleteMethod(UUID courseId, UUID methodId) {
+        CourseView c = courses.require(courseId);
+        require(Capabilities.ENROL_CONFIG, c);
+        EnrolMethod m = methods.findByIdAndCourseId(methodId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        removeMethod(m, c.nodeId());
+    }
+
+    /** Borra el método y revoca los roles de todas sus matrículas (las filas caen por ON DELETE CASCADE). */
+    void removeMethod(EnrolMethod m, long courseNodeId) {
+        for (Enrollment e : enrollments.findByMethodId(m.getId())) {
+            if (e.isEffective()) permissions.unassignRole(e.getUserId(), courseNodeId, SOURCE, e.getId().toString());
+        }
+        enrollments.deleteAll(enrollments.findByMethodId(m.getId()));
+        enrollments.flush();
+        methods.delete(m);
+        methods.flush();
+    }
+
+    void removeMethodsOfCohort(UUID cohortId) {
+        for (EnrolMethod m : methods.findByCohortId(cohortId)) {
+            removeMethod(m, courses.require(m.getCourseId()).nodeId());
+        }
+    }
+
+    private void applySpec(EnrolMethod m, MethodSpec s, boolean creating) {
+        if (s.name() != null) m.setName(s.name().trim());
+        if (s.roleCode() != null) m.setRoleCode(s.roleCode());
+        if (s.periodSeconds() != null) {
+            if (s.periodSeconds() < 0) throw new DomainException(ErrorCode.VALIDATION);
+            m.setPeriodSeconds(s.periodSeconds() == 0 ? null : s.periodSeconds());
+        }
+        if (s.clearAvailability()) {
+            m.setWindow(null, null);
+        } else if (s.availableFrom() != null || s.availableTo() != null) {
+            Instant from = s.availableFrom() != null ? s.availableFrom() : m.getAvailableFrom();
+            Instant to = s.availableTo() != null ? s.availableTo() : m.getAvailableTo();
+            if (from != null && to != null && !to.isAfter(from)) throw new DomainException(ErrorCode.VALIDATION);
+            m.setWindow(from, to);
+        }
+        if (s.key() != null) {
+            if (m.getType() != EnrolMethod.Type.SELF) throw new DomainException(ErrorCode.VALIDATION);
+            m.setKeyHash(s.key().isEmpty() ? null : hasher.hash(s.key()));
+        }
+        if (s.maxEnrolled() != null) {
+            if (s.maxEnrolled() < 0) throw new DomainException(ErrorCode.VALIDATION);
+            m.setMaxEnrolled(s.maxEnrolled() == 0 ? null : s.maxEnrolled());
+        }
+        if (s.expiryAction() != null) m.setExpiryAction(s.expiryAction());
+        if (s.removedAction() != null) m.setRemovedAction(s.removedAction());
+        if (s.enabled() != null) m.setStatus(s.enabled() ? EnrolMethod.Status.ENABLED : EnrolMethod.Status.DISABLED);
+    }
+
+    // ================================================================== matrícula manual
+
+    /** Matricula (o actualiza la matrícula de) un usuario con el método manual del curso. Idempotente. */
+    public Enrollment enrol(UUID courseId, UUID userId, String roleCode, Instant startsAt, Instant endsAt, boolean suspended) {
+        CourseView c = courses.require(courseId);
+        require(Capabilities.ENROL_MANAGE, c);
+        return enrolInternal(c, userId, roleCode, startsAt, endsAt, suspended);
+    }
+
+    Enrollment enrolInternal(CourseView c, UUID userId, String roleCode, Instant startsAt, Instant endsAt, boolean suspended) {
+        EnrolMethod m = ensureManualMethod(c.id());
+        String role = roleCode == null || roleCode.isBlank() ? m.getRoleCode() : roleCode;
+        requireCourseRole(role);
+        if (accounts.findById(userId).isEmpty()) throw new DomainException(ErrorCode.NOT_FOUND);
+        Instant end = endsAt;
+        if (end == null && m.getPeriodSeconds() != null) end = (startsAt == null ? Instant.now() : startsAt).plusSeconds(m.getPeriodSeconds());
+        validateWindow(startsAt, end);
+        Optional<Enrollment> existing = enrollments.findByMethodIdAndUserId(m.getId(), userId);
+        Enrollment e = existing.orElseGet(() -> new Enrollment(m.getId(), c.id(), userId, role, actorOrNull()));
+        boolean roleChanged = existing.isPresent() && !e.getRoleCode().equals(role);
+        e.setRoleCode(role);
+        e.setWindow(startsAt, end);
+        e.setStatus(suspended ? Enrollment.Status.SUSPENDED : Enrollment.Status.ACTIVE);
+        enrollments.saveAndFlush(e);
+        syncRoles(e, m, c.nodeId(), roleChanged);
+        return e;
+    }
+
+    public record ImportResult(int line, String login, String outcome, String message) { }
+
+    /** Importación masiva con el método manual: informa fila a fila; con {@code dryRun} solo valida (vista previa). */
+    public List<ImportResult> importRows(UUID courseId, List<EnrolmentCsv.Row> rows, boolean dryRun) {
+        CourseView c = courses.require(courseId);
+        require(Capabilities.ENROL_MANAGE, c);
+        EnrolMethod manual = dryRun ? methods.findByCourseIdAndType(courseId, EnrolMethod.Type.MANUAL).stream().findFirst().orElse(null)
+                : ensureManualMethod(courseId);
+        List<ImportResult> out = new ArrayList<>();
+        for (EnrolmentCsv.Row r : rows) {
+            if (r.parseError() != null) { out.add(new ImportResult(r.line(), r.login(), "ERROR", r.parseError())); continue; }
+            Optional<UserAccount> user = accounts.findByLogin(r.login());
+            if (user.isEmpty()) { out.add(new ImportResult(r.line(), r.login(), "ERROR", "user not found")); continue; }
+            try {
+                String role = r.role() == null ? (manual == null ? DEFAULT_ROLE : manual.getRoleCode()) : r.role();
+                requireCourseRole(role);
+                validateWindow(r.start(), r.end());
+                boolean exists = manual != null && enrollments.findByMethodIdAndUserId(manual.getId(), user.get().id()).isPresent();
+                if (!dryRun) enrolInternal(c, user.get().id(), r.role(), r.start(), r.end(), false);
+                out.add(new ImportResult(r.line(), r.login(), exists ? "UPDATED" : "CREATED", null));
+            } catch (DomainException e) {
+                out.add(new ImportResult(r.line(), r.login(), "ERROR", e.code().slug()));
+            }
+        }
+        return out;
+    }
+
+    public Enrollment updateEnrollment(UUID courseId, UUID enrollmentId, Boolean suspended, String roleCode, Instant startsAt,
+                                       Instant endsAt, boolean clearStart, boolean clearEnd) {
+        CourseView c = courses.require(courseId);
+        require(Capabilities.ENROL_MANAGE, c);
+        Enrollment e = enrollments.findByIdAndCourseId(enrollmentId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
+        boolean roleChanged = false;
+        if (roleCode != null && !roleCode.equals(e.getRoleCode())) {
+            if (m.getType() == EnrolMethod.Type.COHORT) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
+            requireCourseRole(roleCode);
+            e.setRoleCode(roleCode);
+            roleChanged = true;
+        }
+        Instant start = clearStart ? null : startsAt != null ? startsAt : e.getStartsAt();
+        Instant end = clearEnd ? null : endsAt != null ? endsAt : e.getEndsAt();
+        validateWindow(start, end);
+        e.setWindow(start, end);
+        if (suspended != null) e.setStatus(suspended ? Enrollment.Status.SUSPENDED : Enrollment.Status.ACTIVE);
+        enrollments.saveAndFlush(e);
+        syncRoles(e, m, c.nodeId(), roleChanged);
+        return e;
+    }
+
+    public void unenrol(UUID courseId, UUID enrollmentId) {
+        CourseView c = courses.require(courseId);
+        require(Capabilities.ENROL_MANAGE, c);
+        Enrollment e = enrollments.findByIdAndCourseId(enrollmentId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
+        if (m.getType() == EnrolMethod.Type.COHORT) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
+        remove(e, c.nodeId());
+    }
+
+    void remove(Enrollment e, long courseNodeId) {
+        if (e.isEffective()) permissions.unassignRole(e.getUserId(), courseNodeId, SOURCE, e.getId().toString());
+        enrollments.delete(e);
+        enrollments.flush();
+    }
+
+    // ================================================================== autoservicio
+
+    @Transactional(readOnly = true)
+    public List<SelfOption> selfOptions(UUID courseId) {
+        UUID me = userId();
+        CourseView c = visibleCourse(courseId, me);
+        Instant now = Instant.now();
+        return methods.findByCourseIdAndType(courseId, EnrolMethod.Type.SELF).stream().filter(EnrolMethod::isEnabled).map(m -> {
+            boolean enrolled = enrollments.findByMethodIdAndUserId(m.getId(), me).isPresent();
+            boolean full = m.getMaxEnrolled() != null && enrollments.countByMethodId(m.getId()) >= m.getMaxEnrolled();
+            return new SelfOption(m.getId(), m.getName(), m.getKeyHash() != null, withinWindow(m, now), full, enrolled,
+                    m.getAvailableFrom(), m.getAvailableTo());
+        }).toList();
+    }
+
+    public Enrollment selfEnrol(UUID courseId, UUID methodId, String key) {
+        UUID me = userId();
+        CourseView c = visibleCourse(courseId, me);
+        if (!permissions.has(me, Capabilities.ENROL_SELF, c.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
+        Instant now = Instant.now();
+        List<EnrolMethod> candidates = methods.findByCourseIdAndType(courseId, EnrolMethod.Type.SELF).stream()
+                .filter(EnrolMethod::isEnabled).filter(m -> methodId == null || m.getId().equals(methodId)).toList();
+        if (candidates.isEmpty()) throw new DomainException(ErrorCode.ENROLMENT_CLOSED);
+        // Si ya está matriculado por algún método de autoservicio disponible, la operación es idempotente.
+        for (EnrolMethod m : candidates) {
+            Optional<Enrollment> existing = enrollments.findByMethodIdAndUserId(m.getId(), me);
+            if (existing.isPresent()) {
+                if (existing.get().getStatus() == Enrollment.Status.SUSPENDED) throw new DomainException(ErrorCode.ENROLMENT_CLOSED);
+                return existing.get();
+            }
+        }
+        List<EnrolMethod> open = candidates.stream().filter(m -> withinWindow(m, now)).toList();
+        if (open.isEmpty()) throw new DomainException(ErrorCode.ENROLMENT_CLOSED);
+        EnrolMethod chosen = null;
+        boolean keyRejected = false;
+        for (EnrolMethod m : open) {
+            if (m.getMaxEnrolled() != null && enrollments.countByMethodId(m.getId()) >= m.getMaxEnrolled()) continue;
+            if (m.getKeyHash() == null) { chosen = m; break; }
+            if (key != null && !key.isEmpty()) {
+                throttleKey(me, m.getId());
+                if (hasher.matches(key, m.getKeyHash())) { chosen = m; break; }
+                keyRejected = true;
+            }
+        }
+        if (chosen == null) {
+            if (keyRejected || open.stream().anyMatch(m -> m.getKeyHash() != null && (m.getMaxEnrolled() == null
+                    || enrollments.countByMethodId(m.getId()) < m.getMaxEnrolled()))) {
+                throw new DomainException(ErrorCode.ENROLMENT_KEY_INVALID);
+            }
+            throw new DomainException(ErrorCode.ENROLMENT_FULL);
+        }
+        Enrollment e = new Enrollment(chosen.getId(), courseId, me, chosen.getRoleCode(), me);
+        Instant end = chosen.getPeriodSeconds() == null ? null : now.plusSeconds(chosen.getPeriodSeconds());
+        e.setWindow(null, end);
+        enrollments.saveAndFlush(e);
+        syncRoles(e, chosen, c.nodeId(), false);
+        return e;
+    }
+
+    /** Darse de baja de un curso al que se entró por autoservicio (≈ {@code enrol/self:unenrolself}). */
+    public void selfUnenrol(UUID courseId) {
+        UUID me = userId();
+        CourseView c = courses.require(courseId);
+        int removed = 0;
+        for (Enrollment e : enrollments.findByCourseIdAndUserId(courseId, me)) {
+            EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
+            if (m.getType() != EnrolMethod.Type.SELF) continue;
+            remove(e, c.nodeId());
+            removed++;
+        }
+        if (removed == 0) throw new DomainException(ErrorCode.NOT_FOUND);
+    }
+
+    private void throttleKey(UUID userId, UUID methodId) {
+        AtomicInteger n = keyFailures.get(userId + "|" + methodId, k -> new AtomicInteger());
+        if (n.incrementAndGet() > MAX_KEY_ATTEMPTS) throw new DomainException(ErrorCode.RATE_LIMITED);
+    }
+
+    // ================================================================== consultas
+
+    @Transactional(readOnly = true)
+    public List<Participant> participants(UUID courseId, String role, Enrollment.Status status, String query) {
+        CourseView c = courses.require(courseId);
+        require(Capabilities.ENROL_VIEW, c);
+        List<Enrollment> all = enrollments.findByCourseId(courseId).stream()
+                .filter(e -> role == null || role.isBlank() || e.getRoleCode().equals(role))
+                .filter(e -> status == null || e.getStatus() == status).toList();
+        Map<UUID, UserAccount> users = accounts.findAllById(all.stream().map(Enrollment::getUserId).distinct().toList()).stream()
+                .collect(Collectors.toMap(UserAccount::id, Function.identity()));
+        Map<UUID, EnrolMethod> byMethod = methods.findByCourseIdOrderBySortOrderAscCreatedAtAsc(courseId).stream()
+                .collect(Collectors.toMap(EnrolMethod::getId, Function.identity()));
+        String q = query == null ? "" : query.trim().toLowerCase();
+        return all.stream().filter(e -> users.containsKey(e.getUserId())).map(e -> new Participant(e, users.get(e.getUserId()), byMethod.get(e.getMethodId())))
+                .filter(p -> q.isEmpty() || p.user().displayName().toLowerCase().contains(q) || p.user().username().toLowerCase().contains(q)
+                        || p.user().email().toLowerCase().contains(q))
+                .sorted(Comparator.comparing((Participant p) -> p.user().displayName().toLowerCase()).thenComparing(p -> p.enrollment().getId()))
+                .toList();
+    }
+
+    /** Usuarios que el docente puede matricular: búsqueda acotada, marcando los ya matriculados. */
+    @Transactional(readOnly = true)
+    public Map<UserAccount, Boolean> enrollableUsers(UUID courseId, String query) {
+        CourseView c = courses.require(courseId);
+        require(Capabilities.ENROL_MANAGE, c);
+        Set<UUID> enrolled = enrollments.findByCourseId(courseId).stream().map(Enrollment::getUserId).collect(Collectors.toSet());
+        Map<UserAccount, Boolean> out = new LinkedHashMap<>();
+        accounts.search(query, org.springframework.data.domain.PageRequest.of(0, 20, org.springframework.data.domain.Sort.by("displayName")))
+                .forEach(u -> out.put(u, enrolled.contains(u.id())));
+        return out;
+    }
+
+    @Transactional(readOnly = true)
+    public List<MyCourse> myCourses() {
+        UUID me = userId();
+        Map<UUID, List<Enrollment>> byCourse = enrollments.findByUserIdAndEffectiveTrue(me).stream()
+                .collect(Collectors.groupingBy(Enrollment::getCourseId));
+        List<MyCourse> out = new ArrayList<>();
+        for (CourseView c : courses.findAll(byCourse.keySet())) {
+            if (courses.isHiddenFor(c.id(), me)) continue;
+            List<Enrollment> list = byCourse.get(c.id());
+            Instant ends = list.stream().map(Enrollment::getEndsAt).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(null);
+            if (list.stream().anyMatch(e -> e.getEndsAt() == null)) ends = null;       // alguna matrícula sin fin: acceso indefinido
+            out.add(new MyCourse(c, list.stream().map(Enrollment::getRoleCode).distinct().sorted().toList(), ends));
+        }
+        out.sort(Comparator.comparing(m -> m.course().fullName().toLowerCase()));
+        return out;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isEnrolled(UUID userId, UUID courseId) {
+        return enrollments.existsByCourseIdAndUserIdAndEffectiveTrue(courseId, userId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> courseIdsOf(UUID userId) {
+        return enrollments.findByUserIdAndEffectiveTrue(userId).stream().map(Enrollment::getCourseId).distinct().toList();
+    }
+
+    // ================================================================== cohortes (sincronización)
+
+    /** Matricula a los miembros que faltan y retira a quienes dejaron la cohorte; no reactiva matrículas suspendidas. */
+    void syncCohortMethod(EnrolMethod m) {
+        CourseView c = courses.require(m.getCourseId());
+        Set<UUID> memberIds = new HashSet<>(members.userIds(m.getCohortId()));
+        Map<UUID, Enrollment> existing = enrollments.findByMethodId(m.getId()).stream()
+                .collect(Collectors.toMap(Enrollment::getUserId, Function.identity()));
+        for (UUID uid : memberIds) {
+            if (!existing.containsKey(uid)) createSyncedEnrollment(m, c, uid);
+        }
+        for (Enrollment e : existing.values()) {
+            if (!memberIds.contains(e.getUserId())) applyRemoval(m, c, e);
+        }
+    }
+
+    void onMemberAdded(UUID cohortId, UUID userId) {
+        for (EnrolMethod m : methods.findByCohortId(cohortId)) {
+            CourseView c = courses.require(m.getCourseId());
+            Optional<Enrollment> existing = enrollments.findByMethodIdAndUserId(m.getId(), userId);
+            if (existing.isEmpty()) {
+                createSyncedEnrollment(m, c, userId);
+            } else if (existing.get().getStatus() == Enrollment.Status.SUSPENDED) {
+                existing.get().setStatus(Enrollment.Status.ACTIVE);
+                enrollments.saveAndFlush(existing.get());
+                syncRoles(existing.get(), m, c.nodeId(), false);
+            }
+        }
+    }
+
+    void onMemberRemoved(UUID cohortId, UUID userId) {
+        for (EnrolMethod m : methods.findByCohortId(cohortId)) {
+            enrollments.findByMethodIdAndUserId(m.getId(), userId).ifPresent(e -> applyRemoval(m, courses.require(m.getCourseId()), e));
+        }
+    }
+
+    private void createSyncedEnrollment(EnrolMethod m, CourseView c, UUID userId) {
+        Enrollment e = new Enrollment(m.getId(), c.id(), userId, m.getRoleCode(), actorOrNull());
+        if (m.getPeriodSeconds() != null) e.setWindow(null, Instant.now().plusSeconds(m.getPeriodSeconds()));
+        enrollments.saveAndFlush(e);
+        syncRoles(e, m, c.nodeId(), false);
+    }
+
+    private void applyRemoval(EnrolMethod m, CourseView c, Enrollment e) {
+        if (m.getRemovedAction() == EnrolMethod.Action.UNENROL) {
+            remove(e, c.nodeId());
+        } else if (e.getStatus() != Enrollment.Status.SUSPENDED) {
+            e.setStatus(Enrollment.Status.SUSPENDED);
+            enrollments.saveAndFlush(e);
+            syncRoles(e, m, c.nodeId(), false);
+        }
+    }
+
+    // ================================================================== reconciliación (tarea periódica por institución)
+
+    /** Concede o retira los roles cuando una ventana de fechas empieza o vence, y desmatricula las vencidas «UNENROL». */
+    public int reconcile() {
+        int changed = 0;
+        Map<UUID, CourseView> courseCache = new HashMap<>();
+        for (int round = 0; round < 10; round++) {
+            List<UUID> ids = enrollments.findOutOfSync(200);
+            if (ids.isEmpty()) break;
+            for (UUID id : ids) {
+                Enrollment e = enrollments.findById(id).orElse(null);
+                if (e == null) continue;
+                EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
+                CourseView c = courseCache.computeIfAbsent(e.getCourseId(), courses::require);
+                syncRoles(e, m, c.nodeId(), false);
+                changed++;
+            }
+            enrollments.flush();
+        }
+        for (int round = 0; round < 10; round++) {
+            List<UUID> ids = enrollments.findExpiredToUnenrol(200);
+            if (ids.isEmpty()) break;
+            for (UUID id : ids) {
+                Enrollment e = enrollments.findById(id).orElse(null);
+                if (e == null) continue;
+                CourseView c = courseCache.computeIfAbsent(e.getCourseId(), courses::require);
+                remove(e, c.nodeId());
+                changed++;
+            }
+        }
+        if (changed > 0) log.info("Matrículas reconciliadas: {}", changed);
+        return changed;
+    }
+
+    /** Red de seguridad frente a eventos perdidos: repasa todos los métodos de cohorte de la institución. */
+    public void syncAllCohortMethods() {
+        for (EnrolMethod m : methods.findAll()) {
+            if (m.getType() == EnrolMethod.Type.COHORT) syncCohortMethod(m);
+        }
+    }
+
+    // ================================================================== helpers
+
+    private void syncRoles(Enrollment e, EnrolMethod m, long courseNodeId, boolean roleChanged) {
+        boolean should = isEffective(e, m, Instant.now());
+        if (e.isEffective() && (!should || roleChanged)) {
+            permissions.unassignRole(e.getUserId(), courseNodeId, SOURCE, e.getId().toString());
+            e.setEffective(false);
+        }
+        if (should && !e.isEffective()) {
+            permissions.assignRole(e.getUserId(), e.getRoleCode(), courseNodeId, SOURCE, e.getId().toString());
+            e.setEffective(true);
+        }
+        enrollments.save(e);
+    }
+
+    static boolean isEffective(Enrollment e, EnrolMethod m, Instant now) {
+        return e.getStatus() == Enrollment.Status.ACTIVE && m.isEnabled()
+                && (e.getStartsAt() == null || !e.getStartsAt().isAfter(now))
+                && (e.getEndsAt() == null || e.getEndsAt().isAfter(now));
+    }
+
+    private static boolean withinWindow(EnrolMethod m, Instant now) {
+        return (m.getAvailableFrom() == null || !m.getAvailableFrom().isAfter(now)) && (m.getAvailableTo() == null || m.getAvailableTo().isAfter(now));
+    }
+
+    private static void validateWindow(Instant start, Instant end) {
+        if (start != null && end != null && !end.isAfter(start)) throw new DomainException(ErrorCode.VALIDATION);
+    }
+
+    private void requireCourseRole(String code) {
+        if (permissions.courseRoles().stream().map(RoleView::code).noneMatch(code::equals)) throw new DomainException(ErrorCode.VALIDATION);
+    }
+
+    private CourseView visibleCourse(UUID courseId, UUID userId) {
+        CourseView c = courses.require(courseId);
+        if (courses.isHiddenFor(courseId, userId)) throw new DomainException(ErrorCode.NOT_FOUND);
+        return c;
+    }
+
+    private void require(String capability, CourseView c) {
+        if (!permissions.has(userId(), capability, c.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
+    }
+
+    private static UUID userId() { return AuthenticatedPrincipal.current().userId(); }
+
+    private static UUID actorOrNull() {
+        return AuthenticatedPrincipal.find().filter(p -> p.kind() == AuthenticatedPrincipal.Kind.USER).map(AuthenticatedPrincipal::userId).orElse(null);
+    }
+}

@@ -11,6 +11,26 @@ public final class Capabilities {
     public static final String USERS_MANAGE = "users:manage";
     public static final String ROLES_MANAGE = "roles:manage";
     public static final String ASSETS_UPLOAD = "assets:upload";
+    // catálogo
+    public static final String COURSE_BROWSE = "course:browse";
+    public static final String COURSE_VIEW = "course:view";
+    public static final String COURSE_VIEW_HIDDEN = "course:viewhidden";
+    public static final String COURSE_CREATE = "course:create";
+    public static final String COURSE_UPDATE = "course:update";
+    public static final String COURSE_DELETE = "course:delete";
+    public static final String CATEGORY_MANAGE = "category:manage";
+    // matrícula
+    public static final String ENROL_VIEW = "enrol:view";
+    public static final String ENROL_MANAGE = "enrol:manage";
+    public static final String ENROL_CONFIG = "enrol:config";
+    public static final String ENROL_SELF = "enrol:self";
+    public static final String COHORT_VIEW = "cohort:view";
+    public static final String COHORT_MANAGE = "cohort:manage";
+    // respaldos
+    public static final String BACKUP_MANAGE = "backup:manage";
+
     public static final List<String> ALL = List.of(TENANT_SETTINGS_MANAGE, TENANT_DOMAINS_MANAGE, TENANT_THEME_MANAGE,
-            USERS_VIEW, USERS_MANAGE, ROLES_MANAGE, ASSETS_UPLOAD);
+            USERS_VIEW, USERS_MANAGE, ROLES_MANAGE, ASSETS_UPLOAD,
+            COURSE_BROWSE, COURSE_VIEW, COURSE_VIEW_HIDDEN, COURSE_CREATE, COURSE_UPDATE, COURSE_DELETE, CATEGORY_MANAGE,
+            ENROL_VIEW, ENROL_MANAGE, ENROL_CONFIG, ENROL_SELF, COHORT_VIEW, COHORT_MANAGE, BACKUP_MANAGE);
 }

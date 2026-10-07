@@ -32,4 +32,5 @@ public class RoleAssignment {
     public Role getRole() { return role; }
     public ScopeNode getNode() { return node; }
     public String getSourceType() { return sourceType; }
+    public String getSourceId() { return sourceId; }
 }

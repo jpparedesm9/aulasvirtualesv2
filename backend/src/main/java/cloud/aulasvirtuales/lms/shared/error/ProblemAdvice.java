@@ -48,6 +48,13 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
         return problem(ErrorCode.UNAUTHORIZED);
     }
 
+    /** Una restricción de unicidad/clave que escapó a las comprobaciones previas (carrera entre dos peticiones): conflicto, no 500. */
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ProblemDetail handleIntegrity(org.springframework.dao.DataIntegrityViolationException ex) {
+        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+        return problem(ErrorCode.CONFLICT);
+    }
+
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception ex) {
         log.error("Unhandled exception", ex);

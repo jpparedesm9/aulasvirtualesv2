@@ -1,0 +1,12 @@
+package cloud.aulasvirtuales.lms.enrollment;
+
+import java.util.List;
+import java.util.UUID;
+
+/** Consultas de matrícula para otros módulos (actividades, calificaciones...). */
+public interface Enrollments {
+    /** ¿Tiene el usuario una matrícula vigente (activa y dentro de su ventana) en el curso? */
+    boolean isEnrolled(UUID userId, UUID courseId);
+    /** Cursos en los que el usuario tiene una matrícula vigente. */
+    List<UUID> courseIdsOf(UUID userId);
+}

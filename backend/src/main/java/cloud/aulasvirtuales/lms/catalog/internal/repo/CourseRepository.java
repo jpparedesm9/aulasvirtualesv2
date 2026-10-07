@@ -1,0 +1,27 @@
+package cloud.aulasvirtuales.lms.catalog.internal.repo;
+
+import cloud.aulasvirtuales.lms.catalog.internal.domain.Course;
+import java.util.Collection;
+import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+public interface CourseRepository extends JpaRepository<Course, UUID> {
+    boolean existsByCategoryId(UUID categoryId);
+    boolean existsByShortNameIgnoreCase(String shortName);
+    boolean existsByIdNumber(String idNumber);
+
+    @Query("""
+            select c from Course c
+            where (lower(c.fullName) like :pattern escape '\\' or lower(c.shortName) like :pattern escape '\\')
+              and (:filterCategories = false or c.categoryId in :categoryIds)
+              and (:onlyVisible = false or (c.visible = true and (c.categoryId is null or c.categoryId not in :hiddenCategoryIds)))
+              and (:filterIds = false or c.id in :ids)""")
+    Page<Course> search(@Param("pattern") String pattern,
+                        @Param("filterCategories") boolean filterCategories, @Param("categoryIds") Collection<UUID> categoryIds,
+                        @Param("onlyVisible") boolean onlyVisible, @Param("hiddenCategoryIds") Collection<UUID> hiddenCategoryIds,
+                        @Param("filterIds") boolean filterIds, @Param("ids") Collection<UUID> ids, Pageable pageable);
+}
