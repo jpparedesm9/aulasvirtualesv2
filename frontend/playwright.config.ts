@@ -11,7 +11,7 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   use: { baseURL: 'http://localhost:3000', trace: 'retain-on-failure', locale: 'es-ES' },
   webServer: {
-    command: 'pnpm dev',
+    command: process.env.E2E_DEV_COMMAND ?? 'pnpm dev',
     url: 'http://localhost:3000/api/health',
     reuseExistingServer: true,
     timeout: 120_000,
@@ -24,5 +24,6 @@ export default defineConfig({
       STORAGE_ORIGINS: storageOrigins,
     },
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  // E2E_CHROMIUM: ruta a un Chromium ya instalado (entornos sin acceso a la descarga de Playwright).
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], ...(process.env.E2E_CHROMIUM ? { launchOptions: { executablePath: process.env.E2E_CHROMIUM } } : {}) } }],
 });

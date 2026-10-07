@@ -47,8 +47,10 @@ Proyecto en **construcción**: la base backend multi-tenant está implementada (
 
 - **Interfaz de catálogo, matrícula, cohortes y respaldos (2026-10-07):** rutas del tenant `/courses` (catálogo + «mis cursos» + crear curso), `/courses/[id]` (resumen con autoservicio y clave, participantes con filtros/matricular/editar/desmatricular/**importar CSV con vista previa**, métodos de matrícula manual/autoservicio/cohorte, ajustes y borrado), `/admin/cohorts` y `/admin/cohorts/[id]` (miembros), `/admin/backups` (crear, descargar, **importar paquete** por URL prefirmada, **restaurar escribiendo el slug**, eliminar, política automática, sondeo mientras haya trabajos activos); «Mis cursos» en el inicio y entradas de menú según capability. Backend de apoyo: `GET /courses/{id}/access` (qué puede hacer el usuario sobre ese curso) y `?query=` en `GET /users`. Verificado con Node 22 llamando a las herramientas directamente (pnpm exige Node 24): `eslint` limpio, `tsc` limpio, **451 tests** de Vitest (24 nuevos, con axe) y `next build` con presupuesto OK (máx. 276 KB, `/courses/[id]` 241 KB). **No se ejecutó el E2E de Playwright** (necesita backend con MinIO).
 
+- **Pendientes de la interfaz cerrados (2026-10-07):** pantalla `/admin/categories` (árbol, crear/editar/mover/borrar; borrar una con contenido avisa), detalle de cada respaldo (filas por tabla, versión de esquema, huella, avisos de la restauración) y **E2E real** `frontend/e2e/courses-flows.spec.ts` (6 flujos con axe contra backend + Postgres locales: catálogo, matrícula manual con alumna y docente en contextos distintos, autoservicio con clave, cohortes + importación CSV con vista previa, política de respaldos, y móvil 375 px). El E2E destapó un desbordamiento horizontal del shell en móvil (la barra superior no encogía): corregido en `top-bar.tsx`. Suite: 458 tests de Vitest, eslint/tsc limpios, bundle máx. 277 KB.
+
 ## En curso
-- E2E de los flujos nuevos (Playwright + axe) y suite completa del backend con Testcontainers/MinIO en CI.
+- Suite completa del backend con Testcontainers/MinIO en CI (en esta sesión no hay Docker) y E2E del ciclo crear→descargar→restaurar un respaldo (necesita S3 real).
 - Siguiente fase de dominio: secciones/contenido del curso y grupos ([[moodle-sintesis-nueva-plataforma]] §4 MVP).
 
 ## Bloqueos

@@ -9,6 +9,7 @@
     "commandPlaceholder": "Buscar páginas y acciones…", "commandEmpty": "Sin resultados", "rail": "Panel lateral", "skipToContent": "Saltar al contenido", "pagination": "Paginación", "breadcrumbs": "Ruta de navegación"
   },
   "nav": {
+    "categories": "Categorías",
     "courses": "Cursos", "cohorts": "Cohortes", "backups": "Respaldos",
     "workspace": "Espacio", "home": "Inicio", "profile": "Mi perfil", "admin": "Administración", "settings": "Ajustes", "domains": "Dominios",
     "users": "Usuarios", "roles": "Roles", "theme": "Tema", "design": "Componentes", "logout": "Cerrar sesión",
@@ -301,6 +302,7 @@
     "alreadyMember": "Ya es miembro"
   },
   "backups": {
+    "detail": "Detalle", "detailTitle": "Detalle del respaldo", "warnings": "Avisos", "schemaVersion": "Versión del esquema", "filesCount": "Archivos", "sha256": "Huella SHA-256", "sourceTenant": "Institución de origen", "contents": "Contenido del paquete", "table": "Tabla", "rows": "Filas",
     "title": "Respaldos",
     "description": "Copia de seguridad de toda la institución, guardada en el almacenamiento S3.",
     "create": "Crear respaldo",
@@ -358,5 +360,29 @@
     "tableLabel": "Respaldos de la institución",
     "invalid": "El paquete no es válido.",
     "errorDetail": "Detalle del error"
+  },
+  "categories": {
+    "title": "Categorías",
+    "description": "Organiza los cursos de la institución en un árbol de categorías.",
+    "create": "Nueva categoría",
+    "name": "Nombre",
+    "parent": "Categoría superior",
+    "root": "Ninguna (raíz)",
+    "idNumber": "Identificador",
+    "idNumberHelp": "Opcional: código del sistema académico.",
+    "descriptionLabel": "Descripción",
+    "visibility": "Visibilidad",
+    "visible": "Visible",
+    "hidden": "Oculta",
+    "visibleLabel": "Visible para los estudiantes",
+    "visibleHelp": "Una categoría oculta esconde también sus cursos a quien no sea docente o administrador.",
+    "empty": "Aún no hay categorías",
+    "created": "Categoría creada",
+    "saved": "Categoría guardada",
+    "duplicate": "Ya existe una categoría con ese identificador.",
+    "deleteConfirm": "¿Eliminar «{name}»?",
+    "deleteBody": "Solo se pueden eliminar categorías vacías.",
+    "deleted": "Categoría eliminada",
+    "notEmpty": "No se puede eliminar: tiene categorías o cursos."
   }
 }

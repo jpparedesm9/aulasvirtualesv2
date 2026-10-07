@@ -151,4 +151,6 @@ Volver a [[00-index]] · [[estado-actual]]
 - **Tests de componentes con `initialData` + refetch:** `useApiQuery(..., { initialData })` refetch al montar; si el `fetch` simulado devuelve otra cosa (p. ej. página vacía) la tabla cambia a mitad del test. Hacer que el mock devuelva los mismos datos. `next/dynamic` no carga fiable en Vitest: mockear `./lazy` con los componentes reales.
 - **Encabezados:** `CardTitle` es un `h3`; bajo un `h1` sin `h2` axe lo marca (heading-order) en la página real aunque pase aislado: usar `h2` en tarjetas de primer nivel.
 - **Formularios de diálogo simples** se hacen con `useState` (sin react-hook-form/zod) y se cargan con `next/dynamic` al abrirse: mantienen `/courses/[id]` en 241 KB gzip.
+- **E2E sin Docker:** backend con `spring-boot:run -Dspring-boot.run.profiles=dev` contra un Postgres local (`DB_URL`, `DB_MIGRATION_USER=postgres`, `PROXY_TOKEN=dev-proxy-token`) + `npx next dev` + `E2E_CHROMIUM=<ruta a chrome>` (la config de Playwright lo admite) y `pkill -f` mata el propio shell: cerrar por puerto (`fuser -k 3000/tcp 8080/tcp`). Los toasts duplican el texto en la región `aria-live`: en Playwright usar `.first()` o `exact`.
+- El E2E en 375 px encontró un desbordamiento del shell (botón de la paleta ⌘K sin `min-w-0`): comprobar siempre `scrollWidth - clientWidth` en móvil.
 

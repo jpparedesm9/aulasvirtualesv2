@@ -9,6 +9,7 @@
     "commandPlaceholder": "Search pages and actions…", "commandEmpty": "No results", "rail": "Side panel", "skipToContent": "Skip to content", "pagination": "Pagination", "breadcrumbs": "Breadcrumbs"
   },
   "nav": {
+    "categories": "Categories",
     "courses": "Courses", "cohorts": "Cohorts", "backups": "Backups",
     "workspace": "Workspace", "home": "Home", "profile": "My profile", "admin": "Administration", "settings": "Settings", "domains": "Domains",
     "users": "Users", "roles": "Roles", "theme": "Theme", "design": "Components", "logout": "Sign out",
@@ -301,6 +302,7 @@
     "alreadyMember": "Already a member"
   },
   "backups": {
+    "detail": "Details", "detailTitle": "Backup details", "warnings": "Warnings", "schemaVersion": "Schema version", "filesCount": "Files", "sha256": "SHA-256 fingerprint", "sourceTenant": "Source institution", "contents": "Package contents", "table": "Table", "rows": "Rows",
     "title": "Backups",
     "description": "Backup of the whole institution, stored in S3 storage.",
     "create": "Create backup",
@@ -358,5 +360,29 @@
     "tableLabel": "The institution's backups",
     "invalid": "The package is not valid.",
     "errorDetail": "Error details"
+  },
+  "categories": {
+    "title": "Categories",
+    "description": "Organise the institution's courses in a category tree.",
+    "create": "New category",
+    "name": "Name",
+    "parent": "Parent category",
+    "root": "None (root)",
+    "idNumber": "Identifier",
+    "idNumberHelp": "Optional: code from the student information system.",
+    "descriptionLabel": "Description",
+    "visibility": "Visibility",
+    "visible": "Visible",
+    "hidden": "Hidden",
+    "visibleLabel": "Visible to students",
+    "visibleHelp": "A hidden category also hides its courses from anyone who is not a teacher or administrator.",
+    "empty": "No categories yet",
+    "created": "Category created",
+    "saved": "Category saved",
+    "duplicate": "A category with that identifier already exists.",
+    "deleteConfirm": "Delete “{name}”?",
+    "deleteBody": "Only empty categories can be deleted.",
+    "deleted": "Category deleted",
+    "notEmpty": "It cannot be deleted: it has categories or courses."
   }
 }

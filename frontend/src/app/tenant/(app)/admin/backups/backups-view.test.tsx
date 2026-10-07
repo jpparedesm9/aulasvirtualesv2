@@ -47,6 +47,16 @@ describe('BackupsView', () => {
     expect(submit).toBeEnabled();
   });
 
+  it('opens the package details with rows per table and warnings', async () => {
+    const j = job({ schemaVersion: '9', sha256: 'abc123', stats: { app_user: 3, course: 2, files: 1, warnings: ['table x ignored'], sourceTenant: 'demo' } });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(page([j])));
+    render(<BackupsView initial={page([j])} initialPolicy={policy} slug="demo" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Detalle: backup-demo.zip' }));
+    expect(await screen.findByText('table x ignored')).toBeInTheDocument();
+    expect(screen.getByText('app_user')).toBeInTheDocument();
+    expect(screen.getByText('abc123')).toBeInTheDocument();
+  });
+
   it('shows the empty state', () => {
     render(<BackupsView initial={page([])} initialPolicy={policy} slug="demo" />);
     expect(screen.getByText('Aún no hay respaldos')).toBeInTheDocument();

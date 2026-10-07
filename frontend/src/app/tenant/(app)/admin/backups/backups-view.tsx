@@ -1,6 +1,6 @@
 'use client';
 import { useQueryClient } from '@tanstack/react-query';
-import { Download, RotateCcw, Trash2 } from 'lucide-react';
+import { Download, Info, RotateCcw, Trash2 } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { PageHeader } from '@/components/app/page-header';
@@ -10,6 +10,7 @@ import type { BackupDownload, BackupJob, BackupPolicy, PageResponse } from '@/li
 import { formatBytes } from '@/lib/utils/datetime';
 import { isActiveJob, JOB_TONE } from './job-status';
 import { LazyCreateBackupDialog, LazyImportBackupDialog, LazyRestoreDialog } from './lazy';
+import { JobDetailDialog } from './job-detail-dialog';
 import { PolicyCard } from './policy-card';
 
 export function BackupsView({ initial, initialPolicy, slug }: { initial: PageResponse<BackupJob>; initialPolicy: BackupPolicy; slug: string }) {
@@ -26,6 +27,7 @@ export function BackupsView({ initial, initialPolicy, slug }: { initial: PageRes
   const [mounted, setMounted] = useState<Record<string, boolean>>({});
   const [restoring, setRestoring] = useState<BackupJob | null>(null);
   const [deleting, setDeleting] = useState<BackupJob | null>(null);
+  const [detail, setDetail] = useState<BackupJob | null>(null);
   const open = (d: 'create' | 'import') => { setMounted((m) => ({ ...m, [d]: true })); setDialog(d); };
   const refresh = () => qc.invalidateQueries({ queryKey: ['backups'] });
   const busy = data.content.some((j) => isActiveJob(j.status));
@@ -71,6 +73,7 @@ export function BackupsView({ initial, initialPolicy, slug }: { initial: PageRes
               <TableCell>{formatBytes(j.sizeBytes)}</TableCell>
               <TableCell>
                 <div className="flex justify-end gap-2">
+                  <IconButton label={`${t('detail')}: ${j.filename ?? j.id}`} variant="ghost" size="sm" onClick={() => setDetail(j)}><Info className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton>
                   {canDownload(j) ? <IconButton label={`${t('download')}: ${j.filename ?? j.id}`} variant="ghost" size="sm" onClick={() => download(j)}><Download className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton> : null}
                   {canDownload(j) ? <IconButton label={`${t('restore')}: ${j.filename ?? j.id}`} variant="ghost" size="sm" disabled={busy} onClick={() => setRestoring(j)}><RotateCcw className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton> : null}
                   {!isActiveJob(j.status) ? <IconButton label={`${t('delete')}: ${j.filename ?? j.id}`} variant="ghost" size="sm" onClick={() => setDeleting(j)}><Trash2 className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton> : null}
@@ -81,6 +84,7 @@ export function BackupsView({ initial, initialPolicy, slug }: { initial: PageRes
         </TableBody>
       </Table>
       <PolicyCard initial={initialPolicy} />
+      {detail ? <JobDetailDialog job={detail} onOpenChange={(o) => { if (!o) setDetail(null); }} /> : null}
       {mounted.create ? <LazyCreateBackupDialog open={dialog === 'create'} onOpenChange={(o) => setDialog(o ? 'create' : null)} onDone={refresh} /> : null}
       {mounted.import ? <LazyImportBackupDialog open={dialog === 'import'} onOpenChange={(o) => setDialog(o ? 'import' : null)} onDone={refresh} /> : null}
       {restoring ? <LazyRestoreDialog job={restoring} slug={slug} open onOpenChange={(o) => { if (!o) setRestoring(null); }} onDone={refresh} /> : null}
