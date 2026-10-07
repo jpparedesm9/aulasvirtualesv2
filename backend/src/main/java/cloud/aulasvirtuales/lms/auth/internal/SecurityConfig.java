@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.auth.internal;
 
 import cloud.aulasvirtuales.lms.auth.internal.security.PrincipalJwtConverter;
 import cloud.aulasvirtuales.lms.auth.internal.security.ProblemAuthHandlers;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -22,17 +23,20 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain api(HttpSecurity http, JwtKeys keys, PrincipalJwtConverter converter, ProblemAuthHandlers handlers,
-                              BearerTokenResolver bearerTokenResolver) throws Exception {
+                              BearerTokenResolver bearerTokenResolver,
+                              @Value("${app.platform.admin-api-enabled:true}") boolean adminApi) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(a -> a
-                        .requestMatchers("/api/public/**", "/.well-known/**", "/internal/**",
-                                "/actuator/health/**", "/actuator/info", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh",
-                                "/api/auth/password-reset/request", "/api/auth/password-reset/confirm").permitAll()
-                        .requestMatchers("/api/platform/**").hasAuthority("PLATFORM_ADMIN")
-                        .anyRequest().authenticated())
+                .authorizeHttpRequests(a -> {
+                    a.requestMatchers("/api/public/**", "/.well-known/**", "/internal/**",
+                            "/actuator/health/**", "/actuator/info", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                    a.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh",
+                            "/api/auth/password-reset/request", "/api/auth/password-reset/confirm").permitAll();
+                    if (adminApi) a.requestMatchers("/api/platform/**").hasAuthority("PLATFORM_ADMIN");
+                    else a.requestMatchers("/api/platform/**").denyAll();
+                    a.anyRequest().authenticated();
+                })
                 .oauth2ResourceServer(o -> o
                         .bearerTokenResolver(bearerTokenResolver)
                         .jwt(j -> j.decoder(keys.decoder()).jwtAuthenticationConverter(converter))

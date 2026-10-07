@@ -77,6 +77,8 @@ app:
     registrations-per-minute: 5
     password-reset-per-minute: 5
   platform:
+    # false en la app pública: /api/platform/**, el login de plataforma y los tokens kind=platform quedan desactivados (los sirve platform-app).
+    admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}
     bootstrap-admin-email: ${PLATFORM_ADMIN_EMAIL:}
     bootstrap-admin-password: ${PLATFORM_ADMIN_PASSWORD:}
   storage:

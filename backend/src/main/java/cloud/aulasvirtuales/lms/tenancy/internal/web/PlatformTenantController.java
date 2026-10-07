@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.tenancy.internal.web;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.web.PageRequests;
@@ -12,6 +13,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+@ConditionalOnProperty(name = "app.platform.admin-api-enabled", havingValue = "true", matchIfMissing = true)
 @RestController
 @RequestMapping("/api/platform/tenants")
 public class PlatformTenantController {

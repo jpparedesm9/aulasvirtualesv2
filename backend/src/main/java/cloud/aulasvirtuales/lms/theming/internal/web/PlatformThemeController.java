@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.theming.internal.web;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import cloud.aulasvirtuales.lms.theming.internal.ThemeService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -7,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.*;
 
+@ConditionalOnProperty(name = "app.platform.admin-api-enabled", havingValue = "true", matchIfMissing = true)
 @RestController
 @RequestMapping("/api/platform/themes")
 public class PlatformThemeController {

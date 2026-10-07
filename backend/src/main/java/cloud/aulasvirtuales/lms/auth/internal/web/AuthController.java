@@ -18,6 +18,7 @@ import cloud.aulasvirtuales.lms.shared.web.TrustedProxyResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -32,10 +33,12 @@ public class AuthController {
     private final Permissions permissions;
     private final AuthProperties props;
     private final TrustedProxyResolver proxy;
+    private final boolean adminApiEnabled;
 
     public AuthController(AuthMethodRegistry methods, TokenService tokens, UserAccounts accounts,
                           PlatformAccounts platformAccounts, Permissions permissions, AuthProperties props,
-                          TrustedProxyResolver proxy) {
+                          TrustedProxyResolver proxy,
+                          @Value("${app.platform.admin-api-enabled:true}") boolean adminApiEnabled) {
         this.methods = methods;
         this.tokens = tokens;
         this.accounts = accounts;
@@ -43,11 +46,13 @@ public class AuthController {
         this.permissions = permissions;
         this.props = props;
         this.proxy = proxy;
+        this.adminApiEnabled = adminApiEnabled;
     }
 
     @PostMapping("/login")
     public AuthDtos.TokenResponse login(@Valid @RequestBody AuthDtos.LoginRequest body, HttpServletRequest req) {
         if (TenantContext.isPlatform()) {
+            if (!adminApiEnabled) throw new DomainException(ErrorCode.NOT_FOUND);
             PlatformAccount p = platformAccounts.authenticate(body.login(), body.password())
                     .orElseThrow(() -> new DomainException(ErrorCode.INVALID_CREDENTIALS));
             return new AuthDtos.TokenResponse(tokens.issuePlatformToken(p.id()), null, "Bearer", props.platformTokenTtl().toSeconds());
