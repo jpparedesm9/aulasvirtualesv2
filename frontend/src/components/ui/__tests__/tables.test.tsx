@@ -64,3 +64,45 @@ describe('Navegación: axe', () => {
     await expectNoA11yViolations(container);
   });
 });
+
+describe('TableRow interactivo y selección', () => {
+  it('una fila interactive es enfocable y Enter/Espacio disparan onClick', async () => {
+    const onClick = vi.fn();
+    render(<Table><TableBody><TableRow interactive onClick={onClick}><TableCell>Ana</TableCell></TableRow></TableBody></Table>);
+    await userEvent.tab();
+    const row = screen.getByRole('row', { name: /Ana/ });
+    expect(row).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard(' ');
+    expect(onClick).toHaveBeenCalledTimes(2);
+  });
+
+  it('una fila no interactive no es enfocable', () => {
+    render(<Table><TableBody><TableRow><TableCell>Ana</TableCell></TableRow></TableBody></Table>);
+    expect(screen.getByRole('row')).not.toHaveAttribute('tabindex');
+  });
+
+  it('selected usa data-selected y no emite aria-selected', () => {
+    render(<Table><TableBody><TableRow selected><TableCell>Ana</TableCell></TableRow><TableRow selected={false}><TableCell>Luis</TableCell></TableRow></TableBody></Table>);
+    const [a, l] = screen.getAllByRole('row');
+    expect(a).toHaveAttribute('data-selected', 'true');
+    expect(a).not.toHaveAttribute('aria-selected');
+    expect(l).not.toHaveAttribute('data-selected');
+    expect(l).not.toHaveAttribute('aria-selected');
+  });
+});
+
+describe('Pagination: accesibilidad', () => {
+  const labels = { previous: 'Anterior', next: 'Siguiente', status: (f: number, t: number, n: number) => `${f}–${t} de ${n}` };
+  it('previous está deshabilitado en la página 0', () => {
+    render(<Pagination page={0} size={50} total={120} onPageChange={vi.fn()} labels={labels} />);
+    expect(screen.getByRole('button', { name: 'Anterior' })).toBeDisabled();
+  });
+  it('el nav tiene nombre propio (con fallback) y el estado es una región viva', () => {
+    const { rerender } = render(<Pagination page={0} size={50} total={120} onPageChange={vi.fn()} labels={labels} />);
+    expect(screen.getByRole('navigation', { name: 'Paginación' })).toBeInTheDocument();
+    expect(screen.getByText('1–50 de 120')).toHaveAttribute('aria-live', 'polite');
+    rerender(<Pagination page={0} size={50} total={120} onPageChange={vi.fn()} labels={{ ...labels, navigation: 'Usuarios' }} />);
+    expect(screen.getByRole('navigation', { name: 'Usuarios' })).toBeInTheDocument();
+  });
+});

@@ -30,7 +30,7 @@ export function AIPanel({ assistantName = 'Lumen', status, messages, suggestions
           {suggestions.map((s) => <button key={s} type="button" disabled={disabled} onClick={() => send(s)} className="rounded-full border border-accent-soft bg-bg-surface px-5 py-2 text-xs font-medium text-fg-link transition-colors duration-150 hover:bg-accent-soft focus-visible:focus-ring disabled:opacity-50">{s}</button>)}
         </div>
       ) : null}
-      <form onSubmit={submit} className="mt-6 flex items-center gap-4 rounded-lg border border-border-subtle bg-bg-surface px-5 py-4">
+      <form onSubmit={submit} className="mt-6 flex items-center gap-4 rounded-lg border border-border-subtle bg-bg-surface px-5 py-4 focus-within:focus-ring">
         <input aria-label={placeholder} value={input} onChange={(e) => setInput(e.target.value)} placeholder={placeholder} disabled={disabled} className="flex-1 bg-transparent text-sm text-fg-default outline-none placeholder:text-fg-subtle" />
         <button type="submit" aria-label={sendLabel} disabled={disabled} className="flex size-9 items-center justify-center rounded-sm bg-accent text-fg-on-brand hover:bg-accent-hover focus-visible:focus-ring disabled:opacity-50"><Send className="size-icon-sm" strokeWidth={1.75} aria-hidden /></button>
       </form>

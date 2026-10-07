@@ -6,8 +6,27 @@ export function Table({ className, ...p }: HTMLAttributes<HTMLTableElement>) {
 }
 export function TableHeader({ className, ...p }: HTMLAttributes<HTMLTableSectionElement>) { return <thead className={cn('sticky top-0 bg-bg-sunken', className)} {...p} />; }
 export function TableBody({ className, ...p }: HTMLAttributes<HTMLTableSectionElement>) { return <tbody className={cn('divide-y divide-border-subtle bg-bg-surface', className)} {...p} />; }
-export function TableRow({ className, interactive, selected, ...p }: HTMLAttributes<HTMLTableRowElement> & { interactive?: boolean; selected?: boolean }) {
-  return <tr data-interactive={interactive || undefined} aria-selected={selected} className={cn(interactive && 'cursor-pointer transition-colors duration-150 hover:bg-fill-subtle', selected && 'bg-accent-soft', className)} {...p} />;
+
+/**
+ * `interactive`: la fila entera es el objetivo del clic (foco con Tab, Enter/Espacio disparan `onClick`).
+ * No usar `interactive` si la fila ya contiene un enlace o botón propio (habría dos controles anidados).
+ * `selected` es solo visual (`data-selected`); no emite `aria-selected` porque la tabla no es un grid.
+ */
+export function TableRow({ className, interactive, selected, onKeyDown, ...p }: HTMLAttributes<HTMLTableRowElement> & { interactive?: boolean; selected?: boolean }) {
+  return (
+    <tr
+      {...p}
+      data-interactive={interactive || undefined}
+      data-selected={selected || undefined}
+      tabIndex={interactive ? 0 : p.tabIndex}
+      onKeyDown={(e) => {
+        onKeyDown?.(e);
+        if (!interactive || e.defaultPrevented || e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); }
+      }}
+      className={cn(interactive && 'cursor-pointer transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring', selected && 'bg-accent-soft hover:bg-accent-soft-hover', className)}
+    />
+  );
 }
 export function TableHead({ className, ...p }: ThHTMLAttributes<HTMLTableCellElement>) { return <th scope="col" className={cn('ds-overline px-6 py-5 text-left', className)} {...p} />; }
 export function TableCell({ className, ...p }: TdHTMLAttributes<HTMLTableCellElement>) { return <td className={cn('px-6 py-5 align-middle text-fg-default', className)} {...p} />; }

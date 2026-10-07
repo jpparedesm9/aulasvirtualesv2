@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { useRouter } from 'next/navigation';
+import { act, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { AlertDialog, Popover, PopoverContent, PopoverTrigger, Sheet, SheetContent, SheetTrigger, AlertDialogContent, AlertDialogTrigger, Button, CommandPalette, Dialog, DialogContent, DialogTrigger, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, ToastProvider, Tooltip, TooltipProvider, useToast } from '@/components/ui';
 
@@ -131,5 +132,102 @@ describe('Overlays: a11y y teclado', () => {
     render(<CommandPalette open onOpenChange={vi.fn()} placeholder="Buscar…" emptyLabel="Sin resultados" items={[{ id: 'a', label: 'Uno' }]} />);
     await userEvent.type(screen.getByRole('combobox', { name: 'Buscar…' }), 'zzz');
     expect(screen.getByText('Sin resultados')).toBeInTheDocument();
+  });
+});
+
+describe('Toast: ciclo de vida', () => {
+  function Demo({ tone }: { tone?: 'success' | 'danger' }) { const { toast } = useToast(); return <Button onClick={() => toast({ title: 'Guardado', tone })}>Guardar</Button>; }
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('se cierra solo a los 4 s y se retira del DOM tras el margen de salida', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<ToastProvider><Demo tone="success" /></ToastProvider>);
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Guardado')).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(screen.queryByText('Guardado')).toBeNull();
+  });
+
+  it.each([['success', 'polite'], ['danger', 'assertive']] as const)('el toast %s se anuncia con aria-live=%s', async (tone, live) => {
+    render(<ToastProvider><Demo tone={tone} /></ToastProvider>);
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await screen.findByText('Guardado');
+    // Radix anuncia en una región oculta: `background` → polite, `foreground` → assertive.
+    expect(screen.getByRole('status')).toHaveAttribute('aria-live', live);
+  });
+
+  it('useToast fuera del provider lanza', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    function Bad() { useToast(); return null; }
+    expect(() => render(<Bad />)).toThrow(/ToastProvider/);
+    spy.mockRestore();
+  });
+});
+
+describe('AlertDialog: confirmación asíncrona', () => {
+  function Controlled({ onConfirm, onError }: { onConfirm: () => Promise<void>; onError?: (e: unknown) => void }) {
+    const [open, setOpen] = useState(true);
+    return (
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogContent title="¿Seguro?" confirmLabel="Sí" cancelLabel="No" onError={onError}
+          onConfirm={async () => { await onConfirm(); setOpen(false); }} />
+      </AlertDialog>
+    );
+  }
+
+  it('sigue abierto mientras está pendiente (Escape y Cancelar bloqueados) y solo cierra el llamador', async () => {
+    let resolve!: () => void;
+    const onConfirm = vi.fn(() => new Promise<void>((r) => { resolve = r; }));
+    render(<Controlled onConfirm={onConfirm} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sí' }));
+    expect(onConfirm).toHaveBeenCalled();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'No' })).toBeDisabled();
+    await act(async () => { resolve(); });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('si onConfirm rechaza, el diálogo sigue abierto y se llama a onError', async () => {
+    const boom = new Error('boom');
+    const onError = vi.fn();
+    render(<Controlled onConfirm={() => Promise.reject(boom)} onError={onError} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sí' }));
+    await waitFor(() => expect(onError).toHaveBeenCalledWith(boom));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sí' })).toBeEnabled();
+  });
+});
+
+describe('CommandPalette: a11y y navegación', () => {
+  it('abierta no tiene violaciones axe', async () => {
+    render(<CommandPalette open onOpenChange={vi.fn()} placeholder="Buscar…" emptyLabel="Sin resultados" items={[{ id: 'a', label: 'Uno', group: 'Admin', hint: 'g u' }]} />);
+    await expectNoA11yViolations(await screen.findByRole('dialog'));
+  });
+
+  it('vacía (sin resultados) tampoco tiene violaciones axe y usa role=status fuera del listbox', async () => {
+    render(<CommandPalette open onOpenChange={vi.fn()} placeholder="Buscar…" emptyLabel="Sin resultados" items={[{ id: 'a', label: 'Uno' }]} />);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Buscar…' }), 'zzz');
+    expect(screen.getByRole('status')).toHaveTextContent('Sin resultados');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await expectNoA11yViolations(screen.getByRole('dialog'));
+  });
+
+  it('un item con href llama a router.push y cierra', async () => {
+    const onOpenChange = vi.fn();
+    render(<CommandPalette open onOpenChange={onOpenChange} placeholder="Buscar…" emptyLabel="Sin resultados" items={[{ id: 'a', label: 'Usuarios', href: '/admin/users' }]} />);
+    await userEvent.click(screen.getByRole('option', { name: /Usuarios/ }));
+    expect(useRouter().push).toHaveBeenCalledWith('/admin/users');
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('no deja `active` fuera de rango si los items se reducen', async () => {
+    const items = [{ id: 'a', label: 'Uno' }, { id: 'b', label: 'Dos' }, { id: 'c', label: 'Tres' }];
+    const { rerender } = render(<CommandPalette open onOpenChange={vi.fn()} placeholder="Buscar…" emptyLabel="Sin resultados" items={items} />);
+    await userEvent.type(screen.getByRole('combobox', { name: 'Buscar…' }), '{ArrowDown}{ArrowDown}');
+    rerender(<CommandPalette open onOpenChange={vi.fn()} placeholder="Buscar…" emptyLabel="Sin resultados" items={items.slice(0, 1)} />);
+    expect(screen.getByRole('option', { name: /Uno/ })).toHaveAttribute('aria-selected', 'true');
   });
 });

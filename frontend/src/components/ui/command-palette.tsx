@@ -2,7 +2,7 @@
 import { Search } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Dialog as D } from 'radix-ui';
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils/cn';
 import { overlayClassName } from './dialog';
 
@@ -47,30 +47,42 @@ function PaletteBody({ items, placeholder, emptyLabel, onClose }: Pick<CommandPa
 
   const run = (item: CommandItem) => { onClose(); item.onSelect?.(); if (item.href) router.push(item.href); };
 
+  // `active` puede quedar fuera de rango si `items` se reduce mientras la paleta está abierta.
+  const current = Math.min(active, Math.max(0, filtered.length - 1));
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const el = listRef.current?.querySelector('[aria-selected="true"]');
+    (el as HTMLElement | null)?.scrollIntoView?.({ block: 'nearest' });
+  }, [current, filtered]);
+  const hasOptions = filtered.length > 0;
+
   return (
     <>
-      <div className="flex items-center gap-5 border-b border-border-subtle px-6">
+      <div className="flex items-center gap-5 border-b border-border-subtle px-6 focus-within:focus-ring">
         <Search className="size-icon text-fg-subtle" strokeWidth={1.75} aria-hidden />
-        <input role="combobox" aria-expanded aria-controls={listId} aria-activedescendant={filtered[active] ? `${listId}-${filtered[active].id}` : undefined} aria-label={placeholder} aria-autocomplete="list"
+        <input role="combobox" aria-expanded={hasOptions} aria-controls={hasOptions ? listId : undefined} aria-activedescendant={filtered[current] ? `${listId}-${filtered[current].id}` : undefined} aria-label={placeholder} aria-autocomplete="list"
           autoFocus value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} placeholder={placeholder}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, filtered.length - 1)); }
-            if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); }
-            if (e.key === 'Enter' && filtered[active]) { e.preventDefault(); run(filtered[active]); }
+            if (e.key === 'ArrowDown') { e.preventDefault(); setActive(Math.min(current + 1, filtered.length - 1)); }
+            if (e.key === 'ArrowUp') { e.preventDefault(); setActive(Math.max(current - 1, 0)); }
+            if (e.key === 'Enter' && filtered[current]) { e.preventDefault(); run(filtered[current]); }
           }}
           className="h-control-lg flex-1 bg-transparent text-sm text-fg-primary outline-none placeholder:text-fg-subtle" />
         <kbd className="rounded-xs bg-fill-subtle px-1.5 py-0.5 font-mono text-2xs text-fg-subtle">esc</kbd>
       </div>
-      <ul id={listId} role="listbox" className="max-h-80 overflow-y-auto p-4">
-        {filtered.length === 0 ? <li className="px-5 py-8 text-center text-sm text-fg-muted">{emptyLabel}</li> : null}
-        {filtered.map((item, i) => (
-          <li key={item.id} id={`${listId}-${item.id}`} role="option" aria-selected={i === active} onMouseEnter={() => setActive(i)} onClick={() => run(item)}
-            className={cn('flex cursor-pointer items-center justify-between rounded-sm px-5 py-4 text-sm text-fg-default', i === active && 'bg-fill-subtle')}>
-            <span className="flex items-center gap-4">{item.group ? <span className="text-xs text-fg-subtle">{item.group} ·</span> : null}{item.label}</span>
-            {item.hint ? <span className="text-xs text-fg-subtle">{item.hint}</span> : null}
-          </li>
-        ))}
-      </ul>
+      {hasOptions ? (
+        <ul ref={listRef} id={listId} role="listbox" aria-label={placeholder} className="max-h-80 overflow-y-auto p-4">
+          {filtered.map((item, i) => (
+            <li key={item.id} id={`${listId}-${item.id}`} role="option" aria-selected={i === current} onMouseEnter={() => setActive(i)} onClick={() => run(item)}
+              className={cn('flex cursor-pointer items-center justify-between rounded-sm px-5 py-4 text-sm text-fg-default', i === current && 'bg-fill-subtle')}>
+              <span className="flex items-center gap-4">{item.group ? <span className="text-xs text-fg-subtle">{item.group} ·</span> : null}{item.label}</span>
+              {item.hint ? <span className="text-xs text-fg-subtle">{item.hint}</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p role="status" className="px-5 py-8 text-center text-sm text-fg-muted">{emptyLabel}</p>
+      )}
     </>
   );
 }

@@ -20,10 +20,17 @@ if (typeof window !== 'undefined') {
   } as unknown as typeof ResizeObserver;
 }
 
+// Router compartido y observable: los tests pueden hacer `useRouter().push` y afirmar sobre él.
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }));
+
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }),
+  useRouter: () => router,
   usePathname: () => '/',
   useSearchParams: () => new URLSearchParams(),
   redirect: vi.fn(),
   notFound: vi.fn(),
 }));
+
+beforeEach(() => {
+  Object.values(router).forEach((fn) => fn.mockClear());
+});
