@@ -2,6 +2,13 @@
 # Certificado por HTTP-01 (el registro `api` debe resolver a este servidor y los puertos 80/443 estar abiertos).
 {
 	{$ACME_EMAIL_DIRECTIVE}
+
+	# Caddy sobrescribe X-Forwarded-Host/For/Proto de clientes no confiables con el Host con el que le llaman (api./admin-api.),
+	# y el backend necesita el host real del tenant que envía el Worker. Se confía en cualquier origen porque el backend decide
+	# por sí mismo: solo acepta X-Forwarded-Host/For con el X-Proxy-Token correcto (TrustedProxyResolver); sin token ignora esas cabeceras.
+	servers {
+		trusted_proxies static 0.0.0.0/0 ::/0
+	}
 }
 
 (app_upstream) {
