@@ -2,8 +2,9 @@
 import { Globe, Home, Palette, Settings, Shapes, ShieldCheck, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { AppShell } from './app-shell';
+import { useLocaleSeed } from './use-locale-seed';
 import type { NavSection } from './nav-config';
 import { useToast } from '@/components/ui';
 import { api } from '@/lib/api/client';
@@ -11,7 +12,6 @@ import { useSessionKeepAlive } from '@/lib/auth/client';
 import type { MeResponse } from '@/lib/tenant/types';
 
 const can = (me: MeResponse, c: string) => me.capabilities.includes(c);
-const LOCALE_SYNCED = 'av_locale_synced';
 
 export interface TenantShellProps {
   me: MeResponse;
@@ -31,18 +31,7 @@ export function TenantShell({ me, brand, navStyle, supportedLocales, initialLoca
   const router = useRouter();
   useSessionKeepAlive();
 
-  // `cookies().set` no es posible en un layout: la cookie de idioma se siembra desde el cliente, una vez por usuario y pestaña.
-  useEffect(() => {
-    if (!initialLocale) return;
-    try { if (sessionStorage.getItem(LOCALE_SYNCED) === me.id) return; } catch { /* storage bloqueado: se reintenta en la siguiente carga */ }
-    void fetch('/bff/locale', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ locale: initialLocale }), credentials: 'same-origin' })
-      .then((r) => {
-        if (!r.ok) return;
-        try { sessionStorage.setItem(LOCALE_SYNCED, me.id); } catch { /* idem */ }
-        router.refresh();
-      })
-      .catch(() => undefined);
-  }, [initialLocale, me.id, router]);
+  useLocaleSeed(initialLocale, me.id);
 
   const admin: NavSection['items'] = [];
   if (can(me, 'tenant:settings:manage')) admin.push({ href: '/admin/settings', label: t('settings'), icon: Settings });

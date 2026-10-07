@@ -1,0 +1,48 @@
+'use client';
+import { Building2, Palette, Shapes } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { usePathname, useRouter } from 'next/navigation';
+import type { ReactNode } from 'react';
+import { AppShell } from './app-shell';
+import type { NavSection } from './nav-config';
+import { useLocaleSeed } from './use-locale-seed';
+import { SUPPORTED_LOCALES } from '@/lib/i18n/locale';
+import type { MeResponse } from '@/lib/tenant/types';
+
+export interface PlatformShellProps {
+  me: MeResponse;
+  /** Idioma del administrador cuando aún no hay cookie `av_locale` (ver `useLocaleSeed`). */
+  initialLocale?: string;
+  children: ReactNode;
+}
+
+/**
+ * Shell de la consola de plataforma. A diferencia de `TenantShell` no monta `useSessionKeepAlive`: las cuentas de plataforma no
+ * tienen refresh token (el access token dura 1 h) y el proxy envía las sesiones caducadas a /login.
+ */
+export function PlatformShell({ me, initialLocale, children }: PlatformShellProps) {
+  const t = useTranslations('nav');
+  const pathname = usePathname();
+  const router = useRouter();
+  useLocaleSeed(initialLocale, me.id);
+
+  const nav: NavSection[] = [{
+    label: t('platform'),
+    items: [
+      { href: '/console/tenants', label: t('tenants'), icon: Building2 },
+      { href: '/console/themes', label: t('themes'), icon: Palette },
+      { href: '/console/design', label: t('design'), icon: Shapes },
+    ],
+  }];
+  const logout = async () => {
+    await fetch('/bff/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
+    router.replace('/login');
+    router.refresh();
+  };
+  return (
+    <AppShell nav={nav} user={{ name: me.displayName, email: me.email }} brand={{ name: 'Aulas Virtuales' }} navStyle="sidebar" currentPath={pathname}
+      onLogout={logout} profileHref={null} supportedLocales={SUPPORTED_LOCALES}>
+      {children}
+    </AppShell>
+  );
+}

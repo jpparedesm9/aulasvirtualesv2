@@ -6,7 +6,7 @@
     "optional": "opcional", "required": "obligatorio", "copy": "Copiar", "copied": "Copiado", "reset": "Restablecer", "none": "Ninguno",
     "previous": "Anterior", "next": "Siguiente", "paginationStatus": "{from}–{to} de {total}",
     "showPassword": "Mostrar contraseña", "hidePassword": "Ocultar contraseña", "openMenu": "Abrir menú", "closeMenu": "Cerrar menú",
-    "commandPlaceholder": "Buscar páginas y acciones…", "commandEmpty": "Sin resultados", "rail": "Panel lateral", "skipToContent": "Saltar al contenido"
+    "commandPlaceholder": "Buscar páginas y acciones…", "commandEmpty": "Sin resultados", "rail": "Panel lateral", "skipToContent": "Saltar al contenido", "pagination": "Paginación", "breadcrumbs": "Ruta de navegación"
   },
   "nav": {
     "workspace": "Espacio", "home": "Inicio", "profile": "Mi perfil", "admin": "Administración", "settings": "Ajustes", "domains": "Dominios",
@@ -38,14 +38,18 @@
     "locale": "Idioma", "summary": "Resumen", "submit": "Crear institución", "creating": "Creando…",
     "doneTitle": "Tu institución está lista", "doneBody": "Entra en {url} con el correo y la contraseña que acabas de crear.", "goToLogin": "Ir a mi aula",
     "txtTitle": "Verifica tu dominio", "txtBody": "Añade este registro TXT en tu DNS y después pulsa «Verificar» en Administración › Dominios.",
-    "txtName": "Nombre", "txtValue": "Valor", "pendingNote": "Hasta que verifiques el dominio, usa el subdominio."
+    "txtName": "Nombre", "txtValue": "Valor", "pendingNote": "Hasta que verifiques el dominio, usa el subdominio.",
+    "steps": "Pasos del registro", "slugInvalid": "Usa 1 a 63 letras minúsculas, números o guiones, sin guiones en los extremos.", "domainInvalid": "Introduce un dominio válido, por ejemplo aulas.miinstituto.edu",
+    "passwordStrength": "Seguridad de la contraseña", "passwordRules": "Cumple {met} de 4 requisitos"
   },
   "platform": {
     "landingTitle": "Aulas virtuales para tu institución", "landingSubtitle": "Crea tu espacio, invita a tu equipo y elige tu tema.", "cta": "Crear institución", "platformAccess": "Acceso de plataforma",
     "tenants": "Instituciones", "name": "Nombre", "slug": "Subdominio", "host": "Dominio principal", "status": "Estado", "created": "Creada",
     "suspend": "Suspender", "activate": "Activar", "suspendConfirm": "¿Suspender esta institución?", "suspendBody": "Sus usuarios no podrán entrar hasta que la actives.",
     "activateConfirm": "¿Activar esta institución?", "tenantDetail": "Ficha de la institución", "themes": "Temas", "enabled": "Habilitado",
-    "statusACTIVE": "Activa", "statusSUSPENDED": "Suspendida", "statusPENDING": "Pendiente", "noTenants": "Aún no hay instituciones", "defaultTheme": "Tema por defecto"
+    "statusACTIVE": "Activa", "statusSUSPENDED": "Suspendida", "statusPENDING": "Pendiente", "noTenants": "Aún no hay instituciones", "defaultTheme": "Tema por defecto",
+    "activateBody": "Sus usuarios podrán volver a entrar.", "suspended": "Institución suspendida", "activated": "Institución activada", "defaultLocale": "Idioma por defecto", "locales": "Idiomas", "id": "Identificador",
+    "themeName": "Tema", "themeColors": "Colores", "themeDescription": "Descripción", "themeFont": "Fuente", "noThemes": "No hay temas", "themeEnabled": "Tema {name} habilitado", "themeDisabled": "Tema {name} deshabilitado", "toggleTheme": "Habilitar {name}"
   },
   "admin": {
     "settings": { "title": "Ajustes", "description": "Nombre e idiomas de la institución.", "name": "Nombre", "defaultLocale": "Idioma por defecto", "supportedLocales": "Idiomas disponibles", "saved": "Ajustes guardados" },

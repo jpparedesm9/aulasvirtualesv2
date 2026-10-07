@@ -1,0 +1,38 @@
+import { useRouter } from 'next/navigation';
+import { PlatformShell } from '@/components/app/platform-shell';
+import type { MeResponse } from '@/lib/tenant/types';
+import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+
+const me: MeResponse = { id: 'p1', kind: 'PLATFORM', email: 'root@x.test', displayName: 'Root Admin', locale: 'es', roles: [], capabilities: ['platform:*'] };
+let calls: { url: string; init?: RequestInit }[];
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  sessionStorage.clear();
+  calls = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => { calls.push({ url: String(input), init }); return new Response(null, { status: 204 }); });
+});
+
+describe('PlatformShell', () => {
+  it('has the fixed platform navigation and no profile entry', async () => {
+    render(<PlatformShell me={me}><p>Contenido</p></PlatformShell>);
+    const names = screen.getAllByRole('link').map((a) => a.textContent);
+    expect(names).toEqual(expect.arrayContaining(['Instituciones', 'Temas', 'Componentes']));
+    await userEvent.click(screen.getByRole('button', { name: /Root Admin/ }));
+    expect(screen.queryByRole('menuitem', { name: 'Mi perfil' })).toBeNull();
+  });
+
+  it('does not keep the session alive (platform accounts have no refresh token)', async () => {
+    render(<PlatformShell me={me}><p>Contenido</p></PlatformShell>);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls.some((c) => c.url === '/bff/auth/session' || c.url === '/bff/auth/refresh')).toBe(false);
+  });
+
+  it('logout posts to the BFF and goes to /login', async () => {
+    render(<PlatformShell me={me}><p>Contenido</p></PlatformShell>);
+    await userEvent.click(screen.getByRole('button', { name: /Root Admin/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cerrar sesión' }));
+    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/login'));
+    expect(calls.some((c) => c.url === '/bff/auth/logout' && c.init?.method === 'POST')).toBe(true);
+  });
+});

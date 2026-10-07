@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { Brand } from './brand';
 
-export function AuthLayout({ brand, title, subtitle, footer, children }: { brand: { name: string; logoUrl?: string | null }; title: ReactNode; subtitle?: ReactNode; footer?: ReactNode; children: ReactNode }) {
+const WIDTH = { md: 'max-w-md', xl: 'max-w-xl' } as const;
+
+export function AuthLayout({ brand, title, subtitle, footer, width = 'md', children }: { brand: { name: string; logoUrl?: string | null }; title: ReactNode; subtitle?: ReactNode; footer?: ReactNode; width?: keyof typeof WIDTH; children: ReactNode }) {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-bg-app p-6">
-      <div className="w-full max-w-md">
+      <div className={`w-full ${WIDTH[width]}`}>
         <div className="mb-8 flex justify-center"><Brand name={brand.name} logoUrl={brand.logoUrl} size={40} /></div>
         <section className="rounded-2xl bg-bg-surface p-9 shadow-sm ring-1 ring-inset ring-border-subtle">
           <h1 className="text-xl font-semibold tracking-tight text-fg-primary">{title}</h1>
