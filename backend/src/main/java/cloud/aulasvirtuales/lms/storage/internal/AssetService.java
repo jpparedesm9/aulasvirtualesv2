@@ -30,18 +30,19 @@ public class AssetService implements Assets {
 
     private final AssetRepository assets;
     private final ObjectStorage storage;
-    private final StorageProperties props;
+    private final StorageConfigProvider config;
     private final TransactionTemplate tx;
 
-    public AssetService(AssetRepository assets, ObjectStorage storage, StorageProperties props, PlatformTransactionManager txManager) {
+    public AssetService(AssetRepository assets, ObjectStorage storage, StorageConfigProvider config, PlatformTransactionManager txManager) {
         this.assets = assets;
         this.storage = storage;
-        this.props = props;
+        this.config = config;
         this.tx = new TransactionTemplate(txManager);
     }
 
     @Override
     public UploadTicket requestUpload(UploadRequest r, UUID ownerUserId) {
+        StorageProperties props = config.current();
         if (!ALLOWED_TYPES.contains(r.contentType())) throw new DomainException(ErrorCode.ASSET_INVALID, r.contentType());
         if (r.sizeBytes() > props.maxUploadBytes()) throw new DomainException(ErrorCode.ASSET_INVALID, "size > " + props.maxUploadBytes());
         UUID id = UUID.randomUUID();
@@ -51,17 +52,18 @@ public class AssetService implements Assets {
         assets.save(new Asset(id, key, r.contentType(), r.sizeBytes(), safeName,
                 Asset.Visibility.valueOf(r.visibility().name()), ownerUserId));
         String url = storage.presignPut(key, r.contentType(), r.sizeBytes(), UPLOAD_TTL);
-        return new UploadTicket(id, url, uploadHeaders(r.contentType()), Instant.now().plus(UPLOAD_TTL));
+        return new UploadTicket(id, url, uploadHeaders(r.contentType(), props.conditionalPut()), Instant.now().plus(UPLOAD_TTL));
     }
 
-    private Map<String, String> uploadHeaders(String contentType) {
-        return props.conditionalPut() ? Map.of("Content-Type", contentType, "If-None-Match", "*") : Map.of("Content-Type", contentType);
+    private static Map<String, String> uploadHeaders(String contentType, boolean conditionalPut) {
+        return conditionalPut ? Map.of("Content-Type", contentType, "If-None-Match", "*") : Map.of("Content-Type", contentType);
     }
 
     /** Las llamadas a S3 (head/delete) van fuera de transacción; solo marcar READY abre una transacción corta. */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AssetView complete(UUID assetId) {
+        StorageProperties props = config.current();
         Asset a = assets.findById(assetId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (a.getStatus() == Asset.Status.READY) return view(a);
         ObjectStorage.ObjectMeta meta = storage.head(a.getStorageKey())
@@ -103,9 +105,13 @@ public class AssetService implements Assets {
 
     @Override
     public StorageEndpoints endpoints() {
-        java.net.URI u = java.net.URI.create(props.endpoint());
-        String origin = u.getScheme() + "://" + u.getHost() + (u.getPort() == -1 ? "" : ":" + u.getPort());
-        return new StorageEndpoints(props.publicBaseUrl(), origin);
+        StorageProperties props = config.current();
+        String origin = "";
+        if (props.endpoint() != null && !props.endpoint().isBlank()) {
+            java.net.URI u = java.net.URI.create(props.endpoint());
+            origin = u.getScheme() + "://" + u.getHost() + (u.getPort() == -1 ? "" : ":" + u.getPort());
+        }
+        return new StorageEndpoints(props.publicBaseUrl() == null ? "" : props.publicBaseUrl(), origin);
     }
 
     private AssetView view(Asset a) {

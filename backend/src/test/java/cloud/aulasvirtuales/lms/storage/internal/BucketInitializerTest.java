@@ -37,7 +37,12 @@ class BucketInitializerTest {
     void setUp() {
         s3 = mock(S3Client.class);
         scheduler = mock(ScheduledExecutorService.class);
-        init = new BucketInitializer(s3, new StorageProperties("http://x", "us-east-1", "b", "k", "s", true, "", 1L, true), scheduler);
+        StorageProperties props = new StorageProperties("http://x", "us-east-1", "b", "k", "s", true, "", 1L, true);
+        StorageConfigProvider config = mock(StorageConfigProvider.class);
+        when(config.current()).thenReturn(props);
+        S3Clients clients = mock(S3Clients.class);
+        when(clients.holder()).thenReturn(new S3Clients.Holder(props, s3, mock(software.amazon.awssdk.services.s3.presigner.S3Presigner.class)));
+        init = new BucketInitializer(clients, config, scheduler);
     }
 
     private static S3Exception noPolicy() {
@@ -150,5 +155,17 @@ class BucketInitializerTest {
             task.getValue().run();
         }
         verify(scheduler, times(BucketInitializer.MAX_RETRIES)).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
+    }
+
+    @Test
+    void unconfiguredStorageSchedulesAWaitWithoutTouchingS3() {
+        StorageConfigProvider none = mock(StorageConfigProvider.class);
+        when(none.current()).thenReturn(new StorageProperties("", "us-east-1", "b", "", "", true, "", 1L, true));
+        BucketInitializer waiting = new BucketInitializer(mock(S3Clients.class), none, scheduler);
+
+        waiting.run(null);
+
+        verify(scheduler).schedule(any(Runnable.class), org.mockito.ArgumentMatchers.eq(60L), org.mockito.ArgumentMatchers.eq(java.util.concurrent.TimeUnit.SECONDS));
+        verify(s3, never()).headBucket(any(HeadBucketRequest.class));
     }
 }

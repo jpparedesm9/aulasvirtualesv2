@@ -8,4 +8,19 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties("app.storage")
 public record StorageProperties(String endpoint, String region, String bucket, String accessKey, String secretKey,
-                                boolean pathStyle, String publicBaseUrl, long maxUploadBytes, boolean conditionalPut) { }
+                                boolean pathStyle, String publicBaseUrl, long maxUploadBytes, boolean conditionalPut) {
+
+    /** Hay algún origen de credenciales/endpoint: sin ello las operaciones S3 no tienen a dónde ir. */
+    public boolean isConfigured() {
+        return !blank(endpoint) || !blank(accessKey);
+    }
+
+    private static boolean blank(String s) { return s == null || s.isBlank(); }
+
+    @Override
+    public String toString() {
+        return "StorageProperties[endpoint=" + endpoint + ", region=" + region + ", bucket=" + bucket
+                + ", accessKey=" + (blank(accessKey) ? "" : "****") + ", secretKey=" + (blank(secretKey) ? "" : "****")
+                + ", pathStyle=" + pathStyle + ", publicBaseUrl=" + publicBaseUrl + "]";
+    }
+}

@@ -11,7 +11,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
-import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.BucketAlreadyExistsException;
 import software.amazon.awssdk.services.s3.model.BucketAlreadyOwnedByYouException;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
@@ -36,23 +35,23 @@ public class BucketInitializer implements ApplicationRunner {
     private static final long[] BACKOFF_SECONDS = {10, 30, 60};
     private static final long STEADY_SECONDS = 300;
 
-    private final S3Client s3;
-    private final StorageProperties props;
+    private final S3Clients clients;
+    private final StorageConfigProvider config;
     private final ScheduledExecutorService retries;
     private final AtomicBoolean done = new AtomicBoolean();
 
     @Autowired
-    public BucketInitializer(S3Client s3, StorageProperties props) {
-        this(s3, props, Executors.newSingleThreadScheduledExecutor(r -> {
+    public BucketInitializer(S3Clients clients, StorageConfigProvider config) {
+        this(clients, config, Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "bucket-initializer");
             t.setDaemon(true);
             return t;
         }));
     }
 
-    BucketInitializer(S3Client s3, StorageProperties props, ScheduledExecutorService retries) {
-        this.s3 = s3;
-        this.props = props;
+    BucketInitializer(S3Clients clients, StorageConfigProvider config, ScheduledExecutorService retries) {
+        this.clients = clients;
+        this.config = config;
         this.retries = retries;
     }
 
@@ -68,83 +67,89 @@ public class BucketInitializer implements ApplicationRunner {
         return retry <= BACKOFF_SECONDS.length ? BACKOFF_SECONDS[retry - 1] : STEADY_SECONDS;
     }
 
-    private void scheduleRetry(int retry) {
-        if (retry > MAX_RETRIES) {
-            log.error("Bucket {}: se agotaron los {} reintentos; configura el bucket y su política a mano (docs/deploy.md)",
-                    props.bucket(), MAX_RETRIES);
-            return;
-        }
-        try {
-            retries.schedule(() -> {
-                if (done.get()) return;
-                if (attempt()) {
-                    log.info("Bucket {} preparado tras {} reintento(s)", props.bucket(), retry);
-                } else {
-                    scheduleRetry(retry + 1);
-                }
-            }, delaySeconds(retry), TimeUnit.SECONDS);
-        } catch (RuntimeException e) {
-            log.warn("No se pudo programar el reintento del bucket {}: {}", props.bucket(), e.toString());
-        }
-    }
-
     /** @return true cuando el bucket existe y el paso de política terminó (no hay nada más que reintentar). */
     private boolean attempt() {
+        if (!config.current().isConfigured()) {
+            log.info("Almacenamiento sin configurar: se reintentará cuando el portal lo configure");
+            return false;
+        }
         try {
             boolean ok = ensureBucket() && ensurePublicReadPolicy();
             if (ok) done.set(true);
             return ok;
         } catch (Exception e) {
-            log.error("No se pudo preparar el bucket {}: {}", props.bucket(), e.toString());
+            log.error("No se pudo preparar el bucket {}: {}", config.current().bucket(), e.toString());
             return false;
+        }
+    }
+
+    private void scheduleRetry(int retry) {
+        boolean waitingForConfig = !config.current().isConfigured();
+        if (!waitingForConfig && retry > MAX_RETRIES) {
+            log.error("Bucket {}: se agotaron los {} reintentos; configura el bucket y su política a mano (docs/deploy.md)",
+                    config.current().bucket(), MAX_RETRIES);
+            return;
+        }
+        long delay = waitingForConfig ? 60 : delaySeconds(retry);
+        try {
+            retries.schedule(() -> {
+                if (done.get()) return;
+                if (attempt()) {
+                    log.info("Bucket {} preparado tras {} reintento(s)", config.current().bucket(), retry);
+                } else {
+                    scheduleRetry(waitingForConfig ? 1 : retry + 1);
+                }
+            }, delay, TimeUnit.SECONDS);
+        } catch (RuntimeException e) {
+            log.warn("No se pudo programar el reintento del bucket {}: {}", config.current().bucket(), e.toString());
         }
     }
 
     private boolean ensureBucket() {
         try {
-            s3.headBucket(HeadBucketRequest.builder().bucket(props.bucket()).build());
+            clients.holder().s3().headBucket(HeadBucketRequest.builder().bucket(config.current().bucket()).build());
             return true;
         } catch (NoSuchBucketException e) {
-            log.warn("Bucket {} no existe: creándolo (entorno de desarrollo/pruebas)", props.bucket());
+            log.warn("Bucket {} no existe: creándolo (entorno de desarrollo/pruebas)", config.current().bucket());
             try {
-                s3.createBucket(CreateBucketRequest.builder().bucket(props.bucket()).build());
+                clients.holder().s3().createBucket(CreateBucketRequest.builder().bucket(config.current().bucket()).build());
                 return true;
             } catch (BucketAlreadyOwnedByYouException | BucketAlreadyExistsException ignored) {
-                log.info("Bucket {} ya existe (creado en paralelo)", props.bucket());
+                log.info("Bucket {} ya existe (creado en paralelo)", config.current().bucket());
                 return true;
             } catch (Exception ex) {
-                log.error("No se pudo crear el bucket {}: {}", props.bucket(), ex.toString());
+                log.error("No se pudo crear el bucket {}: {}", config.current().bucket(), ex.toString());
                 return false;
             }
         } catch (Exception e) {
-            log.error("No se pudo comprobar el bucket {}: {}", props.bucket(), e.toString());
+            log.error("No se pudo comprobar el bucket {}: {}", config.current().bucket(), e.toString());
             return false;
         }
     }
 
     private boolean ensurePublicReadPolicy() {
         try {
-            s3.getBucketPolicy(GetBucketPolicyRequest.builder().bucket(props.bucket()).build());
+            clients.holder().s3().getBucketPolicy(GetBucketPolicyRequest.builder().bucket(config.current().bucket()).build());
             return true;   // ya hay una política: no se pisa
         } catch (S3Exception e) {
             if (e.statusCode() != 404) {
-                log.warn("No se pudo leer la política del bucket {}: {}", props.bucket(), e.toString());
+                log.warn("No se pudo leer la política del bucket {}: {}", config.current().bucket(), e.toString());
                 return false;
             }
         } catch (Exception e) {
-            log.warn("No se pudo leer la política del bucket {}: {}", props.bucket(), e.toString());
+            log.warn("No se pudo leer la política del bucket {}: {}", config.current().bucket(), e.toString());
             return false;
         }
         String policy = """
             {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},
              "Action":["s3:GetObject"],"Resource":["arn:aws:s3:::%s/t/*/pub/*"]}]}
-            """.formatted(props.bucket());
+            """.formatted(config.current().bucket());
         try {
-            s3.putBucketPolicy(PutBucketPolicyRequest.builder().bucket(props.bucket()).policy(policy).build());
+            clients.holder().s3().putBucketPolicy(PutBucketPolicyRequest.builder().bucket(config.current().bucket()).policy(policy).build());
             return true;
         } catch (Exception e) {
             log.warn("No se pudo aplicar la política de lectura pública a {} ({}). Los assets PUBLIC no serán accesibles hasta que se "
-                    + "configure manualmente la lectura anónima de t/*/pub/* (o se sirvan por CDN/proxy).", props.bucket(), e.toString());
+                    + "configure manualmente la lectura anónima de t/*/pub/* (o se sirvan por CDN/proxy).", config.current().bucket(), e.toString());
             return false;
         }
     }

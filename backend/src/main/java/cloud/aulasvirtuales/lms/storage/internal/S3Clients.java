@@ -1,0 +1,105 @@
+package cloud.aulasvirtuales.lms.storage.internal;
+
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import java.net.URI;
+import java.time.Duration;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Component;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+
+/**
+ * Clientes S3 reconstruibles: se recrean cuando la configuración efectiva (BD sobre entorno) cambia. El cliente anterior se
+ * cierra tras un periodo de gracia para no cortar operaciones en vuelo.
+ */
+@Component
+public class S3Clients implements DisposableBean {
+
+    public record Holder(StorageProperties props, S3Client s3, S3Presigner presigner) implements AutoCloseable {
+        @Override
+        public void close() {
+            s3.close();
+            presigner.close();
+        }
+    }
+
+    private final StorageConfigProvider config;
+    private final ScheduledExecutorService closer;
+    private final Duration grace;
+    private final AtomicReference<Holder> current = new AtomicReference<>();
+
+    @Autowired
+    public S3Clients(StorageConfigProvider config) {
+        this(config, Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "s3-clients-closer");
+            t.setDaemon(true);
+            return t;
+        }), Duration.ofSeconds(60));
+    }
+
+    S3Clients(StorageConfigProvider config, ScheduledExecutorService closer, Duration grace) {
+        this.config = config;
+        this.closer = closer;
+        this.grace = grace;
+    }
+
+    public Holder holder() {
+        StorageProperties now = config.current();
+        Holder h = current.get();
+        if (h != null && h.props().equals(now)) return h;
+        synchronized (this) {
+            h = current.get();
+            if (h != null && h.props().equals(now)) return h;
+            Holder fresh = build(now);
+            current.set(fresh);
+            if (h != null) {
+                Holder old = h;
+                closer.schedule(old::close, grace.toMillis(), TimeUnit.MILLISECONDS);
+            }
+            return fresh;
+        }
+    }
+
+    public Holder requireConfigured() {
+        Holder h = holder();
+        if (!h.props().isConfigured()) throw new DomainException(ErrorCode.STORAGE_NOT_CONFIGURED);
+        return h;
+    }
+
+    public static Holder build(StorageProperties p) {
+        S3Configuration cfg = S3Configuration.builder().pathStyleAccessEnabled(p.pathStyle()).build();
+        AwsCredentialsProvider creds = p.accessKey() == null || p.accessKey().isBlank()
+                ? DefaultCredentialsProvider.create()
+                : StaticCredentialsProvider.create(AwsBasicCredentials.create(p.accessKey(), p.secretKey()));
+        Region region = Region.of(p.region() == null || p.region().isBlank() ? "us-east-1" : p.region());
+        URI endpoint = p.endpoint() == null || p.endpoint().isBlank() ? null : URI.create(p.endpoint());
+        var s3 = S3Client.builder().region(region).credentialsProvider(creds).serviceConfiguration(cfg)
+                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED);   // interoperabilidad MinIO/R2/GCS
+        var presigner = S3Presigner.builder().region(region).credentialsProvider(creds).serviceConfiguration(cfg);
+        if (endpoint != null) {
+            s3.endpointOverride(endpoint);
+            presigner.endpointOverride(endpoint);
+        }
+        return new Holder(p, s3.build(), presigner.build());
+    }
+
+    @Override
+    public void destroy() {
+        Holder h = current.getAndSet(null);
+        if (h != null) h.close();
+        closer.shutdownNow();
+    }
+}
