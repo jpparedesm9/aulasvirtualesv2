@@ -62,6 +62,7 @@ Contexto: [[0022-portal-superadmin-separado]], [[infra-produccion]].
 - Backend: deduplicar el flag `@Value("${app.platform.admin-api-enabled:true}")`.
 
 ## Catálogo, matrícula y respaldos: pendientes tras la primera entrega (2026-10-07)
+**⚠ Fusionado en `main` pendiente de pruebas** (suite con Docker/MinIO, E2E en CI, `V9` sobre copia de producción, respaldo/restauración con S3 real): ver «Estado de verificación» en [[estado-actual]]. No desplegar hasta cerrarlo.
 Contexto: [[0023-matricula-metodos-roles-con-origen]], [[0024-respaldo-nativo-institucion]], [[0025-archivos-solo-en-s3-videos-bunny]], [[matricula-moodle-vs-plataforma]].
 - ✅ **Frontend** de catálogo, matrícula, cohortes, categorías y respaldos (con detalle del paquete) y E2E de matrícula/cohortes/CSV/autoservicio/móvil (2026-10-07). Pendiente: «Mis cursos» con progreso (cuando haya actividades), selector de usuarios con paginación, E2E del ciclo de respaldos con S3 real, E2E de registro en CI (falla en este sandbox solo por DNS de `*.localhost` en Node).
 - **CI:** ejecutar la suite completa con Testcontainers (+ MinIO): en esta sesión no había Docker y solo se corrió contra un Postgres local (los tests que exigen MinIO no se ejecutaron).
