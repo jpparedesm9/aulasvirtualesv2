@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Mismo bundle OpenNext que el Worker público (`pnpm cf:build`), desplegado con APP_MODE=admin.
+  "name": "aulasvirtuales-admin",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "vars": { "APP_MODE": "admin", "APP_BASE_DOMAIN": "aulasvirtuales.cloud", "CLIENT_IP_HEADER": "cf-connecting-ip", "COOKIE_SECURE": "true" },
+  // Dominio personalizado: Cloudflare crea el registro DNS y el certificado. No usa rutas wildcard.
+  "routes": [{ "pattern": "admin.aulasvirtuales.cloud", "custom_domain": true }]
+}

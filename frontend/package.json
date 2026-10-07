@@ -20,7 +20,9 @@
     "e2e": "playwright test",
     "cf:build": "opennextjs-cloudflare build",
     "cf:preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "cf:deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"
+    "cf:deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "cf:deploy:public": "wrangler deploy",
+    "cf:deploy:admin": "wrangler deploy -c wrangler.admin.jsonc"
   },
   "dependencies": {
     "@hookform/resolvers": "5.9.1",
