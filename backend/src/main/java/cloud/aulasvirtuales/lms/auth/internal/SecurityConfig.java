@@ -25,7 +25,7 @@ public class SecurityConfig {
                               BearerTokenResolver bearerTokenResolver) throws Exception {
         return http
                 .csrf(AbstractHttpConfigurer::disable)
-                .cors(c -> { })   // sin bean CorsConfigurationSource es no-op; el de desarrollo llega en la Tarea 13
+                .cors(c -> { })   // usa el bean CorsConfigurationSource (solo perfil dev, DevCorsConfig); sin él es no-op
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/api/public/**", "/.well-known/**", "/internal/**",

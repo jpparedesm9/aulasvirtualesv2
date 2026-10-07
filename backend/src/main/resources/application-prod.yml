@@ -1,0 +1,28 @@
+# Perfil de producción.
+#
+# REQUISITOS que este perfil no puede forzar por sí solo (ver docs/deploy.md):
+#  - INTERNAL_TOKEN obligatorio: protege /internal/tls/allow (con el valor en blanco el endpoint queda abierto).
+#  - Un bean EmailSender real (SMTP/API). LoggingEmailSender es solo !prod porque vuelca los correos (con enlaces
+#    de restablecimiento) al log; sin un EmailSender el contexto NO arranca, y es lo previsto.
+#  - La aplicación debe conectarse con un rol NOSUPERUSER/NOBYPASSRLS (RlsRoleGuard); no desactivar APP_RLS_GUARD.
+#  - El puerto de la app no debe publicarse: forward-headers-strategy=framework confía en X-Forwarded-* de cualquiera.
+management:
+  endpoint:
+    health:
+      show-details: never
+spring:
+  main:
+    banner-mode: off   # stdout solo con líneas JSON
+  datasource:
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:8}
+# La documentación de la API se publica solo si se activa expresamente.
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:false}
+logging:
+  level:
+    root: INFO
+    org.hibernate.SQL: WARN

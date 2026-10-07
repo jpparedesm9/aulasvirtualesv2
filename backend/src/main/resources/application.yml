@@ -52,7 +52,7 @@ app:
     base-domain: ${APP_BASE_DOMAIN:aulasvirtuales.cloud}
     platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}
     rls-guard: ${APP_RLS_GUARD:true}
-    reserved-slugs: www,api,app,admin,mail,static,cdn,assets,status,docs,auth,login,platform,internal
+    reserved-slugs: www,api,app,admin,mail,static,cdn,assets,status,docs,auth,login,platform,internal,s3
   auth:
     issuer: ${AUTH_ISSUER:https://aulasvirtuales.cloud}
     access-token-ttl: 15m

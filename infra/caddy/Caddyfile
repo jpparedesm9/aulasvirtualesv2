@@ -1,0 +1,80 @@
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		# Caddy no puede enviar cabeceras personalizadas al "ask": consulta a su propio listener interno
+		# (solo loopback, no publicado) que añade X-Internal-Token y reenvía al backend.
+		ask http://127.0.0.1:8081/internal/tls/allow
+	}
+}
+
+# Upstream de la aplicación: DNS dinámico para balancear entre todas las réplicas del servicio `app`.
+(app_upstream) {
+	dynamic a {
+		name app
+		port 8080
+		refresh 5s
+		versions ipv4
+	}
+	lb_policy round_robin
+	lb_try_duration 5s
+}
+
+(routes) {
+	encode zstd gzip
+
+	# /internal/* NO se publica: solo Caddy (listener interno de abajo) llama a /internal/tls/allow.
+	@internal path /internal /internal/*
+	handle @internal {
+		respond 404
+	}
+
+	@api path /api/* /.well-known/* /actuator/health/*
+	handle @api {
+		reverse_proxy {
+			import app_upstream
+		}
+	}
+	handle {
+		# Frontend Next.js (fase siguiente). Mientras tanto responde 503.
+		respond "Frontend pendiente" 503
+	}
+}
+
+# Listener interno (loopback, sin TLS) para el "ask" de on_demand_tls. Solo expone /internal/tls/allow.
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	@allow path /internal/tls/allow
+	handle @allow {
+		reverse_proxy {
+			import app_upstream
+			header_up X-Internal-Token {$INTERNAL_TOKEN}
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+
+# Plataforma y subdominios: certificado wildcard por DNS-01 (Cloudflare)
+{$APP_BASE_DOMAIN}, *.{$APP_BASE_DOMAIN} {
+	tls {
+		dns cloudflare {$CLOUDFLARE_API_TOKEN}
+	}
+
+	# MinIO (S3) en s3.<dominio-base>: las URLs prefirmadas incluyen este host y los navegadores deben alcanzarlo.
+	# Se conserva el Host original (la firma SigV4 lo incluye).
+	@s3 host s3.{$APP_BASE_DOMAIN}
+	handle @s3 {
+		reverse_proxy minio:9000
+	}
+
+	import routes
+}
+
+# Dominios propios de las instituciones: certificado bajo demanda, autorizado por el backend
+https:// {
+	tls {
+		on_demand
+	}
+	import routes
+}
