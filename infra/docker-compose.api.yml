@@ -1,5 +1,6 @@
 # Topología Cloudflare: Caddy (solo api.<dominio-base>) -> app (N réplicas) -> postgres.
 # El frontend corre en Cloudflare Workers y el almacenamiento es Cloudflare R2 (S3_* se configuran después).
+# Dos procesos del mismo jar: `app` (API pública, N réplicas) y `platform-app` (portal superadmin, perfil `platform`, admin-api.<dominio-base>).
 # Uso: docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d --build
 # Solo Caddy publica puertos. Ver docs/deploy.md §6.
 services:
@@ -15,7 +16,7 @@ services:
       - ./caddy/Caddyfile.api:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    depends_on: [app]
+    depends_on: [app, platform-app]
 
   app:
     image: aulasvirtuales/backend:${APP_VERSION:-latest}
@@ -40,6 +41,9 @@ services:
       AUTH_JWT_KEY_ID: ${AUTH_JWT_KEY_ID:-k1}
       PLATFORM_ADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:?PLATFORM_ADMIN_EMAIL es obligatoria}
       PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:?PLATFORM_ADMIN_PASSWORD es obligatoria}
+      # true hasta el corte (docs/deploy.md §6): con false la app pública deja de servir /api/platform/** y el login de plataforma.
+      PLATFORM_ADMIN_API_ENABLED: ${PLATFORM_ADMIN_API_ENABLED_APP:-true}
+      SETTINGS_MASTER_KEY: ${SETTINGS_MASTER_KEY:-}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN es obligatoria en producción}
       # Cloudflare R2: se rellenan cuando exista el bucket. Sin ellas la subida de assets no funciona, pero la app arranca
       # (BucketInitializer solo registra el error y reintenta).
@@ -56,6 +60,48 @@ services:
       replicas: ${APP_REPLICAS:-2}
     depends_on:
       postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8080/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  # Segundo proceso del mismo jar: portal superadmin (perfil `platform`), solo accesible por admin-api.<dominio-base> tras Cloudflare Access.
+  platform-app:
+    image: aulasvirtuales/backend:${APP_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod,platform
+      PORT: 8080
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=40 -XX:+UseG1GC"
+      PROXY_TRUSTED_HOPS: 1
+      ADMIN_PROXY_TOKEN: ${ADMIN_PROXY_TOKEN:?ADMIN_PROXY_TOKEN es obligatoria}
+      ADMIN_PLATFORM_HOSTS: ${ADMIN_PLATFORM_HOSTS:-admin.${APP_BASE_DOMAIN}}
+      DB_URL: ${DB_URL:-jdbc:postgresql://postgres:5432/aulas}
+      DB_USER: ${DB_USER:-aulas_app}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatoria}
+      DB_POOL_SIZE: ${DB_POOL_SIZE_ADMIN:-4}
+      APP_BASE_DOMAIN: ${APP_BASE_DOMAIN}
+      AUTH_ISSUER: ${AUTH_ISSUER:-https://${APP_BASE_DOMAIN}}
+      AUTH_JWT_PRIVATE_KEY_PEM: ${AUTH_JWT_PRIVATE_KEY_PEM:?AUTH_JWT_PRIVATE_KEY_PEM es obligatoria}
+      AUTH_JWT_KEY_ID: ${AUTH_JWT_KEY_ID:-k1}
+      PLATFORM_ADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:?PLATFORM_ADMIN_EMAIL es obligatoria}
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:?PLATFORM_ADMIN_PASSWORD es obligatoria}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN es obligatoria en producción}
+      SETTINGS_MASTER_KEY: ${SETTINGS_MASTER_KEY:?SETTINGS_MASTER_KEY es obligatoria}
+      # Respaldo si aún no hay ajustes en BD; lo guardado en el portal los sobrescribe.
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-aulas}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_PATH_STYLE: ${S3_PATH_STYLE:-true}
+      S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
+      SPRINGDOC_ENABLED: "false"
+    depends_on:
+      app:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fs http://localhost:8080/actuator/health/readiness || exit 1"]

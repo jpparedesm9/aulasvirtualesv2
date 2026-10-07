@@ -16,6 +16,17 @@
 	health_uri /actuator/health/readiness
 }
 
+(platform_upstream) {
+	dynamic a {
+		name platform-app
+		port 8080
+		refresh 5s
+		versions ipv4
+	}
+	lb_try_duration 5s
+	health_uri /actuator/health/readiness
+}
+
 api.{$APP_BASE_DOMAIN} {
 	# /internal/* nunca se publica.
 	@internal path /internal /internal/*
@@ -28,6 +39,26 @@ api.{$APP_BASE_DOMAIN} {
 		encode zstd gzip
 		reverse_proxy {
 			import app_upstream
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}
+
+# Portal superadmin: otro proceso, protegido por Cloudflare Access (hay una excepción solo para el desafío ACME, ver docs/deploy.md §6).
+admin-api.{$APP_BASE_DOMAIN} {
+	@internal path /internal /internal/*
+	handle @internal {
+		respond 404
+	}
+
+	@api path /api/* /.well-known/* /actuator/health/*
+	handle @api {
+		encode zstd gzip
+		reverse_proxy {
+			import platform_upstream
 		}
 	}
 
