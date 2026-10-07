@@ -2,7 +2,7 @@ import { env } from '@/lib/env';
 import { readSession } from '@/lib/auth/session';
 import { assertSameOrigin } from '@/lib/security/csrf';
 import { buildUpstreamRequest, isAllowedPath, passthroughResponse } from '@/lib/bff/upstream';
-import { normalizeHost } from '@/lib/tenant/host';
+import { hostOf, upstreamUnavailable } from '../auth/_shared';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,11 +14,14 @@ async function handle(req: Request, ctx: Ctx): Promise<Response> {
   if (!isAllowedPath(path)) return new Response(null, { status: 404 });
   const csrf = assertSameOrigin(req);
   if (csrf) return csrf;
-  const host = normalizeHost(req.headers.get('x-tenant-host') ?? req.headers.get('host'));
   const { access } = readSession(req);
   const e = env();
-  const upstream = await fetch(buildUpstreamRequest(req, path, { apiBaseUrl: e.API_BASE_URL, host, proxyToken: e.BFF_PROXY_TOKEN, ipHeader: e.CLIENT_IP_HEADER, accessToken: access }));
-  return passthroughResponse(upstream);
+  const upstreamReq = buildUpstreamRequest(req, segments.map(encodeURIComponent).join('/'), { apiBaseUrl: e.API_BASE_URL, host: hostOf(req), proxyToken: e.BFF_PROXY_TOKEN, ipHeader: e.CLIENT_IP_HEADER, accessToken: access });
+  try {
+    return passthroughResponse(await fetch(upstreamReq));
+  } catch {
+    return upstreamUnavailable(502);
+  }
 }
 
 export const GET = handle;

@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { server, jwtExp } from '@/test/msw';
+import { __resetEnvForTests } from '@/lib/env';
+import { server, jwtExp, seen } from '@/test/msw';
 import { POST as login } from './login/route';
 import { GET as refreshGet, POST as refreshPost } from './refresh/route';
 import { POST as logout } from './logout/route';
@@ -22,6 +23,36 @@ describe('login', () => {
     expect(set.find((c) => c.startsWith('av_rt='))).toMatch(/Path=\/bff\/auth; .*SameSite=Strict; HttpOnly/);
     expect(set.find((c) => c.startsWith('av_kind=USER'))).toBeTruthy();
     expect(set.join(' ')).not.toMatch(/Domain=/);
+  });
+  it('emits cookies with exact attribute strings', async () => {
+    const res = await login(new Request('https://inst.aulasvirtuales.cloud/bff/auth/login', { method: 'POST', headers: base, body: JSON.stringify({ login: 'a@b.c', password: 'ok' }) }));
+    const set = cookiesOf(res);
+    expect(set).toHaveLength(3);
+    expect(set[0]).toMatch(/^av_at=[^;]+; Path=\/; Max-Age=900; SameSite=Lax; HttpOnly$/);
+    expect(set[1]).toBe('av_kind=USER; Path=/; Max-Age=2592000; SameSite=Lax; HttpOnly');
+    expect(set[2]).toBe('av_rt=rt-1; Path=/bff/auth; Max-Age=2592000; SameSite=Strict; HttpOnly');
+  });
+  it('adds Secure to every cookie when COOKIE_SECURE=true', async () => {
+    process.env.COOKIE_SECURE = 'true';
+    __resetEnvForTests();
+    try {
+      const res = await login(new Request('https://inst.aulasvirtuales.cloud/bff/auth/login', { method: 'POST', headers: base, body: JSON.stringify({ login: 'a@b.c', password: 'ok' }) }));
+      const set = cookiesOf(res);
+      expect(set).toHaveLength(3);
+      expect(set.every((c) => c.endsWith('; HttpOnly; Secure'))).toBe(true);
+    } finally {
+      process.env.COOKIE_SECURE = 'false';
+      __resetEnvForTests();
+    }
+  });
+  it('never forwards the browser cookie/authorization/origin headers or query to the backend', async () => {
+    await login(new Request('https://inst.aulasvirtuales.cloud/bff/auth/login?x=1', { method: 'POST', headers: { ...base, cookie: 'av_at=leak; av_rt=leak', authorization: 'Bearer leak', origin: 'https://inst.aulasvirtuales.cloud' }, body: JSON.stringify({ login: 'a@b.c', password: 'ok' }) }));
+    expect(seen.login?.headers.get('cookie')).toBeNull();
+    expect(seen.login?.headers.get('authorization')).toBeNull();
+    expect(seen.login?.headers.get('origin')).toBeNull();
+    expect(seen.login?.headers.get('x-proxy-token')).toBe('t0k');
+    expect(seen.login?.headers.get('x-forwarded-host')).toBe('inst.aulasvirtuales.cloud');
+    expect(new URL(seen.login!.url).search).toBe('');
   });
   it('platform host gets no refresh cookie and kind PLATFORM', async () => {
     const res = await login(new Request('https://aulasvirtuales.cloud/bff/auth/login', { method: 'POST', headers: { ...base, host: 'aulasvirtuales.cloud', 'x-tenant-host': 'aulasvirtuales.cloud', 'x-tenant-kind': 'platform' }, body: JSON.stringify({ login: 'root', password: 'ok' }) }));
@@ -51,32 +82,49 @@ describe('refresh', () => {
   it('GET with next redirects back after refreshing', async () => {
     const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fadmin%2Fusers', { headers: { ...base, cookie: 'av_rt=rt-1' } }));
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe('https://inst.aulasvirtuales.cloud/admin/users');
+    expect(res.headers.get('location')).toBe('/admin/users');
+    expect(new URL(seen.refresh!.url).search).toBe('');
+    expect(seen.refresh?.headers.get('cookie')).toBeNull();
   });
   it('GET never redirects off-host', async () => {
-    for (const next of ['https://evil.example', '//evil.example', '/\\evil.example', 'javascript:alert(1)']) {
+    const bad = ['https://evil.example', '//evil.example', '/\\evil.example', '/\t/evil.com', '/\n/evil.com', '/\r/evil.com', '/ /evil.com', 'javascript:alert(1)'];
+    for (const next of bad) {
       const res = await refreshGet(new Request(`https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=${encodeURIComponent(next)}`, { headers: { ...base, cookie: 'av_rt=rt-1' } }));
-      expect(res.headers.get('location')).toBe('https://inst.aulasvirtuales.cloud/');
+      expect(res.headers.get('location')).toBe('/');
     }
   });
-  it('GET builds the redirect from Host/X-Forwarded-Proto, not from the internal req.url origin', async () => {
-    const res = await refreshGet(new Request('http://localhost:3000/bff/auth/refresh?next=%2Fadmin', { headers: { ...base, host: 'demo.localhost:3000', 'x-forwarded-proto': 'https', cookie: 'av_rt=rt-1' } }));
-    expect(res.headers.get('location')).toBe('https://demo.localhost:3000/admin');
-    const fail = await refreshGet(new Request('http://localhost:3000/bff/auth/refresh?next=%2Fadmin', { headers: { ...base, host: 'demo.localhost:3000', cookie: 'av_rt=stale' } }));
-    expect(fail.headers.get('location')).toBe('http://demo.localhost:3000/login?next=%2Fadmin');
+  it('GET preserves a safe path with query', async () => {
+    const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fadmin%2Fusers%3Fpage%3D2', { headers: { ...base, cookie: 'av_rt=rt-1' } }));
+    expect(res.headers.get('location')).toBe('/admin/users?page=2');
   });
   it('GET without refresh cookie goes to login', async () => {
     const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile', { headers: base }));
-    expect(res.headers.get('location')).toBe('https://inst.aulasvirtuales.cloud/login?next=%2Fprofile');
+    expect(res.headers.get('location')).toBe('/login?next=%2Fprofile');
   });
   it('GET failure clears cookies including av_kind so the proxy cannot loop', async () => {
     const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile', { headers: { ...base, cookie: 'av_rt=stale; av_kind=USER' } }));
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe('https://inst.aulasvirtuales.cloud/login?next=%2Fprofile');
+    expect(res.headers.get('location')).toBe('/login?next=%2Fprofile');
     const set = cookiesOf(res);
     expect(set).toHaveLength(3);
     expect(set.every((c) => /Max-Age=0/.test(c))).toBe(true);
     expect(set.find((c) => c.startsWith('av_kind='))).toMatch(/Max-Age=0/);
+  });
+});
+
+describe('refresh when the backend is unavailable', () => {
+  it.each([['5xx', 'av_rt=rt-503; av_kind=USER'], ['network error', 'av_rt=rt-net; av_kind=USER']])('POST on %s -> 503 problem and cookies untouched', async (_n, c) => {
+    const res = await refreshPost(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh', { method: 'POST', headers: { ...base, cookie: c } }));
+    expect(res.status).toBe(503);
+    expect(res.headers.get('content-type')).toContain('problem+json');
+    expect((await res.json()).code).toBe('UPSTREAM_UNAVAILABLE');
+    expect(cookiesOf(res)).toHaveLength(0);
+  });
+  it.each([['5xx', 'av_rt=rt-503; av_kind=USER'], ['network error', 'av_rt=rt-net; av_kind=USER']])('GET on %s -> 503 (no redirect loop) and cookies untouched', async (_n, c) => {
+    const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fadmin', { headers: { ...base, cookie: c } }));
+    expect(res.status).toBe(503);
+    expect(res.headers.get('location')).toBeNull();
+    expect(cookiesOf(res)).toHaveLength(0);
   });
 });
 
@@ -91,6 +139,13 @@ describe('logout & session', () => {
     const res = await session(new Request('https://inst.aulasvirtuales.cloud/bff/auth/session', { headers: { ...base, cookie: `av_at=${jwtExp(exp)}; av_kind=USER` } }));
     expect(await res.json()).toEqual({ authenticated: true, kind: 'USER', exp });
     expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+  it('session is unauthenticated when av_kind is missing or invalid', async () => {
+    const exp = Math.floor(Date.now() / 1000) + 500;
+    for (const kind of ['', '; av_kind=ADMIN']) {
+      const res = await session(new Request('https://inst.aulasvirtuales.cloud/bff/auth/session', { headers: { ...base, cookie: `av_at=${jwtExp(exp)}${kind}` } }));
+      expect(await res.json()).toEqual({ authenticated: false, kind: null, exp: null });
+    }
   });
   it('session unauthenticated', async () => {
     const res = await session(new Request('https://inst.aulasvirtuales.cloud/bff/auth/session', { headers: base }));

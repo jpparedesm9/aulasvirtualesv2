@@ -34,6 +34,30 @@ describe('BFF proxy', () => {
     const res = await POST(req('https://inst.aulasvirtuales.cloud/bff/tenant/users', { method: 'POST', body: '{"a":1}', headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json', cookie: 'av_at=jwt' } }), ctx(['tenant', 'users']));
     expect(res.status).toBe(201);
   });
+  it('re-encodes path segments so %3F/%23 cannot inject a query or fragment', async () => {
+    const res = await GET(req('https://inst.aulasvirtuales.cloud/bff/tenant/users/a%3Fb', { headers: { cookie: 'av_at=jwt' } }), ctx(['tenant', 'users', 'a?b']));
+    expect(await res.json()).toEqual({ id: 'a?b', url: '/api/tenant/users/a%3Fb' });
+    const res2 = await GET(req('https://inst.aulasvirtuales.cloud/bff/tenant/users/a%23b'), ctx(['tenant', 'users', 'a#b']));
+    expect(await res2.json()).toEqual({ id: 'a#b', url: '/api/tenant/users/a%23b' });
+  });
+  it('strips upstream Set-Cookie and non-whitelisted headers', async () => {
+    const res = await GET(req('https://inst.aulasvirtuales.cloud/bff/tenant/cookies'), ctx(['tenant', 'cookies']));
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(res.headers.get('x-internal')).toBeNull();
+    expect(res.headers.get('etag')).toBe('"c1"');
+  });
+  it('returns 304 with a null body and no Set-Cookie', async () => {
+    const res = await GET(req('https://inst.aulasvirtuales.cloud/bff/tenant/not-modified'), ctx(['tenant', 'not-modified']));
+    expect(res.status).toBe(304);
+    expect(res.body).toBeNull();
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+  it('returns 502 problem+json when the backend is unreachable', async () => {
+    const res = await GET(req('https://inst.aulasvirtuales.cloud/bff/tenant/down'), ctx(['tenant', 'down']));
+    expect(res.status).toBe(502);
+    expect(res.headers.get('content-type')).toContain('problem+json');
+    expect((await res.json()).code).toBe('UPSTREAM_UNAVAILABLE');
+  });
   it('404s outside the allow-list', async () => {
     const res = await GET(req('https://inst.aulasvirtuales.cloud/bff/internal/tls/allow'), ctx(['internal', 'tls', 'allow']));
     expect(res.status).toBe(404);

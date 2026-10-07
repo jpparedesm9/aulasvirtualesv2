@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { buildUpstreamRequest, clientIp, isAllowedPath } from './upstream';
+import { buildUpstreamRequest, clientIp, isAllowedPath, passthroughResponse } from './upstream';
 
 describe('isAllowedPath', () => {
   it('allows the four prefixes and nothing else', () => {
@@ -42,5 +42,21 @@ describe('buildUpstreamRequest', () => {
     expect(up.headers.get('accept-language')).toBe('en');
     expect(up.headers.get('if-none-match')).toBe('"abc"');
     expect(up.headers.get('cookie')).toBeNull();
+  });
+});
+
+describe('passthroughResponse', () => {
+  it.each([204, 205, 304])('%i has a null body', (status) => {
+    expect(passthroughResponse(new Response(null, { status })).body).toBeNull();
+  });
+  it('copies only whitelisted headers and never Set-Cookie', async () => {
+    const up = new Response('{"a":1}', { status: 201, headers: { 'content-type': 'application/json', etag: '"x"', 'set-cookie': 'evil=1', 'x-internal': 's', server: 'tomcat' } });
+    const res = passthroughResponse(up);
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ a: 1 });
+    expect(res.headers.get('etag')).toBe('"x"');
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(res.headers.get('x-internal')).toBeNull();
+    expect(res.headers.get('server')).toBeNull();
   });
 });

@@ -11,7 +11,8 @@ export function parseCookies(header: string | null): Map<string, string> {
     const raw = part.slice(i + 1).trim();
     let value = raw;
     try { value = decodeURIComponent(raw); } catch { /* cookie malformada: se usa en crudo, nunca lanza */ }
-    map.set(part.slice(0, i).trim(), value);
+    const name = part.slice(0, i).trim();
+    if (!map.has(name)) map.set(name, value);
   }
   return map;
 }

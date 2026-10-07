@@ -52,6 +52,6 @@ export function passthroughResponse(upstream: Response): Response {
     const v = upstream.headers.get(name);
     if (v) headers.set(name, v);
   }
-  const empty = upstream.status === 204 || upstream.status === 304;
+  const empty = upstream.status === 204 || upstream.status === 205 || upstream.status === 304;
   return new Response(empty ? null : upstream.body, { status: upstream.status, headers });
 }

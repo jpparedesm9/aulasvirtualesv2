@@ -10,7 +10,16 @@ export function kindOf(req: Request): 'USER' | 'PLATFORM' {
   return req.headers.get('x-tenant-kind') === 'platform' ? 'PLATFORM' : 'USER';
 }
 
-/** POST JSON al backend con cabeceras de proxy; nunca reenvía cookies ni Authorization del navegador. */
+export function upstreamUnavailable(status: 502 | 503 = 503): Response {
+  return new Response(JSON.stringify({ type: 'about:blank', title: 'UPSTREAM_UNAVAILABLE', status, code: 'UPSTREAM_UNAVAILABLE', detail: 'El servicio no está disponible. Inténtalo de nuevo en unos instantes.' }), {
+    status, headers: { 'content-type': 'application/problem+json', 'cache-control': 'no-store' },
+  });
+}
+
+/**
+ * POST JSON al backend con cabeceras de proxy; nunca reenvía cookies, Authorization ni query string del navegador.
+ * Puede lanzar si el backend no responde (quien llama decide qué hacer).
+ */
 export async function postAuth(req: Request, path: string, body: unknown): Promise<Response> {
   const e = env();
   const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -18,30 +27,21 @@ export async function postAuth(req: Request, path: string, body: unknown): Promi
     const v = req.headers.get(name);
     if (v) headers[name] = v;
   }
-  const synthetic = new Request(req.url, { method: 'POST', headers, body: JSON.stringify(body) });
+  const synthetic = new Request(`${new URL(req.url).origin}/`, { method: 'POST', headers, body: JSON.stringify(body) });
   return fetch(buildUpstreamRequest(synthetic, path, { apiBaseUrl: e.API_BASE_URL, host: hostOf(req), proxyToken: e.BFF_PROXY_TOKEN, ipHeader: e.CLIENT_IP_HEADER }));
 }
 
-/** `next` seguro: solo rutas relativas del mismo host. */
-export function safeNext(raw: string | null): string {
-  if (!raw) return '/';
-  if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return '/';
-  return raw;
-}
-
 /**
- * Origen público de la petición para construir redirecciones absolutas. `req.url` refleja el origen interno
- * de Next (p. ej. localhost:3000) y no el host del tenant, así que se usa `Host` + `X-Forwarded-Proto`.
+ * `next` seguro: solo ruta relativa del mismo host. Se rechazan controles/espacios y `\` (el parser WHATWG
+ * elimina TAB/LF/CR y trata `\` como `/`) y se revalida el origen tras parsear.
  */
-export function originOf(req: Request): string {
-  const url = new URL(req.url);
-  const host = req.headers.get('host');
-  const fwd = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
-  const proto = fwd === 'http' || fwd === 'https' ? fwd : url.protocol.replace(':', '');
-  if (!host) return url.origin;
+export function safeNext(raw: string | null): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || /[\x00-\x20\\]/.test(raw)) return '/';
   try {
-    return new URL(`${proto}://${host}`).origin;
+    const u = new URL(raw, 'http://x');
+    if (u.origin !== 'http://x') return '/';
+    return u.pathname + u.search + u.hash;
   } catch {
-    return url.origin;
+    return '/';
   }
 }
