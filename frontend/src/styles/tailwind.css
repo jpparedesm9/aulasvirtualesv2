@@ -1,0 +1,116 @@
+@import 'tailwindcss';
+
+/* AulasVirtuales — primitivas fijas (no editables por tema) + puente a los tokens semánticos
+   que el tema inyecta en :root (ver lib/theme/css.ts). */
+
+@theme {
+  --color-*: initial;
+
+  --color-neutral-0: #ffffff; --color-neutral-25: #fbfbfa; --color-neutral-50: #f7f7f5; --color-neutral-100: #f1f1ef;
+  --color-neutral-150: #ebebe8; --color-neutral-200: #e3e3df; --color-neutral-300: #d3d3cd; --color-neutral-400: #b4b4ac;
+  --color-neutral-500: #8c8c84; --color-neutral-600: #6b6b64; --color-neutral-700: #4a4a45; --color-neutral-800: #2f2f2c;
+  --color-neutral-900: #1f1f1d; --color-neutral-1000: #0d0d0c;
+
+  --color-iris-50: #f0effe; --color-iris-100: #e1dffd; --color-iris-200: #c4c0fa; --color-iris-300: #a59ef6;
+  --color-iris-400: #837bf0; --color-iris-500: #5d54e8; --color-iris-600: #4b41d4; --color-iris-700: #3d36ad;
+  --color-iris-800: #322c87; --color-iris-900: #28235e;
+
+  --color-citrus-50: #fff8e1; --color-citrus-100: #ffefb8; --color-citrus-200: #ffe384; --color-citrus-300: #ffd342;
+  --color-citrus-400: #f9bf16; --color-citrus-500: #e8a300; --color-citrus-600: #c08400; --color-citrus-700: #8f6300;
+
+  --color-leaf-50: #ecfdf3; --color-leaf-100: #d1fadf; --color-leaf-200: #a6f4c5; --color-leaf-300: #6ce9a6;
+  --color-leaf-400: #32d583; --color-leaf-500: #12b76a; --color-leaf-600: #039855; --color-leaf-700: #027a48; --color-leaf-800: #05603a;
+
+  --color-coral-50: #fff2ef; --color-coral-100: #ffe2db; --color-coral-200: #ffc4b6; --color-coral-300: #ffa088;
+  --color-coral-400: #ff7a5b; --color-coral-500: #f55a3a; --color-coral-600: #d63b1f;
+
+  --color-sky-50: #eff8ff; --color-sky-100: #d1e9ff; --color-sky-200: #b2ddff; --color-sky-300: #84caff;
+  --color-sky-400: #53b1fd; --color-sky-500: #2e90fa; --color-sky-600: #1570ef; --color-sky-700: #175cd3;
+
+  --color-danger-50: #fef3f2; --color-danger-100: #fee4e2; --color-danger-300: #fda29b; --color-danger-500: #f04438;
+  --color-danger-600: #d92d20; --color-danger-700: #b42318;
+  --color-warning-50: #fffaeb; --color-warning-100: #fef0c7; --color-warning-300: #fec84b; --color-warning-500: #f79009;
+  --color-warning-600: #dc6803; --color-warning-700: #b54708;
+
+  --color-white: #ffffff; --color-black: #0d0d0c; --color-transparent: transparent; --color-current: currentColor;
+
+  --spacing-0: 0; --spacing-1: 2px; --spacing-2: 4px; --spacing-3: 6px; --spacing-4: 8px; --spacing-5: 12px;
+  --spacing-6: 16px; --spacing-7: 20px; --spacing-8: 24px; --spacing-9: 32px; --spacing-10: 40px;
+  --spacing-11: 56px; --spacing-12: 72px; --spacing-13: 96px;
+
+  --shadow-xs: 0 1px 2px rgba(15, 15, 12, 0.04);
+  --shadow-sm: 0 2px 6px rgba(15, 15, 12, 0.05), 0 1px 2px rgba(15, 15, 12, 0.04);
+  --shadow-md: 0 6px 16px rgba(15, 15, 12, 0.06), 0 2px 4px rgba(15, 15, 12, 0.04);
+  --shadow-lg: 0 16px 40px rgba(15, 15, 12, 0.08), 0 4px 10px rgba(15, 15, 12, 0.04);
+  --shadow-xl: 0 28px 64px rgba(15, 15, 12, 0.12), 0 8px 20px rgba(15, 15, 12, 0.05);
+
+  --tracking-tight: -0.02em; --tracking-tighter: -0.035em; --tracking-caps: 0.08em;
+
+  --breakpoint-sidebar: 64rem; /* 1024px: el sidebar se oculta por debajo */
+}
+
+/* Tokens semánticos: referencian variables que el tema define en :root → requieren `inline`. */
+@theme inline {
+  --color-bg-app: var(--bg-app); --color-bg-surface: var(--bg-surface); --color-bg-sunken: var(--bg-sunken);
+  --color-bg-elevated: var(--bg-elevated); --color-bg-sidebar: var(--bg-sidebar); --color-bg-inverse: var(--bg-inverse);
+
+  --color-fg-primary: var(--fg-primary); --color-fg-default: var(--fg-default); --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle); --color-fg-disabled: var(--fg-disabled); --color-fg-on-brand: var(--fg-on-brand);
+  --color-fg-on-strong: var(--fg-on-strong); --color-fg-link: var(--fg-link); --color-fg-link-hover: var(--fg-link-hover);
+
+  --color-border-subtle: var(--border-subtle); --color-border-default: var(--border-default);
+  --color-border-strong: var(--border-strong); --color-border-focus: var(--border-focus);
+
+  --color-fill-subtle: var(--fill-subtle); --color-fill-subtle-hover: var(--fill-subtle-hover);
+  --color-fill-strong: var(--fill-strong); --color-fill-strong-hover: var(--fill-strong-hover);
+
+  --color-accent: var(--accent); --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft); --color-accent-soft-hover: var(--accent-soft-hover);
+
+  --color-status-success: var(--status-success); --color-status-success-soft: var(--status-success-soft);
+  --color-status-info: var(--status-info); --color-status-info-soft: var(--status-info-soft);
+  --color-status-warning: var(--status-warning); --color-status-warning-soft: var(--status-warning-soft);
+  --color-status-danger: var(--status-danger); --color-status-danger-soft: var(--status-danger-soft);
+  --color-status-xp: var(--status-xp); --color-status-xp-soft: var(--status-xp-soft);
+
+  --radius-sm: var(--radius-sm); --radius-md: var(--radius-md); --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl); --radius-2xl: var(--radius-2xl); --radius-full: 9999px;
+
+  --shadow-focus: var(--shadow-focus);
+
+  --font-sans: var(--font-sans); --font-display: var(--font-display); --font-serif: var(--font-serif); --font-mono: var(--font-mono);
+}
+
+/* Valores por defecto (tema `aulas`) por si la hoja del tema no llega: la app nunca queda sin color. */
+:root {
+  --bg-app: #fbfbfa; --bg-surface: #ffffff; --bg-sunken: #f7f7f5; --bg-elevated: #ffffff; --bg-sidebar: #f7f7f5; --bg-inverse: #1f1f1d;
+  --fg-primary: #1f1f1d; --fg-default: #2f2f2c; --fg-muted: #6b6b64; --fg-subtle: #8c8c84; --fg-disabled: #b4b4ac;
+  --fg-on-brand: #ffffff; --fg-on-strong: #ffffff; --fg-link: #4b41d4; --fg-link-hover: #3d36ad;
+  --border-subtle: #e3e3df; --border-default: #d3d3cd; --border-strong: #b4b4ac; --border-focus: #5d54e8;
+  --fill-subtle: #f1f1ef; --fill-subtle-hover: #ebebe8; --fill-strong: #2f2f2c; --fill-strong-hover: #1f1f1d;
+  --accent: #5d54e8; --accent-hover: #4b41d4; --accent-soft: #f0effe; --accent-soft-hover: #e1dffd;
+  --status-success: #12b76a; --status-success-soft: #ecfdf3; --status-info: #2e90fa; --status-info-soft: #eff8ff;
+  --status-warning: #f79009; --status-warning-soft: #fffaeb; --status-danger: #f04438; --status-danger-soft: #fef3f2;
+  --status-xp: #e8a300; --status-xp-soft: #fff8e1;
+  --font-sans: var(--font-geist), 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-geist), 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-fraunces), 'Fraunces', Georgia, serif;
+  --font-mono: var(--font-geist-mono), 'Geist Mono', ui-monospace, Menlo, monospace;
+  --font-base-size: 15px;
+  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px; --radius-xl: 20px; --radius-2xl: 24px;
+  --shadow-focus: 0 0 0 4px rgba(93, 84, 232, 0.18);
+  --sidebar-width: 248px; --topbar-height: 60px; --content-max: 1180px; --rail-width: 320px;
+}
+
+html { font-size: var(--font-base-size); }
+body { background: var(--bg-app); color: var(--fg-default); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+:root[data-theme='dark'] { color-scheme: dark; }
+:root[data-density='compact'] { --topbar-height: 52px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+@utility ds-overline { font-size: 11px; line-height: 1.2; letter-spacing: var(--tracking-caps); font-weight: 600; text-transform: uppercase; color: var(--fg-muted); }
+@utility ds-numeral { font-family: var(--font-serif); font-feature-settings: 'ss01', 'tnum'; font-weight: 500; letter-spacing: var(--tracking-tight); }
+@utility focus-ring { outline: none; box-shadow: var(--shadow-focus); border-color: var(--border-focus); }

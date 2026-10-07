@@ -13,3 +13,7 @@ infra/.env
 # node (frontend futuro)
 frontend/node_modules/
 frontend/.next/
+frontend/.open-next/
+frontend/playwright-report/
+frontend/test-results/
+frontend/.env
