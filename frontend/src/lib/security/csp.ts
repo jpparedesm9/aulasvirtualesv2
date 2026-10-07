@@ -13,6 +13,8 @@ export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boole
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${opts.dev ? " 'unsafe-eval'" : ''}`,
     `style-src 'self' 'nonce-${nonce}'`,
+    // Atributos style="…" (React `style={{}}`, p. ej. anchos de ProgressBar): sin esto el HTML renderizado en servidor los pierde.
+    "style-src-attr 'unsafe-inline'",
     `img-src ${img}`,
     "font-src 'self'",
     `connect-src ${connect}`,

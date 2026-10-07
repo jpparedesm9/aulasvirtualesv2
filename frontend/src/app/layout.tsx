@@ -6,7 +6,6 @@ import { tenantRequest } from '@/lib/tenant/request';
 import { getTenant, getTheme } from '@/lib/tenant/server';
 import { themeAttributes, type ThemeHtmlAttributes } from '@/lib/theme/css';
 import { Providers } from '@/components/app/providers';
-import { ThemeStyle } from '@/components/theme/ThemeStyle';
 import type { ResolvedTheme } from '@/lib/tenant/types';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +28,6 @@ async function resolveTheme(): Promise<{ theme: ResolvedTheme | null; title: str
 }
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const { nonce } = await tenantRequest();
   const { theme, title } = await resolveTheme();
   const attrs = theme ? themeAttributes(theme.tokens) : DEFAULT_ATTRS;
   const locale = await getLocale();
@@ -39,7 +37,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <head>
         <title>{title}</title>
         <link rel="icon" href={theme?.faviconUrl ?? '/brand/logo-mark.svg'} type={theme?.faviconUrl ? undefined : 'image/svg+xml'} />
-        {theme ? <ThemeStyle theme={theme} nonce={nonce} /> : null}
+        {/* Hoja externa del mismo origen (sin nonce): sobrevive a `router.refresh()`, que trae un nonce distinto al de la CSP del documento. */}
+        {theme ? <link rel="stylesheet" href={`/theme.css?v=${theme.version}`} /> : null}
       </head>
       <body className="min-h-dvh bg-bg-app text-fg-default"><Providers locale={locale} messages={messages}>{children}</Providers></body>
     </html>

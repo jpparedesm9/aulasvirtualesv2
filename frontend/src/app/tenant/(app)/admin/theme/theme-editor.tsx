@@ -1,10 +1,10 @@
 'use client';
 import { useTranslations } from 'next-intl';
+import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Tabs, TabsContent, TabsList, TabsTrigger, useToast } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import { isApiError } from '@/lib/api/problem';
-import { hardReload } from '@/lib/browser/reload';
 import type { TenantThemeView, ThemeSummary, ThemeUpdate } from '@/lib/api/types';
 import { diffOverrides, setTokenAt } from '@/lib/theme/editor';
 import { mergeTokens, type ThemeTokens } from '@/lib/theme/schema';
@@ -18,7 +18,6 @@ type Tab = 'catalog' | 'tokens' | 'brand' | 'advanced';
 
 const PREVIEW_SRC = '/design?preview=1';
 const PREVIEW_DEBOUNCE_MS = 150;
-const SAVED_FLAG = 'av-theme-saved';
 
 function tokensOf(catalog: ThemeSummary[], code: string): ThemeTokens {
   return (catalog.find((c) => c.code === code) ?? catalog[0]!).tokens;
@@ -36,6 +35,7 @@ export function ThemeEditor({ catalog, current }: ThemeEditorProps) {
   const tc = useTranslations('common');
   const te = useTranslations('errors');
   const { toast } = useToast();
+  const router = useRouter();
 
   const [themeCode, setThemeCode] = useState(current.themeCode);
   const [tokens, setTokens] = useState<ThemeTokens>(() => initialTokens(tokensOf(catalog, current.themeCode), current.overrides));
@@ -47,18 +47,6 @@ export function ThemeEditor({ catalog, current }: ThemeEditorProps) {
   const [saving, setSaving] = useState(false);
 
   const base = tokensOf(catalog, themeCode);
-
-  // Tras guardar se recarga el documento (ver `save`): el aviso de éxito sobrevive a la recarga con una marca en sessionStorage.
-  useEffect(() => {
-    try {
-      if (sessionStorage.getItem(SAVED_FLAG)) {
-        sessionStorage.removeItem(SAVED_FLAG);
-        toast({ title: t('saved'), tone: 'success' });
-      }
-    } catch { /* sin sessionStorage no hay aviso tras la recarga */ }
-    // Solo al montar.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   // URLs de logo/favicon ya guardados: el backend solo da el id de activo; la URL se pide una vez al montar.
   useEffect(() => {
@@ -116,12 +104,10 @@ export function ThemeEditor({ catalog, current }: ThemeEditorProps) {
     try {
       await api.put('tenant/theme', body);
       setErrors({});
-      // Invalida la caché del tema/tenant del host (getTheme/getTenant) antes de recargar.
+      toast({ title: t('saved'), tone: 'success' });
+      // Invalida la caché del tema/tenant del host (getTheme/getTenant) y refresca el árbol: el layout apunta a /theme.css?v=<versión> nueva.
       await fetch('/bff/revalidate', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
-      // Recarga completa y no `router.refresh()`: cada respuesta lleva su propio nonce de CSP, así que el `<style nonce>` del
-      // tema que llega en un refresh suave no coincide con la CSP del documento cargado y el navegador lo bloquea (se perderían las variables del tema).
-      try { sessionStorage.setItem(SAVED_FLAG, '1'); } catch { toast({ title: t('saved'), tone: 'success' }); }
-      hardReload();
+      router.refresh();
     } catch (e) {
       const fields = isApiError(e) ? e.fieldErrors : {};
       const paths = Object.keys(fields);

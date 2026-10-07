@@ -1,6 +1,6 @@
 import aulas from './fixtures/aulas.json';
 import { themeTokensSchema } from './schema';
-import { themeAttributes, themeToCss } from './css';
+import { buildThemeCss, themeAttributes, themeToCss } from './css';
 
 const tokens = themeTokensSchema.parse(aulas);
 
@@ -22,6 +22,13 @@ describe('themeToCss', () => {
     expect(css.startsWith(':root{')).toBe(true);
     expect(css.endsWith('}')).toBe(true);
     expect(css).not.toContain('\n');
+  });
+  it('buildThemeCss appends the custom CSS and escapes </', () => {
+    expect(buildThemeCss({ tokens, customCss: '' })).toBe(css);
+    const full = buildThemeCss({ tokens, customCss: 'a{}</style><script>1</script>' });
+    expect(full.startsWith(`${css}\n`)).toBe(true);
+    expect(full).not.toContain('</');
+    expect(full).toContain('<\\/style>');
   });
   it('exposes html data attributes', () => {
     expect(themeAttributes(tokens)).toEqual({ 'data-theme': 'light', 'data-density': 'comfortable', 'data-nav': 'sidebar' });

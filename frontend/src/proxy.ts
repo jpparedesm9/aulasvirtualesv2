@@ -14,7 +14,7 @@ import { isExpired } from '@/lib/auth/jwt';
  *     av_rt no es visible aquí: Path=/bff/auth) → /bff/auth/refresh
  * No hace I/O: nunca llama al backend.
  */
-const PASSTHROUGH = [/^\/bff\//, /^\/api\//, /^\/_next\//, /^\/brand\//, /^\/favicon\.ico$/];
+const PASSTHROUGH = [/^\/bff\//, /^\/api\//, /^\/_next\//, /^\/brand\//, /^\/favicon\.ico$/, /^\/theme\.css$/];
 const PROTECTED_TENANT = [/^\/admin(\/|$)/, /^\/profile(\/|$)/, /^\/design(\/|$)/];
 const PROTECTED_PLATFORM = [/^\/console(\/|$)/];
 

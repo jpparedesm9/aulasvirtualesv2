@@ -23,6 +23,11 @@ export function themeToCss(t: ThemeTokens): string {
   return `:root{${vars.join(';')}}`;
 }
 
+/** Hoja de estilos completa del tenant: variables del tema + CSS extra (ADR-0016). `</` se escapa por si el CSS acaba incrustado en HTML. */
+export function buildThemeCss(theme: { tokens: ThemeTokens; customCss: string }): string {
+  return themeToCss(theme.tokens) + (theme.customCss ? `\n${theme.customCss.replaceAll('</', '<\\/')}` : '');
+}
+
 export interface ThemeHtmlAttributes {
   'data-theme': 'light' | 'dark';
   'data-density': 'comfortable' | 'compact';

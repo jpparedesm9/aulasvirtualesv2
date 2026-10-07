@@ -6,6 +6,10 @@ describe('buildCsp', () => {
     expect(csp).toContain("script-src 'self' 'nonce-abc123' 'strict-dynamic'");
     expect(csp).toContain("style-src 'self' 'nonce-abc123'");
   });
+  it('allows inline style attributes but not inline style elements', () => {
+    expect(csp).toContain("style-src-attr 'unsafe-inline'");
+    expect(csp).toContain("style-src 'self' 'nonce-abc123';");
+  });
   it('only allows self plus the tenant S3 origins for img/connect, and self for fonts', () => {
     expect(csp).toContain("img-src 'self' data: https://s3.aulasvirtuales.cloud");
     expect(csp).toContain("connect-src 'self' https://s3.aulasvirtuales.cloud");

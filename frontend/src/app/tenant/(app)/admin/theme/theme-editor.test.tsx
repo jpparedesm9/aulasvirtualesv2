@@ -3,10 +3,8 @@ import type { TenantThemeView, ThemeSummary } from '@/lib/api/types';
 import { setTokenAt } from '@/lib/theme/editor';
 import { themeTokensSchema } from '@/lib/theme/schema';
 import { act, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
-import { hardReload } from '@/lib/browser/reload';
+import { useRouter } from 'next/navigation';
 import { ThemeEditor } from './theme-editor';
-
-vi.mock('@/lib/browser/reload', () => ({ hardReload: vi.fn() }));
 
 const base = themeTokensSchema.parse(aulas);
 const catalog: ThemeSummary[] = [
@@ -18,9 +16,9 @@ const current: TenantThemeView = { themeCode: 'aulas', overrides: {}, logoAssetI
 const problem = (status: number, body: object) => Response.json({ status, ...body }, { status, headers: { 'content-type': 'application/problem+json' } });
 
 describe('ThemeEditor', () => {
-  beforeEach(() => { vi.restoreAllMocks(); vi.mocked(hardReload).mockClear(); sessionStorage.clear(); });
+  beforeEach(() => { vi.restoreAllMocks(); });
 
-  it('saves only the changed leaves, revalidates, then reloads the document (fresh CSP nonce) and keeps the success toast across it', async () => {
+  it('saves only the changed leaves, toasts, revalidates and refreshes the router', async () => {
     const calls: { url: string; method: string; body?: unknown }[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       calls.push({ url: String(input), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined });
@@ -37,16 +35,8 @@ describe('ThemeEditor', () => {
     expect(put.url).toBe('/bff/tenant/theme');
     expect(put.body).toEqual({ themeCode: 'aulas', overrides: { color: { accent: { default: '#112233' } } }, logoAssetId: null, faviconAssetId: null, customCss: '' });
     expect(calls.find((c) => c.url.endsWith('/bff/revalidate'))?.method).toBe('POST');
-    await waitFor(() => expect(hardReload).toHaveBeenCalledTimes(1));
-    expect(sessionStorage.getItem('av-theme-saved')).toBe('1');
-  });
-
-  it('shows the saved toast after the reload', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
-    sessionStorage.setItem('av-theme-saved', '1');
-    render(<ThemeEditor catalog={catalog} current={current} />);
     expect(await screen.findByText('Tema guardado')).toBeInTheDocument();
-    expect(sessionStorage.getItem('av-theme-saved')).toBeNull();
+    await waitFor(() => expect(useRouter().refresh).toHaveBeenCalledTimes(1));
   });
 
   it('does not send an invalid hex: the field stays invalid and nothing is changed', async () => {

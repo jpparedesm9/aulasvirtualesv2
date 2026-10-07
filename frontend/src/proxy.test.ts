@@ -39,6 +39,13 @@ describe('proxy', () => {
     expect(requestHeader(off, 'x-preview')).toBe('0');
   });
 
+  it('passes /theme.css through without rewriting, keeping the tenant host header', async () => {
+    const res = await proxy(tenantReq('/theme.css?v=3'));
+    expect(rewrittenTo(res)).toBe('');
+    expect(requestHeader(res, 'x-tenant-host')).toBe('inst.aulasvirtuales.cloud');
+    expect(redirectedTo(res)).toBe('');
+  });
+
   it("allows same-origin framing only for /design?preview=1", async () => {
     const cookie = `av_at=${jwt(future())}; av_kind=USER`;
     expect((await proxy(tenantReq('/design?preview=1', cookie))).headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
