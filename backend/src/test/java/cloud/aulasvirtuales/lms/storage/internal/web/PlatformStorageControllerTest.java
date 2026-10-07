@@ -80,11 +80,6 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
                 .content("{\"endpoint\":\"ftp://nope\"}")).hasStatus(422);
     }
 
-    @Test
-    void testEndpointSucceedsAgainstTheConfiguredStore() {
-        assertThat(mvc.post().uri(BASE + "/test").header("Host", HOST).header("Authorization", "Bearer " + root)).hasStatusOk()
-                .bodyJson().extractingPath("$.ok").isEqualTo(true);
-    }
 
     @Test
     void testEndpointFailsForAWrongSecretWithoutLeakingIt() {
@@ -105,18 +100,7 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
         });
     }
 
-    @Test
-    void originsListTheStorageOrigin() {
-        String host = URI.create(config.current().endpoint()).getHost();
-        assertThat(mvc.get().uri(BASE + "/origins").header("Host", HOST).header("Authorization", "Bearer " + root)).hasStatusOk()
-                .bodyJson().extractingPath("$.storageOrigins").asString().contains(host);
-    }
 
-    @Test
-    void prepareNeverFailsWithAServerError() {
-        int status = mvc.post().uri(BASE + "/prepare").header("Host", HOST).header("Authorization", "Bearer " + root).exchange().getResponse().getStatus();
-        assertThat(status).isIn(200, 422);   // MinIO puede no implementar PutBucketCors: debe ser un error de validación claro, no un 500
-    }
 
     @Test
     void testEndpointDoesNotPersistTheProposedConfiguration() {

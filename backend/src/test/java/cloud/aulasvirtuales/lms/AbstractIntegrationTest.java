@@ -5,13 +5,11 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.MinIOContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 /**
- * Contenedores singleton: se arrancan una vez por JVM y nunca se paran (Ryuk los limpia).
- * Así el contexto Spring cacheado entre clases de test sigue teniendo BD y S3 vivos.
+ * Contenedor singleton: se arranca una vez por JVM y nunca se para (Ryuk lo limpia).
+ * El almacenamiento es externo (R2/S3): los tests no levantan ningún S3; usan {@code InMemoryObjectStorage} cuando lo necesitan.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -26,22 +24,15 @@ public abstract class AbstractIntegrationTest {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")
             .withInitScript("db-test-app-role.sql");
 
-    // minio/minio ya no se publica en Docker Hub ni Quay; se usa la imagen mantenida por Chainguard.
-    static final MinIOContainer MINIO = new MinIOContainer(
-            DockerImageName.parse("chainguard/minio:latest").asCompatibleSubstituteFor("minio/minio"))
-            .withUserName("minio").withPassword("minio12345");
-
     /**
      * Modo sin Docker: con {@code -Dtest.external-db=jdbc:postgresql://host:puerto/bd} (Postgres propietario con el rol
-     * {@code aulas_app} creado por {@code db-test-app-role.sql}) no se arrancan contenedores y S3 queda sin configurar;
-     * los tests que necesitan MinIO deben saltarse o usar un {@code ObjectStorage} en memoria.
+     * {@code aulas_app} creado por {@code db-test-app-role.sql}) no se arrancan contenedores y S3 queda sin configurar.
      */
     static final String EXTERNAL_DB = System.getProperty("test.external-db");
 
     static {
         if (EXTERNAL_DB == null) {
             POSTGRES.start();
-            MINIO.start();
         }
     }
 
@@ -62,10 +53,5 @@ public abstract class AbstractIntegrationTest {
         r.add("spring.flyway.url", POSTGRES::getJdbcUrl);
         r.add("spring.flyway.user", POSTGRES::getUsername);
         r.add("spring.flyway.password", POSTGRES::getPassword);
-        r.add("app.storage.endpoint", MINIO::getS3URL);
-        r.add("app.storage.access-key", MINIO::getUserName);
-        r.add("app.storage.secret-key", MINIO::getPassword);
-        r.add("app.storage.bucket", () -> "aulas-test");
-        r.add("app.storage.public-base-url", () -> MINIO.getS3URL() + "/aulas-test");
     }
 }

@@ -117,29 +117,7 @@ class ThemeFlowTest extends AbstractIntegrationTest {
         assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"customCss\":\"" + "a".repeat(20001) + "\"}")).hasStatus(422);
     }
 
-    @Test
-    void logoAssetAppearsAsPublicUrl() throws Exception {
-        UUID logo = uploadAsset(t, UploadRequest.Visibility.PUBLIC);
 
-        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"logoAssetId\":\"" + logo + "\"}")).hasStatusOk();
-        assertThat(publicTheme(t.host())).bodyJson()
-                .extractingPath("$.logoUrl").asString().contains("/t/" + t.tenantId() + "/");
-
-        // un asset inexistente (o de otro tenant: invisible por RLS) no puede usarse como logo
-        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"logoAssetId\":\"" + UUID.randomUUID() + "\"}")).hasStatus(422);
-    }
-
-    @Test
-    void assetOfAnotherTenantOrPrivateCannotBeUsedAsLogoOrFavicon() throws Exception {
-        TestFixtures.ProvisionedTenant other = fixtures.provision("thm");
-        UUID foreign = uploadAsset(other, UploadRequest.Visibility.PUBLIC);
-        UUID mine = uploadAsset(t, UploadRequest.Visibility.PRIVATE);
-
-        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"logoAssetId\":\"" + foreign + "\"}")).hasStatus(422);
-        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"faviconAssetId\":\"" + foreign + "\"}")).hasStatus(422);
-        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"logoAssetId\":\"" + mine + "\"}")).hasStatus(422);
-        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"faviconAssetId\":\"" + mine + "\"}")).hasStatus(422);
-    }
 
     @Test
     void fontFamilyInjectionIsRejected() {

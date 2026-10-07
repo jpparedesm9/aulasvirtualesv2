@@ -90,13 +90,4 @@ class ProxyTokenFlowTest extends AbstractIntegrationTest {
         assertThat(storedIp()).isEqualTo("127.0.0.1");
     }
 
-    @Test
-    void meExposesCapabilitiesAndPublicTenantExposesStorage() throws Exception {
-        String body = login(t.host(), TOKEN, null, "203.0.113.9").getResponse().getContentAsString();
-        String token = JsonPath.read(body, "$.accessToken");
-        assertThat(mvc.get().uri("/api/auth/me").header("Host", t.host()).header("Authorization", "Bearer " + token).exchange())
-                .hasStatusOk().bodyJson().extractingPath("$.capabilities").asArray().contains("tenant:theme:manage", "users:manage");
-        assertThat(mvc.get().uri("/api/public/tenant").header("Host", t.host()).exchange())
-                .hasStatusOk().bodyJson().extractingPath("$.storage.uploadOrigin").asString().startsWith("http");
-    }
 }
