@@ -4,11 +4,12 @@ import type { MeResponse } from '@/lib/tenant/types';
 
 vi.mock('server-only', () => ({}));
 
-const store = vi.hoisted(() => ({ cookies: new Map<string, string>() }));
+const store = vi.hoisted(() => ({ cookies: new Map<string, string>(), pathname: null as string | null }));
 const backend = vi.hoisted(() => ({ fetchBackend: vi.fn() }));
 
 vi.mock('next/headers', () => ({
   cookies: async () => ({ get: (n: string) => (store.cookies.has(n) ? { value: store.cookies.get(n) } : undefined) }),
+  headers: async () => ({ get: (n: string) => (n === 'x-pathname' ? store.pathname : null) }),
 }));
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); },
@@ -21,7 +22,7 @@ const jwt = (exp: number) => `${b64url('{"alg":"RS256"}')}.${b64url(JSON.stringi
 const future = () => Math.floor(Date.now() / 1000) + 600;
 const me = (capabilities: string[]): MeResponse => ({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities });
 
-beforeEach(() => { store.cookies.clear(); backend.fetchBackend.mockReset(); });
+beforeEach(() => { store.cookies.clear(); store.pathname = null; backend.fetchBackend.mockReset(); });
 
 describe('hasCapability', () => {
   it('matches exact capabilities and the platform wildcard', () => {
@@ -44,6 +45,22 @@ describe('requireSession', () => {
     store.cookies.set('av_at', jwt(future())); store.cookies.set('av_kind', 'USER');
     backend.fetchBackend.mockResolvedValue(new Response(null, { status: 401 }));
     await expect(requireSession('/')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh');
+  });
+  it('with r=1 in the requested URL and /me still 401, logs out instead of refreshing again', async () => {
+    store.cookies.set('av_at', jwt(future())); store.cookies.set('av_kind', 'USER');
+    store.pathname = '/profile?x=1&r=1';
+    backend.fetchBackend.mockResolvedValue(new Response(null, { status: 401 }));
+    await expect(requireSession('/profile')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/logout?next=%2Fprofile');
+  });
+  it('with r=1 but no session cookie it still goes to refresh (nothing to log out)', async () => {
+    store.pathname = '/?r=1';
+    await expect(requireSession('/')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2F');
+  });
+  it('without r=1 a 401 from /me refreshes once', async () => {
+    store.cookies.set('av_at', jwt(future())); store.cookies.set('av_kind', 'USER');
+    store.pathname = '/profile';
+    backend.fetchBackend.mockResolvedValue(new Response(null, { status: 401 }));
+    await expect(requireSession('/profile')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2Fprofile');
   });
   it('returns me and the access token, sending bearer + host to the backend', async () => {
     const access = jwt(future());

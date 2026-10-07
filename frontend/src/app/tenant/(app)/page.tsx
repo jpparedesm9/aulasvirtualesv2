@@ -17,7 +17,7 @@ export default async function HomePage() {
   if (isAdmin) quick.push({ href: '/admin/domains', label: tn('domains'), icon: Globe });
   if (hasCapability(me, 'tenant:theme:manage')) quick.push({ href: '/admin/theme', label: tn('theme'), icon: Palette });
   return (
-    <div className="flex flex-col gap-[1.75rem]">
+    <div className="flex flex-col gap-7">
       <Hero title={t('greeting', { name: me.displayName.split(' ')[0] ?? me.displayName })} subtitle={t('subtitle')} />
       {quick.length ? (
         <section aria-labelledby="quick">

@@ -1,9 +1,10 @@
 import 'server-only';
 import { cache } from 'react';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { COOKIE } from './cookies';
 import { isExpired } from './jwt';
+import { hasRetryMark, stripRetryMark } from './retry-mark';
 import { fetchBackend } from '@/lib/tenant/server';
 import { tenantRequest } from '@/lib/tenant/request';
 import type { MeResponse } from '@/lib/tenant/types';
@@ -27,11 +28,19 @@ export const getMe = cache(async (): Promise<MeResponse | null> => {
   return (await res.json()) as MeResponse;
 });
 
-/** Sin sesión válida (o /me rechazado) → /bff/auth/refresh?next=: rota el refresh token y vuelve, o cae en /login. */
+/**
+ * Sin sesión válida (o /me rechazado) → /bff/auth/refresh?next=: rota el refresh token y vuelve (con `r=1`) o cae en /login.
+ * Si ya volvimos de un refresh (`r=1` en la URL pedida) y /me sigue dando 401 (usuario suspendido/borrado), refrescar de
+ * nuevo sería un bucle: se cierra la sesión por /bff/auth/logout?next=.
+ */
 export async function requireSession(nextPath: string): Promise<{ me: MeResponse; access: string }> {
   const session = await getSession();
   const me = session ? await getMe() : null;
-  if (!session || !me) redirect(`/bff/auth/refresh?next=${encodeURIComponent(nextPath)}`);
+  if (!session || !me) {
+    const requested = (await headers()).get('x-pathname') ?? nextPath;
+    if (session && hasRetryMark(requested)) redirect(`/bff/auth/logout?next=${encodeURIComponent(stripRetryMark(nextPath))}`);
+    redirect(`/bff/auth/refresh?next=${encodeURIComponent(stripRetryMark(nextPath))}`);
+  }
   return { me, access: session.access };
 }
 

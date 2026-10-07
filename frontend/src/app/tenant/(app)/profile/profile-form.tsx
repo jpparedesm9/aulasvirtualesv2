@@ -29,9 +29,11 @@ export function ProfileForm({ userId, displayName, locale, timezone, locales }: 
   const { form, onSubmit, formError, pending } = useApiForm({
     schema, defaultValues: { displayName, locale, timezone }, fallbackError: te('network'),
     mutate: async (v) => {
-      await api.patch(`tenant/users/${userId}`, { displayName: v.displayName, locale: v.locale, ...(v.timezone ? { timezone: v.timezone } : {}) });
-      // El idioma elegido se aplica a la interfaz de inmediato (cookie), no solo a la preferencia guardada.
-      if (v.locale !== current) await api.post('locale', { locale: v.locale });
+      // `timezone: ''` (campo vacío) también se envía: es la forma de borrar la zona horaria guardada.
+      await api.patch(`tenant/users/${userId}`, { displayName: v.displayName, locale: v.locale, timezone: v.timezone });
+      // El idioma elegido se aplica a la interfaz de inmediato (cookie). El perfil ya está guardado: si esto falla no se
+      // reporta error (la cookie se vuelve a sembrar con el idioma del usuario en la próxima sesión).
+      if (v.locale !== current) await api.post('locale', { locale: v.locale }).catch(() => undefined);
     },
     onSuccess: () => { toast({ title: t('saved'), tone: 'success' }); router.refresh(); },
   });

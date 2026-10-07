@@ -15,8 +15,8 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const { host } = await tenantRequest();
   const [tenant, theme] = await Promise.all([getTenant(host), getTheme(host)]);
   if (!tenant) notFound();
-  // Vista previa del editor de tema (iframe): solo contenido, sin shell.
-  if (h.get('x-preview') === '1') return <>{children}</>;
+  // Vista previa del editor de tema (iframe): solo contenido, sin shell. Únicamente en /design: en cualquier otra ruta `?preview=1` se ignora.
+  if (h.get('x-preview') === '1' && /^\/design(\/|\?|$)/.test(path)) return <>{children}</>;
   // Sin cookie de idioma, el del usuario se aplica desde el cliente (los layouts no pueden escribir cookies).
   const hasLocaleCookie = Boolean((await cookies()).get(COOKIE.locale)?.value);
   const initialLocale = !hasLocaleCookie && isLocale(me.locale) && tenant.supportedLocales.includes(me.locale) ? me.locale : undefined;

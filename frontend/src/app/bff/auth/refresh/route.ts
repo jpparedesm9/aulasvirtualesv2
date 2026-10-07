@@ -1,6 +1,7 @@
 import { env } from '@/lib/env';
 import { applyCookies, clearSessionCookies, readSession, sessionCookies, type TokenResponse } from '@/lib/auth/session';
 import { assertSameOrigin } from '@/lib/security/csrf';
+import { markRetry } from '@/lib/auth/retry-mark';
 import { postAuth, safeNext, upstreamUnavailable } from '../_shared';
 
 export const dynamic = 'force-dynamic';
@@ -31,7 +32,8 @@ export async function POST(req: Request): Promise<Response> {
 }
 
 /**
- * Redirección secuencial desde el proxy (SSR con access caducado): una rotación y vuelta a `next`.
+ * Redirección secuencial desde el proxy (SSR con access caducado): una rotación y vuelta a `next` (con `r=1`: si /me
+ * sigue dando 401 tras refrescar, `requireSession` cierra la sesión en vez de volver aquí).
  * `Location` relativo: el origen público lo conoce el navegador (req.url refleja el origen interno de Next).
  * Si el backend no está disponible se responde 503 sin tocar cookies (redirigir a `next` haría que el proxy
  * volviera aquí en bucle).
@@ -45,6 +47,6 @@ export async function GET(req: Request): Promise<Response> {
     const res = new Response(null, { status: 302, headers: { location: `/login?next=${encodeURIComponent(next)}`, 'cache-control': 'no-store' } });
     return applyCookies(res, clearSessionCookies(secure));
   }
-  const res = new Response(null, { status: 302, headers: { location: next, 'cache-control': 'no-store' } });
+  const res = new Response(null, { status: 302, headers: { location: markRetry(next), 'cache-control': 'no-store' } });
   return applyCookies(res, sessionCookies(r.tokens, 'USER', secure));
 }

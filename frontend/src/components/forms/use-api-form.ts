@@ -20,7 +20,10 @@ export function useApiForm<S extends z.ZodMiniType<FieldValues, FieldValues>>(op
       if (isApiError(e)) {
         const fields = Object.entries(e.fieldErrors);
         for (const [field, message] of fields) form.setError(field as Path<z.input<S>>, { message });
-        if (fields.length === 0) setFormError(e.message || opts.fallbackError || e.code);
+        // Errores de campos que este formulario no tiene (p. ej. `timezone` en un form sin ese campo) no se verían en ninguna parte.
+        const known = new Set(Object.keys(form.getValues()));
+        const visible = fields.some(([field]) => known.has(field.split('.')[0]!));
+        if (!visible) setFormError(e.message || opts.fallbackError || e.code);
       } else {
         setFormError(opts.fallbackError ?? (e as Error).message);
       }

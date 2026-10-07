@@ -34,6 +34,26 @@ describe('ProfileForm', () => {
     expect(JSON.parse(String(spy.mock.calls[1]![1]?.body))).toEqual({ locale: 'en' });
   });
 
+  it('a failing /bff/locale after a successful PATCH still toasts success and shows no error', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => (String(input) === '/bff/locale' ? new Response(null, { status: 500 }) : Response.json({ id: 'u1' })));
+    render(<ProfileForm {...props} />);
+    await userEvent.click(screen.getByRole('combobox', { name: /Idioma/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'English' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Perfil guardado')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends an empty timezone when the field is cleared', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ id: 'u1' }));
+    render(<ProfileForm {...props} />);
+    await userEvent.clear(screen.getByLabelText(/^Zona horaria/));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(String(spy.mock.calls[0]![1]?.body))).toMatchObject({ timezone: '' });
+  });
+
   it('rejects an invalid time zone without calling the server', async () => {
     const spy = vi.spyOn(globalThis, 'fetch');
     render(<ProfileForm {...props} />);

@@ -3,7 +3,7 @@ import { __resetEnvForTests } from '@/lib/env';
 import { server, jwtExp, seen } from '@/test/msw';
 import { POST as login } from './login/route';
 import { GET as refreshGet, POST as refreshPost } from './refresh/route';
-import { POST as logout } from './logout/route';
+import { GET as logoutGet, POST as logout } from './logout/route';
 import { GET as session } from './session/route';
 
 beforeAll(() => { process.env.API_BASE_URL = 'http://api.test'; process.env.BFF_PROXY_TOKEN = 't0k'; process.env.COOKIE_SECURE = 'false'; server.listen({ onUnhandledFrame: 'error' }); });
@@ -82,7 +82,7 @@ describe('refresh', () => {
   it('GET with next redirects back after refreshing', async () => {
     const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fadmin%2Fusers', { headers: { ...base, cookie: 'av_rt=rt-1' } }));
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe('/admin/users');
+    expect(res.headers.get('location')).toBe('/admin/users?r=1');
     expect(new URL(seen.refresh!.url).search).toBe('');
     expect(seen.refresh?.headers.get('cookie')).toBeNull();
   });
@@ -90,12 +90,12 @@ describe('refresh', () => {
     const bad = ['https://evil.example', '//evil.example', '/\\evil.example', '/\t/evil.com', '/\n/evil.com', '/\r/evil.com', '/ /evil.com', '/.//evil.com', '/a/..//evil.com', '/%2e//evil.com', '/..//evil.com', 'javascript:alert(1)'];
     for (const next of bad) {
       const res = await refreshGet(new Request(`https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=${encodeURIComponent(next)}`, { headers: { ...base, cookie: 'av_rt=rt-1' } }));
-      expect(res.headers.get('location')).toBe('/');
+      expect(res.headers.get('location')).toBe('/?r=1');
     }
   });
   it('GET preserves a safe path with query', async () => {
     const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fadmin%2Fusers%3Fpage%3D2', { headers: { ...base, cookie: 'av_rt=rt-1' } }));
-    expect(res.headers.get('location')).toBe('/admin/users?page=2');
+    expect(res.headers.get('location')).toBe('/admin/users?page=2&r=1');
   });
   it('GET without refresh cookie goes to login', async () => {
     const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile', { headers: base }));
@@ -129,6 +129,14 @@ describe('refresh when the backend is unavailable', () => {
 });
 
 describe('logout & session', () => {
+  it('GET logout clears the three cookies and 302s to /login?next= (off-host next ignored)', async () => {
+    const res = logoutGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/logout?next=%2Fprofile%3Fx%3D1', { headers: { ...base, cookie: 'av_rt=rt-1; av_at=x; av_kind=USER' } }));
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/login?next=%2Fprofile%3Fx%3D1');
+    expect(cookiesOf(res).filter((c) => /Max-Age=0/.test(c))).toHaveLength(3);
+    const evil = logoutGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/logout?next=%2F%2Fevil.example', { headers: base }));
+    expect(evil.headers.get('location')).toBe('/login?next=%2F');
+  });
   it('logout clears cookies', async () => {
     const res = await logout(new Request('https://inst.aulasvirtuales.cloud/bff/auth/logout', { method: 'POST', headers: { ...base, cookie: 'av_rt=rt-1; av_at=x' } }));
     expect(res.status).toBe(204);

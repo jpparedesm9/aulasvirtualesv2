@@ -31,7 +31,7 @@ export default async function ProfilePage() {
   return (
     <>
       <PageHeader title={t('title')} description={t('description')} />
-      <div className="flex flex-col gap-[1.75rem]">
+      <div className="flex flex-col gap-7">
         <Card>
           <KeyValue columns={2} items={[
             { label: t('displayName'), value: me.displayName },
