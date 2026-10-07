@@ -1,0 +1,24 @@
+import { buildCsp } from './csp';
+
+describe('buildCsp', () => {
+  const csp = buildCsp('abc123', { imgOrigins: ['https://s3.aulasvirtuales.cloud'], connectOrigins: ['https://s3.aulasvirtuales.cloud'] });
+  it('uses the nonce for scripts and styles', () => {
+    expect(csp).toContain("script-src 'self' 'nonce-abc123' 'strict-dynamic'");
+    expect(csp).toContain("style-src 'self' 'nonce-abc123'");
+  });
+  it('only allows self plus the tenant S3 origins for img/connect, and self for fonts', () => {
+    expect(csp).toContain("img-src 'self' data: https://s3.aulasvirtuales.cloud");
+    expect(csp).toContain("connect-src 'self' https://s3.aulasvirtuales.cloud");
+    expect(csp).toContain("font-src 'self'");
+    expect(csp).not.toContain('evil');
+  });
+  it('locks framing and base', () => {
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("base-uri 'self'");
+    expect(csp).toContain("object-src 'none'");
+    expect(csp).toContain("frame-src 'self'");
+  });
+  it('ignores empty origins', () => {
+    expect(buildCsp('n', { imgOrigins: [''], connectOrigins: [] })).toContain("img-src 'self' data:;");
+  });
+});
