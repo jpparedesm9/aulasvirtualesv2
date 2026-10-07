@@ -5,7 +5,7 @@
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
-  "vars": { "APP_MODE": "public", "ADMIN_URL": "https://admin.aulasvirtuales.cloud", "APP_BASE_DOMAIN": "aulasvirtuales.cloud", "CLIENT_IP_HEADER": "cf-connecting-ip", "COOKIE_SECURE": "true", "STORAGE_ORIGINS": "https://s3.aulasvirtuales.cloud" },
+  "vars": { "APP_MODE": "public", "ADMIN_URL": "https://admin.aulasvirtuales.cloud", "APP_BASE_DOMAIN": "aulasvirtuales.cloud", "CLIENT_IP_HEADER": "cf-connecting-ip", "COOKIE_SECURE": "true", "STORAGE_ORIGINS": "https://9f2195939eccc3a8be1a44f6f3427f83.r2.cloudflarestorage.com https://s3.aulasvirtuales.cloud" },
   "routes": [
     { "pattern": "aulasvirtuales.cloud/*", "zone_name": "aulasvirtuales.cloud" },
     { "pattern": "*.aulasvirtuales.cloud/*", "zone_name": "aulasvirtuales.cloud" }
