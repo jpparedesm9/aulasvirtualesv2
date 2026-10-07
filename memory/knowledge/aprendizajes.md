@@ -38,6 +38,12 @@ Registro de lecciones y conocimiento acumulado.
 
 - E2E con `pnpm dev` en frío: Turbopack compila cada ruta en la primera visita y puede recargar la página entera mientras axe analiza («Execution context was destroyed») y colgar logins hasta el timeout; la misma suite pasa 6/6 con el dev server ya caliente (`reuseExistingServer`). Calentar rutas antes de la suite o usar `next build && next start` como `webServer` (T15, cierre).
 
+### Operación
+- Los IDs de CT de la skill `proxmox-aulasvirtuales` pueden estar desfasados (103 pasó de `Conduccion` a `AulasVirtualesCloud`): confirmar con `pct list`/`pct config` antes de actuar. El wildcard `*.aulasvirtuales.cloud/*` del Worker captura `proxmox.`, `api.` y `s3.`: crear antes rutas sin script para ellos. El token OAuth de wrangler no gestiona DNS (2026-10-07).
+- **Incidente 2026-10-07:** el wildcard `*.aulasvirtuales.cloud/*` del Worker capturó `gesadei.`, `adminriobamba.`, `istriobamba.` y `assets.` (todos proxied) y dejaron de servir su sitio hasta crear rutas sin Worker para cada uno. Regla: **antes de desplegar un Worker con ruta wildcard, listar todo subdominio proxied de la zona (DNS + `crt.sh`) y excluirlo**; el wildcard solo es seguro con una lista de exclusiones. Además, cada subdominio nuevo proxied que se cree después necesita su exclusión (o se rompe).
+
+- **OpenNext + Next 16.4 (2026-10-07):** `@opennextjs/cloudflare@1.20.9` solo incrusta manifests `*-manifest.json`; Next 16.4 pide `preview-props.json` y el Worker lanza `Unexpected loadManifest(/.next/server/preview-props.json)` (error 1101 en Cloudflare). Parche de pnpm en `frontend/patches/` (añade `preview-props` al glob de `load-manifest.js`). Al actualizar OpenNext, comprobar si ya lo incluye y retirar el parche. Tras `pnpm cf:build`, verificar `grep -o 'endsWith("/server/preview-props.json")' .open-next/server-functions/default/handler.mjs`. Diagnóstico: `wrangler tail aulasvirtuales-frontend --format json`; probar sin DNS con `curl --resolve host:443:104.21.73.248`.
+
 Volver a [[00-index]] · [[estado-actual]]
 
 ## 2026-10-06 — Diseño de la base backend

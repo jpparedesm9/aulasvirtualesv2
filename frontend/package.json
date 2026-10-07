@@ -1,10 +1,14 @@
 {
   "name": "aulasvirtuales-frontend",
   "private": true,
-  "sideEffects": ["*.css"],
+  "sideEffects": [
+    "*.css"
+  ],
   "version": "0.1.0",
   "packageManager": "pnpm@9.15.0",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build && node scripts/check-bundle.mjs",
@@ -58,5 +62,10 @@
     "vitest": "5.0.3",
     "vitest-axe": "0.1.0",
     "wrangler": "4.148.0"
+  },
+  "pnpm": {
+    "patchedDependencies": {
+      "@opennextjs/cloudflare@1.20.9": "patches/@opennextjs__cloudflare@1.20.9.patch"
+    }
   }
 }

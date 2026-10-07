@@ -1,0 +1,37 @@
+# Topología Cloudflare: el frontend vive en Workers; este servidor solo expone la API en api.<dominio-base>.
+# Certificado por HTTP-01 (el registro `api` debe resolver a este servidor y los puertos 80/443 estar abiertos).
+{
+	{$ACME_EMAIL_DIRECTIVE}
+}
+
+(app_upstream) {
+	dynamic a {
+		name app
+		port 8080
+		refresh 5s
+		versions ipv4
+	}
+	lb_policy round_robin
+	lb_try_duration 5s
+	health_uri /actuator/health/readiness
+}
+
+api.{$APP_BASE_DOMAIN} {
+	# /internal/* nunca se publica.
+	@internal path /internal /internal/*
+	handle @internal {
+		respond 404
+	}
+
+	@api path /api/* /.well-known/* /actuator/health/*
+	handle @api {
+		encode zstd gzip
+		reverse_proxy {
+			import app_upstream
+		}
+	}
+
+	handle {
+		respond 404
+	}
+}

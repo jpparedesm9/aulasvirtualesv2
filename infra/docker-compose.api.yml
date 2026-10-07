@@ -1,0 +1,87 @@
+# Topología Cloudflare: Caddy (solo api.<dominio-base>) -> app (N réplicas) -> postgres.
+# El frontend corre en Cloudflare Workers y el almacenamiento es Cloudflare R2 (S3_* se configuran después).
+# Uso: docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d --build
+# Solo Caddy publica puertos. Ver docs/deploy.md §6.
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      APP_BASE_DOMAIN: ${APP_BASE_DOMAIN:?APP_BASE_DOMAIN es obligatoria}
+      # Opcional: línea `email correo@dominio` para el contacto ACME; vacío = sin contacto.
+      ACME_EMAIL_DIRECTIVE: ${ACME_EMAIL_DIRECTIVE:-}
+    volumes:
+      - ./caddy/Caddyfile.api:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [app]
+
+  app:
+    image: aulasvirtuales/backend:${APP_VERSION:-latest}
+    build: ../backend
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      PORT: 8080
+      PROXY_TRUSTED_HOPS: 1
+      PROXY_TOKEN: ${PROXY_TOKEN:?PROXY_TOKEN es obligatoria}
+      DB_URL: ${DB_URL:-jdbc:postgresql://postgres:5432/aulas}
+      DB_USER: ${DB_USER:-aulas_app}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatoria}
+      DB_MIGRATION_URL: ${DB_MIGRATION_URL:-jdbc:postgresql://postgres:5432/aulas}
+      DB_MIGRATION_USER: ${DB_MIGRATION_USER:-aulas}
+      DB_MIGRATION_PASSWORD: ${DB_MIGRATION_PASSWORD:?DB_MIGRATION_PASSWORD es obligatoria}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-8}
+      APP_BASE_DOMAIN: ${APP_BASE_DOMAIN}
+      APP_PLATFORM_HOSTS: ${APP_PLATFORM_HOSTS:-${APP_BASE_DOMAIN},www.${APP_BASE_DOMAIN}}
+      AUTH_ISSUER: ${AUTH_ISSUER:-https://${APP_BASE_DOMAIN}}
+      AUTH_JWT_PRIVATE_KEY_PEM: ${AUTH_JWT_PRIVATE_KEY_PEM:?AUTH_JWT_PRIVATE_KEY_PEM es obligatoria}
+      AUTH_JWT_KEY_ID: ${AUTH_JWT_KEY_ID:-k1}
+      PLATFORM_ADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:?PLATFORM_ADMIN_EMAIL es obligatoria}
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:?PLATFORM_ADMIN_PASSWORD es obligatoria}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN es obligatoria en producción}
+      # Cloudflare R2: se rellenan cuando exista el bucket. Sin ellas la subida de assets no funciona, pero la app arranca
+      # (BucketInitializer solo registra el error y reintenta).
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_REGION: ${S3_REGION:-auto}
+      S3_BUCKET: ${S3_BUCKET:-aulas}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_PATH_STYLE: ${S3_PATH_STYLE:-true}
+      S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
+      SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-false}
+      MAIL_LOG_BODY: ${MAIL_LOG_BODY:-false}
+    deploy:
+      replicas: ${APP_REPLICAS:-2}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8080/actuator/health/readiness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: aulas
+      POSTGRES_USER: ${DB_MIGRATION_USER:-aulas}
+      POSTGRES_PASSWORD: ${DB_MIGRATION_PASSWORD:?DB_MIGRATION_PASSWORD es obligatoria}
+      APP_DB_USER: ${DB_USER:-aulas_app}
+      APP_DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatoria}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init-prod:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_MIGRATION_USER:-aulas} -d aulas"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

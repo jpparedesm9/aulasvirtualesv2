@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@opennextjs/cloudflare@1.20.9':
+    hash: vvod44kpcnn6nzxipuhvehlgiy
+    path: patches/@opennextjs__cloudflare@1.20.9.patch
+
 importers:
 
   .:
@@ -13,7 +18,7 @@ importers:
         version: 5.9.1(react-hook-form@7.89.0(@types/react@19.3.0)(react@19.3.0))(zod@4.6.5)
       '@opennextjs/cloudflare':
         specifier: 1.20.9
-        version: 1.20.9(next@16.4.0(@babel/core@7.29.7)(@playwright/test@1.63.0)(@types/node@24.19.1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(wrangler@4.148.0(@types/node@24.19.1))
+        version: 1.20.9(patch_hash=vvod44kpcnn6nzxipuhvehlgiy)(next@16.4.0(@babel/core@7.29.7)(@playwright/test@1.63.0)(@types/node@24.19.1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(wrangler@4.148.0(@types/node@24.19.1))
       '@tanstack/react-query':
         specifier: 5.104.1
         version: 5.104.1(react@19.3.0)
@@ -6957,7 +6962,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@opennextjs/cloudflare@1.20.9(next@16.4.0(@babel/core@7.29.7)(@playwright/test@1.63.0)(@types/node@24.19.1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(wrangler@4.148.0(@types/node@24.19.1))':
+  '@opennextjs/cloudflare@1.20.9(patch_hash=vvod44kpcnn6nzxipuhvehlgiy)(next@16.4.0(@babel/core@7.29.7)(@playwright/test@1.63.0)(@types/node@24.19.1)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(wrangler@4.148.0(@types/node@24.19.1))':
     dependencies:
       '@ast-grep/napi': 0.40.5
       '@dotenvx/dotenvx': 1.31.0
