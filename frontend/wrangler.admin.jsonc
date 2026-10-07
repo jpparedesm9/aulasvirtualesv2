@@ -11,5 +11,9 @@
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "vars": { "APP_MODE": "admin", "APP_BASE_DOMAIN": "aulasvirtuales.cloud", "CLIENT_IP_HEADER": "cf-connecting-ip", "COOKIE_SECURE": "true" },
   // Dominio personalizado: Cloudflare crea el registro DNS y el certificado. No usa rutas wildcard.
-  "routes": [{ "pattern": "admin.aulasvirtuales.cloud", "custom_domain": true }]
+  "routes": [
+    { "pattern": "admin.aulasvirtuales.cloud", "custom_domain": true },
+    // La ruta comodín del Worker público (*.aulasvirtuales.cloud/*) gana a un dominio personalizado: esta ruta, más específica, evita que el público sirva admin.
+    { "pattern": "admin.aulasvirtuales.cloud/*", "zone_name": "aulasvirtuales.cloud" }
+  ]
 }
