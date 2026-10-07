@@ -8,7 +8,9 @@ describe('themeTokensSchema', () => {
   it('rejects unknown color key and reports the path', () => {
     const r = themeTokensSchema.safeParse({ ...aulas, color: { ...aulas.color, bg: { ...aulas.color.bg, foo: '#000000' } } });
     expect(r.success).toBe(false);
-    expect(r.error?.issues.some((i) => i.path.join('.') === 'color.bg.foo' || i.path.join('.') === 'color.bg')).toBe(true);
+    const paths = r.error?.issues.map((i) => i.path.join('.')) ?? [];
+    expect(paths.some((p) => p === 'color.bg' || p === 'color.bg.foo')).toBe(true);
+    expect(r.error?.issues.some((i) => i.code === 'unrecognized_keys' && i.path.join('.') === 'color.bg')).toBe(true);
   });
   it('rejects non hex colors and fonts outside the list', () => {
     expect(themeTokensSchema.safeParse({ ...aulas, color: { ...aulas.color, accent: { ...aulas.color.accent, default: '#ggg' } } }).success).toBe(false);
@@ -22,5 +24,40 @@ describe('themeTokensSchema', () => {
     const merged = mergeTokens(themeTokensSchema.parse(aulas), { color: { accent: { default: '#112233' } } });
     expect(merged.color.accent.default).toBe('#112233');
     expect(merged.color.accent.hover).toBe(aulas.color.accent.hover);
+  });
+  it('partial schema rejects unknown keys at any level', () => {
+    expect(partialThemeTokensSchema.safeParse({ foo: 1 }).success).toBe(false);
+    expect(partialThemeTokensSchema.safeParse({ color: { bg: { foo: '#000000' } } }).success).toBe(false);
+  });
+  it('mergeTokens merges into font, radius and layout', () => {
+    const merged = mergeTokens(themeTokensSchema.parse(aulas), {
+      font: { sans: 'Inter' },
+      radius: { md: 12 },
+      layout: { density: 'compact' },
+    });
+    expect(merged.font.sans).toBe('Inter');
+    expect(merged.font.serif).toBe(aulas.font.serif);
+    expect(merged.radius.md).toBe(12);
+    expect(merged.radius.sm).toBe(aulas.radius.sm);
+    expect(merged.layout.density).toBe('compact');
+    expect(merged.layout.navStyle).toBe(aulas.layout.navStyle);
+  });
+  it('mergeTokens does not mutate base', () => {
+    const base = themeTokensSchema.parse(aulas);
+    const before = structuredClone(base);
+    mergeTokens(base, { color: { accent: { default: '#112233' } }, radius: { sm: 1 } });
+    expect(base).toEqual(before);
+  });
+  it('mergeTokens throws on an invalid merged result', () => {
+    const base = themeTokensSchema.parse(aulas);
+    expect(() => mergeTokens(base, { color: { accent: { default: '#ggg' } } })).toThrow();
+    expect(() => mergeTokens(base, { radius: { sm: 99 } })).toThrow();
+    expect(() => mergeTokens(base, { font: { sans: null } } as never)).toThrow();
+  });
+  it('mergeTokens rejects __proto__ and does not pollute Object.prototype', () => {
+    const base = themeTokensSchema.parse(aulas);
+    expect(() => mergeTokens(base, JSON.parse('{"__proto__":{"x":1}}') as never)).toThrow();
+    expect(() => mergeTokens(base, JSON.parse('{"color":{"__proto__":{"x":1}}}') as never)).toThrow();
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
   });
 });

@@ -54,12 +54,21 @@ export const partialThemeTokensSchema = z.object({
 
 export type ThemeOverrides = z.infer<typeof partialThemeTokensSchema>;
 
-/** Fusión profunda base ← overrides (misma semántica que JsonMerge.deepMerge del backend). */
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/**
+ * Fusión base ← overrides. Los objetos anidados se fusionan clave a clave, los escalares se reemplazan
+ * y las claves `undefined` se ignoran. `overrides` se valida primero con `partialThemeTokensSchema`
+ * (estricto: rechaza claves desconocidas, incluida `__proto__`) y el resultado se vuelve a validar
+ * con `themeTokensSchema`; lanza `ZodError` si alguna de las dos validaciones falla (p. ej. `null`).
+ * No muta `base`.
+ */
 export function mergeTokens(base: ThemeTokens, overrides: ThemeOverrides): ThemeTokens {
+  const safe = partialThemeTokensSchema.parse(overrides);
   const out: Record<string, unknown> = structuredClone(base);
   const walk = (target: Record<string, unknown>, src: Record<string, unknown>) => {
     for (const [k, v] of Object.entries(src)) {
-      if (v === undefined) continue;
+      if (v === undefined || FORBIDDEN_KEYS.has(k)) continue;
       if (v && typeof v === 'object' && !Array.isArray(v) && typeof target[k] === 'object' && target[k] !== null) {
         walk(target[k] as Record<string, unknown>, v as Record<string, unknown>);
       } else {
@@ -67,6 +76,6 @@ export function mergeTokens(base: ThemeTokens, overrides: ThemeOverrides): Theme
       }
     }
   };
-  walk(out, overrides as Record<string, unknown>);
+  walk(out, safe as Record<string, unknown>);
   return themeTokensSchema.parse(out);
 }

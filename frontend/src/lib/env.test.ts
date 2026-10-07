@@ -1,0 +1,53 @@
+import { __resetEnvForTests, env } from './env';
+
+const KEYS = ['API_BASE_URL', 'BFF_PROXY_TOKEN', 'APP_BASE_DOMAIN', 'CLIENT_IP_HEADER', 'COOKIE_SECURE'] as const;
+
+beforeEach(() => {
+  for (const k of KEYS) vi.stubEnv(k, undefined as unknown as string);
+  __resetEnvForTests();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  __resetEnvForTests();
+});
+
+describe('env', () => {
+  it('applies defaults when nothing is set', () => {
+    expect(env()).toEqual({
+      API_BASE_URL: 'http://localhost:8080',
+      BFF_PROXY_TOKEN: '',
+      APP_BASE_DOMAIN: 'localhost',
+      CLIENT_IP_HEADER: 'x-forwarded-for',
+      COOKIE_SECURE: true,
+    });
+  });
+  it('treats empty strings as unset', () => {
+    for (const k of KEYS) vi.stubEnv(k, '');
+    expect(env().API_BASE_URL).toBe('http://localhost:8080');
+    expect(env().APP_BASE_DOMAIN).toBe('localhost');
+    expect(env().CLIENT_IP_HEADER).toBe('x-forwarded-for');
+    expect(env().COOKIE_SECURE).toBe(true);
+  });
+  it('strips trailing slashes from API_BASE_URL', () => {
+    vi.stubEnv('API_BASE_URL', 'https://api.example.com//');
+    expect(env().API_BASE_URL).toBe('https://api.example.com');
+  });
+  it('parses COOKIE_SECURE=false and valid CLIENT_IP_HEADER', () => {
+    vi.stubEnv('COOKIE_SECURE', 'false');
+    vi.stubEnv('CLIENT_IP_HEADER', 'cf-connecting-ip');
+    expect(env().COOKIE_SECURE).toBe(false);
+    expect(env().CLIENT_IP_HEADER).toBe('cf-connecting-ip');
+  });
+  it('rejects an invalid CLIENT_IP_HEADER', () => {
+    vi.stubEnv('CLIENT_IP_HEADER', 'x-evil');
+    expect(() => env()).toThrow();
+  });
+  it('caches until reset', () => {
+    vi.stubEnv('APP_BASE_DOMAIN', 'a.test');
+    expect(env().APP_BASE_DOMAIN).toBe('a.test');
+    vi.stubEnv('APP_BASE_DOMAIN', 'b.test');
+    expect(env().APP_BASE_DOMAIN).toBe('a.test');
+    __resetEnvForTests();
+    expect(env().APP_BASE_DOMAIN).toBe('b.test');
+  });
+});
