@@ -1,59 +1,80 @@
 package cloud.aulasvirtuales.lms.theming.internal;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class ThemeOverridesValidatorTest {
 
-    private final ThemeOverridesValidator validator = new ThemeOverridesValidator();
+    private final ThemeOverridesValidator v = new ThemeOverridesValidator();
 
-    @Test
-    void acceptsKnownKeysWithValidValues() {
-        assertThatCode(() -> validator.validate(Map.of(
-                "colors", Map.of("primary", "#112233", "accent", "#ABCDEF"),
-                "typography", Map.of("baseSizePx", 15, "fontFamily", "Lato, sans-serif"),
-                "shape", Map.of("radiusPx", 0),
-                "layout", Map.of("navStyle", "topbar", "density", "compact"),
-                "darkMode", "dark"))).doesNotThrowAnyException();
+    /** DomainException lleva el código en el mensaje y el detalle («ruta: motivo») en args[0]. */
+    private static void assertRejected(Runnable call, String path) {
+        assertThatThrownBy(call::run)
+                .isInstanceOfSatisfying(DomainException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.THEME_INVALID);
+                    assertThat(e.args()[0].toString()).startsWith(path);
+                });
     }
 
     @Test
-    void rejectsUnknownKeysBadColorsAndOutOfRange() {
-        assertThatThrownBy(() -> validator.validate(Map.of("colors", Map.of("primary", "red")))).isInstanceOf(DomainException.class);
-        assertThatThrownBy(() -> validator.validate(Map.of("colors", Map.of("brandX", "#112233")))).isInstanceOf(DomainException.class);
-        assertThatThrownBy(() -> validator.validate(Map.of("shape", Map.of("radiusPx", 99)))).isInstanceOf(DomainException.class);
-        assertThatThrownBy(() -> validator.validate(Map.of("typography", Map.of("baseSizePx", 8)))).isInstanceOf(DomainException.class);
-        assertThatThrownBy(() -> validator.validate(Map.of("layout", Map.of("navStyle", "floating")))).isInstanceOf(DomainException.class);
-        assertThatThrownBy(() -> validator.validate(Map.of("scripts", "alert(1)"))).isInstanceOf(DomainException.class);
-        assertThatThrownBy(() -> validator.validate(Map.of("typography", Map.of("fontFamily", "x".repeat(300))))).isInstanceOf(DomainException.class);
-    }
-
-    private static void assertInvalid(ThemeOverridesValidator v, Map<String, Object> overrides) {
-        assertThatThrownBy(() -> v.validate(overrides)).isInstanceOf(DomainException.class);
+    void acceptsSemanticColorOverride() {
+        assertThatCode(() -> v.validate(Map.of("color", Map.of("accent", Map.of("default", "#112233", "hover", "#001122")))))
+                .doesNotThrowAnyException();
     }
 
     @Test
-    void fontFamilyUsesAllowlist() {
-        assertThatCode(() -> validator.validate(Map.of("typography", Map.of(
-                "fontFamily", "Inter, system-ui, sans-serif", "headingFontFamily", "\"Source Sans 3\", serif")))).doesNotThrowAnyException();
-        for (String bad : new String[] {"</style><script>", "x} @import url(//evil)", "a\\b", "a\nb", "url(x)", "a;b", "a{b", "a/*b", "", "   "}) {
-            assertInvalid(validator, Map.of("typography", Map.of("fontFamily", bad)));
-            assertInvalid(validator, Map.of("typography", Map.of("headingFontFamily", bad)));
-        }
+    void acceptsFontsFromClosedListAndNumericRanges() {
+        assertThatCode(() -> v.validate(Map.of(
+                "font", Map.of("sans", "IBM Plex Sans", "display", "Merriweather", "baseSizePx", 16),
+                "radius", Map.of("xl", 24, "2xl", 32),
+                "shadow", Map.of("focusRing", "rgba(93,84,232,0.18)"),
+                "layout", Map.of("navStyle", "topbar", "density", "compact", "sidebarWidthPx", 240),
+                "colorScheme", "dark"))).doesNotThrowAnyException();
     }
 
     @Test
-    void numericRangesAreStrictIntegers() {
-        assertInvalid(validator, Map.of("typography", Map.of("baseSizePx", 4294967296L)));   // intValue() daría 0
-        assertInvalid(validator, Map.of("typography", Map.of("baseSizePx", 20.9)));
-        assertInvalid(validator, Map.of("typography", Map.of("baseSizePx", Double.NaN)));
-        assertInvalid(validator, Map.of("typography", Map.of("baseSizePx", "16")));
-        assertInvalid(validator, Map.of("shape", Map.of("radiusPx", -1)));
-        assertThatCode(() -> validator.validate(Map.of("typography", Map.of("baseSizePx", 20)))).doesNotThrowAnyException();
-        assertThatCode(() -> validator.validate(Map.of("shape", Map.of("radiusPx", 32)))).doesNotThrowAnyException();
+    void rejectsUnknownColorGroupWithPath() {
+        assertRejected(() -> v.validate(Map.of("color", Map.of("brand", Map.of("default", "#112233")))), "color.brand");
+    }
+
+    @Test
+    void rejectsUnknownColorKeyWithFullPath() {
+        assertRejected(() -> v.validate(Map.of("color", Map.of("bg", Map.of("foo", "#112233")))), "color.bg.foo");
+    }
+
+    @Test
+    void rejectsNonHexColor() {
+        assertRejected(() -> v.validate(Map.of("color", Map.of("bg", Map.of("app", "#ggg")))), "color.bg.app");
+    }
+
+    @Test
+    void rejectsFontOutsideClosedList() {
+        assertRejected(() -> v.validate(Map.of("font", Map.of("sans", "Comic Sans MS"))), "font.sans");
+    }
+
+    @Test
+    void rejectsLegacySchemaKeys() {
+        assertRejected(() -> v.validate(Map.of("colors", Map.of("primary", "#112233"))), "colors");
+        assertRejected(() -> v.validate(Map.of("colorScheme", "auto")), "colorScheme");
+    }
+
+    @Test
+    void rejectsOutOfRangeAndFractionalNumbers() {
+        assertRejected(() -> v.validate(Map.of("radius", Map.of("xl", 33))), "radius.xl");
+        assertRejected(() -> v.validate(Map.of("font", Map.of("baseSizePx", 15.5))), "font.baseSizePx");
+        assertRejected(() -> v.validate(Map.of("layout", Map.of("sidebarWidthPx", 199))), "layout.sidebarWidthPx");
+        assertRejected(() -> v.validate(Map.of("radius", Map.of("md", 4294967296L))), "radius.md");
+    }
+
+    @Test
+    void rejectsFocusRingWithSpacesOrNonRgba() {
+        assertRejected(() -> v.validate(Map.of("shadow", Map.of("focusRing", "rgba(93, 84, 232, 0.18)"))), "shadow.focusRing");
+        assertRejected(() -> v.validate(Map.of("shadow", Map.of("focusRing", "#5d54e8"))), "shadow.focusRing");
     }
 }

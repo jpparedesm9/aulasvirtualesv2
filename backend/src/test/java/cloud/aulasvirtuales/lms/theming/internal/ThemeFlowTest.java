@@ -85,8 +85,8 @@ class ThemeFlowTest extends AbstractIntegrationTest {
     @Test
     void newTenantGetsDefaultThemeAndPublicEndpointIsCacheable() {
         MvcTestResult r = mvc.get().uri("/api/public/theme").header("Host", t.host()).exchange();
-        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.themeCode").isEqualTo("aurora");
-        assertThat(r).bodyJson().extractingPath("$.tokens.colors.primary").isEqualTo("#2563eb");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.themeCode").isEqualTo("aulas");
+        assertThat(r).bodyJson().extractingPath("$.tokens.color.accent.default").isEqualTo("#5d54e8");
         String etag = r.getResponse().getHeader("ETag");
         assertThat(etag).isNotBlank();
         assertThat(r.getResponse().getHeader("Cache-Control")).contains("max-age=60");
@@ -96,21 +96,22 @@ class ThemeFlowTest extends AbstractIntegrationTest {
     @Test
     void tenantPicksThemeAndOverridesTokens() {
         assertThat(mvc.get().uri("/api/tenant/themes").header("Host", t.host()).header("Authorization", "Bearer " + admin))
-                .hasStatusOk().bodyJson().extractingPath("$[*].code").asArray().contains("aurora", "campus", "slate", "sunset");
+                .hasStatusOk().bodyJson().extractingPath("$[*].code").asArray().contains("aulas", "aurora", "campus", "slate", "sunset");
 
-        assertThat(putTheme("{\"themeCode\":\"slate\",\"overrides\":{\"colors\":{\"primary\":\"#ff0066\"},\"shape\":{\"radiusPx\":4}},\"customCss\":\".brand{letter-spacing:.02em}\"}"))
+        assertThat(putTheme("{\"themeCode\":\"slate\",\"overrides\":{\"color\":{\"accent\":{\"default\":\"#ff0066\"}},\"radius\":{\"md\":4}},\"customCss\":\".brand{letter-spacing:.02em}\"}"))
                 .hasStatusOk().bodyJson().extractingPath("$.themeCode").isEqualTo("slate");
 
         MvcTestResult pub = mvc.get().uri("/api/public/theme").header("Host", t.host()).exchange();
-        assertThat(pub).bodyJson().extractingPath("$.tokens.colors.primary").isEqualTo("#ff0066");
-        assertThat(pub).bodyJson().extractingPath("$.tokens.colors.text").isEqualTo("#e2e8f0");   // heredado de slate
-        assertThat(pub).bodyJson().extractingPath("$.tokens.shape.radiusPx").isEqualTo(4);
+        assertThat(pub).bodyJson().extractingPath("$.tokens.color.accent.default").isEqualTo("#ff0066");
+        assertThat(pub).bodyJson().extractingPath("$.tokens.color.accent.hover").isEqualTo("#7dd3fc");   // heredado de slate
+        assertThat(pub).bodyJson().extractingPath("$.tokens.color.fg.default").isEqualTo("#e2e8f0");   // heredado de slate
+        assertThat(pub).bodyJson().extractingPath("$.tokens.radius.md").isEqualTo(4);
         assertThat(pub).bodyJson().extractingPath("$.customCss").isEqualTo(".brand{letter-spacing:.02em}");
     }
 
     @Test
     void invalidOverridesUnknownThemeAndHugeCssAreRejected() {
-        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{\"colors\":{\"primary\":\"rojo\"}}}"))
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{\"color\":{\"accent\":{\"default\":\"rojo\"}}}}"))
                 .hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("THEME_INVALID");
         assertThat(putTheme("{\"themeCode\":\"noexiste\",\"overrides\":{}}")).hasStatus(422);
         assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"customCss\":\"" + "a".repeat(20001) + "\"}")).hasStatus(422);
@@ -143,10 +144,10 @@ class ThemeFlowTest extends AbstractIntegrationTest {
     @Test
     void fontFamilyInjectionIsRejected() {
         for (String bad : List.of("a;b", "x{y", "</style><script>", "x} @import url(//evil)")) {
-            assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{\"typography\":{\"fontFamily\":\""
+            assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{\"font\":{\"sans\":\""
                     + bad.replace("\"", "\\\"") + "\"}}}")).as(bad).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("THEME_INVALID");
         }
-        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{\"typography\":{\"fontFamily\":\"\\\"Source Sans 3\\\", serif\"}}}")).hasStatusOk();
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{\"font\":{\"sans\":\"Source Sans 3\"}}}")).hasStatusOk();
     }
 
     @Test
@@ -204,9 +205,9 @@ class ThemeFlowTest extends AbstractIntegrationTest {
     @Test
     void otherTenantsAreIsolatedFromMyTheme() {
         TestFixtures.ProvisionedTenant other = fixtures.provision("thm");
-        assertThat(putTheme("{\"themeCode\":\"slate\",\"overrides\":{\"colors\":{\"primary\":\"#ff0066\"}}}")).hasStatusOk();
-        assertThat(publicTheme(other.host())).bodyJson().extractingPath("$.themeCode").isEqualTo("aurora");
-        assertThat(publicTheme(other.host())).bodyJson().extractingPath("$.tokens.colors.primary").isEqualTo("#2563eb");
+        assertThat(putTheme("{\"themeCode\":\"slate\",\"overrides\":{\"color\":{\"accent\":{\"default\":\"#ff0066\"}}}}")).hasStatusOk();
+        assertThat(publicTheme(other.host())).bodyJson().extractingPath("$.themeCode").isEqualTo("aulas");
+        assertThat(publicTheme(other.host())).bodyJson().extractingPath("$.tokens.color.accent.default").isEqualTo("#5d54e8");
     }
 
     @Test
@@ -234,7 +235,7 @@ class ThemeFlowTest extends AbstractIntegrationTest {
             assertThat(platformToggle("sunset", false)).hasStatusOk();
             assertThat(publicTheme(t.host())).bodyJson().extractingPath("$.themeCode").isEqualTo("sunset");
             // conservar el tema deshabilitado al editar overrides es válido; elegirlo desde otro tema, no
-            assertThat(putTheme("{\"themeCode\":\"sunset\",\"overrides\":{\"shape\":{\"radiusPx\":2}}}")).hasStatusOk();
+            assertThat(putTheme("{\"themeCode\":\"sunset\",\"overrides\":{\"radius\":{\"md\":2}}}")).hasStatusOk();
             assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{}}")).hasStatusOk();
             assertThat(putTheme("{\"themeCode\":\"sunset\",\"overrides\":{}}")).hasStatus(422);
         } finally {
@@ -244,7 +245,7 @@ class ThemeFlowTest extends AbstractIntegrationTest {
 
     @Test
     void defaultThemeCannotBeDisabledAndToggleRequiresFlag() {
-        assertThat(platformToggle("aurora", false)).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("THEME_INVALID");
+        assertThat(platformToggle("aulas", false)).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("THEME_INVALID");
         assertThat(mvc.patch().uri("/api/platform/themes/sunset").header("Host", "aulasvirtuales.cloud").header("Authorization", "Bearer " + root)
                 .contentType(MediaType.APPLICATION_JSON).content("{}")).hasStatus(422);
         assertThat(platformToggle("noexiste", true)).hasStatus(404);

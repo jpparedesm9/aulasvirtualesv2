@@ -22,7 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class ThemeService {
 
-    public static final String DEFAULT_THEME = "aurora";
+    public static final String DEFAULT_THEME = "aulas";
 
     public record ThemeSummary(String code, String name, String description, Map<String, Object> tokens, boolean enabled) { }
     public record TenantThemeView(String themeCode, Map<String, Object> overrides, UUID logoAssetId, UUID faviconAssetId, String customCss, long version) { }
