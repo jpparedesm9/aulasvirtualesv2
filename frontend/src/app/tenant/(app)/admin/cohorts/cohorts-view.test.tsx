@@ -1,0 +1,25 @@
+import type { CohortDto } from '@/lib/api/types';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen } from '@/test/render';
+import { CohortsView } from './cohorts-view';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
+const cohort: CohortDto = { id: 'h1', name: 'Primero A 2026', idNumber: 'PA26', description: '', memberCount: 28 };
+
+describe('CohortsView', () => {
+  it('lists cohorts linking to their detail', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([cohort]));
+    const { container } = render(<CohortsView initial={[cohort]} canManage />);
+    expect(screen.getByRole('link', { name: 'Primero A 2026' })).toHaveAttribute('href', '/admin/cohorts/h1');
+    expect(screen.getByText('28')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nueva cohorte' })).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it('hides creation without cohort:manage and shows the empty state', () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([]));
+    render(<CohortsView initial={[]} canManage={false} />);
+    expect(screen.queryByRole('button', { name: 'Nueva cohorte' })).toBeNull();
+    expect(screen.getByText('Aún no hay cohortes')).toBeInTheDocument();
+  });
+});

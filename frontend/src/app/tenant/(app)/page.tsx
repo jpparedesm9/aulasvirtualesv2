@@ -1,6 +1,8 @@
 import { Globe, Palette, Users, type LucideIcon } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
-import { Card, CardContent, CardHeader, CardTitle, Hero, Link, Widget } from '@/components/ui';
+import { Card, CardContent, CardHeader, CardTitle, CourseCard, Hero, Link, Widget } from '@/components/ui';
+import type { MyCourse } from '@/lib/api/types';
+import { coverFor } from './courses/cover';
 import { hasCapability, requireSession, serverApi } from '@/lib/auth/server';
 
 interface DomainView { id: string; kind: string; verificationStatus: string }
@@ -11,6 +13,7 @@ export default async function HomePage() {
   const { me, access } = await requireSession('/');
   const isAdmin = hasCapability(me, 'tenant:domains:manage');
   const domains = isAdmin ? await serverApi<DomainView[]>('/api/tenant/domains', access).catch(() => []) : [];
+  const mine = await serverApi<MyCourse[]>('/api/tenant/me/courses', access).catch(() => []);
   const customPending = domains.some((d) => d.kind === 'CUSTOM' && d.verificationStatus !== 'VERIFIED');
   const quick: { href: string; label: string; icon: LucideIcon }[] = [];
   if (hasCapability(me, 'users:view')) quick.push({ href: '/admin/users', label: tn('users'), icon: Users });
@@ -19,6 +22,19 @@ export default async function HomePage() {
   return (
     <div className="flex flex-col gap-7">
       <Hero title={t('greeting', { name: me.displayName.split(' ')[0] ?? me.displayName })} subtitle={t('subtitle')} />
+      {mine.length > 0 ? (
+        <section aria-labelledby="my-courses">
+          <div className="mb-5 flex items-center justify-between gap-4">
+            <h2 id="my-courses" className="ds-overline">{t('myCourses')}</h2>
+            <Link href="/courses">{t('myCoursesAll')}</Link>
+          </div>
+          <ul className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {mine.slice(0, 6).map((m) => (
+              <li key={m.course.id}><CourseCard href={`/courses/${m.course.id}`} title={m.course.fullName} meta={m.course.shortName} tag={m.roles.join(' · ')} cover={coverFor(m.course.id)} /></li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {quick.length ? (
         <section aria-labelledby="quick">
           <h2 id="quick" className="ds-overline mb-5">{t('quickActions')}</h2>

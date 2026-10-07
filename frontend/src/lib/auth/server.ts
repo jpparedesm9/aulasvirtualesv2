@@ -62,3 +62,12 @@ export async function serverApi<T>(path: string, access: string, init: RequestIn
   if (!res.ok) throw new Error(`${path} → ${res.status}`);
   return (await res.json()) as T;
 }
+
+/** Como {@link serverApi}, pero 403/404 devuelven `null` (el recurso existe sin que el usuario tenga permiso, o no existe). */
+export async function serverApiOrNull<T>(path: string, access: string): Promise<T | null> {
+  const { host } = await tenantRequest();
+  const res = await fetchBackend(path, { host, accessToken: access, cache: 'no-store' });
+  if (res.status === 403 || res.status === 404) return null;
+  if (!res.ok) throw new Error(`${path} → ${res.status}`);
+  return (await res.json()) as T;
+}

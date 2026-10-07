@@ -179,6 +179,20 @@ public class CatalogService implements Courses {
         permissions.deleteNode(c.getNodeId());     // y con el nodo, las asignaciones de rol del curso
     }
 
+    public record CourseAccess(boolean canUpdate, boolean canDelete, boolean canViewEnrolments, boolean canManageEnrolments,
+                               boolean canConfigureEnrolments) { }
+
+    /** Qué puede hacer el usuario actual sobre el curso (las capabilities se evalúan en el nodo del curso). */
+    @Transactional(readOnly = true)
+    public CourseAccess accessOf(UUID id) {
+        Course c = visibleCourse(id);
+        UUID me = userId();
+        long n = c.getNodeId();
+        return new CourseAccess(permissions.has(me, Capabilities.COURSE_UPDATE, n), permissions.has(me, Capabilities.COURSE_DELETE, n),
+                permissions.has(me, Capabilities.ENROL_VIEW, n), permissions.has(me, Capabilities.ENROL_MANAGE, n),
+                permissions.has(me, Capabilities.ENROL_CONFIG, n));
+    }
+
     /** Curso visible para el usuario actual: 404 si está oculto y no tiene {@code course:viewhidden} sobre él. */
     @Transactional(readOnly = true)
     public Course visibleCourse(UUID id) {

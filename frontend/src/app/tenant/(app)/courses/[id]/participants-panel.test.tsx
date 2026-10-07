@@ -1,0 +1,68 @@
+import type { CourseRole, PageResponse, ParticipantDto } from '@/lib/api/types';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { ParticipantsPanel } from './participants-panel';
+
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }) }));
+
+const roles: CourseRole[] = [{ code: 'teacher', name: 'Profesor', archetype: 'EDITING_TEACHER' }, { code: 'student', name: 'Estudiante', archetype: 'STUDENT' }];
+const p = (over: Partial<ParticipantDto>): ParticipantDto => ({
+  enrollmentId: 'e1', user: { id: 'u1', displayName: 'Ana Pérez', username: 'ana', email: 'ana@demo.edu' }, roleCode: 'student', status: 'ACTIVE', effective: true,
+  startsAt: null, endsAt: null, methodId: 'm1', methodType: 'MANUAL', methodName: null, createdAt: '2026-01-01T00:00:00Z', ...over,
+});
+const page = (content: ParticipantDto[]): PageResponse<ParticipantDto> => ({ content, totalElements: content.length, page: 0, size: 50 });
+
+function mockApi(participants: ParticipantDto[], calls: { url: string; method?: string }[] = []) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input);
+    calls.push({ url, method: init?.method });
+    if (url.includes('/course-roles')) return Response.json(roles);
+    if (url.includes('/participants')) return Response.json(page(participants));
+    return new Response(null, { status: 204 });
+  });
+}
+
+describe('ParticipantsPanel', () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it('lists participants with role, method and status', async () => {
+    mockApi([p({}), p({ enrollmentId: 'e2', user: { id: 'u2', displayName: 'Luis Gómez', username: 'luis', email: 'l@demo.edu' }, roleCode: 'teacher', status: 'SUSPENDED', effective: false, methodType: 'COHORT' })]);
+    const { container } = render(<ParticipantsPanel courseId="c1" canManage />);
+    expect(await screen.findByText('Ana Pérez')).toBeInTheDocument();
+    expect(await screen.findByText('Profesor')).toBeInTheDocument();
+    expect(screen.getByText('Suspendida', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('Cohorte')).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it('cohort enrolments cannot be removed by hand', async () => {
+    mockApi([p({ methodType: 'COHORT' })]);
+    render(<ParticipantsPanel courseId="c1" canManage />);
+    await screen.findByText('Ana Pérez');
+    expect(screen.queryByRole('button', { name: /Desmatricular/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Editar matrícula/ })).toBeInTheDocument();
+  });
+
+  it('hides every management action without enrol:manage', async () => {
+    mockApi([p({})]);
+    render(<ParticipantsPanel courseId="c1" canManage={false} />);
+    await screen.findByText('Ana Pérez');
+    expect(screen.queryByRole('button', { name: 'Matricular usuarios' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Editar matrícula/ })).toBeNull();
+  });
+
+  it('unenrols after confirming', async () => {
+    const calls: { url: string; method?: string }[] = [];
+    mockApi([p({})], calls);
+    render(<ParticipantsPanel courseId="c1" canManage />);
+    await userEvent.click(await screen.findByRole('button', { name: /Desmatricular: Ana Pérez/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Desmatricular' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.url === '/bff/tenant/courses/c1/enrollments/e1')).toBe(true));
+  });
+
+  it('shows the empty state', async () => {
+    mockApi([]);
+    render(<ParticipantsPanel courseId="c1" canManage />);
+    expect(await screen.findByText('Aún no hay participantes')).toBeInTheDocument();
+  });
+});

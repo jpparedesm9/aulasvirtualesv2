@@ -47,7 +47,11 @@ public class TenantUserController {
 
     @GetMapping
     @PreAuthorize("@perm.has('users:view')")
-    public PageResponse<UserAccount> list(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
+    public PageResponse<UserAccount> list(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size,
+                                          @RequestParam(required = false) String query) {
+        if (query != null && !query.isBlank()) {
+            return PageResponse.of(accounts.search(query, PageRequests.of(page, size, Sort.by("displayName"))));
+        }
         return PageResponse.of(accounts.list(PageRequests.of(page, size, Sort.by("createdAt").descending())));
     }
 

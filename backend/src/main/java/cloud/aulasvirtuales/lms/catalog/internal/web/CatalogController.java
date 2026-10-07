@@ -100,6 +100,9 @@ public class CatalogController {
     @GetMapping("/courses/{id}")
     public CourseDto course(@PathVariable UUID id) { return CourseDto.of(catalog.visibleCourse(id)); }
 
+    @GetMapping("/courses/{id}/access")
+    public CatalogService.CourseAccess courseAccess(@PathVariable UUID id) { return catalog.accessOf(id); }
+
     @PatchMapping("/courses/{id}")
     public CourseDto patchCourse(@PathVariable UUID id, @Valid @RequestBody PatchCourse b) {
         boolean clear = Boolean.TRUE.equals(b.clearDates());

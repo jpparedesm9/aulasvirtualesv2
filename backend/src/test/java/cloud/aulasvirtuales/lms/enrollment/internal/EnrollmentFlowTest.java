@@ -80,6 +80,21 @@ class EnrollmentFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void courseAccessReflectsTheCapabilitiesOnThatCourse() {
+        String teacherId = user("docacc");
+        String studentId = user("estacc");
+        enrol(teacherId, "teacher");
+        enrol(studentId, "student");
+        String uri = "/api/tenant/courses/" + courseId + "/access";
+        assertThat(api.get(admin, uri)).hasStatusOk().bodyJson().extractingPath("$.canConfigureEnrolments").isEqualTo(true);
+        var teacher = api.get(api.login("docacc", "ClaveUser123"), uri);
+        assertThat(teacher).hasStatusOk().bodyJson().extractingPath("$.canManageEnrolments").isEqualTo(true);
+        assertThat(teacher).bodyJson().extractingPath("$.canConfigureEnrolments").isEqualTo(false);
+        var student = api.get(api.login("estacc", "ClaveUser123"), uri);
+        assertThat(student).hasStatusOk().bodyJson().extractingPath("$.canViewEnrolments").isEqualTo(false);
+    }
+
+    @Test
     void enrollingTwiceUpdatesInsteadOfDuplicating() {
         String id = user("repite");
         String first = enrol(id, "student");

@@ -1,0 +1,91 @@
+'use client';
+import { useQueryClient } from '@tanstack/react-query';
+import { useTranslations } from 'next-intl';
+import { useRouter } from 'next/navigation';
+import { useState, type FormEvent } from 'react';
+import { Alert, AlertDialog, AlertDialogContent, Button, Card, CardContent, CardHeader, Checkbox, Field, Input, Select, Textarea, useToast } from '@/components/ui';
+import { api } from '@/lib/api/hooks';
+import { isApiError } from '@/lib/api/problem';
+import type { CategoryDto, CourseDto } from '@/lib/api/types';
+import { toIsoOrNull, toLocalInput } from '@/lib/utils/datetime';
+
+const ROOT = '__root';
+
+export function SettingsPanel({ course, categories, canDelete }: { course: CourseDto; categories: CategoryDto[]; canDelete: boolean }) {
+  const t = useTranslations('courses');
+  const tc = useTranslations('common');
+  const te = useTranslations('errors');
+  const ta = useTranslations('auth');
+  const { toast } = useToast();
+  const qc = useQueryClient();
+  const router = useRouter();
+  const [fullName, setFullName] = useState(course.fullName);
+  const [shortName, setShortName] = useState(course.shortName);
+  const [summary, setSummary] = useState(course.summary);
+  const [visible, setVisible] = useState(course.visible);
+  const [startAt, setStartAt] = useState(toLocalInput(course.startAt));
+  const [endAt, setEndAt] = useState(toLocalInput(course.endAt));
+  const [category, setCategory] = useState(course.categoryId ?? ROOT);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+
+  const submit = async (ev: FormEvent) => {
+    ev.preventDefault();
+    const start = toIsoOrNull(startAt);
+    const end = toIsoOrNull(endAt);
+    if (!fullName.trim() || !shortName.trim()) { setError(ta('fieldRequired')); return; }
+    if (start && end && end <= start) { setError(t('datesInvalid')); return; }
+    setPending(true); setError(null);
+    try {
+      await api.patch(`tenant/courses/${course.id}`, {
+        fullName: fullName.trim(), shortName: shortName.trim(), summary, visible,
+        startAt: start ?? undefined, endAt: end ?? undefined, clearDates: !start && !end && (course.startAt !== null || course.endAt !== null),
+      });
+      if (category !== (course.categoryId ?? ROOT)) await api.post(`tenant/courses/${course.id}/move`, { categoryId: category === ROOT ? null : category });
+      await Promise.all([qc.invalidateQueries({ queryKey: ['course', course.id] }), qc.invalidateQueries({ queryKey: ['courses'] })]);
+      toast({ title: t('saved'), tone: 'success' });
+      router.refresh();
+    } catch (e) { setError(isApiError(e) && e.code === 'CONFLICT' ? t('duplicate') : te('generic')); } finally { setPending(false); }
+  };
+  const remove = async () => {
+    await api.delete(`tenant/courses/${course.id}`);
+    await qc.invalidateQueries({ queryKey: ['courses'] });
+    toast({ title: t('deleted'), tone: 'success' });
+    router.replace('/courses');
+    router.refresh();
+  };
+
+  return (
+    <div className="flex flex-col gap-8">
+      <form onSubmit={submit} noValidate className="grid gap-7 sm:max-w-2xl">
+        {error ? <Alert tone="danger">{error}</Alert> : null}
+        <Field htmlFor="cs-full" label={t('fullName')} required requiredLabel={tc('required')}><Input id="cs-full" value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={255} /></Field>
+        <Field htmlFor="cs-short" label={t('shortName')} help={t('shortNameHelp')} required requiredLabel={tc('required')}><Input id="cs-short" value={shortName} onChange={(e) => setShortName(e.target.value)} maxLength={100} /></Field>
+        <Field htmlFor="cs-summary" label={t('summary')}><Textarea id="cs-summary" rows={4} value={summary} onChange={(e) => setSummary(e.target.value)} /></Field>
+        <Field htmlFor="cs-category" label={t('category')}>
+          <Select id="cs-category" value={category} onValueChange={setCategory} options={[{ value: ROOT, label: t('noCategory') }, ...categories.map((c) => ({ value: c.id, label: c.name }))]} />
+        </Field>
+        <div className="grid gap-7 sm:grid-cols-2">
+          <Field htmlFor="cs-start" label={t('startAt')}><Input id="cs-start" type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} /></Field>
+          <Field htmlFor="cs-end" label={t('endAt')}><Input id="cs-end" type="datetime-local" value={endAt} onChange={(e) => setEndAt(e.target.value)} /></Field>
+        </div>
+        <Checkbox id="cs-visible" checked={visible} onCheckedChange={setVisible} label={t('visible')} />
+        <div><Button type="submit" loading={pending}>{tc('save')}</Button></div>
+      </form>
+      {canDelete ? (
+        <Card className="sm:max-w-2xl">
+          <CardHeader><h2 className="text-base font-semibold tracking-tight text-fg-primary">{t('dangerZone')}</h2></CardHeader>
+          <CardContent className="grid gap-5">
+            <p className="text-fg-muted">{t('deleteBody')}</p>
+            <div><Button variant="danger" onClick={() => setConfirming(true)}>{t('delete')}</Button></div>
+          </CardContent>
+          <AlertDialog open={confirming} onOpenChange={setConfirming}>
+            <AlertDialogContent title={t('deleteConfirm', { name: course.fullName })} description={t('deleteBody')} confirmLabel={tc('delete')} cancelLabel={tc('cancel')} tone="danger"
+              onConfirm={remove} onError={() => toast({ title: te('generic'), tone: 'danger' })} />
+          </AlertDialog>
+        </Card>
+      ) : null}
+    </div>
+  );
+}

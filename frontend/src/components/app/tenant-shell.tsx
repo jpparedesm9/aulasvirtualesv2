@@ -1,5 +1,5 @@
 'use client';
-import { Globe, Home, Palette, Settings, Shapes, ShieldCheck, Users } from 'lucide-react';
+import { BookOpen, DatabaseBackup, Globe, Home, Palette, Settings, Shapes, ShieldCheck, Users, UsersRound } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -38,7 +38,11 @@ export function TenantShell({ me, brand, navStyle, supportedLocales, initialLoca
   if (can(me, 'tenant:domains:manage')) admin.push({ href: '/admin/domains', label: t('domains'), icon: Globe });
   if (can(me, 'users:view')) admin.push({ href: '/admin/users', label: t('users'), icon: Users }, { href: '/admin/roles', label: t('roles'), icon: ShieldCheck });
   if (can(me, 'tenant:theme:manage')) admin.push({ href: '/admin/theme', label: t('theme'), icon: Palette }, { href: '/design', label: t('design'), icon: Shapes });
-  const nav: NavSection[] = [{ label: t('workspace'), items: [{ href: '/', label: t('home'), icon: Home, exact: true }] }];
+  if (can(me, 'cohort:view')) admin.push({ href: '/admin/cohorts', label: t('cohorts'), icon: UsersRound });
+  if (can(me, 'backup:manage')) admin.push({ href: '/admin/backups', label: t('backups'), icon: DatabaseBackup });
+  const workspace: NavSection['items'] = [{ href: '/', label: t('home'), icon: Home, exact: true }];
+  if (can(me, 'course:browse')) workspace.push({ href: '/courses', label: t('courses'), icon: BookOpen });
+  const nav: NavSection[] = [{ label: t('workspace'), items: workspace }];
   if (admin.length) nav.push({ label: t('admin'), items: admin });
 
   const logout = async () => {

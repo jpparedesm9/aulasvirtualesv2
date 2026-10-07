@@ -56,3 +56,41 @@ export interface SettingView { key: string; secret: boolean; set: boolean; value
 export interface StorageSettings { fields: SettingView[]; configured: boolean }
 export interface StorageTestResult { ok: boolean; step: string; message: string; elapsedMs: number }
 export interface AuditEntry { id: string; at: string; actor: string; actorEmail: string | null; action: string; key: string | null; detail: string | null }
+
+// ---- catálogo y matrícula (backend: catalog / enrollment)
+export interface CategoryDto { id: string; parentId: string | null; name: string; idNumber: string | null; description: string; visible: boolean; sortOrder: number }
+export interface CourseDto { id: string; categoryId: string | null; shortName: string; fullName: string; idNumber: string | null; summary: string; visible: boolean; startAt: string | null; endAt: string | null }
+export interface CourseAccess { canUpdate: boolean; canDelete: boolean; canViewEnrolments: boolean; canManageEnrolments: boolean; canConfigureEnrolments: boolean }
+export type MethodType = 'MANUAL' | 'SELF' | 'COHORT';
+export type ExpiryAction = 'SUSPEND' | 'UNENROL';
+export interface EnrolMethodDto {
+  id: string; type: MethodType; name: string; enabled: boolean; roleCode: string; periodSeconds: number | null;
+  availableFrom: string | null; availableTo: string | null; hasKey: boolean; maxEnrolled: number | null; cohortId: string | null;
+  expiryAction: ExpiryAction; removedAction: ExpiryAction;
+}
+export interface UserRef { id: string; displayName: string; username: string; email: string }
+export interface ParticipantDto {
+  enrollmentId: string; user: UserRef; roleCode: string; status: 'ACTIVE' | 'SUSPENDED'; effective: boolean; startsAt: string | null; endsAt: string | null;
+  methodId: string; methodType: MethodType | null; methodName: string | null; createdAt: string;
+}
+export interface EnrollmentDto { id: string; userId: string; roleCode: string; status: 'ACTIVE' | 'SUSPENDED'; effective: boolean; startsAt: string | null; endsAt: string | null }
+export interface EnrollableUser { user: UserRef; enrolled: boolean }
+export interface CourseRole { code: string; name: string; archetype: string }
+export interface MyCourse { course: { id: string; categoryId: string | null; shortName: string; fullName: string; summary: string; visible: boolean; startAt: string | null; endAt: string | null }; roles: string[]; endsAt: string | null }
+export interface SelfOption { methodId: string; name: string; requiresKey: boolean; open: boolean; full: boolean; enrolled: boolean; availableFrom: string | null; availableTo: string | null }
+export interface ImportResult { line: number; login: string; outcome: 'CREATED' | 'UPDATED' | 'ERROR'; message: string | null }
+export interface CohortDto { id: string; name: string; idNumber: string | null; description: string; memberCount: number }
+export interface CohortMember { userId: string; displayName: string; username: string; email: string; addedAt: string }
+export interface CohortAddResult { added: string[]; alreadyMembers: string[]; unknownLogins: string[] }
+
+// ---- respaldos (backend: backup)
+export type BackupKind = 'BACKUP' | 'RESTORE' | 'IMPORT';
+export type BackupStatus = 'AWAITING_UPLOAD' | 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+export interface BackupJob {
+  id: string; kind: BackupKind; trigger: 'MANUAL' | 'SCHEDULED' | 'PRE_RESTORE'; status: BackupStatus; includeFiles: boolean; filename: string | null;
+  sizeBytes: number | null; sha256: string | null; sourceJobId: string | null; schemaVersion: string | null; stats: Record<string, unknown>;
+  error: string | null; createdBy: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null;
+}
+export interface BackupPolicy { enabled: boolean; intervalHours: number; keepLast: number; includeFiles: boolean; nextRunAt: string | null }
+export interface BackupUploadTicket { jobId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
+export interface BackupDownload { url: string; expiresAt: string; filename: string }

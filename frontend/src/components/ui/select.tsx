@@ -8,13 +8,13 @@ export interface SelectOption { value: string; label: string; disabled?: boolean
 export interface SelectProps {
   id?: string; name?: string; value: string; onValueChange: (value: string) => void; options: SelectOption[];
   placeholder?: string; invalid?: boolean; disabled?: boolean; className?: string;
-  'aria-describedby'?: string; 'aria-invalid'?: boolean; 'aria-required'?: boolean;
+  'aria-label'?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean; 'aria-required'?: boolean;
 }
 
 export function Select({ id, name, value, onValueChange, options, placeholder, invalid, disabled, className, ...aria }: SelectProps) {
   return (
     <S.Root value={value} onValueChange={onValueChange} name={name} disabled={disabled}>
-      <S.Trigger id={id} aria-invalid={invalid || aria['aria-invalid'] || undefined} aria-describedby={aria['aria-describedby']} aria-required={aria['aria-required']}
+      <S.Trigger id={id} aria-label={aria['aria-label']} aria-invalid={invalid || aria['aria-invalid'] || undefined} aria-describedby={aria['aria-describedby']} aria-required={aria['aria-required']}
         className={cn(inputClassName, 'inline-flex items-center justify-between gap-4 text-left data-[placeholder]:text-fg-muted', className)}>
         <S.Value placeholder={placeholder} />
         <S.Icon asChild><ChevronDown className="size-icon shrink-0 text-fg-subtle" strokeWidth={1.75} aria-hidden /></S.Icon>

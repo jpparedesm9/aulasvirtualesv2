@@ -60,6 +60,16 @@ class TenantUserAdminTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void listCanBeFilteredByNameUsernameOrEmail() throws Exception {
+        createUser("buscable");
+        createUser("otro-usuario");
+        assertThat(mvc.get().uri("/api/tenant/users?query=BUSCA").header("Host", t.host()).header("Authorization", "Bearer " + admin))
+                .hasStatusOk().bodyJson().extractingPath("$.content[*].username").asArray().containsExactly("buscable");
+        assertThat(mvc.get().uri("/api/tenant/users?query=%25").header("Host", t.host()).header("Authorization", "Bearer " + admin))
+                .hasStatusOk().bodyJson().extractingPath("$.totalElements").isEqualTo(0);      // el comodín % se escapa
+    }
+
+    @Test
     void suspendedUserCannotLogin() throws Exception {
         String id = createUser("baja");
         assertThat(mvc.patch().uri("/api/tenant/users/" + id).header("Host", t.host()).header("Authorization", "Bearer " + admin)
