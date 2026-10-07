@@ -34,17 +34,17 @@ describe('hasCapability', () => {
 
 describe('requireSession', () => {
   it('redirects to the refresh endpoint without a session', async () => {
-    await expect(requireSession('/profile?x=1')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2Fprofile%3Fx%3D1');
+    await expect(requireSession('/profile?x=1')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2Fprofile%3Fx%3D1%26r%3D1');
     expect(backend.fetchBackend).not.toHaveBeenCalled();
   });
   it('redirects when the access is expired', async () => {
     store.cookies.set('av_at', jwt(1)); store.cookies.set('av_kind', 'USER');
-    await expect(requireSession('/')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2F');
+    await expect(requireSession('/')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2F%3Fr%3D1');
   });
   it('redirects when /me answers 401', async () => {
     store.cookies.set('av_at', jwt(future())); store.cookies.set('av_kind', 'USER');
     backend.fetchBackend.mockResolvedValue(new Response(null, { status: 401 }));
-    await expect(requireSession('/')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh');
+    await expect(requireSession('/')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2F%3Fr%3D1');
   });
   it('with r=1 in the requested URL and /me still 401, logs out instead of refreshing again', async () => {
     store.cookies.set('av_at', jwt(future())); store.cookies.set('av_kind', 'USER');
@@ -52,15 +52,25 @@ describe('requireSession', () => {
     backend.fetchBackend.mockResolvedValue(new Response(null, { status: 401 }));
     await expect(requireSession('/profile')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/logout?next=%2Fprofile');
   });
+  it('two passes: first /me 401 refreshes with r=1 in next; back with r=1 and /me still 401 -> logout (no loop)', async () => {
+    store.cookies.set('av_at', jwt(future())); store.cookies.set('av_kind', 'USER');
+    backend.fetchBackend.mockResolvedValue(new Response(null, { status: 401 }));
+    store.pathname = '/admin/users';
+    const first = String(await requireSession('/admin/users').then(() => '', (e: Error) => e.message));
+    expect(first).toContain('/bff/auth/refresh?next=');
+    expect(decodeURIComponent(first.split('next=')[1]!)).toBe('/admin/users?r=1');
+    store.pathname = decodeURIComponent(first.split('next=')[1]!);   // el BFF vuelve a esa URL tras el refresh
+    await expect(requireSession('/admin/users')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/logout?next=%2Fadmin%2Fusers');
+  });
   it('with r=1 but no session cookie it still goes to refresh (nothing to log out)', async () => {
     store.pathname = '/?r=1';
-    await expect(requireSession('/')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2F');
+    await expect(requireSession('/')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2F%3Fr%3D1');
   });
   it('without r=1 a 401 from /me refreshes once', async () => {
     store.cookies.set('av_at', jwt(future())); store.cookies.set('av_kind', 'USER');
     store.pathname = '/profile';
     backend.fetchBackend.mockResolvedValue(new Response(null, { status: 401 }));
-    await expect(requireSession('/profile')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2Fprofile');
+    await expect(requireSession('/profile')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2Fprofile%3Fr%3D1');
   });
   it('returns me and the access token, sending bearer + host to the backend', async () => {
     const access = jwt(future());

@@ -98,9 +98,9 @@ describe('refresh', () => {
     const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fadmin%2Fusers%3Fpage%3D2', { headers: { ...base, cookie: 'av_rt=rt-1' } }));
     expect(res.headers.get('location')).toBe('/admin/users?page=2');
   });
-  it('GET success strips previous r/b marks from next', async () => {
+  it('GET success strips b but keeps an incoming r=1 (set by requireSession) so a later /me 401 logs out', async () => {
     const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile%3Fx%3D1%26b%3D1%26r%3D1', { headers: { ...base, cookie: 'av_rt=rt-1' } }));
-    expect(res.headers.get('location')).toBe('/profile?x=1');
+    expect(res.headers.get('location')).toBe('/profile?x=1&r=1');
   });
   it('GET without refresh cookie bounces same-site (200 meta refresh to next?b=1) and does not touch cookies', async () => {
     const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile%3Fx%3D1', { headers: { ...base, cookie: 'av_at=old; av_kind=USER' } }));

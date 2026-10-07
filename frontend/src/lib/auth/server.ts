@@ -4,7 +4,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { COOKIE } from './cookies';
 import { isExpired } from './jwt';
-import { hasRetryMark, stripRetryMark } from './retry-mark';
+import { hasRetryMark, markRetry, stripRetryMark } from './retry-mark';
 import { fetchBackend } from '@/lib/tenant/server';
 import { tenantRequest } from '@/lib/tenant/request';
 import type { MeResponse } from '@/lib/tenant/types';
@@ -29,8 +29,8 @@ export const getMe = cache(async (): Promise<MeResponse | null> => {
 });
 
 /**
- * Sin sesión válida (o /me rechazado) → /bff/auth/refresh?next=: rota el refresh token y vuelve a `next`, o cae en /login.
- * Si el refresh fue rechazado (TOKEN_INVALID) el BFF vuelve con `r=1`: si /me sigue dando 401 (usuario suspendido/borrado),
+ * Sin sesión válida (o /me rechazado) → /bff/auth/refresh?next=<next con r=1>: rota el refresh token y vuelve a `next` (el BFF
+ * conserva `r=1`), o cae en /login. Si al volver /me sigue dando 401 (usuario suspendido/borrado, clave desalineada),
  * refrescar de nuevo sería un bucle y se cierra la sesión por /bff/auth/logout?next=.
  */
 export async function requireSession(nextPath: string): Promise<{ me: MeResponse; access: string }> {
@@ -39,7 +39,8 @@ export async function requireSession(nextPath: string): Promise<{ me: MeResponse
   if (!session || !me) {
     const requested = (await headers()).get('x-pathname') ?? nextPath;
     if (session && hasRetryMark(requested)) redirect(`/bff/auth/logout?next=${encodeURIComponent(stripRetryMark(nextPath))}`);
-    redirect(`/bff/auth/refresh?next=${encodeURIComponent(stripRetryMark(nextPath))}`);
+    // `r=1` ya en el `next` de ida: si el refresh tiene éxito y /me vuelve a dar 401, la segunda pasada cae en la rama de logout.
+    redirect(`/bff/auth/refresh?next=${encodeURIComponent(markRetry(stripRetryMark(nextPath)))}`);
   }
   return { me, access: session.access };
 }

@@ -1,7 +1,7 @@
 import { env } from '@/lib/env';
 import { applyCookies, clearSessionCookies, readSession, sessionCookies, type TokenResponse } from '@/lib/auth/session';
 import { assertSameOrigin } from '@/lib/security/csrf';
-import { hasBounceMark, hasRetryMark, markBounce, markRetry, stripMarks } from '@/lib/auth/retry-mark';
+import { hasBounceMark, hasRetryMark, markBounce, markRetry, stripBounceMark, stripMarks } from '@/lib/auth/retry-mark';
 import { postAuth, safeNext, upstreamUnavailable } from '../_shared';
 
 export const dynamic = 'force-dynamic';
@@ -49,9 +49,9 @@ function bounceTo(target: string): Response {
 }
 
 /**
- * Redirección secuencial desde el proxy (SSR con access caducado): una rotación y vuelta a `next` (sin marcas).
+ * Redirección secuencial desde el proxy o `requireSession`: una rotación y vuelta a `next`.
  * `Location` relativo: el origen público lo conoce el navegador (req.url refleja el origen interno de Next).
- *  - Éxito: vuelve a `next` limpio (sin `r`/`b`).
+ *  - Éxito: vuelve a `next` sin `b` (conserva un `r=1` de ida: lo pone `requireSession` para cortar el bucle refresh → /me 401).
  *  - Sin `av_rt` (enlace externo, cookie Strict): primer intento → rebote same-site a `next?b=1` SIN tocar cookies; con `b=1` y aún
  *    sin cookie → limpia y /login.
  *  - TOKEN_INVALID con `av_rt` presente: puede haber perdido contra un refresh paralelo que ya dejó cookies nuevas, así que no se
@@ -66,5 +66,6 @@ export async function GET(req: Request): Promise<Response> {
   if (r.kind === 'unavailable') return upstreamUnavailable();
   if (r.kind === 'missing') return hasBounceMark(next) ? toLoginClearing() : bounceTo(markBounce(next));
   if (r.kind === 'invalid') return hasRetryMark(next) ? toLoginClearing() : redirectTo(markRetry(next));
-  return applyCookies(redirectTo(stripMarks(next)), sessionCookies(r.tokens, 'USER', secure));
+  // Se quita solo `b`: un `r=1` de ida (lo pone `requireSession`) debe sobrevivir para que un /me 401 posterior cierre sesión en vez de volver a refrescar.
+  return applyCookies(redirectTo(stripBounceMark(next)), sessionCookies(r.tokens, 'USER', secure));
 }
