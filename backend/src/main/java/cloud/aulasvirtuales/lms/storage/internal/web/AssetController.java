@@ -8,7 +8,9 @@ import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import jakarta.validation.Valid;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -33,5 +35,7 @@ public class AssetController {
     public AssetView complete(@PathVariable UUID id) { return assets.complete(id); }
 
     @GetMapping("/{id}/url")
-    public Map<String, String> url(@PathVariable UUID id) { return Map.of("url", assets.accessUrl(id)); }
+    public ResponseEntity<Map<String, String>> url(@PathVariable UUID id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("url", assets.accessUrl(id)));
+    }
 }

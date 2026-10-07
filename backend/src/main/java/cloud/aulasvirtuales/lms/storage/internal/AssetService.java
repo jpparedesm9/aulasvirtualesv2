@@ -14,7 +14,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @Transactional
@@ -28,11 +31,13 @@ public class AssetService implements Assets {
     private final AssetRepository assets;
     private final ObjectStorage storage;
     private final StorageProperties props;
+    private final TransactionTemplate tx;
 
-    public AssetService(AssetRepository assets, ObjectStorage storage, StorageProperties props) {
+    public AssetService(AssetRepository assets, ObjectStorage storage, StorageProperties props, PlatformTransactionManager txManager) {
         this.assets = assets;
         this.storage = storage;
         this.props = props;
+        this.tx = new TransactionTemplate(txManager);
     }
 
     @Override
@@ -40,15 +45,22 @@ public class AssetService implements Assets {
         if (!ALLOWED_TYPES.contains(r.contentType())) throw new DomainException(ErrorCode.ASSET_INVALID, r.contentType());
         if (r.sizeBytes() > props.maxUploadBytes()) throw new DomainException(ErrorCode.ASSET_INVALID, "size > " + props.maxUploadBytes());
         UUID id = UUID.randomUUID();
-        String key = "t/" + TenantContext.require() + "/" + Year.now() + "/" + id;
+        String scope = r.visibility() == UploadRequest.Visibility.PUBLIC ? "pub" : "prv";
+        String key = "t/" + TenantContext.require() + "/" + scope + "/" + Year.now() + "/" + id;
         String safeName = r.filename().replaceAll("[^A-Za-z0-9._-]", "_");
         assets.save(new Asset(id, key, r.contentType(), r.sizeBytes(), safeName,
                 Asset.Visibility.valueOf(r.visibility().name()), ownerUserId));
-        String url = storage.presignPut(key, r.contentType(), UPLOAD_TTL);
-        return new UploadTicket(id, url, Map.of("Content-Type", r.contentType()), Instant.now().plus(UPLOAD_TTL));
+        String url = storage.presignPut(key, r.contentType(), r.sizeBytes(), UPLOAD_TTL);
+        return new UploadTicket(id, url, uploadHeaders(r.contentType()), Instant.now().plus(UPLOAD_TTL));
     }
 
+    private Map<String, String> uploadHeaders(String contentType) {
+        return props.conditionalPut() ? Map.of("Content-Type", contentType, "If-None-Match", "*") : Map.of("Content-Type", contentType);
+    }
+
+    /** Las llamadas a S3 (head/delete) van fuera de transacción; solo marcar READY abre una transacción corta. */
     @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AssetView complete(UUID assetId) {
         Asset a = assets.findById(assetId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (a.getStatus() == Asset.Status.READY) return view(a);
@@ -59,8 +71,11 @@ public class AssetService implements Assets {
             storage.delete(a.getStorageKey());
             throw new DomainException(ErrorCode.ASSET_INVALID, "size/type mismatch");
         }
-        a.markReady(meta.sizeBytes(), meta.etag());
-        return view(a);
+        return tx.execute(status -> {
+            Asset fresh = assets.findById(assetId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+            if (fresh.getStatus() != Asset.Status.READY) fresh.markReady(meta.sizeBytes(), meta.etag());
+            return view(fresh);
+        });
     }
 
     @Override

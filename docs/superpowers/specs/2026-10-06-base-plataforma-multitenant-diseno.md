@@ -91,7 +91,7 @@ Reglas de código:
 ## 8. Almacenamiento
 
 - `asset(id, tenant_id, storage_key unique, content_type, size_bytes, etag, original_filename, visibility PUBLIC|PRIVATE, status PENDING|READY, owner_user_id, created_at)`.
-- Clave: `t/<tenantId>/<yyyy>/<assetId>` (sin extensión). Bucket único configurable; URL pública base configurable (CDN).
+- Clave: `t/<tenantId>/<pub|prv>/<yyyy>/<assetId>` (sin extensión; `pub` = PUBLIC, `prv` = PRIVATE; la política anónima de lectura solo cubre `t/*/pub/*`; el PUT prefirmado firma Content-Type, Content-Length e `If-None-Match: *`). Bucket único configurable; URL pública base configurable (CDN).
 - Flujo: `POST /api/tenant/assets/uploads {filename, contentType, sizeBytes, visibility}` → `{assetId, uploadUrl (PUT prefirmado 10 min), headers}`; cliente sube; `POST /api/tenant/assets/{id}/complete` → `headObject` verifica tamaño ≤ 10 MB y `Content-Type` → `READY`; `GET /api/tenant/assets/{id}/url` → URL pública o GET prefirmado 10 min.
 - Límite de tipo para logo/favicon: `image/png`, `image/jpeg`, `image/svg+xml`, `image/webp`, `image/x-icon`.
 

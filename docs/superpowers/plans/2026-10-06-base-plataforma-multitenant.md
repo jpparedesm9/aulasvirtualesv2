@@ -6514,7 +6514,7 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 **Interfaces:**
 - Consumes: `TenantContext`, `AuthenticatedPrincipal`, `PermissionGuard`, MinIO de `AbstractIntegrationTest`.
 - Produces (API pública de `storage`):
-  - `ObjectStorage`: `String presignPut(String key, String contentType, Duration ttl)`, `String presignGet(String key, Duration ttl)`, `Optional<ObjectMeta> head(String key)`, `void delete(String key)`, `String publicUrl(String key)`; `record ObjectMeta(long sizeBytes, String contentType, String etag)`.
+  - `ObjectStorage`: `String presignPut(String key, String contentType, long sizeBytes, Duration ttl)` (firma tamaño y `If-None-Match: *`; claves `t/<tenant>/<pub|prv>/<yyyy>/<id>`, política anónima solo `t/*/pub/*`; ver ajustes del fix round 1 en el task-11-report), `String presignGet(String key, Duration ttl)`, `Optional<ObjectMeta> head(String key)`, `void delete(String key)`, `String publicUrl(String key)`; `record ObjectMeta(long sizeBytes, String contentType, String etag)`.
   - `UploadRequest(String filename, String contentType, long sizeBytes, Visibility visibility)` con `enum Visibility { PUBLIC, PRIVATE }`.
   - `UploadTicket(UUID assetId, String uploadUrl, Map<String,String> headers, Instant expiresAt)`.
   - `AssetView(UUID id, String contentType, long sizeBytes, String originalFilename, String visibility, String status, String url)`.

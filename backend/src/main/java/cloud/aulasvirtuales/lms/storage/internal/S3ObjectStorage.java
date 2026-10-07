@@ -29,9 +29,10 @@ public class S3ObjectStorage implements ObjectStorage {
     }
 
     @Override
-    public String presignPut(String key, String contentType, Duration ttl) {
-        PutObjectRequest put = PutObjectRequest.builder().bucket(props.bucket()).key(key).contentType(contentType).build();
-        return presigner.presignPutObject(PutObjectPresignRequest.builder().signatureDuration(ttl).putObjectRequest(put).build())
+    public String presignPut(String key, String contentType, long sizeBytes, Duration ttl) {
+        var put = PutObjectRequest.builder().bucket(props.bucket()).key(key).contentType(contentType).contentLength(sizeBytes);
+        if (props.conditionalPut()) put.ifNoneMatch("*");
+        return presigner.presignPutObject(PutObjectPresignRequest.builder().signatureDuration(ttl).putObjectRequest(put.build()).build())
                 .url().toString();
     }
 
@@ -48,7 +49,7 @@ public class S3ObjectStorage implements ObjectStorage {
             HeadObjectResponse h = s3.headObject(HeadObjectRequest.builder().bucket(props.bucket()).key(key).build());
             return Optional.of(new ObjectMeta(h.contentLength(), h.contentType(), h.eTag()));
         } catch (S3Exception e) {
-            if (e.statusCode() == 404) return Optional.empty();
+            if (e.statusCode() == 404 || e.statusCode() == 403) return Optional.empty();
             throw e;
         }
     }
@@ -61,7 +62,11 @@ public class S3ObjectStorage implements ObjectStorage {
     @Override
     public String publicUrl(String key) {
         String base = props.publicBaseUrl();
-        if (base == null || base.isBlank()) base = props.endpoint() + "/" + props.bucket();
+        if (base == null || base.isBlank()) {
+            base = props.endpoint() == null || props.endpoint().isBlank()
+                    ? "https://" + props.bucket() + ".s3." + props.region() + ".amazonaws.com"
+                    : props.endpoint() + "/" + props.bucket();
+        }
         return base.endsWith("/") ? base + key : base + "/" + key;
     }
 }
