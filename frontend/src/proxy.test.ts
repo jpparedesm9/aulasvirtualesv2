@@ -8,7 +8,17 @@ const rewrittenTo = (res: Response) => res.headers.get('x-middleware-rewrite') ?
 const redirectedTo = (res: Response) => res.headers.get('location') ?? '';
 const requestHeader = (res: Response, name: string) => res.headers.get(`x-middleware-request-${name}`) ?? '';
 
+const originalBaseDomain = process.env.APP_BASE_DOMAIN;
 beforeAll(() => { process.env.APP_BASE_DOMAIN = 'aulasvirtuales.cloud'; });
+afterAll(() => {
+  if (originalBaseDomain === undefined) delete process.env.APP_BASE_DOMAIN;
+  else process.env.APP_BASE_DOMAIN = originalBaseDomain;
+});
+const future = () => Math.floor(Date.now() / 1000) + 600;
+const tenantReq = (path: string, cookie?: string) =>
+  new NextRequest(`https://inst.aulasvirtuales.cloud${path}`, { headers: { host: 'inst.aulasvirtuales.cloud', ...(cookie ? { cookie } : {}) } });
+const platformReq = (path: string, cookie?: string) =>
+  new NextRequest(`https://aulasvirtuales.cloud${path}`, { headers: { host: 'aulasvirtuales.cloud', ...(cookie ? { cookie } : {}) } });
 
 describe('proxy', () => {
   it('rewrites platform host to the /platform segment and sets tenant headers + CSP', async () => {
@@ -29,11 +39,23 @@ describe('proxy', () => {
     expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/login?next=%2Fadmin%2Fusers');
   });
 
-  it('redirects expired access with refresh cookie to /bff/auth/refresh?next=', async () => {
+  it('redirects expired access with av_kind=USER (no av_rt visible) to /bff/auth/refresh?next=', async () => {
     const req = new NextRequest('https://inst.aulasvirtuales.cloud/profile', {
-      headers: { host: 'inst.aulasvirtuales.cloud', cookie: `av_at=${jwt(1)}; av_rt=r; av_kind=USER` },
+      headers: { host: 'inst.aulasvirtuales.cloud', cookie: `av_at=${jwt(1)}; av_kind=USER` },
     });
     expect(redirectedTo(await proxy(req))).toBe('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile');
+  });
+
+  it('redirects expired access without av_kind to /login', async () => {
+    const req = new NextRequest('https://inst.aulasvirtuales.cloud/profile', {
+      headers: { host: 'inst.aulasvirtuales.cloud', cookie: `av_at=${jwt(1)}` },
+    });
+    expect(redirectedTo(await proxy(req))).toBe('https://inst.aulasvirtuales.cloud/login?next=%2Fprofile');
+  });
+
+  it('never refreshes on platform hosts (expired PLATFORM session -> /login)', async () => {
+    const res = await proxy(platformReq('/console', `av_at=${jwt(1)}; av_kind=PLATFORM`));
+    expect(redirectedTo(res)).toBe('https://aulasvirtuales.cloud/login?next=%2Fconsole');
   });
 
   it('lets a valid session through', async () => {
@@ -65,6 +87,60 @@ describe('proxy', () => {
     } finally {
       delete process.env.STORAGE_ORIGINS;
     }
+  });
+
+  it('ignores malformed STORAGE_ORIGINS entries and keeps only the origin', async () => {
+    try {
+      process.env.STORAGE_ORIGINS = 'https://s3.example/path x;y';
+      const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
+      expect(csp).toContain("img-src 'self' data: https://s3.example;");
+      expect(csp).toContain("connect-src 'self' https://s3.example;");
+      expect(csp).not.toContain('x;y');
+      expect(csp).not.toContain('/path');
+    } finally {
+      delete process.env.STORAGE_ORIGINS;
+    }
+  });
+
+  it('protects the tenant root (rewrites to /tenant only with a valid session)', async () => {
+    expect(redirectedTo(await proxy(tenantReq('/')))).toBe('https://inst.aulasvirtuales.cloud/login?next=%2F');
+    const ok = await proxy(tenantReq('/', `av_at=${jwt(future())}; av_kind=USER`));
+    expect(new URL(rewrittenTo(ok)).pathname).toBe('/tenant');
+  });
+
+  it('keeps the platform root public', async () => {
+    expect(new URL(rewrittenTo(await proxy(platformReq('/')))).pathname).toBe('/platform');
+  });
+
+  it('keeps tenant /login public', async () => {
+    expect(rewrittenTo(await proxy(tenantReq('/login')))).toContain('/tenant/login');
+  });
+
+  it('redirects platform /console without session to /login?next=', async () => {
+    expect(redirectedTo(await proxy(platformReq('/console')))).toBe('https://aulasvirtuales.cloud/login?next=%2Fconsole');
+  });
+
+  it('rejects a PLATFORM session on a tenant host', async () => {
+    const res = await proxy(tenantReq('/admin', `av_at=${jwt(future())}; av_kind=PLATFORM`));
+    expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/login?next=%2Fadmin');
+  });
+
+  it('preserves the query string in next', async () => {
+    const res = await proxy(tenantReq('/admin/users?page=2'));
+    expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/login?next=%2Fadmin%2Fusers%3Fpage%3D2');
+  });
+
+  it('lets a valid PLATFORM session reach /console/tenants', async () => {
+    const res = await proxy(platformReq('/console/tenants', `av_at=${jwt(future())}; av_kind=PLATFORM`));
+    expect(rewrittenTo(res)).toContain('/platform/console/tenants');
+  });
+
+  it('uses the same nonce in the x-nonce header, the request CSP and the response CSP', async () => {
+    const res = await proxy(platformReq('/register'));
+    const nonce = requestHeader(res, 'x-nonce');
+    expect(nonce).not.toBe('');
+    expect(requestHeader(res, 'content-security-policy')).toContain(`'nonce-${nonce}'`);
+    expect(res.headers.get('content-security-policy')).toContain(`'nonce-${nonce}'`);
   });
 
   it('does not expose internal segments: direct /tenant/x is re-prefixed and so unroutable', async () => {

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { isPlatformHost, normalizeHost } from '@/lib/tenant/host';
-import { buildCsp, randomNonce } from '@/lib/security/csp';
+import { buildCsp, originOf, randomNonce } from '@/lib/security/csp';
 import { COOKIE } from '@/lib/auth/cookies';
 import { isExpired } from '@/lib/auth/jwt';
 
@@ -10,7 +10,8 @@ import { isExpired } from '@/lib/auth/jwt';
  *     no sirven: su nombre no forma parte de la ruta y ambos definirían `/`). Una petición directa a
  *     /tenant/x se reescribe a /<kind>/tenant/x, que no existe → 404.
  *  2. CSP con nonce por respuesta (orígenes S3 de la plataforma desde STORAGE_ORIGINS, leído de process.env)
- *  3. guardias de sesión: rutas protegidas sin av_at → /login; access caducado con av_rt → /bff/auth/refresh
+ *  3. guardias de sesión: rutas protegidas sin av_at válido → /login; si es un tenant y av_kind=USER (cookie Path=/,
+ *     av_rt no es visible aquí: Path=/bff/auth) → /bff/auth/refresh
  * No hace I/O: nunca llama al backend.
  */
 const PASSTHROUGH = [/^\/bff\//, /^\/api\//, /^\/_next\//, /^\/brand\//, /^\/favicon\.ico$/];
@@ -29,8 +30,9 @@ export function proxy(request: NextRequest) {
   requestHeaders.set('x-tenant-kind', kind);
   requestHeaders.set('x-nonce', nonce);
 
-  const origins = (process.env.STORAGE_ORIGINS ?? '').split(/\s+/).filter(Boolean);
-  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: origins });
+  // Solo orígenes bien formados (originOf descarta basura, `;` y comillas); 'null' es el origen opaco de data:/blob:.
+  const origins = (process.env.STORAGE_ORIGINS ?? '').split(/\s+/).map(originOf).filter((o) => o && o !== 'null');
+  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: origins }, { dev: process.env.NODE_ENV === 'development' });
   // Next lee el nonce de la CSP de la *petición* para firmar sus scripts inline.
   requestHeaders.set('Content-Security-Policy', csp);
 
@@ -39,7 +41,6 @@ export function proxy(request: NextRequest) {
 
   if (!passthrough) {
     const access = request.cookies.get(COOKIE.access)?.value ?? null;
-    const refresh = request.cookies.get(COOKIE.refresh)?.value ?? null;
     const sessionKind = request.cookies.get(COOKIE.kind)?.value ?? null;
     // La raíz del tenant (inicio) exige sesión; la raíz de plataforma (landing) no.
     const isProtected = kind === 'tenant'
@@ -50,7 +51,7 @@ export function proxy(request: NextRequest) {
       const next = encodeURIComponent(path + (url.search || ''));
       const toLogin = () => NextResponse.redirect(new URL(`/login?next=${next}`, url.origin));
       const toRefresh = () => NextResponse.redirect(new URL(`/bff/auth/refresh?next=${next}`, url.origin));
-      if (!access || isExpired(access)) return refresh && kind === 'tenant' ? toRefresh() : toLogin();
+      if (!access || isExpired(access)) return kind === 'tenant' && sessionKind === 'USER' ? toRefresh() : toLogin();
       if (kind === 'platform' && sessionKind !== 'PLATFORM') return toLogin();
       if (kind === 'tenant' && sessionKind === 'PLATFORM') return toLogin();
     }
@@ -68,5 +69,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|brand/).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|brand/).*)'],
 };

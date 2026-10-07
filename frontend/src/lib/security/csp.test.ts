@@ -10,7 +10,8 @@ describe('buildCsp', () => {
     expect(csp).toContain("img-src 'self' data: https://s3.aulasvirtuales.cloud");
     expect(csp).toContain("connect-src 'self' https://s3.aulasvirtuales.cloud");
     expect(csp).toContain("font-src 'self'");
-    expect(csp).not.toContain('evil');
+    expect(csp).not.toContain('https://other.example');
+    expect(buildCsp('abc123', { imgOrigins: [], connectOrigins: [] })).not.toContain('https://s3.aulasvirtuales.cloud');
   });
   it('locks framing and base', () => {
     expect(csp).toContain("frame-ancestors 'none'");
@@ -20,5 +21,11 @@ describe('buildCsp', () => {
   });
   it('ignores empty origins', () => {
     expect(buildCsp('n', { imgOrigins: [''], connectOrigins: [] })).toContain("img-src 'self' data:;");
+  });
+  it("adds 'unsafe-eval' to script-src only in dev", () => {
+    const origins = { imgOrigins: [], connectOrigins: [] };
+    expect(buildCsp('n', origins, { dev: true })).toContain("script-src 'self' 'nonce-n' 'strict-dynamic' 'unsafe-eval';");
+    expect(buildCsp('n', origins)).not.toContain('unsafe-eval');
+    expect(buildCsp('n', origins, { dev: false })).not.toContain('unsafe-eval');
   });
 });

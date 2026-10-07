@@ -3,14 +3,14 @@ export interface CspOrigins {
   connectOrigins: string[];
 }
 
-/** CSP estricta por respuesta: scripts y estilos solo con nonce; imágenes/conexiones solo self + S3 del tenant. */
-export function buildCsp(nonce: string, origins: CspOrigins): string {
+/** CSP estricta por respuesta: scripts y estilos solo con nonce; imágenes/conexiones solo self + S3. `dev` añade 'unsafe-eval' (Next dev). */
+export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boolean } = {}): string {
   const clean = (xs: string[]) => xs.filter((x) => x && x.trim().length > 0).map((x) => x.trim());
   const img = ["'self'", 'data:', ...clean(origins.imgOrigins)].join(' ');
   const connect = ["'self'", ...clean(origins.connectOrigins)].join(' ');
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${opts.dev ? " 'unsafe-eval'" : ''}`,
     `style-src 'self' 'nonce-${nonce}'`,
     `img-src ${img}`,
     "font-src 'self'",
