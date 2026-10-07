@@ -1,0 +1,14 @@
+{
+  "color": {
+    "bg":     {"app":"#fbfbfa","surface":"#ffffff","sunken":"#f7f7f5","elevated":"#ffffff","sidebar":"#f7f7f5","inverse":"#1f1f1d"},
+    "fg":     {"primary":"#1f1f1d","default":"#2f2f2c","muted":"#6b6b64","subtle":"#8c8c84","disabled":"#b4b4ac","onBrand":"#ffffff","onStrong":"#ffffff","link":"#4b41d4","linkHover":"#3d36ad"},
+    "border": {"subtle":"#e3e3df","default":"#d3d3cd","strong":"#b4b4ac","focus":"#5d54e8"},
+    "fill":   {"subtle":"#f1f1ef","subtleHover":"#ebebe8","strong":"#2f2f2c","strongHover":"#1f1f1d"},
+    "accent": {"default":"#5d54e8","hover":"#4b41d4","soft":"#f0effe","softHover":"#e1dffd"},
+    "status": {"success":"#12b76a","successSoft":"#ecfdf3","info":"#2e90fa","infoSoft":"#eff8ff","warning":"#f79009","warningSoft":"#fffaeb","danger":"#f04438","dangerSoft":"#fef3f2","xp":"#e8a300","xpSoft":"#fff8e1"}
+  },
+  "font":   {"sans":"Geist","display":"Geist","serif":"Fraunces","mono":"Geist Mono","baseSizePx":15},
+  "radius": {"sm":6,"md":10,"lg":14,"xl":20,"2xl":24},
+  "shadow": {"focusRing":"rgba(93,84,232,0.18)"},
+  "layout": {"navStyle":"sidebar","density":"comfortable","sidebarWidthPx":248},
+  "colorScheme": "light"}

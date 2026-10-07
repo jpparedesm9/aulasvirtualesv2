@@ -1,0 +1,43 @@
+import type { ThemeTokens } from '@/lib/theme/schema';
+
+export type TenantStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED';
+
+export interface TenantInfo {
+  id: string;
+  slug: string;
+  name: string;
+  status: TenantStatus;
+  defaultLocale: string;
+  supportedLocales: string[];
+  primaryHostname: string;
+  storage: { publicBaseUrl: string; uploadOrigin: string };
+}
+
+export interface ResolvedTheme {
+  themeCode: string;
+  tokens: ThemeTokens;
+  logoUrl: string | null;
+  faviconUrl: string | null;
+  customCss: string;
+  version: number;
+}
+
+export interface MeResponse {
+  id: string;
+  kind: 'USER' | 'PLATFORM';
+  email: string;
+  displayName: string;
+  locale: string;
+  roles: string[];
+  capabilities: string[];
+}
+
+/** RFC 9457 tal como lo emite el backend (ProblemAdvice). */
+export interface Problem {
+  type?: string;
+  title?: string;
+  status: number;
+  detail?: string;
+  code?: string;
+  errors?: { field: string; message: string }[];
+}
