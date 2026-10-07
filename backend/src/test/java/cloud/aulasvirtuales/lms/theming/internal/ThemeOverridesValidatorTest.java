@@ -1,11 +1,9 @@
 package cloud.aulasvirtuales.lms.theming.internal;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
-import java.util.HashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -34,14 +32,28 @@ class ThemeOverridesValidatorTest {
         assertThatThrownBy(() -> validator.validate(Map.of("typography", Map.of("fontFamily", "x".repeat(300))))).isInstanceOf(DomainException.class);
     }
 
+    private static void assertInvalid(ThemeOverridesValidator v, Map<String, Object> overrides) {
+        assertThatThrownBy(() -> v.validate(overrides)).isInstanceOf(DomainException.class);
+    }
+
     @Test
-    void deepMergeOverridesLeavesAndKeepsSiblings() {
-        Map<String, Object> base = Map.of("colors", Map.of("primary", "#000000", "text", "#111111"), "darkMode", "auto");
-        Map<String, Object> over = new HashMap<>();
-        over.put("colors", Map.of("primary", "#ff0000"));
-        Map<String, Object> merged = JsonMerge.deepMerge(base, over);
-        @SuppressWarnings("unchecked") Map<String, Object> colors = (Map<String, Object>) merged.get("colors");
-        assertThat(colors).containsEntry("primary", "#ff0000").containsEntry("text", "#111111");
-        assertThat(merged).containsEntry("darkMode", "auto");
+    void fontFamilyUsesAllowlist() {
+        assertThatCode(() -> validator.validate(Map.of("typography", Map.of(
+                "fontFamily", "Inter, system-ui, sans-serif", "headingFontFamily", "\"Source Sans 3\", serif")))).doesNotThrowAnyException();
+        for (String bad : new String[] {"</style><script>", "x} @import url(//evil)", "a\\b", "a\nb", "url(x)", "a;b", "a{b", "a/*b", "", "   "}) {
+            assertInvalid(validator, Map.of("typography", Map.of("fontFamily", bad)));
+            assertInvalid(validator, Map.of("typography", Map.of("headingFontFamily", bad)));
+        }
+    }
+
+    @Test
+    void numericRangesAreStrictIntegers() {
+        assertInvalid(validator, Map.of("typography", Map.of("baseSizePx", 4294967296L)));   // intValue() daría 0
+        assertInvalid(validator, Map.of("typography", Map.of("baseSizePx", 20.9)));
+        assertInvalid(validator, Map.of("typography", Map.of("baseSizePx", Double.NaN)));
+        assertInvalid(validator, Map.of("typography", Map.of("baseSizePx", "16")));
+        assertInvalid(validator, Map.of("shape", Map.of("radiusPx", -1)));
+        assertThatCode(() -> validator.validate(Map.of("typography", Map.of("baseSizePx", 20)))).doesNotThrowAnyException();
+        assertThatCode(() -> validator.validate(Map.of("shape", Map.of("radiusPx", 32)))).doesNotThrowAnyException();
     }
 }

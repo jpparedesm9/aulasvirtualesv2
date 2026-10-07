@@ -12,6 +12,7 @@ import cloud.aulasvirtuales.lms.theming.internal.repo.ThemeRepository;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -31,18 +32,26 @@ public class ThemeService {
     private final TenantThemeRepository tenantThemes;
     private final ThemeOverridesValidator validator;
     private final Assets assets;
+    private final CustomCssPolicy cssPolicy;
     private final TransactionTemplate newTx;
+    private final TransactionTemplate writeTx;
 
     public ThemeService(ThemeRepository themes, TenantThemeRepository tenantThemes, ThemeOverridesValidator validator,
-                        Assets assets, PlatformTransactionManager txManager) {
+                        CustomCssPolicy cssPolicy, Assets assets, PlatformTransactionManager txManager) {
         this.themes = themes;
         this.tenantThemes = tenantThemes;
         this.validator = validator;
+        this.cssPolicy = cssPolicy;
         this.assets = assets;
+        this.writeTx = new TransactionTemplate(txManager);
         this.newTx = new TransactionTemplate(txManager);
         this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    /**
+     * Tema efectivo del tenant. Si la plataforma deshabilita después el tema que el tenant ya eligió, se sigue
+     * sirviendo (deshabilitar solo impide elegirlo de nuevo, no rompe a quien ya lo usa).
+     */
     @Transactional(readOnly = true)
     public ResolvedTheme resolve() {
         TenantTheme tt = tenantThemes.findFirstByOrderByUpdatedAtDesc().orElse(null);
@@ -67,22 +76,36 @@ public class ThemeService {
                 .orElse(new TenantThemeView(DEFAULT_THEME, Map.of(), null, null, "", 0));
     }
 
-    @Transactional
     public TenantThemeView update(ThemeUpdate u) {
-        Theme theme = themes.findById(u.themeCode() == null ? "" : u.themeCode())
-                .filter(Theme::isEnabled)
-                .orElseThrow(() -> new DomainException(ErrorCode.THEME_INVALID, "themeCode"));
+        try {
+            return writeTx.execute(s -> doUpdate(u));
+        } catch (DataIntegrityViolationException firstWriteRace) {
+            // Dos primeras escrituras concurrentes (sin fila previa): la perdedora choca con UNIQUE(tenant_id).
+            // La transacción ya hizo rollback; se reintenta una vez y ahora la fila existe.
+            return writeTx.execute(s -> doUpdate(u));
+        }
+    }
+
+    private TenantThemeView doUpdate(ThemeUpdate u) {
+        TenantTheme existing = tenantThemes.findForUpdate().orElse(null);
+        String requested = u.themeCode() == null ? "" : u.themeCode();
+        Theme theme = themes.findById(requested)
+                // un tema deshabilitado por la plataforma puede conservarse, pero no elegirse de nuevo
+                .filter(t -> t.isEnabled() || (existing != null && t.getCode().equals(existing.getThemeCode())))
+                .orElseThrow(() -> new DomainException(ErrorCode.THEME_INVALID, "themeCode: tema desconocido o deshabilitado"));
         validator.validate(u.overrides());
-        if (u.customCss() != null && u.customCss().length() > 20_000) throw new DomainException(ErrorCode.THEME_INVALID, "customCss > 20000");
+        cssPolicy.validate(u.customCss());
         requirePublicAsset(u.logoAssetId(), "logoAssetId");
         requirePublicAsset(u.faviconAssetId(), "faviconAssetId");
-        TenantTheme tt = tenantThemes.findFirstByOrderByUpdatedAtDesc().orElseGet(() -> tenantThemes.save(new TenantTheme(theme.getCode())));
+        TenantTheme tt = existing != null ? existing : tenantThemes.saveAndFlush(new TenantTheme(theme.getCode()));
         tt.update(theme.getCode(), u.overrides(), u.logoAssetId(), u.faviconAssetId(), u.customCss());
         return view(tt);
     }
 
     private void requirePublicAsset(UUID assetId, String field) {
-        if (assetId != null && assets.publicUrl(assetId).isEmpty()) throw new DomainException(ErrorCode.THEME_INVALID, field);
+        if (assetId != null && assets.publicUrl(assetId).isEmpty()) {
+            throw new DomainException(ErrorCode.THEME_INVALID, field + ": el asset debe existir, ser PUBLIC y estar READY");
+        }
     }
 
     /**
@@ -96,6 +119,9 @@ public class ThemeService {
 
     @Transactional
     public void setEnabled(String code, boolean enabled) {
+        if (!enabled && DEFAULT_THEME.equals(code)) {
+            throw new DomainException(ErrorCode.THEME_INVALID, "code: default theme cannot be disabled");
+        }
         Theme t = themes.findById(code).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         t.setEnabled(enabled);
     }

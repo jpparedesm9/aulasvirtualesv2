@@ -11,6 +11,8 @@ import org.springframework.stereotype.Component;
 public class ThemeOverridesValidator {
 
     private static final Pattern HEX = Pattern.compile("^#[0-9a-fA-F]{6}$");
+    // Lista blanca: sin punto y coma, llaves, <, >, barra, arroba, paréntesis ni saltos de línea, para que no salga de la declaración CSS
+    private static final Pattern FONT_FAMILY = Pattern.compile("^[A-Za-z0-9 ,'\"._-]{1,200}$");
     private static final Set<String> COLOR_KEYS = Set.of("primary", "onPrimary", "background", "surface", "text", "muted", "accent", "danger", "success");
     private static final Set<String> NAV = Set.of("sidebar", "topbar");
     private static final Set<String> DENSITY = Set.of("comfortable", "compact");
@@ -27,7 +29,7 @@ public class ThemeOverridesValidator {
                 case "typography" -> section(e.getValue(), "typography").forEach((k, v) -> {
                     switch (k) {
                         case "fontFamily", "headingFontFamily" -> {
-                            if (!(v instanceof String s) || s.isBlank() || s.length() > 200 || s.contains(";") || s.contains("{"))
+                            if (!(v instanceof String s) || s.isBlank() || !FONT_FAMILY.matcher(s).matches())
                                 fail("typography." + k, "familia tipográfica inválida");
                         }
                         case "baseSizePx" -> range(v, 12, 20, "typography.baseSizePx");
@@ -58,7 +60,10 @@ public class ThemeOverridesValidator {
     }
 
     private static void range(Object v, int min, int max, String path) {
-        if (!(v instanceof Number n) || n.intValue() < min || n.intValue() > max) fail(path, "entre " + min + " y " + max);
+        // Comparación en double: intValue() envolvería (4294967296 -> 0) y truncaría fracciones (20.9 -> 20)
+        if (!(v instanceof Number n)) { fail(path, "entre " + min + " y " + max); return; }
+        double d = n.doubleValue();
+        if (!Double.isFinite(d) || d != Math.rint(d) || d < min || d > max) fail(path, "entero entre " + min + " y " + max);
     }
 
     private static void enumValue(Object v, Set<String> allowed, String path) {

@@ -16,4 +16,7 @@ Catálogo global `theme(code, tokens jsonb)` sembrado por Flyway (`aurora`, `cam
 ## Consecuencias
 Sin compilación de estilos en servidor; el cliente personaliza sin romper el diseño; cambiar de tema es un `PUT`. Coste: el CSS extra es un vector XSS del administrador contra sus propios usuarios (aceptado y acotado).
 
+## Riesgo residual y CSP requerida
+`fontFamily` usa lista blanca de caracteres y `customCss` pasa por `CustomCssPolicy` (rechaza `<`, `\`, caracteres de control, `@import`, `expression(`, `javascript:`, `behavior:`, `-moz-binding`, sin distinguir mayúsculas). Se permite `url(` porque los fondos lo necesitan, de modo que un administrador malicioso aún podría exfiltrar datos de visitas hacia un origen externo mediante una URL de imagen o fuente (riesgo aceptado). Mitigación obligatoria en el frontend: enviar `Content-Security-Policy` con `img-src` y `font-src` limitados a `'self'` y al CDN de assets (más `style-src` sin orígenes externos y sin `unsafe-eval`), e inyectar el CSS del tenant en una única etiqueta `<style>` con `nonce`.
+
 Relacionado: [[0010-frontend-accesibilidad-presupuesto]] · [[0017-almacenamiento-s3]] · [[decisions/README|ADR]]

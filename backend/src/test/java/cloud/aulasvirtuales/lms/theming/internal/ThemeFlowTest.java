@@ -8,16 +8,25 @@ import cloud.aulasvirtuales.lms.storage.Assets;
 import cloud.aulasvirtuales.lms.storage.UploadRequest;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import cloud.aulasvirtuales.lms.theming.internal.repo.TenantThemeRepository;
 import com.jayway.jsonpath.JsonPath;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
@@ -26,6 +35,8 @@ class ThemeFlowTest extends AbstractIntegrationTest {
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
     @Autowired Assets assets;
+    @Autowired TenantThemeRepository tenantThemes;
+    @Autowired PlatformTransactionManager txManager;
 
     TestFixtures.ProvisionedTenant t;
     String admin;
@@ -47,6 +58,28 @@ class ThemeFlowTest extends AbstractIntegrationTest {
     private MvcTestResult putTheme(String json) {
         return mvc.put().uri("/api/tenant/theme").header("Host", t.host()).header("Authorization", "Bearer " + admin)
                 .contentType(MediaType.APPLICATION_JSON).content(json).exchange();
+    }
+
+    private MvcTestResult publicTheme(String host) {
+        return mvc.get().uri("/api/public/theme").header("Host", host).exchange();
+    }
+
+    private MvcTestResult platformToggle(String code, boolean enabled) {
+        return mvc.patch().uri("/api/platform/themes/" + code).header("Host", "aulasvirtuales.cloud").header("Authorization", "Bearer " + root)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":" + enabled + "}").exchange();
+    }
+
+    /** Sube y completa un asset del tenant indicado enviando todas las cabeceras firmadas del ticket. */
+    private UUID uploadAsset(TestFixtures.ProvisionedTenant owner, UploadRequest.Visibility visibility) throws Exception {
+        byte[] png = "png".getBytes();
+        UploadTicket ticket = TenantContext.runAs(owner.tenantId(), () ->
+                assets.requestUpload(new UploadRequest("logo.png", "image/png", png.length, visibility), owner.adminUserId()));
+        HttpRequest.Builder put = HttpRequest.newBuilder(URI.create(ticket.uploadUrl()))
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(png));
+        ticket.headers().forEach(put::header);   // todas las cabeceras firmadas (Content-Type, If-None-Match...)
+        HttpClient.newHttpClient().send(put.build(), HttpResponse.BodyHandlers.discarding());
+        TenantContext.runAs(owner.tenantId(), () -> assets.complete(ticket.assetId()));
+        return ticket.assetId();
     }
 
     @Test
@@ -85,17 +118,10 @@ class ThemeFlowTest extends AbstractIntegrationTest {
 
     @Test
     void logoAssetAppearsAsPublicUrl() throws Exception {
-        byte[] png = "png".getBytes();
-        UploadTicket ticket = TenantContext.runAs(t.tenantId(), () ->
-                assets.requestUpload(new UploadRequest("logo.png", "image/png", png.length, UploadRequest.Visibility.PUBLIC), t.adminUserId()));
-        HttpRequest.Builder put = HttpRequest.newBuilder(URI.create(ticket.uploadUrl()))
-                .PUT(HttpRequest.BodyPublishers.ofByteArray(png));
-        ticket.headers().forEach(put::header);   // todas las cabeceras firmadas (Content-Type, If-None-Match...)
-        HttpClient.newHttpClient().send(put.build(), HttpResponse.BodyHandlers.discarding());
-        TenantContext.runAs(t.tenantId(), () -> assets.complete(ticket.assetId()));
+        UUID logo = uploadAsset(t, UploadRequest.Visibility.PUBLIC);
 
-        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"logoAssetId\":\"" + ticket.assetId() + "\"}")).hasStatusOk();
-        assertThat(mvc.get().uri("/api/public/theme").header("Host", t.host())).bodyJson()
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"logoAssetId\":\"" + logo + "\"}")).hasStatusOk();
+        assertThat(publicTheme(t.host())).bodyJson()
                 .extractingPath("$.logoUrl").asString().contains("/t/" + t.tenantId() + "/");
 
         // un asset inexistente (o de otro tenant: invisible por RLS) no puede usarse como logo
@@ -103,13 +129,136 @@ class ThemeFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void platformCanDisableThemeAndTenantsCannotPickIt() {
+    void assetOfAnotherTenantOrPrivateCannotBeUsedAsLogoOrFavicon() throws Exception {
+        TestFixtures.ProvisionedTenant other = fixtures.provision("thm");
+        UUID foreign = uploadAsset(other, UploadRequest.Visibility.PUBLIC);
+        UUID mine = uploadAsset(t, UploadRequest.Visibility.PRIVATE);
+
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"logoAssetId\":\"" + foreign + "\"}")).hasStatus(422);
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"faviconAssetId\":\"" + foreign + "\"}")).hasStatus(422);
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"logoAssetId\":\"" + mine + "\"}")).hasStatus(422);
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"faviconAssetId\":\"" + mine + "\"}")).hasStatus(422);
+    }
+
+    @Test
+    void fontFamilyInjectionIsRejected() {
+        for (String bad : List.of("a;b", "x{y", "</style><script>", "x} @import url(//evil)")) {
+            assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{\"typography\":{\"fontFamily\":\""
+                    + bad.replace("\"", "\\\"") + "\"}}}")).as(bad).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("THEME_INVALID");
+        }
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{\"typography\":{\"fontFamily\":\"\\\"Source Sans 3\\\", serif\"}}}")).hasStatusOk();
+    }
+
+    @Test
+    void customCssIsHardenedAndBoundedAt20000() {
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"customCss\":\"a{}</style><script>x</script>\"}")).hasStatus(422);
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"customCss\":\"@import 'https://evil/x.css';\"}")).hasStatus(422);
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"customCss\":\".brand{color:#fff}\"}")).hasStatusOk();
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"customCss\":\"" + "a".repeat(20000) + "\"}")).hasStatusOk();
+        assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{},\"customCss\":\"" + "a".repeat(20001) + "\"}")).hasStatus(422);
+    }
+
+    @Test
+    void etagChangesWithContentAndHonorsStaleAndWeakValidators() {
+        MvcTestResult first = publicTheme(t.host());
+        String etag1 = first.getResponse().getHeader("ETag");
+        assertThat(first.getResponse().getHeaders("ETag")).hasSize(1);
+        assertThat(publicTheme(t.host()).getResponse().getHeader("ETag")).isEqualTo(etag1);   // estable para el mismo contenido
+
+        assertThat(putTheme("{\"themeCode\":\"campus\",\"overrides\":{}}")).hasStatusOk();
+
+        MvcTestResult stale = mvc.get().uri("/api/public/theme").header("Host", t.host()).header("If-None-Match", etag1).exchange();
+        assertThat(stale).hasStatusOk().bodyJson().extractingPath("$.themeCode").isEqualTo("campus");
+        String etag2 = stale.getResponse().getHeader("ETag");
+        assertThat(etag2).isNotBlank().isNotEqualTo(etag1);
+
+        MvcTestResult weak = mvc.get().uri("/api/public/theme").header("Host", t.host()).header("If-None-Match", "W/" + etag2).exchange();
+        assertThat(weak).hasStatus(304);
+        assertThat(weak.getResponse().getHeader("Cache-Control")).contains("max-age=60");
+        assertThat(mvc.get().uri("/api/public/theme").header("Host", t.host())
+                .header("If-None-Match", "\"otro\", " + etag2)).hasStatus(304);
+    }
+
+    @Test
+    void concurrentFirstWritesYieldSingleRowAndBothSucceed() throws Exception {
+        TransactionTemplate tx = new TransactionTemplate(txManager);
+        TenantContext.runAs(t.tenantId(), () -> tx.executeWithoutResult(s -> tenantThemes.deleteAll()));
+
+        CountDownLatch go = new CountDownLatch(1);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            List<Callable<Integer>> calls = List.of("campus", "slate").stream().<Callable<Integer>>map(code -> () -> {
+                go.await();
+                return putTheme("{\"themeCode\":\"" + code + "\",\"overrides\":{}}").getResponse().getStatus();
+            }).toList();
+            List<Future<Integer>> futures = calls.stream().map(pool::submit).toList();
+            go.countDown();
+            for (Future<Integer> f : futures) assertThat(f.get()).isEqualTo(200);
+        } finally {
+            pool.shutdownNow();
+        }
+        long rows = TenantContext.runAs(t.tenantId(), () -> tx.execute(s -> tenantThemes.count()));
+        assertThat(rows).isEqualTo(1);
+    }
+
+    @Test
+    void otherTenantsAreIsolatedFromMyTheme() {
+        TestFixtures.ProvisionedTenant other = fixtures.provision("thm");
+        assertThat(putTheme("{\"themeCode\":\"slate\",\"overrides\":{\"colors\":{\"primary\":\"#ff0066\"}}}")).hasStatusOk();
+        assertThat(publicTheme(other.host())).bodyJson().extractingPath("$.themeCode").isEqualTo("aurora");
+        assertThat(publicTheme(other.host())).bodyJson().extractingPath("$.tokens.colors.primary").isEqualTo("#2563eb");
+    }
+
+    @Test
+    void nonAdminCannotManageThemeAndTenantAdminCannotUsePlatformApi() throws Exception {
+        var created = mvc.post().uri("/api/tenant/users").header("Host", t.host()).header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"docente\",\"email\":\"docente@%s.test\",\"displayName\":\"D\",\"password\":\"ClaveUser123\"}"
+                        .formatted(t.slug())).exchange();
+        assertThat(created).hasStatus(201);
+        String docente = login(t.host(), "docente", "ClaveUser123");
+
+        assertThat(mvc.put().uri("/api/tenant/theme").header("Host", t.host()).header("Authorization", "Bearer " + docente)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"themeCode\":\"slate\",\"overrides\":{}}")).hasStatus(403);
+        assertThat(mvc.get().uri("/api/tenant/theme").header("Host", t.host()).header("Authorization", "Bearer " + docente)).hasStatus(403);
+
+        assertThat(mvc.get().uri("/api/platform/themes").header("Host", t.host()).header("Authorization", "Bearer " + admin)).hasStatus(403);
+        assertThat(mvc.patch().uri("/api/platform/themes/sunset").header("Host", t.host()).header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":false}")).hasStatus(403);
+    }
+
+    @Test
+    void disabledThemeKeepsServingForTenantsAlreadyUsingItAndCanBeKept() {
+        assertThat(putTheme("{\"themeCode\":\"sunset\",\"overrides\":{}}")).hasStatusOk();
+        try {
+            assertThat(platformToggle("sunset", false)).hasStatusOk();
+            assertThat(publicTheme(t.host())).bodyJson().extractingPath("$.themeCode").isEqualTo("sunset");
+            // conservar el tema deshabilitado al editar overrides es válido; elegirlo desde otro tema, no
+            assertThat(putTheme("{\"themeCode\":\"sunset\",\"overrides\":{\"shape\":{\"radiusPx\":2}}}")).hasStatusOk();
+            assertThat(putTheme("{\"themeCode\":\"aurora\",\"overrides\":{}}")).hasStatusOk();
+            assertThat(putTheme("{\"themeCode\":\"sunset\",\"overrides\":{}}")).hasStatus(422);
+        } finally {
+            platformToggle("sunset", true);
+        }
+    }
+
+    @Test
+    void defaultThemeCannotBeDisabledAndToggleRequiresFlag() {
+        assertThat(platformToggle("aurora", false)).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("THEME_INVALID");
         assertThat(mvc.patch().uri("/api/platform/themes/sunset").header("Host", "aulasvirtuales.cloud").header("Authorization", "Bearer " + root)
-                .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":false}")).hasStatusOk();
-        assertThat(putTheme("{\"themeCode\":\"sunset\",\"overrides\":{}}")).hasStatus(422);
-        assertThat(mvc.get().uri("/api/tenant/themes").header("Host", t.host()).header("Authorization", "Bearer " + admin))
-                .bodyJson().extractingPath("$[*].code").asArray().doesNotContain("sunset");
-        mvc.patch().uri("/api/platform/themes/sunset").header("Host", "aulasvirtuales.cloud").header("Authorization", "Bearer " + root)
-                .contentType(MediaType.APPLICATION_JSON).content("{\"enabled\":true}").exchange();
+                .contentType(MediaType.APPLICATION_JSON).content("{}")).hasStatus(422);
+        assertThat(platformToggle("noexiste", true)).hasStatus(404);
+    }
+
+    @Test
+    void platformCanDisableThemeAndTenantsCannotPickIt() {
+        try {
+            assertThat(platformToggle("sunset", false)).hasStatusOk();
+            assertThat(putTheme("{\"themeCode\":\"sunset\",\"overrides\":{}}")).hasStatus(422);
+            assertThat(mvc.get().uri("/api/tenant/themes").header("Host", t.host()).header("Authorization", "Bearer " + admin))
+                    .bodyJson().extractingPath("$[*].code").asArray().doesNotContain("sunset");
+        } finally {
+            platformToggle("sunset", true);
+        }
     }
 }
