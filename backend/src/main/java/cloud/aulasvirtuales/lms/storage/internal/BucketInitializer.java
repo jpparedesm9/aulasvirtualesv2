@@ -132,6 +132,7 @@ public class BucketInitializer implements ApplicationRunner {
             clients.holder().s3().getBucketPolicy(GetBucketPolicyRequest.builder().bucket(config.current().bucket()).build());
             return true;   // ya hay una política: no se pisa
         } catch (S3Exception e) {
+            if (noBucketPolicies(e)) return providerWithoutPolicies();
             if (e.statusCode() != 404) {
                 log.warn("No se pudo leer la política del bucket {}: {}", config.current().bucket(), e.toString());
                 return false;
@@ -147,10 +148,25 @@ public class BucketInitializer implements ApplicationRunner {
         try {
             clients.holder().s3().putBucketPolicy(PutBucketPolicyRequest.builder().bucket(config.current().bucket()).policy(policy).build());
             return true;
+        } catch (S3Exception e) {
+            if (noBucketPolicies(e)) return providerWithoutPolicies();
+            log.warn("No se pudo aplicar la política de lectura pública a {} ({}). Los assets PUBLIC no serán accesibles hasta que se "
+                    + "configure manualmente la lectura anónima de t/*/pub/* (o se sirvan por CDN/proxy).", config.current().bucket(), e.toString());
+            return false;
         } catch (Exception e) {
             log.warn("No se pudo aplicar la política de lectura pública a {} ({}). Los assets PUBLIC no serán accesibles hasta que se "
                     + "configure manualmente la lectura anónima de t/*/pub/* (o se sirvan por CDN/proxy).", config.current().bucket(), e.toString());
             return false;
         }
+    }
+
+    /** Cloudflare R2 no implementa Get/PutBucketPolicy (501 NotImplemented). */
+    private static boolean noBucketPolicies(S3Exception e) {
+        return e.statusCode() == 501 || (e.awsErrorDetails() != null && "NotImplemented".equals(e.awsErrorDetails().errorCode()));
+    }
+
+    private boolean providerWithoutPolicies() {
+        log.info("El proveedor no admite políticas de bucket (NotImplemented): las lecturas públicas se sirven por el dominio personalizado del bucket");
+        return true;
     }
 }

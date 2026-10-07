@@ -37,7 +37,8 @@ final class SettingRegistry {
     private static String endpoint(String v) {
         URI u = parse(v);
         if (u == null || u.getHost() == null) return "URL no válida";
-        boolean loopback = "localhost".equals(u.getHost()) || "127.0.0.1".equals(u.getHost());
+        if (u.getUserInfo() != null) return "no debe incluir credenciales";
+        boolean loopback = "localhost".equalsIgnoreCase(u.getHost()) || "127.0.0.1".equals(u.getHost());
         boolean ok = "https".equals(u.getScheme()) || ("http".equals(u.getScheme()) && loopback);
         if (!ok) return "debe ser https (http solo para localhost)";
         if (u.getRawPath() != null && !u.getRawPath().isEmpty() && !"/".equals(u.getRawPath())) return "no debe incluir ruta";

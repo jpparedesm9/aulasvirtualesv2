@@ -3,12 +3,19 @@ package cloud.aulasvirtuales.lms.storage.internal;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /** Configuración efectiva de almacenamiento: lo guardado en el portal (BD) gana, clave a clave, sobre el entorno. */
 @Component
 public class StorageConfigProvider {
 
+    private static final Logger log = LoggerFactory.getLogger(StorageConfigProvider.class);
+    private static final long WARN_EVERY_MS = 60_000;
+
+    private final AtomicLong lastWarn = new AtomicLong();
     private final StorageProperties env;
     private final PlatformSettings settings;
 
@@ -18,7 +25,16 @@ public class StorageConfigProvider {
     }
 
     public StorageProperties current() {
-        return merge(env, settings.snapshot().values());
+        try {
+            return merge(env, settings.snapshot().values());
+        } catch (RuntimeException e) {
+            long now = System.currentTimeMillis();
+            long last = lastWarn.get();
+            if (now - last >= WARN_EVERY_MS && lastWarn.compareAndSet(last, now)) {
+                log.warn("No se pudieron leer los ajustes de plataforma ({}): se usa la configuración de entorno", e.getClass().getSimpleName());
+            }
+            return merge(env, Map.of());
+        }
     }
 
     static StorageProperties merge(StorageProperties env, Map<String, String> db) {

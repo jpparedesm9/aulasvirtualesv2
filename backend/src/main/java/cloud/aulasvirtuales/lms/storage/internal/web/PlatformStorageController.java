@@ -65,7 +65,8 @@ public class PlatformStorageController {
     }
 
     @PostMapping("/test")
-    public StorageConnectionTester.TestResult test(@RequestBody(required = false) StorageUpdate body) {
+    public StorageConnectionTester.TestResult test(@Valid @RequestBody(required = false) StorageUpdate body) {
+        if (body != null) body.toValues().forEach(settings::validate);
         StorageProperties proposed = body == null ? config.current() : body.applyTo(config.current());
         StorageConnectionTester.TestResult r = tester.test(proposed);
         settings.recordAudit(actor(), "storage.test", null, "ok=" + r.ok() + " step=" + r.step() + " ms=" + r.elapsedMs());

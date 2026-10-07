@@ -12,11 +12,15 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -29,6 +33,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class PlatformSettingService implements PlatformSettings {
 
+    private static final Logger log = LoggerFactory.getLogger(PlatformSettingService.class);
+
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
     private final SettingsCipher cipher;
@@ -37,6 +43,8 @@ public class PlatformSettingService implements PlatformSettings {
 
     private volatile Snapshot cached;
     private volatile Instant loadedAt = Instant.MIN;
+    /** Claves secretas guardadas cuyo cifrado no se pudo abrir con la clave maestra actual (se omiten del snapshot). */
+    private volatile Set<String> undecryptable = Set.of();
 
     @Autowired
     public PlatformSettingService(DataSource dataSource, SettingsCipher cipher, SettingsProperties props) {
@@ -70,12 +78,21 @@ public class PlatformSettingService implements PlatformSettings {
             return known;
         }
         Map<String, String> values = new HashMap<>();
+        Set<String> broken = new HashSet<>();
         for (Row r : jdbc.sql("select key, value_plain, value_cipher from platform_setting")
                 .query((rs, i) -> new Row(rs.getString(1), rs.getString(2), rs.getBytes(3))).list()) {
-            if (r.cipher() != null) values.put(r.key(), cipher.decrypt(r.key(), r.cipher()));
-            else if (r.plain() != null) values.put(r.key(), r.plain());
+            if (r.cipher() != null) {
+                try {
+                    values.put(r.key(), cipher.decrypt(r.key(), r.cipher()));
+                } catch (RuntimeException e) {
+                    // nunca se registra el mensaje ni valores: solo el nombre de la clave
+                    broken.add(r.key());
+                    log.warn("No se pudo descifrar el ajuste '{}': se ignora y aplica el entorno (reingrese el secreto en el portal)", r.key());
+                }
+            } else if (r.plain() != null) values.put(r.key(), r.plain());
         }
         Snapshot s = new Snapshot(version, Map.copyOf(values));
+        undecryptable = Set.copyOf(broken);
         cached = s;
         loadedAt = clock.instant();
         return s;
@@ -86,11 +103,16 @@ public class PlatformSettingService implements PlatformSettings {
     @Override
     public List<SettingView> view(Collection<String> keys) {
         Snapshot s = fresh();
+        Set<String> broken = undecryptable;
         List<SettingView> out = new ArrayList<>();
         for (String k : keys) {
             Definition d = SettingRegistry.require(k);
             String v = s.values().get(k);
             boolean set = v != null;
+            if (d.secret() && !set && broken.contains(k)) {
+                out.add(new SettingView(k, true, true, null, null));
+                continue;
+            }
             out.add(d.secret() ? new SettingView(k, true, set, null, set ? last4(v) : null) : new SettingView(k, false, set, v, null));
         }
         return out;
@@ -98,6 +120,14 @@ public class PlatformSettingService implements PlatformSettings {
 
     private static String last4(String v) {
         return v.length() <= 4 ? v : v.substring(v.length() - 4);
+    }
+
+    @Override
+    public void validate(String key, String value) {
+        Definition d = SettingRegistry.require(key);
+        if (value == null || value.isBlank()) return;
+        String error = d.validator().apply(value.trim());
+        if (error != null) throw new DomainException(ErrorCode.VALIDATION, key + ": " + error);
     }
 
     @Override

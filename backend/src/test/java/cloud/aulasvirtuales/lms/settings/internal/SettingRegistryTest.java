@@ -30,6 +30,12 @@ class SettingRegistryTest {
     }
 
     @Test
+    void endpointRejectsUserInfoAndTreatsLoopbackCaseInsensitively() {
+        assertThat(err(SettingKeys.STORAGE_ENDPOINT, "https://user:pw@abc.r2.cloudflarestorage.com")).isNotNull();
+        assertThat(err(SettingKeys.STORAGE_ENDPOINT, "http://LOCALHOST:9000")).isNull();
+    }
+
+    @Test
     void bucketAndRegionFollowS3Rules() {
         assertThat(err(SettingKeys.STORAGE_BUCKET, "aulas-prod")).isNull();
         assertThat(err(SettingKeys.STORAGE_BUCKET, "Aulas_Prod")).isNotNull();

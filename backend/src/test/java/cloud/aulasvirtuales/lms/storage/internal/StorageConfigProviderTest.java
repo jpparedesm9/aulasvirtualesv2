@@ -35,4 +35,14 @@ class StorageConfigProviderTest {
         StorageProperties p = new StorageProperties("https://e", "auto", "b", "AKIA1234567890", "secret-value-123", true, "", 1L, true);
         assertThat(p.toString()).doesNotContain("AKIA1234567890").doesNotContain("secret-value-123");
     }
+
+    @Test
+    void settingsFailureFallsBackToTheEnvironmentConfiguration() {
+        cloud.aulasvirtuales.lms.settings.PlatformSettings failing = org.mockito.Mockito.mock(cloud.aulasvirtuales.lms.settings.PlatformSettings.class);
+        org.mockito.Mockito.when(failing.snapshot()).thenThrow(new IllegalStateException("boom"));
+        StorageConfigProvider provider = new StorageConfigProvider(ENV, failing);
+
+        assertThat(provider.current().bucket()).isEqualTo("aulas");
+        assertThat(provider.current().isConfigured()).isFalse();
+    }
 }

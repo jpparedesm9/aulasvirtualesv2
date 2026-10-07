@@ -17,6 +17,9 @@ public interface PlatformSettings {
 
     List<SettingView> view(Collection<String> keys);
 
+    /** Valida un valor propuesto contra el registro (en blanco = se ignora; clave desconocida o valor inválido = VALIDATION). */
+    void validate(String key, String value);
+
     void update(UUID actor, Map<String, String> values);
 
     void clear(UUID actor, String key);

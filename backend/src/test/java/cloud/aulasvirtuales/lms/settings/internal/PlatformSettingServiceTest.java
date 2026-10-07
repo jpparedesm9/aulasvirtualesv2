@@ -133,6 +133,33 @@ class PlatformSettingServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void undecryptableSecretIsOmittedFromSnapshotAndReportedAsSetInView() {
+        byte[] otherKey = new byte[32];
+        java.util.Arrays.fill(otherKey, (byte) 'z');
+        byte[] foreign = SettingsCipher.of(otherKey).encrypt(SettingKeys.STORAGE_SECRET_KEY, "old-secret-value");
+        jdbc.sql("insert into platform_setting(key, value_cipher) values (:k, :c)").param("k", SettingKeys.STORAGE_SECRET_KEY).param("c", foreign).update();
+        jdbc.sql("insert into platform_setting(key, value_plain) values (:k, 'auto')").param("k", SettingKeys.STORAGE_REGION).update();
+        jdbc.sql("update platform_setting_version set version = version + 1 where id = 1").update();
+
+        assertThat(settings.snapshot().values()).doesNotContainKey(SettingKeys.STORAGE_SECRET_KEY).containsEntry(SettingKeys.STORAGE_REGION, "auto");
+        SettingView secret = settings.view(SettingKeys.STORAGE).stream().filter(v -> v.key().equals(SettingKeys.STORAGE_SECRET_KEY)).findFirst().orElseThrow();
+        assertThat(secret.set()).isTrue();
+        assertThat(secret.last4()).isNull();
+        assertThat(secret.value()).isNull();
+
+        settings.update(actor, Map.of(SettingKeys.STORAGE_SECRET_KEY, "new-secret-value"));
+        assertThat(settings.snapshot().values()).containsEntry(SettingKeys.STORAGE_SECRET_KEY, "new-secret-value");
+    }
+
+    @Test
+    void validateChecksProposedValuesAgainstTheRegistry() {
+        settings.validate(SettingKeys.STORAGE_ENDPOINT, "");
+        settings.validate(SettingKeys.STORAGE_ENDPOINT, "https://abc.r2.cloudflarestorage.com");
+        assertThatThrownBy(() -> settings.validate(SettingKeys.STORAGE_ENDPOINT, "http://postgres:5432")).isInstanceOf(DomainException.class);
+        assertThatThrownBy(() -> settings.validate("nope", "x")).isInstanceOf(DomainException.class);
+    }
+
+    @Test
     void recentAuditClampsTheLimit() {
         assertThat(settings.recentAudit(0)).hasSizeLessThanOrEqualTo(1);
         assertThat(settings.recentAudit(10_000)).hasSizeLessThanOrEqualTo(200);

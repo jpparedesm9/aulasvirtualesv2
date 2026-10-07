@@ -83,6 +83,26 @@ class BucketInitializerTest {
     }
 
     @Test
+    void providerWithoutBucketPoliciesCompletesWithoutRetry() {
+        when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenThrow(S3Exception.builder().statusCode(501).message("NotImplemented").build());
+
+        init.run(null);
+
+        verify(s3, never()).putBucketPolicy(any(PutBucketPolicyRequest.class));
+        verify(scheduler, never()).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
+    }
+
+    @Test
+    void notImplementedOnPutBucketPolicyCompletesWithoutRetry() {
+        when(s3.getBucketPolicy(any(GetBucketPolicyRequest.class))).thenThrow(noPolicy());
+        when(s3.putBucketPolicy(any(PutBucketPolicyRequest.class))).thenThrow(S3Exception.builder().statusCode(501).message("NotImplemented").build());
+
+        init.run(null);
+
+        verify(scheduler, never()).schedule(any(Runnable.class), anyLong(), any(TimeUnit.class));
+    }
+
+    @Test
     void failuresNeverEscape() {
         when(s3.headBucket(any(HeadBucketRequest.class))).thenThrow(NoSuchBucketException.builder().build());
         when(s3.createBucket(any(CreateBucketRequest.class))).thenThrow(new IllegalStateException("boom"));

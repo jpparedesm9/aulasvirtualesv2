@@ -127,4 +127,30 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
         assertThat(config.current().bucket()).isEqualTo(bucket);
         assertThat(config.current().secretKey()).isEqualTo(secret);
     }
+
+    @Test
+    void testEndpointRejectsUnsafeProposedValuesWithoutTouchingS3() {
+        long before = settings.recentAudit(200).stream().filter(a -> "storage.test".equals(a.action())).count();
+        for (String body : new String[] {"{\"endpoint\":\"http://postgres:5432\"}", "{\"endpoint\":\"http://169.254.169.254\"}",
+                "{\"endpoint\":\"https://user:pw@example.com\"}"}) {
+            assertThat(mvc.post().uri(BASE + "/test").header("Host", HOST).header("Authorization", "Bearer " + root)
+                    .contentType(MediaType.APPLICATION_JSON).content(body)).hasStatus(422);
+        }
+        assertThat(settings.recentAudit(200).stream().filter(a -> "storage.test".equals(a.action())).count()).isEqualTo(before);
+    }
+
+    @Test
+    void undecryptableSecretNeitherBreaksTenantPagesNorThePortal() {
+        TestFixtures.ProvisionedTenant t = fixtures.provision("brk");
+        byte[] other = new byte[32];
+        java.util.Arrays.fill(other, (byte) 'q');
+        byte[] foreign = cloud.aulasvirtuales.lms.settings.internal.SettingsCipher.of(other).encrypt(SettingKeys.STORAGE_SECRET_KEY, "old-secret-value");
+        JdbcClient jdbc = JdbcClient.create(dataSource);
+        jdbc.sql("insert into platform_setting(key, value_cipher) values (:k, :c)").param("k", SettingKeys.STORAGE_SECRET_KEY).param("c", foreign).update();
+        jdbc.sql("update platform_setting_version set version = version + 1 where id = 1").update();
+
+        assertThat(mvc.get().uri("/api/public/tenant").header("Host", t.host())).hasStatusOk();
+        assertThat(mvc.get().uri(BASE).header("Host", HOST).header("Authorization", "Bearer " + root)).hasStatusOk()
+                .bodyJson().extractingPath("$.fields[?(@.key=='storage.r2.secret_key')].set").asArray().containsExactly(true);
+    }
 }
