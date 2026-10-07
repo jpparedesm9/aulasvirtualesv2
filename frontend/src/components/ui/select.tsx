@@ -15,7 +15,7 @@ export function Select({ id, name, value, onValueChange, options, placeholder, i
   return (
     <S.Root value={value} onValueChange={onValueChange} name={name} disabled={disabled}>
       <S.Trigger id={id} aria-invalid={invalid || aria['aria-invalid'] || undefined} aria-describedby={aria['aria-describedby']} aria-required={aria['aria-required']}
-        className={cn(inputClassName, 'inline-flex items-center justify-between gap-4 text-left data-[placeholder]:text-fg-subtle', className)}>
+        className={cn(inputClassName, 'inline-flex items-center justify-between gap-4 text-left data-[placeholder]:text-fg-muted', className)}>
         <S.Value placeholder={placeholder} />
         <S.Icon asChild><ChevronDown className="size-icon shrink-0 text-fg-subtle" strokeWidth={1.75} aria-hidden /></S.Icon>
       </S.Trigger>

@@ -17,7 +17,7 @@ export function AIPanel({ assistantName = 'Lumen', status, messages, suggestions
         <span className="flex size-9 items-center justify-center rounded-md bg-gradient-to-br from-iris-300 to-iris-500 text-fg-on-brand"><Sparkles className="size-icon" strokeWidth={1.75} aria-hidden /></span>
         <div className="flex-1">
           <p className="text-sm font-semibold text-fg-primary">{assistantName}</p>
-          {status ? <p className="flex items-center gap-1.5 text-2xs text-status-success"><span aria-hidden className="size-1.5 rounded-full bg-status-success" />{status}</p> : null}
+          {status ? <p className="flex items-center gap-1.5 text-2xs text-status-success-fg"><span aria-hidden className="size-1.5 rounded-full bg-status-success" />{status}</p> : null}
         </div>
       </header>
       <div role="log" aria-live="polite" className="mt-6 flex flex-col gap-4">

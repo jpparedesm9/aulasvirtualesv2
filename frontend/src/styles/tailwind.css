@@ -90,6 +90,15 @@
   --color-status-danger: var(--status-danger); --color-status-danger-soft: var(--status-danger-soft);
   --color-status-xp: var(--status-xp); --color-status-xp-soft: var(--status-xp-soft);
 
+  /* Color de TEXTO de cada estado (`text-status-*-fg`): los tonos de estado son rellenos/puntos y no alcanzan 4,5:1 como texto sobre
+     blanco ni sobre su fondo suave. Se mezclan con el color primario del texto del tema, que oscurece en temas claros y aclara en
+     los oscuros. Los rellenos, puntos y anillos siguen usando `status-*` tal cual. */
+  --color-status-success-fg: color-mix(in srgb, var(--status-success) 55%, var(--fg-primary));
+  --color-status-info-fg: color-mix(in srgb, var(--status-info) 55%, var(--fg-primary));
+  --color-status-warning-fg: color-mix(in srgb, var(--status-warning) 55%, var(--fg-primary));
+  --color-status-danger-fg: color-mix(in srgb, var(--status-danger) 55%, var(--fg-primary));
+  --color-status-xp-fg: color-mix(in srgb, var(--status-xp) 55%, var(--fg-primary));
+
   --radius-sm: var(--radius-sm); --radius-md: var(--radius-md); --radius-lg: var(--radius-lg);
   --radius-xl: var(--radius-xl); --radius-2xl: var(--radius-2xl); --radius-full: 9999px;
 

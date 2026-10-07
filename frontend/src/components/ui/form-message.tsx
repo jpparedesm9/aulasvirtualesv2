@@ -6,7 +6,7 @@ export interface FormMessageProps extends HTMLAttributes<HTMLParagraphElement> {
 export function FormMessage({ tone = 'info', className, children, ...props }: FormMessageProps) {
   return (
     <p role={tone === 'error' ? 'alert' : undefined}
-      className={cn('text-xs leading-snug', tone === 'error' && 'text-status-danger', tone === 'success' && 'text-status-success', tone === 'info' && 'text-fg-muted', className)} {...props}>
+      className={cn('text-xs leading-snug', tone === 'error' && 'text-status-danger-fg', tone === 'success' && 'text-status-success-fg', tone === 'info' && 'text-fg-muted', className)} {...props}>
       {children}
     </p>
   );

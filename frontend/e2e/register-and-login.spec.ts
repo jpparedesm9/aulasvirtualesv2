@@ -1,0 +1,34 @@
+import { expect, test } from './fixtures';
+import { expectAccessible } from './a11y';
+
+test('registers an institution through the wizard and logs in on its subdomain', async ({ page }) => {
+  const slug = `ui-${Date.now().toString(36)}`;
+  await page.goto('/');
+  await expectAccessible(page);
+  await page.getByRole('link', { name: 'Crear institución' }).first().click();
+  await expectAccessible(page);
+  await page.getByLabel(/Nombre de la institución/).fill('Instituto UI');
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await page.getByLabel(/Subdominio/).fill(slug);
+  await expect(page.getByText(`Disponible: ${slug}.localhost`)).toBeVisible();
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await page.getByLabel(/Tu nombre/).fill('Ana Admin');
+  await page.getByLabel(/Tu correo/).fill(`ana@${slug}.test`);
+  await page.getByLabel(/^Contraseña/).fill('AdminClave123!');
+  await page.getByRole('button', { name: 'Crear institución' }).click();
+  await expect(page.getByRole('heading', { name: 'Tu institución está lista' })).toBeVisible();
+  await expectAccessible(page);
+
+  await page.goto(`http://${slug}.localhost:3000/login`);
+  await expectAccessible(page);
+  await page.getByLabel(/Correo o usuario/).fill(`ana@${slug}.test`);
+  await page.getByLabel(/^Contraseña/).fill('wrong');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: /incorrectos/ })).toBeVisible();
+  await page.getByLabel(/^Contraseña/).fill('AdminClave123!');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Hola, Ana');
+  await expectAccessible(page);
+  const csp = (await page.request.get(`http://${slug}.localhost:3000/`)).headers()['content-security-policy'];
+  expect(csp).toContain("script-src 'self' 'nonce-");
+});

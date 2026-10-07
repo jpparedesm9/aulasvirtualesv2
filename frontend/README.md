@@ -60,7 +60,7 @@ Solo de servidor (nunca `NEXT_PUBLIC_*`); se validan con zod en `src/lib/env.ts`
 | `pnpm typecheck` | `tsc --noEmit` |
 | `pnpm test` | Vitest (jsdom, msw, axe) |
 | `pnpm build` | `next build` + `scripts/check-bundle.mjs` (falla por encima de **250 KB gzip real** por ruta; `BUNDLE_LIMIT_KB`) |
-| `pnpm e2e` | Playwright (lo completa la Task 15) |
+| `pnpm e2e` | Playwright + axe contra el backend real (ver «E2E») |
 | `pnpm cf:build` / `cf:preview` / `cf:deploy` | OpenNext para Cloudflare (`.open-next/worker.js`); ver `docs/deploy.md` |
 
 ## Convenciones
@@ -112,7 +112,22 @@ Cookies: `av_at` (access, `Path=/`), `av_rt` (refresh, `Path=/bff/auth`), `av_ki
 
 ## E2E
 
-Playwright (`pnpm e2e`) con axe sobre las pantallas principales; la Task 15 del plan lo completa (stack local: compose + backend + `pnpm dev`).
+`pnpm e2e` ejecuta Playwright (Chromium) contra el **backend real** (perfil `dev`) y comprueba cada página visitada con axe (`wcag2a`, `wcag2aa`, `wcag22aa`). Playwright arranca `pnpm dev` por su cuenta (o reutiliza el que ya corra en `:3000`); no forma parte de `pnpm build`.
+
+```bash
+pnpm exec playwright install chromium          # una vez
+docker compose -f ../infra/docker-compose.dev.yml up -d
+(cd ../backend && PLATFORM_ADMIN_EMAIL=root@aulasvirtuales.cloud PLATFORM_ADMIN_PASSWORD='RootPassw0rd!' \
+   ./mvnw -q spring-boot:run -Dspring-boot.run.profiles=dev) &
+E2E_PLATFORM_EMAIL=root@aulasvirtuales.cloud E2E_PLATFORM_PASSWORD='RootPassw0rd!' pnpm e2e
+```
+
+- El perfil `dev` fija `app.proxy.token` (`dev-proxy-token`, el mismo que `BFF_PROXY_TOKEN`), `base-domain: localhost` (los tenants viven en `<slug>.localhost:3000`) y límites de login/registro holgados para que se pueda repetir la suite.
+- Variables: `E2E_API_BASE_URL` (por defecto `http://localhost:8080`; puerto del backend), `E2E_STORAGE_ORIGINS` (origen S3/MinIO que emite el backend, por defecto `http://localhost:9000`; va a `STORAGE_ORIGINS` del servidor de pruebas), `E2E_PLATFORM_EMAIL` / `E2E_PLATFORM_PASSWORD` (administrador de plataforma de `PLATFORM_ADMIN_*` del backend; sin ellas se omite `platform-console.spec.ts`).
+- Con los puertos 8080/5432/9000 ocupados: levanta compose con otro proyecto y puertos (`-p avtask5` y un override `ports: !override`), arranca el backend con `PORT=8082 DB_URL=jdbc:postgresql://localhost:55432/aulas APP_STORAGE_ENDPOINT=http://localhost:59000 APP_STORAGE_PUBLIC_BASE_URL=http://localhost:59000/aulas` y ejecuta `E2E_API_BASE_URL=http://localhost:8082 E2E_STORAGE_ORIGINS=http://localhost:59000 pnpm e2e`.
+- Los tenants de prueba (`e2e-*`, `ui-*`) se crean por el registro público y quedan en la base de datos de desarrollo; `docker compose down -v` la limpia.
+- Si axe falla, el mensaje lista regla, selector y HTML de cada nodo. Se corrige el componente (no se desactiva la regla).
+- Informe HTML en `playwright-report/` y trazas en `test-results/` (ambos ignorados por git).
 
 ## Despliegue
 

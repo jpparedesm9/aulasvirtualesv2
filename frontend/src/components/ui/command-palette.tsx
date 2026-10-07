@@ -67,16 +67,16 @@ function PaletteBody({ items, placeholder, emptyLabel, onClose }: Pick<CommandPa
             if (e.key === 'ArrowUp') { e.preventDefault(); setActive(Math.max(current - 1, 0)); }
             if (e.key === 'Enter' && filtered[current]) { e.preventDefault(); run(filtered[current]); }
           }}
-          className="h-control-lg flex-1 bg-transparent text-sm text-fg-primary outline-none placeholder:text-fg-subtle" />
-        <kbd className="rounded-xs bg-fill-subtle px-1.5 py-0.5 font-mono text-2xs text-fg-subtle">esc</kbd>
+          className="h-control-lg flex-1 bg-transparent text-sm text-fg-primary outline-none placeholder:text-fg-muted" />
+        <kbd className="rounded-xs bg-fill-subtle px-1.5 py-0.5 font-mono text-2xs text-fg-muted">esc</kbd>
       </div>
       {hasOptions ? (
         <ul ref={listRef} id={listId} role="listbox" aria-label={placeholder} className="max-h-80 overflow-y-auto p-4">
           {filtered.map((item, i) => (
             <li key={item.id} id={`${listId}-${item.id}`} role="option" aria-selected={i === current} onMouseEnter={() => setActive(i)} onClick={() => run(item)}
               className={cn('flex cursor-pointer items-center justify-between rounded-sm px-5 py-4 text-sm text-fg-default', i === current && 'bg-fill-subtle')}>
-              <span className="flex items-center gap-4">{item.group ? <span className="text-xs text-fg-subtle">{item.group} ·</span> : null}{item.label}</span>
-              {item.hint ? <span className="text-xs text-fg-subtle">{item.hint}</span> : null}
+              <span className="flex items-center gap-4">{item.group ? <span className="text-xs text-fg-muted">{item.group} ·</span> : null}{item.label}</span>
+              {item.hint ? <span className="text-xs text-fg-muted">{item.hint}</span> : null}
             </li>
           ))}
         </ul>

@@ -32,6 +32,10 @@ Registro de lecciones y conocimiento acumulado.
 - Frontend de Moodle: ~1,3 MB por página y bundle AMD de 3,67 MB descargado varias veces; accesibilidad sólida pero con fallos 2.5.3/2.5.8/1.4.10/2.4.3. ([[moodle-ejecucion-frontend-rendimiento-navegador]], [[moodle-ejecucion-accesibilidad-wcag]])
 - Motor de preguntas: estado ≠ nota (adaptive, interactive, CBM), la unidad equivocada solo penaliza, el intento conserva su versión. ([[moodle-validacion-motor-preguntas]])
 
+- axe (WCAG AA) sobre los tokens por defecto: `fg-subtle` y todos los `status-*` fallan como texto; hay que derivar el color de texto (`color-mix` con `fg-primary`) en lugar de usar el token de relleno ([[0020-contraste-texto-estado]]) (T15).
+- Playwright: el nombre accesible de los campos obligatorios acaba en «(obligatorio)» (sr-only), así que `getByLabel('Usuario')` colisiona con otros controles y `exact` no vale; usar `getByRole('textbox', { name: /^Usuario/ })`. `getByRole('alert')` también casa con el `__next-route-announcer__` de Next: filtrar por texto (T15).
+- Los límites de rate limit del backend (login 20/min, registros 5/min por IP) rompen la repetición de la suite E2E: el perfil `dev` los sube; el tenant de prueba es un fixture por worker (T15).
+
 Volver a [[00-index]] · [[estado-actual]]
 
 ## 2026-10-06 — Diseño de la base backend

@@ -16,7 +16,7 @@ function SelectDemo() {
     <Stack>
       <UI.Field htmlFor="g-select" label="Idioma"><UI.Select id="g-select" value={value} onValueChange={setValue} options={options} /></UI.Field>
       <UI.Field htmlFor="g-select-err" label="Con error" error="Elige un idioma"><UI.Select id="g-select-err" value="" onValueChange={setValue} options={options} placeholder="Selecciona…" /></UI.Field>
-      <UI.Select id="g-select-off" value="es" onValueChange={setValue} options={options} disabled />
+      <UI.Field htmlFor="g-select-off" label="Deshabilitado"><UI.Select id="g-select-off" value="es" onValueChange={setValue} options={options} disabled /></UI.Field>
     </Stack>
   );
 }

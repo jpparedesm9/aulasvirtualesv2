@@ -28,7 +28,7 @@ export function Field({ htmlFor, label, help, error, required, requiredLabel = '
     <div className={cn('grid gap-4', className)}>
       <label htmlFor={htmlFor} className="text-sm font-medium text-fg-default">
         {label}
-        {required ? <><span aria-hidden className="ml-2 text-status-danger">*</span><span className="sr-only"> ({requiredLabel})</span></> : null}
+        {required ? <><span aria-hidden className="ml-2 text-status-danger-fg">*</span><span className="sr-only"> ({requiredLabel})</span></> : null}
       </label>
       {control}
       {help ? <FormMessage id={helpId} tone="info">{help}</FormMessage> : null}

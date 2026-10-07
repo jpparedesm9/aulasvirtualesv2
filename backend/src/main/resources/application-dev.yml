@@ -1,4 +1,10 @@
 app:
+  proxy:
+    token: ${PROXY_TOKEN:dev-proxy-token}
+  # Límites holgados solo en dev: la suite E2E (frontend/e2e) registra y entra muchas veces desde la misma IP.
+  rate-limit:
+    login-per-minute: 200
+    registrations-per-minute: 50
   tenancy:
     base-domain: localhost
     platform-hosts: localhost,127.0.0.1

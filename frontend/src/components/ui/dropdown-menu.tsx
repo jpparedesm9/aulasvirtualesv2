@@ -13,7 +13,7 @@ export function DropdownMenuContent({ className, sideOffset = 6, ...p }: Compone
   return <M.Portal><M.Content sideOffset={sideOffset} className={cn(menuContentClassName, className)} {...p} /></M.Portal>;
 }
 export function DropdownMenuItem({ className, tone = 'default', ...p }: ComponentProps<typeof M.Item> & { tone?: 'default' | 'danger' }) {
-  return <M.Item className={cn(menuItemClassName, tone === 'danger' ? 'text-status-danger data-[highlighted]:bg-status-danger-soft' : 'text-fg-default', className)} {...p} />;
+  return <M.Item className={cn(menuItemClassName, tone === 'danger' ? 'text-status-danger-fg data-[highlighted]:bg-status-danger-soft' : 'text-fg-default', className)} {...p} />;
 }
 export function DropdownMenuSeparator({ className, ...p }: ComponentProps<typeof M.Separator>) { return <M.Separator className={cn('my-2 h-px bg-border-subtle', className)} {...p} />; }
 export function DropdownMenuLabel({ className, ...p }: ComponentProps<typeof M.Label>) { return <M.Label className={cn('ds-overline px-5 py-4', className)} {...p} />; }

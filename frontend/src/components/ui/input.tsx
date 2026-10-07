@@ -1,7 +1,7 @@
 import { forwardRef, type InputHTMLAttributes, type ReactNode } from 'react';
 import { cn } from '@/lib/utils/cn';
 
-export const inputClassName = 'h-control w-full rounded-md border border-border-subtle bg-bg-surface px-6 text-sm text-fg-primary placeholder:text-fg-subtle transition-colors duration-150 hover:border-border-default focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-bg-sunken disabled:text-fg-disabled aria-invalid:border-status-danger';
+export const inputClassName = 'h-control w-full rounded-md border border-border-subtle bg-bg-surface px-6 text-sm text-fg-primary placeholder:text-fg-muted transition-colors duration-150 hover:border-border-default focus-visible:focus-ring disabled:cursor-not-allowed disabled:bg-bg-sunken disabled:text-fg-disabled aria-invalid:border-status-danger';
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   leadingIcon?: ReactNode;

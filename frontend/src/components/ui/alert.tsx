@@ -6,10 +6,10 @@ import { IconButton } from './icon-button';
 
 export interface AlertProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> { tone?: 'info' | 'success' | 'warning' | 'danger'; title?: ReactNode; action?: ReactNode; onDismiss?: () => void; dismissLabel?: string }
 const STYLE = {
-  info: ['bg-status-info-soft text-status-info', Info],
-  success: ['bg-status-success-soft text-status-success', CheckCircle2],
-  warning: ['bg-status-warning-soft text-status-warning', AlertTriangle],
-  danger: ['bg-status-danger-soft text-status-danger', XCircle],
+  info: ['bg-status-info-soft text-status-info-fg', Info],
+  success: ['bg-status-success-soft text-status-success-fg', CheckCircle2],
+  warning: ['bg-status-warning-soft text-status-warning-fg', AlertTriangle],
+  danger: ['bg-status-danger-soft text-status-danger-fg', XCircle],
 } as const;
 
 export function Alert({ tone = 'info', title, action, onDismiss, dismissLabel = 'Cerrar', className, children, ...props }: AlertProps) {

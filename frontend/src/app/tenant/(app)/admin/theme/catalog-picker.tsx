@@ -46,7 +46,7 @@ export function CatalogPicker({ catalog, themeCode, base, tokens, onPick }: Cata
               <div className="grid gap-2">
                 <p className="font-medium text-fg-primary">{theme.name}</p>
                 <p className="text-sm text-fg-muted">{theme.description}</p>
-                <p className="text-xs text-fg-subtle">{theme.tokens.font.sans}</p>
+                <p className="text-xs text-fg-muted">{theme.tokens.font.sans}</p>
               </div>
               {!current ? <Button variant="secondary" size="sm" className="self-start" onClick={(e) => { e.stopPropagation(); choose(theme); }}>{t('choose')}</Button> : null}
             </Card>

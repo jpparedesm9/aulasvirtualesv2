@@ -13,7 +13,7 @@ export const buttonVariants = cva(
         secondary: 'bg-fill-subtle text-fg-primary ring-1 ring-inset ring-border-subtle hover:bg-fill-subtle-hover',
         ghost: 'bg-transparent text-fg-default hover:bg-fill-subtle',
         strong: 'bg-fill-strong text-fg-on-strong hover:bg-fill-strong-hover',
-        danger: 'bg-bg-surface text-status-danger ring-1 ring-inset ring-status-danger/40 hover:bg-status-danger-soft',
+        danger: 'bg-bg-surface text-status-danger-fg ring-1 ring-inset ring-status-danger/40 hover:bg-status-danger-soft',
       },
       size: {
         sm: 'h-control-sm rounded-sm px-5 text-sm',

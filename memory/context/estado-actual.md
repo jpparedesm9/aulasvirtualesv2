@@ -10,6 +10,8 @@ tags: [contexto, estado]
 
 Proyecto en **construcción**: la base backend multi-tenant está implementada (225+ tests de integración con Testcontainers Postgres 17 + MinIO). Antes, en fase de idea, solo se definió el stack base (Spring Boot, PostgreSQL, Next.js desplegable en Cloudflare Pages) y el propósito: un entorno de educación virtual.
 
+- **E2E (Task 15, 2026-10-07):** Playwright + axe (`wcag2a/aa/22aa`) contra el backend real: registro por el asistente, login, tema (`/theme.css` gana sobre el valor por defecto), dominios, usuarios, logout y consola de plataforma (cancelar el AlertDialog no deja `pointer-events: none`). Las violaciones de contraste halladas se corrigieron en los componentes: [[0020-contraste-texto-estado]]. Perfil `dev` del backend: `app.proxy.token` y límites de login/registro holgados. Guía en `frontend/README.md` (E2E).
+
 ## Hecho (2026-10-06)
 - Estudio de **Moodle 5.0.11** desde su código fuente: 44 notas en `knowledge/moodle/` (arquitectura, identidad/roles/matrícula, cursos, actividades, evaluación, integración, datos/operación/seguridad). Entrada: [[moodle-00-mapa]]; conclusiones: [[moodle-sintesis-nueva-plataforma]].
 - ADR 0001–0005 en estado *propuesta* (monolito modular, PostgreSQL con integridad real, permisos por contexto, actividades como SPI, gradebook como proyección).

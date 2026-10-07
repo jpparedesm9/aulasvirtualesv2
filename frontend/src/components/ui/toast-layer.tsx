@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils/cn';
 import type { ToastItem } from './toast';
 
 const ICON = { success: CheckCircle2, info: Info, danger: XCircle } as const;
-const TONE = { success: 'text-status-success', info: 'text-status-info', danger: 'text-status-danger' } as const;
+const TONE = { success: 'text-status-success-fg', info: 'text-status-info-fg', danger: 'text-status-danger-fg' } as const;
 /** Margen sobre la animación de salida (200 ms) tras el que se retira el toast aunque no haya `animationend` (reduced-motion, jsdom). */
 const EXIT_FALLBACK_MS = 250;
 

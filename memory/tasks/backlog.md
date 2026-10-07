@@ -45,5 +45,6 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 - Operación: Redis para `RateLimitFilter` y caches cuando haya >5 instancias; adaptador SMTP/API real para `EmailSender` y envío de correo asíncrono (`@Async`); pin de imágenes Docker.
 - Limpieza programada: barrido de assets `PENDING` (> 24 h) y de `refresh_token` expirados.
 - Anti-abuso en registro: expiración de dominios `PENDING` (anti-squatting) y verificación de email del admin.
+- Frontend/temas: el editor de temas no valida contraste; `text-status-*-fg` ([[0020-contraste-texto-estado]]) lo mitiga pero no lo garantiza para paletas arbitrarias. Valorar aviso de contraste en `/admin/theme` y revisar `fg.subtle`/`status.*` del catálogo.
 
 Volver a [[00-index]] · [[estado-actual]]
