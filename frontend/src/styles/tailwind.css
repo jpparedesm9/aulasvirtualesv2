@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@import 'tw-animate-css';
 
 /* AulasVirtuales — primitivas fijas (no editables por tema) + puente a los tokens semánticos
    que el tema inyecta en :root (ver lib/theme/css.ts).
