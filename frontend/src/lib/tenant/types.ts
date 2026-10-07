@@ -10,6 +10,8 @@ export interface TenantInfo {
   defaultLocale: string;
   supportedLocales: string[];
   primaryHostname: string;
+  /** Ajustes libres del tenant (`TenantInfo.settings` del backend); `PUT /api/tenant/settings` los reemplaza. */
+  settings?: Record<string, unknown>;
   storage: { publicBaseUrl: string; uploadOrigin: string };
 }
 

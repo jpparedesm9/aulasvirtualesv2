@@ -47,4 +47,12 @@ describe('TenantsTable', () => {
     expect(await screen.findByText('Algo ha fallado. Inténtalo de nuevo.')).toBeInTheDocument();
     expect(screen.getByText('¿Suspender esta institución?')).toBeInTheDocument();
   });
+  it('leaves the page clickable after cancelling a dialog opened from the row menu', async () => {
+    render(<TenantsTable initial={page([tenant({})])} page={0} />);
+    await userEvent.click(screen.getByRole('button', { name: /Acciones: Demo/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Suspender' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(document.body.style.pointerEvents).not.toBe('none'));
+  });
 });

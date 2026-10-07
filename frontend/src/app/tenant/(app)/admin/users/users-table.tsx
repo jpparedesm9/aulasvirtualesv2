@@ -1,0 +1,63 @@
+'use client';
+import { useTranslations } from 'next-intl';
+import NextLink from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+import { PageHeader } from '@/components/app/page-header';
+import { Avatar, Badge, Button, Pagination, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui';
+import { useApiQuery } from '@/lib/api/hooks';
+import type { PageResponse, UserAccount } from '@/lib/api/types';
+import { LazyCreateUserDialog } from './lazy-create-user-dialog';
+import { USER_STATUS_TONE } from './user-status';
+
+const SIZE = 50;
+
+export function UsersTable({ initial, page, canManage, canManageRoles }: { initial: PageResponse<UserAccount>; page: number; canManage: boolean; canManageRoles: boolean }) {
+  const t = useTranslations('admin.users');
+  const tc = useTranslations('common');
+  const router = useRouter();
+  const [creating, setCreating] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const { data = initial } = useApiQuery<PageResponse<UserAccount>>(['users', page], `tenant/users?page=${page}&size=${SIZE}`, { initialData: initial });
+  const openCreate = () => { setMounted(true); setCreating(true); };
+
+  return (
+    <>
+      <PageHeader title={t('title')} description={t('description')} actions={canManage ? <Button onClick={openCreate}>{t('create')}</Button> : null} />
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{t('displayName')}</TableHead>
+            <TableHead>{t('username')}</TableHead>
+            <TableHead>{t('email')}</TableHead>
+            <TableHead>{t('status')}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {data.content.length === 0 ? <TableEmpty colSpan={4}>{t('empty')}</TableEmpty> : data.content.map((u) => (
+            <TableRow key={u.id}>
+              <TableCell className="font-medium">
+                <NextLink href={`/admin/users/${u.id}`} className="inline-flex items-center gap-5 rounded-sm text-fg-link hover:underline focus-visible:focus-ring">
+                  <Avatar name={u.displayName} size="sm" seed={u.id} />{u.displayName}
+                </NextLink>
+              </TableCell>
+              <TableCell className="font-mono text-xs">{u.username}</TableCell>
+              <TableCell>{u.email}</TableCell>
+              <TableCell>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Badge tone={USER_STATUS_TONE[u.status] ?? 'neutral'} dot>{t(`status${u.status}`)}</Badge>
+                  {u.locked ? <Badge tone="danger">{t('locked')}</Badge> : null}
+                </div>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {data.totalElements > 0 ? (
+        <Pagination page={data.page} size={data.size} total={data.totalElements} onPageChange={(p) => router.push(p > 0 ? `?page=${p}` : '?')}
+          labels={{ previous: tc('previous'), next: tc('next'), navigation: tc('pagination'), status: (from, to, total) => tc('paginationStatus', { from, to, total }) }} />
+      ) : null}
+      {canManage && mounted ? <LazyCreateUserDialog open={creating} onOpenChange={setCreating} canManageRoles={canManageRoles} /> : null}
+    </>
+  );
+}

@@ -52,21 +52,30 @@
     "themeName": "Tema", "themeColors": "Colores", "themeDescription": "Descripción", "themeFont": "Fuente", "noThemes": "No hay temas", "themeEnabled": "Tema {name} habilitado", "themeDisabled": "Tema {name} deshabilitado", "toggleTheme": "Habilitar {name}"
   },
   "admin": {
-    "settings": { "title": "Ajustes", "description": "Nombre e idiomas de la institución.", "name": "Nombre", "defaultLocale": "Idioma por defecto", "supportedLocales": "Idiomas disponibles", "saved": "Ajustes guardados" },
+    "settings": { "title": "Ajustes", "description": "Nombre e idiomas de la institución.", "name": "Nombre", "defaultLocale": "Idioma por defecto", "supportedLocales": "Idiomas disponibles", "saved": "Ajustes guardados",
+      "defaultNotSupported": "El idioma por defecto debe estar entre los disponibles", "localesRequired": "Elige al menos un idioma" },
     "domains": {
       "title": "Dominios", "description": "Subdominio y dominios propios de la institución.", "add": "Añadir dominio", "hostname": "Dominio", "kind": "Tipo", "status": "Estado", "primary": "Principal",
       "makePrimary": "Hacer principal", "verify": "Verificar", "verified": "Verificado", "pending": "Pendiente", "kindSUBDOMAIN": "Subdominio", "kindCUSTOM": "Propio",
       "remove": "Eliminar", "removeConfirm": "¿Eliminar {hostname}?", "removeBody": "Quien entre por ese dominio dejará de ver la institución.",
       "txtInstructions": "Añade un registro TXT con nombre {name} y valor {value}, espera unos minutos y vuelve a verificar.", "verifyFailed": "Todavía no encontramos el registro TXT.",
-      "verifiedToast": "Dominio verificado", "empty": "Aún no hay dominios propios", "emptyBody": "Añade tu dominio para que tu comunidad entre por él."
+      "verifiedToast": "Dominio verificado", "empty": "Aún no hay dominios propios", "emptyBody": "Añade tu dominio para que tu comunidad entre por él.",
+      "txtHelp": "Añade este registro TXT en el DNS de tu dominio, espera unos minutos y pulsa «Verificar».", "txtName": "Nombre del registro", "txtValue": "Valor del registro",
+      "copyTxtName": "Copiar nombre del registro", "copyTxtValue": "Copiar valor del registro", "addBody": "Escribe el dominio por el que entrará tu comunidad, por ejemplo aulas.miinstituto.edu.",
+      "hostnameInvalid": "Introduce un dominio válido, por ejemplo aulas.miinstituto.edu", "hostnameTaken": "Ese dominio ya está en uso", "added": "Dominio añadido", "primaryDone": "Dominio principal actualizado",
+      "removed": "Dominio eliminado", "notVerified": "Verifica el dominio antes de hacerlo principal."
     },
     "users": {
       "title": "Usuarios", "description": "Personas con acceso a la institución.", "create": "Nuevo usuario", "username": "Usuario", "email": "Correo", "displayName": "Nombre", "status": "Estado",
       "locale": "Idioma", "timezone": "Zona horaria", "roles": "Roles", "tempPassword": "Contraseña temporal", "created": "Usuario creado", "saved": "Cambios guardados",
       "statusACTIVE": "Activo", "statusPENDING": "Pendiente", "statusSUSPENDED": "Suspendido", "locked": "Bloqueado", "empty": "Aún no hay usuarios", "detail": "Ficha de usuario",
-      "rolesSaved": "Roles actualizados", "lastAdmin": "No puedes quitar el último administrador."
+      "rolesSaved": "Roles actualizados", "lastAdmin": "No puedes quitar el último administrador.",
+      "saveRoles": "Guardar roles", "usernameHelp": "De 3 a 64 caracteres: minúsculas, números, punto, guion y guion bajo.", "usernameInvalid": "Usa de 3 a 64 caracteres: minúsculas, números, punto, guion o guion bajo",
+      "duplicate": "Ya existe un usuario con ese nombre de usuario o ese correo.", "createBody": "Se crea con una contraseña temporal: compártela con la persona por un canal seguro.",
+      "rolesFailed": "Usuario creado, pero no se pudieron asignar los roles.", "authMethod": "Método de acceso", "noRoles": "Sin roles", "rolesHelp": "Los permisos del usuario son la suma de sus roles.",
+      "statusConflict": "No puedes suspenderte a ti mismo ni al último administrador.", "account": "Cuenta", "profile": "Datos", "pendingNote": "La cuenta está pendiente de activación." 
     },
-    "roles": { "title": "Roles", "description": "Roles disponibles en la institución.", "code": "Código", "name": "Nombre", "archetype": "Arquetipo" },
+    "roles": { "title": "Roles", "description": "Roles disponibles en la institución.", "code": "Código", "name": "Nombre", "archetype": "Arquetipo", "empty": "Aún no hay roles" },
     "theme": {
       "title": "Tema", "description": "Elige un tema y ajusta sus tokens.", "catalog": "Catálogo", "tokens": "Tokens", "brand": "Marca", "advanced": "CSS avanzado", "preview": "Vista previa",
       "current": "Actual", "choose": "Usar este tema", "changeConfirm": "¿Cambiar de tema?", "changeBody": "Se descartarán los ajustes de tokens del tema actual.",

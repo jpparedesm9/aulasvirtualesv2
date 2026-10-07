@@ -52,21 +52,30 @@
     "themeName": "Theme", "themeColors": "Colors", "themeDescription": "Description", "themeFont": "Font", "noThemes": "There are no themes", "themeEnabled": "Theme {name} enabled", "themeDisabled": "Theme {name} disabled", "toggleTheme": "Enable {name}"
   },
   "admin": {
-    "settings": { "title": "Settings", "description": "Institution name and languages.", "name": "Name", "defaultLocale": "Default language", "supportedLocales": "Available languages", "saved": "Settings saved" },
+    "settings": { "title": "Settings", "description": "Institution name and languages.", "name": "Name", "defaultLocale": "Default language", "supportedLocales": "Available languages", "saved": "Settings saved",
+      "defaultNotSupported": "The default language must be one of the available ones", "localesRequired": "Choose at least one language" },
     "domains": {
       "title": "Domains", "description": "Subdomain and custom domains of the institution.", "add": "Add domain", "hostname": "Domain", "kind": "Type", "status": "Status", "primary": "Primary",
       "makePrimary": "Make primary", "verify": "Verify", "verified": "Verified", "pending": "Pending", "kindSUBDOMAIN": "Subdomain", "kindCUSTOM": "Custom",
       "remove": "Remove", "removeConfirm": "Remove {hostname}?", "removeBody": "Anyone who visits that domain will no longer see the institution.",
       "txtInstructions": "Add a TXT record with name {name} and value {value}, wait a few minutes and verify again.", "verifyFailed": "We could not find the TXT record yet.",
-      "verifiedToast": "Domain verified", "empty": "There are no custom domains yet", "emptyBody": "Add your domain so your community can sign in through it."
+      "verifiedToast": "Domain verified", "empty": "There are no custom domains yet", "emptyBody": "Add your domain so your community can sign in through it.",
+      "txtHelp": "Add this TXT record to your domain's DNS, wait a few minutes and press \"Verify\".", "txtName": "Record name", "txtValue": "Record value",
+      "copyTxtName": "Copy record name", "copyTxtValue": "Copy record value", "addBody": "Enter the domain your community will use to sign in, for example learn.myschool.edu.",
+      "hostnameInvalid": "Enter a valid domain, for example learn.myschool.edu", "hostnameTaken": "That domain is already in use", "added": "Domain added", "primaryDone": "Primary domain updated",
+      "removed": "Domain removed", "notVerified": "Verify the domain before making it primary."
     },
     "users": {
       "title": "Users", "description": "People with access to the institution.", "create": "New user", "username": "Username", "email": "Email", "displayName": "Name", "status": "Status",
       "locale": "Language", "timezone": "Time zone", "roles": "Roles", "tempPassword": "Temporary password", "created": "User created", "saved": "Changes saved",
       "statusACTIVE": "Active", "statusPENDING": "Pending", "statusSUSPENDED": "Suspended", "locked": "Locked", "empty": "There are no users yet", "detail": "User details",
-      "rolesSaved": "Roles updated", "lastAdmin": "You cannot remove the last administrator."
+      "rolesSaved": "Roles updated", "lastAdmin": "You cannot remove the last administrator.",
+      "saveRoles": "Save roles", "usernameHelp": "3 to 64 characters: lowercase letters, numbers, dot, hyphen and underscore.", "usernameInvalid": "Use 3 to 64 characters: lowercase letters, numbers, dot, hyphen or underscore",
+      "duplicate": "A user with that username or email already exists.", "createBody": "The user is created with a temporary password: share it with the person through a secure channel.",
+      "rolesFailed": "User created, but the roles could not be assigned.", "authMethod": "Sign-in method", "noRoles": "No roles", "rolesHelp": "A user's permissions are the sum of their roles.",
+      "statusConflict": "You cannot suspend yourself or the last administrator.", "account": "Account", "profile": "Details", "pendingNote": "The account is pending activation." 
     },
-    "roles": { "title": "Roles", "description": "Roles available in the institution.", "code": "Code", "name": "Name", "archetype": "Archetype" },
+    "roles": { "title": "Roles", "description": "Roles available in the institution.", "code": "Code", "name": "Name", "archetype": "Archetype", "empty": "There are no roles yet" },
     "theme": {
       "title": "Theme", "description": "Choose a theme and adjust its tokens.", "catalog": "Catalog", "tokens": "Tokens", "brand": "Brand", "advanced": "Advanced CSS", "preview": "Preview",
       "current": "Current", "choose": "Use this theme", "changeConfirm": "Change theme?", "changeBody": "The token adjustments of the current theme will be discarded.",
