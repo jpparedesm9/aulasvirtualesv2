@@ -44,6 +44,18 @@ Registro de lecciones y conocimiento acumulado.
 
 - **OpenNext + Next 16.4 (2026-10-07):** `@opennextjs/cloudflare@1.20.9` solo incrusta manifests `*-manifest.json`; Next 16.4 pide `preview-props.json` y el Worker lanza `Unexpected loadManifest(/.next/server/preview-props.json)` (error 1101 en Cloudflare). Parche de pnpm en `frontend/patches/` (añade `preview-props` al glob de `load-manifest.js`). Al actualizar OpenNext, comprobar si ya lo incluye y retirar el parche. Tras `pnpm cf:build`, verificar `grep -o 'endsWith("/server/preview-props.json")' .open-next/server-functions/default/handler.mjs`. Diagnóstico: `wrangler tail aulasvirtuales-frontend --format json`; probar sin DNS con `curl --resolve host:443:104.21.73.248`.
 
+### Portal superadmin y despliegue (2026-10-07)
+- `JdbcClient` sobre el `DataSource` evita el contexto multi-tenant de Hibernate al leer/escribir tablas globales (`platform_setting`, `platform_audit`), que no llevan `tenant_id` ni RLS ([[0022-portal-superadmin-separado]]).
+- `APP_MODE` como variable de **runtime** permite un solo build OpenNext para dos Workers (público y admin) con configuración distinta (`wrangler.jsonc` / `wrangler.admin.jsonc`).
+- Una ruta comodín (`*.dominio/*`) de un Worker GANA al dominio personalizado de otro Worker (`admin.` se servía por el Worker público: «institución no encontrada»). Regla: todo Worker con dominio dentro de una zona con ruta comodín necesita su ruta específica (`admin.dominio/*`).
+- Caddy sobrescribe `X-Forwarded-Host/For/Proto` de clientes no confiables con los de la petición: el backend nunca veía el host real del tenant (síntoma: `There is no institution for host <host-de-la-api>`). Solución: `servers { trusted_proxies static 0.0.0.0/0 ::/0 }`; es seguro porque el backend solo acepta esas cabeceras con el `X-Proxy-Token` correcto (`TrustedProxyResolver`). Probar siempre con `curl --resolve` al origen con el token.
+- Access con tokens de servicio: la política debe tener acción **Service Auth**, no Allow; con Allow el Worker recibe un 302 al login y el BFF lo reenvía al navegador («No hay conexión con el servidor»). Diagnóstico: `wrangler tail <worker> --format json` (302 en `/bff/auth/login`).
+- Access delante de un origen con ACME HTTP-01 exige una app *Bypass* para `/.well-known/acme-challenge/*`. Emitir el certificado con nube GRIS primero, luego naranja; Caddy reintenta con backoff creciente (minutos) si el DNS aún no existía. El origen puede exigir `Cf-Access-Jwt-Assertion` (solo presencia: defensa en profundidad, no autenticación).
+- R2 no implementa `GetBucketPolicy`/`PutBucketPolicy` (501): `BucketInitializer` lo trata como «sin políticas»; las lecturas públicas van por el dominio personalizado del bucket. Los tokens S3 de R2 se crean en R2 → «Manage API tokens» (Access Key ID + Secret); un token genérico de «Mi perfil → API Tokens» (prefijo `cfut_`) NO sirve como credencial S3. Nunca pegar tokens en chats; si ocurre, revocar.
+- Bind mount de un archivo + `tar`: reemplazar el archivo cambia el inodo y el contenedor sigue viendo el viejo; usar `docker compose up -d --force-recreate <servicio>`.
+- El token OAuth de wrangler caduca (`npx wrangler whoami` lo refresca) y no tiene alcance de DNS: los registros DNS se crean en el panel.
+- Rotación de `SETTINGS_MASTER_KEY`: cambiar la clave en el `.env`, recrear `app` y `platform-app` y re-introducir `access_key` y `secret_key` en el portal. Los secretos indescifrables se omiten (se usa el entorno) y las páginas de los tenants no se caen. Guardar siempre una copia de la clave maestra FUERA del servidor.
+
 Volver a [[00-index]] · [[estado-actual]]
 
 ## 2026-10-06 — Diseño de la base backend

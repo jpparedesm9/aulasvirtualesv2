@@ -19,6 +19,7 @@ tags: [memoria, indice]
 - Base backend: spec `docs/superpowers/specs/2026-10-06-base-plataforma-multitenant-diseno.md` · plan `docs/superpowers/plans/2026-10-06-base-plataforma-multitenant.md` · ADR [[0013-multitenancy-rls]] [[0014-resolucion-host-dominios]] [[0015-auth-jwt-stateless]] [[0016-temas-tokens]] [[0017-almacenamiento-s3]]
 - Producción: [[0021-produccion-ct103-aulasvirtualescloud]] · [[infra-produccion]] (CT 103, DNS, Cloudflare)
 - Frontend base: spec `docs/superpowers/specs/2026-10-06-frontend-base-diseno.md` · plan `docs/superpowers/plans/2026-10-06-frontend-base.md` · ADR [[0018-frontend-bff-cloudflare]] [[0020-contraste-texto-estado]] [[0019-tokens-tema-v2]] (presupuesto de bundle: [[0010-frontend-accesibilidad-presupuesto]]) · guía del código: `frontend/README.md` · despliegue: `docs/deploy.md`
+- Portal superadmin: spec `docs/superpowers/specs/2026-10-07-portal-superadmin-diseno.md` · plan `docs/superpowers/plans/2026-10-07-portal-superadmin.md` · ADR [[0022-portal-superadmin-separado]] · despliegue: `docs/deploy.md` §6
 - [[moodle-00-mapa]] — conocimiento de Moodle 5 (96 notas: lectura, pase profundo, validación en vivo, fuentes oficiales y fixtures) · [[moodle-requisitos-verificados-y-cobertura]] · [[moodle-sintesis-nueva-plataforma]]
 
 ## Stack

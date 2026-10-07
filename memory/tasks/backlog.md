@@ -50,4 +50,14 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 - Frontend/sesión: `?r=1`/`?b=1` residuales en la URL tras un refresh iniciado por el servidor: si el access caduca con la pestaña abierta y el usuario recarga, el proxy hace logout en vez de refresh (hallazgo de la re-revisión final, baja frecuencia). Mitigación: limpiar `r`/`b` con `history.replaceState` al montar `TenantShell`/`PlatformShell` ([[0018-frontend-bff-cloudflare]]).
 - Frontend/E2E: Playwright arranca `pnpm dev` en frío y Turbopack recompila + recarga la página durante axe («Execution context was destroyed»); mitigar calentando rutas antes de la suite (script `e2e:warm`) o `webServer` con `next build && next start`.
 
+## Portal superadmin: pendientes tras el despliegue (2026-10-07)
+Contexto: [[0022-portal-superadmin-separado]], [[infra-produccion]].
+- **Usuario:** guardar una copia de `SETTINGS_MASTER_KEY` fuera del servidor (PENDIENTE).
+- Infra: ampliar el disco del CT 103 (20 GB; dos JVM + Postgres + imágenes) y añadir el CT 103 a los vzdump.
+- Seguridad: V9 con REVOKE UPDATE/DELETE sobre `platform_audit` para el rol de runtime (parametrizado por rol); validar el JWT de Access en el origen `admin-api` (hoy solo su presencia); 2FA TOTP para la plataforma; rate limit por usuario en acciones de plataforma.
+- Ajustes: UI/comando para rotar `SETTINGS_MASTER_KEY` (re-cifrado); UI/endpoint para quitar un secreto guardado; `SettingsConfig` fail-fast con clave vacía.
+- Almacenamiento: `STORAGE_ORIGINS` dinámico en la CSP; reset de `done` en `BucketInitializer` al cambiar de bucket; silenciar su log mientras no haya configuración.
+- BFF/frontend: tratar un 302 del upstream como «servicio no disponible» en vez de reenviarlo al navegador; `appMode()` estricto con valores desconocidos; tests de passthrough/CSP del modo admin en `proxy.test.ts`; ofrecer `ADMIN_URL`/enlaces desde el registro público.
+- Backend: deduplicar el flag `@Value("${app.platform.admin-api-enabled:true}")`; SMTP/`EmailSender` real (ya fuera de v1).
+
 Volver a [[00-index]] · [[estado-actual]]

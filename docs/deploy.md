@@ -148,7 +148,7 @@ devuelve 404. Resultado: el endpoint está protegido por token **y** no es alcan
 
 Next.js 16 (`frontend/`), un **BFF**: el navegador solo habla con él; reenvía `/bff/*` a la API con `X-Forwarded-Host`, `X-Forwarded-For` y
 `X-Proxy-Token` y guarda la sesión en cookies httpOnly. Variables (solo de servidor; detalle en `frontend/README.md`): `API_BASE_URL`, `BFF_PROXY_TOKEN`
-(secreto), `APP_BASE_DOMAIN`, `CLIENT_IP_HEADER`, `COOKIE_SECURE`, `STORAGE_ORIGINS`.
+(secreto), `APP_BASE_DOMAIN`, `CLIENT_IP_HEADER`, `COOKIE_SECURE`, `STORAGE_ORIGINS`, `APP_MODE` (`public` | `admin`; de runtime, un solo build sirve a ambos Workers; ver §6), `ADMIN_URL` (URL del portal; enlace de acceso a plataforma del Worker público) y, solo en el Worker del portal, `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` (secretos del service token de Access).
 
 Requisitos comunes a los tres destinos:
 
@@ -211,6 +211,7 @@ wrangler deploy                            # o: pnpm cf:deploy (build + deploy)
 Ver `infra/.env.example`. Obligatorias en producción: `DB_URL`, `DB_USER`, `DB_PASSWORD`, `DB_MIGRATION_URL`, `DB_MIGRATION_USER`, `DB_MIGRATION_PASSWORD`,
 `APP_BASE_DOMAIN`, `APP_PLATFORM_HOSTS`, `AUTH_ISSUER`, `AUTH_JWT_PRIVATE_KEY_PEM`, **`INTERNAL_TOKEN`**, `S3_ENDPOINT` (URL pública), `S3_BUCKET`, `S3_ACCESS_KEY`,
 `S3_SECRET_KEY`, `S3_PUBLIC_BASE_URL`, `PLATFORM_ADMIN_EMAIL`, `PLATFORM_ADMIN_PASSWORD` (solo primer arranque; después se cambia con `POST /api/auth/password/change`), `PROXY_TRUSTED_HOPS` (compose: 1; Cloud Run tras LB de Google: 2), `PROXY_TOKEN` (obligatoria en el compose; mismo valor que `BFF_PROXY_TOKEN` del frontend).
+Portal superadmin (§6): `SETTINGS_MASTER_KEY` (clave maestra AES-GCM de los ajustes cifrados; guardar una copia fuera del servidor), `ADMIN_PROXY_TOKEN` (token del proceso `platform-app`; = `BFF_PROXY_TOKEN` del Worker del portal) y `PLATFORM_ADMIN_API_ENABLED_APP` (`false` cierra `/api/platform/**` en la app pública).
 Frontend (§3): `BFF_PROXY_TOKEN` (= `PROXY_TOKEN`), `API_BASE_URL`, `APP_BASE_DOMAIN`, `STORAGE_ORIGINS` (= origen S3 que emite el backend).
 Opcionales: `DB_POOL_SIZE` (8), `SPRINGDOC_ENABLED` (false), `MAIL_LOG_BODY` (false en prod), `APP_REPLICAS`, `FRONTEND_REPLICAS`, `APP_VERSION`. Nunca en producción: `APP_RLS_GUARD=false`.
 
@@ -218,3 +219,158 @@ Opcionales: `DB_POOL_SIZE` (8), `SPRINGDOC_ENABLED` (false), `MAIL_LOG_BODY` (fa
 
 En `prod` los logs salen en JSON por stdout (`logstash-logback-encoder`) con los campos `app` y `tenant` (MDC). Probes: `/actuator/health/liveness`
 y `/actuator/health/readiness`; solo `health` e `info` están expuestos por actuator (`prometheus` no se expone aún: requeriría JWT y Caddy no lo publica).
+
+## 6. Portal superadmin separado
+
+Decisión: ADR 0022 (`memory/decisions/0022-portal-superadmin-separado.md`). Spec: `docs/superpowers/specs/2026-10-07-portal-superadmin-diseno.md`; plan: `docs/superpowers/plans/2026-10-07-portal-superadmin.md`.
+
+### 6.1 Estado final (desplegado el 2026-10-07)
+
+- **Backend (CT 103, `/opt/aulasvirtuales`):** `infra/docker-compose.api.yml` levanta `app` ×2 (`api.aulasvirtuales.cloud`, público), `platform-app` ×1 (mismo jar, perfil `prod,platform`, `admin-api.aulasvirtuales.cloud`), `postgres:17` y `caddy:2` (HTTP-01). `app` tiene `/api/platform/**` y el login de plataforma desactivados con `PLATFORM_ADMIN_API_ENABLED_APP=false`.
+- **Frontend:** un único bundle OpenNext (`pnpm cf:build`) con dos Workers que se distinguen por la variable de runtime `APP_MODE`: `aulasvirtuales-frontend` (`APP_MODE=public`, `ADMIN_URL=https://admin.aulasvirtuales.cloud`) y `aulasvirtuales-admin` (`APP_MODE=admin`, dominio personalizado `admin.aulasvirtuales.cloud` más la ruta específica `admin.aulasvirtuales.cloud/*`). Despliegue: `pnpm cf:deploy:public` y `pnpm cf:deploy:admin`.
+- **Secretos del Worker admin** (`wrangler secret put ... -c wrangler.admin.jsonc`): `API_BASE_URL=https://admin-api.aulasvirtuales.cloud`, `BFF_PROXY_TOKEN` (= `ADMIN_PROXY_TOKEN` del servidor), `CF_ACCESS_CLIENT_ID` y `CF_ACCESS_CLIENT_SECRET` (service token `aulasvirtuales-admin-worker`).
+- **`.env` del servidor** (`/opt/aulasvirtuales/infra/.env`, modo 600, root): además de las variables de §4 contiene `ADMIN_PROXY_TOKEN`, `SETTINGS_MASTER_KEY` y `PLATFORM_ADMIN_API_ENABLED_APP`.
+- `STORAGE_ORIGINS` (ambos Workers) = `https://9f2195939eccc3a8be1a44f6f3427f83.r2.cloudflarestorage.com https://s3.aulasvirtuales.cloud`.
+
+### 6.2 DNS y rutas
+
+| Registro | Destino |
+|---|---|
+| `api` | A `188.40.169.110`, solo DNS |
+| `admin-api` | A `188.40.169.110`; nube gris para emitir el certificado, luego proxied (naranja) |
+| `*` y apex | proxied, A `192.0.2.1` (ficticio; actúa el Worker) |
+
+Rutas **sin Worker** (excluidas del comodín del Worker público): `api`, `s3`, `proxmox`, `gesadei`, `www`, `assets`, `adminriobamba`, `istriobamba`, `admin-api`. Toda ruta sin Worker se crea con la API de Cloudflare (`POST /zones/<zone>/workers/routes` con `{"pattern":"<host>/*"}` sin `script`).
+
+**Un Worker con dominio propio dentro de una zona con ruta comodín necesita su ruta específica.** La ruta `*.aulasvirtuales.cloud/*` del Worker público gana al dominio personalizado de otro Worker; por eso `wrangler.admin.jsonc` declara también la ruta `admin.aulasvirtuales.cloud/*`.
+
+### 6.3 Cloudflare Access (team `kiwikoders`)
+
+1. **Service token** `aulasvirtuales-admin-worker` (Access, Service Auth, sin caducidad). El secreto se muestra una sola vez: pegarlo solo en el terminal propio, nunca en un chat.
+2. App **«Portal superadmin»**: self-hosted en `admin.aulasvirtuales.cloud`, política *Allow* por correos del equipo.
+3. App **«API portal superadmin»**: self-hosted en `admin-api.aulasvirtuales.cloud`. Políticas: (a) acción **Service Auth** con el service token (con *Allow* el Worker recibiría un 302 al login); (b) *Allow* por los mismos correos, para diagnóstico desde el navegador.
+4. App **«ACME admin-api»**: `admin-api.aulasvirtuales.cloud`, ruta `/.well-known/acme-challenge/*`, acción *Bypass* para *Everyone*. Sin ella Caddy no puede renovar el certificado con Access delante.
+
+El origen `admin-api` exige además la cabecera `Cf-Access-Jwt-Assertion` (Caddy solo comprueba su presencia, no valida el JWT: es defensa en profundidad; la protección real es Access más `ADMIN_PROXY_TOKEN`).
+
+### 6.4 Certificado de `admin-api`
+
+Crear el registro A con nube gris, esperar a que Caddy emita el certificado (con backoff creciente: pueden ser varios minutos si el DNS aún no existía) y comprobar:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://admin-api.aulasvirtuales.cloud/actuator/health/readiness
+```
+
+Con respuesta 200, activar la nube naranja (después de crear la app Bypass de ACME y la ruta sin Worker).
+
+### 6.5 Desplegar o actualizar el backend
+
+Los secretos nuevos se generan una sola vez en el servidor (no se muestran; `grep -q` evita pisar los existentes):
+
+```bash
+ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales/infra && umask 077 && grep -q ^ADMIN_PROXY_TOKEN= .env || printf \"ADMIN_PROXY_TOKEN=%s\n\" \"\$(openssl rand -hex 32)\" >> .env"'
+```
+
+Repetir con `SETTINGS_MASTER_KEY` (`openssl rand -base64 32`) y `PLATFORM_ADMIN_API_ENABLED_APP=true`. Guardar una copia de `SETTINGS_MASTER_KEY` **fuera del servidor**: sin ella los secretos guardados no se pueden descifrar.
+
+Subir el código (`COPYFILE_DISABLE=1` evita los archivos `._*` de macOS):
+
+```bash
+COPYFILE_DISABLE=1 tar czf - --exclude=target --exclude=.idea --exclude='*.iml' backend infra/docker-compose.api.yml infra/caddy/Caddyfile.api infra/postgres infra/smoke-admin.sh | ssh root@94.130.223.29 'pct exec 103 -- tar xzf - -C /opt/aulasvirtuales'
+```
+
+Construir y levantar (la compilación tarda minutos; se lanza con `nohup` y se espera):
+
+```bash
+ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales && export DOCKER_BUILDKIT=1 && docker compose -f infra/docker-compose.api.yml --env-file infra/.env config -q && (nohup docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d --build > /root/deploy.log 2>&1 &)"'
+```
+
+```bash
+ssh root@94.130.223.29 'pct exec 103 -- bash -c "until ! pgrep -f \"docker compose\" >/dev/null; do sleep 5; done; tail -n 15 /root/deploy.log; docker ps --format \"{{.Names}} {{.Status}}\""'
+```
+
+Esperado: `infra-app-1`, `infra-app-2`, `infra-platform-app-1`, `infra-postgres-1`, `infra-caddy-1` sanos. Flyway (`V8`) lo aplica `app`. Si `platform-app` queda `unhealthy`: `docker logs infra-platform-app-1 | tail -50`.
+
+**Bind mount de un archivo:** reemplazar `Caddyfile.api` con `tar` cambia el inodo y el contenedor sigue viendo el archivo viejo; tras tocar el Caddyfile hay que recrear el servicio:
+
+```bash
+ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales && docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d --force-recreate caddy"'
+```
+
+**Caddy y `X-Forwarded-*`:** `Caddyfile.api` declara `servers { trusted_proxies static 0.0.0.0/0 ::/0 }`. Sin ello Caddy sobrescribe `X-Forwarded-Host/For/Proto` con los datos de la petición y el backend nunca ve el host real del tenant (síntoma: `There is no institution for host <host-de-la-api>`). Es seguro porque el backend solo acepta esas cabeceras con el `X-Proxy-Token` correcto (`TrustedProxyResolver`). Para probar el origen: `curl --resolve <host>:443:188.40.169.110` con el token.
+
+### 6.6 Desplegar los Workers
+
+```bash
+cd frontend && pnpm cf:build
+printf 'https://admin-api.aulasvirtuales.cloud' | npx wrangler secret put API_BASE_URL -c wrangler.admin.jsonc
+```
+
+`BFF_PROXY_TOKEN` se toma del `.env` del servidor (`ADMIN_PROXY_TOKEN`) por tubería, sin mostrarlo, y `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` los introduce el operador en su terminal:
+
+```bash
+npx wrangler secret put CF_ACCESS_CLIENT_ID -c wrangler.admin.jsonc
+```
+
+```bash
+npx wrangler secret put CF_ACCESS_CLIENT_SECRET -c wrangler.admin.jsonc
+```
+
+```bash
+pnpm cf:deploy:admin
+```
+
+```bash
+pnpm cf:deploy:public
+```
+
+Notas: `CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83` debe estar exportado. El token OAuth de wrangler caduca (`npx wrangler whoami` lo refresca) y no tiene alcance de DNS: los registros DNS se crean en el panel.
+
+### 6.7 Verificación
+
+```bash
+API=https://api.aulasvirtuales.cloud ADMIN_API=https://admin-api.aulasvirtuales.cloud ./infra/smoke-admin.sh
+```
+
+Tras el corte se ejecuta con `PROXY_TOKEN` (del `.env`) y `EXPECT_PLATFORM_CLOSED=1`; debe terminar en `OK` («login de plataforma cerrado en la app pública»). Además: `https://aulasvirtuales.cloud/console/tenants` y `/login` del apex dan 404, `https://aulasvirtuales.cloud/` da 200, `https://admin.aulasvirtuales.cloud/` redirige a Access (302), y los hosts sin Worker (`gesadei`, `istriobamba`, `www`, `proxmox`) siguen igual.
+
+Diagnóstico: si el portal muestra «No hay conexión con el servidor», el BFF está reenviando al navegador un 302 de Access (la política del service token no es *Service Auth*). Se ve con `wrangler tail aulasvirtuales-admin --format json` (status 302 en `/bff/auth/login`).
+
+### 6.8 Almacenamiento (R2) desde el portal
+
+1. En Cloudflare → R2: bucket `aulasvirtualescloud`, región `auto`, y dominio personalizado `s3.aulasvirtuales.cloud` conectado al bucket (la URL pública de objetos es `<base>/<clave>`, sin prefijo de bucket).
+2. R2 → *Manage API tokens* → token *Object Read & Write* limitado al bucket; da *Access Key ID* y *Secret Access Key*. Un token genérico de «Mi perfil → API Tokens» (prefijo `cfut_`) **no** sirve como credencial S3. Nunca pegar tokens en un chat; si ocurre, revocarlos.
+3. Portal → Almacenamiento: endpoint `https://<account-id>.r2.cloudflarestorage.com`, región, bucket, URL pública, access key y secret key → **Probar conexión** → **Guardar** → **Preparar bucket (CORS)**. Las claves quedan cifradas en `platform_setting` (AES-GCM con `SETTINGS_MASTER_KEY`).
+4. `app` recarga el cliente S3 en caliente (caché de ajustes de hasta 30 s) sin reiniciar; en el log aparece «Bucket aulasvirtualescloud preparado».
+
+Notas:
+
+- R2 no implementa `GetBucketPolicy`/`PutBucketPolicy` (501): `BucketInitializer` lo trata como «sin políticas»; las lecturas públicas van por el dominio personalizado.
+- **Limitación:** `STORAGE_ORIGINS` (CSP de los Workers) sigue siendo estático. Si el portal cambia el endpoint o el dominio público, hay que copiar el valor de «Configuración del Worker público», actualizar `wrangler.jsonc` / `wrangler.admin.jsonc` y redesplegar ambos Workers. Lo dinámico está en el backlog.
+- `S3_ENDPOINT` y `S3_ACCESS_KEY` vacíos en el entorno significan «almacenamiento sin configurar» (los ajustes del portal mandan; sin ellos `STORAGE_NOT_CONFIGURED`). Para S3 de AWS con IAM hay que fijar `S3_ENDPOINT=https://s3.<región>.amazonaws.com`.
+- `BucketInitializer` no se reinicia al cambiar de bucket desde el portal: tras cambiar de bucket, reiniciar `app` (o prepararlo desde el portal).
+
+### 6.9 Orden de corte y rollback
+
+Orden (solo con el portal verificado):
+
+1. Backend nuevo (`app`, `platform-app`) levantado y migrado (V8), con `PLATFORM_ADMIN_API_ENABLED_APP=true`.
+2. DNS, certificado y ruta sin Worker de `admin-api`; apps de Access; Worker `aulasvirtuales-admin` desplegado; `smoke-admin.sh` en OK; acceso al portal y configuración de R2 comprobados.
+3. `STORAGE_ORIGINS` actualizado en ambos `wrangler*.jsonc`.
+4. Cerrar la app pública:
+
+```bash
+ssh root@94.130.223.29 "pct exec 103 -- bash -c \"cd /opt/aulasvirtuales/infra && sed -i 's/^PLATFORM_ADMIN_API_ENABLED_APP=.*/PLATFORM_ADMIN_API_ENABLED_APP=false/' .env && cd .. && docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d app\""
+```
+
+5. Redesplegar el Worker público (`pnpm cf:build && pnpm cf:deploy:public`) y ejecutar el smoke con `EXPECT_PLATFORM_CLOSED=1`.
+
+Rollback: poner `PLATFORM_ADMIN_API_ENABLED_APP=true` y recrear `app`; redesplegar el Worker público con `APP_MODE` quitado de `vars` (modo `all`).
+
+### 6.10 Rotación de la clave maestra
+
+Cambiar `SETTINGS_MASTER_KEY` en el `.env`, recrear `app` y `platform-app` y **re-introducir `access_key` y `secret_key` en el portal** (Almacenamiento). Mientras no se reintroduzcan, los secretos indescifrables se omiten (se usa el entorno) y las páginas de los tenants no se caen. No hay re-cifrado automático ni UI de rotación todavía.
+
+### 6.11 Recursos del CT 103
+
+Dos procesos Java más Postgres e imágenes en un disco de 20 GB: vigilar disco y memoria (`docker system df`). Ampliar el disco y añadir el CT 103 a los respaldos `vzdump` está pendiente en el backlog del proyecto.
