@@ -11,7 +11,7 @@
   "nav": {
     "workspace": "Workspace", "home": "Home", "profile": "My profile", "admin": "Administration", "settings": "Settings", "domains": "Domains",
     "users": "Users", "roles": "Roles", "theme": "Theme", "design": "Components", "logout": "Sign out",
-    "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language"
+    "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "audit": "Audit"
   },
   "home": {
     "greeting": "Hello, {name}", "subtitle": "Here is what you can do today.", "quickActions": "Quick actions",
@@ -50,6 +50,26 @@
     "statusACTIVE": "Active", "statusSUSPENDED": "Suspended", "statusPENDING": "Pending", "noTenants": "There are no institutions yet", "defaultTheme": "Default theme",
     "activateBody": "Its users will be able to sign in again.", "suspended": "Institution suspended", "activated": "Institution activated", "defaultLocale": "Default language", "locales": "Languages", "id": "Identifier",
     "themeName": "Theme", "themeColors": "Colors", "themeDescription": "Description", "themeFont": "Font", "noThemes": "There are no themes", "themeEnabled": "Theme {name} enabled", "themeDisabled": "Theme {name} disabled", "toggleTheme": "Enable {name}"
+  },
+  "platformStorage": {
+    "title": "Storage (Cloudflare R2)",
+    "description": "Credentials and bucket where institutions' logos and files are stored. Changes reach the public platform in under a minute, without restarting.",
+    "endpoint": "R2 endpoint", "endpointHelp": "Format https://<account-id>.r2.cloudflarestorage.com",
+    "region": "Region", "regionHelp": "For R2 use \"auto\".",
+    "bucket": "Bucket", "publicBaseUrl": "Public bucket URL", "publicBaseUrlHelp": "Custom domain of the bucket, for example https://s3.aulasvirtuales.cloud/aulas",
+    "accessKey": "Access key", "secretKey": "Secret key",
+    "secretKeep": "Saved. Leave it blank to keep it or type a new one to replace it.", "secretMissing": "There is no saved value yet.",
+    "save": "Save", "saved": "Storage saved", "test": "Test connection", "prepare": "Prepare bucket (CORS)",
+    "prepared": "CORS applied to the bucket", "preparedWildcard": "CORS applied with the \"*\" origin (the provider rejected the patterns)",
+    "testOk": "Connection OK ({ms} ms)", "testFailed": "Failed at step \"{step}\": {message}",
+    "originsTitle": "Public Worker configuration",
+    "originsBody": "The public site's content security policy (CSP) is set by the Worker. Assign this value to the STORAGE_ORIGINS variable and redeploy it once.",
+    "originsEmpty": "There are no origins yet: set the endpoint and the public URL.", "copy": "Copy", "copied": "Copied"
+  },
+  "platformAudit": {
+    "title": "Audit", "description": "Configuration changes and tests on the platform. Values are never recorded.",
+    "when": "Date", "who": "Who", "action": "Action", "key": "Key", "detail": "Detail", "empty": "There is no activity yet",
+    "actions": { "settingUpdate": "Settings updated", "settingClear": "Setting cleared", "storageTest": "Connection test", "storagePrepareBucket": "Bucket prepared" }
   },
   "admin": {
     "settings": { "title": "Settings", "description": "Institution name and languages.", "name": "Name", "defaultLocale": "Default language", "supportedLocales": "Available languages", "saved": "Settings saved",

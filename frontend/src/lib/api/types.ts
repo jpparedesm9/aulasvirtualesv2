@@ -52,3 +52,7 @@ export interface TenantThemeView { themeCode: string; overrides: ThemeOverrides;
 export interface ThemeUpdate { themeCode: string; overrides: ThemeOverrides; logoAssetId: string | null; faviconAssetId: string | null; customCss: string }
 export interface UploadTicket { assetId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
 export interface AssetView { id: string; contentType: string; sizeBytes: number; originalFilename: string; visibility: string; status: string; url: string | null }
+export interface SettingView { key: string; secret: boolean; set: boolean; value: string | null; last4: string | null }
+export interface StorageSettings { fields: SettingView[]; configured: boolean }
+export interface StorageTestResult { ok: boolean; step: string; message: string; elapsedMs: number }
+export interface AuditEntry { id: string; at: string; actor: string; actorEmail: string | null; action: string; key: string | null; detail: string | null }

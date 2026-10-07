@@ -1,5 +1,5 @@
 'use client';
-import { Building2, Palette, Shapes } from 'lucide-react';
+import { Building2, HardDrive, Palette, ScrollText, Shapes } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -32,6 +32,8 @@ export function PlatformShell({ me, initialLocale, children }: PlatformShellProp
       { href: '/console/tenants', label: t('tenants'), icon: Building2 },
       { href: '/console/themes', label: t('themes'), icon: Palette },
       { href: '/console/design', label: t('design'), icon: Shapes },
+      { href: '/console/settings/storage', label: t('storage'), icon: HardDrive },
+      { href: '/console/audit', label: t('audit'), icon: ScrollText },
     ],
   }];
   const logout = async () => {

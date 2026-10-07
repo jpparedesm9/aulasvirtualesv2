@@ -11,7 +11,7 @@
   "nav": {
     "workspace": "Espacio", "home": "Inicio", "profile": "Mi perfil", "admin": "Administración", "settings": "Ajustes", "domains": "Dominios",
     "users": "Usuarios", "roles": "Roles", "theme": "Tema", "design": "Componentes", "logout": "Cerrar sesión",
-    "platform": "Plataforma", "tenants": "Instituciones", "themes": "Temas", "language": "Idioma"
+    "platform": "Plataforma", "tenants": "Instituciones", "themes": "Temas", "language": "Idioma", "storage": "Almacenamiento", "audit": "Auditoría"
   },
   "home": {
     "greeting": "Hola, {name}", "subtitle": "Esto es lo que puedes hacer hoy.", "quickActions": "Accesos rápidos",
@@ -50,6 +50,26 @@
     "statusACTIVE": "Activa", "statusSUSPENDED": "Suspendida", "statusPENDING": "Pendiente", "noTenants": "Aún no hay instituciones", "defaultTheme": "Tema por defecto",
     "activateBody": "Sus usuarios podrán volver a entrar.", "suspended": "Institución suspendida", "activated": "Institución activada", "defaultLocale": "Idioma por defecto", "locales": "Idiomas", "id": "Identificador",
     "themeName": "Tema", "themeColors": "Colores", "themeDescription": "Descripción", "themeFont": "Fuente", "noThemes": "No hay temas", "themeEnabled": "Tema {name} habilitado", "themeDisabled": "Tema {name} deshabilitado", "toggleTheme": "Habilitar {name}"
+  },
+  "platformStorage": {
+    "title": "Almacenamiento (Cloudflare R2)",
+    "description": "Credenciales y bucket donde se guardan los logos y archivos de las instituciones. Los cambios se aplican en la plataforma pública en menos de un minuto, sin reiniciar.",
+    "endpoint": "Endpoint de R2", "endpointHelp": "Formato https://<id-de-cuenta>.r2.cloudflarestorage.com",
+    "region": "Región", "regionHelp": "Para R2 usa «auto».",
+    "bucket": "Bucket", "publicBaseUrl": "URL pública del bucket", "publicBaseUrlHelp": "Dominio personalizado del bucket, por ejemplo https://s3.aulasvirtuales.cloud/aulas",
+    "accessKey": "Access key", "secretKey": "Secret key",
+    "secretKeep": "Guardada. Déjala en blanco para conservarla o escribe una nueva para reemplazarla.", "secretMissing": "Aún no hay un valor guardado.",
+    "save": "Guardar", "saved": "Almacenamiento guardado", "test": "Probar conexión", "prepare": "Preparar bucket (CORS)",
+    "prepared": "CORS aplicado al bucket", "preparedWildcard": "CORS aplicado con el origen «*» (el proveedor rechazó los patrones)",
+    "testOk": "Conexión correcta ({ms} ms)", "testFailed": "Falló en el paso «{step}»: {message}",
+    "originsTitle": "Configuración del Worker público",
+    "originsBody": "La política de seguridad (CSP) del sitio público la fija el Worker. Asigna este valor a la variable STORAGE_ORIGINS y vuelve a desplegarlo una vez.",
+    "originsEmpty": "Aún no hay orígenes: configura el endpoint y la URL pública.", "copy": "Copiar", "copied": "Copiado"
+  },
+  "platformAudit": {
+    "title": "Auditoría", "description": "Cambios y pruebas de configuración de la plataforma. Nunca se registran valores.",
+    "when": "Fecha", "who": "Quién", "action": "Acción", "key": "Clave", "detail": "Detalle", "empty": "Aún no hay actividad",
+    "actions": { "settingUpdate": "Ajustes actualizados", "settingClear": "Ajuste borrado", "storageTest": "Prueba de conexión", "storagePrepareBucket": "Bucket preparado" }
   },
   "admin": {
     "settings": { "title": "Ajustes", "description": "Nombre e idiomas de la institución.", "name": "Nombre", "defaultLocale": "Idioma por defecto", "supportedLocales": "Idiomas disponibles", "saved": "Ajustes guardados",
