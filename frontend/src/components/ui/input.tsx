@@ -9,10 +9,10 @@ export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   invalid?: boolean;
 }
 
-export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ className, leadingIcon, trailing, invalid, ...props }, ref) {
+export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ className, leadingIcon, trailing, invalid, 'aria-invalid': ariaInvalid, ...props }, ref) {
   const input = (
-    <input ref={ref} aria-invalid={invalid || props['aria-invalid'] || undefined}
-      className={cn(inputClassName, leadingIcon && 'pl-10', trailing && 'pr-10', className)} {...props} />
+    <input ref={ref} className={cn(inputClassName, leadingIcon && 'pl-10', trailing && 'pr-10', className)} {...props}
+      aria-invalid={invalid || ariaInvalid || undefined} />
   );
   if (!leadingIcon && !trailing) return input;
   return (

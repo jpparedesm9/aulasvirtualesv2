@@ -28,6 +28,20 @@ describe('Alert', () => {
   });
 });
 
+describe('Alert a11y', () => {
+  it('has no a11y violations across tones', async () => {
+    const { container } = render(
+      <div>
+        <Alert tone="info" title="Info">Nota</Alert>
+        <Alert tone="success">Hecho</Alert>
+        <Alert tone="warning" action={<button type="button">Reintentar</button>}>Cuidado</Alert>
+        <Alert tone="danger" title="Error" onDismiss={() => {}} dismissLabel="Cerrar">Falló</Alert>
+      </div>,
+    );
+    await expectNoA11yViolations(container);
+  });
+});
+
 describe('Skeleton & Divider', () => {
   it('skeleton is aria-hidden; divider is a separator', () => {
     const { container } = render(<div><Skeleton variant="text" /><Divider /></div>);

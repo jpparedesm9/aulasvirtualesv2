@@ -21,6 +21,15 @@ describe('Avatar', () => {
     const { container: b } = render(<Avatar name="B" seed="u-1" />);
     expect(a.firstElementChild?.getAttribute('data-hue')).toBe(b.firstElementChild?.getAttribute('data-hue'));
   });
+  it('different seeds give different hues for at least one of three', () => {
+    const hues = ['seed-a', 'seed-b', 'seed-c'].map((seed) => {
+      const { container, unmount } = render(<Avatar name="X" seed={seed} />);
+      const h = container.firstElementChild?.getAttribute('data-hue');
+      unmount();
+      return h;
+    });
+    expect(new Set(hues).size).toBeGreaterThan(1);
+  });
   it('group collapses extras', () => {
     render(<AvatarGroup max={2} items={[{ name: 'A B' }, { name: 'C D' }, { name: 'E F' }]} />);
     expect(screen.getByText('+1')).toBeInTheDocument();

@@ -47,4 +47,8 @@ describe('Link', () => {
     render(<Link href="/x" variant="button" buttonVariant="secondary">Ir</Link>);
     expect(screen.getByRole('link')).toHaveAttribute('data-variant', 'secondary');
   });
+  it('has no a11y violations', async () => {
+    const { container } = render(<div><Link href="/x">Inline</Link><Link href="/y" variant="button">Botón</Link></div>);
+    await expectNoA11yViolations(container);
+  });
 });

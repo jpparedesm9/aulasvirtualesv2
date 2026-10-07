@@ -91,3 +91,117 @@ describe('Textarea', () => {
     await expectNoA11yViolations(container);
   });
 });
+
+describe('Field wiring (fix round)', () => {
+  it('keeps invalid on Input when Field has no error', () => {
+    render(<Field htmlFor="a" label="A"><Input id="a" invalid /></Field>);
+    expect(screen.getByLabelText('A')).toHaveAttribute('aria-invalid', 'true');
+  });
+  it('keeps invalid on Textarea when Field has no error', () => {
+    render(<Field htmlFor="a" label="A"><Textarea id="a" invalid /></Field>);
+    expect(screen.getByLabelText('A')).toHaveAttribute('aria-invalid', 'true');
+  });
+  it('ColorField with an invalid hex is aria-invalid inside a Field', () => {
+    render(<Field htmlFor="c" label="Color"><ColorField id="c" value="#zz" onChange={vi.fn()} /></Field>);
+    expect(screen.getByLabelText('Color')).toHaveAttribute('aria-invalid', 'true');
+  });
+  it('does not set aria-invalid on a valid control without error', () => {
+    render(<Field htmlFor="a" label="A"><Input id="a" /></Field>);
+    expect(screen.getByLabelText('A')).not.toHaveAttribute('aria-invalid');
+  });
+  it('required marker: aria-hidden asterisk plus sr-only text', () => {
+    render(<Field htmlFor="a" label="Nombre" required requiredLabel="obligatorio"><Input id="a" /></Field>);
+    expect(screen.getByLabelText(/Nombre/)).toHaveAttribute('aria-required', 'true');
+    expect(screen.getByText('(obligatorio)')).toHaveClass('sr-only');
+    expect(screen.getByText('*')).toHaveAttribute('aria-hidden', 'true');
+  });
+  it('only wires the first element child', () => {
+    render(<Field htmlFor="a" label="A" error="mal"><Input id="a" /><span data-testid="extra" /></Field>);
+    expect(screen.getByTestId('extra')).not.toHaveAttribute('aria-invalid');
+  });
+  it('Checkbox and Switch forward aria props to the Radix root', () => {
+    render(
+      <div>
+        <Field htmlFor="c" label="Check" error="Falta"><Checkbox id="c" checked={false} onCheckedChange={vi.fn()} /></Field>
+        <Field htmlFor="s" label="Sw" error="Falta"><Switch id="s" checked={false} onCheckedChange={vi.fn()} /></Field>
+      </div>,
+    );
+    expect(screen.getByRole('checkbox')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('checkbox').getAttribute('aria-describedby')).toBe('c-error');
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-invalid', 'true');
+  });
+  it('two unnamed RadioGroups do not share ids', () => {
+    const opts = [{ value: 'a', label: 'A' }];
+    const { container } = render(<div><RadioGroup aria-label="uno" value="a" onValueChange={vi.fn()} options={opts} /><RadioGroup aria-label="dos" value="a" onValueChange={vi.fn()} options={opts} /></div>);
+    const ids = Array.from(container.querySelectorAll('[role="radio"]')).map((e) => e.id);
+    expect(new Set(ids).size).toBe(2);
+  });
+});
+
+describe('ColorField draft (fix round)', () => {
+  it('reset restores the draft even when the parent value does not change', async () => {
+    const onReset = vi.fn();
+    render(<Field htmlFor="c" label="Color"><ColorField id="c" value="#5d54e8" onChange={vi.fn()} onReset={onReset} resetLabel="Restablecer" /></Field>);
+    const input = screen.getByLabelText('Color');
+    await userEvent.clear(input);
+    await userEvent.type(input, '#11');
+    expect(input).toHaveValue('#11');
+    await userEvent.click(screen.getByRole('button', { name: 'Restablecer' }));
+    expect(onReset).toHaveBeenCalled();
+    expect(input).toHaveValue('#5d54e8');
+  });
+  it('an invalid draft resyncs on blur', async () => {
+    render(<Field htmlFor="c" label="Color"><ColorField id="c" value="#5d54e8" onChange={vi.fn()} /></Field>);
+    const input = screen.getByLabelText('Color');
+    await userEvent.clear(input);
+    await userEvent.type(input, '#11');
+    await userEvent.tab();
+    expect(input).toHaveValue('#5d54e8');
+  });
+  it('resyncs when the parent changes value and paints the swatch', () => {
+    const { rerender, container } = render(<ColorField value="#112233" onChange={vi.fn()} aria-label="hex" />);
+    const swatch = () => container.querySelector('label') as HTMLElement;
+    expect(swatch().style.background).toMatch(/rgb\(17, 34, 51\)|#112233/i);
+    rerender(<ColorField value="#445566" onChange={vi.fn()} aria-label="hex" />);
+    expect(screen.getByLabelText('hex')).toHaveValue('#445566');
+    expect(swatch().style.background).toMatch(/rgb\(68, 85, 102\)|#445566/i);
+  });
+});
+
+describe('Keyboard and a11y coverage (fix round)', () => {
+  it('Select is operable by keyboard', async () => {
+    function Demo() {
+      const [v, setV] = useState('es');
+      return <Field htmlFor="loc" label="Idioma"><Select id="loc" value={v} onValueChange={setV} options={[{ value: 'es', label: 'Español' }, { value: 'en', label: 'English' }]} /></Field>;
+    }
+    render(<Demo />);
+    const trigger = screen.getByRole('combobox', { name: 'Idioma' });
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    await screen.findByRole('listbox');
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(trigger).toHaveTextContent('English'));
+  });
+  it('Checkbox toggles with Space', async () => {
+    const onChange = vi.fn();
+    render(<Checkbox id="c" label="Acepto" checked={false} onCheckedChange={onChange} />);
+    screen.getByRole('checkbox', { name: 'Acepto' }).focus();
+    await userEvent.keyboard(' ');
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+  it('has no a11y violations (select, checkbox, switch, radio, password, color)', async () => {
+    const noop = vi.fn();
+    const { container } = render(
+      <div>
+        <Field htmlFor="s1" label="Idioma"><Select id="s1" value="es" onValueChange={noop} options={[{ value: 'es', label: 'Español' }]} /></Field>
+        <Checkbox id="k1" label="Acepto" description="Los términos" checked={false} onCheckedChange={noop} />
+        <Switch id="w1" label="Activo" checked onCheckedChange={noop} />
+        <RadioGroup aria-label="Acceso" name="acc" value="a" onValueChange={noop} options={[{ value: 'a', label: 'A', description: 'Desc' }, { value: 'b', label: 'B' }]} />
+        <Field htmlFor="p1" label="Contraseña"><PasswordInput id="p1" showLabel="Mostrar" hideLabel="Ocultar" /></Field>
+        <Field htmlFor="c1" label="Color"><ColorField id="c1" value="#5d54e8" onChange={noop} onReset={noop} /></Field>
+      </div>,
+    );
+    await expectNoA11yViolations(container);
+  });
+});

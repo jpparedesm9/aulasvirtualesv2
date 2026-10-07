@@ -1,17 +1,18 @@
 'use client';
 import { RadioGroup as R } from 'radix-ui';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { cn } from '@/lib/utils/cn';
 
 export interface RadioOption { value: string; label: ReactNode; description?: ReactNode; disabled?: boolean }
 export interface RadioGroupProps { value: string; onValueChange: (v: string) => void; options: RadioOption[]; name?: string; orientation?: 'vertical' | 'horizontal'; 'aria-label'?: string; 'aria-labelledby'?: string; className?: string }
 
 export function RadioGroup({ value, onValueChange, options, name, orientation = 'vertical', className, ...aria }: RadioGroupProps) {
+  const uid = useId();
   return (
     <R.Root value={value} onValueChange={onValueChange} name={name} orientation={orientation} {...aria}
       className={cn('grid gap-5', orientation === 'horizontal' && 'grid-flow-col auto-cols-fr', className)}>
       {options.map((o) => {
-        const id = `${name ?? 'radio'}-${o.value}`;
+        const id = `${uid}-${o.value}`;
         return (
           <label key={o.value} htmlFor={id} className={cn('flex cursor-pointer items-start gap-5 rounded-lg border border-border-subtle bg-bg-surface p-6 transition-colors duration-150 hover:border-border-default has-[[data-state=checked]]:border-accent has-[[data-state=checked]]:bg-accent-soft', o.disabled && 'cursor-not-allowed opacity-50')}>
             <R.Item id={id} value={o.value} disabled={o.disabled}
