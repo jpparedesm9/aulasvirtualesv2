@@ -271,7 +271,13 @@ Los secretos nuevos se generan una sola vez en el servidor (no se muestran; `gre
 ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales/infra && umask 077 && grep -q ^ADMIN_PROXY_TOKEN= .env || printf \"ADMIN_PROXY_TOKEN=%s\n\" \"\$(openssl rand -hex 32)\" >> .env"'
 ```
 
-Repetir con `SETTINGS_MASTER_KEY` (`openssl rand -base64 32`) y `PLATFORM_ADMIN_API_ENABLED_APP=true`. Guardar una copia de `SETTINGS_MASTER_KEY` **fuera del servidor**: sin ella los secretos guardados no se pueden descifrar.
+Lo mismo para `SETTINGS_MASTER_KEY` (generador `openssl rand -base64 32`; sustituir en el comando anterior el nombre y el generador). La bandera es un literal, no un secreto:
+
+```bash
+ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales/infra && grep -q ^PLATFORM_ADMIN_API_ENABLED_APP= .env || echo PLATFORM_ADMIN_API_ENABLED_APP=true >> .env"'
+```
+
+Ningún comando imprime los valores. Guardar una copia de `SETTINGS_MASTER_KEY` **fuera del servidor**: sin ella los secretos guardados no se pueden descifrar.
 
 Subir el código (`COPYFILE_DISABLE=1` evita los archivos `._*` de macOS):
 
@@ -306,7 +312,13 @@ cd frontend && pnpm cf:build
 printf 'https://admin-api.aulasvirtuales.cloud' | npx wrangler secret put API_BASE_URL -c wrangler.admin.jsonc
 ```
 
-`BFF_PROXY_TOKEN` se toma del `.env` del servidor (`ADMIN_PROXY_TOKEN`) por tubería, sin mostrarlo, y `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` los introduce el operador en su terminal:
+`BFF_PROXY_TOKEN` se toma del `.env` del servidor (`ADMIN_PROXY_TOKEN`) por tubería, sin mostrarlo (desde `frontend/`, con Node 24 y `CLOUDFLARE_ACCOUNT_ID` exportado):
+
+```bash
+ssh root@94.130.223.29 "pct exec 103 -- grep '^ADMIN_PROXY_TOKEN=' /opt/aulasvirtuales/infra/.env" | cut -d= -f2- | tr -d '\r\n' | npx wrangler secret put BFF_PROXY_TOKEN -c wrangler.admin.jsonc
+```
+
+`CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` los introduce el operador en su terminal:
 
 ```bash
 npx wrangler secret put CF_ACCESS_CLIENT_ID -c wrangler.admin.jsonc
@@ -365,7 +377,13 @@ ssh root@94.130.223.29 "pct exec 103 -- bash -c \"cd /opt/aulasvirtuales/infra &
 
 5. Redesplegar el Worker público (`pnpm cf:build && pnpm cf:deploy:public`) y ejecutar el smoke con `EXPECT_PLATFORM_CLOSED=1`.
 
-Rollback: poner `PLATFORM_ADMIN_API_ENABLED_APP=true` y recrear `app`; redesplegar el Worker público con `APP_MODE` quitado de `vars` (modo `all`).
+Rollback: poner `PLATFORM_ADMIN_API_ENABLED_APP=true` en el `.env` y recrear `app`:
+
+```bash
+ssh root@94.130.223.29 "pct exec 103 -- bash -c \"cd /opt/aulasvirtuales/infra && sed -i 's/^PLATFORM_ADMIN_API_ENABLED_APP=.*/PLATFORM_ADMIN_API_ENABLED_APP=true/' .env && cd .. && docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d app\""
+```
+
+Después redesplegar el Worker público con `APP_MODE` quitado de `vars` (modo `all`).
 
 ### 6.10 Rotación de la clave maestra
 

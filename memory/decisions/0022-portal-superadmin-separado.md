@@ -12,7 +12,7 @@ La consola de plataforma vive en el mismo frontend y backend públicos (`/api/pl
 
 ## Decisión
 - **Backend:** segundo proceso del mismo jar (perfil `platform`, misma BD) en `admin-api.aulasvirtuales.cloud`; `app` público desactiva `/api/platform/**` y el login de plataforma (`app.platform.admin-api-enabled=false`).
-- **Frontend:** mismo código con segundo build `APP_MODE=admin` → Worker `aulasvirtuales-admin` en `admin.aulasvirtuales.cloud`; la consola actual se mueve allí.
+- **Frontend:** mismo código con segundo Worker con `APP_MODE=admin` (ver Desviaciones: variable de runtime, mismo build) → Worker `aulasvirtuales-admin` en `admin.aulasvirtuales.cloud`; la consola actual se mueve allí.
 - **Ajustes:** tabla `platform_setting` con secretos cifrados (AES-GCM, clave maestra en el `.env` del servidor), auditoría sin valores, recarga en caliente en `app` (caché ≤30 s y cliente S3 reconstruible). v1 solo R2.
 - **Acceso:** Cloudflare Access (team kiwikoders) delante de ambos hosts + login de plataforma; el Worker admin usa un service token.
 

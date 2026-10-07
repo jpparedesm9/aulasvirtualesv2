@@ -41,8 +41,8 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 - BFF: saltos de confianza configurables para `X-Forwarded-For` (hoy toma la última entrada: correcto tras Caddy o Cloud Run directo, no tras el Load Balancer de Google) — `frontend/src/lib/bff/upstream.ts`.
 - Frontend: validar `pnpm cf:preview` con `proxy.ts` (middleware Node «experimental» en OpenNext/Cloudflare) antes del primer despliegue en Workers.
 - Dominio: `catalog` (categorías, cursos, secciones) y `enrollment` sobre `scope_node` niveles 40/50 ([[0003-permisos-roles-contextos]]).
-- Auth: segundo `AuthMethod` (OIDC) y MFA; `tenant_auth_method` queda sin uso hasta el segundo `AuthMethod`.
-- Operación: Redis para `RateLimitFilter` y caches cuando haya >5 instancias; adaptador SMTP/API real para `EmailSender` y envío de correo asíncrono (`@Async`); pin de imágenes Docker.
+- Auth: segundo `AuthMethod` (OIDC) y MFA (incluye 2FA TOTP para la plataforma); `tenant_auth_method` queda sin uso hasta el segundo `AuthMethod`.
+- Operación: Redis para `RateLimitFilter` y caches cuando haya >5 instancias; adaptador SMTP/API real para `EmailSender` (ya fuera de v1 del portal) y envío de correo asíncrono (`@Async`); pin de imágenes Docker.
 - Limpieza programada: barrido de assets `PENDING` (> 24 h) y de `refresh_token` expirados.
 - Anti-abuso en registro: expiración de dominios `PENDING` (anti-squatting) y verificación de email del admin.
 - Frontend/temas: el editor de temas no valida contraste; `text-status-*-fg` ([[0020-contraste-texto-estado]]) lo mitiga pero no lo garantiza para paletas arbitrarias. Valorar aviso de contraste en `/admin/theme` y revisar `fg.subtle`/`status.*` del catálogo.
@@ -54,10 +54,11 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 Contexto: [[0022-portal-superadmin-separado]], [[infra-produccion]].
 - **Usuario:** guardar una copia de `SETTINGS_MASTER_KEY` fuera del servidor (PENDIENTE).
 - Infra: ampliar el disco del CT 103 (20 GB; dos JVM + Postgres + imágenes) y añadir el CT 103 a los vzdump.
-- Seguridad: V9 con REVOKE UPDATE/DELETE sobre `platform_audit` para el rol de runtime (parametrizado por rol); validar el JWT de Access en el origen `admin-api` (hoy solo su presencia); 2FA TOTP para la plataforma; rate limit por usuario en acciones de plataforma.
+- Seguridad: V9 con REVOKE UPDATE/DELETE sobre `platform_audit` para el rol de runtime (parametrizado por rol); validar el JWT de Access en el origen `admin-api` (hoy solo su presencia); rate limit por usuario en acciones de plataforma.
 - Ajustes: UI/comando para rotar `SETTINGS_MASTER_KEY` (re-cifrado); UI/endpoint para quitar un secreto guardado; `SettingsConfig` fail-fast con clave vacía.
 - Almacenamiento: `STORAGE_ORIGINS` dinámico en la CSP; reset de `done` en `BucketInitializer` al cambiar de bucket; silenciar su log mientras no haya configuración.
 - BFF/frontend: tratar un 302 del upstream como «servicio no disponible» en vez de reenviarlo al navegador; `appMode()` estricto con valores desconocidos; tests de passthrough/CSP del modo admin en `proxy.test.ts`; ofrecer `ADMIN_URL`/enlaces desde el registro público.
-- Backend: deduplicar el flag `@Value("${app.platform.admin-api-enabled:true}")`; SMTP/`EmailSender` real (ya fuera de v1).
+- Frontend: acotar la comprobación por prefijo `http://localhost*` de `frontend/src/lib/platform-access.ts` a `http://localhost` exacto o `http://localhost:<puerto>`.
+- Backend: deduplicar el flag `@Value("${app.platform.admin-api-enabled:true}")`.
 
 Volver a [[00-index]] · [[estado-actual]]
