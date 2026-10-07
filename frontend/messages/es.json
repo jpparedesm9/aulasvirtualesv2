@@ -1,0 +1,83 @@
+{
+  "common": {
+    "appName": "Aulas Virtuales",
+    "save": "Guardar", "cancel": "Cancelar", "close": "Cerrar", "delete": "Eliminar", "edit": "Editar", "create": "Crear", "back": "Volver",
+    "continue": "Continuar", "retry": "Reintentar", "search": "Buscar", "loading": "Cargando…", "actions": "Acciones", "yes": "Sí", "no": "No",
+    "optional": "opcional", "required": "obligatorio", "copy": "Copiar", "copied": "Copiado", "reset": "Restablecer", "none": "Ninguno",
+    "previous": "Anterior", "next": "Siguiente", "paginationStatus": "{from}–{to} de {total}",
+    "showPassword": "Mostrar contraseña", "hidePassword": "Ocultar contraseña", "openMenu": "Abrir menú", "closeMenu": "Cerrar menú",
+    "commandPlaceholder": "Buscar páginas y acciones…", "commandEmpty": "Sin resultados", "skipToContent": "Saltar al contenido"
+  },
+  "nav": {
+    "workspace": "Espacio", "home": "Inicio", "profile": "Mi perfil", "admin": "Administración", "settings": "Ajustes", "domains": "Dominios",
+    "users": "Usuarios", "roles": "Roles", "theme": "Tema", "design": "Componentes", "logout": "Cerrar sesión",
+    "platform": "Plataforma", "tenants": "Instituciones", "themes": "Temas", "language": "Idioma"
+  },
+  "home": {
+    "greeting": "Hola, {name}", "subtitle": "Esto es lo que puedes hacer hoy.", "quickActions": "Accesos rápidos",
+    "firstSteps": "Primeros pasos", "firstStepsDescription": "Configura tu institución para que tu equipo pueda entrar.",
+    "stepDomain": "Verifica tu dominio propio", "stepUsers": "Invita a tu primer usuario", "stepTheme": "Elige y personaliza el tema",
+    "aiTeaser": "Lumen, tu tutor con IA, llegará pronto."
+  },
+  "auth": {
+    "loginTitle": "Entrar en {tenant}", "loginSubtitle": "Usa tu correo o usuario y tu contraseña.", "login": "Correo o usuario", "password": "Contraseña",
+    "signIn": "Entrar", "forgot": "¿Olvidaste tu contraseña?", "platformLoginTitle": "Acceso de plataforma",
+    "forgotTitle": "Recuperar contraseña", "forgotSubtitle": "Te enviaremos un enlace si el correo existe.", "email": "Correo", "sendLink": "Enviar enlace",
+    "forgotDone": "Si el correo existe, recibirás un enlace en unos minutos.", "resetTitle": "Nueva contraseña", "newPassword": "Nueva contraseña",
+    "confirmPassword": "Repite la contraseña", "resetSubmit": "Cambiar contraseña", "resetDone": "Contraseña actualizada. Ya puedes entrar.",
+    "resetInvalid": "El enlace no es válido o ha caducado.", "passwordsDiffer": "Las contraseñas no coinciden", "backToLogin": "Volver a entrar",
+    "currentPassword": "Contraseña actual", "changePassword": "Cambiar contraseña", "passwordChanged": "Contraseña cambiada",
+    "passwordHint": "Al menos 10 caracteres, con mayúscula, número y símbolo.", "rateLimited": "Demasiados intentos. Espera un minuto.",
+    "unavailableTitle": "Esta institución no está disponible", "unavailableBody": "La cuenta está pendiente de activación o suspendida. Si eres el administrador, revisa tu correo."
+  },
+  "register": {
+    "title": "Crea tu institución", "subtitle": "En tres pasos tendrás tu aula virtual lista.", "stepInstitution": "Institución", "stepAccess": "Acceso", "stepAdmin": "Administrador",
+    "institutionName": "Nombre de la institución", "slug": "Subdominio", "slugHelp": "Solo minúsculas, números y guiones.", "slugChecking": "Comprobando…",
+    "slugAvailable": "Disponible: {hostname}", "slugTaken": "Ese subdominio ya está en uso", "useOwnDomain": "Usar mi propio dominio", "customDomain": "Dominio propio",
+    "customDomainHelp": "Por ejemplo aulas.miinstituto.edu. Tendrás que añadir un registro TXT.", "adminName": "Tu nombre", "adminEmail": "Tu correo", "adminPassword": "Contraseña",
+    "locale": "Idioma", "summary": "Resumen", "submit": "Crear institución", "creating": "Creando…",
+    "doneTitle": "Tu institución está lista", "doneBody": "Entra en {url} con el correo y la contraseña que acabas de crear.", "goToLogin": "Ir a mi aula",
+    "txtTitle": "Verifica tu dominio", "txtBody": "Añade este registro TXT en tu DNS y después pulsa «Verificar» en Administración › Dominios.",
+    "txtName": "Nombre", "txtValue": "Valor", "pendingNote": "Hasta que verifiques el dominio, usa el subdominio."
+  },
+  "platform": {
+    "landingTitle": "Aulas virtuales para tu institución", "landingSubtitle": "Crea tu espacio, invita a tu equipo y elige tu tema.", "cta": "Crear institución", "platformAccess": "Acceso de plataforma",
+    "tenants": "Instituciones", "name": "Nombre", "slug": "Subdominio", "host": "Dominio principal", "status": "Estado", "created": "Creada",
+    "suspend": "Suspender", "activate": "Activar", "suspendConfirm": "¿Suspender esta institución?", "suspendBody": "Sus usuarios no podrán entrar hasta que la actives.",
+    "activateConfirm": "¿Activar esta institución?", "tenantDetail": "Ficha de la institución", "themes": "Temas", "enabled": "Habilitado",
+    "statusACTIVE": "Activa", "statusSUSPENDED": "Suspendida", "statusPENDING": "Pendiente", "noTenants": "Aún no hay instituciones", "defaultTheme": "Tema por defecto"
+  },
+  "admin": {
+    "settings": { "title": "Ajustes", "description": "Nombre e idiomas de la institución.", "name": "Nombre", "defaultLocale": "Idioma por defecto", "supportedLocales": "Idiomas disponibles", "saved": "Ajustes guardados" },
+    "domains": {
+      "title": "Dominios", "description": "Subdominio y dominios propios de la institución.", "add": "Añadir dominio", "hostname": "Dominio", "kind": "Tipo", "status": "Estado", "primary": "Principal",
+      "makePrimary": "Hacer principal", "verify": "Verificar", "verified": "Verificado", "pending": "Pendiente", "kindSUBDOMAIN": "Subdominio", "kindCUSTOM": "Propio",
+      "remove": "Eliminar", "removeConfirm": "¿Eliminar {hostname}?", "removeBody": "Quien entre por ese dominio dejará de ver la institución.",
+      "txtInstructions": "Añade un registro TXT con nombre {name} y valor {value}, espera unos minutos y vuelve a verificar.", "verifyFailed": "Todavía no encontramos el registro TXT.",
+      "verifiedToast": "Dominio verificado", "empty": "Aún no hay dominios propios", "emptyBody": "Añade tu dominio para que tu comunidad entre por él."
+    },
+    "users": {
+      "title": "Usuarios", "description": "Personas con acceso a la institución.", "create": "Nuevo usuario", "username": "Usuario", "email": "Correo", "displayName": "Nombre", "status": "Estado",
+      "locale": "Idioma", "timezone": "Zona horaria", "roles": "Roles", "tempPassword": "Contraseña temporal", "created": "Usuario creado", "saved": "Cambios guardados",
+      "statusACTIVE": "Activo", "statusPENDING": "Pendiente", "statusSUSPENDED": "Suspendido", "locked": "Bloqueado", "empty": "Aún no hay usuarios", "detail": "Ficha de usuario",
+      "rolesSaved": "Roles actualizados", "lastAdmin": "No puedes quitar el último administrador."
+    },
+    "roles": { "title": "Roles", "description": "Roles disponibles en la institución.", "code": "Código", "name": "Nombre", "archetype": "Arquetipo" },
+    "theme": {
+      "title": "Tema", "description": "Elige un tema y ajusta sus tokens.", "catalog": "Catálogo", "tokens": "Tokens", "brand": "Marca", "advanced": "CSS avanzado", "preview": "Vista previa",
+      "current": "Actual", "choose": "Usar este tema", "changeConfirm": "¿Cambiar de tema?", "changeBody": "Se descartarán los ajustes de tokens del tema actual.",
+      "groupColorBg": "Fondos", "groupColorFg": "Textos", "groupColorBorder": "Bordes", "groupColorFill": "Rellenos", "groupColorAccent": "Acento", "groupColorStatus": "Estados",
+      "groupFont": "Tipografía", "groupRadius": "Radios", "groupLayout": "Disposición", "colorScheme": "Esquema", "light": "Claro", "dark": "Oscuro",
+      "navStyle": "Navegación", "sidebar": "Barra lateral", "topbar": "Barra superior", "density": "Densidad", "comfortable": "Cómoda", "compact": "Compacta",
+      "logo": "Logotipo", "favicon": "Favicon", "upload": "Subir imagen", "uploading": "Subiendo… {percent}%", "remove": "Quitar", "fileTooLarge": "La imagen supera 1 MB", "fileType": "Formato no admitido",
+      "customCss": "CSS adicional", "customCssWarning": "El CSS se aplica a todos tus usuarios. Evita URLs externas.", "charsLeft": "{count} caracteres restantes",
+      "saved": "Tema guardado", "invalidToken": "Valor no válido en {path}", "resetToken": "Restablecer al valor del tema"
+    }
+  },
+  "profile": { "title": "Mi perfil", "description": "Tus datos y tu contraseña.", "displayName": "Nombre", "locale": "Idioma", "timezone": "Zona horaria", "readOnly": "Pide a un administrador que cambie estos datos.", "saved": "Perfil guardado" },
+  "errors": {
+    "generic": "Algo ha fallado. Inténtalo de nuevo.", "network": "No hay conexión con el servidor.", "notFoundTitle": "No encontramos esta página", "notFoundBody": "Esta dirección no corresponde a ninguna institución o la página no existe.",
+    "forbiddenTitle": "No tienes permiso", "forbiddenBody": "Pide acceso a un administrador de tu institución.", "sessionExpired": "Tu sesión ha caducado. Vuelve a entrar."
+  },
+  "design": { "title": "Componentes", "description": "Catálogo vivo del design system con el tema activo.", "states": "Estados", "previewMode": "Vista previa del editor de tema" }
+}

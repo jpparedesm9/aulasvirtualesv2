@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { act, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { act, render as bareRender, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { AlertDialog, Popover, PopoverContent, PopoverTrigger, Sheet, SheetContent, SheetTrigger, AlertDialogContent, AlertDialogTrigger, Button, CommandPalette, Dialog, DialogContent, DialogTrigger, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, ToastProvider, Tooltip, TooltipProvider, useToast } from '@/components/ui';
 
@@ -52,7 +52,7 @@ describe('Tooltip', () => {
 describe('Toast', () => {
   function Demo() { const { toast } = useToast(); return <Button onClick={() => toast({ title: 'Guardado', tone: 'success' })}>Guardar</Button>; }
   it('announces a toast', async () => {
-    const { container } = render(<ToastProvider><Demo /></ToastProvider>);
+    const { container } = bareRender(<ToastProvider><Demo /></ToastProvider>);
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByText('Guardado')).toBeInTheDocument();
     await expectNoA11yViolations(container);
@@ -142,7 +142,7 @@ describe('Toast: ciclo de vida', () => {
 
   it('se cierra solo a los 4 s y se retira del DOM tras el margen de salida', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    render(<ToastProvider><Demo tone="success" /></ToastProvider>);
+    bareRender(<ToastProvider><Demo tone="success" /></ToastProvider>);
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByText('Guardado')).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
@@ -151,7 +151,7 @@ describe('Toast: ciclo de vida', () => {
   });
 
   it.each([['success', 'polite'], ['danger', 'assertive']] as const)('el toast %s se anuncia con aria-live=%s', async (tone, live) => {
-    render(<ToastProvider><Demo tone={tone} /></ToastProvider>);
+    bareRender(<ToastProvider><Demo tone={tone} /></ToastProvider>);
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await screen.findByText('Guardado');
     // Radix anuncia en una región oculta: `background` → polite, `foreground` → assertive.
@@ -161,7 +161,7 @@ describe('Toast: ciclo de vida', () => {
   it('useToast fuera del provider lanza', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     function Bad() { useToast(); return null; }
-    expect(() => render(<Bad />)).toThrow(/ToastProvider/);
+    expect(() => bareRender(<Bad />)).toThrow(/ToastProvider/);
     spy.mockRestore();
   });
 });

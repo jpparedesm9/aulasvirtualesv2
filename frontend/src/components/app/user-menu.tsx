@@ -1,0 +1,24 @@
+'use client';
+import { ChevronDown, LogOut, User } from 'lucide-react';
+import NextLink from 'next/link';
+import { useTranslations } from 'next-intl';
+import { Avatar, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui';
+
+export function UserMenu({ user, onLogout, profileHref = '/profile' }: { user: { name: string; email: string; avatarUrl?: string | null }; onLogout?: () => void; profileHref?: string | null }) {
+  const t = useTranslations('nav');
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="flex items-center gap-4 rounded-md p-2 pr-4 text-sm hover:bg-fill-subtle focus-visible:focus-ring">
+        <Avatar name={user.name} src={user.avatarUrl} size="md" seed={user.email} />
+        <span className="hidden max-w-32 truncate font-medium text-fg-primary sm:inline">{user.name}</span>
+        <ChevronDown className="size-icon-sm text-fg-subtle" strokeWidth={1.75} aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>{user.email}</DropdownMenuLabel>
+        {profileHref ? <DropdownMenuItem asChild><NextLink href={profileHref}><User aria-hidden />{t('profile')}</NextLink></DropdownMenuItem> : null}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem tone="danger" onSelect={() => onLogout?.()}><LogOut aria-hidden />{t('logout')}</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

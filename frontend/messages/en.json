@@ -1,0 +1,83 @@
+{
+  "common": {
+    "appName": "Aulas Virtuales",
+    "save": "Save", "cancel": "Cancel", "close": "Close", "delete": "Delete", "edit": "Edit", "create": "Create", "back": "Back",
+    "continue": "Continue", "retry": "Retry", "search": "Search", "loading": "Loading…", "actions": "Actions", "yes": "Yes", "no": "No",
+    "optional": "optional", "required": "required", "copy": "Copy", "copied": "Copied", "reset": "Reset", "none": "None",
+    "previous": "Previous", "next": "Next", "paginationStatus": "{from}–{to} of {total}",
+    "showPassword": "Show password", "hidePassword": "Hide password", "openMenu": "Open menu", "closeMenu": "Close menu",
+    "commandPlaceholder": "Search pages and actions…", "commandEmpty": "No results", "skipToContent": "Skip to content"
+  },
+  "nav": {
+    "workspace": "Workspace", "home": "Home", "profile": "My profile", "admin": "Administration", "settings": "Settings", "domains": "Domains",
+    "users": "Users", "roles": "Roles", "theme": "Theme", "design": "Components", "logout": "Sign out",
+    "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language"
+  },
+  "home": {
+    "greeting": "Hello, {name}", "subtitle": "Here is what you can do today.", "quickActions": "Quick actions",
+    "firstSteps": "First steps", "firstStepsDescription": "Set up your institution so your team can sign in.",
+    "stepDomain": "Verify your own domain", "stepUsers": "Invite your first user", "stepTheme": "Choose and customize the theme",
+    "aiTeaser": "Lumen, your AI tutor, is coming soon."
+  },
+  "auth": {
+    "loginTitle": "Sign in to {tenant}", "loginSubtitle": "Use your email or username and your password.", "login": "Email or username", "password": "Password",
+    "signIn": "Sign in", "forgot": "Forgot your password?", "platformLoginTitle": "Platform access",
+    "forgotTitle": "Reset password", "forgotSubtitle": "We will send you a link if the email exists.", "email": "Email", "sendLink": "Send link",
+    "forgotDone": "If the email exists, you will receive a link in a few minutes.", "resetTitle": "New password", "newPassword": "New password",
+    "confirmPassword": "Repeat the password", "resetSubmit": "Change password", "resetDone": "Password updated. You can sign in now.",
+    "resetInvalid": "The link is not valid or has expired.", "passwordsDiffer": "The passwords do not match", "backToLogin": "Back to sign in",
+    "currentPassword": "Current password", "changePassword": "Change password", "passwordChanged": "Password changed",
+    "passwordHint": "At least 10 characters, with an uppercase letter, a number and a symbol.", "rateLimited": "Too many attempts. Wait a minute.",
+    "unavailableTitle": "This institution is not available", "unavailableBody": "The account is pending activation or suspended. If you are the administrator, check your email."
+  },
+  "register": {
+    "title": "Create your institution", "subtitle": "Your virtual classroom will be ready in three steps.", "stepInstitution": "Institution", "stepAccess": "Access", "stepAdmin": "Administrator",
+    "institutionName": "Institution name", "slug": "Subdomain", "slugHelp": "Lowercase letters, numbers and hyphens only.", "slugChecking": "Checking…",
+    "slugAvailable": "Available: {hostname}", "slugTaken": "That subdomain is already in use", "useOwnDomain": "Use my own domain", "customDomain": "Custom domain",
+    "customDomainHelp": "For example classrooms.myschool.edu. You will need to add a TXT record.", "adminName": "Your name", "adminEmail": "Your email", "adminPassword": "Password",
+    "locale": "Language", "summary": "Summary", "submit": "Create institution", "creating": "Creating…",
+    "doneTitle": "Your institution is ready", "doneBody": "Sign in at {url} with the email and password you just created.", "goToLogin": "Go to my classroom",
+    "txtTitle": "Verify your domain", "txtBody": "Add this TXT record to your DNS, then click “Verify” in Administration › Domains.",
+    "txtName": "Name", "txtValue": "Value", "pendingNote": "Until you verify the domain, use the subdomain."
+  },
+  "platform": {
+    "landingTitle": "Virtual classrooms for your institution", "landingSubtitle": "Create your space, invite your team and choose your theme.", "cta": "Create institution", "platformAccess": "Platform access",
+    "tenants": "Institutions", "name": "Name", "slug": "Subdomain", "host": "Primary domain", "status": "Status", "created": "Created",
+    "suspend": "Suspend", "activate": "Activate", "suspendConfirm": "Suspend this institution?", "suspendBody": "Its users will not be able to sign in until you activate it.",
+    "activateConfirm": "Activate this institution?", "tenantDetail": "Institution details", "themes": "Themes", "enabled": "Enabled",
+    "statusACTIVE": "Active", "statusSUSPENDED": "Suspended", "statusPENDING": "Pending", "noTenants": "There are no institutions yet", "defaultTheme": "Default theme"
+  },
+  "admin": {
+    "settings": { "title": "Settings", "description": "Institution name and languages.", "name": "Name", "defaultLocale": "Default language", "supportedLocales": "Available languages", "saved": "Settings saved" },
+    "domains": {
+      "title": "Domains", "description": "Subdomain and custom domains of the institution.", "add": "Add domain", "hostname": "Domain", "kind": "Type", "status": "Status", "primary": "Primary",
+      "makePrimary": "Make primary", "verify": "Verify", "verified": "Verified", "pending": "Pending", "kindSUBDOMAIN": "Subdomain", "kindCUSTOM": "Custom",
+      "remove": "Remove", "removeConfirm": "Remove {hostname}?", "removeBody": "Anyone who visits that domain will no longer see the institution.",
+      "txtInstructions": "Add a TXT record with name {name} and value {value}, wait a few minutes and verify again.", "verifyFailed": "We could not find the TXT record yet.",
+      "verifiedToast": "Domain verified", "empty": "There are no custom domains yet", "emptyBody": "Add your domain so your community can sign in through it."
+    },
+    "users": {
+      "title": "Users", "description": "People with access to the institution.", "create": "New user", "username": "Username", "email": "Email", "displayName": "Name", "status": "Status",
+      "locale": "Language", "timezone": "Time zone", "roles": "Roles", "tempPassword": "Temporary password", "created": "User created", "saved": "Changes saved",
+      "statusACTIVE": "Active", "statusPENDING": "Pending", "statusSUSPENDED": "Suspended", "locked": "Locked", "empty": "There are no users yet", "detail": "User details",
+      "rolesSaved": "Roles updated", "lastAdmin": "You cannot remove the last administrator."
+    },
+    "roles": { "title": "Roles", "description": "Roles available in the institution.", "code": "Code", "name": "Name", "archetype": "Archetype" },
+    "theme": {
+      "title": "Theme", "description": "Choose a theme and adjust its tokens.", "catalog": "Catalog", "tokens": "Tokens", "brand": "Brand", "advanced": "Advanced CSS", "preview": "Preview",
+      "current": "Current", "choose": "Use this theme", "changeConfirm": "Change theme?", "changeBody": "The token adjustments of the current theme will be discarded.",
+      "groupColorBg": "Backgrounds", "groupColorFg": "Text", "groupColorBorder": "Borders", "groupColorFill": "Fills", "groupColorAccent": "Accent", "groupColorStatus": "Status",
+      "groupFont": "Typography", "groupRadius": "Radii", "groupLayout": "Layout", "colorScheme": "Scheme", "light": "Light", "dark": "Dark",
+      "navStyle": "Navigation", "sidebar": "Sidebar", "topbar": "Top bar", "density": "Density", "comfortable": "Comfortable", "compact": "Compact",
+      "logo": "Logo", "favicon": "Favicon", "upload": "Upload image", "uploading": "Uploading… {percent}%", "remove": "Remove", "fileTooLarge": "The image is larger than 1 MB", "fileType": "Unsupported format",
+      "customCss": "Additional CSS", "customCssWarning": "The CSS applies to all your users. Avoid external URLs.", "charsLeft": "{count} characters left",
+      "saved": "Theme saved", "invalidToken": "Invalid value in {path}", "resetToken": "Reset to the theme value"
+    }
+  },
+  "profile": { "title": "My profile", "description": "Your details and your password.", "displayName": "Name", "locale": "Language", "timezone": "Time zone", "readOnly": "Ask an administrator to change these details.", "saved": "Profile saved" },
+  "errors": {
+    "generic": "Something went wrong. Try again.", "network": "Cannot reach the server.", "notFoundTitle": "We could not find this page", "notFoundBody": "This address does not match any institution, or the page does not exist.",
+    "forbiddenTitle": "You do not have permission", "forbiddenBody": "Ask an administrator of your institution for access.", "sessionExpired": "Your session has expired. Sign in again."
+  },
+  "design": { "title": "Components", "description": "Living catalog of the design system with the active theme.", "states": "States", "previewMode": "Theme editor preview" }
+}

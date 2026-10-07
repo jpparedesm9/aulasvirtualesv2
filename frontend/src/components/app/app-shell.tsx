@@ -1,0 +1,67 @@
+'use client';
+import { useTranslations } from 'next-intl';
+import { useState, type ReactNode } from 'react';
+import { CommandPalette, Sheet, SheetContent, useCommandPalette, type CommandItem } from '@/components/ui';
+import { Brand } from './brand';
+import { LocaleSwitcher } from './locale-switcher';
+import { NavItem } from './nav-item';
+import { isActive, type NavSection } from './nav-config';
+import { Sidebar } from './sidebar';
+import { TopBar } from './top-bar';
+import { UserMenu } from './user-menu';
+
+export interface AppShellProps {
+  nav: NavSection[];
+  user: { name: string; email: string; avatarUrl?: string | null };
+  brand: { name: string; logoUrl?: string | null };
+  navStyle: 'sidebar' | 'topbar';
+  currentPath: string;
+  rail?: ReactNode;
+  commands?: CommandItem[];
+  onLogout?: () => void;
+  profileHref?: string | null;
+  supportedLocales?: readonly string[];
+  /** Se invoca tras guardar la cookie de idioma y antes de refrescar (p. ej. para persistir `me.locale`). */
+  onLocaleChange?: (locale: string) => Promise<void> | void;
+  children: ReactNode;
+}
+
+export function AppShell({ nav, user, brand, navStyle, currentPath, rail, commands, onLogout, profileHref, supportedLocales, onLocaleChange, children }: AppShellProps) {
+  const t = useTranslations('common');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const palette = useCommandPalette();
+  const items: CommandItem[] = commands ?? nav.flatMap((s) => s.items.map((i) => ({ id: i.href, label: i.label, href: i.href, group: s.label })));
+  const trailing = <><LocaleSwitcher supported={supportedLocales} onChange={onLocaleChange} /><UserMenu user={user} onLogout={onLogout} profileHref={profileHref} /></>;
+
+  return (
+    <div className="flex min-h-dvh bg-bg-app">
+      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-6 focus:top-6 focus:z-50 focus:rounded-md focus:bg-bg-surface focus:px-6 focus:py-4 focus:text-sm focus:focus-ring">{t('skipToContent')}</a>
+      {navStyle === 'sidebar' ? (
+        <>
+          <div className="hidden sidebar:block"><Sidebar nav={nav} brand={brand} currentPath={currentPath} /></div>
+          <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+            <SheetContent side="left" title={brand.name} closeLabel={t('closeMenu')}><Sidebar nav={nav} brand={brand} currentPath={currentPath} /></SheetContent>
+          </Sheet>
+        </>
+      ) : null}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar onOpenMenu={navStyle === 'sidebar' ? () => setMenuOpen(true) : undefined} onOpenCommand={() => palette.setOpen(true)}
+          leading={navStyle === 'topbar' ? <Brand name={brand.name} logoUrl={brand.logoUrl} href="/" /> : null} trailing={trailing} />
+        {navStyle === 'topbar' ? (
+          <div className="border-b border-border-subtle bg-bg-app px-6 sm:px-[1.75rem]">
+            {nav.map((s, i) => (
+              <nav key={s.label ?? i} aria-label={s.label ?? t('appName')} className="flex gap-2 overflow-x-auto py-2">
+                {s.items.map((item) => <NavItem key={item.href} item={item} active={isActive(item.href, currentPath, item.exact)} horizontal />)}
+              </nav>
+            ))}
+          </div>
+        ) : null}
+        <div className="flex flex-1 gap-[1.75rem] px-6 py-[1.75rem] sm:px-9">
+          <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[var(--content-max)] flex-1 outline-none">{children}</main>
+          {rail ? <aside className="hidden w-[var(--rail-width)] shrink-0 xl:block">{rail}</aside> : null}
+        </div>
+      </div>
+      <CommandPalette open={palette.open} onOpenChange={palette.setOpen} items={items} placeholder={t('commandPlaceholder')} emptyLabel={t('commandEmpty')} />
+    </div>
+  );
+}
