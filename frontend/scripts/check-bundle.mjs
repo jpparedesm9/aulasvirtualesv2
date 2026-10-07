@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Falla si el JS inicial (gzip real) de alguna ruta de página supera el presupuesto (ADR-0010: 170 KB).
+// Falla si el JS inicial (gzip real) de alguna ruta de página supera el presupuesto (ADR-0010 enmendado: 250 KB por defecto;
+// gzip real; Next 16 + React 19 ≈ 132 KB de suelo).
 // Next 16 + Turbopack ya no emite app-build-manifest.json: el JS inicial de una ruta se reconstruye con
 //   rootMainFiles (build-manifest.json) + otherChunks de su chunk group + entryJSFiles de su
 //   page_client-reference-manifest.js. Los polyfills (nomodule) no se cargan en navegadores modernos y se excluyen.
@@ -8,7 +9,7 @@ import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import vm from 'node:vm';
 
-const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 170);
+const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 250);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));
 

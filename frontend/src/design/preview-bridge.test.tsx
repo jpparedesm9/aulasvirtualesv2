@@ -24,4 +24,9 @@ describe('PreviewBridge', () => {
     post({ type: 'theme-preview', tokens: { nope: true } });
     expect(document.getElementById('preview')).toBeNull();
   });
+  it('ignores messages whose source is not window.parent', () => {
+    render(<PreviewBridge nonce="abc123" />);
+    act(() => { window.dispatchEvent(new MessageEvent('message', { data: { type: 'theme-preview', tokens: aulas }, origin: window.location.origin, source: null })); });
+    expect(document.getElementById('preview')).toBeNull();
+  });
 });

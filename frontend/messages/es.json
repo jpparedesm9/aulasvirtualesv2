@@ -6,7 +6,7 @@
     "optional": "opcional", "required": "obligatorio", "copy": "Copiar", "copied": "Copiado", "reset": "Restablecer", "none": "Ninguno",
     "previous": "Anterior", "next": "Siguiente", "paginationStatus": "{from}–{to} de {total}",
     "showPassword": "Mostrar contraseña", "hidePassword": "Ocultar contraseña", "openMenu": "Abrir menú", "closeMenu": "Cerrar menú",
-    "commandPlaceholder": "Buscar páginas y acciones…", "commandEmpty": "Sin resultados", "skipToContent": "Saltar al contenido"
+    "commandPlaceholder": "Buscar páginas y acciones…", "commandEmpty": "Sin resultados", "rail": "Panel lateral", "skipToContent": "Saltar al contenido"
   },
   "nav": {
     "workspace": "Espacio", "home": "Inicio", "profile": "Mi perfil", "admin": "Administración", "settings": "Ajustes", "domains": "Dominios",

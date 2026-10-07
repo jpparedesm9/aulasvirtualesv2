@@ -6,7 +6,7 @@
     "optional": "optional", "required": "required", "copy": "Copy", "copied": "Copied", "reset": "Reset", "none": "None",
     "previous": "Previous", "next": "Next", "paginationStatus": "{from}–{to} of {total}",
     "showPassword": "Show password", "hidePassword": "Hide password", "openMenu": "Open menu", "closeMenu": "Close menu",
-    "commandPlaceholder": "Search pages and actions…", "commandEmpty": "No results", "skipToContent": "Skip to content"
+    "commandPlaceholder": "Search pages and actions…", "commandEmpty": "No results", "rail": "Side panel", "skipToContent": "Skip to content"
   },
   "nav": {
     "workspace": "Workspace", "home": "Home", "profile": "My profile", "admin": "Administration", "settings": "Settings", "domains": "Domains",

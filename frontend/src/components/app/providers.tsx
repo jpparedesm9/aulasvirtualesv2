@@ -1,8 +1,14 @@
 'use client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { NextIntlClientProvider, type AbstractIntlMessages } from 'next-intl';
+import { NextIntlClientProvider, useTranslations, type AbstractIntlMessages } from 'next-intl';
 import { useState, type ReactNode } from 'react';
-import { ToastProvider } from '@/components/ui/toast';
+import { ToastProvider } from '@/components/ui';
+
+/** Toast con la etiqueta de cierre localizada (debe ir dentro de NextIntlClientProvider). */
+function LocalizedToastProvider({ children }: { children: ReactNode }) {
+  const t = useTranslations('common');
+  return <ToastProvider closeLabel={t('close')}>{children}</ToastProvider>;
+}
 
 /** Proveedores de raíz. `Tooltip` lleva su propio provider y la capa de Radix Toast se carga al primer toast:
  *  así ninguno de los dos entra en el JS inicial de todas las rutas (presupuesto 170 KB, ADR-0010). */
@@ -11,7 +17,7 @@ export function Providers({ children, locale, messages }: { children: ReactNode;
   return (
     <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
       <QueryClientProvider client={client}>
-        <ToastProvider>{children}</ToastProvider>
+        <LocalizedToastProvider>{children}</LocalizedToastProvider>
       </QueryClientProvider>
     </NextIntlClientProvider>
   );

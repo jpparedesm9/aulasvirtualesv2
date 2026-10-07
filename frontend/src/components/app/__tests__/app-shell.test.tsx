@@ -1,5 +1,5 @@
 import { Home, Settings } from 'lucide-react';
-import { renderWithProviders as render, screen, userEvent } from '@/test/render';
+import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { AppShell } from '@/components/app/app-shell';
 
@@ -27,5 +27,29 @@ describe('AppShell', () => {
     await userEvent.click(screen.getByRole('button', { name: /Sofía Martín/ }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Cerrar sesión' }));
     expect(onLogout).toHaveBeenCalled();
+  });
+  it('topbar variant has no axe violations', async () => {
+    const { container } = render(<AppShell nav={nav} user={user} brand={brand} navStyle="topbar" currentPath="/"><p>C</p></AppShell>);
+    await expectNoA11yViolations(container);
+  });
+  it('labels the rail landmark and has no axe violations with sidebar + rail', async () => {
+    const { container } = render(<AppShell nav={nav} user={user} brand={brand} navStyle="sidebar" currentPath="/" rail={<p>Resumen</p>}><p>C</p></AppShell>);
+    expect(screen.getByRole('complementary', { name: 'Panel lateral' })).toHaveTextContent('Resumen');
+    expect(screen.getAllByRole('complementary')).toHaveLength(1);
+    await expectNoA11yViolations(container);
+  });
+  it('gives each unlabelled nav section a distinct name', () => {
+    const two = [{ items: [{ href: '/', label: 'Inicio', icon: Home }] }, { items: [{ href: '/a', label: 'A', icon: Settings }] }];
+    render(<AppShell nav={two} user={user} brand={brand} navStyle="sidebar" currentPath="/"><p>C</p></AppShell>);
+    expect(screen.getByRole('navigation', { name: 'Espacio 1' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Espacio 2' })).toBeInTheDocument();
+  });
+  it('closes the mobile menu when the route changes', async () => {
+    const shell = (path: string) => <AppShell nav={nav} user={user} brand={brand} navStyle="sidebar" currentPath={path}><p>C</p></AppShell>;
+    const { rerender } = render(shell('/'));
+    await userEvent.click(screen.getByRole('button', { name: 'Abrir menú' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    rerender(shell('/admin/settings'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

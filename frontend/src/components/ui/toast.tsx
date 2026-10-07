@@ -1,12 +1,16 @@
 'use client';
-import { createContext, lazy, Suspense, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useCallback, useContext, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 
 export interface ToastInput { title: ReactNode; description?: ReactNode; tone?: 'success' | 'info' | 'danger' }
 export interface ToastItem extends ToastInput { id: number }
 const Ctx = createContext<{ toast: (t: ToastInput) => void } | null>(null);
 
 /** La capa de Radix (≈ 20 KB gzip) se importa al mostrar el primer toast: el proveedor no encarece el JS inicial de ninguna ruta. */
-const ToastLayer = lazy(() => import('./toast-layer'));
+const ToastLayer = lazy<ComponentType<{ items: ToastItem[]; remove: (id: number) => void; closeLabel: string }>>(() => import('./toast-layer').catch((err: unknown) => {
+  // Si el chunk no carga (red, despliegue nuevo) la app sigue viva: simplemente no se pintan los toasts.
+  console.error('[toast] no se pudo cargar la capa de toasts', err);
+  return { default: () => null };
+}));
 
 /** Auto-cierre a los 4 s; el toast se retira del estado cuando termina su animación de salida (con respaldo por temporizador). `success`/`info` se anuncian de forma no intrusiva (`background`), `danger` de forma asertiva. `closeLabel` es el nombre accesible del botón de cerrar (i18n). */
 export function ToastProvider({ children, closeLabel = 'Cerrar' }: { children: ReactNode; closeLabel?: string }) {

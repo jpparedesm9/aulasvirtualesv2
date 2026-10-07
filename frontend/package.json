@@ -1,6 +1,7 @@
 {
   "name": "aulasvirtuales-frontend",
   "private": true,
+  "sideEffects": ["*.css"],
   "version": "0.1.0",
   "packageManager": "pnpm@9.15.0",
   "engines": { "node": ">=24" },
