@@ -17,7 +17,7 @@ class JwtKeysTest {
 
     private static AuthProperties props(String pem) {
         return new AuthProperties("https://aulasvirtuales.cloud", Duration.ofMinutes(15), Duration.ofDays(30), pem, "k1",
-                "/reset-password", Duration.ofHours(1));
+                "/reset-password", Duration.ofHours(1), Duration.ofSeconds(30));
     }
 
     private static MockEnvironment env(String... profiles) {

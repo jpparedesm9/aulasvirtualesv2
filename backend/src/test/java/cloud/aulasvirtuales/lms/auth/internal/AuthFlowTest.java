@@ -88,23 +88,20 @@ class AuthFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void refreshRotatesAndReuseRevokesFamily() {
+    void reusingRotatedRefreshWithinGraceIs401ButKeepsTheNewPairAlive() {
         MvcTestResult r = login(a.host(), a.adminEmail(), a.adminPassword());
         String refresh1 = json(r, "$.refreshToken");
 
-        MvcTestResult r2 = mvc.post().uri("/api/auth/refresh").header("Host", a.host())
-                .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + refresh1 + "\"}").exchange();
+        MvcTestResult r2 = refresh(a.host(), refresh1);
         assertThat(r2).hasStatusOk();
         String refresh2 = json(r2, "$.refreshToken");
         assertThat(refresh2).isNotEqualTo(refresh1);
 
-        // Review Focus 3: reutilizar el token ya rotado revoca toda la familia
-        assertThat(mvc.post().uri("/api/auth/refresh").header("Host", a.host())
-                .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + refresh1 + "\"}"))
-                .hasStatus(401);
-        assertThat(mvc.post().uri("/api/auth/refresh").header("Host", a.host())
-                .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"" + refresh2 + "\"}"))
-                .hasStatus(401);
+        // reutilización dentro de la gracia (30 s): 401 sin revocar la familia; el par nuevo sigue vivo
+        assertThat(refresh(a.host(), refresh1)).hasStatus(401);
+        MvcTestResult r3 = refresh(a.host(), refresh2);
+        assertThat(r3).hasStatusOk();
+        assertThat(json(r3, "$.refreshToken")).isNotEqualTo(refresh2);
     }
 
     @Test
@@ -166,7 +163,7 @@ class AuthFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void concurrentRefreshWithSameTokenYieldsExactlyOneSuccessAndRevokesFamily() throws Exception {
+    void concurrentRefreshWithSameTokenYieldsExactlyOneSuccessAndKeepsWinnerAliveWithinGrace() throws Exception {
         String refresh1 = json(login(a.host(), a.adminEmail(), a.adminPassword()), "$.refreshToken");
         int n = 8;
         ExecutorService pool = Executors.newFixedThreadPool(n);
@@ -183,8 +180,8 @@ class AuthFlowTest extends AbstractIntegrationTest {
         List<MvcTestResult> ok = results.stream().filter(r -> r.getResponse().getStatus() == 200).toList();
         assertThat(ok).hasSize(1);
         assertThat(results.stream().filter(r -> r.getResponse().getStatus() == 401)).hasSize(n - 1);
-        // el perdedor trata la carrera como reutilización: la familia entera queda revocada, también el token del ganador
-        assertThat(refresh(a.host(), json(ok.get(0), "$.refreshToken"))).hasStatus(401);
+        // los perdedores caen dentro de la gracia: no revocan la familia y el token del ganador sigue sirviendo
+        assertThat(refresh(a.host(), json(ok.get(0), "$.refreshToken"))).hasStatusOk();
     }
 
     @Test

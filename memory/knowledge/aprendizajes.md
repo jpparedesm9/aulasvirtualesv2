@@ -98,6 +98,10 @@ Lecciones observadas durante la implementación (entre paréntesis, la tarea del
 - `GET /bff/auth/refresh` con el backend caído responde 503 en vez de redirigir a `next`: el proxy volvería a mandar a refresh y formaría un bucle (T6).
 - El backend revoca la familia de refresh sin período de gracia: dos pestañas refrescando a la vez cerraban la sesión. Se serializa con `navigator.locks` y relectura de `/bff/auth/session` (si `exp` ya es fresco se omite el POST), y el retorno de refresh lleva `r=1` para cortar bucles si `/me` sigue dando 401 (T10).
 - `apiFetch` debe leer `text()` antes de `json()`: `password-reset/request` responde 202 sin cuerpo (T10).
+- Revisión final: el refresh del servidor (redirecciones del proxy, prefetch de `NextLink`) no pasa por el lock del cliente y rotaba en paralelo con el POST de otra pestaña, lo que revocaba la familia: se añadió una gracia de reutilización en el backend (`app.auth.refresh-reuse-grace`, 30 s; el instante de rotación es `revoked_at` con `replaced_by` informado) y los prefetch sin sesión no redirigen a refresh.
+- Una cookie `SameSite=Strict` no viaja en una cadena de redirecciones iniciada desde otro sitio, aunque cada salto sea same-site: un 302 a `?b=1` no basta; hace falta una página (`meta refresh`) que lance una navegación nueva. Y no se debe limpiar `av_rt` cuando simplemente no llegó.
+- `next/font` precarga por defecto todas las familias declaradas (8 archivos, 374 KB en cada ruta); con `preload: false` el navegador solo baja las que el tema calcula (medir en `.next/server/next-font-manifest.json`).
+- `scripts/check-bundle.mjs` debe sumar los chunks `next/dynamic` de `server/app/<ruta>/page/react-loadable-manifest.json`: se renderizan en SSR pero hay que descargarlos para hidratar.
 - `GET /bff/auth/logout` limpia cookies por navegación; no se protege con `Sec-Fetch-Site` porque la cadena 302 desde Server Components lo rompería (riesgo aceptado) (T10).
 
 ### Design system y bundle

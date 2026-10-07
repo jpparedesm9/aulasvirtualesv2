@@ -1,5 +1,6 @@
 import 'server-only';
 import { env } from '@/lib/env';
+import aulasTokens from '@/lib/theme/fixtures/aulas.json';
 import { themeTokensSchema } from '@/lib/theme/schema';
 import type { ResolvedTheme, TenantInfo } from './types';
 
@@ -30,10 +31,17 @@ export async function getTenant(host: string): Promise<TenantInfo | null> {
   return (await res.json()) as TenantInfo;
 }
 
-/** Tema efectivo del host. Caché 60 s por host; los tokens se validan contra el esquema v2. */
+/**
+ * Tema efectivo del host. Caché 60 s por host; los tokens se validan contra el esquema v2. Si no lo cumplen (p. ej. un tenant previo
+ * a V7 que conserva overrides del vocabulario v1 y el backend los fusiona con los tokens v2) se registra el error y se usan los
+ * tokens del tema de referencia `aulas`: la app sigue renderizando y el administrador puede entrar a /admin/theme a corregirlo.
+ */
 export async function getTheme(host: string): Promise<ResolvedTheme> {
   const res = await fetchBackend('/api/public/theme', { host, next: { revalidate: 60, tags: [`theme:${host}`] } });
   if (!res.ok) throw new Error(`theme lookup failed: ${res.status}`);
   const body = (await res.json()) as ResolvedTheme;
-  return { ...body, tokens: themeTokensSchema.parse(body.tokens) };
+  const parsed = themeTokensSchema.safeParse(body.tokens);
+  if (parsed.success) return { ...body, tokens: parsed.data };
+  console.error('[theme] invalid tokens for host', host, parsed.error.issues);
+  return { ...body, tokens: themeTokensSchema.parse(aulasTokens) };
 }

@@ -8,9 +8,11 @@ let inflight: Promise<boolean> | null = null;
 const LOCK_NAME = 'av-refresh';
 /** Si al entrar en el lock el access ya dura más que esto, otra pestaña acaba de refrescar: no se rota de nuevo. */
 const FRESH_SECONDS = 120;
+/** Un fetch colgado dentro del lock lo retendría para todas las pestañas: se aborta a los 10 s. */
+const LOCK_FETCH_TIMEOUT_MS = 10_000;
 
 async function postRefresh(): Promise<boolean> {
-  return fetch('/bff/auth/refresh', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin' })
+  return fetch('/bff/auth/refresh', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', signal: AbortSignal.timeout(LOCK_FETCH_TIMEOUT_MS) })
     .then((r) => r.ok)
     .catch(() => false);
 }
@@ -18,7 +20,7 @@ async function postRefresh(): Promise<boolean> {
 /** ¿Otra pestaña ya renovó el access? (cookie compartida: /bff/auth/session refleja el último refresh). */
 async function alreadyFresh(): Promise<boolean> {
   try {
-    const res = await fetch('/bff/auth/session', { credentials: 'same-origin', cache: 'no-store' });
+    const res = await fetch('/bff/auth/session', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(LOCK_FETCH_TIMEOUT_MS) });
     if (!res.ok) return false;
     const s = (await res.json()) as { authenticated?: boolean; exp?: number | null };
     return Boolean(s.authenticated && s.exp && s.exp > Date.now() / 1000 + FRESH_SECONDS);
@@ -29,8 +31,8 @@ async function alreadyFresh(): Promise<boolean> {
 
 /**
  * Un único refresh en vuelo por pestaña (promesa compartida) y, entre pestañas, serializado con Web Locks: el backend revoca
- * la familia de refresh tokens ante reutilización (sin ventana de gracia), así que dos pestañas con la misma cookie no pueden
- * rotar a la vez. Dentro del lock, si otra pestaña ya renovó (exp > ahora + 120 s) se omite el POST. Sin `navigator.locks`
+ * la familia de refresh tokens ante reutilización (fuera de la ventana de gracia del backend), así que dos pestañas con la misma
+ * cookie no deben rotar a la vez. Dentro del lock, si otra pestaña ya renovó (exp > ahora + 120 s) se omite el POST. Sin `navigator.locks`
  * (navegadores antiguos, jsdom) solo rige el single-flight de la pestaña.
  */
 export function refreshOnce(): Promise<boolean> {

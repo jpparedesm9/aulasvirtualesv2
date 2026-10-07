@@ -1,11 +1,12 @@
 'use client';
+import { useTranslations } from 'next-intl';
 
 export default function GlobalError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  const t = useTranslations();
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-4 p-8 text-center">
-      <h1 className="text-xl font-semibold text-fg-primary">Algo ha fallado</h1>
-      <p className="text-fg-muted">Inténtalo de nuevo. Si el problema sigue, contacta con tu institución.</p>
-      <button type="button" onClick={reset} className="rounded-md bg-accent px-6 py-3 font-medium text-fg-on-brand hover:bg-accent-hover focus-visible:focus-ring">Reintentar</button>
+      <h1 className="text-xl font-semibold text-fg-primary">{t('errors.generic')}</h1>
+      <button type="button" onClick={reset} className="rounded-md bg-accent px-6 py-3 font-medium text-fg-on-brand hover:bg-accent-hover focus-visible:focus-ring">{t('common.retry')}</button>
     </main>
   );
 }

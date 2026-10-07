@@ -11,7 +11,7 @@ function LocalizedToastProvider({ children }: { children: ReactNode }) {
 }
 
 /** Proveedores de raíz. `Tooltip` lleva su propio provider y la capa de Radix Toast se carga al primer toast:
- *  así ninguno de los dos entra en el JS inicial de todas las rutas (presupuesto 170 KB, ADR-0010). */
+ *  así ninguno de los dos entra en el JS inicial de todas las rutas (presupuesto en ADR-0010; `scripts/check-bundle.mjs` mide inicial + chunks lazy). */
 export function Providers({ children, locale, messages }: { children: ReactNode; locale: string; messages: AbstractIntlMessages }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false } } }));
   return (

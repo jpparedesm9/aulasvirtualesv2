@@ -124,6 +124,55 @@ describe('refreshOnce across tabs (Web Locks)', () => {
     expect(navigator.locks.request).toHaveBeenCalledTimes(1);
   });
 
+  describe('a hung fetch cannot hold the lock forever', () => {
+    /** AbortSignal.timeout controlado: `fire()` simula que pasan los 10 s; el fetch simulado nunca resuelve salvo por abort. */
+    function hangingFetch() {
+      const controllers: AbortController[] = [];
+      const timeouts: number[] = [];
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
+        const c = new AbortController(); controllers.push(c); timeouts.push(ms); return c.signal;
+      });
+      const calls: string[] = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+        calls.push(`${init?.method ?? 'GET'} ${String(input)}`);
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('timeout', 'TimeoutError')));
+        });
+      });
+      return { calls, timeouts, fire: () => controllers.forEach((c) => c.abort()) };
+    }
+
+    it('aborts a never-resolving session read after 10 s, then posts and releases the lock', async () => {
+      const h = hangingFetch();
+      const result = refreshOnce();
+      await vi.waitFor(() => expect(h.calls).toEqual(['GET /bff/auth/session']));
+      expect(h.timeouts).toEqual([10_000]);
+      h.fire();                       // vence la lectura → alreadyFresh=false → POST
+      await vi.waitFor(() => expect(h.calls).toEqual(['GET /bff/auth/session', 'POST /bff/auth/refresh']));
+      expect(h.timeouts).toEqual([10_000, 10_000]);
+      h.fire();                       // vence también el POST → refresh falso, el lock se libera
+      await expect(result).resolves.toBe(false);
+    });
+
+    it('a hung refresh does not block the same refresh from another tab', async () => {
+      const h = hangingFetch();
+      const tabA = refreshOnce();
+      __resetRefreshForTests();       // otra pestaña
+      const tabB = refreshOnce();
+      await vi.waitFor(() => expect(h.calls).toEqual(['GET /bff/auth/session']));
+      h.fire();
+      await vi.waitFor(() => expect(h.calls).toEqual(['GET /bff/auth/session', 'POST /bff/auth/refresh']));
+      h.fire();                       // la pestaña A suelta el lock por timeout
+      await expect(tabA).resolves.toBe(false);
+      await vi.waitFor(() => expect(h.calls).toHaveLength(3));   // ahora B entra en el lock
+      expect(h.calls[2]).toBe('GET /bff/auth/session');
+      h.fire();
+      await vi.waitFor(() => expect(h.calls).toHaveLength(4));
+      h.fire();
+      await expect(tabB).resolves.toBe(false);
+    });
+  });
+
   it('without navigator.locks falls back to a plain POST (no session read)', async () => {
     Reflect.deleteProperty(navigator, 'locks');
     const calls = sharedSession(exp(900));

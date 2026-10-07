@@ -1,5 +1,22 @@
 import aulas from './fixtures/aulas.json';
+import catalog from './fixtures/catalog.json';
 import { mergeTokens, partialThemeTokensSchema, themeTokensSchema } from './schema';
+
+// Los 5 temas del catálogo (V7__theme_tokens_v2.sql). Regenerar con:  node scripts/extract-theme-catalog.mjs  (desde frontend/).
+// Un typo en el catálogo haría fallar el parse estricto de todos los tenants que lo usen.
+describe('V7 theme catalog', () => {
+  it('has the five themes', () => {
+    expect(catalog.map((t) => t.code)).toEqual(['aulas', 'aurora', 'campus', 'slate', 'sunset']);
+  });
+  it.each(catalog.map((t) => [t.code, t.tokens] as const))('%s passes themeTokensSchema', (_code, tokens) => {
+    const r = themeTokensSchema.safeParse(tokens);
+    expect(r.error?.issues ?? []).toEqual([]);
+    expect(r.success).toBe(true);
+  });
+  it('the aulas entry equals the reference fixture', () => {
+    expect(catalog[0]!.tokens).toEqual(aulas);
+  });
+});
 
 describe('themeTokensSchema', () => {
   it('accepts the reference theme', () => {

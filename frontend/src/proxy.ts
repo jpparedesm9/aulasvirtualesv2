@@ -3,6 +3,7 @@ import { isPlatformHost, normalizeHost } from '@/lib/tenant/host';
 import { buildCsp, originOf, randomNonce } from '@/lib/security/csp';
 import { COOKIE } from '@/lib/auth/cookies';
 import { isExpired } from '@/lib/auth/jwt';
+import { hasRetryMark, stripMarks } from '@/lib/auth/retry-mark';
 
 /**
  * Proxy de Next (antes middleware):
@@ -11,12 +12,19 @@ import { isExpired } from '@/lib/auth/jwt';
  *     /tenant/x se reescribe a /<kind>/tenant/x, que no existe → 404.
  *  2. CSP con nonce por respuesta (orígenes S3 de la plataforma desde STORAGE_ORIGINS, leído de process.env)
  *  3. guardias de sesión: rutas protegidas sin av_at válido → /login; si es un tenant y av_kind=USER (cookie Path=/,
- *     av_rt no es visible aquí: Path=/bff/auth) → /bff/auth/refresh
+ *     av_rt no es visible aquí: Path=/bff/auth) → /bff/auth/refresh. Excepciones: los prefetch (Next-Router-Prefetch,
+ *     Purpose/Sec-Purpose: prefetch) reciben 401 sin redirigir (así no rotan el refresh token en paralelo), y una URL con
+ *     `r=1` (ya volvimos de un refresh rechazado) sin av_at válido cierra la sesión por /bff/auth/logout en vez de refrescar.
  * No hace I/O: nunca llama al backend.
  */
 const PASSTHROUGH = [/^\/bff\//, /^\/api\//, /^\/_next\//, /^\/brand\//, /^\/favicon\.ico$/, /^\/theme\.css$/];
 const PROTECTED_TENANT = [/^\/admin(\/|$)/, /^\/profile(\/|$)/, /^\/design(\/|$)/];
 const PROTECTED_PLATFORM = [/^\/console(\/|$)/];
+
+function isPrefetch(request: NextRequest): boolean {
+  const h = request.headers;
+  return h.has('next-router-prefetch') || h.get('purpose') === 'prefetch' || (h.get('sec-purpose') ?? '').includes('prefetch');
+}
 
 export function proxy(request: NextRequest) {
   const url = request.nextUrl;
@@ -56,7 +64,12 @@ export function proxy(request: NextRequest) {
       const next = encodeURIComponent(path + (url.search || ''));
       const toLogin = () => NextResponse.redirect(new URL(`/login?next=${next}`, url.origin));
       const toRefresh = () => NextResponse.redirect(new URL(`/bff/auth/refresh?next=${next}`, url.origin));
-      if (!access || isExpired(access)) return kind === 'tenant' && sessionKind === 'USER' ? toRefresh() : toLogin();
+      if (!access || isExpired(access)) {
+        if (isPrefetch(request)) return new Response(null, { status: 401, headers: { 'cache-control': 'no-store' } });
+        const requested = path + (url.search || '');
+        if (hasRetryMark(requested)) return NextResponse.redirect(new URL(`/bff/auth/logout?next=${encodeURIComponent(stripMarks(requested))}`, url.origin));
+        return kind === 'tenant' && sessionKind === 'USER' ? toRefresh() : toLogin();
+      }
       if (kind === 'platform' && sessionKind !== 'PLATFORM') return toLogin();
       if (kind === 'tenant' && sessionKind === 'PLATFORM') return toLogin();
     }

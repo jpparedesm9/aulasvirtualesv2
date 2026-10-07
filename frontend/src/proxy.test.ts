@@ -77,6 +77,47 @@ describe('proxy', () => {
     expect(redirectedTo(await proxy(req))).toBe('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile');
   });
 
+  it.each([
+    ['next-router-prefetch', { 'next-router-prefetch': '1' }],
+    ['purpose: prefetch', { purpose: 'prefetch' }],
+    ['sec-purpose: prefetch;prerender', { 'sec-purpose': 'prefetch;prerender' }],
+  ])('answers 401 no-store (no redirect, no refresh) to a prefetch (%s) without a valid session', async (_n, extra) => {
+    for (const cookie of [undefined, `av_at=${jwt(1)}; av_kind=USER`]) {
+      const req = new NextRequest('https://inst.aulasvirtuales.cloud/admin/users', { headers: { host: 'inst.aulasvirtuales.cloud', ...extra, ...(cookie ? { cookie } : {}) } });
+      const res = await proxy(req);
+      expect(res.status).toBe(401);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      expect(redirectedTo(res)).toBe('');
+    }
+  });
+
+  it('does not block a prefetch that carries a valid session', async () => {
+    const req = new NextRequest('https://inst.aulasvirtuales.cloud/profile', {
+      headers: { host: 'inst.aulasvirtuales.cloud', 'next-router-prefetch': '1', cookie: `av_at=${jwt(future())}; av_kind=USER` },
+    });
+    expect(rewrittenTo(await proxy(req))).toContain('/tenant/profile');
+  });
+
+  it('with r=1 and an expired access, logs out (next without r/b) instead of refreshing again', async () => {
+    const res = await proxy(tenantReq('/profile?x=1&r=1&b=1', `av_at=${jwt(1)}; av_kind=USER`));
+    expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/bff/auth/logout?next=%2Fprofile%3Fx%3D1');
+  });
+
+  it('with r=1 and no access cookie at all, logs out too', async () => {
+    const res = await proxy(tenantReq('/admin/users?r=1', 'av_kind=USER'));
+    expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/bff/auth/logout?next=%2Fadmin%2Fusers');
+  });
+
+  it('with r=1 and a valid access, lets the request through (requireSession decides)', async () => {
+    const res = await proxy(tenantReq('/profile?r=1', `av_at=${jwt(future())}; av_kind=USER`));
+    expect(rewrittenTo(res)).toContain('/tenant/profile');
+  });
+
+  it('with only b=1 and expired access, still refreshes (the bounce is how av_rt arrives)', async () => {
+    const res = await proxy(tenantReq('/profile?b=1', `av_at=${jwt(1)}; av_kind=USER`));
+    expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile%3Fb%3D1');
+  });
+
   it('redirects expired access without av_kind to /login', async () => {
     const req = new NextRequest('https://inst.aulasvirtuales.cloud/profile', {
       headers: { host: 'inst.aulasvirtuales.cloud', cookie: `av_at=${jwt(1)}` },

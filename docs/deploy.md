@@ -197,8 +197,8 @@ wrangler secret put BFF_PROXY_TOKEN        # mismo valor que PROXY_TOKEN del bac
 wrangler deploy                            # o: pnpm cf:deploy (build + deploy)
 ```
 
-- `wrangler.jsonc` fija `vars` no secretas (`APP_BASE_DOMAIN`, `CLIENT_IP_HEADER=cf-connecting-ip`, `COOKIE_SECURE`) y las rutas `aulasvirtuales.cloud/*` y `*.aulasvirtuales.cloud/*`.
-  **`API_BASE_URL` y `BFF_PROXY_TOKEN` se crean con `wrangler secret put`, nunca en `vars`.** Añade `STORAGE_ORIGINS` (`https://s3.<dominio-base>`) a `vars`.
+- `wrangler.jsonc` fija `vars` no secretas (`APP_BASE_DOMAIN`, `CLIENT_IP_HEADER=cf-connecting-ip`, `COOKIE_SECURE`, `STORAGE_ORIGINS=https://s3.aulasvirtuales.cloud`; cámbialo si usas otro dominio base o un CDN) y las rutas `aulasvirtuales.cloud/*` y `*.aulasvirtuales.cloud/*`.
+  **`API_BASE_URL` y `BFF_PROXY_TOKEN` se crean con `wrangler secret put`, nunca en `vars`.**
 - El Worker llama al backend por Internet: debe ser alcanzable en `https://api.<dominio>` (el slug `api` está reservado).
 - **Los dominios propios de las instituciones requieren Cloudflare for SaaS** (custom hostnames hacia el Worker); está fuera del alcance de esta fase.
 - Sin R2/KV como caché incremental (`open-next.config.ts` usa la configuración por defecto) la revalidación del tema es por isolate: tras guardar un tema, otros isolates

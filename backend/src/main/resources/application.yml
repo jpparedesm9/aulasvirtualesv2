@@ -66,6 +66,7 @@ app:
     issuer: ${AUTH_ISSUER:https://aulasvirtuales.cloud}
     access-token-ttl: 15m
     refresh-token-ttl: 30d
+    refresh-reuse-grace: 30s
     private-key-pem: ${AUTH_JWT_PRIVATE_KEY_PEM:}
     key-id: ${AUTH_JWT_KEY_ID:k1}
     reset-path: /reset-password

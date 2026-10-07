@@ -1,17 +1,20 @@
 import { env } from '@/lib/env';
 import { applyCookies, clearSessionCookies, readSession, sessionCookies, type TokenResponse } from '@/lib/auth/session';
 import { assertSameOrigin } from '@/lib/security/csrf';
-import { markRetry } from '@/lib/auth/retry-mark';
+import { hasBounceMark, hasRetryMark, markBounce, markRetry, stripMarks } from '@/lib/auth/retry-mark';
 import { postAuth, safeNext, upstreamUnavailable } from '../_shared';
 
 export const dynamic = 'force-dynamic';
 
-type Rotation = { kind: 'ok'; tokens: TokenResponse } | { kind: 'invalid' } | { kind: 'unavailable' };
+type Rotation = { kind: 'ok'; tokens: TokenResponse } | { kind: 'missing' } | { kind: 'invalid' } | { kind: 'unavailable' };
 
-/** `invalid`: el backend rechazó el refresh (400/401/403) o no hay cookie; `unavailable`: 5xx/429/red, no se toca la sesión. */
+/**
+ * `missing`: no llegó `av_rt` (p. ej. navegación iniciada desde otro sitio: la cookie es Strict); `invalid`: el backend rechazó
+ * el refresh (400/401/403); `unavailable`: 5xx/429/red, no se toca la sesión.
+ */
 async function rotate(req: Request): Promise<Rotation> {
   const { refresh } = readSession(req);
-  if (!refresh) return { kind: 'invalid' };
+  if (!refresh) return { kind: 'missing' };
   try {
     const upstream = await postAuth(req, 'auth/refresh', { refreshToken: refresh });
     if (upstream.ok) return { kind: 'ok', tokens: (await upstream.json()) as TokenResponse };
@@ -27,26 +30,41 @@ export async function POST(req: Request): Promise<Response> {
   const secure = env().COOKIE_SECURE;
   const r = await rotate(req);
   if (r.kind === 'unavailable') return upstreamUnavailable();
-  if (r.kind === 'invalid') return applyCookies(new Response(null, { status: 401 }), clearSessionCookies(secure));
+  if (r.kind !== 'ok') return applyCookies(new Response(null, { status: 401 }), clearSessionCookies(secure));
   return applyCookies(new Response(null, { status: 204 }), sessionCookies(r.tokens, 'USER', secure));
 }
 
+const NO_STORE = { 'cache-control': 'no-store' };
+const redirectTo = (location: string) => new Response(null, { status: 302, headers: { location, ...NO_STORE } });
+const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 /**
- * Redirección secuencial desde el proxy (SSR con access caducado): una rotación y vuelta a `next` (con `r=1`: si /me
- * sigue dando 401 tras refrescar, `requireSession` cierra la sesión en vez de volver aquí).
+ * Nueva navegación same-site hacia `target`. Un 302 no sirve: una cadena de redirecciones iniciada desde otro sitio sigue
+ * siendo cross-site y el navegador seguiría omitiendo la cookie Strict; una navegación lanzada por esta página (meta refresh) sí es same-site.
+ */
+function bounceTo(target: string): Response {
+  const url = escapeAttr(target);
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta http-equiv="refresh" content="0;url=${url}"><title>…</title></head><body><a href="${url}">Continuar</a></body></html>`;
+  return new Response(html, { status: 200, headers: { 'content-type': 'text/html; charset=utf-8', ...NO_STORE } });
+}
+
+/**
+ * Redirección secuencial desde el proxy (SSR con access caducado): una rotación y vuelta a `next` (sin marcas).
  * `Location` relativo: el origen público lo conoce el navegador (req.url refleja el origen interno de Next).
- * Si el backend no está disponible se responde 503 sin tocar cookies (redirigir a `next` haría que el proxy
- * volviera aquí en bucle).
+ *  - Éxito: vuelve a `next` limpio (sin `r`/`b`).
+ *  - Sin `av_rt` (enlace externo, cookie Strict): primer intento → rebote same-site a `next?b=1` SIN tocar cookies; con `b=1` y aún
+ *    sin cookie → limpia y /login.
+ *  - TOKEN_INVALID con `av_rt` presente: puede haber perdido contra un refresh paralelo que ya dejó cookies nuevas, así que no se
+ *    limpia nada: primera vez → vuelve a `next?r=1`; con `r=1` (y el proxy/`requireSession` ya cerraron el bucle) → limpia y /login.
+ *  - Backend caído: 503 sin tocar cookies (redirigir a `next` haría que el proxy volviera aquí en bucle).
  */
 export async function GET(req: Request): Promise<Response> {
   const next = safeNext(new URL(req.url).searchParams.get('next'));
   const secure = env().COOKIE_SECURE;
+  const toLoginClearing = () => applyCookies(redirectTo(`/login?next=${encodeURIComponent(stripMarks(next))}`), clearSessionCookies(secure));
   const r = await rotate(req);
   if (r.kind === 'unavailable') return upstreamUnavailable();
-  if (r.kind === 'invalid') {
-    const res = new Response(null, { status: 302, headers: { location: `/login?next=${encodeURIComponent(next)}`, 'cache-control': 'no-store' } });
-    return applyCookies(res, clearSessionCookies(secure));
-  }
-  const res = new Response(null, { status: 302, headers: { location: markRetry(next), 'cache-control': 'no-store' } });
-  return applyCookies(res, sessionCookies(r.tokens, 'USER', secure));
+  if (r.kind === 'missing') return hasBounceMark(next) ? toLoginClearing() : bounceTo(markBounce(next));
+  if (r.kind === 'invalid') return hasRetryMark(next) ? toLoginClearing() : redirectTo(markRetry(next));
+  return applyCookies(redirectTo(stripMarks(next)), sessionCookies(r.tokens, 'USER', secure));
 }

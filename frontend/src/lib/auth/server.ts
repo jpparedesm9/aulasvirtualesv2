@@ -29,9 +29,9 @@ export const getMe = cache(async (): Promise<MeResponse | null> => {
 });
 
 /**
- * Sin sesión válida (o /me rechazado) → /bff/auth/refresh?next=: rota el refresh token y vuelve (con `r=1`) o cae en /login.
- * Si ya volvimos de un refresh (`r=1` en la URL pedida) y /me sigue dando 401 (usuario suspendido/borrado), refrescar de
- * nuevo sería un bucle: se cierra la sesión por /bff/auth/logout?next=.
+ * Sin sesión válida (o /me rechazado) → /bff/auth/refresh?next=: rota el refresh token y vuelve a `next`, o cae en /login.
+ * Si el refresh fue rechazado (TOKEN_INVALID) el BFF vuelve con `r=1`: si /me sigue dando 401 (usuario suspendido/borrado),
+ * refrescar de nuevo sería un bucle y se cierra la sesión por /bff/auth/logout?next=.
  */
 export async function requireSession(nextPath: string): Promise<{ me: MeResponse; access: string }> {
   const session = await getSession();

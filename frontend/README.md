@@ -59,7 +59,7 @@ Solo de servidor (nunca `NEXT_PUBLIC_*`); se validan con zod en `src/lib/env.ts`
 | `pnpm lint` | ESLint (Web APIs solo en servidor; sin hex/px literales en `className`/`style`) |
 | `pnpm typecheck` | `tsc --noEmit` |
 | `pnpm test` | Vitest (jsdom, msw, axe) |
-| `pnpm build` | `next build` + `scripts/check-bundle.mjs` (falla por encima de **250 KB gzip real** por ruta; `BUNDLE_LIMIT_KB`) |
+| `pnpm build` | `next build` + `scripts/check-bundle.mjs` (falla por encima de **300 KB gzip real** por ruta, contando el JS inicial más los chunks `next/dynamic`; `BUNDLE_LIMIT_KB`) |
 | `pnpm e2e` | Playwright + axe contra el backend real (ver «E2E») |
 | `pnpm cf:build` / `cf:preview` / `cf:deploy` | OpenNext para Cloudflare (`.open-next/worker.js`); ver `docs/deploy.md` |
 
@@ -71,7 +71,7 @@ Solo de servidor (nunca `NEXT_PUBLIC_*`); se validan con zod en `src/lib/env.ts`
 - **Textos en `messages/{es,en}.json`** (next-intl). Mismas claves en ambos idiomas (lo comprueba un test); sentence case. Idioma: cookie `av_locale` → idioma por defecto del tenant → `es`.
 - **Solo Web APIs en servidor** (`fetch`, `Request`, `crypto.subtle`…): nada de `node:*` en `src/**` (compatibilidad Cloudflare; lo impone ESLint).
 - **Tests con axe** (`vitest-axe`, helper `src/test/a11y.ts`) en cada componente nuevo; foco visible y `prefers-reduced-motion` respetados.
-- **Presupuesto de bundle**: 250 KB gzip real por ruta (suelo Next 16 + React 19 ≈ 132 KB; con next-intl + react-query ≈ 153 KB). Formularios pesados (react-hook-form + zod + Select) se cargan con `next/dynamic` (`lazy-*.tsx`); formularios con `zod/mini`.
+- **Presupuesto de bundle**: 300 KB gzip real por ruta, **inicial + chunks lazy** (suelo Next 16 + React 19 ≈ 132 KB; con next-intl + react-query ≈ 153 KB). Medido: `/design` 275 KB (209 inicial + 66 lazy), `/admin/theme` 263, `/admin/users` 262, `/profile` 257, `/admin/settings` 256, `/platform/register` 241. Formularios pesados (react-hook-form + zod + Select) se cargan con `next/dynamic` (`lazy-*.tsx`); formularios con `zod/mini`.
 - **CSP** (`src/lib/security/csp.ts`, aplicada en `src/proxy.ts`): scripts por nonce + `strict-dynamic`; el CSS del tema es una hoja externa del mismo origen (`GET /theme.css?v=<versión>`), no `<style>` en línea; `style-src-attr 'unsafe-inline'`; `frame-ancestors 'self'` solo en `/design?preview=1`.
 
 ## Estructura
@@ -108,7 +108,7 @@ const data = await serverApi<Tipo>('/api/tenant/…', access);
 
 ## Sesión (resumen)
 
-Cookies: `av_at` (access, `Path=/`), `av_rt` (refresh, `Path=/bff/auth`), `av_kind` (`USER`|`PLATFORM`, `Path=/`; señal para que el proxy decida refresh vs login), `av_locale`. El proxy no refresca: si falta/caduca `av_at` y hay `av_kind=USER` redirige a `GET /bff/auth/refresh?next=` (marca `r=1` en el retorno para cortar bucles); el cliente refresca en single-flight con `navigator.locks` entre pestañas y de forma proactiva (`useSessionKeepAlive`). `GET /bff/auth/logout` limpia las cookies locales.
+Cookies: `av_at` (access, `Path=/`), `av_rt` (refresh, `Path=/bff/auth`), `av_kind` (`USER`|`PLATFORM`, `Path=/`; señal para que el proxy decida refresh vs login), `av_locale`. El proxy no refresca: si falta/caduca `av_at` y hay `av_kind=USER` redirige a `GET /bff/auth/refresh?next=` (los prefetch reciben 401 sin refrescar; el éxito vuelve a `next` limpio; un TOKEN_INVALID vuelve con `r=1` sin limpiar cookies y, si aun así no hay sesión, `/bff/auth/logout`; sin `av_rt` —enlace externo, cookie Strict— rebota una vez a `?b=1` y luego va a `/login`); el cliente refresca en single-flight con `navigator.locks` entre pestañas y de forma proactiva (`useSessionKeepAlive`). `GET /bff/auth/logout` limpia las cookies locales.
 
 ## E2E
 

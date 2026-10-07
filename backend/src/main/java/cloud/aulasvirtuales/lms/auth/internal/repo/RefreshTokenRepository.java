@@ -14,6 +14,13 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID
 
     Optional<RefreshToken> findFirstByUserIdOrderByCreatedAtDesc(UUID userId);
 
+    /**
+     * Instante en que el token fue rotado (revoked_at con replaced_by informado), leído de la BD sin pasar por la
+     * entidad cacheada. Vacío si el token no se rotó (logout, revocación masiva) o aún no consta el reemplazo.
+     */
+    @Query("select t.revokedAt from RefreshToken t where t.id = :id and t.replacedBy is not null")
+    Optional<Instant> findRotatedAt(@Param("id") UUID id);
+
     /** Reclamo atómico: solo uno de varios refresh concurrentes con el mismo token obtiene 1. */
     @Modifying
     @Query("update RefreshToken t set t.revokedAt = :now where t.id = :id and t.revokedAt is null")

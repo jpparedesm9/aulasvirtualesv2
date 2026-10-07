@@ -1,4 +1,5 @@
 'use client';
+// Sin NextIntlClientProvider (reemplaza el layout raíz): último recurso, texto fijo en español a propósito.
 
 export default function GlobalError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (

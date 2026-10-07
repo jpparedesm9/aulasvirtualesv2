@@ -53,6 +53,10 @@ public class TokenService {
     /**
      * noRollbackFor: al detectar reutilización (o perder la carrera del claim) la revocación de la familia debe
      * confirmarse aunque se lance TOKEN_INVALID. Las demás rutas que lanzan tras el claim lo dejan revocado a propósito.
+     *
+     * Ventana de gracia (app.auth.refresh-reuse-grace): si el token presentado se rotó hace menos de ese tiempo, es
+     * casi seguro una carrera legítima (dos pestañas, prefetch, temporizador vencido) y no un robo: se responde
+     * TOKEN_INVALID sin revocar la familia, para que el ganador conserve el par nuevo.
      */
     @Transactional(noRollbackFor = DomainException.class)
     public TokenPair refresh(String rawRefresh, String userAgent, String ip) {
@@ -60,12 +64,10 @@ public class TokenService {
                 .orElseThrow(() -> new DomainException(ErrorCode.TOKEN_INVALID));
         Instant now = Instant.now();
         if (current.isRevoked()) {                       // reutilización → robo probable → revocar toda la familia
-            refreshTokens.revokeFamily(current.getFamilyId(), now);
-            throw new DomainException(ErrorCode.TOKEN_INVALID);
+            rejectReuse(current, now);
         }
-        if (refreshTokens.claim(current.getId(), now) == 0) {   // perdió la carrera con otro refresh → tratar como reutilización
-            refreshTokens.revokeFamily(current.getFamilyId(), now);
-            throw new DomainException(ErrorCode.TOKEN_INVALID);
+        if (refreshTokens.claim(current.getId(), now) == 0) {   // perdió la carrera con otro refresh
+            rejectReuse(current, now);
         }
         if (current.isExpired(now)) throw new DomainException(ErrorCode.TOKEN_INVALID);
         UserAccount user = accounts.findById(current.getUserId()).orElseThrow(() -> new DomainException(ErrorCode.TOKEN_INVALID));
@@ -74,6 +76,14 @@ public class TokenService {
         UUID replacement = refreshTokens.findByTokenHash(hash(pair.refreshToken())).orElseThrow().getId();
         refreshTokens.markReplaced(current.getId(), replacement);
         return pair;
+    }
+
+    /** Siempre lanza TOKEN_INVALID; revoca la familia salvo que la rotación sea más reciente que la gracia. */
+    private void rejectReuse(RefreshToken current, Instant now) {
+        Instant rotatedAt = refreshTokens.findRotatedAt(current.getId()).orElse(null);
+        boolean withinGrace = rotatedAt != null && Duration.between(rotatedAt, now).compareTo(props.refreshReuseGrace()) < 0;
+        if (!withinGrace) refreshTokens.revokeFamily(current.getFamilyId(), now);
+        throw new DomainException(ErrorCode.TOKEN_INVALID);
     }
 
     @Transactional

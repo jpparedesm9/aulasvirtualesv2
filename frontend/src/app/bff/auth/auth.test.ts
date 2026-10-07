@@ -82,7 +82,8 @@ describe('refresh', () => {
   it('GET with next redirects back after refreshing', async () => {
     const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fadmin%2Fusers', { headers: { ...base, cookie: 'av_rt=rt-1' } }));
     expect(res.status).toBe(302);
-    expect(res.headers.get('location')).toBe('/admin/users?r=1');
+    expect(res.headers.get('location')).toBe('/admin/users');
+    expect(res.headers.get('location')).not.toContain('r=1');
     expect(new URL(seen.refresh!.url).search).toBe('');
     expect(seen.refresh?.headers.get('cookie')).toBeNull();
   });
@@ -90,19 +91,48 @@ describe('refresh', () => {
     const bad = ['https://evil.example', '//evil.example', '/\\evil.example', '/\t/evil.com', '/\n/evil.com', '/\r/evil.com', '/ /evil.com', '/.//evil.com', '/a/..//evil.com', '/%2e//evil.com', '/..//evil.com', 'javascript:alert(1)'];
     for (const next of bad) {
       const res = await refreshGet(new Request(`https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=${encodeURIComponent(next)}`, { headers: { ...base, cookie: 'av_rt=rt-1' } }));
-      expect(res.headers.get('location')).toBe('/?r=1');
+      expect(res.headers.get('location')).toBe('/');
     }
   });
   it('GET preserves a safe path with query', async () => {
     const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fadmin%2Fusers%3Fpage%3D2', { headers: { ...base, cookie: 'av_rt=rt-1' } }));
-    expect(res.headers.get('location')).toBe('/admin/users?page=2&r=1');
+    expect(res.headers.get('location')).toBe('/admin/users?page=2');
   });
-  it('GET without refresh cookie goes to login', async () => {
-    const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile', { headers: base }));
+  it('GET success strips previous r/b marks from next', async () => {
+    const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile%3Fx%3D1%26b%3D1%26r%3D1', { headers: { ...base, cookie: 'av_rt=rt-1' } }));
+    expect(res.headers.get('location')).toBe('/profile?x=1');
+  });
+  it('GET without refresh cookie bounces same-site (200 meta refresh to next?b=1) and does not touch cookies', async () => {
+    const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile%3Fx%3D1', { headers: { ...base, cookie: 'av_at=old; av_kind=USER' } }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('location')).toBeNull();
+    expect(res.headers.get('content-type')).toContain('text/html');
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(cookiesOf(res)).toHaveLength(0);
+    const html = await res.text();
+    expect(html).toContain('http-equiv="refresh" content="0;url=/profile?x=1&amp;b=1"');
+  });
+  it('GET with b=1 and still no refresh cookie clears the session and goes to login without marks', async () => {
+    const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile%3Fb%3D1', { headers: { ...base, cookie: 'av_kind=USER' } }));
+    expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('/login?next=%2Fprofile');
+    const set = cookiesOf(res);
+    expect(set).toHaveLength(3);
+    expect(set.every((c) => /Max-Age=0/.test(c))).toBe(true);
   });
-  it('GET failure clears cookies including av_kind so the proxy cannot loop', async () => {
+  it('GET with b=1 and a refresh cookie (the bounce worked) refreshes and returns to next without marks', async () => {
+    const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile%3Fb%3D1', { headers: { ...base, cookie: 'av_rt=rt-1' } }));
+    expect(res.headers.get('location')).toBe('/profile');
+    expect(cookiesOf(res).find((c) => c.startsWith('av_rt='))).toContain('av_rt=rt-2');
+  });
+  it('GET with TOKEN_INVALID redirects to next?r=1 WITHOUT clearing cookies (a parallel winner may have set them)', async () => {
     const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile', { headers: { ...base, cookie: 'av_rt=stale; av_kind=USER' } }));
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/profile?r=1');
+    expect(cookiesOf(res)).toHaveLength(0);
+  });
+  it('GET with TOKEN_INVALID and r=1 clears cookies including av_kind and goes to login without marks', async () => {
+    const res = await refreshGet(new Request('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fprofile%3Fr%3D1', { headers: { ...base, cookie: 'av_rt=stale; av_kind=USER' } }));
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('/login?next=%2Fprofile');
     const set = cookiesOf(res);
