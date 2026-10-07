@@ -3,8 +3,9 @@ export interface CspOrigins {
   connectOrigins: string[];
 }
 
-/** CSP estricta por respuesta: scripts y estilos solo con nonce; imágenes/conexiones solo self + S3. `dev` añade 'unsafe-eval' (Next dev). */
-export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boolean } = {}): string {
+/** CSP estricta por respuesta: scripts y estilos solo con nonce; imágenes/conexiones solo self + S3. `dev` añade 'unsafe-eval' (Next dev).
+ *  `selfFraming` permite que la propia app la incruste (`frame-ancestors 'self'`): solo la vista previa del editor de tema. */
+export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boolean; selfFraming?: boolean } = {}): string {
   const clean = (xs: string[]) => xs.filter((x) => x && x.trim().length > 0).map((x) => x.trim());
   const img = ["'self'", 'data:', ...clean(origins.imgOrigins)].join(' ');
   const connect = ["'self'", ...clean(origins.connectOrigins)].join(' ');
@@ -16,7 +17,7 @@ export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boole
     "font-src 'self'",
     `connect-src ${connect}`,
     "frame-src 'self'",
-    "frame-ancestors 'none'",
+    `frame-ancestors ${opts.selfFraming ? "'self'" : "'none'"}`,
     "base-uri 'self'",
     "form-action 'self'",
     "object-src 'none'",

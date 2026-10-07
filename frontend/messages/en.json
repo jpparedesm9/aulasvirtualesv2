@@ -84,7 +84,8 @@
       "navStyle": "Navigation", "sidebar": "Sidebar", "topbar": "Top bar", "density": "Density", "comfortable": "Comfortable", "compact": "Compact",
       "logo": "Logo", "favicon": "Favicon", "upload": "Upload image", "uploading": "Uploading… {percent}%", "remove": "Remove", "fileTooLarge": "The image is larger than 1 MB", "fileType": "Unsupported format",
       "customCss": "Additional CSS", "customCssWarning": "The CSS applies to all your users. Avoid external URLs.", "charsLeft": "{count} characters left",
-      "saved": "Theme saved", "invalidToken": "Invalid value in {path}", "resetToken": "Reset to the theme value"
+      "saved": "Theme saved", "invalidToken": "Invalid value in {path}", "resetToken": "Reset to the theme value",
+      "previewTitle": "Theme preview", "fontBaseSize": "Base size (px)", "sidebarWidth": "Sidebar width (px)", "numberRange": "Between {min} and {max}", "uploadFailed": "Could not upload the image"
     }
   },
   "profile": { "title": "My profile", "description": "Your details and your password.", "displayName": "Name", "locale": "Language", "timezone": "Time zone", "readOnly": "Ask an administrator to change these details.", "timezoneHelp": "For example, America/Guayaquil", "timezoneInvalid": "Invalid time zone", "saved": "Profile saved" },

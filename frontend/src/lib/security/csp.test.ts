@@ -19,6 +19,11 @@ describe('buildCsp', () => {
     expect(csp).toContain("object-src 'none'");
     expect(csp).toContain("frame-src 'self'");
   });
+  it("allows self framing only when asked (theme preview)", () => {
+    const origins = { imgOrigins: [], connectOrigins: [] };
+    expect(buildCsp('n', origins, { selfFraming: true })).toContain("frame-ancestors 'self';");
+    expect(buildCsp('n', origins, { selfFraming: true })).not.toContain("frame-ancestors 'none'");
+  });
   it('ignores empty origins', () => {
     expect(buildCsp('n', { imgOrigins: [''], connectOrigins: [] })).toContain("img-src 'self' data:;");
   });

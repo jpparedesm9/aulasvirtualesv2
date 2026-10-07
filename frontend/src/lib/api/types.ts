@@ -1,4 +1,4 @@
-import type { ThemeTokens } from '@/lib/theme/schema';
+import type { ThemeOverrides, ThemeTokens } from '@/lib/theme/schema';
 
 export interface PageResponse<T> { content: T[]; totalElements: number; page: number; size: number }
 
@@ -47,3 +47,8 @@ export interface RoleView { id: string; code: string; name: string; archetype: s
 export interface CreateUser { username: string; email: string; displayName: string; password: string; locale?: 'es' | 'en' }
 
 export interface PatchUser { displayName?: string; locale?: 'es' | 'en'; timezone?: string; status?: UserStatus }
+
+export interface TenantThemeView { themeCode: string; overrides: ThemeOverrides; logoAssetId: string | null; faviconAssetId: string | null; customCss: string; version: number }
+export interface ThemeUpdate { themeCode: string; overrides: ThemeOverrides; logoAssetId: string | null; faviconAssetId: string | null; customCss: string }
+export interface UploadTicket { assetId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
+export interface AssetView { id: string; contentType: string; sizeBytes: number; originalFilename: string; visibility: string; status: string; url: string | null }

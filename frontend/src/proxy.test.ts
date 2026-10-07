@@ -39,6 +39,14 @@ describe('proxy', () => {
     expect(requestHeader(off, 'x-preview')).toBe('0');
   });
 
+  it("allows same-origin framing only for /design?preview=1", async () => {
+    const cookie = `av_at=${jwt(future())}; av_kind=USER`;
+    expect((await proxy(tenantReq('/design?preview=1', cookie))).headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
+    expect((await proxy(tenantReq('/design', cookie))).headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect((await proxy(tenantReq('/admin/theme?preview=1', cookie))).headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect((await proxy(platformReq('/design?preview=1'))).headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+  });
+
   it('overwrites spoofed x-pathname / x-preview request headers', async () => {
     const res = await proxy(new NextRequest('https://inst.aulasvirtuales.cloud/login', { headers: { host: 'inst.aulasvirtuales.cloud', 'x-pathname': '/evil', 'x-preview': '1' } }));
     expect(requestHeader(res, 'x-pathname')).toBe('/login');

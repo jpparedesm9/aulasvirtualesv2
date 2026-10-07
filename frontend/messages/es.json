@@ -84,7 +84,8 @@
       "navStyle": "Navegación", "sidebar": "Barra lateral", "topbar": "Barra superior", "density": "Densidad", "comfortable": "Cómoda", "compact": "Compacta",
       "logo": "Logotipo", "favicon": "Favicon", "upload": "Subir imagen", "uploading": "Subiendo… {percent}%", "remove": "Quitar", "fileTooLarge": "La imagen supera 1 MB", "fileType": "Formato no admitido",
       "customCss": "CSS adicional", "customCssWarning": "El CSS se aplica a todos tus usuarios. Evita URLs externas.", "charsLeft": "{count} caracteres restantes",
-      "saved": "Tema guardado", "invalidToken": "Valor no válido en {path}", "resetToken": "Restablecer al valor del tema"
+      "saved": "Tema guardado", "invalidToken": "Valor no válido en {path}", "resetToken": "Restablecer al valor del tema",
+      "previewTitle": "Vista previa del tema", "fontBaseSize": "Tamaño base (px)", "sidebarWidth": "Ancho de la barra lateral (px)", "numberRange": "Entre {min} y {max}", "uploadFailed": "No se pudo subir la imagen"
     }
   },
   "profile": { "title": "Mi perfil", "description": "Tus datos y tu contraseña.", "displayName": "Nombre", "locale": "Idioma", "timezone": "Zona horaria", "readOnly": "Pide a un administrador que cambie estos datos.", "timezoneHelp": "Por ejemplo, America/Guayaquil", "timezoneInvalid": "Zona horaria no válida", "saved": "Perfil guardado" },
