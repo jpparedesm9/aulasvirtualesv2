@@ -12,8 +12,14 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 170);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));
 
-const build = readJson('build-manifest.json');
-const appPaths = readJson('app-path-routes-manifest.json');
+let build, appPaths;
+try {
+  build = readJson('build-manifest.json');
+  appPaths = readJson('app-path-routes-manifest.json');
+} catch (err) {
+  console.error(`✖ check-bundle: no se pudo leer el manifest de .next (¿se ejecutó \`next build\` antes?): ${err.message}`);
+  process.exit(1);
+}
 const gzipKb = (file) => gzipSync(readFileSync(join(root, file))).length / 1024;
 
 function clientManifest(entry) {
@@ -31,6 +37,10 @@ for (const [entry, route] of Object.entries(appPaths)) {
   for (const list of Object.values(clientManifest(entry).entryJSFiles ?? {})) for (const f of list) files.add(f);
   const kb = [...files].filter((f) => f.endsWith('.js')).reduce((sum, f) => sum + gzipKb(f), 0);
   rows.push({ route, kb: Math.round(kb) });
+}
+if (!rows.length) {
+  console.error('✖ check-bundle: no se midió ninguna ruta (¿cambió el formato del manifest?)');
+  process.exit(1);
 }
 rows.sort((a, b) => b.kb - a.kb);
 for (const r of rows.slice(0, 10)) console.log(`${String(r.kb).padStart(5)} KB  ${r.route}`);
