@@ -46,4 +46,16 @@ class S3ClientsTest {
         assertThatThrownBy(clients::requireConfigured).isInstanceOf(DomainException.class)
                 .extracting(e -> ((DomainException) e).code().name()).isEqualTo("STORAGE_NOT_CONFIGURED");
     }
+
+    @Test
+    void halfConfiguredCredentialsMapToStorageNotConfigured() {
+        StorageConfigProvider config = mock(StorageConfigProvider.class);
+        when(config.current()).thenReturn(new StorageProperties("http://localhost:9000", "us-east-1", "b", "minio", "", true, "", 1L, true));
+        S3Clients clients = new S3Clients(config, mock(ScheduledExecutorService.class), Duration.ofSeconds(60));
+
+        assertThatThrownBy(clients::holder).isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code().name()).isEqualTo("STORAGE_NOT_CONFIGURED");
+        assertThatThrownBy(clients::requireConfigured).isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code().name()).isEqualTo("STORAGE_NOT_CONFIGURED");
+    }
 }

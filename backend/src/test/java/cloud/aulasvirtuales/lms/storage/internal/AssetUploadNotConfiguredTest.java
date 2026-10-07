@@ -33,6 +33,7 @@ class AssetUploadNotConfiguredTest extends AbstractIntegrationTest {
 
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
+    @Autowired cloud.aulasvirtuales.lms.storage.internal.repo.AssetRepository assetRepo;
 
     @Test
     void uploadRequestReturns503WithAClearCodeWhenStorageIsNotConfigured() throws Exception {
@@ -41,9 +42,13 @@ class AssetUploadNotConfiguredTest extends AbstractIntegrationTest {
                 .content("{\"login\":\"%s\",\"password\":\"%s\"}".formatted(t.adminEmail(), t.adminPassword())).exchange()
                 .getResponse().getContentAsString(), "$.accessToken");
 
+        long before = cloud.aulasvirtuales.lms.shared.tenant.TenantContext.runAs(t.tenantId(), () -> assetRepo.count());
+
         assertThat(mvc.post().uri("/api/tenant/assets/uploads").header("Host", t.host()).header("Authorization", "Bearer " + admin)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"filename\":\"a.png\",\"contentType\":\"image/png\",\"sizeBytes\":10,\"visibility\":\"PUBLIC\"}"))
                 .hasStatus(503).bodyJson().extractingPath("$.code").isEqualTo("STORAGE_NOT_CONFIGURED");
+
+        assertThat(cloud.aulasvirtuales.lms.shared.tenant.TenantContext.runAs(t.tenantId(), () -> assetRepo.count())).isEqualTo(before);
     }
 }

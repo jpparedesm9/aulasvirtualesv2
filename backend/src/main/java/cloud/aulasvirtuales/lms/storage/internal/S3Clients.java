@@ -28,6 +28,8 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 @Component
 public class S3Clients implements DisposableBean {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(S3Clients.class);
+
     public record Holder(StorageProperties props, S3Client s3, S3Presigner presigner) implements AutoCloseable {
         @Override
         public void close() {
@@ -63,7 +65,13 @@ public class S3Clients implements DisposableBean {
         synchronized (this) {
             h = current.get();
             if (h != null && h.props().equals(now)) return h;
-            Holder fresh = build(now);
+            Holder fresh;
+            try {
+                fresh = build(now);
+            } catch (RuntimeException e) {
+                log.warn("Configuración de almacenamiento inválida o incompleta; no se pudo construir el cliente S3 ({})", e.getClass().getSimpleName());
+                throw new DomainException(ErrorCode.STORAGE_NOT_CONFIGURED);
+            }
             current.set(fresh);
             if (h != null) {
                 Holder old = h;

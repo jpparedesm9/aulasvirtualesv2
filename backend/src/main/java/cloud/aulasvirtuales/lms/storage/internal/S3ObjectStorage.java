@@ -17,9 +17,11 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 public class S3ObjectStorage implements ObjectStorage {
 
     private final S3Clients clients;
+    private final StorageConfigProvider config;
 
-    public S3ObjectStorage(S3Clients clients) {
+    public S3ObjectStorage(S3Clients clients, StorageConfigProvider config) {
         this.clients = clients;
+        this.config = config;
     }
 
     @Override
@@ -59,7 +61,7 @@ public class S3ObjectStorage implements ObjectStorage {
 
     @Override
     public String publicUrl(String key) {
-        StorageProperties props = clients.holder().props();
+        StorageProperties props = config.current();
         String base = props.publicBaseUrl();
         if (base == null || base.isBlank()) {
             base = props.endpoint() == null || props.endpoint().isBlank()
