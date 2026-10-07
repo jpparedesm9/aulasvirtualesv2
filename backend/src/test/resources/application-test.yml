@@ -7,6 +7,9 @@ app:
     platform-hosts: aulasvirtuales.cloud,www.aulasvirtuales.cloud,localhost
   auth:
     issuer: https://aulasvirtuales.cloud
+  settings:
+    master-key: dGVzdC1tYXN0ZXIta2V5LTAxMjM0NTY3ODlhYmNkZWY=
+    cache-ttl: PT0S
   rate-limit:
     login-per-minute: 1000
     refresh-per-minute: 1000

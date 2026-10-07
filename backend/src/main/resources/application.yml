@@ -71,6 +71,9 @@ app:
     key-id: ${AUTH_JWT_KEY_ID:k1}
     reset-path: /reset-password
     platform-token-ttl: 1h
+  settings:
+    master-key: ${SETTINGS_MASTER_KEY:}
+    cache-ttl: 30s
   rate-limit:
     login-per-minute: 20
     refresh-per-minute: 60
