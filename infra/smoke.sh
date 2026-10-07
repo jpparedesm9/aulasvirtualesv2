@@ -11,4 +11,10 @@ echo "registro $SLUG:"
 curl -fsS ${H[@]+"${H[@]}"} -H 'Content-Type: application/json' "$BASE/api/public/registrations" -d "{
   \"institutionName\":\"Smoke $SLUG\",\"slug\":\"$SLUG\",\"adminEmail\":\"admin@$SLUG.test\",
   \"adminPassword\":\"SmokeClave123\",\"adminDisplayName\":\"Smoke\",\"locale\":\"es\"}"; echo
+# Frontend (solo con una URL pública servida por Caddy). `/api/*` va al backend, así que el `/api/health` del frontend solo es
+# alcanzable dentro de la red (healthcheck del compose); desde fuera se comprueba que la portada responde 200.
+if [[ "$BASE" == https://* ]]; then
+  echo "frontend (GET /):"
+  test "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/")" = 200
+fi
 echo "OK"

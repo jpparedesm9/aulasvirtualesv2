@@ -54,13 +54,14 @@
 
 ## 1. Servidor único (Docker Compose)
 
-Servicios: `caddy` (único con puertos publicados: 80/443), `app` (N réplicas), `postgres`, `minio` y `minio-init` (job de un solo uso que prepara el bucket).
+Servicios: `caddy` (único con puertos publicados: 80/443), `frontend` (Next.js/BFF, N réplicas; ver §3), `app` (N réplicas), `postgres`, `minio` y `minio-init` (job de un solo uso que prepara el bucket).
+Caddy envía `/api/*`, `/.well-known/*` y `/actuator/health/*` a `app` y todo lo demás a `frontend`.
 
 1. DNS: `A aulasvirtuales.cloud → IP`, `A *.aulasvirtuales.cloud → IP` (cubre `s3.`). Token de API de Cloudflare con permiso
    `Zone:DNS:Edit` para el wildcard.
 2. `cp infra/.env.example infra/.env` y rellena todo lo marcado: `DB_PASSWORD`, `DB_MIGRATION_PASSWORD`,
-   `AUTH_JWT_PRIVATE_KEY_PEM`, `INTERNAL_TOKEN` (**obligatorio**, p.ej. `openssl rand -hex 32`), `PLATFORM_ADMIN_*`, `S3_*`,
-   `ACME_EMAIL`, `CLOUDFLARE_API_TOKEN`. La clave JWT es obligatoria en `prod` (fuera de los perfiles `dev`/`test` la app no arranca sin ella).
+   `AUTH_JWT_PRIVATE_KEY_PEM`, `INTERNAL_TOKEN` y `PROXY_TOKEN` (**obligatorios**, p.ej. `openssl rand -hex 32`), `PLATFORM_ADMIN_*`, `S3_*`,
+   `STORAGE_ORIGINS`, `ACME_EMAIL`, `CLOUDFLARE_API_TOKEN`. La clave JWT es obligatoria en `prod` (fuera de los perfiles `dev`/`test` la app no arranca sin ella).
    Clave JWT en una línea: `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | awk 'NF {sub(/\r/, ""); printf "%s\\n",$0;}'`.
 3. `docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d --build`.
    - `postgres` crea el rol dueño `aulas` (`POSTGRES_USER`) y, con `infra/postgres/init-prod/01-app-role.sh`, el rol de runtime
@@ -70,9 +71,9 @@ Servicios: `caddy` (único con puertos publicados: 80/443), `app` (N réplicas),
    - La app corre las migraciones con `aulas` y atiende con `aulas_app`.
    - `V6__hardening.sql` revoca `INSERT/UPDATE/DELETE` sobre `flyway_schema_history` a `PUBLIC` y a `aulas_app`. Si tu rol de runtime
      no se llama `aulas_app`, ejecuta además `REVOKE INSERT, UPDATE, DELETE ON flyway_schema_history FROM <rol>;` tras la primera migración.
-4. `./infra/smoke.sh https://aulasvirtuales.cloud` (registra una institución `smoke-<epoch>`; bórrala desde el panel de plataforma).
-5. Escalar: `APP_REPLICAS=4 docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d --scale app=4`.
-   Caddy balancea (`dynamic a`, refresco 5 s) entre todas las réplicas del servicio `app`.
+4. `./infra/smoke.sh https://aulasvirtuales.cloud` (registra una institución `smoke-<epoch>`, bórrala desde el panel de plataforma; y comprueba que `GET /` responde 200 desde el frontend).
+5. Escalar: `APP_REPLICAS=4 FRONTEND_REPLICAS=3 docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d --scale app=4 --scale frontend=3`.
+   Caddy balancea (`dynamic a`, refresco 5 s) entre todas las réplicas de los servicios `app` y `frontend`.
 
 La app llama a S3 con `S3_ENDPOINT` (público); dentro de la red compose, el alias `s3.<dominio-base>` de Caddy hace que ese nombre
 resuelva a Caddy sin salir a Internet.
@@ -143,14 +144,77 @@ devuelve 404. Resultado: el endpoint está protegido por token **y** no es alcan
   (proxy) con origen Cloud Run. Dominios propios: Cloudflare for SaaS (custom hostnames) o Certificate Manager por dominio.
 - Estado: nada en disco; caches locales con TTL 60 s. Con más de ~5 instancias, mover `RateLimitFilter` y las caches de host/permisos a Redis (Memorystore).
 
-## 3. Variables de entorno
+## 3. Frontend
+
+Next.js 16 (`frontend/`), un **BFF**: el navegador solo habla con él; reenvía `/bff/*` a la API con `X-Forwarded-Host`, `X-Forwarded-For` y
+`X-Proxy-Token` y guarda la sesión en cookies httpOnly. Variables (solo de servidor; detalle en `frontend/README.md`): `API_BASE_URL`, `BFF_PROXY_TOKEN`
+(secreto), `APP_BASE_DOMAIN`, `CLIENT_IP_HEADER`, `COOKIE_SECURE`, `STORAGE_ORIGINS`.
+
+Requisitos comunes a los tres destinos:
+
+- **`BFF_PROXY_TOKEN` (frontend) = `PROXY_TOKEN` (backend).** Es lo que hace que el backend confíe en la IP y el host reenviados (§0.4). Sin él el backend ignora
+  `X-Forwarded-Host` y no resuelve el tenant: el frontend devolvería 500.
+- **`STORAGE_ORIGINS` = origen S3 que emite el backend** (`https://s3.<dominio-base>` con este compose; el origen de `S3_PUBLIC_BASE_URL`/`S3_ENDPOINT`). La CSP del
+  frontend lo añade a `img-src` y `connect-src`; si no coincide, la subida de logo/favicon y las imágenes de marca quedan bloqueadas por el navegador.
+- La CSP (nonce por petición) la genera el propio frontend; el CSS del tema se sirve como hoja del mismo origen (`/theme.css?v=<versión>`). No hay que configurar nada en el proxy.
+- El backend sigue siendo la fuente de verdad del tenant: el frontend consulta `GET /api/public/tenant` y `GET /api/public/theme` con el host recibido.
+
+### Docker Compose (servidor único)
+
+El servicio `frontend` de `infra/docker-compose.prod.yml` construye `frontend/Dockerfile` (`node:24-alpine`, salida `standalone`, usuario sin privilegios, healthcheck
+`GET /api/health`). No publica puertos: solo Caddy lo alcanza, con `reverse_proxy` balanceado entre réplicas (`frontend_upstream` en el `Caddyfile`, health check activo a
+`/api/health` de cada réplica). Recibe `API_BASE_URL=http://app:8080`, `BFF_PROXY_TOKEN=${PROXY_TOKEN}`, `CLIENT_IP_HEADER=x-forwarded-for` (Caddy añade la IP real al final),
+`COOKIE_SECURE=true` y `STORAGE_ORIGINS` (por defecto `https://s3.<dominio-base>`). `FRONTEND_REPLICAS` (por defecto 2) fija las réplicas.
+Ojo: `/api/*` del dominio público va al backend, así que el `/api/health` del frontend solo existe dentro de la red (healthchecks), no desde Internet.
+
+### Google Cloud Run
+
+- Imagen: `gcloud builds submit frontend --tag REGION-docker.pkg.dev/PROJECT/aulas/frontend:TAG` (usa `frontend/Dockerfile`; puerto `3000`).
+- Despliegue:
+
+  ```bash
+  gcloud run deploy aulas-frontend --image ... --region REGION --port 3000 --min-instances 1 --max-instances 20 --concurrency 80 --cpu 1 --memory 512Mi \
+    --set-env-vars 'API_BASE_URL=<URL interna del servicio aulas-backend>,APP_BASE_DOMAIN=aulasvirtuales.cloud,CLIENT_IP_HEADER=x-forwarded-for,COOKIE_SECURE=true,STORAGE_ORIGINS=https://s3.aulasvirtuales.cloud' \
+    --set-secrets BFF_PROXY_TOKEN=proxy-token:latest
+  ```
+
+  `API_BASE_URL` es la URL por la que el frontend alcanza al backend (la interna del servicio si usas VPC/ingreso interno). `BFF_PROXY_TOKEN` sale del mismo secreto
+  `proxy-token` que usa el backend (`PROXY_TOKEN`, §2). Probe de startup/liveness: `GET /api/health`.
+- IP del cliente: el BFF toma la **última** entrada de `X-Forwarded-For`. Con Cloud Run expuesto directamente es la IP real; **detrás de un Load Balancer externo de Google**
+  la última entrada sería la del propio LB (`<cliente>, <LB>`) y habría que restar un salto: hoy no es configurable (pendiente en `memory/tasks/backlog.md`).
+- Dominios: igual que el backend (§2): wildcard con Global External HTTPS Load Balancer + Certificate Manager, o Cloudflare (proxy) con origen Cloud Run.
+  El frontend debe recibir el `Host` original del tenant (no lo reescribas).
+
+### Cloudflare Workers (OpenNext)
+
+Mismo build de Next, empaquetado con `@opennextjs/cloudflare`:
+
+```bash
+cd frontend
+pnpm cf:build                              # genera .open-next/worker.js y .open-next/assets
+wrangler secret put API_BASE_URL           # URL pública del backend, p.ej. https://api.aulasvirtuales.cloud
+wrangler secret put BFF_PROXY_TOKEN        # mismo valor que PROXY_TOKEN del backend
+wrangler deploy                            # o: pnpm cf:deploy (build + deploy)
+```
+
+- `wrangler.jsonc` fija `vars` no secretas (`APP_BASE_DOMAIN`, `CLIENT_IP_HEADER=cf-connecting-ip`, `COOKIE_SECURE`) y las rutas `aulasvirtuales.cloud/*` y `*.aulasvirtuales.cloud/*`.
+  **`API_BASE_URL` y `BFF_PROXY_TOKEN` se crean con `wrangler secret put`, nunca en `vars`.** Añade `STORAGE_ORIGINS` (`https://s3.<dominio-base>`) a `vars`.
+- El Worker llama al backend por Internet: debe ser alcanzable en `https://api.<dominio>` (el slug `api` está reservado).
+- **Los dominios propios de las instituciones requieren Cloudflare for SaaS** (custom hostnames hacia el Worker); está fuera del alcance de esta fase.
+- Sin R2/KV como caché incremental (`open-next.config.ts` usa la configuración por defecto) la revalidación del tema es por isolate: tras guardar un tema, otros isolates
+  pueden servir la versión anterior hasta 60 s (`revalidate: 60`).
+- `pnpm cf:build` avisa de que el middleware Node de Next 16 (`proxy.ts`) es «experimental» en OpenNext/Cloudflare: valida con `pnpm cf:preview` antes del primer despliegue.
+- `initOpenNextCloudflareForDev()` solo se llama en `next dev`: en `next build` arrancaría `workerd` (binario glibc), que no existe en Alpine y rompe el build de la imagen.
+
+## 4. Variables de entorno
 
 Ver `infra/.env.example`. Obligatorias en producción: `DB_URL`, `DB_USER`, `DB_PASSWORD`, `DB_MIGRATION_URL`, `DB_MIGRATION_USER`, `DB_MIGRATION_PASSWORD`,
 `APP_BASE_DOMAIN`, `APP_PLATFORM_HOSTS`, `AUTH_ISSUER`, `AUTH_JWT_PRIVATE_KEY_PEM`, **`INTERNAL_TOKEN`**, `S3_ENDPOINT` (URL pública), `S3_BUCKET`, `S3_ACCESS_KEY`,
 `S3_SECRET_KEY`, `S3_PUBLIC_BASE_URL`, `PLATFORM_ADMIN_EMAIL`, `PLATFORM_ADMIN_PASSWORD` (solo primer arranque; después se cambia con `POST /api/auth/password/change`), `PROXY_TRUSTED_HOPS` (compose: 1; Cloud Run tras LB de Google: 2), `PROXY_TOKEN` (obligatoria en el compose; mismo valor que `BFF_PROXY_TOKEN` del frontend).
-Opcionales: `DB_POOL_SIZE` (8), `SPRINGDOC_ENABLED` (false), `MAIL_LOG_BODY` (false en prod), `APP_REPLICAS`, `APP_VERSION`. Nunca en producción: `APP_RLS_GUARD=false`.
+Frontend (§3): `BFF_PROXY_TOKEN` (= `PROXY_TOKEN`), `API_BASE_URL`, `APP_BASE_DOMAIN`, `STORAGE_ORIGINS` (= origen S3 que emite el backend).
+Opcionales: `DB_POOL_SIZE` (8), `SPRINGDOC_ENABLED` (false), `MAIL_LOG_BODY` (false en prod), `APP_REPLICAS`, `FRONTEND_REPLICAS`, `APP_VERSION`. Nunca en producción: `APP_RLS_GUARD=false`.
 
-## 4. Logs y observabilidad
+## 5. Logs y observabilidad
 
 En `prod` los logs salen en JSON por stdout (`logstash-logback-encoder`) con los campos `app` y `tenant` (MDC). Probes: `/actuator/health/liveness`
 y `/actuator/health/readiness`; solo `health` e `info` están expuestos por actuator (`prometheus` no se expone aún: requeriría JWT y Caddy no lo publica).

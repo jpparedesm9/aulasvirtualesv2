@@ -1,7 +1,7 @@
 ---
 tipo: index
 proyecto: "Aulas Virtuales v2"
-actualizado: 2026-10-06
+actualizado: 2026-10-07
 tags: [memoria, indice]
 ---
 
@@ -17,11 +17,12 @@ tags: [memoria, indice]
 - [[aprendizajes]] — conocimiento acumulado
 - [[dashboard.base|Dashboard]] — decisiones y tareas
 - Base backend: spec `docs/superpowers/specs/2026-10-06-base-plataforma-multitenant-diseno.md` · plan `docs/superpowers/plans/2026-10-06-base-plataforma-multitenant.md` · ADR [[0013-multitenancy-rls]] [[0014-resolucion-host-dominios]] [[0015-auth-jwt-stateless]] [[0016-temas-tokens]] [[0017-almacenamiento-s3]]
+- Frontend base: spec `docs/superpowers/specs/2026-10-06-frontend-base-diseno.md` · plan `docs/superpowers/plans/2026-10-06-frontend-base.md` · ADR [[0018-frontend-bff-cloudflare]] [[0019-tokens-tema-v2]] (presupuesto de bundle: [[0010-frontend-accesibilidad-presupuesto]]) · guía del código: `frontend/README.md` · despliegue: `docs/deploy.md`
 - [[moodle-00-mapa]] — conocimiento de Moodle 5 (96 notas: lectura, pase profundo, validación en vivo, fuentes oficiales y fixtures) · [[moodle-requisitos-verificados-y-cobertura]] · [[moodle-sintesis-nueva-plataforma]]
 
 ## Stack
 - Backend: Spring Boot 4 (Java 21, Spring Modulith), monolito modular multi-tenant
 - Base de datos: PostgreSQL 17 (RLS por tenant, Flyway)
 - Archivos: S3 (MinIO/R2/GCS interop)
-- Frontend: Next.js (compatible con despliegue en Cloudflare Pages)
+- Frontend: Next.js 16 con BFF (Docker/Caddy, Cloud Run y Cloudflare Workers vía OpenNext), Tailwind v4, next-intl
 - Otras tecnologías: se añadirán durante el proyecto (registrar en [[aprendizajes]] y como ADR)

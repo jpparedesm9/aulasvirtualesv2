@@ -2,7 +2,7 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-10-06
+actualizado: 2026-10-07
 tags: [contexto, estado]
 ---
 
@@ -28,8 +28,13 @@ Proyecto en **construcción**: la base backend multi-tenant está implementada (
 
 - **Revisión final de rama** (2026-10-06): 29 commits en `feature/base-backend`, 241 tests de integración verdes. Un hallazgo abierto y documentado: la IP de cliente para el rate limit no es fiable en Cloud Run con `forward-headers-strategy=framework` (seguro tras Caddy en servidor único) → corregir antes del primer despliegue en Cloud Run (ver [[backlog]]).
 
+## Hecho (2026-10-07)
+- **Frontend base implementado** (plan `docs/superpowers/plans/2026-10-06-frontend-base.md`): Next.js 16 con BFF y cookies httpOnly ([[0018-frontend-bff-cloudflare]]), tokens v2 y tema `aulas` ([[0019-tokens-tema-v2]]), librería de componentes del design system con galería `/design`, registro/login/consola/administración/editor de tema, i18n es/en, CSP con nonce, Docker + Caddy + OpenNext. Pruebas: Vitest + axe (371 tests); el E2E Playwright con axe es la Task 15 del plan (pendiente al escribir esto).
+- Backend: `server.forward-headers-strategy=none` y `TrustedProxyResolver` como único intérprete de `X-Forwarded-*` (token del BFF o `PROXY_TRUSTED_HOPS`); el hallazgo de la IP de cliente en Cloud Run queda RESUELTO ([[backlog]]).
+- Presupuesto de bundle medido en gzip real y fijado en 250 KB por ruta (máximo actual ≈ 241 KB); ADR-0010 enmendado y aceptado.
+- Operación: `frontend/Dockerfile`, servicio `frontend` en `infra/docker-compose.prod.yml` tras Caddy, `wrangler.jsonc` + `open-next.config.ts` (`pnpm cf:build` genera `.open-next/worker.js`), sección «Frontend» en `docs/deploy.md`. Nada desplegado todavía.
+
 ## En curso
-- Frontend Next.js (consume `GET /api/public/tenant`, `GET /api/public/theme`, `GET /api/public/auth-methods`, `POST /api/auth/*`).
 - Siguiente fase de dominio: categorías/cursos/secciones y matrícula ([[moodle-sintesis-nueva-plataforma]] §4 MVP), sobre `scope_node` niveles 40/50.
 
 ## Bloqueos

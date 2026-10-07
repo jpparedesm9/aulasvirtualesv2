@@ -1,0 +1,119 @@
+# Frontend — Aulas Virtuales v2
+
+Next.js 16 (App Router, React 19, Turbopack) · Tailwind v4 · next-intl · TanStack Query. Es un **BFF**: el navegador solo habla con este
+servidor; `src/app/bff/**` reenvía a la API del backend y mantiene la sesión en cookies httpOnly. Un solo build sirve para Docker
+(`output: 'standalone'`) y para Cloudflare Workers (`@opennextjs/cloudflare`). Decisiones: ADR-0018 y ADR-0019 en `memory/decisions/`.
+
+## Arranque
+
+Requiere **Node 24** (`.nvmrc`; `engine-strict`) y pnpm vía corepack.
+
+```bash
+cd frontend
+nvm use                 # Node 24
+corepack enable         # pnpm 9.15 (campo packageManager)
+pnpm i
+cp .env.example .env
+pnpm dev                # http://localhost:3000
+```
+
+El backend debe estar en marcha (`API_BASE_URL`, por defecto `http://localhost:8080`) con **`PROXY_TOKEN` igual a `BFF_PROXY_TOKEN`**
+(`dev-proxy-token` en `.env.example`): sin él el backend ignora `X-Forwarded-Host` y no resuelve el tenant (el frontend responde 500).
+
+```bash
+docker compose -f ../infra/docker-compose.dev.yml up -d
+cd ../backend && PROXY_TOKEN=dev-proxy-token ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+```
+
+Si en tu máquina 8080, 8081 o 5432 ya están ocupados: backend en otro puerto (`PORT=8082`), otra base (`DB_URL=jdbc:postgresql://localhost:55432/aulas`)
+y compose aislado con otro proyecto (`docker compose -p avdev -f ../infra/docker-compose.dev.yml -f ports.override.yml up -d`, donde el override redefine
+`ports` con `!override`); luego apunta `API_BASE_URL` al backend. En dev el backend usa `S3_ENDPOINT`/`S3_PUBLIC_BASE_URL` por variables de entorno
+si el MinIO no está en :9000 (`APP_STORAGE_ENDPOINT`, `APP_STORAGE_PUBLIC_BASE_URL`), y `STORAGE_ORIGINS` debe coincidir con ese origen.
+
+`next dev` escribe un `AGENTS.md` (función de Next 16) que está en `.gitignore`.
+
+### Hosts de desarrollo
+
+- `http://localhost:3000` — plataforma (landing, registro de instituciones, consola `/console`).
+- `http://<slug>.localhost:3000` — tenant `<slug>` (los navegadores resuelven `*.localhost` a 127.0.0.1).
+- El mismo `proxy.ts` decide el tipo de host por `APP_BASE_DOMAIN` (`localhost` en dev) y reescribe a `src/app/platform/**` o `src/app/tenant/**`.
+
+## Variables de entorno
+
+Solo de servidor (nunca `NEXT_PUBLIC_*`); se validan con zod en `src/lib/env.ts`.
+
+| Variable | Defecto | Uso |
+|---|---|---|
+| `API_BASE_URL` | `http://localhost:8080` | URL de la API (interna en compose/Cloud Run; secreto en Cloudflare) |
+| `BFF_PROXY_TOKEN` | — | `X-Proxy-Token` hacia el backend; igual a `PROXY_TOKEN` del backend |
+| `APP_BASE_DOMAIN` | `localhost` | Dominio base: distingue plataforma / subdominio de tenant / dominio propio |
+| `CLIENT_IP_HEADER` | `x-forwarded-for` | Cabecera con la IP real (`cf-connecting-ip` en Cloudflare) |
+| `COOKIE_SECURE` | `true` | `false` solo en dev por HTTP |
+| `STORAGE_ORIGINS` | vacío | Orígenes S3 admitidos en `img-src`/`connect-src` de la CSP; **debe ser el origen que emite el backend** (en prod `https://s3.<dominio-base>`) |
+
+## Scripts
+
+| Script | Qué hace |
+|---|---|
+| `pnpm dev` / `pnpm start` | Servidor de desarrollo / de producción (puerto 3000) |
+| `pnpm lint` | ESLint (Web APIs solo en servidor; sin hex/px literales en `className`/`style`) |
+| `pnpm typecheck` | `tsc --noEmit` |
+| `pnpm test` | Vitest (jsdom, msw, axe) |
+| `pnpm build` | `next build` + `scripts/check-bundle.mjs` (falla por encima de **250 KB gzip real** por ruta; `BUNDLE_LIMIT_KB`) |
+| `pnpm e2e` | Playwright (lo completa la Task 15) |
+| `pnpm cf:build` / `cf:preview` / `cf:deploy` | OpenNext para Cloudflare (`.open-next/worker.js`); ver `docs/deploy.md` |
+
+## Convenciones
+
+- **Tokens → utilidades Tailwind.** El tema del tenant inyecta variables CSS en `:root` (`--accent`, `--bg-app`…; ver `lib/theme/css.ts`) y `src/styles/tailwind.css` las expone con `@theme inline`: usa `bg-accent`, `text-fg-muted`, etc. Nada de hex ni `px` en `className`/`style` (lo impone ESLint).
+- **Escala de espaciado propia (no es la de Tailwind).** Claves enteras 0–13 en px (`2`=4 px, `4`=8 px, `6`=16 px, `8`=24 px, `9`=32 px, `10`=40 px…); las fraccionarias y ≥ 14 son múltiplos de 4 px. Tamaños semánticos: `size-icon-sm|icon|icon-lg`, `h-control-sm|control|control-lg`, `size-avatar-sm|md|lg|xl`, `text-2xs`, `text-stat`, `text-display`. Mapa completo en la cabecera de `src/styles/tailwind.css`; `cn()` (`lib/utils/cn.ts`) conoce estos tokens (si no, `tailwind-merge` los descarta).
+- **Componentes en `src/components/ui/`** con `cva` y Radix; barrel `@/components/ui` (el `package.json` declara `sideEffects: ["*.css"]` para que se tree-shakee). En Server Components importa del fichero concreto, no del barrel.
+- **Textos en `messages/{es,en}.json`** (next-intl). Mismas claves en ambos idiomas (lo comprueba un test); sentence case. Idioma: cookie `av_locale` → idioma por defecto del tenant → `es`.
+- **Solo Web APIs en servidor** (`fetch`, `Request`, `crypto.subtle`…): nada de `node:*` en `src/**` (compatibilidad Cloudflare; lo impone ESLint).
+- **Tests con axe** (`vitest-axe`, helper `src/test/a11y.ts`) en cada componente nuevo; foco visible y `prefers-reduced-motion` respetados.
+- **Presupuesto de bundle**: 250 KB gzip real por ruta (suelo Next 16 + React 19 ≈ 132 KB; con next-intl + react-query ≈ 153 KB). Formularios pesados (react-hook-form + zod + Select) se cargan con `next/dynamic` (`lazy-*.tsx`); formularios con `zod/mini`.
+- **CSP** (`src/lib/security/csp.ts`, aplicada en `src/proxy.ts`): scripts por nonce + `strict-dynamic`; el CSS del tema es una hoja externa del mismo origen (`GET /theme.css?v=<versión>`), no `<style>` en línea; `style-src-attr 'unsafe-inline'`; `frame-ancestors 'self'` solo en `/design?preview=1`.
+
+## Estructura
+
+```
+src/proxy.ts            host → tipo (plataforma/tenant), reescritura, CSP, redirección a refresh/login
+src/app/bff/**          BFF: proxy a la API, auth (login/refresh/logout/session), locale, revalidate
+src/app/platform/**     páginas del host de plataforma (landing, registro, consola)
+src/app/tenant/**       páginas de un tenant ((app) = zona autenticada con shell: inicio, perfil, admin, design)
+src/app/theme.css/      GET /theme.css (variables del tema + CSS avanzado del tenant)
+src/components/ui/      librería del design system        src/components/app/   shells, nav, layouts
+src/design/             galería /design (registry.tsx)    src/lib/{api,auth,theme,tenant,security}/
+```
+
+Las páginas viven en segmentos reales `platform/` y `tenant/` (los route groups no sirven: dos `page.tsx` resolverían a `/`); las URLs del navegador no cambian.
+
+## Cómo añadir un componente a `/design`
+
+1. Crea el componente en `src/components/ui/<nombre>.tsx` y expórtalo en `ui/index.ts`.
+2. Añade una entrada a `GALLERY` en `src/design/registry.tsx` (`{ group, name, render }`) con variantes, `disabled`, carga, error y vacío. Un test falla si algún componente exportado no tiene entrada.
+3. Añade su test con axe en `src/components/ui/__tests__/`.
+4. Comprueba `/design` (shell completo) y `/design?preview=1` (sin shell; es el iframe del editor de tema).
+
+## Cómo añadir una página protegida
+
+En un Server Component bajo `src/app/tenant/(app)/…` (o `platform/console/…`):
+
+```tsx
+const { me, access } = await requireCapability('/admin/ejemplo', 'users:view'); // redirige a /forbidden si falta
+const data = await serverApi<Tipo>('/api/tenant/…', access);
+```
+
+`requireCapability(nextPath, capability)` (`lib/auth/server.ts`) exige sesión (redirige a `/bff/auth/refresh?next=` o `/login`) y la capability de `GET /api/auth/me`; la sesión de plataforma tiene `platform:*`. Las mutaciones desde el cliente usan `apiFetch`/`useApiQuery` (`lib/api`) contra `/bff/...`, con refresh en single-flight. Añade el enlace en `components/app/nav-config.ts` condicionado por capability.
+
+## Sesión (resumen)
+
+Cookies: `av_at` (access, `Path=/`), `av_rt` (refresh, `Path=/bff/auth`), `av_kind` (`USER`|`PLATFORM`, `Path=/`; señal para que el proxy decida refresh vs login), `av_locale`. El proxy no refresca: si falta/caduca `av_at` y hay `av_kind=USER` redirige a `GET /bff/auth/refresh?next=` (marca `r=1` en el retorno para cortar bucles); el cliente refresca en single-flight con `navigator.locks` entre pestañas y de forma proactiva (`useSessionKeepAlive`). `GET /bff/auth/logout` limpia las cookies locales.
+
+## E2E
+
+Playwright (`pnpm e2e`) con axe sobre las pantallas principales; la Task 15 del plan lo completa (stack local: compose + backend + `pnpm dev`).
+
+## Despliegue
+
+Docker (`Dockerfile`, imagen `standalone` con healthcheck en `/api/health`), compose + Caddy, Cloud Run y Cloudflare Workers: ver `../docs/deploy.md` §Frontend.

@@ -19,4 +19,7 @@ Sin compilación de estilos en servidor; el cliente personaliza sin romper el di
 ## Riesgo residual y CSP requerida
 `fontFamily` usa lista blanca de caracteres y `customCss` pasa por `CustomCssPolicy` (rechaza `<`, `\`, caracteres de control, `@import`, `expression(`, `javascript:`, `behavior:`, `-moz-binding`, sin distinguir mayúsculas). Se permite `url(` porque los fondos lo necesitan, de modo que un administrador malicioso aún podría exfiltrar datos de visitas hacia un origen externo mediante una URL de imagen o fuente (riesgo aceptado). Mitigación obligatoria en el frontend: enviar `Content-Security-Policy` con `img-src` y `font-src` limitados a `'self'` y al CDN de assets (más `style-src` sin orígenes externos y sin `unsafe-eval`), e inyectar el CSS del tenant en una única etiqueta `<style>` con `nonce`.
 
+## Enmienda (2026-10-07)
+El esquema de tokens pasa a v2 y el CSS del tema ya no se inyecta como `<style nonce>`: se sirve como hoja externa del mismo origen `GET /theme.css?v=<versión>` ([[0019-tokens-tema-v2]]). El resto de la mitigación (CSP sin orígenes externos ni `unsafe-eval` en producción, `img-src` limitado) se mantiene.
+
 Relacionado: [[0010-frontend-accesibilidad-presupuesto]] · [[0017-almacenamiento-s3]] · [[decisions/README|ADR]]

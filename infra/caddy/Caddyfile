@@ -20,6 +20,19 @@
 	health_uri /actuator/health/readiness
 }
 
+# Upstream del frontend Next.js (BFF): igual que `app_upstream`, balanceando entre las réplicas del servicio `frontend`.
+(frontend_upstream) {
+	dynamic a {
+		name frontend
+		port 3000
+		refresh 5s
+		versions ipv4
+	}
+	lb_policy round_robin
+	lb_try_duration 5s
+	health_uri /api/health
+}
+
 (routes) {
 	# /internal/* NO se publica: solo Caddy (listener interno de abajo) llama a /internal/tls/allow.
 	@internal path /internal /internal/*
@@ -36,8 +49,9 @@
 	}
 	handle {
 		encode zstd gzip
-		# Frontend Next.js (fase siguiente). Mientras tanto responde 503.
-		respond "Frontend pendiente" 503
+		reverse_proxy {
+			import frontend_upstream
+		}
 	}
 }
 

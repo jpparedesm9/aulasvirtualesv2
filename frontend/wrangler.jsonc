@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aulasvirtuales-frontend",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "vars": { "APP_BASE_DOMAIN": "aulasvirtuales.cloud", "CLIENT_IP_HEADER": "cf-connecting-ip", "COOKIE_SECURE": "true" },
+  "routes": [
+    { "pattern": "aulasvirtuales.cloud/*", "zone_name": "aulasvirtuales.cloud" },
+    { "pattern": "*.aulasvirtuales.cloud/*", "zone_name": "aulasvirtuales.cloud" }
+  ]
+}

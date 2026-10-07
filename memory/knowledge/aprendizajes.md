@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-06
+actualizado: 2026-10-07
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -57,3 +57,54 @@ Volver a [[00-index]] · [[estado-actual]]
 - **Theming**: `fontFamily` por allowlist y `CustomCssPolicy` (rechaza `<`, `@import`, `\`, etc.); el frontend debe aplicar CSP ([[0016-temas-tokens]]).
 - **Operación**: prod arranca con `LoggingEmailSender` (solo destinatario/asunto) hasta que exista un proveedor real; `/internal/*` solo accesible por Caddy vía listener interno con `X-Internal-Token`.
 - **Lecciones Moodle aplicadas**: orden de `authenticate_user_login` (usuario → suspendido → bloqueado → contraseña), ventana deslizante de bloqueo, re-hash transparente, `PROHIBIT` absoluto en la cadena de nodos, rol implícito AUTHENTICATED ([[moodle-autenticacion-sesiones]], [[moodle-profundo-diseno-equivalente-spring-postgresql]]).
+
+## 2026-10 — Frontend base
+Lecciones observadas durante la implementación (entre paréntesis, la tarea del plan `docs/superpowers/plans/2026-10-06-frontend-base.md`). Decisiones: [[0018-frontend-bff-cloudflare]], [[0019-tokens-tema-v2]].
+
+### Backend y operación
+- `DomainException.getMessage()` devuelve solo el código de error; el detalle («color.bg.app: …») va en `args()[0]`: los tests del validador de temas comprueban `code()` y `args()`, no el mensaje (T1).
+- La sentencia `UPDATE tenant_theme SET overrides='{}'` de V7 no afecta a ninguna fila bajo `FORCE ROW LEVEL SECURITY` cuando la ejecuta el rol dueño `aulas` (no BYPASSRLS): sin error y sin efecto. Aceptado porque no hay tenants en producción (T1, [[0019-tokens-tema-v2]]).
+- Con `server.forward-headers-strategy=framework`, `ForwardedHeaderFilter` reescribe `getServerName()` con `X-Forwarded-Host` y oculta `X-Forwarded-For` antes de que actúe `TrustedProxyResolver`: el token del BFF no protegía el host y el límite de tasa se podía falsear. Con `none` la resolución queda en un único sitio y se verifica con tests (`ProxyTokenFlowTest`) (T2).
+- El backend en desarrollo necesita `PROXY_TOKEN=dev-proxy-token` (igual a `BFF_PROXY_TOKEN`): sin él ignora `X-Forwarded-Host`, no resuelve el tenant y el frontend responde 500 (T5).
+- En esta máquina 8080/8081/5432 estaban ocupados por servicios ajenos; se trabajó con un proyecto compose aislado (`-p`), Postgres en otro puerto, backend con `PORT` y `DB_URL`, y `APP_STORAGE_ENDPOINT`/`APP_STORAGE_PUBLIC_BASE_URL` cuando MinIO no está en :9000 (T5, T13).
+- `initOpenNextCloudflareForDev()` en `next.config.ts` arranca `workerd` también en `next build`; el binario es glibc y no existe en `node:alpine`, así que el build de la imagen Docker fallaba con `spawn …/workerd ENOENT`. Se llama solo con `NODE_ENV=development` (T14).
+- Caddy valida el token de Cloudflare al cargar el plugin: `caddy validate` con un token de 1 carácter falla («API token appears invalid»); la imagen oficial `caddy:2` no trae el plugin `dns.providers.cloudflare` y hay que validar con la imagen construida de `infra/caddy` (T14).
+- `/api/*` del dominio público lo enruta Caddy al backend, de modo que el `GET /api/health` del frontend solo es alcanzable dentro de la red compose (healthchecks), no desde Internet (T14).
+- `pnpm cf:build` genera `.open-next/worker.js`, pero avisa de que el middleware Node de Next 16 (`proxy.ts`) es «experimental» en OpenNext/Cloudflare (T14).
+
+### Next.js 16 y CSP
+- Node 24 es obligatorio (`.nvmrc`, `engine-strict`; el Node por defecto de la máquina era 18). `jsdom` 30 exige Node ≥ 24.15, así que se fijó jsdom 29.1.1 con Node 24.14 (T3).
+- Next 16 con Turbopack ya no emite `app-build-manifest.json`: el script de presupuesto reconstruye el JS inicial de cada ruta con `build-manifest.json` + `otherChunks` + `entryJSFiles` y mide gzip real (T3).
+- `middleware.ts` pasa a `src/proxy.ts`; los route groups `(platform)`/`(tenant)` no sirven (dos `page.tsx` resuelven a `/` → 500; reescribir a `/(x)/` → 404): se usan segmentos reales `platform/` y `tenant/` y el proxy reescribe (T5).
+- `cookies().set` lanza en layouts («solo en Server Action o Route Handler»): los orígenes S3 (configuración de plataforma) pasan por la env `STORAGE_ORIGINS`, no por una cookie (T5).
+- La CSP debe ponerse también como cabecera de la PETICIÓN en el proxy: Next saca el nonce de ahí para sellar sus propios scripts; sin ello `strict-dynamic` los bloquea (T5).
+- El proxy no ve `av_rt` (`Path=/bff/auth`): la señal para decidir refresh vs login es `av_kind` (`Path=/`) (T5).
+- `next dev` escribe `frontend/AGENTS.md` (función de Next 16.4): se ignora en `frontend/.gitignore` (T5).
+- `revalidateTag` en Next 16 exige un segundo argumento: `revalidateTag(tag, { expire: 0 })` para que el siguiente render vea el dato nuevo (T13).
+- `router.refresh()` vuelve a renderizar el layout con un nonce nuevo, distinto del de la CSP del documento ya cargado: un `<style nonce>` con el tema se bloqueaba y todas las variables volvían a los valores por defecto. Solución: hoja externa del mismo origen `/theme.css?v=<versión>`, permitida por `style-src 'self'` ([[0019-tokens-tema-v2]]) (T13).
+- Los atributos `style="…"` que llegan en el HTML del servidor (ProgressBar, muestras de color, inputs ocultos de Radix) los bloquea `style-src` sin `'unsafe-inline'`, y React no los reaplica tras hidratar; se añadió `style-src-attr 'unsafe-inline'` y una regla CSS para ocultar los `<input>`/`<select>` nativos de Radix, que aparecían duplicados (T12, T13).
+- `frame-ancestors 'none'` bloquea incluso un iframe del mismo origen: la vista previa del editor necesita `'self'` solo en `/design?preview=1` (T13).
+- El origen S3 que emite el backend debe estar en `STORAGE_ORIGINS` (`img-src` y `connect-src`); si no, la CSP bloquea la subida de logo/favicon y las imágenes (T13).
+
+### BFF, sesión y red
+- undici: un 401 con cuerpo en streaming lanza «expected non-null body source» (intenta reenviar el stream como desafío de autenticación); `credentials: 'omit'` en la petición al upstream lo evita (T6).
+- msw 3: la opción es `onUnhandledFrame`, no `onUnhandledRequest` (se ignora en silencio) (T6).
+- El origen de `req.url` dentro de Next es el interno (`http://localhost:3000`), no el host del tenant: las redirecciones del BFF usan `Location` relativo (T6).
+- `safeNext` debe re-parsear: el parser WHATWG conserva segmentos vacíos y `/.//evil.com` produce `pathname` `//evil.com`; se rechaza tras el parseo cualquier resultado que empiece por `//` o `/\`, además de TAB/LF/CR/espacios y backslash (T6).
+- `GET /bff/auth/refresh` con el backend caído responde 503 en vez de redirigir a `next`: el proxy volvería a mandar a refresh y formaría un bucle (T6).
+- El backend revoca la familia de refresh sin período de gracia: dos pestañas refrescando a la vez cerraban la sesión. Se serializa con `navigator.locks` y relectura de `/bff/auth/session` (si `exp` ya es fresco se omite el POST), y el retorno de refresh lleva `r=1` para cortar bucles si `/me` sigue dando 401 (T10).
+- `apiFetch` debe leer `text()` antes de `json()`: `password-reset/request` responde 202 sin cuerpo (T10).
+- `GET /bff/auth/logout` limpia cookies por navegación; no se protege con `Sec-Fetch-Site` porque la cadena 302 desde Server Components lo rompería (riesgo aceptado) (T10).
+
+### Design system y bundle
+- La escala de espaciado propia (claves enteras 0–13 en px) invalida las clases «por defecto» de Tailwind (`size-4` = 8 px): se añadieron tokens `size-icon*`, `h-control*`, `size-avatar-*`, `text-2xs`, `text-stat`, `text-display` documentados al inicio de `tailwind.css` (T7, T11).
+- `tailwind-merge` trata `text-stat` como un color y lo descarta frente a `text-fg-primary`: `cn()` usa `extendTailwindMerge` con los tokens propios (T7).
+- Radix en jsdom: `{ArrowDown}` no mueve el foco (el listener de `document` y el `setTimeout` de Radix); se usa `{ArrowDown>}` + `waitFor` + `{/ArrowDown}`. `ColorField` con `value` fijo no puede escribirse (`maxLength=7`): lleva un borrador interno (T7).
+- La regla `react-hooks/set-state-in-effect` obliga a patrones sin `useEffect(setState)`: subcomponente que se desmonta al cerrar (`PaletteBody`) o ajustar estado durante el render (`seenPath`) (T8, T9).
+- Medido en gzip real, Next 16 + React 19 pesan ≈ 132 KB y con next-intl + react-query ≈ 153 KB: el límite original de 170 KB no era viable y pasó a 250 KB ([[0010-frontend-accesibilidad-presupuesto]]) (T3, T9).
+- Importar del barrel `@/components/ui` en un módulo que viaja en rutas ligeras arrastraba todos los componentes (~58 KB de Radix en una Server Component); `"sideEffects": ["*.css"]` permite tree-shaking y las páginas del servidor importan módulos concretos. `zod/mini` ahorra ≈ 7 KB frente a zod clásico y los formularios pesados van con `next/dynamic` (T9, T10).
+- Dos botones condicionales en la misma posición del árbol (Continuar/Crear) comparten nodo DOM: React cambia `type` a `submit` mientras el clic aún se despacha y el navegador envía el formulario antes de tiempo. Solo ocurría en un navegador real, no en jsdom; `key` distintas lo evitan (T11).
+- `Button asChild` no sirve con varios hijos (Slot lanza): el botón de subida es un `<label>` con `buttonVariants` envolviendo el `<input type=file>` (T13).
+- Los paneles del navegador en segundo plano retrasan la hidratación selectiva de componentes lazy hasta la primera interacción: puede parecer que falta un toast tras recargar (T13).
+
+Volver a [[00-index]] · [[estado-actual]]

@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-10-06
+actualizado: 2026-10-07
 tags: [tarea, backlog]
 ---
 
@@ -23,15 +23,23 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 - Montar escenario de carga reproducible (k6/Gatling) con la mezcla de [[moodle-prueba-carga-capacidad]].
 - Revisar ADR 0006–0009 y decidir qué trampas de Moodle se copian o se corrigen.
 - Integrar `golden/*.json` en la suite JUnit/Vitest ([[moodle-golden-fixtures-guia]]) y decidir el modo por defecto (ADR 0011).
-- Fijar presupuesto de bundle y pruebas a11y en CI (ADR 0010).
+- ✅ Presupuesto de bundle fijado (250 KB gzip real por ruta; gate en `pnpm build`, ADR 0010 enmendado). Pendiente: ejecutar `pnpm build`, tests y E2E con axe en un pipeline de CI.
 - Revisión legal de reutilización de ideas/fixtures (ADR 0012).
 - Estudios pendientes (ver huecos en [[moodle-requisitos-verificados-y-cobertura]]): carga real de Moodle, plugins de terceros, Moodle 5.1+.
 
 ## Antes de desplegar en Cloud Run (hallazgo de la revisión final: resuelto)
-- RESUELTO (Task 2 frontend-base): `forward-headers-strategy=none` + `TrustedProxyResolver` (token del BFF / `trusted-hops`) interpretan XFF y Host; histórico: IP de cliente para `RateLimitFilter`/`refresh_token.ip`: `ForwardedHeaderFilter` (strategy `framework`) elimina `X-Forwarded-For` y expone el valor controlable por el cliente en `getRemoteAddr()`. Opciones: `server.forward-headers-strategy=native` + `server.tomcat.remoteip.trusted-proxies` (RemoteIpValve, derecha→izquierda) o capturar la cabecera cruda en un atributo antes de ese filtro; añadir test MockMvc de cadena completa (`spoof1, C` y `spoof2, C` comparten bucket). Hasta entonces, desplegar solo tras Caddy (compose), que reescribe XFF.
+- RESUELTO (Task 2 frontend-base): `server.forward-headers-strategy=none` + `TrustedProxyResolver` (token del BFF o `PROXY_TRUSTED_HOPS`) son el único intérprete de `X-Forwarded-*`. Histórico: `ForwardedHeaderFilter` (strategy `framework`) ocultaba `X-Forwarded-For` y exponía en `getRemoteAddr()` un valor controlable por el cliente, anulando el límite de tasa.
 
 ## Siguiente fase (tras la base backend)
-- Frontend Next.js: shell multi-tenant por host, login, selector de tema con tokens de `GET /api/public/theme`, i18n con next-intl; aplicar CSP ([[0016-temas-tokens]]).
+- ✅ Frontend Next.js base: shell multi-tenant por host, login, editor de tema con tokens v2, i18n con next-intl, CSP ([[0016-temas-tokens]], [[0018-frontend-bff-cloudflare]], [[0019-tokens-tema-v2]]).
+- Backend: `PATCH /api/auth/me` para que cada usuario edite su propio perfil (hoy el perfil solo se edita con `users:manage`).
+- Cloudflare for SaaS para dominios propios de las instituciones cuando el frontend corra en Workers.
+- Caché incremental (R2/KV) para OpenNext: hoy `revalidateTag` es no-op y el tema se revalida por isolate (≤ 60 s).
+- Subida de archivos grandes con progreso real (XHR en vez de `fetch`).
+- Tema: `colorScheme: auto` (seguir `prefers-color-scheme`) además de `light`/`dark`.
+- Búsqueda real en la paleta ⌘K (hoy solo filtra navegación).
+- BFF: saltos de confianza configurables para `X-Forwarded-For` (hoy toma la última entrada: correcto tras Caddy o Cloud Run directo, no tras el Load Balancer de Google) — `frontend/src/lib/bff/upstream.ts`.
+- Frontend: validar `pnpm cf:preview` con `proxy.ts` (middleware Node «experimental» en OpenNext/Cloudflare) antes del primer despliegue en Workers.
 - Dominio: `catalog` (categorías, cursos, secciones) y `enrollment` sobre `scope_node` niveles 40/50 ([[0003-permisos-roles-contextos]]).
 - Auth: segundo `AuthMethod` (OIDC) y MFA; `tenant_auth_method` queda sin uso hasta el segundo `AuthMethod`.
 - Operación: Redis para `RateLimitFilter` y caches cuando haya >5 instancias; adaptador SMTP/API real para `EmailSender` y envío de correo asíncrono (`@Async`); pin de imágenes Docker.

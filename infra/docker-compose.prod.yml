@@ -1,6 +1,6 @@
-# Servidor único: Caddy (TLS + proxy) -> app (N réplicas) -> postgres / minio.
+# Servidor único: Caddy (TLS + proxy) -> frontend (BFF Next.js) / app (N réplicas) -> postgres / minio.
 # Uso: docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d --build
-# Solo Caddy publica puertos. `app`, `postgres` y `minio` NO se publican (ver docs/deploy.md).
+# Solo Caddy publica puertos. `frontend`, `app`, `postgres` y `minio` NO se publican (ver docs/deploy.md).
 services:
   caddy:
     build: ./caddy
@@ -20,7 +20,7 @@ services:
         # La app firma y llama a S3 con el endpoint público (https://s3.<dominio-base>): dentro de la red
         # compose ese nombre resuelve directamente a Caddy (sin salir a Internet ni depender de hairpin NAT).
         aliases: ["s3.${APP_BASE_DOMAIN}"]
-    depends_on: [app, minio]
+    depends_on: [app, frontend, minio]
 
   app:
     image: aulasvirtuales/backend:${APP_VERSION:-latest}
@@ -75,6 +75,30 @@ services:
       timeout: 5s
       retries: 10
       start_period: 60s
+
+  frontend:
+    image: aulasvirtuales/frontend:${APP_VERSION:-latest}
+    build: ../frontend
+    restart: unless-stopped
+    # Sin `ports`: solo Caddy lo alcanza. El BFF habla con `app` por la red interna.
+    environment:
+      API_BASE_URL: http://app:8080
+      # Mismo valor que PROXY_TOKEN de `app`: con él el backend confía en X-Forwarded-For/Host que envía el BFF.
+      BFF_PROXY_TOKEN: ${PROXY_TOKEN:?PROXY_TOKEN es obligatoria}
+      APP_BASE_DOMAIN: ${APP_BASE_DOMAIN}
+      CLIENT_IP_HEADER: x-forwarded-for
+      COOKIE_SECURE: "true"
+      # Origen S3 que emite el backend (uploadUrl y URLs de activos): la CSP lo necesita en img-src y connect-src.
+      STORAGE_ORIGINS: ${STORAGE_ORIGINS:-https://s3.${APP_BASE_DOMAIN}}
+    deploy:
+      replicas: ${FRONTEND_REPLICAS:-2}
+    depends_on: [app]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
 
   postgres:
     image: postgres:17

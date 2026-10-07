@@ -1,6 +1,6 @@
 ---
 tipo: adr
-estado: propuesta
+estado: aceptada
 fecha: 2026-10-06
 tags: [decision, moodle, frontend]
 ---
@@ -12,6 +12,11 @@ En Moodle cada página pesa ~1,3 MB en red (JS 71 %), el bundle AMD completo (3,
 
 ## Decisión
 Presupuesto: ≤170 KB de JS inicial por ruta (code splitting por ruta en Next.js), sin descarga duplicada de módulos, caché inmutable con hash en la URL, compresión Brotli/gzip en el borde y SSR/streaming (FCP < 1,5 s en 4G con CPU x4). Accesibilidad WCAG 2.2 AA como criterio de aceptación: axe-core y pruebas de teclado en CI (Playwright), objetivos táctiles ≥ 44 px, reflow a 320 px, manejo de foco en diálogos, modo oscuro y alto contraste desde el MVP. El editor de curso aplica cambios con respuesta de diff (patrón de `core_courseformat_update_course`: 16–38 ms, 0,5–2 KB) sin recargar la página.
+
+## Enmienda (2026-10-07): presupuesto medido en gzip real
+La cifra original de **170 KB** salió de una estimación (bytes/3). Medido con gzip real (`frontend/scripts/check-bundle.mjs`), Next 16 + React 19 pesan ≈ 132 KB antes de una línea de aplicación y con next-intl + react-query la base sube a ≈ 153 KB, así que 170 KB solo dejaba ~17 KB para toda la aplicación. El presupuesto pasa a **250 KB de JS inicial por ruta, en gzip real** (variable `BUNDLE_LIMIT_KB`; el gate de `pnpm build` falla por encima), que sigue siendo ~3× menos que Moodle (766 KB gzip) y evita dividir en lazy-load formularios sin necesidad. Máximo actual: ≈ 241 KB (`/platform/register`); técnicas aplicadas: `"sideEffects": ["*.css"]`, imports de módulos concretos en Server Components, formularios pesados con `next/dynamic` y `zod/mini`. El resto de la decisión (SSR, caché inmutable, axe en CI, WCAG 2.2 AA) no cambia.
+
+Aplicado en `frontend/` (2026-10-06): `check-bundle.mjs` ≤ 250 KB gzip real por ruta (original 170 KB; ver enmienda), axe en Vitest y Playwright, foco visible, `prefers-reduced-motion`.
 
 ## Consecuencias
 Mejor experiencia móvil y cumplimiento normativo; coste: disciplina de bundle y pruebas a11y automatizadas desde el primer sprint.
