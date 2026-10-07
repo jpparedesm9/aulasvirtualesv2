@@ -50,7 +50,7 @@ export function StorageForm({ initial, origins }: StorageFormProps) {
       accessKey: '', secretKey: '',
     },
     mutate: (v) => api.put<StorageSettings>('platform/settings/storage', toBody(v)),
-    onSuccess: () => { toast({ title: t('saved'), tone: 'success' }); setResult(null); router.refresh(); },
+    onSuccess: () => { form.resetField('accessKey'); form.resetField('secretKey'); toast({ title: t('saved'), tone: 'success' }); setResult(null); router.refresh(); },
   });
   const { register, formState: { errors } } = form;
 
@@ -100,10 +100,10 @@ export function StorageForm({ initial, origins }: StorageFormProps) {
           <Input id="publicBaseUrl" inputMode="url" autoComplete="off" {...register('publicBaseUrl')} />
         </Field>
         <Field htmlFor="accessKey" label={t('accessKey')} help={access?.set ? t('secretKeep') : t('secretMissing')} error={errors.accessKey?.message}>
-          <Input id="accessKey" type="password" autoComplete="off" placeholder={access?.set ? `••••${access.last4 ?? ''}` : ''} {...register('accessKey')} />
+          <Input id="accessKey" type="password" autoComplete="new-password" placeholder={access?.set ? `••••${access.last4 ?? ''}` : ''} {...register('accessKey')} />
         </Field>
         <Field htmlFor="secretKey" label={t('secretKey')} help={secret?.set ? t('secretKeep') : t('secretMissing')} error={errors.secretKey?.message}>
-          <Input id="secretKey" type="password" autoComplete="off" placeholder={secret?.set ? `••••${secret.last4 ?? ''}` : ''} {...register('secretKey')} />
+          <Input id="secretKey" type="password" autoComplete="new-password" placeholder={secret?.set ? `••••${secret.last4 ?? ''}` : ''} {...register('secretKey')} />
         </Field>
         <div className="flex flex-wrap items-center gap-4">
           <Button type="submit" loading={pending}>{t('save')}</Button>

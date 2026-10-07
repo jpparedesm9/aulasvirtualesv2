@@ -10,6 +10,8 @@ const shape = z.object({
   COOKIE_SECURE: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   /** all: dev/Docker (todo en un host) · public: Worker público (sin consola de plataforma) · admin: portal superadmin. */
   APP_MODE: z.enum(['all', 'public', 'admin']).default('all'),
+  /** URL absoluta del portal admin (enlace «Acceso de plataforma» de la landing pública). */
+  ADMIN_URL: z.string().default(''),
   /** Service token de Cloudflare Access para llamar a la API protegida (solo el Worker admin lo define). */
   CF_ACCESS_CLIENT_ID: z.string().default(''),
   CF_ACCESS_CLIENT_SECRET: z.string().default(''),

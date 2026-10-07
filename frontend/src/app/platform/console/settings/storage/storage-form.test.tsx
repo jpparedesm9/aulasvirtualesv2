@@ -50,6 +50,24 @@ describe('StorageForm', () => {
     expect(bodies[0]).not.toHaveProperty('accessKey');
   });
 
+  it('disables browser autofill of saved passwords on the secret inputs', () => {
+    render(<StorageForm initial={initial} origins={ORIGINS} />);
+    expect(screen.getByLabelText(/Access key/)).toHaveAttribute('autocomplete', 'new-password');
+    expect(screen.getByLabelText(/Secret key/)).toHaveAttribute('autocomplete', 'new-password');
+  });
+
+  it('clears the secret inputs after a successful save', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(initial));
+    render(<StorageForm initial={initial} origins={ORIGINS} />);
+    await userEvent.type(screen.getByLabelText(/Access key/), 'AKIA-new-access-1');
+    await userEvent.type(screen.getByLabelText(/Secret key/), 'new-secret-value-1');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(screen.getByLabelText(/Access key/)).toHaveValue('');
+    expect(screen.getByLabelText(/Secret key/)).toHaveValue('');
+    expect(screen.getByLabelText(/Bucket/)).toHaveValue('aulas');
+  });
+
   it('reports a successful connection test with its timing', async () => {
     const urls: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (u) => { urls.push(String(u)); return Response.json({ ok: true, step: 'done', message: 'Conexión correcta', elapsedMs: 42 }); });
