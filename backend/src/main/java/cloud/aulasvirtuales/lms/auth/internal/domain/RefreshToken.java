@@ -35,6 +35,7 @@ public class RefreshToken {
     public UUID getId() { return id; }
     public UUID getUserId() { return userId; }
     public UUID getFamilyId() { return familyId; }
+    public String getIp() { return ip; }
     public boolean isRevoked() { return revokedAt != null; }
     public boolean isExpired(Instant now) { return expiresAt.isBefore(now); }
     public void revoke(UUID replacedBy) { this.revokedAt = Instant.now(); this.replacedBy = replacedBy; }

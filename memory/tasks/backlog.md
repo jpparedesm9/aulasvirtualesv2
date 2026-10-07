@@ -27,8 +27,8 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 - Revisión legal de reutilización de ideas/fixtures (ADR 0012).
 - Estudios pendientes (ver huecos en [[moodle-requisitos-verificados-y-cobertura]]): carga real de Moodle, plugins de terceros, Moodle 5.1+.
 
-## Antes de desplegar en Cloud Run (hallazgo abierto de la revisión final)
-- IP de cliente para `RateLimitFilter`/`refresh_token.ip`: `ForwardedHeaderFilter` (strategy `framework`) elimina `X-Forwarded-For` y expone el valor controlable por el cliente en `getRemoteAddr()`. Opciones: `server.forward-headers-strategy=native` + `server.tomcat.remoteip.trusted-proxies` (RemoteIpValve, derecha→izquierda) o capturar la cabecera cruda en un atributo antes de ese filtro; añadir test MockMvc de cadena completa (`spoof1, C` y `spoof2, C` comparten bucket). Hasta entonces, desplegar solo tras Caddy (compose), que reescribe XFF.
+## Antes de desplegar en Cloud Run (hallazgo de la revisión final: resuelto)
+- RESUELTO (Task 2 frontend-base): `forward-headers-strategy=none` + `TrustedProxyResolver` (token del BFF / `trusted-hops`) interpretan XFF y Host; histórico: IP de cliente para `RateLimitFilter`/`refresh_token.ip`: `ForwardedHeaderFilter` (strategy `framework`) elimina `X-Forwarded-For` y expone el valor controlable por el cliente en `getRemoteAddr()`. Opciones: `server.forward-headers-strategy=native` + `server.tomcat.remoteip.trusted-proxies` (RemoteIpValve, derecha→izquierda) o capturar la cabecera cruda en un atributo antes de ese filtro; añadir test MockMvc de cadena completa (`spoof1, C` y `spoof2, C` comparten bucket). Hasta entonces, desplegar solo tras Caddy (compose), que reescribe XFF.
 
 ## Siguiente fase (tras la base backend)
 - Frontend Next.js: shell multi-tenant por host, login, selector de tema con tokens de `GET /api/public/theme`, i18n con next-intl; aplicar CSP ([[0016-temas-tokens]]).

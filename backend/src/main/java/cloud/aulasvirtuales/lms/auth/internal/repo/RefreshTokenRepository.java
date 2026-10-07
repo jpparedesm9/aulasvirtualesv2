@@ -12,6 +12,8 @@ import org.springframework.data.repository.query.Param;
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID> {
     Optional<RefreshToken> findByTokenHash(String tokenHash);
 
+    Optional<RefreshToken> findFirstByUserIdOrderByCreatedAtDesc(UUID userId);
+
     /** Reclamo atómico: solo uno de varios refresh concurrentes con el mismo token obtiene 1. */
     @Modifying
     @Query("update RefreshToken t set t.revokedAt = :now where t.id = :id and t.revokedAt is null")

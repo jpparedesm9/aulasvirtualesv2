@@ -33,7 +33,8 @@ spring:
 
 server:
   port: ${PORT:8080}
-  forward-headers-strategy: framework
+  # none: las cabeceras X-Forwarded-* las interpreta solo TrustedProxyResolver (token del BFF o trusted-hops); ver docs/deploy.md §0.4.
+  forward-headers-strategy: none
   shutdown: graceful
 
 management:

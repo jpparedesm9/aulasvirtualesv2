@@ -6,7 +6,7 @@
 #    arrancar. Para enviar correo real aporta un bean EmailSender @Primary (SMTP/API); ver docs/deploy.md.
 #    Aquí app.mail.log-body=false: el cuerpo (con enlaces de restablecimiento) no se escribe en el log.
 #  - La aplicación debe conectarse con un rol NOSUPERUSER/NOBYPASSRLS (RlsRoleGuard); no desactivar APP_RLS_GUARD.
-#  - El puerto de la app no debe publicarse: forward-headers-strategy=framework confía en X-Forwarded-* de cualquiera.
+#  - El puerto de la app no debe publicarse: TrustedProxyResolver solo confía en X-Forwarded-* con PROXY_TOKEN válido o según PROXY_TRUSTED_HOPS.
 app:
   mail:
     log-body: ${MAIL_LOG_BODY:false}

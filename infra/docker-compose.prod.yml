@@ -26,7 +26,7 @@ services:
     image: aulasvirtuales/backend:${APP_VERSION:-latest}
     build: ../backend
     restart: unless-stopped
-    # Sin `ports`: el puerto 8080 solo es alcanzable desde Caddy (forward-headers-strategy=framework confía en X-Forwarded-*).
+    # Sin `ports`: el puerto 8080 solo es alcanzable desde Caddy (la app lee X-Forwarded-* solo vía PROXY_TOKEN o PROXY_TRUSTED_HOPS).
     environment:
       SPRING_PROFILES_ACTIVE: prod
       PORT: 8080

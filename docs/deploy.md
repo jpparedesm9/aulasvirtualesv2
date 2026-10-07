@@ -19,7 +19,9 @@
    `@Component` que implemente `cloud.aulasvirtuales.lms.shared.mail.EmailSender` (SMTP con `spring-boot-starter-mail`, o la API de tu
    proveedor) anotado `@Primary`: al haber otro bean marcado `@Primary`, es el que se inyecta y `LoggingEmailSender` queda como respaldo inerte.
 4. **El puerto de la app no se publica y la IP del cliente solo se confía tras proxies conocidos.**
-   `server.forward-headers-strategy=framework` confía en `X-Forwarded-*` de cualquiera; solo es seguro si la app es alcanzable
+   `server.forward-headers-strategy=none`: Spring no interpreta `X-Forwarded-*`; solo lo hace la propia app, en `TrustedProxyResolver`,
+   y únicamente con `PROXY_TOKEN` válido (BFF) o según `PROXY_TRUSTED_HOPS` (Caddy/Load Balancer). Caddy conserva el `Host` original
+   en `reverse_proxy`, así que `getServerName()` es correcto en la ruta directa `/api/*`. Aun así, la app debe ser alcanzable
    únicamente a través del proxy (Caddy, Cloud Run/Load Balancer). El compose productivo no declara `ports` en `app` (ni en
    `postgres` ni `minio`); no los añadas. En Cloud Run restringe el ingreso (`--ingress internal-and-cloud-load-balancing`) si hay
    Load Balancer delante.
@@ -129,7 +131,7 @@ devuelve 404. Resultado: el endpoint está protegido por token **y** no es alcan
   gcloud run deploy aulas-backend --image ... --region REGION --min-instances 1 --max-instances 20 --concurrency 80 --cpu 2 --memory 1Gi \
     --ingress internal-and-cloud-load-balancing \
     --set-env-vars '^@^SPRING_PROFILES_ACTIVE=prod@PROXY_TRUSTED_HOPS=2@APP_BASE_DOMAIN=aulasvirtuales.cloud@APP_PLATFORM_HOSTS=aulasvirtuales.cloud,www.aulasvirtuales.cloud' \
-    --set-secrets AUTH_JWT_PRIVATE_KEY_PEM=jwt-key:latest,DB_PASSWORD=db-app-pass:latest,DB_MIGRATION_PASSWORD=db-mig-pass:latest,S3_SECRET_KEY=s3-secret:latest,INTERNAL_TOKEN=internal-token:latest
+    --set-secrets AUTH_JWT_PRIVATE_KEY_PEM=jwt-key:latest,DB_PASSWORD=db-app-pass:latest,DB_MIGRATION_PASSWORD=db-mig-pass:latest,S3_SECRET_KEY=s3-secret:latest,INTERNAL_TOKEN=internal-token:latest,PROXY_TOKEN=proxy-token:latest
   ```
 
   (añade `DB_URL`, `DB_USER=aulas_app`, `DB_MIGRATION_URL`, `DB_MIGRATION_USER=aulas`, `S3_*` y `AUTH_ISSUER` a ese mismo `--set-env-vars`, separados por `@`: el
@@ -145,7 +147,7 @@ devuelve 404. Resultado: el endpoint está protegido por token **y** no es alcan
 
 Ver `infra/.env.example`. Obligatorias en producción: `DB_URL`, `DB_USER`, `DB_PASSWORD`, `DB_MIGRATION_URL`, `DB_MIGRATION_USER`, `DB_MIGRATION_PASSWORD`,
 `APP_BASE_DOMAIN`, `APP_PLATFORM_HOSTS`, `AUTH_ISSUER`, `AUTH_JWT_PRIVATE_KEY_PEM`, **`INTERNAL_TOKEN`**, `S3_ENDPOINT` (URL pública), `S3_BUCKET`, `S3_ACCESS_KEY`,
-`S3_SECRET_KEY`, `S3_PUBLIC_BASE_URL`, `PLATFORM_ADMIN_EMAIL`, `PLATFORM_ADMIN_PASSWORD` (solo primer arranque; después se cambia con `POST /api/auth/password/change`), `PROXY_TRUSTED_HOPS` (compose: 1; Cloud Run tras LB de Google: 2).
+`S3_SECRET_KEY`, `S3_PUBLIC_BASE_URL`, `PLATFORM_ADMIN_EMAIL`, `PLATFORM_ADMIN_PASSWORD` (solo primer arranque; después se cambia con `POST /api/auth/password/change`), `PROXY_TRUSTED_HOPS` (compose: 1; Cloud Run tras LB de Google: 2), `PROXY_TOKEN` (obligatoria en el compose; mismo valor que `BFF_PROXY_TOKEN` del frontend).
 Opcionales: `DB_POOL_SIZE` (8), `SPRINGDOC_ENABLED` (false), `MAIL_LOG_BODY` (false en prod), `APP_REPLICAS`, `APP_VERSION`. Nunca en producción: `APP_RLS_GUARD=false`.
 
 ## 4. Logs y observabilidad

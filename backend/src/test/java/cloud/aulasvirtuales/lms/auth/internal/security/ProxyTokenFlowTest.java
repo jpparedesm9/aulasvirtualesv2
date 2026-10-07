@@ -3,6 +3,8 @@ package cloud.aulasvirtuales.lms.auth.internal.security;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.auth.internal.repo.RefreshTokenRepository;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,18 +14,24 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
+/**
+ * Cadena completa con {@code forward-headers-strategy=none}: solo {@code TrustedProxyResolver} interpreta
+ * X-Forwarded-For / X-Forwarded-Host (token del BFF o, sin token, saltos de confianza; en test {@code trusted-hops=1}).
+ */
 class ProxyTokenFlowTest extends AbstractIntegrationTest {
+
+    private static final String TOKEN = "test-proxy-token";
 
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
+    @Autowired RefreshTokenRepository refreshTokens;
     TestFixtures.ProvisionedTenant t;
 
     @BeforeEach
     void seed() { t = fixtures.provision("pxy"); }
 
-    /** Login sin cabecera Host del tenant: solo X-Forwarded-Host + token válido deben resolver el tenant. */
-    private MvcTestResult loginVia(String token, String forwardedHost, String forwardedFor) {
-        var req = mvc.post().uri("/api/auth/login").header("Host", "backend.internal")
+    private MvcTestResult login(String host, String token, String forwardedHost, String forwardedFor) {
+        var req = mvc.post().uri("/api/auth/login").header("Host", host)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"%s\",\"password\":\"%s\"}".formatted(t.adminEmail(), t.adminPassword()));
         if (token != null) req = req.header("X-Proxy-Token", token);
@@ -32,22 +40,59 @@ class ProxyTokenFlowTest extends AbstractIntegrationTest {
         return req.exchange();
     }
 
-    @Test
-    void validTokenResolvesTenantFromForwardedHost() {
-        assertThat(loginVia("test-proxy-token", t.host(), "203.0.113.9")).hasStatusOk();
+    private String storedIp() {
+        return TenantContext.runAs(t.tenantId(), () ->
+                refreshTokens.findFirstByUserIdOrderByCreatedAtDesc(t.adminUserId()).orElseThrow().getIp());
     }
 
     @Test
-    void wrongTokenDoesNotResolveTenantFromForwardedHost() {
-        // Sin token válido y sin X-Forwarded-Host el host efectivo es backend.internal, que no es un tenant → 404.
-        // OJO: con X-Forwarded-Host, forward-headers-strategy=framework (ForwardedHeaderFilter) ya reescribe
-        // getServerName() antes de TenantContextFilter, así que el token NO protege el host hoy (ver backlog/reporte).
-        assertThat(loginVia("wrong", null, "203.0.113.9")).hasStatus(404);
+    void validTokenResolvesTenantFromForwardedHostWhenHostHeaderIsInternal() {
+        assertThat(login("backend.internal", TOKEN, t.host(), null)).hasStatusOk();
+    }
+
+    @Test
+    void wrongTokenIgnoresForwardedHostAndAnswersTenantNotFound() {
+        assertThat(login("backend.internal", "wrong", t.host(), null)).hasStatus(404);
+    }
+
+    @Test
+    void missingTokenIgnoresForwardedHostAndAnswersTenantNotFound() {
+        assertThat(login("backend.internal", null, t.host(), null)).hasStatus(404);
+    }
+
+    @Test
+    void withoutTokenTenantResolvesFromHostHeaderLikeBehindCaddy() {
+        assertThat(login(t.host(), null, null, null)).hasStatusOk();
+    }
+
+    @Test
+    void validTokenStoresForwardedForIpInRefreshToken() {
+        assertThat(login(t.host(), TOKEN, null, "203.0.113.9")).hasStatusOk();
+        assertThat(storedIp()).isEqualTo("203.0.113.9");
+    }
+
+    @Test
+    void validTokenTakesFirstForwardedForEntry() {
+        assertThat(login(t.host(), TOKEN, null, "203.0.113.9, 10.0.0.5")).hasStatusOk();
+        assertThat(storedIp()).isEqualTo("203.0.113.9");
+    }
+
+    @Test
+    void wrongTokenUsesRightmostForwardedForEntryByTrustedHops() {
+        // trusted-hops=1 en test: solo la última entrada (añadida por el proxy de confianza) es fiable; la primera es del cliente
+        assertThat(login(t.host(), "wrong", null, "198.51.100.66, 203.0.113.9")).hasStatusOk();
+        assertThat(storedIp()).isEqualTo("203.0.113.9");
+    }
+
+    @Test
+    void withoutForwardedForAndWithoutTokenStoresSocketAddress() {
+        assertThat(login(t.host(), null, null, null)).hasStatusOk();
+        assertThat(storedIp()).isEqualTo("127.0.0.1");
     }
 
     @Test
     void meExposesCapabilitiesAndPublicTenantExposesStorage() throws Exception {
-        String body = loginVia("test-proxy-token", t.host(), "203.0.113.9").getResponse().getContentAsString();
+        String body = login(t.host(), TOKEN, null, "203.0.113.9").getResponse().getContentAsString();
         String token = JsonPath.read(body, "$.accessToken");
         assertThat(mvc.get().uri("/api/auth/me").header("Host", t.host()).header("Authorization", "Bearer " + token).exchange())
                 .hasStatusOk().bodyJson().extractingPath("$.capabilities").asArray().contains("tenant:theme:manage", "users:manage");
