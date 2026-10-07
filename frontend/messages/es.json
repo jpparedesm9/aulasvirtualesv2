@@ -27,7 +27,7 @@
     "confirmPassword": "Repite la contraseña", "resetSubmit": "Cambiar contraseña", "resetDone": "Contraseña actualizada. Ya puedes entrar.",
     "resetInvalid": "El enlace no es válido o ha caducado.", "passwordsDiffer": "Las contraseñas no coinciden", "backToLogin": "Volver a entrar",
     "currentPassword": "Contraseña actual", "changePassword": "Cambiar contraseña", "passwordChanged": "Contraseña cambiada",
-    "passwordHint": "Al menos 10 caracteres, con mayúscula, número y símbolo.", "rateLimited": "Demasiados intentos. Espera un minuto.",
+    "passwordHint": "Al menos 10 caracteres, con mayúscula, número y símbolo.", "rateLimited": "Demasiados intentos. Espera un minuto.", "fieldRequired": "Este campo es obligatorio", "emailInvalid": "Introduce un correo válido",
     "unavailableTitle": "Esta institución no está disponible", "unavailableBody": "La cuenta está pendiente de activación o suspendida. Si eres el administrador, revisa tu correo."
   },
   "register": {
@@ -74,7 +74,7 @@
       "saved": "Tema guardado", "invalidToken": "Valor no válido en {path}", "resetToken": "Restablecer al valor del tema"
     }
   },
-  "profile": { "title": "Mi perfil", "description": "Tus datos y tu contraseña.", "displayName": "Nombre", "locale": "Idioma", "timezone": "Zona horaria", "readOnly": "Pide a un administrador que cambie estos datos.", "saved": "Perfil guardado" },
+  "profile": { "title": "Mi perfil", "description": "Tus datos y tu contraseña.", "displayName": "Nombre", "locale": "Idioma", "timezone": "Zona horaria", "readOnly": "Pide a un administrador que cambie estos datos.", "timezoneHelp": "Por ejemplo, America/Guayaquil", "timezoneInvalid": "Zona horaria no válida", "saved": "Perfil guardado" },
   "errors": {
     "generic": "Algo ha fallado. Inténtalo de nuevo.", "network": "No hay conexión con el servidor.", "notFoundTitle": "No encontramos esta página", "notFoundBody": "Esta dirección no corresponde a ninguna institución o la página no existe.",
     "forbiddenTitle": "No tienes permiso", "forbiddenBody": "Pide acceso a un administrador de tu institución.", "sessionExpired": "Tu sesión ha caducado. Vuelve a entrar."

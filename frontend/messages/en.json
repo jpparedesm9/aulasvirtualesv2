@@ -27,7 +27,7 @@
     "confirmPassword": "Repeat the password", "resetSubmit": "Change password", "resetDone": "Password updated. You can sign in now.",
     "resetInvalid": "The link is not valid or has expired.", "passwordsDiffer": "The passwords do not match", "backToLogin": "Back to sign in",
     "currentPassword": "Current password", "changePassword": "Change password", "passwordChanged": "Password changed",
-    "passwordHint": "At least 10 characters, with an uppercase letter, a number and a symbol.", "rateLimited": "Too many attempts. Wait a minute.",
+    "passwordHint": "At least 10 characters, with an uppercase letter, a number and a symbol.", "rateLimited": "Too many attempts. Wait a minute.", "fieldRequired": "This field is required", "emailInvalid": "Enter a valid email",
     "unavailableTitle": "This institution is not available", "unavailableBody": "The account is pending activation or suspended. If you are the administrator, check your email."
   },
   "register": {
@@ -74,7 +74,7 @@
       "saved": "Theme saved", "invalidToken": "Invalid value in {path}", "resetToken": "Reset to the theme value"
     }
   },
-  "profile": { "title": "My profile", "description": "Your details and your password.", "displayName": "Name", "locale": "Language", "timezone": "Time zone", "readOnly": "Ask an administrator to change these details.", "saved": "Profile saved" },
+  "profile": { "title": "My profile", "description": "Your details and your password.", "displayName": "Name", "locale": "Language", "timezone": "Time zone", "readOnly": "Ask an administrator to change these details.", "timezoneHelp": "For example, America/Guayaquil", "timezoneInvalid": "Invalid time zone", "saved": "Profile saved" },
   "errors": {
     "generic": "Something went wrong. Try again.", "network": "Cannot reach the server.", "notFoundTitle": "We could not find this page", "notFoundBody": "This address does not match any institution, or the page does not exist.",
     "forbiddenTitle": "You do not have permission", "forbiddenBody": "Ask an administrator of your institution for access.", "sessionExpired": "Your session has expired. Sign in again."

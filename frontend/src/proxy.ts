@@ -29,6 +29,9 @@ export function proxy(request: NextRequest) {
   requestHeaders.set('x-tenant-host', host);
   requestHeaders.set('x-tenant-kind', kind);
   requestHeaders.set('x-nonce', nonce);
+  // Ruta solicitada (con query) y modo vista previa: los layouts no ven la URL y los usan para `next` y para omitir el shell.
+  requestHeaders.set('x-pathname', url.pathname + (url.search || ''));
+  requestHeaders.set('x-preview', url.searchParams.get('preview') === '1' ? '1' : '0');
 
   // Solo orígenes bien formados (originOf descarta basura, `;` y comillas); 'null' es el origen opaco de data:/blob:.
   const origins = (process.env.STORAGE_ORIGINS ?? '').split(/\s+/).map(originOf).filter((o) => o && o !== 'null');

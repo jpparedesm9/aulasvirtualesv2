@@ -1,0 +1,83 @@
+// @vitest-environment node
+import { getMe, hasCapability, requireCapability, requireSession, serverApi } from './server';
+import type { MeResponse } from '@/lib/tenant/types';
+
+vi.mock('server-only', () => ({}));
+
+const store = vi.hoisted(() => ({ cookies: new Map<string, string>() }));
+const backend = vi.hoisted(() => ({ fetchBackend: vi.fn() }));
+
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ get: (n: string) => (store.cookies.has(n) ? { value: store.cookies.get(n) } : undefined) }),
+}));
+vi.mock('next/navigation', () => ({
+  redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); },
+}));
+vi.mock('@/lib/tenant/request', () => ({ tenantRequest: async () => ({ host: 'inst.localhost', kind: 'tenant', nonce: 'n' }) }));
+vi.mock('@/lib/tenant/server', () => backend);
+
+const b64url = (s: string) => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const jwt = (exp: number) => `${b64url('{"alg":"RS256"}')}.${b64url(JSON.stringify({ exp }))}.sig`;
+const future = () => Math.floor(Date.now() / 1000) + 600;
+const me = (capabilities: string[]): MeResponse => ({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities });
+
+beforeEach(() => { store.cookies.clear(); backend.fetchBackend.mockReset(); });
+
+describe('hasCapability', () => {
+  it('matches exact capabilities and the platform wildcard', () => {
+    expect(hasCapability(me(['users:view']), 'users:view')).toBe(true);
+    expect(hasCapability(me(['users:view']), 'users:manage')).toBe(false);
+    expect(hasCapability(me(['platform:*']), 'anything')).toBe(true);
+  });
+});
+
+describe('requireSession', () => {
+  it('redirects to the refresh endpoint without a session', async () => {
+    await expect(requireSession('/profile?x=1')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2Fprofile%3Fx%3D1');
+    expect(backend.fetchBackend).not.toHaveBeenCalled();
+  });
+  it('redirects when the access is expired', async () => {
+    store.cookies.set('av_at', jwt(1)); store.cookies.set('av_kind', 'USER');
+    await expect(requireSession('/')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh?next=%2F');
+  });
+  it('redirects when /me answers 401', async () => {
+    store.cookies.set('av_at', jwt(future())); store.cookies.set('av_kind', 'USER');
+    backend.fetchBackend.mockResolvedValue(new Response(null, { status: 401 }));
+    await expect(requireSession('/')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh');
+  });
+  it('returns me and the access token, sending bearer + host to the backend', async () => {
+    const access = jwt(future());
+    store.cookies.set('av_at', access); store.cookies.set('av_kind', 'USER');
+    backend.fetchBackend.mockResolvedValue(Response.json(me(['users:view'])));
+    const s = await requireSession('/');
+    expect(s.access).toBe(access);
+    expect(s.me.displayName).toBe('Ana Pérez');
+    expect(backend.fetchBackend).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ host: 'inst.localhost', accessToken: access }));
+  });
+  it('throws (error boundary) when /me fails with 5xx', async () => {
+    store.cookies.set('av_at', jwt(future())); store.cookies.set('av_kind', 'USER');
+    backend.fetchBackend.mockResolvedValue(new Response(null, { status: 503 }));
+    await expect(getMe()).rejects.toThrow('me failed: 503');
+  });
+});
+
+describe('requireCapability', () => {
+  beforeEach(() => { store.cookies.set('av_at', jwt(future())); store.cookies.set('av_kind', 'USER'); });
+  it('redirects to /forbidden without the capability', async () => {
+    backend.fetchBackend.mockResolvedValue(Response.json(me(['users:view'])));
+    await expect(requireCapability('/admin/domains', 'tenant:domains:manage')).rejects.toThrow('NEXT_REDIRECT:/forbidden');
+  });
+  it('passes with the capability', async () => {
+    backend.fetchBackend.mockResolvedValue(Response.json(me(['tenant:domains:manage'])));
+    await expect(requireCapability('/admin/domains', 'tenant:domains:manage')).resolves.toMatchObject({ me: { id: 'u1' } });
+  });
+});
+
+describe('serverApi', () => {
+  it('returns json and throws on !ok', async () => {
+    backend.fetchBackend.mockResolvedValueOnce(Response.json([{ id: 'd1' }]));
+    await expect(serverApi('/api/tenant/domains', 'tok')).resolves.toEqual([{ id: 'd1' }]);
+    backend.fetchBackend.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await expect(serverApi('/api/tenant/domains', 'tok')).rejects.toThrow('/api/tenant/domains → 403');
+  });
+});

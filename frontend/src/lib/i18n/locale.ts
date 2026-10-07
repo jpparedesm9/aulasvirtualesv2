@@ -1,5 +1,7 @@
 export const SUPPORTED_LOCALES = ['es', 'en'] as const;
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
+/** Nombre de cada idioma en su propio idioma (no se traduce). */
+export const LOCALE_NAMES: Record<Locale, string> = { es: 'Español', en: 'English' };
 
 export function isLocale(v: unknown): v is Locale {
   return typeof v === 'string' && (SUPPORTED_LOCALES as readonly string[]).includes(v);

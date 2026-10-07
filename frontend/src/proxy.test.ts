@@ -26,7 +26,23 @@ describe('proxy', () => {
     expect(rewrittenTo(res)).toContain('/platform/register');
     expect(requestHeader(res, 'x-tenant-host')).toBe('aulasvirtuales.cloud');
     expect(requestHeader(res, 'x-tenant-kind')).toBe('platform');
+    expect(requestHeader(res, 'x-pathname')).toBe('/register');
+    expect(requestHeader(res, 'x-preview')).toBe('0');
     expect(res.headers.get('content-security-policy')).toContain("script-src 'self' 'nonce-");
+  });
+
+  it('sets x-pathname with the query and x-preview only for ?preview=1', async () => {
+    const on = await proxy(tenantReq('/design?preview=1', `av_at=${jwt(future())}; av_kind=USER`));
+    expect(requestHeader(on, 'x-pathname')).toBe('/design?preview=1');
+    expect(requestHeader(on, 'x-preview')).toBe('1');
+    const off = await proxy(tenantReq('/design?preview=0', `av_at=${jwt(future())}; av_kind=USER`));
+    expect(requestHeader(off, 'x-preview')).toBe('0');
+  });
+
+  it('overwrites spoofed x-pathname / x-preview request headers', async () => {
+    const res = await proxy(new NextRequest('https://inst.aulasvirtuales.cloud/login', { headers: { host: 'inst.aulasvirtuales.cloud', 'x-pathname': '/evil', 'x-preview': '1' } }));
+    expect(requestHeader(res, 'x-pathname')).toBe('/login');
+    expect(requestHeader(res, 'x-preview')).toBe('0');
   });
 
   it('rewrites tenant host to the /tenant segment', async () => {

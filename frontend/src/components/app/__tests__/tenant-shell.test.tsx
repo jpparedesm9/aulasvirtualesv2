@@ -1,0 +1,103 @@
+import { useRouter } from 'next/navigation';
+import { TenantShell } from '@/components/app/tenant-shell';
+import type { MeResponse } from '@/lib/tenant/types';
+import { __resetRefreshForTests } from '@/lib/auth/client';
+import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+
+const me = (capabilities: string[], over: Partial<MeResponse> = {}): MeResponse => ({ id: 'u1', kind: 'USER', email: 'ana@x.test', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities, ...over });
+const brand = { name: 'Aurora' };
+const exp = () => Math.floor(Date.now() / 1000) + 900;
+const shell = (m: MeResponse, extra: { initialLocale?: string } = {}) => (
+  <TenantShell me={m} brand={brand} navStyle="sidebar" supportedLocales={['es', 'en']} {...extra}><p>Contenido</p></TenantShell>
+);
+const linkNames = () => screen.getAllByRole('link').map((a) => a.textContent);
+
+let calls: { url: string; init?: RequestInit }[];
+beforeEach(() => {
+  __resetRefreshForTests();
+  vi.restoreAllMocks();
+  sessionStorage.clear();
+  calls = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input); calls.push({ url, init });
+    if (url === '/bff/auth/session') return Response.json({ authenticated: true, kind: 'USER', exp: exp() });
+    return new Response(null, { status: 204 });
+  });
+});
+
+describe('TenantShell navigation', () => {
+  it('shows only Home to a user without capabilities', () => {
+    render(shell(me([])));
+    expect(linkNames()).toContain('Inicio');
+    for (const hidden of ['Ajustes', 'Dominios', 'Usuarios', 'Roles', 'Tema', 'Componentes']) expect(linkNames()).not.toContain(hidden);
+    expect(screen.queryByText('Administración')).toBeNull();
+  });
+
+  it('builds the admin section from capabilities', () => {
+    render(shell(me(['users:view', 'tenant:domains:manage'])));
+    const names = linkNames();
+    expect(names).toEqual(expect.arrayContaining(['Inicio', 'Dominios', 'Usuarios', 'Roles']));
+    for (const hidden of ['Ajustes', 'Tema', 'Componentes']) expect(names).not.toContain(hidden);
+  });
+
+  it('theme managers get Theme and Components', () => {
+    render(shell(me(['tenant:theme:manage', 'tenant:settings:manage'])));
+    expect(linkNames()).toEqual(expect.arrayContaining(['Tema', 'Componentes', 'Ajustes']));
+    expect(linkNames()).not.toContain('Usuarios');
+  });
+});
+
+describe('TenantShell session', () => {
+  it('logout posts to the BFF and goes to /login', async () => {
+    render(shell(me([])));
+    await userEvent.click(screen.getByRole('button', { name: /Ana Pérez/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cerrar sesión' }));
+    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/login'));
+    expect(calls.some((c) => c.url === '/bff/auth/logout' && c.init?.method === 'POST')).toBe(true);
+  });
+
+  it('reads the session on mount for the proactive refresh', async () => {
+    render(shell(me([])));
+    await waitFor(() => expect(calls.some((c) => c.url === '/bff/auth/session')).toBe(true));
+  });
+});
+
+describe('TenantShell locale', () => {
+  it('seeds the locale cookie once from the user preference, then refreshes', async () => {
+    const { unmount } = render(shell(me([], { locale: 'en' }), { initialLocale: 'en' }));
+    await waitFor(() => expect(useRouter().refresh).toHaveBeenCalled());
+    const post = calls.find((c) => c.url === '/bff/locale')!;
+    expect(post.init?.method).toBe('POST');
+    expect(JSON.parse(String(post.init?.body))).toEqual({ locale: 'en' });
+    expect(sessionStorage.getItem('av_locale_synced')).toBe('u1');
+    unmount();
+    calls.length = 0;
+    render(shell(me([], { locale: 'en' }), { initialLocale: 'en' }));
+    await waitFor(() => expect(calls.some((c) => c.url === '/bff/auth/session')).toBe(true));
+    expect(calls.some((c) => c.url === '/bff/locale')).toBe(false);
+  });
+
+  it('does nothing without initialLocale', async () => {
+    render(shell(me([])));
+    await waitFor(() => expect(calls.some((c) => c.url === '/bff/auth/session')).toBe(true));
+    expect(calls.some((c) => c.url === '/bff/locale')).toBe(false);
+  });
+
+  it('persists the language preference only for users who can manage users', async () => {
+    const pick = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Idioma' }));
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'English' }));
+    };
+    const { unmount } = render(shell(me(['users:manage'])));
+    await pick();
+    await waitFor(() => expect(calls.some((c) => c.url === '/bff/tenant/users/u1' && c.init?.method === 'PATCH')).toBe(true));
+    const patch = calls.find((c) => c.url === '/bff/tenant/users/u1')!;
+    expect(JSON.parse(String(patch.init?.body))).toEqual({ locale: 'en' });
+    unmount();
+    calls.length = 0;
+    render(shell(me([])));
+    await pick();
+    await waitFor(() => expect(calls.some((c) => c.url === '/bff/locale')).toBe(true));
+    expect(calls.some((c) => c.url.startsWith('/bff/tenant/users'))).toBe(false);
+  });
+});
