@@ -49,6 +49,15 @@ api.{$APP_BASE_DOMAIN} {
 
 # Portal superadmin: otro proceso, protegido por Cloudflare Access (hay una excepción solo para el desafío ACME, ver docs/deploy.md §6).
 admin-api.{$APP_BASE_DOMAIN} {
+	# Sin cabecera de Cloudflare Access el origen no sirve nada (salvo el desafío ACME HTTP-01): defensa si alguien llega al origen directo.
+	@unprotected {
+		not path /.well-known/acme-challenge/*
+		not header Cf-Access-Jwt-Assertion *
+	}
+	handle @unprotected {
+		respond 403
+	}
+
 	@internal path /internal /internal/*
 	handle @internal {
 		respond 404
