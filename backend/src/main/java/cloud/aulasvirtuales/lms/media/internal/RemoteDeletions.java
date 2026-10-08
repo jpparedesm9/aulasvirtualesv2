@@ -27,14 +27,16 @@ public class RemoteDeletions {
 
     /**
      * Reclama hasta {@code limit} borrados vencidos (FOR UPDATE SKIP LOCKED: varias réplicas se los reparten) y programa ya el
-     * siguiente intento: min(6 h, 1 min · 2^intentos). Si el proceso muere a mitad, el borrado vuelve a vencer solo.
+     * siguiente intento: min(6 h, 1 min · 2^intentos). Si el proceso muere a mitad, el borrado vuelve a vencer solo. El exponente se
+     * acota a 10 (2^9 min ya pasa de 6 h): least() evalúa ambos lados y con ~37 intentos {@code interval * double} desborda
+     * («interval out of range»), lo que tumbaría el UPDATE del lote entero y bloquearía la cola de todas las instituciones.
      */
     @Transactional
     public List<Due> claim(int limit) {
         return jdbc.query("""
                 UPDATE media_remote_deletion d
                    SET attempts = d.attempts + 1,
-                       next_attempt_at = now() + least(interval '6 hours', interval '1 minute' * power(2, d.attempts))
+                       next_attempt_at = now() + least(interval '6 hours', interval '1 minute' * power(2, least(d.attempts, 10)))
                  WHERE d.id IN (SELECT id FROM media_remote_deletion WHERE next_attempt_at <= now()
                                 ORDER BY next_attempt_at LIMIT ? FOR UPDATE SKIP LOCKED)
                 RETURNING d.id, d.library_id, d.external_id, d.attempts""",

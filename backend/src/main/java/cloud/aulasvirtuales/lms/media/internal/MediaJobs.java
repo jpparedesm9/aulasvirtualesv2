@@ -41,6 +41,9 @@ public class MediaJobs {
         this.tx = new TransactionTemplate(txManager);
     }
 
+    /** El planificador lo comprueba una vez por pasada antes de recorrer las instituciones. */
+    public boolean bunnyConfigured() { return config.current().isConfigured(); }
+
     /**
      * Relee los vídeos pendientes (CREATED/UPLOADING/PROCESSING) de la institución actual sin noticias desde hace poll-min-age, por
      * si el webhook no llegó. Una transacción corta reclama el lote (updated_at = now(): ni otra réplica ni la siguiente pasada lo

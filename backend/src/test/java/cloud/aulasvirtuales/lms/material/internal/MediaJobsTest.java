@@ -5,8 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cloud.aulasvirtuales.lms.media.internal.MediaJobs;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakeBunny;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -119,5 +123,46 @@ class MediaJobsTest extends VideoFlowSupport {
     private static double waitMinutes(JdbcTemplate jdbc, String guid) {
         return jdbc.queryForObject("SELECT extract(epoch FROM next_attempt_at - now()) / 60 FROM media_remote_deletion WHERE external_id = ?",
                 Double.class, guid);
+    }
+
+    /** Encola directamente un borrado vencido (GUID que FakeBunny no conoce: el 404 cuenta como hecho). */
+    private String queued(String libraryId, int attempts) {
+        String guid = UUID.randomUUID().toString();
+        new JdbcTemplate(dataSource).update("INSERT INTO media_remote_deletion(id, library_id, external_id, attempts) VALUES (?, ?, ?, ?)",
+                UUID.randomUUID(), libraryId, guid, attempts);
+        return guid;
+    }
+
+    @Test
+    void aRowThatKeepsFailingForeverNeitherOverflowsTheWaitNorBlocksTheQueue() {
+        String stuck = queued("99999", 1000);                    // otra biblioteca: se reintenta siempre (Ruling)
+        String other = queued(FakeBunny.LIBRARY_ID, 0);
+        assertThat(jobs.processDeletions()).isEqualTo(1);
+        assertThat(deletionQueued(other)).isFalse();
+        assertThat(attempts(stuck)).isEqualTo(1001);
+        assertThat(waitMinutes(new JdbcTemplate(dataSource), stuck)).isBetween(359.9, 360.1);
+    }
+
+    @Test
+    void aDeletionLockedByAnotherReplicaIsSkippedAndTheRestAreClaimed() throws Exception {
+        String busy = queued(FakeBunny.LIBRARY_ID, 0);
+        String free = queued(FakeBunny.LIBRARY_ID, 0);
+        try (Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);                          // la otra réplica tiene reclamada (bloqueada) una fila
+            try (PreparedStatement ps = other.prepareStatement("SELECT id FROM media_remote_deletion WHERE external_id = ? FOR UPDATE")) {
+                ps.setString(1, busy);
+                ps.execute();
+            }
+            try {
+                // en otro hilo: sin SKIP LOCKED se quedaría esperando el bloqueo en vez de saltarlo
+                assertThat(CompletableFuture.supplyAsync(jobs::processDeletions).get(10, TimeUnit.SECONDS)).isEqualTo(1);
+            } finally {
+                other.rollback();
+            }
+        }
+        assertThat(deletionQueued(free)).isFalse();
+        assertThat(attempts(busy)).isZero();
+        assertThat(jobs.processDeletions()).isEqualTo(1);
+        assertThat(deletionQueued(busy)).isFalse();
     }
 }

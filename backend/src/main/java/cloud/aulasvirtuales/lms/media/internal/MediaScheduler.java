@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.media.internal;
 
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -25,7 +26,15 @@ class MediaScheduler {
 
     @Scheduled(fixedDelayString = "${app.media.bunny.poll-delay:PT2M}", initialDelayString = "${app.media.bunny.poll-initial-delay:PT1M}")
     void poll() {
-        for (UUID tenantId : tenants.activeTenantIds()) {
+        List<UUID> active;
+        try {
+            if (!jobs.bunnyConfigured()) return;                 // sin Bunny no hay nada que sondear en ninguna institución
+            active = tenants.activeTenantIds();
+        } catch (RuntimeException e) {
+            log.warn("Sondeo de vídeos fallido al listar las instituciones: {}", e.toString());
+            return;
+        }
+        for (UUID tenantId : active) {
             try {
                 TenantContext.runAs(tenantId, () -> jobs.pollPending());
             } catch (RuntimeException e) {
