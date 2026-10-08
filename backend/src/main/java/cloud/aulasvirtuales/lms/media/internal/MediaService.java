@@ -297,16 +297,28 @@ public class MediaService implements Videos {
     /**
      * Aviso de Bunny ya verificado (el webhook llega sin institución): localiza la institución del vídeo con media_video_tenant
      * (SECURITY DEFINER + política definer_lookup, V12) y relee el estado por API dentro de su contexto. Un GUID desconocido no
-     * hace nada y no se distingue hacia fuera.
+     * hace nada y no se distingue hacia fuera. M-1: no se relee un vídeo READY (terminal) ni uno releído hace menos de
+     * {@link #WEBHOOK_DEBOUNCE}, así que avisos repetidos o reenviados no multiplican las llamadas a Bunny; lo que se salte lo
+     * recoge el sondeo (poll-min-age). Un vídeo aún CREATED (Bunny no ha informado de nada) siempre se relee: su updated_at es el de
+     * la creación y el primer aviso tras una subida corta llega antes de 10 s.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void onBunnyWebhook(String guid) {
         UUID tenant = jdbc.queryForObject("SELECT media_video_tenant(?)", UUID.class, guid);
         if (tenant == null) return;
         TenantContext.runAs(tenant, () -> {
-            UUID videoId = tx.execute(s -> videos.findByProviderAndExternalId(MediaProvider.BUNNY, guid).map(MediaVideo::getId).orElse(null));
+            Instant now = Instant.now();
+            UUID videoId = tx.execute(s -> videos.findByProviderAndExternalId(MediaProvider.BUNNY, guid)
+                    .filter(v -> !recentlyRead(v, now)).map(MediaVideo::getId).orElse(null));
             if (videoId != null) refreshFromProvider(videoId);
         });
+    }
+
+    static final Duration WEBHOOK_DEBOUNCE = Duration.ofSeconds(10);
+
+    private static boolean recentlyRead(MediaVideo v, Instant now) {
+        if (v.getStatus() == VideoStatus.READY) return true;
+        return v.getStatus() != VideoStatus.CREATED && v.getUpdatedAt().isAfter(now.minus(WEBHOOK_DEBOUNCE));
     }
 
     /**

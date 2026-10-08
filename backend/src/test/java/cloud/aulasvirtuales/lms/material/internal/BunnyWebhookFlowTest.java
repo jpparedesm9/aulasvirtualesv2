@@ -76,7 +76,33 @@ class BunnyWebhookFlowTest extends VideoFlowSupport {
         assertThat(videoStatusOf(item)).isEqualTo("READY");
         assertThat(notice(guid, 5)).hasStatusOk();               // un cuerpo con «Error» no degrada nada: la API sigue diciendo 4
         assertThat(videoStatusOf(item)).isEqualTo("READY");
+        assertThat(bunny.count("GET", "/videos/" + guid)).isEqualTo(1);   // READY: el segundo aviso ni siquiera relee (M-1)
+    }
+
+    /**
+     * M-1: un aviso solo relee por API si el vídeo no está READY y no se releyó hace menos de 10 s (avisos repetidos o reenviados no
+     * multiplican las llamadas a Bunny). Un vídeo aún CREATED (recién creado) sí se relee.
+     */
+    @Test
+    void noticesForReadyOrJustReadVideosDoNotCallBunnyAgain() {
+        String item = videoItem(section("Vídeos"), "clase.mp4", 10);
+        String guid = guidOf(item);
+        bunny.setStatus(guid, 3, 0, 0);
+        assertThat(notice(guid, 3)).hasStatusOk();               // aún CREATED: se relee
+        assertThat(videoStatusOf(item)).isEqualTo("PROCESSING");
+        assertThat(bunny.count("GET", "/videos/" + guid)).isEqualTo(1);
+        for (int i = 0; i < 3; i++) assertThat(notice(guid, 3)).hasStatusOk();
+        assertThat(bunny.count("GET", "/videos/" + guid)).isEqualTo(1);   // releído hace < 10 s
+
+        tenantSql(jdbc -> jdbc.update("UPDATE media_video SET updated_at = now() - interval '11 seconds' WHERE external_id = ?", guid));
+        bunny.setStatus(guid, 4, 90, 1_234);
+        assertThat(notice(guid, 4)).hasStatusOk();
+        assertThat(videoStatusOf(item)).isEqualTo("READY");
         assertThat(bunny.count("GET", "/videos/" + guid)).isEqualTo(2);
+
+        tenantSql(jdbc -> jdbc.update("UPDATE media_video SET updated_at = now() - interval '1 hour' WHERE external_id = ?", guid));
+        assertThat(notice(guid, 4)).hasStatusOk();
+        assertThat(bunny.count("GET", "/videos/" + guid)).isEqualTo(2);   // READY: no se relee
     }
 
     @Test
