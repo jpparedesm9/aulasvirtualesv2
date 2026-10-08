@@ -7,11 +7,13 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.TenantId;
 import org.hibernate.type.SqlTypes;
 
 /** Ítem de sección con columnas tipadas por caso (CHECK course_item_kind_ck). Las columnas de PAGE se rellenan desde la fase 3. */
 @Entity
+@DynamicUpdate
 @Table(name = "course_item")
 public class CourseItem {
     @Id private UUID id;

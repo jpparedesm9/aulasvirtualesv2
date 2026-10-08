@@ -45,6 +45,9 @@ abstract class MaterialFlowSupport extends AbstractIntegrationTest {
     String student;
     String outsider;
     String courseId;
+    String teacherId;
+    String studentId;
+    String outsiderId;
 
     @BeforeEach
     void seedCourse() {
@@ -52,9 +55,11 @@ abstract class MaterialFlowSupport extends AbstractIntegrationTest {
         api = new TenantApi(mvc, t.host());
         admin = api.login(t.adminEmail(), t.adminPassword());
         courseId = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"MAT1\",\"fullName\":\"Material 1\"}"), "$.id");
-        enrol(api.createUser(admin, "profe"), "teacher");
-        enrol(api.createUser(admin, "alumna"), "student");
-        api.createUser(admin, "visita");
+        teacherId = api.createUser(admin, "profe");
+        studentId = api.createUser(admin, "alumna");
+        outsiderId = api.createUser(admin, "visita");
+        enrol(teacherId, "teacher");
+        enrol(studentId, "student");
         teacher = api.login("profe", "ClaveUser123");
         student = api.login("alumna", "ClaveUser123");
         outsider = api.login("visita", "ClaveUser123");

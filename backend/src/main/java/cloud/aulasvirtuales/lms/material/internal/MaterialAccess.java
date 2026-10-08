@@ -33,11 +33,11 @@ public class MaterialAccess {
 
     public CourseView requireView(UUID courseId) {
         CourseView c = courses.require(courseId);
-        if (canEdit(c)) return c;
-        UUID me = userId();
-        if (courses.isHiddenFor(courseId, me)) throw new DomainException(ErrorCode.NOT_FOUND);
-        if (!permissions.has(me, Capabilities.COURSE_VIEW, c.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
-        return c;
+        return switch (verdictOf(c)) {
+            case EDIT, VIEW -> c;
+            case HIDDEN -> throw new DomainException(ErrorCode.NOT_FOUND);
+            case DENIED -> throw new DomainException(ErrorCode.FORBIDDEN);
+        };
     }
 
     public boolean canEdit(CourseView c) {
@@ -50,11 +50,20 @@ public class MaterialAccess {
 
     /** Sin excepciones: así un curso inexistente no marca como solo-rollback la transacción del llamador. */
     public boolean canView(UUID courseId) {
-        CourseView c = courses.find(courseId).orElse(null);
-        if (c == null) return false;
-        if (canEdit(c)) return true;
+        return courses.find(courseId).map(c -> switch (verdictOf(c)) {
+            case EDIT, VIEW -> true;
+            case HIDDEN, DENIED -> false;
+        }).orElse(false);
+    }
+
+    /** Veredicto de lectura de un curso existente; única fuente de la regla que traducen {@link #requireView} y {@link #canView}. */
+    private enum Verdict { EDIT, VIEW, HIDDEN, DENIED }
+
+    private Verdict verdictOf(CourseView c) {
+        if (canEdit(c)) return Verdict.EDIT;
         UUID me = userId();
-        return !courses.isHiddenFor(courseId, me) && permissions.has(me, Capabilities.COURSE_VIEW, c.nodeId());
+        if (courses.isHiddenFor(c.id(), me)) return Verdict.HIDDEN;
+        return permissions.has(me, Capabilities.COURSE_VIEW, c.nodeId()) ? Verdict.VIEW : Verdict.DENIED;
     }
 
     private static UUID userId() { return AuthenticatedPrincipal.current().userId(); }

@@ -92,7 +92,7 @@ public class MaterialService implements Materials {
     }
 
     public SectionView updateSection(UUID sectionId, String title, String summary) {
-        CourseSection s = editableSection(sectionId);
+        CourseSection s = lockedEditableSection(sectionId);
         if (title != null) s.setTitle(requireTitle(title));
         if (summary != null) s.setSummary(summary);
         return views.section(s, items.findBySectionIdOrderByPositionAsc(sectionId), Instant.now());

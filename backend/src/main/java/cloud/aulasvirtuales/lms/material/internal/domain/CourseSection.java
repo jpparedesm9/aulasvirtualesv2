@@ -5,9 +5,11 @@ import cloud.aulasvirtuales.lms.material.internal.Publication;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.TenantId;
 
 @Entity
+@DynamicUpdate
 @Table(name = "course_section")
 public class CourseSection {
     @Id private UUID id;
