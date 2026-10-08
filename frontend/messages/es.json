@@ -498,6 +498,7 @@
   "toastPublishWhenReadyOff": "Ya no se publicará automáticamente",
   "videoProcessing": "El vídeo se está procesando. Estará disponible en unos minutos.",
   "videoFailedBody": "No se pudo procesar el vídeo. Elimínalo y vuelve a subirlo.",
+  "videoProcessingTimeout": "El vídeo sigue procesándose. Recarga la página más tarde para ver su estado.",
   "videoPlaybackError": "No se pudo cargar el reproductor. Vuelve a intentarlo.",
   "previewVideo": "Ver vídeo",
   "previewVideoTitle": "Vista previa: {title}",

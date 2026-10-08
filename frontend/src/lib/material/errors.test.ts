@@ -54,6 +54,7 @@ describe('video errors', () => {
     expect(uploadErrorText('PROCESSING_FAILED', t)).toBe('videoFailedBody');
     expect(uploadErrorText('MEDIA_PROVIDER_ERROR', t)).toBe('videoProviderError');
     expect(uploadErrorText('UPLOAD_FAILED', t)).toBe('uploadFailed');
+    expect(uploadErrorText('PROCESSING_TIMEOUT', t)).toBe('videoProcessingTimeout');
     expect(uploadErrorText(undefined, t)).toBe('uploadFailed');
   });
 });

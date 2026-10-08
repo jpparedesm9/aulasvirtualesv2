@@ -10,13 +10,21 @@ export type UploadState = 'queued' | 'uploading' | 'paused' | 'processing' | 'do
  *
  * - `pause()` solo actúa en `uploading`; `resume()` solo en `paused` (antes pide otra firma si a la vigente le quedan
  *   menos de {@link RENEW_MARGIN_S} segundos).
- * - `cancel()` está pensado para `queued | uploading | paused` (aborta TUS y borra el ítem a medio subir). La interfaz NO
- *   debe ofrecer «Cancelar» en `processing` (el vídeo ya está subido; se quita con «Eliminar» del menú, con confirmación):
- *   si aun así se llama, solo deja de consultar el procesamiento y pasa a `canceled` SIN borrar el ítem. En `failed`
- *   descarta la tarea (y el ítem si el vídeo no llegó a subirse). En `done`/`canceled` no hace nada.
- * - `retry()` solo actúa en `failed`.
+ * - `cancel()` en `queued | uploading | paused` cancela de verdad: aborta TUS (terminate) y borra el ítem a medio subir.
+ *   En `processing` es «descartar de la bandeja»: deja de seguir el procesamiento y pasa a `canceled` SIN borrar nada ni
+ *   terminar el upload (el vídeo ya está en Bunny; quitarlo es «Eliminar» del menú, con confirmación — la interfaz no
+ *   debe rotularlo «Cancelar», R6). En `failed` descarta la tarea y borra el ítem solo si el vídeo no llegó a subirse.
+ *   En `done`/`canceled` no hace nada.
+ * - `retry()` solo actúa en `failed`: si Bunny ya guarda parte del upload (el `Upload` conserva su `url`) se reanuda ese
+ *   mismo upload con una firma vigente; si no, empieza uno nuevo; tras `PROCESSING_FAILED` crea ítem y vídeo nuevos.
+ *   Si Bunny rechazó la firma (401/403) el reintento pide otra aunque por reloj aún valga.
+ * - `processing` + `error: 'PROCESSING_TIMEOUT'`: se dejó de consultar el procesamiento (más de 2 h, o 5 consultas
+ *   seguidas fallidas). No es un fallo del vídeo (Bunny puede terminarlo; el material lo mostrará al recargar), por eso
+ *   el estado sigue en `processing`; la interfaz avisa con `uploadErrorText` y ofrece descartar de la bandeja.
  * - `error` es un código estable (`MEDIA_NOT_CONFIGURED`, `QUOTA_EXCEEDED`, `UPLOAD_TOO_LARGE`, `MEDIA_PROVIDER_ERROR`,
- *   `FORBIDDEN`, `UPLOAD_FAILED`, `PROCESSING_FAILED`…), nunca el mensaje crudo; se traduce con `uploadErrorText`.
+ *   `FORBIDDEN`, `UPLOAD_FAILED`, `PROCESSING_FAILED`, `PROCESSING_TIMEOUT`…), nunca el mensaje crudo.
+ * - La firma (ticket) solo vive en memoria mientras hace falta: se suelta al pasar a `processing` (y por tanto en
+ *   `done`), al cancelar y cuando Bunny la rechaza; en `failed` se conserva solo si sigue sirviendo para `retry()`.
  */
 export interface UploadTask {
   readonly id: string; readonly itemId: string | null; readonly file: File; readonly kind: 'video' | 'file';
@@ -25,12 +33,16 @@ export interface UploadTask {
   subscribe(listener: (task: UploadTask) => void): () => void;
 }
 
+/** Único destino de los bytes (también es el de la CSP): un ticket con otro endpoint no recibe la firma. */
+export const BUNNY_TUS_ENDPOINT = 'https://video.bunnycdn.com/tusupload';
 /** Reintentos de tus-js-client que recomienda Bunny (spec §5). */
 export const TUS_RETRY_DELAYS = [0, 3000, 5000, 10000, 20000, 60000];
 /** Si a la firma le quedan menos segundos que esto, se pide otra antes de (re)empezar (la firma dura 24 h). */
 export const RENEW_MARGIN_S = 300;
 const POLL_DELAYS_MS = [5000, 5000, 10000, 15000];
 const POLL_LIMIT_MS = 2 * 60 * 60 * 1000;
+/** Consultas seguidas fallidas tras las que se deja de seguir el procesamiento (con PROCESSING_TIMEOUT). */
+const POLL_MAX_FAILURES = 5;
 
 const VIDEO_TYPES: Record<string, string> = {
   mp4: 'video/mp4', m4v: 'video/x-m4v', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', avi: 'video/x-msvideo', wmv: 'video/x-ms-wmv',
@@ -43,7 +55,7 @@ export function videoContentType(file: Pick<File, 'name' | 'type'>): string {
   return VIDEO_TYPES[extensionOf(file.name)] ?? 'video/mp4';
 }
 
-interface TusUploadLike { options: { headers?: Record<string, string> }; start(): void; abort(shouldTerminate?: boolean): Promise<void> }
+interface TusUploadLike { url: string | null; options: { headers?: Record<string, string> }; start(): void; abort(shouldTerminate?: boolean): Promise<void> }
 type TusError = Error & { originalResponse?: { getStatus(): number } | null };
 
 const enc = encodeURIComponent;
@@ -51,6 +63,9 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `u-${Date.now()}-${Math
 const tusHeaders = (t: VideoUploadTicket): Record<string, string> =>
   ({ AuthorizationSignature: t.signature, AuthorizationExpire: String(t.expire), VideoId: t.videoId, LibraryId: t.libraryId });
 const ignore = () => undefined;
+const tusStatus = (err: TusError) => err.originalResponse?.getStatus() ?? 0;
+/** tus solo reintenta red caída (0), 5xx, 409 (desfase de offset) y 423 (bloqueado); el resto de 4xx no mejora reintentando. */
+const tusShouldRetry = (s: number) => s === 0 || s >= 500 || s === 409 || s === 423;
 
 /**
  * Vídeo directo del navegador a Bunny por TUS (ningún byte pasa por el backend). Estados: queued → uploading ⇄ paused →
@@ -106,9 +121,12 @@ class VideoUploadTask implements UploadTask {
 
   resume(): void {
     if (this.#state !== 'paused' || !this.#upload) return;
-    const upload = this.#upload;
-    const gen = ++this.#gen;
-    this.#set({ state: 'uploading' });
+    this.#restart(this.#upload, ++this.#gen);
+  }
+
+  /** Reanuda el mismo upload TUS (Bunny guarda el offset) con una firma vigente. */
+  #restart(upload: TusUploadLike, gen: number) {
+    this.#set({ state: 'uploading', error: undefined });
     void (async () => {
       try {
         const ticket = await this.#freshTicket();
@@ -125,6 +143,7 @@ class VideoUploadTask implements UploadTask {
     this.#stopPolling();
     const upload = this.#upload;
     this.#upload = null;
+    this.#ticket = null;
     this.#set({ state: 'canceled' });
     if (this.#uploaded) return;                                  // vídeo ya subido: se quita con «Eliminar» (spec R6)
     if (upload) void upload.abort(true).catch(ignore);
@@ -134,6 +153,7 @@ class VideoUploadTask implements UploadTask {
   retry(): void {
     if (this.#state !== 'failed') return;
     const gen = ++this.#gen;
+    const previous = this.#upload;
     this.#upload = null;
     if (!this.#itemId) { void this.#begin(gen); return; }
     if (this.#error === 'PROCESSING_FAILED') {                   // Bunny no pudo codificarlo: ítem y vídeo nuevos
@@ -143,6 +163,11 @@ class VideoUploadTask implements UploadTask {
       this.#uploaded = false;
       this.#set({ state: 'queued', progress: 0, error: undefined });
       void api.delete<void>(`tenant/items/${enc(old)}`).catch(ignore).then(() => this.#begin(gen));
+      return;
+    }
+    if (previous?.url) {                                         // Bunny ya tiene parte: se reanuda ese upload
+      this.#upload = previous;
+      this.#restart(previous, gen);
       return;
     }
     this.#set({ state: 'queued', progress: 0, error: undefined });  // TUS nuevo desde cero con una firma vigente
@@ -193,11 +218,13 @@ class VideoUploadTask implements UploadTask {
   async #startTus(gen: number) {
     try {
       const ticket = await this.#freshTicket();
+      if (gen !== this.#gen) return;
+      if (ticket.endpoint !== BUNNY_TUS_ENDPOINT) throw new Error('UPLOAD_FAILED');  // la firma no sale hacia otro host
       const { Upload } = await import('tus-js-client');          // carga diferida: fuera del bundle inicial
       if (gen !== this.#gen) return;
       const current = () => this.#upload === upload;             // callbacks de un Upload ya sustituido: se ignoran
       const upload: TusUploadLike = new Upload(this.file, {
-        endpoint: ticket.endpoint,
+        endpoint: BUNNY_TUS_ENDPOINT,
         retryDelays: TUS_RETRY_DELAYS,
         uploadSize: this.file.size,
         headers: tusHeaders(ticket),
@@ -207,21 +234,20 @@ class VideoUploadTask implements UploadTask {
           if (current() && this.#state === 'uploading') this.#set({ progress: total ? Math.min(0.99, sent / total) : 0 });
         },
         onError: (err: TusError) => {
-          if (!current()) return;
-          this.#upload = null;
+          if (!current()) return;                                // se conserva el Upload: retry() lo reanuda si tiene url
+          const s = tusStatus(err);
+          if (s === 401 || s === 403) this.#ticket = null;       // firma rechazada: el reintento pide otra
           this.#fail(err);
         },
-        onShouldRetry: (err: TusError) => {
-          const s = err.originalResponse?.getStatus() ?? 0;
-          return s !== 401 && s !== 403 && s !== 404;             // firma caducada o rechazada: reintentar no sirve
-        },
+        onShouldRetry: (err: TusError) => tusShouldRetry(tusStatus(err)),
         onSuccess: () => {
           if (!current() || this.#state === 'canceled') return;
           this.#upload = null;
+          this.#ticket = null;                                   // ya no hace falta la firma
           this.#uploaded = true;
           const pollGen = ++this.#gen;
           this.#set({ state: 'processing', progress: 1 });
-          this.#poll(pollGen, 0, Date.now());
+          this.#poll(pollGen, 0, 0, Date.now());
         },
       });
       this.#upload = upload;
@@ -230,12 +256,19 @@ class VideoUploadTask implements UploadTask {
     } catch (e) { if (gen === this.#gen) this.#fail(e); }
   }
 
-  /** Consulta el material (mismo endpoint que useCourseMaterial) hasta READY/FAILED; tras 2 h se queda en «procesando». */
-  #poll(gen: number, step: number, startedAt: number) {
-    if (Date.now() - startedAt > POLL_LIMIT_MS) return;
+  /**
+   * Consulta el material (mismo endpoint que useCourseMaterial) hasta READY/FAILED. Tras 2 h, o tras
+   * POLL_MAX_FAILURES consultas seguidas fallidas, deja de consultar y lo señala con `error: 'PROCESSING_TIMEOUT'`.
+   */
+  #poll(gen: number, step: number, failures: number, startedAt: number) {
+    if (failures >= POLL_MAX_FAILURES || Date.now() - startedAt > POLL_LIMIT_MS) {
+      this.#set({ error: 'PROCESSING_TIMEOUT' });
+      return;
+    }
     const delay = POLL_DELAYS_MS[Math.min(step, POLL_DELAYS_MS.length - 1)]!;
     this.#pollTimer = setTimeout(async () => {
       this.#pollTimer = null;
+      let failed = false;
       try {
         const m = await api.get<CourseMaterialDto>(`tenant/courses/${enc(this.courseId)}/material`);
         if (gen !== this.#gen || this.#state !== 'processing') return;   // cancelado mientras se consultaba
@@ -244,9 +277,9 @@ class VideoUploadTask implements UploadTask {
         if (item.video?.status === 'READY') { this.#set({ state: 'done' }); return; }
         if (item.video?.status === 'FAILED') { this.#fail(new Error('PROCESSING_FAILED')); return; }
       } catch {
-        // red caída: se vuelve a intentar en la siguiente vuelta
+        failed = true;                                           // red caída: se reintenta en la siguiente vuelta
       }
-      if (gen === this.#gen && this.#state === 'processing') this.#poll(gen, step + 1, startedAt);
+      if (gen === this.#gen && this.#state === 'processing') this.#poll(gen, step + 1, failed ? failures + 1 : 0, startedAt);
     }, delay);
   }
 

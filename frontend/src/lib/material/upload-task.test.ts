@@ -1,5 +1,5 @@
 import type { VideoUploadTicket } from '@/lib/api/types';
-import { createVideoUploadTask, TUS_RETRY_DELAYS, videoContentType, type UploadState, type UploadTask } from './upload-task';
+import { BUNNY_TUS_ENDPOINT, createVideoUploadTask, TUS_RETRY_DELAYS, videoContentType, type UploadState, type UploadTask } from './upload-task';
 
 const { FakeUpload } = vi.hoisted(() => {
   class FakeUpload {
@@ -160,13 +160,20 @@ describe('createVideoUploadTask', () => {
   });
 
   describe('concurrencia y limpieza', () => {
-    const okTicket = (url: string) => (url.endsWith('/video-uploads') ? Response.json(ticket(), { status: 201 }) : undefined);
+    const okTicket = (url: string) => {
+      if (url.endsWith('/video-uploads')) return Response.json(ticket(), { status: 201 });
+      if (url.endsWith('/video-upload/renew')) return Response.json(ticket({ signature: 'sig-2' }));
+      return undefined;
+    };
+    const fake = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const settle = () => vi.advanceTimersByTimeAsync(20);
 
     it('cancelled before it starts never asks for a ticket', async () => {
+      fake();
       const calls = mockFetch(okTicket);
       const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
       task.cancel();
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(task.state).toBe('canceled');
       expect(calls).toEqual([]);
       expect(FakeUpload.instances).toHaveLength(0);
@@ -193,25 +200,27 @@ describe('createVideoUploadTask', () => {
     }
 
     it('a pause while the signature is being renewed wins over the resume', async () => {
+      fake();
       const { task, up, calls, release } = await pausedNearExpiry();
       task.resume();
       await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith('/video-upload/renew'))).toBe(true));
       task.pause();
       release(Response.json(ticket({ signature: 'sig-2' })));
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(task.state).toBe('paused');
       expect(up.started).toBe(1);
       task.cancel();
     });
 
     it('a cancel while the signature is being renewed never restarts the upload', async () => {
+      fake();
       const { task, up, calls, release } = await pausedNearExpiry();
       task.resume();
       await vi.waitFor(() => expect(calls.some((c) => c.url.endsWith('/video-upload/renew'))).toBe(true));
       task.cancel();
       release(Response.json(ticket({ signature: 'sig-2' })));
       await vi.waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/items/i1', method: 'DELETE', body: undefined }));
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(task.state).toBe('canceled');
       expect(up.started).toBe(1);
       expect(up.aborted.at(-1)).toBe(true);
@@ -250,6 +259,7 @@ describe('createVideoUploadTask', () => {
     });
 
     it('ignores callbacks of a tus upload that was replaced by a retry, and a success after a cancel', async () => {
+      fake();
       FakeUpload.mode = 'fail401';
       const calls = mockFetch(okTicket);
       const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
@@ -269,7 +279,7 @@ describe('createVideoUploadTask', () => {
       const current = FakeUpload.instances.at(-1)!;
       task.cancel();
       current.options.onSuccess();
-      await new Promise((r) => setTimeout(r, 20));
+      await settle();
       expect(task.state).toBe('canceled');
       expect(calls.filter((c) => c.method === 'GET')).toHaveLength(0);
     });
@@ -300,6 +310,141 @@ describe('createVideoUploadTask', () => {
       task.pause();
       expect(listener).toHaveBeenCalledTimes(before);
       task.cancel();
+    });
+  });
+
+  describe('contrato del fix 1', () => {
+    const fake = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const statusErr = (s: number) => Object.assign(new Error('tus'), { originalResponse: { getStatus: () => s } });
+    const route = (renew: () => Response) => (url: string) => {
+      if (url.endsWith('/video-uploads')) return Response.json(ticket(), { status: 201 });
+      if (url.endsWith('/video-upload/renew')) return renew();
+      return undefined;
+    };
+
+    it('only uploads to the Bunny TUS endpoint: another endpoint fails without sending the signature', async () => {
+      expect(BUNNY_TUS_ENDPOINT).toBe('https://video.bunnycdn.com/tusupload');
+      mockFetch((url) => (url.endsWith('/video-uploads') ? Response.json(ticket({ endpoint: 'https://evil.example/tus' }), { status: 201 }) : undefined));
+      const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+      await vi.waitFor(() => expect(task.state).toBe('failed'));
+      expect(task.error).toBe('UPLOAD_FAILED');
+      expect(FakeUpload.instances).toHaveLength(0);
+    });
+
+    it('lets tus retry only network errors, 5xx, 409 and 423', async () => {
+      mockFetch(route(() => Response.json(ticket())));
+      const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+      await vi.waitFor(() => expect(task.state).toBe('uploading'));
+      const should = FakeUpload.instances.at(-1)!.options.onShouldRetry as (e: Error) => boolean;
+      for (const s of [400, 401, 403, 404, 413]) expect(should(statusErr(s)), String(s)).toBe(false);
+      for (const s of [0, 409, 423, 500, 503]) expect(should(statusErr(s)), String(s)).toBe(true);
+      expect(should(new Error('red'))).toBe(true);
+      task.cancel();
+    });
+
+    it('a retry after a failure resumes the same tus upload when Bunny already has part of it', async () => {
+      const calls = mockFetch(route(() => Response.json(ticket({ signature: 'sig-2' }))));
+      const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+      await vi.waitFor(() => expect(task.state).toBe('uploading'));
+      const up = FakeUpload.instances.at(-1)!;
+      up.url = 'https://video.bunnycdn.com/tusupload/abc';
+      up.options.onError(statusErr(500));
+      expect(task.state).toBe('failed');
+      task.retry();
+      await vi.waitFor(() => expect(up.started).toBe(2));
+      expect(FakeUpload.instances).toHaveLength(1);
+      expect(task.state).toBe('uploading');
+      expect(up.options.headers.AuthorizationSignature).toBe('sig-1');               // la firma aún vale: sin renovar
+      expect(calls.some((c) => c.url.endsWith('/video-upload/renew'))).toBe(false);
+      task.cancel();
+    });
+
+    it('a retry after Bunny rejected the signature (401/403) asks for a new one', async () => {
+      FakeUpload.mode = 'fail401';
+      const calls = mockFetch(route(() => Response.json(ticket({ signature: 'sig-2' }))));
+      const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+      await vi.waitFor(() => expect(task.state).toBe('failed'));
+      FakeUpload.mode = 'hold';
+      task.retry();
+      await vi.waitFor(() => expect(task.state).toBe('uploading'));
+      expect(calls).toContainEqual({ url: '/bff/tenant/items/i1/video-upload/renew', method: 'POST', body: undefined });
+      expect(FakeUpload.instances.at(-1)!.options.headers.AuthorizationSignature).toBe('sig-2');
+      task.cancel();
+    });
+
+    it.each([[403, 'FORBIDDEN'], [404, 'NOT_FOUND'], [409, 'CONFLICT']])('a renewal answered %i fails with %s and a retry renews again', async (status, code) => {
+      let renewals = 0;
+      const calls = mockFetch((url) => {
+        if (url.endsWith('/video-uploads')) return Response.json(ticket({ expire: Math.floor(Date.now() / 1000) + 330 }), { status: 201 });
+        if (url.endsWith('/video-upload/renew')) return ++renewals === 1 ? problem(status, code) : Response.json(ticket({ signature: 'sig-2' }));
+        return undefined;
+      });
+      const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+      await vi.waitFor(() => expect(task.state).toBe('uploading'));
+      task.pause();
+      const real = Date.now.bind(Date);
+      vi.spyOn(Date, 'now').mockImplementation(() => real() + 60_000);
+      task.resume();
+      await vi.waitFor(() => expect(task.state).toBe('failed'));
+      expect(task.error).toBe(code);
+      task.retry();
+      await vi.waitFor(() => expect(task.state).toBe('uploading'));
+      expect(calls.filter((c) => c.url.endsWith('/video-upload/renew'))).toHaveLength(2);
+      expect(FakeUpload.instances.at(-1)!.options.headers.AuthorizationSignature).toBe('sig-2');
+      task.cancel();
+    });
+
+    it('after 2 h of processing it stops polling and signals PROCESSING_TIMEOUT', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      FakeUpload.mode = 'succeed';
+      const calls = mockFetch((url, method) => {
+        if (url.endsWith('/video-uploads')) return Response.json(ticket(), { status: 201 });
+        if (method === 'GET' && url.endsWith('/material')) return Response.json(material('PROCESSING'));
+        return undefined;
+      });
+      const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+      await vi.waitFor(() => expect(task.state).toBe('processing'));
+      expect(task.error).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000 + 60_000);
+      expect(task.state).toBe('processing');
+      expect(task.error).toBe('PROCESSING_TIMEOUT');
+      const polls = calls.filter((c) => c.method === 'GET').length;
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      expect(calls.filter((c) => c.method === 'GET')).toHaveLength(polls);
+      task.cancel();                                                                 // descartar de la bandeja: no borra nada
+      expect(task.state).toBe('canceled');
+      expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    });
+
+    it('stops polling with PROCESSING_TIMEOUT after 5 failed checks in a row', async () => {
+      fake();
+      FakeUpload.mode = 'succeed';
+      const calls = mockFetch((url, method) => {
+        if (url.endsWith('/video-uploads')) return Response.json(ticket(), { status: 201 });
+        if (method === 'GET' && url.endsWith('/material')) return problem(503, 'UNAVAILABLE');
+        return undefined;
+      });
+      const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+      await vi.waitFor(() => expect(task.state).toBe('processing'));
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+      expect(calls.filter((c) => c.method === 'GET')).toHaveLength(5);
+      expect(task.state).toBe('processing');
+      expect(task.error).toBe('PROCESSING_TIMEOUT');
+    });
+
+    it('ends as canceled when the item disappears while processing', async () => {
+      fake();
+      FakeUpload.mode = 'succeed';
+      const empty = { courseId: 'c1', canEdit: true, sections: [] };
+      mockFetch((url, method) => {
+        if (url.endsWith('/video-uploads')) return Response.json(ticket(), { status: 201 });
+        if (method === 'GET' && url.endsWith('/material')) return Response.json(empty);
+        return undefined;
+      });
+      const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+      await vi.waitFor(() => expect(task.state).toBe('processing'));
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(task.state).toBe('canceled');
     });
   });
 

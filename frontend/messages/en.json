@@ -498,6 +498,7 @@
   "toastPublishWhenReadyOff": "It will no longer be published automatically",
   "videoProcessing": "The video is being processed. It will be available in a few minutes.",
   "videoFailedBody": "The video could not be processed. Delete it and upload it again.",
+  "videoProcessingTimeout": "The video is still being processed. Reload the page later to see its status.",
   "videoPlaybackError": "The player could not be loaded. Please try again.",
   "previewVideo": "Watch video",
   "previewVideoTitle": "Preview: {title}",
