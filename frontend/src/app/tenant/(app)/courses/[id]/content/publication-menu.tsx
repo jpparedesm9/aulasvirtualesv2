@@ -14,7 +14,8 @@ export interface PublicationMenuProps {
   status: PublicationStatus;
   publishAt: string | null;
   onChange: (status: PublicationStatus, publishAt: string | null) => Promise<unknown>;
-  onError: (e: unknown) => void;
+  /** `context` es `'schedule'` cuando el fallo ocurrió al programar (un VALIDATION allí significa fecha no futura). */
+  onError: (e: unknown, context?: 'schedule') => void;
   children?: ReactNode;
   /** Al cerrarse el menú; permite llevar el foco a un sitio estable si la fila cambió de lugar (WCAG 2.4.3). */
   onCloseAutoFocus?: (e: Event) => void;
@@ -30,7 +31,7 @@ export function PublicationMenu({ label, status, publishAt, onChange, onError, c
       await onChange(next, at);
       toast({ title: t(TOAST[next]), tone: 'success' });
     } catch (e) {
-      onError(e);
+      onError(e, next === 'SCHEDULED' ? 'schedule' : undefined);
       throw e;
     }
   };

@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Alert, Button, EmptyState, Skeleton, SortableList, useToast } from '@/components/ui';
-import { materialErrorMessage } from '@/lib/material/errors';
+import { materialErrorMessage, scheduleErrorMessage } from '@/lib/material/errors';
 import { useCourseMaterial, useMaterialActions } from '@/lib/material/hooks';
 import { AddMenu } from './add-menu';
 import { QuotaSummary } from './quota-summary';
@@ -21,7 +21,7 @@ export function ContentEditor({ courseId }: { courseId: string }) {
   const actions = useMaterialActions(courseId);
   const labels = useSortLabels();
   const [creating, setCreating] = useState(false);
-  const onError = (e: unknown) => toast({ title: materialErrorMessage(e, t, te('generic')), tone: 'danger' });
+  const onError = (e: unknown, context?: 'schedule') => toast({ title: (context === 'schedule' ? scheduleErrorMessage : materialErrorMessage)(e, t, te('generic')), tone: 'danger' });
 
   const addSection = async () => {
     setCreating(true);

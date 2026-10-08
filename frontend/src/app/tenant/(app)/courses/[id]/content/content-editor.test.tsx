@@ -8,7 +8,7 @@ const section = (id: string, title: string, position: number): MaterialSectionDt
   id, title, summary: '', position, status: 'DRAFT', publishAt: null, visibleToStudents: false, items: [],
 });
 
-function mockApi(material: CourseMaterialDto, calls: Call[], options: { failMove?: boolean; failFirstLoad?: boolean; failReload?: boolean; moveGate?: Promise<void> } = {}) {
+function mockApi(material: CourseMaterialDto, calls: Call[], options: { failMove?: boolean; failFirstLoad?: boolean; failReload?: boolean; moveGate?: Promise<void>; failPublication?: boolean } = {}) {
   let loads = 0;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
@@ -22,6 +22,7 @@ function mockApi(material: CourseMaterialDto, calls: Call[], options: { failMove
     if (method === 'GET' && url.endsWith('/material/quota')) return Response.json({ fileBytesUsed: 0, fileBytesLimit: 100, maxFileBytes: 10 });
     if (method === 'POST' && url.endsWith('/move') && options.moveGate) await options.moveGate;
     if (method === 'POST' && url.endsWith('/move') && options.failMove) return Response.json({ title: 'Conflicto', code: 'CONFLICT' }, { status: 409 });
+    if (method === 'PUT' && url.endsWith('/publication') && options.failPublication) return Response.json({ detail: 'Datos no válidos', code: 'VALIDATION' }, { status: 422 });
     if (method === 'DELETE') return new Response(null, { status: 204 });
     return Response.json({}, { status: method === 'POST' ? 201 : 200 });
   });
@@ -103,6 +104,22 @@ describe('ContentEditor — secciones', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Programar' }));
     await waitFor(() => expect(calls.find((c) => c.url === '/bff/tenant/sections/s1/publication')?.body).toMatchObject({ status: 'SCHEDULED' }));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  it('maps a VALIDATION error to the future-date message only when scheduling', async () => {
+    const calls: Call[] = [];
+    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, calls, { failPublication: true });
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la sección «Unidad 1»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Publicar' }));
+    expect(await screen.findByText('Datos no válidos')).toBeInTheDocument();
+    expect(screen.queryByText('Elige una fecha y hora futuras.')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Acciones de la sección «Unidad 1»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Programar publicación…' }));
+    fireEvent.change(screen.getByLabelText(/Fecha y hora/), { target: { value: '2099-01-01T10:00' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Programar' }));
+    expect(await screen.findByText('Elige una fecha y hora futuras.')).toBeInTheDocument();
   });
 
   it('deletes a section after confirming', async () => {

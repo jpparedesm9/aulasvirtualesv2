@@ -19,9 +19,14 @@ export function materialErrorMessage(e: unknown, t: T, fallback: string): string
     case 'LINK_INVALID': return t('linkInvalid');
     // El backend también usa ASSET_INVALID para tamaño, objeto no subido o desajuste: no se afirma que sea el tipo.
     case 'ASSET_INVALID': return t('assetInvalid');
-    case 'VALIDATION': return t('scheduleInvalid');
     case 'FORBIDDEN': return t('forbidden');
     case 'CONFLICT': return t('conflict');
     default: return e.message || fallback;
   }
+}
+
+/** Como {@link materialErrorMessage}, pero en la ruta de programar un VALIDATION significa «la fecha no es futura». */
+export function scheduleErrorMessage(e: unknown, t: T, fallback: string): string {
+  if (isApiError(e) && e.code === 'VALIDATION') return t('scheduleInvalid');
+  return materialErrorMessage(e, t, fallback);
 }
