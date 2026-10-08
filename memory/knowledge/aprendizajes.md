@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-07
+actualizado: 2026-10-08
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -159,3 +159,17 @@ Volver a [[00-index]] · [[estado-actual]]
 - Un bucle de espera `until ! pgrep -f "docker compose"` dentro de `bash -c` **se detecta a sí mismo** (su línea de comandos contiene el patrón) y no termina nunca; el despliegue ya había acabado. Comprobar con `docker ps` y `tail /root/deploy.log` en lugar de esperar al bucle.
 - Los tests de integración no deben exigir S3: el almacenamiento real es R2 y `InMemoryObjectStorage` cubre los respaldos. Tras borrar tests, limpiar `target/surefire-reports`: los reportes viejos de clases borradas parecen fallos.
 - pnpm exige Node ≥ 24; con nvm: `PATH=~/.nvm/versions/node/v24.14.0/bin:$PATH`.
+
+## 2026-10-08 (material de curso, fase 1)
+- `Map.of` admite como máximo 10 pares: el registro de ajustes de plataforma (`SettingRegistry`) pasó a `Map.ofEntries` al crecer.
+- Un UNIQUE global sobre `(provider, external_id)` en una tabla con RLS no sirve para YouTube (el mismo vídeo se reutiliza entre cursos e instituciones): `V11` usa un índice único parcial solo para Bunny.
+- Reordenar con UNIQUE `DEFERRABLE INITIALLY DEFERRED` exige serializar: todo `move`/`update` de secciones o ítems bloquea el curso (bloqueo asesor) **antes** de cargar la entidad, y se añade `@DynamicUpdate`; si no, las posiciones se duplican bajo concurrencia. Orden de bloqueos: curso, luego institución.
+- Los assets `PENDING` no cuentan en el uso de cuota: dos tickets simultáneos pueden salir aceptados. La cuota se recomprueba al completar, con el bloqueo de la institución en la misma transacción, y la prueba de concurrencia debe verificarse por mutación.
+- La CSP necesita `media-src` para `<audio>` desde S3 y `frame-src` para PDF prefirmados; `img-src` no cubre ninguno de los dos (y `i.ytimg.com` va en `img-src`).
+- `Button asChild` del sistema de diseño no admite icono + texto como hijos múltiples (Slot): para un enlace con aspecto de botón, `buttonVariants` en el `<a>`.
+- Tailwind 4 emite `scale-*` como la propiedad CSS `scale`, no `transform`: `transition-[…,transform]` no anima; hay que listar `scale` (comprobado en el CSS compilado).
+- axe mide contraste durante un fundido de entrada (`animate-in fade-in`) con colores a medio camino: en E2E esperar `document.getAnimations()` (con tope) antes de `expectAccessible`.
+- Radix: al abrir un diálogo desde un menú, el foco vuelve al disparador del menú ya cerrado y se pierde. Pasar el foco explícitamente en `onCloseAutoFocus` (al botón de menú de la fila por `data-item-id`, al vecino o al botón «Agregar»).
+- Con carreras entre mutaciones optimistas (reordenar dos veces seguidas), `cancelQueries` solo al inicio no basta: contar las mutaciones en vuelo por curso y refrescar solo cuando llegue a 0.
+- Un campo editable en sitio no debe pasar a `disabled` mientras guarda (pierde el foco si falla): `readOnly` + `aria-busy`. Un indicador de cuota es `role="meter"`, no `progressbar`.
+- `iframes` en jsdom: axe no puede comunicarse con ellos; auditar los marcos por `title` (`expectNoA11yViolations(..., { iframes: false })`).

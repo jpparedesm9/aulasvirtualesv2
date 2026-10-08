@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-10-07
+actualizado: 2026-10-08
 tags: [tarea, backlog]
 ---
 
@@ -40,7 +40,7 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 - Búsqueda real en la paleta ⌘K (hoy solo filtra navegación).
 - BFF: saltos de confianza configurables para `X-Forwarded-For` (hoy toma la última entrada: correcto tras Caddy o Cloud Run directo, no tras el Load Balancer de Google) — `frontend/src/lib/bff/upstream.ts`.
 - Frontend: validar `pnpm cf:preview` con `proxy.ts` (middleware Node «experimental» en OpenNext/Cloudflare) antes del primer despliegue en Workers.
-- ✅ Dominio: `catalog` (categorías, cursos) y `enrollment` sobre `scope_node` niveles 40/50 ([[0003-permisos-roles-contextos]], [[0023-matricula-metodos-roles-con-origen]]). Pendiente de `catalog`: secciones del curso.
+- ✅ Dominio: `catalog` (categorías, cursos) y `enrollment` sobre `scope_node` niveles 40/50 ([[0003-permisos-roles-contextos]], [[0023-matricula-metodos-roles-con-origen]]). Secciones del curso: hechas en la fase 1 del material ([[0026-modelo-material-curso]]).
 - Auth: segundo `AuthMethod` (OIDC) y MFA (incluye 2FA TOTP para la plataforma); `tenant_auth_method` queda sin uso hasta el segundo `AuthMethod`.
 - Operación: Redis para `RateLimitFilter` y caches cuando haya >5 instancias; adaptador SMTP/API real para `EmailSender` (ya fuera de v1 del portal) y envío de correo asíncrono (`@Async`); pin de imágenes Docker.
 - Limpieza programada: barrido de assets `PENDING` (> 24 h) y de `refresh_token` expirados.
@@ -54,7 +54,7 @@ Cada tarea es una nota `tasks/NNNN-titulo.md` con properties `tipo: tarea`, `est
 Contexto: [[0022-portal-superadmin-separado]], [[infra-produccion]].
 - **Usuario:** guardar una copia de `SETTINGS_MASTER_KEY` fuera del servidor (PENDIENTE).
 - Infra: ampliar el disco del CT 103 (20 GB; dos JVM + Postgres + imágenes) y añadir el CT 103 a los vzdump.
-- Seguridad: V10 (la V9 ya es catálogo/matrícula/respaldos) con REVOKE UPDATE/DELETE sobre `platform_audit` para el rol de runtime (parametrizado por rol); validar el JWT de Access en el origen `admin-api` (hoy solo su presencia); rate limit por usuario en acciones de plataforma.
+- Seguridad: V12 o la siguiente libre (V11 es el material de curso; una V10 ya no se aplicaría tras V11) con REVOKE UPDATE/DELETE sobre `platform_audit` para el rol de runtime (parametrizado por rol); validar el JWT de Access en el origen `admin-api` (hoy solo su presencia); rate limit por usuario en acciones de plataforma.
 - Ajustes: UI/comando para rotar `SETTINGS_MASTER_KEY` (re-cifrado); UI/endpoint para quitar un secreto guardado; `SettingsConfig` fail-fast con clave vacía.
 - Almacenamiento: `STORAGE_ORIGINS` dinámico en la CSP; reset de `done` en `BucketInitializer` al cambiar de bucket; silenciar su log mientras no haya configuración.
 - BFF/frontend: tratar un 302 del upstream como «servicio no disponible» en vez de reenviarlo al navegador; `appMode()` estricto con valores desconocidos; tests de passthrough/CSP del modo admin en `proxy.test.ts`; ofrecer `ADMIN_URL`/enlaces desde el registro público.
@@ -67,8 +67,19 @@ Contexto: [[0023-matricula-metodos-roles-con-origen]], [[0024-respaldo-nativo-in
 - ✅ **Frontend** de catálogo, matrícula, cohortes, categorías y respaldos (con detalle del paquete) y E2E de matrícula/cohortes/CSV/autoservicio/móvil (2026-10-07). Pendiente: «Mis cursos» con progreso (cuando haya actividades), selector de usuarios con paginación, E2E del ciclo de respaldos con S3 real, E2E de registro en CI (falla en este sandbox solo por DNS de `*.localhost` en Node).
 - **CI:** ejecutar la suite completa con Testcontainers (+ MinIO): en esta sesión no había Docker y solo se corrió contra un Postgres local (los tests que exigen MinIO no se ejecutaron).
 - **Matrícula:** grupos/agrupamientos y matrícula a grupo; método `META` (cursos enlazados) y `category`; invitados sin matrícula (rol efímero); varios roles por matrícula; avisos de caducidad por correo (`expirynotify`, requiere envío asíncrono); pagos (`Payable`/`PaymentCompleted`) y entrada LTI; recuperar calificaciones al re-matricular; auditoría de altas/bajas; invalidación selectiva de la caché de permisos (hoy se vacía entera); paginación en BD de participantes (hoy en memoria, válido hasta unos miles); UI de edición de roles/permisos por curso.
-- **Catálogo:** secciones/contenido del curso, imagen del curso (asset), clonado/export/import/reset **por curso** ([[0008-export-clonado-curso]]), papelera (soft delete) y búsqueda de texto completo.
+- **Catálogo:** ✅ secciones/contenido del curso ([[0026-modelo-material-curso]]); imagen del curso (asset), clonado/export/import/reset **por curso** ([[0008-export-clonado-curso]]), papelera (soft delete) y búsqueda de texto completo.
 - **Respaldos:** restaurar en otra institución de la misma BD (remapear UUID); streaming/multipart a S3 sin fichero temporal para instituciones muy grandes (en Cloud Run el temporal consume memoria); cifrado del paquete con clave del cliente; anonimización; notificación al terminar; limpieza programada de respaldos `PRE_RESTORE` antiguos y de objetos huérfanos en S3; reanudación de restauraciones; respaldo de los vídeos de bunny.net cuando exista el módulo.
 - **Vídeo:** módulo `media` con bunny.net (referencia en BD, URL firmada de reproducción) — regla en [[0025-archivos-solo-en-s3-videos-bunny]].
+
+## Material de curso, fase 1: menores diferidos (2026-10-08)
+Contexto: [[0026-modelo-material-curso]]. Detalle completo en `.superpowers/sdd/2026-10-07-material-fase-1-contenido-base/progress.md` («minor (deferred)»).
+- **Limpieza (fase 2):** barrido de assets `PENDING` de más de 24 h y de `COURSE_MATERIAL` `READY` sin `course_item` (subida completada cuya creación de ítem falló): hoy cuentan en la cuota hasta entonces.
+- **Backend/cuotas:** `PUT` de cuota de plataforma/institución es reemplazo total (ausente = `null` borra el override; documentarlo en el DTO); sin validación cruzada `maxFileBytes` vs `fileBytesLimit`; carrera `findById`/`save` con dos `PUT` simultáneos; auditoría fuera de la transacción de escritura.
+- **Backend/publicación:** `ItemPublished` se re-emite en ciclos publicado→borrador→publicado y aunque la sección siga oculta (los consumidores deben ser idempotentes y comprobar visibilidad); con consumidores síncronos, pasar a `AFTER_COMMIT`; sin reloj inyectable; `MaterialScheduler` sin prueba propia.
+- **Backend/seguridad menor:** `LinkPolicy` y `MediaService.abbreviate` pueden reflejar userinfo o caracteres de control en `detail`/logs; `OEmbedYouTubeTitles` lee en `commonPool` sin cerrar el `HttpClient`.
+- **Backend/pruebas:** casos negativos entre instituciones y de docente de otro curso en ítems; bordes de cuota (uso + tamaño == límite, límite 0); `ApplicationYmlBindingTest` depende de que `S3_MATERIAL_MAX_UPLOAD_BYTES` no esté definida en CI; respaldo/restauración sin verificar bytes ni `position`/estado tras restaurar.
+- **Frontend/accesibilidad:** `h-control-sm` fijo no sigue texto ampliado (WCAG 1.4.4); `SortableList`: foco tras guardado muy lento, `aria-disabled:pointer-events-none` pierde el clic y el `title`; `InlineEditableText`: Enter de IME en Safari (`keyCode` 229) y borrador viejo si el padre cambia `value`; secciones como landmark `region` en listas largas; `aria-live` de `add-link-dialog` montado con el contenido.
+- **Frontend/material:** cola de movimientos de `hooks.ts` (posición tomada tras `await`; contador de módulo sin reinicio ni timeout); el visor muestra «Contenido» con matrícula suspendida y `loadError`; alternar la vista previa desmonta el editor (¿subida en curso?); `parseMb` sin tope; el portal muestra el override, no el valor vigente; `frame-src` y `media-src` comparten orígenes (separar si la fase 2 lo necesita).
+- **E2E/diseño:** paso manual pendiente de la tarea 25 (ver `/design` y un curso con `prefers-reduced-motion`); el dev server frío de Playwright puede entrar en bucle de recarga en el login (README del frontend).
 
 Volver a [[00-index]] · [[estado-actual]]
