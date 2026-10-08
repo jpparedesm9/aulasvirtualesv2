@@ -1,0 +1,182 @@
+import type { CourseMaterialDto, MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
+import { uploadForItem } from '@/lib/material/video-uploads';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { ContentEditor } from './content-editor';
+import { formatDuration, itemMeta } from './item-meta';
+
+const { FakeUpload } = vi.hoisted(() => {
+  class FakeUpload {
+    static instances: FakeUpload[] = [];
+    aborted: boolean[] = [];
+    constructor(public file: File, public options: Record<string, any>) { FakeUpload.instances.push(this); }
+    start() { queueMicrotask(() => this.options.onProgress?.(1, 2)); }
+    abort(terminate?: boolean) { this.aborted.push(Boolean(terminate)); return Promise.resolve(); }
+  }
+  return { FakeUpload };
+});
+vi.mock('tus-js-client', () => ({ Upload: FakeUpload }));
+
+type Call = { url: string; method: string; body?: unknown };
+const section = (items: MaterialItemDto[]): MaterialSectionDto => ({ id: 's1', title: 'Unidad 1', summary: '', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, items });
+const bunnyItem = (id: string, status: string, over: Partial<MaterialItemDto> = {}): MaterialItemDto => ({ id, sectionId: 's1', kind: 'VIDEO', title: 'Clase 1', position: 0,
+  status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: null, publishWhenReady: false,
+  video: { videoId: 'm1', provider: 'BUNNY', externalId: 'g-1', status: status as never, durationSeconds: null, thumbnailUrl: null, embedUrl: null }, ...over });
+const quota = { fileBytesUsed: 0, fileBytesLimit: 1000, maxFileBytes: 500, videoBytesUsed: 0, videoBytesLimit: 1000, maxVideoBytes: 100 };
+const ticket = (itemId: string) => ({ itemId, videoId: 'g-1', libraryId: '12345', endpoint: 'https://video.bunnycdn.com/tusupload', signature: 's',
+  expire: Math.floor(Date.now() / 1000) + 86_400, collectionId: 'c' });
+
+function mockApi(calls: Call[], opts: { items?: () => MaterialItemDto[]; upload?: () => Response; quota?: Record<string, number> } = {}) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (method === 'GET' && url.endsWith('/material')) {
+      const m: CourseMaterialDto = { courseId: 'c1', canEdit: true, sections: [section(opts.items?.() ?? [])] };
+      return Response.json(m);
+    }
+    if (method === 'GET' && url.endsWith('/material/quota')) return Response.json(opts.quota ?? quota);
+    if (url.endsWith('/material/video-uploads')) return opts.upload?.() ?? Response.json(ticket('v1'), { status: 201 });
+    if (method === 'DELETE') return new Response(null, { status: 204 });
+    return Response.json(bunnyItem('v9', 'PROCESSING'));
+  });
+}
+
+async function openFileDialog() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Agregar a «Unidad 1»' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Archivo' }));
+  return screen.findByRole('dialog');
+}
+
+/** Sube «Clase_1.mp4» (ítem v1) y espera a que la fila muestre la barra de progreso. */
+async function startUpload(calls: Call[]) {
+  let created = false;
+  mockApi(calls, { items: () => (created ? [bunnyItem('v1', 'CREATED')] : []), upload: () => { created = true; return Response.json(ticket('v1'), { status: 201 }); } });
+  const view = render(<ContentEditor courseId="c1" />);
+  const dialog = await openFileDialog();
+  await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'.repeat(10)], 'Clase_1.mp4', { type: 'video/mp4' }));
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await screen.findByRole('progressbar', { name: 'Progreso de la subida de «Clase 1»' });
+  return view;
+}
+
+describe('formatDuration / itemMeta', () => {
+  it('shows the Bunny video length and nothing while it is unknown', () => {
+    expect(formatDuration(75)).toBe('1:15');
+    expect(formatDuration(3725)).toBe('1:02:05');
+    expect(formatDuration(-3)).toBe('0:00');
+    expect(itemMeta(bunnyItem('v1', 'READY', { video: { ...bunnyItem('v1', 'READY').video!, durationSeconds: 75 } }))).toBe('1:15');
+    expect(itemMeta(bunnyItem('v1', 'PROCESSING'))).toBe('');
+  });
+});
+
+describe('ContentEditor — vídeo', () => {
+  beforeEach(() => { vi.restoreAllMocks(); FakeUpload.instances = []; });
+  afterEach(() => { for (const id of ['v1', 'v2', 'v3']) uploadForItem(id)?.cancel(); });
+
+  it('uploads a video straight to Bunny and shows its progress in the row', async () => {
+    const calls: Call[] = [];
+    let created = false;
+    mockApi(calls, { items: () => (created ? [bunnyItem('v1', 'CREATED')] : []), upload: () => { created = true; return Response.json(ticket('v1'), { status: 201 }); } });
+    const { container } = render(<ContentEditor courseId="c1" />);
+    const dialog = await openFileDialog();
+    await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'.repeat(10)], 'Clase_1.mp4', { type: 'video/mp4' }));
+    expect(within(dialog).getByText(/Se subirá a la biblioteca de vídeo/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.find((c) => c.url.endsWith('/material/video-uploads'))?.body)
+      .toEqual({ sectionId: 's1', title: 'Clase 1', filename: 'Clase_1.mp4', sizeBytes: 10, contentType: 'video/mp4' });
+    const bar = await screen.findByRole('progressbar', { name: 'Progreso de la subida de «Clase 1»' });
+    await waitFor(() => expect(bar).toHaveAttribute('aria-valuenow', '50'));
+    await userEvent.click(screen.getByRole('button', { name: 'Pausar la subida de «Clase 1»' }));
+    expect(FakeUpload.instances.at(-1)!.aborted).toEqual([false]);
+    expect(await screen.findByText('En pausa')).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it('without Bunny the teacher sees a clear notice and nothing is uploaded', async () => {
+    const calls: Call[] = [];
+    mockApi(calls, { upload: () => Response.json({ status: 409, code: 'MEDIA_NOT_CONFIGURED', detail: 'x' },
+      { status: 409, headers: { 'content-type': 'application/problem+json' } }) });
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openFileDialog();
+    await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'], 'clase.mp4', { type: 'video/mp4' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
+    expect(await within(dialog).findByText(/La biblioteca de vídeo no está activada/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Se subirá a la biblioteca de vídeo/)).toBeNull();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(FakeUpload.instances).toHaveLength(0);
+  });
+
+  it('checks the video limits before asking for an upload', async () => {
+    const calls: Call[] = [];
+    mockApi(calls);
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openFileDialog();
+    await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'.repeat(200)], 'larga.mp4', { type: 'video/mp4' }));
+    expect(within(dialog).getByText('El vídeo supera el máximo de 100 B.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
+    expect(calls.some((c) => c.url.endsWith('/material/video-uploads'))).toBe(false);
+  });
+
+  it('checks the institution video quota, not the file quota', async () => {
+    const calls: Call[] = [];
+    mockApi(calls, { quota: { ...quota, videoBytesUsed: 995 } });
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openFileDialog();
+    await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'.repeat(10)], 'clase.mp4', { type: 'video/mp4' }));
+    expect(within(dialog).getByText('No queda espacio para vídeos: disponibles 5 B.')).toBeInTheDocument();
+  });
+
+  it('shows the processing state and lets the teacher publish when ready', async () => {
+    const calls: Call[] = [];
+    mockApi(calls, { items: () => [bunnyItem('v2', 'PROCESSING')] });
+    render(<ContentEditor courseId="c1" />);
+    expect(await screen.findByText('Procesando')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Acciones de «Clase 1»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Publicar cuando esté listo' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/items/v2/publish-when-ready', method: 'PUT', body: { enabled: true } }));
+  });
+
+  it('only drafts with a video still on its way offer «Publicar cuando esté listo»', async () => {
+    mockApi([], { items: () => [bunnyItem('v2', 'PROCESSING', { status: 'PUBLISHED', visibleToStudents: true })] });
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Clase 1»' }));
+    await screen.findByRole('menu');
+    expect(screen.queryByRole('menuitem', { name: 'Publicar cuando esté listo' })).toBeNull();
+  });
+
+  it('marks the items that will publish themselves and shows the video quota', async () => {
+    mockApi([], { items: () => [bunnyItem('v3', 'PROCESSING', { publishWhenReady: true })], quota: { ...quota, videoBytesUsed: 900 } });
+    render(<ContentEditor courseId="c1" />);
+    expect(await screen.findByText('Se publica al estar listo')).toBeInTheDocument();
+    const meter = await screen.findByRole('meter', { name: 'Espacio de vídeo de la institución' });
+    expect(meter).toHaveAttribute('aria-valuetext', '900 B de 1000 B');
+    expect(screen.getByText('Queda poco espacio para vídeos.')).toBeInTheDocument();
+  });
+
+  it('once the bytes are in Bunny the row offers «Descartar», never «Cancelar», and dismissing deletes nothing', async () => {
+    const calls: Call[] = [];
+    await startUpload(calls);
+    FakeUpload.instances.at(-1)!.options.onSuccess();
+    expect(await screen.findByText('Procesando el vídeo…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancelar la subida de «Clase 1»' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Descartar «Clase 1» de las subidas' }));
+    expect(await screen.findByText('Esperando la subida')).toBeInTheDocument();
+    expect(screen.queryByText('Procesando el vídeo…')).toBeNull();
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    expect(FakeUpload.instances.at(-1)!.aborted).toEqual([]);
+  });
+
+  it('deleting an item with an upload in progress also stops the upload', async () => {
+    const calls: Call[] = [];
+    await startUpload(calls);
+    await userEvent.click(screen.getByRole('button', { name: 'Acciones de «Clase 1»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/items/v1', method: 'DELETE', body: undefined }));
+    await waitFor(() => expect(FakeUpload.instances.at(-1)!.aborted).toEqual([true]));
+    await waitFor(() => expect(screen.queryByRole('progressbar', { name: 'Progreso de la subida de «Clase 1»' })).toBeNull());
+  });
+});

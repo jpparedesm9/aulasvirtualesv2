@@ -1,13 +1,15 @@
 'use client';
-import { FolderInput, Trash2 } from 'lucide-react';
+import { FolderInput, Timer, TimerOff, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRef, useState, type ReactNode } from 'react';
 import { AlertDialog, AlertDialogContent, Badge, DropdownMenuItem, InlineEditableText, useToast } from '@/components/ui';
 import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
 import type { MaterialActions } from '@/lib/material/hooks';
+import { useItemUpload } from '@/lib/material/video-uploads';
 import { itemMeta, KindIcon } from './item-meta';
 import { PublicationMenu } from './publication-menu';
 import { StatusBadge } from './status-badge';
+import { ItemUpload, VideoStatusBadge } from './video-status';
 
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 
@@ -34,7 +36,17 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
   const deleted = useRef(false);
   // Al elegir «Eliminar» el foco lo devuelve el diálogo; el cierre del menú (que puede llegar tarde) no debe robarlo.
   const dialogOwnsFocus = useRef(false);
+  const upload = useItemUpload(item.id);
   const hiddenBySection = item.status === 'PUBLISHED' && !item.visibleToStudents;
+  const bunny = item.video?.provider === 'BUNNY' ? item.video : null;
+  // El backend solo acepta la marca en borradores (409 si no): vídeo aún en camino y ítem en DRAFT.
+  const canAutoPublish = bunny !== null && bunny.status !== 'READY' && bunny.status !== 'FAILED' && item.status === 'DRAFT';
+  const togglePublishWhenReady = () => {
+    const next = !item.publishWhenReady;
+    actions.setPublishWhenReady(item.id, next)
+      .then(() => toast({ title: t(next ? 'toastPublishWhenReady' : 'toastPublishWhenReadyOff'), tone: 'success' }))
+      .catch(onError);
+  };
   const menuButton = (el: ParentNode | null) => el?.querySelector<HTMLElement>('button[aria-haspopup="menu"]') ?? null;
   /** El menú de esta fila puede haberse recreado (p. ej. al moverla a otra sección): se busca por identificador. */
   const focusRow = () => {
@@ -55,42 +67,58 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
     else focusRow();
   };
   return (
-    <div ref={row} data-item-id={item.id} className="flex flex-wrap items-center gap-4 rounded-lg px-3 py-3 transition-colors duration-150 hover:bg-fill-subtle">
-      {readOnly ? null : handle}
-      <KindIcon kind={item.kind} />
-      <div className="grid min-w-0 flex-1 gap-1">
-        {readOnly ? <span className="truncate text-sm font-medium">{item.title}</span> : (
-          <InlineEditableText value={item.title} editLabel={t('rename', { title: item.title })} inputLabel={t('titleLabel')} savingLabel={t('saving')} errorLabel={t('renameFailed')} textClassName="text-sm font-medium"
-            onSave={async (title) => { try { await actions.renameItem(item.id, title); } catch (e) { onError(e); throw e; } }} />
+    <div ref={row} data-item-id={item.id} className="grid gap-3 rounded-lg px-3 py-3 transition-colors duration-150 hover:bg-fill-subtle">
+      <div className="flex flex-wrap items-center gap-4">
+        {readOnly ? null : handle}
+        <KindIcon kind={item.kind} />
+        <div className="grid min-w-0 flex-1 gap-1">
+          {readOnly ? <span className="truncate text-sm font-medium">{item.title}</span> : (
+            <InlineEditableText value={item.title} editLabel={t('rename', { title: item.title })} inputLabel={t('titleLabel')} savingLabel={t('saving')} errorLabel={t('renameFailed')} textClassName="text-sm font-medium"
+              onSave={async (title) => { try { await actions.renameItem(item.id, title); } catch (e) { onError(e); throw e; } }} />
+          )}
+          <span className="truncate text-xs text-fg-muted">{itemMeta(item)}</span>
+        </div>
+        {readOnly ? null : (
+          <>
+            {bunny && !upload ? <VideoStatusBadge status={bunny.status} /> : null}
+            {item.publishWhenReady ? <Badge tone="accent">{t('publishWhenReadyBadge')}</Badge> : null}
+            <StatusBadge status={item.status} publishAt={item.publishAt} />
+            {hiddenBySection ? <Badge tone="warning">{t('hiddenBySection')}</Badge> : null}
+            {moveButtons}
+            <PublicationMenu label={t('itemActions', { title: item.title })} status={item.status} publishAt={item.publishAt}
+              onChange={(status, at) => actions.setItemPublication(item.id, status, at)} onError={onError}
+              onCloseAutoFocus={(e) => {
+                e.preventDefault();
+                if (dialogOwnsFocus.current) { dialogOwnsFocus.current = false; return; }
+                requestAnimationFrame(focusRow);
+              }}>
+              {canAutoPublish ? (
+                <DropdownMenuItem onSelect={togglePublishWhenReady}>
+                  {item.publishWhenReady ? <TimerOff {...ICON} /> : <Timer {...ICON} />}{t(item.publishWhenReady ? 'publishWhenReadyOff' : 'publishWhenReady')}
+                </DropdownMenuItem>
+              ) : null}
+              {sections.filter((s) => s.id !== item.sectionId).map((s) => (
+                <DropdownMenuItem key={s.id} onSelect={() => { actions.moveItem(item.id, s.id, s.items.length).catch(onError); }}>
+                  <FolderInput {...ICON} />{t('moveTo', { section: s.title })}
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuItem tone="danger" onSelect={() => { rememberNeighbour(); setConfirm(true); }}><Trash2 {...ICON} />{tc('delete')}</DropdownMenuItem>
+            </PublicationMenu>
+            <AlertDialog open={confirm} onOpenChange={setConfirm}>
+              <AlertDialogContent tone="danger" title={t('deleteItemConfirm', { title: item.title })} description={t('deleteItemBody')}
+                confirmLabel={tc('delete')} cancelLabel={tc('cancel')} onError={onError} onCloseAutoFocus={afterDialog}
+                onConfirm={async () => {
+                  await actions.deleteItem(item.id);
+                  upload?.cancel();                 // se detiene la subida del ítem ya borrado (su DELETE repetido se ignora)
+                  deleted.current = true;
+                  setConfirm(false);
+                  toast({ title: t('deleted'), tone: 'success' });
+                }} />
+            </AlertDialog>
+          </>
         )}
-        <span className="truncate text-xs text-fg-muted">{itemMeta(item)}</span>
       </div>
-      {readOnly ? null : (
-        <>
-          <StatusBadge status={item.status} publishAt={item.publishAt} />
-          {hiddenBySection ? <Badge tone="warning">{t('hiddenBySection')}</Badge> : null}
-          {moveButtons}
-          <PublicationMenu label={t('itemActions', { title: item.title })} status={item.status} publishAt={item.publishAt}
-            onChange={(status, at) => actions.setItemPublication(item.id, status, at)} onError={onError}
-            onCloseAutoFocus={(e) => {
-              e.preventDefault();
-              if (dialogOwnsFocus.current) { dialogOwnsFocus.current = false; return; }
-              requestAnimationFrame(focusRow);
-            }}>
-            {sections.filter((s) => s.id !== item.sectionId).map((s) => (
-              <DropdownMenuItem key={s.id} onSelect={() => { actions.moveItem(item.id, s.id, s.items.length).catch(onError); }}>
-                <FolderInput {...ICON} />{t('moveTo', { section: s.title })}
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuItem tone="danger" onSelect={() => { rememberNeighbour(); setConfirm(true); }}><Trash2 {...ICON} />{tc('delete')}</DropdownMenuItem>
-          </PublicationMenu>
-          <AlertDialog open={confirm} onOpenChange={setConfirm}>
-            <AlertDialogContent tone="danger" title={t('deleteItemConfirm', { title: item.title })} description={t('deleteItemBody')}
-              confirmLabel={tc('delete')} cancelLabel={tc('cancel')} onError={onError} onCloseAutoFocus={afterDialog}
-              onConfirm={async () => { await actions.deleteItem(item.id); deleted.current = true; setConfirm(false); toast({ title: t('deleted'), tone: 'success' }); }} />
-          </AlertDialog>
-        </>
-      )}
+      {upload && !readOnly ? <ItemUpload task={upload} title={item.title} /> : null}
     </div>
   );
 }

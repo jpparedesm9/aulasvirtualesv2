@@ -91,4 +91,21 @@ describe('UploadRow', () => {
       expect(screen.getAllByRole('status')).toHaveLength(1);
     }
   });
+
+  it('processing offers «Descartar» (never «Cancelar») when it can be dismissed, and the error is announced with the state', async () => {
+    const onDismiss = vi.fn();
+    const { container, rerender } = render(<UploadRow name="clase.mp4" state="processing" progress={1}
+      labels={{ ...labels, state: 'Procesando…', dismiss: 'Descartar «clase.mp4» de las subidas' }}
+      error="El vídeo sigue procesándose." onCancel={vi.fn()} onDismiss={onDismiss} />);
+    expect(screen.queryByRole('button', { name: /Cancelar/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Descartar «clase.mp4» de las subidas' }));
+    expect(onDismiss).toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('Procesando…');
+    expect(screen.getByRole('status')).toHaveTextContent('El vídeo sigue procesándose.');
+    await expectNoA11yViolations(container);
+    rerender(<UploadRow name="clase.mp4" state="failed" progress={0.4} labels={{ ...labels, state: 'Error en la subida', dismiss: 'Descartar' }}
+      error="No se pudo subir." onRetry={vi.fn()} onDismiss={onDismiss} />);
+    expect(screen.queryByRole('button', { name: 'Descartar' })).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('No se pudo subir.');
+  });
 });

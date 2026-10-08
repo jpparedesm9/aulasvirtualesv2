@@ -134,12 +134,12 @@ function AlertDialogDemo() {
 
 function UploadRowDemo() {
   const labels = (state: string) => ({ state, progress: 'Progreso de la subida', pause: 'Pausar la subida', resume: 'Reanudar la subida',
-    retry: 'Reintentar la subida', cancel: 'Cancelar la subida' });
+    retry: 'Reintentar la subida', cancel: 'Cancelar la subida', dismiss: 'Descartar de las subidas' });
   return (
     <Stack>
       <UI.UploadRow name="clase-1.mp4" state="uploading" progress={0.42} labels={labels('Subiendo')} onPause={() => {}} onCancel={() => {}} />
       <UI.UploadRow name="clase-2.mp4" state="paused" progress={0.7} labels={labels('En pausa')} onResume={() => {}} onCancel={() => {}} />
-      <UI.UploadRow name="clase-3.mp4" state="processing" progress={1} labels={labels('Procesando el vídeo…')} />
+      <UI.UploadRow name="clase-3.mp4" state="processing" progress={1} labels={labels('Procesando el vídeo…')} onDismiss={() => {}} />
       <UI.UploadRow name="clase-4.mp4" state="failed" progress={0.3} labels={labels('Error en la subida')} error="No se pudo subir. Inténtalo de nuevo." onRetry={() => {}} />
     </Stack>
   );

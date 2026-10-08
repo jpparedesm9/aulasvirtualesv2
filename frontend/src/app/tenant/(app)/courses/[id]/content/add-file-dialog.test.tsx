@@ -47,6 +47,25 @@ describe('AddFileDialog — subida en curso', () => {
     expect(signal()?.aborted).toBe(true);
   });
 
+  it('un vídeo bloquea el cierre accidental mientras se pide permiso, y Cancelar entonces no deja nada subiendo', async () => {
+    const listeners = new Set<(t: unknown) => void>();
+    const task = { state: 'queued', error: undefined, cancel: vi.fn(),
+      subscribe: (l: (t: unknown) => void) => { listeners.add(l); return () => { listeners.delete(l); }; } };
+    const uploadVideo = vi.fn(() => task);
+    render(<Host actions={{ uploadVideo } as unknown as MaterialActions} />);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(['x'], 'clase.mp4', { type: 'video/mp4' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Subir' }));
+    expect(uploadVideo).toHaveBeenCalledWith('s1', expect.any(File), 'clase');
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByTestId('state')).toHaveTextContent('abierto');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('cerrado'));
+    task.state = 'uploading';
+    for (const l of [...listeners]) l(task);
+    await waitFor(() => expect(task.cancel).toHaveBeenCalled());
+  });
+
   it('sin subida en curso Escape sí cierra', async () => {
     render(<Host actions={{} as MaterialActions} />);
     await userEvent.keyboard('{Escape}');

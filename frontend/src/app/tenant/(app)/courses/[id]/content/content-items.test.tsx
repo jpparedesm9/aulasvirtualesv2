@@ -71,14 +71,14 @@ describe('ContentEditor — ítems', () => {
     await expectNoA11yViolations(container);
   });
 
-  it('refuses videos and oversized files before uploading, then uploads a PDF straight to storage', async () => {
+  it('sends videos to the video library, refuses oversized files before uploading, then uploads a PDF straight to storage', async () => {
     const calls: Call[] = [];
     mockApi(calls);
     render(<ContentEditor courseId="c1" />);
     const dialog = await openAdd('Unidad 1', 'Archivo');
     const input = within(dialog).getByLabelText(/^Archivo/);
     await userEvent.upload(input, new File(['x'], 'clase.mp4', { type: 'video/mp4' }));
-    expect(within(dialog).getByText(/La biblioteca de vídeo llegará pronto/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Se subirá a la biblioteca de vídeo/)).toBeInTheDocument();
     await userEvent.upload(input, new File(['x'.repeat(60)], 'grande.pdf', { type: 'application/pdf' }));
     expect(within(dialog).getByText('El archivo supera el máximo de 50 B.')).toBeInTheDocument();
     await userEvent.upload(input, new File(['%PDF'], 'Guía_1.pdf', { type: 'application/pdf' }));

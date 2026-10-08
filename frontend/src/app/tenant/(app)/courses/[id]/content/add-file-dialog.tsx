@@ -2,11 +2,12 @@
 import { Upload } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { Button, Dialog, DialogContent, DialogFooter, Field, Input, ProgressBar, useToast } from '@/components/ui';
+import { Alert, Button, Dialog, DialogContent, DialogFooter, Field, Input, ProgressBar, useToast } from '@/components/ui';
 import type { MaterialQuotaDto } from '@/lib/api/types';
-import { materialErrorMessage } from '@/lib/material/errors';
+import { materialErrorMessage, uploadErrorText } from '@/lib/material/errors';
 import { contentTypeOf, isAllowedMaterialType, isVideoFile, titleFromFilename } from '@/lib/material/files';
 import { useMaterialQuota, type MaterialActions } from '@/lib/material/hooks';
+import type { UploadTask } from '@/lib/material/upload-task';
 import { formatBytes } from '@/lib/utils/datetime';
 
 export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions, onCloseAutoFocus }: { open: boolean; onOpenChange: (open: boolean) => void; courseId: string; sectionId: string; actions: MaterialActions; onCloseAutoFocus?: (e: Event) => void }) {
@@ -27,6 +28,14 @@ export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions
   );
 }
 
+/** La subida de vídeo pide permiso al backend antes de enviar un byte: espera a que salga de «en cola» (subiendo o fallida). */
+function started(task: UploadTask): Promise<UploadTask> {
+  return new Promise((resolve) => {
+    if (task.state !== 'queued') { resolve(task); return; }
+    const off = task.subscribe((t) => { if (t.state !== 'queued') { off(); resolve(t); } });
+  });
+}
+
 function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onClose }: { sectionId: string; actions: MaterialActions; quota: MaterialQuotaDto | undefined; abortRef: { current: AbortController | null }; onBusyChange: (busy: boolean) => void; onClose: () => void }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
@@ -37,11 +46,20 @@ function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onClose }
   const [title, setTitle] = useState('');
   const [titleTouched, setTitleTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
+  const [starting, setStarting] = useState(false);
+  const isVideo = file ? isVideoFile(file) : false;
 
-  /** Comprobación antes de subir (spec §6: «comprobación antes de subir»); el backend vuelve a comprobarlo todo. */
+  /** Comprobación antes de subir (spec §6: «comprobación antes de subir»; §7 para el vídeo); el backend vuelve a comprobarlo todo. */
   const problem = (f: File): string | null => {
-    if (isVideoFile(f)) return t('fileVideo');
+    if (isVideoFile(f)) {
+      if (quota && f.size > quota.maxVideoBytes) return t('videoTooLarge', { max: formatBytes(quota.maxVideoBytes) });
+      if (quota && quota.videoBytesUsed + f.size > quota.videoBytesLimit) {
+        return t('videoQuotaExceeded', { available: formatBytes(Math.max(0, quota.videoBytesLimit - quota.videoBytesUsed)) });
+      }
+      return null;
+    }
     if (!isAllowedMaterialType(contentTypeOf(f))) return t('fileTypeInvalid');
     if (quota && f.size > quota.maxFileBytes) return t('fileTooLarge', { max: formatBytes(quota.maxFileBytes) });
     if (quota && quota.fileBytesUsed + f.size > quota.fileBytesLimit) {
@@ -52,9 +70,28 @@ function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onClose }
 
   const pick = (f: File | null) => {
     setFile(f);
+    setNotice(null);
     setError(f ? problem(f) : null);
     // No se pisa un título que la persona ya escribió.
     if (f && !titleTouched) setTitle(titleFromFilename(f.name));
+  };
+
+  /** El vídeo va directo a Bunny (TUS) y sigue subiendo con el diálogo cerrado; su progreso se ve en la fila del ítem. */
+  const submitVideo = async (f: File) => {
+    const controller = new AbortController();
+    abortRef.current = controller;                            // Cancelar o la X mientras se pide permiso: no se sube nada
+    setStarting(true);
+    const task = await started(actions.uploadVideo(sectionId, f, title));
+    setStarting(false);
+    if (controller.signal.aborted) { task.cancel(); return; }
+    if (task.state === 'failed') {
+      task.cancel();                                          // fuera del registro de subidas (y sin ítem a medio crear)
+      if (task.error === 'MEDIA_NOT_CONFIGURED') setNotice(t('videoUnavailable'));
+      else setError(uploadErrorText(task.error, t));
+      return;
+    }
+    toast({ title: t('videoUploadStarted'), tone: 'success' });
+    onClose();
   };
 
   const submit = async (e: FormEvent) => {
@@ -62,6 +99,9 @@ function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onClose }
     if (!file) { setError(t('fileRequired')); return; }
     const p = problem(file);
     if (p) { setError(p); return; }
+    setError(null);
+    setNotice(null);
+    if (isVideoFile(file)) { await submitVideo(file); return; }
     const controller = new AbortController();
     abortRef.current = controller;
     setProgress(0);
@@ -76,17 +116,19 @@ function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onClose }
     }
   };
 
-  const busy = progress !== null;
+  const busy = progress !== null || starting;
   useEffect(() => { onBusyChange(busy); return () => onBusyChange(false); }, [busy, onBusyChange]);
   return (
     <form onSubmit={submit} noValidate className="grid gap-7">
-      <Field htmlFor={fileId} label={t('fileLabel')} error={error ?? undefined} required requiredLabel={tc('required')}>
+      {notice ? <Alert tone="info">{notice}</Alert> : null}
+      <Field htmlFor={fileId} label={t('fileLabel')} error={error ?? undefined} required requiredLabel={tc('required')}
+        help={isVideo && !error && !notice ? t('fileVideoReady') : undefined}>
         <Input id={fileId} type="file" onChange={(e) => pick(e.target.files?.[0] ?? null)} onClick={(e) => { if (busy) e.preventDefault(); }} aria-busy={busy || undefined} invalid={Boolean(error)} />
       </Field>
       <Field htmlFor={titleId} label={t('titleLabel')}>
         <Input id={titleId} value={title} maxLength={255} onChange={(e) => { setTitle(e.target.value); setTitleTouched(true); }} readOnly={busy} aria-busy={busy || undefined} />
       </Field>
-      {busy ? <ProgressBar value={progress ?? 0} label={t('fileUploading')} showValue /> : null}
+      {progress !== null ? <ProgressBar value={progress} label={t('fileUploading')} showValue /> : null}
       <DialogFooter className="mt-0">
         <Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button>
         <Button type="submit" loading={busy} leading={<Upload aria-hidden strokeWidth={1.75} />}>{t('upload')}</Button>
