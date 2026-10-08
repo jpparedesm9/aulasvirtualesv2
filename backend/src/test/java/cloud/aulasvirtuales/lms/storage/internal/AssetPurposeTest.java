@@ -15,7 +15,11 @@ import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Year;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
@@ -115,5 +119,51 @@ class AssetPurposeTest extends AbstractIntegrationTest {
         assertThat(api.post(admin, "/api/tenant/assets/" + ticket.assetId() + "/complete", "")).hasStatus(422);
         as(() -> assets.complete(ticket.assetId()));
         assertThat(api.get(admin, "/api/tenant/assets/" + ticket.assetId() + "/url")).hasStatus(422);
+    }
+
+    private UUID readyMaterial(String name, String type, int size) {
+        UploadTicket ticket = as(() -> assets.requestUpload(material(name, type, size), t.adminUserId()));
+        storage.put(key(ticket.assetId()), type, new byte[size]);
+        as(() -> assets.complete(ticket.assetId()));
+        return ticket.assetId();
+    }
+
+    @Test
+    void readyBytesSumsOnlyReadyAssetsOfThatPurpose() {
+        readyMaterial("a.pdf", "application/pdf", 5);
+        readyMaterial("b.pdf", "application/pdf", 7);
+        as(() -> assets.requestUpload(material("pendiente.pdf", "application/pdf", 100), t.adminUserId()));
+        UploadTicket logo = as(() -> assets.requestUpload(new UploadRequest("l.png", "image/png", 3, UploadRequest.Visibility.PUBLIC), t.adminUserId()));
+        storage.put("t/" + t.tenantId() + "/pub/" + Year.now() + "/" + logo.assetId(), "image/png", new byte[3]);
+        assertThat(as(() -> assets.complete(logo.assetId())).status()).isEqualTo("READY");   // BRANDING: no cuenta
+        assertThat(as(() -> assets.readyBytes(AssetPurpose.COURSE_MATERIAL))).isEqualTo(12L);
+        assertThat(TenantContext.runAs(fixtures.provision("apur2").tenantId(), () -> assets.readyBytes(AssetPurpose.COURSE_MATERIAL))).isZero();
+    }
+
+    @Test
+    void downloadUrlIsInlineOnlyForSafeTypes() {
+        UUID pdf = readyMaterial("guia.pdf", "application/pdf", 4);
+        UUID svg = readyMaterial("dibujo.svg", "image/svg+xml", 4);
+        String enc = URLEncoder.encode("inline; filename=\"guia.pdf\"", StandardCharsets.UTF_8);
+        assertThat(as(() -> assets.downloadUrl(pdf, true))).isEqualTo("memory://get/" + key(pdf) + "?disposition=" + enc);
+        assertThat(as(() -> assets.downloadUrl(svg, true))).contains("attachment");
+        assertThat(as(() -> assets.downloadUrl(pdf, false))).contains("attachment");
+    }
+
+    @Test
+    void findAllReturnsTheRequestedAssets() {
+        UUID a = readyMaterial("a.pdf", "application/pdf", 1);
+        UUID b = readyMaterial("b.pdf", "application/pdf", 1);
+        Map<UUID, AssetView> found = as(() -> assets.findAll(List.of(a, b, UUID.randomUUID())));
+        assertThat(found).containsOnlyKeys(a, b);
+        assertThat(as(() -> assets.findAll(List.of()))).isEmpty();
+    }
+
+    @Test
+    void deleteRemovesTheRowAndThenTheObject() {
+        UUID a = readyMaterial("a.pdf", "application/pdf", 2);
+        as(() -> { assets.delete(a); return null; });
+        assertThat(as(() -> assets.find(a))).isEmpty();
+        assertThat(storage.exists(key(a))).isFalse();
     }
 }

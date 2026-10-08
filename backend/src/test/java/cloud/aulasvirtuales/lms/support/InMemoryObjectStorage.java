@@ -3,6 +3,8 @@ package cloud.aulasvirtuales.lms.support;
 import cloud.aulasvirtuales.lms.storage.ObjectStorage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -23,6 +25,9 @@ public class InMemoryObjectStorage implements ObjectStorage {
     @Override public String presignPut(String key, String contentType, long sizeBytes, Duration ttl) { return "memory://put/" + key; }
     @Override public Map<String, String> putHeaders(String contentType) { return Map.of("Content-Type", contentType); }
     @Override public String presignGet(String key, Duration ttl) { return "memory://get/" + key; }
+    @Override public String presignGet(String key, Duration ttl, String contentDisposition) {
+        return "memory://get/" + key + "?disposition=" + URLEncoder.encode(contentDisposition, StandardCharsets.UTF_8);
+    }
     @Override public Optional<ObjectMeta> head(String key) {
         byte[] b = objects.get(key);
         return b == null ? Optional.empty() : Optional.of(new ObjectMeta(b.length, types.get(key), "etag"));

@@ -13,6 +13,8 @@ public interface ObjectStorage {
     /** Cabeceras que el cliente debe enviar con el PUT prefirmado (Content-Type y, si está activa, la escritura condicional). */
     Map<String, String> putHeaders(String contentType);
     String presignGet(String key, Duration ttl);
+    /** GET prefirmado que fuerza {@code Content-Disposition} en la respuesta (p. ej. {@code attachment; filename="x.svg"}). */
+    String presignGet(String key, Duration ttl, String contentDisposition);
     Optional<ObjectMeta> head(String key);
     void delete(String key);
     /** Sube el fichero local (temporal de trabajo, nunca almacenamiento definitivo) al objeto {@code key}. */

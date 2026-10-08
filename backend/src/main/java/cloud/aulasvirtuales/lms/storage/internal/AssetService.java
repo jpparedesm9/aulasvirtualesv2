@@ -9,18 +9,27 @@ import cloud.aulasvirtuales.lms.storage.internal.repo.AssetRepository;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Year;
+import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @Transactional
 public class AssetService implements Assets {
+
+    private static final Logger log = LoggerFactory.getLogger(AssetService.class);
 
     private static final Duration UPLOAD_TTL = Duration.ofMinutes(10);
     private static final Duration DOWNLOAD_TTL = Duration.ofMinutes(10);
@@ -110,6 +119,55 @@ public class AssetService implements Assets {
         return assets.findById(assetId)
                 .filter(a -> a.getStatus() == Asset.Status.READY && a.getVisibility() == Asset.Visibility.PUBLIC)
                 .map(a -> storage.publicUrl(a.getStorageKey()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, AssetView> findAll(Collection<UUID> assetIds) {
+        if (assetIds.isEmpty()) return Map.of();
+        return assets.findAllById(assetIds).stream().map(this::view).collect(Collectors.toMap(AssetView::id, Function.identity()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String downloadUrl(UUID assetId, boolean inline) {
+        Asset a = assets.findById(assetId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (a.getStatus() != Asset.Status.READY) throw new DomainException(ErrorCode.CONFLICT);
+        boolean asInline = inline && AssetTypePolicy.isInlineSafe(a.getContentType());
+        return storage.presignGet(a.getStorageKey(), DOWNLOAD_TTL, AssetTypePolicy.contentDisposition(asInline, a.getOriginalFilename()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long readyBytes(AssetPurpose purpose) {
+        return assets.sumSizeBytes(purpose, Asset.Status.READY);
+    }
+
+    @Override
+    public void delete(UUID assetId) {
+        assets.findById(assetId).ifPresent(a -> {
+            String key = a.getStorageKey();
+            assets.delete(a);
+            afterCommit(() -> deleteObjectQuietly(key));
+        });
+    }
+
+    private static void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { action.run(); }
+        });
+    }
+
+    private void deleteObjectQuietly(String key) {
+        try {
+            storage.delete(key);
+        } catch (RuntimeException e) {
+            log.warn("No se pudo borrar el objeto {} del almacenamiento: {}", key, e.toString());
+        }
     }
 
     @Override
