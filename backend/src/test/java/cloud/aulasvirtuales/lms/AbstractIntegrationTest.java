@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms;
 
+import cloud.aulasvirtuales.lms.support.FakeBunny;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
@@ -41,6 +42,7 @@ public abstract class AbstractIntegrationTest {
 
     @DynamicPropertySource
     static void containerProps(DynamicPropertyRegistry r) {
+        r.add("app.media.bunny.api-base-url", () -> FakeBunny.get().baseUrl());   // nunca la API real de Bunny
         if (EXTERNAL_DB != null) {
             r.add("spring.datasource.url", () -> EXTERNAL_DB);
             r.add("spring.datasource.username", () -> "aulas_app");

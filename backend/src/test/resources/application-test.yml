@@ -22,6 +22,8 @@ app:
   media:
     youtube:
       oembed-enabled: false
+    bunny:
+      request-timeout: 2s
   platform:
     bootstrap-admin-email: root@aulasvirtuales.cloud
     bootstrap-admin-password: RootPassw0rd!
