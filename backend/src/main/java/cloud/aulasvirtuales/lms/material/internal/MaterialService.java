@@ -21,6 +21,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import java.net.URI;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -215,6 +216,31 @@ public class MaterialService implements Materials {
             case SCHEDULED -> i.schedule(future(publishAt, now));
         }
         return views.item(i, section(i.getSectionId()), now);
+    }
+
+    /**
+     * Materializa lo programado cuya fecha llegó (la lectura ya lo trata como publicado) y deja {@code publish_at} como estaba.
+     * Devuelve cuántas filas cambió. Cada ítem emite {@link ItemPublished} una sola vez: al pasar a PUBLISHED deja de ser candidato.
+     * Regla del libro de decisiones: se bloquea cada curso afectado ANTES de cargar sus entidades, para no pisar a una edición concurrente.
+     */
+    public int publishDue(Instant now) {
+        List<UUID> courseIds = jdbc.queryForList("""
+                SELECT course_id FROM course_section WHERE status = 'SCHEDULED' AND publish_at <= ?
+                UNION
+                SELECT course_id FROM course_item WHERE status = 'SCHEDULED' AND publish_at <= ?
+                ORDER BY 1""", UUID.class, Timestamp.from(now), Timestamp.from(now));
+        courseIds.forEach(this::lockCourse);
+        int changed = 0;
+        for (CourseSection s : sections.findByStatusAndPublishAtLessThanEqual(PublicationStatus.SCHEDULED, now)) {
+            s.publish(s.getPublishAt());
+            changed++;
+        }
+        for (CourseItem i : items.findByStatusAndPublishAtLessThanEqual(PublicationStatus.SCHEDULED, now)) {
+            i.publish(i.getPublishAt());
+            events.publishEvent(new ItemPublished(i.getCourseId(), i.getSectionId(), i.getId()));
+            changed++;
+        }
+        return changed;
     }
 
     private static Instant future(Instant at, Instant now) {

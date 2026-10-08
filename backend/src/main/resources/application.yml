@@ -94,6 +94,9 @@ app:
     # En Cloud Run el disco es memoria: dimensionar la instancia según el tamaño de las instituciones.
     temp-dir: ${BACKUP_TEMP_DIR:}
     max-archive-bytes: 2147483648
+  material:
+    # Cada cuánto se materializa lo programado (la lectura ya lo muestra en cuanto llega su fecha).
+    publish-delay: ${MATERIAL_PUBLISH_DELAY:PT1M}
   storage:
     endpoint: ${S3_ENDPOINT:}
     region: ${S3_REGION:us-east-1}
