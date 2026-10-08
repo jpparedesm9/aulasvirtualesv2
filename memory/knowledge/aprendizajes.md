@@ -56,6 +56,25 @@ Registro de lecciones y conocimiento acumulado.
 - El token OAuth de wrangler caduca (`npx wrangler whoami` lo refresca) y no tiene alcance de DNS: los registros DNS se crean en el panel.
 - Rotación de `SETTINGS_MASTER_KEY`: cambiar la clave en el `.env`, recrear `app` y `platform-app` y re-introducir `access_key` y `secret_key` en el portal. Los secretos indescifrables se omiten (se usa el entorno) y las páginas de los tenants no se caen. Guardar siempre una copia de la clave maestra FUERA del servidor.
 
+## 2026-10-08 (material de curso, fase 2: Bunny)
+- `SECURITY DEFINER` no salta `FORCE ROW LEVEL SECURITY` si el dueño no es superusuario: hace falta una política que solo cumpla el dueño (`definer_lookup`: `current_user = pg_get_userbyid(relowner)`). Los tests migran como superusuario y no lo detectan: el test crea una base con un dueño `NOSUPERUSER NOBYPASSRLS` y migra con Flyway programático. Efectos laterales: el predicado OR impide el índice por tenant (las consultas del sondeo llevan `tenant_id` explícito) y un backfill futuro del dueño ve filas que no puede actualizar. En el despliegue, verificar que el dueño de `media_video` es el rol que migra.
+- `max_connections` de Testcontainers a 300: los contextos de Spring en caché agotaban las 100 conexiones con un dueño no superusuario.
+- `TestFixtures.provision` con slug `prefijo + nanoTime % 1_000_000` colisionaba entre clases (`SLUG_TAKEN` intermitente): sufijo aleatorio.
+- Spring Modulith (`spring-modulith-starter-jpa`) intercepta los `@TransactionalEventListener` y persiste el evento en `event_publication`, tabla que este proyecto no tiene: se usa `@EventListener` + `TransactionSynchronization.afterCommit` + `TransactionTemplate` `REQUIRES_NEW` (con el bloqueo del curso primero). Sin reintento si falla: el docente publica a mano.
+- `interval * power(2, attempts)` sin acotar desborda `interval` tras ~37 intentos y envenena la cola global: `power(2, least(attempts, 10))`. Los borrados de otra biblioteca se reintentan sin descartar, para no huérfanar vídeos en silencio.
+- `HttpRequest.timeout` no cubre la lectura del cuerpo: el cliente de Bunny impone un plazo total (hilo lector con `get(timeout)`), y los errores solo exponen el código HTTP, nunca cuerpo ni cabeceras.
+- Un webhook firmado se valida sobre el `byte[]` exacto y con lectura acotada (16 KB) sin cargar el cuerpo entero; el GUID se pasa a minúsculas antes de resolver y se trunca en el log. El aviso solo despierta una relectura por API: su `Status` no se usa (los códigos no coinciden con los de la API). READY es terminal.
+- Un webhook en `api.<dominio>` no pasa el filtro de institución por host: `TenantContextFilter` excluye `/api/webhooks/` y el servicio resuelve la institución con `media_video_tenant`.
+- Reservar cuota contra un proveedor externo: comprobar antes de llamar (barato), crear en el proveedor fuera de transacción y comprobar otra vez bajo bloqueo antes de registrar; si el registro falla, compensar encolando el borrado remoto. Orden de bloqueos: curso primero, institución después.
+- El token de reproducción de Bunny solo se valida al CARGAR el iframe: `usePlayback` devuelve la URL fijada al montar y no desmonta un reproductor en marcha por caducidad; se pide otra solo en un montaje nuevo. Con «Embed View Token Authentication» apagado o sin guardar, token válido, falso y ausente dan 200 (spike).
+- YouTube rechaza embeds sin `Referer` (error 153): el iframe usa `referrerPolicy="strict-origin-when-cross-origin"`, no `no-referrer` (hotfix `1c93534`, verificado con Chromium real).
+- Tiempos de Bunny: una biblioteca nueva tardó ~20 min en procesar el primer vídeo (estados 2 → 4; el panel mostraba 0 bytes mientras tanto); el título de los metadatos TUS sustituye al de la creación; la API no distingue «creado» de «subiéndose», así que el progreso vive en el cliente.
+- `tus-js-client` cargado con `import()` en la acción de subir no cuenta en el bundle inicial ni en los chunks de la ruta (`/courses/[id]` 272 KB de 300).
+- TanStack Query y URLs firmadas: no montar el reproductor con una URL a punto de caducar; tareas de subida en un almacén externo (`useSyncExternalStore`, `subscribe` memoizado) y `clearUploads()` al cerrar sesión.
+- Tailwind 4 / movimiento: las barras de progreso animan `width` (no `transform`); la skill de diseño sugiere `linear` para progreso constante y una curva más fuerte que el token `--ease-out` (no aplicado, en el backlog).
+- **Regla para futuros planes:** cuando un plan da el «archivo completo» de un fichero que ya existe, copiarlo rompe los arreglos del plan anterior (pasó con `QuotaService`, `MaterialService`, `errors.ts`, `item-row` y otros del Plan 1: `lockInstitution`, `checkAfterUpload`, `readOnly`, gestión de foco). Los planes deben dar solo el cambio sobre el código real, o el implementador aplicar el diff y no reescribir (regla R-A).
+- Despliegue: un sistema externo con pasos que no tienen API (webhook, autenticación por token) necesita una comprobación negativa explícita (sin token / token falso → 403), no solo la feliz.
+
 Volver a [[00-index]] · [[estado-actual]]
 
 ## 2026-10-06 — Diseño de la base backend
