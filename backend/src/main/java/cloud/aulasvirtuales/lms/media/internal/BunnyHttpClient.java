@@ -84,8 +84,14 @@ public class BunnyHttpClient {
         if (!LIBRARY.matcher(c.libraryId()).matches()) throw new BunnyException(0, "id de biblioteca no válido");
         URI uri = URI.create(props.apiBaseUrl().replaceAll("/+$", "") + "/library/" + c.libraryId() + path);
         long deadline = System.nanoTime() + props.requestTimeout().toNanos();
-        HttpRequest.Builder b = HttpRequest.newBuilder(uri).timeout(props.requestTimeout())
-                .header("AccessKey", c.apiKey()).header("Accept", "application/json");
+        HttpRequest.Builder b;
+        try {
+            b = HttpRequest.newBuilder(uri).timeout(props.requestTimeout())
+                    .header("AccessKey", c.apiKey()).header("Accept", "application/json");
+        } catch (IllegalArgumentException e) {
+            // clave con caracteres de control o no válidos para una cabecera HTTP: mensaje fijo, nunca la clave
+            throw new BunnyException(0, "la clave API contiene caracteres no válidos");
+        }
         CompletableFuture<HttpResponse<InputStream>> pending = null;
         InputStream in = null;
         try {

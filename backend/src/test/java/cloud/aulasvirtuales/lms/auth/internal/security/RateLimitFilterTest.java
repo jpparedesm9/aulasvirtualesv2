@@ -85,4 +85,11 @@ class RateLimitFilterTest {
         for (int i = 0; i < 10; i++) assertThat(post(path, path)).isEqualTo(200);
         assertThat(post(path, path)).isEqualTo(429);
     }
+
+    @Test
+    void platformBunnyTestIsLimitedToTenPerMinute() throws Exception {
+        String path = "/api/platform/settings/bunny/test";
+        for (int i = 0; i < 10; i++) assertThat(post(path, path)).isEqualTo(200);
+        assertThat(post(path, path)).isEqualTo(429);
+    }
 }

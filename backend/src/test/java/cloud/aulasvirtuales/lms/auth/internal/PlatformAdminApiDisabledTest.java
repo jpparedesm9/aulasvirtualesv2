@@ -47,6 +47,13 @@ class PlatformAdminApiDisabledTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void bunnySettingsEndpointsAreClosed() {
+        assertThat(context.getBeanNamesForType(cloud.aulasvirtuales.lms.media.internal.web.PlatformBunnyController.class)).isEmpty();
+        String token = tokens.issuePlatformToken(UUID.randomUUID());
+        assertThat(mvc.get().uri("/api/platform/settings/bunny").header("Host", "aulasvirtuales.cloud").header("Authorization", "Bearer " + token)).hasStatus(401);
+    }
+
+    @Test
     void tenantFlowsKeepWorking() {
         TestFixtures.ProvisionedTenant t = fixtures.provision("flag");
         assertThat(mvc.get().uri("/api/public/tenant").header("Host", t.host())).hasStatusOk();

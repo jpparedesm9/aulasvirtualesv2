@@ -21,7 +21,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Pantalla «Vídeo (Bunny Stream)» del portal superadmin (spec §6), con el mismo patrón que /settings/storage. */
+/**
+ * Pantalla «Vídeo (Bunny Stream)» del portal superadmin (spec §6), con el mismo patrón que /settings/storage.
+ * Ojo con el en blanco: en PUT un campo no secreto en blanco lo borra; en POST /test significa «usar el vigente»
+ * (lo propuesto no vacío se superpone a lo guardado y nada se persiste). Un secreto en blanco siempre conserva el vigente.
+ */
 @RestController
 @RequestMapping("/api/platform/settings/bunny")
 @PreAuthorize("hasAuthority('PLATFORM_ADMIN')")
