@@ -52,7 +52,7 @@ describe('video uploads registry', () => {
     expect(uploadForItem('i9')).toBeUndefined();
   });
 
-  it('clearUploads cancels what is cancelable, spares videos already uploaded, empties the registry and removes the unload guard', () => {
+  it('clearUploads cancels everything not terminal (also processing, which only stops polling), empties the registry and removes the unload guard', () => {
     const running = startVideoUpload(args) as unknown as Record<string, any>;
     running.emit({ itemId: 'a', state: 'uploading' });
     const cancel = vi.spyOn(running, 'cancel');
@@ -62,7 +62,7 @@ describe('video uploads registry', () => {
     expect(unload()).toBe(true);
     clearUploads();
     expect(cancel).toHaveBeenCalled();
-    expect(cancelProcessing).not.toHaveBeenCalled();
+    expect(cancelProcessing).toHaveBeenCalled();
     expect(uploadForItem('a')).toBeUndefined();
     expect(uploadForItem('b')).toBeUndefined();
     expect(unload()).toBe(false);
