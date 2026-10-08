@@ -73,6 +73,38 @@ class SettingRegistryTest {
     }
 
     @Test
+    void bunnyKeysAreRegisteredWithTheirSecrecy() {
+        assertThat(SettingKeys.BUNNY).containsExactly(SettingKeys.BUNNY_LIBRARY_ID, SettingKeys.BUNNY_API_KEY, SettingKeys.BUNNY_TOKEN_KEY,
+                SettingKeys.BUNNY_READONLY_KEY, SettingKeys.BUNNY_CDN_HOST);
+        assertThat(SettingRegistry.require(SettingKeys.BUNNY_API_KEY).secret()).isTrue();
+        assertThat(SettingRegistry.require(SettingKeys.BUNNY_TOKEN_KEY).secret()).isTrue();
+        assertThat(SettingRegistry.require(SettingKeys.BUNNY_READONLY_KEY).secret()).isTrue();
+        assertThat(SettingRegistry.require(SettingKeys.BUNNY_LIBRARY_ID).secret()).isFalse();
+        assertThat(SettingRegistry.require(SettingKeys.BUNNY_CDN_HOST).secret()).isFalse();
+    }
+
+    @Test
+    void bunnyValuesAreValidated() {
+        assertThat(err(SettingKeys.BUNNY_LIBRARY_ID, "12345")).isNull();
+        assertThat(err(SettingKeys.BUNNY_LIBRARY_ID, "12a45")).isNotNull();
+        assertThat(err(SettingKeys.BUNNY_LIBRARY_ID, "1234567890123")).isNotNull();
+        assertThat(err(SettingKeys.BUNNY_API_KEY, "abcd-1234-efgh")).isNull();
+        assertThat(err(SettingKeys.BUNNY_API_KEY, "corta")).isNotNull();
+        assertThat(err(SettingKeys.BUNNY_TOKEN_KEY, "con espacio dentro")).isNotNull();
+        assertThat(err(SettingKeys.BUNNY_CDN_HOST, "vz-1234abcd-567.b-cdn.net")).isNull();
+        assertThat(err(SettingKeys.BUNNY_CDN_HOST, "https://vz-1.b-cdn.net")).isNotNull();
+        assertThat(err(SettingKeys.BUNNY_CDN_HOST, "vz-1.b-cdn.net/ruta")).isNotNull();
+        assertThat(err(SettingKeys.BUNNY_CDN_HOST, "localhost")).isNotNull();
+    }
+
+    @Test
+    void videoQuotaDefaultsArePartOfTheMaterialDefaults() {
+        assertThat(SettingKeys.MATERIAL_DEFAULTS).contains(SettingKeys.MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT, SettingKeys.MATERIAL_DEFAULT_MAX_VIDEO_BYTES);
+        assertThat(err(SettingKeys.MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT, "53687091200")).isNull();
+        assertThat(err(SettingKeys.MATERIAL_DEFAULT_MAX_VIDEO_BYTES, "0")).isNotNull();
+    }
+
+    @Test
     void unknownKeysAreRejected() {
         assertThatThrownBy(() -> SettingRegistry.require("nope.nothing")).isInstanceOf(DomainException.class);
     }

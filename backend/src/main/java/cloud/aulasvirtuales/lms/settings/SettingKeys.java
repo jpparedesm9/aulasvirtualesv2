@@ -13,12 +13,23 @@ public final class SettingKeys {
     public static final List<String> STORAGE = List.of(STORAGE_ENDPOINT, STORAGE_REGION, STORAGE_BUCKET,
             STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY, STORAGE_PUBLIC_BASE_URL);
 
-    // Cuotas por defecto del material de curso (bytes). La fase 2 añadirá material.default.video_bytes_limit,
-    // material.default.max_video_bytes y media.bunny.{library_id,api_key,token_key,readonly_key,cdn_host}.
+    // Cuotas por defecto del material de curso (bytes).
     public static final String MATERIAL_DEFAULT_FILE_BYTES_LIMIT = "material.default.file_bytes_limit";
     public static final String MATERIAL_DEFAULT_MAX_FILE_BYTES = "material.default.max_file_bytes";
+    public static final String MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT = "material.default.video_bytes_limit";
+    public static final String MATERIAL_DEFAULT_MAX_VIDEO_BYTES = "material.default.max_video_bytes";
 
-    public static final List<String> MATERIAL_DEFAULTS = List.of(MATERIAL_DEFAULT_FILE_BYTES_LIMIT, MATERIAL_DEFAULT_MAX_FILE_BYTES);
+    public static final List<String> MATERIAL_DEFAULTS = List.of(MATERIAL_DEFAULT_FILE_BYTES_LIMIT, MATERIAL_DEFAULT_MAX_FILE_BYTES,
+            MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT, MATERIAL_DEFAULT_MAX_VIDEO_BYTES);
+
+    // Bunny Stream (spec de material §5): una biblioteca para toda la plataforma.
+    public static final String BUNNY_LIBRARY_ID = "media.bunny.library_id";
+    public static final String BUNNY_API_KEY = "media.bunny.api_key";          // AccessKey de la API y firma TUS
+    public static final String BUNNY_TOKEN_KEY = "media.bunny.token_key";      // autenticación por token del reproductor
+    public static final String BUNNY_READONLY_KEY = "media.bunny.readonly_key"; // secreto del HMAC del webhook
+    public static final String BUNNY_CDN_HOST = "media.bunny.cdn_host";        // miniaturas
+
+    public static final List<String> BUNNY = List.of(BUNNY_LIBRARY_ID, BUNNY_API_KEY, BUNNY_TOKEN_KEY, BUNNY_READONLY_KEY, BUNNY_CDN_HOST);
 
     private SettingKeys() { }
 }
