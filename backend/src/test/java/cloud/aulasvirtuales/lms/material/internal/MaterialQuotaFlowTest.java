@@ -123,9 +123,27 @@ class MaterialQuotaFlowTest extends MaterialFlowSupport {
     void aFileThatFillsTheQuotaExactlyIsAcceptedAndOneByteMoreIsNot() {
         setQuota(1_000L, null);
         insertReadyAsset(600);
-        assertThat(requestTicket(teacher, "justo.pdf", PDF, 400)).hasStatus(201);          // uso + tamaño == límite
         var r = requestTicket(teacher, "pasado.pdf", PDF, 401);
         assertThat(r).hasStatus(409).bodyJson().extractingPath("$.availableBytes").isEqualTo(400);
+        assertThat(requestTicket(teacher, "justo.pdf", PDF, 400)).hasStatus(201);          // uso + tamaño == límite
+    }
+
+    @Test
+    void pendingTicketsCountTowardsTheQuotaWhenAskingForAnother() {
+        setQuota(1_000L, null);
+        assertThat(requestTicket(teacher, "a.pdf", PDF, 600)).hasStatus(201);              // PENDING: nunca se completa
+        var r = requestTicket(teacher, "b.pdf", PDF, 600);
+        assertThat(r).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("QUOTA_EXCEEDED");
+        assertThat(r).bodyJson().extractingPath("$.availableBytes").isEqualTo(400);
+        assertThat(api.get(teacher, quota())).bodyJson().extractingPath("$.fileBytesUsed").isEqualTo(0);   // el uso mostrado sigue siendo READY
+    }
+
+    @Test
+    void pendingTicketsOlderThanADayDoNotCount() {
+        setQuota(1_000L, null);
+        String abandoned = ticket(teacher, "a.pdf", PDF, 600);
+        tenantSql(jdbc -> jdbc.update("UPDATE asset SET created_at = now() - interval '25 hours' WHERE id = ?::uuid", abandoned));
+        assertThat(requestTicket(teacher, "b.pdf", PDF, 600)).hasStatus(201);
     }
 
     @Test

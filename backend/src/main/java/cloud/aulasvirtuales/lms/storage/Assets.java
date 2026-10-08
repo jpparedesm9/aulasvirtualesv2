@@ -18,6 +18,8 @@ public interface Assets {
     Optional<String> publicUrl(UUID assetId);
     /** Bytes de los assets READY del propósito dado en la institución actual (cuotas). */
     long readyBytes(AssetPurpose purpose);
+    /** Bytes DECLARADOS de los assets PENDING del propósito dado, creados desde {@code since} (los más viejos se consideran abandonados). */
+    long pendingBytes(AssetPurpose purpose, java.time.Instant since);
     /** Borra la fila en la transacción en curso y el objeto de S3 después del commit; un fallo de S3 solo se registra. */
     void delete(UUID assetId);
     /** Tope técnico de un PUT para el propósito dado (el máximo efectivo de un archivo nunca lo supera). */

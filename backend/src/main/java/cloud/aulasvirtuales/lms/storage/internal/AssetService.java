@@ -144,6 +144,12 @@ public class AssetService implements Assets {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public long pendingBytes(AssetPurpose purpose, Instant since) {
+        return assets.sumSizeBytesSince(purpose, Asset.Status.PENDING, since);
+    }
+
+    @Override
     public void delete(UUID assetId) {
         assets.findById(assetId).ifPresent(a -> {
             String key = a.getStorageKey();

@@ -11,6 +11,8 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import java.text.NumberFormat;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,8 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Cuota de archivos (spec §7). Límite efectivo = tenant_quota > ajuste de plataforma > valor de fábrica. Uso = bytes READY de
- * COURSE_MATERIAL. Se comprueba al pedir el ticket (uso + tamaño declarado; es una comprobación temprana, no una reserva: los
- * PENDING no cuentan) y otra vez al completar (uso real, con el archivo ya READY). La garantía dura está en esa segunda
+ * COURSE_MATERIAL. Se comprueba al pedir el ticket (uso + tamaño declarado de los PENDING de las últimas 24 h + tamaño pedido; es
+ * una comprobación temprana, no una reserva atómica) y otra vez al completar (uso real, con el archivo ya READY). La garantía dura está en esa segunda
  * comprobación, que quien completa debe hacer tras {@link #lockInstitution()}: así dos subidas aceptadas con el mismo uso no
  * pueden superar juntas el límite.
  * <p>
@@ -37,6 +39,12 @@ public class QuotaService {
 
     public static final long BUILTIN_FILE_BYTES_LIMIT = 5_368_709_120L;   // 5 GiB por institución
     public static final long BUILTIN_MAX_FILE_BYTES = 209_715_200L;       // 200 MiB por archivo
+
+    /**
+     * Un ticket PENDING cuenta en la comprobación temprana durante este tiempo. Pasado, se considera abandonado y deja de contar
+     * (para no bloquear de por vida al usuario legítimo). La limpieza real del objeto y de la fila PENDING en R2 llega en la fase 2.
+     */
+    static final Duration PENDING_TTL = Duration.ofHours(24);
 
     public record Defaults(long fileBytesLimit, long maxFileBytes) { }
 
@@ -92,8 +100,11 @@ public class QuotaService {
         if (sizeBytes > q.maxFileBytes()) {
             throw new DomainException(ErrorCode.UPLOAD_TOO_LARGE, formatted(q.maxFileBytes())).withProperty("maxBytes", q.maxFileBytes());
         }
+        // El uso comparable incluye lo ya pedido y aún sin completar (PENDING recientes): pedir tickets en bucle topa con la cuota.
+        long pending = assets.pendingBytes(AssetPurpose.COURSE_MATERIAL, Instant.now().minus(PENDING_TTL));
+        long used = q.fileBytesUsed() > Long.MAX_VALUE - pending ? Long.MAX_VALUE : q.fileBytesUsed() + pending;
         // Sin sumar (uso + tamaño podría desbordar long): uso ≥ 0 y límite ≥ 0, así que la resta no desborda.
-        if (sizeBytes > q.fileBytesLimit() - q.fileBytesUsed()) throw exceeded(q, q.fileBytesUsed());
+        if (sizeBytes > q.fileBytesLimit() - used) throw exceeded(q, used);
     }
 
     /**

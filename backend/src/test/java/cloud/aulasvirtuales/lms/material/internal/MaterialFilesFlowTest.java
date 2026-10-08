@@ -74,10 +74,11 @@ class MaterialFilesFlowTest extends MaterialFlowSupport {
 
     @Test
     void quotaIsRecheckedWhenTheUploadCompletes() {
-        setQuota(10L, null);
+        setQuota(20L, null);
         String s = section("Cuota");
-        String a = ticket(teacher, "a.pdf", PDF, 6);         // 0 + 6 ≤ 10
-        String b = ticket(teacher, "b.pdf", PDF, 6);         // 0 + 6 ≤ 10 (a aún no está READY)
+        String a = ticket(teacher, "a.pdf", PDF, 6);         // los dos tickets caben mientras la cuota era 20
+        String b = ticket(teacher, "b.pdf", PDF, 6);
+        setQuota(10L, null);                                 // la cuota baja antes de completar: al completar solo cabe uno
         storage.put(key(a), PDF, new byte[6]);
         storage.put(key(b), PDF, new byte[6]);
         assertThat(createFile(teacher, s, a, "A")).hasStatus(201);
@@ -94,14 +95,15 @@ class MaterialFilesFlowTest extends MaterialFlowSupport {
      */
     @Test
     void concurrentCompletionsInDifferentCoursesNeverExceedTheQuotaAndExactlyOneWins() throws Exception {
-        setQuota(10L, null);
         String course2 = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"MAT2\",\"fullName\":\"Material 2\"}"), "$.id");
         enrolIn(course2, teacherId, "teacher");
         String s1 = section("Carrera 1");
         String s2 = TenantApi.json(api.post(teacher, "/api/tenant/courses/" + course2 + "/sections", "{\"title\":\"Carrera 2\"}"), "$.id");
         for (int round = 0; round < 6; round++) {
+            setQuota(20L, null);                             // los dos tickets caben; luego la cuota baja y solo cabe una subida
             String a = ticket(teacher, "a" + round + ".pdf", PDF, 6);
             String b = ticket(teacher, "b" + round + ".pdf", PDF, 6);
+            setQuota(10L, null);
             storage.put(key(a), PDF, new byte[6]);
             storage.put(key(b), PDF, new byte[6]);
             CountDownLatch start = new CountDownLatch(1);
