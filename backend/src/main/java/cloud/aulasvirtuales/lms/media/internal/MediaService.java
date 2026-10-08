@@ -192,6 +192,21 @@ public class MediaService implements Videos {
         }));
     }
 
+    /**
+     * Aviso de Bunny ya verificado (el webhook llega sin institución): localiza la institución del vídeo con media_video_tenant
+     * (SECURITY DEFINER + política definer_lookup, V12) y relee el estado por API dentro de su contexto. Un GUID desconocido no
+     * hace nada y no se distingue hacia fuera.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void onBunnyWebhook(String guid) {
+        UUID tenant = jdbc.queryForObject("SELECT media_video_tenant(?)", UUID.class, guid);
+        if (tenant == null) return;
+        TenantContext.runAs(tenant, () -> {
+            UUID videoId = tx.execute(s -> videos.findByProviderAndExternalId(MediaProvider.BUNNY, guid).map(MediaVideo::getId).orElse(null));
+            if (videoId != null) refreshFromProvider(videoId);
+        });
+    }
+
     /** Solo el estado de la API (spec §5); un código desconocido no cambia nada. */
     private static boolean applyRemote(MediaVideo v, BunnyVideo r, BunnyConfig c) {
         Optional<VideoStatus> next = BunnyStatus.fromApi(r.status());
