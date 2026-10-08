@@ -57,4 +57,21 @@ class MediaServiceTest extends AbstractIntegrationTest {
         TenantContext.runAs(t.tenantId(), () -> videos.delete(v.id()));
         assertThat(TenantContext.runAs(t.tenantId(), () -> videos.find(v.id()))).isEmpty();
     }
+
+    @Test
+    void titleFallsBackWhenOEmbedIsDisabledInTests() {
+        assertThat(videos.youTubeTitle(videos.parseYouTube("https://youtu.be/dQw4w9WgXcQ"))).isEqualTo(MediaService.FALLBACK_TITLE);
+    }
+
+    @Test
+    void truncateNeverSplitsASurrogatePair() {
+        assertThat(MediaService.truncate("a".repeat(254) + "😀" + "b")).isEqualTo("a".repeat(254) + "😀");
+        assertThat(MediaService.truncate("a".repeat(255) + "😀")).isEqualTo("a".repeat(255));
+    }
+
+    @Test
+    void abbreviateStripsControlCharactersAndCutsByCodePoints() {
+        assertThat(MediaService.abbreviate("ab\ncd\te\u0000f")).isEqualTo("ab cd e f");
+        assertThat(MediaService.abbreviate("a".repeat(79) + "😀😀")).isEqualTo("a".repeat(79) + "😀…");
+    }
 }

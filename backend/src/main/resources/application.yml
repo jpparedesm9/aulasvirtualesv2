@@ -103,6 +103,12 @@ app:
     path-style: ${S3_PATH_STYLE:true}
     public-base-url: ${S3_PUBLIC_BASE_URL:}
     max-upload-bytes: 10485760
+  media:
+    youtube:
+      # Título de los vídeos pegados (oEmbed, host fijo, 3 s, sin redirecciones). false = sin llamadas externas.
+      oembed-enabled: ${MEDIA_YOUTUBE_OEMBED_ENABLED:true}
+      oembed-url: https://www.youtube.com/oembed
+      timeout: 3s
     material:
       # Tope técnico de un PUT de material de curso (los límites de negocio son las cuotas del módulo material).
       max-upload-bytes: ${S3_MATERIAL_MAX_UPLOAD_BYTES:1073741824}

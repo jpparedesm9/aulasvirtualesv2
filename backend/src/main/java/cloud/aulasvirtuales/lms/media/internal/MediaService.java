@@ -26,9 +26,11 @@ public class MediaService implements Videos {
     private static final int MAX_TITLE = 255;
 
     private final MediaVideoRepository videos;
+    private final YouTubeTitles titles;
 
-    public MediaService(MediaVideoRepository videos) {
+    public MediaService(MediaVideoRepository videos, YouTubeTitles titles) {
         this.videos = videos;
+        this.titles = titles;
     }
 
     @Override
@@ -40,7 +42,7 @@ public class MediaService implements Videos {
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public String youTubeTitle(YouTubeLink link) {
-        return FALLBACK_TITLE;
+        return titles.title(link).orElse(FALLBACK_TITLE);
     }
 
     @Override
@@ -73,10 +75,15 @@ public class MediaService implements Videos {
                 v.getSizeBytes(), v.getThumbnailUrl(), embed);
     }
 
-    static String truncate(String s) { return s.length() > MAX_TITLE ? s.substring(0, MAX_TITLE) : s; }
+    /** Recorta a 255 puntos de código (nunca parte un par sustituto). */
+    static String truncate(String s) {
+        return s.codePointCount(0, s.length()) > MAX_TITLE ? s.substring(0, s.offsetByCodePoints(0, MAX_TITLE)) : s;
+    }
 
-    private static String abbreviate(String url) {
+    /** Para mensajes y logs: sin caracteres de control y a 80 puntos de código como máximo. */
+    static String abbreviate(String url) {
         if (url == null) return "";
-        return url.length() > 80 ? url.substring(0, 80) + "…" : url;
+        String clean = url.replaceAll("\\p{Cc}", " ");
+        return clean.codePointCount(0, clean.length()) > 80 ? clean.substring(0, clean.offsetByCodePoints(0, 80)) + "…" : clean;
     }
 }

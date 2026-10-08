@@ -19,6 +19,9 @@ app:
     enabled: false
   backup:
     async: false
+  media:
+    youtube:
+      oembed-enabled: false
   platform:
     bootstrap-admin-email: root@aulasvirtuales.cloud
     bootstrap-admin-password: RootPassw0rd!
