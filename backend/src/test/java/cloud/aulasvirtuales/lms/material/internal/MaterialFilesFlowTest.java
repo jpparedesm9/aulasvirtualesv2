@@ -73,6 +73,15 @@ class MaterialFilesFlowTest extends MaterialFlowSupport {
     }
 
     @Test
+    void aFilenameThatIsOnlyAnExtensionKeepsTheOriginalNameAsTitle() {
+        String s = section("Ocultos");
+        String asset = ticket(teacher, ".pdf", PDF, 4);
+        storage.put(key(asset), PDF, FOUR);
+        var r = createFile(teacher, s, asset, "");
+        assertThat(r).hasStatus(201).bodyJson().extractingPath("$.title").isEqualTo(".pdf");
+    }
+
+    @Test
     void quotaIsRecheckedWhenTheUploadCompletes() {
         setQuota(20L, null);
         String s = section("Cuota");

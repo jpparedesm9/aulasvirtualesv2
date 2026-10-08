@@ -308,7 +308,7 @@ public class MaterialService implements Materials {
                     assets.delete(assetId);
                     return new Attached(null, e);
                 }
-                String name = blank(title) ? ready.originalFilename().replaceAll("\\.[^.]+$", "") : title.strip();
+                String name = blank(title) ? titleFromFilename(ready.originalFilename()) : title.strip();
                 CourseItem i = items.save(CourseItem.file(UUID.randomUUID(), s.getCourseId(), s.getId(), truncate(name),
                         nextItemPosition(s.getId()), assetId, me));
                 return new Attached(views.item(i, s, Instant.now()), null);
@@ -440,7 +440,16 @@ public class MaterialService implements Materials {
 
     static boolean blank(String s) { return s == null || s.isBlank(); }
 
-    static String truncate(String s) { return s.length() > MAX_TITLE ? s.substring(0, MAX_TITLE) : s; }
+    /** Recorta por puntos de código (MAX_TITLE caracteres reales), sin partir un par suplente. */
+    static String truncate(String s) {
+        return s.codePointCount(0, s.length()) > MAX_TITLE ? s.substring(0, s.offsetByCodePoints(0, MAX_TITLE)) : s;
+    }
+
+    /** Nombre de archivo sin extensión; si solo queda la extensión («.pdf») se usa el nombre original completo. */
+    static String titleFromFilename(String filename) {
+        String name = filename.replaceAll("\\.[^.]+$", "");
+        return name.isBlank() ? filename : name;
+    }
 
     static UUID userId() { return AuthenticatedPrincipal.current().userId(); }
 }
