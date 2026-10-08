@@ -1,6 +1,6 @@
 import { __resetEnvForTests, env } from './env';
 
-const KEYS = ['API_BASE_URL', 'BFF_PROXY_TOKEN', 'APP_BASE_DOMAIN', 'CLIENT_IP_HEADER', 'COOKIE_SECURE', 'STORAGE_ORIGINS', 'APP_MODE', 'ADMIN_URL', 'CF_ACCESS_CLIENT_ID', 'CF_ACCESS_CLIENT_SECRET'] as const;
+const KEYS = ['API_BASE_URL', 'BFF_PROXY_TOKEN', 'APP_BASE_DOMAIN', 'CLIENT_IP_HEADER', 'COOKIE_SECURE', 'STORAGE_ORIGINS', 'MEDIA_CDN_ORIGINS', 'APP_MODE', 'ADMIN_URL', 'CF_ACCESS_CLIENT_ID', 'CF_ACCESS_CLIENT_SECRET'] as const;
 
 beforeEach(() => {
   for (const k of KEYS) vi.stubEnv(k, undefined as unknown as string);
@@ -19,6 +19,7 @@ describe('env', () => {
       APP_BASE_DOMAIN: 'localhost',
       CLIENT_IP_HEADER: 'x-forwarded-for',
       STORAGE_ORIGINS: '',
+      MEDIA_CDN_ORIGINS: '',
       COOKIE_SECURE: true,
       APP_MODE: 'all',
       ADMIN_URL: '',

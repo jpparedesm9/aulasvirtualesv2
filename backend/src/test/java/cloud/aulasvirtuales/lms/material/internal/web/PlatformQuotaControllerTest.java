@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakeBunny;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import com.jayway.jsonpath.JsonPath;
@@ -44,6 +46,7 @@ class PlatformQuotaControllerTest extends AbstractIntegrationTest {
     @AfterEach
     void clearDefaults() {
         for (String k : SettingKeys.MATERIAL_DEFAULTS) settings.clear(rootId, k);
+        BunnyTestSettings.clear(settings, rootId);
     }
 
     MvcTestResult get(String uri) { return mvc.get().uri(uri).header("Host", HOST).header("Authorization", "Bearer " + root).exchange(); }
@@ -100,5 +103,51 @@ class PlatformQuotaControllerTest extends AbstractIntegrationTest {
         assertThat(put("/api/platform/tenants/" + UUID.randomUUID() + "/quota", "{\"fileBytesLimit\":10}")).hasStatus(404);
         assertThat(put("/api/platform/tenants/" + t.tenantId() + "/quota", "{\"fileBytesLimit\":-5}")).hasStatus(422);
         assertThat(put("/api/platform/tenants/" + t.tenantId() + "/quota", "{\"maxFileBytes\":0}")).hasStatus(422);
+    }
+
+    @Test
+    void videoQuotasAreManagedLikeFileQuotasAndApplyToUploads() {
+        var d = get("/api/platform/material/quota-defaults");
+        assertThat(d).hasStatusOk().bodyJson().extractingPath("$.videoBytesLimit").isEqualTo(53_687_091_200L);
+        assertThat(d).bodyJson().extractingPath("$.maxVideoBytes").isEqualTo(5_368_709_120L);
+        assertThat(put("/api/platform/material/quota-defaults",
+                "{\"fileBytesLimit\":1073741824,\"maxFileBytes\":104857600,\"videoBytesLimit\":2147483648,\"maxVideoBytes\":1073741824}"))
+                .hasStatusOk().bodyJson().extractingPath("$.videoBytesLimit").isEqualTo(2_147_483_648L);
+        assertThat(put("/api/platform/material/quota-defaults", "{\"fileBytesLimit\":1,\"maxFileBytes\":1,\"videoBytesLimit\":0}")).hasStatus(422);
+        assertThat(put("/api/platform/material/quota-defaults", "{\"fileBytesLimit\":1,\"maxFileBytes\":1,\"maxVideoBytes\":1125899906842625}")).hasStatus(422);
+
+        String uri = "/api/platform/tenants/" + t.tenantId() + "/quota";
+        var r = put(uri, "{\"fileBytesLimit\":null,\"maxFileBytes\":null,\"videoBytesLimit\":1000,\"maxVideoBytes\":null}");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.effectiveVideoBytesLimit").isEqualTo(1000);
+        assertThat(r).bodyJson().extractingPath("$.effectiveMaxVideoBytes").isEqualTo(1_073_741_824);
+        assertThat(r).bodyJson().extractingPath("$.videoBytesUsed").isEqualTo(0);
+        assertThat(r).bodyJson().extractingPath("$.videoBytesLimit").isEqualTo(1000);
+        assertThat(put(uri, "{\"videoBytesLimit\":-1}")).hasStatus(422);
+        assertThat(put(uri, "{\"maxVideoBytes\":1125899906842625}")).hasStatus(422);
+
+        FakeBunny.get().reset();
+        BunnyTestSettings.configure(settings, rootId);
+        TenantApi api = new TenantApi(mvc, t.host());
+        String admin = api.login(t.adminEmail(), t.adminPassword());
+        String course = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"PQV\",\"fullName\":\"Vídeo\"}"), "$.id");
+        String section = TenantApi.json(api.post(admin, "/api/tenant/courses/" + course + "/sections", "{\"title\":\"S\"}"), "$.id");
+        assertThat(api.post(admin, "/api/tenant/courses/" + course + "/material/video-uploads",
+                "{\"sectionId\":\"%s\",\"filename\":\"a.mp4\",\"sizeBytes\":2000,\"contentType\":\"video/mp4\"}".formatted(section))).hasStatus(409);
+        assertThat(settings.recentAudit(20)).anyMatch(e -> "material.quota.update".equals(e.action()) && e.detail().contains("video=1000"));
+    }
+
+    /** M10: el PUT de la institución REEMPLAZA las cuatro cuotas; las ausentes equivalen a nulo y borran el override. */
+    @Test
+    void tenantPutReplacesAllFourQuotasSoAbsentFieldsClearTheOverride() {
+        String uri = "/api/platform/tenants/" + t.tenantId() + "/quota";
+        assertThat(put(uri, "{\"fileBytesLimit\":1000,\"maxFileBytes\":500,\"videoBytesLimit\":2000,\"maxVideoBytes\":700}"))
+                .hasStatusOk().bodyJson().extractingPath("$.maxVideoBytes").isEqualTo(700);
+        // un cliente de la fase 1 que solo envía archivos borra también el override de vídeo
+        var r = put(uri, "{\"fileBytesLimit\":1000,\"maxFileBytes\":500}");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.fileBytesLimit").isEqualTo(1000);
+        assertThat(r).bodyJson().extractingPath("$.videoBytesLimit").isNull();
+        assertThat(r).bodyJson().extractingPath("$.maxVideoBytes").isNull();
+        assertThat(r).bodyJson().extractingPath("$.effectiveVideoBytesLimit").isEqualTo(53_687_091_200L);
+        assertThat(r).bodyJson().extractingPath("$.effectiveMaxVideoBytes").isEqualTo(5_368_709_120L);
     }
 }

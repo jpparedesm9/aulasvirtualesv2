@@ -12,7 +12,7 @@ describe('buildCsp', () => {
   });
   it('only allows self plus the tenant S3 origins for img/connect, and self for fonts', () => {
     expect(csp).toContain("img-src 'self' data: https://s3.aulasvirtuales.cloud");
-    expect(csp).toContain("connect-src 'self' https://s3.aulasvirtuales.cloud");
+    expect(csp).toContain("connect-src 'self' https://s3.aulasvirtuales.cloud https://video.bunnycdn.com;");
     expect(csp).toContain("font-src 'self'");
     expect(csp).not.toContain('https://other.example');
     expect(buildCsp('abc123', { imgOrigins: [], connectOrigins: [] })).not.toContain('https://s3.aulasvirtuales.cloud');
@@ -21,7 +21,7 @@ describe('buildCsp', () => {
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("base-uri 'self'");
     expect(csp).toContain("object-src 'none'");
-    expect(csp).toContain("frame-src 'self' https://www.youtube-nocookie.com;");
+    expect(csp).toContain("frame-src 'self' https://www.youtube-nocookie.com https://player.mediadelivery.net;");
   });
   it("allows self framing only when asked (theme preview)", () => {
     const origins = { imgOrigins: [], connectOrigins: [] };
@@ -33,12 +33,20 @@ describe('buildCsp', () => {
   });
   it('allows YouTube (nocookie) players, their thumbnails and S3 documents in frames', () => {
     const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], frameOrigins: ['https://s3.aulasvirtuales.cloud'] });
-    expect(c).toContain("frame-src 'self' https://s3.aulasvirtuales.cloud https://www.youtube-nocookie.com;");
+    expect(c).toContain("frame-src 'self' https://s3.aulasvirtuales.cloud https://www.youtube-nocookie.com https://player.mediadelivery.net;");
     expect(c).toContain("img-src 'self' data: https://i.ytimg.com;");
     expect(c).toContain("media-src 'self' https://s3.aulasvirtuales.cloud;"); // audio del material servido desde S3
     expect(c).not.toContain('https://www.youtube.com');
     expect(c).not.toMatch(/(^|[ ;])\*/); // sin orígenes comodín
-    expect(buildCsp('n', { imgOrigins: [], connectOrigins: [] })).toContain("frame-src 'self' https://www.youtube-nocookie.com;");
+    expect(buildCsp('n', { imgOrigins: [], connectOrigins: [] })).toContain("frame-src 'self' https://www.youtube-nocookie.com https://player.mediadelivery.net;");
+  });
+  it('allows the Bunny player, direct TUS uploads and the Bunny CDN thumbnails only', () => {
+    const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], mediaImgOrigins: ['https://vz-test.b-cdn.net'] });
+    expect(c).toContain("connect-src 'self' https://video.bunnycdn.com;");
+    expect(c).toContain("img-src 'self' data: https://i.ytimg.com https://vz-test.b-cdn.net;");
+    expect(c).toContain('https://player.mediadelivery.net');
+    expect(buildCsp('n', { imgOrigins: [], connectOrigins: [] })).not.toContain('b-cdn.net');
+    expect(c).not.toContain('https://iframe.mediadelivery.net');
   });
   it("adds 'unsafe-eval' to script-src only in dev", () => {
     const origins = { imgOrigins: [], connectOrigins: [] };

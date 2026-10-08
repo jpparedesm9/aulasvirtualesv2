@@ -1,6 +1,8 @@
 package cloud.aulasvirtuales.lms.storage;
 
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,6 +24,10 @@ public interface Assets {
     long pendingBytes(AssetPurpose purpose, java.time.Instant since);
     /** Borra la fila en la transacción en curso y el objeto de S3 después del commit; un fallo de S3 solo se registra. */
     void delete(UUID assetId);
+    /** Borra los assets PENDING creados antes de {@code before} (subidas abandonadas): fila ya, objeto tras el commit. */
+    int deleteStalePending(Instant before);
+    /** Ids de los assets READY de ese propósito completados antes de {@code before} (para buscar huérfanos). */
+    List<UUID> readyIdsCompletedBefore(AssetPurpose purpose, Instant before);
     /** Tope técnico de un PUT para el propósito dado (el máximo efectivo de un archivo nunca lo supera). */
     long maxUploadBytes(AssetPurpose purpose);
     /** Orígenes de storage que el frontend necesita para su CSP. */

@@ -15,7 +15,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class RateLimitFilterTest {
 
     private final Messages messages = mock(Messages.class);
-    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1), new TrustedProxyResolver(new ProxyProperties(1, "")));
+    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30), new TrustedProxyResolver(new ProxyProperties(1, "")));
 
     private int post(String requestUri, String servletPath) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", requestUri);
@@ -84,5 +84,45 @@ class RateLimitFilterTest {
         String path = "/api/platform/settings/storage/test";
         for (int i = 0; i < 10; i++) assertThat(post(path, path)).isEqualTo(200);
         assertThat(post(path, path)).isEqualTo(429);
+    }
+
+    private int request(String method, String path, String ip) throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest(method, path);
+        req.setServletPath(path);
+        req.addHeader("X-Forwarded-For", ip);
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        filter.doFilter(req, res, (rq, rs) -> { });
+        return res.getStatus();
+    }
+
+    @Test
+    void bunnyWebhookIsLimitedToThreeHundredPerMinutePerIp() throws Exception {
+        String path = "/api/webhooks/bunny-stream";
+        for (int i = 0; i < 300; i++) assertThat(request("POST", path, "203.0.113.9")).isEqualTo(200);
+        assertThat(request("POST", path, "203.0.113.9")).isEqualTo(429);
+        assertThat(request("POST", path, "203.0.113.10")).isEqualTo(200);          // por IP
+        assertThat(request("GET", path, "203.0.113.9")).isEqualTo(200);            // solo POST
+        assertThat(request("POST", "/api/webhooks/otra", "203.0.113.9")).isEqualTo(200);
+    }
+
+    @Test
+    void platformBunnyTestIsLimitedToTenPerMinute() throws Exception {
+        String path = "/api/platform/settings/bunny/test";
+        for (int i = 0; i < 10; i++) assertThat(post(path, path)).isEqualTo(200);
+        assertThat(post(path, path)).isEqualTo(429);
+    }
+
+    @Test
+    void videoUploadTicketsAreLimitedToThirtyPerMinutePerIpAcrossCourses() throws Exception {
+        String ip = "203.0.113.20";
+        for (int i = 0; i < 30; i++) {
+            assertThat(request("POST", "/api/tenant/courses/" + java.util.UUID.randomUUID() + "/material/video-uploads", ip)).isEqualTo(200);
+        }
+        // otro curso no reinicia el contador: la ruta con id se normaliza a una sola clave
+        assertThat(request("POST", "/api/tenant/courses/" + java.util.UUID.randomUUID() + "/material/video-uploads", ip)).isEqualTo(429);
+        assertThat(request("POST", "/api/tenant/courses/c1/material/video-uploads", "203.0.113.21")).isEqualTo(200);   // por IP
+        assertThat(request("GET", "/api/tenant/courses/c1/material/video-uploads", ip)).isEqualTo(200);                // solo POST
+        assertThat(request("POST", "/api/tenant/courses/c1/material/video-upload/renew", ip)).isEqualTo(200);         // otras rutas, sin límite
+        assertThat(request("POST", "/api/tenant/courses/c1/x/material/video-uploads", ip)).isEqualTo(200);            // el id es un solo segmento
     }
 }

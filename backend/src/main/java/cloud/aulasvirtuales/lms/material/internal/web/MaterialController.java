@@ -5,14 +5,18 @@ import cloud.aulasvirtuales.lms.material.internal.MaterialService;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoUploadTicket;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateVideoUpload;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveSection;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchSection;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.RequestUpload;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublication;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublishWhenReady;
+import cloud.aulasvirtuales.lms.media.PlaybackUrl;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
@@ -107,14 +111,37 @@ public class MaterialController {
         return material.setItemPublication(itemId, b.status(), b.publishAt());
     }
 
+    @PutMapping("/items/{itemId}/publish-when-ready")
+    public ItemView publishWhenReady(@PathVariable UUID itemId, @Valid @RequestBody SetPublishWhenReady b) {
+        return material.setPublishWhenReady(itemId, b.enabled());
+    }
+
     @PostMapping("/courses/{courseId}/material/uploads")
     @ResponseStatus(HttpStatus.CREATED)
     public UploadTicket requestUpload(@PathVariable UUID courseId, @Valid @RequestBody RequestUpload b) {
         return material.requestFileUpload(courseId, b.filename(), b.contentType(), b.sizeBytes());
     }
 
+    /** Contrato con el Plan 3. Lleva una firma: nunca se cachea. */
+    @PostMapping("/courses/{courseId}/material/video-uploads")
+    public ResponseEntity<VideoUploadTicket> videoUpload(@PathVariable UUID courseId, @Valid @RequestBody CreateVideoUpload b) {
+        VideoUploadTicket ticket = material.createVideoUpload(courseId, b.sectionId(), b.title(), b.filename(), b.sizeBytes());
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(ticket);
+    }
+
+    @PostMapping("/items/{itemId}/video-upload/renew")
+    public ResponseEntity<VideoUploadTicket> renewVideoUpload(@PathVariable UUID itemId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(material.renewVideoUpload(itemId));
+    }
+
     @GetMapping("/courses/{courseId}/material/quota")
     public QuotaView quota(@PathVariable UUID courseId) {
         return material.courseQuota(courseId);
+    }
+
+    /** URL firmada de 15 min: nunca se cachea (ni en el navegador ni en el BFF). */
+    @GetMapping("/items/{itemId}/playback")
+    public ResponseEntity<PlaybackUrl> playback(@PathVariable UUID itemId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(material.playback(itemId));
     }
 }

@@ -35,7 +35,9 @@ public class TenantContextFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String p = request.getRequestURI();
-        return p.startsWith("/actuator") || p.startsWith("/internal/");
+        // Los webhooks llegan al host de la API (api.<dominio>), que no es de plataforma ni de institución: resuelven la
+        // institución por sí mismos (Bunny: media_video_tenant) en lugar de por el host.
+        return p.startsWith("/actuator") || p.startsWith("/internal/") || p.startsWith("/api/webhooks/");
     }
 
     @Override

@@ -439,3 +439,164 @@ Decisión: `memory/decisions/0026-modelo-material-curso.md` (ADR-0026).
   mismo tope con que se importa un paquete); en ese caso, crea el respaldo sin archivos o sube el tope en ambas instancias.
 - **Volver a un binario anterior a V11 con la BD ya migrada**: no se recomienda sin restaurar también la BD. Efectos: el endpoint genérico
   de assets serviría material de curso (se saltaría la política propia del módulo) y borrar un curso no limpiaría sus objetos en R2.
+
+## 9. Vídeo con Bunny Stream (V12)
+
+Decisión: `memory/decisions/0027-video-bunny-subida-directa-reproduccion-firmada.md` (ADR-0027). Los bytes del vídeo van del navegador a Bunny
+(TUS con firma de 24 h); el backend solo crea el vídeo, firma, recibe el aviso (webhook) y firma la reproducción (token de 15 min).
+
+### 9.1 Migración `V12__media_bunny.sql`
+
+- Tablas `media_collection` (colección de Bunny por institución, RLS forzada; **no** entra en los respaldos) y `media_remote_deletion` (cola
+  global de borrados en Bunny: solo biblioteca y GUID, sin datos de la institución); índice de subidas abandonadas; política `definer_lookup` sobre
+  `media_video` y función `media_video_tenant(text)` `SECURITY DEFINER`, con las que el webhook (que llega sin host) encuentra la institución de
+  un vídeo. La política solo la cumple el **dueño de `media_video`** (`pg_get_userbyid(relowner)`); el rol de runtime (`aulas_app`) nunca la
+  cumple.
+- **Quién es el dueño en producción.** En la topología de servidor único (`infra/docker-compose.prod.yml`) el dueño es `aulas`, el
+  `POSTGRES_USER` de la imagen oficial de PostgreSQL, que **es SUPERUSER**: allí `media_video_tenant` funciona por privilegio (un superusuario
+  se salta la RLS) y `definer_lookup` no interviene. La política existe para un dueño **no** superusuario (p. ej. Cloud SQL, §2.2), donde un
+  `SECURITY DEFINER` sujeto a `FORCE ROW LEVEL SECURITY` no vería ninguna fila; ese camino está probado en `MediaVideoTenantLookupRlsTest`
+  con un dueño `NOSUPERUSER`. El comentario de `V12__media_bunny.sql` dice que «producción migra con `aulas`» como dueño no superusuario:
+  es inexacto, pero **no se corrige en el archivo** porque cambiar un comentario altera el checksum de Flyway en las bases donde V12 ya se
+  aplicó (desarrollo y el entorno aislado de E2E); la versión correcta es esta.
+- **Al desplegar, comprueba qué rol es el dueño y si es superusuario**:
+
+  ```sql
+  SELECT r.rolname, r.rolsuper FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.oid = 'media_video'::regclass;
+  SELECT rolsuper FROM pg_roles WHERE rolname = 'aulas';
+  ```
+
+  `rolsuper = true` (lo esperado en el CT 103): la búsqueda funciona por privilegio. `false`: funciona por `definer_lookup`, siempre que el dueño
+  sea el rol que ejecuta Flyway (siguiente punto). En ambos casos `aulas_app` debe seguir con `rolsuper = false` y `rolbypassrls = false` (§1).
+- **Antes de migrar, verifica que el dueño de `media_video` es el rol con el que corre Flyway** (`DB_MIGRATION_USER`, `aulas`):
+
+  ```sql
+  SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'media_video'::regclass;
+  ```
+
+  Si el dueño fuera otro rol (p. ej. la base se creó con otro usuario), `media_video_tenant` devolvería siempre `NULL` y los avisos de Bunny no
+  se aplicarían (el sondeo cada 2 min seguiría cubriendo el estado, con retraso).
+- **El REVOKE de `platform_audit`** sigue pendiente y irá en la siguiente migración libre (Flyway no aplica versiones menores que la última
+  aplicada y el proyecto no activa `out-of-order`: hoy V11 = material y V12 = Bunny).
+
+### 9.2 Orden de despliegue
+
+1. Respaldo de la BD (`pg_dump` en el CT 103, como antes de V9 y V11).
+2. Verificar el dueño de `media_video` y `rolsuper` de `aulas` (9.1) y probar **V12 sobre una copia de la base de producción** antes de tocar
+   producción.
+3. Reconstruir y arrancar el backend (`app` ×2 y `platform-app`): Flyway aplica V12. Sin Bunny configurado todo sigue funcionando: los
+   docentes ven un aviso al intentar subir un vídeo.
+4. Configurar Bunny (9.3), añadir `MEDIA_CDN_ORIGINS` (9.4) y redesplegar **ambos** Workers.
+5. Humo (9.7).
+
+**Rollback.** No hay migración inversa. Un backend anterior con la BD ya en V12 ignora las tablas nuevas, pero los vídeos subidos quedarían
+sin reproducción ni limpieza y la política `definer_lookup` seguiría en `media_video`. Para deshacer de verdad, restaura el `pg_dump` del paso 1
+con el backend anterior y borra a mano los vídeos de prueba en el panel de Bunny. Quitar las credenciales del portal desactiva la subida sin
+tocar nada más.
+
+### 9.3 Configurar Bunny (pasos MANUALES en el panel de Bunny)
+
+1. En Bunny → **Stream** → **Add Video Library**: crea la biblioteca. La región principal **no se puede cambiar después**; las réplicas
+   adicionales son opcionales (omítelas para ahorrar). **Confirma las tarifas vigentes antes de fijar las cuotas** (almacenamiento y entrega se cobran
+   por GB).
+2. Biblioteca → **API**: copia **Video Library ID**, **API Key** (la de la biblioteca, no la de la cuenta) y **Read-only API Key**; anota también el
+   **CDN Hostname**.
+3. Biblioteca → **Security**: activa **«Embed View Token Authentication»**, **pulsa Guardar** y copia la **Token Authentication Key**. Si la
+   opción queda apagada o sin guardar, cualquiera con la URL del reproductor ve el vídeo sin sesión.
+4. Biblioteca → **API → Webhooks**: pega la URL que muestra la pantalla del portal (`https://api.<dominio-base>/api/webhooks/bunny-stream`;
+   `MEDIA_BUNNY_WEBHOOK_BASE_URL` la cambia si la API se publica en otro host) y guarda. No hay otra forma de configurarlo (no existe API).
+
+Pega las credenciales **solo en el portal** (`/console/settings/bunny`, «Vídeo (Bunny)»): id de biblioteca, clave API, clave de token, clave de solo
+lectura y host del CDN. Nunca en variables de entorno, el repositorio, el chat ni las capturas. Se guardan cifradas con `SETTINGS_MASTER_KEY`, se
+auditan sin valores y `app` las recarga en caliente (caché de ajustes de hasta 30 s). **Probar conexión** consulta las colecciones con la
+clave real (límite de 10/min).
+
+> **No se puede cambiar de biblioteca de Bunny cuando ya hay vídeos.** `media_video` no guarda el id de biblioteca: los vídeos antiguos se
+> firmarían, sondearían y borrarían contra la biblioteca nueva (y la reproducción dejaría de funcionar). El guardado lo impide: si alguna
+> institución tiene vídeos en otra biblioteca, el portal responde 422 («Ya hay vídeos subidos…»). Dejar la biblioteca en blanco (desactivar el
+> vídeo) sí se permite, y volver después a la **misma**. Si hace falta cambiar, primero hay que migrar los vídeos (ver el backlog).
+>
+> **La primera vez, una biblioteca nueva tarda en procesar.** En el spike el primer vídeo tardó unos 20 min en pasar de «Processing» a
+> «Finished»; el panel de Bunny mostraba 0 bytes y 00:00:00 aunque la subida estuviera completa. No es un fallo: espera antes de depurar.
+
+### 9.4 CSP del Worker
+
+Asigna `MEDIA_CDN_ORIGINS` (`vars` de `frontend/wrangler.jsonc` y `frontend/wrangler.admin.jsonc`, hoy vacía) a `https://<cdn-host>`; el portal muestra el
+valor exacto en «Configuración del Worker público». Redespliega **ambos** Workers (`aulasvirtuales-frontend` y `aulasvirtuales-admin`; con
+`CLOUDFLARE_ACCOUNT_ID` exportada, wrangler tiene dos cuentas). Solo sirve para las miniaturas; el reproductor
+(`player.mediadelivery.net`) y la subida TUS (`video.bunnycdn.com`) ya están fijos en la CSP. En la topología de servidor único la variable viaja
+por `infra/docker-compose.prod.yml` (`MEDIA_CDN_ORIGINS`, vacía por defecto; también figura en `infra/.env.example`).
+
+### 9.5 Variables y tareas periódicas
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `MEDIA_BUNNY_API_BASE_URL` | `https://video.bunnycdn.com` | API de Bunny (solo se cambia para pruebas). |
+| `MEDIA_BUNNY_WEBHOOK_BASE_URL` | `https://api.${APP_BASE_DOMAIN}` | Base de la URL del webhook que se pega en Bunny. |
+| `MEDIA_BUNNY_POLL_DELAY` | `PT2M` | Sondeo de vídeos pendientes (lee por API el estado de los que llevan ≥ 3 min sin noticias, `app.media.bunny.poll-min-age`). |
+| `MEDIA_BUNNY_DELETION_DELAY` | `PT1M` | Cola de borrados en Bunny (reintentos exponenciales acotados). |
+| `MATERIAL_CLEANUP_DELAY` | `PT1H` | Limpieza: subidas sin terminar a las 48 h desde su creación, assets `PENDING` y material `READY` sin ítem a las 24 h. |
+| `APP_SCHEDULING_ENABLED` | `true` | Apaga todas las tareas periódicas; `platform-app` ya las tiene apagadas. Sin ellas no hay sondeo ni cola de borrados. |
+| `SETTINGS_MASTER_KEY` | (obligatoria) | Cifra las credenciales de Bunny; guarda una copia fuera del servidor. |
+
+Las claves de plataforma son `media.bunny.library_id`, `media.bunny.api_key`, `media.bunny.token_key`, `media.bunny.readonly_key` y
+`media.bunny.cdn_host`. Ninguna variable de entorno las sustituye.
+
+- **Cuotas de vídeo**: por defecto **50 GiB por institución y 5 GiB por vídeo**; se cambian en `/console/settings/material` y en la ficha de cada
+  institución (el guardado envía los cuatro valores: archivos y vídeo). El uso es el real de los vídeos `READY` más el tamaño declarado de los
+  pendientes; los `FAILED` no cuentan.
+- **Límites de tasa (por IP)**: crear una subida de vídeo, 30/min (`app.rate-limit.video-uploads-per-minute`); webhook de Bunny, 300/min. Un
+  colegio tras una sola IP comparte el cupo: súbelo por configuración si hace falta.
+- **Tokens**: firma de subida TUS de 24 h (renovable); token de reproducción de 15 min (el reproductor solo lo valida **al cargar**, así que un
+  vídeo ya en marcha no se corta al caducar).
+- **Rutas**: el webhook entra por `api.<dominio-base>` (`Caddyfile.api` reenvía `/api/*` a `app`; el filtro de institución lo excluye) y no lleva
+  host de institución ni sesión: se autentica con la firma HMAC del cuerpo (cabecera `X-BunnyStream-Signature`, clave de solo lectura). En
+  la topología de servidor único vale `https://<dominio-base>/api/webhooks/bunny-stream`.
+- **Respaldos**: solo se respaldan las filas de `media_video`; los vídeos de Bunny no ([[0025-archivos-solo-en-s3-videos-bunny]]).
+  Restaurar un respaldo propio borra las filas `media_video` posteriores **sin encolar su borrado en Bunny** (quedan vídeos huérfanos que
+  cuestan almacenamiento), y una institución borrada deja sus vídeos en Bunny. Ambos casos están en el backlog.
+
+### 9.6 Protecciones de coste y límites conocidos
+
+- **Vídeo mucho mayor que lo declarado (I-1).** La firma TUS no fija el tamaño: un docente podría declarar 1 byte y subir 100 GB. Al leer
+  `PROCESSING`/`READY` con el tamaño ya informado por Bunny (`storageSize`), si supera **3 × lo declarado + 100 MiB** o **3 × el máximo por
+  vídeo efectivo** (institución > plataforma > fábrica), el vídeo pasa a `FAILED` con `error = 'over-quota'`, se encola su borrado en Bunny y
+  queda un `WARN` en el log (id interno, tamaños; sin claves ni GUID completo). El margen existe porque `storageSize` suma **todas las
+  resoluciones** codificadas (≈ 2 × el original en la práctica); deja de contar en la cuota (los `FAILED` no cuentan). Mientras Bunny no
+  informa el tamaño, cuenta lo declarado.
+- **Ventana de subida (I-2).** La limpieza borra a las 48 h desde `created_at` las subidas que siguen sin terminar. Desde la **hora 47** la
+  firma (crear/renovar, `…/video-upload/renew`) responde **409** con un mensaje propio («elimínalo y vuelve a subirlo»), y ninguna firma TUS
+  caduca después de la hora 48. Antes de borrar, la limpieza **relee cada candidato en Bunny** (fuera de toda transacción): solo borra lo que
+  Bunny sigue viendo sin subir o ya no conoce (404); si la API no responde lo deja para la pasada siguiente. Un respaldo restaurado con filas
+  `CREATED` antiguas cuyo vídeo ya terminó no pierde nada. Sin Bunny configurado la fase de vídeos se salta entera.
+- **Webhook (M-1).** Un aviso no relee por API un vídeo ya `READY` ni uno releído hace menos de 10 s (los avisos repetidos o reenviados no
+  multiplican las llamadas a Bunny); un vídeo aún `CREATED` siempre se relee. Lo que se salte lo recoge el sondeo (≤ 5 min).
+- **Bunny desconfigurado (M-4).** Borrar un vídeo encola su borrado en la biblioteca de la colección de la institución (`media_collection`); la
+  cola lo procesa cuando vuelva a configurarse esa biblioteca.
+- **No implementado (documentado):**
+  - **Filas `READY` fantasma tras restaurar (M-5).** Restaurar un respaldo puede traer filas `READY` cuyo vídeo ya no existe en Bunny (se borró
+    después del respaldo). `READY` es terminal: no se degrada a `FAILED` con un 404, así que el ítem aparece listo y el reproductor de Bunny
+    falla. Hoy: el docente borra el ítem y vuelve a subirlo. En el backlog.
+  - **Multipart global (M-2).** El webhook público lee su cuerpo acotado a 16 KB, pero Spring analiza una petición `multipart/*` antes de llegar
+    al controlador, con los límites globales de `spring.servlet.multipart` y sin `resolve-lazily`: una petición multipart grande a cualquier
+    ruta pública se procesa (y se descarta) antes de comprobar la firma. El límite de tasa (300/min por IP) acota el abuso; activar
+    `resolve-lazily` y bajar los límites queda en el backlog.
+
+### 9.7 Comprobaciones
+
+- **Humo contra la biblioteca real**, con las credenciales **solo como variables de entorno de tu terminal** (nunca en un archivo del repositorio):
+
+  ```bash
+  export BUNNY_LIBRARY_ID=… BUNNY_API_KEY=… BUNNY_TOKEN_KEY=…
+  ./infra/smoke-media.sh https://api.<dominio-base> https://<institución>.<dominio-base> video-corto.mp4
+  ```
+
+  Comprueba la clave API, que el webhook responde 401 sin firma (404 = ruta o host mal publicados), el CORS de TUS, una subida real, la
+  codificación (hasta 10 min) y la reproducción con token (200) frente a la reproducción sin token (no debe ser 200). Borra su vídeo de prueba al terminar.
+- **Comprobación NEGATIVA del token (obligatoria)**: con un vídeo ya `READY`, abre
+  `https://player.mediadelivery.net/embed/<library>/<video>` **sin** `?token=…` y luego con un token falso (`?token=abc&expires=9999999999`): ambos deben dar
+  **403**. Si alguno reproduce, «Embed View Token Authentication» no está activo o no se guardó en Bunny. (La clave de token no se puede
+  validar desde el portal: un 403 en el reproductor de la plataforma con token real significa clave de token incorrecta.)
+- **Prueba funcional**: en un curso de prueba, sube un vídeo corto, espera a «Listo» (el webhook lo marca en segundos; sin webhook, el sondeo en ≤ 5 min),
+  publícalo y ábrelo como estudiante. Un vídeo que sigue «Procesando» con Bunny en «Finished» durante más de 5 min = el aviso no llega: revisa el paso 4
+  de 9.3 y que `curl -X POST https://api.<dominio-base>/api/webhooks/bunny-stream` responda 401.

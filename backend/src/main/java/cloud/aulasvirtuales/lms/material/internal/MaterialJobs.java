@@ -1,6 +1,8 @@
 package cloud.aulasvirtuales.lms.material.internal;
 
+import java.time.Duration;
 import java.time.Instant;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,10 +15,16 @@ import org.springframework.transaction.annotation.Transactional;
 public class MaterialJobs {
     private final MaterialService material;
     private final JdbcTemplate jdbc;
+    private final Duration staleUploadAge;
+    private final Duration orphanAssetAge;
 
-    MaterialJobs(MaterialService material, JdbcTemplate jdbc) {
+    MaterialJobs(MaterialService material, JdbcTemplate jdbc,
+                 @Value("${app.material.stale-upload-age:PT48H}") Duration staleUploadAge,
+                 @Value("${app.material.orphan-asset-age:PT24H}") Duration orphanAssetAge) {
         this.material = material;
         this.jdbc = jdbc;
+        this.staleUploadAge = staleUploadAge;
+        this.orphanAssetAge = orphanAssetAge;
     }
 
     @Transactional
@@ -26,5 +34,13 @@ public class MaterialJobs {
                 Boolean.class);
         if (!Boolean.TRUE.equals(locked)) return 0;
         return material.publishDue(Instant.now());
+    }
+
+    /**
+     * Limpieza de lo abandonado (subidas de vídeo, assets PENDING y material huérfano). Sin transacción aquí: la relectura en Bunny
+     * va fuera de toda transacción y el bloqueo de una sola instancia por institución lo toma {@link MaterialService#cleanup}.
+     */
+    public MaterialService.CleanupResult cleanup() {
+        return material.cleanup(Instant.now(), staleUploadAge, orphanAssetAge);
     }
 }

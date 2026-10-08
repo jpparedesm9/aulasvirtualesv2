@@ -18,10 +18,19 @@ export function KindIcon({ kind }: { kind: ItemKind }) {
   );
 }
 
-/** Línea secundaria: tamaño y extensión del archivo, host del enlace o proveedor del vídeo. */
+/** 75 → "1:15"; 3725 → "1:02:05". */
+export function formatDuration(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
+}
+
+/** Línea secundaria: tamaño y extensión del archivo, host del enlace, «YouTube» o la duración del vídeo de Bunny. */
 export function itemMeta(item: MaterialItemDto): string {
   if (item.file) return [formatBytes(item.file.sizeBytes), extensionOf(item.file.filename).toUpperCase()].filter(Boolean).join(' · ');
   if (item.link) return hostOf(item.link.url);
-  if (item.video) return item.video.provider === 'YOUTUBE' ? 'YouTube' : '';
+  if (item.video) return item.video.provider === 'YOUTUBE' ? 'YouTube' : item.video.durationSeconds ? formatDuration(item.video.durationSeconds) : '';
   return '';
 }

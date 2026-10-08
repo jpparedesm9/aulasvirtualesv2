@@ -7,6 +7,8 @@ const shape = z.object({
   CLIENT_IP_HEADER: z.enum(['x-forwarded-for', 'cf-connecting-ip', 'x-real-ip']).default('x-forwarded-for'),
   /** Orígenes S3/MinIO (separados por espacios) permitidos en img-src/connect-src de la CSP. */
   STORAGE_ORIGINS: z.string().default(''),
+  /** Origen del CDN de Bunny (miniaturas de vídeo) en img-src, separados por espacios; lo muestra el portal en «Vídeo (Bunny Stream)». */
+  MEDIA_CDN_ORIGINS: z.string().default(''),
   COOKIE_SECURE: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   /** all: dev/Docker (todo en un host) · public: Worker público (sin consola de plataforma) · admin: portal superadmin. */
   APP_MODE: z.enum(['all', 'public', 'admin']).default('all'),

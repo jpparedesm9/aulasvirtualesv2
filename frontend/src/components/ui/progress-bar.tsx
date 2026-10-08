@@ -9,7 +9,7 @@ export function ProgressBar({ value, tone = 'accent', label, showValue, classNam
   return (
     <div className={cn('flex items-center gap-5', className)}>
       <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={v} className="h-1.5 flex-1 overflow-hidden rounded-full bg-fill-subtle-hover">
-        <div className={cn('h-full rounded-full transition-[width] duration-300', TONES[tone])} style={{ width: `${v}%` }} />
+        <div className={cn('h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none', TONES[tone])} style={{ width: `${v}%` }} />
       </div>
       {showValue ? <span className={cn('text-xs font-semibold tabular-nums', TEXT[tone])}>{v}%</span> : null}
     </div>

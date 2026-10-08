@@ -2,7 +2,19 @@ import { useRouter } from 'next/navigation';
 import { TenantShell } from '@/components/app/tenant-shell';
 import type { MeResponse } from '@/lib/tenant/types';
 import { __resetRefreshForTests } from '@/lib/auth/client';
+import { hasActiveUploads, startVideoUpload } from '@/lib/material/video-uploads';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+
+const { fakeTask } = vi.hoisted(() => ({
+  fakeTask: () => {
+    const listeners = new Set<(x: unknown) => void>();
+    const t: Record<string, any> = { id: `t-${Math.random()}`, itemId: 'i1', state: 'uploading', progress: 0.5,
+      cancel: vi.fn(() => { t.state = 'canceled'; listeners.forEach((l) => l(t)); }),
+      subscribe(l: (x: unknown) => void) { listeners.add(l); return () => listeners.delete(l); } };
+    return t;
+  },
+}));
+vi.mock('@/lib/material/upload-task', () => ({ createVideoUploadTask: vi.fn(() => fakeTask()) }));
 
 const me = (capabilities: string[], over: Partial<MeResponse> = {}): MeResponse => ({ id: 'u1', kind: 'USER', email: 'ana@x.test', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities, ...over });
 const brand = { name: 'Aurora' };
@@ -54,6 +66,27 @@ describe('TenantShell session', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Cerrar sesión' }));
     await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/login'));
     expect(calls.some((c) => c.url === '/bff/auth/logout' && c.init?.method === 'POST')).toBe(true);
+  });
+
+  it('logout cancels running video uploads and clears the registry', async () => {
+    const task = startVideoUpload({ courseId: 'c', sectionId: 's', file: new File(['x'], 'a.mp4') }) as unknown as { cancel: ReturnType<typeof vi.fn> };
+    expect(hasActiveUploads()).toBe(true);
+    render(shell(me([])));
+    await userEvent.click(screen.getByRole('button', { name: /Ana Pérez/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cerrar sesión' }));
+    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/login'));
+    expect(task.cancel).toHaveBeenCalled();
+    expect(hasActiveUploads()).toBe(false);
+  });
+
+  it('logout also cancels uploads in processing (stops their polling)', async () => {
+    const task = startVideoUpload({ courseId: 'c', sectionId: 's', file: new File(['x'], 'a.mp4') }) as unknown as { cancel: ReturnType<typeof vi.fn>; state: string };
+    task.state = 'processing';
+    render(shell(me([])));
+    await userEvent.click(screen.getByRole('button', { name: /Ana Pérez/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cerrar sesión' }));
+    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/login'));
+    expect(task.cancel).toHaveBeenCalled();
   });
 
   it('reads the session on mount for the proactive refresh', async () => {

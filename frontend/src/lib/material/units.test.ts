@@ -9,5 +9,8 @@ describe('quota units', () => {
     expect(parseMb('1.5')).toBeNull();
     expect(parseMb('-3')).toBeNull();
     expect(parseMb('abc')).toBeNull();
+    // Tope alineado con el backend: 2^50 bytes = 2^30 MiB.
+    expect(parseMb('1073741824')).toBe(1_073_741_824);
+    expect(parseMb('1073741825')).toBeNull();
   });
 });

@@ -5,12 +5,16 @@ import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.YouTubeLink;
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 import org.hibernate.annotations.TenantId;
 
 @Entity
 @Table(name = "media_video")
 public class MediaVideo {
+    /** Error de un vídeo cuyo tamaño real en Bunny supera con mucho lo permitido (I-1). */
+    public static final String OVER_QUOTA = "over-quota";
+
     @Id private UUID id;
     @TenantId @Column(name = "tenant_id", nullable = false) private UUID tenantId;
     @Enumerated(EnumType.STRING) @Column(nullable = false) private MediaProvider provider;
@@ -42,6 +46,65 @@ public class MediaVideo {
         return v;
     }
 
+    public static MediaVideo bunny(UUID id, String guid, String title, long declaredBytes, UUID createdBy) {
+        MediaVideo v = new MediaVideo();
+        v.id = id;
+        v.provider = MediaProvider.BUNNY;
+        v.externalId = guid;
+        v.title = title;
+        v.status = VideoStatus.CREATED;
+        v.encodeProgress = 0;
+        v.declaredSizeBytes = declaredBytes;
+        v.createdBy = createdBy;
+        return v;
+    }
+
+    /**
+     * Aplica el estado leído en Bunny y devuelve true si algo cambió (así se deduplican webhooks y sondeos repetidos).
+     * READY es terminal: un estado posterior distinto (re-codificación, aviso tardío) no lo degrada, no libera su cuota y no toca
+     * la fila. En otro caso siempre renueva updated_at: el sondeo no lo vuelve a pedir antes de poll-min-age.
+     */
+    public boolean applyRemote(VideoStatus next, int progress, int length, long storageSize, String thumbnail) {
+        if (status == VideoStatus.READY && next != VideoStatus.READY) return false;
+        updatedAt = Instant.now();
+        int p = Math.max(0, Math.min(100, progress));
+        Integer duration = next == VideoStatus.READY ? Integer.valueOf(Math.max(0, length)) : durationSeconds;
+        Long size = next == VideoStatus.READY ? Long.valueOf(Math.max(0L, storageSize)) : sizeBytes;
+        String thumb = next == VideoStatus.READY ? thumbnail : thumbnailUrl;
+        String err = next == VideoStatus.FAILED ? "bunny-status" : null;
+        boolean changed = next != status || p != encodeProgress || !Objects.equals(duration, durationSeconds)
+                || !Objects.equals(size, sizeBytes) || !Objects.equals(thumb, thumbnailUrl) || !Objects.equals(err, error);
+        status = next;
+        encodeProgress = p;
+        durationSeconds = duration;
+        sizeBytes = size;
+        thumbnailUrl = thumb;
+        error = err;
+        return changed;
+    }
+
+    /** Fallo detectado aquí (p. ej. Bunny ya no lo conoce). Un vídeo READY no se degrada. Devuelve true si algo cambió. */
+    public boolean markFailed(String reason) {
+        if (status == VideoStatus.READY) return false;
+        updatedAt = Instant.now();
+        boolean changed = status != VideoStatus.FAILED || !Objects.equals(error, reason);
+        status = VideoStatus.FAILED;
+        error = reason;
+        return changed;
+    }
+
+    /**
+     * Bunny informa un tamaño muy por encima de lo declarado (I-1): FAILED con {@code over-quota}, también desde READY (una
+     * re-subida con la firma TUS aún vigente podría inflar un vídeo ya listo). FAILED no cuenta en la cuota. True si algo cambió.
+     */
+    public boolean markOverQuota() {
+        if (status == VideoStatus.FAILED && OVER_QUOTA.equals(error)) return false;
+        updatedAt = Instant.now();
+        status = VideoStatus.FAILED;
+        error = OVER_QUOTA;
+        return true;
+    }
+
     public UUID getId() { return id; }
     public MediaProvider getProvider() { return provider; }
     public String getExternalId() { return externalId; }
@@ -53,4 +116,6 @@ public class MediaVideo {
     public String getThumbnailUrl() { return thumbnailUrl; }
     public Long getDeclaredSizeBytes() { return declaredSizeBytes; }
     public String getError() { return error; }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
 }

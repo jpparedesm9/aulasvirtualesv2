@@ -12,16 +12,41 @@ export class UnsupportedFileTypeError extends Error {
 export function materialErrorMessage(e: unknown, t: T, fallback: string): string {
   if (e instanceof UnsupportedFileTypeError) return t('fileTypeInvalid');
   if (!isApiError(e)) return fallback;
+  // `quota: 'video'` en el problema distingue la cuota/tamaño de vídeo (Bunny) de la de archivos.
+  const video = (e.problem as { quota?: string } | undefined)?.quota === 'video';
   switch (e.code) {
     // Sin cifra no se inventa «0 B»: mensaje sin número.
-    case 'QUOTA_EXCEEDED': return typeof e.problem?.availableBytes === 'number' ? t('quotaExceeded', { available: formatBytes(e.problem.availableBytes) }) : t('quotaExceededGeneric');
-    case 'UPLOAD_TOO_LARGE': return typeof e.problem?.maxBytes === 'number' ? t('fileTooLarge', { max: formatBytes(e.problem.maxBytes) }) : t('fileTooLargeGeneric');
+    case 'QUOTA_EXCEEDED':
+      return typeof e.problem?.availableBytes === 'number'
+        ? t(video ? 'videoQuotaExceeded' : 'quotaExceeded', { available: formatBytes(e.problem.availableBytes) })
+        : t(video ? 'videoQuotaFull' : 'quotaExceededGeneric');
+    case 'UPLOAD_TOO_LARGE':
+      return typeof e.problem?.maxBytes === 'number'
+        ? t(video ? 'videoTooLarge' : 'fileTooLarge', { max: formatBytes(e.problem.maxBytes) })
+        : t(video ? 'videoTooLargeShort' : 'fileTooLargeGeneric');
     case 'LINK_INVALID': return t('linkInvalid');
     // El backend también usa ASSET_INVALID para tamaño, objeto no subido o desajuste: no se afirma que sea el tipo.
     case 'ASSET_INVALID': return t('assetInvalid');
     case 'FORBIDDEN': return t('forbidden');
     case 'CONFLICT': return t('conflict');
+    case 'MEDIA_NOT_CONFIGURED': return t('videoUnavailable');
+    case 'VIDEO_NOT_READY': return t('videoNotReady');
+    case 'MEDIA_PROVIDER_ERROR': return t('videoProviderError');
     default: return e.message || fallback;
+  }
+}
+
+/** Texto para `UploadTask.error` (código de la API o de la propia subida: UPLOAD_FAILED, PROCESSING_FAILED, PROCESSING_TIMEOUT). */
+export function uploadErrorText(code: string | undefined, t: T): string {
+  switch (code) {
+    case 'MEDIA_NOT_CONFIGURED': return t('videoUnavailable');
+    case 'QUOTA_EXCEEDED': return t('videoQuotaFull');
+    case 'UPLOAD_TOO_LARGE': return t('videoTooLargeShort');
+    case 'MEDIA_PROVIDER_ERROR': return t('videoProviderError');
+    case 'PROCESSING_FAILED': return t('videoFailedBody');
+    case 'PROCESSING_TIMEOUT': return t('videoProcessingTimeout');
+    case 'FORBIDDEN': return t('forbidden');
+    default: return t('uploadFailed');
   }
 }
 

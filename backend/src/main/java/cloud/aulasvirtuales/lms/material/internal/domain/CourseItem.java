@@ -83,6 +83,7 @@ public class CourseItem {
     public void setTitle(String title) { this.title = title; touch(); }
     public void setLinkUrl(String url) { this.linkUrl = url; touch(); }
     public void setPosition(int position) { this.position = position; }
+    public void setPublishWhenReady(boolean value) { this.publishWhenReady = value; touch(); }
     public void moveTo(UUID sectionId) { this.sectionId = sectionId; touch(); }
     public void publish(Instant at) { status = PublicationStatus.PUBLISHED; publishAt = at; touch(); }
     public void schedule(Instant at) { status = PublicationStatus.SCHEDULED; publishAt = at; touch(); }

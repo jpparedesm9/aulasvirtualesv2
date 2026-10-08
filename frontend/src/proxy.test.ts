@@ -152,8 +152,8 @@ describe('proxy', () => {
       process.env.STORAGE_ORIGINS = 'https://s3.example';
       const csp = (await proxy(req())).headers.get('content-security-policy') ?? '';
       expect(csp).toContain("img-src 'self' data: https://s3.example");
-      expect(csp).toContain("connect-src 'self' https://s3.example");
-      expect(csp).toContain("frame-src 'self' https://s3.example https://www.youtube-nocookie.com;");
+      expect(csp).toContain("connect-src 'self' https://s3.example https://video.bunnycdn.com;");
+      expect(csp).toContain("frame-src 'self' https://s3.example https://www.youtube-nocookie.com https://player.mediadelivery.net;");
       expect(csp).toContain("media-src 'self' https://s3.example;");
       delete process.env.STORAGE_ORIGINS;
       const bare = (await proxy(req())).headers.get('content-security-policy') ?? '';
@@ -168,11 +168,24 @@ describe('proxy', () => {
       process.env.STORAGE_ORIGINS = 'https://s3.example/path x;y';
       const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
       expect(csp).toContain("img-src 'self' data: https://s3.example https://i.ytimg.com;");
-      expect(csp).toContain("connect-src 'self' https://s3.example;");
+      expect(csp).toContain("connect-src 'self' https://s3.example https://video.bunnycdn.com;");
       expect(csp).not.toContain('x;y');
       expect(csp).not.toContain('/path');
     } finally {
       delete process.env.STORAGE_ORIGINS;
+    }
+  });
+
+  it('adds MEDIA_CDN_ORIGINS to img-src only, ignoring malformed entries', async () => {
+    try {
+      process.env.MEDIA_CDN_ORIGINS = 'https://vz-test.b-cdn.net/ruta basura;x http://inseguro.example https://a.b-cdn.net"y';
+      const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
+      expect(csp).toContain("img-src 'self' data: https://i.ytimg.com https://vz-test.b-cdn.net;");
+      expect(csp).toContain("connect-src 'self' https://video.bunnycdn.com;");
+      expect(csp).not.toContain('basura');
+      expect(csp).not.toContain('inseguro');
+    } finally {
+      delete process.env.MEDIA_CDN_ORIGINS;
     }
   });
 

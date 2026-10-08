@@ -33,6 +33,8 @@ public class SecurityConfig {
                             "/actuator/health/**", "/actuator/info", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
                     a.requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh",
                             "/api/auth/password-reset/request", "/api/auth/password-reset/confirm").permitAll();
+                    // Webhook de Bunny: público; se autentica por HMAC del cuerpo (BunnyWebhookController).
+                    a.requestMatchers(HttpMethod.POST, "/api/webhooks/bunny-stream").permitAll();
                     if (adminApi) a.requestMatchers("/api/platform/**").hasAuthority("PLATFORM_ADMIN");
                     else a.requestMatchers("/api/platform/**").denyAll();
                     a.anyRequest().authenticated();
@@ -59,6 +61,7 @@ public class SecurityConfig {
                 paths.matcher(HttpMethod.POST, "/api/auth/refresh"),
                 paths.matcher(HttpMethod.POST, "/api/auth/password-reset/**"),
                 paths.matcher("/api/public/**"),
+                paths.matcher(HttpMethod.POST, "/api/webhooks/bunny-stream"),
                 paths.matcher("/.well-known/**"));
         return request -> ignored.matches(request) ? null : delegate.resolve(request);
     }

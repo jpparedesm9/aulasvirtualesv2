@@ -1,11 +1,14 @@
 package cloud.aulasvirtuales.lms.media;
 
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
-/** API del módulo media. En la fase 2 se amplía con la subida TUS a Bunny, el refresco de estado y la URL firmada. */
+/** API del módulo media: YouTube y Bunny Stream (subida TUS firmada, cuota de vídeo y borrado remoto). */
 public interface Videos {
     /** Valida el enlace (hosts youtube.com, www., m., youtu.be; id de 11 caracteres). 422 LINK_INVALID si no lo es. */
     YouTubeLink parseYouTube(String url);
@@ -15,6 +18,39 @@ public interface Videos {
     VideoView createYouTube(YouTubeLink link, String title, UUID createdBy);
     Optional<VideoView> find(UUID videoId);
     Map<UUID, VideoView> findAll(Collection<UUID> videoIds);
-    /** Borra el registro (en la fase 2 también el vídeo remoto de Bunny, con reintentos). */
+    /** Borra el registro; si es de Bunny, encola el borrado remoto (no espera a Bunny). */
     void delete(UUID videoId);
+
+    /** ¿Hay biblioteca y clave API de Bunny? Sin ellas los docentes siguen con archivos, enlaces y YouTube. */
+    boolean bunnyConfigured();
+    /** Crea el vídeo en Bunny (y la colección de la institución si aún no existe). Sin transacción. 409 MEDIA_NOT_CONFIGURED, 502 MEDIA_PROVIDER_ERROR. */
+    RemoteVideo createRemote(String title);
+    /** Registra un vídeo ya creado en Bunny (CREATED) reservando {@code declaredBytes} de cuota hasta que Bunny dé su tamaño real. */
+    VideoView registerBunny(RemoteVideo remote, String title, long declaredBytes, UUID createdBy);
+    /** Firma TUS de 24 h (también para renovar). 404 si no es un vídeo de Bunny de la institución; 409 si ya no espera subida. */
+    TusUpload signUpload(UUID videoId);
+    /** Encola el borrado en Bunny de un vídeo que no llegó a registrarse; nunca bloquea. */
+    void discardRemote(RemoteVideo remote);
+    /** Bytes de vídeo de la institución actual: tamaño real de los READY + declarado de los pendientes (spec §7). */
+    long bunnyBytesInUse();
+    /** Vídeos de Bunny en CREATED/UPLOADING creados antes de {@code before} (subidas abandonadas, spec §5). */
+    List<UUID> staleUploads(Instant before);
+    /**
+     * Antes de limpiar subidas abandonadas: relee cada candidato en Bunny ({@link #refreshFromProvider}, sin transacción) y devuelve
+     * los que siguen en CREATED/UPLOADING o que Bunny ya no conoce (404). Si la API no responde, el candidato se omite.
+     */
+    Set<UUID> confirmAbandoned(Collection<UUID> candidates);
+    /** Con el curso ya bloqueado: bloquea la fila si sigue abandonada (CREATED/UPLOADING o FAILED por 404). False = se conserva. */
+    boolean lockAbandoned(UUID videoId);
+    /** DELETE condicional de un vídeo abandonado (tras quitar sus ítems) y borrado remoto encolado. False si ya no lo estaba. */
+    boolean deleteAbandoned(UUID videoId);
+    /**
+     * Relee el estado en la API de Bunny (sin transacción durante la llamada) y publica {@link VideoStatusChanged} si cambió.
+     * Solo cuenta el estado de la API; 404 → FAILED ({@code bunny-not-found}). Un vídeo READY nunca se degrada.
+     * Vacío si Bunny no está configurado, el vídeo no es de Bunny o la API no respondió.
+     */
+    Optional<VideoView> refreshFromProvider(UUID videoId);
+
+    /** URL de reproducción: Bunny firmada 15 min (409 VIDEO_NOT_READY / MEDIA_NOT_CONFIGURED) o YouTube sin cookies. */
+    PlaybackUrl playbackUrl(UUID videoId);
 }

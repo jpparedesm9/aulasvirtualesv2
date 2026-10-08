@@ -22,7 +22,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
     static final Set<String> EXPECTED = new TreeSet<>(Set.of("app_user", "refresh_token", "password_reset_token",
             "tenant_auth_method", "scope_node", "role", "role_capability", "role_assignment", "asset", "tenant_theme",
             "course_category", "course", "cohort", "cohort_member", "enrol_method", "enrollment", "backup_job", "backup_policy",
-            "media_video", "course_section", "course_item", "tenant_quota"));
+            "media_video", "course_section", "course_item", "tenant_quota", "media_collection"));
 
     @Autowired Environment env;
 
@@ -61,5 +61,13 @@ class RlsInvariantTest extends AbstractIntegrationTest {
             assertThat(policies.get(0).get("qual")).as("USING en %s", table).isNotNull();
             assertThat(policies.get(0).get("with_check")).as("WITH CHECK en %s", table).isNotNull();
         }
+    }
+
+    @Test
+    void onlyMediaVideoHasAPolicyBesidesTenantIsolation() {
+        // media_video_tenant (webhook de Bunny) necesita definer_lookup; cualquier otra política extra debe revisarse a mano
+        List<Map<String, Object>> others = ownerJdbc().queryForList(
+                "SELECT tablename, policyname FROM pg_policies WHERE schemaname = 'public' AND policyname <> 'tenant_isolation'");
+        assertThat(others).containsExactly(Map.of("tablename", "media_video", "policyname", "definer_lookup"));
     }
 }

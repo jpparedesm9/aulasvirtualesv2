@@ -3,18 +3,22 @@ export interface CspOrigins {
   connectOrigins: string[];
   /** Orígenes que la página puede incrustar en <iframe> (PDF prefirmados de S3) o reproducir en <audio>/<video>. Los reproductores van en MEDIA_FRAME_ORIGINS. */
   frameOrigins?: string[];
+  /** Host del CDN de Bunny para las miniaturas (MEDIA_CDN_ORIGINS). */
+  mediaImgOrigins?: string[];
 }
 
-/** Reproductores y miniaturas de vídeo admitidos (spec de material §9). La fase 2 añade los de Bunny. */
-export const MEDIA_FRAME_ORIGINS = ['https://www.youtube-nocookie.com'] as const;
+/** Reproductores admitidos (spec de material §9): YouTube sin cookies y el reproductor de Bunny Stream. */
+export const MEDIA_FRAME_ORIGINS = ['https://www.youtube-nocookie.com', 'https://player.mediadelivery.net'] as const;
 export const MEDIA_IMG_ORIGINS = ['https://i.ytimg.com'] as const;
+/** Subida TUS directa del navegador a Bunny (ningún byte de vídeo pasa por el backend). */
+export const MEDIA_CONNECT_ORIGINS = ['https://video.bunnycdn.com'] as const;
 
 /** CSP estricta por respuesta: scripts y estilos solo con nonce; imágenes/conexiones solo self + S3 (+ miniaturas de YouTube); marcos solo S3 + YouTube sin cookies. `dev` añade 'unsafe-eval' (Next dev).
  *  `selfFraming` permite que la propia app la incruste (`frame-ancestors 'self'`): solo la vista previa del editor de tema. */
 export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boolean; selfFraming?: boolean } = {}): string {
   const clean = (xs: string[]) => xs.filter((x) => x && x.trim().length > 0).map((x) => x.trim());
-  const img = ["'self'", 'data:', ...clean(origins.imgOrigins), ...MEDIA_IMG_ORIGINS].join(' ');
-  const connect = ["'self'", ...clean(origins.connectOrigins)].join(' ');
+  const img = ["'self'", 'data:', ...clean(origins.imgOrigins), ...MEDIA_IMG_ORIGINS, ...clean(origins.mediaImgOrigins ?? [])].join(' ');
+  const connect = ["'self'", ...clean(origins.connectOrigins), ...MEDIA_CONNECT_ORIGINS].join(' ');
   const frame = ["'self'", ...clean(origins.frameOrigins ?? []), ...MEDIA_FRAME_ORIGINS].join(' ');
   const media = ["'self'", ...clean(origins.frameOrigins ?? [])].join(' ');
   return [

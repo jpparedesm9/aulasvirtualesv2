@@ -3,6 +3,8 @@ package cloud.aulasvirtuales.lms.material.internal;
 import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.domain.TenantQuota;
 import cloud.aulasvirtuales.lms.material.internal.repo.TenantQuotaRepository;
+import cloud.aulasvirtuales.lms.media.VideoLimits;
+import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -24,8 +26,10 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Cuota de archivos (spec §7). Límite efectivo = tenant_quota > ajuste de plataforma > valor de fábrica. Uso = bytes READY de
- * COURSE_MATERIAL. Se comprueba al pedir el ticket (uso + tamaño declarado de los PENDING de las últimas 24 h + tamaño pedido; es
+ * Cuotas de archivos y de vídeo (spec §7). Límite efectivo = tenant_quota > ajuste de plataforma > valor de fábrica. Uso de archivos
+ * = bytes READY de COURSE_MATERIAL; uso de vídeo = tamaño real de los READY de Bunny más lo declarado de los pendientes
+ * ({@link Videos#bunnyBytesInUse()}), comprobado antes de llamar a Bunny y otra vez bajo {@link #lockInstitution()} antes de registrar.
+ * Archivos: Se comprueba al pedir el ticket (uso + tamaño declarado de los PENDING de las últimas 24 h + tamaño pedido; es
  * una comprobación temprana, no una reserva atómica) y otra vez al completar (uso real, con el archivo ya READY). La garantía dura está en esa segunda
  * comprobación, que quien completa debe hacer tras {@link #lockInstitution()}: así dos subidas aceptadas con el mismo uso no
  * pueden superar juntas el límite.
@@ -35,10 +39,12 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional(readOnly = true)
-public class QuotaService {
+public class QuotaService implements VideoLimits {
 
     public static final long BUILTIN_FILE_BYTES_LIMIT = 5_368_709_120L;   // 5 GiB por institución
     public static final long BUILTIN_MAX_FILE_BYTES = 209_715_200L;       // 200 MiB por archivo
+    public static final long BUILTIN_VIDEO_BYTES_LIMIT = 53_687_091_200L; // 50 GiB de vídeo por institución
+    public static final long BUILTIN_MAX_VIDEO_BYTES = 5_368_709_120L;    // 5 GiB por vídeo
 
     /**
      * Un ticket PENDING cuenta en la comprobación temprana durante este tiempo. Pasado, se considera abandonado y deja de contar
@@ -46,16 +52,18 @@ public class QuotaService {
      */
     static final Duration PENDING_TTL = Duration.ofHours(24);
 
-    public record Defaults(long fileBytesLimit, long maxFileBytes) { }
+    public record Defaults(long fileBytesLimit, long maxFileBytes, long videoBytesLimit, long maxVideoBytes) { }
 
     private final TenantQuotaRepository quotas;
     private final Assets assets;
+    private final Videos videos;
     private final PlatformSettings settings;
     private final JdbcTemplate jdbc;
 
-    public QuotaService(TenantQuotaRepository quotas, Assets assets, PlatformSettings settings, JdbcTemplate jdbc) {
+    public QuotaService(TenantQuotaRepository quotas, Assets assets, Videos videos, PlatformSettings settings, JdbcTemplate jdbc) {
         this.quotas = quotas;
         this.assets = assets;
+        this.videos = videos;
         this.settings = settings;
         this.jdbc = jdbc;
     }
@@ -63,7 +71,9 @@ public class QuotaService {
     public Defaults defaults() {
         Map<String, String> v = settings.snapshot().values();
         return new Defaults(positive(v.get(SettingKeys.MATERIAL_DEFAULT_FILE_BYTES_LIMIT), BUILTIN_FILE_BYTES_LIMIT),
-                positive(v.get(SettingKeys.MATERIAL_DEFAULT_MAX_FILE_BYTES), BUILTIN_MAX_FILE_BYTES));
+                positive(v.get(SettingKeys.MATERIAL_DEFAULT_MAX_FILE_BYTES), BUILTIN_MAX_FILE_BYTES),
+                positive(v.get(SettingKeys.MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT), BUILTIN_VIDEO_BYTES_LIMIT),
+                positive(v.get(SettingKeys.MATERIAL_DEFAULT_MAX_VIDEO_BYTES), BUILTIN_MAX_VIDEO_BYTES));
     }
 
     public Optional<TenantQuota> override() {
@@ -76,15 +86,25 @@ public class QuotaService {
         Optional<TenantQuota> o = override();
         long limit = o.map(TenantQuota::getFileBytesLimit).orElse(d.fileBytesLimit());
         long max = Math.min(o.map(TenantQuota::getMaxFileBytes).orElse(d.maxFileBytes()), assets.maxUploadBytes(AssetPurpose.COURSE_MATERIAL));
-        return new QuotaView(assets.readyBytes(AssetPurpose.COURSE_MATERIAL), limit, max);
+        long videoLimit = o.map(TenantQuota::getVideoBytesLimit).orElse(d.videoBytesLimit());
+        long videoMax = o.map(TenantQuota::getMaxVideoBytes).orElse(d.maxVideoBytes());
+        return new QuotaView(assets.readyBytes(AssetPurpose.COURSE_MATERIAL), limit, max,
+                videos.bunnyBytesInUse(), videoLimit, videoMax);
     }
 
-    /** Fija (o borra con nulos) las cuotas de archivos de la institución actual. Lo usa solo la API de plataforma. */
+    /** Máximo por vídeo efectivo de la institución actual (lo usa media para detectar subidas mucho mayores de lo declarado). */
+    @Override
+    public long maxVideoBytes() {
+        return override().map(TenantQuota::getMaxVideoBytes).orElse(defaults().maxVideoBytes());
+    }
+
+    /** Fija (o borra con nulos) las cuatro cuotas de la institución actual. Lo usa solo la API de plataforma. */
     @Transactional
-    public TenantQuota saveFileOverride(Long fileBytesLimit, Long maxFileBytes) {
+    public TenantQuota saveOverride(Long fileBytesLimit, Long maxFileBytes, Long videoBytesLimit, Long maxVideoBytes) {
         UUID tenantId = TenantContext.require();
         TenantQuota q = quotas.findById(tenantId).orElseGet(() -> new TenantQuota(tenantId));
         q.setFileLimits(fileBytesLimit, maxFileBytes);
+        q.setVideoLimits(videoBytesLimit, maxVideoBytes);
         return quotas.save(q);
     }
 
@@ -108,6 +128,20 @@ public class QuotaService {
     }
 
     /**
+     * Antes de crear el vídeo en Bunny, y otra vez tras {@link #lockInstitution()} (con el curso ya bloqueado) antes de registrarlo.
+     * El uso ya incluye lo declarado por los vídeos pendientes, así que la reserva es el propio registro.
+     */
+    public void checkVideoUpload(long sizeBytes) {
+        QuotaView q = current();
+        if (sizeBytes > q.maxVideoBytes()) {
+            throw new DomainException(ErrorCode.UPLOAD_TOO_LARGE, formatted(q.maxVideoBytes())).withMessageKey("error.upload.video-too-large")
+                    .withProperty("maxBytes", q.maxVideoBytes()).withProperty("quota", "video");
+        }
+        // Sin sumar (uso + tamaño podría desbordar long): uso ≥ 0 y límite ≥ 0, así que la resta no desborda.
+        if (sizeBytes > q.videoBytesLimit() - q.videoBytesUsed()) throw exceededVideo(q);
+    }
+
+    /**
      * Tras completar la subida (el archivo ya cuenta como READY): {@code justCompleted} es su tamaño real, que se descuenta del uso
      * para informar de lo que quedaba disponible antes de él. El «disponible» refleja el uso READY en ese instante, incluidos competidores aún no adjuntados:
      * conviene que el cliente sugiera reintentar. {@code noRollbackFor}: quien completa captura el rechazo dentro de su
@@ -123,6 +157,12 @@ public class QuotaService {
         long available = Math.max(0, q.fileBytesLimit() - usedBefore);
         return new DomainException(ErrorCode.QUOTA_EXCEEDED, formatted(available))
                 .withProperty("availableBytes", available).withProperty("limitBytes", q.fileBytesLimit());
+    }
+
+    private static DomainException exceededVideo(QuotaView q) {
+        long available = Math.max(0, q.videoBytesLimit() - q.videoBytesUsed());
+        return new DomainException(ErrorCode.QUOTA_EXCEEDED, formatted(available)).withMessageKey("error.quota.video-exceeded")
+                .withProperty("availableBytes", available).withProperty("limitBytes", q.videoBytesLimit()).withProperty("quota", "video");
     }
 
     /** Los mensajes llevan la cifra ya formateada (separador de miles según el idioma de la petición). */

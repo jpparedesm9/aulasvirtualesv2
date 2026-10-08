@@ -11,10 +11,15 @@ import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoUploadTicket;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
+import cloud.aulasvirtuales.lms.media.PlaybackUrl;
+import cloud.aulasvirtuales.lms.media.RemoteVideo;
+import cloud.aulasvirtuales.lms.media.VideoStatus;
+import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
 import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.media.YouTubeLink;
@@ -28,9 +33,11 @@ import cloud.aulasvirtuales.lms.storage.UploadRequest;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import java.net.URI;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -40,8 +47,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -66,6 +76,7 @@ public class MaterialService implements Materials {
     final ApplicationEventPublisher events;
     final JdbcTemplate jdbc;
     final TransactionTemplate tx;
+    final TransactionTemplate newTx;
 
     public MaterialService(CourseSectionRepository sections, CourseItemRepository items, MaterialAccess access, MaterialViews views,
                            Assets assets, Videos videos, QuotaService quotas, ApplicationEventPublisher events,
@@ -80,6 +91,8 @@ public class MaterialService implements Materials {
         this.events = events;
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(txManager);
+        this.newTx = new TransactionTemplate(txManager);
+        this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     // ------------------------------------------------------------------ API del módulo
@@ -221,15 +234,11 @@ public class MaterialService implements Materials {
 
     public ItemView setItemPublication(UUID itemId, PublicationStatus status, Instant publishAt) {
         CourseItem i = lockedEditableItem(itemId);
+        i.setPublishWhenReady(false);   // una decisión manual gana a la automática
         Instant now = Instant.now();
         switch (status) {
             case DRAFT -> i.unpublish();
-            case PUBLISHED -> {
-                if (i.getStatus() != PublicationStatus.PUBLISHED) {
-                    i.publish(now);
-                    events.publishEvent(new ItemPublished(i.getCourseId(), i.getSectionId(), i.getId()));
-                }
-            }
+            case PUBLISHED -> publishNow(i, now);
             case SCHEDULED -> i.schedule(future(publishAt, now));
         }
         return views.item(i, section(i.getSectionId()), now);
@@ -358,6 +367,204 @@ public class MaterialService implements Materials {
         return assets.downloadUrl(a.id(), inline);
     }
 
+    // ------------------------------------------------------------------ vídeo (Bunny, subida TUS directa del navegador)
+
+    /** Exige sesión y acceso efectivo; a quien no edita solo se le firma si sección e ítem están vivos (si no, 404). */
+    @Transactional(readOnly = true)
+    public PlaybackUrl playback(UUID itemId) {
+        CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        CourseView c = access.requireView(i.getCourseId());
+        if (!access.canEdit(c)) {
+            Instant now = Instant.now();
+            if (!section(i.getSectionId()).liveAt(now) || !i.liveAt(now)) throw new DomainException(ErrorCode.NOT_FOUND);
+        }
+        return videos.playbackUrl(i.getVideoId());
+    }
+
+    /**
+     * Permiso → Bunny configurado → cuota (rápido, sin red) → vídeo en Bunny (sin transacción) → registro con la cuota
+     * recomprobada bajo bloqueo (curso y después institución) → firma TUS de 24 h. El {@link RemoteVideo} sale solo de
+     * {@code createRemote} en esta misma petición (nunca del cliente). Si el registro falla, el vídeo remoto se encola para
+     * borrarse: nunca queda cuota reservada ni un vídeo huérfano en Bunny.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public VideoUploadTicket createVideoUpload(UUID courseId, UUID sectionId, String title, String filename, long sizeBytes) {
+        String name = blank(title) ? titleFromFilename(filename) : truncate(title.strip());
+        UUID me = userId();
+        tx.executeWithoutResult(st -> {
+            UUID sectionCourse = sections.findCourseId(sectionId).filter(courseId::equals)
+                    .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+            access.requireEdit(sectionCourse);
+            if (!videos.bunnyConfigured()) throw new DomainException(ErrorCode.MEDIA_NOT_CONFIGURED);
+            quotas.checkVideoUpload(sizeBytes);
+        });
+        RemoteVideo remote = videos.createRemote(name);
+        Registered created;
+        try {
+            created = tx.execute(st -> {
+                CourseSection s = lockedEditableSection(sectionId);
+                if (!s.getCourseId().equals(courseId)) throw new DomainException(ErrorCode.NOT_FOUND);
+                quotas.lockInstitution();
+                quotas.checkVideoUpload(sizeBytes);
+                VideoView v = videos.registerBunny(remote, name, sizeBytes, me);
+                CourseItem i = items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me));
+                return new Registered(i.getId(), v.id());
+            });
+        } catch (RuntimeException e) {
+            discardRemote(remote, e);
+            throw e;
+        }
+        return VideoUploadTicket.of(created.itemId(), videos.signUpload(created.videoId()));
+    }
+
+    private record Registered(UUID itemId, UUID videoId) { }
+
+    /**
+     * Casilla «Publicar cuando esté listo» (spec §6), solo para ítems en borrador (si no, 409: la marca quedaría colgada o se
+     * saltaría una programación). Si el vídeo ya está listo se publica ahora (así ocurre siempre con YouTube, que nace READY);
+     * si falló, 409. Desactivarla se acepta en cualquier estado.
+     */
+    public ItemView setPublishWhenReady(UUID itemId, boolean enabled) {
+        CourseItem i = lockedEditableItem(itemId);
+        if (i.getKind() != ItemKind.VIDEO) throw new DomainException(ErrorCode.VALIDATION);
+        if (enabled && i.getStatus() != PublicationStatus.DRAFT) throw new DomainException(ErrorCode.CONFLICT);
+        VideoView v = videos.find(i.getVideoId()).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        Instant now = Instant.now();
+        if (enabled && v.status() == VideoStatus.FAILED) throw new DomainException(ErrorCode.CONFLICT);
+        if (enabled && v.status() == VideoStatus.READY) {
+            publishNow(i, now);
+            i.setPublishWhenReady(false);
+        } else {
+            i.setPublishWhenReady(enabled);
+        }
+        return views.item(i, section(i.getSectionId()), now);
+    }
+
+    /**
+     * Un vídeo quedó listo: se publican, TRAS el commit que guardó el estado y en una transacción nueva, los ítems en borrador que
+     * lo pidieron (R-C). Así nunca se retiene la fila del vídeo ({@code FOR UPDATE}) mientras se espera un curso: el orden es
+     * siempre curso → vídeo, como al borrar un ítem. Equivale a {@code @TransactionalEventListener(AFTER_COMMIT)} +
+     * {@code REQUIRES_NEW} (R-C'), pero sin el registro de publicaciones de Spring Modulith (su tabla {@code event_publication} no
+     * existe en el esquema: con un listener transaccional el commit del vídeo fallaría). Sin sincronización activa se publica ya.
+     */
+    @EventListener
+    public void onVideoStatusChanged(VideoStatusChanged event) {
+        if (event.status() != VideoStatus.READY) return;
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            publishWaitingItemsInNewTransaction(event.videoId());
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() { publishWaitingItemsInNewTransaction(event.videoId()); }
+        });
+    }
+
+    private void publishWaitingItemsInNewTransaction(UUID videoId) {
+        try {
+            newTx.executeWithoutResult(st -> publishWaitingItems(videoId));
+        } catch (RuntimeException e) {
+            // el estado del vídeo ya está guardado; el ítem queda en borrador y el docente puede publicarlo a mano
+            log.warn("No se pudieron publicar los ítems que esperaban al vídeo {}: {}", videoId, e.toString());
+        }
+    }
+
+    /** Bloquea cada curso (ordenados) ANTES de cargar sus ítems y relee la marca: una decisión manual concurrente gana. */
+    private void publishWaitingItems(UUID videoId) {
+        items.findCourseIdsByVideoId(videoId).forEach(this::lockCourse);
+        Instant now = Instant.now();
+        for (CourseItem i : items.findByVideoId(videoId)) {
+            if (i.isPublishWhenReady() && i.getStatus() == PublicationStatus.DRAFT) {
+                publishNow(i, now);
+                i.setPublishWhenReady(false);
+            }
+        }
+    }
+
+    private void publishNow(CourseItem i, Instant now) {
+        if (i.getStatus() == PublicationStatus.PUBLISHED) return;
+        i.publish(now);
+        events.publishEvent(new ItemPublished(i.getCourseId(), i.getSectionId(), i.getId()));
+    }
+
+    private void discardRemote(RemoteVideo remote, RuntimeException cause) {
+        try {
+            tx.executeWithoutResult(st -> videos.discardRemote(remote));
+        } catch (RuntimeException e) {
+            // de mejor esfuerzo: se propaga el error original, pero queda rastro (el vídeo seguiría en Bunny sin registro)
+            cause.addSuppressed(e);
+            log.warn("No se pudo encolar el borrado del vídeo remoto {}: {}", remote.guid(), e.toString());
+        }
+    }
+
+    public record CleanupResult(int staleVideos, int pendingAssets, int orphanAssets) { }
+
+    /**
+     * Limpieza de lo abandonado (spec §5 y punto reservado del Plan 1), en la institución actual:
+     * <ul>
+     *   <li>vídeos de Bunny que siguen en CREATED/UPLOADING {@code staleUploadAge} después de crearse, con su ítem (el borrado
+     *       remoto va a la cola, que solo actúa tras el commit). Antes de borrar se relee cada candidato en Bunny SIN transacción
+     *       ({@link Videos#confirmAbandoned}, I-2): un respaldo restaurado o una subida que terminó sin aviso no se pierden; solo se
+     *       borra lo que Bunny sigue viendo sin subir o ya no conoce (404). Sin Bunny configurado esta fase se salta (M-4);</li>
+     *   <li>assets PENDING creados hace más de {@code orphanAge} (la firma del PUT dura 10 min);</li>
+     *   <li>material de curso READY completado hace más de {@code orphanAge} que ningún ítem usa (nunca otro propósito).</li>
+     * </ul>
+     * Después, en una transacción con el bloqueo asesor de limpieza de la institución (una sola instancia), regla R-B: se bloquean
+     * los cursos afectados, ordenados, ANTES de cargar sus ítems; luego cada fila de vídeo (orden curso → vídeo) solo si sigue
+     * abandonada, y el DELETE es condicional: un vídeo cuya subida terminó entretanto se conserva con su ítem.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public CleanupResult cleanup(Instant now, Duration staleUploadAge, Duration orphanAge) {
+        Set<UUID> abandoned = Set.of();
+        if (videos.bunnyConfigured()) {
+            List<UUID> stale = videos.staleUploads(now.minus(staleUploadAge));
+            if (!stale.isEmpty()) abandoned = videos.confirmAbandoned(stale);          // GET a Bunny, sin conexión retenida
+        }
+        Set<UUID> confirmed = abandoned;
+        return tx.execute(st -> {
+            Boolean locked = jdbc.queryForObject(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended('material-cleanup:' || coalesce(current_setting('app.tenant_id', true), ''), 0))",
+                    Boolean.class);
+            if (!Boolean.TRUE.equals(locked)) return new CleanupResult(0, 0, 0);
+            int staleVideos = confirmed.isEmpty() ? 0 : removeAbandonedVideos(confirmed);
+            Instant orphanBefore = now.minus(orphanAge);
+            int pending = assets.deleteStalePending(orphanBefore);
+            int orphans = 0;
+            for (UUID assetId : assets.readyIdsCompletedBefore(AssetPurpose.COURSE_MATERIAL, orphanBefore)) {
+                if (!items.existsByAssetId(assetId)) {
+                    assets.delete(assetId);
+                    orphans++;
+                }
+            }
+            return new CleanupResult(staleVideos, pending, orphans);
+        });
+    }
+
+    private int removeAbandonedVideos(Set<UUID> confirmed) {
+        items.findCourseIdsByVideoIdIn(new ArrayList<>(confirmed)).forEach(this::lockCourse);
+        int removed = 0;
+        for (UUID videoId : confirmed) {
+            if (!videos.lockAbandoned(videoId)) continue;                                // la subida terminó entretanto
+            for (CourseItem i : items.findByVideoId(videoId)) {
+                UUID sectionId = i.getSectionId();
+                removeItemRow(i);
+                applyItemPositions(items.findBySectionIdOrderByPositionAsc(sectionId));
+            }
+            if (videos.deleteAbandoned(videoId)) removed++;
+        }
+        return removed;
+    }
+
+    /** Firma nueva para reanudar una subida pendiente (la anterior caduca a las 24 h). 404 si el ítem no es un vídeo de Bunny. */
+    @Transactional(readOnly = true)
+    public VideoUploadTicket renewVideoUpload(UUID itemId) {
+        access.requireEdit(items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
+        CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        return VideoUploadTicket.of(i.getId(), videos.signUpload(i.getVideoId()));
+    }
+
     /** El catálogo avisa antes de borrar el curso: se borran los objetos de S3 y los vídeos (las filas caerían por cascada). */
     @EventListener
     public void onCourseDeleted(CourseDeleted event) {
@@ -419,6 +626,13 @@ public class MaterialService implements Materials {
         events.publishEvent(new ItemDeleted(i.getCourseId(), i.getId(), i.getKind()));
     }
 
+    /** Solo la fila del ítem (la limpieza borra después el vídeo con un DELETE condicional). */
+    private void removeItemRow(CourseItem i) {
+        items.delete(i);
+        items.flush();
+        events.publishEvent(new ItemDeleted(i.getCourseId(), i.getId(), i.getKind()));
+    }
+
     void lockCourse(UUID courseId) {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", (ResultSetExtractor<Void>) rs -> null, "material:" + courseId);
     }
@@ -445,10 +659,13 @@ public class MaterialService implements Materials {
         return s.codePointCount(0, s.length()) > MAX_TITLE ? s.substring(0, s.offsetByCodePoints(0, MAX_TITLE)) : s;
     }
 
-    /** Nombre de archivo sin extensión; si solo queda la extensión («.pdf») se usa el nombre original completo. */
+    /**
+     * "Clase_1-final.mp4" → "Clase 1 final" (mismo criterio que el frontend, {@code titleFromFilename} de lib/material/files.ts):
+     * sin extensión, guiones y guiones bajos como espacios; si no queda nada («.pdf») se usa el nombre original completo.
+     */
     static String titleFromFilename(String filename) {
-        String name = filename.replaceAll("\\.[^.]+$", "");
-        return name.isBlank() ? filename : name;
+        String stem = filename.replaceAll("\\.[^.]+$", "").replaceAll("[_-]+", " ").replaceAll("\\s+", " ").strip();
+        return truncate(stem.isEmpty() ? filename : stem);
     }
 
     static UUID userId() { return AuthenticatedPrincipal.current().userId(); }

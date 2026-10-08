@@ -3,9 +3,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { api } from '@/lib/api/client';
 import { useApiQuery } from '@/lib/api/hooks';
-import type { CourseMaterialDto, MaterialItemDto, MaterialQuotaDto, MaterialSectionDto, PublicationStatus } from '@/lib/api/types';
+import type { CourseMaterialDto, MaterialItemDto, MaterialQuotaDto, MaterialSectionDto, PublicationStatus, VideoStatus } from '@/lib/api/types';
 import { applyItemMove, applySectionMove } from './outline';
 import { uploadMaterialFile, type UploadOptions } from './upload';
+import type { UploadTask } from './upload-task';
+import { startVideoUpload } from './video-uploads';
 
 export type MaterialView = 'editor' | 'student';
 const enc = encodeURIComponent;
@@ -13,8 +15,16 @@ const enc = encodeURIComponent;
 export const materialKey = (courseId: string, view: MaterialView) => ['material', courseId, view] as const;
 export const materialQuotaKey = (courseId: string) => ['material-quota', courseId] as const;
 
+const PENDING_VIDEO: ReadonlySet<VideoStatus> = new Set<VideoStatus>(['CREATED', 'UPLOADING', 'PROCESSING']);
+
+/** ¿Algún vídeo de Bunny sigue subiéndose o procesándose? Mientras tanto la lista se refresca sola. */
+export function hasPendingVideos(m: CourseMaterialDto | undefined): boolean {
+  return Boolean(m?.sections.some((s) => s.items.some((i) => i.video?.provider === 'BUNNY' && PENDING_VIDEO.has(i.video.status))));
+}
+
 export function useCourseMaterial(courseId: string, view: MaterialView) {
-  return useApiQuery<CourseMaterialDto>(materialKey(courseId, view), `tenant/courses/${enc(courseId)}/material${view === 'student' ? '?view=student' : ''}`);
+  return useApiQuery<CourseMaterialDto>(materialKey(courseId, view), `tenant/courses/${enc(courseId)}/material${view === 'student' ? '?view=student' : ''}`,
+    { refetchInterval: (m) => (hasPendingVideos(m) ? 10_000 : false) });
 }
 
 export function useMaterialQuota(courseId: string, enabled = true) {
@@ -81,6 +91,18 @@ export function useMaterialActions(courseId: string) {
       createYouTube: (sectionId: string, url: string, title?: string) =>
         run(() => api.post<MaterialItemDto>(`${section(sectionId)}/items`, { kind: 'VIDEO', url, title: title?.trim() || null })),
       uploadFile: (sectionId: string, file: File, options: UploadOptions = {}) => runUpload(() => uploadMaterialFile({ courseId, sectionId, file, ...options })),
+      /** Subida directa a Bunny (TUS). Devuelve la tarea al instante; la lista se refresca cuando el ítem existe y al terminar. */
+      uploadVideo: (sectionId: string, file: File, title?: string): UploadTask => {
+        const task = startVideoUpload({ courseId, sectionId, file, title });
+        let last = task.state;
+        task.subscribe((t) => {
+          if (t.state === last) return;
+          last = t.state;
+          if (t.state !== 'paused' && t.state !== 'queued' && !inflight.has(courseId)) void refresh();
+        });
+        return task;
+      },
+      setPublishWhenReady: (id: string, enabled: boolean) => run(() => api.put<MaterialItemDto>(`${item(id)}/publish-when-ready`, { enabled })),
       renameItem: (id: string, title: string) => run(() => api.patch<MaterialItemDto>(item(id), { title: title.trim() })),
       deleteItem: (id: string) => run(() => api.delete<void>(item(id))),
       moveItem: (id: string, sectionId: string, position: number) =>

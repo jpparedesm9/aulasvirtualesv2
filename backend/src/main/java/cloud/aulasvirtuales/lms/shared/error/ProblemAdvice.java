@@ -35,6 +35,7 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DomainException.class)
     public ProblemDetail handleDomain(DomainException ex) {
         ProblemDetail pd = problem(ex.code(), ex.args());
+        pd.setDetail(messages.get(ex.messageKey(), ex.args()));
         ex.properties().forEach(pd::setProperty);
         return pd;
     }

@@ -9,7 +9,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Publica lo programado cuya fecha llegó, institución por institución (apagado con app.scheduling.enabled=false). */
+/**
+ * Publica lo programado cuya fecha llegó y limpia lo abandonado, institución por institución (apagado con
+ * app.scheduling.enabled=false).
+ */
 @Component
 @ConditionalOnProperty(name = "app.scheduling.enabled", havingValue = "true", matchIfMissing = true)
 class MaterialScheduler {
@@ -30,6 +33,17 @@ class MaterialScheduler {
                 TenantContext.runAs(tenantId, () -> jobs.publishDue());
             } catch (RuntimeException e) {
                 log.warn("Publicación programada fallida para el tenant {}: {}", tenantId, e.toString());
+            }
+        }
+    }
+
+    @Scheduled(fixedDelayString = "${app.material.cleanup-delay:PT1H}", initialDelayString = "${app.material.cleanup-initial-delay:PT5M}")
+    void cleanup() {
+        for (UUID tenantId : tenants.activeTenantIds()) {
+            try {
+                TenantContext.runAs(tenantId, () -> jobs.cleanup());
+            } catch (RuntimeException e) {
+                log.warn("Limpieza de material fallida para el tenant {}: {}", tenantId, e.toString());
             }
         }
     }

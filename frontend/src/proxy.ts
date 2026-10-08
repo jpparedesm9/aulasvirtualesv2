@@ -52,10 +52,13 @@ export function proxy(request: NextRequest) {
   requestHeaders.set('x-preview', url.searchParams.get('preview') === '1' ? '1' : '0');
 
   // Solo orígenes bien formados (originOf descarta basura, `;` y comillas); 'null' es el origen opaco de data:/blob:.
-  const origins = (process.env.STORAGE_ORIGINS ?? '').split(/\s+/).map(originOf).filter((o) => o && o !== 'null');
+  const parseOrigins = (raw: string | undefined) => (raw ?? '').split(/\s+/).map(originOf).filter((o) => o && o !== 'null');
+  const origins = parseOrigins(process.env.STORAGE_ORIGINS);
+  // CDN de Bunny (miniaturas): solo https con host de letras, dígitos, puntos y guiones (URL admite p. ej. comillas en el host).
+  const mediaCdn = parseOrigins(process.env.MEDIA_CDN_ORIGINS).filter((o) => /^https:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/i.test(o));
   // La vista previa del editor de tema (/design?preview=1) la incrusta la propia app en un iframe del mismo origen; el resto sigue sin poder enmarcarse.
   const selfFraming = kind === 'tenant' && url.pathname === '/design' && requestHeaders.get('x-preview') === '1';
-  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: origins, frameOrigins: origins }, { dev: process.env.NODE_ENV === 'development', selfFraming });
+  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: origins, frameOrigins: origins, mediaImgOrigins: mediaCdn }, { dev: process.env.NODE_ENV === 'development', selfFraming });
   // Next lee el nonce de la CSP de la *petición* para firmar sus scripts inline.
   requestHeaders.set('Content-Security-Policy', csp);
 

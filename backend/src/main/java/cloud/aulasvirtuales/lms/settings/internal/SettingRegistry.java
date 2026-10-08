@@ -17,6 +17,9 @@ final class SettingRegistry {
     private static final Pattern BUCKET = Pattern.compile("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$");
     private static final Pattern REGION = Pattern.compile("^[a-z0-9-]{1,32}$");
     private static final Pattern CREDENTIAL = Pattern.compile("^\\S{8,256}$");
+    private static final Pattern LIBRARY_ID = Pattern.compile("^[0-9]{1,12}$");
+    /** Host DNS sin esquema, puerto ni ruta y con al menos un punto y que no sea una IPv4 literal (p. ej. vz-1234abcd-567.b-cdn.net). */
+    private static final Pattern HOSTNAME = Pattern.compile("^(?=.{1,253}$)(?!\\d{1,3}(?:\\.\\d{1,3}){3}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$");
 
     private static final long MAX_BYTES = 1L << 50;   // 1 PiB: límite de cordura para cuotas
 
@@ -28,7 +31,14 @@ final class SettingRegistry {
             def(SettingKeys.STORAGE_SECRET_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "secret key no válida"),
             def(SettingKeys.STORAGE_PUBLIC_BASE_URL, false, SettingRegistry::publicBaseUrl),
             def(SettingKeys.MATERIAL_DEFAULT_FILE_BYTES_LIMIT, false, SettingRegistry::bytes),
-            def(SettingKeys.MATERIAL_DEFAULT_MAX_FILE_BYTES, false, SettingRegistry::bytes));
+            def(SettingKeys.MATERIAL_DEFAULT_MAX_FILE_BYTES, false, SettingRegistry::bytes),
+            def(SettingKeys.MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT, false, SettingRegistry::bytes),
+            def(SettingKeys.MATERIAL_DEFAULT_MAX_VIDEO_BYTES, false, SettingRegistry::bytes),
+            def(SettingKeys.BUNNY_LIBRARY_ID, false, v -> LIBRARY_ID.matcher(v).matches() ? null : "id de biblioteca no válido"),
+            def(SettingKeys.BUNNY_API_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "clave API no válida"),
+            def(SettingKeys.BUNNY_TOKEN_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "clave de token no válida"),
+            def(SettingKeys.BUNNY_READONLY_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "clave de solo lectura no válida"),
+            def(SettingKeys.BUNNY_CDN_HOST, false, v -> HOSTNAME.matcher(v).matches() ? null : "host del CDN no válido (sin https:// ni ruta)"));
 
     private static Map.Entry<String, Definition> def(String key, boolean secret, Function<String, String> validator) {
         return Map.entry(key, new Definition(key, secret, validator));

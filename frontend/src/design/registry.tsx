@@ -132,6 +132,19 @@ function AlertDialogDemo() {
   );
 }
 
+function UploadRowDemo() {
+  const labels = (state: string) => ({ state, progress: 'Progreso de la subida', pause: 'Pausar la subida', resume: 'Reanudar la subida',
+    retry: 'Reintentar la subida', cancel: 'Cancelar la subida', dismiss: 'Descartar de las subidas' });
+  return (
+    <Stack>
+      <UI.UploadRow name="clase-1.mp4" state="uploading" progress={0.42} labels={labels('Subiendo')} onPause={() => {}} onCancel={() => {}} />
+      <UI.UploadRow name="clase-2.mp4" state="paused" progress={0.7} labels={labels('En pausa')} onResume={() => {}} onCancel={() => {}} />
+      <UI.UploadRow name="clase-3.mp4" state="processing" progress={1} labels={labels('Procesando el vídeo…')} onDismiss={() => {}} />
+      <UI.UploadRow name="clase-4.mp4" state="failed" progress={0.3} labels={labels('Error en la subida')} error="No se pudo subir. Inténtalo de nuevo." onRetry={() => {}} />
+    </Stack>
+  );
+}
+
 function AIPanelDemo() {
   const [messages, setMessages] = useState<UI.AIMessage[]>([{ id: '1', role: 'assistant', text: 'Hola, ¿en qué tema quieres practicar hoy?' }]);
   return (
@@ -187,6 +200,9 @@ export const GALLERY: GalleryEntry[] = [
   { group: 'Formularios', name: 'Switch', render: () => <SwitchDemo /> },
   { group: 'Formularios', name: 'InlineEditableText', render: () => <InlineEditDemo /> },
   { group: 'Formularios', name: 'RadioGroup', render: () => <RadioDemo /> },
+  { group: 'Formularios', name: 'CopyField', render: () => (
+    <Stack><UI.CopyField label="URL del webhook" value="https://api.aulasvirtuales.cloud/api/webhooks/bunny-stream" copyLabel="Copiar" copiedLabel="Copiado" /></Stack>
+  ) },
   { group: 'Formularios', name: 'ColorField', render: () => <ColorDemo /> },
   { group: 'Formularios', name: 'FormMessage', render: () => (
     <Stack>
@@ -224,6 +240,7 @@ export const GALLERY: GalleryEntry[] = [
       <UI.QuotaBar label="Sin cuota asignada" value={0} max={0} valueText="0 GB de 0 GB" statusText="Sin espacio disponible" />
     </Stack>
   ) },
+  { group: 'Datos', name: 'UploadRow', render: () => <UploadRowDemo /> },
   { group: 'Datos', name: 'SortableList', render: () => <SortableDemo /> },
   { group: 'Datos', name: 'Stat', render: () => (
     <div className="grid gap-6 sm:grid-cols-2">
@@ -264,6 +281,7 @@ export const GALLERY: GalleryEntry[] = [
       <UI.Card interactive padding="lg"><UI.CardTitle>Interactiva</UI.CardTitle><UI.CardDescription>Se eleva al pasar el cursor.</UI.CardDescription></UI.Card>
     </div>
   ) },
+  { group: 'Superficies', name: 'VideoFrame', render: () => <div className="max-w-md"><UI.VideoFrame src="https://video.invalid/embed" title="Reproductor de ejemplo" /></div> },
   { group: 'Superficies', name: 'Alert', render: () => (
     <Stack>
       {(['info', 'success', 'warning', 'danger'] as const).map((tone) => <UI.Alert key={tone} tone={tone} title={`Aviso ${tone}`}>Texto de apoyo del aviso.</UI.Alert>)}

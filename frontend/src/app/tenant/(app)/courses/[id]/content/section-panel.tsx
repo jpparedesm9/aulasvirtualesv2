@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { AlertDialog, AlertDialogContent, Card, DropdownMenuItem, InlineEditableText, useToast } from '@/components/ui';
 import type { MaterialSectionDto } from '@/lib/api/types';
 import type { MaterialActions } from '@/lib/material/hooks';
+import { uploadForItem } from '@/lib/material/video-uploads';
 import { PublicationMenu } from './publication-menu';
 import { StatusBadge } from './status-badge';
 
@@ -54,7 +55,9 @@ export function SectionPanel({ section, handle, moveButtons, actions, onError, r
         <AlertDialog open={confirm} onOpenChange={setConfirm}>
           <AlertDialogContent tone="danger" title={t('deleteSectionConfirm', { title: section.title })}
             description={t('deleteSectionBody', { count: section.items.length })} confirmLabel={tc('delete')} cancelLabel={tc('cancel')} onError={onError}
-            onConfirm={async () => { await actions.deleteSection(section.id); setConfirm(false); toast({ title: t('deleted'), tone: 'success' }); }} />
+            onConfirm={async () => { await actions.deleteSection(section.id);
+              for (const it of section.items) uploadForItem(it.id)?.cancel();   // se detienen las subidas de los ítems ya borrados
+              setConfirm(false); toast({ title: t('deleted'), tone: 'success' }); }} />
         </AlertDialog>
       )}
     </Card>

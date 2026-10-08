@@ -79,6 +79,8 @@ app:
     refresh-per-minute: 60
     registrations-per-minute: 5
     password-reset-per-minute: 5
+    # Cada POST .../material/video-uploads crea un objeto en Bunny: por IP y minuto
+    video-uploads-per-minute: 30
   platform:
     # false en la app pública: /api/platform/**, el login de plataforma y los tokens kind=platform quedan desactivados (los sirve platform-app).
     admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}
@@ -97,6 +99,10 @@ app:
   material:
     # Cada cuánto se materializa lo programado (la lectura ya lo muestra en cuanto llega su fecha).
     publish-delay: ${MATERIAL_PUBLISH_DELAY:PT1M}
+    # Limpieza de lo abandonado: subidas de vídeo sin terminar (48 h), assets PENDING y material READY sin ítem (24 h).
+    cleanup-delay: ${MATERIAL_CLEANUP_DELAY:PT1H}
+    stale-upload-age: PT48H
+    orphan-asset-age: PT24H
   storage:
     endpoint: ${S3_ENDPOINT:}
     region: ${S3_REGION:us-east-1}
@@ -116,3 +122,17 @@ app:
       oembed-enabled: ${MEDIA_YOUTUBE_OEMBED_ENABLED:true}
       oembed-url: https://www.youtube.com/oembed
       timeout: 3s
+    bunny:
+      # API de Bunny Stream (los tests la apuntan a un servidor local). Las credenciales son ajustes del portal, no variables.
+      api-base-url: ${MEDIA_BUNNY_API_BASE_URL:https://video.bunnycdn.com}
+      tus-endpoint: https://video.bunnycdn.com/tusupload
+      player-base-url: https://player.mediadelivery.net/embed
+      # Base pública de la API para la URL del webhook que se pega en Bunny (topología Cloudflare: api.<dominio>).
+      webhook-base-url: ${MEDIA_BUNNY_WEBHOOK_BASE_URL:https://api.${APP_BASE_DOMAIN:aulasvirtuales.cloud}}
+      connect-timeout: 5s
+      request-timeout: 10s
+      upload-signature-ttl: 24h
+      playback-ttl: 15m
+      poll-min-age: 3m
+      poll-delay: ${MEDIA_BUNNY_POLL_DELAY:PT2M}
+      deletion-delay: ${MEDIA_BUNNY_DELETION_DELAY:PT1M}

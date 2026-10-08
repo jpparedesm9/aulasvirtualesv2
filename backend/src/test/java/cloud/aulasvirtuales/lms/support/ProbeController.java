@@ -9,6 +9,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -21,6 +22,15 @@ public class ProbeController {
     @GetMapping("/api/public/probe/quota")
     public String quota() {
         throw new DomainException(ErrorCode.QUOTA_EXCEEDED, 1024L).withProperty("availableBytes", 1024L).withProperty("limitBytes", 4096L);
+    }
+
+    @GetMapping("/api/public/probe/media")
+    public String media(@RequestParam String kind) {
+        throw switch (kind) {
+            case "config" -> new DomainException(ErrorCode.MEDIA_NOT_CONFIGURED);
+            case "ready" -> new DomainException(ErrorCode.VIDEO_NOT_READY);
+            default -> new DomainException(ErrorCode.MEDIA_PROVIDER_ERROR, 503);
+        };
     }
 
     @PostMapping("/api/public/probe/validate")

@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.Year;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -156,6 +157,19 @@ public class AssetService implements Assets {
             assets.delete(a);
             afterCommit(() -> deleteObjectQuietly(key));
         });
+    }
+
+    @Override
+    public int deleteStalePending(Instant before) {
+        List<UUID> ids = assets.idsByStatusCreatedBefore(Asset.Status.PENDING, before);
+        ids.forEach(this::delete);
+        return ids.size();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> readyIdsCompletedBefore(AssetPurpose purpose, Instant before) {
+        return assets.idsByPurposeStatusCompletedBefore(purpose, Asset.Status.READY, before);
     }
 
     private static void afterCommit(Runnable action) {

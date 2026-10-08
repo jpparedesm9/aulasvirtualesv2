@@ -15,6 +15,7 @@ app:
     refresh-per-minute: 1000
     registrations-per-minute: 1000
     password-reset-per-minute: 5
+    video-uploads-per-minute: 1000
   scheduling:
     enabled: false
   backup:
@@ -22,6 +23,8 @@ app:
   media:
     youtube:
       oembed-enabled: false
+    bunny:
+      request-timeout: 2s
   platform:
     bootstrap-admin-email: root@aulasvirtuales.cloud
     bootstrap-admin-password: RootPassw0rd!
