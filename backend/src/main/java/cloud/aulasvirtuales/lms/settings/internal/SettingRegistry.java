@@ -18,8 +18,8 @@ final class SettingRegistry {
     private static final Pattern REGION = Pattern.compile("^[a-z0-9-]{1,32}$");
     private static final Pattern CREDENTIAL = Pattern.compile("^\\S{8,256}$");
     private static final Pattern LIBRARY_ID = Pattern.compile("^[0-9]{1,12}$");
-    /** Host DNS sin esquema, puerto ni ruta y con al menos un punto (p. ej. vz-1234abcd-567.b-cdn.net). */
-    private static final Pattern HOSTNAME = Pattern.compile("^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$");
+    /** Host DNS sin esquema, puerto ni ruta y con al menos un punto y que no sea una IPv4 literal (p. ej. vz-1234abcd-567.b-cdn.net). */
+    private static final Pattern HOSTNAME = Pattern.compile("^(?=.{1,253}$)(?!\\d{1,3}(?:\\.\\d{1,3}){3}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$");
 
     private static final long MAX_BYTES = 1L << 50;   // 1 PiB: límite de cordura para cuotas
 

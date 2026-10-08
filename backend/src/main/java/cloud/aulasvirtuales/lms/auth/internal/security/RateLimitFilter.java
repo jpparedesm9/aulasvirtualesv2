@@ -40,7 +40,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 "/api/public/registrations", props.registrationsPerMinute(),
                 "/api/auth/password-reset/request", props.passwordResetPerMinute(),
                 "/api/platform/settings/storage/test", 10,
-                "/api/platform/settings/storage/prepare", 10);
+                "/api/platform/settings/storage/prepare", 10,
+                "/api/platform/settings/bunny/test", 10);
     }
 
     @Override
