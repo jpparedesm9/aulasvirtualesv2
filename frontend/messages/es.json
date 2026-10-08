@@ -459,7 +459,7 @@
   "fileBody": "PDF, Office, OpenDocument, texto, CSV, ZIP, audio o imágenes. Máximo {max} por archivo.",
   "fileLabel": "Archivo",
   "fileRequired": "Elige un archivo.",
-  "fileUploading": "Subiendo… {percent} %",
+  "fileUploading": "Subiendo archivo",
   "fileTooLarge": "El archivo supera el máximo de {max}.",
   "fileVideo": "La biblioteca de vídeo llegará pronto. Mientras tanto, publica el vídeo en YouTube y pega el enlace.",
   "fileTypeInvalid": "Este tipo de archivo no está permitido.",

@@ -1,7 +1,7 @@
 'use client';
 import { Upload } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Button, Dialog, DialogContent, DialogFooter, Field, Input, ProgressBar, useToast } from '@/components/ui';
 import type { MaterialQuotaDto } from '@/lib/api/types';
 import { materialErrorMessage } from '@/lib/material/errors';
@@ -14,17 +14,20 @@ export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions
   const tc = useTranslations('common');
   const { data: quota } = useMaterialQuota(courseId, open);
   const abortRef = useRef<AbortController | null>(null);
+  const [uploading, setUploading] = useState(false);
   const change = (o: boolean) => { if (!o) abortRef.current?.abort(); onOpenChange(o); };
   return (
     <Dialog open={open} onOpenChange={change}>
-      <DialogContent title={t('fileTitle')} description={t('fileBody', { max: quota ? formatBytes(quota.maxFileBytes) : '…' })} closeLabel={tc('close')} onCloseAutoFocus={onCloseAutoFocus}>
-        <FileForm sectionId={sectionId} actions={actions} quota={quota} abortRef={abortRef} onClose={() => change(false)} />
+      <DialogContent title={t('fileTitle')} description={t('fileBody', { max: quota ? formatBytes(quota.maxFileBytes) : '…' })} closeLabel={tc('close')} onCloseAutoFocus={onCloseAutoFocus}
+        // Una subida en curso no se cancela en silencio con un clic fuera o Escape; Cancelar y la X siguen abortándola a propósito.
+        onInteractOutside={(e) => { if (uploading) e.preventDefault(); }} onEscapeKeyDown={(e) => { if (uploading) e.preventDefault(); }}>
+        <FileForm sectionId={sectionId} actions={actions} quota={quota} abortRef={abortRef} onBusyChange={setUploading} onClose={() => change(false)} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function FileForm({ sectionId, actions, quota, abortRef, onClose }: { sectionId: string; actions: MaterialActions; quota: MaterialQuotaDto | undefined; abortRef: { current: AbortController | null }; onClose: () => void }) {
+function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onClose }: { sectionId: string; actions: MaterialActions; quota: MaterialQuotaDto | undefined; abortRef: { current: AbortController | null }; onBusyChange: (busy: boolean) => void; onClose: () => void }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const { toast } = useToast();
@@ -74,6 +77,7 @@ function FileForm({ sectionId, actions, quota, abortRef, onClose }: { sectionId:
   };
 
   const busy = progress !== null;
+  useEffect(() => { onBusyChange(busy); return () => onBusyChange(false); }, [busy, onBusyChange]);
   return (
     <form onSubmit={submit} noValidate className="grid gap-7">
       <Field htmlFor={fileId} label={t('fileLabel')} error={error ?? undefined} required requiredLabel={tc('required')}>
@@ -82,7 +86,7 @@ function FileForm({ sectionId, actions, quota, abortRef, onClose }: { sectionId:
       <Field htmlFor={titleId} label={t('titleLabel')}>
         <Input id={titleId} value={title} maxLength={255} onChange={(e) => { setTitle(e.target.value); setTitleTouched(true); }} readOnly={busy} aria-busy={busy || undefined} />
       </Field>
-      {busy ? <ProgressBar value={progress ?? 0} label={t('fileUploading', { percent: progress ?? 0 })} showValue /> : null}
+      {busy ? <ProgressBar value={progress ?? 0} label={t('fileUploading')} showValue /> : null}
       <DialogFooter className="mt-0">
         <Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button>
         <Button type="submit" loading={busy} leading={<Upload aria-hidden strokeWidth={1.75} />}>{t('upload')}</Button>
