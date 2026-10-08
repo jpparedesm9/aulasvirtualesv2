@@ -134,7 +134,7 @@ public class QuotaService implements VideoLimits {
     public void checkVideoUpload(long sizeBytes) {
         QuotaView q = current();
         if (sizeBytes > q.maxVideoBytes()) {
-            throw new DomainException(ErrorCode.UPLOAD_TOO_LARGE, formatted(q.maxVideoBytes()))
+            throw new DomainException(ErrorCode.UPLOAD_TOO_LARGE, formatted(q.maxVideoBytes())).withMessageKey("error.upload.video-too-large")
                     .withProperty("maxBytes", q.maxVideoBytes()).withProperty("quota", "video");
         }
         // Sin sumar (uso + tamaño podría desbordar long): uso ≥ 0 y límite ≥ 0, así que la resta no desborda.
@@ -161,7 +161,7 @@ public class QuotaService implements VideoLimits {
 
     private static DomainException exceededVideo(QuotaView q) {
         long available = Math.max(0, q.videoBytesLimit() - q.videoBytesUsed());
-        return new DomainException(ErrorCode.QUOTA_EXCEEDED, formatted(available))
+        return new DomainException(ErrorCode.QUOTA_EXCEEDED, formatted(available)).withMessageKey("error.quota.video-exceeded")
                 .withProperty("availableBytes", available).withProperty("limitBytes", q.videoBytesLimit()).withProperty("quota", "video");
     }
 

@@ -81,6 +81,9 @@ class VideoUploadFlowTest extends VideoFlowSupport {
         assertThat(over).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("QUOTA_EXCEEDED");
         assertThat(over).bodyJson().extractingPath("$.availableBytes").isEqualTo(400);
         assertThat(bunny.count("POST", "/videos")).isEqualTo(1);
+        // M-7: el mensaje habla de vídeo, no de archivos
+        assertThat(big).bodyJson().extractingPath("$.detail").asString().contains("vídeo").doesNotContain("archivo");
+        assertThat(over).bodyJson().extractingPath("$.detail").asString().contains("vídeo").doesNotContain("archivos");
     }
 
     @Test
