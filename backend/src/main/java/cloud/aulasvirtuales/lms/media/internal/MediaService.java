@@ -166,8 +166,8 @@ public class MediaService implements Videos {
 
     /**
      * GET a Bunny fuera de toda transacción; después, bajo {@code FOR UPDATE} de la fila, se aplica solo el estado de la API (el del
-     * webhook nunca se mira). 404 → FAILED con {@code bunny-not-found}. {@link VideoStatusChanged} sale únicamente si cambió el
-     * estado (no el progreso), así que avisos repetidos no tienen efecto.
+     * webhook nunca se mira). 404 → FAILED con {@code bunny-not-found}, salvo un READY (terminal: nunca se degrada).
+     * {@link VideoStatusChanged} sale únicamente si cambió el estado (no el progreso), así que avisos repetidos no tienen efecto.
      */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)

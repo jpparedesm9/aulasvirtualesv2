@@ -3,11 +3,15 @@ package cloud.aulasvirtuales.lms.material.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.material.ItemPublished;
+import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -15,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.context.event.RecordApplicationEvents;
 
 @Import(MaterialFlowSupport.MemoryStorage.class)
@@ -23,6 +28,7 @@ class VideoStatusFlowTest extends VideoFlowSupport {
 
     @Autowired Videos videos;
     @Autowired ApplicationEvents events;
+    @Autowired MaterialService material;
 
     void refresh(String itemId) {
         UUID videoId = UUID.fromString(videoIdOf(itemId));
@@ -74,6 +80,31 @@ class VideoStatusFlowTest extends VideoFlowSupport {
         bunny.reset();                                           // Bunny ya no lo conoce
         refresh(item);
         assertThat(videoStatusOf(item)).isEqualTo("FAILED");
+        assertThat(stored(videoIdOf(item), "error")).isEqualTo("bunny-not-found");
+    }
+
+    @Test
+    void anUnknownApiCodeChangesNothing() {
+        String s = section("Vídeos");
+        String item = videoItem(s, "clase.mp4", 10);
+        bunny.setStatus(guidOf(item), 99, 30, 500);
+        refresh(item);
+        assertThat(videoStatusOf(item)).isEqualTo("CREATED");
+        assertThat(stored(videoIdOf(item), "error")).isNull();
+        assertThat(events.stream(VideoStatusChanged.class).count()).isZero();
+    }
+
+    @Test
+    void anUnsafeThumbnailFileNameIsNotTurnedIntoAUrl() {
+        String s = section("Vídeos");
+        for (String unsafe : new String[] {"../x", "a/b"}) {
+            String item = videoItem(s, "clase.mp4", 10);
+            bunny.setThumbnailFileName(guidOf(item), unsafe);
+            bunny.setStatus(guidOf(item), 4, 30, 500);
+            refresh(item);
+            assertThat(videoStatusOf(item)).isEqualTo("READY");
+            assertThat(stored(videoIdOf(item), "thumbnail_url")).as(unsafe).isNull();
+        }
     }
 
     @Test
@@ -82,9 +113,11 @@ class VideoStatusFlowTest extends VideoFlowSupport {
         String item = videoItem(s, "clase.mp4", 10);
         bunny.setStatus(guidOf(item), 4, 30, 500);
         refresh(item);
+        String readyAt = stored(videoIdOf(item), "updated_at");
         bunny.setStatus(guidOf(item), 3, 0, 0);                  // re-codificación (o aviso tardío): sigue listo
         refresh(item);
         assertThat(videoStatusOf(item)).isEqualTo("READY");
+        assertThat(stored(videoIdOf(item), "updated_at")).isEqualTo(readyAt);   // ni siquiera se toca
         bunny.setStatus(guidOf(item), 5, 0, 0);
         refresh(item);
         assertThat(videoStatusOf(item)).isEqualTo("READY");
@@ -133,6 +166,48 @@ class VideoStatusFlowTest extends VideoFlowSupport {
     }
 
     @Test
+    void publishWhenReadyOnlyAppliesToDrafts() {
+        String s = section("Vídeos");
+        String published = videoItem(s, "publicada.mp4", 10);                                  // vídeo aún procesándose
+        api.put(teacher, "/api/tenant/items/" + published + "/publication", "{\"status\":\"PUBLISHED\"}");
+        assertThat(api.put(teacher, "/api/tenant/items/" + published + "/publish-when-ready", "{\"enabled\":true}")).hasStatus(409);
+        assertThat(itemField(published, "publishWhenReady")).isEqualTo(false);
+
+        String scheduled = videoItem(s, "programada.mp4", 10);
+        String at = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS).toString();
+        api.put(teacher, "/api/tenant/items/" + scheduled + "/publication", "{\"status\":\"SCHEDULED\",\"publishAt\":\"" + at + "\"}");
+        bunny.setStatus(guidOf(scheduled), 4, 30, 500);
+        refresh(scheduled);                                                                     // listo: no debe saltarse la programación
+        assertThat(api.put(teacher, "/api/tenant/items/" + scheduled + "/publish-when-ready", "{\"enabled\":true}")).hasStatus(409);
+        assertThat(itemField(scheduled, "status")).isEqualTo("SCHEDULED");
+        assertThat(itemField(scheduled, "publishWhenReady")).isEqualTo(false);
+        assertThat(events.stream(ItemPublished.class).count()).isEqualTo(1);                   // solo la publicación manual
+
+        // desactivar se acepta siempre y limpia la marca (también una heredada en un ítem ya publicado)
+        tenantSql(jdbc -> jdbc.update("UPDATE course_item SET publish_when_ready = true WHERE id = ?::uuid", published));
+        var off = api.put(teacher, "/api/tenant/items/" + published + "/publish-when-ready", "{\"enabled\":false}");
+        assertThat(off).hasStatusOk().bodyJson().extractingPath("$.publishWhenReady").isEqualTo(false);
+        assertThat(off).bodyJson().extractingPath("$.status").isEqualTo("PUBLISHED");
+
+        String draft = videoItem(s, "borrador.mp4", 10);
+        api.put(teacher, "/api/tenant/items/" + draft + "/publish-when-ready", "{\"enabled\":true}");
+        assertThat(api.put(teacher, "/api/tenant/items/" + draft + "/publish-when-ready", "{\"enabled\":false}"))
+                .hasStatusOk().bodyJson().extractingPath("$.publishWhenReady").isEqualTo(false);
+    }
+
+    /** Si el evento llegara sin transacción (sin sincronización activa), la publicación se hace en el acto en una propia. */
+    @Test
+    void theListenerPublishesDirectlyWithoutAnActiveTransaction() {
+        String s = section("Vídeos");
+        String item = videoItem(s, "clase.mp4", 10);
+        api.put(teacher, "/api/tenant/items/" + item + "/publish-when-ready", "{\"enabled\":true}");
+        MaterialService target = AopTestUtils.getTargetObject(material);                        // sin el proxy transaccional
+        UUID videoId = UUID.fromString(videoIdOf(item));
+        TenantContext.runAs(t.tenantId(), () -> target.onVideoStatusChanged(new VideoStatusChanged(videoId, VideoStatus.READY)));
+        assertThat(itemField(item, "status")).isEqualTo("PUBLISHED");
+    }
+
+    @Test
     void aManualPublicationDecisionClearsPublishWhenReady() {
         String s = section("Vídeos");
         String item = videoItem(s, "clase.mp4", 10);
@@ -174,6 +249,16 @@ class VideoStatusFlowTest extends VideoFlowSupport {
         }
         refresh.get(10, TimeUnit.SECONDS);
         assertThat(getMaterial(teacher, false)).bodyJson().extractingPath("$.sections[0].items[0].status").isEqualTo("PUBLISHED");
+    }
+
+    private Object itemField(String itemId, String field) {
+        return ((java.util.List<?>) TenantApi.json(getMaterial(teacher, false), "$.sections[*].items[?(@.id=='" + itemId + "')]." + field)).get(0);
+    }
+
+    private String stored(String videoId, String column) {
+        String[] value = new String[1];
+        tenantSql(jdbc -> value[0] = jdbc.queryForObject("SELECT " + column + "::text FROM media_video WHERE id = ?::uuid", String.class, videoId));
+        return value[0];
     }
 
     private String storedStatus(UUID videoId) {

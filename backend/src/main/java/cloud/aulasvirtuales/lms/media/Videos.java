@@ -32,6 +32,7 @@ public interface Videos {
     long bunnyBytesInUse();
     /**
      * Relee el estado en la API de Bunny (sin transacción durante la llamada) y publica {@link VideoStatusChanged} si cambió.
+     * Solo cuenta el estado de la API; 404 → FAILED ({@code bunny-not-found}). Un vídeo READY nunca se degrada.
      * Vacío si Bunny no está configurado, el vídeo no es de Bunny o la API no respondió.
      */
     Optional<VideoView> refreshFromProvider(UUID videoId);

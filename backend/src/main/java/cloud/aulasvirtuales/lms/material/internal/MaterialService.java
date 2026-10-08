@@ -404,10 +404,15 @@ public class MaterialService implements Materials {
 
     private record Registered(UUID itemId, UUID videoId) { }
 
-    /** Casilla «Publicar cuando esté listo» (spec §6). Si el vídeo ya está listo, publica ahora; si falló, 409. */
+    /**
+     * Casilla «Publicar cuando esté listo» (spec §6), solo para ítems en borrador (si no, 409: la marca quedaría colgada o se
+     * saltaría una programación). Si el vídeo ya está listo se publica ahora (así ocurre siempre con YouTube, que nace READY);
+     * si falló, 409. Desactivarla se acepta en cualquier estado.
+     */
     public ItemView setPublishWhenReady(UUID itemId, boolean enabled) {
         CourseItem i = lockedEditableItem(itemId);
         if (i.getKind() != ItemKind.VIDEO) throw new DomainException(ErrorCode.VALIDATION);
+        if (enabled && i.getStatus() != PublicationStatus.DRAFT) throw new DomainException(ErrorCode.CONFLICT);
         VideoView v = videos.find(i.getVideoId()).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         Instant now = Instant.now();
         if (enabled && v.status() == VideoStatus.FAILED) throw new DomainException(ErrorCode.CONFLICT);
@@ -424,23 +429,29 @@ public class MaterialService implements Materials {
      * Un vídeo quedó listo: se publican, TRAS el commit que guardó el estado y en una transacción nueva, los ítems en borrador que
      * lo pidieron (R-C). Así nunca se retiene la fila del vídeo ({@code FOR UPDATE}) mientras se espera un curso: el orden es
      * siempre curso → vídeo, como al borrar un ítem. Equivale a {@code @TransactionalEventListener(AFTER_COMMIT)} +
-     * {@code REQUIRES_NEW}, pero sin el registro de publicaciones de Spring Modulith (su tabla {@code event_publication} no existe
-     * en el esquema: con un listener transaccional el commit del vídeo fallaría).
+     * {@code REQUIRES_NEW} (R-C'), pero sin el registro de publicaciones de Spring Modulith (su tabla {@code event_publication} no
+     * existe en el esquema: con un listener transaccional el commit del vídeo fallaría). Sin sincronización activa se publica ya.
      */
     @EventListener
     public void onVideoStatusChanged(VideoStatusChanged event) {
         if (event.status() != VideoStatus.READY) return;
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            publishWaitingItemsInNewTransaction(event.videoId());
+            return;
+        }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
-            public void afterCommit() {
-                try {
-                    newTx.executeWithoutResult(st -> publishWaitingItems(event.videoId()));
-                } catch (RuntimeException e) {
-                    // el estado del vídeo ya está guardado; el ítem queda en borrador y el docente puede publicarlo a mano
-                    log.warn("No se pudieron publicar los ítems que esperaban al vídeo {}: {}", event.videoId(), e.toString());
-                }
-            }
+            public void afterCommit() { publishWaitingItemsInNewTransaction(event.videoId()); }
         });
+    }
+
+    private void publishWaitingItemsInNewTransaction(UUID videoId) {
+        try {
+            newTx.executeWithoutResult(st -> publishWaitingItems(videoId));
+        } catch (RuntimeException e) {
+            // el estado del vídeo ya está guardado; el ítem queda en borrador y el docente puede publicarlo a mano
+            log.warn("No se pudieron publicar los ítems que esperaban al vídeo {}: {}", videoId, e.toString());
+        }
     }
 
     /** Bloquea cada curso (ordenados) ANTES de cargar sus ítems y relee la marca: una decisión manual concurrente gana. */

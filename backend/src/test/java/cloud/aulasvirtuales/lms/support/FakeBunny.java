@@ -44,6 +44,7 @@ public final class FakeBunny {
     private final Map<String, Video> videos = new ConcurrentHashMap<>();
     private final Map<String, String> collections = new ConcurrentHashMap<>();
     private final Map<String, Integer> failures = new ConcurrentHashMap<>();
+    private final Map<String, String> thumbnails = new ConcurrentHashMap<>();
     private final List<Request> requests = new CopyOnWriteArrayList<>();
 
     private FakeBunny() {
@@ -61,7 +62,7 @@ public final class FakeBunny {
 
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
 
-    public void reset() { videos.clear(); collections.clear(); failures.clear(); requests.clear(); }
+    public void reset() { videos.clear(); collections.clear(); failures.clear(); requests.clear(); thumbnails.clear(); }
 
     public Optional<Video> video(String guid) { return Optional.ofNullable(videos.get(guid)); }
 
@@ -79,6 +80,9 @@ public final class FakeBunny {
     public void setStatus(String guid, int status, int length, long storageSize) {
         videos.computeIfPresent(guid, (k, v) -> new Video(v.guid(), v.title(), v.collectionId(), status, length, storageSize));
     }
+
+    /** {@code thumbnailFileName} que devolverá GET (por defecto «thumbnail.jpg»). Sin escapar: no uses comillas. */
+    public void setThumbnailFileName(String guid, String name) { thumbnails.put(guid, name); }
 
     /** Responde {@code status} a toda petición METHOD cuya ruta, tras /library/{id}, empiece por {@code pathSuffix}. */
     public void failWith(String method, String pathSuffix, int status) { failures.put(method + " " + pathSuffix, status); }
@@ -147,9 +151,9 @@ public final class FakeBunny {
         }
     }
 
-    private static String videoJson(Video v) {
-        return "{\"guid\":\"%s\",\"videoLibraryId\":%s,\"title\":\"%s\",\"collectionId\":\"%s\",\"status\":%d,\"length\":%d,\"storageSize\":%d,\"encodeProgress\":%d,\"thumbnailFileName\":\"thumbnail.jpg\"}"
-                .formatted(v.guid(), LIBRARY_ID, v.title().replace("\"", ""), v.collectionId(), v.status(), v.length(), v.storageSize(), v.status() == 4 ? 100 : 0);
+    private String videoJson(Video v) {
+        return "{\"guid\":\"%s\",\"videoLibraryId\":%s,\"title\":\"%s\",\"collectionId\":\"%s\",\"status\":%d,\"length\":%d,\"storageSize\":%d,\"encodeProgress\":%d,\"thumbnailFileName\":\"%s\"}"
+                .formatted(v.guid(), LIBRARY_ID, v.title().replace("\"", ""), v.collectionId(), v.status(), v.length(), v.storageSize(), v.status() == 4 ? 100 : 0, thumbnails.getOrDefault(v.guid(), "thumbnail.jpg"));
     }
 
     private static void reply(HttpExchange ex, int status, String body) throws IOException {

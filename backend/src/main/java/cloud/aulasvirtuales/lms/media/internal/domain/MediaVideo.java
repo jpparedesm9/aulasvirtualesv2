@@ -58,12 +58,12 @@ public class MediaVideo {
 
     /**
      * Aplica el estado leído en Bunny y devuelve true si algo cambió (así se deduplican webhooks y sondeos repetidos).
-     * READY es terminal: un estado posterior distinto (re-codificación, aviso tardío) no lo degrada ni libera su cuota.
-     * Siempre renueva updated_at: el sondeo no lo vuelve a pedir antes de poll-min-age.
+     * READY es terminal: un estado posterior distinto (re-codificación, aviso tardío) no lo degrada, no libera su cuota y no toca
+     * la fila. En otro caso siempre renueva updated_at: el sondeo no lo vuelve a pedir antes de poll-min-age.
      */
     public boolean applyRemote(VideoStatus next, int progress, int length, long storageSize, String thumbnail) {
-        updatedAt = Instant.now();
         if (status == VideoStatus.READY && next != VideoStatus.READY) return false;
+        updatedAt = Instant.now();
         int p = Math.max(0, Math.min(100, progress));
         Integer duration = next == VideoStatus.READY ? Integer.valueOf(Math.max(0, length)) : durationSeconds;
         Long size = next == VideoStatus.READY ? Long.valueOf(Math.max(0L, storageSize)) : sizeBytes;
@@ -82,8 +82,8 @@ public class MediaVideo {
 
     /** Fallo detectado aquí (p. ej. Bunny ya no lo conoce). Un vídeo READY no se degrada. Devuelve true si algo cambió. */
     public boolean markFailed(String reason) {
-        updatedAt = Instant.now();
         if (status == VideoStatus.READY) return false;
+        updatedAt = Instant.now();
         boolean changed = status != VideoStatus.FAILED || !Objects.equals(error, reason);
         status = VideoStatus.FAILED;
         error = reason;
