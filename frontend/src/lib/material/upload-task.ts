@@ -87,6 +87,8 @@ class VideoUploadTask implements UploadTask {
   #upload: TusUploadLike | null = null;
   /** Bunny ya tiene todos los bytes: cancelar a partir de aquí no borra el ítem ni termina el upload TUS. */
   #uploaded = false;
+  /** Hay que crear ítem y vídeo nuevos (el anterior falló al codificarse); el ítem viejo se borra al llegar el ticket nuevo. */
+  #replacing = false;
   #gen = 0;
   #pollTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #title: string;
@@ -129,7 +131,7 @@ class VideoUploadTask implements UploadTask {
     this.#set({ state: 'uploading', error: undefined });
     void (async () => {
       try {
-        const ticket = await this.#freshTicket();
+        const ticket = await this.#freshTicket(gen);
         if (gen !== this.#gen) return;                           // pausado o cancelado mientras se renovaba la firma
         upload.options.headers = tusHeaders(ticket);
         upload.start();
@@ -156,13 +158,11 @@ class VideoUploadTask implements UploadTask {
     const previous = this.#upload;
     this.#upload = null;
     if (!this.#itemId) { void this.#begin(gen); return; }
-    if (this.#error === 'PROCESSING_FAILED') {                   // Bunny no pudo codificarlo: ítem y vídeo nuevos
-      const old = this.#itemId;
-      this.#itemId = null;
+    if (this.#error === 'PROCESSING_FAILED') this.#replacing = true;
+    if (this.#replacing) {                                       // Bunny no pudo codificarlo: ítem y vídeo nuevos
+      // Se crea primero el nuevo; el viejo (y su fila, con su error) se conserva hasta que llegue el ticket.
       this.#ticket = null;
-      this.#uploaded = false;
-      this.#set({ state: 'queued', progress: 0, error: undefined });
-      void api.delete<void>(`tenant/items/${enc(old)}`).catch(ignore).then(() => this.#begin(gen));
+      void this.#begin(gen);
       return;
     }
     if (previous?.url) {                                         // Bunny ya tiene parte: se reanuda ese upload
@@ -201,23 +201,29 @@ class VideoUploadTask implements UploadTask {
         if (this.#state === 'canceled') void api.delete<void>(`tenant/items/${enc(ticket.itemId)}`).catch(ignore);
         return;
       }
+      const old = this.#replacing ? this.#itemId : null;
+      this.#replacing = false;
+      this.#uploaded = false;
       this.#ticket = ticket;
       this.#itemId = ticket.itemId;
+      if (old) void api.delete<void>(`tenant/items/${enc(old)}`).catch(ignore);
       await this.#startTus(gen);
     } catch (e) { if (gen === this.#gen) this.#fail(e); }
   }
 
   /** Firma vigente: si quedan menos de RENEW_MARGIN_S segundos, pide otra para el mismo vídeo (…/video-upload/renew). */
-  async #freshTicket(): Promise<VideoUploadTicket> {
+  async #freshTicket(gen: number): Promise<VideoUploadTicket> {
     const now = Math.floor(Date.now() / 1000);
     if (this.#ticket && this.#ticket.expire - now > RENEW_MARGIN_S) return this.#ticket;
-    this.#ticket = await api.post<VideoUploadTicket>(`tenant/items/${enc(this.#itemId!)}/video-upload/renew`);
-    return this.#ticket;
+    const ticket = await api.post<VideoUploadTicket>(`tenant/items/${enc(this.#itemId!)}/video-upload/renew`);
+    if (gen !== this.#gen) return ticket;                        // cancelado/pausado durante la renovación: no se guarda
+    this.#ticket = ticket;
+    return ticket;
   }
 
   async #startTus(gen: number) {
     try {
-      const ticket = await this.#freshTicket();
+      const ticket = await this.#freshTicket(gen);
       if (gen !== this.#gen) return;
       if (ticket.endpoint !== BUNNY_TUS_ENDPOINT) throw new Error('UPLOAD_FAILED');  // la firma no sale hacia otro host
       const { Upload } = await import('tus-js-client');          // carga diferida: fuera del bundle inicial

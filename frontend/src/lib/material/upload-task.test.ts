@@ -159,6 +159,38 @@ describe('createVideoUploadTask', () => {
     expect(broken.error).toBe('PROCESSING_FAILED');
   });
 
+  it('retry after PROCESSING_FAILED keeps the old item until the new ticket arrives, even if creating it fails', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    FakeUpload.mode = 'succeed';
+    let posts = 0;
+    const calls = mockFetch((url, method) => {
+      if (url.endsWith('/video-uploads')) {
+        posts++;
+        if (posts === 2) return problem(502, 'MEDIA_PROVIDER_ERROR');
+        return Response.json(ticket({ itemId: posts === 1 ? 'i1' : 'i2' }), { status: 201 });
+      }
+      if (method === 'GET' && url.endsWith('/material')) return Response.json(material('FAILED'));
+      return undefined;
+    });
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+    await vi.waitFor(() => expect(task.state).toBe('processing'));
+    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.waitFor(() => expect(task.error).toBe('PROCESSING_FAILED'));
+
+    task.retry();                                                                    // el POST devuelve 502
+    await vi.waitFor(() => expect(task.error).toBe('MEDIA_PROVIDER_ERROR'));
+    expect(task.state).toBe('failed');
+    expect(task.itemId).toBe('i1');                                                  // la fila sigue, con su error
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);                    // el ítem viejo NO se borró
+
+    FakeUpload.mode = 'hold';
+    task.retry();                                                                    // segundo intento: ahora sí hay ticket
+    await vi.waitFor(() => expect(task.state).toBe('uploading'));
+    expect(task.itemId).toBe('i2');
+    await vi.waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/items/i1', method: 'DELETE', body: undefined }));
+    expect(calls.filter((c) => c.url.endsWith('/video-uploads'))).toHaveLength(3);
+  });
+
   describe('concurrencia y limpieza', () => {
     const okTicket = (url: string) => {
       if (url.endsWith('/video-uploads')) return Response.json(ticket(), { status: 201 });
