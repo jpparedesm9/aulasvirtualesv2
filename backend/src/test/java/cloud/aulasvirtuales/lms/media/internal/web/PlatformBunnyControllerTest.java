@@ -3,7 +3,10 @@ package cloud.aulasvirtuales.lms.media.internal.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.media.RemoteVideo;
+import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeBunny;
 import cloud.aulasvirtuales.lms.support.TenantApi;
@@ -28,6 +31,7 @@ class PlatformBunnyControllerTest extends AbstractIntegrationTest {
     @Autowired PlatformSettings settings;
     @Autowired DataSource dataSource;
     @Autowired TestFixtures fixtures;
+    @Autowired Videos videos;
 
     String root;
     UUID rootId;
@@ -128,6 +132,29 @@ class PlatformBunnyControllerTest extends AbstractIntegrationTest {
         assertThat(host).bodyJson().extractingPath("$.configured").isEqualTo(true);
         var cleared = send("PUT", BASE, "{\"libraryId\":\"\"}");
         assertThat(cleared).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
+    }
+
+    /**
+     * M-3: con vídeos de Bunny en alguna institución no se puede apuntar a OTRA biblioteca (quedarían sin reproducción ni borrado).
+     * Guardar la misma o dejarla en blanco (desactivar) sí; tras dejarla en blanco tampoco se puede poner otra distinta.
+     */
+    @Test
+    void theLibraryCannotChangeWhileBunnyVideosExist() throws Exception {
+        assertThat(send("PUT", BASE, all())).hasStatusOk();
+        TestFixtures.ProvisionedTenant t = fixtures.provision("bunlib");
+        TenantContext.runAs(t.tenantId(), () -> {
+            RemoteVideo remote = videos.createRemote("clase");
+            videos.registerBunny(remote, "clase", 10, null);
+        });
+
+        var other = send("PUT", BASE, "{\"libraryId\":\"67890\"}");
+        assertThat(other).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        assertThat(other).bodyJson().extractingPath("$.detail").asString().contains("biblioteca").contains("vídeos");
+        assertThat(get()).bodyJson().extractingPath("$.fields[?(@.key=='media.bunny.library_id')].value").isEqualTo(java.util.List.of(FakeBunny.LIBRARY_ID));
+        assertThat(send("PUT", BASE, "{\"libraryId\":\"" + FakeBunny.LIBRARY_ID + "\"}")).hasStatusOk();
+        assertThat(send("PUT", BASE, "{\"libraryId\":\"\"}")).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
+        assertThat(send("PUT", BASE, "{\"libraryId\":\"67890\"}")).hasStatus(422);
+        assertThat(send("PUT", BASE, "{\"libraryId\":\"" + FakeBunny.LIBRARY_ID + "\"}")).hasStatusOk();
     }
 
     @Test

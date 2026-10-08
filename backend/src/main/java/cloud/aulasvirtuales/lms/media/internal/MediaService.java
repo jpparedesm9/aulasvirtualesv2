@@ -361,6 +361,24 @@ public class MediaService implements Videos {
 
     private static long saturatedAdd(long a, long b) { return a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b; }
 
+    /**
+     * M-3 (portal, sin institución): ¿hay alguna institución con vídeos de Bunny cuya colección está en una biblioteca distinta de
+     * {@code libraryId}? Recorre las instituciones (media_video y media_collection tienen RLS forzada) con una transacción corta en
+     * el contexto de cada una. Una institución sin colección conocida (p. ej. filas restauradas de un respaldo) no cuenta.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public boolean hasVideosOutsideLibrary(String libraryId) {
+        for (UUID tenant : jdbc.queryForList("SELECT id FROM tenant ORDER BY id", UUID.class)) {
+            Boolean found = TenantContext.runAs(tenant, () -> tx.execute(s -> jdbc.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM media_collection c
+                                    WHERE c.tenant_id = ? AND c.library_id <> ?
+                                      AND EXISTS (SELECT 1 FROM media_video v WHERE v.tenant_id = c.tenant_id AND v.provider = 'BUNNY'))""",
+                    Boolean.class, tenant, libraryId)));
+            if (Boolean.TRUE.equals(found)) return true;
+        }
+        return false;
+    }
+
     /** Colección de la institución en la biblioteca vigente; se crea una sola vez, bajo bloqueo asesor por institución. */
     private String ensureCollection(BunnyConfig c) {
         UUID tenant = TenantContext.require();
