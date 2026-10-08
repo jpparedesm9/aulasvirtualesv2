@@ -51,7 +51,7 @@ function InlineEditDemo() {
       <UI.InlineEditableText value={value} onSave={setValue} editLabel={`Renombrar «${value}»`} inputLabel="Título" savingLabel="Guardando…" errorLabel="No se pudo guardar el título." />
       <UI.InlineEditableText value={slow} onSave={async (next) => { await new Promise((r) => setTimeout(r, 1500)); setSlow(next); }} editLabel={`Renombrar «${slow}»`} inputLabel="Título" savingLabel="Guardando…" errorLabel="No se pudo guardar el título." />
       <UI.InlineEditableText value="Siempre falla al guardar" onSave={async () => { await new Promise((r) => setTimeout(r, 500)); throw new Error('demo'); }} editLabel="Renombrar «Siempre falla al guardar»" inputLabel="Título" savingLabel="Guardando…" errorLabel="No se pudo guardar el título." />
-      <UI.InlineEditableText value="Sin permiso de edición" onSave={() => {}} editLabel="Sin permiso de edición" inputLabel="Título" disabled />
+      <UI.InlineEditableText value="Sin permiso de edición" onSave={() => {}} editLabel="Sin permiso de edición" inputLabel="Título" savingLabel="Guardando…" errorLabel="No se pudo guardar el título." disabled />
     </Stack>
   );
 }

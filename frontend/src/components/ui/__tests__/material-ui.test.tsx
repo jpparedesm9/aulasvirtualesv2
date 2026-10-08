@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { CollapsibleSection, InlineEditableText, QuotaBar, quotaTone } from '@/components/ui';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 
 describe('QuotaBar', () => {
-  it('exposes a labelled progressbar with value text', async () => {
-    const { container } = render(<QuotaBar label="Espacio de archivos" value={1} max={5} valueText="1 GB de 5 GB" />);
-    const bar = screen.getByRole('progressbar', { name: 'Espacio de archivos' });
+  it('exposes a labelled meter with value text', async () => {
+    const { container } = render(<QuotaBar label="Espacio de archivos" value={1} max={5} valueText="1 GB de 5 GB" statusText="Casi lleno" />);
+    const bar = screen.getByRole('meter', { name: 'Espacio de archivos' });
     expect(bar).toHaveAttribute('aria-valuetext', '1 GB de 5 GB');
     expect(bar).toHaveAttribute('aria-valuemin', '0');
     expect(bar).toHaveAttribute('aria-valuemax', '5');
@@ -39,15 +39,32 @@ describe('QuotaBar', () => {
     expect(screen.queryByText('Casi lleno')).not.toBeInTheDocument();
   });
 
+  it('does not emit a degenerate range when max is 0 and guards NaN', () => {
+    const { rerender } = render(<QuotaBar label="Espacio" value={0} max={0} valueText="0 de 0" statusText="Sin espacio" />);
+    const meter = screen.getByRole('meter');
+    expect(meter).not.toHaveAttribute('aria-valuenow');
+    expect(meter).toHaveAttribute('aria-valuemax', '1');
+    expect(screen.getByText('Sin espacio')).toBeInTheDocument();
+    rerender(<QuotaBar label="Espacio" value={Number.NaN} max={5} valueText="?" statusText="x" />);
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '0');
+  });
+
+  it('shows an icon next to the status text so the warning never depends on color', () => {
+    const { container } = render(<QuotaBar label="Espacio" value={4.5} max={5} valueText="4,5 de 5" statusText="Casi lleno" />);
+    const status = screen.getByText('Casi lleno');
+    expect(status.querySelector('svg')).not.toBeNull();
+    expect(container.firstElementChild).toHaveAttribute('data-tone', 'warning');
+  });
+
   it('clamps the width and the announced value to the limit', () => {
-    render(<QuotaBar label="Espacio" value={9} max={5} valueText="9 de 5" />);
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '5');
+    render(<QuotaBar label="Espacio" value={9} max={5} valueText="9 de 5" statusText="Cuota alcanzada" />);
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '5');
   });
 });
 
-function Editable({ onSave, ...rest }: { onSave: (v: string) => Promise<void>; savingLabel?: string; errorLabel?: string }) {
+function Editable({ onSave, savingLabel = 'Guardando…', errorLabel = 'No se pudo guardar el título.' }: { onSave: (v: string) => Promise<void>; savingLabel?: string; errorLabel?: string }) {
   const [value, setValue] = useState('Unidad 1');
-  return <InlineEditableText value={value} editLabel={`Renombrar «${value}»`} inputLabel="Título" onSave={async (v) => { await onSave(v); setValue(v); }} {...rest} />;
+  return <InlineEditableText value={value} editLabel={`Renombrar «${value}»`} inputLabel="Título" onSave={async (v) => { await onSave(v); setValue(v); }} savingLabel={savingLabel} errorLabel={errorLabel} />;
 }
 
 describe('InlineEditableText', () => {
@@ -138,8 +155,50 @@ describe('InlineEditableText', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('does not save whitespace-only titles', async () => {
+    const onSave = vi.fn(async () => {});
+    render(<Editable onSave={onSave} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renombrar «Unidad 1»' }));
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Título' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Título' }), '   {Enter}');
+    expect(onSave).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Renombrar «Unidad 1»' })).toBeInTheDocument();
+  });
+
+  it('does not retry on blur after a failed save with the same value', async () => {
+    const onSave = vi.fn(async () => { throw new Error('500'); });
+    render(<><Editable onSave={onSave} /><button type="button">Otro</button></>);
+    await userEvent.click(screen.getByRole('button', { name: 'Renombrar «Unidad 1»' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Título' }), ' z{Enter}');
+    await screen.findByRole('alert');
+    expect(onSave).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Otro' }));
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('textbox', { name: 'Título' })).toHaveValue('Unidad 1 z');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
+  it('ignores Enter while an IME composition is in progress', async () => {
+    const onSave = vi.fn(async () => {});
+    render(<Editable onSave={onSave} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Renombrar «Unidad 1»' }));
+    const input = screen.getByRole('textbox', { name: 'Título' });
+    await userEvent.type(input, ' z');
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(onSave).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Enter}');
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the pencil visible on touch devices and the trigger at least 24 px tall', () => {
+    render(<Editable onSave={async () => {}} />);
+    const trigger = screen.getByRole('button', { name: 'Renombrar «Unidad 1»' });
+    expect(trigger.className).toContain('min-h-control-sm');
+    expect(trigger.querySelector('svg')?.getAttribute('class')).toContain('[@media(hover:none)]:opacity-100');
+  });
+
   it('does not offer editing when disabled', () => {
-    render(<InlineEditableText value="Fija" editLabel="Fija" inputLabel="Título" onSave={() => {}} disabled />);
+    render(<InlineEditableText value="Fija" editLabel="Fija" inputLabel="Título" savingLabel="Guardando…" errorLabel="Error" onSave={() => {}} disabled />);
     expect(screen.getByRole('button', { name: 'Fija' })).toBeDisabled();
   });
 });
