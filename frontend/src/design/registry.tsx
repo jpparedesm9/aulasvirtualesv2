@@ -43,6 +43,19 @@ function SwitchDemo() {
   );
 }
 
+function InlineEditDemo() {
+  const [value, setValue] = useState('Unidad 1 · Introducción');
+  const [slow, setSlow] = useState('Guardado lento (1,5 s)');
+  return (
+    <Stack>
+      <UI.InlineEditableText value={value} onSave={setValue} editLabel={`Renombrar «${value}»`} inputLabel="Título" savingLabel="Guardando…" errorLabel="No se pudo guardar el título." />
+      <UI.InlineEditableText value={slow} onSave={async (next) => { await new Promise((r) => setTimeout(r, 1500)); setSlow(next); }} editLabel={`Renombrar «${slow}»`} inputLabel="Título" savingLabel="Guardando…" errorLabel="No se pudo guardar el título." />
+      <UI.InlineEditableText value="Siempre falla al guardar" onSave={async () => { await new Promise((r) => setTimeout(r, 500)); throw new Error('demo'); }} editLabel="Renombrar «Siempre falla al guardar»" inputLabel="Título" savingLabel="Guardando…" errorLabel="No se pudo guardar el título." />
+      <UI.InlineEditableText value="Sin permiso de edición" onSave={() => {}} editLabel="Sin permiso de edición" inputLabel="Título" disabled />
+    </Stack>
+  );
+}
+
 function RadioDemo() {
   const [value, setValue] = useState('sidebar');
   return (
@@ -155,6 +168,7 @@ export const GALLERY: GalleryEntry[] = [
   { group: 'Formularios', name: 'Select', render: () => <SelectDemo /> },
   { group: 'Formularios', name: 'Checkbox', render: () => <CheckboxDemo /> },
   { group: 'Formularios', name: 'Switch', render: () => <SwitchDemo /> },
+  { group: 'Formularios', name: 'InlineEditableText', render: () => <InlineEditDemo /> },
   { group: 'Formularios', name: 'RadioGroup', render: () => <RadioDemo /> },
   { group: 'Formularios', name: 'ColorField', render: () => <ColorDemo /> },
   { group: 'Formularios', name: 'FormMessage', render: () => (
@@ -183,6 +197,14 @@ export const GALLERY: GalleryEntry[] = [
     <Stack>
       {(['accent', 'success', 'xp', 'coral', 'info'] as const).map((tone, i) => <UI.ProgressBar key={tone} tone={tone} value={20 + i * 20} label={tone} showValue />)}
       <UI.ProgressBar value={0} label="Sin avance" showValue />
+    </Stack>
+  ) },
+  { group: 'Datos', name: 'QuotaBar', render: () => (
+    <Stack>
+      <UI.QuotaBar label="Espacio de archivos" value={1.2} max={5} valueText="1,2 GB de 5 GB" statusText="Casi lleno" />
+      <UI.QuotaBar label="Casi lleno" value={4.3} max={5} valueText="4,3 GB de 5 GB" statusText="Casi lleno" />
+      <UI.QuotaBar label="Cuota alcanzada" value={5} max={5} valueText="5 GB de 5 GB" statusText="Cuota alcanzada" />
+      <UI.QuotaBar label="Sin cuota asignada" value={0} max={0} valueText="0 GB de 0 GB" statusText="Sin espacio disponible" />
     </Stack>
   ) },
   { group: 'Datos', name: 'Stat', render: () => (
@@ -229,6 +251,13 @@ export const GALLERY: GalleryEntry[] = [
       {(['info', 'success', 'warning', 'danger'] as const).map((tone) => <UI.Alert key={tone} tone={tone} title={`Aviso ${tone}`}>Texto de apoyo del aviso.</UI.Alert>)}
       <UI.Alert tone="info" onDismiss={() => {}} action={<UI.Button size="sm" variant="secondary">Acción</UI.Button>}>Con acción y cierre.</UI.Alert>
     </Stack>
+  ) },
+  { group: 'Superficies', name: 'CollapsibleSection', render: () => (
+    <div className="grid max-w-xl gap-5">
+      <UI.CollapsibleSection title="Unidad 1 · Introducción" meta="3 elementos"><p className="text-sm text-fg-muted">Lecturas y vídeos de la semana.</p></UI.CollapsibleSection>
+      <UI.CollapsibleSection title="Unidad 2 · Plegada" meta="Vacía" defaultOpen={false}><p className="text-sm text-fg-muted">Sin contenido.</p></UI.CollapsibleSection>
+      <UI.CollapsibleSection title="Unidad 3 · Con acciones" actions={<UI.Button size="sm" variant="secondary">Añadir</UI.Button>}><UI.Skeleton variant="text" /></UI.CollapsibleSection>
+    </div>
   ) },
   { group: 'Superficies', name: 'EmptyState', render: () => (
     <div className="grid gap-6 sm:grid-cols-3">
