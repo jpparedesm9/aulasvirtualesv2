@@ -2,7 +2,8 @@ import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { TenantQuotaCard } from './tenant-quota-card';
 
-const initial = { tenantId: 't1', fileBytesLimit: null, maxFileBytes: null, effectiveFileBytesLimit: 5_368_709_120, effectiveMaxFileBytes: 209_715_200, fileBytesUsed: 1_073_741_824 };
+const initial = { tenantId: 't1', fileBytesLimit: null, maxFileBytes: null, effectiveFileBytesLimit: 5_368_709_120, effectiveMaxFileBytes: 209_715_200, fileBytesUsed: 1_073_741_824,
+  videoBytesLimit: null, maxVideoBytes: null, effectiveVideoBytesLimit: 53_687_091_200, effectiveMaxVideoBytes: 2_147_483_648, videoBytesUsed: 10_737_418_240 };
 
 describe('TenantQuotaCard', () => {
   beforeEach(() => vi.restoreAllMocks());

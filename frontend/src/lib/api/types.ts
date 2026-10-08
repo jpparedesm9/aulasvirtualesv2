@@ -105,9 +105,18 @@ export interface MaterialVideoInfo { videoId: string; provider: MediaProvider; e
 export interface MaterialItemDto {
   id: string; sectionId: string; kind: ItemKind; title: string; position: number; status: PublicationStatus; publishAt: string | null;
   visibleToStudents: boolean; file: MaterialFileInfo | null; link: { url: string } | null; video: MaterialVideoInfo | null;
+  /** Solo VIDEO: se publicará solo cuando el vídeo esté listo (fase 2). */
+  publishWhenReady?: boolean;
 }
 export interface MaterialSectionDto { id: string; title: string; summary: string; position: number; status: PublicationStatus; publishAt: string | null; visibleToStudents: boolean; items: MaterialItemDto[] }
 export interface CourseMaterialDto { courseId: string; canEdit: boolean; sections: MaterialSectionDto[] }
-export interface MaterialQuotaDto { fileBytesUsed: number; fileBytesLimit: number; maxFileBytes: number }
-export interface QuotaDefaultsDto { fileBytesLimit: number; maxFileBytes: number }
-export interface TenantQuotaDto { tenantId: string; fileBytesLimit: number | null; maxFileBytes: number | null; effectiveFileBytesLimit: number; effectiveMaxFileBytes: number; fileBytesUsed: number }
+export interface MaterialQuotaDto { fileBytesUsed: number; fileBytesLimit: number; maxFileBytes: number; videoBytesUsed: number; videoBytesLimit: number; maxVideoBytes: number }
+export interface QuotaDefaultsDto { fileBytesLimit: number; maxFileBytes: number; videoBytesLimit: number; maxVideoBytes: number }
+export interface TenantQuotaDto { tenantId: string; fileBytesLimit: number | null; maxFileBytes: number | null; effectiveFileBytesLimit: number; effectiveMaxFileBytes: number; fileBytesUsed: number;
+  videoBytesLimit: number | null; maxVideoBytes: number | null; effectiveVideoBytesLimit: number; effectiveMaxVideoBytes: number; videoBytesUsed: number }
+/** Respuesta de POST …/material/video-uploads y de …/video-upload/renew: `videoId` es el GUID de Bunny; `expire` en segundos Unix. */
+export interface VideoUploadTicket { itemId: string; videoId: string; libraryId: string; endpoint: string; signature: string; expire: number; collectionId: string }
+/** URL del reproductor; `expiresAt` nulo para YouTube. */
+export interface PlaybackDto { embedUrl: string; expiresAt: string | null }
+export interface BunnySettings { fields: SettingView[]; configured: boolean; webhookUrl: string; cdnOrigin: string; playbackReady: boolean; webhookReady: boolean }
+export type BunnyTestResult = StorageTestResult

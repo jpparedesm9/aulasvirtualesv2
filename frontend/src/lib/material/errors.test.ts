@@ -1,5 +1,5 @@
 import { ApiError } from '@/lib/api/problem';
-import { materialErrorMessage, scheduleErrorMessage, UnsupportedFileTypeError } from './errors';
+import { materialErrorMessage, scheduleErrorMessage, UnsupportedFileTypeError, uploadErrorText } from './errors';
 
 const t = (key: string, values?: Record<string, string | number>) => `${key}${values ? JSON.stringify(values) : ''}`;
 
@@ -31,5 +31,29 @@ describe('materialErrorMessage', () => {
   it('scheduleErrorMessage maps VALIDATION to the future-date message and delegates the rest', () => {
     expect(scheduleErrorMessage(new ApiError(422, 'VALIDATION', 'must be in the future'), t, 'f')).toBe('scheduleInvalid');
     expect(scheduleErrorMessage(new ApiError(409, 'CONFLICT', 'x'), t, 'f')).toBe('conflict');
+  });
+});
+
+describe('video errors', () => {
+  it('distinguishes video quota and size from file quota and size', () => {
+    const quota = new ApiError(409, 'QUOTA_EXCEEDED', 'x', {}, { status: 409, code: 'QUOTA_EXCEEDED', availableBytes: 1024, quota: 'video' } as never);
+    expect(materialErrorMessage(quota, t, 'f')).toBe('videoQuotaExceeded{"available":"1.0 KB"}');
+    const big = new ApiError(422, 'UPLOAD_TOO_LARGE', 'x', {}, { status: 422, code: 'UPLOAD_TOO_LARGE', maxBytes: 1048576, quota: 'video' } as never);
+    expect(materialErrorMessage(big, t, 'f')).toBe('videoTooLarge{"max":"1.0 MB"}');
+    expect(materialErrorMessage(new ApiError(409, 'QUOTA_EXCEEDED', 'x', {}, { status: 409, code: 'QUOTA_EXCEEDED', quota: 'video' } as never), t, 'f')).toBe('videoQuotaFull');
+    expect(materialErrorMessage(new ApiError(422, 'UPLOAD_TOO_LARGE', 'x', {}, { status: 422, code: 'UPLOAD_TOO_LARGE', quota: 'video' } as never), t, 'f')).toBe('videoTooLargeShort');
+    expect(materialErrorMessage(new ApiError(409, 'MEDIA_NOT_CONFIGURED', 'x'), t, 'f')).toBe('videoUnavailable');
+    expect(materialErrorMessage(new ApiError(409, 'VIDEO_NOT_READY', 'x'), t, 'f')).toBe('videoNotReady');
+    expect(materialErrorMessage(new ApiError(502, 'MEDIA_PROVIDER_ERROR', 'x'), t, 'f')).toBe('videoProviderError');
+  });
+
+  it('turns upload task codes into messages', () => {
+    expect(uploadErrorText('MEDIA_NOT_CONFIGURED', t)).toBe('videoUnavailable');
+    expect(uploadErrorText('QUOTA_EXCEEDED', t)).toBe('videoQuotaFull');
+    expect(uploadErrorText('UPLOAD_TOO_LARGE', t)).toBe('videoTooLargeShort');
+    expect(uploadErrorText('PROCESSING_FAILED', t)).toBe('videoFailedBody');
+    expect(uploadErrorText('MEDIA_PROVIDER_ERROR', t)).toBe('videoProviderError');
+    expect(uploadErrorText('UPLOAD_FAILED', t)).toBe('uploadFailed');
+    expect(uploadErrorText(undefined, t)).toBe('uploadFailed');
   });
 });

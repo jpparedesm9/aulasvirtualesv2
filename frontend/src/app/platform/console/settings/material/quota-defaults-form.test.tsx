@@ -13,7 +13,7 @@ describe('QuotaDefaultsForm', () => {
       calls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined });
       return Response.json({ fileBytesLimit: 1_073_741_824, maxFileBytes: 104_857_600 });
     });
-    const { container } = render(<QuotaDefaultsForm initial={{ fileBytesLimit: 5_368_709_120, maxFileBytes: 209_715_200 }} />);
+    const { container } = render(<QuotaDefaultsForm initial={{ fileBytesLimit: 5_368_709_120, maxFileBytes: 209_715_200, videoBytesLimit: 53_687_091_200, maxVideoBytes: 2_147_483_648 }} />);
     const limit = screen.getByRole('textbox', { name: /Espacio total de archivos/ });
     expect(limit).toHaveValue('5120');
     await expectNoA11yViolations(container);
