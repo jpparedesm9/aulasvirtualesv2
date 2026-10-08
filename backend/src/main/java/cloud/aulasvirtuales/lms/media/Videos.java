@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** API del módulo media: YouTube y Bunny Stream (subida TUS firmada, cuota de vídeo y borrado remoto). */
@@ -34,6 +35,15 @@ public interface Videos {
     long bunnyBytesInUse();
     /** Vídeos de Bunny en CREATED/UPLOADING creados antes de {@code before} (subidas abandonadas, spec §5). */
     List<UUID> staleUploads(Instant before);
+    /**
+     * Antes de limpiar subidas abandonadas: relee cada candidato en Bunny ({@link #refreshFromProvider}, sin transacción) y devuelve
+     * los que siguen en CREATED/UPLOADING o que Bunny ya no conoce (404). Si la API no responde, el candidato se omite.
+     */
+    Set<UUID> confirmAbandoned(Collection<UUID> candidates);
+    /** Con el curso ya bloqueado: bloquea la fila si sigue abandonada (CREATED/UPLOADING o FAILED por 404). False = se conserva. */
+    boolean lockAbandoned(UUID videoId);
+    /** DELETE condicional de un vídeo abandonado (tras quitar sus ítems) y borrado remoto encolado. False si ya no lo estaba. */
+    boolean deleteAbandoned(UUID videoId);
     /**
      * Relee el estado en la API de Bunny (sin transacción durante la llamada) y publica {@link VideoStatusChanged} si cambió.
      * Solo cuenta el estado de la API; 404 → FAILED ({@code bunny-not-found}). Un vídeo READY nunca se degrada.

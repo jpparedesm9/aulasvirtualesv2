@@ -138,6 +138,25 @@ class VideoUploadFlowTest extends VideoFlowSupport {
         assertThat(api.post(teacher, "/api/tenant/items/" + yt + "/video-upload/renew", "{}")).hasStatus(404);
     }
 
+    /** I-2: la limpieza borra las subidas sin terminar a las 48 h; desde la hora 47 ya no se firma (409) y nunca más allá del corte. */
+    @Test
+    void noSignatureIsIssuedPastTheUploadWindow() {
+        String s = section("Vídeos");
+        String itemId = videoItem(s, "clase.mp4", 10);
+        String guid = guidOf(itemId);
+        tenantSql(jdbc -> jdbc.update("UPDATE media_video SET created_at = now() - interval '30 hours' WHERE external_id = ?", guid));
+        var renewed = api.post(teacher, "/api/tenant/items/" + itemId + "/video-upload/renew", "{}");
+        assertThat(renewed).hasStatusOk();
+        long expire = ((Number) TenantApi.json(renewed, "$.expire")).longValue();
+        long cutoff = Instant.now().plusSeconds(18 * 3600).getEpochSecond();              // created_at + 48 h
+        assertThat(expire).isBetween(cutoff - 60, cutoff + 60);                             // no now + 24 h
+
+        tenantSql(jdbc -> jdbc.update("UPDATE media_video SET created_at = now() - interval '47 hours 1 minute' WHERE external_id = ?", guid));
+        var late = api.post(teacher, "/api/tenant/items/" + itemId + "/video-upload/renew", "{}");
+        assertThat(late).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("CONFLICT");
+        assertThat(late).bodyJson().extractingPath("$.detail").asString().contains("48 horas");
+    }
+
     @Test
     void deletingAPendingVideoItemQueuesTheRemoteDeletionAndReleasesQuota() {
         String s = section("Vídeos");

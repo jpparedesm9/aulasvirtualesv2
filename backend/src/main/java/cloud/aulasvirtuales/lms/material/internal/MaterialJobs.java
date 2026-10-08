@@ -36,13 +36,11 @@ public class MaterialJobs {
         return material.publishDue(Instant.now());
     }
 
-    /** Limpieza de lo abandonado (subidas de vídeo, assets PENDING y material huérfano); una sola instancia por institución. */
-    @Transactional
+    /**
+     * Limpieza de lo abandonado (subidas de vídeo, assets PENDING y material huérfano). Sin transacción aquí: la relectura en Bunny
+     * va fuera de toda transacción y el bloqueo de una sola instancia por institución lo toma {@link MaterialService#cleanup}.
+     */
     public MaterialService.CleanupResult cleanup() {
-        Boolean locked = jdbc.queryForObject(
-                "SELECT pg_try_advisory_xact_lock(hashtextextended('material-cleanup:' || coalesce(current_setting('app.tenant_id', true), ''), 0))",
-                Boolean.class);
-        if (!Boolean.TRUE.equals(locked)) return new MaterialService.CleanupResult(0, 0, 0);
         return material.cleanup(Instant.now(), staleUploadAge, orphanAssetAge);
     }
 }

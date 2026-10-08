@@ -36,7 +36,6 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -505,42 +504,56 @@ public class MaterialService implements Materials {
      * Limpieza de lo abandonado (spec §5 y punto reservado del Plan 1), en la institución actual:
      * <ul>
      *   <li>vídeos de Bunny que siguen en CREATED/UPLOADING {@code staleUploadAge} después de crearse, con su ítem (el borrado
-     *       remoto va a la cola, que solo actúa tras el commit);</li>
+     *       remoto va a la cola, que solo actúa tras el commit). Antes de borrar se relee cada candidato en Bunny SIN transacción
+     *       ({@link Videos#confirmAbandoned}, I-2): un respaldo restaurado o una subida que terminó sin aviso no se pierden; solo se
+     *       borra lo que Bunny sigue viendo sin subir o ya no conoce (404). Sin Bunny configurado esta fase se salta (M-4);</li>
      *   <li>assets PENDING creados hace más de {@code orphanAge} (la firma del PUT dura 10 min);</li>
      *   <li>material de curso READY completado hace más de {@code orphanAge} que ningún ítem usa (nunca otro propósito).</li>
      * </ul>
-     * Regla del libro de decisiones (R-B): se bloquean los cursos afectados, ordenados, ANTES de cargar sus ítems; tras los
-     * bloqueos se vuelve a leer qué vídeos siguen abandonados, para no borrar uno cuya subida terminó mientras se esperaba.
+     * Después, en una transacción con el bloqueo asesor de limpieza de la institución (una sola instancia), regla R-B: se bloquean
+     * los cursos afectados, ordenados, ANTES de cargar sus ítems; luego cada fila de vídeo (orden curso → vídeo) solo si sigue
+     * abandonada, y el DELETE es condicional: un vídeo cuya subida terminó entretanto se conserva con su ítem.
      */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public CleanupResult cleanup(Instant now, Duration staleUploadAge, Duration orphanAge) {
-        Instant staleBefore = now.minus(staleUploadAge);
-        int staleVideos = 0;
-        List<UUID> stale = videos.staleUploads(staleBefore);
-        if (!stale.isEmpty()) {
-            items.findCourseIdsByVideoIdIn(stale).forEach(this::lockCourse);
-            Set<UUID> stillStale = new HashSet<>(videos.staleUploads(staleBefore));
-            for (UUID videoId : stale) {
-                if (!stillStale.contains(videoId)) continue;
-                List<CourseItem> owners = items.findByVideoId(videoId);
-                if (owners.isEmpty()) videos.delete(videoId);
-                for (CourseItem i : owners) {
-                    UUID sectionId = i.getSectionId();
-                    removeItem(i);
-                    applyItemPositions(items.findBySectionIdOrderByPositionAsc(sectionId));
+        Set<UUID> abandoned = Set.of();
+        if (videos.bunnyConfigured()) {
+            List<UUID> stale = videos.staleUploads(now.minus(staleUploadAge));
+            if (!stale.isEmpty()) abandoned = videos.confirmAbandoned(stale);          // GET a Bunny, sin conexión retenida
+        }
+        Set<UUID> confirmed = abandoned;
+        return tx.execute(st -> {
+            Boolean locked = jdbc.queryForObject(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended('material-cleanup:' || coalesce(current_setting('app.tenant_id', true), ''), 0))",
+                    Boolean.class);
+            if (!Boolean.TRUE.equals(locked)) return new CleanupResult(0, 0, 0);
+            int staleVideos = confirmed.isEmpty() ? 0 : removeAbandonedVideos(confirmed);
+            Instant orphanBefore = now.minus(orphanAge);
+            int pending = assets.deleteStalePending(orphanBefore);
+            int orphans = 0;
+            for (UUID assetId : assets.readyIdsCompletedBefore(AssetPurpose.COURSE_MATERIAL, orphanBefore)) {
+                if (!items.existsByAssetId(assetId)) {
+                    assets.delete(assetId);
+                    orphans++;
                 }
-                staleVideos++;
             }
-        }
-        Instant orphanBefore = now.minus(orphanAge);
-        int pending = assets.deleteStalePending(orphanBefore);
-        int orphans = 0;
-        for (UUID assetId : assets.readyIdsCompletedBefore(AssetPurpose.COURSE_MATERIAL, orphanBefore)) {
-            if (!items.existsByAssetId(assetId)) {
-                assets.delete(assetId);
-                orphans++;
+            return new CleanupResult(staleVideos, pending, orphans);
+        });
+    }
+
+    private int removeAbandonedVideos(Set<UUID> confirmed) {
+        items.findCourseIdsByVideoIdIn(new ArrayList<>(confirmed)).forEach(this::lockCourse);
+        int removed = 0;
+        for (UUID videoId : confirmed) {
+            if (!videos.lockAbandoned(videoId)) continue;                                // la subida terminó entretanto
+            for (CourseItem i : items.findByVideoId(videoId)) {
+                UUID sectionId = i.getSectionId();
+                removeItemRow(i);
+                applyItemPositions(items.findBySectionIdOrderByPositionAsc(sectionId));
             }
+            if (videos.deleteAbandoned(videoId)) removed++;
         }
-        return new CleanupResult(staleVideos, pending, orphans);
+        return removed;
     }
 
     /** Firma nueva para reanudar una subida pendiente (la anterior caduca a las 24 h). 404 si el ítem no es un vídeo de Bunny. */
@@ -610,6 +623,13 @@ public class MaterialService implements Materials {
         items.flush();
         if (i.getAssetId() != null && !items.existsByAssetId(i.getAssetId())) assets.delete(i.getAssetId());
         if (i.getVideoId() != null) videos.delete(i.getVideoId());
+        events.publishEvent(new ItemDeleted(i.getCourseId(), i.getId(), i.getKind()));
+    }
+
+    /** Solo la fila del ítem (la limpieza borra después el vídeo con un DELETE condicional). */
+    private void removeItemRow(CourseItem i) {
+        items.delete(i);
+        items.flush();
         events.publishEvent(new ItemDeleted(i.getCourseId(), i.getId(), i.getKind()));
     }
 

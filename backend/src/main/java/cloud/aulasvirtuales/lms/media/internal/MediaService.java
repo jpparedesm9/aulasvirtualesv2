@@ -17,12 +17,15 @@ import cloud.aulasvirtuales.lms.media.internal.repo.MediaVideoRepository;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -55,6 +58,14 @@ public class MediaService implements Videos {
      */
     static final long OVER_QUOTA_FACTOR = 3;
     static final long OVER_QUOTA_SLACK_BYTES = 100L * 1024 * 1024;
+
+    /**
+     * I-2: la limpieza (app.material.stale-upload-age, PT48H) borra las subidas sin terminar a las 48 h de crearse. Pasadas 47 h ya no
+     * se firma (409) y ninguna firma caduca después de las 48 h: así nunca se limpia un vídeo cuya subida aún se está enviando.
+     */
+    static final Duration UPLOAD_WINDOW = Duration.ofHours(47);
+    static final Duration UPLOAD_CUTOFF = Duration.ofHours(48);
+    static final String NOT_FOUND_ERROR = "bunny-not-found";
 
     private static final Logger log = LoggerFactory.getLogger(MediaService.class);
 
@@ -121,17 +132,19 @@ public class MediaService implements Videos {
     @Override
     public void delete(UUID videoId) {
         videos.findById(videoId).ifPresent(v -> {
-            if (v.getProvider() == MediaProvider.BUNNY) {
-                String library = bunnyConfig.current().libraryId();
-                if (library.isEmpty()) {
-                    // Bunny se desconfiguró: no hay biblioteca a la que encolar; queda rastro para borrarlo a mano
-                    log.warn("Bunny sin configurar: el vídeo remoto {} no se pudo encolar para borrado", v.getExternalId());
-                } else {
-                    deletions.enqueue(library, v.getExternalId());
-                }
-            }
+            if (v.getProvider() == MediaProvider.BUNNY) enqueueRemoteDeletion(v.getExternalId());
             videos.delete(v);
         });
+    }
+
+    private void enqueueRemoteDeletion(String guid) {
+        String library = bunnyConfig.current().libraryId();
+        if (library.isEmpty()) {
+            // Bunny se desconfiguró: no hay biblioteca a la que encolar; queda rastro para borrarlo a mano
+            log.warn("Bunny sin configurar: el vídeo remoto {} no se pudo encolar para borrado", guid);
+        } else {
+            deletions.enqueue(library, guid);
+        }
     }
 
     // ------------------------------------------------------------------ Bunny Stream (spec §5)
@@ -164,8 +177,14 @@ public class MediaService implements Videos {
         MediaVideo v = videos.findById(videoId).filter(x -> x.getProvider() == MediaProvider.BUNNY)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (v.getStatus() != VideoStatus.CREATED && v.getStatus() != VideoStatus.UPLOADING) throw new DomainException(ErrorCode.CONFLICT);
+        Instant now = Instant.now();
+        if (!now.isBefore(v.getCreatedAt().plus(UPLOAD_WINDOW))) {
+            throw new DomainException(ErrorCode.CONFLICT).withMessageKey("error.media.upload-window-closed");
+        }
         String collectionId = collections.findById(TenantContext.require()).map(MediaCollection::getCollectionId).orElse("");
-        long expire = Instant.now().plus(bunnyProps.uploadSignatureTtl()).getEpochSecond();
+        Instant cutoff = v.getCreatedAt().plus(UPLOAD_CUTOFF);
+        Instant until = now.plus(bunnyProps.uploadSignatureTtl());
+        long expire = (until.isAfter(cutoff) ? cutoff : until).getEpochSecond();
         return new TusUpload(c.libraryId(), v.getExternalId(), bunnyProps.tusEndpoint(),
                 BunnySignatures.tusSignature(c.libraryId(), c.apiKey(), expire, v.getExternalId()), expire, collectionId);
     }
@@ -185,6 +204,45 @@ public class MediaService implements Videos {
         return videos.idsCreatedBefore(MediaProvider.BUNNY, List.of(VideoStatus.CREATED, VideoStatus.UPLOADING), before);
     }
 
+    /** Un candidato cuenta como abandonado si Bunny lo sigue teniendo sin subir (CREATED/UPLOADING) o ya no lo conoce (404). */
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public Set<UUID> confirmAbandoned(Collection<UUID> candidates) {
+        Set<UUID> confirmed = new LinkedHashSet<>();
+        for (UUID id : candidates) {
+            refresh(id).ifPresent(r -> {
+                VideoStatus st = r.view().status();
+                if (st == VideoStatus.CREATED || st == VideoStatus.UPLOADING || (r.notFound() && st == VideoStatus.FAILED)) confirmed.add(id);
+            });
+        }
+        return confirmed;
+    }
+
+    /**
+     * Bloquea la fila (FOR UPDATE) solo si sigue abandonada: CREATED/UPLOADING, o FAILED porque Bunny ya no la conoce. Quien limpia
+     * llama aquí con el curso ya bloqueado (orden curso → vídeo) y antes de quitar el ítem; false = se conserva.
+     */
+    @Override
+    public boolean lockAbandoned(UUID videoId) {
+        return !jdbc.queryForList("""
+                SELECT id FROM media_video
+                 WHERE id = ? AND provider = 'BUNNY'
+                   AND (status IN ('CREATED','UPLOADING') OR (status = 'FAILED' AND error = ?))
+                   FOR UPDATE""", UUID.class, videoId, NOT_FOUND_ERROR).isEmpty();
+    }
+
+    /** DELETE condicional (mismo predicado que {@link #lockAbandoned}) y borrado remoto encolado; false si ya no estaba abandonado. */
+    @Override
+    public boolean deleteAbandoned(UUID videoId) {
+        List<String> guids = jdbc.queryForList("""
+                DELETE FROM media_video
+                 WHERE id = ? AND provider = 'BUNNY'
+                   AND (status IN ('CREATED','UPLOADING') OR (status = 'FAILED' AND error = ?))
+                RETURNING external_id""", String.class, videoId, NOT_FOUND_ERROR);
+        guids.forEach(this::enqueueRemoteDeletion);
+        return !guids.isEmpty();
+    }
+
     /**
      * GET a Bunny fuera de toda transacción; después, bajo {@code FOR UPDATE} de la fila, se aplica solo el estado de la API (el del
      * webhook nunca se mira). 404 → FAILED con {@code bunny-not-found}, salvo un READY (terminal: nunca se degrada).
@@ -193,6 +251,13 @@ public class MediaService implements Videos {
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Optional<VideoView> refreshFromProvider(UUID videoId) {
+        return refresh(videoId).map(Refreshed::view);
+    }
+
+    /** Resultado de una relectura: la vista tras aplicarla y si Bunny respondió 404. */
+    private record Refreshed(VideoView view, boolean notFound) { }
+
+    private Optional<Refreshed> refresh(UUID videoId) {
         BunnyConfig c = bunnyConfig.current();
         if (!c.isConfigured()) return Optional.empty();
         String guid = tx.execute(s -> videos.findById(videoId).filter(v -> v.getProvider() == MediaProvider.BUNNY)
@@ -207,9 +272,9 @@ public class MediaService implements Videos {
         }
         return tx.execute(s -> videos.lockById(videoId).map(v -> {
             VideoStatus before = v.getStatus();
-            boolean changed = remote.map(r -> applyRemote(v, r, c)).orElseGet(() -> v.markFailed("bunny-not-found"));
+            boolean changed = remote.map(r -> applyRemote(v, r, c)).orElseGet(() -> v.markFailed(NOT_FOUND_ERROR));
             if (changed && v.getStatus() != before) events.publishEvent(new VideoStatusChanged(v.getId(), v.getStatus()));
-            return view(v);
+            return new Refreshed(view(v), remote.isEmpty());
         }));
     }
 

@@ -1,7 +1,7 @@
 package cloud.aulasvirtuales.lms.material.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.doAnswer;
 
 import cloud.aulasvirtuales.lms.media.Videos;
@@ -10,8 +10,8 @@ import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import cloud.aulasvirtuales.lms.storage.UploadRequest;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
+import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
-import java.time.Instant;
 import java.time.Year;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -70,7 +70,7 @@ class MaterialCleanupTest extends VideoFlowSupport {
         assertThat(itemTitles(teacher, s)).containsExactly("procesando");
     }
 
-    /** Si la subida termina mientras la limpieza espera el bloqueo del curso, el vídeo y su ítem se conservan. */
+    /** Si la subida termina entre la relectura en Bunny y el bloqueo del curso, el vídeo y su ítem se conservan. */
     @Test
     void anUploadThatFinishesWhileWaitingForTheCourseLockIsKept() {
         String s = section("Vídeos");
@@ -79,14 +79,80 @@ class MaterialCleanupTest extends VideoFlowSupport {
         age("UPDATE media_video SET created_at = now() - interval '49 hours' WHERE external_id = ?", guid);
         AtomicInteger calls = new AtomicInteger();
         doAnswer(inv -> {
-            // la segunda lectura llega tras bloquear los cursos: entretanto el webhook dejó el vídeo en PROCESSING
-            if (calls.getAndIncrement() == 1) age("UPDATE media_video SET status = 'PROCESSING' WHERE external_id = ?", guid);
-            return inv.callRealMethod();
-        }).when(videos).staleUploads(any(Instant.class));
+            Object confirmed = inv.callRealMethod();
+            // Bunny aún decía «Created», pero entretanto el webhook dejó el vídeo en PROCESSING
+            calls.incrementAndGet();
+            age("UPDATE media_video SET status = 'PROCESSING' WHERE external_id = ?", guid);
+            return confirmed;
+        }).when(videos).confirmAbandoned(anyCollection());
 
         assertThat(cleanup().staleVideos()).isZero();
-        assertThat(calls).hasValue(2);
+        assertThat(calls).hasValue(1);
         assertThat(itemTitles(teacher, s)).containsExactly("tardia");
+        assertThat(deletionQueued(guid)).isFalse();
+    }
+
+    /** I-2: un respaldo restaurado trae la fila CREATED de hace días, pero en Bunny el vídeo terminó: se relee y no se borra. */
+    @Test
+    void anOldCreatedRowWhoseVideoIsReadyInBunnyIsKept() {
+        String s = section("Vídeos");
+        String item = videoItem(s, "restaurada.mp4", 100);
+        String guid = guidOf(item);
+        age("UPDATE media_video SET created_at = now() - interval '10 days' WHERE external_id = ?", guid);
+        bunny.setStatus(guid, 4, 60, 500);
+
+        assertThat(cleanup().staleVideos()).isZero();
+        assertThat(itemTitles(teacher, s)).containsExactly("restaurada");
+        assertThat(videoStatusOf(item)).isEqualTo("READY");
+        assertThat(deletionQueued(guid)).isFalse();
+        assertThat(bunny.count("GET", "/videos/" + guid)).isEqualTo(1);
+    }
+
+    /** I-2: si Bunny ya no conoce el vídeo (404), la subida abandonada sí se limpia. */
+    @Test
+    void anAbandonedUploadThatBunnyNoLongerKnowsIsRemoved() {
+        String s = section("Vídeos");
+        String item = videoItem(s, "perdida.mp4", 100);
+        String guid = guidOf(item);
+        age("UPDATE media_video SET created_at = now() - interval '49 hours' WHERE external_id = ?", guid);
+        bunny.reset();
+
+        assertThat(cleanup().staleVideos()).isEqualTo(1);
+        assertThat(itemTitles(teacher, s)).isEmpty();
+        assertThat(videoBytesUsed()).isZero();
+        tenantSql(jdbc -> assertThat(jdbc.queryForObject("SELECT count(*) FROM media_video WHERE external_id = ?", Integer.class, guid)).isZero());
+    }
+
+    /** I-2: si Bunny no responde no se decide nada (se reintenta en la siguiente pasada). */
+    @Test
+    void nothingIsRemovedWhenBunnyCannotBeRead() {
+        String s = section("Vídeos");
+        String item = videoItem(s, "callada.mp4", 100);
+        String guid = guidOf(item);
+        age("UPDATE media_video SET created_at = now() - interval '49 hours' WHERE external_id = ?", guid);
+        bunny.failWith("GET", "/videos/", 500);
+
+        assertThat(cleanup().staleVideos()).isZero();
+        assertThat(itemTitles(teacher, s)).containsExactly("callada");
+        assertThat(deletionQueued(guid)).isFalse();
+    }
+
+    /** M-4: sin Bunny configurado la fase de vídeos se salta entera (ni lecturas ni borrados); el resto de la limpieza sigue. */
+    @Test
+    void withoutBunnyTheVideoPhaseIsSkipped() {
+        String s = section("Vídeos");
+        String item = videoItem(s, "huerfana.mp4", 100);
+        String guid = guidOf(item);
+        age("UPDATE media_video SET created_at = now() - interval '49 hours' WHERE external_id = ?", guid);
+        String pending = ticket(teacher, "nunca-subido.pdf", "application/pdf", 4);
+        age("UPDATE asset SET created_at = now() - interval '25 hours' WHERE id = ?::uuid", pending);
+        BunnyTestSettings.clear(settings, rootId);
+
+        MaterialService.CleanupResult r = cleanup();
+        assertThat(r.staleVideos()).isZero();
+        assertThat(r.pendingAssets()).isEqualTo(1);
+        assertThat(itemTitles(teacher, s)).containsExactly("huerfana");
+        assertThat(bunny.count("GET", "/videos")).isZero();
         assertThat(deletionQueued(guid)).isFalse();
     }
 
