@@ -1,0 +1,184 @@
+import { useState } from 'react';
+import { SortableList, sortableMime, type SortableLabels } from '@/components/ui';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { fireEvent, renderWithProviders as render, screen, userEvent } from '@/test/render';
+
+const labels: SortableLabels = {
+  handle: (t) => `Reordenar «${t}»`,
+  moveUp: (t) => `Subir «${t}»`,
+  moveDown: (t) => `Bajar «${t}»`,
+  grabbed: (t, p, n) => `«${t}» tomado. Posición ${p} de ${n}.`,
+  moved: (t, p, n) => `«${t}»: posición ${p} de ${n}.`,
+  dropped: (t, p, n) => `«${t}» soltado en la posición ${p} de ${n}.`,
+  cancelled: (t) => `Movimiento de «${t}» cancelado.`,
+  instructions: 'Espacio para tomar, flechas para mover.',
+};
+type Row = { id: string; title: string };
+const initial: Row[] = [{ id: 'a', title: 'Alfa' }, { id: 'b', title: 'Beta' }, { id: 'c', title: 'Gamma' }];
+
+function List({ onMove, items = initial, disabled }: { onMove: (id: string, list: string, to: number) => void; items?: Row[]; disabled?: boolean }) {
+  return (
+    <SortableList listId="s1" group="items" items={items} getTitle={(i) => i.title} labels={labels} ariaLabel="Elementos" onMove={onMove} disabled={disabled}
+      renderItem={(item, handle, moveButtons) => <div className="flex items-center gap-4">{handle}{moveButtons}<span>{item.title}</span></div>} />
+  );
+}
+
+const titles = () => screen.getAllByRole('listitem').map((li) => li.textContent);
+const transfer = (group: string, payload: object) => ({ types: [sortableMime(group)], getData: () => JSON.stringify(payload), dropEffect: 'none' });
+
+describe('SortableList', () => {
+  it('reorders with the keyboard, announcing each step, and moves once on drop', async () => {
+    const onMove = vi.fn();
+    const { container } = render(<List onMove={onMove} />);
+    await expectNoA11yViolations(container);
+    const handle = screen.getByRole('button', { name: 'Reordenar «Beta»' });
+    handle.focus();
+    await userEvent.keyboard(' ');
+    expect(screen.getByText('«Beta» tomado. Posición 2 de 3.')).toBeInTheDocument();
+    await userEvent.keyboard('{ArrowUp}');
+    expect(screen.getByText('«Beta»: posición 1 de 3.')).toBeInTheDocument();
+    expect(titles()).toEqual(['Beta', 'Alfa', 'Gamma']);
+    expect(screen.getByRole('button', { name: 'Reordenar «Beta»' })).toHaveFocus();
+    expect(onMove).not.toHaveBeenCalled();
+    await userEvent.keyboard(' ');
+    expect(onMove).toHaveBeenCalledWith('b', 's1', 0);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('«Beta» soltado en la posición 1 de 3.')).toBeInTheDocument();
+  });
+
+  it('Escape restores the original order without moving', async () => {
+    const onMove = vi.fn();
+    render(<List onMove={onMove} />);
+    screen.getByRole('button', { name: 'Reordenar «Alfa»' }).focus();
+    await userEvent.keyboard(' {ArrowDown}{ArrowDown}{Escape}');
+    expect(titles()).toEqual(['Alfa', 'Beta', 'Gamma']);
+    expect(screen.getByText('Movimiento de «Alfa» cancelado.')).toBeInTheDocument();
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it('does not call onMove when the item is dropped where it started', async () => {
+    const onMove = vi.fn();
+    render(<List onMove={onMove} />);
+    screen.getByRole('button', { name: 'Reordenar «Beta»' }).focus();
+    await userEvent.keyboard(' {ArrowDown}{ArrowUp} ');
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it('offers single-pointer Subir/Bajar buttons (WCAG 2.5.7) that move once and announce', async () => {
+    const onMove = vi.fn();
+    const { container } = render(<List onMove={onMove} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Bajar «Alfa»' }));
+    expect(onMove).toHaveBeenCalledWith('a', 's1', 1);
+    expect(screen.getByText('«Alfa»: posición 2 de 3.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Subir «Gamma»' }));
+    expect(onMove).toHaveBeenLastCalledWith('c', 's1', 1);
+    // En los extremos no hay movimiento posible: el botón se anuncia como no disponible y no hace nada.
+    onMove.mockClear();
+    const first = screen.getByRole('button', { name: 'Subir «Alfa»' });
+    expect(first).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(first);
+    await userEvent.click(screen.getByRole('button', { name: 'Bajar «Gamma»' }));
+    expect(onMove).not.toHaveBeenCalled();
+    await expectNoA11yViolations(container);
+  });
+
+  it('keeps focus on the move button after the parent reorders the list', async () => {
+    function Controlled() {
+      const [items, setItems] = useState(initial);
+      return (
+        <SortableList listId="s1" group="items" items={items} getTitle={(i) => i.title} labels={labels} ariaLabel="Elementos"
+          onMove={(id, _l, to) => setItems((xs) => { const next = xs.filter((x) => x.id !== id); next.splice(to, 0, xs.find((x) => x.id === id)!); return next; })}
+          renderItem={(item, handle, moves) => <div>{handle}{moves}<span>{item.title}</span></div>} />
+      );
+    }
+    render(<Controlled />);
+    await userEvent.click(screen.getByRole('button', { name: 'Bajar «Alfa»' }));
+    expect(titles()).toEqual(['Beta', 'Alfa', 'Gamma']);
+    expect(screen.getByRole('button', { name: 'Bajar «Alfa»' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'Bajar «Alfa»' }));
+    // Alfa llegó al final: el botón Bajar queda no disponible pero conserva el foco.
+    expect(screen.getByRole('button', { name: 'Bajar «Alfa»' })).toHaveFocus();
+  });
+
+  it('accepts drops only from its own group, including from other lists', () => {
+    const onMove = vi.fn();
+    render(<List onMove={onMove} />);
+    const target = screen.getAllByRole('listitem')[0]!;
+    fireEvent.dragOver(target, { dataTransfer: transfer('items', { id: 'x', from: 's2' }) });
+    fireEvent.drop(target, { dataTransfer: transfer('items', { id: 'x', from: 's2' }) });
+    expect(onMove).toHaveBeenCalledWith('x', 's1', 1); // jsdom: rect de alto 0 → «debajo» del primero
+    onMove.mockClear();
+    fireEvent.drop(target, { dataTransfer: transfer('sections', { id: 'z', from: 'secs' }) });
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it('corrects the target index when dragging within the same list', () => {
+    const onMove = vi.fn();
+    render(<List onMove={onMove} />);
+    const [, beta] = screen.getAllByRole('listitem');
+    fireEvent.drop(beta!, { dataTransfer: transfer('items', { id: 'a', from: 's1' }) });
+    expect(onMove).toHaveBeenCalledWith('a', 's1', 1);
+    onMove.mockClear();
+    fireEvent.drop(screen.getAllByRole('listitem')[0]!, { dataTransfer: transfer('items', { id: 'a', from: 's1' }) }); // sobre sí mismo
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it('ignores malformed drag payloads', () => {
+    const onMove = vi.fn();
+    render(<List onMove={onMove} />);
+    const target = screen.getAllByRole('listitem')[0]!;
+    fireEvent.drop(target, { dataTransfer: { types: [sortableMime('items')], getData: () => 'no-json' } });
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it('renders the empty state as a drop target', () => {
+    const onMove = vi.fn();
+    render(<SortableList listId="s9" group="items" items={[] as Row[]} getTitle={(i) => i.title} labels={labels} ariaLabel="Vacía" onMove={onMove}
+      renderItem={(i) => <span>{i.title}</span>} empty={<p>Nada aún</p>} />);
+    const empty = screen.getByText('Nada aún');
+    expect(empty).toBeInTheDocument();
+    fireEvent.drop(empty, { dataTransfer: transfer('items', { id: 'x', from: 's1' }) });
+    expect(onMove).toHaveBeenCalledWith('x', 's9', 0);
+  });
+
+  it('a single item has a handle but no move buttons', async () => {
+    const { container } = render(<List onMove={() => {}} items={[initial[0]!]} />);
+    expect(screen.getByRole('button', { name: 'Reordenar «Alfa»' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Subir|Bajar/ })).toBeNull();
+    await expectNoA11yViolations(container);
+  });
+
+  it('renders no handles or move buttons when disabled', () => {
+    render(<List onMove={() => {}} disabled />);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('only makes the row draggable while the handle is pressed', () => {
+    render(<List onMove={() => {}} />);
+    const li = screen.getAllByRole('listitem')[0]!;
+    const handle = screen.getByRole('button', { name: 'Reordenar «Alfa»' });
+    expect(li).toHaveAttribute('draggable', 'false');
+    fireEvent.pointerDown(handle);
+    expect(li).toHaveAttribute('draggable', 'true');
+    fireEvent.pointerUp(handle);
+    expect(li).toHaveAttribute('draggable', 'false');
+  });
+
+  it('never loses or duplicates items when the parent updates during a keyboard grab', async () => {
+    const onMove = vi.fn();
+    const { rerender } = render(<List onMove={onMove} />);
+    screen.getByRole('button', { name: 'Reordenar «Beta»' }).focus();
+    await userEvent.keyboard(' {ArrowDown}');
+    expect(titles()).toEqual(['Alfa', 'Gamma', 'Beta']);
+    // Llega un elemento nuevo mientras se mantiene tomado «Beta».
+    rerender(<List onMove={onMove} items={[...initial, { id: 'd', title: 'Delta' }]} />);
+    expect(titles().sort()).toEqual(['Alfa', 'Beta', 'Delta', 'Gamma']);
+    // El elemento tomado desaparece: la lista se muestra tal cual la entrega el padre.
+    rerender(<List onMove={onMove} items={[initial[0]!, initial[2]!]} />);
+    expect(titles()).toEqual(['Alfa', 'Gamma']);
+    screen.getByRole('button', { name: 'Reordenar «Gamma»' }).focus();
+    await userEvent.keyboard(' ');
+    await userEvent.keyboard(' ');
+    expect(onMove).not.toHaveBeenCalled();
+  });
+});

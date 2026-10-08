@@ -1,0 +1,217 @@
+'use client';
+import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { cn } from '@/lib/utils/cn';
+import { IconButton } from './icon-button';
+
+export interface SortableLabels {
+  handle: (title: string) => string;
+  /** Alternativa de un solo clic/toque al arrastre (WCAG 2.2 · 2.5.7). */
+  moveUp: (title: string) => string;
+  moveDown: (title: string) => string;
+  grabbed: (title: string, position: number, total: number) => string;
+  moved: (title: string, position: number, total: number) => string;
+  dropped: (title: string, position: number, total: number) => string;
+  cancelled: (title: string) => string;
+  instructions: string;
+}
+
+export interface SortableListProps<T extends { id: string }> {
+  listId: string;
+  /** Solo se aceptan arrastres del mismo grupo (p. ej. «sections» o «items»). */
+  group: string;
+  items: readonly T[];
+  getTitle: (item: T) => string;
+  /**
+   * `handle`: asa de arrastre (puntero con el ratón, teclado). `moveButtons`: botones «Subir»/«Bajar» de un solo clic o toque,
+   * que sustituyen al arrastre en pantallas táctiles (el arrastre nativo HTML5 no es fiable allí). Ambos son `null` si la lista
+   * está deshabilitada; `moveButtons` también si solo hay un elemento. El consumidor decide dónde colocarlos.
+   */
+  renderItem: (item: T, handle: ReactNode, moveButtons: ReactNode) => ReactNode;
+  /** `toIndex` es la posición final del elemento en la lista de destino. */
+  onMove: (itemId: string, toListId: string, toIndex: number) => void;
+  labels: SortableLabels;
+  ariaLabel: string;
+  disabled?: boolean;
+  empty?: ReactNode;
+  className?: string;
+}
+
+export const sortableMime = (group: string) => `application/x-aulas-sortable-${group.toLowerCase()}`;
+
+function reorder<T>(list: readonly T[], from: number, to: number): T[] {
+  const next = list.slice();
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved as T);
+  return next;
+}
+
+function parsePayload(raw: string): { id: string; from: string } | null {
+  try {
+    const data: unknown = JSON.parse(raw);
+    if (data && typeof data === 'object' && typeof (data as { id?: unknown }).id === 'string' && typeof (data as { from?: unknown }).from === 'string') {
+      return data as { id: string; from: string };
+    }
+  } catch {
+    // carga ajena o corrupta: se ignora
+  }
+  return null;
+}
+
+/**
+ * Lista reordenable accesible, sin dependencias (presupuesto de bundle). Tres vías equivalentes:
+ * arrastre nativo con ratón (también entre listas del mismo grupo; en táctil no se dispara, ahí se usan «Subir/Bajar»),
+ * teclado en el asa (Espacio/Intro toma y suelta, ↑/↓ mueve con vista previa local, Escape cancela) y botones «Subir/Bajar».
+ * `onMove` se llama una sola vez por movimiento; los resultados se anuncian en una región `aria-live`.
+ * La vista previa del teclado se deriva de `items` en cada render, así que si el padre añade o quita elementos no se pierde ni se duplica ninguno.
+ */
+export function SortableList<T extends { id: string }>({ listId, group, items, getTitle, renderItem, onMove, labels, ariaLabel, disabled, empty, className }: SortableListProps<T>) {
+  const [grabbed, setGrabbed] = useState<{ id: string; from: number; index: number } | null>(null);
+  const [armed, setArmed] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const controls = useRef(new Map<string, HTMLButtonElement>());
+  const refocus = useRef<string | null>(null);
+  const hintId = useId();
+  const mime = sortableMime(group);
+  const total = items.length;
+
+  // El elemento tomado puede desaparecer si el padre actualiza la lista: entonces se muestra la lista tal cual.
+  const grabbedAt = grabbed ? items.findIndex((x) => x.id === grabbed.id) : -1;
+  const active = grabbed && grabbedAt >= 0 ? { ...grabbed, index: Math.min(grabbed.index, total - 1) } : null;
+  const order = active ? reorder(items, grabbedAt, active.index) : items;
+
+  useEffect(() => { if (active) controls.current.get(`${active.id}:handle`)?.focus(); }, [active?.id, active?.index]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Al mover con botones el padre recoloca el nodo y el navegador puede soltar el foco: se devuelve al mismo botón.
+  useEffect(() => {
+    if (refocus.current) controls.current.get(refocus.current)?.focus();
+    refocus.current = null;
+  }, [items]);
+
+  const setControl = (key: string) => (el: HTMLButtonElement | null) => { if (el) controls.current.set(key, el); else controls.current.delete(key); };
+
+  const onHandleKey = (e: KeyboardEvent<HTMLButtonElement>, item: T, index: number) => {
+    const title = getTitle(item);
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      if (!active) {
+        setGrabbed({ id: item.id, from: index, index });
+        setAnnouncement(labels.grabbed(title, index + 1, total));
+      } else {
+        setGrabbed(null);
+        setAnnouncement(labels.dropped(title, active.index + 1, total));
+        if (active.index !== active.from) onMove(active.id, listId, active.index);
+      }
+      return;
+    }
+    if (!active) return;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      const next = Math.max(0, Math.min(total - 1, active.index + (e.key === 'ArrowUp' ? -1 : 1)));
+      if (next !== active.index) {
+        setGrabbed({ ...active, index: next });
+        setAnnouncement(labels.moved(title, next + 1, total));
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setGrabbed(null);
+      setAnnouncement(labels.cancelled(title));
+    }
+  };
+
+  const step = (item: T, index: number, delta: -1 | 1) => {
+    const to = index + delta;
+    if (to < 0 || to >= total) return;
+    refocus.current = `${item.id}:${delta < 0 ? 'up' : 'down'}`;
+    setAnnouncement(labels.moved(getTitle(item), to + 1, total));
+    onMove(item.id, listId, to);
+  };
+
+  const accepts = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes(mime);
+  const indexAt = (e: DragEvent<HTMLElement>, index: number) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return e.clientY < r.top + r.height / 2 ? index : index + 1;
+  };
+  const onDragOver = (e: DragEvent<HTMLElement>, index: number) => {
+    if (disabled || !accepts(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    setDropIndex(total === 0 ? 0 : indexAt(e, index));
+  };
+  const onDrop = (e: DragEvent<HTMLElement>, index: number) => {
+    if (disabled || !accepts(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setDropIndex(null);
+    setDragging(null);
+    const payload = parsePayload(e.dataTransfer.getData(mime));
+    if (!payload) return;
+    let to = total === 0 ? 0 : indexAt(e, index);
+    if (payload.from === listId) {
+      const current = items.findIndex((x) => x.id === payload.id);
+      if (current < 0) return;
+      if (current < to) to -= 1;
+      if (current === to) return;
+    }
+    onMove(payload.id, listId, to);
+  };
+
+  return (
+    <>
+      <p id={hintId} className="sr-only">{labels.instructions}</p>
+      <ul aria-label={ariaLabel} className={cn('grid gap-2', className)}
+        onDragOver={total === 0 ? (e) => onDragOver(e, 0) : undefined}
+        onDrop={total === 0 ? (e) => onDrop(e, 0) : undefined}
+        onDragLeave={() => setDropIndex(null)}>
+        {order.length === 0 && empty ? <li className="list-none">{empty}</li> : null}
+        {order.map((item, index) => {
+          const title = getTitle(item);
+          const isGrabbed = active?.id === item.id;
+          const at = items.findIndex((x) => x.id === item.id);
+          const handle = disabled ? null : (
+            <IconButton ref={setControl(`${item.id}:handle`)}
+              label={labels.handle(title)} variant="ghost" size="sm" aria-pressed={isGrabbed} aria-describedby={hintId}
+              onKeyDown={(e) => onHandleKey(e, item, at)} onPointerDown={() => setArmed(item.id)} onPointerUp={() => setArmed(null)}
+              className="cursor-grab touch-none active:cursor-grabbing">
+              <GripVertical aria-hidden strokeWidth={1.75} />
+            </IconButton>
+          );
+          const moveButtons = disabled || total < 2 ? null : (
+            <>
+              <IconButton ref={setControl(`${item.id}:up`)} label={labels.moveUp(title)} variant="ghost" size="sm"
+                aria-disabled={at === 0 || undefined} onClick={() => step(item, at, -1)}
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
+                <ArrowUp aria-hidden strokeWidth={1.75} />
+              </IconButton>
+              <IconButton ref={setControl(`${item.id}:down`)} label={labels.moveDown(title)} variant="ghost" size="sm"
+                aria-disabled={at === total - 1 || undefined} onClick={() => step(item, at, 1)}
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50">
+                <ArrowDown aria-hidden strokeWidth={1.75} />
+              </IconButton>
+            </>
+          );
+          return (
+            <li key={item.id} data-state={isGrabbed ? 'grabbed' : dragging === item.id ? 'dragging' : 'idle'}
+              draggable={!disabled && armed === item.id}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData(mime, JSON.stringify({ id: item.id, from: listId }));
+                setDragging(item.id);
+              }}
+              onDragEnd={() => { setArmed(null); setDragging(null); setDropIndex(null); }}
+              onDragOver={(e) => onDragOver(e, index)} onDrop={(e) => onDrop(e, index)}
+              className={cn('relative list-none rounded-lg transition-[box-shadow,opacity] duration-150 ease-out motion-reduce:transition-none',
+                isGrabbed && 'shadow-md ring-2 ring-accent', dragging === item.id && 'opacity-50')}>
+              {dropIndex === index ? <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-0.5 rounded-full bg-accent" /> : null}
+              {renderItem(item, handle, moveButtons)}
+              {dropIndex === index + 1 && index === order.length - 1 ? <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-accent" /> : null}
+            </li>
+          );
+        })}
+      </ul>
+      <div aria-live="assertive" aria-atomic="true" className="sr-only">{announcement}</div>
+    </>
+  );
+}

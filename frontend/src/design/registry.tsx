@@ -21,6 +21,23 @@ function SelectDemo() {
   );
 }
 
+function SortableDemo() {
+  const [items, setItems] = useState([{ id: '1', title: 'Bienvenida' }, { id: '2', title: 'Guía de estudio' }, { id: '3', title: 'Clase grabada' }]);
+  const labels: UI.SortableLabels = {
+    handle: (t) => `Reordenar «${t}»`, moveUp: (t) => `Subir «${t}»`, moveDown: (t) => `Bajar «${t}»`,
+    grabbed: (t, p, n) => `«${t}» tomado. Posición ${p} de ${n}.`,
+    moved: (t, p, n) => `«${t}»: posición ${p} de ${n}.`, dropped: (t, p, n) => `«${t}» soltado en la posición ${p} de ${n}.`,
+    cancelled: (t) => `Movimiento de «${t}» cancelado.`, instructions: 'Espacio para tomar, flechas para mover, Espacio para soltar.',
+  };
+  return (
+    <div className="max-w-md">
+      <UI.SortableList listId="demo" group="demo" items={items} getTitle={(i) => i.title} labels={labels} ariaLabel="Elementos de ejemplo"
+        onMove={(id, _list, to) => setItems((xs) => { const from = xs.findIndex((x) => x.id === id); const next = xs.slice(); const [m] = next.splice(from, 1); next.splice(to, 0, m!); return next; })}
+        renderItem={(item, handle, moves) => <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-surface px-4 py-3 text-sm">{handle}<span className="min-w-0 flex-1 truncate">{item.title}</span>{moves}</div>} />
+    </div>
+  );
+}
+
 function CheckboxDemo() {
   const [on, setOn] = useState(true);
   const [mixed, setMixed] = useState<boolean | 'indeterminate'>('indeterminate');
@@ -207,6 +224,7 @@ export const GALLERY: GalleryEntry[] = [
       <UI.QuotaBar label="Sin cuota asignada" value={0} max={0} valueText="0 GB de 0 GB" statusText="Sin espacio disponible" />
     </Stack>
   ) },
+  { group: 'Datos', name: 'SortableList', render: () => <SortableDemo /> },
   { group: 'Datos', name: 'Stat', render: () => (
     <div className="grid gap-6 sm:grid-cols-2">
       <UI.Stat label="Usuarios activos" value="1.248" delta="+4,2 % este mes" trend="up" icon={<BookOpen {...ICON} />} />

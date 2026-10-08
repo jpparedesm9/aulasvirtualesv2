@@ -42,3 +42,4 @@ export * from './ai-panel';
 export * from './quota-bar';
 export * from './inline-editable-text';
 export * from './collapsible-section';
+export * from './sortable-list';
