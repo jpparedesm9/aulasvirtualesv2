@@ -430,3 +430,12 @@ Decisión: `memory/decisions/0026-modelo-material-curso.md` (ADR-0026).
   ya muestra lo programado en cuanto llega su fecha. Solo corre en la app pública: `platform-app` (perfil `platform`) tiene
   `app.scheduling.enabled=false`; en cualquier instancia se apaga con `APP_SCHEDULING_ENABLED=false` (§4).
 - **Vídeos de Bunny**: fase 2 (aún no hay subida de vídeo; el editor lo indica).
+- **Cuota y tickets abandonados**: al pedir un ticket de subida, el uso comparado con la cuota incluye el tamaño declarado de los assets
+  `COURSE_MATERIAL` en `PENDING` creados en las últimas 24 h (pedir tickets en bucle sin completar topa con la cuota). Pasadas 24 h dejan de
+  contar, pero la fila y el objeto huérfano en R2 **no se limpian todavía**: esa limpieza llega en la fase 2.
+- **Restaurar un respaldo**: deja en R2 objetos huérfanos del material subido después del respaldo (la BD vuelve atrás, los objetos no);
+  su limpieza llega en la fase 2. Para poder recuperar material borrado, el respaldo debe incluir archivos.
+- **Respaldo con archivos**: falla con `BACKUP_INVALID` si el total de archivos supera `app.backup.max-archive-bytes` (2 GiB por defecto, el
+  mismo tope con que se importa un paquete); en ese caso, crea el respaldo sin archivos o sube el tope en ambas instancias.
+- **Volver a un binario anterior a V11 con la BD ya migrada**: no se recomienda sin restaurar también la BD. Efectos: el endpoint genérico
+  de assets serviría material de curso (se saltaría la política propia del módulo) y borrar un curso no limpiaría sus objetos en R2.
