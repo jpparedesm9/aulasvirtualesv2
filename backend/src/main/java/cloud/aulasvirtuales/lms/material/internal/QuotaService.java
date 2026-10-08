@@ -13,6 +13,7 @@ import cloud.aulasvirtuales.lms.storage.Assets;
 import java.text.NumberFormat;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
@@ -68,6 +69,15 @@ public class QuotaService {
         long limit = o.map(TenantQuota::getFileBytesLimit).orElse(d.fileBytesLimit());
         long max = Math.min(o.map(TenantQuota::getMaxFileBytes).orElse(d.maxFileBytes()), assets.maxUploadBytes(AssetPurpose.COURSE_MATERIAL));
         return new QuotaView(assets.readyBytes(AssetPurpose.COURSE_MATERIAL), limit, max);
+    }
+
+    /** Fija (o borra con nulos) las cuotas de archivos de la institución actual. Lo usa solo la API de plataforma. */
+    @Transactional
+    public TenantQuota saveFileOverride(Long fileBytesLimit, Long maxFileBytes) {
+        UUID tenantId = TenantContext.require();
+        TenantQuota q = quotas.findById(tenantId).orElseGet(() -> new TenantQuota(tenantId));
+        q.setFileLimits(fileBytesLimit, maxFileBytes);
+        return quotas.save(q);
     }
 
     /** Bloqueo asesor de la institución hasta el fin de la transacción: serializa las comprobaciones de cuota que cambian el uso. */
