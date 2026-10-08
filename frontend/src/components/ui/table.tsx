@@ -1,3 +1,7 @@
+'use client';
+
+// Cliente: TableRow define un manejador onKeyDown propio; sin esta directiva, usarlo desde una página de servidor
+// (p. ej. /admin/roles) falla con «Event handlers cannot be passed to Client Component props».
 import type { HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils/cn';
 
