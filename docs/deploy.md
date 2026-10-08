@@ -450,8 +450,24 @@ Decisión: `memory/decisions/0027-video-bunny-subida-directa-reproduccion-firmad
 - Tablas `media_collection` (colección de Bunny por institución, RLS forzada; **no** entra en los respaldos) y `media_remote_deletion` (cola
   global de borrados en Bunny: solo biblioteca y GUID, sin datos de la institución); índice de subidas abandonadas; política `definer_lookup` sobre
   `media_video` y función `media_video_tenant(text)` `SECURITY DEFINER`, con las que el webhook (que llega sin host) encuentra la institución de
-  un vídeo. Con `FORCE ROW LEVEL SECURITY` y un dueño que no es superusuario, un `SECURITY DEFINER` solo no vería ninguna fila: la política
-  solo la cumple el **dueño de `media_video`** (`pg_get_userbyid(relowner)`); el rol de runtime nunca la cumple.
+  un vídeo. La política solo la cumple el **dueño de `media_video`** (`pg_get_userbyid(relowner)`); el rol de runtime (`aulas_app`) nunca la
+  cumple.
+- **Quién es el dueño en producción.** En la topología de servidor único (`infra/docker-compose.prod.yml`) el dueño es `aulas`, el
+  `POSTGRES_USER` de la imagen oficial de PostgreSQL, que **es SUPERUSER**: allí `media_video_tenant` funciona por privilegio (un superusuario
+  se salta la RLS) y `definer_lookup` no interviene. La política existe para un dueño **no** superusuario (p. ej. Cloud SQL, §2.2), donde un
+  `SECURITY DEFINER` sujeto a `FORCE ROW LEVEL SECURITY` no vería ninguna fila; ese camino está probado en `MediaVideoTenantLookupRlsTest`
+  con un dueño `NOSUPERUSER`. El comentario de `V12__media_bunny.sql` dice que «producción migra con `aulas`» como dueño no superusuario:
+  es inexacto, pero **no se corrige en el archivo** porque cambiar un comentario altera el checksum de Flyway en las bases donde V12 ya se
+  aplicó (desarrollo y el entorno aislado de E2E); la versión correcta es esta.
+- **Al desplegar, comprueba qué rol es el dueño y si es superusuario**:
+
+  ```sql
+  SELECT r.rolname, r.rolsuper FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.oid = 'media_video'::regclass;
+  SELECT rolsuper FROM pg_roles WHERE rolname = 'aulas';
+  ```
+
+  `rolsuper = true` (lo esperado en el CT 103): la búsqueda funciona por privilegio. `false`: funciona por `definer_lookup`, siempre que el dueño
+  sea el rol que ejecuta Flyway (siguiente punto). En ambos casos `aulas_app` debe seguir con `rolsuper = false` y `rolbypassrls = false` (§1).
 - **Antes de migrar, verifica que el dueño de `media_video` es el rol con el que corre Flyway** (`DB_MIGRATION_USER`, `aulas`):
 
   ```sql
@@ -466,11 +482,12 @@ Decisión: `memory/decisions/0027-video-bunny-subida-directa-reproduccion-firmad
 ### 9.2 Orden de despliegue
 
 1. Respaldo de la BD (`pg_dump` en el CT 103, como antes de V9 y V11).
-2. Verificar el dueño de `media_video` (9.1) y probar **V12 sobre una copia de la base de producción** antes de tocar producción.
+2. Verificar el dueño de `media_video` y `rolsuper` de `aulas` (9.1) y probar **V12 sobre una copia de la base de producción** antes de tocar
+   producción.
 3. Reconstruir y arrancar el backend (`app` ×2 y `platform-app`): Flyway aplica V12. Sin Bunny configurado todo sigue funcionando: los
    docentes ven un aviso al intentar subir un vídeo.
 4. Configurar Bunny (9.3), añadir `MEDIA_CDN_ORIGINS` (9.4) y redesplegar **ambos** Workers.
-5. Humo (9.6).
+5. Humo (9.7).
 
 **Rollback.** No hay migración inversa. Un backend anterior con la BD ya en V12 ignora las tablas nuevas, pero los vídeos subidos quedarían
 sin reproducción ni limpieza y la política `definer_lookup` seguiría en `media_video`. Para deshacer de verdad, restaura el `pg_dump` del paso 1
@@ -494,9 +511,10 @@ lectura y host del CDN. Nunca en variables de entorno, el repositorio, el chat n
 auditan sin valores y `app` las recarga en caliente (caché de ajustes de hasta 30 s). **Probar conexión** consulta las colecciones con la
 clave real (límite de 10/min).
 
-> **No cambies de biblioteca de Bunny cuando ya haya vídeos.** `media_video` no guarda el id de biblioteca: los vídeos antiguos se firmarían,
-> sondearían y borrarían contra la biblioteca nueva (y la reproducción dejaría de funcionar). Si hace falta cambiar, primero hay que migrar
-> los vídeos (ver el backlog).
+> **No se puede cambiar de biblioteca de Bunny cuando ya hay vídeos.** `media_video` no guarda el id de biblioteca: los vídeos antiguos se
+> firmarían, sondearían y borrarían contra la biblioteca nueva (y la reproducción dejaría de funcionar). El guardado lo impide: si alguna
+> institución tiene vídeos en otra biblioteca, el portal responde 422 («Ya hay vídeos subidos…»). Dejar la biblioteca en blanco (desactivar el
+> vídeo) sí se permite, y volver después a la **misma**. Si hace falta cambiar, primero hay que migrar los vídeos (ver el backlog).
 >
 > **La primera vez, una biblioteca nueva tarda en procesar.** En el spike el primer vídeo tardó unos 20 min en pasar de «Processing» a
 > «Finished»; el panel de Bunny mostraba 0 bytes y 00:00:00 aunque la subida estuviera completa. No es un fallo: espera antes de depurar.
@@ -538,7 +556,33 @@ Las claves de plataforma son `media.bunny.library_id`, `media.bunny.api_key`, `m
   Restaurar un respaldo propio borra las filas `media_video` posteriores **sin encolar su borrado en Bunny** (quedan vídeos huérfanos que
   cuestan almacenamiento), y una institución borrada deja sus vídeos en Bunny. Ambos casos están en el backlog.
 
-### 9.6 Comprobaciones
+### 9.6 Protecciones de coste y límites conocidos
+
+- **Vídeo mucho mayor que lo declarado (I-1).** La firma TUS no fija el tamaño: un docente podría declarar 1 byte y subir 100 GB. Al leer
+  `PROCESSING`/`READY` con el tamaño ya informado por Bunny (`storageSize`), si supera **3 × lo declarado + 100 MiB** o **3 × el máximo por
+  vídeo efectivo** (institución > plataforma > fábrica), el vídeo pasa a `FAILED` con `error = 'over-quota'`, se encola su borrado en Bunny y
+  queda un `WARN` en el log (id interno, tamaños; sin claves ni GUID completo). El margen existe porque `storageSize` suma **todas las
+  resoluciones** codificadas (≈ 2 × el original en la práctica); deja de contar en la cuota (los `FAILED` no cuentan). Mientras Bunny no
+  informa el tamaño, cuenta lo declarado.
+- **Ventana de subida (I-2).** La limpieza borra a las 48 h desde `created_at` las subidas que siguen sin terminar. Desde la **hora 47** la
+  firma (crear/renovar, `…/video-upload/renew`) responde **409** con un mensaje propio («elimínalo y vuelve a subirlo»), y ninguna firma TUS
+  caduca después de la hora 48. Antes de borrar, la limpieza **relee cada candidato en Bunny** (fuera de toda transacción): solo borra lo que
+  Bunny sigue viendo sin subir o ya no conoce (404); si la API no responde lo deja para la pasada siguiente. Un respaldo restaurado con filas
+  `CREATED` antiguas cuyo vídeo ya terminó no pierde nada. Sin Bunny configurado la fase de vídeos se salta entera.
+- **Webhook (M-1).** Un aviso no relee por API un vídeo ya `READY` ni uno releído hace menos de 10 s (los avisos repetidos o reenviados no
+  multiplican las llamadas a Bunny); un vídeo aún `CREATED` siempre se relee. Lo que se salte lo recoge el sondeo (≤ 5 min).
+- **Bunny desconfigurado (M-4).** Borrar un vídeo encola su borrado en la biblioteca de la colección de la institución (`media_collection`); la
+  cola lo procesa cuando vuelva a configurarse esa biblioteca.
+- **No implementado (documentado):**
+  - **Filas `READY` fantasma tras restaurar (M-5).** Restaurar un respaldo puede traer filas `READY` cuyo vídeo ya no existe en Bunny (se borró
+    después del respaldo). `READY` es terminal: no se degrada a `FAILED` con un 404, así que el ítem aparece listo y el reproductor de Bunny
+    falla. Hoy: el docente borra el ítem y vuelve a subirlo. En el backlog.
+  - **Multipart global (M-2).** El webhook público lee su cuerpo acotado a 16 KB, pero Spring analiza una petición `multipart/*` antes de llegar
+    al controlador, con los límites globales de `spring.servlet.multipart` y sin `resolve-lazily`: una petición multipart grande a cualquier
+    ruta pública se procesa (y se descarta) antes de comprobar la firma. El límite de tasa (300/min por IP) acota el abuso; activar
+    `resolve-lazily` y bajar los límites queda en el backlog.
+
+### 9.7 Comprobaciones
 
 - **Humo contra la biblioteca real**, con las credenciales **solo como variables de entorno de tu terminal** (nunca en un archivo del repositorio):
 

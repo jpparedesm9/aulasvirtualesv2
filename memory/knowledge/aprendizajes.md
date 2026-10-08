@@ -201,3 +201,11 @@ Volver a [[00-index]] · [[estado-actual]]
 - Token de reproducción `SHA256_HEX(tokenKey + videoId + expires)` confirmado: con «Embed view token authentication» activo, token válido → 200; sin token, token falso o vencido → 403. Con la opción apagada TODAS las variantes dan 200 (la biblioteca debe tener la opción activa y guardada).
 - El proyecto antiguo `AulasVirtuales` ya usaba el mismo flujo (firma `SHA256(libraryId + apiKey + expire + guid)`, TUS directo, `chunkSize` de 5 MB).
 - Veredicto: APROBADO. El diseño de «ningún byte por el backend» es viable sin pasarela.
+
+## 2026-10-08 (ola final del Plan 2, backend)
+- **La firma TUS de Bunny no fija el tamaño**: lo declarado al crear la subida es solo una reserva. El único dato fiable es `storageSize` de la API, que suma todas las resoluciones (≈ 2 × el original): por eso el corte `over-quota` usa 3 × lo declarado + 100 MiB o 3 × el máximo por vídeo ([[0027-video-bunny-subida-directa-reproduccion-firmada]]).
+- **`Propagation.NOT_SUPPORTED` dentro de una transacción no libera la conexión**: la transacción suspendida conserva la suya. Para «HTTP sin conexión retenida» la llamada a Bunny tiene que ir antes de abrir la transacción (la limpieza relee primero y abre después la transacción con el bloqueo asesor).
+- **Con una FK `ON DELETE NO ACTION` no se puede borrar primero la fila referenciada**: el «DELETE condicional» del vídeo va precedido de un `SELECT … FOR UPDATE` con el mismo predicado (orden curso → vídeo), luego se quitan los ítems y por último el `DELETE … WHERE status IN (…)`.
+- **Mensaje propio sin código nuevo**: `DomainException.withMessageKey(...)` cambia solo el texto (mismo código y estado HTTP); `MessageBundlesTest` exige la paridad es/en.
+- **Flyway calcula el checksum con los comentarios**: corregir el texto de una migración ya aplicada (aunque solo en desarrollo o E2E) rompe `validate`; la corrección de V12 se documentó en `docs/deploy.md` §9.1 sin tocar el archivo.
+- **Antirrebote del webhook y filas recién creadas**: `updated_at` nace con la creación, así que un «no releer si < 10 s» puro se tragaría el primer aviso de una subida corta; el antirrebote no aplica a vídeos aún `CREATED`.
