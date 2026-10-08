@@ -230,11 +230,13 @@ export function SortableList<T extends { id: string }>({ listId, group, items, g
             <li key={item.id} data-state={isGrabbed ? 'grabbed' : dragging === item.id ? 'dragging' : 'idle'}
               draggable={!disabled && armed === item.id}
               onDragStart={(e) => {
+                // dragstart/dragend burbujean: el de un ítem de una lista anidada no debe arrastrar a este <li> exterior.
+                if (e.target !== e.currentTarget) return;
                 e.dataTransfer.effectAllowed = 'move';
                 e.dataTransfer.setData(mime, JSON.stringify({ id: item.id, from: listId }));
                 setDragging(item.id);
               }}
-              onDragEnd={() => { setArmed(null); setDragging(null); setDropIndex(null); }}
+              onDragEnd={(e) => { if (e.target !== e.currentTarget) return; setArmed(null); setDragging(null); setDropIndex(null); }}
               onDragOver={(e) => onDragOver(e, indexAt(e, index))} onDrop={(e) => onDrop(e, indexAt(e, index))}
               className={cn('relative list-none rounded-lg transition-[box-shadow,opacity,scale] duration-150 ease-out motion-reduce:transition-none',
                 isGrabbed && 'scale-[1.01] shadow-md ring-2 ring-accent motion-reduce:scale-100', dragging === item.id && 'opacity-50')}>

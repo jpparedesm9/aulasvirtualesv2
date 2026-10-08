@@ -106,6 +106,33 @@ describe('SortableList', () => {
     expect(screen.getByRole('button', { name: 'Bajar «Alfa»' })).toHaveFocus();
   });
 
+  it('un arrastre iniciado en una lista interior no arrastra la sección exterior', () => {
+    const inner: Row[] = [{ id: 'i1', title: 'Ítem uno' }, { id: 'i2', title: 'Ítem dos' }];
+    render(
+      <SortableList listId="secs" group="sections" items={[{ id: 's1', title: 'Sección' }]} getTitle={(i) => i.title} labels={labels} ariaLabel="Secciones" onMove={vi.fn()}
+        renderItem={(sec, handle) => (
+          <div>{handle}<span>{sec.title}</span>
+            <SortableList listId="s1" group="items" items={inner} getTitle={(i) => i.title} labels={labels} ariaLabel="Ítems" onMove={vi.fn()}
+              renderItem={(it, h) => <div>{h}<span>{it.title}</span></div>} />
+          </div>
+        )} />,
+    );
+    const items = screen.getAllByRole('listitem');
+    const outer = items[0]!;
+    const innerLi = items[1]!;
+    const setData = vi.fn();
+    fireEvent.dragStart(innerLi, { dataTransfer: { setData, effectAllowed: 'none' } });
+    expect(setData).toHaveBeenCalledTimes(1);
+    expect(setData.mock.calls[0]![0]).toBe(sortableMime('items'));
+    expect(setData.mock.calls.some((c) => c[0] === sortableMime('sections'))).toBe(false);
+    expect(outer.className).not.toContain('opacity-50');
+    expect(outer.getAttribute('data-state')).toBe('idle');
+    expect(innerLi.className).toContain('opacity-50');
+    // El fin del arrastre interior tampoco reinicia el estado de la sección exterior.
+    fireEvent.dragEnd(innerLi);
+    expect(innerLi.className).not.toContain('opacity-50');
+  });
+
   it('accepts drops only from its own group, including from other lists', () => {
     const onMove = vi.fn();
     render(<List onMove={onMove} />);
