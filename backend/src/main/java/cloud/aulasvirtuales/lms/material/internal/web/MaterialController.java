@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.material.internal.web;
 
+import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialService;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
@@ -10,9 +11,11 @@ import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveSection;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.RequestUpload;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublication;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -91,5 +94,16 @@ public class MaterialController {
     @PutMapping("/items/{itemId}/publication")
     public ItemView itemPublication(@PathVariable UUID itemId, @Valid @RequestBody SetPublication b) {
         return material.setItemPublication(itemId, b.status(), b.publishAt());
+    }
+
+    @PostMapping("/courses/{courseId}/material/uploads")
+    @ResponseStatus(HttpStatus.CREATED)
+    public UploadTicket requestUpload(@PathVariable UUID courseId, @Valid @RequestBody RequestUpload b) {
+        return material.requestFileUpload(courseId, b.filename(), b.contentType(), b.sizeBytes());
+    }
+
+    @GetMapping("/courses/{courseId}/material/quota")
+    public QuotaView quota(@PathVariable UUID courseId) {
+        return material.courseQuota(courseId);
     }
 }

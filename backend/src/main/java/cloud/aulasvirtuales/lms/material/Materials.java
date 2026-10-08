@@ -8,4 +8,6 @@ public interface Materials {
     boolean canEdit(UUID courseId);
     /** ¿Puede el usuario actual ver el material publicado del curso? */
     boolean canView(UUID courseId);
+    /** Cuota efectiva y uso de archivos de la institución actual. */
+    QuotaView quota();
 }

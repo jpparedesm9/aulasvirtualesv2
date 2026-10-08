@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.ItemPublished;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.material.PublicationStatus;
+import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
@@ -19,7 +20,10 @@ import cloud.aulasvirtuales.lms.media.YouTubeLink;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.Assets;
+import cloud.aulasvirtuales.lms.storage.UploadRequest;
+import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import java.net.URI;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -51,19 +55,21 @@ public class MaterialService implements Materials {
     final MaterialViews views;
     final Assets assets;
     final Videos videos;
+    final QuotaService quotas;
     final ApplicationEventPublisher events;
     final JdbcTemplate jdbc;
     final TransactionTemplate tx;
 
     public MaterialService(CourseSectionRepository sections, CourseItemRepository items, MaterialAccess access, MaterialViews views,
-                           Assets assets, Videos videos, ApplicationEventPublisher events, JdbcTemplate jdbc,
-                           PlatformTransactionManager txManager) {
+                           Assets assets, Videos videos, QuotaService quotas, ApplicationEventPublisher events,
+                           JdbcTemplate jdbc, PlatformTransactionManager txManager) {
         this.sections = sections;
         this.items = items;
         this.access = access;
         this.views = views;
         this.assets = assets;
         this.videos = videos;
+        this.quotas = quotas;
         this.events = events;
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(txManager);
@@ -78,6 +84,10 @@ public class MaterialService implements Materials {
     @Override
     @Transactional(readOnly = true)
     public boolean canView(UUID courseId) { return access.canView(courseId); }
+
+    @Override
+    @Transactional(readOnly = true)
+    public QuotaView quota() { return quotas.current(); }
 
     // ------------------------------------------------------------------ lectura
 
@@ -246,6 +256,26 @@ public class MaterialService implements Materials {
     private static Instant future(Instant at, Instant now) {
         if (at == null || !at.isAfter(now)) throw new DomainException(ErrorCode.VALIDATION);
         return at;
+    }
+
+    // ------------------------------------------------------------------ archivos (R2, subida directa del navegador)
+
+    /**
+     * Comprueba permiso, tamaño máximo y cuota, y firma el PUT. Ningún byte pasa por aquí. Bloquea el curso como el resto de
+     * mutaciones del material; la cuota se vuelve a comprobar al completar (bajo {@link QuotaService#lockInstitution()}).
+     */
+    public UploadTicket requestFileUpload(UUID courseId, String filename, String contentType, long sizeBytes) {
+        access.requireEdit(courseId);
+        lockCourse(courseId);
+        quotas.checkFileUpload(sizeBytes);
+        return assets.requestUpload(new UploadRequest(filename, contentType, sizeBytes, UploadRequest.Visibility.PRIVATE,
+                AssetPurpose.COURSE_MATERIAL), userId());
+    }
+
+    @Transactional(readOnly = true)
+    public QuotaView courseQuota(UUID courseId) {
+        access.requireEdit(courseId);
+        return quotas.current();
     }
 
     // ------------------------------------------------------------------ ayudantes (los usan también las tareas siguientes)
