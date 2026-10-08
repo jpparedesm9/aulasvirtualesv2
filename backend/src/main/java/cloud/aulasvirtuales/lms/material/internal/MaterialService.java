@@ -32,6 +32,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -49,6 +51,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 @Transactional
 public class MaterialService implements Materials {
+
+    private static final Logger log = LoggerFactory.getLogger(MaterialService.class);
 
     static final int MAX_TITLE = 255;
 
@@ -296,6 +300,7 @@ public class MaterialService implements Materials {
             result = tx.execute(st -> {
                 CourseSection s = lockedEditableSection(sectionId);
                 quotas.lockInstitution();
+                requireAttachableAsset(assetId, me);      // antes de la cuota: no se borra un asset ya adjunto (doble envío)
                 try {
                     quotas.checkAfterUpload(ready.sizeBytes());
                 } catch (DomainException e) {
@@ -303,7 +308,6 @@ public class MaterialService implements Materials {
                     assets.delete(assetId);
                     return new Attached(null, e);
                 }
-                requireAttachableAsset(assetId, me);
                 String name = blank(title) ? ready.originalFilename().replaceAll("\\.[^.]+$", "") : title.strip();
                 CourseItem i = items.save(CourseItem.file(UUID.randomUUID(), s.getCourseId(), s.getId(), truncate(name),
                         nextItemPosition(s.getId()), assetId, me));
@@ -329,8 +333,9 @@ public class MaterialService implements Materials {
     private void discardUnattached(UUID assetId) {
         try {
             tx.executeWithoutResult(st -> { if (!items.existsByAssetId(assetId)) assets.delete(assetId); });
-        } catch (RuntimeException ignored) {
-            // la limpieza es de mejor esfuerzo: lo importante es propagar el error original
+        } catch (RuntimeException e) {
+            // de mejor esfuerzo: se propaga el error original, pero queda rastro (el asset READY seguiría contando en la cuota)
+            log.warn("No se pudo descartar el asset {} sin ítem: {}", assetId, e.toString());
         }
     }
 

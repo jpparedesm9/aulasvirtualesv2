@@ -88,7 +88,8 @@ public class QuotaService {
 
     /**
      * Tras completar la subida (el archivo ya cuenta como READY): {@code justCompleted} es su tamaño real, que se descuenta del uso
-     * para informar de lo que quedaba disponible antes de él. {@code noRollbackFor}: quien completa captura el rechazo dentro de su
+     * para informar de lo que quedaba disponible antes de él. El «disponible» refleja el uso READY en ese instante, incluidos competidores aún no adjuntados:
+     * conviene que el cliente sugiera reintentar. {@code noRollbackFor}: quien completa captura el rechazo dentro de su
      * transacción y debe poder confirmar el borrado del archivo sin que este método la deje marcada como solo-rollback.
      */
     @Transactional(readOnly = true, noRollbackFor = DomainException.class)
