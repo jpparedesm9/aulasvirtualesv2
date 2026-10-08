@@ -34,6 +34,17 @@ class OEmbedYouTubeTitlesTest {
             try { Thread.sleep(1_500); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             reply(ex, 200, "{\"title\":\"Tarde\"}");
         });
+        server.createContext("/drip", ex -> {
+            byte[] head = "{\"title\":\"".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, head.length + 100);
+            try (OutputStream out = ex.getResponseBody()) {
+                out.write(head);
+                out.flush();
+                Thread.sleep(3_000);
+            } catch (IOException | InterruptedException ignored) { /* el cliente cortó */ }
+            ex.close();
+        });
+        server.createContext("/ctrl", ex -> reply(ex, 200, "{\"title\":\"a\\nb\"}"));
         server.start();
         base = "http://127.0.0.1:" + server.getAddress().getPort();
     }
@@ -70,6 +81,18 @@ class OEmbedYouTubeTitlesTest {
     @Test
     void givesUpAfterTheTimeout() {
         assertThat(client("/slow", true, Duration.ofMillis(300)).title(LINK)).isEmpty();
+    }
+
+    @Test
+    void givesUpWhenTheBodyDripsAfterImmediateHeaders() {
+        long start = System.nanoTime();
+        assertThat(client("/drip", true, Duration.ofMillis(500)).title(LINK)).isEmpty();
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(2_000));
+    }
+
+    @Test
+    void stripsControlCharactersFromTheTitle() {
+        assertThat(client("/ctrl", true, Duration.ofSeconds(3)).title(LINK)).contains("a b");
     }
 
     @Test

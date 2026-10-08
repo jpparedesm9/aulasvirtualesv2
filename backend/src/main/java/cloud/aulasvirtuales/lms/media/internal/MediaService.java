@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -24,6 +25,7 @@ public class MediaService implements Videos {
 
     static final String FALLBACK_TITLE = "Vídeo de YouTube";
     private static final int MAX_TITLE = 255;
+    private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
 
     private final MediaVideoRepository videos;
     private final YouTubeTitles titles;
@@ -83,7 +85,7 @@ public class MediaService implements Videos {
     /** Para mensajes y logs: sin caracteres de control y a 80 puntos de código como máximo. */
     static String abbreviate(String url) {
         if (url == null) return "";
-        String clean = url.replaceAll("\\p{Cc}", " ");
+        String clean = CONTROL.matcher(url).replaceAll(" ");
         return clean.codePointCount(0, clean.length()) > 80 ? clean.substring(0, clean.offsetByCodePoints(0, 80)) + "…" : clean;
     }
 }
