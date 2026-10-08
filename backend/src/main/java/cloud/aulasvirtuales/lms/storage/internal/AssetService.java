@@ -11,7 +11,6 @@ import java.time.Instant;
 import java.time.Year;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -23,36 +22,46 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Transactional
 public class AssetService implements Assets {
 
-    static final Set<String> ALLOWED_TYPES = Set.of("image/png", "image/jpeg", "image/svg+xml", "image/webp", "image/x-icon",
-            "image/vnd.microsoft.icon", "application/pdf");
     private static final Duration UPLOAD_TTL = Duration.ofMinutes(10);
     private static final Duration DOWNLOAD_TTL = Duration.ofMinutes(10);
 
     private final AssetRepository assets;
     private final ObjectStorage storage;
     private final StorageConfigProvider config;
+    private final MaterialUploadProperties material;
     private final TransactionTemplate tx;
 
-    public AssetService(AssetRepository assets, ObjectStorage storage, StorageConfigProvider config, PlatformTransactionManager txManager) {
+    public AssetService(AssetRepository assets, ObjectStorage storage, StorageConfigProvider config, MaterialUploadProperties material,
+                        PlatformTransactionManager txManager) {
         this.assets = assets;
         this.storage = storage;
         this.config = config;
+        this.material = material;
         this.tx = new TransactionTemplate(txManager);
     }
 
     @Override
     public UploadTicket requestUpload(UploadRequest r, UUID ownerUserId) {
         StorageProperties props = config.current();
-        if (!ALLOWED_TYPES.contains(r.contentType())) throw new DomainException(ErrorCode.ASSET_INVALID, r.contentType());
-        if (r.sizeBytes() > props.maxUploadBytes()) throw new DomainException(ErrorCode.ASSET_INVALID, "size > " + props.maxUploadBytes());
+        AssetPurpose purpose = r.purposeOrDefault();
+        if (!AssetTypePolicy.allows(purpose, r.contentType())) throw new DomainException(ErrorCode.ASSET_INVALID, r.contentType());
+        long max = maxBytes(purpose, props);
+        if (r.sizeBytes() > max) throw new DomainException(ErrorCode.ASSET_INVALID, "size > " + max);
+        if (purpose == AssetPurpose.COURSE_MATERIAL && r.visibility() != UploadRequest.Visibility.PRIVATE) {
+            throw new DomainException(ErrorCode.ASSET_INVALID, "visibility");
+        }
         UUID id = UUID.randomUUID();
         String scope = r.visibility() == UploadRequest.Visibility.PUBLIC ? "pub" : "prv";
         String key = "t/" + TenantContext.require() + "/" + scope + "/" + Year.now() + "/" + id;
         String safeName = r.filename().replaceAll("[^A-Za-z0-9._-]", "_");
         assets.save(new Asset(id, key, r.contentType(), r.sizeBytes(), safeName,
-                Asset.Visibility.valueOf(r.visibility().name()), ownerUserId));
+                Asset.Visibility.valueOf(r.visibility().name()), ownerUserId, purpose));
         String url = storage.presignPut(key, r.contentType(), r.sizeBytes(), UPLOAD_TTL);
         return new UploadTicket(id, url, uploadHeaders(r.contentType(), props.conditionalPut()), Instant.now().plus(UPLOAD_TTL));
+    }
+
+    private long maxBytes(AssetPurpose purpose, StorageProperties props) {
+        return purpose == AssetPurpose.COURSE_MATERIAL ? material.maxUploadBytes() : props.maxUploadBytes();
     }
 
     private static Map<String, String> uploadHeaders(String contentType, boolean conditionalPut) {
@@ -69,7 +78,7 @@ public class AssetService implements Assets {
         ObjectStorage.ObjectMeta meta = storage.head(a.getStorageKey())
                 .orElseThrow(() -> new DomainException(ErrorCode.ASSET_INVALID, "object not uploaded"));
         boolean typeOk = meta.contentType() == null || meta.contentType().equalsIgnoreCase(a.getContentType());
-        if (meta.sizeBytes() != a.getSizeBytes() || meta.sizeBytes() > props.maxUploadBytes() || !typeOk) {
+        if (meta.sizeBytes() != a.getSizeBytes() || meta.sizeBytes() > maxBytes(a.getPurpose(), props) || !typeOk) {
             storage.delete(a.getStorageKey());
             throw new DomainException(ErrorCode.ASSET_INVALID, "size/type mismatch");
         }
@@ -118,6 +127,6 @@ public class AssetService implements Assets {
         String url = a.getStatus() == Asset.Status.READY && a.getVisibility() == Asset.Visibility.PUBLIC
                 ? storage.publicUrl(a.getStorageKey()) : null;
         return new AssetView(a.getId(), a.getContentType(), a.getSizeBytes(), a.getOriginalFilename(),
-                a.getVisibility().name(), a.getStatus().name(), url);
+                a.getVisibility().name(), a.getStatus().name(), url, a.getPurpose().name(), a.getOwnerUserId());
     }
 }

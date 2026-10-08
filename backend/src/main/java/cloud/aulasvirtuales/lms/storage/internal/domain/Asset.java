@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.storage.internal.domain;
 
+import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
@@ -21,12 +22,18 @@ public class Asset {
     @Enumerated(EnumType.STRING) @Column(nullable = false) private Visibility visibility;
     @Enumerated(EnumType.STRING) @Column(nullable = false) private Status status = Status.PENDING;
     @Column(name = "owner_user_id") private UUID ownerUserId;
+    @Enumerated(EnumType.STRING) @Column(nullable = false) private AssetPurpose purpose = AssetPurpose.BRANDING;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
     @Column(name = "completed_at") private Instant completedAt;
 
     protected Asset() { }
 
     public Asset(UUID id, String storageKey, String contentType, long sizeBytes, String originalFilename, Visibility visibility, UUID ownerUserId) {
+        this(id, storageKey, contentType, sizeBytes, originalFilename, visibility, ownerUserId, AssetPurpose.BRANDING);
+    }
+
+    public Asset(UUID id, String storageKey, String contentType, long sizeBytes, String originalFilename, Visibility visibility, UUID ownerUserId,
+                 AssetPurpose purpose) {
         this.id = id;
         this.storageKey = storageKey;
         this.contentType = contentType;
@@ -34,6 +41,7 @@ public class Asset {
         this.originalFilename = originalFilename;
         this.visibility = visibility;
         this.ownerUserId = ownerUserId;
+        this.purpose = purpose;
     }
 
     public UUID getId() { return id; }
@@ -43,6 +51,8 @@ public class Asset {
     public String getOriginalFilename() { return originalFilename; }
     public Visibility getVisibility() { return visibility; }
     public Status getStatus() { return status; }
+    public AssetPurpose getPurpose() { return purpose; }
+    public UUID getOwnerUserId() { return ownerUserId; }
 
     public void markReady(long realSize, String etag) {
         this.sizeBytes = realSize; this.etag = etag; this.status = Status.READY; this.completedAt = Instant.now();
