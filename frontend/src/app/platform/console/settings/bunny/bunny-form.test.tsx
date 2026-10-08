@@ -37,7 +37,8 @@ describe('BunnyForm', () => {
   });
 
   it('never renders a saved secret: password fields stay empty, no autofill, only the last four characters as hint', () => {
-    const { container } = render(<BunnyForm initial={initial} />);
+    const leaky: BunnySettings = { ...initial, fields: initial.fields.map((f) => (f.key === 'media.bunny.api_key' ? { ...f, value: 'leaked-secret-value' } : f)) };
+    const { container } = render(<BunnyForm initial={leaky} />);
     for (const name of [/^Clave API/, /^Clave de autenticación por token/, /^Clave de solo lectura/]) {
       const input = screen.getByLabelText(name);
       expect(input).toHaveAttribute('type', 'password');
@@ -46,7 +47,51 @@ describe('BunnyForm', () => {
     }
     expect(screen.getByLabelText(/^Clave de autenticación por token/)).toHaveAttribute('placeholder', '••••1111');
     expect(screen.getAllByText(/Guardada\./)).toHaveLength(2);
-    expect(container.textContent).not.toMatch(/key-secret|api_key/);
+    expect(container.innerHTML).not.toContain('leaked-secret-value');
+    for (const input of container.querySelectorAll('input')) expect((input as HTMLInputElement).value).not.toContain('leaked-secret-value');
+  });
+
+  it('keeps long explanations out of the badges so they wrap at 375 px', () => {
+    render(<BunnyForm initial={initial} />);
+    const status = screen.getByRole('list', { name: 'Estado' });
+    const badge = screen.getAllByText('Listo')[0]!;
+    expect(status).toContainElement(badge);
+    expect(badge.textContent).toBe('Listo');
+    const text = screen.getByText('Clave de token guardada (confirma el paso 1 con la prueba de reproducción)');
+    expect(text.className).not.toContain('whitespace-nowrap');
+    expect(text.closest('[data-tone]')).toBeNull();
+    expect(text.parentElement?.className).toContain('flex-wrap');
+  });
+
+  it('warns that token authentication must be saved in Bunny and gives the negative check', () => {
+    render(<BunnyForm initial={initial} />);
+    expect(screen.getByRole('list', { name: 'Dos pasos manuales en Bunny' })).toHaveTextContent(/pulsa Guardar en Bunny/);
+    expect(screen.getByText(/sin \?token=… \(o con el token alterado\): debe dar 403/)).toBeInTheDocument();
+    expect(screen.queryByText('Reproducción con URL firmada lista')).not.toBeInTheDocument();
+  });
+
+  it('warns about missing thumbnails when the CDN origin is empty even if the library is configured', () => {
+    render(<BunnyForm initial={{ ...initial, cdnOrigin: '' }} />);
+    expect(screen.getByText(/las miniaturas de los vídeos no se mostrarán/)).toBeInTheDocument();
+  });
+
+  it('derives the step badges from the saved keys and clears a stale test result when the form changes', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ok: true, step: 'done', message: 'Biblioteca accesible', elapsedMs: 5 }));
+    render(<BunnyForm initial={{ ...initial, playbackReady: false }} />);
+    expect(screen.getByText('Clave de token guardada')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Probar conexión' }));
+    expect(await screen.findByText(/Conexión correcta/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/^Id de la biblioteca/), '9');
+    await waitFor(() => expect(screen.queryByText(/Conexión correcta/)).not.toBeInTheDocument());
+  });
+
+  it('shows a 422 from the test as a readable per-field error', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(
+      { status: 422, code: 'VALIDATION_FAILED', detail: 'media.bunny.api_key: no puede contener espacios' }, { status: 422, headers: { 'content-type': 'application/problem+json' } }));
+    render(<BunnyForm initial={initial} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Probar conexión' }));
+    expect(await screen.findByText('no puede contener espacios')).toBeInTheDocument();
+    expect(screen.queryByText(/media\.bunny\.api_key/)).not.toBeInTheDocument();
   });
 
   it('explains where each value lives in the Bunny dashboard and the status of playback and webhook', () => {
@@ -55,22 +100,24 @@ describe('BunnyForm', () => {
     expect(guide).toHaveTextContent(/pestaña API/);
     expect(guide).toHaveTextContent(/Security/);
     expect(guide).toHaveTextContent(/Read-only API Key/);
-    expect(guide).toHaveTextContent(/Replication regions/);
+    expect(guide).not.toHaveTextContent(/Replication regions/);
     expect(screen.getByText('Biblioteca configurada')).toBeInTheDocument();
-    expect(screen.getByText('Reproducción con URL firmada lista')).toBeInTheDocument();
-    expect(screen.getByText(/Avisos de Bunny sin verificar/)).toBeInTheDocument();
+    expect(screen.getByText(/Clave de token guardada \(confirma/)).toBeInTheDocument();
+    expect(screen.getByText(/Falta la clave de solo lectura: los avisos/)).toBeInTheDocument();
   });
 
   it('saves the plain fields and only the secrets the administrator types', async () => {
     const bodies: Record<string, unknown>[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) => { bodies.push(JSON.parse(String(init?.body))); return Response.json(initial); });
     render(<BunnyForm initial={initial} />);
+    await userEvent.type(screen.getByLabelText(/^Clave API/), 'api-key-12345');
+    await userEvent.type(screen.getByLabelText(/^Clave de autenticación por token/), 'token-key-12345');
     await userEvent.type(screen.getByLabelText(/^Clave de solo lectura/), 'readonly-key-12345');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ libraryId: '12345', cdnHost: 'vz-test.b-cdn.net', readonlyKey: 'readonly-key-12345' });
+    expect(bodies[0]).toEqual({ libraryId: '12345', cdnHost: 'vz-test.b-cdn.net', apiKey: 'api-key-12345', tokenKey: 'token-key-12345', readonlyKey: 'readonly-key-12345' });
     await waitFor(() => expect(refresh).toHaveBeenCalled());
-    expect(screen.getByLabelText(/^Clave de solo lectura/)).toHaveValue('');
+    for (const name of [/^Clave API/, /^Clave de autenticación por token/, /^Clave de solo lectura/]) expect(screen.getByLabelText(name)).toHaveValue('');
   });
 
   it('tests the connection with the proposed values', async () => {
@@ -100,7 +147,7 @@ describe('BunnyForm', () => {
     render(<BunnyForm initial={{ ...initial, configured: false, playbackReady: false, cdnOrigin: '' }} />);
     expect(screen.getByText(/Bunny Stream no está configurado/)).toBeInTheDocument();
     expect(screen.getByText('Biblioteca sin configurar')).toBeInTheDocument();
-    expect(screen.getByText(/Reproducción sin habilitar/)).toBeInTheDocument();
+    expect(screen.getByText(/la reproducción no está habilitada/)).toBeInTheDocument();
     expect(screen.getByText('Configura el host del CDN para obtener el valor.')).toBeInTheDocument();
   });
 });
