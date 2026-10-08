@@ -1,8 +1,10 @@
 package cloud.aulasvirtuales.lms.media.internal;
 
+import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Cola global de borrados en Bunny (tabla media_remote_deletion, sin RLS: solo biblioteca y GUID). La procesa MediaJobs. */
 @Component
@@ -19,5 +21,32 @@ public class RemoteDeletions {
         if (libraryId == null || libraryId.isBlank() || externalId == null || externalId.isBlank()) return;
         jdbc.update("INSERT INTO media_remote_deletion(id, library_id, external_id) VALUES (?, ?, ?) ON CONFLICT (library_id, external_id) DO NOTHING",
                 UUID.randomUUID(), libraryId, externalId);
+    }
+
+    public record Due(UUID id, String libraryId, String externalId, int attempts) { }
+
+    /**
+     * Reclama hasta {@code limit} borrados vencidos (FOR UPDATE SKIP LOCKED: varias réplicas se los reparten) y programa ya el
+     * siguiente intento: min(6 h, 1 min · 2^intentos). Si el proceso muere a mitad, el borrado vuelve a vencer solo.
+     */
+    @Transactional
+    public List<Due> claim(int limit) {
+        return jdbc.query("""
+                UPDATE media_remote_deletion d
+                   SET attempts = d.attempts + 1,
+                       next_attempt_at = now() + least(interval '6 hours', interval '1 minute' * power(2, d.attempts))
+                 WHERE d.id IN (SELECT id FROM media_remote_deletion WHERE next_attempt_at <= now()
+                                ORDER BY next_attempt_at LIMIT ? FOR UPDATE SKIP LOCKED)
+                RETURNING d.id, d.library_id, d.external_id, d.attempts""",
+                (rs, i) -> new Due(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getInt(4)), limit);
+    }
+
+    public void done(UUID id) { jdbc.update("DELETE FROM media_remote_deletion WHERE id = ?", id); }
+
+    /** Solo anota el error (recortado a 200 caracteres): el siguiente intento ya lo programó {@link #claim}. */
+    public void failed(UUID id, String error) {
+        String e = error == null ? "" : error;
+        if (e.length() > 200) e = e.substring(0, Character.isHighSurrogate(e.charAt(199)) ? 199 : 200);   // nunca parte un par sustituto
+        jdbc.update("UPDATE media_remote_deletion SET last_error = ? WHERE id = ?", e, id);
     }
 }
