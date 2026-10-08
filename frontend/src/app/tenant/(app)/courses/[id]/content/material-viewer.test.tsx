@@ -50,6 +50,9 @@ describe('MaterialViewer', () => {
     const { container } = render(<MaterialViewer courseId="c1" />);
     await userEvent.click(await screen.findByRole('button', { name: /Clase grabada/ }));
     expect(screen.getByRole('heading', { name: 'Clase grabada' })).toHaveFocus();
+    const article = screen.getByRole('article');
+    expect(article.className).toContain('animate-in');
+    expect(article.className).toContain('motion-reduce:animate-none');
     expect(screen.getByTitle('Vídeo: Clase grabada')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
     expect(screen.getByText('1 de 3')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Anterior' })).toBeDisabled();

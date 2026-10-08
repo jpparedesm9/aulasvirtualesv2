@@ -28,7 +28,7 @@ export function ItemViewer({ entry, position, total, onPrevious, onNext, onBack 
   useEffect(() => { heading.current?.focus(); }, [item.id]);
   const titleId = `viewer-title-${item.id}`;
   return (
-    <article key={item.id} aria-labelledby={titleId} className="grid gap-6">
+    <article key={item.id} aria-labelledby={titleId} className="grid animate-in gap-6 fade-in-0 slide-in-from-bottom-1 duration-200 ease-out motion-reduce:animate-none">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <Button variant="ghost" size="sm" onClick={onBack} leading={<ChevronLeft {...ICON} />}>{t('backToList')}</Button>
         <span className="text-sm tabular-nums text-fg-muted">{t('viewerPosition', { position, total })}</span>

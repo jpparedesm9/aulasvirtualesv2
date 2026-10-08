@@ -72,9 +72,11 @@ describe('InlineEditableText', () => {
     const onSave = vi.fn(async () => {});
     const { container } = render(<Editable onSave={onSave} />);
     await expectNoA11yViolations(container);
+    expect(screen.getByRole('button', { name: 'Renombrar «Unidad 1»' }).className).toContain('h-control-sm');
     await userEvent.click(screen.getByRole('button', { name: 'Renombrar «Unidad 1»' }));
     const input = screen.getByRole('textbox', { name: 'Título' });
     expect(input).toHaveFocus();
+    expect(input.className).toContain('h-control-sm');
     await userEvent.clear(input);
     await userEvent.type(input, 'Bienvenida{Enter}');
     expect(onSave).toHaveBeenCalledWith('Bienvenida');
@@ -193,7 +195,7 @@ describe('InlineEditableText', () => {
   it('keeps the pencil visible on touch devices and the trigger at least 24 px tall', () => {
     render(<Editable onSave={async () => {}} />);
     const trigger = screen.getByRole('button', { name: 'Renombrar «Unidad 1»' });
-    expect(trigger.className).toContain('min-h-control-sm');
+    expect(trigger.className).toContain('h-control-sm');
     expect(trigger.querySelector('svg')?.getAttribute('class')).toContain('[@media(hover:none)]:opacity-100');
   });
 

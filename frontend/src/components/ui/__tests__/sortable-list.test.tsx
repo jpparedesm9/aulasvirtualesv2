@@ -35,6 +35,10 @@ describe('SortableList', () => {
     handle.focus();
     await userEvent.keyboard(' ');
     expect(screen.getByText('«Beta» tomado. Posición 2 de 3.')).toBeInTheDocument();
+    const grabbed = screen.getAllByRole('listitem').find((li) => li.getAttribute('data-state') === 'grabbed')!;
+    expect(grabbed.className).toContain('scale-[1.01]');
+    expect(grabbed.className).toContain('motion-reduce:scale-100');
+    expect(screen.getByRole('button', { name: 'Reordenar «Beta»' }).className).toContain('active:scale-95');
     await userEvent.keyboard('{ArrowUp}');
     expect(screen.getByText('«Beta»: posición 1 de 3.')).toBeInTheDocument();
     expect(titles()).toEqual(['Beta', 'Alfa', 'Gamma']);

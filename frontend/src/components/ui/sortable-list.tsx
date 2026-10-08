@@ -208,7 +208,7 @@ export function SortableList<T extends { id: string }>({ listId, group, items, g
             <IconButton ref={setControl(`${item.id}:handle`)}
               label={labels.handle(title)} variant="ghost" size="sm" aria-pressed={isGrabbed} aria-describedby={hintId}
               onKeyDown={(e) => onHandleKey(e, item, at)} onBlur={() => onHandleBlur(item)} onPointerDown={() => setArmed(item.id)} onPointerUp={() => setArmed(null)}
-              className="cursor-grab touch-none active:cursor-grabbing">
+              className="cursor-grab touch-none transition-[color,background-color,transform] duration-100 ease-out active:scale-95 active:cursor-grabbing motion-reduce:active:scale-100">
               <GripVertical aria-hidden strokeWidth={1.75} />
             </IconButton>
           );
@@ -236,11 +236,11 @@ export function SortableList<T extends { id: string }>({ listId, group, items, g
               }}
               onDragEnd={() => { setArmed(null); setDragging(null); setDropIndex(null); }}
               onDragOver={(e) => onDragOver(e, indexAt(e, index))} onDrop={(e) => onDrop(e, indexAt(e, index))}
-              className={cn('relative list-none rounded-lg transition-[box-shadow,opacity] duration-150 ease-out motion-reduce:transition-none',
-                isGrabbed && 'shadow-md ring-2 ring-accent', dragging === item.id && 'opacity-50')}>
-              {dropIndex === index ? <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-0.5 rounded-full bg-accent" /> : null}
+              className={cn('relative list-none rounded-lg transition-[box-shadow,opacity,transform] duration-150 ease-out motion-reduce:transition-none',
+                isGrabbed && 'scale-[1.01] shadow-md ring-2 ring-accent motion-reduce:scale-100', dragging === item.id && 'opacity-50')}>
+              {dropIndex === index ? <span aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-0.5 animate-in rounded-full bg-accent fade-in-0 duration-150 motion-reduce:animate-none" /> : null}
               {renderItem(item, handle, moveButtons)}
-              {dropIndex === index + 1 && index === order.length - 1 ? <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-accent" /> : null}
+              {dropIndex === index + 1 && index === order.length - 1 ? <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 animate-in rounded-full bg-accent fade-in-0 duration-150 motion-reduce:animate-none" /> : null}
             </li>
           );
         })}
