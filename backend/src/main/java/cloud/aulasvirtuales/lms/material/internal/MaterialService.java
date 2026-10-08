@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.material.internal;
 
+import cloud.aulasvirtuales.lms.catalog.CourseDeleted;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.material.ItemDeleted;
 import cloud.aulasvirtuales.lms.material.ItemKind;
@@ -21,6 +22,7 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.storage.AssetPurpose;
+import cloud.aulasvirtuales.lms.storage.AssetView;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import cloud.aulasvirtuales.lms.storage.UploadRequest;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
@@ -31,6 +33,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Service;
@@ -261,15 +264,102 @@ public class MaterialService implements Materials {
     // ------------------------------------------------------------------ archivos (R2, subida directa del navegador)
 
     /**
-     * Comprueba permiso, tamaño máximo y cuota, y firma el PUT. Ningún byte pasa por aquí. Bloquea el curso como el resto de
-     * mutaciones del material; la cuota se vuelve a comprobar al completar (bajo {@link QuotaService#lockInstitution()}).
+     * Comprueba permiso, tamaño máximo y cuota, y firma el PUT. Ningún byte pasa por aquí. No bloquea nada: el ticket solo crea una
+     * fila de asset PENDING (no toca secciones ni ítems) y la cuota es aquí una comprobación temprana; la garantía dura está al
+     * completar, bajo {@link QuotaService#lockInstitution()}.
      */
     public UploadTicket requestFileUpload(UUID courseId, String filename, String contentType, long sizeBytes) {
         access.requireEdit(courseId);
-        lockCourse(courseId);
         quotas.checkFileUpload(sizeBytes);
         return assets.requestUpload(new UploadRequest(filename, contentType, sizeBytes, UploadRequest.Visibility.PRIVATE,
                 AssetPurpose.COURSE_MATERIAL), userId());
+    }
+
+    private record Attached(ItemView item, DomainException rejection) { }
+
+    /**
+     * Completa la subida (HEAD en S3 fuera de transacción), vuelve a comprobar la cuota con el archivo ya READY y crea el ítem en
+     * borrador. Orden de bloqueos: curso y después institución, ambos hasta el final de la transacción. Si la cuota no cabe, el
+     * archivo se borra DENTRO de ese bloqueo (así quien espera ya no cuenta con él) y luego se responde QUOTA_EXCEEDED.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public ItemView createFile(UUID sectionId, String title, UUID assetId) {
+        if (assetId == null) throw new DomainException(ErrorCode.VALIDATION);
+        UUID me = userId();
+        tx.executeWithoutResult(st -> {
+            requireEditableSectionCourse(sectionId);
+            requireAttachableAsset(assetId, me);
+        });
+        AssetView ready = assets.complete(assetId);
+        Attached result;
+        try {
+            result = tx.execute(st -> {
+                CourseSection s = lockedEditableSection(sectionId);
+                quotas.lockInstitution();
+                try {
+                    quotas.checkAfterUpload(ready.sizeBytes());
+                } catch (DomainException e) {
+                    if (e.code() != ErrorCode.QUOTA_EXCEEDED) throw e;
+                    assets.delete(assetId);
+                    return new Attached(null, e);
+                }
+                requireAttachableAsset(assetId, me);
+                String name = blank(title) ? ready.originalFilename().replaceAll("\\.[^.]+$", "") : title.strip();
+                CourseItem i = items.save(CourseItem.file(UUID.randomUUID(), s.getCourseId(), s.getId(), truncate(name),
+                        nextItemPosition(s.getId()), assetId, me));
+                return new Attached(views.item(i, s, Instant.now()), null);
+            });
+        } catch (RuntimeException e) {
+            discardUnattached(assetId);       // el archivo ya es READY y contaría en la cuota sin ningún ítem que lo use
+            throw e;
+        }
+        if (result.rejection() != null) throw result.rejection();
+        return result.item();
+    }
+
+    /** El asset debe existir en esta institución, ser material de curso subido por quien lo adjunta y no estar ya en un ítem. */
+    private void requireAttachableAsset(UUID assetId, UUID owner) {
+        AssetView a = assets.find(assetId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (!AssetPurpose.COURSE_MATERIAL.name().equals(a.purpose()) || !owner.equals(a.ownerUserId())) {
+            throw new DomainException(ErrorCode.FORBIDDEN);
+        }
+        if (items.existsByAssetId(assetId)) throw new DomainException(ErrorCode.CONFLICT);
+    }
+
+    private void discardUnattached(UUID assetId) {
+        try {
+            tx.executeWithoutResult(st -> { if (!items.existsByAssetId(assetId)) assets.delete(assetId); });
+        } catch (RuntimeException ignored) {
+            // la limpieza es de mejor esfuerzo: lo importante es propagar el error original
+        }
+    }
+
+    /**
+     * URL firmada de 10 min, solo mediante {@link Assets#downloadUrl} (SVG/HTML siempre como adjunto). Quien no edita solo recibe
+     * la URL si sección e ítem están vivos; si no, 404 (no revela su existencia). El ítem pertenece a la institución actual
+     * (filtro de tenant) y el acceso se decide sobre SU curso, así que nunca se firma el archivo de otro curso.
+     */
+    @Transactional(readOnly = true)
+    public String fileUrl(UUID itemId, boolean inline) {
+        CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.FILE)
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        CourseView c = access.requireView(i.getCourseId());
+        if (!access.canEdit(c)) {
+            Instant now = Instant.now();
+            if (!section(i.getSectionId()).liveAt(now) || !i.liveAt(now)) throw new DomainException(ErrorCode.NOT_FOUND);
+        }
+        AssetView a = assets.find(i.getAssetId()).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (!AssetPurpose.COURSE_MATERIAL.name().equals(a.purpose())) throw new DomainException(ErrorCode.NOT_FOUND);
+        return assets.downloadUrl(a.id(), inline);
+    }
+
+    /** El catálogo avisa antes de borrar el curso: se borran los objetos de S3 y los vídeos (las filas caerían por cascada). */
+    @EventListener
+    public void onCourseDeleted(CourseDeleted event) {
+        lockCourse(event.courseId());
+        for (CourseItem i : items.findByCourseIdOrderByPositionAsc(event.courseId())) removeItem(i);
+        sections.deleteAll(sections.findByCourseIdOrderByPositionAsc(event.courseId()));
+        sections.flush();
     }
 
     @Transactional(readOnly = true)
@@ -319,7 +409,7 @@ public class MaterialService implements Materials {
     void removeItem(CourseItem i) {
         items.delete(i);
         items.flush();
-        if (i.getAssetId() != null) assets.delete(i.getAssetId());
+        if (i.getAssetId() != null && !items.existsByAssetId(i.getAssetId())) assets.delete(i.getAssetId());
         if (i.getVideoId() != null) videos.delete(i.getVideoId());
         events.publishEvent(new ItemDeleted(i.getCourseId(), i.getId(), i.getKind()));
     }

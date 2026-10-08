@@ -171,6 +171,11 @@ public class AssetService implements Assets {
     }
 
     @Override
+    public long maxUploadBytes(AssetPurpose purpose) {
+        return maxBytes(purpose, config.current());
+    }
+
+    @Override
     public StorageEndpoints endpoints() {
         StorageProperties props = config.current();
         String origin = "";

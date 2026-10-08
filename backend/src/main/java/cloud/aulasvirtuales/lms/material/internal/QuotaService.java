@@ -17,6 +17,7 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -25,6 +26,9 @@ import org.springframework.transaction.annotation.Transactional;
  * PENDING no cuentan) y otra vez al completar (uso real, con el archivo ya READY). La garantía dura está en esa segunda
  * comprobación, que quien completa debe hacer tras {@link #lockInstitution()}: así dos subidas aceptadas con el mismo uso no
  * pueden superar juntas el límite.
+ * <p>
+ * Orden de bloqueos (evita interbloqueos): siempre primero el curso ({@code MaterialService#lockCourse}) y después la institución
+ * ({@link #lockInstitution()}), o solo la institución; nunca al revés.
  */
 @Service
 @Transactional(readOnly = true)
@@ -57,16 +61,17 @@ public class QuotaService {
         return quotas.findById(TenantContext.require());
     }
 
+    /** {@code maxFileBytes} es el efectivo: el de la institución (o el de plataforma) acotado por el tope técnico del PUT. */
     public QuotaView current() {
         Defaults d = defaults();
         Optional<TenantQuota> o = override();
         long limit = o.map(TenantQuota::getFileBytesLimit).orElse(d.fileBytesLimit());
-        long max = o.map(TenantQuota::getMaxFileBytes).orElse(d.maxFileBytes());
+        long max = Math.min(o.map(TenantQuota::getMaxFileBytes).orElse(d.maxFileBytes()), assets.maxUploadBytes(AssetPurpose.COURSE_MATERIAL));
         return new QuotaView(assets.readyBytes(AssetPurpose.COURSE_MATERIAL), limit, max);
     }
 
     /** Bloqueo asesor de la institución hasta el fin de la transacción: serializa las comprobaciones de cuota que cambian el uso. */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY)
     public void lockInstitution() {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", (ResultSetExtractor<Void>) rs -> null,
                 "material-quota:" + TenantContext.require());
@@ -77,13 +82,16 @@ public class QuotaService {
         if (sizeBytes > q.maxFileBytes()) {
             throw new DomainException(ErrorCode.UPLOAD_TOO_LARGE, formatted(q.maxFileBytes())).withProperty("maxBytes", q.maxFileBytes());
         }
-        if (q.fileBytesUsed() + sizeBytes > q.fileBytesLimit()) throw exceeded(q, q.fileBytesUsed());
+        // Sin sumar (uso + tamaño podría desbordar long): uso ≥ 0 y límite ≥ 0, así que la resta no desborda.
+        if (sizeBytes > q.fileBytesLimit() - q.fileBytesUsed()) throw exceeded(q, q.fileBytesUsed());
     }
 
     /**
      * Tras completar la subida (el archivo ya cuenta como READY): {@code justCompleted} es su tamaño real, que se descuenta del uso
-     * para informar de lo que quedaba disponible antes de él.
+     * para informar de lo que quedaba disponible antes de él. {@code noRollbackFor}: quien completa captura el rechazo dentro de su
+     * transacción y debe poder confirmar el borrado del archivo sin que este método la deje marcada como solo-rollback.
      */
+    @Transactional(readOnly = true, noRollbackFor = DomainException.class)
     public void checkAfterUpload(long justCompleted) {
         QuotaView q = current();
         if (q.fileBytesUsed() > q.fileBytesLimit()) throw exceeded(q, q.fileBytesUsed() - justCompleted);

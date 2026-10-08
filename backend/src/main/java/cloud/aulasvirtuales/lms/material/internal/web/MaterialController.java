@@ -17,8 +17,11 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import jakarta.validation.Valid;
+import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /** Material del curso. La autorización depende del nodo del curso: la comprueba el servicio (MaterialAccess). */
@@ -66,8 +69,16 @@ public class MaterialController {
         return switch (b.kind()) {
             case LINK -> material.createLink(sectionId, b.title(), b.url());
             case VIDEO -> material.createYouTube(sectionId, b.title(), b.url());
-            case FILE, PAGE -> throw new DomainException(ErrorCode.VALIDATION);     // FILE: Task 13; PAGE: fase 3
+            case FILE -> material.createFile(sectionId, b.title(), b.assetId());
+            case PAGE -> throw new DomainException(ErrorCode.VALIDATION);     // las páginas llegan en la fase 3
         };
+    }
+
+    /** {@code disposition=inline} solo se respeta para tipos seguros (PDF, imágenes rasterizadas, texto, audio). */
+    @GetMapping("/items/{itemId}/file")
+    public ResponseEntity<Map<String, String>> file(@PathVariable UUID itemId, @RequestParam(defaultValue = "attachment") String disposition) {
+        String url = material.fileUrl(itemId, "inline".equals(disposition));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("url", url));
     }
 
     @PatchMapping("/items/{itemId}")

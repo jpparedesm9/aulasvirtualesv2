@@ -20,6 +20,8 @@ public interface Assets {
     long readyBytes(AssetPurpose purpose);
     /** Borra la fila en la transacción en curso y el objeto de S3 después del commit; un fallo de S3 solo se registra. */
     void delete(UUID assetId);
+    /** Tope técnico de un PUT para el propósito dado (el máximo efectivo de un archivo nunca lo supera). */
+    long maxUploadBytes(AssetPurpose purpose);
     /** Orígenes de storage que el frontend necesita para su CSP. */
     StorageEndpoints endpoints();
 }

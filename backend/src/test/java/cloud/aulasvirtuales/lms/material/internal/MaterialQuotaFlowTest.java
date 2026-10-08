@@ -119,6 +119,83 @@ class MaterialQuotaFlowTest extends MaterialFlowSupport {
         assertThat(e.properties()).containsEntry("availableBytes", 4L).containsEntry("limitBytes", 10L);
     }
 
+    @Test
+    void aFileThatFillsTheQuotaExactlyIsAcceptedAndOneByteMoreIsNot() {
+        setQuota(1_000L, null);
+        insertReadyAsset(600);
+        assertThat(requestTicket(teacher, "justo.pdf", PDF, 400)).hasStatus(201);          // uso + tamaño == límite
+        var r = requestTicket(teacher, "pasado.pdf", PDF, 401);
+        assertThat(r).hasStatus(409).bodyJson().extractingPath("$.availableBytes").isEqualTo(400);
+    }
+
+    @Test
+    void usageAboveTheLimitLeavesNothingAvailable() {
+        setQuota(10L, null);
+        insertReadyAsset(20);
+        var r = requestTicket(teacher, "a.pdf", PDF, 1);
+        assertThat(r).hasStatus(409).bodyJson().extractingPath("$.availableBytes").isEqualTo(0);
+        assertThat(r).bodyJson().extractingPath("$.limitBytes").isEqualTo(10);
+    }
+
+    @Test
+    void aZeroLimitRejectsEverything() {
+        setQuota(0L, null);
+        var r = requestTicket(teacher, "a.pdf", PDF, 1);
+        assertThat(r).hasStatus(409).bodyJson().extractingPath("$.availableBytes").isEqualTo(0);
+        assertThat(api.get(teacher, quota())).bodyJson().extractingPath("$.fileBytesLimit").isEqualTo(0);
+    }
+
+    @Test
+    void hugeLimitsDoNotOverflowTheComparison() {
+        setQuota(Long.MAX_VALUE, null);
+        insertReadyAsset(Long.MAX_VALUE - 10);
+        var r = requestTicket(teacher, "a.pdf", PDF, 100);                                  // uso + 100 desbordaría long
+        assertThat(r).hasStatus(409).bodyJson().extractingPath("$.availableBytes").isEqualTo(10);
+    }
+
+    @Test
+    void anInstitutionMaxAbovePlatformCapIsReportedAndEnforcedAsTheCap() {
+        setQuota(null, 2_147_483_648L);                                                     // 2 GiB > tope de plataforma (1 GiB)
+        assertThat(api.get(teacher, quota())).bodyJson().extractingPath("$.maxFileBytes").isEqualTo(1_073_741_824);
+        var r = requestTicket(teacher, "enorme.pdf", PDF, 1_073_741_825L);
+        assertThat(r).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("UPLOAD_TOO_LARGE");
+        assertThat(r).bodyJson().extractingPath("$.maxBytes").isEqualTo(1_073_741_824);
+    }
+
+    @Test
+    void messagesAreAvailableInEnglish() {
+        setQuota(1_234L, null);
+        tenantSql(jdbc -> jdbc.update("UPDATE app_user SET locale = 'en' WHERE username = 'profe'"));
+        String english = api.login("profe", "ClaveUser123");
+        var r = mvc.post().uri("/api/tenant/courses/" + courseId + "/material/uploads").header("Host", t.host())
+                .header("Authorization", "Bearer " + english)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"filename\":\"a.pdf\",\"contentType\":\"application/pdf\",\"sizeBytes\":2000}").exchange();
+        assertThat(r).hasStatus(409).bodyJson().extractingPath("$.detail").asString().contains("quota").contains("available").doesNotContain("{0}");
+    }
+
+    @Test
+    void anotherInstitutionCannotUseTheQuotaOrUploadEndpointsOfThisCourse() {
+        var other = fixtures.provision("matq2");
+        var otherApi = new cloud.aulasvirtuales.lms.support.TenantApi(mvc, other.host());
+        String otherAdmin = otherApi.login(other.adminEmail(), other.adminPassword());
+        assertThat(otherApi.get(otherAdmin, quota())).hasStatus(404);
+        assertThat(otherApi.post(otherAdmin, "/api/tenant/courses/" + courseId + "/material/uploads",
+                "{\"filename\":\"a.pdf\",\"contentType\":\"application/pdf\",\"sizeBytes\":4}")).hasStatus(404);
+    }
+
+    @Test
+    void teacherOfAnotherCourseCannotUseTheQuotaOrUploadEndpoints() {
+        String course2 = cloud.aulasvirtuales.lms.support.TenantApi.json(
+                api.post(admin, "/api/tenant/courses", "{\"shortName\":\"MAT2\",\"fullName\":\"Material 2\"}"), "$.id");
+        String teacher2Id = api.createUser(admin, "profe2");
+        assertThat(api.post(admin, "/api/tenant/courses/" + course2 + "/enrollments",
+                "{\"userIds\":[\"%s\"],\"roleCode\":\"teacher\"}".formatted(teacher2Id))).hasStatus(201);
+        String teacher2 = api.login("profe2", "ClaveUser123");
+        assertThat(api.get(teacher2, quota())).hasStatus(403);
+        assertThat(requestTicket(teacher2, "a.pdf", PDF, 4)).hasStatus(403);
+    }
+
     /** Dos finalizaciones simultáneas bajo el bloqueo de institución: solo cabe una (la segunda ve el uso de la primera). */
     @Test
     void institutionLockSerializesQuotaReservations() throws Exception {
