@@ -27,6 +27,8 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -135,6 +137,41 @@ class MediaBunnyServiceTest extends AbstractIntegrationTest {
         assertThat(as(t, () -> videos.bunnyBytesInUse())).isZero();
     }
 
+    @Test
+    void changingTheLibraryCreatesAnotherCollectionForTheInstitution() {
+        RemoteVideo before = as(t, () -> videos.createRemote("A"));
+        // La colección guardada pertenece a otra biblioteca (la de antes del cambio): no se reutiliza.
+        tenantSql(t, jdbc -> assertThat(jdbc.update("UPDATE media_collection SET library_id = '99999' WHERE tenant_id = ?", t.tenantId())).isEqualTo(1));
+        RemoteVideo after = as(t, () -> videos.createRemote("B"));
+        assertThat(after.collectionId()).isNotEqualTo(before.collectionId());
+        assertThat(bunny.collectionCount()).isEqualTo(2);
+        assertThat(bunny.video(after.guid())).hasValueSatisfying(v -> assertThat(v.collectionId()).isEqualTo(after.collectionId()));
+        assertThat(as(t, () -> videos.createRemote("C")).collectionId()).isEqualTo(after.collectionId());
+    }
+
+    @Test
+    void videoBytesInUseCountRealSizeOfReadyVideosDeclaredSizeOtherwiseAndNeverFailedOnes() {
+        VideoView ready = as(t, () -> videos.registerBunny(as(t, () -> videos.createRemote("R")), "R", 100, t.adminUserId()));
+        VideoView unsized = as(t, () -> videos.registerBunny(as(t, () -> videos.createRemote("U")), "U", 200, t.adminUserId()));
+        VideoView failed = as(t, () -> videos.registerBunny(as(t, () -> videos.createRemote("F")), "F", 400, t.adminUserId()));
+        VideoView pending = as(t, () -> videos.registerBunny(as(t, () -> videos.createRemote("P")), "P", 800, t.adminUserId()));
+        tenantSql(t, jdbc -> {
+            jdbc.update("UPDATE media_video SET status = 'READY', size_bytes = 1000 WHERE id = ?", ready.id());
+            jdbc.update("UPDATE media_video SET status = 'READY', size_bytes = 0 WHERE id = ?", unsized.id());
+            jdbc.update("UPDATE media_video SET status = 'FAILED' WHERE id = ?", failed.id());
+        });
+        assertThat(pending.status()).isEqualTo(VideoStatus.CREATED);
+        assertThat(as(t, () -> videos.bunnyBytesInUse())).isEqualTo(1000L + 200L + 800L);
+    }
+
+    void tenantSql(TestFixtures.ProvisionedTenant tenant, Consumer<JdbcTemplate> work) {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenant.tenantId().toString());
+            work.accept(jdbc);
+        });
+    }
+
     void setStatus(TestFixtures.ProvisionedTenant tenant, UUID videoId, String status) {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
@@ -149,7 +186,7 @@ class MediaBunnyServiceTest extends AbstractIntegrationTest {
         try {
             List<Callable<RemoteVideo>> jobs = List.of(1, 2, 3, 4).stream()
                     .<Callable<RemoteVideo>>map(i -> () -> as(t, () -> videos.createRemote("V" + i))).toList();
-            List<String> collections = pool.invokeAll(jobs).stream().map(f -> get(f).collectionId()).distinct().toList();
+            List<String> collections = pool.invokeAll(jobs, 30, TimeUnit.SECONDS).stream().map(f -> get(f).collectionId()).distinct().toList();
             assertThat(collections).hasSize(1);
             assertThat(bunny.collectionCount()).isEqualTo(1);
         } finally {

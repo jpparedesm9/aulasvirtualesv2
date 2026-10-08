@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.material.PublicationStatus;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.UUID;
@@ -31,4 +32,11 @@ public final class MaterialRequests {
     public record RequestUpload(@NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
                                 @NotBlank(message = "{validation.required}") @Size(max = 255) String contentType,
                                 @Min(1) long sizeBytes) { }
+
+    /** Subida de vídeo a Bunny: solo metadatos; el archivo va directo del navegador a Bunny por TUS. */
+    public record CreateVideoUpload(@NotNull UUID sectionId,
+                                    @Size(max = 255) String title,
+                                    @NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
+                                    @Min(1) long sizeBytes,
+                                    @NotBlank(message = "{validation.required}") @Pattern(regexp = "^video/[A-Za-z0-9.+-]{1,100}$") String contentType) { }
 }

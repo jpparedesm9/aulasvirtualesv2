@@ -22,7 +22,8 @@ public class TestFixtures {
     }
 
     public ProvisionedTenant provision(String prefix) {
-        String slug = prefix + "-" + (System.nanoTime() % 1_000_000);
+        // Sufijo aleatorio (8 hex): con nanoTime % 1_000_000 dos clases podían chocar y dar SLUG_TAKEN de forma intermitente.
+        String slug = prefix + "-" + UUID.randomUUID().toString().substring(0, 8);
         String email = "admin@" + slug + ".test";
         String password = "AdminClave123";
         TenantRegistrationResult r = TenantContext.runAs(TenantContext.PLATFORM, () -> provisioning.register(

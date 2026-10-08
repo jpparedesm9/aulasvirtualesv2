@@ -5,8 +5,10 @@ import cloud.aulasvirtuales.lms.material.internal.MaterialService;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoUploadTicket;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateVideoUpload;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveSection;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchItem;
@@ -111,6 +113,18 @@ public class MaterialController {
     @ResponseStatus(HttpStatus.CREATED)
     public UploadTicket requestUpload(@PathVariable UUID courseId, @Valid @RequestBody RequestUpload b) {
         return material.requestFileUpload(courseId, b.filename(), b.contentType(), b.sizeBytes());
+    }
+
+    /** Contrato con el Plan 3. Lleva una firma: nunca se cachea. */
+    @PostMapping("/courses/{courseId}/material/video-uploads")
+    public ResponseEntity<VideoUploadTicket> videoUpload(@PathVariable UUID courseId, @Valid @RequestBody CreateVideoUpload b) {
+        VideoUploadTicket ticket = material.createVideoUpload(courseId, b.sectionId(), b.title(), b.filename(), b.sizeBytes());
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(ticket);
+    }
+
+    @PostMapping("/items/{itemId}/video-upload/renew")
+    public ResponseEntity<VideoUploadTicket> renewVideoUpload(@PathVariable UUID itemId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(material.renewVideoUpload(itemId));
     }
 
     @GetMapping("/courses/{courseId}/material/quota")

@@ -21,6 +21,10 @@ class MaterialTitleTest {
         assertThat(MaterialService.titleFromFilename("guia.pdf")).isEqualTo("guia");
         assertThat(MaterialService.titleFromFilename("a.b.pdf")).isEqualTo("a.b");
         assertThat(MaterialService.titleFromFilename(".pdf")).isEqualTo(".pdf");
-        assertThat(MaterialService.titleFromFilename("sin-extension")).isEqualTo("sin-extension");
+        // Mismo criterio que el frontend (lib/material/files.ts): guiones y guiones bajos pasan a espacios.
+        assertThat(MaterialService.titleFromFilename("sin-extension")).isEqualTo("sin extension");
+        assertThat(MaterialService.titleFromFilename("Clase_1-final.mp4")).isEqualTo("Clase 1 final");
+        assertThat(MaterialService.titleFromFilename("Guía_de-estudio.v2.pdf")).isEqualTo("Guía de estudio.v2");
+        assertThat(MaterialService.titleFromFilename("a".repeat(300) + ".mp4")).hasSize(MaterialService.MAX_TITLE);
     }
 }

@@ -11,10 +11,12 @@ import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoUploadTicket;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
+import cloud.aulasvirtuales.lms.media.RemoteVideo;
 import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.media.YouTubeLink;
@@ -358,6 +360,65 @@ public class MaterialService implements Materials {
         return assets.downloadUrl(a.id(), inline);
     }
 
+    // ------------------------------------------------------------------ vídeo (Bunny, subida TUS directa del navegador)
+
+    /**
+     * Permiso → Bunny configurado → cuota (rápido, sin red) → vídeo en Bunny (sin transacción) → registro con la cuota
+     * recomprobada bajo bloqueo (curso y después institución) → firma TUS de 24 h. El {@link RemoteVideo} sale solo de
+     * {@code createRemote} en esta misma petición (nunca del cliente). Si el registro falla, el vídeo remoto se encola para
+     * borrarse: nunca queda cuota reservada ni un vídeo huérfano en Bunny.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public VideoUploadTicket createVideoUpload(UUID courseId, UUID sectionId, String title, String filename, long sizeBytes) {
+        String name = blank(title) ? titleFromFilename(filename) : truncate(title.strip());
+        UUID me = userId();
+        tx.executeWithoutResult(st -> {
+            UUID sectionCourse = sections.findCourseId(sectionId).filter(courseId::equals)
+                    .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+            access.requireEdit(sectionCourse);
+            if (!videos.bunnyConfigured()) throw new DomainException(ErrorCode.MEDIA_NOT_CONFIGURED);
+            quotas.checkVideoUpload(sizeBytes);
+        });
+        RemoteVideo remote = videos.createRemote(name);
+        Registered created;
+        try {
+            created = tx.execute(st -> {
+                CourseSection s = lockedEditableSection(sectionId);
+                if (!s.getCourseId().equals(courseId)) throw new DomainException(ErrorCode.NOT_FOUND);
+                quotas.lockInstitution();
+                quotas.checkVideoUpload(sizeBytes);
+                VideoView v = videos.registerBunny(remote, name, sizeBytes, me);
+                CourseItem i = items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me));
+                return new Registered(i.getId(), v.id());
+            });
+        } catch (RuntimeException e) {
+            discardRemote(remote, e);
+            throw e;
+        }
+        return VideoUploadTicket.of(created.itemId(), videos.signUpload(created.videoId()));
+    }
+
+    private record Registered(UUID itemId, UUID videoId) { }
+
+    private void discardRemote(RemoteVideo remote, RuntimeException cause) {
+        try {
+            tx.executeWithoutResult(st -> videos.discardRemote(remote));
+        } catch (RuntimeException e) {
+            // de mejor esfuerzo: se propaga el error original, pero queda rastro (el vídeo seguiría en Bunny sin registro)
+            cause.addSuppressed(e);
+            log.warn("No se pudo encolar el borrado del vídeo remoto {}: {}", remote.guid(), e.toString());
+        }
+    }
+
+    /** Firma nueva para reanudar una subida pendiente (la anterior caduca a las 24 h). 404 si el ítem no es un vídeo de Bunny. */
+    @Transactional(readOnly = true)
+    public VideoUploadTicket renewVideoUpload(UUID itemId) {
+        access.requireEdit(items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
+        CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        return VideoUploadTicket.of(i.getId(), videos.signUpload(i.getVideoId()));
+    }
+
     /** El catálogo avisa antes de borrar el curso: se borran los objetos de S3 y los vídeos (las filas caerían por cascada). */
     @EventListener
     public void onCourseDeleted(CourseDeleted event) {
@@ -445,10 +506,13 @@ public class MaterialService implements Materials {
         return s.codePointCount(0, s.length()) > MAX_TITLE ? s.substring(0, s.offsetByCodePoints(0, MAX_TITLE)) : s;
     }
 
-    /** Nombre de archivo sin extensión; si solo queda la extensión («.pdf») se usa el nombre original completo. */
+    /**
+     * "Clase_1-final.mp4" → "Clase 1 final" (mismo criterio que el frontend, {@code titleFromFilename} de lib/material/files.ts):
+     * sin extensión, guiones y guiones bajos como espacios; si no queda nada («.pdf») se usa el nombre original completo.
+     */
     static String titleFromFilename(String filename) {
-        String name = filename.replaceAll("\\.[^.]+$", "");
-        return name.isBlank() ? filename : name;
+        String stem = filename.replaceAll("\\.[^.]+$", "").replaceAll("[_-]+", " ").replaceAll("\\s+", " ").strip();
+        return truncate(stem.isEmpty() ? filename : stem);
     }
 
     static UUID userId() { return AuthenticatedPrincipal.current().userId(); }
