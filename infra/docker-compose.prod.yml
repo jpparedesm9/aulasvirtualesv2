@@ -90,6 +90,8 @@ services:
       COOKIE_SECURE: "true"
       # Origen S3 que emite el backend (uploadUrl y URLs de activos): la CSP lo necesita en img-src y connect-src.
       STORAGE_ORIGINS: ${STORAGE_ORIGINS:-https://s3.${APP_BASE_DOMAIN}}
+      # CDN de Bunny (miniaturas de vídeo) en img-src; se copia del portal al configurar Bunny.
+      MEDIA_CDN_ORIGINS: ${MEDIA_CDN_ORIGINS:-}
     deploy:
       replicas: ${FRONTEND_REPLICAS:-2}
     depends_on: [app]
