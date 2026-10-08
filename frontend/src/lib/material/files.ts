@@ -42,10 +42,13 @@ export function titleFromFilename(name: string): string {
 }
 
 const YT_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com']);
+/** Longitud máxima de un enlace (igual que `LinkPolicy` del backend). */
+const MAX_URL_LENGTH = 2048;
 const YT_ID = /^[A-Za-z0-9_-]{11}$/;
 
-/** Mismo análisis que `YouTubeLinks` del backend: hosts oficiales, sin credenciales ni puerto, id de 11 caracteres. */
+/** Mismo análisis que `YouTubeLinks`/`LinkPolicy` del backend: hosts oficiales, sin credenciales ni puerto, id de 11 caracteres. */
 export function youTubeId(raw: string): string | null {
+  if (raw.trim().length > MAX_URL_LENGTH) return null;
   let u: URL;
   try { u = new URL(raw.trim()); } catch { return null; }
   if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.port) return null;
@@ -63,10 +66,11 @@ export type UrlKind = 'youtube' | 'link' | 'invalid';
 
 /** Un enlace de YouTube se inserta como vídeo; cualquier otro http(s) es un enlace (spec §6). */
 export function classifyUrl(raw: string): UrlKind {
+  if (raw.trim().length > MAX_URL_LENGTH) return 'invalid';
   if (youTubeId(raw)) return 'youtube';
   try {
     const u = new URL(raw.trim());
-    return /^https?:$/.test(u.protocol) && u.hostname && !u.username && !u.password ? 'link' : 'invalid';
+    return /^https?:$/.test(u.protocol) && u.hostname && !u.username && !u.password && !u.port ? 'link' : 'invalid';
   } catch { return 'invalid'; }
 }
 

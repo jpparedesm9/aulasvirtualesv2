@@ -478,6 +478,9 @@
   "videoTitle": "Video: {title}",
   "pdfTitle": "Document: {title}",
   "forbidden": "You are not allowed to edit this content.",
+  "assetInvalid": "The file could not be validated. Check its type and size and try again.",
+  "quotaExceededGeneric": "There is not enough space left for this file.",
+  "fileTooLargeGeneric": "The file exceeds the maximum allowed size.",
   "conflict": "Another change crossed yours. Please try again."
 }
 }

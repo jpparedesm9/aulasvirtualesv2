@@ -5,6 +5,9 @@ import { useState } from 'react';
 import { Alert, Button, EmptyState, Skeleton, SortableList, useToast } from '@/components/ui';
 import { materialErrorMessage } from '@/lib/material/errors';
 import { useCourseMaterial, useMaterialActions } from '@/lib/material/hooks';
+import { AddMenu } from './add-menu';
+import { QuotaSummary } from './quota-summary';
+import { SectionItems } from './section-items';
 import { SectionPanel } from './section-panel';
 import { useSortLabels } from './sort-labels';
 
@@ -38,13 +41,15 @@ export function ContentEditor({ courseId }: { courseId: string }) {
   }
   return (
     <div className="grid gap-7">
+      {canEdit ? <QuotaSummary courseId={courseId} /> : null}
       {isError ? <Alert tone="warning" action={<Button variant="secondary" size="sm" onClick={() => void refetch()}>{tc('retry')}</Button>}>{t('refreshError')}</Alert> : null}
       <SortableList listId="sections" group="sections" items={data.sections} getTitle={(s) => s.title} labels={labels} disabled={!canEdit}
         ariaLabel={t('sectionsLabel')} className="gap-6"
         onMove={(id, list, to) => { if (list === 'sections' && data.sections.some((s) => s.id === id)) actions.moveSection(id, to).catch(onError); }}
         renderItem={(section, handle, moveButtons) => (
-          <SectionPanel section={section} handle={handle} moveButtons={moveButtons} actions={actions} onError={onError} readOnly={!canEdit}>
-            <p className="text-sm text-fg-muted">{t('itemCount', { count: section.items.length })}</p>
+          <SectionPanel section={section} handle={handle} moveButtons={moveButtons} actions={actions} onError={onError} readOnly={!canEdit}
+            headerExtra={canEdit ? <AddMenu courseId={courseId} section={section} actions={actions} /> : undefined}>
+            <SectionItems section={section} sections={data.sections} actions={actions} onError={onError} readOnly={!canEdit} />
           </SectionPanel>
         )} />
       {add ? <div>{add}</div> : null}

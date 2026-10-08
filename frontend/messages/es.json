@@ -478,6 +478,9 @@
   "videoTitle": "Vídeo: {title}",
   "pdfTitle": "Documento: {title}",
   "forbidden": "No tienes permiso para editar este contenido.",
+  "assetInvalid": "No se pudo validar el archivo. Comprueba su tipo y tamaño e inténtalo de nuevo.",
+  "quotaExceededGeneric": "No queda espacio suficiente para este archivo.",
+  "fileTooLargeGeneric": "El archivo supera el tamaño máximo permitido.",
   "conflict": "Otro cambio se cruzó con el tuyo. Vuelve a intentarlo."
 }
 }

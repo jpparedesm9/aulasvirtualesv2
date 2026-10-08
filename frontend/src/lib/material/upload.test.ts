@@ -1,9 +1,11 @@
+import { UnsupportedFileTypeError } from './errors';
 import { putWithProgress, uploadMaterialFile } from './upload';
 
 class FakeXhr {
   static last: FakeXhr | null = null;
   static status = 200;
   static hang = false;
+  static afterLoad: (() => void) | null = null;
   upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
@@ -19,13 +21,13 @@ class FakeXhr {
     this.body = body;
     FakeXhr.last = this;
     if (FakeXhr.hang) return;
-    queueMicrotask(() => { this.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 }); this.status = FakeXhr.status; this.onload?.(); });
+    queueMicrotask(() => { this.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 }); this.status = FakeXhr.status; this.onload?.(); FakeXhr.afterLoad?.(); });
   }
   abort() { this.onabort?.(); }
 }
 
 describe('material upload', () => {
-  beforeEach(() => { vi.restoreAllMocks(); vi.stubGlobal('XMLHttpRequest', FakeXhr); FakeXhr.status = 200; FakeXhr.hang = false; });
+  beforeEach(() => { vi.restoreAllMocks(); vi.stubGlobal('XMLHttpRequest', FakeXhr); FakeXhr.status = 200; FakeXhr.hang = false; FakeXhr.afterLoad = null; });
   afterEach(() => vi.unstubAllGlobals());
 
   it('PUTs straight to storage with every signed header and reports progress', async () => {
@@ -72,5 +74,32 @@ describe('material upload', () => {
     expect(calls[0]).toEqual({ url: '/bff/tenant/courses/c1/material/uploads', body: { filename: 'Guía_1.pdf', contentType: 'application/pdf', sizeBytes: 4 } });
     expect(calls[1]).toEqual({ url: '/bff/tenant/sections/s1/items', body: { kind: 'FILE', assetId: 'as1', title: 'Guía 1' } });
     expect(progress.at(-1)).toBe(100);
+  });
+
+  it('does not ask for a ticket when the file type is not allowed', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch');
+    await expect(uploadMaterialFile({ courseId: 'c1', sectionId: 's1', file: new File(['x'], 'raro.xyz', { type: '' }) })).rejects.toBeInstanceOf(UnsupportedFileTypeError);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('does not create the item when it is cancelled right as the transfer ends', async () => {
+    const calls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      calls.push(String(input));
+      return Response.json({ assetId: 'as1', uploadUrl: 'https://s3.test/put', headers: {}, expiresAt: '2026-01-01T00:00:00Z' });
+    });
+    const ctrl = new AbortController();
+    // La transferencia termina bien y la cancelación llega justo después, antes de crear el ítem.
+    FakeXhr.afterLoad = () => ctrl.abort();
+    await expect(uploadMaterialFile({ courseId: 'c1', sectionId: 's1', file: new File(['%PDF'], 'a.pdf', { type: 'application/pdf' }), signal: ctrl.signal }))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(calls).toEqual(['/bff/tenant/courses/c1/material/uploads']);
+  });
+
+  it('removes its abort listener once the transfer is over', async () => {
+    const ctrl = new AbortController();
+    const remove = vi.spyOn(ctrl.signal, 'removeEventListener');
+    await putWithProgress('https://s3.test/put', {}, new Blob(['x']), undefined, ctrl.signal);
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
   });
 });
