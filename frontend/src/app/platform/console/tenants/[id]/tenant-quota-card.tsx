@@ -56,7 +56,9 @@ function TenantQuotaForm({ tenantId, initial }: { tenantId: string; initial: Ten
     try {
       // El backend sustituye (no fusiona): se envían siempre los cuatro campos (null = valor por defecto);
       // omitir uno borraría su override.
-      const body = Object.fromEntries(KEYS.map((k) => [k, parsed[k] == null ? null : mbToBytes(parsed[k])]));
+      // Si el texto no cambió respecto al inicial se reenvía el byte original (un override que no es múltiplo de MiB no se redondea).
+      const body: Record<Key, number | null> = Object.fromEntries(KEYS.map((k) =>
+        [k, parsed[k] == null ? null : values[k] === toField(initial[k]) ? initial[k] : mbToBytes(parsed[k])])) as Record<Key, number | null>;
       const saved = await api.put<TenantQuotaDto>(`platform/tenants/${encodeURIComponent(tenantId)}/quota`, body);
       setQuota(saved);
       toast({ title: t('saved'), tone: 'success' });

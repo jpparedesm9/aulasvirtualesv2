@@ -41,6 +41,19 @@ describe('TenantQuotaCard', () => {
       body: { fileBytesLimit: 2_147_483_648, maxFileBytes: null, videoBytesLimit: 21_474_836_480, maxVideoBytes: 1_073_741_824 } }));
   });
 
+  it('resends the original bytes of an override that is not a multiple of MiB when its field is untouched', async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      calls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return Response.json({ ...initial });
+    });
+    render(<TenantQuotaCard tenantId="t1" initial={{ ...initial, maxVideoBytes: 1_500_000_000 }} />);
+    await userEvent.type(screen.getByRole('textbox', { name: /Espacio total de archivos/ }), '2048');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/platform/tenants/t1/quota',
+      body: { fileBytesLimit: 2_147_483_648, maxFileBytes: null, videoBytesLimit: null, maxVideoBytes: 1_500_000_000 } }));
+  });
+
   it('rejects an invalid value without calling the backend', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     render(<TenantQuotaCard tenantId="t1" initial={initial} />);

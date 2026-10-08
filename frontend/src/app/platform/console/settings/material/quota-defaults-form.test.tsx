@@ -32,4 +32,19 @@ describe('QuotaDefaultsForm', () => {
     await waitFor(() => expect(calls).toContainEqual({ url: '/bff/platform/material/quota-defaults',
       body: { fileBytesLimit: 1_073_741_824, maxFileBytes: 209_715_200, videoBytesLimit: 107_374_182_400, maxVideoBytes: 5_368_709_120 } }));
   });
+
+  it('resends the original bytes of an untouched default that is not a multiple of MiB', async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      calls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      return Response.json({});
+    });
+    render(<QuotaDefaultsForm initial={{ fileBytesLimit: 5_368_709_120, maxFileBytes: 209_715_200, videoBytesLimit: 53_687_091_200, maxVideoBytes: 1_500_000_000 }} />);
+    const limit = screen.getByRole('textbox', { name: /Espacio total de archivos/ });
+    await userEvent.clear(limit);
+    await userEvent.type(limit, '1024');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/platform/material/quota-defaults',
+      body: { fileBytesLimit: 1_073_741_824, maxFileBytes: 209_715_200, videoBytesLimit: 53_687_091_200, maxVideoBytes: 1_500_000_000 } }));
+  });
 });

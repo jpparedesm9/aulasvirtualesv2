@@ -32,8 +32,10 @@ export function QuotaDefaultsForm({ initial }: { initial: QuotaDefaultsDto }) {
     setFormError(null);
     try {
       // El backend sustituye (no fusiona): se envían siempre los cuatro campos.
-      await api.put<QuotaDefaultsDto>('platform/material/quota-defaults',
-        Object.fromEntries(KEYS.map((k) => [k, mbToBytes(parsed[k]!)])) as unknown as QuotaDefaultsDto);
+      // Si el texto no cambió respecto al inicial se reenvía el byte original (sin redondear a MiB).
+      const body: QuotaDefaultsDto = { ...initial };
+      for (const k of KEYS) body[k] = values[k] === String(bytesToMb(initial[k])) ? initial[k] : mbToBytes(parsed[k]!);
+      await api.put<QuotaDefaultsDto>('platform/material/quota-defaults', body);
       toast({ title: t('saved'), tone: 'success' });
       router.refresh();
     } catch (err) {
