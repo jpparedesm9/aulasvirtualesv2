@@ -13,5 +13,12 @@ public final class SettingKeys {
     public static final List<String> STORAGE = List.of(STORAGE_ENDPOINT, STORAGE_REGION, STORAGE_BUCKET,
             STORAGE_ACCESS_KEY, STORAGE_SECRET_KEY, STORAGE_PUBLIC_BASE_URL);
 
+    // Cuotas por defecto del material de curso (bytes). La fase 2 añadirá material.default.video_bytes_limit,
+    // material.default.max_video_bytes y media.bunny.{library_id,api_key,token_key,readonly_key,cdn_host}.
+    public static final String MATERIAL_DEFAULT_FILE_BYTES_LIMIT = "material.default.file_bytes_limit";
+    public static final String MATERIAL_DEFAULT_MAX_FILE_BYTES = "material.default.max_file_bytes";
+
+    public static final List<String> MATERIAL_DEFAULTS = List.of(MATERIAL_DEFAULT_FILE_BYTES_LIMIT, MATERIAL_DEFAULT_MAX_FILE_BYTES);
+
     private SettingKeys() { }
 }

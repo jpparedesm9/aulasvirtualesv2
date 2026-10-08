@@ -58,6 +58,21 @@ class SettingRegistryTest {
     }
 
     @Test
+    void materialDefaultsArePositiveByteCounts() {
+        for (String key : SettingKeys.MATERIAL_DEFAULTS) {
+            assertThat(SettingRegistry.require(key).secret()).isFalse();
+            assertThat(err(key, "209715200")).isNull();
+            assertThat(err(key, " 5368709120 ")).isNull();
+            assertThat(err(key, "0")).isNotNull();
+            assertThat(err(key, "-1")).isNotNull();
+            assertThat(err(key, "1.5")).isNotNull();
+            assertThat(err(key, "mucho")).isNotNull();
+            assertThat(err(key, "9999999999999999999")).isNotNull();
+        }
+        assertThat(SettingRegistry.require(SettingKeys.STORAGE_BUCKET).secret()).isFalse();
+    }
+
+    @Test
     void unknownKeysAreRejected() {
         assertThatThrownBy(() -> SettingRegistry.require("nope.nothing")).isInstanceOf(DomainException.class);
     }
