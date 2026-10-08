@@ -1,0 +1,103 @@
+package cloud.aulasvirtuales.lms.material.internal;
+
+import cloud.aulasvirtuales.lms.material.ItemKind;
+import cloud.aulasvirtuales.lms.material.PublicationStatus;
+import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
+import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
+import cloud.aulasvirtuales.lms.media.MediaProvider;
+import cloud.aulasvirtuales.lms.media.VideoStatus;
+import cloud.aulasvirtuales.lms.media.VideoView;
+import cloud.aulasvirtuales.lms.media.Videos;
+import cloud.aulasvirtuales.lms.storage.AssetView;
+import cloud.aulasvirtuales.lms.storage.Assets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import org.springframework.stereotype.Component;
+
+/** Vistas JSON del material (la API las devuelve tal cual). Agrupa las consultas de archivos y vídeos para no hacer N+1. */
+@Component
+public class MaterialViews {
+
+    public record FileInfo(UUID assetId, String filename, String contentType, long sizeBytes) { }
+    public record LinkInfo(String url) { }
+    public record VideoInfo(UUID videoId, MediaProvider provider, String externalId, VideoStatus status, Integer durationSeconds,
+                            String thumbnailUrl, String embedUrl) { }
+    public record ItemView(UUID id, UUID sectionId, ItemKind kind, String title, int position, PublicationStatus status, Instant publishAt,
+                           boolean visibleToStudents, FileInfo file, LinkInfo link, VideoInfo video) { }
+    public record SectionView(UUID id, String title, String summary, int position, PublicationStatus status, Instant publishAt,
+                              boolean visibleToStudents, List<ItemView> items) { }
+    public record CourseMaterialView(UUID courseId, boolean canEdit, List<SectionView> sections) { }
+
+    private final Assets assets;
+    private final Videos videos;
+
+    public MaterialViews(Assets assets, Videos videos) {
+        this.assets = assets;
+        this.videos = videos;
+    }
+
+    /** Curso completo; con {@code studentView} solo queda lo que un estudiante ve en {@code now}. */
+    public CourseMaterialView course(UUID courseId, boolean canEdit, List<CourseSection> sections, List<CourseItem> items,
+                                     boolean studentView, Instant now) {
+        Refs refs = refs(items);
+        Map<UUID, List<CourseItem>> bySection = new HashMap<>();
+        for (CourseItem i : items) bySection.computeIfAbsent(i.getSectionId(), k -> new ArrayList<>()).add(i);
+        List<SectionView> out = new ArrayList<>();
+        for (CourseSection s : sections) {
+            boolean sectionLive = s.liveAt(now);
+            if (studentView && !sectionLive) continue;
+            List<ItemView> views = new ArrayList<>();
+            for (CourseItem i : bySection.getOrDefault(s.getId(), List.of())) {
+                boolean live = sectionLive && i.liveAt(now);
+                if (studentView && !live) continue;
+                views.add(item(i, live, refs));
+            }
+            out.add(new SectionView(s.getId(), s.getTitle(), s.getSummary(), s.getPosition(), s.getStatus(), s.getPublishAt(), sectionLive, views));
+        }
+        return new CourseMaterialView(courseId, canEdit && !studentView, out);
+    }
+
+    public SectionView section(CourseSection s, List<CourseItem> items, Instant now) {
+        Refs refs = refs(items);
+        boolean live = s.liveAt(now);
+        return new SectionView(s.getId(), s.getTitle(), s.getSummary(), s.getPosition(), s.getStatus(), s.getPublishAt(), live,
+                items.stream().map(i -> item(i, live && i.liveAt(now), refs)).toList());
+    }
+
+    public ItemView item(CourseItem i, CourseSection s, Instant now) {
+        return item(i, s.liveAt(now) && i.liveAt(now), refs(List.of(i)));
+    }
+
+    private record Refs(Map<UUID, AssetView> assets, Map<UUID, VideoView> videos) { }
+
+    private Refs refs(List<CourseItem> items) {
+        List<UUID> assetIds = items.stream().map(CourseItem::getAssetId).filter(Objects::nonNull).toList();
+        List<UUID> videoIds = items.stream().map(CourseItem::getVideoId).filter(Objects::nonNull).toList();
+        return new Refs(assets.findAll(assetIds), videos.findAll(videoIds));
+    }
+
+    private static ItemView item(CourseItem i, boolean visible, Refs refs) {
+        FileInfo file = null;
+        LinkInfo link = null;
+        VideoInfo video = null;
+        switch (i.getKind()) {
+            case FILE -> {
+                AssetView a = refs.assets().get(i.getAssetId());
+                if (a != null) file = new FileInfo(a.id(), a.originalFilename(), a.contentType(), a.sizeBytes());
+            }
+            case LINK -> link = new LinkInfo(i.getLinkUrl());
+            case VIDEO -> {
+                VideoView v = refs.videos().get(i.getVideoId());
+                if (v != null) video = new VideoInfo(v.id(), v.provider(), v.externalId(), v.status(), v.durationSeconds(), v.thumbnailUrl(), v.embedUrl());
+            }
+            case PAGE -> { }
+        }
+        return new ItemView(i.getId(), i.getSectionId(), i.getKind(), i.getTitle(), i.getPosition(), i.getStatus(), i.getPublishAt(),
+                visible, file, link, video);
+    }
+}

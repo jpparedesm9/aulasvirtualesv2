@@ -1,0 +1,155 @@
+package cloud.aulasvirtuales.lms.material.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.time.Year;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Consumer;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Institución con un curso, una docente (rol teacher), una alumna (student) y una persona sin matrícula. Cada subclase lleva
+ * {@code @Import(MaterialFlowSupport.MemoryStorage.class)} (así todas comparten el mismo contexto de Spring).
+ */
+abstract class MaterialFlowSupport extends AbstractIntegrationTest {
+
+    @TestConfiguration
+    static class MemoryStorage {
+        @Bean @Primary InMemoryObjectStorage memoryObjectStorage() { return new InMemoryObjectStorage(); }
+    }
+
+    @Autowired MockMvcTester mvc;
+    @Autowired TestFixtures fixtures;
+    @Autowired InMemoryObjectStorage storage;
+    @Autowired DataSource dataSource;
+
+    TestFixtures.ProvisionedTenant t;
+    TenantApi api;
+    String admin;
+    String teacher;
+    String student;
+    String outsider;
+    String courseId;
+
+    @BeforeEach
+    void seedCourse() {
+        t = fixtures.provision("mat");
+        api = new TenantApi(mvc, t.host());
+        admin = api.login(t.adminEmail(), t.adminPassword());
+        courseId = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"MAT1\",\"fullName\":\"Material 1\"}"), "$.id");
+        enrol(api.createUser(admin, "profe"), "teacher");
+        enrol(api.createUser(admin, "alumna"), "student");
+        api.createUser(admin, "visita");
+        teacher = api.login("profe", "ClaveUser123");
+        student = api.login("alumna", "ClaveUser123");
+        outsider = api.login("visita", "ClaveUser123");
+    }
+
+    void enrol(String userId, String role) {
+        assertThat(api.post(admin, "/api/tenant/courses/" + courseId + "/enrollments",
+                "{\"userIds\":[\"%s\"],\"roleCode\":\"%s\"}".formatted(userId, role))).hasStatus(201);
+    }
+
+    MvcTestResult getMaterial(String token, boolean asStudent) {
+        return api.get(token, "/api/tenant/courses/" + courseId + "/material" + (asStudent ? "?view=student" : ""));
+    }
+
+    List<Object> sectionTitles(String token) { return TenantApi.json(getMaterial(token, false), "$.sections[*].title"); }
+
+    List<Object> sectionPositions(String token) { return TenantApi.json(getMaterial(token, false), "$.sections[*].position"); }
+
+    List<Object> itemTitles(String token, String sectionId) {
+        return TenantApi.json(getMaterial(token, false), "$.sections[?(@.id=='" + sectionId + "')].items[*].title");
+    }
+
+    String section(String title) {
+        var r = api.post(teacher, "/api/tenant/courses/" + courseId + "/sections", "{\"title\":\"%s\"}".formatted(title));
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$.id");
+    }
+
+    String link(String sectionId, String title, String url) {
+        var r = api.post(teacher, "/api/tenant/sections/" + sectionId + "/items",
+                "{\"kind\":\"LINK\",\"title\":\"%s\",\"url\":\"%s\"}".formatted(title, url));
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$.id");
+    }
+
+    String youtube(String sectionId, String url) {
+        var r = api.post(teacher, "/api/tenant/sections/" + sectionId + "/items", "{\"kind\":\"VIDEO\",\"url\":\"%s\"}".formatted(url));
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$.id");
+    }
+
+    MvcTestResult requestTicket(String token, String filename, String contentType, long size) {
+        return api.post(token, "/api/tenant/courses/" + courseId + "/material/uploads",
+                "{\"filename\":\"%s\",\"contentType\":\"%s\",\"sizeBytes\":%d}".formatted(filename, contentType, size));
+    }
+
+    String ticket(String token, String filename, String contentType, long size) {
+        var r = requestTicket(token, filename, contentType, size);
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$.assetId");
+    }
+
+    MvcTestResult createFile(String token, String sectionId, String assetId, String title) {
+        return api.post(token, "/api/tenant/sections/" + sectionId + "/items",
+                "{\"kind\":\"FILE\",\"assetId\":\"%s\",\"title\":\"%s\"}".formatted(assetId, title));
+    }
+
+    /** Subida completa como la hace el navegador: ticket → PUT a S3 (en memoria) → crear el ítem (HEAD incluido). */
+    String uploadFile(String sectionId, String filename, String contentType, byte[] bytes) {
+        String assetId = ticket(teacher, filename, contentType, bytes.length);
+        storage.put(key(assetId), contentType, bytes);
+        var r = createFile(teacher, sectionId, assetId, filename.replaceAll("\\.[^.]+$", ""));
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$.id");
+    }
+
+    String key(String assetId) { return "t/" + t.tenantId() + "/prv/" + Year.now() + "/" + assetId; }
+
+    void publishSection(String sectionId) {
+        assertThat(api.put(teacher, "/api/tenant/sections/" + sectionId + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+    }
+
+    void publishItem(String itemId) {
+        assertThat(api.put(teacher, "/api/tenant/items/" + itemId + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+    }
+
+    /** SQL directo con el rol de la aplicación y el tenant fijado (respeta la RLS). */
+    void tenantSql(Consumer<JdbcTemplate> work) {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, t.tenantId().toString());
+            work.accept(jdbc);
+        });
+    }
+
+    /** Lleva al pasado la fecha programada (simula que llegó la hora sin esperar). */
+    void backdate(String table, String id) {
+        assertThat(Set.of("course_section", "course_item")).contains(table);
+        tenantSql(jdbc -> assertThat(jdbc.update("UPDATE " + table + " SET publish_at = now() - interval '1 minute' WHERE id = ?::uuid", id)).isEqualTo(1));
+    }
+
+    void setQuota(Long fileBytesLimit, Long maxFileBytes) {
+        tenantSql(jdbc -> jdbc.update("""
+                INSERT INTO tenant_quota(tenant_id, file_bytes_limit, max_file_bytes) VALUES (?, ?, ?)
+                ON CONFLICT (tenant_id) DO UPDATE SET file_bytes_limit = EXCLUDED.file_bytes_limit, max_file_bytes = EXCLUDED.max_file_bytes""",
+                t.tenantId(), fileBytesLimit, maxFileBytes));
+    }
+}

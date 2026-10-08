@@ -1,0 +1,52 @@
+package cloud.aulasvirtuales.lms.material.internal.web;
+
+import cloud.aulasvirtuales.lms.material.internal.MaterialService;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchSection;
+import jakarta.validation.Valid;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.*;
+
+/** Material del curso. La autorización depende del nodo del curso: la comprueba el servicio (MaterialAccess). */
+@RestController
+@RequestMapping("/api/tenant")
+public class MaterialController {
+
+    private final MaterialService material;
+
+    public MaterialController(MaterialService material) {
+        this.material = material;
+    }
+
+    /** {@code view=student}: el editor ve exactamente lo que vería un estudiante («Ver como estudiante»). */
+    @GetMapping("/courses/{courseId}/material")
+    public CourseMaterialView material(@PathVariable UUID courseId, @RequestParam(required = false) String view) {
+        return material.material(courseId, "student".equals(view));
+    }
+
+    @PostMapping("/courses/{courseId}/sections")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SectionView createSection(@PathVariable UUID courseId, @Valid @RequestBody CreateSection b) {
+        return material.createSection(courseId, b.title(), b.summary());
+    }
+
+    @PatchMapping("/sections/{sectionId}")
+    public SectionView patchSection(@PathVariable UUID sectionId, @Valid @RequestBody PatchSection b) {
+        return material.updateSection(sectionId, b.title(), b.summary());
+    }
+
+    @DeleteMapping("/sections/{sectionId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteSection(@PathVariable UUID sectionId) {
+        material.deleteSection(sectionId);
+    }
+
+    @PostMapping("/sections/{sectionId}/move")
+    public SectionView moveSection(@PathVariable UUID sectionId, @Valid @RequestBody MoveSection b) {
+        return material.moveSection(sectionId, b.position());
+    }
+}

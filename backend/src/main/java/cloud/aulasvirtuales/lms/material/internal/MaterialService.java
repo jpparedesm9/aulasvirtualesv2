@@ -1,0 +1,175 @@
+package cloud.aulasvirtuales.lms.material.internal;
+
+import cloud.aulasvirtuales.lms.catalog.CourseView;
+import cloud.aulasvirtuales.lms.material.ItemDeleted;
+import cloud.aulasvirtuales.lms.material.Materials;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
+import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
+import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
+import cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository;
+import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
+import cloud.aulasvirtuales.lms.media.Videos;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import cloud.aulasvirtuales.lms.storage.Assets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Secciones e ítems del material de un curso. Toda operación que cambia posiciones toma antes un bloqueo asesor por curso:
+ * así dos reordenaciones simultáneas se serializan y las posiciones quedan densas (0..n-1) sin chocar con el UNIQUE diferido.
+ */
+@Service
+@Transactional
+public class MaterialService implements Materials {
+
+    static final int MAX_TITLE = 255;
+
+    final CourseSectionRepository sections;
+    final CourseItemRepository items;
+    final MaterialAccess access;
+    final MaterialViews views;
+    final Assets assets;
+    final Videos videos;
+    final ApplicationEventPublisher events;
+    final JdbcTemplate jdbc;
+    final TransactionTemplate tx;
+
+    public MaterialService(CourseSectionRepository sections, CourseItemRepository items, MaterialAccess access, MaterialViews views,
+                           Assets assets, Videos videos, ApplicationEventPublisher events, JdbcTemplate jdbc,
+                           PlatformTransactionManager txManager) {
+        this.sections = sections;
+        this.items = items;
+        this.access = access;
+        this.views = views;
+        this.assets = assets;
+        this.videos = videos;
+        this.events = events;
+        this.jdbc = jdbc;
+        this.tx = new TransactionTemplate(txManager);
+    }
+
+    // ------------------------------------------------------------------ API del módulo
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean canEdit(UUID courseId) { return access.canEdit(courseId); }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean canView(UUID courseId) { return access.canView(courseId); }
+
+    // ------------------------------------------------------------------ lectura
+
+    /** Editores: todo (salvo que pidan la vista de estudiante). Resto: solo secciones e ítems vivos. */
+    @Transactional(readOnly = true)
+    public CourseMaterialView material(UUID courseId, boolean studentView) {
+        CourseView c = access.requireView(courseId);
+        boolean editor = access.canEdit(c);
+        return views.course(courseId, editor, sections.findByCourseIdOrderByPositionAsc(courseId),
+                items.findByCourseIdOrderByPositionAsc(courseId), studentView || !editor, Instant.now());
+    }
+
+    // ------------------------------------------------------------------ secciones
+
+    public SectionView createSection(UUID courseId, String title, String summary) {
+        access.requireEdit(courseId);
+        lockCourse(courseId);
+        int position = (int) sections.countByCourseId(courseId);
+        CourseSection s = sections.save(new CourseSection(UUID.randomUUID(), courseId, requireTitle(title), summary, position));
+        return views.section(s, List.of(), Instant.now());
+    }
+
+    public SectionView updateSection(UUID sectionId, String title, String summary) {
+        CourseSection s = editableSection(sectionId);
+        if (title != null) s.setTitle(requireTitle(title));
+        if (summary != null) s.setSummary(summary);
+        return views.section(s, items.findBySectionIdOrderByPositionAsc(sectionId), Instant.now());
+    }
+
+    public void deleteSection(UUID sectionId) {
+        CourseSection s = lockedEditableSection(sectionId);
+        for (CourseItem i : items.findBySectionIdOrderByPositionAsc(sectionId)) removeItem(i);
+        sections.delete(s);
+        sections.flush();
+        applySectionPositions(sections.findByCourseIdOrderByPositionAsc(s.getCourseId()));
+    }
+
+    public SectionView moveSection(UUID sectionId, int position) {
+        CourseSection s = lockedEditableSection(sectionId);
+        List<CourseSection> list = new ArrayList<>(sections.findByCourseIdOrderByPositionAsc(s.getCourseId()));
+        list.removeIf(x -> x.getId().equals(sectionId));
+        list.add(Math.clamp(position, 0, list.size()), s);
+        applySectionPositions(list);
+        return views.section(s, items.findBySectionIdOrderByPositionAsc(sectionId), Instant.now());
+    }
+
+    // ------------------------------------------------------------------ ayudantes (los usan también las tareas siguientes)
+
+    /**
+     * Bloquea el curso ANTES de cargar la sección: así la posición leída es la vigente tras esperar el bloqueo (si se cargara antes,
+     * el contexto de persistencia conservaría una posición obsoleta y dos secciones podrían acabar con la misma).
+     */
+    CourseSection lockedEditableSection(UUID sectionId) {
+        UUID courseId = sections.findCourseId(sectionId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        access.requireEdit(courseId);
+        lockCourse(courseId);
+        return section(sectionId);
+    }
+
+    /** Aislamiento entre instituciones: {@code @TenantId} filtra por la institución actual, así que una sección ajena es 404. */
+    CourseSection section(UUID sectionId) {
+        return sections.findById(sectionId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    CourseSection editableSection(UUID sectionId) {
+        CourseSection s = section(sectionId);
+        access.requireEdit(s.getCourseId());
+        return s;
+    }
+
+    /** Borra el ítem y, después, su archivo (objeto de S3 tras el commit) o su vídeo. */
+    void removeItem(CourseItem i) {
+        items.delete(i);
+        items.flush();
+        if (i.getAssetId() != null) assets.delete(i.getAssetId());
+        if (i.getVideoId() != null) videos.delete(i.getVideoId());
+        events.publishEvent(new ItemDeleted(i.getCourseId(), i.getId(), i.getKind()));
+    }
+
+    void lockCourse(UUID courseId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", (ResultSetExtractor<Void>) rs -> null, "material:" + courseId);
+    }
+
+    static void applySectionPositions(List<CourseSection> ordered) {
+        for (int i = 0; i < ordered.size(); i++) if (ordered.get(i).getPosition() != i) ordered.get(i).setPosition(i);
+    }
+
+    static void applyItemPositions(List<CourseItem> ordered) {
+        for (int i = 0; i < ordered.size(); i++) if (ordered.get(i).getPosition() != i) ordered.get(i).setPosition(i);
+    }
+
+    int nextItemPosition(UUID sectionId) { return (int) items.countBySectionId(sectionId); }
+
+    static String requireTitle(String title) {
+        if (title == null || title.isBlank()) throw new DomainException(ErrorCode.VALIDATION);
+        return truncate(title.strip());
+    }
+
+    static boolean blank(String s) { return s == null || s.isBlank(); }
+
+    static String truncate(String s) { return s.length() > MAX_TITLE ? s.substring(0, MAX_TITLE) : s; }
+
+    static UUID userId() { return AuthenticatedPrincipal.current().userId(); }
+}
