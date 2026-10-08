@@ -1,7 +1,7 @@
 'use client';
 import { FolderInput, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { AlertDialog, AlertDialogContent, Badge, DropdownMenuItem, InlineEditableText, useToast } from '@/components/ui';
 import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
 import type { MaterialActions } from '@/lib/material/hooks';
@@ -28,9 +28,34 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
   const tc = useTranslations('common');
   const { toast } = useToast();
   const [confirm, setConfirm] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  // Si la fila desaparece al eliminarla, el foco pasa al ítem vecino o, sin vecinos, al botón «Agregar» de la sección.
+  const fallback = useRef<HTMLElement | null>(null);
+  const deleted = useRef(false);
+  // Al elegir «Eliminar» el foco lo devuelve el diálogo; el cierre del menú (que puede llegar tarde) no debe robarlo.
+  const dialogOwnsFocus = useRef(false);
   const hiddenBySection = item.status === 'PUBLISHED' && !item.visibleToStudents;
+  const menuButton = (el: ParentNode | null) => el?.querySelector<HTMLElement>('button[aria-haspopup="menu"]') ?? null;
+  /** El menú de esta fila puede haberse recreado (p. ej. al moverla a otra sección): se busca por identificador. */
+  const focusRow = () => {
+    const mine = Array.from(document.querySelectorAll<HTMLElement>('[data-item-id]')).find((el) => el.dataset.itemId === item.id);
+    menuButton(mine ?? null)?.focus();
+  };
+  const rememberNeighbour = () => {
+    const li = row.current?.closest('li');
+    const sectionLi = li?.parentElement?.closest('li');
+    fallback.current = menuButton(li?.nextElementSibling ?? null) ?? menuButton(li?.previousElementSibling ?? null) ?? menuButton(sectionLi ?? null);
+    deleted.current = false;
+    dialogOwnsFocus.current = true;
+  };
+  const afterDialog = (e: Event) => {
+    e.preventDefault();
+    dialogOwnsFocus.current = false;
+    if (deleted.current && fallback.current?.isConnected) fallback.current.focus();
+    else focusRow();
+  };
   return (
-    <div className="flex flex-wrap items-center gap-4 rounded-lg px-3 py-3 transition-colors duration-150 hover:bg-fill-subtle">
+    <div ref={row} data-item-id={item.id} className="flex flex-wrap items-center gap-4 rounded-lg px-3 py-3 transition-colors duration-150 hover:bg-fill-subtle">
       {readOnly ? null : handle}
       <KindIcon kind={item.kind} />
       <div className="grid min-w-0 flex-1 gap-1">
@@ -46,18 +71,23 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
           {hiddenBySection ? <Badge tone="warning">{t('hiddenBySection')}</Badge> : null}
           {moveButtons}
           <PublicationMenu label={t('itemActions', { title: item.title })} status={item.status} publishAt={item.publishAt}
-            onChange={(status, at) => actions.setItemPublication(item.id, status, at)} onError={onError}>
+            onChange={(status, at) => actions.setItemPublication(item.id, status, at)} onError={onError}
+            onCloseAutoFocus={(e) => {
+              e.preventDefault();
+              if (dialogOwnsFocus.current) { dialogOwnsFocus.current = false; return; }
+              requestAnimationFrame(focusRow);
+            }}>
             {sections.filter((s) => s.id !== item.sectionId).map((s) => (
               <DropdownMenuItem key={s.id} onSelect={() => { actions.moveItem(item.id, s.id, s.items.length).catch(onError); }}>
                 <FolderInput {...ICON} />{t('moveTo', { section: s.title })}
               </DropdownMenuItem>
             ))}
-            <DropdownMenuItem tone="danger" onSelect={() => setConfirm(true)}><Trash2 {...ICON} />{tc('delete')}</DropdownMenuItem>
+            <DropdownMenuItem tone="danger" onSelect={() => { rememberNeighbour(); setConfirm(true); }}><Trash2 {...ICON} />{tc('delete')}</DropdownMenuItem>
           </PublicationMenu>
           <AlertDialog open={confirm} onOpenChange={setConfirm}>
             <AlertDialogContent tone="danger" title={t('deleteItemConfirm', { title: item.title })} description={t('deleteItemBody')}
-              confirmLabel={tc('delete')} cancelLabel={tc('cancel')} onError={onError}
-              onConfirm={async () => { await actions.deleteItem(item.id); setConfirm(false); toast({ title: t('deleted'), tone: 'success' }); }} />
+              confirmLabel={tc('delete')} cancelLabel={tc('cancel')} onError={onError} onCloseAutoFocus={afterDialog}
+              onConfirm={async () => { await actions.deleteItem(item.id); deleted.current = true; setConfirm(false); toast({ title: t('deleted'), tone: 'success' }); }} />
           </AlertDialog>
         </>
       )}

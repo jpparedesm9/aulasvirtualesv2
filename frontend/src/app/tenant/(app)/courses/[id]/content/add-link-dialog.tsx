@@ -6,12 +6,12 @@ import { materialErrorMessage } from '@/lib/material/errors';
 import { classifyUrl } from '@/lib/material/files';
 import type { MaterialActions } from '@/lib/material/hooks';
 
-export function AddLinkDialog({ open, onOpenChange, sectionId, actions }: { open: boolean; onOpenChange: (open: boolean) => void; sectionId: string; actions: MaterialActions }) {
+export function AddLinkDialog({ open, onOpenChange, sectionId, actions, onCloseAutoFocus }: { open: boolean; onOpenChange: (open: boolean) => void; sectionId: string; actions: MaterialActions; onCloseAutoFocus?: (e: Event) => void }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={t('linkTitle')} description={t('linkBody')} closeLabel={tc('close')}>
+      <DialogContent title={t('linkTitle')} description={t('linkBody')} closeLabel={tc('close')} onCloseAutoFocus={onCloseAutoFocus}>
         <LinkForm sectionId={sectionId} actions={actions} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
@@ -52,7 +52,7 @@ function LinkForm({ sectionId, actions, onClose }: { sectionId: string; actions:
   return (
     <form onSubmit={submit} noValidate className="grid gap-7">
       <Field htmlFor={urlId} label={t('linkUrl')} error={error ?? undefined} required requiredLabel={tc('required')}
-        help={kind === 'youtube' ? t('linkDetectedYouTube') : kind === 'link' ? t('linkDetectedLink') : undefined}>
+        help={kind === 'youtube' || kind === 'link' ? <span aria-live="polite">{kind === 'youtube' ? t('linkDetectedYouTube') : t('linkDetectedLink')}</span> : undefined}>
         <Input id={urlId} type="url" inputMode="url" autoComplete="off" value={url} onChange={(e) => { setUrl(e.target.value); setError(null); }} invalid={Boolean(error)} />
       </Field>
       <Field htmlFor={titleId} label={t('titleLabel')} help={t('titleHelp')}>

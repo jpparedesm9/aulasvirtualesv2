@@ -26,7 +26,9 @@ export function SectionItems({ section, sections, actions, onError, readOnly }: 
   return (
     <SortableList listId={section.id} group="items" items={section.items} getTitle={(i) => i.title} labels={labels} disabled={readOnly}
       ariaLabel={t('itemsLabel', { section: section.title })} onMove={onMove}
-      empty={<p className="rounded-lg border border-dashed border-border-default px-5 py-5 text-sm text-fg-muted">{readOnly ? t('itemCount', { count: 0 }) : t('sectionEmpty')}</p>}
+      empty={readOnly
+        ? <p className="text-sm text-fg-muted">{t('itemCount', { count: 0 })}</p>
+        : <p className="rounded-lg border border-dashed border-border-default px-5 py-5 text-sm text-fg-muted">{t('sectionEmpty')}</p>}
       renderItem={(item, handle, moveButtons) => <ItemRow item={item} sections={sections} handle={handle} moveButtons={moveButtons} actions={actions} onError={onError} readOnly={readOnly} />} />
   );
 }

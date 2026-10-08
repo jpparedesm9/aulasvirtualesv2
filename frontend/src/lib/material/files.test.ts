@@ -36,7 +36,7 @@ describe('material files', () => {
     expect(classifyUrl('https://example.org/libro')).toBe('link');
     expect(classifyUrl('javascript:alert(1)')).toBe('invalid');
     expect(classifyUrl('no es url')).toBe('invalid');
-    expect(classifyUrl('https://example.org:8443/libro')).toBe('invalid');
+    expect(classifyUrl('https://example.org:8443/libro')).toBe('link');
     expect(classifyUrl(`https://example.org/${'a'.repeat(2048)}`)).toBe('invalid');
     expect(classifyUrl(`https://example.org/${'a'.repeat(2000)}`)).toBe('link');
     expect(classifyUrl(`https://youtu.be/dQw4w9WgXcQ?x=${'a'.repeat(2048)}`)).toBe('invalid');

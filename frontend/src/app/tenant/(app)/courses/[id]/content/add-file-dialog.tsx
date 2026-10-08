@@ -9,7 +9,7 @@ import { contentTypeOf, isAllowedMaterialType, isVideoFile, titleFromFilename } 
 import { useMaterialQuota, type MaterialActions } from '@/lib/material/hooks';
 import { formatBytes } from '@/lib/utils/datetime';
 
-export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions }: { open: boolean; onOpenChange: (open: boolean) => void; courseId: string; sectionId: string; actions: MaterialActions }) {
+export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions, onCloseAutoFocus }: { open: boolean; onOpenChange: (open: boolean) => void; courseId: string; sectionId: string; actions: MaterialActions; onCloseAutoFocus?: (e: Event) => void }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const { data: quota } = useMaterialQuota(courseId, open);
@@ -17,7 +17,7 @@ export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions
   const change = (o: boolean) => { if (!o) abortRef.current?.abort(); onOpenChange(o); };
   return (
     <Dialog open={open} onOpenChange={change}>
-      <DialogContent title={t('fileTitle')} description={t('fileBody', { max: quota ? formatBytes(quota.maxFileBytes) : '…' })} closeLabel={tc('close')}>
+      <DialogContent title={t('fileTitle')} description={t('fileBody', { max: quota ? formatBytes(quota.maxFileBytes) : '…' })} closeLabel={tc('close')} onCloseAutoFocus={onCloseAutoFocus}>
         <FileForm sectionId={sectionId} actions={actions} quota={quota} abortRef={abortRef} onClose={() => change(false)} />
       </DialogContent>
     </Dialog>
@@ -32,6 +32,7 @@ function FileForm({ sectionId, actions, quota, abortRef, onClose }: { sectionId:
   const titleId = useId();
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState('');
+  const [titleTouched, setTitleTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
 
@@ -49,7 +50,8 @@ function FileForm({ sectionId, actions, quota, abortRef, onClose }: { sectionId:
   const pick = (f: File | null) => {
     setFile(f);
     setError(f ? problem(f) : null);
-    if (f) setTitle(titleFromFilename(f.name));
+    // No se pisa un título que la persona ya escribió.
+    if (f && !titleTouched) setTitle(titleFromFilename(f.name));
   };
 
   const submit = async (e: FormEvent) => {
@@ -75,10 +77,10 @@ function FileForm({ sectionId, actions, quota, abortRef, onClose }: { sectionId:
   return (
     <form onSubmit={submit} noValidate className="grid gap-7">
       <Field htmlFor={fileId} label={t('fileLabel')} error={error ?? undefined} required requiredLabel={tc('required')}>
-        <Input id={fileId} type="file" onChange={(e) => pick(e.target.files?.[0] ?? null)} disabled={busy} invalid={Boolean(error)} />
+        <Input id={fileId} type="file" onChange={(e) => pick(e.target.files?.[0] ?? null)} onClick={(e) => { if (busy) e.preventDefault(); }} aria-busy={busy || undefined} invalid={Boolean(error)} />
       </Field>
       <Field htmlFor={titleId} label={t('titleLabel')}>
-        <Input id={titleId} value={title} maxLength={255} onChange={(e) => setTitle(e.target.value)} disabled={busy} />
+        <Input id={titleId} value={title} maxLength={255} onChange={(e) => { setTitle(e.target.value); setTitleTouched(true); }} readOnly={busy} aria-busy={busy || undefined} />
       </Field>
       {busy ? <ProgressBar value={progress ?? 0} label={t('fileUploading', { percent: progress ?? 0 })} showValue /> : null}
       <DialogFooter className="mt-0">

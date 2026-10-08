@@ -16,10 +16,12 @@ export interface PublicationMenuProps {
   onChange: (status: PublicationStatus, publishAt: string | null) => Promise<unknown>;
   onError: (e: unknown) => void;
   children?: ReactNode;
+  /** Al cerrarse el menú; permite llevar el foco a un sitio estable si la fila cambió de lugar (WCAG 2.4.3). */
+  onCloseAutoFocus?: (e: Event) => void;
 }
 
 /** Menú «…» de una sección o un ítem: publicar, pasar a borrador, programar y acciones extra (mover, eliminar). */
-export function PublicationMenu({ label, status, publishAt, onChange, onError, children }: PublicationMenuProps) {
+export function PublicationMenu({ label, status, publishAt, onChange, onError, children, onCloseAutoFocus }: PublicationMenuProps) {
   const t = useTranslations('material');
   const { toast } = useToast();
   const [scheduling, setScheduling] = useState(false);
@@ -39,7 +41,7 @@ export function PublicationMenu({ label, status, publishAt, onChange, onError, c
         <DropdownMenuTrigger asChild>
           <IconButton label={label} variant="ghost" size="sm"><Ellipsis {...ICON} /></IconButton>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
+        <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
           {status !== 'PUBLISHED' ? <DropdownMenuItem onSelect={() => fireAndForget('PUBLISHED')}><Eye {...ICON} />{t('publish')}</DropdownMenuItem> : null}
           {status !== 'DRAFT' ? <DropdownMenuItem onSelect={() => fireAndForget('DRAFT')}><EyeOff {...ICON} />{t('unpublish')}</DropdownMenuItem> : null}
           <DropdownMenuItem onSelect={() => setScheduling(true)}><CalendarClock {...ICON} />{t('schedule')}</DropdownMenuItem>

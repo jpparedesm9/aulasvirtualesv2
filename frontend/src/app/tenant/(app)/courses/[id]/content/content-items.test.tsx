@@ -145,4 +145,83 @@ describe('ContentEditor — ítems', () => {
     expect(screen.queryByRole('button', { name: /Renombrar/ })).toBeNull();
     expect(screen.queryByRole('meter')).toBeNull();
   });
+
+  it('returns focus to the Agregar button when an add dialog closes', async () => {
+    mockApi([]);
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openAdd('Unidad 1', 'Enlace o vídeo de YouTube');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Agregar a «Unidad 1»' })).toHaveFocus();
+  });
+
+  it('returns focus to the row menu after cancelling a delete, and to a neighbour after deleting', async () => {
+    mockApi([]);
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Bibliografía»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Acciones de «Bibliografía»' })).toHaveFocus();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Acciones de «Bibliografía»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Eliminar' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName).toBe('Acciones de «Lecturas»'));
+  });
+
+  it('keeps focus on the item menu after moving it to another section', async () => {
+    mockApi([]);
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Bibliografía»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mover a «Unidad 2»' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Acciones de «Bibliografía»' })).toHaveFocus());
+  });
+
+  it('cancelling an upload from the UI never creates the item', async () => {
+    const calls: Call[] = [];
+    mockApi(calls);
+    vi.stubGlobal('XMLHttpRequest', class extends FakeXhr { override send() { /* se queda esperando */ } });
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openAdd('Unidad 1', 'Archivo');
+    await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['%PDF'], 'a.pdf', { type: 'application/pdf' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
+    await within(dialog).findByRole('progressbar');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.some((c) => c.url.endsWith('/items') && c.method === 'POST')).toBe(false);
+  });
+
+  it('gives a user who cannot edit no drag handle nor Subir/Bajar on items', async () => {
+    mockApi([], undefined, { ...material(), canEdit: false });
+    render(<ContentEditor courseId="c1" />);
+    await screen.findByText('Bibliografía');
+    expect(screen.queryByRole('button', { name: /Reordenar|Subir|Bajar/ })).toBeNull();
+    expect(screen.getByText('Sin elementos')).toBeInTheDocument();
+  });
+
+  it('shows no quota warning while there is plenty of space', async () => {
+    mockApi([]);
+    render(<ContentEditor courseId="c1" />);
+    expect(await screen.findByRole('meter')).toHaveAttribute('aria-valuetext', '10 B de 100 B');
+    expect(screen.queryByText('Queda poco espacio para archivos.')).toBeNull();
+  });
+
+  it('does not overwrite a title the user already typed when picking a file', async () => {
+    mockApi([]);
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openAdd('Unidad 1', 'Archivo');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Título' }), 'Mi título');
+    await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['%PDF'], 'Guía_1.pdf', { type: 'application/pdf' }));
+    expect(within(dialog).getByRole('textbox', { name: 'Título' })).toHaveValue('Mi título');
+  });
+
+  it('announces the link detection in a polite live region', async () => {
+    mockApi([]);
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openAdd('Unidad 1', 'Enlace o vídeo de YouTube');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Dirección/ }), 'https://example.org:8443/x');
+    expect(within(dialog).getByText('Enlace externo').closest('[aria-live]')).toHaveAttribute('aria-live', 'polite');
+  });
 });

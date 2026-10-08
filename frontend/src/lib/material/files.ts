@@ -70,7 +70,7 @@ export function classifyUrl(raw: string): UrlKind {
   if (youTubeId(raw)) return 'youtube';
   try {
     const u = new URL(raw.trim());
-    return /^https?:$/.test(u.protocol) && u.hostname && !u.username && !u.password && !u.port ? 'link' : 'invalid';
+    return /^https?:$/.test(u.protocol) && u.hostname && !u.username && !u.password ? 'link' : 'invalid';
   } catch { return 'invalid'; }
 }
 
