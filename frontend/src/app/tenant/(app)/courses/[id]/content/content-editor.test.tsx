@@ -1,0 +1,131 @@
+import type { CourseMaterialDto, MaterialSectionDto } from '@/lib/api/types';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { ContentEditor } from './content-editor';
+
+type Call = { url: string; method: string; body?: unknown };
+const section = (id: string, title: string, position: number): MaterialSectionDto => ({
+  id, title, summary: '', position, status: 'DRAFT', publishAt: null, visibleToStudents: false, items: [],
+});
+
+function mockApi(material: CourseMaterialDto, calls: Call[], options: { failMove?: boolean; failFirstLoad?: boolean } = {}) {
+  let loads = 0;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (method === 'GET' && url.endsWith('/material')) {
+      loads += 1;
+      if (options.failFirstLoad && loads === 1) return Response.json({ title: 'Error' }, { status: 500 });
+      return Response.json(material);
+    }
+    if (method === 'GET' && url.endsWith('/material/quota')) return Response.json({ fileBytesUsed: 0, fileBytesLimit: 100, maxFileBytes: 10 });
+    if (method === 'POST' && url.endsWith('/move') && options.failMove) return Response.json({ title: 'Conflicto', code: 'CONFLICT' }, { status: 409 });
+    if (method === 'DELETE') return new Response(null, { status: 204 });
+    return Response.json({}, { status: method === 'POST' ? 201 : 200 });
+  });
+}
+
+describe('ContentEditor — secciones', () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it('shows the empty state and creates the first section', async () => {
+    const calls: Call[] = [];
+    mockApi({ courseId: 'c1', canEdit: true, sections: [] }, calls);
+    const { container } = render(<ContentEditor courseId="c1" />);
+    expect(await screen.findByText('Este curso aún no tiene contenido')).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+    await userEvent.click(screen.getByRole('button', { name: 'Nueva sección' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/courses/c1/sections', method: 'POST', body: { title: 'Sección 1' } }));
+  });
+
+  it('renames inline, publishes from the menu and reorders with the keyboard', async () => {
+    const calls: Call[] = [];
+    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, calls);
+    const { container } = render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Renombrar «Unidad 1»' }));
+    const input = screen.getByRole('textbox', { name: 'Título' });
+    await userEvent.clear(input);
+    await userEvent.type(input, 'Bienvenida{Enter}');
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s1', method: 'PATCH', body: { title: 'Bienvenida' } }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Acciones de la sección «Unidad 2»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Publicar' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s2/publication', method: 'PUT', body: { status: 'PUBLISHED', publishAt: null } }));
+    expect(await screen.findByText('Publicado: ya lo ven los estudiantes')).toBeInTheDocument();
+
+    screen.getByRole('button', { name: 'Reordenar «Unidad 2»' }).focus();
+    await userEvent.keyboard(' {ArrowUp} ');
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s2/move', method: 'POST', body: { position: 0 } }));
+    await expectNoA11yViolations(container);
+  });
+
+  it('reorders with the move up/down buttons, no dragging needed (WCAG 2.5.7)', async () => {
+    const calls: Call[] = [];
+    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, calls);
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Subir «Unidad 2»' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s2/move', method: 'POST', body: { position: 0 } }));
+    await userEvent.click(screen.getByRole('button', { name: 'Bajar «Unidad 1»' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s1/move', method: 'POST', body: { position: 1 } }));
+  });
+
+  it('reverts and tells the user when a move fails', async () => {
+    const calls: Call[] = [];
+    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, calls, { failMove: true });
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Subir «Unidad 2»' }));
+    expect(await screen.findByText('Otro cambio se cruzó con el tuyo. Vuelve a intentarlo.')).toBeInTheDocument();
+    await waitFor(() => {
+      const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+      expect(titles).toEqual(['Unidad 1', 'Unidad 2']);
+    });
+  });
+
+  it('schedules only in the future', async () => {
+    const calls: Call[] = [];
+    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, calls);
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la sección «Unidad 1»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Programar publicación…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Programar publicación' });
+    const when = screen.getByLabelText(/Fecha y hora/);
+    fireEvent.change(when, { target: { value: '2001-01-01T10:00' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Programar' }));
+    expect(await screen.findByText('Elige una fecha y hora futuras.')).toBeInTheDocument();
+    fireEvent.change(when, { target: { value: '2099-01-01T10:00' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Programar' }));
+    await waitFor(() => expect(calls.find((c) => c.url === '/bff/tenant/sections/s1/publication')?.body).toMatchObject({ status: 'SCHEDULED' }));
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  it('deletes a section after confirming', async () => {
+    const calls: Call[] = [];
+    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, calls);
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la sección «Unidad 1»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Eliminar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Eliminar' }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/sections/s1', method: 'DELETE', body: undefined }));
+  });
+
+  it('offers a retry when loading fails', async () => {
+    const calls: Call[] = [];
+    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, calls, { failFirstLoad: true });
+    render(<ContentEditor courseId="c1" />);
+    expect(await screen.findByText('No se pudo cargar el contenido.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByRole('heading', { name: 'Unidad 1' })).toBeInTheDocument();
+  });
+
+  it('hides every editing control when the backend says the user cannot edit', async () => {
+    const calls: Call[] = [];
+    mockApi({ courseId: 'c1', canEdit: false, sections: [section('s1', 'Unidad 1', 0)] }, calls);
+    render(<ContentEditor courseId="c1" />);
+    expect(await screen.findByRole('heading', { name: 'Unidad 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nueva sección' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Acciones de la sección/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Renombrar/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Reordenar/ })).not.toBeInTheDocument();
+  });
+});

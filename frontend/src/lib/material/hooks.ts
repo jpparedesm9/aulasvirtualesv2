@@ -34,29 +34,32 @@ export function useMaterialActions(courseId: string) {
     async function run<T>(p: Promise<T>): Promise<T> {
       try { return await p; } finally { await refresh(); }
     }
-    const optimistic = (update: (m: CourseMaterialDto) => CourseMaterialDto) =>
+    // Cancela las consultas en vuelo para que una respuesta vieja no pise la vista optimista.
+    const optimistic = async (update: (m: CourseMaterialDto) => CourseMaterialDto) => {
+      await qc.cancelQueries({ queryKey: ['material', courseId] });
       qc.setQueryData<CourseMaterialDto>(materialKey(courseId, 'editor'), (m) => (m ? update(m) : m));
+    };
     const section = (id: string) => `tenant/sections/${enc(id)}`;
     const item = (id: string) => `tenant/items/${enc(id)}`;
     return {
-      createSection: (title: string) => run(api.post<MaterialSectionDto>(`tenant/courses/${enc(courseId)}/sections`, { title })),
-      renameSection: (id: string, title: string) => run(api.patch<MaterialSectionDto>(section(id), { title })),
+      createSection: (title: string) => run(api.post<MaterialSectionDto>(`tenant/courses/${enc(courseId)}/sections`, { title: title.trim() })),
+      renameSection: (id: string, title: string) => run(api.patch<MaterialSectionDto>(section(id), { title: title.trim() })),
       deleteSection: (id: string) => run(api.delete<void>(section(id))),
-      moveSection: (id: string, position: number) => {
-        optimistic((m) => applySectionMove(m, id, position));
+      moveSection: async (id: string, position: number) => {
+        await optimistic((m) => applySectionMove(m, id, position));
         return run(api.post<MaterialSectionDto>(`${section(id)}/move`, { position }));
       },
       setSectionPublication: (id: string, status: PublicationStatus, publishAt: string | null = null) =>
         run(api.put<MaterialSectionDto>(`${section(id)}/publication`, { status, publishAt })),
       createLink: (sectionId: string, url: string, title?: string) =>
-        run(api.post<MaterialItemDto>(`${section(sectionId)}/items`, { kind: 'LINK', url, title: title || null })),
+        run(api.post<MaterialItemDto>(`${section(sectionId)}/items`, { kind: 'LINK', url, title: title?.trim() || null })),
       createYouTube: (sectionId: string, url: string, title?: string) =>
-        run(api.post<MaterialItemDto>(`${section(sectionId)}/items`, { kind: 'VIDEO', url, title: title || null })),
+        run(api.post<MaterialItemDto>(`${section(sectionId)}/items`, { kind: 'VIDEO', url, title: title?.trim() || null })),
       uploadFile: (sectionId: string, file: File, options: UploadOptions = {}) => run(uploadMaterialFile({ courseId, sectionId, file, ...options })),
-      renameItem: (id: string, title: string) => run(api.patch<MaterialItemDto>(item(id), { title })),
+      renameItem: (id: string, title: string) => run(api.patch<MaterialItemDto>(item(id), { title: title.trim() })),
       deleteItem: (id: string) => run(api.delete<void>(item(id))),
-      moveItem: (id: string, sectionId: string, position: number) => {
-        optimistic((m) => applyItemMove(m, id, sectionId, position));
+      moveItem: async (id: string, sectionId: string, position: number) => {
+        await optimistic((m) => applyItemMove(m, id, sectionId, position));
         return run(api.post<MaterialItemDto>(`${item(id)}/move`, { sectionId, position }));
       },
       setItemPublication: (id: string, status: PublicationStatus, publishAt: string | null = null) =>

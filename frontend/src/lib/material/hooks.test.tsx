@@ -24,7 +24,7 @@ describe('useMaterialActions', () => {
     const { result } = renderHook(() => useMaterialActions('c1'), { wrapper });
 
     const pending = result.current.moveSection('s2', 0);
-    expect(qc.getQueryData<CourseMaterialDto>(materialKey('c1', 'editor'))!.sections.map((s) => s.id)).toEqual(['s2', 's1']);
+    await waitFor(() => expect(qc.getQueryData<CourseMaterialDto>(materialKey('c1', 'editor'))!.sections.map((s) => s.id)).toEqual(['s2', 's1']));
     await pending;
     await waitFor(() => expect(calls[0]).toEqual({ url: '/bff/tenant/sections/s2/move', method: 'POST', body: '{"position":0}' }));
   });

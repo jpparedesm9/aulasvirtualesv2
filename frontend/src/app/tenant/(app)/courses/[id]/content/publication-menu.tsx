@@ -1,0 +1,52 @@
+'use client';
+import { CalendarClock, Ellipsis, Eye, EyeOff } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useState, type ReactNode } from 'react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, IconButton, useToast } from '@/components/ui';
+import type { PublicationStatus } from '@/lib/api/types';
+import { ScheduleDialog } from './schedule-dialog';
+
+const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
+const TOAST: Record<PublicationStatus, string> = { PUBLISHED: 'toastPublished', DRAFT: 'toastDraft', SCHEDULED: 'toastScheduled' };
+
+export interface PublicationMenuProps {
+  label: string;
+  status: PublicationStatus;
+  publishAt: string | null;
+  onChange: (status: PublicationStatus, publishAt: string | null) => Promise<unknown>;
+  onError: (e: unknown) => void;
+  children?: ReactNode;
+}
+
+/** Menú «…» de una sección o un ítem: publicar, pasar a borrador, programar y acciones extra (mover, eliminar). */
+export function PublicationMenu({ label, status, publishAt, onChange, onError, children }: PublicationMenuProps) {
+  const t = useTranslations('material');
+  const { toast } = useToast();
+  const [scheduling, setScheduling] = useState(false);
+  const change = async (next: PublicationStatus, at: string | null = null) => {
+    try {
+      await onChange(next, at);
+      toast({ title: t(TOAST[next]), tone: 'success' });
+    } catch (e) {
+      onError(e);
+      throw e;
+    }
+  };
+  const fireAndForget = (next: PublicationStatus) => { change(next).catch(() => undefined); };
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <IconButton label={label} variant="ghost" size="sm"><Ellipsis {...ICON} /></IconButton>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {status !== 'PUBLISHED' ? <DropdownMenuItem onSelect={() => fireAndForget('PUBLISHED')}><Eye {...ICON} />{t('publish')}</DropdownMenuItem> : null}
+          {status !== 'DRAFT' ? <DropdownMenuItem onSelect={() => fireAndForget('DRAFT')}><EyeOff {...ICON} />{t('unpublish')}</DropdownMenuItem> : null}
+          <DropdownMenuItem onSelect={() => setScheduling(true)}><CalendarClock {...ICON} />{t('schedule')}</DropdownMenuItem>
+          {children ? <><DropdownMenuSeparator />{children}</> : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ScheduleDialog open={scheduling} onOpenChange={setScheduling} initial={status === 'SCHEDULED' ? publishAt : null} onSubmit={(iso) => change('SCHEDULED', iso)} />
+    </>
+  );
+}
