@@ -204,3 +204,72 @@ describe('MaterialViewer', () => {
     expect(screen.getByText(/no se puede mostrar aquí/)).toBeInTheDocument();
   });
 });
+
+describe('MaterialViewer — Bunny', () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  const bunny = (status: string): MaterialItemDto => ({ ...base, id: 'b1', sectionId: 's1', kind: 'VIDEO', title: 'Clase Bunny', position: 0,
+    video: { videoId: 'mv2', provider: 'BUNNY', externalId: 'g-1', status: status as never, durationSeconds: 75, thumbnailUrl: null, embedUrl: null } });
+  const course = (item: MaterialItemDto): CourseMaterialDto => ({ courseId: 'c1', canEdit: false, sections: [
+    { id: 's1', title: 'Unidad 1', summary: '', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [item] }] });
+
+  it('plays Bunny videos with a freshly signed URL and the right iframe permissions', async () => {
+    const signed = 'https://player.mediadelivery.net/embed/12345/g-1?token=abc&expires=9';
+    const calls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      calls.push(String(input));
+      if (String(input).endsWith('/playback')) return Response.json({ embedUrl: signed, expiresAt: new Date(Date.now() + 900_000).toISOString() });
+      return Response.json(course(bunny('READY')));
+    });
+    const { container } = render(<MaterialViewer courseId="c1" />);
+    expect(await screen.findByText('1:15')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Clase Bunny/ }));
+    const frame = await screen.findByTitle('Vídeo: Clase Bunny');
+    expect(frame).toHaveAttribute('src', signed);
+    expect(frame.getAttribute('allow')).toContain('encrypted-media');
+    expect(calls).toContain('/bff/tenant/items/b1/playback');
+    await expectNoA11yViolations(container, { iframes: false });
+  });
+
+  it('explains the wait while the video is still processing', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(course(bunny('PROCESSING'))));
+    render(<MaterialViewer courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: /Clase Bunny/ }));
+    expect(await screen.findByText(/El vídeo se está procesando/)).toBeInTheDocument();
+    expect(fetch.mock.calls.some(([u]) => String(u).endsWith('/playback'))).toBe(false);
+  });
+
+  it('says the video failed without asking for a playback URL', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(course(bunny('FAILED'))));
+    render(<MaterialViewer courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: /Clase Bunny/ }));
+    expect(await screen.findByText(/No se pudo procesar el vídeo/)).toBeInTheDocument();
+    expect(fetch.mock.calls.some(([u]) => String(u).endsWith('/playback'))).toBe(false);
+  });
+
+  it.each([
+    [409, 'VIDEO_NOT_READY', 'El vídeo aún no está listo.'],
+    [409, 'MEDIA_NOT_CONFIGURED', /La biblioteca de vídeo no está activada/],
+    [404, 'NOT_FOUND', 'No se pudo cargar el reproductor. Vuelve a intentarlo.'],
+  ])('shows a specific message when playback fails with %s %s and never mounts the iframe', async (status, code, message) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/playback')) return Response.json({ status, code, detail: 'x' }, { status, headers: { 'Content-Type': 'application/problem+json' } });
+      return Response.json(course(bunny('READY')));
+    });
+    render(<MaterialViewer courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: /Clase Bunny/ }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByTitle('Vídeo: Clase Bunny')).toBeNull();
+  });
+
+  it('never mounts the player with an embed URL that is not https', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/playback')) return Response.json({ embedUrl: 'javascript:alert(1)', expiresAt: new Date(Date.now() + 900_000).toISOString() });
+      return Response.json(course(bunny('READY')));
+    });
+    render(<MaterialViewer courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: /Clase Bunny/ }));
+    await waitFor(() => expect(screen.getByText('No se pudo cargar el reproductor. Vuelve a intentarlo.')).toBeInTheDocument());
+    expect(screen.queryByTitle('Vídeo: Clase Bunny')).toBeNull();
+  });
+});

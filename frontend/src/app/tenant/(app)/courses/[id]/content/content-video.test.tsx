@@ -179,4 +179,35 @@ describe('ContentEditor — vídeo', () => {
     await waitFor(() => expect(FakeUpload.instances.at(-1)!.aborted).toEqual([true]));
     await waitFor(() => expect(screen.queryByRole('progressbar', { name: 'Progreso de la subida de «Clase 1»' })).toBeNull());
   });
+  const mockPreview = (calls: Call[], status: string) => vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input);
+    calls.push({ url, method: init?.method ?? 'GET' });
+    if (url.endsWith('/playback')) return Response.json({ embedUrl: 'https://player.mediadelivery.net/embed/12345/g-1?token=t&expires=9', expiresAt: new Date(Date.now() + 900_000).toISOString() });
+    if (url.endsWith('/material/quota')) return Response.json(quota);
+    return Response.json({ courseId: 'c1', canEdit: true, sections: [section([bunnyItem('v4', status)])] });
+  });
+
+  it('lets the teacher preview a ready video before publishing it', async () => {
+    const calls: Call[] = [];
+    mockPreview(calls, 'READY');
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Clase 1»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Ver vídeo' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Vista previa: Clase 1' });
+    expect(await within(dialog).findByTitle('Vídeo: Clase 1')).toHaveAttribute('src', expect.stringContaining('player.mediadelivery.net'));
+    expect(calls.some((c) => c.url === '/bff/tenant/items/v4/playback')).toBe(true);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByTitle('Vídeo: Clase 1')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Acciones de «Clase 1»' })).toHaveFocus());
+  });
+
+  it('offers no preview until the video is ready', async () => {
+    const calls: Call[] = [];
+    mockPreview(calls, 'PROCESSING');
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Clase 1»' }));
+    await screen.findByRole('menuitem', { name: 'Eliminar' });
+    expect(screen.queryByRole('menuitem', { name: 'Ver vídeo' })).toBeNull();
+  });
 });

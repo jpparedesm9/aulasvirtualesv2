@@ -20,6 +20,13 @@ describe('VideoFrame', () => {
   });
 });
 
+describe('VideoFrame — scheme', () => {
+  it.each(['javascript:alert(1)', 'data:text/html,x', 'http://player.mediadelivery.net/embed/1/g', '/relative', 'not a url'])('does not render an iframe for %s', (src) => {
+    render(<VideoFrame src={src} title="Vídeo: X" />);
+    expect(screen.queryByTitle('Vídeo: X')).toBeNull();
+  });
+});
+
 describe('CopyField', () => {
   it('copies the value and announces it', async () => {
     const writeText = vi.fn(async () => {});

@@ -1,5 +1,5 @@
 'use client';
-import { FolderInput, Timer, TimerOff, Trash2 } from 'lucide-react';
+import { CirclePlay, FolderInput, Timer, TimerOff, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRef, useState, type ReactNode } from 'react';
 import { AlertDialog, AlertDialogContent, Badge, DropdownMenuItem, InlineEditableText, useToast } from '@/components/ui';
@@ -9,6 +9,7 @@ import { useItemUpload } from '@/lib/material/video-uploads';
 import { itemMeta, KindIcon } from './item-meta';
 import { PublicationMenu } from './publication-menu';
 import { StatusBadge } from './status-badge';
+import { VideoPreviewDialog } from './video-preview-dialog';
 import { ItemUpload, VideoStatusBadge } from './video-status';
 
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
@@ -30,6 +31,7 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
   const tc = useTranslations('common');
   const { toast } = useToast();
   const [confirm, setConfirm] = useState(false);
+  const [preview, setPreview] = useState(false);
   const row = useRef<HTMLDivElement>(null);
   // Si la fila desaparece al eliminarla, el foco pasa al ítem vecino o, sin vecinos, al botón «Agregar» de la sección.
   const fallback = useRef<HTMLElement | null>(null);
@@ -92,6 +94,9 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
                 if (dialogOwnsFocus.current) { dialogOwnsFocus.current = false; return; }
                 requestAnimationFrame(focusRow);
               }}>
+              {bunny?.status === 'READY' ? (
+                <DropdownMenuItem onSelect={() => { dialogOwnsFocus.current = true; setPreview(true); }}><CirclePlay {...ICON} />{t('previewVideo')}</DropdownMenuItem>
+              ) : null}
               {canAutoPublish ? (
                 <DropdownMenuItem onSelect={togglePublishWhenReady}>
                   {item.publishWhenReady ? <TimerOff {...ICON} /> : <Timer {...ICON} />}{t(item.publishWhenReady ? 'publishWhenReadyOff' : 'publishWhenReady')}
@@ -115,6 +120,7 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
                   toast({ title: t('deleted'), tone: 'success' });
                 }} />
             </AlertDialog>
+            {bunny?.status === 'READY' ? <VideoPreviewDialog itemId={item.id} title={item.title} open={preview} onOpenChange={setPreview} onCloseAutoFocus={afterDialog} /> : null}
           </>
         )}
       </div>

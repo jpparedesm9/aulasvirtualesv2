@@ -2,12 +2,13 @@
 import { ChevronLeft, ChevronRight, Download, ExternalLink } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, buttonVariants, Card, CardContent, Skeleton, useToast } from '@/components/ui';
+import { Alert, Button, buttonVariants, Card, CardContent, Skeleton, useToast, VideoFrame } from '@/components/ui';
 import { useApiQuery } from '@/lib/api/hooks';
 import type { MaterialFileInfo, MaterialItemDto } from '@/lib/api/types';
 import { canShowInline } from '@/lib/material/files';
 import { fetchFileUrl } from '@/lib/material/hooks';
 import type { FlatItem } from '@/lib/material/outline';
+import { BunnyPlayer } from './bunny-player';
 import { itemMeta } from './item-meta';
 
 const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
@@ -54,16 +55,11 @@ export function ItemViewer({ entry, position, total, onPrevious, onNext, onBack 
 
 function ItemBody({ item }: { item: MaterialItemDto }) {
   const t = useTranslations('material');
+  if (item.video?.provider === 'BUNNY') return <BunnyPlayer itemId={item.id} title={item.title} status={item.video.status} />;
   if (item.video) {
     // Solo se incrusta el origen de YouTube sin cookies; cualquier otra URL del DTO no se renderiza.
-    // referrerPolicy: YouTube rechaza embeds sin Referer (error 153), por eso NO es "no-referrer"; solo envía el origen.
     if (!isYouTubeEmbed(item.video.embedUrl)) return <p className="text-sm text-fg-muted">{t('noPreview')}</p>;
-    return (
-      <div className="aspect-video overflow-hidden rounded-xl bg-bg-sunken">
-        <iframe src={item.video.embedUrl ?? undefined} title={t('videoTitle', { title: item.title })} className="size-full" loading="lazy"
-          allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
-      </div>
-    );
+    return <VideoFrame src={item.video.embedUrl!} title={t('videoTitle', { title: item.title })} />;
   }
   if (item.link) {
     // Solo http(s): un javascript: o data: en el DTO no debe llegar a un href.
