@@ -2,10 +2,16 @@ package cloud.aulasvirtuales.lms.material.internal.web;
 
 import cloud.aulasvirtuales.lms.material.internal.MaterialService;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchSection;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -48,5 +54,31 @@ public class MaterialController {
     @PostMapping("/sections/{sectionId}/move")
     public SectionView moveSection(@PathVariable UUID sectionId, @Valid @RequestBody MoveSection b) {
         return material.moveSection(sectionId, b.position());
+    }
+
+    @PostMapping("/sections/{sectionId}/items")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ItemView createItem(@PathVariable UUID sectionId, @Valid @RequestBody CreateItem b) {
+        return switch (b.kind()) {
+            case LINK -> material.createLink(sectionId, b.title(), b.url());
+            case VIDEO -> material.createYouTube(sectionId, b.title(), b.url());
+            case FILE, PAGE -> throw new DomainException(ErrorCode.VALIDATION);     // FILE: Task 13; PAGE: fase 3
+        };
+    }
+
+    @PatchMapping("/items/{itemId}")
+    public ItemView patchItem(@PathVariable UUID itemId, @Valid @RequestBody PatchItem b) {
+        return material.updateItem(itemId, b.title(), b.url());
+    }
+
+    @DeleteMapping("/items/{itemId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteItem(@PathVariable UUID itemId) {
+        material.deleteItem(itemId);
+    }
+
+    @PostMapping("/items/{itemId}/move")
+    public ItemView moveItem(@PathVariable UUID itemId, @Valid @RequestBody MoveItem b) {
+        return material.moveItem(itemId, b.sectionId(), b.position());
     }
 }

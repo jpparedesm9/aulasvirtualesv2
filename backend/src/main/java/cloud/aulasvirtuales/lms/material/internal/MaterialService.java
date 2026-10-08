@@ -2,18 +2,23 @@ package cloud.aulasvirtuales.lms.material.internal;
 
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.material.ItemDeleted;
+import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
+import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
+import cloud.aulasvirtuales.lms.media.YouTubeLink;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.storage.Assets;
+import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +28,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -115,6 +121,71 @@ public class MaterialService implements Materials {
         return views.section(s, items.findBySectionIdOrderByPositionAsc(sectionId), Instant.now());
     }
 
+    // ------------------------------------------------------------------ ítems
+
+    /** Enlace externo en borrador; el título por defecto es el host. */
+    public ItemView createLink(UUID sectionId, String title, String url) {
+        URI uri = LinkPolicy.require(url);
+        CourseSection s = lockedEditableSection(sectionId);
+        String name = blank(title) ? uri.getHost() : title.strip();
+        CourseItem i = items.save(CourseItem.link(UUID.randomUUID(), s.getCourseId(), s.getId(), truncate(name),
+                nextItemPosition(s.getId()), uri.toString(), userId()));
+        return views.item(i, s, Instant.now());
+    }
+
+    /** Vídeo de YouTube en borrador. El título por defecto se pide por oEmbed fuera de toda transacción (≤ 3 s). */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public ItemView createYouTube(UUID sectionId, String title, String url) {
+        YouTubeLink link = videos.parseYouTube(url);
+        tx.executeWithoutResult(st -> requireEditableSectionCourse(sectionId));          // permisos antes de salir a la red
+        String name = blank(title) ? videos.youTubeTitle(link) : title.strip();
+        UUID me = userId();
+        return tx.execute(st -> {
+            CourseSection s = lockedEditableSection(sectionId);
+            VideoView v = videos.createYouTube(link, name, me);
+            CourseItem i = items.save(CourseItem.video(UUID.randomUUID(), s.getCourseId(), s.getId(), truncate(name),
+                    nextItemPosition(s.getId()), v.id(), me));
+            return views.item(i, s, Instant.now());
+        });
+    }
+
+    /** Renombrar (cualquier tipo) o cambiar la URL (solo LINK). */
+    public ItemView updateItem(UUID itemId, String title, String url) {
+        CourseItem i = lockedEditableItem(itemId);
+        if (title != null) i.setTitle(requireTitle(title));
+        if (url != null) {
+            if (i.getKind() != ItemKind.LINK) throw new DomainException(ErrorCode.VALIDATION);
+            i.setLinkUrl(LinkPolicy.require(url).toString());
+        }
+        return views.item(i, section(i.getSectionId()), Instant.now());
+    }
+
+    public void deleteItem(UUID itemId) {
+        CourseItem i = lockedEditableItem(itemId);
+        UUID sectionId = i.getSectionId();
+        removeItem(i);
+        applyItemPositions(items.findBySectionIdOrderByPositionAsc(sectionId));
+    }
+
+    /** Mueve el ítem a {@code position} de una sección del mismo curso (también la propia); renumera origen y destino. */
+    public ItemView moveItem(UUID itemId, UUID targetSectionId, int position) {
+        CourseItem i = lockedEditableItem(itemId);
+        CourseSection target = sections.findById(targetSectionId).filter(x -> x.getCourseId().equals(i.getCourseId()))
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        UUID from = i.getSectionId();
+        if (!from.equals(targetSectionId)) {
+            List<CourseItem> rest = new ArrayList<>(items.findBySectionIdOrderByPositionAsc(from));
+            rest.removeIf(x -> x.getId().equals(itemId));
+            applyItemPositions(rest);
+        }
+        List<CourseItem> dest = new ArrayList<>(items.findBySectionIdOrderByPositionAsc(targetSectionId));
+        dest.removeIf(x -> x.getId().equals(itemId));
+        i.moveTo(targetSectionId);
+        dest.add(Math.clamp(position, 0, dest.size()), i);
+        applyItemPositions(dest);
+        return views.item(i, target, Instant.now());
+    }
+
     // ------------------------------------------------------------------ ayudantes (los usan también las tareas siguientes)
 
     /**
@@ -126,6 +197,19 @@ public class MaterialService implements Materials {
         access.requireEdit(courseId);
         lockCourse(courseId);
         return section(sectionId);
+    }
+
+    /** Como {@link #lockedEditableSection} pero para ítems: el bloqueo del curso precede a la carga de la entidad (regla B3 / T8-I1). */
+    CourseItem lockedEditableItem(UUID itemId) {
+        UUID courseId = items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        access.requireEdit(courseId);
+        lockCourse(courseId);
+        return items.findById(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    /** Comprueba (sin cargar la sección) que existe y que el usuario puede editar su curso. */
+    void requireEditableSectionCourse(UUID sectionId) {
+        access.requireEdit(sections.findCourseId(sectionId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
     }
 
     /** Aislamiento entre instituciones: {@code @TenantId} filtra por la institución actual, así que una sección ajena es 404. */
