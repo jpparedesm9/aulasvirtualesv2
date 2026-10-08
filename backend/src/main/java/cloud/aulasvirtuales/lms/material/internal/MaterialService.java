@@ -3,7 +3,9 @@ package cloud.aulasvirtuales.lms.material.internal;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.material.ItemDeleted;
 import cloud.aulasvirtuales.lms.material.ItemKind;
+import cloud.aulasvirtuales.lms.material.ItemPublished;
 import cloud.aulasvirtuales.lms.material.Materials;
+import cloud.aulasvirtuales.lms.material.PublicationStatus;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
@@ -184,6 +186,40 @@ public class MaterialService implements Materials {
         dest.add(Math.clamp(position, 0, dest.size()), i);
         applyItemPositions(dest);
         return views.item(i, target, Instant.now());
+    }
+
+    // ------------------------------------------------------------------ publicación
+
+    public SectionView setSectionPublication(UUID sectionId, PublicationStatus status, Instant publishAt) {
+        CourseSection s = lockedEditableSection(sectionId);
+        Instant now = Instant.now();
+        switch (status) {
+            case DRAFT -> s.unpublish();
+            case PUBLISHED -> { if (s.getStatus() != PublicationStatus.PUBLISHED) s.publish(now); }
+            case SCHEDULED -> s.schedule(future(publishAt, now));
+        }
+        return views.section(s, items.findBySectionIdOrderByPositionAsc(sectionId), now);
+    }
+
+    public ItemView setItemPublication(UUID itemId, PublicationStatus status, Instant publishAt) {
+        CourseItem i = lockedEditableItem(itemId);
+        Instant now = Instant.now();
+        switch (status) {
+            case DRAFT -> i.unpublish();
+            case PUBLISHED -> {
+                if (i.getStatus() != PublicationStatus.PUBLISHED) {
+                    i.publish(now);
+                    events.publishEvent(new ItemPublished(i.getCourseId(), i.getSectionId(), i.getId()));
+                }
+            }
+            case SCHEDULED -> i.schedule(future(publishAt, now));
+        }
+        return views.item(i, section(i.getSectionId()), now);
+    }
+
+    private static Instant future(Instant at, Instant now) {
+        if (at == null || !at.isAfter(now)) throw new DomainException(ErrorCode.VALIDATION);
+        return at;
     }
 
     // ------------------------------------------------------------------ ayudantes (los usan también las tareas siguientes)

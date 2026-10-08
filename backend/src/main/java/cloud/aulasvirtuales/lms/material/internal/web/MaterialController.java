@@ -10,6 +10,7 @@ import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveSection;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublication;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import jakarta.validation.Valid;
@@ -80,5 +81,15 @@ public class MaterialController {
     @PostMapping("/items/{itemId}/move")
     public ItemView moveItem(@PathVariable UUID itemId, @Valid @RequestBody MoveItem b) {
         return material.moveItem(itemId, b.sectionId(), b.position());
+    }
+
+    @PutMapping("/sections/{sectionId}/publication")
+    public SectionView sectionPublication(@PathVariable UUID sectionId, @Valid @RequestBody SetPublication b) {
+        return material.setSectionPublication(sectionId, b.status(), b.publishAt());
+    }
+
+    @PutMapping("/items/{itemId}/publication")
+    public ItemView itemPublication(@PathVariable UUID itemId, @Valid @RequestBody SetPublication b) {
+        return material.setItemPublication(itemId, b.status(), b.publishAt());
     }
 }
