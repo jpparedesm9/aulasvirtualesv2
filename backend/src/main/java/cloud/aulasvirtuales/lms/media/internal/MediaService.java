@@ -1,13 +1,20 @@
 package cloud.aulasvirtuales.lms.media.internal;
 
 import cloud.aulasvirtuales.lms.media.MediaProvider;
+import cloud.aulasvirtuales.lms.media.RemoteVideo;
+import cloud.aulasvirtuales.lms.media.TusUpload;
+import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.media.YouTubeLink;
+import cloud.aulasvirtuales.lms.media.internal.domain.MediaCollection;
 import cloud.aulasvirtuales.lms.media.internal.domain.MediaVideo;
+import cloud.aulasvirtuales.lms.media.internal.repo.MediaCollectionRepository;
 import cloud.aulasvirtuales.lms.media.internal.repo.MediaVideoRepository;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
@@ -15,9 +22,15 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @Transactional
@@ -27,12 +40,30 @@ public class MediaService implements Videos {
     private static final int MAX_TITLE = 255;
     private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
 
+    private static final Logger log = LoggerFactory.getLogger(MediaService.class);
+
     private final MediaVideoRepository videos;
     private final YouTubeTitles titles;
+    private final MediaCollectionRepository collections;
+    private final BunnyConfigProvider bunnyConfig;
+    private final BunnyHttpClient bunny;
+    private final BunnyProperties bunnyProps;
+    private final RemoteDeletions deletions;
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate tx;
 
-    public MediaService(MediaVideoRepository videos, YouTubeTitles titles) {
+    public MediaService(MediaVideoRepository videos, YouTubeTitles titles, MediaCollectionRepository collections, BunnyConfigProvider bunnyConfig,
+                        BunnyHttpClient bunny, BunnyProperties bunnyProps, RemoteDeletions deletions,
+                        JdbcTemplate jdbc, PlatformTransactionManager txManager) {
         this.videos = videos;
         this.titles = titles;
+        this.collections = collections;
+        this.bunnyConfig = bunnyConfig;
+        this.bunny = bunny;
+        this.bunnyProps = bunnyProps;
+        this.deletions = deletions;
+        this.jdbc = jdbc;
+        this.tx = new TransactionTemplate(txManager);
     }
 
     @Override
@@ -68,7 +99,88 @@ public class MediaService implements Videos {
 
     @Override
     public void delete(UUID videoId) {
-        videos.findById(videoId).ifPresent(videos::delete);
+        videos.findById(videoId).ifPresent(v -> {
+            if (v.getProvider() == MediaProvider.BUNNY) {
+                String library = bunnyConfig.current().libraryId();
+                if (library.isEmpty()) {
+                    // Bunny se desconfiguró: no hay biblioteca a la que encolar; queda rastro para borrarlo a mano
+                    log.warn("Bunny sin configurar: el vídeo remoto {} no se pudo encolar para borrado", v.getExternalId());
+                } else {
+                    deletions.enqueue(library, v.getExternalId());
+                }
+            }
+            videos.delete(v);
+        });
+    }
+
+    // ------------------------------------------------------------------ Bunny Stream (spec §5)
+
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public boolean bunnyConfigured() { return bunnyConfig.current().isConfigured(); }
+
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public RemoteVideo createRemote(String title) {
+        BunnyConfig c = bunnyConfig.require();
+        String collectionId = ensureCollection(c);
+        try {
+            return new RemoteVideo(c.libraryId(), bunny.createVideo(c, truncate(title), collectionId), collectionId);
+        } catch (BunnyException e) {
+            throw providerError(e);
+        }
+    }
+
+    @Override
+    public VideoView registerBunny(RemoteVideo remote, String title, long declaredBytes, UUID createdBy) {
+        return view(videos.save(MediaVideo.bunny(UUID.randomUUID(), remote.guid(), truncate(title), declaredBytes, createdBy)));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public TusUpload signUpload(UUID videoId) {
+        BunnyConfig c = bunnyConfig.require();
+        MediaVideo v = videos.findById(videoId).filter(x -> x.getProvider() == MediaProvider.BUNNY)
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (v.getStatus() != VideoStatus.CREATED && v.getStatus() != VideoStatus.UPLOADING) throw new DomainException(ErrorCode.CONFLICT);
+        String collectionId = collections.findById(TenantContext.require()).map(MediaCollection::getCollectionId).orElse("");
+        long expire = Instant.now().plus(bunnyProps.uploadSignatureTtl()).getEpochSecond();
+        return new TusUpload(c.libraryId(), v.getExternalId(), bunnyProps.tusEndpoint(),
+                BunnySignatures.tusSignature(c.libraryId(), c.apiKey(), expire, v.getExternalId()), expire, collectionId);
+    }
+
+    @Override
+    public void discardRemote(RemoteVideo remote) {
+        deletions.enqueue(remote.libraryId(), remote.guid());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public long bunnyBytesInUse() { return videos.bunnyBytesInUse(); }
+
+    /** Colección de la institución en la biblioteca vigente; se crea una sola vez, bajo bloqueo asesor por institución. */
+    private String ensureCollection(BunnyConfig c) {
+        UUID tenant = TenantContext.require();
+        String known = tx.execute(s -> collections.findById(tenant).filter(m -> m.getLibraryId().equals(c.libraryId()))
+                .map(MediaCollection::getCollectionId).orElse(null));
+        if (known != null) return known;
+        return tx.execute(s -> {
+            jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", (ResultSetExtractor<Void>) rs -> null, "media-collection:" + tenant);
+            MediaCollection m = collections.findById(tenant).orElseGet(() -> new MediaCollection(tenant));
+            if (c.libraryId().equals(m.getLibraryId())) return m.getCollectionId();
+            try {
+                m.assign(c.libraryId(), bunny.createCollection(c, "tenant-" + tenant));
+            } catch (BunnyException e) {
+                throw providerError(e);
+            }
+            collections.save(m);
+            return m.getCollectionId();
+        });
+    }
+
+    private static DomainException providerError(BunnyException e) {
+        log.warn("Bunny Stream falló: {}", e.getMessage());
+        return new DomainException(ErrorCode.MEDIA_PROVIDER_ERROR, e.status());
     }
 
     static VideoView view(MediaVideo v) {

@@ -1,0 +1,194 @@
+package cloud.aulasvirtuales.lms.media.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.media.MediaProvider;
+import cloud.aulasvirtuales.lms.media.RemoteVideo;
+import cloud.aulasvirtuales.lms.media.TusUpload;
+import cloud.aulasvirtuales.lms.media.VideoStatus;
+import cloud.aulasvirtuales.lms.media.VideoView;
+import cloud.aulasvirtuales.lms.media.Videos;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakeBunny;
+import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.UUID;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.function.Supplier;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+class MediaBunnyServiceTest extends AbstractIntegrationTest {
+
+    @Autowired Videos videos;
+    @Autowired PlatformSettings settings;
+    @Autowired DataSource dataSource;
+    @Autowired TestFixtures fixtures;
+
+    final FakeBunny bunny = FakeBunny.get();
+    TestFixtures.ProvisionedTenant t;
+    UUID rootId;
+
+    @BeforeEach
+    void seed() {
+        bunny.reset();
+        rootId = BunnyTestSettings.rootId(dataSource);
+        BunnyTestSettings.configure(settings, rootId);
+        t = fixtures.provision("mbs");
+    }
+
+    @AfterEach
+    void clear() { BunnyTestSettings.clear(settings, rootId); }
+
+    <T> T as(TestFixtures.ProvisionedTenant tenant, Supplier<T> action) { return TenantContext.runAs(tenant.tenantId(), action); }
+
+    static ErrorCode code(Throwable e) { return ((DomainException) e).code(); }
+
+    /** Implementación independiente de la del servicio (MessageDigest directo). */
+    static String sha256(String s) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(s.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    boolean queued(String guid) {
+        return new JdbcTemplate(dataSource).queryForObject("SELECT count(*) FROM media_remote_deletion WHERE external_id = ?", Integer.class, guid) == 1;
+    }
+
+    @Test
+    void withoutBunnyNothingIsCreated() {
+        BunnyTestSettings.clear(settings, rootId);
+        assertThat(as(t, () -> videos.bunnyConfigured())).isFalse();
+        assertThatThrownBy(() -> as(t, () -> videos.createRemote("Clase"))).satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.MEDIA_NOT_CONFIGURED));
+        assertThat(bunny.videoCount()).isZero();
+    }
+
+    @Test
+    void eachInstitutionGetsOneCollectionThatIsReused() {
+        RemoteVideo a1 = as(t, () -> videos.createRemote("A1"));
+        RemoteVideo a2 = as(t, () -> videos.createRemote("A2"));
+        TestFixtures.ProvisionedTenant other = fixtures.provision("mbs2");
+        RemoteVideo b = as(other, () -> videos.createRemote("B"));
+        assertThat(a1.libraryId()).isEqualTo(FakeBunny.LIBRARY_ID);
+        assertThat(a2.collectionId()).isEqualTo(a1.collectionId());
+        assertThat(b.collectionId()).isNotEqualTo(a1.collectionId());
+        assertThat(bunny.collectionCount()).isEqualTo(2);
+        assertThat(bunny.video(a1.guid())).hasValueSatisfying(v -> assertThat(v.collectionId()).isEqualTo(a1.collectionId()));
+    }
+
+    @Test
+    void registeredUploadsAreSignedFor24HoursAndReserveQuota() throws Exception {
+        RemoteVideo r = as(t, () -> videos.createRemote("Clase"));
+        VideoView v = as(t, () -> videos.registerBunny(r, "Clase", 700, t.adminUserId()));
+        assertThat(v.provider()).isEqualTo(MediaProvider.BUNNY);
+        assertThat(v.status()).isEqualTo(VideoStatus.CREATED);
+        assertThat(v.externalId()).isEqualTo(r.guid());
+        assertThat(v.embedUrl()).isNull();
+
+        TusUpload up = as(t, () -> videos.signUpload(v.id()));
+        long now = Instant.now().getEpochSecond();
+        assertThat(up.expire()).isBetween(now + 86_400 - 60, now + 86_400 + 60);
+        assertThat(up.videoId()).isEqualTo(r.guid());
+        assertThat(up.libraryId()).isEqualTo(FakeBunny.LIBRARY_ID);
+        assertThat(up.endpoint()).isEqualTo("https://video.bunnycdn.com/tusupload");
+        assertThat(up.collectionId()).isEqualTo(r.collectionId());
+        assertThat(up.signature()).isEqualTo(sha256(FakeBunny.LIBRARY_ID + FakeBunny.API_KEY + up.expire() + r.guid()));
+
+        assertThat(as(t, () -> videos.bunnyBytesInUse())).isEqualTo(700L);
+        assertThat(as(fixtures.provision("mbs3"), () -> videos.bunnyBytesInUse())).isZero();
+    }
+
+    @Test
+    void providerFailuresAre502AndDiscardedVideosAreQueued() {
+        bunny.failWith("POST", "/videos", 500);
+        assertThatThrownBy(() -> as(t, () -> videos.createRemote("Clase"))).satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.MEDIA_PROVIDER_ERROR));
+        bunny.clearFailures();
+        RemoteVideo r = as(t, () -> videos.createRemote("Clase"));
+        as(t, () -> { videos.discardRemote(r); return null; });
+        assertThat(queued(r.guid())).isTrue();
+    }
+
+    @Test
+    void deletingABunnyVideoQueuesItsRemoteDeletionAndFreesTheQuota() {
+        RemoteVideo r = as(t, () -> videos.createRemote("Clase"));
+        VideoView v = as(t, () -> videos.registerBunny(r, "Clase", 500, t.adminUserId()));
+        as(t, () -> { videos.delete(v.id()); return null; });
+        assertThat(as(t, () -> videos.find(v.id()))).isEmpty();
+        assertThat(queued(r.guid())).isTrue();
+        assertThat(as(t, () -> videos.bunnyBytesInUse())).isZero();
+    }
+
+    void setStatus(TestFixtures.ProvisionedTenant tenant, UUID videoId, String status) {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenant.tenantId().toString());
+            assertThat(jdbc.update("UPDATE media_video SET status = ? WHERE id = ?", status, videoId)).isEqualTo(1);
+        });
+    }
+
+    @Test
+    void concurrentFirstUploadsCreateASingleCollection() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        try {
+            List<Callable<RemoteVideo>> jobs = List.of(1, 2, 3, 4).stream()
+                    .<Callable<RemoteVideo>>map(i -> () -> as(t, () -> videos.createRemote("V" + i))).toList();
+            List<String> collections = pool.invokeAll(jobs).stream().map(f -> get(f).collectionId()).distinct().toList();
+            assertThat(collections).hasSize(1);
+            assertThat(bunny.collectionCount()).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    static RemoteVideo get(Future<RemoteVideo> f) {
+        try { return f.get(); } catch (Exception e) { throw new AssertionError(e); }
+    }
+
+    @Test
+    void signingOnlyWorksForPendingBunnyVideosOfTheInstitution() {
+        RemoteVideo r = as(t, () -> videos.createRemote("Clase"));
+        VideoView v = as(t, () -> videos.registerBunny(r, "Clase", 10, t.adminUserId()));
+        VideoView yt = as(t, () -> videos.createYouTube(videos.parseYouTube("https://youtu.be/dQw4w9WgXcQ"), "yt", t.adminUserId()));
+        assertThatThrownBy(() -> as(t, () -> videos.signUpload(yt.id()))).satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.NOT_FOUND));
+        TestFixtures.ProvisionedTenant other = fixtures.provision("mbs4");
+        assertThatThrownBy(() -> as(other, () -> videos.signUpload(v.id()))).satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.NOT_FOUND));
+        setStatus(t, v.id(), "UPLOADING");
+        assertThat(as(t, () -> videos.signUpload(v.id())).videoId()).isEqualTo(r.guid());
+        setStatus(t, v.id(), "READY");
+        assertThatThrownBy(() -> as(t, () -> videos.signUpload(v.id()))).satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.CONFLICT));
+    }
+
+    @Test
+    void deletingWithoutBunnyConfiguredStillDeletesTheRecord() {
+        RemoteVideo r = as(t, () -> videos.createRemote("Clase"));
+        VideoView v = as(t, () -> videos.registerBunny(r, "Clase", 5, t.adminUserId()));
+        BunnyTestSettings.clear(settings, rootId);
+        as(t, () -> { videos.delete(v.id()); return null; });
+        assertThat(as(t, () -> videos.find(v.id()))).isEmpty();
+        assertThat(queued(r.guid())).isFalse();
+    }
+
+    @Test
+    void enqueueingTheSameRemoteVideoTwiceIsIdempotent() {
+        RemoteVideo r = as(t, () -> videos.createRemote("Clase"));
+        as(t, () -> { videos.discardRemote(r); videos.discardRemote(r); return null; });
+        assertThat(queued(r.guid())).isTrue();
+    }
+}

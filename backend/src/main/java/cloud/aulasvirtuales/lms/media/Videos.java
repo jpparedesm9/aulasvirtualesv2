@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-/** API del módulo media. En la fase 2 se amplía con la subida TUS a Bunny, el refresco de estado y la URL firmada. */
+/** API del módulo media: YouTube y Bunny Stream (subida TUS firmada, cuota de vídeo y borrado remoto). */
 public interface Videos {
     /** Valida el enlace (hosts youtube.com, www., m., youtu.be; id de 11 caracteres). 422 LINK_INVALID si no lo es. */
     YouTubeLink parseYouTube(String url);
@@ -15,6 +15,19 @@ public interface Videos {
     VideoView createYouTube(YouTubeLink link, String title, UUID createdBy);
     Optional<VideoView> find(UUID videoId);
     Map<UUID, VideoView> findAll(Collection<UUID> videoIds);
-    /** Borra el registro (en la fase 2 también el vídeo remoto de Bunny, con reintentos). */
+    /** Borra el registro; si es de Bunny, encola el borrado remoto (no espera a Bunny). */
     void delete(UUID videoId);
+
+    /** ¿Hay biblioteca y clave API de Bunny? Sin ellas los docentes siguen con archivos, enlaces y YouTube. */
+    boolean bunnyConfigured();
+    /** Crea el vídeo en Bunny (y la colección de la institución si aún no existe). Sin transacción. 409 MEDIA_NOT_CONFIGURED, 502 MEDIA_PROVIDER_ERROR. */
+    RemoteVideo createRemote(String title);
+    /** Registra un vídeo ya creado en Bunny (CREATED) reservando {@code declaredBytes} de cuota hasta que Bunny dé su tamaño real. */
+    VideoView registerBunny(RemoteVideo remote, String title, long declaredBytes, UUID createdBy);
+    /** Firma TUS de 24 h (también para renovar). 404 si no es un vídeo de Bunny de la institución; 409 si ya no espera subida. */
+    TusUpload signUpload(UUID videoId);
+    /** Encola el borrado en Bunny de un vídeo que no llegó a registrarse; nunca bloquea. */
+    void discardRemote(RemoteVideo remote);
+    /** Bytes de vídeo de la institución actual: tamaño real de los READY + declarado de los pendientes (spec §7). */
+    long bunnyBytesInUse();
 }

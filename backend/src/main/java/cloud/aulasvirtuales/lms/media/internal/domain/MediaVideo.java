@@ -42,6 +42,19 @@ public class MediaVideo {
         return v;
     }
 
+    public static MediaVideo bunny(UUID id, String guid, String title, long declaredBytes, UUID createdBy) {
+        MediaVideo v = new MediaVideo();
+        v.id = id;
+        v.provider = MediaProvider.BUNNY;
+        v.externalId = guid;
+        v.title = title;
+        v.status = VideoStatus.CREATED;
+        v.encodeProgress = 0;
+        v.declaredSizeBytes = declaredBytes;
+        v.createdBy = createdBy;
+        return v;
+    }
+
     public UUID getId() { return id; }
     public MediaProvider getProvider() { return provider; }
     public String getExternalId() { return externalId; }
@@ -53,4 +66,5 @@ public class MediaVideo {
     public String getThumbnailUrl() { return thumbnailUrl; }
     public Long getDeclaredSizeBytes() { return declaredSizeBytes; }
     public String getError() { return error; }
+    public Instant getCreatedAt() { return createdAt; }
 }
