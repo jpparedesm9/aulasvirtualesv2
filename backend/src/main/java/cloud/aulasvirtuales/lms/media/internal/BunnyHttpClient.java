@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.media.internal;
 
+import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -8,6 +9,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
@@ -29,6 +36,7 @@ public class BunnyHttpClient {
     private final BunnyProperties props;
     private final ObjectMapper mapper;
     private final HttpClient http;
+    private final ExecutorService reader = Executors.newVirtualThreadPerTaskExecutor();
 
     public BunnyHttpClient(BunnyProperties props, ObjectMapper mapper) {
         this.props = props;
@@ -53,8 +61,9 @@ public class BunnyHttpClient {
 
     public Optional<BunnyVideo> getVideo(BunnyConfig c, String guid) {
         try {
-            JsonNode n = send(c, "GET", "/videos/" + requireGuid(guid), null);
-            return Optional.of(new BunnyVideo(n.path("guid").asString(guid), n.path("status").asInt(-1), n.path("length").asInt(0),
+            String id = requireGuid(guid);
+            JsonNode n = send(c, "GET", "/videos/" + id, null);
+            return Optional.of(new BunnyVideo(id, n.path("status").asInt(-1), n.path("length").asInt(0),
                     n.path("storageSize").asLong(0), n.path("encodeProgress").asInt(0), n.path("thumbnailFileName").asString("")));
         } catch (BunnyException e) {
             if (e.status() == 404) return Optional.empty();
@@ -74,28 +83,48 @@ public class BunnyHttpClient {
     private JsonNode send(BunnyConfig c, String method, String path, Object body) {
         if (!LIBRARY.matcher(c.libraryId()).matches()) throw new BunnyException(0, "id de biblioteca no válido");
         URI uri = URI.create(props.apiBaseUrl().replaceAll("/+$", "") + "/library/" + c.libraryId() + path);
+        long deadline = System.nanoTime() + props.requestTimeout().toNanos();
         HttpRequest.Builder b = HttpRequest.newBuilder(uri).timeout(props.requestTimeout())
                 .header("AccessKey", c.apiKey()).header("Accept", "application/json");
+        CompletableFuture<HttpResponse<InputStream>> pending = null;
+        InputStream in = null;
         try {
             if (body == null) b.method(method, HttpRequest.BodyPublishers.noBody());
             else b.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofByteArray(mapper.writeValueAsBytes(body)));
-            HttpResponse<InputStream> r = http.send(b.build(), HttpResponse.BodyHandlers.ofInputStream());
-            try (InputStream in = r.body()) {
-                if (r.statusCode() < 200 || r.statusCode() >= 300) throw new BunnyException(r.statusCode(), "Bunny respondió HTTP " + r.statusCode());
-                byte[] bytes = in.readNBytes(MAX_BODY + 1);
-                if (bytes.length > MAX_BODY) throw new BunnyException(r.statusCode(), "respuesta de Bunny demasiado grande");
-                return bytes.length == 0 ? mapper.createObjectNode() : mapper.readTree(bytes);
-            }
-        } catch (HttpTimeoutException e) {
+            pending = http.sendAsync(b.build(), HttpResponse.BodyHandlers.ofInputStream());
+            // HttpRequest.timeout solo cubre hasta las cabeceras: el plazo total (cabeceras + cuerpo) se impone aquí
+            HttpResponse<InputStream> r = pending.get(remaining(deadline), TimeUnit.NANOSECONDS);
+            in = r.body();
+            if (r.statusCode() < 200 || r.statusCode() >= 300) throw new BunnyException(r.statusCode(), "Bunny respondió HTTP " + r.statusCode());
+            InputStream stream = in;
+            byte[] bytes = reader.submit(() -> stream.readNBytes(MAX_BODY + 1)).get(remaining(deadline), TimeUnit.NANOSECONDS);
+            if (bytes.length > MAX_BODY) throw new BunnyException(0, "respuesta de Bunny demasiado grande");
+            return bytes.length == 0 ? mapper.createObjectNode() : mapper.readTree(bytes);
+        } catch (TimeoutException e) {
             throw new BunnyException(0, "tiempo de espera agotado con Bunny");
-        } catch (IOException e) {
-            throw new BunnyException(0, "sin conexión con Bunny (" + e.getClass().getSimpleName() + ")");
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof HttpTimeoutException) throw new BunnyException(0, "tiempo de espera agotado con Bunny");
+            throw new BunnyException(0, "sin conexión con Bunny (" + cause.getClass().getSimpleName() + ")");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new BunnyException(0, "petición a Bunny interrumpida");
         } catch (JacksonException e) {
             throw new BunnyException(0, "respuesta de Bunny no válida");
+        } finally {
+            if (pending != null) pending.cancel(true);
+            if (in != null) {
+                try { in.close(); } catch (IOException ignored) { /* ya se descarta la conexión */ }
+            }
         }
+    }
+
+    private static long remaining(long deadline) { return Math.max(1, deadline - System.nanoTime()); }
+
+    @PreDestroy
+    void close() {
+        reader.shutdownNow();
+        http.close();
     }
 
     private static String guidOf(JsonNode n) {

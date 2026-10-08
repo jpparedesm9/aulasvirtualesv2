@@ -21,6 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * API de Bunny Stream simulada en un HttpServer local (uno por JVM). AbstractIntegrationTest apunta
  * app.media.bunny.api-base-url aquí: ningún test llama a Bunny de verdad. Valida AccessKey y la biblioteca.
+ * El estado es global a la JVM: los consumidores deben llamar a {@link #reset()} en su {@code @BeforeEach}.
+ * {@link #failWith} se evalúa ANTES de comprobar la AccessKey (el fallo simulado se devuelve aunque la clave sea otra).
  */
 public final class FakeBunny {
     public static final String LIBRARY_ID = "12345";

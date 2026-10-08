@@ -92,7 +92,7 @@ class BunnyHttpClientTest {
     }
 
     @Test
-    void neverFollowsRedirectsAndGivesUpAfterTheTimeout() {
+    void neverFollowsRedirects() {
         BunnyHttpClient c = client(oddBase, Duration.ofMillis(300));
         assertThatThrownBy(() -> c.countCollections(config)).isInstanceOfSatisfying(BunnyException.class, e -> assertThat(e.status()).isEqualTo(302));
     }
@@ -170,5 +170,90 @@ class BunnyHttpClientTest {
         } finally {
             slow.stop(0);
         }
+    }
+
+    @Test
+    void givesUpWhenTheServerSendsHeadersAndThenStalls() throws Exception {
+        HttpServer stall = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        stall.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+        stall.createContext("/", ex -> {
+            try {
+                ex.sendResponseHeaders(200, 1000);
+                ex.getResponseBody().write("{\"tot".getBytes());
+                ex.getResponseBody().flush();
+                release.await();
+            } catch (Exception ignored) {
+            } finally {
+                ex.close();
+            }
+        });
+        stall.start();
+        try {
+            BunnyHttpClient c = client("http://127.0.0.1:" + stall.getAddress().getPort(), Duration.ofMillis(300));
+            long t0 = System.nanoTime();
+            assertThatThrownBy(() -> c.countCollections(config)).isInstanceOfSatisfying(BunnyException.class, e -> {
+                assertThat(e.status()).isZero();
+                assertThat(e.getMessage()).doesNotContain("tot");
+            });
+            assertThat(Duration.ofNanos(System.nanoTime() - t0)).isLessThan(Duration.ofMillis(1_500));
+        } finally {
+            release.countDown();
+            stall.stop(0);
+        }
+    }
+
+    @Test
+    void cutsAnEndlessBodyAtTheLimit() throws Exception {
+        HttpServer endless = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        endless.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
+        endless.createContext("/", ex -> {
+            try {
+                ex.sendResponseHeaders(200, 0);
+                byte[] chunk = new byte[16 * 1024];
+                java.util.Arrays.fill(chunk, (byte) ' ');
+                for (int i = 0; i < 100_000; i++) ex.getResponseBody().write(chunk);
+            } catch (Exception ignored) {
+            } finally {
+                ex.close();
+            }
+        });
+        endless.start();
+        try {
+            BunnyHttpClient c = client("http://127.0.0.1:" + endless.getAddress().getPort(), Duration.ofSeconds(3));
+            assertThatThrownBy(() -> c.countCollections(config)).isInstanceOfSatisfying(BunnyException.class, e -> {
+                assertThat(e.status()).isZero();
+                assertThat(e.getMessage()).contains("demasiado grande");
+            });
+        } finally {
+            endless.stop(0);
+        }
+    }
+
+    @Test
+    void oversizedResponsesUseTheZeroSentinel() throws IOException {
+        HttpServer big = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        big.createContext("/", ex -> {
+            byte[] body = new byte[300 * 1024];
+            ex.sendResponseHeaders(200, body.length);
+            ex.getResponseBody().write(body);
+            ex.close();
+        });
+        big.start();
+        try {
+            BunnyHttpClient c = client("http://127.0.0.1:" + big.getAddress().getPort(), Duration.ofSeconds(3));
+            assertThatThrownBy(() -> c.countCollections(config)).isInstanceOfSatisfying(BunnyException.class, e -> assertThat(e.status()).isZero());
+        } finally {
+            big.stop(0);
+        }
+    }
+
+    @Test
+    void plainHttpIsOnlyAllowedForLocalhost() {
+        assertThatThrownBy(() -> props("http://video.bunnycdn.com", Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> props("ftp://127.0.0.1", Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class);
+        assertThat(props("https://video.bunnycdn.com", Duration.ofSeconds(1)).apiBaseUrl()).startsWith("https://");
+        assertThat(props("http://localhost:8080", Duration.ofSeconds(1)).apiBaseUrl()).startsWith("http://localhost");
+        assertThat(props("http://127.0.0.1:1", Duration.ofSeconds(1)).apiBaseUrl()).startsWith("http://127.0.0.1");
     }
 }
