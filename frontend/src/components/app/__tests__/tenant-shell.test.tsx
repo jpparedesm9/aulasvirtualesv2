@@ -79,6 +79,16 @@ describe('TenantShell session', () => {
     expect(hasActiveUploads()).toBe(false);
   });
 
+  it('logout also cancels uploads in processing (stops their polling)', async () => {
+    const task = startVideoUpload({ courseId: 'c', sectionId: 's', file: new File(['x'], 'a.mp4') }) as unknown as { cancel: ReturnType<typeof vi.fn>; state: string };
+    task.state = 'processing';
+    render(shell(me([])));
+    await userEvent.click(screen.getByRole('button', { name: /Ana Pérez/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Cerrar sesión' }));
+    await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/login'));
+    expect(task.cancel).toHaveBeenCalled();
+  });
+
   it('reads the session on mount for the proactive refresh', async () => {
     render(shell(me([])));
     await waitFor(() => expect(calls.some((c) => c.url === '/bff/auth/session')).toBe(true));

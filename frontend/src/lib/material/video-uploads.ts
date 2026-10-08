@@ -12,6 +12,8 @@ const listeners = new Set<() => void>();
 let version = 0;
 const RUNNING: ReadonlySet<UploadState> = new Set(['queued', 'uploading', 'paused']);
 
+const TERMINAL: ReadonlySet<UploadState> = new Set(['done', 'canceled', 'failed']);
+
 function guardUnload(e: BeforeUnloadEvent) {
   e.preventDefault();
   e.returnValue = '';                                  // los navegadores muestran su propio aviso
@@ -38,11 +40,11 @@ export function startVideoUpload(args: { courseId: string; sectionId: string; fi
 }
 
 /**
- * Vacía el registro (cierre de sesión): cancela lo cancelable (queued|uploading|paused; los vídeos ya subidos y en
- * procesamiento NO se borran), olvida el resto y quita el aviso de salida.
+ * Vacía el registro (cierre de sesión): cancela todo lo no terminal (queued|uploading|paused y processing: allí cancel() solo deja de
+ * sondear, los vídeos ya subidos NO se borran), olvida el resto y quita el aviso de salida.
  */
 export function clearUploads(): void {
-  for (const t of [...tasks.values()]) if (RUNNING.has(t.state)) t.cancel();
+  for (const t of [...tasks.values()]) if (!TERMINAL.has(t.state)) t.cancel();
   tasks.clear();
   emit();
 }
