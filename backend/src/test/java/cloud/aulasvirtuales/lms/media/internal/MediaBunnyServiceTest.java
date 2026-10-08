@@ -219,7 +219,9 @@ class MediaBunnyServiceTest extends AbstractIntegrationTest {
         BunnyTestSettings.clear(settings, rootId);
         as(t, () -> { videos.delete(v.id()); return null; });
         assertThat(as(t, () -> videos.find(v.id()))).isEmpty();
-        assertThat(queued(r.guid())).isFalse();
+        // M-4: sin biblioteca configurada se encola en la de la colección de la institución (antes no se encolaba)
+        assertThat(new JdbcTemplate(dataSource).queryForList("SELECT library_id FROM media_remote_deletion WHERE external_id = ?", String.class, r.guid()))
+                .containsExactly(FakeBunny.LIBRARY_ID);
     }
 
     @Test
