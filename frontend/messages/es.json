@@ -9,6 +9,7 @@
     "commandPlaceholder": "Buscar páginas y acciones…", "commandEmpty": "Sin resultados", "rail": "Panel lateral", "skipToContent": "Saltar al contenido", "pagination": "Paginación", "breadcrumbs": "Ruta de navegación"
   },
   "nav": {
+    "materialQuotas": "Cuotas de material",
     "categories": "Categorías",
     "courses": "Cursos", "cohorts": "Cohortes", "backups": "Respaldos",
     "workspace": "Espacio", "home": "Inicio", "profile": "Mi perfil", "admin": "Administración", "settings": "Ajustes", "domains": "Dominios",
@@ -53,6 +54,22 @@
     "statusACTIVE": "Activa", "statusSUSPENDED": "Suspendida", "statusPENDING": "Pendiente", "noTenants": "Aún no hay instituciones", "defaultTheme": "Tema por defecto",
     "activateBody": "Sus usuarios podrán volver a entrar.", "suspended": "Institución suspendida", "activated": "Institución activada", "defaultLocale": "Idioma por defecto", "locales": "Idiomas", "id": "Identificador",
     "themeName": "Tema", "themeColors": "Colores", "themeDescription": "Descripción", "themeFont": "Fuente", "noThemes": "No hay temas", "themeEnabled": "Tema {name} habilitado", "themeDisabled": "Tema {name} deshabilitado", "toggleTheme": "Habilitar {name}"
+  },
+  "platformQuota": {
+    "title": "Cuotas de material",
+    "description": "Límites de espacio para los archivos de los cursos. Cada institución puede tener los suyos.",
+    "defaultsTitle": "Valores por defecto",
+    "defaultsBody": "Se aplican a las instituciones que no tienen cuota propia.",
+    "fileBytesLimit": "Espacio total de archivos (MB)",
+    "maxFileBytes": "Tamaño máximo por archivo (MB)",
+    "saved": "Cuotas guardadas",
+    "invalid": "Escribe un número entero mayor que cero.",
+    "tenantTitle": "Cuotas de material",
+    "tenantBody": "Deja un campo vacío para usar el valor por defecto de la plataforma.",
+    "usage": "Espacio de archivos en uso",
+    "usageValue": "{used} de {limit}",
+    "usageStatus": "Queda poco espacio o se alcanzó el límite.",
+    "defaultValue": "Vigente: {value}"
   },
   "platformStorage": {
     "title": "Almacenamiento (Cloudflare R2)",

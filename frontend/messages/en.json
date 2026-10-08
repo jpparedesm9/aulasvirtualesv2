@@ -9,6 +9,7 @@
     "commandPlaceholder": "Search pages and actions…", "commandEmpty": "No results", "rail": "Side panel", "skipToContent": "Skip to content", "pagination": "Pagination", "breadcrumbs": "Breadcrumbs"
   },
   "nav": {
+    "materialQuotas": "Material quotas",
     "categories": "Categories",
     "courses": "Courses", "cohorts": "Cohorts", "backups": "Backups",
     "workspace": "Workspace", "home": "Home", "profile": "My profile", "admin": "Administration", "settings": "Settings", "domains": "Domains",
@@ -53,6 +54,22 @@
     "statusACTIVE": "Active", "statusSUSPENDED": "Suspended", "statusPENDING": "Pending", "noTenants": "There are no institutions yet", "defaultTheme": "Default theme",
     "activateBody": "Its users will be able to sign in again.", "suspended": "Institution suspended", "activated": "Institution activated", "defaultLocale": "Default language", "locales": "Languages", "id": "Identifier",
     "themeName": "Theme", "themeColors": "Colors", "themeDescription": "Description", "themeFont": "Font", "noThemes": "There are no themes", "themeEnabled": "Theme {name} enabled", "themeDisabled": "Theme {name} disabled", "toggleTheme": "Enable {name}"
+  },
+  "platformQuota": {
+    "title": "Material quotas",
+    "description": "Storage limits for course files. Each institution can have its own.",
+    "defaultsTitle": "Defaults",
+    "defaultsBody": "They apply to institutions without their own quota.",
+    "fileBytesLimit": "Total file storage (MB)",
+    "maxFileBytes": "Maximum size per file (MB)",
+    "saved": "Quotas saved",
+    "invalid": "Enter a whole number greater than zero.",
+    "tenantTitle": "Material quotas",
+    "tenantBody": "Leave a field empty to use the platform default.",
+    "usage": "File storage in use",
+    "usageValue": "{used} of {limit}",
+    "usageStatus": "Little space left or the limit was reached.",
+    "defaultValue": "In effect: {value}"
   },
   "platformStorage": {
     "title": "Storage (Cloudflare R2)",
