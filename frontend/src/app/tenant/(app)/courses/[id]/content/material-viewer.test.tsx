@@ -174,9 +174,9 @@ describe('MaterialViewer', () => {
     await userEvent.click(await screen.findByRole('button', { name }));
   };
 
-  it('embeds YouTube with no-referrer', async () => {
+  it('embeds YouTube with strict-origin-when-cross-origin (no-referrer causes YouTube error 153)', async () => {
     await openItem([video], /Clase grabada/);
-    expect(screen.getByTitle('Vídeo: Clase grabada')).toHaveAttribute('referrerpolicy', 'no-referrer');
+    expect(screen.getByTitle('Vídeo: Clase grabada')).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
   });
 
   it('sandboxes the plain-text frame', async () => {

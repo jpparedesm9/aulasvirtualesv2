@@ -56,11 +56,12 @@ function ItemBody({ item }: { item: MaterialItemDto }) {
   const t = useTranslations('material');
   if (item.video) {
     // Solo se incrusta el origen de YouTube sin cookies; cualquier otra URL del DTO no se renderiza.
+    // referrerPolicy: YouTube rechaza embeds sin Referer (error 153), por eso NO es "no-referrer"; solo envía el origen.
     if (!isYouTubeEmbed(item.video.embedUrl)) return <p className="text-sm text-fg-muted">{t('noPreview')}</p>;
     return (
       <div className="aspect-video overflow-hidden rounded-xl bg-bg-sunken">
         <iframe src={item.video.embedUrl ?? undefined} title={t('videoTitle', { title: item.title })} className="size-full" loading="lazy"
-          allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="no-referrer" />
+          allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
       </div>
     );
   }
