@@ -59,6 +59,8 @@ function ItemBody({ item }: { item: MaterialItemDto }) {
     );
   }
   if (item.link) {
+    // Solo http(s): un javascript: o data: en el DTO no debe llegar a un href.
+    if (!/^https?:\/\//i.test(item.link.url)) return <p className="text-sm text-fg-muted">{t('noPreview')}</p>;
     return (
       <Card>
         <CardContent className="grid gap-5">

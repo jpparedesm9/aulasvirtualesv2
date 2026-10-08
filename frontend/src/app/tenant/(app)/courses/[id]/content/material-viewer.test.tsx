@@ -97,4 +97,45 @@ describe('MaterialViewer', () => {
     expect(await screen.findByText(/No se pudo cargar la vista previa/)).toBeInTheDocument();
     expect(screen.queryByTitle('Documento: Guía')).toBeNull();
   });
+
+  const openItem = async (items: MaterialItemDto[], name: RegExp) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/material?view=student')) return Response.json({ ...material, sections: [{ ...material.sections[0]!, items }] });
+      if (url.includes('disposition=inline')) return Response.json({ url: 'https://s3.test/f?inline' });
+      return Response.json({});
+    });
+    render(<MaterialViewer courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name }));
+  };
+
+  it('embeds YouTube with no-referrer', async () => {
+    await openItem([video], /Clase grabada/);
+    expect(screen.getByTitle('Vídeo: Clase grabada')).toHaveAttribute('referrerpolicy', 'no-referrer');
+  });
+
+  it('sandboxes the plain-text frame', async () => {
+    const txt: MaterialItemDto = { ...pdf, id: 'f2', title: 'Notas', file: { ...pdf.file!, filename: 'n.txt', contentType: 'text/plain' } };
+    await openItem([txt], /Notas/);
+    expect(await screen.findByTitle('Documento: Notas')).toHaveAttribute('sandbox', '');
+  });
+
+  it('does not sandbox the PDF (the native viewer needs it)', async () => {
+    await openItem([pdf], /Guía/);
+    expect(await screen.findByTitle('Documento: Guía')).not.toHaveAttribute('sandbox');
+  });
+
+  it('never frames an SVG', async () => {
+    const svg: MaterialItemDto = { ...pdf, id: 'f3', title: 'Dibujo', file: { ...pdf.file!, filename: 'd.svg', contentType: 'image/svg+xml' } };
+    await openItem([svg], /Dibujo/);
+    expect(screen.getByText(/no se puede mostrar aquí/)).toBeInTheDocument();
+    expect(document.querySelector('iframe, img, object, embed')).toBeNull();
+  });
+
+  it('renders the external link only for http(s) URLs', async () => {
+    const bad: MaterialItemDto = { ...link, link: { url: 'javascript:alert(1)' } };
+    await openItem([bad], /Álgebra en línea/);
+    expect(screen.queryByRole('link', { name: /Abrir enlace/ })).toBeNull();
+    expect(screen.getByText(/no se puede mostrar aquí/)).toBeInTheDocument();
+  });
 });
