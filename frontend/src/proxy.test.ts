@@ -153,9 +153,11 @@ describe('proxy', () => {
       const csp = (await proxy(req())).headers.get('content-security-policy') ?? '';
       expect(csp).toContain("img-src 'self' data: https://s3.example");
       expect(csp).toContain("connect-src 'self' https://s3.example");
+      expect(csp).toContain("frame-src 'self' https://s3.example https://www.youtube-nocookie.com;");
+      expect(csp).toContain("media-src 'self' https://s3.example;");
       delete process.env.STORAGE_ORIGINS;
       const bare = (await proxy(req())).headers.get('content-security-policy') ?? '';
-      expect(bare).toContain("img-src 'self' data:;");
+      expect(bare).toContain("img-src 'self' data: https://i.ytimg.com;");
     } finally {
       delete process.env.STORAGE_ORIGINS;
     }
@@ -165,7 +167,7 @@ describe('proxy', () => {
     try {
       process.env.STORAGE_ORIGINS = 'https://s3.example/path x;y';
       const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
-      expect(csp).toContain("img-src 'self' data: https://s3.example;");
+      expect(csp).toContain("img-src 'self' data: https://s3.example https://i.ytimg.com;");
       expect(csp).toContain("connect-src 'self' https://s3.example;");
       expect(csp).not.toContain('x;y');
       expect(csp).not.toContain('/path');
