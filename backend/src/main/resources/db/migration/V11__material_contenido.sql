@@ -72,9 +72,9 @@ CREATE TABLE course_item (
   publish_when_ready boolean NOT NULL DEFAULT false,                 -- solo vídeo (fase 2)
   page_html          text,                                           -- PAGE: HTML ya sanitizado (fase 3)
   page_doc           jsonb,                                          -- PAGE: documento del editor (fase 3)
-  asset_id           uuid REFERENCES asset(id) ON DELETE RESTRICT,   -- FILE
+  asset_id           uuid REFERENCES asset(id) ON DELETE NO ACTION,   -- FILE
   link_url           text CHECK (link_url IS NULL OR length(link_url) <= 2048), -- LINK
-  video_id           uuid REFERENCES media_video(id) ON DELETE RESTRICT,        -- VIDEO
+  video_id           uuid REFERENCES media_video(id) ON DELETE NO ACTION,        -- VIDEO
   created_by         uuid REFERENCES app_user(id) ON DELETE SET NULL,
   created_at         timestamptz NOT NULL DEFAULT now(),
   updated_at         timestamptz NOT NULL DEFAULT now(),

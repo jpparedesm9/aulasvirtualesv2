@@ -129,6 +129,17 @@ class MaterialSchemaTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aReferencedAssetCannotBeDeleted() {
+        UUID id = UUID.randomUUID();
+        owner.update("INSERT INTO asset(id, tenant_id, storage_key, content_type, size_bytes, original_filename, visibility, status) VALUES (?,?,?,?,?,?,?,?)",
+                id, t.tenantId(), "t/" + t.tenantId() + "/prv/x/" + id, "image/png", 1, "a.png", "PRIVATE", "READY");
+        UUID s = section(courseId, 0);
+        owner.update("INSERT INTO course_item(id, tenant_id, course_id, section_id, kind, title, position, asset_id) VALUES (?,?,?,?,'FILE','Archivo',0,?)",
+                UUID.randomUUID(), t.tenantId(), courseId, s, id);
+        assertThatThrownBy(() -> owner.update("DELETE FROM asset WHERE id = ?", id)).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
     void rowsAreInvisibleFromAnotherInstitution() {
         section(courseId, 0);
         TestFixtures.ProvisionedTenant other = fixtures.provision("msch3");
