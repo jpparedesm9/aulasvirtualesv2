@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { hasActiveUploads, startVideoUpload, uploadForItem, useItemUpload, useUploadTaskState } from './video-uploads';
+import { clearUploads, hasActiveUploads, startVideoUpload, uploadForItem, useItemUpload, useUploadTaskState } from './video-uploads';
 
 const { fakeTask } = vi.hoisted(() => ({
   fakeTask: () => {
@@ -41,5 +41,30 @@ describe('video uploads registry', () => {
     expect(uploadForItem('i2')).toBe(task);
     act(() => task.cancel());
     expect(uploadForItem('i2')).toBeUndefined();
+  });
+
+  it('drops failed uploads that never got an item, since no row could show them', () => {
+    const task = startVideoUpload(args) as unknown as Record<string, any>;
+    expect(hasActiveUploads()).toBe(true);
+    task.emit({ state: 'failed', error: 'MEDIA_NOT_CONFIGURED' });
+    expect(hasActiveUploads()).toBe(false);
+    task.emit({ itemId: 'i9' });
+    expect(uploadForItem('i9')).toBeUndefined();
+  });
+
+  it('clearUploads cancels what is cancelable, spares videos already uploaded, empties the registry and removes the unload guard', () => {
+    const running = startVideoUpload(args) as unknown as Record<string, any>;
+    running.emit({ itemId: 'a', state: 'uploading' });
+    const cancel = vi.spyOn(running, 'cancel');
+    const processing = startVideoUpload(args) as unknown as Record<string, any>;
+    processing.emit({ itemId: 'b', state: 'processing' });
+    const cancelProcessing = vi.spyOn(processing, 'cancel');
+    expect(unload()).toBe(true);
+    clearUploads();
+    expect(cancel).toHaveBeenCalled();
+    expect(cancelProcessing).not.toHaveBeenCalled();
+    expect(uploadForItem('a')).toBeUndefined();
+    expect(uploadForItem('b')).toBeUndefined();
+    expect(unload()).toBe(false);
   });
 });

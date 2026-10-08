@@ -9,6 +9,7 @@ import type { NavSection } from './nav-config';
 import { useToast } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import { useSessionKeepAlive } from '@/lib/auth/client';
+import { clearUploads } from '@/lib/material/video-uploads';
 import type { MeResponse } from '@/lib/tenant/types';
 
 const can = (me: MeResponse, c: string) => me.capabilities.includes(c);
@@ -47,6 +48,7 @@ export function TenantShell({ me, brand, navStyle, supportedLocales, initialLoca
   if (admin.length) nav.push({ label: t('admin'), items: admin });
 
   const logout = async () => {
+    clearUploads();                                    // las subidas de vídeo no sobreviven a la sesión
     await fetch('/bff/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
     router.replace('/login');
     router.refresh();

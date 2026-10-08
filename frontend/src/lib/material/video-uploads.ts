@@ -1,10 +1,11 @@
 'use client';
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { createVideoUploadTask, type UploadState, type UploadTask } from './upload-task';
 
 /**
  * Subidas de vídeo en curso de esta pestaña (fase 2: una barra por ítem; la bandeja flotante de la fase 3 reutiliza este registro).
- * Las terminadas o canceladas salen del registro; las fallidas se quedan para ofrecer «Reintentar».
+ * Las terminadas o canceladas salen del registro; las fallidas se quedan para ofrecer «Reintentar» (salvo las que fallaron antes
+ * de tener ítem: ninguna fila puede mostrarlas, así que se descartan al instante).
  */
 const tasks = new Map<string, UploadTask>();
 const listeners = new Set<() => void>();
@@ -29,11 +30,21 @@ export function startVideoUpload(args: { courseId: string; sectionId: string; fi
   const task = createVideoUploadTask(args);
   tasks.set(task.id, task);
   task.subscribe((t) => {
-    if (t.state === 'done' || t.state === 'canceled') tasks.delete(t.id);
+    if (t.state === 'done' || t.state === 'canceled' || (t.state === 'failed' && t.itemId === null)) tasks.delete(t.id);
     emit();
   });
   emit();
   return task;
+}
+
+/**
+ * Vacía el registro (cierre de sesión): cancela lo cancelable (queued|uploading|paused; los vídeos ya subidos y en
+ * procesamiento NO se borran), olvida el resto y quita el aviso de salida.
+ */
+export function clearUploads(): void {
+  for (const t of [...tasks.values()]) if (RUNNING.has(t.state)) t.cancel();
+  tasks.clear();
+  emit();
 }
 
 export function uploadForItem(itemId: string): UploadTask | undefined {
@@ -56,8 +67,9 @@ export function useItemUpload(itemId: string): UploadTask | undefined {
 
 /** Instantánea reactiva de una subida (estado, progreso 0..1 y código de error). */
 export function useUploadTaskState(task: UploadTask | undefined): { state: UploadState; progress: number; error: string | undefined } | null {
+  const sub = useCallback((cb: () => void) => (task ? task.subscribe(() => cb()) : () => undefined), [task]);
   useSyncExternalStore(
-    (cb) => (task ? task.subscribe(() => cb()) : () => undefined),
+    sub,
     () => (task ? `${task.state}|${task.progress}|${task.error ?? ''}` : ''),
     () => '',
   );

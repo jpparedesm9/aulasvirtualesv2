@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { api } from '@/lib/api/client';
 import { useApiQuery } from '@/lib/api/hooks';
-import type { CourseMaterialDto, MaterialItemDto, MaterialQuotaDto, MaterialSectionDto, PublicationStatus } from '@/lib/api/types';
+import type { CourseMaterialDto, MaterialItemDto, MaterialQuotaDto, MaterialSectionDto, PublicationStatus, VideoStatus } from '@/lib/api/types';
 import { applyItemMove, applySectionMove } from './outline';
 import { uploadMaterialFile, type UploadOptions } from './upload';
 import type { UploadTask } from './upload-task';
@@ -15,7 +15,7 @@ const enc = encodeURIComponent;
 export const materialKey = (courseId: string, view: MaterialView) => ['material', courseId, view] as const;
 export const materialQuotaKey = (courseId: string) => ['material-quota', courseId] as const;
 
-const PENDING_VIDEO = new Set(['CREATED', 'UPLOADING', 'PROCESSING']);
+const PENDING_VIDEO: ReadonlySet<VideoStatus> = new Set<VideoStatus>(['CREATED', 'UPLOADING', 'PROCESSING']);
 
 /** ¿Algún vídeo de Bunny sigue subiéndose o procesándose? Mientras tanto la lista se refresca sola. */
 export function hasPendingVideos(m: CourseMaterialDto | undefined): boolean {

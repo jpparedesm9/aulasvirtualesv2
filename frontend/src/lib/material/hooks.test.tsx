@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { act } from '@testing-library/react';
 import type { CourseMaterialDto } from '@/lib/api/types';
 import { hasPendingVideos, materialKey, useCourseMaterial, useMaterialActions } from './hooks';
 
@@ -8,6 +9,76 @@ const material: CourseMaterialDto = { courseId: 'c1', canEdit: true, sections: [
   { id: 's1', title: 'A', summary: '', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, items: [] },
   { id: 's2', title: 'B', summary: '', position: 1, status: 'DRAFT', publishAt: null, visibleToStudents: false, items: [] },
 ] };
+
+const { fakeTask } = vi.hoisted(() => ({
+  fakeTask: () => {
+    const listeners = new Set<(x: unknown) => void>();
+    const t: Record<string, any> = { id: `t-${Math.random()}`, itemId: null, state: 'queued', progress: 0,
+      subscribe(l: (x: unknown) => void) { listeners.add(l); return () => listeners.delete(l); },
+      emit(p: Record<string, unknown>) { Object.assign(t, p); listeners.forEach((l) => l(t)); } };
+    return t;
+  },
+}));
+vi.mock('./upload-task', () => ({ createVideoUploadTask: vi.fn(() => fakeTask()) }));
+
+const pendingMaterial = (status: string): CourseMaterialDto => ({ ...material, sections: [{ ...material.sections[0]!, items: [{ id: 'v', sectionId: 's1', kind: 'VIDEO',
+  title: 'V', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: null,
+  video: { videoId: 'm', provider: 'BUNNY', externalId: 'g', status: status as never, durationSeconds: null, thumbnailUrl: null, embedUrl: null } }] }] });
+
+describe('useCourseMaterial polling', () => {
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+  const run = async (data: CourseMaterialDto) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(data));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useCourseMaterial('c1', 'editor'), { wrapper });
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    await act(async () => { await vi.advanceTimersByTimeAsync(9_000); });
+    const before = fetch.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(2_000); });
+    const after = fetch.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    return { before, after, later: fetch.mock.calls.length };
+  };
+
+  it('refreshes every 10 s while BUNNY videos are pending', async () => {
+    const r = await run(pendingMaterial('PROCESSING'));
+    expect(r.after).toBe(r.before + 1);
+    expect(r.later).toBeGreaterThan(r.after);
+  });
+
+  it('does not poll without pending videos', async () => {
+    const r = await run(pendingMaterial('READY'));
+    expect(r.after).toBe(r.before);
+    expect(r.later).toBe(r.before);
+  });
+});
+
+describe('uploadVideo', () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it('refreshes the material and quota on every real state change, not on paused/queued', () => {
+    const qc = new QueryClient();
+    const invalidate = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useMaterialActions('c1'), { wrapper });
+    const task = result.current.uploadVideo('s1', new File(['x'], 'a.mp4')) as unknown as Record<string, any>;
+    task.emit({ state: 'uploading' });
+    expect(invalidate).toHaveBeenCalledTimes(2);          // material + cuota
+    task.emit({ progress: 0.5 });                          // mismo estado: nada
+    expect(invalidate).toHaveBeenCalledTimes(2);
+    task.emit({ state: 'paused' });
+    task.emit({ state: 'uploading' });
+    expect(invalidate).toHaveBeenCalledTimes(4);
+    for (const s of ['processing', 'done'] as const) task.emit({ state: s });
+    expect(invalidate).toHaveBeenCalledTimes(8);
+    const other = result.current.uploadVideo('s1', new File(['x'], 'b.mp4')) as unknown as Record<string, any>;
+    other.emit({ state: 'failed' });
+    other.emit({ state: 'canceled' });
+    expect(invalidate).toHaveBeenCalledTimes(12);
+  });
+});
 
 describe('useMaterialActions', () => {
   beforeEach(() => vi.restoreAllMocks());
