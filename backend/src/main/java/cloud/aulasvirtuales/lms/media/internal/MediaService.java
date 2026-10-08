@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.media.internal;
 
 import cloud.aulasvirtuales.lms.media.MediaProvider;
+import cloud.aulasvirtuales.lms.media.PlaybackUrl;
 import cloud.aulasvirtuales.lms.media.RemoteVideo;
 import cloud.aulasvirtuales.lms.media.TusUpload;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
@@ -16,6 +17,7 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Optional;
@@ -190,6 +192,22 @@ public class MediaService implements Videos {
             if (changed && v.getStatus() != before) events.publishEvent(new VideoStatusChanged(v.getId(), v.getStatus()));
             return view(v);
         }));
+    }
+
+    /** Solo para vídeos READY y con clave de token; la firma dura {@code playbackTtl} (15 min) y nunca sale la clave. */
+    @Override
+    @Transactional(readOnly = true)
+    public PlaybackUrl playbackUrl(UUID videoId) {
+        MediaVideo v = videos.findById(videoId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (v.getProvider() == MediaProvider.YOUTUBE) return new PlaybackUrl(new YouTubeLink(v.getExternalId()).embedUrl(), null);
+        if (v.getStatus() != VideoStatus.READY) throw new DomainException(ErrorCode.VIDEO_NOT_READY);
+        BunnyConfig c = bunnyConfig.current();
+        if (!c.canSignPlayback()) throw new DomainException(ErrorCode.MEDIA_NOT_CONFIGURED);
+        Instant expiresAt = Instant.now().plus(bunnyProps.playbackTtl()).truncatedTo(ChronoUnit.SECONDS);
+        long expires = expiresAt.getEpochSecond();
+        String token = BunnySignatures.playbackToken(c.tokenKey(), v.getExternalId(), expires);
+        return new PlaybackUrl(bunnyProps.playerBaseUrl() + "/" + c.libraryId() + "/" + v.getExternalId()
+                + "?token=" + token + "&expires=" + expires, expiresAt);
     }
 
     /**

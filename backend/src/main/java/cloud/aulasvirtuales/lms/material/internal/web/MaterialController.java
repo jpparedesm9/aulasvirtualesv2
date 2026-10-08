@@ -16,6 +16,7 @@ import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchSect
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.RequestUpload;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublication;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublishWhenReady;
+import cloud.aulasvirtuales.lms.media.PlaybackUrl;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
@@ -136,5 +137,11 @@ public class MaterialController {
     @GetMapping("/courses/{courseId}/material/quota")
     public QuotaView quota(@PathVariable UUID courseId) {
         return material.courseQuota(courseId);
+    }
+
+    /** URL firmada de 15 min: nunca se cachea (ni en el navegador ni en el BFF). */
+    @GetMapping("/items/{itemId}/playback")
+    public ResponseEntity<PlaybackUrl> playback(@PathVariable UUID itemId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(material.playback(itemId));
     }
 }

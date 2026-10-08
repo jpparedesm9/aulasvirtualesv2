@@ -16,6 +16,7 @@ import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
+import cloud.aulasvirtuales.lms.media.PlaybackUrl;
 import cloud.aulasvirtuales.lms.media.RemoteVideo;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
@@ -365,6 +366,19 @@ public class MaterialService implements Materials {
     }
 
     // ------------------------------------------------------------------ vídeo (Bunny, subida TUS directa del navegador)
+
+    /** Exige sesión y acceso efectivo; a quien no edita solo se le firma si sección e ítem están vivos (si no, 404). */
+    @Transactional(readOnly = true)
+    public PlaybackUrl playback(UUID itemId) {
+        CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        CourseView c = access.requireView(i.getCourseId());
+        if (!access.canEdit(c)) {
+            Instant now = Instant.now();
+            if (!section(i.getSectionId()).liveAt(now) || !i.liveAt(now)) throw new DomainException(ErrorCode.NOT_FOUND);
+        }
+        return videos.playbackUrl(i.getVideoId());
+    }
 
     /**
      * Permiso → Bunny configurado → cuota (rápido, sin red) → vídeo en Bunny (sin transacción) → registro con la cuota

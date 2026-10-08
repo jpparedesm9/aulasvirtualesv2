@@ -36,4 +36,7 @@ public interface Videos {
      * Vacío si Bunny no está configurado, el vídeo no es de Bunny o la API no respondió.
      */
     Optional<VideoView> refreshFromProvider(UUID videoId);
+
+    /** URL de reproducción: Bunny firmada 15 min (409 VIDEO_NOT_READY / MEDIA_NOT_CONFIGURED) o YouTube sin cookies. */
+    PlaybackUrl playbackUrl(UUID videoId);
 }
