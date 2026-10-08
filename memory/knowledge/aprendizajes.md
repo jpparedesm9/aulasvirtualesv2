@@ -173,3 +173,12 @@ Volver a [[00-index]] · [[estado-actual]]
 - Con carreras entre mutaciones optimistas (reordenar dos veces seguidas), `cancelQueries` solo al inicio no basta: contar las mutaciones en vuelo por curso y refrescar solo cuando llegue a 0.
 - Un campo editable en sitio no debe pasar a `disabled` mientras guarda (pierde el foco si falla): `readOnly` + `aria-busy`. Un indicador de cuota es `role="meter"`, no `progressbar`.
 - `iframes` en jsdom: axe no puede comunicarse con ellos; auditar los marcos por `title` (`expectNoA11yViolations(..., { iframes: false })`).
+
+## 2026-10-08 (spike TUS Bunny)
+- Preflight `OPTIONS https://video.bunnycdn.com/tusupload` desde `https://demo.aulasvirtuales.cloud` y `http://spike.localhost:8787` (POST y PATCH): 204, `Access-Control-Allow-Origin: *`, métodos `GET, POST, PUT, PATCH, DELETE, OPTIONS` (HEAD es un método seguro de CORS y no hace falta listarlo), `Allow-Headers: *`, `Expose-Headers: *`.
+- Subida real con `tus-js-client@4.3.1` desde un Chromium (Playwright) en `http://spike.localhost:8787`: POST 201 y PATCH 204, `onSuccess` con la URL de `tusupload`; `HEAD` firmado devuelve `Upload-Offset == Upload-Length` (3 114 374 bytes). La reanudación tras corte de red no se probó (el Plan 3 la cubre con pruebas de `upload-task`).
+- Procesado en una biblioteca nueva: el primer vídeo tardó unos 20 min en pasar de estado 2 a 4; mientras tanto el panel muestra «Processing» con 0 bytes y 00:00:00, aunque la subida ya esté completa. No es un fallo de la subida.
+- El título de los metadatos TUS (`title`) sustituye al título con el que se creó el vídeo por la API.
+- Token de reproducción `SHA256_HEX(tokenKey + videoId + expires)` confirmado: con «Embed view token authentication» activo, token válido → 200; sin token, token falso o vencido → 403. Con la opción apagada TODAS las variantes dan 200 (la biblioteca debe tener la opción activa y guardada).
+- El proyecto antiguo `AulasVirtuales` ya usaba el mismo flujo (firma `SHA256(libraryId + apiKey + expire + guid)`, TUS directo, `chunkSize` de 5 MB).
+- Veredicto: APROBADO. El diseño de «ningún byte por el backend» es viable sin pasarela.
