@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient, type UseMutationOptions } from '
 import { api, apiFetch } from './client';
 import type { MeResponse } from '@/lib/tenant/types';
 
-export function useApiQuery<T>(key: readonly unknown[], path: string, options: { enabled?: boolean; initialData?: T; refetchInterval?: number | false | ((data: T | undefined) => number | false) } = {}) {
+export function useApiQuery<T>(key: readonly unknown[], path: string, options: { enabled?: boolean; initialData?: T; staleTime?: number; gcTime?: number; refetchInterval?: number | false | ((data: T | undefined) => number | false) } = {}) {
   const { refetchInterval, ...rest } = options;
   return useQuery<T>({ queryKey: key, queryFn: () => apiFetch<T>(path), ...rest,
     ...(refetchInterval === undefined ? {} : { refetchInterval: typeof refetchInterval === 'function' ? (q) => refetchInterval(q.state.data) : refetchInterval }) });

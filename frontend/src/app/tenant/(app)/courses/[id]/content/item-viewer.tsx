@@ -1,7 +1,7 @@
 'use client';
 import { ChevronLeft, ChevronRight, Download, ExternalLink } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, buttonVariants, Card, CardContent, Skeleton, useToast } from '@/components/ui';
 import { useApiQuery } from '@/lib/api/hooks';
 import type { MaterialFileInfo, MaterialItemDto } from '@/lib/api/types';
@@ -15,6 +15,12 @@ function isYouTubeEmbed(url: string | null | undefined): boolean {
   if (!url) return false;
   try { return new URL(url).origin === YOUTUBE_EMBED_ORIGIN; } catch { return false; }
 }
+
+/** La URL firmada vive 10 min en el servidor: se considera fresca 4 min y se descarta a los 9, antes de que caduque. */
+const SIGNED_URL_STALE_MS = 4 * 60_000;
+const SIGNED_URL_GC_MS = 9 * 60_000;
+/** Tras un error de carga se pide una URL nueva como mucho una vez por este intervalo: evita bucles si el fallo no es la caducidad. */
+const REFETCH_GUARD_MS = 30_000;
 
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 
@@ -84,8 +90,43 @@ function FileBody({ item, file }: { item: MaterialItemDto; file: MaterialFileInf
   const te = useTranslations('errors');
   const { toast } = useToast();
   const inline = canShowInline(file.contentType);
-  const { data, isError } = useApiQuery<{ url: string }>(['material-file', item.id, 'inline'], `tenant/items/${encodeURIComponent(item.id)}/file?disposition=inline`, { enabled: inline });
+  const { data, isError, refetch } = useApiQuery<{ url: string }>(['material-file', item.id, 'inline'], `tenant/items/${encodeURIComponent(item.id)}/file?disposition=inline`,
+    { enabled: inline, staleTime: SIGNED_URL_STALE_MS, gcTime: SIGNED_URL_GC_MS });
   const [downloading, setDownloading] = useState(false);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const lastRefetch = useRef(0);
+  const resume = useRef<{ time: number; play: boolean } | null>(null);
+
+  /** La URL pudo caducar a mitad de reproducción/lectura (403 en los rangos): se pide otra, como mucho una vez cada 30 s. */
+  const refreshUrl = useCallback(() => {
+    const now = Date.now();
+    if (now - lastRefetch.current < REFETCH_GUARD_MS) return false;
+    lastRefetch.current = now;
+    void refetch();
+    return true;
+  }, [refetch]);
+  // React no enlaza `error` en los <iframe> (no hay onError): se escucha el evento nativo.
+  const frameUrl = data?.url;
+  useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    el.addEventListener('error', refreshUrl);
+    return () => el.removeEventListener('error', refreshUrl);
+  }, [frameUrl, refreshUrl]);
+  const onAudioError = () => {
+    const el = audioRef.current;
+    const snapshot = el ? { time: el.currentTime, play: !el.paused } : null;
+    if (refreshUrl()) resume.current = snapshot;
+  };
+  const onAudioLoaded = () => {
+    const el = audioRef.current;
+    const r = resume.current;
+    if (!el || !r) return;
+    resume.current = null;
+    el.currentTime = r.time;
+    if (r.play) void el.play()?.catch(() => {});
+  };
 
   /** La URL firmada lleva Content-Disposition: attachment; un <a> efímero la abre sin salir de la página. */
   const download = async () => {
@@ -107,9 +148,9 @@ function FileBody({ item, file }: { item: MaterialItemDto; file: MaterialFileInf
 
   let preview = null;
   if (inline && data?.url) {
-    if (file.contentType === 'application/pdf') preview = <iframe src={data.url} title={t('pdfTitle', { title: item.title })} className="h-[70dvh] w-full rounded-xl border border-border-subtle bg-bg-surface" />;
+    if (file.contentType === 'application/pdf') preview = <iframe src={data.url} title={t('pdfTitle', { title: item.title })} ref={frameRef} className="h-[70dvh] w-full rounded-xl border border-border-subtle bg-bg-surface" />;
     else if (file.contentType.startsWith('image/')) preview = <img src={data.url} alt={item.title} className="max-h-[70dvh] w-auto max-w-full rounded-xl object-contain" />;
-    else if (file.contentType.startsWith('audio/')) preview = <audio controls src={data.url} className="w-full" aria-label={item.title} />;
+    else if (file.contentType.startsWith('audio/')) preview = <audio ref={audioRef} controls src={data.url} onError={onAudioError} onLoadedMetadata={onAudioLoaded} className="w-full" aria-label={item.title} />;
     else preview = <iframe src={data.url} title={t('pdfTitle', { title: item.title })} sandbox="" className="h-[50dvh] w-full rounded-xl border border-border-subtle bg-bg-surface" />;
   }
   return (

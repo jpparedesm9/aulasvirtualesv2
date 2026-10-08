@@ -1,6 +1,6 @@
 import type { CourseMaterialDto, MaterialItemDto } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { MaterialViewer } from './material-viewer';
 
 const base = { status: 'PUBLISHED', publishAt: '2026-01-01T00:00:00Z', visibleToStudents: true, file: null, link: null, video: null } as const;
@@ -99,6 +99,68 @@ describe('MaterialViewer', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Guía/ }));
     expect(await screen.findByText(/No se pudo cargar la vista previa/)).toBeInTheDocument();
     expect(screen.queryByTitle('Documento: Guía')).toBeNull();
+  });
+
+  it('keeps showing the cached list when a background refetch fails', async () => {
+    let fail = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).includes('/material?view=student')) return fail ? Response.json({ message: 'boom' }, { status: 500 }) : Response.json(material);
+      return Response.json({});
+    });
+    render(<MaterialViewer courseId="c1" />);
+    expect(await screen.findByRole('button', { name: 'Unidad 1' })).toBeInTheDocument();
+    fail = true;
+    await act(async () => { window.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.filter((c) => String(c[0]).includes('/material?view=student')).length).toBeGreaterThan(1));
+    expect(screen.getByRole('button', { name: 'Unidad 1' })).toBeInTheDocument();
+    expect(screen.queryByText(/No se pudo cargar/)).toBeNull();
+  });
+
+  describe('URL firmada inline caducada', () => {
+    const mp3: MaterialItemDto = { ...pdf, id: 'f4', title: 'Pódcast', file: { ...pdf.file!, filename: 'p.mp3', contentType: 'audio/mpeg' } };
+    let serial = 0;
+    const openWithRotatingUrls = async (item: MaterialItemDto, name: RegExp) => {
+      serial = 0;
+      const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes('/material?view=student')) return Response.json({ ...material, sections: [{ ...material.sections[0]!, items: [item] }] });
+        if (url.includes('disposition=inline')) return Response.json({ url: `https://s3.test/f?v=${++serial}` });
+        return Response.json({});
+      });
+      render(<MaterialViewer courseId="c1" />);
+      await userEvent.click(await screen.findByRole('button', { name }));
+      return spy;
+    };
+    const inlineCalls = (spy: ReturnType<typeof vi.spyOn>) => spy.mock.calls.filter((c) => String(c[0]).includes('disposition=inline')).length;
+
+    it('re-pide la URL del audio al fallar, conserva la posición y reanuda si sonaba', async () => {
+      const spy = await openWithRotatingUrls(mp3, /Pódcast/);
+      const audio = await waitFor(() => { const a = document.querySelector('audio'); expect(a?.getAttribute('src')).toBe('https://s3.test/f?v=1'); return a!; });
+      Object.defineProperty(audio, 'currentTime', { value: 42, writable: true, configurable: true });
+      Object.defineProperty(audio, 'paused', { value: false, configurable: true });
+      const play = vi.spyOn(audio, 'play').mockResolvedValue(undefined);
+      fireEvent.error(audio);
+      await waitFor(() => expect(document.querySelector('audio')?.getAttribute('src')).toBe('https://s3.test/f?v=2'));
+      fireEvent.loadedMetadata(audio);
+      expect(audio.currentTime).toBe(42);
+      expect(play).toHaveBeenCalled();
+      expect(inlineCalls(spy)).toBe(2);
+      // Un segundo fallo inmediato no dispara otro refetch (sin bucles).
+      fireEvent.error(audio);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(inlineCalls(spy)).toBe(2);
+    });
+
+    it('re-pide la URL del PDF una sola vez al fallar el marco', async () => {
+      const spy = await openWithRotatingUrls(pdf, /Guía/);
+      const frame = await screen.findByTitle('Documento: Guía');
+      expect(frame).toHaveAttribute('src', 'https://s3.test/f?v=1');
+      fireEvent.error(frame);
+      await waitFor(() => expect(screen.getByTitle('Documento: Guía')).toHaveAttribute('src', 'https://s3.test/f?v=2'));
+      fireEvent.error(screen.getByTitle('Documento: Guía'));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(inlineCalls(spy)).toBe(2);
+    });
   });
 
   const openItem = async (items: MaterialItemDto[], name: RegExp) => {

@@ -12,7 +12,7 @@ import { itemMeta, KindIcon } from './item-meta';
 export function MaterialViewer({ courseId }: { courseId: string }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
-  const { data, isPending, isError, refetch } = useCourseMaterial(courseId, 'student');
+  const { data, isPending, refetch } = useCourseMaterial(courseId, 'student');
   const [query, setQuery] = useState('');
   const [currentId, setCurrentId] = useState<string | null>(null);
   const lastOpened = useRef<string | null>(null);
@@ -24,7 +24,7 @@ export function MaterialViewer({ courseId }: { courseId: string }) {
   }, [currentId]);
 
   if (isPending) return <div className="grid gap-5" aria-busy="true"><Skeleton className="h-control" /><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;
-  if (isError || !data) {
+  if (!data) {
     return <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void refetch()}>{tc('retry')}</Button>}>{t('loadError')}</Alert>;
   }
   if (data.sections.length === 0) return <EmptyState title={t('emptyStudentTitle')} description={t('emptyStudent')} />;
