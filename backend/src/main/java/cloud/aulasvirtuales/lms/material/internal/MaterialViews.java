@@ -29,7 +29,7 @@ public class MaterialViews {
     public record VideoInfo(UUID videoId, MediaProvider provider, String externalId, VideoStatus status, Integer durationSeconds,
                             String thumbnailUrl, String embedUrl) { }
     public record ItemView(UUID id, UUID sectionId, ItemKind kind, String title, int position, PublicationStatus status, Instant publishAt,
-                           boolean visibleToStudents, FileInfo file, LinkInfo link, VideoInfo video) { }
+                           boolean visibleToStudents, FileInfo file, LinkInfo link, VideoInfo video, boolean publishWhenReady) { }
     public record SectionView(UUID id, String title, String summary, int position, PublicationStatus status, Instant publishAt,
                               boolean visibleToStudents, List<ItemView> items) { }
     public record CourseMaterialView(UUID courseId, boolean canEdit, List<SectionView> sections) { }
@@ -106,6 +106,6 @@ public class MaterialViews {
             case PAGE -> { }
         }
         return new ItemView(i.getId(), i.getSectionId(), i.getKind(), i.getTitle(), i.getPosition(), i.getStatus(), i.getPublishAt(),
-                visible, file, link, video);
+                visible, file, link, video, i.isPublishWhenReady());
     }
 }

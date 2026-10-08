@@ -15,6 +15,7 @@ import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchItem
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchSection;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.RequestUpload;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublication;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublishWhenReady;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
@@ -107,6 +108,11 @@ public class MaterialController {
     @PutMapping("/items/{itemId}/publication")
     public ItemView itemPublication(@PathVariable UUID itemId, @Valid @RequestBody SetPublication b) {
         return material.setItemPublication(itemId, b.status(), b.publishAt());
+    }
+
+    @PutMapping("/items/{itemId}/publish-when-ready")
+    public ItemView publishWhenReady(@PathVariable UUID itemId, @Valid @RequestBody SetPublishWhenReady b) {
+        return material.setPublishWhenReady(itemId, b.enabled());
     }
 
     @PostMapping("/courses/{courseId}/material/uploads")

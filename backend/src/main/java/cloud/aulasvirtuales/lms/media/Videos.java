@@ -30,4 +30,9 @@ public interface Videos {
     void discardRemote(RemoteVideo remote);
     /** Bytes de vídeo de la institución actual: tamaño real de los READY + declarado de los pendientes (spec §7). */
     long bunnyBytesInUse();
+    /**
+     * Relee el estado en la API de Bunny (sin transacción durante la llamada) y publica {@link VideoStatusChanged} si cambió.
+     * Vacío si Bunny no está configurado, el vídeo no es de Bunny o la API no respondió.
+     */
+    Optional<VideoView> refreshFromProvider(UUID videoId);
 }

@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.YouTubeLink;
 import jakarta.persistence.*;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 import org.hibernate.annotations.TenantId;
 
@@ -53,6 +54,40 @@ public class MediaVideo {
         v.declaredSizeBytes = declaredBytes;
         v.createdBy = createdBy;
         return v;
+    }
+
+    /**
+     * Aplica el estado leído en Bunny y devuelve true si algo cambió (así se deduplican webhooks y sondeos repetidos).
+     * READY es terminal: un estado posterior distinto (re-codificación, aviso tardío) no lo degrada ni libera su cuota.
+     * Siempre renueva updated_at: el sondeo no lo vuelve a pedir antes de poll-min-age.
+     */
+    public boolean applyRemote(VideoStatus next, int progress, int length, long storageSize, String thumbnail) {
+        updatedAt = Instant.now();
+        if (status == VideoStatus.READY && next != VideoStatus.READY) return false;
+        int p = Math.max(0, Math.min(100, progress));
+        Integer duration = next == VideoStatus.READY ? Integer.valueOf(Math.max(0, length)) : durationSeconds;
+        Long size = next == VideoStatus.READY ? Long.valueOf(Math.max(0L, storageSize)) : sizeBytes;
+        String thumb = next == VideoStatus.READY ? thumbnail : thumbnailUrl;
+        String err = next == VideoStatus.FAILED ? "bunny-status" : null;
+        boolean changed = next != status || p != encodeProgress || !Objects.equals(duration, durationSeconds)
+                || !Objects.equals(size, sizeBytes) || !Objects.equals(thumb, thumbnailUrl) || !Objects.equals(err, error);
+        status = next;
+        encodeProgress = p;
+        durationSeconds = duration;
+        sizeBytes = size;
+        thumbnailUrl = thumb;
+        error = err;
+        return changed;
+    }
+
+    /** Fallo detectado aquí (p. ej. Bunny ya no lo conoce). Un vídeo READY no se degrada. Devuelve true si algo cambió. */
+    public boolean markFailed(String reason) {
+        updatedAt = Instant.now();
+        if (status == VideoStatus.READY) return false;
+        boolean changed = status != VideoStatus.FAILED || !Objects.equals(error, reason);
+        status = VideoStatus.FAILED;
+        error = reason;
+        return changed;
     }
 
     public UUID getId() { return id; }

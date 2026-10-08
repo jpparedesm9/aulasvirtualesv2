@@ -29,6 +29,8 @@ public final class MaterialRequests {
     /** {@code publishAt} solo para SCHEDULED (futuro); se ignora en los demás estados. */
     public record SetPublication(@NotNull PublicationStatus status, Instant publishAt) { }
 
+    public record SetPublishWhenReady(@NotNull Boolean enabled) { }
+
     public record RequestUpload(@NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
                                 @NotBlank(message = "{validation.required}") @Size(max = 255) String contentType,
                                 @Min(1) long sizeBytes) { }

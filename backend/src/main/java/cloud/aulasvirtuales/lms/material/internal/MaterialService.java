@@ -17,6 +17,8 @@ import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
 import cloud.aulasvirtuales.lms.media.RemoteVideo;
+import cloud.aulasvirtuales.lms.media.VideoStatus;
+import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
 import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.media.YouTubeLink;
@@ -42,8 +44,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -68,6 +73,7 @@ public class MaterialService implements Materials {
     final ApplicationEventPublisher events;
     final JdbcTemplate jdbc;
     final TransactionTemplate tx;
+    final TransactionTemplate newTx;
 
     public MaterialService(CourseSectionRepository sections, CourseItemRepository items, MaterialAccess access, MaterialViews views,
                            Assets assets, Videos videos, QuotaService quotas, ApplicationEventPublisher events,
@@ -82,6 +88,8 @@ public class MaterialService implements Materials {
         this.events = events;
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(txManager);
+        this.newTx = new TransactionTemplate(txManager);
+        this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     // ------------------------------------------------------------------ API del módulo
@@ -223,15 +231,11 @@ public class MaterialService implements Materials {
 
     public ItemView setItemPublication(UUID itemId, PublicationStatus status, Instant publishAt) {
         CourseItem i = lockedEditableItem(itemId);
+        i.setPublishWhenReady(false);   // una decisión manual gana a la automática
         Instant now = Instant.now();
         switch (status) {
             case DRAFT -> i.unpublish();
-            case PUBLISHED -> {
-                if (i.getStatus() != PublicationStatus.PUBLISHED) {
-                    i.publish(now);
-                    events.publishEvent(new ItemPublished(i.getCourseId(), i.getSectionId(), i.getId()));
-                }
-            }
+            case PUBLISHED -> publishNow(i, now);
             case SCHEDULED -> i.schedule(future(publishAt, now));
         }
         return views.item(i, section(i.getSectionId()), now);
@@ -399,6 +403,63 @@ public class MaterialService implements Materials {
     }
 
     private record Registered(UUID itemId, UUID videoId) { }
+
+    /** Casilla «Publicar cuando esté listo» (spec §6). Si el vídeo ya está listo, publica ahora; si falló, 409. */
+    public ItemView setPublishWhenReady(UUID itemId, boolean enabled) {
+        CourseItem i = lockedEditableItem(itemId);
+        if (i.getKind() != ItemKind.VIDEO) throw new DomainException(ErrorCode.VALIDATION);
+        VideoView v = videos.find(i.getVideoId()).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        Instant now = Instant.now();
+        if (enabled && v.status() == VideoStatus.FAILED) throw new DomainException(ErrorCode.CONFLICT);
+        if (enabled && v.status() == VideoStatus.READY) {
+            publishNow(i, now);
+            i.setPublishWhenReady(false);
+        } else {
+            i.setPublishWhenReady(enabled);
+        }
+        return views.item(i, section(i.getSectionId()), now);
+    }
+
+    /**
+     * Un vídeo quedó listo: se publican, TRAS el commit que guardó el estado y en una transacción nueva, los ítems en borrador que
+     * lo pidieron (R-C). Así nunca se retiene la fila del vídeo ({@code FOR UPDATE}) mientras se espera un curso: el orden es
+     * siempre curso → vídeo, como al borrar un ítem. Equivale a {@code @TransactionalEventListener(AFTER_COMMIT)} +
+     * {@code REQUIRES_NEW}, pero sin el registro de publicaciones de Spring Modulith (su tabla {@code event_publication} no existe
+     * en el esquema: con un listener transaccional el commit del vídeo fallaría).
+     */
+    @EventListener
+    public void onVideoStatusChanged(VideoStatusChanged event) {
+        if (event.status() != VideoStatus.READY) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    newTx.executeWithoutResult(st -> publishWaitingItems(event.videoId()));
+                } catch (RuntimeException e) {
+                    // el estado del vídeo ya está guardado; el ítem queda en borrador y el docente puede publicarlo a mano
+                    log.warn("No se pudieron publicar los ítems que esperaban al vídeo {}: {}", event.videoId(), e.toString());
+                }
+            }
+        });
+    }
+
+    /** Bloquea cada curso (ordenados) ANTES de cargar sus ítems y relee la marca: una decisión manual concurrente gana. */
+    private void publishWaitingItems(UUID videoId) {
+        items.findCourseIdsByVideoId(videoId).forEach(this::lockCourse);
+        Instant now = Instant.now();
+        for (CourseItem i : items.findByVideoId(videoId)) {
+            if (i.isPublishWhenReady() && i.getStatus() == PublicationStatus.DRAFT) {
+                publishNow(i, now);
+                i.setPublishWhenReady(false);
+            }
+        }
+    }
+
+    private void publishNow(CourseItem i, Instant now) {
+        if (i.getStatus() == PublicationStatus.PUBLISHED) return;
+        i.publish(now);
+        events.publishEvent(new ItemPublished(i.getCourseId(), i.getSectionId(), i.getId()));
+    }
 
     private void discardRemote(RemoteVideo remote, RuntimeException cause) {
         try {

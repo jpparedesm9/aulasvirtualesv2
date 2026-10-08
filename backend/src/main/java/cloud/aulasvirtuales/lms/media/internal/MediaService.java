@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.RemoteVideo;
 import cloud.aulasvirtuales.lms.media.TusUpload;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
+import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
 import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.media.YouTubeLink;
@@ -24,6 +25,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Service;
@@ -39,6 +41,8 @@ public class MediaService implements Videos {
     static final String FALLBACK_TITLE = "Vídeo de YouTube";
     private static final int MAX_TITLE = 255;
     private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
+    /** Nombre de miniatura que devuelve Bunny ("thumbnail.jpg"); cualquier otra cosa no se convierte en URL. */
+    private static final Pattern THUMBNAIL = Pattern.compile("^(?!\\.)[A-Za-z0-9._-]{1,100}$");
 
     private static final Logger log = LoggerFactory.getLogger(MediaService.class);
 
@@ -50,11 +54,12 @@ public class MediaService implements Videos {
     private final BunnyProperties bunnyProps;
     private final RemoteDeletions deletions;
     private final JdbcTemplate jdbc;
+    private final ApplicationEventPublisher events;
     private final TransactionTemplate tx;
 
     public MediaService(MediaVideoRepository videos, YouTubeTitles titles, MediaCollectionRepository collections, BunnyConfigProvider bunnyConfig,
                         BunnyHttpClient bunny, BunnyProperties bunnyProps, RemoteDeletions deletions,
-                        JdbcTemplate jdbc, PlatformTransactionManager txManager) {
+                        JdbcTemplate jdbc, ApplicationEventPublisher events, PlatformTransactionManager txManager) {
         this.videos = videos;
         this.titles = titles;
         this.collections = collections;
@@ -63,6 +68,7 @@ public class MediaService implements Videos {
         this.bunnyProps = bunnyProps;
         this.deletions = deletions;
         this.jdbc = jdbc;
+        this.events = events;
         this.tx = new TransactionTemplate(txManager);
     }
 
@@ -157,6 +163,43 @@ public class MediaService implements Videos {
     @Override
     @Transactional(readOnly = true)
     public long bunnyBytesInUse() { return videos.bunnyBytesInUse(); }
+
+    /**
+     * GET a Bunny fuera de toda transacción; después, bajo {@code FOR UPDATE} de la fila, se aplica solo el estado de la API (el del
+     * webhook nunca se mira). 404 → FAILED con {@code bunny-not-found}. {@link VideoStatusChanged} sale únicamente si cambió el
+     * estado (no el progreso), así que avisos repetidos no tienen efecto.
+     */
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public Optional<VideoView> refreshFromProvider(UUID videoId) {
+        BunnyConfig c = bunnyConfig.current();
+        if (!c.isConfigured()) return Optional.empty();
+        String guid = tx.execute(s -> videos.findById(videoId).filter(v -> v.getProvider() == MediaProvider.BUNNY)
+                .map(MediaVideo::getExternalId).orElse(null));
+        if (guid == null) return Optional.empty();
+        Optional<BunnyVideo> remote;
+        try {
+            remote = bunny.getVideo(c, guid);                       // fuera de toda transacción
+        } catch (BunnyException e) {
+            log.info("No se pudo leer el vídeo {} en Bunny: {}", guid, e.getMessage());
+            return Optional.empty();
+        }
+        return tx.execute(s -> videos.lockById(videoId).map(v -> {
+            VideoStatus before = v.getStatus();
+            boolean changed = remote.map(r -> applyRemote(v, r, c)).orElseGet(() -> v.markFailed("bunny-not-found"));
+            if (changed && v.getStatus() != before) events.publishEvent(new VideoStatusChanged(v.getId(), v.getStatus()));
+            return view(v);
+        }));
+    }
+
+    /** Solo el estado de la API (spec §5); un código desconocido no cambia nada. */
+    private static boolean applyRemote(MediaVideo v, BunnyVideo r, BunnyConfig c) {
+        Optional<VideoStatus> next = BunnyStatus.fromApi(r.status());
+        if (next.isEmpty()) return false;
+        String thumb = c.cdnHost().isEmpty() || !THUMBNAIL.matcher(r.thumbnailFileName()).matches() ? null
+                : "https://" + c.cdnHost() + "/" + v.getExternalId() + "/" + r.thumbnailFileName();
+        return v.applyRemote(next.get(), r.encodeProgress(), r.length(), r.storageSize(), thumb);
+    }
 
     /** Colección de la institución en la biblioteca vigente; se crea una sola vez, bajo bloqueo asesor por institución. */
     private String ensureCollection(BunnyConfig c) {

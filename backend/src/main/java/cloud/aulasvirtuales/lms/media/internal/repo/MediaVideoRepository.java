@@ -2,14 +2,22 @@ package cloud.aulasvirtuales.lms.media.internal.repo;
 
 import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.internal.domain.MediaVideo;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface MediaVideoRepository extends JpaRepository<MediaVideo, UUID> {
 
     Optional<MediaVideo> findByProviderAndExternalId(MediaProvider provider, String externalId);
+
+    /** SELECT … FOR UPDATE: serializa webhook y sondeo sobre el mismo vídeo. Filtra por tenant (@TenantId) y busca por PK. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select v from MediaVideo v where v.id = :id")
+    Optional<MediaVideo> lockById(@Param("id") UUID id);
 
     /** Uso de cuota de vídeo de la institución actual (la RLS acota a ella). FAILED no cuenta. */
     @Query(value = """

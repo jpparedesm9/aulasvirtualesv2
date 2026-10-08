@@ -18,5 +18,9 @@ public interface CourseItemRepository extends JpaRepository<CourseItem, UUID> {
     Optional<UUID> findCourseId(@Param("id") UUID id);
     long countBySectionId(UUID sectionId);
     boolean existsByAssetId(UUID assetId);
+    List<CourseItem> findByVideoId(UUID videoId);
+    /** Cursos que usan el vídeo, ordenados (para bloquearlos siempre en el mismo orden) y sin cargar entidades. Filtra por tenant. */
+    @Query("select distinct i.courseId from CourseItem i where i.videoId = :videoId order by i.courseId")
+    List<UUID> findCourseIdsByVideoId(@Param("videoId") UUID videoId);
     List<CourseItem> findByStatusAndPublishAtLessThanEqual(PublicationStatus status, Instant now);
 }
