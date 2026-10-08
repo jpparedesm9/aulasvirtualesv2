@@ -30,4 +30,10 @@ public class TenantQuota {
         this.maxFileBytes = maxFileBytes;
         this.updatedAt = Instant.now();
     }
+
+    public void setVideoLimits(Long videoBytesLimit, Long maxVideoBytes) {
+        this.videoBytesLimit = videoBytesLimit;
+        this.maxVideoBytes = maxVideoBytes;
+        this.updatedAt = Instant.now();
+    }
 }
