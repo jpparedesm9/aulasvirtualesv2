@@ -306,7 +306,8 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "refresh_token", "password_reset_token",   // secretos efímeros
                 "tenant_domain",                           // configuración del entorno (DNS/TLS), no de los datos
                 "backup_job", "backup_policy",             // el propio historial de respaldos
-                "platform_audit");                         // auditoría de plataforma, fuera del alcance de la institución
+                "platform_audit",                          // auditoría de plataforma, fuera del alcance de la institución
+                "tenant_quota");                           // cuota fijada por la plataforma: restaurar un respaldo no debe cambiarla
         List<String> tablesWithTenantId = jdbc.queryForList("""
                 SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t
                   ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
