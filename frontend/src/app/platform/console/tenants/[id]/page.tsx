@@ -22,7 +22,8 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
   const { access } = await requireSession(`/console/tenants/${id}`);
   const [tenant, quota] = await Promise.all([
     serverApi<TenantInfo>(`/api/platform/tenants/${id}`, access),
-    serverApi<TenantQuotaDto>(`/api/platform/tenants/${id}/quota`, access),
+    // La cuota es secundaria: si falla, la ficha sigue y la tarjeta muestra el aviso.
+    serverApi<TenantQuotaDto>(`/api/platform/tenants/${id}/quota`, access).catch(() => null),
   ]);
   return (
     <>

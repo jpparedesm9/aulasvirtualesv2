@@ -21,4 +21,11 @@ describe('TenantQuotaCard', () => {
     await waitFor(() => expect(calls).toContainEqual({ url: '/bff/platform/tenants/t1/quota', body: { fileBytesLimit: 2_147_483_648, maxFileBytes: null } }));
     expect(await screen.findByRole('meter', { name: 'Espacio de archivos en uso' })).toHaveAttribute('aria-valuetext', '1.00 GB de 2.00 GB');
   });
+
+  it('muestra un aviso de error, sin formulario, cuando no se pudo cargar la cuota', async () => {
+    const { container } = render(<TenantQuotaCard tenantId="t1" initial={null} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('No se pudo cargar la cuota de esta institución.');
+    expect(screen.queryByRole('button', { name: 'Guardar' })).toBeNull();
+    await expectNoA11yViolations(container);
+  });
 });

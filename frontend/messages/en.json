@@ -63,6 +63,7 @@
     "fileBytesLimit": "Total file storage (MB)",
     "maxFileBytes": "Maximum size per file (MB)",
     "saved": "Quotas saved",
+    "loadError": "Could not load this institution's quota. Reload the page to try again.",
     "invalid": "Enter a whole number greater than zero.",
     "tenantTitle": "Material quotas",
     "tenantBody": "Leave a field empty to use the platform default.",

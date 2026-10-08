@@ -63,6 +63,7 @@
     "fileBytesLimit": "Espacio total de archivos (MB)",
     "maxFileBytes": "Tamaño máximo por archivo (MB)",
     "saved": "Cuotas guardadas",
+    "loadError": "No se pudo cargar la cuota de esta institución. Recarga la página para reintentar.",
     "invalid": "Escribe un número entero mayor que cero.",
     "tenantTitle": "Cuotas de material",
     "tenantBody": "Deja un campo vacío para usar el valor por defecto de la plataforma.",

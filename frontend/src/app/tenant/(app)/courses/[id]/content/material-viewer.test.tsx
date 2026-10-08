@@ -111,7 +111,7 @@ describe('MaterialViewer', () => {
     expect(await screen.findByRole('button', { name: 'Unidad 1' })).toBeInTheDocument();
     fail = true;
     await act(async () => { window.dispatchEvent(new Event('visibilitychange')); });
-    await waitFor(() => expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.filter((c) => String(c[0]).includes('/material?view=student')).length).toBeGreaterThan(1));
+    await waitFor(() => expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.filter((c: unknown[]) => String(c[0]).includes('/material?view=student')).length).toBeGreaterThan(1));
     expect(screen.getByRole('button', { name: 'Unidad 1' })).toBeInTheDocument();
     expect(screen.queryByText(/No se pudo cargar/)).toBeNull();
   });
@@ -131,7 +131,7 @@ describe('MaterialViewer', () => {
       await userEvent.click(await screen.findByRole('button', { name }));
       return spy;
     };
-    const inlineCalls = (spy: ReturnType<typeof vi.spyOn>) => spy.mock.calls.filter((c) => String(c[0]).includes('disposition=inline')).length;
+    const inlineCalls = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.filter((c) => String(c[0]).includes('disposition=inline')).length;
 
     it('re-pide la URL del audio al fallar, conserva la posición y reanuda si sonaba', async () => {
       const spy = await openWithRotatingUrls(mp3, /Pódcast/);

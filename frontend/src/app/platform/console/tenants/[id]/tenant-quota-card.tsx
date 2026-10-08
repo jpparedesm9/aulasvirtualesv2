@@ -13,7 +13,21 @@ const toField = (n: number | null) => (n == null ? '' : String(bytesToMb(n)));
 /** Vacío = valor por defecto (null); entero positivo = MiB; undefined = inválido. */
 const read = (raw: string): number | null | undefined => (raw.trim() === '' ? null : (parseMb(raw) ?? undefined));
 
-export function TenantQuotaCard({ tenantId, initial }: { tenantId: string; initial: TenantQuotaDto }) {
+/** `initial` es `null` si la cuota no se pudo cargar: la ficha de la institución sigue y la tarjeta avisa del error. */
+export function TenantQuotaCard({ tenantId, initial }: { tenantId: string; initial: TenantQuotaDto | null }) {
+  const t = useTranslations('platformQuota');
+  if (!initial) {
+    return (
+      <Card>
+        <CardHeader><CardTitle>{t('tenantTitle')}</CardTitle><CardDescription>{t('tenantBody')}</CardDescription></CardHeader>
+        <CardContent><Alert tone="danger">{t('loadError')}</Alert></CardContent>
+      </Card>
+    );
+  }
+  return <TenantQuotaForm tenantId={tenantId} initial={initial} />;
+}
+
+function TenantQuotaForm({ tenantId, initial }: { tenantId: string; initial: TenantQuotaDto }) {
   const t = useTranslations('platformQuota');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
