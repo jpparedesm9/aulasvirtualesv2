@@ -35,6 +35,9 @@ public enum ErrorCode {
     QUOTA_EXCEEDED(HttpStatus.CONFLICT, "error.quota.exceeded"),
     UPLOAD_TOO_LARGE(HttpStatus.UNPROCESSABLE_CONTENT, "error.upload.too-large"),
     LINK_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.link.invalid"),
+    MEDIA_NOT_CONFIGURED(HttpStatus.CONFLICT, "error.media.not-configured"),
+    VIDEO_NOT_READY(HttpStatus.CONFLICT, "error.media.video-not-ready"),
+    MEDIA_PROVIDER_ERROR(HttpStatus.BAD_GATEWAY, "error.media.provider"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

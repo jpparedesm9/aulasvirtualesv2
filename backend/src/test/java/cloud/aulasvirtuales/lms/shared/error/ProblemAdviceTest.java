@@ -107,6 +107,18 @@ class ProblemAdviceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void mediaErrorsHaveStableCodesAndStatuses() {
+        assertThat(mvc.get().uri("/api/public/probe/media?kind=config").header("Host", "aulasvirtuales.cloud"))
+                .hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEDIA_NOT_CONFIGURED");
+        assertThat(mvc.get().uri("/api/public/probe/media?kind=ready").header("Host", "aulasvirtuales.cloud"))
+                .hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("VIDEO_NOT_READY");
+        var provider = mvc.get().uri("/api/public/probe/media?kind=provider").header("Host", "aulasvirtuales.cloud").header("Accept-Language", "es");
+        assertThat(provider).hasStatus(502).bodyJson().extractingPath("$.code").isEqualTo("MEDIA_PROVIDER_ERROR");
+        assertThat(mvc.get().uri("/api/public/probe/media?kind=provider").header("Host", "aulasvirtuales.cloud").header("Accept-Language", "es"))
+                .bodyJson().extractingPath("$.detail").asString().contains("503");
+    }
+
+    @Test
     void unhandledExceptionBecomesInternalError() {
         assertThat(mvc.get().uri("/api/public/probe/boom").header("Host", "aulasvirtuales.cloud"))
                 .hasStatus(500)
