@@ -22,7 +22,10 @@ public abstract class AbstractIntegrationTest {
      * sólo Flyway usa el superusuario: igual que en producción, donde el rol de runtime no puede saltarse la RLS.
      */
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")
-            .withInitScript("db-test-app-role.sql");
+            .withInitScript("db-test-app-role.sql")
+            // los contextos de Spring en caché (cada uno con su pool Hikari) agotan las 100 conexiones por defecto y los roles
+            // que no son superusuario (p. ej. el dueño NOSUPERUSER de MediaVideoTenantLookupRlsTest) se quedan sin plaza
+            .withCommand("postgres", "-c", "max_connections=300");
 
     /**
      * Modo sin Docker: con {@code -Dtest.external-db=jdbc:postgresql://host:puerto/bd} (Postgres propietario con el rol
