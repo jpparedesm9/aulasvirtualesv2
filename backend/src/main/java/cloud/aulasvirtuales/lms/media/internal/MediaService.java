@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.media.PlaybackUrl;
 import cloud.aulasvirtuales.lms.media.RemoteVideo;
 import cloud.aulasvirtuales.lms.media.TusUpload;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
+import cloud.aulasvirtuales.lms.media.VideoLimits;
 import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
 import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
@@ -28,6 +29,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
@@ -47,6 +49,13 @@ public class MediaService implements Videos {
     /** Nombre de miniatura que devuelve Bunny ("thumbnail.jpg"); cualquier otra cosa no se convierte en URL. */
     private static final Pattern THUMBNAIL = Pattern.compile("^(?!\\.)[A-Za-z0-9._-]{1,100}$");
 
+    /**
+     * I-1: margen sobre lo declarado antes de dar un vídeo por abusivo. El tamaño de Bunny suma todas las resoluciones codificadas
+     * (≈ 2 × el original en la práctica), de ahí el factor 3; los 100 MiB cubren vídeos pequeños declarados con poco margen.
+     */
+    static final long OVER_QUOTA_FACTOR = 3;
+    static final long OVER_QUOTA_SLACK_BYTES = 100L * 1024 * 1024;
+
     private static final Logger log = LoggerFactory.getLogger(MediaService.class);
 
     private final MediaVideoRepository videos;
@@ -59,10 +68,12 @@ public class MediaService implements Videos {
     private final JdbcTemplate jdbc;
     private final ApplicationEventPublisher events;
     private final TransactionTemplate tx;
+    private final ObjectProvider<VideoLimits> limits;
 
     public MediaService(MediaVideoRepository videos, YouTubeTitles titles, MediaCollectionRepository collections, BunnyConfigProvider bunnyConfig,
                         BunnyHttpClient bunny, BunnyProperties bunnyProps, RemoteDeletions deletions,
-                        JdbcTemplate jdbc, ApplicationEventPublisher events, PlatformTransactionManager txManager) {
+                        JdbcTemplate jdbc, ApplicationEventPublisher events, PlatformTransactionManager txManager,
+                        ObjectProvider<VideoLimits> limits) {
         this.videos = videos;
         this.titles = titles;
         this.collections = collections;
@@ -73,6 +84,7 @@ public class MediaService implements Videos {
         this.jdbc = jdbc;
         this.events = events;
         this.tx = new TransactionTemplate(txManager);
+        this.limits = limits;          // perezoso: quien lo implementa (material) depende a su vez de Videos
     }
 
     @Override
@@ -232,14 +244,38 @@ public class MediaService implements Videos {
         });
     }
 
-    /** Solo el estado de la API (spec §5); un código desconocido no cambia nada. */
-    private static boolean applyRemote(MediaVideo v, BunnyVideo r, BunnyConfig c) {
+    /**
+     * Solo el estado de la API (spec §5); un código desconocido no cambia nada. Con PROCESSING/READY y el tamaño ya conocido, si
+     * supera con mucho lo permitido (I-1) el vídeo queda FAILED ({@code over-quota}) y se encola su borrado en la biblioteca de la
+     * que se acaba de leer.
+     */
+    private boolean applyRemote(MediaVideo v, BunnyVideo r, BunnyConfig c) {
         Optional<VideoStatus> next = BunnyStatus.fromApi(r.status());
         if (next.isEmpty()) return false;
+        if ((next.get() == VideoStatus.PROCESSING || next.get() == VideoStatus.READY) && overQuota(v, r.storageSize())) {
+            if (!v.markOverQuota()) return false;
+            deletions.enqueue(c.libraryId(), v.getExternalId());
+            log.warn("Vídeo {} marcado FAILED (over-quota): Bunny informa {} bytes, declarados {}; borrado remoto encolado",
+                    v.getId(), r.storageSize(), v.getDeclaredSizeBytes());
+            return true;
+        }
         String thumb = c.cdnHost().isEmpty() || !THUMBNAIL.matcher(r.thumbnailFileName()).matches() ? null
                 : "https://" + c.cdnHost() + "/" + v.getExternalId() + "/" + r.thumbnailFileName();
         return v.applyRemote(next.get(), r.encodeProgress(), r.length(), r.storageSize(), thumb);
     }
+
+    /** I-1: más de 3 × lo declarado + 100 MiB, o más de 3 × el máximo por vídeo efectivo de la institución. */
+    private boolean overQuota(MediaVideo v, long storageSize) {
+        if (storageSize <= 0) return false;
+        Long declared = v.getDeclaredSizeBytes();
+        if (declared != null && storageSize > saturatedAdd(saturatedTimes(declared, OVER_QUOTA_FACTOR), OVER_QUOTA_SLACK_BYTES)) return true;
+        VideoLimits l = limits.getIfAvailable();
+        return l != null && storageSize > saturatedTimes(l.maxVideoBytes(), OVER_QUOTA_FACTOR);
+    }
+
+    private static long saturatedTimes(long a, long factor) { return a > Long.MAX_VALUE / factor ? Long.MAX_VALUE : a * factor; }
+
+    private static long saturatedAdd(long a, long b) { return a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b; }
 
     /** Colección de la institución en la biblioteca vigente; se crea una sola vez, bajo bloqueo asesor por institución. */
     private String ensureCollection(BunnyConfig c) {

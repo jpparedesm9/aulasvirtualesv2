@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.domain.TenantQuota;
 import cloud.aulasvirtuales.lms.material.internal.repo.TenantQuotaRepository;
+import cloud.aulasvirtuales.lms.media.VideoLimits;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
@@ -38,7 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional(readOnly = true)
-public class QuotaService {
+public class QuotaService implements VideoLimits {
 
     public static final long BUILTIN_FILE_BYTES_LIMIT = 5_368_709_120L;   // 5 GiB por institución
     public static final long BUILTIN_MAX_FILE_BYTES = 209_715_200L;       // 200 MiB por archivo
@@ -89,6 +90,12 @@ public class QuotaService {
         long videoMax = o.map(TenantQuota::getMaxVideoBytes).orElse(d.maxVideoBytes());
         return new QuotaView(assets.readyBytes(AssetPurpose.COURSE_MATERIAL), limit, max,
                 videos.bunnyBytesInUse(), videoLimit, videoMax);
+    }
+
+    /** Máximo por vídeo efectivo de la institución actual (lo usa media para detectar subidas mucho mayores de lo declarado). */
+    @Override
+    public long maxVideoBytes() {
+        return override().map(TenantQuota::getMaxVideoBytes).orElse(defaults().maxVideoBytes());
     }
 
     /** Fija (o borra con nulos) las cuatro cuotas de la institución actual. Lo usa solo la API de plataforma. */

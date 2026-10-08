@@ -12,6 +12,9 @@ import org.hibernate.annotations.TenantId;
 @Entity
 @Table(name = "media_video")
 public class MediaVideo {
+    /** Error de un vídeo cuyo tamaño real en Bunny supera con mucho lo permitido (I-1). */
+    public static final String OVER_QUOTA = "over-quota";
+
     @Id private UUID id;
     @TenantId @Column(name = "tenant_id", nullable = false) private UUID tenantId;
     @Enumerated(EnumType.STRING) @Column(nullable = false) private MediaProvider provider;
@@ -90,6 +93,18 @@ public class MediaVideo {
         return changed;
     }
 
+    /**
+     * Bunny informa un tamaño muy por encima de lo declarado (I-1): FAILED con {@code over-quota}, también desde READY (una
+     * re-subida con la firma TUS aún vigente podría inflar un vídeo ya listo). FAILED no cuenta en la cuota. True si algo cambió.
+     */
+    public boolean markOverQuota() {
+        if (status == VideoStatus.FAILED && OVER_QUOTA.equals(error)) return false;
+        updatedAt = Instant.now();
+        status = VideoStatus.FAILED;
+        error = OVER_QUOTA;
+        return true;
+    }
+
     public UUID getId() { return id; }
     public MediaProvider getProvider() { return provider; }
     public String getExternalId() { return externalId; }
@@ -102,4 +117,5 @@ public class MediaVideo {
     public Long getDeclaredSizeBytes() { return declaredSizeBytes; }
     public String getError() { return error; }
     public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
 }

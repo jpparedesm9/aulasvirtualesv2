@@ -73,6 +73,57 @@ class VideoStatusFlowTest extends VideoFlowSupport {
         assertThat(videoBytesUsed()).isEqualTo(9_000);           // tamaño real de Bunny, no el declarado
     }
 
+    static final long MIB = 1024L * 1024;
+    static final long GIB = 1024L * MIB;
+
+    /** I-1: la firma TUS no fija el tamaño; quien declara 1 byte y sube 100 GiB queda en FAILED y el vídeo se borra en Bunny. */
+    @Test
+    void aVideoFarLargerThanDeclaredIsFailedAndQueuedForDeletion() {
+        String s = section("Vídeos");
+        String item = videoItem(s, "trampa.mp4", 1);
+        String guid = guidOf(item);
+        bunny.setStatus(guid, 3, 0, 100 * GIB);                  // aún codificando, pero Bunny ya informa el tamaño
+        refresh(item);
+        assertThat(videoStatusOf(item)).isEqualTo("FAILED");
+        assertThat(stored(videoIdOf(item), "error")).isEqualTo("over-quota");
+        assertThat(deletionQueued(guid)).isTrue();
+        assertThat(videoBytesUsed()).isZero();                    // FAILED no cuenta
+
+        String ready = videoItem(s, "lista.mp4", 1);
+        bunny.setStatus(guidOf(ready), 4, 60, 100 * MIB + 4);    // 3 × 1 + 100 MiB + 1: justo por encima del margen
+        refresh(ready);
+        assertThat(videoStatusOf(ready)).isEqualTo("FAILED");
+        assertThat(deletionQueued(guidOf(ready))).isTrue();
+    }
+
+    /** I-1: también por encima de 3 × el máximo por vídeo efectivo (aquí el de la institución), aunque lo declarado fuera grande. */
+    @Test
+    void aVideoOverThreeTimesTheEffectiveMaximumIsFailed() {
+        setVideoQuota(50 * GIB, 10 * MIB);
+        String s = section("Vídeos");
+        String item = videoItem(s, "grande.mp4", 10 * MIB);
+        bunny.setStatus(guidOf(item), 4, 60, 30 * MIB + 1);      // < 3 × 10 MiB + 100 MiB, pero > 3 × 10 MiB
+        refresh(item);
+        assertThat(videoStatusOf(item)).isEqualTo("FAILED");
+        assertThat(stored(videoIdOf(item), "error")).isEqualTo("over-quota");
+        assertThat(deletionQueued(guidOf(item))).isTrue();
+    }
+
+    /** I-1: el tamaño de Bunny suma todas las resoluciones (≈ 2 × el original): eso no es abuso. */
+    @Test
+    void aLegitimateVideoWithAllItsResolutionsStaysReady() {
+        String s = section("Vídeos");
+        String item = videoItem(s, "clase.mp4", GIB);
+        bunny.setStatus(guidOf(item), 3, 0, GIB);
+        refresh(item);
+        assertThat(videoStatusOf(item)).isEqualTo("PROCESSING");
+        bunny.setStatus(guidOf(item), 4, 3_600, 2 * GIB);
+        refresh(item);
+        assertThat(videoStatusOf(item)).isEqualTo("READY");
+        assertThat(deletionQueued(guidOf(item))).isFalse();
+        assertThat(videoBytesUsed()).isEqualTo(2 * GIB);
+    }
+
     @Test
     void aVideoDeletedInBunnyBecomesFailed() {
         String s = section("Vídeos");
