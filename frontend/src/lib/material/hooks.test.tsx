@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { CourseMaterialDto } from '@/lib/api/types';
-import { materialKey, useCourseMaterial, useMaterialActions } from './hooks';
+import { hasPendingVideos, materialKey, useCourseMaterial, useMaterialActions } from './hooks';
 
 const material: CourseMaterialDto = { courseId: 'c1', canEdit: true, sections: [
   { id: 's1', title: 'A', summary: '', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, items: [] },
@@ -73,5 +73,25 @@ describe('useMaterialActions', () => {
     await second;
     await waitFor(() => expect(gets).toBe(2));
     expect(order()).toEqual(['s1', 's3', 's2']);
+  });
+
+  it('marks videos to publish when ready and knows when to keep refreshing', async () => {
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      calls.push({ url: String(input), method: init?.method, body: init?.body ? String(init.body) : undefined });
+      return Response.json({});
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useMaterialActions('c1'), { wrapper });
+    await result.current.setPublishWhenReady('i1', true);
+    expect(calls[0]).toEqual({ url: '/bff/tenant/items/i1/publish-when-ready', method: 'PUT', body: '{"enabled":true}' });
+
+    const withVideo = (status: string): CourseMaterialDto => ({ ...material, sections: [{ ...material.sections[0]!, items: [{ id: 'v', sectionId: 's1', kind: 'VIDEO',
+      title: 'V', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: null,
+      video: { videoId: 'm', provider: 'BUNNY', externalId: 'g', status: status as never, durationSeconds: null, thumbnailUrl: null, embedUrl: null } }] }] });
+    expect(hasPendingVideos(withVideo('PROCESSING'))).toBe(true);
+    expect(hasPendingVideos(withVideo('READY'))).toBe(false);
+    expect(hasPendingVideos(material)).toBe(false);
   });
 });
