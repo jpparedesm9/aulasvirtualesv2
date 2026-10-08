@@ -1,0 +1,123 @@
+'use client';
+import { ChevronLeft, ChevronRight, Download, ExternalLink } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Button, buttonVariants, Card, CardContent, Skeleton, useToast } from '@/components/ui';
+import { useApiQuery } from '@/lib/api/hooks';
+import type { MaterialFileInfo, MaterialItemDto } from '@/lib/api/types';
+import { canShowInline } from '@/lib/material/files';
+import { fetchFileUrl } from '@/lib/material/hooks';
+import type { FlatItem } from '@/lib/material/outline';
+import { itemMeta } from './item-meta';
+
+const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
+function isYouTubeEmbed(url: string | null | undefined): boolean {
+  if (!url) return false;
+  try { return new URL(url).origin === YOUTUBE_EMBED_ORIGIN; } catch { return false; }
+}
+
+const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
+
+export interface ItemViewerProps { entry: FlatItem; position: number; total: number; onPrevious?: () => void; onNext?: () => void; onBack: () => void }
+
+export function ItemViewer({ entry, position, total, onPrevious, onNext, onBack }: ItemViewerProps) {
+  const t = useTranslations('material');
+  const tc = useTranslations('common');
+  const { item, section } = entry;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); }, [item.id]);
+  const titleId = `viewer-title-${item.id}`;
+  return (
+    <article key={item.id} aria-labelledby={titleId} className="grid gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <Button variant="ghost" size="sm" onClick={onBack} leading={<ChevronLeft {...ICON} />}>{t('backToList')}</Button>
+        <span className="text-sm tabular-nums text-fg-muted">{t('viewerPosition', { position, total })}</span>
+      </div>
+      <header className="grid gap-2">
+        <p className="ds-overline">{section.title}</p>
+        <h3 id={titleId} ref={heading} tabIndex={-1} className="text-xl font-semibold tracking-tight text-fg-primary focus:outline-none">{item.title}</h3>
+      </header>
+      <ItemBody item={item} />
+      <nav aria-label={t('viewerNav')} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-6">
+        <Button variant="secondary" onClick={onPrevious} disabled={!onPrevious} leading={<ChevronLeft {...ICON} />}>{tc('previous')}</Button>
+        <Button variant="secondary" onClick={onNext} disabled={!onNext} trailing={<ChevronRight {...ICON} />}>{tc('next')}</Button>
+      </nav>
+    </article>
+  );
+}
+
+function ItemBody({ item }: { item: MaterialItemDto }) {
+  const t = useTranslations('material');
+  if (item.video) {
+    // Solo se incrusta el origen de YouTube sin cookies; cualquier otra URL del DTO no se renderiza.
+    if (!isYouTubeEmbed(item.video.embedUrl)) return <p className="text-sm text-fg-muted">{t('noPreview')}</p>;
+    return (
+      <div className="aspect-video overflow-hidden rounded-xl bg-bg-sunken">
+        <iframe src={item.video.embedUrl ?? undefined} title={t('videoTitle', { title: item.title })} className="size-full" loading="lazy"
+          allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="no-referrer" />
+      </div>
+    );
+  }
+  if (item.link) {
+    return (
+      <Card>
+        <CardContent className="grid gap-5">
+          <p className="break-all text-sm text-fg-muted">{item.link.url}</p>
+          <div>
+            {/* Enlace con aspecto de botón (buttonVariants): `Button asChild` no admite icono y texto como hijos múltiples. */}
+            <a href={item.link.url} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: 'primary', size: 'md' })}>
+              {t('openLink')}<ExternalLink {...ICON} className="size-icon" /><span className="sr-only"> ({t('openLinkHint')})</span>
+            </a>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+  if (item.file) return <FileBody item={item} file={item.file} />;
+  return <p className="text-sm text-fg-muted">{t('noPreview')}</p>;
+}
+
+function FileBody({ item, file }: { item: MaterialItemDto; file: MaterialFileInfo }) {
+  const t = useTranslations('material');
+  const te = useTranslations('errors');
+  const { toast } = useToast();
+  const inline = canShowInline(file.contentType);
+  const { data, isError } = useApiQuery<{ url: string }>(['material-file', item.id, 'inline'], `tenant/items/${encodeURIComponent(item.id)}/file?disposition=inline`, { enabled: inline });
+  const [downloading, setDownloading] = useState(false);
+
+  /** La URL firmada lleva Content-Disposition: attachment; un <a> efímero la abre sin salir de la página. */
+  const download = async () => {
+    setDownloading(true);
+    try {
+      const url = await fetchFileUrl(item.id, 'attachment');
+      const a = document.createElement('a');
+      a.href = url;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch {
+      toast({ title: te('generic'), tone: 'danger' });
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  let preview = null;
+  if (inline && data?.url) {
+    if (file.contentType === 'application/pdf') preview = <iframe src={data.url} title={t('pdfTitle', { title: item.title })} className="h-[70dvh] w-full rounded-xl border border-border-subtle bg-bg-surface" />;
+    else if (file.contentType.startsWith('image/')) preview = <img src={data.url} alt={item.title} className="max-h-[70dvh] w-auto max-w-full rounded-xl object-contain" />;
+    else if (file.contentType.startsWith('audio/')) preview = <audio controls src={data.url} className="w-full" aria-label={item.title} />;
+    else preview = <iframe src={data.url} title={t('pdfTitle', { title: item.title })} sandbox="" className="h-[50dvh] w-full rounded-xl border border-border-subtle bg-bg-surface" />;
+  }
+  return (
+    <div className="grid gap-5">
+      {inline && isError ? <Alert tone="danger">{t('previewError')}</Alert> : null}
+      {preview ?? (inline && !isError ? <Skeleton className="h-[50dvh]" /> : <p className="text-sm text-fg-muted">{t('noPreview')}</p>)}
+      <div className="flex flex-wrap items-center gap-4">
+        <Button onClick={download} loading={downloading} leading={<Download {...ICON} />}>{t('download')}</Button>
+        <span className="text-sm text-fg-muted">{itemMeta(item)}</span>
+      </div>
+    </div>
+  );
+}

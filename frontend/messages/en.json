@@ -476,6 +476,7 @@
   "download": "Download",
   "noPreview": "This file cannot be shown here. Download it to open it.",
   "videoTitle": "Video: {title}",
+  "previewError": "The preview could not be loaded. You can download the file.",
   "pdfTitle": "Document: {title}",
   "forbidden": "You are not allowed to edit this content.",
   "assetInvalid": "The file could not be validated. Check its type and size and try again.",
