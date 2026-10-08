@@ -51,7 +51,7 @@ export interface PatchUser { displayName?: string; locale?: 'es' | 'en'; timezon
 export interface TenantThemeView { themeCode: string; overrides: ThemeOverrides; logoAssetId: string | null; faviconAssetId: string | null; customCss: string; version: number }
 export interface ThemeUpdate { themeCode: string; overrides: ThemeOverrides; logoAssetId: string | null; faviconAssetId: string | null; customCss: string }
 export interface UploadTicket { assetId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
-export interface AssetView { id: string; contentType: string; sizeBytes: number; originalFilename: string; visibility: string; status: string; url: string | null }
+export interface AssetView { id: string; contentType: string; sizeBytes: number; originalFilename: string; visibility: string; status: string; url: string | null; purpose?: string; ownerUserId?: string | null }
 export interface SettingView { key: string; secret: boolean; set: boolean; value: string | null; last4: string | null }
 export interface StorageSettings { fields: SettingView[]; configured: boolean }
 export interface StorageTestResult { ok: boolean; step: string; message: string; elapsedMs: number }
@@ -94,3 +94,20 @@ export interface BackupJob {
 export interface BackupPolicy { enabled: boolean; intervalHours: number; keepLast: number; includeFiles: boolean; nextRunAt: string | null }
 export interface BackupUploadTicket { jobId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
 export interface BackupDownload { url: string; expiresAt: string; filename: string }
+
+// ---- material de curso (spec 2026-10-07 material-de-curso-y-bunny)
+export type ItemKind = 'PAGE' | 'FILE' | 'LINK' | 'VIDEO';
+export type PublicationStatus = 'DRAFT' | 'PUBLISHED' | 'SCHEDULED';
+export type MediaProvider = 'BUNNY' | 'YOUTUBE';
+export type VideoStatus = 'CREATED' | 'UPLOADING' | 'PROCESSING' | 'READY' | 'FAILED';
+export interface MaterialFileInfo { assetId: string; filename: string; contentType: string; sizeBytes: number }
+export interface MaterialVideoInfo { videoId: string; provider: MediaProvider; externalId: string; status: VideoStatus; durationSeconds: number | null; thumbnailUrl: string | null; embedUrl: string | null }
+export interface MaterialItemDto {
+  id: string; sectionId: string; kind: ItemKind; title: string; position: number; status: PublicationStatus; publishAt: string | null;
+  visibleToStudents: boolean; file: MaterialFileInfo | null; link: { url: string } | null; video: MaterialVideoInfo | null;
+}
+export interface MaterialSectionDto { id: string; title: string; summary: string; position: number; status: PublicationStatus; publishAt: string | null; visibleToStudents: boolean; items: MaterialItemDto[] }
+export interface CourseMaterialDto { courseId: string; canEdit: boolean; sections: MaterialSectionDto[] }
+export interface MaterialQuotaDto { fileBytesUsed: number; fileBytesLimit: number; maxFileBytes: number }
+export interface QuotaDefaultsDto { fileBytesLimit: number; maxFileBytes: number }
+export interface TenantQuotaDto { tenantId: string; fileBytesLimit: number | null; maxFileBytes: number | null; effectiveFileBytesLimit: number; effectiveMaxFileBytes: number; fileBytesUsed: number }

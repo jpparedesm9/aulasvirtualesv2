@@ -34,7 +34,9 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(DomainException.class)
     public ProblemDetail handleDomain(DomainException ex) {
-        return problem(ex.code(), ex.args());
+        ProblemDetail pd = problem(ex.code(), ex.args());
+        ex.properties().forEach(pd::setProperty);
+        return pd;
     }
 
     /** Seguridad de método (@PreAuthorize) lanza dentro de MVC: sin esto caería en el catch-all como 500. */

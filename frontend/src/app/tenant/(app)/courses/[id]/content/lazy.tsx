@@ -1,0 +1,13 @@
+'use client';
+import dynamic from 'next/dynamic';
+import { Skeleton } from '@/components/ui/skeleton';
+
+/** Los diálogos de «Agregar» se cargan al abrirlos por primera vez (presupuesto de bundle por ruta). */
+export const LazyAddFileDialog = dynamic(() => import('./add-file-dialog').then((m) => m.AddFileDialog), { loading: () => null });
+export const LazyAddLinkDialog = dynamic(() => import('./add-link-dialog').then((m) => m.AddLinkDialog), { loading: () => null });
+
+const loading = () => <div className="grid gap-5" aria-hidden><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;
+
+/** Editor y visor en chunks propios: la ficha del curso no los descarga hasta abrir la pestaña (presupuesto de bundle). */
+export const LazyContentEditor = dynamic(() => import('./content-editor').then((m) => m.ContentEditor), { loading });
+export const LazyMaterialViewer = dynamic(() => import('./material-viewer').then((m) => m.MaterialViewer), { loading });

@@ -21,7 +21,7 @@ describe('buildCsp', () => {
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("base-uri 'self'");
     expect(csp).toContain("object-src 'none'");
-    expect(csp).toContain("frame-src 'self'");
+    expect(csp).toContain("frame-src 'self' https://www.youtube-nocookie.com;");
   });
   it("allows self framing only when asked (theme preview)", () => {
     const origins = { imgOrigins: [], connectOrigins: [] };
@@ -29,7 +29,16 @@ describe('buildCsp', () => {
     expect(buildCsp('n', origins, { selfFraming: true })).not.toContain("frame-ancestors 'none'");
   });
   it('ignores empty origins', () => {
-    expect(buildCsp('n', { imgOrigins: [''], connectOrigins: [] })).toContain("img-src 'self' data:;");
+    expect(buildCsp('n', { imgOrigins: [''], connectOrigins: [] })).toContain("img-src 'self' data: https://i.ytimg.com;");
+  });
+  it('allows YouTube (nocookie) players, their thumbnails and S3 documents in frames', () => {
+    const c = buildCsp('n', { imgOrigins: [], connectOrigins: [], frameOrigins: ['https://s3.aulasvirtuales.cloud'] });
+    expect(c).toContain("frame-src 'self' https://s3.aulasvirtuales.cloud https://www.youtube-nocookie.com;");
+    expect(c).toContain("img-src 'self' data: https://i.ytimg.com;");
+    expect(c).toContain("media-src 'self' https://s3.aulasvirtuales.cloud;"); // audio del material servido desde S3
+    expect(c).not.toContain('https://www.youtube.com');
+    expect(c).not.toMatch(/(^|[ ;])\*/); // sin orígenes comodín
+    expect(buildCsp('n', { imgOrigins: [], connectOrigins: [] })).toContain("frame-src 'self' https://www.youtube-nocookie.com;");
   });
   it("adds 'unsafe-eval' to script-src only in dev", () => {
     const origins = { imgOrigins: [], connectOrigins: [] };

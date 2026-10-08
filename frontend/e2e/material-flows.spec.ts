@@ -1,0 +1,158 @@
+import type { Page } from '@playwright/test';
+import { expectAccessible } from './a11y';
+import { expect, login, test, type Tenant } from './fixtures';
+
+const PASSWORD = 'ClaveUser123!';
+
+async function call<T = unknown>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
+  return page.evaluate(async ({ method, path, body }) => {
+    const res = await fetch(`/bff/${path}`, { method, headers: { 'content-type': 'application/json', accept: 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${text}`);
+    return (text ? JSON.parse(text) : undefined) as T;
+  }, { method, path, body });
+}
+
+async function createUser(page: Page, t: Tenant, username: string): Promise<string> {
+  const res = await call<{ user: { id: string } }>(page, 'POST', 'tenant/users', { username, email: `${username}@${t.slug}.test`, displayName: `Persona ${username}`, password: PASSWORD, locale: 'es' });
+  return res.user.id;
+}
+
+async function loginAs(page: Page, t: Tenant, username: string): Promise<void> {
+  await page.goto(`http://${t.host}/login`);
+  await page.getByLabel(/Correo o usuario/).fill(username);
+  await page.getByLabel(/^Contraseña/).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await page.waitForURL(`http://${t.host}/`);
+}
+
+/** Ni YouTube ni miniaturas reales: el reproductor se sirve vacío desde la red simulada. */
+async function stubYouTube(page: Page) {
+  await page.route('https://www.youtube-nocookie.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Reproductor</title>' }));
+  await page.route('https://i.ytimg.com/**', (r) => r.fulfill({ status: 404 }));
+}
+
+/** axe mide el contraste con el color ya compuesto: espera a que terminen los fundidos de entrada del visor (animate-in). */
+async function settled(page: Page) {
+  // Se ignoran las animaciones infinitas (spinners) y hay un tope para que nunca cuelgue.
+  await page.evaluate(() => Promise.race([
+    Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
+    new Promise((resolve) => setTimeout(resolve, 2000)),
+  ]));
+}
+
+/** Publica desde el menú «Acciones» y espera la respuesta del PUT .../publication antes de seguir. */
+async function publish(page: Page, menuLabel: string) {
+  await page.getByRole('button', { name: menuLabel }).click();
+  const saved = page.waitForResponse((res) => res.request().method() === 'PUT' && res.url().includes('/publication'));
+  await page.getByRole('menuitem', { name: 'Publicar' }).click();
+  expect((await saved).ok()).toBe(true);
+}
+
+async function addFromMenu(page: Page, section: string, option: string) {
+  await page.getByRole('button', { name: `Agregar a «${section}»` }).click();
+  await page.getByRole('menuitem', { name: option }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+test('the teacher builds the content and the student only sees what is published', async ({ page, browser, tenant }) => {
+  await stubYouTube(page);
+  await login(page, tenant);
+  await page.goto(`http://${tenant.host}/courses`);
+  const studentId = await createUser(page, tenant, 'alumna-mat');
+  const course = await call<{ id: string }>(page, 'POST', 'tenant/courses', { shortName: 'BIO101', fullName: 'Biología 101' });
+  await call(page, 'POST', `tenant/courses/${course.id}/enrollments`, { userIds: [studentId], roleCode: 'student' });
+
+  await page.goto(`http://${tenant.host}/courses/${course.id}`);
+  await expect(page.getByRole('tab', { name: 'Contenido' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Nueva sección' }).click();
+  await page.getByRole('button', { name: 'Renombrar «Sección 1»' }).click();
+  await page.getByRole('textbox', { name: 'Título' }).fill('Unidad 1');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Renombrar «Unidad 1»' })).toBeVisible();
+
+  let dialog = await addFromMenu(page, 'Unidad 1', 'Enlace o vídeo de YouTube');
+  await dialog.getByRole('textbox', { name: /Dirección/ }).fill('https://youtu.be/dQw4w9WgXcQ');
+  await expect(dialog.getByText('Vídeo de YouTube detectado')).toBeVisible();
+  await dialog.getByRole('textbox', { name: 'Título' }).fill('Clase grabada');
+  await dialog.getByRole('button', { name: 'Agregar' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Renombrar «Clase grabada»' })).toBeVisible();
+
+  dialog = await addFromMenu(page, 'Unidad 1', 'Enlace o vídeo de YouTube');
+  await dialog.getByRole('textbox', { name: /Dirección/ }).fill('https://example.org/libro');
+  await dialog.getByRole('textbox', { name: 'Título' }).fill('Bibliografía');
+  await dialog.getByRole('button', { name: 'Agregar' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Renombrar «Bibliografía»' })).toBeVisible();
+
+  dialog = await addFromMenu(page, 'Unidad 1', 'Archivo');
+  await dialog.getByLabel(/^Archivo/).setInputFiles({ name: 'guia.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
+  await dialog.getByRole('button', { name: 'Subir' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Renombrar «guia»' })).toBeVisible();
+  await expect(page.getByRole('meter', { name: 'Espacio de archivos de la institución' })).toBeVisible();
+  await settled(page);
+  await expectAccessible(page);
+
+  // Reordenar con el teclado: la bibliografía sube al primer lugar
+  await page.getByRole('button', { name: 'Reordenar «Bibliografía»' }).focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Space');
+  const items = page.getByRole('list', { name: 'Elementos de «Unidad 1»' }).getByRole('listitem');
+  await expect(items.first()).toContainText('Bibliografía');
+  // El orden persiste en el servidor
+  await page.reload();
+  await expect(items.first()).toContainText('Bibliografía');
+
+  // Publicar sección, vídeo y PDF; la bibliografía queda en borrador
+  await publish(page, 'Acciones de la sección «Unidad 1»');
+  for (const title of ['Clase grabada', 'guia']) await publish(page, `Acciones de «${title}»`);
+  await page.getByRole('switch', { name: 'Ver como estudiante' }).click();
+  await expect(page.getByRole('button', { name: /Clase grabada/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /guia/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Bibliografía/ })).toHaveCount(0);
+
+  const ctx = await browser.newContext();
+  const student = await ctx.newPage();
+  await stubYouTube(student);
+  await loginAs(student, tenant, 'alumna-mat');
+  await student.goto(`http://${tenant.host}/courses/${course.id}`);
+  await expect(student.getByRole('switch', { name: 'Ver como estudiante' })).toHaveCount(0);
+  await expect(student.getByRole('button', { name: /Clase grabada/ })).toBeVisible();
+  await expect(student.getByRole('button', { name: /Bibliografía/ })).toHaveCount(0);
+  await student.getByRole('button', { name: /Clase grabada/ }).click();
+  await expect(student.locator('iframe[src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"]')).toBeVisible();
+  await student.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(student.getByRole('heading', { name: 'guia' })).toBeVisible();
+  await expect(student.locator('iframe[title="Documento: guia"]')).toBeVisible();
+  await settled(student);
+  await expectAccessible(student);
+  await ctx.close();
+});
+
+test('the student viewer fits a phone screen', async ({ browser, page, tenant }) => {
+  await login(page, tenant);
+  await page.goto(`http://${tenant.host}/courses`);
+  const course = await call<{ id: string }>(page, 'POST', 'tenant/courses', { shortName: 'MOV101', fullName: 'Curso móvil' });
+  const section = await call<{ id: string }>(page, 'POST', `tenant/courses/${course.id}/sections`, { title: 'Semana 1 con un título largo para probar el ajuste' });
+  const link = await call<{ id: string }>(page, 'POST', `tenant/sections/${section.id}/items`, { kind: 'LINK', url: 'https://example.org/una/ruta/muy/larga/que/no/debe/desbordar', title: 'Lectura' });
+  await call(page, 'PUT', `tenant/sections/${section.id}/publication`, { status: 'PUBLISHED' });
+  await call(page, 'PUT', `tenant/items/${link.id}/publication`, { status: 'PUBLISHED' });
+  const studentId = await createUser(page, tenant, 'alumna-movil');
+  await call(page, 'POST', `tenant/courses/${course.id}/enrollments`, { userIds: [studentId], roleCode: 'student' });
+
+  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 } });
+  const phone = await ctx.newPage();
+  await loginAs(phone, tenant, 'alumna-movil');
+  await phone.goto(`http://${tenant.host}/courses/${course.id}`);
+  await phone.getByRole('button', { name: /Lectura/ }).click();
+  await expect(phone.getByRole('link', { name: /Abrir enlace/ })).toBeVisible();
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await settled(phone);
+  await expectAccessible(phone);
+  await ctx.close();
+});

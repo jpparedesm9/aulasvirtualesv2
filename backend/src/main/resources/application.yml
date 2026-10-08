@@ -94,6 +94,9 @@ app:
     # En Cloud Run el disco es memoria: dimensionar la instancia según el tamaño de las instituciones.
     temp-dir: ${BACKUP_TEMP_DIR:}
     max-archive-bytes: 2147483648
+  material:
+    # Cada cuánto se materializa lo programado (la lectura ya lo muestra en cuanto llega su fecha).
+    publish-delay: ${MATERIAL_PUBLISH_DELAY:PT1M}
   storage:
     endpoint: ${S3_ENDPOINT:}
     region: ${S3_REGION:us-east-1}
@@ -103,4 +106,13 @@ app:
     path-style: ${S3_PATH_STYLE:true}
     public-base-url: ${S3_PUBLIC_BASE_URL:}
     max-upload-bytes: 10485760
+    material:
+      # Tope técnico de un PUT de material de curso (los límites de negocio son las cuotas del módulo material).
+      max-upload-bytes: ${S3_MATERIAL_MAX_UPLOAD_BYTES:1073741824}
     conditional-put: ${S3_CONDITIONAL_PUT:true}
+  media:
+    youtube:
+      # Título de los vídeos pegados (oEmbed, host fijo, 3 s, sin redirecciones). false = sin llamadas externas.
+      oembed-enabled: ${MEDIA_YOUTUBE_OEMBED_ENABLED:true}
+      oembed-url: https://www.youtube.com/oembed
+      timeout: 3s

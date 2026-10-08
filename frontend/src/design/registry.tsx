@@ -21,6 +21,23 @@ function SelectDemo() {
   );
 }
 
+function SortableDemo() {
+  const [items, setItems] = useState([{ id: '1', title: 'Bienvenida' }, { id: '2', title: 'Guía de estudio' }, { id: '3', title: 'Clase grabada' }]);
+  const labels: UI.SortableLabels = {
+    handle: (t) => `Reordenar «${t}»`, moveUp: (t) => `Subir «${t}»`, moveDown: (t) => `Bajar «${t}»`,
+    grabbed: (t, p, n) => `«${t}» tomado. Posición ${p} de ${n}.`,
+    moved: (t, p, n) => `«${t}»: posición ${p} de ${n}.`, dropped: (t, p, n) => `«${t}» soltado en la posición ${p} de ${n}.`,
+    cancelled: (t) => `Movimiento de «${t}» cancelado.`, instructions: 'Espacio para tomar, flechas para mover, Espacio para soltar.',
+  };
+  return (
+    <div className="max-w-md">
+      <UI.SortableList listId="demo" group="demo" items={items} getTitle={(i) => i.title} labels={labels} ariaLabel="Elementos de ejemplo"
+        onMove={(id, _list, to) => setItems((xs) => { const from = xs.findIndex((x) => x.id === id); const next = xs.slice(); const [m] = next.splice(from, 1); next.splice(to, 0, m!); return next; })}
+        renderItem={(item, handle, moves) => <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-surface px-4 py-3 text-sm">{handle}<span className="min-w-0 flex-1 truncate">{item.title}</span>{moves}</div>} />
+    </div>
+  );
+}
+
 function CheckboxDemo() {
   const [on, setOn] = useState(true);
   const [mixed, setMixed] = useState<boolean | 'indeterminate'>('indeterminate');
@@ -39,6 +56,19 @@ function SwitchDemo() {
     <Stack>
       <UI.Switch id="g-switch" checked={on} onCheckedChange={setOn} label="Modo compacto" />
       <UI.Switch id="g-switch-off" checked={false} onCheckedChange={() => {}} label="Deshabilitado" disabled />
+    </Stack>
+  );
+}
+
+function InlineEditDemo() {
+  const [value, setValue] = useState('Unidad 1 · Introducción');
+  const [slow, setSlow] = useState('Guardado lento (1,5 s)');
+  return (
+    <Stack>
+      <UI.InlineEditableText value={value} onSave={setValue} editLabel={`Renombrar «${value}»`} inputLabel="Título" savingLabel="Guardando…" errorLabel="No se pudo guardar el título." />
+      <UI.InlineEditableText value={slow} onSave={async (next) => { await new Promise((r) => setTimeout(r, 1500)); setSlow(next); }} editLabel={`Renombrar «${slow}»`} inputLabel="Título" savingLabel="Guardando…" errorLabel="No se pudo guardar el título." />
+      <UI.InlineEditableText value="Siempre falla al guardar" onSave={async () => { await new Promise((r) => setTimeout(r, 500)); throw new Error('demo'); }} editLabel="Renombrar «Siempre falla al guardar»" inputLabel="Título" savingLabel="Guardando…" errorLabel="No se pudo guardar el título." />
+      <UI.InlineEditableText value="Sin permiso de edición" onSave={() => {}} editLabel="Sin permiso de edición" inputLabel="Título" savingLabel="Guardando…" errorLabel="No se pudo guardar el título." disabled />
     </Stack>
   );
 }
@@ -155,6 +185,7 @@ export const GALLERY: GalleryEntry[] = [
   { group: 'Formularios', name: 'Select', render: () => <SelectDemo /> },
   { group: 'Formularios', name: 'Checkbox', render: () => <CheckboxDemo /> },
   { group: 'Formularios', name: 'Switch', render: () => <SwitchDemo /> },
+  { group: 'Formularios', name: 'InlineEditableText', render: () => <InlineEditDemo /> },
   { group: 'Formularios', name: 'RadioGroup', render: () => <RadioDemo /> },
   { group: 'Formularios', name: 'ColorField', render: () => <ColorDemo /> },
   { group: 'Formularios', name: 'FormMessage', render: () => (
@@ -185,6 +216,15 @@ export const GALLERY: GalleryEntry[] = [
       <UI.ProgressBar value={0} label="Sin avance" showValue />
     </Stack>
   ) },
+  { group: 'Datos', name: 'QuotaBar', render: () => (
+    <Stack>
+      <UI.QuotaBar label="Espacio de archivos" value={1.2} max={5} valueText="1,2 GB de 5 GB" statusText="Casi lleno" />
+      <UI.QuotaBar label="Casi lleno" value={4.3} max={5} valueText="4,3 GB de 5 GB" statusText="Casi lleno" />
+      <UI.QuotaBar label="Cuota alcanzada" value={5} max={5} valueText="5 GB de 5 GB" statusText="Cuota alcanzada" />
+      <UI.QuotaBar label="Sin cuota asignada" value={0} max={0} valueText="0 GB de 0 GB" statusText="Sin espacio disponible" />
+    </Stack>
+  ) },
+  { group: 'Datos', name: 'SortableList', render: () => <SortableDemo /> },
   { group: 'Datos', name: 'Stat', render: () => (
     <div className="grid gap-6 sm:grid-cols-2">
       <UI.Stat label="Usuarios activos" value="1.248" delta="+4,2 % este mes" trend="up" icon={<BookOpen {...ICON} />} />
@@ -229,6 +269,13 @@ export const GALLERY: GalleryEntry[] = [
       {(['info', 'success', 'warning', 'danger'] as const).map((tone) => <UI.Alert key={tone} tone={tone} title={`Aviso ${tone}`}>Texto de apoyo del aviso.</UI.Alert>)}
       <UI.Alert tone="info" onDismiss={() => {}} action={<UI.Button size="sm" variant="secondary">Acción</UI.Button>}>Con acción y cierre.</UI.Alert>
     </Stack>
+  ) },
+  { group: 'Superficies', name: 'CollapsibleSection', render: () => (
+    <div className="grid max-w-xl gap-5">
+      <UI.CollapsibleSection title="Unidad 1 · Introducción" meta="3 elementos"><p className="text-sm text-fg-muted">Lecturas y vídeos de la semana.</p></UI.CollapsibleSection>
+      <UI.CollapsibleSection title="Unidad 2 · Plegada" meta="Vacía" defaultOpen={false}><p className="text-sm text-fg-muted">Sin contenido.</p></UI.CollapsibleSection>
+      <UI.CollapsibleSection title="Unidad 3 · Con acciones" actions={<UI.Button size="sm" variant="secondary">Añadir</UI.Button>}><UI.Skeleton variant="text" /></UI.CollapsibleSection>
+    </div>
   ) },
   { group: 'Superficies', name: 'EmptyState', render: () => (
     <div className="grid gap-6 sm:grid-cols-3">

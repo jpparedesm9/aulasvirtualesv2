@@ -406,3 +406,36 @@ Dos procesos Java más Postgres e imágenes en un disco de 20 GB: vigilar disco 
   mover una institución a otra instalación: descargar el paquete (`/download`), registrar la institución en el destino, `POST /backups/uploads`,
   subir con la URL prefirmada, `POST /backups/{id}/complete` y restaurar.
 - Los respaldos de seguridad previos y los programados ocupan espacio en el bucket: ajusta `keepLast` en la política de cada institución.
+
+## 8. Material de curso (V11)
+
+Decisión: `memory/decisions/0026-modelo-material-curso.md` (ADR-0026).
+
+- **Migración `V11__material_contenido.sql`**: tablas `course_section`, `course_item`, `media_video`, `tenant_quota` (RLS forzada) y columna
+  `asset.purpose` (`BRANDING` por defecto: los assets existentes no cambian). No hace backfill. Flyway aplica V11 aunque no exista V10, pero
+  **después ya no aplicará una V10** (versión inferior a la última aplicada; el proyecto no activa `out-of-order` y la validación falla): el
+  REVOKE de `platform_audit` que estaba reservado como V10 se numerará con la siguiente versión libre (V12 o superior).
+- **Archivos**: van directos del navegador a R2 (PUT prefirmado) con el CORS que ya prepara «Preparar bucket». Tope técnico por PUT:
+  `S3_MATERIAL_MAX_UPLOAD_BYTES` (por defecto 1 GiB, `app.storage.material.max-upload-bytes`); los límites de negocio son las cuotas.
+- **Cuotas**: por defecto 5 GiB por institución y 200 MiB por archivo (claves de ajuste `material.default.file_bytes_limit` y
+  `material.default.max_file_bytes`); se cambian en el portal (`/console/settings/material`) y por institución en su ficha
+  (`/console/tenants/<id>`). Prioridad: `tenant_quota` > ajuste de plataforma > valor de fábrica; el máximo por archivo nunca supera el tope
+  técnico del PUT. El uso es la suma de los assets `COURSE_MATERIAL` en estado `READY`.
+- **Respaldos**: `course_section`, `course_item` y `media_video` entran en el respaldo de la institución; `tenant_quota` no (es de plataforma). Los
+  metadatos de los archivos de material están en `asset`; su contenido solo se incluye si se pide, como el resto de archivos.
+- **CSP del frontend**: `STORAGE_ORIGINS` debe incluir el origen de las URL prefirmadas (el endpoint S3 que emite el backend): ahora también se
+  usa en `frame-src` (PDF en línea) y `media-src` (audio). YouTube (`www.youtube-nocookie.com` en `frame-src`, `i.ytimg.com` en `img-src`) va fijo en la CSP.
+- **YouTube**: el título se pide por oEmbed (3 s, sin redirecciones). `MEDIA_YOUTUBE_OEMBED_ENABLED=false` lo apaga (E2E o redes cerradas).
+- **Tarea periódica**: publica lo programado cada `MATERIAL_PUBLISH_DELAY` (por defecto `PT1M`) con bloqueo asesor por institución; la lectura
+  ya muestra lo programado en cuanto llega su fecha. Solo corre en la app pública: `platform-app` (perfil `platform`) tiene
+  `app.scheduling.enabled=false`; en cualquier instancia se apaga con `APP_SCHEDULING_ENABLED=false` (§4).
+- **Vídeos de Bunny**: fase 2 (aún no hay subida de vídeo; el editor lo indica).
+- **Cuota y tickets abandonados**: al pedir un ticket de subida, el uso comparado con la cuota incluye el tamaño declarado de los assets
+  `COURSE_MATERIAL` en `PENDING` creados en las últimas 24 h (pedir tickets en bucle sin completar topa con la cuota). Pasadas 24 h dejan de
+  contar, pero la fila y el objeto huérfano en R2 **no se limpian todavía**: esa limpieza llega en la fase 2.
+- **Restaurar un respaldo**: deja en R2 objetos huérfanos del material subido después del respaldo (la BD vuelve atrás, los objetos no);
+  su limpieza llega en la fase 2. Para poder recuperar material borrado, el respaldo debe incluir archivos.
+- **Respaldo con archivos**: falla con `BACKUP_INVALID` si el total de archivos supera `app.backup.max-archive-bytes` (2 GiB por defecto, el
+  mismo tope con que se importa un paquete); en ese caso, crea el respaldo sin archivos o sube el tope en ambas instancias.
+- **Volver a un binario anterior a V11 con la BD ya migrada**: no se recomienda sin restaurar también la BD. Efectos: el endpoint genérico
+  de assets serviría material de curso (se saltaría la política propia del módulo) y borrar un curso no limpiaría sus objetos en R2.

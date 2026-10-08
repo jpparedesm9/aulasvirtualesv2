@@ -30,6 +30,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 @Import(BackupFlowTest.MemoryStorage.class)
@@ -47,6 +48,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
     @Autowired List<BackupContributor> contributors;
     @Autowired BackupPolicyService policies;
     @Autowired JdbcTemplate jdbc;
+    @Autowired BackupEngine engine;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -257,6 +259,33 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(otherApi.get(otherAdmin, "/api/tenant/courses")).hasStatusOk().bodyJson().extractingPath("$.totalElements").isEqualTo(1);
     }
 
+    /** Un respaldo con archivos que superaría el tope de importación (app.backup.max-archive-bytes) falla pronto y con motivo claro. */
+    @Test
+    void backupWithFilesFailsEarlyWhenTheFilesExceedTheImportCap() {
+        UUID owner = t.adminUserId();
+        var ticket = TenantContext.runAs(t.tenantId(), () -> assets.requestUpload(
+                new UploadRequest("logo.png", "image/png", 11, UploadRequest.Visibility.PRIVATE), owner));
+        storage.put("t/" + t.tenantId() + "/prv/" + java.time.Year.now() + "/" + ticket.assetId(), "image/png", new byte[11]);
+        TenantContext.runAs(t.tenantId(), () -> assets.complete(ticket.assetId()));
+
+        // Se reutiliza el contexto de Spring (un contexto más agotaría las conexiones de Postgres): se baja el tope solo durante la prueba.
+        BackupProperties original = (BackupProperties) ReflectionTestUtils.getField(engine, "props");
+        ReflectionTestUtils.setField(engine, "props", new BackupProperties(original.async(), 10, original.tempDir(), original.schedulerDelay(), original.staleAfter()));
+        try {
+            var withFiles = api.post(admin, "/api/tenant/backups", "{\"includeFiles\":true}");
+            assertThat(withFiles).hasStatus(202);
+            var job = api.get(admin, "/api/tenant/backups/" + TenantApi.json(withFiles, "$.id"));
+            assertThat(job).bodyJson().extractingPath("$.status").isEqualTo("FAILED");
+            assertThat(job).bodyJson().extractingPath("$.error").asString().contains("backup-invalid").contains("exceed the maximum backup size");
+
+            var withoutFiles = api.post(admin, "/api/tenant/backups", "{\"includeFiles\":false}");
+            assertThat(api.get(admin, "/api/tenant/backups/" + TenantApi.json(withoutFiles, "$.id")))
+                    .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+        } finally {
+            ReflectionTestUtils.setField(engine, "props", original);
+        }
+    }
+
     @Test
     void filesAreIncludedOnRequestAndRestoredToStorageWhenMissing() {
         World w = populate();
@@ -306,7 +335,8 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "refresh_token", "password_reset_token",   // secretos efímeros
                 "tenant_domain",                           // configuración del entorno (DNS/TLS), no de los datos
                 "backup_job", "backup_policy",             // el propio historial de respaldos
-                "platform_audit");                         // auditoría de plataforma, fuera del alcance de la institución
+                "platform_audit",                          // auditoría de plataforma, fuera del alcance de la institución
+                "tenant_quota");                           // cuota fijada por la plataforma: restaurar un respaldo no debe cambiarla
         List<String> tablesWithTenantId = jdbc.queryForList("""
                 SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t
                   ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'

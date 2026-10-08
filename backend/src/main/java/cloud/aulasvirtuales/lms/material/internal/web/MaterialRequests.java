@@ -1,0 +1,34 @@
+package cloud.aulasvirtuales.lms.material.internal.web;
+
+import cloud.aulasvirtuales.lms.material.ItemKind;
+import cloud.aulasvirtuales.lms.material.PublicationStatus;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.util.UUID;
+
+public final class MaterialRequests {
+    private MaterialRequests() { }
+
+    public record CreateSection(@NotBlank(message = "{validation.required}") @Size(max = 255) String title, @Size(max = 5000) String summary) { }
+
+    public record PatchSection(@Size(min = 1, max = 255) String title, @Size(max = 5000) String summary) { }
+
+    public record MoveSection(@NotNull @Min(0) Integer position) { }
+
+    /** LINK y VIDEO (YouTube) usan {@code url}; FILE usa {@code assetId} (de un ticket de subida); PAGE llega en la fase 3. */
+    public record CreateItem(@NotNull ItemKind kind, @Size(max = 255) String title, @Size(max = 2048) String url, UUID assetId) { }
+
+    public record PatchItem(@Size(min = 1, max = 255) String title, @Size(max = 2048) String url) { }
+
+    public record MoveItem(@NotNull UUID sectionId, @NotNull @Min(0) Integer position) { }
+
+    /** {@code publishAt} solo para SCHEDULED (futuro); se ignora en los demás estados. */
+    public record SetPublication(@NotNull PublicationStatus status, Instant publishAt) { }
+
+    public record RequestUpload(@NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
+                                @NotBlank(message = "{validation.required}") @Size(max = 255) String contentType,
+                                @Min(1) long sizeBytes) { }
+}

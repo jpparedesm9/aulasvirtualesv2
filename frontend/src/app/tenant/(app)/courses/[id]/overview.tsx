@@ -18,7 +18,6 @@ export function Overview({ course, selfOptions, myRoles }: { course: CourseDto; 
           {course.startAt || course.endAt ? (
             <KeyValue items={[{ label: t('startAt'), value: date(course.startAt) ?? '—' }, { label: t('endAt'), value: date(course.endAt) ?? '—' }]} />
           ) : null}
-          <p className="text-sm text-fg-muted">{t('contentSoon')}</p>
         </CardContent>
       </Card>
     </div>

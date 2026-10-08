@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.access.Capabilities;
 import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.access.ScopeLevels;
 import cloud.aulasvirtuales.lms.catalog.CourseCreated;
+import cloud.aulasvirtuales.lms.catalog.CourseDeleted;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.catalog.internal.domain.Course;
@@ -174,7 +175,8 @@ public class CatalogService implements Courses {
     public void deleteCourse(UUID id) {
         Course c = course(id);
         requireCapability(userId(), Capabilities.COURSE_DELETE, c.getNodeId());
-        courses.delete(c);          // matrículas y métodos caen por ON DELETE CASCADE
+        events.publishEvent(new CourseDeleted(id));     // p. ej. el material borra sus objetos de S3 y sus vídeos
+        courses.delete(c);          // matrículas, métodos y material caen por ON DELETE CASCADE
         courses.flush();
         permissions.deleteNode(c.getNodeId());     // y con el nodo, las asignaciones de rol del curso
     }

@@ -1,0 +1,142 @@
+package cloud.aulasvirtuales.lms.material.internal;
+
+import cloud.aulasvirtuales.lms.material.QuotaView;
+import cloud.aulasvirtuales.lms.material.internal.domain.TenantQuota;
+import cloud.aulasvirtuales.lms.material.internal.repo.TenantQuotaRepository;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.storage.AssetPurpose;
+import cloud.aulasvirtuales.lms.storage.Assets;
+import java.text.NumberFormat;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.context.i18n.LocaleContextHolder;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Cuota de archivos (spec §7). Límite efectivo = tenant_quota > ajuste de plataforma > valor de fábrica. Uso = bytes READY de
+ * COURSE_MATERIAL. Se comprueba al pedir el ticket (uso + tamaño declarado de los PENDING de las últimas 24 h + tamaño pedido; es
+ * una comprobación temprana, no una reserva atómica) y otra vez al completar (uso real, con el archivo ya READY). La garantía dura está en esa segunda
+ * comprobación, que quien completa debe hacer tras {@link #lockInstitution()}: así dos subidas aceptadas con el mismo uso no
+ * pueden superar juntas el límite.
+ * <p>
+ * Orden de bloqueos (evita interbloqueos): siempre primero el curso ({@code MaterialService#lockCourse}) y después la institución
+ * ({@link #lockInstitution()}), o solo la institución; nunca al revés.
+ */
+@Service
+@Transactional(readOnly = true)
+public class QuotaService {
+
+    public static final long BUILTIN_FILE_BYTES_LIMIT = 5_368_709_120L;   // 5 GiB por institución
+    public static final long BUILTIN_MAX_FILE_BYTES = 209_715_200L;       // 200 MiB por archivo
+
+    /**
+     * Un ticket PENDING cuenta en la comprobación temprana durante este tiempo. Pasado, se considera abandonado y deja de contar
+     * (para no bloquear de por vida al usuario legítimo). La limpieza real del objeto y de la fila PENDING en R2 llega en la fase 2.
+     */
+    static final Duration PENDING_TTL = Duration.ofHours(24);
+
+    public record Defaults(long fileBytesLimit, long maxFileBytes) { }
+
+    private final TenantQuotaRepository quotas;
+    private final Assets assets;
+    private final PlatformSettings settings;
+    private final JdbcTemplate jdbc;
+
+    public QuotaService(TenantQuotaRepository quotas, Assets assets, PlatformSettings settings, JdbcTemplate jdbc) {
+        this.quotas = quotas;
+        this.assets = assets;
+        this.settings = settings;
+        this.jdbc = jdbc;
+    }
+
+    public Defaults defaults() {
+        Map<String, String> v = settings.snapshot().values();
+        return new Defaults(positive(v.get(SettingKeys.MATERIAL_DEFAULT_FILE_BYTES_LIMIT), BUILTIN_FILE_BYTES_LIMIT),
+                positive(v.get(SettingKeys.MATERIAL_DEFAULT_MAX_FILE_BYTES), BUILTIN_MAX_FILE_BYTES));
+    }
+
+    public Optional<TenantQuota> override() {
+        return quotas.findById(TenantContext.require());
+    }
+
+    /** {@code maxFileBytes} es el efectivo: el de la institución (o el de plataforma) acotado por el tope técnico del PUT. */
+    public QuotaView current() {
+        Defaults d = defaults();
+        Optional<TenantQuota> o = override();
+        long limit = o.map(TenantQuota::getFileBytesLimit).orElse(d.fileBytesLimit());
+        long max = Math.min(o.map(TenantQuota::getMaxFileBytes).orElse(d.maxFileBytes()), assets.maxUploadBytes(AssetPurpose.COURSE_MATERIAL));
+        return new QuotaView(assets.readyBytes(AssetPurpose.COURSE_MATERIAL), limit, max);
+    }
+
+    /** Fija (o borra con nulos) las cuotas de archivos de la institución actual. Lo usa solo la API de plataforma. */
+    @Transactional
+    public TenantQuota saveFileOverride(Long fileBytesLimit, Long maxFileBytes) {
+        UUID tenantId = TenantContext.require();
+        TenantQuota q = quotas.findById(tenantId).orElseGet(() -> new TenantQuota(tenantId));
+        q.setFileLimits(fileBytesLimit, maxFileBytes);
+        return quotas.save(q);
+    }
+
+    /** Bloqueo asesor de la institución hasta el fin de la transacción: serializa las comprobaciones de cuota que cambian el uso. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockInstitution() {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", (ResultSetExtractor<Void>) rs -> null,
+                "material-quota:" + TenantContext.require());
+    }
+
+    public void checkFileUpload(long sizeBytes) {
+        QuotaView q = current();
+        if (sizeBytes > q.maxFileBytes()) {
+            throw new DomainException(ErrorCode.UPLOAD_TOO_LARGE, formatted(q.maxFileBytes())).withProperty("maxBytes", q.maxFileBytes());
+        }
+        // El uso comparable incluye lo ya pedido y aún sin completar (PENDING recientes): pedir tickets en bucle topa con la cuota.
+        long pending = assets.pendingBytes(AssetPurpose.COURSE_MATERIAL, Instant.now().minus(PENDING_TTL));
+        long used = q.fileBytesUsed() > Long.MAX_VALUE - pending ? Long.MAX_VALUE : q.fileBytesUsed() + pending;
+        // Sin sumar (uso + tamaño podría desbordar long): uso ≥ 0 y límite ≥ 0, así que la resta no desborda.
+        if (sizeBytes > q.fileBytesLimit() - used) throw exceeded(q, used);
+    }
+
+    /**
+     * Tras completar la subida (el archivo ya cuenta como READY): {@code justCompleted} es su tamaño real, que se descuenta del uso
+     * para informar de lo que quedaba disponible antes de él. El «disponible» refleja el uso READY en ese instante, incluidos competidores aún no adjuntados:
+     * conviene que el cliente sugiera reintentar. {@code noRollbackFor}: quien completa captura el rechazo dentro de su
+     * transacción y debe poder confirmar el borrado del archivo sin que este método la deje marcada como solo-rollback.
+     */
+    @Transactional(readOnly = true, noRollbackFor = DomainException.class)
+    public void checkAfterUpload(long justCompleted) {
+        QuotaView q = current();
+        if (q.fileBytesUsed() > q.fileBytesLimit()) throw exceeded(q, q.fileBytesUsed() - justCompleted);
+    }
+
+    private static DomainException exceeded(QuotaView q, long usedBefore) {
+        long available = Math.max(0, q.fileBytesLimit() - usedBefore);
+        return new DomainException(ErrorCode.QUOTA_EXCEEDED, formatted(available))
+                .withProperty("availableBytes", available).withProperty("limitBytes", q.fileBytesLimit());
+    }
+
+    /** Los mensajes llevan la cifra ya formateada (separador de miles según el idioma de la petición). */
+    private static String formatted(long bytes) {
+        return NumberFormat.getIntegerInstance(LocaleContextHolder.getLocale()).format(bytes);
+    }
+
+    private static long positive(String raw, long fallback) {
+        if (raw == null || raw.isBlank()) return fallback;
+        try {
+            long n = Long.parseLong(raw.trim());
+            return n > 0 ? n : fallback;
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+}

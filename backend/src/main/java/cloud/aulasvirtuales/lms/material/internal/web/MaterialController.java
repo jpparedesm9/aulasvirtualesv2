@@ -1,0 +1,120 @@
+package cloud.aulasvirtuales.lms.material.internal.web;
+
+import cloud.aulasvirtuales.lms.material.QuotaView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialService;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateItem;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveItem;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchItem;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.RequestUpload;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublication;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.storage.UploadTicket;
+import jakarta.validation.Valid;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+/** Material del curso. La autorización depende del nodo del curso: la comprueba el servicio (MaterialAccess). */
+@RestController
+@RequestMapping("/api/tenant")
+public class MaterialController {
+
+    private final MaterialService material;
+
+    public MaterialController(MaterialService material) {
+        this.material = material;
+    }
+
+    /** {@code view=student}: el editor ve exactamente lo que vería un estudiante («Ver como estudiante»). */
+    @GetMapping("/courses/{courseId}/material")
+    public CourseMaterialView material(@PathVariable UUID courseId, @RequestParam(required = false) String view) {
+        return material.material(courseId, "student".equals(view));
+    }
+
+    @PostMapping("/courses/{courseId}/sections")
+    @ResponseStatus(HttpStatus.CREATED)
+    public SectionView createSection(@PathVariable UUID courseId, @Valid @RequestBody CreateSection b) {
+        return material.createSection(courseId, b.title(), b.summary());
+    }
+
+    @PatchMapping("/sections/{sectionId}")
+    public SectionView patchSection(@PathVariable UUID sectionId, @Valid @RequestBody PatchSection b) {
+        return material.updateSection(sectionId, b.title(), b.summary());
+    }
+
+    @DeleteMapping("/sections/{sectionId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteSection(@PathVariable UUID sectionId) {
+        material.deleteSection(sectionId);
+    }
+
+    @PostMapping("/sections/{sectionId}/move")
+    public SectionView moveSection(@PathVariable UUID sectionId, @Valid @RequestBody MoveSection b) {
+        return material.moveSection(sectionId, b.position());
+    }
+
+    @PostMapping("/sections/{sectionId}/items")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ItemView createItem(@PathVariable UUID sectionId, @Valid @RequestBody CreateItem b) {
+        return switch (b.kind()) {
+            case LINK -> material.createLink(sectionId, b.title(), b.url());
+            case VIDEO -> material.createYouTube(sectionId, b.title(), b.url());
+            case FILE -> material.createFile(sectionId, b.title(), b.assetId());
+            case PAGE -> throw new DomainException(ErrorCode.VALIDATION);     // las páginas llegan en la fase 3
+        };
+    }
+
+    /** {@code disposition=inline} solo se respeta para tipos seguros (PDF, imágenes rasterizadas, texto, audio). */
+    @GetMapping("/items/{itemId}/file")
+    public ResponseEntity<Map<String, String>> file(@PathVariable UUID itemId, @RequestParam(defaultValue = "attachment") String disposition) {
+        String url = material.fileUrl(itemId, "inline".equals(disposition));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("url", url));
+    }
+
+    @PatchMapping("/items/{itemId}")
+    public ItemView patchItem(@PathVariable UUID itemId, @Valid @RequestBody PatchItem b) {
+        return material.updateItem(itemId, b.title(), b.url());
+    }
+
+    @DeleteMapping("/items/{itemId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteItem(@PathVariable UUID itemId) {
+        material.deleteItem(itemId);
+    }
+
+    @PostMapping("/items/{itemId}/move")
+    public ItemView moveItem(@PathVariable UUID itemId, @Valid @RequestBody MoveItem b) {
+        return material.moveItem(itemId, b.sectionId(), b.position());
+    }
+
+    @PutMapping("/sections/{sectionId}/publication")
+    public SectionView sectionPublication(@PathVariable UUID sectionId, @Valid @RequestBody SetPublication b) {
+        return material.setSectionPublication(sectionId, b.status(), b.publishAt());
+    }
+
+    @PutMapping("/items/{itemId}/publication")
+    public ItemView itemPublication(@PathVariable UUID itemId, @Valid @RequestBody SetPublication b) {
+        return material.setItemPublication(itemId, b.status(), b.publishAt());
+    }
+
+    @PostMapping("/courses/{courseId}/material/uploads")
+    @ResponseStatus(HttpStatus.CREATED)
+    public UploadTicket requestUpload(@PathVariable UUID courseId, @Valid @RequestBody RequestUpload b) {
+        return material.requestFileUpload(courseId, b.filename(), b.contentType(), b.sizeBytes());
+    }
+
+    @GetMapping("/courses/{courseId}/material/quota")
+    public QuotaView quota(@PathVariable UUID courseId) {
+        return material.courseQuota(courseId);
+    }
+}

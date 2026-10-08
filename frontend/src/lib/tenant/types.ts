@@ -42,4 +42,8 @@ export interface Problem {
   detail?: string;
   code?: string;
   errors?: { field: string; message: string }[];
+  /** Propiedades de dominio de la cuota/subida de material (QUOTA_EXCEEDED, UPLOAD_TOO_LARGE). */
+  availableBytes?: number;
+  limitBytes?: number;
+  maxBytes?: number;
 }

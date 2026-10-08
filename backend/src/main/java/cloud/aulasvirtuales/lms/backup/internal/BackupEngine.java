@@ -130,9 +130,21 @@ class BackupEngine {
         return new TableEntry(t.name(), rows[0], hex(sha.digest()));
     }
 
-    /** Copia el contenido de los archivos READY del tenant (desde S3) dentro del paquete. */
+    /**
+     * Copia el contenido de los archivos READY del tenant (desde S3) dentro del paquete. Si el total supera
+     * {@code app.backup.max-archive-bytes} (el tope con el que luego se importa o restaura un paquete) falla pronto con
+     * BACKUP_INVALID, antes de descargar nada, en vez de generar un paquete que no se podría usar o que agotaría el disco.
+     */
     private long dumpFiles(ZipOutputStream zip, Path workDir) throws IOException {
-        List<Map<String, Object>> assets = jdbc.queryForList("SELECT id, storage_key FROM asset WHERE status = 'READY' ORDER BY created_at, id");
+        List<Map<String, Object>> assets = jdbc.queryForList("SELECT id, storage_key, size_bytes FROM asset WHERE status = 'READY' ORDER BY created_at, id");
+        long limit = props.maxArchiveBytes();
+        long total = 0;
+        for (Map<String, Object> a : assets) {
+            total += ((Number) a.get("size_bytes")).longValue();
+            if (total > limit) {
+                throw invalid("the files to include exceed the maximum backup size of " + limit + " bytes; create the backup without files");
+            }
+        }
         long count = 0;
         for (Map<String, Object> a : assets) {
             Path tmp = workDir.resolve("asset-" + a.get("id"));

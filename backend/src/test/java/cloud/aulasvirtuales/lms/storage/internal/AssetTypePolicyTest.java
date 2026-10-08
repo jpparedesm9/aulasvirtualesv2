@@ -1,0 +1,41 @@
+package cloud.aulasvirtuales.lms.storage.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.storage.AssetPurpose;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class AssetTypePolicyTest {
+
+    static final String DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+    @Test
+    void brandingKeepsItsOriginalList() {
+        assertThat(AssetTypePolicy.allows(AssetPurpose.BRANDING, "image/png")).isTrue();
+        assertThat(AssetTypePolicy.allows(AssetPurpose.BRANDING, "application/pdf")).isTrue();
+        assertThat(AssetTypePolicy.allows(AssetPurpose.BRANDING, DOCX)).isFalse();
+    }
+
+    @Test
+    void courseMaterialAcceptsDocumentsAudioAndImagesButNotVideoOrActiveContent() {
+        for (String ok : List.of("application/pdf", DOCX, "application/vnd.ms-excel", "text/csv", "text/plain; charset=utf-8",
+                "application/zip", "audio/mpeg", "image/svg+xml", "IMAGE/PNG")) {
+            assertThat(AssetTypePolicy.allows(AssetPurpose.COURSE_MATERIAL, ok)).as(ok).isTrue();
+        }
+        for (String no : List.of("video/mp4", "text/html", "application/javascript", "application/x-msdownload", "")) {
+            assertThat(AssetTypePolicy.allows(AssetPurpose.COURSE_MATERIAL, no)).as(no).isFalse();
+        }
+        assertThat(AssetTypePolicy.allows(AssetPurpose.COURSE_MATERIAL, null)).isFalse();
+    }
+
+    @Test
+    void activeTypesAreNeverInline() {
+        assertThat(AssetTypePolicy.isInlineSafe("application/pdf")).isTrue();
+        assertThat(AssetTypePolicy.isInlineSafe("image/svg+xml")).isFalse();
+        assertThat(AssetTypePolicy.isInlineSafe("text/html")).isFalse();
+        assertThat(AssetTypePolicy.isInlineSafe(DOCX)).isFalse();
+        assertThat(AssetTypePolicy.contentDisposition(true, "guía 1.pdf")).isEqualTo("inline; filename=\"gu_a_1.pdf\"");
+        assertThat(AssetTypePolicy.contentDisposition(false, "x.svg")).isEqualTo("attachment; filename=\"x.svg\"");
+    }
+}

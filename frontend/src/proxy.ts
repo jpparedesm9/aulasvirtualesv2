@@ -55,7 +55,7 @@ export function proxy(request: NextRequest) {
   const origins = (process.env.STORAGE_ORIGINS ?? '').split(/\s+/).map(originOf).filter((o) => o && o !== 'null');
   // La vista previa del editor de tema (/design?preview=1) la incrusta la propia app en un iframe del mismo origen; el resto sigue sin poder enmarcarse.
   const selfFraming = kind === 'tenant' && url.pathname === '/design' && requestHeaders.get('x-preview') === '1';
-  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: origins }, { dev: process.env.NODE_ENV === 'development', selfFraming });
+  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: origins, frameOrigins: origins }, { dev: process.env.NODE_ENV === 'development', selfFraming });
   // Next lee el nonce de la CSP de la *petición* para firmar sus scripts inline.
   requestHeaders.set('Content-Security-Policy', csp);
 

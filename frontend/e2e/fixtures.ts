@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { test as base, expect, type Page } from '@playwright/test';
 
 export interface Tenant { slug: string; host: string; adminEmail: string; adminPassword: string; name: string }
@@ -10,7 +11,8 @@ const apiHost = new URL(apiBaseUrl).host;
 export const test = base.extend<object, { tenant: Tenant }>({
   tenant: [
     async ({ playwright }, use) => {
-      const slug = `e2e-${Date.now().toString(36)}`;
+      // Sufijo aleatorio: dos workers que arrancan en el mismo ms no deben colisionar (SLUG_TAKEN). Subdominio válido: [a-z0-9-], ≤ 63.
+      const slug = `e2e-${Date.now().toString(36)}${randomBytes(3).toString('hex')}`;
       const t: Tenant = { slug, host: `${slug}.localhost:3000`, adminEmail: `admin@${slug}.test`, adminPassword: 'AdminClave123!', name: `Instituto ${slug}` };
       const request = await playwright.request.newContext();
       // Si la ventana de 1 minuto del límite aún está llena (ejecuciones seguidas), espera y reintenta.

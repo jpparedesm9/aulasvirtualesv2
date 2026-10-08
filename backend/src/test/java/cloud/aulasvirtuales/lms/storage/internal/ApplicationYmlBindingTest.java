@@ -1,0 +1,36 @@
+package cloud.aulasvirtuales.lms.storage.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.context.annotation.Configuration;
+
+/** Carga el application.yml principal y fija que cada bloque cuelga de su prefijo (una sangría errónea no da error de arranque). */
+class ApplicationYmlBindingTest {
+
+    @Configuration
+    @EnableConfigurationProperties({StorageProperties.class, MaterialUploadProperties.class,
+            cloud.aulasvirtuales.lms.media.internal.YouTubeProperties.class})
+    static class Config { }
+
+    @Test
+    void storageMaterialAndYouTubeBindFromTheirOwnPrefixes() {
+        new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer())
+                .withUserConfiguration(Config.class)
+                .run(ctx -> {
+                    assertThat(ctx.getBean(StorageProperties.class).conditionalPut()).isTrue();
+                    assertThat(ctx.getBean(StorageProperties.class).maxUploadBytes()).isEqualTo(10_485_760L);
+                    assertThat(ctx.getBean(MaterialUploadProperties.class).maxUploadBytes()).isEqualTo(1_073_741_824L);
+                    var yt = ctx.getBean(cloud.aulasvirtuales.lms.media.internal.YouTubeProperties.class);
+                    assertThat(yt.oembedEnabled()).isTrue();
+                    assertThat(yt.timeout()).isEqualTo(Duration.ofSeconds(3));
+                    assertThat(ctx.getEnvironment().containsProperty("app.media.material.max-upload-bytes")).isFalse();
+                    assertThat(ctx.getEnvironment().containsProperty("app.media.conditional-put")).isFalse();
+                });
+    }
+}

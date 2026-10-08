@@ -18,6 +18,11 @@ public class ProbeController {
     @GetMapping("/api/public/probe/conflict")
     public String conflict() { throw new DomainException(ErrorCode.SLUG_TAKEN, "demo"); }
 
+    @GetMapping("/api/public/probe/quota")
+    public String quota() {
+        throw new DomainException(ErrorCode.QUOTA_EXCEEDED, 1024L).withProperty("availableBytes", 1024L).withProperty("limitBytes", 4096L);
+    }
+
     @PostMapping("/api/public/probe/validate")
     public String validate(@Valid @RequestBody Body body) { return "ok"; }
 

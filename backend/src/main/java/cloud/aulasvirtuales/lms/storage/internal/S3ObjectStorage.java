@@ -51,6 +51,15 @@ public class S3ObjectStorage implements ObjectStorage {
     }
 
     @Override
+    public String presignGet(String key, Duration ttl, String contentDisposition) {
+        S3Clients.Holder h = clients.requireConfigured();
+        GetObjectRequest get = GetObjectRequest.builder().bucket(h.props().bucket()).key(key)
+                .responseContentDisposition(contentDisposition).build();
+        return h.presigner().presignGetObject(GetObjectPresignRequest.builder().signatureDuration(ttl).getObjectRequest(get).build())
+                .url().toString();
+    }
+
+    @Override
     public Optional<ObjectMeta> head(String key) {
         S3Clients.Holder h = clients.requireConfigured();
         try {

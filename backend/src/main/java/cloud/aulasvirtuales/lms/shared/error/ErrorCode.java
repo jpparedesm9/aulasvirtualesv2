@@ -32,6 +32,9 @@ public enum ErrorCode {
     ENROLMENT_PROTECTED(HttpStatus.CONFLICT, "error.enrolment.protected"),
     BACKUP_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.backup.invalid"),
     BACKUP_BUSY(HttpStatus.CONFLICT, "error.backup.busy"),
+    QUOTA_EXCEEDED(HttpStatus.CONFLICT, "error.quota.exceeded"),
+    UPLOAD_TOO_LARGE(HttpStatus.UNPROCESSABLE_CONTENT, "error.upload.too-large"),
+    LINK_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.link.invalid"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

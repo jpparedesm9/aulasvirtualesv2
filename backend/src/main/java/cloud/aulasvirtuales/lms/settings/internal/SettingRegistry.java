@@ -18,13 +18,21 @@ final class SettingRegistry {
     private static final Pattern REGION = Pattern.compile("^[a-z0-9-]{1,32}$");
     private static final Pattern CREDENTIAL = Pattern.compile("^\\S{8,256}$");
 
-    private static final Map<String, Definition> DEFINITIONS = Map.of(
-            SettingKeys.STORAGE_ENDPOINT, new Definition(SettingKeys.STORAGE_ENDPOINT, false, SettingRegistry::endpoint),
-            SettingKeys.STORAGE_REGION, new Definition(SettingKeys.STORAGE_REGION, false, v -> REGION.matcher(v).matches() ? null : "región no válida"),
-            SettingKeys.STORAGE_BUCKET, new Definition(SettingKeys.STORAGE_BUCKET, false, v -> BUCKET.matcher(v).matches() ? null : "nombre de bucket no válido"),
-            SettingKeys.STORAGE_ACCESS_KEY, new Definition(SettingKeys.STORAGE_ACCESS_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "access key no válida"),
-            SettingKeys.STORAGE_SECRET_KEY, new Definition(SettingKeys.STORAGE_SECRET_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "secret key no válida"),
-            SettingKeys.STORAGE_PUBLIC_BASE_URL, new Definition(SettingKeys.STORAGE_PUBLIC_BASE_URL, false, SettingRegistry::publicBaseUrl));
+    private static final long MAX_BYTES = 1L << 50;   // 1 PiB: límite de cordura para cuotas
+
+    private static final Map<String, Definition> DEFINITIONS = Map.ofEntries(
+            def(SettingKeys.STORAGE_ENDPOINT, false, SettingRegistry::endpoint),
+            def(SettingKeys.STORAGE_REGION, false, v -> REGION.matcher(v).matches() ? null : "región no válida"),
+            def(SettingKeys.STORAGE_BUCKET, false, v -> BUCKET.matcher(v).matches() ? null : "nombre de bucket no válido"),
+            def(SettingKeys.STORAGE_ACCESS_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "access key no válida"),
+            def(SettingKeys.STORAGE_SECRET_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "secret key no válida"),
+            def(SettingKeys.STORAGE_PUBLIC_BASE_URL, false, SettingRegistry::publicBaseUrl),
+            def(SettingKeys.MATERIAL_DEFAULT_FILE_BYTES_LIMIT, false, SettingRegistry::bytes),
+            def(SettingKeys.MATERIAL_DEFAULT_MAX_FILE_BYTES, false, SettingRegistry::bytes));
+
+    private static Map.Entry<String, Definition> def(String key, boolean secret, Function<String, String> validator) {
+        return Map.entry(key, new Definition(key, secret, validator));
+    }
 
     private SettingRegistry() { }
 
@@ -32,6 +40,15 @@ final class SettingRegistry {
         Definition d = DEFINITIONS.get(key);
         if (d == null) throw new DomainException(ErrorCode.VALIDATION, "unknown setting: " + key);
         return d;
+    }
+
+    private static String bytes(String v) {
+        try {
+            long n = Long.parseLong(v.trim());
+            return n > 0 && n <= MAX_BYTES ? null : "debe estar entre 1 y " + MAX_BYTES + " bytes";
+        } catch (NumberFormatException e) {
+            return "debe ser un número entero de bytes";
+        }
     }
 
     private static String endpoint(String v) {

@@ -1,8 +1,13 @@
 package cloud.aulasvirtuales.lms.shared.error;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 public class DomainException extends RuntimeException {
     private final ErrorCode code;
     private final transient Object[] args;
+    private final transient Map<String, Object> properties = new LinkedHashMap<>();
 
     public DomainException(ErrorCode code, Object... args) {
         super(code.name());
@@ -12,4 +17,12 @@ public class DomainException extends RuntimeException {
 
     public ErrorCode code() { return code; }
     public Object[] args() { return args; }
+
+    /** Dato estructurado para el cliente (p. ej. {@code availableBytes}); viaja como propiedad del problem+json. */
+    public DomainException withProperty(String name, Object value) {
+        properties.put(name, value);
+        return this;
+    }
+
+    public Map<String, Object> properties() { return Collections.unmodifiableMap(properties); }
 }

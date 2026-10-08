@@ -32,6 +32,26 @@ class ProblemAdviceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void domainPropertiesTravelInTheProblem() {
+        var r = mvc.get().uri("/api/public/probe/quota").header("Host", "aulasvirtuales.cloud").header("Accept-Language", "es");
+        assertThat(r).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("QUOTA_EXCEEDED");
+        assertThat(mvc.get().uri("/api/public/probe/quota").header("Host", "aulasvirtuales.cloud"))
+                .bodyJson().extractingPath("$.availableBytes").isEqualTo(1024);
+        assertThat(mvc.get().uri("/api/public/probe/quota").header("Host", "aulasvirtuales.cloud"))
+                .bodyJson().extractingPath("$.limitBytes").isEqualTo(4096);
+    }
+
+    @Test
+    void quotaMessageSubstitutesArgumentInBothLanguages() {
+        assertThat(mvc.get().uri("/api/public/probe/quota").header("Host", "aulasvirtuales.cloud").header("Accept-Language", "en"))
+                .bodyJson().extractingPath("$.detail")
+                .asString().contains("1,024").doesNotContain("{0}");
+        assertThat(mvc.get().uri("/api/public/probe/quota").header("Host", "aulasvirtuales.cloud").header("Accept-Language", "es"))
+                .bodyJson().extractingPath("$.detail")
+                .asString().contains("1.024").doesNotContain("{0}");
+    }
+
+    @Test
     void beanValidationBecomes422WithFieldErrors() {
         assertThat(mvc.post().uri("/api/public/probe/validate")
                 .header("Host", "aulasvirtuales.cloud")

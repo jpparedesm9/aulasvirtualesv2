@@ -34,6 +34,12 @@ describe('Pagination', () => {
 });
 
 describe('Tabs & Breadcrumbs & KeyValue', () => {
+  it('la lista de pestañas hace scroll horizontal propio sin ensanchar la página', () => {
+    render(<Tabs defaultValue="a"><TabsList aria-label="Secciones"><TabsTrigger value="a">Catálogo</TabsTrigger><TabsTrigger value="b">Tokens</TabsTrigger></TabsList></Tabs>);
+    const list = screen.getByRole('tablist');
+    expect(list).toHaveClass('overflow-x-auto', 'max-w-full');
+    expect(screen.getByRole('tab', { name: 'Tokens' })).toHaveClass('shrink-0', 'whitespace-nowrap');
+  });
   it('tabs switch with arrow keys', async () => {
     render(<Tabs defaultValue="a"><TabsList aria-label="Secciones"><TabsTrigger value="a">Catálogo</TabsTrigger><TabsTrigger value="b">Tokens</TabsTrigger></TabsList><TabsContent value="a">A</TabsContent><TabsContent value="b">B</TabsContent></Tabs>);
     screen.getByRole('tab', { name: 'Catálogo' }).focus();

@@ -1,0 +1,27 @@
+'use client';
+import { BookOpen, CirclePlay, FileText, Link2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import type { ItemKind, MaterialItemDto } from '@/lib/api/types';
+import { extensionOf, hostOf } from '@/lib/material/files';
+import { formatBytes } from '@/lib/utils/datetime';
+
+const ICONS = { PAGE: BookOpen, FILE: FileText, LINK: Link2, VIDEO: CirclePlay } as const;
+
+export function KindIcon({ kind }: { kind: ItemKind }) {
+  const t = useTranslations('material');
+  const Icon = ICONS[kind];
+  return (
+    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-md bg-fill-subtle text-fg-muted">
+      <Icon aria-hidden strokeWidth={1.75} className="size-icon" />
+      <span className="sr-only">{t(`kind${kind}`)}</span>
+    </span>
+  );
+}
+
+/** Línea secundaria: tamaño y extensión del archivo, host del enlace o proveedor del vídeo. */
+export function itemMeta(item: MaterialItemDto): string {
+  if (item.file) return [formatBytes(item.file.sizeBytes), extensionOf(item.file.filename).toUpperCase()].filter(Boolean).join(' · ');
+  if (item.link) return hostOf(item.link.url);
+  if (item.video) return item.video.provider === 'YOUTUBE' ? 'YouTube' : '';
+  return '';
+}
