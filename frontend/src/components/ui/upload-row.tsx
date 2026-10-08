@@ -33,7 +33,8 @@ export function UploadRow({ name, state, progress, labels, error, onPause, onRes
   const showBar = state === 'queued' || state === 'uploading' || state === 'paused';
   const tone = state === 'failed' ? 'text-status-danger-fg' : 'text-fg-muted';
   return (
-    <div data-state={state} className={cn('grid gap-2 rounded-lg border border-border-subtle bg-bg-surface px-4 py-3', className)}>
+    <div data-state={state} className={cn('grid gap-2 rounded-lg border border-border-subtle bg-bg-surface px-4 py-3',
+      'animate-in fade-in-0 slide-in-from-bottom-1 duration-200 ease-out motion-reduce:animate-none', className)}>
       <div className="flex items-center gap-4">
         <div className="grid min-w-0 flex-1 gap-1">
           <span className="truncate text-sm font-medium text-fg-primary">{name}</span>

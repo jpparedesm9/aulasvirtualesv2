@@ -16,6 +16,8 @@ describe('VideoFrame', () => {
     expect(frame.getAttribute('allow')).not.toContain('autoplay');
     expect(frame).toHaveAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     expect(frame).not.toHaveAttribute('sandbox');
+    expect(frame.parentElement!.className).toContain('animate-in');
+    expect(frame.parentElement!.className).toContain('motion-reduce:animate-none');
     await expectNoA11yViolations(container, { iframes: false }); // axe no puede hablar con marcos de jsdom; el marco se audita por su title
   });
 });
@@ -61,6 +63,10 @@ describe('UploadRow', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Pausar la subida de «clase.mp4»' }));
     expect(onPause).toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /Reintentar/ })).toBeNull();
+    const row = container.querySelector('[data-state="uploading"]')!;
+    expect(row.className).toContain('animate-in');
+    expect(row.className).toContain('motion-reduce:animate-none');
+    expect(screen.getByRole('progressbar').firstElementChild!.className).toContain('motion-reduce:transition-none');
     await expectNoA11yViolations(container);
 
     rerender(<UploadRow name="clase.mp4" state="failed" progress={0.42} labels={{ ...labels, state: 'Error en la subida' }}
