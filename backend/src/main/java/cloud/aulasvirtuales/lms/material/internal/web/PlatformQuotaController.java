@@ -14,6 +14,7 @@ import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import jakarta.validation.Valid;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -40,13 +41,17 @@ public class PlatformQuotaController {
     @GetMapping("/material/quota-defaults")
     public QuotaDefaultsDto defaults() {
         QuotaService.Defaults d = quotas.defaults();
-        return new QuotaDefaultsDto(d.fileBytesLimit(), d.maxFileBytes());
+        return new QuotaDefaultsDto(d.fileBytesLimit(), d.maxFileBytes(), d.videoBytesLimit(), d.maxVideoBytes());
     }
 
     @PutMapping("/material/quota-defaults")
     public QuotaDefaultsDto updateDefaults(@Valid @RequestBody QuotaDefaultsDto body) {
-        settings.update(actor(), Map.of(SettingKeys.MATERIAL_DEFAULT_FILE_BYTES_LIMIT, Long.toString(body.fileBytesLimit()),
-                SettingKeys.MATERIAL_DEFAULT_MAX_FILE_BYTES, Long.toString(body.maxFileBytes())));
+        Map<String, String> values = new LinkedHashMap<>();
+        values.put(SettingKeys.MATERIAL_DEFAULT_FILE_BYTES_LIMIT, Long.toString(body.fileBytesLimit()));
+        values.put(SettingKeys.MATERIAL_DEFAULT_MAX_FILE_BYTES, Long.toString(body.maxFileBytes()));
+        if (body.videoBytesLimit() != null) values.put(SettingKeys.MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT, Long.toString(body.videoBytesLimit()));
+        if (body.maxVideoBytes() != null) values.put(SettingKeys.MATERIAL_DEFAULT_MAX_VIDEO_BYTES, Long.toString(body.maxVideoBytes()));
+        settings.update(actor(), values);
         return defaults();
     }
 
@@ -60,11 +65,11 @@ public class PlatformQuotaController {
     public TenantQuotaDto updateTenantQuota(@PathVariable UUID tenantId, @Valid @RequestBody TenantQuotaUpdate body) {
         requireTenant(tenantId);
         TenantQuotaDto out = TenantContext.runAs(tenantId, () -> {
-            quotas.saveFileOverride(body.fileBytesLimit(), body.maxFileBytes());
+            quotas.saveOverride(body.fileBytesLimit(), body.maxFileBytes(), body.videoBytesLimit(), body.maxVideoBytes());
             return view(tenantId);
         });
-        settings.recordAudit(actor(), "material.quota.update", null,
-                "tenant=" + tenantId + " file=" + body.fileBytesLimit() + " max=" + body.maxFileBytes());
+        settings.recordAudit(actor(), "material.quota.update", null, "tenant=" + tenantId + " file=" + body.fileBytesLimit()
+                + " max=" + body.maxFileBytes() + " video=" + body.videoBytesLimit() + " maxVideo=" + body.maxVideoBytes());
         return out;
     }
 
@@ -72,7 +77,9 @@ public class PlatformQuotaController {
         QuotaView q = quotas.current();
         TenantQuota o = quotas.override().orElse(null);
         return new TenantQuotaDto(tenantId, o == null ? null : o.getFileBytesLimit(), o == null ? null : o.getMaxFileBytes(),
-                q.fileBytesLimit(), q.maxFileBytes(), q.fileBytesUsed());
+                q.fileBytesLimit(), q.maxFileBytes(), q.fileBytesUsed(),
+                o == null ? null : o.getVideoBytesLimit(), o == null ? null : o.getMaxVideoBytes(),
+                q.videoBytesLimit(), q.maxVideoBytes(), q.videoBytesUsed());
     }
 
     private void requireTenant(UUID tenantId) {

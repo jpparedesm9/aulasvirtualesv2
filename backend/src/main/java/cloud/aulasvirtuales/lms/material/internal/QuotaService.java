@@ -91,15 +91,6 @@ public class QuotaService {
                 videos.bunnyBytesInUse(), videoLimit, videoMax);
     }
 
-    /** Fija (o borra con nulos) las cuotas de archivos de la institución actual. Lo usa solo la API de plataforma. */
-    @Transactional
-    public TenantQuota saveFileOverride(Long fileBytesLimit, Long maxFileBytes) {
-        UUID tenantId = TenantContext.require();
-        TenantQuota q = quotas.findById(tenantId).orElseGet(() -> new TenantQuota(tenantId));
-        q.setFileLimits(fileBytesLimit, maxFileBytes);
-        return quotas.save(q);
-    }
-
     /** Fija (o borra con nulos) las cuatro cuotas de la institución actual. Lo usa solo la API de plataforma. */
     @Transactional
     public TenantQuota saveOverride(Long fileBytesLimit, Long maxFileBytes, Long videoBytesLimit, Long maxVideoBytes) {

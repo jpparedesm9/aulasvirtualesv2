@@ -79,6 +79,8 @@ app:
     refresh-per-minute: 60
     registrations-per-minute: 5
     password-reset-per-minute: 5
+    # Cada POST .../material/video-uploads crea un objeto en Bunny: por IP y minuto
+    video-uploads-per-minute: 30
   platform:
     # false en la app pública: /api/platform/**, el login de plataforma y los tokens kind=platform quedan desactivados (los sirve platform-app).
     admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}
