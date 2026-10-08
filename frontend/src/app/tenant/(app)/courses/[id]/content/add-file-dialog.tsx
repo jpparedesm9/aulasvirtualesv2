@@ -16,13 +16,18 @@ export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions
   const { data: quota } = useMaterialQuota(courseId, open);
   const abortRef = useRef<AbortController | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [video, setVideo] = useState(false);
+  // Con un vídeo elegido, el máximo que importa es el de vídeo, no el de archivos.
+  const description = video
+    ? t('fileBodyVideo', { max: quota ? formatBytes(quota.maxVideoBytes) : '…' })
+    : t('fileBody', { max: quota ? formatBytes(quota.maxFileBytes) : '…' });
   const change = (o: boolean) => { if (!o) abortRef.current?.abort(); onOpenChange(o); };
   return (
     <Dialog open={open} onOpenChange={change}>
-      <DialogContent title={t('fileTitle')} description={t('fileBody', { max: quota ? formatBytes(quota.maxFileBytes) : '…' })} closeLabel={tc('close')} onCloseAutoFocus={onCloseAutoFocus}
+      <DialogContent title={t('fileTitle')} description={description} closeLabel={tc('close')} onCloseAutoFocus={onCloseAutoFocus}
         // Una subida en curso no se cancela en silencio con un clic fuera o Escape; Cancelar y la X siguen abortándola a propósito.
         onInteractOutside={(e) => { if (uploading) e.preventDefault(); }} onEscapeKeyDown={(e) => { if (uploading) e.preventDefault(); }}>
-        <FileForm sectionId={sectionId} actions={actions} quota={quota} abortRef={abortRef} onBusyChange={setUploading} onClose={() => change(false)} />
+        <FileForm sectionId={sectionId} actions={actions} quota={quota} abortRef={abortRef} onBusyChange={setUploading} onVideoChange={setVideo} onClose={() => change(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -36,7 +41,7 @@ function started(task: UploadTask): Promise<UploadTask> {
   });
 }
 
-function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onClose }: { sectionId: string; actions: MaterialActions; quota: MaterialQuotaDto | undefined; abortRef: { current: AbortController | null }; onBusyChange: (busy: boolean) => void; onClose: () => void }) {
+function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onVideoChange, onClose }: { sectionId: string; actions: MaterialActions; quota: MaterialQuotaDto | undefined; abortRef: { current: AbortController | null }; onBusyChange: (busy: boolean) => void; onVideoChange: (video: boolean) => void; onClose: () => void }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const { toast } = useToast();
@@ -118,6 +123,7 @@ function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onClose }
 
   const busy = progress !== null || starting;
   useEffect(() => { onBusyChange(busy); return () => onBusyChange(false); }, [busy, onBusyChange]);
+  useEffect(() => { onVideoChange(isVideo); return () => onVideoChange(false); }, [isVideo, onVideoChange]);
   return (
     <form onSubmit={submit} noValidate className="grid gap-7">
       {notice ? <Alert tone="info">{notice}</Alert> : null}

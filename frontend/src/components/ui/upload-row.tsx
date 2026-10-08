@@ -42,8 +42,9 @@ export function UploadRow({ name, state, progress, labels, error, onPause, onRes
             {error ? <span>{error}</span> : null}
           </div>
         </div>
-        {state === 'uploading' && onPause ? <IconButton label={labels.pause} variant="ghost" onClick={onPause}><Pause {...ICON} /></IconButton> : null}
-        {state === 'paused' && onResume ? <IconButton label={labels.resume} variant="ghost" onClick={onResume}><Play {...ICON} /></IconButton> : null}
+        {/* Pausar y Reanudar son el mismo botón (cambia etiqueta e icono): el foco no se pierde al alternar. */}
+        {state === 'uploading' && onPause ? <IconButton key="toggle" label={labels.pause} variant="ghost" onClick={onPause}><Pause {...ICON} /></IconButton>
+          : state === 'paused' && onResume ? <IconButton key="toggle" label={labels.resume} variant="ghost" onClick={onResume}><Play {...ICON} /></IconButton> : null}
         {state === 'failed' && onRetry ? <IconButton label={labels.retry} variant="ghost" onClick={onRetry}><RotateCcw {...ICON} /></IconButton> : null}
         {ACTIVE.has(state) && onCancel ? <IconButton label={labels.cancel} variant="ghost" onClick={onCancel}><X {...ICON} /></IconButton> : null}
         {state === 'processing' && onDismiss && labels.dismiss ? <IconButton label={labels.dismiss} variant="ghost" onClick={onDismiss}><X {...ICON} /></IconButton> : null}

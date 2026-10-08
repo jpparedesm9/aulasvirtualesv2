@@ -43,6 +43,8 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
   const bunny = item.video?.provider === 'BUNNY' ? item.video : null;
   // El backend solo acepta la marca en borradores (409 si no): vídeo aún en camino y ítem en DRAFT.
   const canAutoPublish = bunny !== null && bunny.status !== 'READY' && bunny.status !== 'FAILED' && item.status === 'DRAFT';
+  // Quitar la marca se acepta siempre (p. ej. si el vídeo falló): con la marca puesta el menú ofrece desactivarla.
+  const showAutoPublishToggle = item.publishWhenReady || canAutoPublish;
   const togglePublishWhenReady = () => {
     const next = !item.publishWhenReady;
     actions.setPublishWhenReady(item.id, next)
@@ -83,7 +85,7 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
         {readOnly ? null : (
           <>
             {bunny && !upload ? <VideoStatusBadge status={bunny.status} /> : null}
-            {item.publishWhenReady ? <Badge tone="accent">{t('publishWhenReadyBadge')}</Badge> : null}
+            {item.publishWhenReady && bunny?.status !== 'FAILED' ? <Badge tone="accent">{t('publishWhenReadyBadge')}</Badge> : null}
             <StatusBadge status={item.status} publishAt={item.publishAt} />
             {hiddenBySection ? <Badge tone="warning">{t('hiddenBySection')}</Badge> : null}
             {moveButtons}
@@ -97,7 +99,7 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
               {bunny?.status === 'READY' ? (
                 <DropdownMenuItem onSelect={() => { dialogOwnsFocus.current = true; setPreview(true); }}><CirclePlay {...ICON} />{t('previewVideo')}</DropdownMenuItem>
               ) : null}
-              {canAutoPublish ? (
+              {showAutoPublishToggle ? (
                 <DropdownMenuItem onSelect={togglePublishWhenReady}>
                   {item.publishWhenReady ? <TimerOff {...ICON} /> : <Timer {...ICON} />}{t(item.publishWhenReady ? 'publishWhenReadyOff' : 'publishWhenReady')}
                 </DropdownMenuItem>
@@ -124,7 +126,7 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
           </>
         )}
       </div>
-      {upload && !readOnly ? <ItemUpload task={upload} title={item.title} /> : null}
+      {upload && !readOnly ? <ItemUpload task={upload} title={item.title} onDismissed={focusRow} /> : null}
     </div>
   );
 }

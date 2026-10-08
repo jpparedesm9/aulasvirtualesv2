@@ -458,6 +458,7 @@
   "dndCancelled": "Movimiento de «{title}» cancelado.",
   "fileTitle": "Subir archivo",
   "fileBody": "PDF, Office, OpenDocument, texto, CSV, ZIP, audio o imágenes. Máximo {max} por archivo.",
+  "fileBodyVideo": "El vídeo se subirá a la biblioteca de vídeo. Máximo {max} por vídeo.",
   "fileLabel": "Archivo",
   "fileRequired": "Elige un archivo.",
   "fileUploading": "Subiendo archivo",

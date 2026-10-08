@@ -458,6 +458,7 @@
   "dndCancelled": "Moving “{title}” was cancelled.",
   "fileTitle": "Upload file",
   "fileBody": "PDF, Office, OpenDocument, text, CSV, ZIP, audio or images. Up to {max} per file.",
+  "fileBodyVideo": "The video will be uploaded to the video library. Up to {max} per video.",
   "fileLabel": "File",
   "fileRequired": "Choose a file.",
   "fileUploading": "Uploading file",

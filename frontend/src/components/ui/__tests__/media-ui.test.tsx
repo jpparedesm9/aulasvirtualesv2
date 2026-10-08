@@ -99,6 +99,17 @@ describe('UploadRow', () => {
     }
   });
 
+  it('pause and resume are one button, so focus survives the switch', async () => {
+    const handlers = { onPause: vi.fn(), onResume: vi.fn() };
+    const { rerender } = render(<UploadRow name="clase.mp4" state="uploading" progress={0.4} labels={labels} {...handlers} />);
+    await userEvent.click(screen.getByRole('button', { name: /Pausar/ }));
+    rerender(<UploadRow name="clase.mp4" state="paused" progress={0.4} labels={labels} {...handlers} />);
+    expect(screen.getByRole('button', { name: /Reanudar/ })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: /Reanudar/ }));
+    rerender(<UploadRow name="clase.mp4" state="uploading" progress={0.4} labels={labels} {...handlers} />);
+    expect(screen.getByRole('button', { name: /Pausar/ })).toHaveFocus();
+  });
+
   it('processing offers «Descartar» (never «Cancelar») when it can be dismissed, and the error is announced with the state', async () => {
     const onDismiss = vi.fn();
     const { container, rerender } = render(<UploadRow name="clase.mp4" state="processing" progress={1}
