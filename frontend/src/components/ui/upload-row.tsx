@@ -1,0 +1,46 @@
+'use client';
+import { Pause, Play, RotateCcw, X } from 'lucide-react';
+import { cn } from '@/lib/utils/cn';
+import { IconButton } from './icon-button';
+import { ProgressBar } from './progress-bar';
+
+export type UploadRowState = 'queued' | 'uploading' | 'paused' | 'processing' | 'done' | 'failed' | 'canceled';
+export interface UploadRowLabels { state: string; progress: string; pause: string; resume: string; retry: string; cancel: string }
+export interface UploadRowProps {
+  name: string;
+  state: UploadRowState;
+  /** 0..1 */
+  progress: number;
+  labels: UploadRowLabels;
+  /** Error o aviso (fallo de la subida, o «se dejó de seguir el procesamiento» en `processing`). */
+  error?: string;
+  onPause?: () => void;
+  onResume?: () => void;
+  onRetry?: () => void;
+  onCancel?: () => void;
+  className?: string;
+}
+
+const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
+/** Cancelar de verdad solo antes de que los bytes lleguen al proveedor; en `processing` quitar el vídeo es «Eliminar» (con confirmación). */
+const ACTIVE: ReadonlySet<UploadRowState> = new Set(['queued', 'uploading', 'paused']);
+
+/** Una subida: nombre, estado (se anuncia solo al cambiar; el porcentaje va en la barra) y pausar/reanudar/reintentar/cancelar según el estado. */
+export function UploadRow({ name, state, progress, labels, error, onPause, onResume, onRetry, onCancel, className }: UploadRowProps) {
+  const percent = Math.round(Math.max(0, Math.min(1, progress)) * 100);
+  const showBar = state === 'queued' || state === 'uploading' || state === 'paused';
+  return (
+    <div data-state={state} className={cn('grid gap-2 rounded-lg border border-border-subtle bg-bg-surface px-4 py-3', className)}>
+      <div className="flex items-center gap-4">
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-fg-primary">{name}</span>
+        <span role="status" className={cn('shrink-0 text-xs', state === 'failed' ? 'text-status-danger-fg' : 'text-fg-muted')}>{labels.state}</span>
+        {state === 'uploading' && onPause ? <IconButton label={labels.pause} variant="ghost" onClick={onPause}><Pause {...ICON} /></IconButton> : null}
+        {state === 'paused' && onResume ? <IconButton label={labels.resume} variant="ghost" onClick={onResume}><Play {...ICON} /></IconButton> : null}
+        {state === 'failed' && onRetry ? <IconButton label={labels.retry} variant="ghost" onClick={onRetry}><RotateCcw {...ICON} /></IconButton> : null}
+        {ACTIVE.has(state) && onCancel ? <IconButton label={labels.cancel} variant="ghost" onClick={onCancel}><X {...ICON} /></IconButton> : null}
+      </div>
+      {showBar ? <ProgressBar value={percent} label={labels.progress} showValue /> : null}
+      {error ? <p className={cn('text-xs', state === 'failed' ? 'text-status-danger-fg' : 'text-fg-muted')}>{error}</p> : null}
+    </div>
+  );
+}
