@@ -8,6 +8,13 @@ import type { TenantQuotaDto } from '@/lib/api/types';
 import { bytesToMb, mbToBytes, parseMb } from '@/lib/material/units';
 import { formatBytes } from '@/lib/utils/datetime';
 
+type Key = 'fileBytesLimit' | 'maxFileBytes' | 'videoBytesLimit' | 'maxVideoBytes';
+const KEYS: Key[] = ['fileBytesLimit', 'maxFileBytes', 'videoBytesLimit', 'maxVideoBytes'];
+const EFFECTIVE = {
+  fileBytesLimit: 'effectiveFileBytesLimit', maxFileBytes: 'effectiveMaxFileBytes',
+  videoBytesLimit: 'effectiveVideoBytesLimit', maxVideoBytes: 'effectiveMaxVideoBytes',
+} as const satisfies Record<Key, keyof TenantQuotaDto>;
+
 const toField = (n: number | null) => (n == null ? '' : String(bytesToMb(n)));
 
 /** Vacío = valor por defecto (null); entero positivo = MiB; undefined = inválido. */
@@ -33,26 +40,24 @@ function TenantQuotaForm({ tenantId, initial }: { tenantId: string; initial: Ten
   const te = useTranslations('errors');
   const { toast } = useToast();
   const [quota, setQuota] = useState(initial);
-  const [limit, setLimit] = useState(toField(initial.fileBytesLimit));
-  const [max, setMax] = useState(toField(initial.maxFileBytes));
-  const [errors, setErrors] = useState<{ limit?: string; max?: string }>({});
+  const [values, setValues] = useState<Record<Key, string>>(() =>
+    Object.fromEntries(KEYS.map((k) => [k, toField(initial[k])])) as Record<Key, string>);
+  const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const l = read(limit);
-    const m = read(max);
-    setErrors({ limit: l === undefined ? t('invalid') : undefined, max: m === undefined ? t('invalid') : undefined });
-    if (l === undefined || m === undefined) return;
+    const parsed = Object.fromEntries(KEYS.map((k) => [k, read(values[k])])) as Record<Key, number | null | undefined>;
+    setErrors(Object.fromEntries(KEYS.filter((k) => parsed[k] === undefined).map((k) => [k, t('invalid')])));
+    if (KEYS.some((k) => parsed[k] === undefined)) return;
     setPending(true);
     setFormError(null);
     try {
-      // El backend sustituye (no fusiona): se envían siempre los dos campos (null = valor por defecto).
-      const saved = await api.put<TenantQuotaDto>(`platform/tenants/${encodeURIComponent(tenantId)}/quota`, {
-        fileBytesLimit: l === null ? null : mbToBytes(l),
-        maxFileBytes: m === null ? null : mbToBytes(m),
-      });
+      // El backend sustituye (no fusiona): se envían siempre los cuatro campos (null = valor por defecto);
+      // omitir uno borraría su override.
+      const body = Object.fromEntries(KEYS.map((k) => [k, parsed[k] == null ? null : mbToBytes(parsed[k])]));
+      const saved = await api.put<TenantQuotaDto>(`platform/tenants/${encodeURIComponent(tenantId)}/quota`, body);
       setQuota(saved);
       toast({ title: t('saved'), tone: 'success' });
     } catch (err) {
@@ -69,14 +74,16 @@ function TenantQuotaForm({ tenantId, initial }: { tenantId: string; initial: Ten
         <QuotaBar label={t('usage')} value={quota.fileBytesUsed} max={quota.effectiveFileBytesLimit}
           valueText={t('usageValue', { used: formatBytes(quota.fileBytesUsed), limit: formatBytes(quota.effectiveFileBytesLimit) })}
           statusText={t('usageStatus')} />
+        <QuotaBar label={t('videoUsage')} value={quota.videoBytesUsed} max={quota.effectiveVideoBytesLimit}
+          valueText={t('usageValue', { used: formatBytes(quota.videoBytesUsed), limit: formatBytes(quota.effectiveVideoBytesLimit) })}
+          statusText={t('usageStatus')} />
         <form onSubmit={submit} noValidate className="grid max-w-md gap-7">
           {formError ? <Alert tone="danger">{formError}</Alert> : null}
-          <Field htmlFor="tq-limit" label={t('fileBytesLimit')} error={errors.limit} help={t('defaultValue', { value: formatBytes(quota.effectiveFileBytesLimit) })}>
-            <Input id="tq-limit" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} invalid={Boolean(errors.limit)} />
-          </Field>
-          <Field htmlFor="tq-max" label={t('maxFileBytes')} error={errors.max} help={t('defaultValue', { value: formatBytes(quota.effectiveMaxFileBytes) })}>
-            <Input id="tq-max" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value)} invalid={Boolean(errors.max)} />
-          </Field>
+          {KEYS.map((k) => (
+            <Field key={k} htmlFor={`tq-${k}`} label={t(k)} error={errors[k]} help={t('defaultValue', { value: formatBytes(quota[EFFECTIVE[k]]) })}>
+              <Input id={`tq-${k}`} inputMode="numeric" value={values[k]} onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))} invalid={Boolean(errors[k])} />
+            </Field>
+          ))}
           <div><Button type="submit" loading={pending}>{tc('save')}</Button></div>
         </form>
       </CardContent>

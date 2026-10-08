@@ -8,29 +8,32 @@ import { isApiError } from '@/lib/api/problem';
 import type { QuotaDefaultsDto } from '@/lib/api/types';
 import { bytesToMb, mbToBytes, parseMb } from '@/lib/material/units';
 
+type Key = keyof QuotaDefaultsDto;
+const KEYS: Key[] = ['fileBytesLimit', 'maxFileBytes', 'videoBytesLimit', 'maxVideoBytes'];
+
 export function QuotaDefaultsForm({ initial }: { initial: QuotaDefaultsDto }) {
   const t = useTranslations('platformQuota');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
   const { toast } = useToast();
   const router = useRouter();
-  const [limit, setLimit] = useState(String(bytesToMb(initial.fileBytesLimit)));
-  const [max, setMax] = useState(String(bytesToMb(initial.maxFileBytes)));
-  const [errors, setErrors] = useState<{ limit?: string; max?: string }>({});
+  const [values, setValues] = useState<Record<Key, string>>(() =>
+    Object.fromEntries(KEYS.map((k) => [k, String(bytesToMb(initial[k]))])) as Record<Key, string>);
+  const [errors, setErrors] = useState<Partial<Record<Key, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const l = parseMb(limit);
-    const m = parseMb(max);
-    setErrors({ limit: l === null ? t('invalid') : undefined, max: m === null ? t('invalid') : undefined });
-    if (l === null || m === null) return;
+    const parsed = Object.fromEntries(KEYS.map((k) => [k, parseMb(values[k])])) as Record<Key, number | null>;
+    setErrors(Object.fromEntries(KEYS.filter((k) => parsed[k] === null).map((k) => [k, t('invalid')])));
+    if (KEYS.some((k) => parsed[k] === null)) return;
     setPending(true);
     setFormError(null);
     try {
-      // El backend sustituye (no fusiona): se envían siempre los dos campos.
-      await api.put<QuotaDefaultsDto>('platform/material/quota-defaults', { fileBytesLimit: mbToBytes(l), maxFileBytes: mbToBytes(m) });
+      // El backend sustituye (no fusiona): se envían siempre los cuatro campos.
+      await api.put<QuotaDefaultsDto>('platform/material/quota-defaults',
+        Object.fromEntries(KEYS.map((k) => [k, mbToBytes(parsed[k]!)])) as unknown as QuotaDefaultsDto);
       toast({ title: t('saved'), tone: 'success' });
       router.refresh();
     } catch (err) {
@@ -46,12 +49,11 @@ export function QuotaDefaultsForm({ initial }: { initial: QuotaDefaultsDto }) {
       <CardContent>
         <form onSubmit={submit} noValidate className="grid max-w-md gap-7">
           {formError ? <Alert tone="danger">{formError}</Alert> : null}
-          <Field htmlFor="qd-limit" label={t('fileBytesLimit')} error={errors.limit} required requiredLabel={tc('required')}>
-            <Input id="qd-limit" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} invalid={Boolean(errors.limit)} />
-          </Field>
-          <Field htmlFor="qd-max" label={t('maxFileBytes')} error={errors.max} required requiredLabel={tc('required')}>
-            <Input id="qd-max" inputMode="numeric" value={max} onChange={(e) => setMax(e.target.value)} invalid={Boolean(errors.max)} />
-          </Field>
+          {KEYS.map((k) => (
+            <Field key={k} htmlFor={`qd-${k}`} label={t(k)} error={errors[k]} required requiredLabel={tc('required')}>
+              <Input id={`qd-${k}`} inputMode="numeric" value={values[k]} onChange={(e) => setValues((v) => ({ ...v, [k]: e.target.value }))} invalid={Boolean(errors[k])} />
+            </Field>
+          ))}
           <div><Button type="submit" loading={pending}>{tc('save')}</Button></div>
         </form>
       </CardContent>

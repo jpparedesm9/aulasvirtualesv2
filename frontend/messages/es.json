@@ -57,7 +57,7 @@
   },
   "platformQuota": {
     "title": "Cuotas de material",
-    "description": "Límites de espacio para los archivos de los cursos. Cada institución puede tener los suyos.",
+    "description": "Límites de espacio para los archivos y los vídeos de los cursos. Cada institución puede tener los suyos.",
     "defaultsTitle": "Valores por defecto",
     "defaultsBody": "Se aplican a las instituciones que no tienen cuota propia.",
     "fileBytesLimit": "Espacio total de archivos (MB)",
@@ -67,6 +67,9 @@
     "invalid": "Escribe un número entero mayor que cero.",
     "tenantTitle": "Cuotas de material",
     "tenantBody": "Deja un campo vacío para usar el valor por defecto de la plataforma.",
+    "videoBytesLimit": "Espacio total de vídeo (MB)",
+    "maxVideoBytes": "Tamaño máximo por vídeo (MB)",
+    "videoUsage": "Espacio de vídeo en uso",
     "usage": "Espacio de archivos en uso",
     "usageValue": "{used} de {limit}",
     "usageStatus": "Queda poco espacio o se alcanzó el límite.",
