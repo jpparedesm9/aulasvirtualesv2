@@ -117,7 +117,7 @@ Cookies: `av_at` (access, `Path=/`), `av_rt` (refresh, `Path=/bff/auth`), `av_ki
 ```bash
 pnpm exec playwright install chromium          # una vez
 docker compose -f ../infra/docker-compose.dev.yml up -d
-(cd ../backend && PLATFORM_ADMIN_EMAIL=root@aulasvirtuales.cloud PLATFORM_ADMIN_PASSWORD='RootPassw0rd!' \
+(cd ../backend && PLATFORM_ADMIN_EMAIL=root@aulasvirtuales.cloud PLATFORM_ADMIN_PASSWORD='RootPassw0rd!' MEDIA_YOUTUBE_OEMBED_ENABLED=false \
    ./mvnw -q spring-boot:run -Dspring-boot.run.profiles=dev) &
 E2E_PLATFORM_EMAIL=root@aulasvirtuales.cloud E2E_PLATFORM_PASSWORD='RootPassw0rd!' pnpm e2e
 ```
@@ -125,6 +125,7 @@ E2E_PLATFORM_EMAIL=root@aulasvirtuales.cloud E2E_PLATFORM_PASSWORD='RootPassw0rd
 - El perfil `dev` fija `app.proxy.token` (`dev-proxy-token`, el mismo que `BFF_PROXY_TOKEN`), `base-domain: localhost` (los tenants viven en `<slug>.localhost:3000`) y límites de login/registro holgados para que se pueda repetir la suite.
 - Variables: `E2E_API_BASE_URL` (por defecto `http://localhost:8080`; puerto del backend), `E2E_STORAGE_ORIGINS` (origen S3/MinIO que emite el backend, por defecto `http://localhost:9000`; va a `STORAGE_ORIGINS` del servidor de pruebas), `E2E_PLATFORM_EMAIL` / `E2E_PLATFORM_PASSWORD` (administrador de plataforma de `PLATFORM_ADMIN_*` del backend; sin ellas se omite `platform-console.spec.ts`).
 - Con los puertos 8080/5432/9000 ocupados: levanta compose con otro proyecto y puertos (`-p avtask5` y un override `ports: !override`), arranca el backend con `PORT=8082 DB_URL=jdbc:postgresql://localhost:55432/aulas APP_STORAGE_ENDPOINT=http://localhost:59000 APP_STORAGE_PUBLIC_BASE_URL=http://localhost:59000/aulas` y ejecuta `E2E_API_BASE_URL=http://localhost:8082 E2E_STORAGE_ORIGINS=http://localhost:59000 pnpm e2e`.
+- `MEDIA_YOUTUBE_OEMBED_ENABLED=false` evita las llamadas a YouTube (oEmbed) del backend. El material de curso (`material-flows.spec.ts`) sube archivos al MinIO de `infra/docker-compose.dev.yml` (:9000); el reproductor de YouTube se simula con `page.route`.
 - Los tenants de prueba (`e2e-*`, `ui-*`) se crean por el registro público y quedan en la base de datos de desarrollo; `docker compose down -v` la limpia.
 - Dev server **frío**: Playwright arranca `pnpm dev` y Turbopack compila cada ruta en la primera visita; eso puede recargar la página durante el análisis de axe (`Execution context was destroyed`) o colgar el login hasta el timeout. Si pasa, arranca `pnpm dev` aparte, visita `/`, `/login`, `/register` y un tenant, y vuelve a lanzar `pnpm e2e` (`reuseExistingServer` lo reutiliza).
 - Si axe falla, el mensaje lista regla, selector y HTML de cada nodo. Se corrige el componente (no se desactiva la regla).
