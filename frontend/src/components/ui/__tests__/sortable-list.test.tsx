@@ -39,6 +39,8 @@ describe('SortableList', () => {
     expect(grabbed.className).toContain('scale-[1.01]');
     expect(grabbed.className).toContain('motion-reduce:scale-100');
     expect(screen.getByRole('button', { name: 'Reordenar «Beta»' }).className).toContain('active:scale-95');
+    expect(grabbed.className).toMatch(/transition-\[[^\]]*\bscale\b[^\]]*\]/);
+    expect(screen.getByRole('button', { name: 'Reordenar «Beta»' }).className).toMatch(/transition-\[[^\]]*\bscale\b[^\]]*\]/);
     await userEvent.keyboard('{ArrowUp}');
     expect(screen.getByText('«Beta»: posición 1 de 3.')).toBeInTheDocument();
     expect(titles()).toEqual(['Beta', 'Alfa', 'Gamma']);
@@ -114,6 +116,17 @@ describe('SortableList', () => {
     onMove.mockClear();
     fireEvent.drop(target, { dataTransfer: transfer('sections', { id: 'z', from: 'secs' }) });
     expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it('animates the drop indicator only with motion allowed', () => {
+    const { container } = render(<List onMove={vi.fn()} />);
+    fireEvent.dragOver(screen.getAllByRole('listitem')[0]!, { dataTransfer: transfer('items', { id: 'x', from: 's2' }) });
+    const indicators = Array.from(container.querySelectorAll('li > span[aria-hidden]')).filter((el) => el.className.includes('bg-accent'));
+    expect(indicators.length).toBeGreaterThan(0);
+    for (const el of indicators) {
+      expect(el.className).toContain('animate-in');
+      expect(el.className).toContain('motion-reduce:animate-none');
+    }
   });
 
   it('corrects the target index when dragging within the same list', () => {
