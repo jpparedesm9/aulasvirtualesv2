@@ -33,9 +33,12 @@ import cloud.aulasvirtuales.lms.storage.UploadRequest;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import java.net.URI;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -494,6 +497,50 @@ public class MaterialService implements Materials {
             cause.addSuppressed(e);
             log.warn("No se pudo encolar el borrado del vídeo remoto {}: {}", remote.guid(), e.toString());
         }
+    }
+
+    public record CleanupResult(int staleVideos, int pendingAssets, int orphanAssets) { }
+
+    /**
+     * Limpieza de lo abandonado (spec §5 y punto reservado del Plan 1), en la institución actual:
+     * <ul>
+     *   <li>vídeos de Bunny que siguen en CREATED/UPLOADING {@code staleUploadAge} después de crearse, con su ítem (el borrado
+     *       remoto va a la cola, que solo actúa tras el commit);</li>
+     *   <li>assets PENDING creados hace más de {@code orphanAge} (la firma del PUT dura 10 min);</li>
+     *   <li>material de curso READY completado hace más de {@code orphanAge} que ningún ítem usa (nunca otro propósito).</li>
+     * </ul>
+     * Regla del libro de decisiones (R-B): se bloquean los cursos afectados, ordenados, ANTES de cargar sus ítems; tras los
+     * bloqueos se vuelve a leer qué vídeos siguen abandonados, para no borrar uno cuya subida terminó mientras se esperaba.
+     */
+    public CleanupResult cleanup(Instant now, Duration staleUploadAge, Duration orphanAge) {
+        Instant staleBefore = now.minus(staleUploadAge);
+        int staleVideos = 0;
+        List<UUID> stale = videos.staleUploads(staleBefore);
+        if (!stale.isEmpty()) {
+            items.findCourseIdsByVideoIdIn(stale).forEach(this::lockCourse);
+            Set<UUID> stillStale = new HashSet<>(videos.staleUploads(staleBefore));
+            for (UUID videoId : stale) {
+                if (!stillStale.contains(videoId)) continue;
+                List<CourseItem> owners = items.findByVideoId(videoId);
+                if (owners.isEmpty()) videos.delete(videoId);
+                for (CourseItem i : owners) {
+                    UUID sectionId = i.getSectionId();
+                    removeItem(i);
+                    applyItemPositions(items.findBySectionIdOrderByPositionAsc(sectionId));
+                }
+                staleVideos++;
+            }
+        }
+        Instant orphanBefore = now.minus(orphanAge);
+        int pending = assets.deleteStalePending(orphanBefore);
+        int orphans = 0;
+        for (UUID assetId : assets.readyIdsCompletedBefore(AssetPurpose.COURSE_MATERIAL, orphanBefore)) {
+            if (!items.existsByAssetId(assetId)) {
+                assets.delete(assetId);
+                orphans++;
+            }
+        }
+        return new CleanupResult(staleVideos, pending, orphans);
     }
 
     /** Firma nueva para reanudar una subida pendiente (la anterior caduca a las 24 h). 404 si el ítem no es un vídeo de Bunny. */

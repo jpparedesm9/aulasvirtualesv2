@@ -97,6 +97,10 @@ app:
   material:
     # Cada cuánto se materializa lo programado (la lectura ya lo muestra en cuanto llega su fecha).
     publish-delay: ${MATERIAL_PUBLISH_DELAY:PT1M}
+    # Limpieza de lo abandonado: subidas de vídeo sin terminar (48 h), assets PENDING y material READY sin ítem (24 h).
+    cleanup-delay: ${MATERIAL_CLEANUP_DELAY:PT1H}
+    stale-upload-age: PT48H
+    orphan-asset-age: PT24H
   storage:
     endpoint: ${S3_ENDPOINT:}
     region: ${S3_REGION:us-east-1}

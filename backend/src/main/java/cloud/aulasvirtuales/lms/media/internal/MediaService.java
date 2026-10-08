@@ -19,6 +19,7 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -165,6 +166,12 @@ public class MediaService implements Videos {
     @Override
     @Transactional(readOnly = true)
     public long bunnyBytesInUse() { return videos.bunnyBytesInUse(); }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> staleUploads(Instant before) {
+        return videos.idsCreatedBefore(MediaProvider.BUNNY, List.of(VideoStatus.CREATED, VideoStatus.UPLOADING), before);
+    }
 
     /**
      * GET a Bunny fuera de toda transacción; después, bajo {@code FOR UPDATE} de la fila, se aplica solo el estado de la API (el del

@@ -1,8 +1,12 @@
 package cloud.aulasvirtuales.lms.media.internal.repo;
 
 import cloud.aulasvirtuales.lms.media.MediaProvider;
+import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.internal.domain.MediaVideo;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -27,4 +31,8 @@ public interface MediaVideoRepository extends JpaRepository<MediaVideo, UUID> {
                      ELSE 0 END), 0) AS bigint)
             FROM media_video WHERE provider = 'BUNNY'""", nativeQuery = true)
     long bunnyBytesInUse();
+
+    @Query("select v.id from MediaVideo v where v.provider = :provider and v.status in :statuses and v.createdAt < :before")
+    List<UUID> idsCreatedBefore(@Param("provider") MediaProvider provider, @Param("statuses") Collection<VideoStatus> statuses,
+                                @Param("before") Instant before);
 }

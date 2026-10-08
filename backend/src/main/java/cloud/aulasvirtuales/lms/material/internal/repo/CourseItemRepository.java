@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.material.internal.repo;
 import cloud.aulasvirtuales.lms.material.PublicationStatus;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,5 +23,8 @@ public interface CourseItemRepository extends JpaRepository<CourseItem, UUID> {
     /** Cursos que usan el vídeo, ordenados (para bloquearlos siempre en el mismo orden) y sin cargar entidades. Filtra por tenant. */
     @Query("select distinct i.courseId from CourseItem i where i.videoId = :videoId order by i.courseId")
     List<UUID> findCourseIdsByVideoId(@Param("videoId") UUID videoId);
+    /** Igual que {@link #findCourseIdsByVideoId} para varios vídeos a la vez (limpieza de subidas abandonadas). */
+    @Query("select distinct i.courseId from CourseItem i where i.videoId in :videoIds order by i.courseId")
+    List<UUID> findCourseIdsByVideoIdIn(@Param("videoIds") Collection<UUID> videoIds);
     List<CourseItem> findByStatusAndPublishAtLessThanEqual(PublicationStatus status, Instant now);
 }

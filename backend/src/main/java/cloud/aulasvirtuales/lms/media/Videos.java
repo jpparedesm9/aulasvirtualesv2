@@ -1,6 +1,8 @@
 package cloud.aulasvirtuales.lms.media;
 
+import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,6 +32,8 @@ public interface Videos {
     void discardRemote(RemoteVideo remote);
     /** Bytes de vídeo de la institución actual: tamaño real de los READY + declarado de los pendientes (spec §7). */
     long bunnyBytesInUse();
+    /** Vídeos de Bunny en CREATED/UPLOADING creados antes de {@code before} (subidas abandonadas, spec §5). */
+    List<UUID> staleUploads(Instant before);
     /**
      * Relee el estado en la API de Bunny (sin transacción durante la llamada) y publica {@link VideoStatusChanged} si cambió.
      * Solo cuenta el estado de la API; 404 → FAILED ({@code bunny-not-found}). Un vídeo READY nunca se degrada.
