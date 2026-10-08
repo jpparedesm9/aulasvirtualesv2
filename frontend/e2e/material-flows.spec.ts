@@ -34,13 +34,27 @@ async function stubYouTube(page: Page) {
 
 /** axe mide el contraste con el color ya compuesto: espera a que terminen los fundidos de entrada del visor (animate-in). */
 async function settled(page: Page) {
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
+  // Se ignoran las animaciones infinitas (spinners) y hay un tope para que nunca cuelgue.
+  await page.evaluate(() => Promise.race([
+    Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
+    new Promise((resolve) => setTimeout(resolve, 2000)),
+  ]));
+}
+
+/** Publica desde el menú «Acciones» y espera la respuesta del PUT .../publication antes de seguir. */
+async function publish(page: Page, menuLabel: string) {
+  await page.getByRole('button', { name: menuLabel }).click();
+  const saved = page.waitForResponse((res) => res.request().method() === 'PUT' && res.url().includes('/publication'));
+  await page.getByRole('menuitem', { name: 'Publicar' }).click();
+  expect((await saved).ok()).toBe(true);
 }
 
 async function addFromMenu(page: Page, section: string, option: string) {
   await page.getByRole('button', { name: `Agregar a «${section}»` }).click();
   await page.getByRole('menuitem', { name: option }).click();
-  return page.getByRole('dialog');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  return dialog;
 }
 
 test('the teacher builds the content and the student only sees what is published', async ({ page, browser, tenant }) => {
@@ -64,19 +78,23 @@ test('the teacher builds the content and the student only sees what is published
   await expect(dialog.getByText('Vídeo de YouTube detectado')).toBeVisible();
   await dialog.getByRole('textbox', { name: 'Título' }).fill('Clase grabada');
   await dialog.getByRole('button', { name: 'Agregar' }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Renombrar «Clase grabada»' })).toBeVisible();
 
   dialog = await addFromMenu(page, 'Unidad 1', 'Enlace o vídeo de YouTube');
   await dialog.getByRole('textbox', { name: /Dirección/ }).fill('https://example.org/libro');
   await dialog.getByRole('textbox', { name: 'Título' }).fill('Bibliografía');
   await dialog.getByRole('button', { name: 'Agregar' }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Renombrar «Bibliografía»' })).toBeVisible();
 
   dialog = await addFromMenu(page, 'Unidad 1', 'Archivo');
   await dialog.getByLabel(/^Archivo/).setInputFiles({ name: 'guia.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
   await dialog.getByRole('button', { name: 'Subir' }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Renombrar «guia»' })).toBeVisible();
   await expect(page.getByRole('meter', { name: 'Espacio de archivos de la institución' })).toBeVisible();
+  await settled(page);
   await expectAccessible(page);
 
   // Reordenar con el teclado: la bibliografía sube al primer lugar
@@ -84,17 +102,18 @@ test('the teacher builds the content and the student only sees what is published
   await page.keyboard.press('Space');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Space');
-  await expect(page.getByRole('list', { name: 'Elementos de «Unidad 1»' }).getByRole('listitem').first()).toContainText('Bibliografía');
+  const items = page.getByRole('list', { name: 'Elementos de «Unidad 1»' }).getByRole('listitem');
+  await expect(items.first()).toContainText('Bibliografía');
+  // El orden persiste en el servidor
+  await page.reload();
+  await expect(items.first()).toContainText('Bibliografía');
 
   // Publicar sección, vídeo y PDF; la bibliografía queda en borrador
-  await page.getByRole('button', { name: 'Acciones de la sección «Unidad 1»' }).click();
-  await page.getByRole('menuitem', { name: 'Publicar' }).click();
-  for (const title of ['Clase grabada', 'guia']) {
-    await page.getByRole('button', { name: `Acciones de «${title}»` }).click();
-    await page.getByRole('menuitem', { name: 'Publicar' }).click();
-  }
+  await publish(page, 'Acciones de la sección «Unidad 1»');
+  for (const title of ['Clase grabada', 'guia']) await publish(page, `Acciones de «${title}»`);
   await page.getByRole('switch', { name: 'Ver como estudiante' }).click();
   await expect(page.getByRole('button', { name: /Clase grabada/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /guia/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Bibliografía/ })).toHaveCount(0);
 
   const ctx = await browser.newContext();
@@ -103,6 +122,8 @@ test('the teacher builds the content and the student only sees what is published
   await loginAs(student, tenant, 'alumna-mat');
   await student.goto(`http://${tenant.host}/courses/${course.id}`);
   await expect(student.getByRole('switch', { name: 'Ver como estudiante' })).toHaveCount(0);
+  await expect(student.getByRole('button', { name: /Clase grabada/ })).toBeVisible();
+  await expect(student.getByRole('button', { name: /Bibliografía/ })).toHaveCount(0);
   await student.getByRole('button', { name: /Clase grabada/ }).click();
   await expect(student.locator('iframe[src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"]')).toBeVisible();
   await student.getByRole('button', { name: 'Siguiente' }).click();
