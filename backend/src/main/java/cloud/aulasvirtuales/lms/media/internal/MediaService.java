@@ -137,10 +137,17 @@ public class MediaService implements Videos {
         });
     }
 
+    /**
+     * Encola el borrado en la biblioteca vigente; si Bunny se desconfiguró, en la de la colección de la institución (M-4), que es
+     * donde se crearon sus vídeos. La cola lo procesa cuando vuelva a configurarse esa biblioteca.
+     */
     private void enqueueRemoteDeletion(String guid) {
         String library = bunnyConfig.current().libraryId();
         if (library.isEmpty()) {
-            // Bunny se desconfiguró: no hay biblioteca a la que encolar; queda rastro para borrarlo a mano
+            library = TenantContext.current().flatMap(collections::findById).map(MediaCollection::getLibraryId).orElse("");
+        }
+        if (library.isEmpty()) {
+            // ni biblioteca configurada ni colección conocida: queda rastro para borrarlo a mano
             log.warn("Bunny sin configurar: el vídeo remoto {} no se pudo encolar para borrado", guid);
         } else {
             deletions.enqueue(library, guid);

@@ -157,6 +157,18 @@ class VideoUploadFlowTest extends VideoFlowSupport {
         assertThat(late).bodyJson().extractingPath("$.detail").asString().contains("48 horas");
     }
 
+    /** M-4: con Bunny desconfigurado, el borrado se encola en la biblioteca de la colección de la institución (media_collection). */
+    @Test
+    void deletingWithBunnyUnconfiguredQueuesTheDeletionInTheCollectionLibrary() {
+        String s = section("Vídeos");
+        String itemId = videoItem(s, "clase.mp4", 800);
+        String guid = guidOf(itemId);
+        BunnyTestSettings.clear(settings, rootId);
+        assertThat(api.delete(teacher, "/api/tenant/items/" + itemId)).hasStatus(204);
+        assertThat(new JdbcTemplate(dataSource).queryForList("SELECT library_id FROM media_remote_deletion WHERE external_id = ?", String.class, guid))
+                .containsExactly(FakeBunny.LIBRARY_ID);
+    }
+
     @Test
     void deletingAPendingVideoItemQueuesTheRemoteDeletionAndReleasesQuota() {
         String s = section("Vídeos");
