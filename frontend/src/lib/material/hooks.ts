@@ -98,7 +98,7 @@ export function useMaterialActions(courseId: string) {
         task.subscribe((t) => {
           if (t.state === last) return;
           last = t.state;
-          if (t.state !== 'paused' && t.state !== 'queued') void refresh();
+          if (t.state !== 'paused' && t.state !== 'queued' && !inflight.has(courseId)) void refresh();
         });
         return task;
       },
