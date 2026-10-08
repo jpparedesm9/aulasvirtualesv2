@@ -76,8 +76,8 @@ describe('SortableList', () => {
     onMove.mockClear();
     const first = screen.getByRole('button', { name: 'Subir «Alfa»' });
     expect(first).toHaveAttribute('aria-disabled', 'true');
-    await userEvent.click(first);
-    await userEvent.click(screen.getByRole('button', { name: 'Bajar «Gamma»' }));
+    fireEvent.click(first);
+    fireEvent.click(screen.getByRole('button', { name: 'Bajar «Gamma»' }));
     expect(onMove).not.toHaveBeenCalled();
     await expectNoA11yViolations(container);
   });
@@ -178,6 +178,85 @@ describe('SortableList', () => {
     expect(titles()).toEqual(['Alfa', 'Gamma']);
     screen.getByRole('button', { name: 'Reordenar «Gamma»' }).focus();
     await userEvent.keyboard(' ');
+    await userEvent.keyboard(' ');
+    expect(onMove).not.toHaveBeenCalled();
+  });
+  it('cancels a pending grab when focus leaves the handle (Tab or outside click) without trapping focus', async () => {
+    const onMove = vi.fn();
+    const { container } = render(<><List onMove={onMove} /><button type="button">Después</button></>);
+    const handle = screen.getByRole('button', { name: 'Reordenar «Gamma»' });
+    handle.focus();
+    await userEvent.keyboard(' {ArrowUp}');
+    expect(handle).toHaveAttribute('aria-pressed', 'true');
+    await expectNoA11yViolations(container);
+    await userEvent.tab();
+    expect(screen.getByRole('button', { name: 'Reordenar «Gamma»' })).toHaveAttribute('aria-pressed', 'false');
+    expect(titles()).toEqual(['Alfa', 'Beta', 'Gamma']);
+    expect(screen.getByText('Movimiento de «Gamma» cancelado.')).toBeInTheDocument();
+    expect(handle).not.toHaveFocus();
+    expect(onMove).not.toHaveBeenCalled();
+    // clic fuera
+    screen.getByRole('button', { name: 'Reordenar «Alfa»' }).focus();
+    await userEvent.keyboard('{Enter}{ArrowDown}');
+    await userEvent.click(screen.getByRole('button', { name: 'Después' }));
+    expect(titles()).toEqual(['Alfa', 'Beta', 'Gamma']);
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it('supports Enter to grab and drop and stops at the first and last positions', async () => {
+    const onMove = vi.fn();
+    render(<List onMove={onMove} />);
+    screen.getByRole('button', { name: 'Reordenar «Alfa»' }).focus();
+    await userEvent.keyboard('{Enter}{ArrowUp}');
+    expect(screen.queryByText('«Alfa»: posición 0 de 3.')).toBeNull();
+    expect(titles()).toEqual(['Alfa', 'Beta', 'Gamma']);
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
+    expect(titles()).toEqual(['Beta', 'Gamma', 'Alfa']);
+    await userEvent.keyboard('{Enter}');
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(onMove).toHaveBeenCalledWith('a', 's1', 2);
+  });
+
+  it('does not restore focus late nor steal it when the parent applies the move asynchronously or rejects it', async () => {
+    const onMove = vi.fn();
+    const { rerender } = render(<><List onMove={onMove} /><button type="button">Otro</button></>);
+    await userEvent.click(screen.getByRole('button', { name: 'Bajar «Alfa»' }));
+    screen.getByRole('button', { name: 'Otro' }).focus();
+    rerender(<><List onMove={onMove} items={[initial[1]!, initial[0]!, initial[2]!]} /><button type="button">Otro</button></>);
+    expect(screen.getByRole('button', { name: 'Otro' })).toHaveFocus();
+  });
+
+  it('ignores payloads with the wrong shape and unknown ids from its own list', () => {
+    const onMove = vi.fn();
+    render(<List onMove={onMove} />);
+    const target = screen.getAllByRole('listitem')[0]!;
+    fireEvent.drop(target, { dataTransfer: { types: [sortableMime('items')], getData: () => JSON.stringify({ id: 5, from: 's1' }) } });
+    fireEvent.drop(target, { dataTransfer: transfer('items', { id: 'zzz', from: 's1' }) });
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it('accepts a drop on the gap between rows using the final position', () => {
+    const onMove = vi.fn();
+    render(<List onMove={onMove} />);
+    fireEvent.drop(screen.getByRole('list', { name: 'Elementos' }), { dataTransfer: transfer('items', { id: 'x', from: 's2' }) });
+    expect(onMove).toHaveBeenCalledWith('x', 's1', 3); // jsdom: rects de alto 0 → al final
+  });
+
+  it('announces button moves politely and keyboard moves assertively', async () => {
+    render(<List onMove={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Bajar «Alfa»' }));
+    expect(screen.getByText('«Alfa»: posición 2 de 3.').closest('[aria-live]')).toHaveAttribute('aria-live', 'polite');
+    screen.getByRole('button', { name: 'Reordenar «Beta»' }).focus();
+    await userEvent.keyboard(' ');
+    expect(screen.getByText('«Beta» tomado. Posición 2 de 3.').closest('[aria-live]')).toHaveAttribute('aria-live', 'assertive');
+  });
+
+  it('compares the drop against the current position when the parent shifts items before the grabbed one', async () => {
+    const onMove = vi.fn();
+    const { rerender } = render(<List onMove={onMove} />);
+    screen.getByRole('button', { name: 'Reordenar «Gamma»' }).focus();
+    await userEvent.keyboard(' ');
+    rerender(<List onMove={onMove} items={[initial[1]!, initial[2]!]} />); // Gamma pasa de la posición 3 a la 2
     await userEvent.keyboard(' ');
     expect(onMove).not.toHaveBeenCalled();
   });
