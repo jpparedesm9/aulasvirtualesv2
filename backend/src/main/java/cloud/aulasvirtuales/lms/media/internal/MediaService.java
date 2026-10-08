@@ -181,7 +181,7 @@ public class MediaService implements Videos {
         try {
             remote = bunny.getVideo(c, guid);                       // fuera de toda transacción
         } catch (BunnyException e) {
-            log.info("No se pudo leer el vídeo {} en Bunny: {}", guid, e.getMessage());
+            log.info("No se pudo leer el vídeo …{} en Bunny: {}", guid.substring(Math.max(0, guid.length() - 8)), e.getMessage());
             return Optional.empty();
         }
         return tx.execute(s -> videos.lockById(videoId).map(v -> {

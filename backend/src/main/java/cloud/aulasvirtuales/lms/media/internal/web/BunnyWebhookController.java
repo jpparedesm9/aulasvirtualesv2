@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.media.internal.BunnyWebhookVerifier;
 import cloud.aulasvirtuales.lms.media.internal.MediaService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
+import java.util.Locale;
 import java.util.regex.Pattern;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -54,9 +55,9 @@ public class BunnyWebhookController {
         } catch (JacksonException e) {
             return ResponseEntity.ok().build();
         }
-        String guid = n.path("VideoGuid").asString("");
+        String guid = n.path("VideoGuid").asString("");               // Bunny guarda y devuelve los GUID en minúsculas
         String library = n.path("VideoLibraryId").asString("");
-        if (GUID.matcher(guid).matches() && library.equals(c.libraryId())) media.onBunnyWebhook(guid);
+        if (GUID.matcher(guid).matches() && library.equals(c.libraryId())) media.onBunnyWebhook(guid.toLowerCase(Locale.ROOT));
         return ResponseEntity.ok().build();
     }
 

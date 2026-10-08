@@ -86,6 +86,25 @@ class RateLimitFilterTest {
         assertThat(post(path, path)).isEqualTo(429);
     }
 
+    private int request(String method, String path, String ip) throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest(method, path);
+        req.setServletPath(path);
+        req.addHeader("X-Forwarded-For", ip);
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        filter.doFilter(req, res, (rq, rs) -> { });
+        return res.getStatus();
+    }
+
+    @Test
+    void bunnyWebhookIsLimitedToThreeHundredPerMinutePerIp() throws Exception {
+        String path = "/api/webhooks/bunny-stream";
+        for (int i = 0; i < 300; i++) assertThat(request("POST", path, "203.0.113.9")).isEqualTo(200);
+        assertThat(request("POST", path, "203.0.113.9")).isEqualTo(429);
+        assertThat(request("POST", path, "203.0.113.10")).isEqualTo(200);          // por IP
+        assertThat(request("GET", path, "203.0.113.9")).isEqualTo(200);            // solo POST
+        assertThat(request("POST", "/api/webhooks/otra", "203.0.113.9")).isEqualTo(200);
+    }
+
     @Test
     void platformBunnyTestIsLimitedToTenPerMinute() throws Exception {
         String path = "/api/platform/settings/bunny/test";

@@ -61,7 +61,7 @@ public class SecurityConfig {
                 paths.matcher(HttpMethod.POST, "/api/auth/refresh"),
                 paths.matcher(HttpMethod.POST, "/api/auth/password-reset/**"),
                 paths.matcher("/api/public/**"),
-                paths.matcher("/api/webhooks/**"),
+                paths.matcher(HttpMethod.POST, "/api/webhooks/bunny-stream"),
                 paths.matcher("/.well-known/**"));
         return request -> ignored.matches(request) ? null : delegate.resolve(request);
     }

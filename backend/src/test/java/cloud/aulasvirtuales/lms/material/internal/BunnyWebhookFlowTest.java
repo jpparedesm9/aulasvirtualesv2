@@ -14,16 +14,22 @@ import java.util.UUID;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 /** Webhook público de Bunny (spec §5): HMAC del cuerpo exacto, sin contexto de institución, y solo como aviso para releer por API. */
 @Import(MaterialFlowSupport.MemoryStorage.class)
 @RecordApplicationEvents
+@ExtendWith(OutputCaptureExtension.class)
 class BunnyWebhookFlowTest extends VideoFlowSupport {
 
     static final String URI = "/api/webhooks/bunny-stream";
@@ -82,6 +88,11 @@ class BunnyWebhookFlowTest extends VideoFlowSupport {
         assertThat(mvc.post().uri(URI).header("Host", API_HOST).header("Authorization", "Bearer basura").contentType(MediaType.APPLICATION_JSON)
                 .content(b).header("X-BunnyStream-Signature", sign(b)).header("X-BunnyStream-Signature-Version", "v1")
                 .header("X-BunnyStream-Signature-Algorithm", "hmac-sha256")).hasStatusOk();
+        // Solo POST a esa ruta exacta es público: el resto de /api/webhooks sigue exigiendo autenticación
+        assertThat(mvc.get().uri(URI).header("Host", API_HOST)).hasStatus(401);
+        assertThat(mvc.post().uri("/api/webhooks/otra").header("Host", API_HOST).contentType(MediaType.APPLICATION_JSON).content(b)
+                .header("X-BunnyStream-Signature", sign(b)).header("X-BunnyStream-Signature-Version", "v1")
+                .header("X-BunnyStream-Signature-Algorithm", "hmac-sha256")).hasStatus(401);
     }
 
     @Test
@@ -119,6 +130,64 @@ class BunnyWebhookFlowTest extends VideoFlowSupport {
         String big = "{\"VideoLibraryId\":12345,\"VideoGuid\":\"" + guid + "\",\"Status\":3,\"x\":\"" + "a".repeat(16 * 1024) + "\"}";
         assertThat(post(API_HOST, big, sign(big), "v1", "hmac-sha256")).hasStatus(401);
         assertThat(bunny.count("GET", "/videos")).isZero();
+        assertThat(videoStatusOf(item)).isEqualTo("CREATED");
+    }
+
+    /** Como si el cuerpo llegara troceado (chunked): sin Content-Length, getContentLengthLong() == -1. */
+    static RequestPostProcessor withoutContentLength() {
+        return req -> {
+            MockHttpServletRequest chunked = new MockHttpServletRequest(req.getServletContext(), req.getMethod(), req.getRequestURI()) {
+                @Override public int getContentLength() { return -1; }
+                @Override public long getContentLengthLong() { return -1; }
+            };
+            chunked.setServletPath(req.getServletPath());
+            chunked.setPathInfo(req.getPathInfo());
+            chunked.setContextPath(req.getContextPath());
+            chunked.setServerName(req.getServerName());
+            chunked.setContentType(req.getContentType());
+            chunked.setContent(req.getContentAsByteArray());
+            for (String name : java.util.Collections.list(req.getHeaderNames())) {
+                if (name.equalsIgnoreCase("Content-Length")) continue;
+                for (String v : java.util.Collections.list(req.getHeaders(name))) chunked.addHeader(name, v);
+            }
+            return chunked;
+        };
+    }
+
+    @Test
+    void anOversizedChunkedBodyIsRejectedByTheBoundedReadEvenIfSigned() {
+        String item = videoItem(section("Vídeos"), "clase.mp4", 10);
+        String guid = guidOf(item);
+        bunny.setStatus(guid, 4, 90, 1_234);
+        // JSON válido de exactamente 16 KB + 1 byte, firmado entero: solo lo para el tope de la lectura acotada
+        String head = "{\"VideoLibraryId\":12345,\"VideoGuid\":\"" + guid + "\",\"Status\":3,\"x\":\"";
+        String big = head + "a".repeat(16 * 1024 + 1 - head.length() - 2) + "\"}";
+        assertThat(big.getBytes(StandardCharsets.UTF_8)).hasSize(16 * 1024 + 1);
+        MvcTestResult r = mvc.post().uri(URI).header("Host", API_HOST).contentType(MediaType.APPLICATION_JSON)
+                .content(big.getBytes(StandardCharsets.UTF_8)).header("X-BunnyStream-Signature", sign(big))
+                .header("X-BunnyStream-Signature-Version", "v1").header("X-BunnyStream-Signature-Algorithm", "hmac-sha256")
+                .with(withoutContentLength()).exchange();
+        assertThat(r).hasStatus(401);
+        assertThat(bunny.count("GET", "/videos")).isZero();
+        assertThat(videoStatusOf(item)).isEqualTo("CREATED");
+    }
+
+    @Test
+    void anUppercaseGuidStillFindsTheVideo() {
+        String item = videoItem(section("Vídeos"), "clase.mp4", 10);
+        String guid = guidOf(item);
+        bunny.setStatus(guid, 4, 90, 1_234);
+        assertThat(notice(guid.toUpperCase(java.util.Locale.ROOT), 3)).hasStatusOk();
+        assertThat(videoStatusOf(item)).isEqualTo("READY");
+    }
+
+    @Test
+    void aFailedReadDoesNotLogTheFullGuid(CapturedOutput output) {
+        String item = videoItem(section("Vídeos"), "clase.mp4", 10);
+        String guid = guidOf(item);
+        bunny.failWith("GET", "/videos/", 500);
+        assertThat(notice(guid, 3)).hasStatusOk();
+        assertThat(output.getOut()).contains("No se pudo leer el vídeo").contains(guid.substring(guid.length() - 8)).doesNotContain(guid);
         assertThat(videoStatusOf(item)).isEqualTo("CREATED");
     }
 
