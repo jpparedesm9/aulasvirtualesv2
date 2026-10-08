@@ -35,7 +35,7 @@ export function QuotaBar({ value, max, label, valueText, statusText, warningAt =
         <span className="font-medium text-fg-primary">{label}</span>
         <span className={cn('tabular-nums', TEXT[tone])}>{valueText}</span>
       </div>
-      <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max > 0 ? max : 1} aria-valuenow={max > 0 ? Math.min(safeValue, max) : undefined} aria-valuetext={valueText}
+      <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max > 0 ? max : 1} aria-valuenow={max > 0 ? Math.min(safeValue, max) : 0} aria-valuetext={valueText}
         className="h-1.5 overflow-hidden rounded-full bg-fill-subtle-hover">
         <div className={cn('h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none', BAR[tone])} style={{ width: `${pct}%` }} />
       </div>

@@ -39,10 +39,10 @@ describe('QuotaBar', () => {
     expect(screen.queryByText('Casi lleno')).not.toBeInTheDocument();
   });
 
-  it('does not emit a degenerate range when max is 0 and guards NaN', () => {
+  it('keeps a numeric non-degenerate range when max is 0 and guards NaN', () => {
     const { rerender } = render(<QuotaBar label="Espacio" value={0} max={0} valueText="0 de 0" statusText="Sin espacio" />);
     const meter = screen.getByRole('meter');
-    expect(meter).not.toHaveAttribute('aria-valuenow');
+    expect(meter).toHaveAttribute('aria-valuenow', '0');
     expect(meter).toHaveAttribute('aria-valuemax', '1');
     expect(screen.getByText('Sin espacio')).toBeInTheDocument();
     rerender(<QuotaBar label="Espacio" value={Number.NaN} max={5} valueText="?" statusText="x" />);

@@ -1,6 +1,6 @@
 import { renderWithProviders as render, screen } from '@/test/render';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { Avatar, AvatarGroup, Badge, ProgressBar, Stat } from '@/components/ui';
+import { Avatar, AvatarGroup, Badge, ProgressBar, QuotaBar, Stat } from '@/components/ui';
 
 describe('Badge', () => {
   it('exposes tone and renders dot', async () => {
@@ -50,5 +50,16 @@ describe('Stat', () => {
     render(<Stat label="XP hoy" value="240" delta="+18%" trend="up" />);
     expect(screen.getByText('240')).toHaveClass('ds-numeral');
     expect(screen.getByText('+18%').closest('[data-trend="up"]')).not.toBeNull();
+  });
+});
+
+describe('QuotaBar', () => {
+  it('con max=0 mantiene aria-valuenow numérico y no tiene violaciones', async () => {
+    const { container } = render(<QuotaBar value={0} max={0} label="Sin cuota asignada" valueText="0 GB de 0 GB" statusText="Sin cuota" />);
+    const meter = screen.getByRole('meter');
+    expect(meter).toHaveAttribute('aria-valuenow', '0');
+    expect(meter).toHaveAttribute('aria-valuemax', '1');
+    expect(meter).toHaveAttribute('aria-valuetext', '0 GB de 0 GB');
+    await expectNoA11yViolations(container);
   });
 });
