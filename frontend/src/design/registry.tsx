@@ -281,7 +281,7 @@ export const GALLERY: GalleryEntry[] = [
       <UI.Card interactive padding="lg"><UI.CardTitle>Interactiva</UI.CardTitle><UI.CardDescription>Se eleva al pasar el cursor.</UI.CardDescription></UI.Card>
     </div>
   ) },
-  { group: 'Superficies', name: 'VideoFrame', render: () => <div className="max-w-md"><UI.VideoFrame src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" title="Reproductor de ejemplo" /></div> },
+  { group: 'Superficies', name: 'VideoFrame', render: () => <div className="max-w-md"><UI.VideoFrame src="https://video.invalid/embed" title="Reproductor de ejemplo" /></div> },
   { group: 'Superficies', name: 'Alert', render: () => (
     <Stack>
       {(['info', 'success', 'warning', 'danger'] as const).map((tone) => <UI.Alert key={tone} tone={tone} title={`Aviso ${tone}`}>Texto de apoyo del aviso.</UI.Alert>)}

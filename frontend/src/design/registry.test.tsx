@@ -19,3 +19,19 @@ it('every gallery entry renders without throwing', () => {
     unmount();
   }
 });
+
+it('the gallery never loads third-party content: every iframe points to *.invalid or localhost, and the VideoFrame renders one', () => {
+  const hosts: string[] = [];
+  let videoTitle: string | null = null;
+  for (const entry of GALLERY) {
+    const { container, unmount } = render(<>{entry.render()}</>);
+    container.querySelectorAll('iframe').forEach((f) => {
+      hosts.push(new URL(f.getAttribute('src') ?? 'about:blank', 'http://localhost').hostname);
+      if (entry.name === 'VideoFrame') videoTitle = f.getAttribute('title');
+    });
+    unmount();
+  }
+  expect(hosts.length).toBeGreaterThan(0);
+  expect(hosts.filter((h) => h !== 'localhost' && !h.endsWith('.invalid'))).toEqual([]);
+  expect(videoTitle).toBe('Reproductor de ejemplo');
+});
