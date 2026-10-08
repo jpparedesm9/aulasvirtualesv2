@@ -11,6 +11,7 @@ export function materialErrorMessage(e: unknown, t: T, fallback: string): string
     case 'UPLOAD_TOO_LARGE': return t('fileTooLarge', { max: formatBytes(e.problem?.maxBytes ?? 0) });
     case 'LINK_INVALID': return t('linkInvalid');
     case 'ASSET_INVALID': return t('fileTypeInvalid');
+    case 'VALIDATION': return t('scheduleInvalid');
     case 'FORBIDDEN': return t('forbidden');
     case 'CONFLICT': return t('conflict');
     default: return e.message || fallback;

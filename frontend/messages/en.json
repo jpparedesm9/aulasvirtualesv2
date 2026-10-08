@@ -398,6 +398,7 @@
   "emptyStudentTitle": "No content yet",
   "emptyStudent": "You will see the material here once your teacher publishes it.",
   "loadError": "The content could not be loaded.",
+  "refreshError": "The content could not be refreshed. Showing the last loaded version.",
   "add": "Add",
   "addMenuLabel": "Add to “{section}”",
   "addFile": "File",

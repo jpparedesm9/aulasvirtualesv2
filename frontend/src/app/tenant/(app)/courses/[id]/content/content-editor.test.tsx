@@ -8,7 +8,7 @@ const section = (id: string, title: string, position: number): MaterialSectionDt
   id, title, summary: '', position, status: 'DRAFT', publishAt: null, visibleToStudents: false, items: [],
 });
 
-function mockApi(material: CourseMaterialDto, calls: Call[], options: { failMove?: boolean; failFirstLoad?: boolean } = {}) {
+function mockApi(material: CourseMaterialDto, calls: Call[], options: { failMove?: boolean; failFirstLoad?: boolean; failReload?: boolean; moveGate?: Promise<void> } = {}) {
   let loads = 0;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
@@ -16,10 +16,11 @@ function mockApi(material: CourseMaterialDto, calls: Call[], options: { failMove
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (method === 'GET' && url.endsWith('/material')) {
       loads += 1;
-      if (options.failFirstLoad && loads === 1) return Response.json({ title: 'Error' }, { status: 500 });
+      if ((options.failFirstLoad && loads === 1) || (options.failReload && loads > 1)) return Response.json({ title: 'Error' }, { status: 500 });
       return Response.json(material);
     }
     if (method === 'GET' && url.endsWith('/material/quota')) return Response.json({ fileBytesUsed: 0, fileBytesLimit: 100, maxFileBytes: 10 });
+    if (method === 'POST' && url.endsWith('/move') && options.moveGate) await options.moveGate;
     if (method === 'POST' && url.endsWith('/move') && options.failMove) return Response.json({ title: 'Conflicto', code: 'CONFLICT' }, { status: 409 });
     if (method === 'DELETE') return new Response(null, { status: 204 });
     return Response.json({}, { status: method === 'POST' ? 201 : 200 });
@@ -72,9 +73,14 @@ describe('ContentEditor — secciones', () => {
 
   it('reverts and tells the user when a move fails', async () => {
     const calls: Call[] = [];
-    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, calls, { failMove: true });
+    let openGate: () => void = () => undefined;
+    const moveGate = new Promise<void>((r) => { openGate = r; });
+    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, calls, { failMove: true, moveGate });
     render(<ContentEditor courseId="c1" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Subir «Unidad 2»' }));
+    // el orden optimista se ve antes de que el servidor responda; después se revierte al del servidor
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['Unidad 2', 'Unidad 1']));
+    openGate();
     expect(await screen.findByText('Otro cambio se cruzó con el tuyo. Vuelve a intentarlo.')).toBeInTheDocument();
     await waitFor(() => {
       const titles = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
@@ -127,5 +133,29 @@ describe('ContentEditor — secciones', () => {
     expect(screen.queryByRole('button', { name: /Acciones de la sección/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Renombrar/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Reordenar/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Subir|Bajar/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the student empty state without any call to action when the user cannot edit', async () => {
+    mockApi({ courseId: 'c1', canEdit: false, sections: [] }, []);
+    render(<ContentEditor courseId="c1" />);
+    expect(await screen.findByText('Todavía no hay contenido')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nueva sección' })).not.toBeInTheDocument();
+  });
+
+  it('announces loading with a skeleton status', async () => {
+    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, []);
+    render(<ContentEditor courseId="c1" />);
+    expect(screen.getByRole('status', { name: 'Cargando…' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Unidad 1' })).toBeInTheDocument();
+  });
+
+  it('keeps the editor and shows a non-destructive warning when a refetch fails with cached data', async () => {
+    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, [], { failReload: true });
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Subir «Unidad 2»' }));
+    expect(await screen.findByText('No se pudo actualizar el contenido. Mostramos la última versión cargada.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Unidad 1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nueva sección' })).toBeInTheDocument();
   });
 });

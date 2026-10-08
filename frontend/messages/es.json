@@ -398,6 +398,7 @@
   "emptyStudentTitle": "Todavía no hay contenido",
   "emptyStudent": "Cuando el docente publique material lo verás aquí.",
   "loadError": "No se pudo cargar el contenido.",
+  "refreshError": "No se pudo actualizar el contenido. Mostramos la última versión cargada.",
   "add": "Agregar",
   "addMenuLabel": "Agregar a «{section}»",
   "addFile": "Archivo",

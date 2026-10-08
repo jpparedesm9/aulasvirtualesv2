@@ -27,8 +27,8 @@ export function ContentEditor({ courseId }: { courseId: string }) {
     finally { setCreating(false); }
   };
 
-  if (isPending) return <div className="grid gap-5" aria-busy="true"><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;
-  if (isError || !data) {
+  if (isPending) return <div role="status" aria-label={tc('loading')} aria-busy="true" className="grid gap-5"><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;
+  if (!data) {
     return <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void refetch()}>{tc('retry')}</Button>}>{t('loadError')}</Alert>;
   }
   const canEdit = data.canEdit;
@@ -38,6 +38,7 @@ export function ContentEditor({ courseId }: { courseId: string }) {
   }
   return (
     <div className="grid gap-7">
+      {isError ? <Alert tone="warning" action={<Button variant="secondary" size="sm" onClick={() => void refetch()}>{tc('retry')}</Button>}>{t('refreshError')}</Alert> : null}
       <SortableList listId="sections" group="sections" items={data.sections} getTitle={(s) => s.title} labels={labels} disabled={!canEdit}
         ariaLabel={t('sectionsLabel')} className="gap-6"
         onMove={(id, list, to) => { if (list === 'sections' && data.sections.some((s) => s.id === id)) actions.moveSection(id, to).catch(onError); }}

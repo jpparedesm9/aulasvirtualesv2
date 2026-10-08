@@ -13,6 +13,7 @@ describe('materialErrorMessage', () => {
     expect(materialErrorMessage(new ApiError(422, 'ASSET_INVALID', 'x'), t, 'f')).toBe('fileTypeInvalid');
     expect(materialErrorMessage(new ApiError(403, 'FORBIDDEN', 'x'), t, 'f')).toBe('forbidden');
     expect(materialErrorMessage(new ApiError(409, 'CONFLICT', 'x'), t, 'f')).toBe('conflict');
+    expect(materialErrorMessage(new ApiError(422, 'VALIDATION', 'must be in the future'), t, 'f')).toBe('scheduleInvalid');
     expect(materialErrorMessage(new ApiError(500, 'BOOM', 'detalle'), t, 'f')).toBe('detalle');
     expect(materialErrorMessage(new Error('red'), t, 'f')).toBe('f');
   });

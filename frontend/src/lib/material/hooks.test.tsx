@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { CourseMaterialDto } from '@/lib/api/types';
-import { materialKey, useMaterialActions } from './hooks';
+import { materialKey, useCourseMaterial, useMaterialActions } from './hooks';
 
 const material: CourseMaterialDto = { courseId: 'c1', canEdit: true, sections: [
   { id: 's1', title: 'A', summary: '', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, items: [] },
@@ -12,10 +12,13 @@ const material: CourseMaterialDto = { courseId: 'c1', canEdit: true, sections: [
 describe('useMaterialActions', () => {
   beforeEach(() => vi.restoreAllMocks());
 
-  it('reorders optimistically, calls the API and refetches', async () => {
+  it('applies the optimistic reorder before the request finishes, then calls the API and refetches', async () => {
     const calls: { url: string; method?: string; body?: string }[] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       calls.push({ url: String(input), method: init?.method, body: init?.body ? String(init.body) : undefined });
+      if (init?.method === 'POST') await gate;
       return Response.json({});
     });
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -25,7 +28,50 @@ describe('useMaterialActions', () => {
 
     const pending = result.current.moveSection('s2', 0);
     await waitFor(() => expect(qc.getQueryData<CourseMaterialDto>(materialKey('c1', 'editor'))!.sections.map((s) => s.id)).toEqual(['s2', 's1']));
-    await pending;
     await waitFor(() => expect(calls[0]).toEqual({ url: '/bff/tenant/sections/s2/move', method: 'POST', body: '{"position":0}' }));
+    release();
+    await pending;
+  });
+
+  it('keeps the optimistic order across consecutive moves: one refetch at the end, no flicker, POSTs in emission order', async () => {
+    const three: CourseMaterialDto = { ...material, sections: [...material.sections, { id: 's3', title: 'C', summary: '', position: 2, status: 'DRAFT', publishAt: null, visibleToStudents: false, items: [] }] };
+    const posts: { url: string; release: () => void }[] = [];
+    let gets = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (init?.method === 'POST') {
+        await new Promise<void>((release) => posts.push({ url, release }));
+        return Response.json({});
+      }
+      gets += 1;
+      // el servidor ya aplicó ambos movimientos cuando llega el refetch final
+      const [a, b, c] = three.sections;
+      return Response.json({ ...three, sections: [a, c, b] });
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => ({ actions: useMaterialActions('c1'), query: useCourseMaterial('c1', 'editor') }), { wrapper });
+    await waitFor(() => expect(result.current.query.data).toBeDefined());
+    expect(gets).toBe(1);
+    const order = () => qc.getQueryData<CourseMaterialDto>(materialKey('c1', 'editor'))!.sections.map((s) => s.id);
+
+    const first = result.current.actions.moveSection('s3', 0);
+    await waitFor(() => expect(order()).toEqual(['s3', 's1', 's2']));
+    const second = result.current.actions.moveSection('s3', 1);
+    await waitFor(() => expect(order()).toEqual(['s1', 's3', 's2']));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]!.url).toBe('/bff/tenant/sections/s3/move');
+
+    posts[0]!.release();
+    await first;
+    // el segundo POST sale solo cuando termina el primero; sin refetch ni vuelta al orden viejo mientras haya uno en vuelo
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(gets).toBe(1);
+    expect(order()).toEqual(['s1', 's3', 's2']);
+
+    posts[1]!.release();
+    await second;
+    await waitFor(() => expect(gets).toBe(2));
+    expect(order()).toEqual(['s1', 's3', 's2']);
   });
 });
