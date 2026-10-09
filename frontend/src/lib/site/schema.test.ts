@@ -124,6 +124,9 @@ describe('localized', () => {
     expect(localized({ es: 'hola', en: 'hi' }, 'en', 'es')).toBe('hi');
     expect(localized({ es: 'hola' }, 'en', 'es')).toBe('hola');
     expect(localized({ fr: 'x' }, 'en', 'es')).toBe('');
+    expect(localized({ es: 'hola', en: '   ' }, 'en', 'es')).toBe('hola');
+    expect(localized({ es: 'hola', en: '' }, 'en', 'es')).toBe('hola');
+    expect(localized({ es: '  ', en: ' ' }, 'en', 'es')).toBe('');
     expect(localized(undefined, 'en', 'es')).toBe('');
     expect(localized({ es: '', en: 'hi' }, 'es', 'en')).toBe('hi');
   });

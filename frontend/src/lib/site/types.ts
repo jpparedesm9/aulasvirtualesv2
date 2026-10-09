@@ -64,10 +64,13 @@ export type SiteHomeResponse = {
   courses: SiteCourse[];
 };
 
-/** Texto en el idioma pedido; si falta (o está vacío), en el idioma de reserva; si no, cadena vacía. */
+/** Texto en el idioma pedido; si falta (o está en blanco), en el idioma de reserva; si no, cadena vacía. */
 export function localized(value: LocalizedText | undefined | null, locale: string, fallbackLocale: string): string {
   if (!value) return '';
-  return value[locale] || value[fallbackLocale] || '';
+  const own = value[locale];
+  if (own && own.trim() !== '') return own;
+  const fallback = value[fallbackLocale];
+  return fallback && fallback.trim() !== '' ? fallback : '';
 }
 
 /** Respuesta de `GET /api/tenant/site/home` (editor de la portada, `tenant:site:manage`). */

@@ -39,6 +39,7 @@ const REPEAT_MS = 1500;
 export function ErrorSummary({ issues, locales }: { issues: readonly BlockIssue[]; locales: readonly string[] }) {
   const t = useTranslations('admin.site.properties');
   const items = issues.map((issue) => {
+    if (issue.message === 'unsupported locale') return t('summary.unsupportedLocale', { locale: String(issue.path[issue.path.length - 1]) });
     const { key, n } = fieldOf(issue.path, locales);
     const field = key && t.has(`fields.${key}`) ? t(`fields.${key}`) : key;
     return t('summary.item', { field: n !== undefined ? `${field} (${n})` : field, reason: t(`summary.${reasonOf(issue)}`) });

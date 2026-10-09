@@ -37,7 +37,7 @@ export interface PropertiesPanelProps {
 }
 
 /** Formulario del tipo del bloque; `image` y `featuredCourses` no tienen aún (T15b): solo muestran las acciones. */
-function BlockForm({ block, change }: { block: SiteBlock; change: (patch: DeepPatch) => void }) {
+function BlockForm({ block, change }: { block: SiteBlock; change: (patch: DeepPatch, coalesce?: string) => void }) {
   switch (block.type) {
     case 'hero': return <HeroForm block={block} change={change} />;
     case 'richText': return <RichTextForm block={block} change={change} />;
@@ -66,11 +66,12 @@ export function PropertiesPanel({ block, ...rest }: PropertiesPanelProps) {
 function BlockPanel({ block, typeName, atLimit, onDuplicate, onToggleHidden, onRemove, dispatch, locale, locales, defaultLocale, tenantName }: PropertiesPanelProps & { block: SiteBlock }) {
   const t = useTranslations('admin.site.properties');
   const id = block.id;
-  const change = useMemo(() => (patch: DeepPatch) => dispatch({ type: 'update', id, patch }), [dispatch, id]);
+  // `Date.now()` se lee aquí, en el manejador de la edición: el reductor sigue siendo puro.
+  const change = useMemo(() => (patch: DeepPatch, coalesce?: string) => dispatch({ type: 'update', id, patch, coalesce, at: Date.now() }), [dispatch, id]);
   const localesKey = locales.join(',');
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `localesKey` representa el contenido de `locales`
   const issues = useMemo(() => validateBlock(block, { defaultLocale, locales }), [block, defaultLocale, localesKey]);
-  const context = useMemo(() => ({ locale, defaultLocale, locales, tenantName }), [locale, defaultLocale, locales, tenantName]);
+  const context = useMemo(() => ({ locale, defaultLocale, locales, tenantName, blockId: id }), [locale, defaultLocale, locales, tenantName, id]);
   const hasForm = HAS_FORM.has(block.type);
   const form = hasForm ? <BlockForm block={block} change={change} /> : null;
   return (

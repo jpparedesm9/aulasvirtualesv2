@@ -41,3 +41,28 @@ describe('useEditorValidity', () => {
     expect(result.current.valid).toBe(true);
   });
 });
+
+describe('document-level problems', () => {
+  const content = (blocks: SiteBlock[]): SiteContent => ({ schemaVersion: 1, blocks });
+  it('reports a too-large document as documentError and not valid', () => {
+    const big = (id: string): SiteBlock => ({ id, type: 'richText', props: { markdown: { es: '€'.repeat(2000) } } });
+    const { result } = renderHook(() => useEditorValidity(content(Array.from({ length: 40 }, (_, i) => big('b' + i))), ctx));
+    expect(result.current.valid).toBe(false);
+    expect(result.current.documentError).toBe('tooLarge');
+  });
+  it('reports too many blocks', () => {
+    const { result } = renderHook(() => useEditorValidity(content(Array.from({ length: 41 }, (_, i) => spacer('b' + i))), ctx));
+    expect(result.current.valid).toBe(false);
+    expect(result.current.documentError).toBe('tooManyBlocks');
+  });
+  it('has no documentError for a valid or block-only-invalid document', () => {
+    expect(renderHook(() => useEditorValidity(content([spacer('a')]), ctx)).result.current.documentError).toBeNull();
+    expect(renderHook(() => useEditorValidity(content([cta('a', '//x')]), ctx)).result.current.documentError).toBeNull();
+  });
+  it('does not throw when the default locale is not among the locales', () => {
+    const odd = { defaultLocale: 'es', locales: ['en'] as const };
+    expect(() => validateBlock(cta('a', '/x'), odd)).not.toThrow();
+    const { result } = renderHook(() => useEditorValidity(content([cta('a', '/x')]), odd));
+    expect(result.current.valid).toBe(true);
+  });
+});

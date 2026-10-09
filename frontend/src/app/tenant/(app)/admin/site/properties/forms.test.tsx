@@ -296,3 +296,44 @@ describe('error summary', () => {
     expect(screen.getByText(/Este bloque tiene 1 error/).closest('[role="status"]')).not.toBeNull();
   });
 });
+
+describe('fix round: locale cleanup, whitespace, video blur, unsupported locale', () => {
+  it('treats whitespace-only text as empty for a non-default locale (removes the key)', async () => {
+    show(hero({ title: { es: 'Hola', en: 'x' } }), { initialLocale: 'en' });
+    await userEvent.clear(tb('Título (English)'));
+    await userEvent.type(tb('Título (English)'), ' ');
+    expect(props().title).toEqual({ es: 'Hola' });
+  });
+
+  it('drops keys of locales the tenant no longer supports whenever the map is edited', async () => {
+    show(hero({ title: { es: 'Hola', fr: 'Salut' } }), { locales: ['es', 'en'] });
+    await userEvent.type(tb('Título (Español)'), '!');
+    expect(props().title).toEqual({ es: 'Hola!' });
+  });
+
+  it('shows a readable message for an unsupported locale issue', () => {
+    show(hero({ title: { es: 'Hola', fr: 'Salut' } }), { locales: ['es', 'en'] });
+    expect(screen.getByText('Idioma no admitido: fr')).toBeInTheDocument();
+  });
+
+  it('reverts an invalid video draft on blur, keeps the error and says the current video is kept', async () => {
+    show({ id: 'v', type: 'video', props: { youtubeId: 'dQw4w9WgXcQ', title: { es: 'Vídeo' } } });
+    const input = tb(/Dirección o identificador/);
+    await userEvent.clear(input);
+    await userEvent.type(input, 'nope');
+    await userEvent.tab();
+    expect(input).toHaveValue('dQw4w9WgXcQ');
+    expect(screen.getByText(/se mantiene el vídeo actual/)).toBeInTheDocument();
+    await userEvent.clear(input);
+    await userEvent.type(input, 'abcdefghijk');
+    expect(screen.queryByText(/se mantiene el vídeo actual/)).toBeNull();
+  });
+});
+
+describe('typing coalesces undo through the panel', () => {
+  it('sends one undo entry for a burst of typing in a field', async () => {
+    show(hero());
+    await userEvent.type(tb('Título (Español)'), ' mundo cruel');
+    expect(last.undo).toHaveLength(1);
+  });
+});

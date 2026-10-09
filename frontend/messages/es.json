@@ -320,7 +320,8 @@
           "youtube": "identificador de YouTube no válido",
           "tooFew": "faltan elementos",
           "tooMany": "demasiados elementos",
-          "invalid": "valor no válido"
+          "invalid": "valor no válido",
+          "unsupportedLocale": "Idioma no admitido: {locale}"
         },
         "fields": {
           "title": "Título",
@@ -356,6 +357,7 @@
           "moveDown": "Bajar {item}",
           "remove": "Quitar {item}",
           "max": "Máximo {max}.",
+          "moved": "{item} movida a la posición {position} de {total}.",
           "min": "Mínimo {min}."
         },
         "labels": {
@@ -433,8 +435,13 @@
         "video": {
           "help": "Pega la dirección del vídeo o su identificador de 11 caracteres.",
           "parsed": "Identificador: {id}",
-          "invalid": "No reconocemos ese enlace. Pega una dirección de YouTube o su identificador."
+          "invalid": "No reconocemos ese enlace; se mantiene el vídeo actual. Pega una dirección de YouTube o su identificador."
         }
+      },
+      "documentError": {
+        "tooLarge": "La página supera el tamaño máximo (200 KB): no se puede guardar hasta que reduzcas su contenido.",
+        "tooManyBlocks": "La página tiene demasiados bloques: no se puede guardar hasta que quites alguno.",
+        "invalid": "La página tiene un problema que impide guardarla."
       },
       "icons": {
         "book-open": "Libro abierto",

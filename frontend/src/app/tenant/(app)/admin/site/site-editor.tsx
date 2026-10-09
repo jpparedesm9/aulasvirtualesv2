@@ -2,7 +2,7 @@
 import { Undo2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
-import { Button, Sheet, SheetContent } from '@/components/ui';
+import { Button, FormMessage, Sheet, SheetContent } from '@/components/ui';
 import type { SiteBlockType, SiteHomeAdmin } from '@/lib/site/types';
 import { Canvas } from './canvas';
 import { isUndoShortcut } from './undo-shortcut';
@@ -31,7 +31,7 @@ const NO_ASSETS: Record<string, string> = {};
 export function SiteEditor({ initial, defaultLocale, locales, tenantName }: SiteEditorProps) {
   const t = useTranslations('admin.site');
   const tc = useTranslations('common');
-  const [state, dispatch] = useReducer(editorReducer, undefined, (): EditorState => ({ content: initial.draft, selectedId: null, undo: [], locale: defaultLocale }));
+  const [state, dispatch] = useReducer(editorReducer, undefined, (): EditorState => ({ content: initial.draft, selectedId: null, undo: [], lastEdit: null, locale: defaultLocale }));
   const { title, typeName } = useBlockLabels(state.locale, defaultLocale);
   const isDesktop = useIsDesktop();
   // Validez del documento entero: marca los bloques con errores en la lista (T16 la usa para pausar el autoguardado).
@@ -124,6 +124,7 @@ export function SiteEditor({ initial, defaultLocale, locales, tenantName }: Site
     // El div solo delega el teclado del editor (Ctrl/Cmd+Z); no es un control.
     <div ref={rootRef} onKeyDown={onKeyDown} className="grid items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">
       <div className="grid gap-7 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:pr-1">
+        {validity.documentError ? <FormMessage tone="error" role="status">{t(`documentError.${validity.documentError}`)}</FormMessage> : null}
         <Palette count={blocks.length} onAdd={add} />
         <Outline blocks={blocks} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} invalidIds={invalidIds}
           onSelect={select} onMove={(id, toIndex) => dispatch({ type: 'move', id, toIndex })} />

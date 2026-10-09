@@ -320,7 +320,8 @@
           "youtube": "invalid YouTube id",
           "tooFew": "not enough items",
           "tooMany": "too many items",
-          "invalid": "invalid value"
+          "invalid": "invalid value",
+          "unsupportedLocale": "Unsupported language: {locale}"
         },
         "fields": {
           "title": "Title",
@@ -356,6 +357,7 @@
           "moveDown": "Move {item} down",
           "remove": "Remove {item}",
           "max": "Maximum {max}.",
+          "moved": "{item} moved to position {position} of {total}.",
           "min": "Minimum {min}."
         },
         "labels": {
@@ -433,8 +435,13 @@
         "video": {
           "help": "Paste the video address or its 11-character id.",
           "parsed": "Id: {id}",
-          "invalid": "We do not recognise that link. Paste a YouTube address or its id."
+          "invalid": "We do not recognise that link; the current video is kept. Paste a YouTube address or its id."
         }
+      },
+      "documentError": {
+        "tooLarge": "The page exceeds the maximum size (200 KB): it cannot be saved until you reduce its content.",
+        "tooManyBlocks": "The page has too many blocks: it cannot be saved until you remove some.",
+        "invalid": "The page has a problem that prevents saving."
       },
       "icons": {
         "book-open": "Open book",

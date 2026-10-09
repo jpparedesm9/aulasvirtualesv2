@@ -322,4 +322,10 @@ describe('SiteEditor — propiedades', () => {
     await userEvent.type(screen.getByRole('textbox', { name: /^Título \(English\)/ }), 'Hi');
     await waitFor(() => expect(canvas().getByRole('heading', { name: 'Hi' })).toBeInTheDocument());
   });
+
+  it('shows a visible status line when the whole document cannot be saved', () => {
+    const many: SiteBlock[] = Array.from({ length: 41 }, (_, i) => ({ id: `s${i}`, type: 'spacer', props: { size: 'M' } }));
+    renderEditor(many);
+    expect(screen.getByText(/demasiados bloques/)).toBeInTheDocument();
+  });
 });

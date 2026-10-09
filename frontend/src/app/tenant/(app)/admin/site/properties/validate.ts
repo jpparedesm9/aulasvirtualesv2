@@ -11,10 +11,12 @@ export type BlockIssue = ZodIssue;
 const schemas = new Map<string, ReturnType<typeof createSiteContentSchema>>();
 
 function schemaFor({ defaultLocale, locales }: ValidationContext) {
-  const key = `${defaultLocale}|${locales.join(',')}`;
+  // Si el idioma por defecto no figura entre los idiomas, el esquema lanzaría al renderizar: se añade.
+  const all = [...new Set([defaultLocale, ...locales])];
+  const key = `${defaultLocale}|${all.join(',')}`;
   let schema = schemas.get(key);
   if (!schema) {
-    schema = createSiteContentSchema({ defaultLocale, locales });
+    schema = createSiteContentSchema({ defaultLocale, locales: all });
     schemas.set(key, schema);
   }
   return schema;
@@ -34,17 +36,21 @@ export interface EditorValidity {
   valid: boolean;
   /** Ids de los bloques con algún error, en el orden del documento. */
   invalidBlockIds: string[];
+  /** Problema del documento entero (tamaño, número de bloques...): `tooLarge`, `tooManyBlocks` o `invalid`; null si no hay. */
+  documentError: string | null;
 }
 
 export function validateContent(content: SiteContent, ctx: ValidationContext): EditorValidity {
   const result = schemaFor(ctx).safeParse(content);
-  if (result.success) return { valid: true, invalidBlockIds: [] };
+  if (result.success) return { valid: true, invalidBlockIds: [], documentError: null };
   const indexes = new Set<number>();
+  let documentError: string | null = null;
   for (const issue of result.error.issues) {
     if (issue.path[0] === 'blocks' && typeof issue.path[1] === 'number') indexes.add(issue.path[1]);
+    else if (documentError === null) documentError = issue.message.startsWith('document exceeds') ? 'tooLarge' : issue.code === 'too_big' && issue.path[0] === 'blocks' ? 'tooManyBlocks' : 'invalid';
   }
   const invalidBlockIds = [...indexes].sort((a, b) => a - b).map((i) => content.blocks[i]?.id).filter((id): id is string => id !== undefined);
-  return { valid: false, invalidBlockIds };
+  return { valid: false, invalidBlockIds, documentError };
 }
 
 /** Validez de TODO el documento; el autoguardado se pausa mientras `valid` sea falso (T16). */

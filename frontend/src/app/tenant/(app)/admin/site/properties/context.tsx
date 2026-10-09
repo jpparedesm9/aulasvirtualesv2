@@ -8,9 +8,11 @@ export interface PanelLocale {
   defaultLocale: string;
   locales: readonly string[];
   tenantName: string;
+  /** Bloque que se edita: forma la clave de agrupación del deshacer. */
+  blockId: string;
 }
 
-export const PanelLocaleContext = createContext<PanelLocale>({ locale: 'es', defaultLocale: 'es', locales: ['es'], tenantName: '' });
+export const PanelLocaleContext = createContext<PanelLocale>({ locale: 'es', defaultLocale: 'es', locales: ['es'], tenantName: '', blockId: '' });
 
 export function usePanelLocale(): PanelLocale {
   return useContext(PanelLocaleContext);

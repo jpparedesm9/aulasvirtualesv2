@@ -31,7 +31,7 @@ const seedFor = (t: SiteBlockType) =>
   t === 'image' ? { assetId: UUID } : t === 'featuredCourses' ? { courseIds: [UUID] } : t === 'video' ? { youtubeId: 'dQw4w9WgXcQ' } : undefined;
 
 function state(ids: string[], extra: Partial<EditorState> = {}): EditorState {
-  return deepFreeze({ content: { schemaVersion: 1, blocks: ids.map(spacer) }, selectedId: null, undo: [], locale: 'es', ...extra });
+  return deepFreeze({ content: { schemaVersion: 1, blocks: ids.map(spacer) }, selectedId: null, undo: [], lastEdit: null, locale: 'es', ...extra });
 }
 const ids = (s: EditorState) => s.content.blocks.map((b) => b.id);
 
@@ -187,7 +187,7 @@ describe('editorReducer', () => {
       id: 'h', type: 'hero',
       props: { title: { es: 'T' }, subtitle: { es: 'S' }, backgroundImage: { assetId: UUID, decorative: true }, primaryButton: { label: { es: 'Go' }, href: '/login' } },
     });
-    const base = () => deepFreeze<EditorState>({ content: { schemaVersion: 1, blocks: [hero()] }, selectedId: null, undo: [], locale: 'es' });
+    const base = () => deepFreeze<EditorState>({ content: { schemaVersion: 1, blocks: [hero()] }, selectedId: null, undo: [], lastEdit: null, locale: 'es' });
 
     it('merges deeply without mutating', () => {
       const s = base();
@@ -213,7 +213,7 @@ describe('editorReducer', () => {
 
     it('arrays are replaced, not merged', () => {
       const f: SiteBlock = { id: 'f', type: 'footer', props: { text: { es: 'x' }, links: [{ label: { es: 'a' }, href: '/a' }, { label: { es: 'b' }, href: '/b' }] } };
-      const s = deepFreeze<EditorState>({ content: { schemaVersion: 1, blocks: [f] }, selectedId: null, undo: [], locale: 'es' });
+      const s = deepFreeze<EditorState>({ content: { schemaVersion: 1, blocks: [f] }, selectedId: null, undo: [], lastEdit: null, locale: 'es' });
       const n = editorReducer(s, { type: 'update', id: 'f', patch: { links: [{ label: { es: 'c' }, href: '/c' }] } });
       expect((n.content.blocks[0]!.props as any).links).toEqual([{ label: { es: 'c' }, href: '/c' }]);
     });
@@ -231,7 +231,7 @@ describe('editorReducer', () => {
   });
 
   it('never produces null/undefined values through a mixed sequence', () => {
-    let s: EditorState = { content: { schemaVersion: 1, blocks: [] }, selectedId: null, undo: [], locale: 'es' };
+    let s: EditorState = { content: { schemaVersion: 1, blocks: [] }, selectedId: null, undo: [], lastEdit: null, locale: 'es' };
     for (const t of ALL_TYPES) s = editorReducer(s, { type: 'add', block: newBlock(t, ctx, seedFor(t), idFactory) });
     const first = s.content.blocks[0]!.id;
     s = editorReducer(s, { type: 'toggleHidden', id: first });
@@ -339,4 +339,64 @@ describe('parseYoutubeId', () => {
     `https://youtu.be/${ID}x`,
     `https://www.youtube.com/playlist?list=${ID}`,
   ])('rejects %j', (input) => expect(parseYoutubeId(input)).toBeNull());
+});
+
+describe('update coalescing (undo por ráfagas)', () => {
+  const hero = (): SiteBlock => ({ id: 'h', type: 'hero', props: { title: { es: 'A' }, subtitle: { es: 'S' } } });
+  const base = (): EditorState => state([], { content: { schemaVersion: 1, blocks: [hero(), spacer('s')] } });
+  const type = (s: EditorState, text: string, at: number, key: string | null = 'h:title:es') =>
+    editorReducer(s, { type: 'update', id: 'h', patch: { title: { es: text } }, coalesce: key ?? undefined, at });
+  const title = (s: EditorState) => (s.content.blocks[0] as unknown as { props: { title: { es: string } } }).props.title.es;
+
+  it('10 quick updates with the same key make one undo entry and one Undo restores the text before the burst', () => {
+    let s = base();
+    for (let i = 1; i <= 10; i++) s = type(s, 'A' + 'x'.repeat(i), 1000 + i * 50);
+    expect(s.undo).toHaveLength(1);
+    expect(title(s)).toBe('Axxxxxxxxxx');
+    s = editorReducer(s, { type: 'undo' });
+    expect(title(s)).toBe('A');
+    expect(s.undo).toHaveLength(0);
+  });
+
+  it('a different key, a gap of 1 s or more, or a structural action starts a new entry', () => {
+    let s = type(base(), 'A1', 1000);
+    s = type(s, 'A2', 1100, 'h:title:en');
+    expect(s.undo).toHaveLength(2);
+    s = type(s, 'A3', 1200, 'h:title:en');
+    expect(s.undo).toHaveLength(2);
+    s = type(s, 'A4', 2200, 'h:title:en');
+    expect(s.undo).toHaveLength(3);
+    s = editorReducer(s, { type: 'toggleHidden', id: 's' });
+    s = type(s, 'A5', 2250, 'h:title:en');
+    expect(s.undo).toHaveLength(5);
+    s = type(s, 'A6', 2260);
+    s = editorReducer(s, { type: 'select', id: 'h' });
+    s = type(s, 'A7', 2270);
+    expect(s.undo).toHaveLength(7);
+  });
+
+  it('updates without a key are each their own step', () => {
+    let s = type(base(), 'A1', 1000, null);
+    s = type(s, 'A2', 1001, null);
+    expect(s.undo).toHaveLength(2);
+    expect(s.lastEdit).toBeNull();
+  });
+
+  it('an update that leaves the content unchanged returns the same state and pushes nothing', () => {
+    const s = type(base(), 'A1', 1000);
+    expect(type(s, 'A1', 1100)).toBe(s);
+    expect(editorReducer(s, { type: 'update', id: 'h', patch: { title: { en: undefined } } })).toBe(s);
+  });
+
+  it('a delete followed by a 60-char typing burst stays undoable: one Undo for the typing, one for the delete', () => {
+    let s = base();
+    s = editorReducer(s, { type: 'remove', id: 's' });
+    for (let i = 1; i <= 60; i++) s = type(s, 'A' + 'y'.repeat(i), 5000 + i * 20);
+    expect(s.undo).toHaveLength(2);
+    s = editorReducer(s, { type: 'undo' });
+    expect(title(s)).toBe('A');
+    expect(ids(s)).toEqual(['h']);
+    s = editorReducer(s, { type: 'undo' });
+    expect(ids(s)).toEqual(['h', 's']);
+  });
 });

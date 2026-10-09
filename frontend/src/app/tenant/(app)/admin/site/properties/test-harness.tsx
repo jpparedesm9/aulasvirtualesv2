@@ -14,7 +14,7 @@ export interface HarnessProps {
 
 /** Monta `PropertiesPanel` sobre el reductor real del editor (solo para las pruebas). */
 export function Harness({ block, locales = ['es', 'en'], defaultLocale = 'es', initialLocale = defaultLocale, onState }: HarnessProps) {
-  const [state, dispatch] = useReducer(editorReducer, undefined, (): EditorState => ({ content: { schemaVersion: 1, blocks: [block] }, selectedId: block.id, undo: [], locale: initialLocale }));
+  const [state, dispatch] = useReducer(editorReducer, undefined, (): EditorState => ({ content: { schemaVersion: 1, blocks: [block] }, selectedId: block.id, undo: [], lastEdit: null, locale: initialLocale }));
   useEffect(() => { onState?.(state); }, [state, onState]);
   return (
     <PropertiesPanel block={state.content.blocks[0] ?? null} typeName="Bloque" atLimit={false} onDuplicate={() => {}} onToggleHidden={() => {}} onRemove={() => {}}

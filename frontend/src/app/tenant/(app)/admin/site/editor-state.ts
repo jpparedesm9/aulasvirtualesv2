@@ -10,7 +10,12 @@ export interface EditorState {
   undo: SiteContent[];
   /** Pestaña de idioma que se está editando. */
   locale: string;
+  /** Última edición de texto agrupable (clave y marca de tiempo): las ediciones seguidas con la misma clave comparten un paso de deshacer. */
+  lastEdit: { key: string; at: number } | null;
 }
+
+/** Ediciones con la misma clave separadas por menos de esto (ms) forman una ráfaga: un único paso de deshacer. */
+export const COALESCE_WINDOW_MS = 1000;
 
 /** Parche profundo de `props`: los objetos se fusionan, los arrays se reemplazan y `undefined` (o null) borra la clave. */
 export type DeepPatch = { [key: string]: unknown };
@@ -21,7 +26,8 @@ export type EditorAction =
   | { type: 'duplicate'; id: string; idFactory?: () => string }
   | { type: 'toggleHidden'; id: string }
   | { type: 'remove'; id: string }
-  | { type: 'update'; id: string; patch: DeepPatch }
+  /** `coalesce` (`bloque:campo:idioma`) y `at` (el llamador pasa `Date.now()`) agrupan una ráfaga de escritura en un solo paso de deshacer. */
+  | { type: 'update'; id: string; patch: DeepPatch; coalesce?: string; at?: number }
   | { type: 'select'; id: string | null }
   | { type: 'undo' }
   | { type: 'replace'; content: SiteContent }
@@ -62,9 +68,21 @@ function mergePatch(target: Record<string, unknown>, patch: DeepPatch): Record<s
   return out;
 }
 
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => deepEqual(x, b[i]));
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const ka = Object.keys(a);
+    return ka.length === Object.keys(b).length && ka.every((k) => k in b && deepEqual(a[k], b[k]));
+  }
+  return false;
+}
+
 function withContent(state: EditorState, blocks: SiteBlock[], selectedId: string | null = state.selectedId): EditorState {
   const undo = [...state.undo, state.content].slice(-MAX_UNDO);
-  return { ...state, content: { ...state.content, blocks }, undo, selectedId };
+  return { ...state, content: { ...state.content, blocks }, undo, selectedId, lastEdit: null };
 }
 
 function uniqueId(blocks: SiteBlock[], factory: () => string): string {
@@ -128,10 +146,20 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       if (i < 0) return state;
       const b = blocks[i]!;
       const updated = { ...b, props: mergePatch(b.props as Record<string, unknown>, action.patch) } as SiteBlock;
-      return withContent(state, blocks.map((x, j) => (j === i ? updated : x)));
+      if (deepEqual(updated.props, b.props)) return state;
+      const next = blocks.map((x, j) => (j === i ? updated : x));
+      const key = action.coalesce;
+      const at = action.at;
+      const edit = key !== undefined && at !== undefined ? { key, at } : null;
+      const last = state.lastEdit;
+      if (edit && last && last.key === edit.key && edit.at >= last.at && edit.at - last.at < COALESCE_WINDOW_MS) {
+        // Misma ráfaga: el paso de deshacer que queda arriba es el de antes de empezar a escribir.
+        return { ...state, content: { ...state.content, blocks: next }, lastEdit: edit };
+      }
+      return { ...withContent(state, next), lastEdit: edit };
     }
     case 'select':
-      return state.selectedId === action.id ? state : { ...state, selectedId: action.id };
+      return state.selectedId === action.id ? state : { ...state, selectedId: action.id, lastEdit: null };
     case 'undo': {
       if (state.undo.length === 0) return state;
       const content = state.undo[state.undo.length - 1]!;
@@ -141,14 +169,14 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         const current = new Set(blocks.map((b) => b.id));
         selectedId = content.blocks.find((b) => !current.has(b.id))?.id ?? null;
       }
-      return { ...state, content, undo: state.undo.slice(0, -1), selectedId };
+      return { ...state, content, undo: state.undo.slice(0, -1), selectedId, lastEdit: null };
     }
     case 'replace': {
       const undo = [...state.undo, state.content].slice(-MAX_UNDO);
-      return { ...state, content: action.content, undo, selectedId: fixSelection(state.selectedId, action.content) };
+      return { ...state, content: action.content, undo, selectedId: fixSelection(state.selectedId, action.content), lastEdit: null };
     }
     case 'setLocale':
-      return state.locale === action.locale ? state : { ...state, locale: action.locale };
+      return state.locale === action.locale ? state : { ...state, locale: action.locale, lastEdit: null };
   }
 }
 
