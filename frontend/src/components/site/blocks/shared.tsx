@@ -1,6 +1,6 @@
 import type { ElementType, ReactNode } from 'react';
 import { Link } from '@/components/ui/link';
-import { isSafeUrl, safeHref } from '@/lib/site/safe-url';
+import { safeAssetUrl, safeHref } from '@/lib/site/safe-url';
 import { localized, type Align, type LocalizedText, type SiteButton, type SiteImage } from '@/lib/site/types';
 import { cn } from '@/lib/utils/cn';
 
@@ -22,10 +22,10 @@ export function Heading({ level, className, children }: { level: HeadingLevel; c
   return <Tag className={className}>{children}</Tag>;
 }
 
-/** URL de un activo solo si existe y es segura (https o ruta interna); si no, `null` y el llamador omite la imagen. */
+/** URL de un activo solo si existe y es segura (https, ruta interna o http hacia el propio equipo en desarrollo); si no, `null` y el llamador omite la imagen. */
 export function assetUrl(ctx: BlockContext, image: SiteImage): string | null {
   const url = ctx.assets[image.assetId];
-  return url && isSafeUrl(url) ? url : null;
+  return safeAssetUrl(url);
 }
 
 /** `<img>` de un activo: `alt` localizado, o `alt=""` + `aria-hidden` si es decorativa. `null` si falta la URL. */

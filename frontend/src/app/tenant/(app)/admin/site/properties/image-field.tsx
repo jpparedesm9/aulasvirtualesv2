@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 import { Button } from '@/components/ui';
 import type { UploadedSiteImage } from '@/lib/site/client';
+import { safeAssetUrl } from '@/lib/site/safe-url';
 import type { SiteImage } from '@/lib/site/types';
 import { useEditorData } from '../editor-data';
 import type { DeepPatch } from '../editor-state';
@@ -23,7 +24,7 @@ export interface ImageFieldProps {
 export function ImageField({ label, image, onUploaded, onRemove }: ImageFieldProps) {
   const t = useTranslations('admin.site.properties.image');
   const { assets } = useEditorData();
-  const url = image ? assets[image.assetId] : undefined;
+  const url = image ? safeAssetUrl(assets[image.assetId]) : null;
   const [busy, setBusy] = useState(false);
   return (
     <div className="grid gap-4">

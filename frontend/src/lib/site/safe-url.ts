@@ -56,6 +56,29 @@ function validAuthority(authority: string): boolean {
   return true;
 }
 
+const LOOPBACK_HTTP = 'http://';
+
+/**
+ * URL de un activo (imagen) para mostrar: lo que admite `isSafeUrl` y, además, `http://` SOLO hacia el propio equipo (localhost, 127.0.0.1,
+ * [::1] y `*.localhost`, con o sin puerto, sin credenciales). Es el almacenamiento de desarrollo (MinIO/moto); cualquier otro http se rechaza.
+ */
+export function safeAssetUrl(url: string | null | undefined): string | null {
+  if (url == null) return null;
+  if (isSafeUrl(url)) return url;
+  if (url.length > MAX_URL_LENGTH || url.slice(0, LOOPBACK_HTTP.length).toLowerCase() !== LOOPBACK_HTTP) return null;
+  for (let i = 0; i < url.length; i++) if (isControlOrSpace(url[i]!) || url[i] === '\\') return null;
+  const rest = url.slice(LOOPBACK_HTTP.length);
+  let end = rest.length;
+  for (const sep of ['/', '?', '#']) {
+    const idx = rest.indexOf(sep);
+    if (idx >= 0 && idx < end) end = idx;
+  }
+  const match = /^(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.localhost)(?::([0-9]{1,5}))?$/i.exec(rest.slice(0, end));
+  if (!match) return null;
+  if (match[2] !== undefined && (Number(match[2]) < 1 || Number(match[2]) > 65535)) return null;
+  return url;
+}
+
 /** URL segura para un `href` (botones, enlaces del pie...) o `null`: el llamador muestra entonces solo el texto. */
 export function safeHref(url: string | null | undefined): string | null {
   return isSafeUrl(url) ? (url as string) : null;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSafeUrl, safeHref, safeMarkdownHref, unsafeMarkdownLinks } from './safe-url';
+import { isSafeUrl, safeAssetUrl, safeHref, safeMarkdownHref, unsafeMarkdownLinks } from './safe-url';
 
 // Casos portados de backend SiteUrlPolicyTest: ambas implementaciones deben coincidir.
 const SAFE = ['/', '/courses', '/a/b?x=1#y', 'https://ejemplo.org', 'https://ejemplo.org/a?b=c', 'https://sub.ejemplo.org:8443/x',
@@ -93,4 +93,15 @@ describe('unsafeMarkdownLinks', () => {
     }
     expect(Date.now() - t).toBeLessThan(5000);
   });
+});
+
+describe('safeAssetUrl', () => {
+  it.each([
+    'https://cdn.example.com/a.png', '/uploads/a.png', 'http://localhost:59000/aulas/x.png', 'http://127.0.0.1:9000/a', 'http://[::1]:9000/a',
+    'http://tenant.localhost:9000/a', 'HTTP://localhost/a',
+  ])('accepts %s', (url) => expect(safeAssetUrl(url)).toBe(url));
+  it.each([
+    'http://evil.example/x.png', 'http://localhost.evil.com/a', 'http://user@localhost/a', 'http://localhost:99999/a', 'http://localhost:/a',
+    'http://127.0.0.2/a', 'http://localhost\\@evil.example/a', 'http:///a', 'javascript:alert(1)', 'data:image/png;base64,AAAA', '//evil.example/a', '', null, undefined,
+  ])('rejects %s', (url) => expect(safeAssetUrl(url)).toBeNull());
 });
