@@ -337,7 +337,9 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "backup_job", "backup_policy",             // el propio historial de respaldos
                 "platform_audit",                          // auditoría de plataforma, fuera del alcance de la institución
                 "tenant_quota",                            // cuota fijada por la plataforma: restaurar un respaldo no debe cambiarla
-                "media_collection");                       // referencia a la biblioteca de Bunny de la plataforma; se recrea sola
+                "media_collection",                        // referencia a la biblioteca de Bunny de la plataforma; se recrea sola
+                "site_home_revision",                      // historial de publicaciones: no se respalda
+                "site_maintenance");                       // el mantenimiento no se restaura
         List<String> tablesWithTenantId = jdbc.queryForList("""
                 SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t
                   ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'

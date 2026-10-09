@@ -72,7 +72,11 @@ public class AssetService implements Assets {
 
     /** Material y vídeo de curso comparten el tope técnico de un PUT (S3_MATERIAL_MAX_UPLOAD_BYTES); la marca tiene el suyo. */
     private long maxBytes(AssetPurpose purpose, StorageProperties props) {
-        return purpose == AssetPurpose.BRANDING ? props.maxUploadBytes() : material.maxUploadBytes();
+        return switch (purpose) {
+            case BRANDING -> props.maxUploadBytes();
+            case SITE_IMAGE -> Math.min(AssetTypePolicy.SITE_IMAGE_MAX_BYTES, material.maxUploadBytes());
+            default -> material.maxUploadBytes();
+        };
     }
 
     private static Map<String, String> uploadHeaders(String contentType, boolean conditionalPut) {

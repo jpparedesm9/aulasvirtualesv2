@@ -25,6 +25,10 @@ final class AssetTypePolicy {
     /** Vídeo subido directo a S3 (ADR-0028): solo contenedores que los navegadores reproducen de forma nativa. */
     static final Set<String> COURSE_VIDEO = Set.of("video/mp4", "video/webm");
 
+    /** Imágenes de la portada: formatos raster sin ejecución (sin SVG). Tope de {@link #SITE_IMAGE_MAX_BYTES}. */
+    static final Set<String> SITE_IMAGE = Set.of("image/jpeg", "image/png", "image/webp", "image/avif");
+    static final long SITE_IMAGE_MAX_BYTES = 5L * 1024 * 1024;
+
     /** Tipos que el navegador puede mostrar sin ejecutar nada. SVG y HTML quedan fuera: siempre `attachment`. */
     static final Set<String> INLINE_SAFE = Set.of("application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp",
             "text/plain", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav", "audio/webm", "video/mp4", "video/webm");
@@ -43,6 +47,7 @@ final class AssetTypePolicy {
             case BRANDING -> BRANDING;
             case COURSE_MATERIAL -> COURSE_MATERIAL;
             case COURSE_VIDEO -> COURSE_VIDEO;
+            case SITE_IMAGE -> SITE_IMAGE;
         };
         return !t.isEmpty() && allowed.contains(t);
     }

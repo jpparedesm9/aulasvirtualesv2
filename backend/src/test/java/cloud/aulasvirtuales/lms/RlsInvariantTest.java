@@ -22,7 +22,8 @@ class RlsInvariantTest extends AbstractIntegrationTest {
     static final Set<String> EXPECTED = new TreeSet<>(Set.of("app_user", "refresh_token", "password_reset_token",
             "tenant_auth_method", "scope_node", "role", "role_capability", "role_assignment", "asset", "tenant_theme",
             "course_category", "course", "cohort", "cohort_member", "enrol_method", "enrollment", "backup_job", "backup_policy",
-            "media_video", "course_section", "course_item", "tenant_quota", "media_collection"));
+            "media_video", "course_section", "course_item", "tenant_quota", "media_collection",
+            "site_home", "site_home_revision", "site_maintenance"));
 
     @Autowired Environment env;
 
