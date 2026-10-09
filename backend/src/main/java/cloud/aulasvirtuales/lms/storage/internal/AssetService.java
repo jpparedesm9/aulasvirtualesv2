@@ -57,7 +57,7 @@ public class AssetService implements Assets {
         if (!AssetTypePolicy.allows(purpose, r.contentType())) throw new DomainException(ErrorCode.ASSET_INVALID, r.contentType());
         long max = maxBytes(purpose, props);
         if (r.sizeBytes() > max) throw new DomainException(ErrorCode.ASSET_INVALID, "size > " + max);
-        if (purpose != AssetPurpose.BRANDING && r.visibility() != UploadRequest.Visibility.PRIVATE) {
+        if (purpose != AssetPurpose.BRANDING && purpose != AssetPurpose.SITE_IMAGE && r.visibility() != UploadRequest.Visibility.PRIVATE) {
             throw new DomainException(ErrorCode.ASSET_INVALID, "visibility");
         }
         UUID id = UUID.randomUUID();

@@ -12,7 +12,10 @@ import cloud.aulasvirtuales.lms.site.internal.domain.SiteHomeRevision;
 import cloud.aulasvirtuales.lms.site.internal.repo.SiteHomeRepository;
 import cloud.aulasvirtuales.lms.site.internal.repo.SiteHomeRevisionRepository;
 import cloud.aulasvirtuales.lms.storage.AssetView;
+import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.Assets;
+import cloud.aulasvirtuales.lms.storage.UploadRequest;
+import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.time.Instant;
@@ -73,6 +76,7 @@ public class HomeService implements SiteHome {
         SiteHomeEntity h = row();
         if (h.getDraftVersion() != expectedVersion) throw new DomainException(ErrorCode.VERSION_CONFLICT);
         requireCoursesExist(v.courseIds());
+        requireSiteImages(v.assetIds());
         h.saveDraft(mapper.writeValueAsString(v.doc()), actor);
         return h.getDraftVersion();
     }
@@ -82,6 +86,7 @@ public class HomeService implements SiteHome {
         SiteHomeEntity h = row();
         SiteContentValidator.ValidatedContent v = validate(mapper.readTree(h.getDraft()));
         requireCoursesExist(v.courseIds());
+        requireSiteImages(v.assetIds());
         String content = mapper.writeValueAsString(v.doc());
         h.publish(content, h.isShowToSignedIn(), actor);
         revisions.save(new SiteHomeRevision(h.getPublishedVersion(), content, blankToNull(note), actor));
@@ -122,6 +127,20 @@ public class HomeService implements SiteHome {
         SiteHomeEntity h = row();
         h.setShowToSignedIn(showToSignedIn, actor);
         return view(h);
+    }
+
+    // ------------------------------------------------------------------ imágenes
+
+    /** Ticket de subida de una imagen de la portada: SITE_IMAGE pública (la política de tipo y tamaño vive en {@code Assets}). */
+    public UploadTicket requestImageUpload(String filename, String contentType, long sizeBytes, UUID owner) {
+        return assets.requestUpload(new UploadRequest(filename, contentType, sizeBytes, UploadRequest.Visibility.PUBLIC, AssetPurpose.SITE_IMAGE), owner);
+    }
+
+    /** Completa la subida; solo assets SITE_IMAGE de la institución actual (el resto, o un id ajeno, da 422 sin distinguirlos). */
+    public AssetView completeImage(UUID assetId) {
+        AssetView a = assets.find(assetId).orElseThrow(() -> new DomainException(ErrorCode.ASSET_INVALID, "assetId"));
+        if (!AssetPurpose.SITE_IMAGE.name().equals(a.purpose())) throw new DomainException(ErrorCode.ASSET_INVALID, "purpose");
+        return assets.complete(assetId);
     }
 
     // ------------------------------------------------------------------ pública
@@ -217,6 +236,19 @@ public class HomeService implements SiteHome {
         courses.findAll(ids).forEach(c -> found.add(c.id()));
         for (UUID id : ids) {
             if (!found.contains(id)) throw new DomainException(ErrorCode.VALIDATION, "courseIds: unknown course " + id);
+        }
+    }
+
+    /** Cada imagen referenciada debe ser un SITE_IMAGE público y READY de la institución actual (los ajenos no se ven por RLS). */
+    private void requireSiteImages(Set<UUID> ids) {
+        if (ids.isEmpty()) return;
+        Map<UUID, AssetView> found = assets.findAll(ids);
+        for (UUID id : ids) {
+            AssetView a = found.get(id);
+            if (a == null || !AssetPurpose.SITE_IMAGE.name().equals(a.purpose()) || !"READY".equals(a.status())
+                    || !"PUBLIC".equals(a.visibility())) {
+                throw new DomainException(ErrorCode.ASSET_INVALID, "assetId: " + id);
+            }
         }
     }
 
