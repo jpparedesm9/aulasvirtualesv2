@@ -1,15 +1,15 @@
 'use client';
 import { Plus } from 'lucide-react';
-import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui';
 import type { HeroBlock } from '@/lib/site/types';
+import { lazyPiece } from '../lazy-piece';
 import { usePanelLocale } from './context';
 import { ButtonFieldset, LocalizedTextArea, LocalizedTextField, SelectField, useLocalizedEdit } from './fields';
 import type { FormProps } from './form-types';
 import { useAlignOptions } from './options';
 
-const ImageEditor = dynamic(() => import('./image-field').then((m) => m.ImageEditor), { ssr: false });
+const ImageEditor = lazyPiece(() => import('./image-field').then((m) => m.ImageEditor));
 
 export function HeroForm({ block, change }: FormProps<HeroBlock>) {
   const t = useTranslations('admin.site.properties');

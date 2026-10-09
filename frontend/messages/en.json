@@ -446,7 +446,7 @@
           "noPreview": "Preview not available.",
           "formats": "JPEG, PNG, WebP or AVIF · up to 5 MB",
           "dropHint": "You can also drag an image here.",
-          "uploading": "Uploading {name}… {percent}%",
+          "uploading": "Uploading {name}…",
           "progress": "Upload progress",
           "cancel": "Cancel upload",
           "uploaded": "Image uploaded.",
@@ -478,6 +478,8 @@
           "hiddenBadge": "Hidden",
           "hiddenNote": "Hidden: it will not be shown to visitors while it stays hidden.",
           "loading": "Loading courses…",
+          "loadingOne": "Loading…",
+          "lookupFailed": "The course could not be loaded",
           "error": "The courses could not be loaded.",
           "retry": "Retry",
           "empty": "The institution has no courses yet.",
@@ -522,6 +524,11 @@
         "shown": "«{title}» is visible again.",
         "undone": "Change undone."
       },
+      "chunk": {
+        "loading": "Loading…",
+        "error": "This part of the editor could not be loaded.",
+        "retry": "Retry"
+      },
       "seed": {
         "video": {
           "title": "Add video",
@@ -533,7 +540,7 @@
         },
         "image": {
           "title": "Add image",
-          "description": "Upload a JPEG, PNG, WebP or AVIF image up to 5 MB. You can add its alternative text afterwards.",
+          "description": "The image is added as decorative (no alternative text); you can write its alternative text in the properties panel. JPEG, PNG, WebP or AVIF, up to 5 MB.",
           "cancel": "Cancel"
         },
         "featuredCourses": {

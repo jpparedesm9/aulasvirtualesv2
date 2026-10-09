@@ -446,7 +446,7 @@
           "noPreview": "Vista previa no disponible.",
           "formats": "JPEG, PNG, WebP o AVIF · hasta 5 MB",
           "dropHint": "También puedes arrastrar una imagen hasta aquí.",
-          "uploading": "Subiendo {name}… {percent}%",
+          "uploading": "Subiendo {name}…",
           "progress": "Progreso de la subida",
           "cancel": "Cancelar subida",
           "uploaded": "Imagen subida.",
@@ -478,6 +478,8 @@
           "hiddenBadge": "Oculto",
           "hiddenNote": "Oculto: no se mostrará a los visitantes mientras siga oculto.",
           "loading": "Cargando cursos…",
+          "loadingOne": "Cargando…",
+          "lookupFailed": "No se pudo cargar el curso",
           "error": "No se pudieron cargar los cursos.",
           "retry": "Reintentar",
           "empty": "Todavía no hay cursos en la institución.",
@@ -522,6 +524,11 @@
         "shown": "«{title}» vuelve a ser visible.",
         "undone": "Cambio deshecho."
       },
+      "chunk": {
+        "loading": "Cargando…",
+        "error": "No se pudo cargar esta parte del editor.",
+        "retry": "Reintentar"
+      },
       "seed": {
         "video": {
           "title": "Añadir vídeo",
@@ -533,7 +540,7 @@
         },
         "image": {
           "title": "Añadir imagen",
-          "description": "Sube una imagen JPEG, PNG, WebP o AVIF de hasta 5 MB. Luego podrás añadir su texto alternativo.",
+          "description": "La imagen se añade como decorativa (sin texto alternativo); podrás escribir su texto alternativo en el panel de propiedades. JPEG, PNG, WebP o AVIF, hasta 5 MB.",
           "cancel": "Cancelar"
         },
         "featuredCourses": {

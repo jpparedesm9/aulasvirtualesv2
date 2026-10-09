@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Checkbox, Field, FormMessage, IconButton, Input } from '@/components/ui';
 import { MAX_FEATURED_COURSES, toPickerCourse, useSiteCourses, type PickerCourse } from '@/lib/site/client';
-import { useEditorData } from '../editor-data';
+import { useCourseLookup, useEditorData } from '../editor-data';
 
 export interface CoursePickerProps {
   /** Ids elegidos, en el orden en que se mostrarán. */
@@ -21,7 +21,7 @@ export function CoursePicker({ value, onChange, keepOne = false }: CoursePickerP
   const t = useTranslations('admin.site.properties.courses');
   const searchId = useId();
   const baseId = useId();
-  const { courses: known, registerCourses } = useEditorData();
+  const { registerCourses } = useEditorData();
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [tooFew, setTooFew] = useState(false);
@@ -37,12 +37,11 @@ export function CoursePicker({ value, onChange, keepOne = false }: CoursePickerP
   const { data, isPending, isError, refetch } = useSiteCourses({ enabled: true, query });
   const listed = useMemo(() => data?.content.map(toPickerCourse) ?? [], [data]);
   useEffect(() => { if (listed.length > 0) registerCourses(listed); }, [listed, registerCourses]);
-  const byId = useMemo(() => {
-    const map: Record<string, PickerCourse> = { ...known };
-    for (const c of listed) map[c.id] = c;
-    return map;
-  }, [known, listed]);
+  const listedById = useMemo(() => Object.fromEntries(listed.map((c) => [c.id, c])), [listed]);
+  // Los elegidos que no salen en la lista (más de 100 cursos, o fuera de la búsqueda) se piden por id: solo «no disponible» si no existen.
+  const { byId, state } = useCourseLookup(value, !isPending, listedById);
 
+  const nameOf = (id: string) => byId[id]?.fullName ?? (state(id) === 'loading' ? t('loadingOne') : state(id) === 'failed' ? t('lookupFailed') : t('unknown'));
   const selected = new Set(value);
   const atLimit = value.length >= MAX_FEATURED_COURSES;
 
@@ -60,7 +59,7 @@ export function CoursePicker({ value, onChange, keepOne = false }: CoursePickerP
     const [id] = next.splice(from, 1);
     next.splice(to, 0, id as string);
     pendingFocus.current = { id: id as string, direction: to > from ? 'down' : 'up' };
-    const name = byId[id as string]?.fullName ?? t('unknown');
+    const name = nameOf(id as string);
     setMoved((m) => ({ text: t('moved', { name, position: to + 1, total: value.length }), seq: m.seq + 1 }));
     commit(next);
   };
@@ -78,8 +77,9 @@ export function CoursePicker({ value, onChange, keepOne = false }: CoursePickerP
   return (
     <fieldset className="grid gap-5">
       <legend className="mb-3 text-sm font-semibold text-fg-primary">{t('legend')}</legend>
+      {/* Enter no envía el formulario que contenga el selector (el diálogo de alta): la búsqueda ya es en vivo. */}
       <Field htmlFor={searchId} label={t('search')} help={t('searchHint', { max: MAX_FEATURED_COURSES })}>
-        <Input id={searchId} type="search" autoComplete="off" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input id={searchId} type="search" autoComplete="off" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />
       </Field>
       <p role="status" className="text-xs text-fg-muted">
         {t('count', { count: value.length, max: MAX_FEATURED_COURSES })}{atLimit ? <> {t('max', { max: MAX_FEATURED_COURSES })}</> : null}
@@ -120,7 +120,7 @@ export function CoursePicker({ value, onChange, keepOne = false }: CoursePickerP
           <ol ref={listRef} aria-labelledby={`${baseId}-order`} className="grid gap-2">
             {value.map((id, i) => {
               const c = byId[id];
-              const name = c?.fullName ?? t('unknown');
+              const name = nameOf(id);
               return (
                 <li key={id} data-course-id={id} className="flex items-center gap-3 rounded-md border border-border-subtle px-4 py-2">
                   <span className="min-w-0 flex-1 truncate text-sm text-fg-default">{name}{c && !c.visible ? <Badge size="sm" tone="warning" className="ml-2">{t('hiddenBadge')}</Badge> : null}</span>

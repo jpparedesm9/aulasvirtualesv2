@@ -1,7 +1,7 @@
 'use client';
 import { Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { Button } from '@/components/ui';
 import type { UploadedSiteImage } from '@/lib/site/client';
 import type { SiteImage } from '@/lib/site/types';
@@ -24,6 +24,7 @@ export function ImageField({ label, image, onUploaded, onRemove }: ImageFieldPro
   const t = useTranslations('admin.site.properties.image');
   const { assets } = useEditorData();
   const url = image ? assets[image.assetId] : undefined;
+  const [busy, setBusy] = useState(false);
   return (
     <div className="grid gap-4">
       {image ? (
@@ -35,9 +36,9 @@ export function ImageField({ label, image, onUploaded, onRemove }: ImageFieldPro
           <figcaption className="text-xs text-fg-muted">{t('current')}</figcaption>
         </figure>
       ) : <p className="text-sm text-fg-muted">{t('empty')}</p>}
-      <ImageUploader label={label} hasImage={image !== undefined} onUploaded={onUploaded} />
+      <ImageUploader label={label} hasImage={image !== undefined} onUploaded={onUploaded} onBusyChange={setBusy} />
       {image && onRemove ? (
-        <div><Button variant="secondary" size="sm" leading={<Trash2 aria-hidden strokeWidth={1.75} />} onClick={onRemove}>{t('remove')}</Button></div>
+        <div><Button variant="secondary" size="sm" disabled={busy} leading={<Trash2 aria-hidden strokeWidth={1.75} />} onClick={onRemove}>{t('remove')}</Button></div>
       ) : null}
     </div>
   );

@@ -26,15 +26,17 @@ export class FakeXhr {
   abort() { this.onabort?.(); }
 }
 
-export interface UploadMock { calls: { url: string; body?: unknown }[] }
+export interface UploadMock { calls: { url: string; body?: unknown }[]; /** Con `holdComplete`, libera la respuesta de `complete`. */ releaseComplete: () => void }
 
 /** Servidor falso de las imágenes de la portada: ticket, PUT (FakeXhr) y complete. `ticketStatus` 422 simula el rechazo del backend. */
-export function mockSiteUploads({ ticketStatus = 201, detail = 'Formato no permitido' }: { ticketStatus?: number; detail?: string } = {}): UploadMock {
+export function mockSiteUploads({ ticketStatus = 201, detail = 'Formato no permitido', holdComplete = false }: { ticketStatus?: number; detail?: string; holdComplete?: boolean } = {}): UploadMock {
   FakeXhr.last = null;
   FakeXhr.hang = false;
   FakeXhr.status = 200;
   vi.stubGlobal('XMLHttpRequest', FakeXhr);
-  const mock: UploadMock = { calls: [] };
+  let release: () => void = () => {};
+  const gate = holdComplete ? new Promise<void>((r) => { release = r; }) : Promise.resolve();
+  const mock: UploadMock = { calls: [], releaseComplete: () => release() };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     mock.calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
@@ -42,7 +44,8 @@ export function mockSiteUploads({ ticketStatus = 201, detail = 'Formato no permi
       if (ticketStatus !== 201) return Response.json({ status: ticketStatus, code: 'VALIDATION', detail }, { status: ticketStatus, headers: { 'content-type': 'application/problem+json' } });
       return Response.json({ assetId: NEW_ASSET, uploadUrl: 'https://s3.test/put', headers: { 'Content-Type': 'image/png' }, expiresAt: 'x' }, { status: 201 });
     }
-    if (url.endsWith(`/${NEW_ASSET}/complete`)) return Response.json({ id: NEW_ASSET, url: NEW_URL, status: 'READY' });
+    if (url.endsWith(`/${NEW_ASSET}/complete`)) { await gate; return Response.json({ id: NEW_ASSET, url: NEW_URL, status: 'READY' }); }
+    if (false) return Response.json({ id: NEW_ASSET, url: NEW_URL, status: 'READY' });
     return Response.json({ content: [], totalElements: 0, page: 0, size: 100 });
   });
   return mock;

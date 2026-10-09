@@ -1,14 +1,14 @@
 'use client';
-import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { useId, useRef, useState, type ComponentType, type FormEvent } from 'react';
 import { Button, Dialog, DialogContent, DialogFooter, Field, FormMessage, Input } from '@/components/ui';
 import type { SiteBlockType } from '@/lib/site/types';
+import { lazyPiece } from './lazy-piece';
 import { parseYoutubeId, type NewBlockSeed } from './editor-state';
 
 // El cargador de imágenes y el selector de cursos solo se descargan al abrir su diálogo (o al seleccionar su bloque).
-const ImageUploader = dynamic(() => import('./properties/image-uploader').then((m) => m.ImageUploader), { ssr: false });
-const CoursePicker = dynamic(() => import('./properties/course-picker').then((m) => m.CoursePicker), { ssr: false });
+const ImageUploader = lazyPiece(() => import('./properties/image-uploader').then((m) => m.ImageUploader));
+const CoursePicker = lazyPiece(() => import('./properties/course-picker').then((m) => m.CoursePicker));
 
 export interface SeedDialogProps {
   /** El diálogo entrega aquí el dato que `newBlock` necesita; el editor crea el bloque y lo selecciona. */

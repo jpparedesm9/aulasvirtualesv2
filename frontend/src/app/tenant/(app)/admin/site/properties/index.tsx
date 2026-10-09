@@ -1,9 +1,9 @@
 'use client';
-import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { useMemo, type Dispatch } from 'react';
 import type { EditorAction, DeepPatch } from '../editor-state';
 import type { SiteBlock } from '@/lib/site/types';
+import { lazyPiece } from '../lazy-piece';
 import { BlockActions } from './actions';
 import { PanelLocaleContext } from './context';
 import { AnnouncementForm } from './announcement';
@@ -21,8 +21,8 @@ import { validateBlock } from './validate';
 import { VideoForm } from './video';
 
 // Los formularios con subida de imágenes y selector de cursos se descargan al seleccionar un bloque de ese tipo.
-const ImageForm = dynamic(() => import('./image-form').then((m) => m.ImageForm), { ssr: false });
-const FeaturedCoursesForm = dynamic(() => import('./featured-courses-form').then((m) => m.FeaturedCoursesForm), { ssr: false });
+const ImageForm = lazyPiece(() => import('./image-form').then((m) => m.ImageForm));
+const FeaturedCoursesForm = lazyPiece(() => import('./featured-courses-form').then((m) => m.FeaturedCoursesForm));
 
 export interface PropertiesPanelProps {
   /** Bloque seleccionado, o null. */

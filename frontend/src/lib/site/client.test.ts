@@ -3,6 +3,7 @@ import { MAX_SITE_IMAGE_BYTES, SiteImageError, uploadSiteImage } from './client'
 class FakeXhr {
   static last: FakeXhr | null = null;
   static status = 200;
+  static afterLoad: (() => void) | null = null;
   upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
@@ -14,7 +15,7 @@ class FakeXhr {
   setRequestHeader(k: string, v: string) { this.headers[k] = v; }
   send() {
     FakeXhr.last = this;
-    queueMicrotask(() => { this.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 }); this.status = FakeXhr.status; this.onload?.(); });
+    queueMicrotask(() => { this.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 }); this.status = FakeXhr.status; this.onload?.(); FakeXhr.afterLoad?.(); });
   }
   abort() { this.onabort?.(); }
 }
@@ -23,7 +24,7 @@ const file = (type = 'image/png', size = 3) => new File([new Uint8Array(size)], 
 const reason = async (p: Promise<unknown>) => { try { await p; } catch (e) { return e instanceof SiteImageError ? e.reason : 'other'; } return 'none'; };
 
 describe('uploadSiteImage', () => {
-  beforeEach(() => { vi.restoreAllMocks(); vi.stubGlobal('XMLHttpRequest', FakeXhr); FakeXhr.status = 200; });
+  beforeEach(() => { FakeXhr.afterLoad = null; vi.restoreAllMocks(); vi.stubGlobal('XMLHttpRequest', FakeXhr); FakeXhr.status = 200; });
   afterEach(() => vi.unstubAllGlobals());
 
   it('rejects a wrong type or more than 5 MiB before any request', async () => {
@@ -64,5 +65,15 @@ describe('uploadSiteImage', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ assetId: 'a1', uploadUrl: 'https://s3.test/put', headers: {}, expiresAt: 'x' }));
     FakeXhr.status = 500;
     expect(await reason(uploadSiteImage(file()))).toBe('network');
+  });
+
+  it('does not call complete when the upload is aborted right after the PUT', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => String(input).endsWith('/bff/tenant/site/images')
+      ? Response.json({ assetId: 'a1', uploadUrl: 'https://s3.test/put', headers: {}, expiresAt: 'x' }, { status: 201 })
+      : Response.json({ id: 'a1', url: 'https://cdn.test/a1.png' }));
+    const controller = new AbortController();
+    FakeXhr.afterLoad = () => controller.abort();
+    expect(await reason(uploadSiteImage(file(), undefined, controller.signal))).toBe('aborted');
+    expect(spy).toHaveBeenCalledTimes(1);
   });
 });

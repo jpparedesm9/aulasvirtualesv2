@@ -108,7 +108,7 @@ describe('CoursePicker', () => {
     mockCourses(COURSES);
     render(<Controlled initial={[uuid(1), uuid(99)]} />);
     await box(/Álgebra/);
-    expect(screen.getByText(/Curso no disponible/)).toBeInTheDocument();
+    expect(await screen.findByText(/Curso no disponible/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Quitar Curso no disponible/ }));
     expect(screen.queryByText(/Curso no disponible/)).toBeNull();
   });
@@ -118,6 +118,29 @@ describe('CoursePicker', () => {
     const { container } = render(<Controlled initial={[uuid(1)]} />);
     await box(/Álgebra/);
     await expectNoA11yViolations(container);
+  });
+});
+
+describe('CoursePicker — courses beyond the first page are resolved by id', () => {
+  const ALL = [...COURSES, course(5, { fullName: 'Química', shortName: 'QUI' }), course(6, { fullName: 'Retórica', shortName: 'RET', visible: false })];
+
+  it('shows the real name of a selected course missing from the first page, with its hidden badge, and no false "unavailable"', async () => {
+    mockCourses(ALL, { cap: 2 });
+    render(<Controlled initial={[uuid(5), uuid(6)]} />);
+    const order = () => screen.getByRole('list', { name: 'Orden en la portada' });
+    await waitFor(() => expect(within(order()).getByText('Química')).toBeInTheDocument());
+    expect(within(order()).getByText('Retórica')).toBeInTheDocument();
+    expect(within(within(order()).getByText('Retórica').closest('li')!).getByText('Oculto')).toBeInTheDocument();
+    expect(screen.queryByText(/Curso no disponible/)).toBeNull();
+    expect(requests.some((r) => r.includes(`/tenant/courses/${uuid(5)}`))).toBe(true);
+  });
+
+  it('shows a neutral loading label while the lookup is in flight and "unavailable" only after a 404', async () => {
+    mockCourses(ALL, { cap: 2 });
+    render(<Controlled initial={[uuid(99)]} />);
+    expect(await screen.findByText('Cargando…')).toBeInTheDocument();
+    expect(screen.queryByText(/Curso no disponible/)).toBeNull();
+    expect(await screen.findByText(/Curso no disponible/)).toBeInTheDocument();
   });
 });
 

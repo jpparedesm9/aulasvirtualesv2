@@ -1,5 +1,7 @@
 'use client';
 import { api } from '@/lib/api/client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiFetch } from '@/lib/api/client';
 import { useApiQuery } from '@/lib/api/hooks';
 import { isApiError } from '@/lib/api/problem';
 import { putWithProgress } from '@/lib/material/upload';
@@ -38,6 +40,8 @@ export async function uploadSiteImage(file: File, onProgress?: (percent: number)
     const ticket = await api.post<UploadTicket>('tenant/site/images', { filename: file.name, contentType: file.type, sizeBytes: file.size });
     onProgress?.(0);
     await putWithProgress(ticket.uploadUrl, ticket.headers, file, (p) => onProgress?.(Math.min(99, p)), signal);
+    // Cancelar justo al terminar el PUT no debe completar (ni registrar) la imagen.
+    if (signal?.aborted) throw new SiteImageError('aborted');
     const asset = await api.post<AssetView>(`tenant/site/images/${encodeURIComponent(ticket.assetId)}/complete`);
     if (!asset.url) throw new SiteImageError('server');
     onProgress?.(100);
@@ -60,4 +64,28 @@ export function useSiteCourses({ enabled, query = '' }: { enabled: boolean; quer
   const q = query.trim();
   const path = `tenant/courses?page=0&size=100&includeHidden=true${q ? `&query=${encodeURIComponent(q)}` : ''}`;
   return useApiQuery<PageResponse<CourseDto>>(['site-courses', q], path, { enabled, staleTime: 60_000 });
+}
+
+/**
+ * Cursos por id (`tenant/courses/{id}`): `null` si no existe o no es accesible (404/403); cualquier otro fallo hace fallar la consulta.
+ * Cada curso se guarda en caché por separado (`['site-course', id]`).
+ */
+export function useSiteCoursesById(ids: readonly string[], enabled: boolean) {
+  const client = useQueryClient();
+  return useQuery<Record<string, CourseDto | null>>({
+    queryKey: ['site-courses-by-id', ...ids],
+    enabled: enabled && ids.length > 0,
+    queryFn: async () => {
+      const entries = await Promise.all(ids.map(async (id) => {
+        try {
+          const course = await client.fetchQuery({ queryKey: ['site-course', id], queryFn: () => apiFetch<CourseDto>(`tenant/courses/${encodeURIComponent(id)}`), staleTime: 60_000, retry: false });
+          return [id, course] as const;
+        } catch (e) {
+          if (isApiError(e) && (e.status === 404 || e.status === 403)) return [id, null] as const;
+          throw e;
+        }
+      }));
+      return Object.fromEntries(entries);
+    },
+  });
 }

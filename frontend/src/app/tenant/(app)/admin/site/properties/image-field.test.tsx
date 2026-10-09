@@ -87,6 +87,37 @@ describe('image block form', () => {
     expect(screen.queryByRole('progressbar')).toBeNull();
   });
 
+  it('disables Quitar imagen while uploading, announces only start and end (no percentage), and applies the result to the current props', async () => {
+    mockSiteUploads();
+    FakeXhr.hang = true;
+    await show(hero({ backgroundImage: { assetId: OLD, decorative: true } }));
+    await userEvent.upload(fileInput(), pngFile());
+    await waitFor(() => expect(FakeXhr.last).not.toBeNull());
+    act(() => FakeXhr.last!.progress(5, 10));
+    expect(screen.getByRole('button', { name: 'Quitar imagen' })).toBeDisabled();
+    const status = screen.getAllByRole('status').find((el) => /Subiendo/.test(el.textContent ?? ''))!;
+    expect(status.textContent).not.toMatch(/%/);
+    // Mientras sube, el autor desactiva «decorativa» y escribe el alt: el resultado no debe pisarlo.
+    await userEvent.click(screen.getByRole('switch', { name: 'Imagen decorativa' }));
+    await userEvent.type(screen.getByRole('textbox', { name: /^Texto alternativo/ }), 'Aula');
+    act(() => FakeXhr.last!.finish());
+    await waitFor(() => expect(props().backgroundImage.assetId).toBe(NEW_ASSET));
+    expect(props().backgroundImage.alt).toEqual({ es: 'Aula' });
+    expect('decorative' in props().backgroundImage).toBe(false);
+    expect(await screen.findByText('Imagen subida.')).toBeInTheDocument();
+  });
+
+  it('a cancel after the PUT but before complete resolves leaves the block untouched', async () => {
+    const mock = mockSiteUploads({ holdComplete: true });
+    await show(imageBlock());
+    await userEvent.upload(fileInput(), pngFile());
+    await waitFor(() => expect(mock.calls.some((c) => c.url.endsWith('/complete'))).toBe(true));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar subida' }));
+    mock.releaseComplete();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(props().image.assetId).toBe(OLD);
+  });
+
   it('accepts an image dropped on the field', async () => {
     mockSiteUploads();
     await show(imageBlock());

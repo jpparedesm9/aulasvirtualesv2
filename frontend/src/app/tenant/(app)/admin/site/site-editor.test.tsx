@@ -349,13 +349,13 @@ describe('SiteEditor — imágenes y cursos destacados', () => {
       renderEditor();
       await userEvent.click(palette().getByRole('button', { name: /^Imagen/ }));
       const dialog = await screen.findByRole('dialog', { name: 'Añadir imagen' });
-      await userEvent.upload(within(dialog).getByLabelText(/^Subir imagen/), pngFile());
+      await userEvent.upload(await within(dialog).findByLabelText(/^Subir imagen/), pngFile());
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(types()).toEqual(['hero', 'richText', 'footer', 'image']);
       const imageEl = document.querySelector('[data-canvas-block][data-type="image"] img');
       expect(imageEl).toHaveAttribute('src', expect.stringContaining('new.png'));
       // El bloque nace decorativo: el panel lo muestra activado y no pide alt.
-      expect(screen.getByRole('switch', { name: 'Imagen decorativa' })).toBeChecked();
+      expect(await screen.findByRole('switch', { name: 'Imagen decorativa' })).toBeChecked();
       expect(screen.getByText('Imagen actual')).toBeInTheDocument();
     });
 
@@ -365,7 +365,7 @@ describe('SiteEditor — imágenes y cursos destacados', () => {
       renderEditor();
       await user.click(palette().getByRole('button', { name: /^Imagen/ }));
       const dialog = await screen.findByRole('dialog', { name: 'Añadir imagen' });
-      await user.upload(within(dialog).getByLabelText(/^Subir imagen/), pngFile(3, 'image/gif', 'a.gif'));
+      await user.upload(await within(dialog).findByLabelText(/^Subir imagen/), pngFile(3, 'image/gif', 'a.gif'));
       expect(await within(dialog).findByText(/Formato no admitido/)).toBeInTheDocument();
       expect(mock.calls).toHaveLength(0);
       await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
@@ -379,7 +379,7 @@ describe('SiteEditor — imágenes y cursos destacados', () => {
       renderEditor();
       await userEvent.click(palette().getByRole('button', { name: /^Imagen/ }));
       const dialog = await screen.findByRole('dialog', { name: 'Añadir imagen' });
-      await userEvent.upload(within(dialog).getByLabelText(/^Subir imagen/), pngFile());
+      await userEvent.upload(await within(dialog).findByLabelText(/^Subir imagen/), pngFile());
       await within(dialog).findByRole('progressbar');
       await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -424,6 +424,44 @@ describe('SiteEditor — imágenes y cursos destacados', () => {
     await waitFor(() => expect(within(block()).getByText('Cálculo')).toBeInTheDocument());
     expect(within(block()).getAllByRole('link').map((a) => a.textContent)).toEqual([expect.stringContaining('Cálculo'), expect.stringContaining('Álgebra')]);
     expect(within(block()).queryByText('Biología')).toBeNull();
+  });
+
+  it('the canvas resolves courses outside the first page by id (visible ones only; 404 and hidden omitted)', async () => {
+    const all = [...COURSES, { ...COURSES[0]!, id: uuid(5), fullName: 'Química', shortName: 'QUI' }, { ...COURSES[0]!, id: uuid(6), fullName: 'Retórica', shortName: 'RET', visible: false }];
+    mockCourses(all, { cap: 2 });
+    renderEditor([{ id: 'f1', type: 'featuredCourses', props: { courseIds: [uuid(5), uuid(6), uuid(99)] } } as SiteBlock]);
+    const block = () => document.querySelector('[data-canvas-block="f1"]') as HTMLElement;
+    await waitFor(() => expect(within(block()).getByText('Química')).toBeInTheDocument());
+    expect(within(block()).getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('Enter in the course search of the seed dialog does not submit the form; the explicit button still does', async () => {
+    mockCourses(COURSES);
+    renderEditor();
+    await userEvent.click(palette().getByRole('button', { name: /^Cursos destacados/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Añadir cursos destacados' });
+    await within(dialog).findByRole('checkbox', { name: /Álgebra/ });
+    await userEvent.type(within(dialog).getByRole('searchbox', { name: 'Buscar cursos' }), 'cál{Enter}');
+    expect(within(dialog).queryByText('Elige al menos un curso para continuar.')).toBeNull();
+    expect(types()).toEqual(['hero', 'richText', 'footer']);
+    await userEvent.click(await within(dialog).findByRole('checkbox', { name: /Cálculo/ }));
+    await userEvent.type(within(dialog).getByRole('searchbox', { name: 'Buscar cursos' }), '{Enter}');
+    expect(types()).toEqual(['hero', 'richText', 'footer']);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Añadir cursos' }));
+    await waitFor(() => expect(types()).toEqual(['hero', 'richText', 'footer', 'featuredCourses']));
+  });
+
+  it('cancelling the image dialog after the PUT finished (complete still pending) creates no block', async () => {
+    const mock = mockSiteUploads({ holdComplete: true });
+    renderEditor();
+    await userEvent.click(palette().getByRole('button', { name: /^Imagen/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Añadir imagen' });
+    await userEvent.upload(await within(dialog).findByLabelText(/^Subir imagen/), pngFile());
+    await waitFor(() => expect(mock.calls.some((c) => c.url.endsWith('/complete'))).toBe(true));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar subida' }));
+    mock.releaseComplete();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(types()).toEqual(['hero', 'richText', 'footer']);
   });
 
   it('has no accessibility violations with an image and featured courses in the page', async () => {
