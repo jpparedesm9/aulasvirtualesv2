@@ -1,7 +1,8 @@
 import { api } from '@/lib/api/client';
 import { isApiError } from '@/lib/api/problem';
-import type { CourseMaterialDto, VideoUploadTicket } from '@/lib/api/types';
+import type { CourseMaterialDto, S3VideoUploadTicket, VideoUploadResponse, VideoUploadTicket } from '@/lib/api/types';
 import { extensionOf, titleFromFilename } from './files';
+import { putWithProgress } from './upload';
 
 export type UploadState = 'queued' | 'uploading' | 'paused' | 'processing' | 'done' | 'failed' | 'canceled';
 
@@ -23,12 +24,14 @@ export type UploadState = 'queued' | 'uploading' | 'paused' | 'processing' | 'do
  *   el estado sigue en `processing`; la interfaz avisa con `uploadErrorText` y ofrece descartar de la bandeja.
  * - `error` es un código estable (`MEDIA_NOT_CONFIGURED`, `QUOTA_EXCEEDED`, `UPLOAD_TOO_LARGE`, `MEDIA_PROVIDER_ERROR`,
  *   `FORBIDDEN`, `UPLOAD_FAILED`, `PROCESSING_FAILED`, `PROCESSING_TIMEOUT`…), nunca el mensaje crudo.
+ * - `resumable === false` (S3): un único PUT; no hay pausa ni reanudación y `retry()` crea un ítem nuevo (el viejo se borra al
+ *   llegar el ticket).
  * - La firma (ticket) solo vive en memoria mientras hace falta: se suelta al pasar a `processing` (y por tanto en
  *   `done`), al cancelar y cuando Bunny la rechaza; en `failed` se conserva solo si sigue sirviendo para `retry()`.
  */
 export interface UploadTask {
   readonly id: string; readonly itemId: string | null; readonly file: File; readonly kind: 'video' | 'file';
-  readonly state: UploadState; readonly progress: number; /* 0..1 */ readonly error?: string;
+  readonly state: UploadState; readonly progress: number; /* 0..1 */ readonly error?: string; readonly resumable?: boolean;
   pause(): void; resume(): void; cancel(): void; retry(): void;
   subscribe(listener: (task: UploadTask) => void): () => void;
 }
@@ -54,6 +57,12 @@ export function videoContentType(file: Pick<File, 'name' | 'type'>): string {
   if (t.startsWith('video/')) return t;
   return VIDEO_TYPES[extensionOf(file.name)] ?? 'video/mp4';
 }
+
+/** Tipos que se suben directos a S3 (ADR-0028): el backend rechaza cualquier otro con VIDEO_FORMAT_UNSUPPORTED. */
+export const DIRECT_VIDEO_TYPES: ReadonlySet<string> = new Set(['video/mp4', 'video/webm']);
+
+/** ¿Puede ir por el camino S3? Con el tipo del navegador o, si no lo da, el de la extensión (mismo criterio que videoContentType). */
+export function isDirectVideoFile(file: Pick<File, 'name' | 'type'>): boolean { return DIRECT_VIDEO_TYPES.has(videoContentType(file)); }
 
 interface TusUploadLike { url: string | null; options: { headers?: Record<string, string> }; start(): void; abort(shouldTerminate?: boolean): Promise<void> }
 type TusError = Error & { originalResponse?: { getStatus(): number } | null };
@@ -85,6 +94,8 @@ class VideoUploadTask implements UploadTask {
   #itemId: string | null = null;
   #ticket: VideoUploadTicket | null = null;
   #upload: TusUploadLike | null = null;
+  #provider: 'BUNNY' | 'S3' | null = null;
+  #s3: AbortController | null = null;
   /** Bunny ya tiene todos los bytes: cancelar a partir de aquí no borra el ítem ni termina el upload TUS. */
   #uploaded = false;
   /** Hay que crear ítem y vídeo nuevos (el anterior falló al codificarse); el ítem viejo se borra al llegar el ticket nuevo. */
@@ -105,6 +116,7 @@ class VideoUploadTask implements UploadTask {
   get progress() { return this.#progress; }
   get error() { return this.#error; }
   get itemId() { return this.#itemId; }
+  get resumable() { return this.#provider !== 'S3'; }
 
   /** Solo lo que la interfaz necesita (sin ticket ni firma) por si alguien serializa la tarea. */
   toJSON() { return { id: this.id, itemId: this.#itemId, kind: this.kind, state: this.#state, progress: this.#progress, error: this.#error }; }
@@ -143,6 +155,8 @@ class VideoUploadTask implements UploadTask {
     if (this.#state === 'done' || this.#state === 'canceled') return;
     this.#gen++;
     this.#stopPolling();
+    this.#s3?.abort();
+    this.#s3 = null;
     const upload = this.#upload;
     this.#upload = null;
     this.#ticket = null;
@@ -158,6 +172,11 @@ class VideoUploadTask implements UploadTask {
     const previous = this.#upload;
     this.#upload = null;
     if (!this.#itemId) { void this.#begin(gen); return; }
+    if (this.#provider === 'S3') {                               // un PUT no se reanuda: ítem nuevo; el viejo se borra al llegar el ticket
+      this.#replacing = true;
+      void this.#begin(gen);
+      return;
+    }
     if (this.#error === 'PROCESSING_FAILED') this.#replacing = true;
     if (this.#replacing) {                                       // Bunny no pudo codificarlo: ítem y vídeo nuevos
       // Se crea primero el nuevo; el viejo (y su fila, con su error) se conserva hasta que llegue el ticket.
@@ -194,7 +213,7 @@ class VideoUploadTask implements UploadTask {
     if (gen !== this.#gen) return;                               // cancelado antes de empezar
     this.#set({ state: 'queued', progress: 0, error: undefined });
     try {
-      const ticket = await api.post<VideoUploadTicket>(`tenant/courses/${enc(this.courseId)}/material/video-uploads`, {
+      const ticket = await api.post<VideoUploadResponse>(`tenant/courses/${enc(this.courseId)}/material/video-uploads`, {
         sectionId: this.sectionId, title: this.#title, filename: this.file.name, sizeBytes: this.file.size, contentType: videoContentType(this.file),
       });
       if (gen !== this.#gen) {                                   // cancelado mientras se creaba: no dejar el ítem huérfano
@@ -204,11 +223,43 @@ class VideoUploadTask implements UploadTask {
       const old = this.#replacing ? this.#itemId : null;
       this.#replacing = false;
       this.#uploaded = false;
-      this.#ticket = ticket;
       this.#itemId = ticket.itemId;
       if (old) void api.delete<void>(`tenant/items/${enc(old)}`).catch(ignore);
+      if (ticket.provider === 'S3') {
+        this.#provider = 'S3';
+        this.#ticket = null;
+        await this.#startS3(gen, ticket);
+        return;
+      }
+      this.#provider = 'BUNNY';
+      this.#ticket = ticket;
       await this.#startTus(gen);
     } catch (e) { if (gen === this.#gen) this.#fail(e); }
+  }
+
+  /**
+   * S3 (ADR-0028): PUT directo con todas las cabeceras firmadas y progreso real, y después «completar» (el backend hace HEAD y deja el
+   * vídeo READY). Sin sondeo ni procesamiento. El PUT se aborta al cancelar; `#uploaded` nunca se activa aquí: cancelar o descartar
+   * un fallo borra el ítem (el objeto, si llegó, lo borra el backend con el ítem).
+   */
+  async #startS3(gen: number, ticket: S3VideoUploadTicket) {
+    const controller = new AbortController();
+    this.#s3 = controller;
+    this.#set({ state: 'uploading', progress: 0, error: undefined });
+    try {
+      await putWithProgress(ticket.uploadUrl, ticket.headers, this.file, (percent) => {
+        if (gen === this.#gen && this.#state === 'uploading') this.#set({ progress: Math.min(0.99, percent / 100) });
+      }, controller.signal);
+      if (gen !== this.#gen) return;
+      await api.post<unknown>(`tenant/items/${enc(ticket.itemId)}/video-upload/complete`);
+      if (gen !== this.#gen) return;
+      this.#s3 = null;
+      this.#set({ state: 'done', progress: 1 });
+    } catch (e) {
+      if (gen !== this.#gen) return;
+      this.#s3 = null;
+      this.#fail(e);
+    }
   }
 
   /** Firma vigente: si quedan menos de RENEW_MARGIN_S segundos, pide otra para el mismo vídeo (…/video-upload/renew). */
