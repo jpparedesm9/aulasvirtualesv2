@@ -40,8 +40,8 @@ Todas las tablas llevan `tenant_id`, RLS forzada por tenant y entran en `RlsInva
 - **`site_home`** (una fila por institución, PK `tenant_id`):
   `draft jsonb NOT NULL`, `published jsonb NULL`, `draft_version int NOT NULL` (control optimista), `published_version int NOT NULL DEFAULT 0`,
   `published_at`, `published_by`, `show_to_signed_in boolean NOT NULL DEFAULT false`, `updated_at`, `updated_by`.
-  Sin fila: el backend devuelve la **portada por defecto** (héroe con el nombre de la institución, botón «Ingresar» y cursos destacados), de modo que
-  las instituciones existentes funcionan al desplegar sin migrar datos.
+  Sin fila (o sin publicar): `GET /api/public/site/home` devuelve `content: null` y el **frontend dibuja la portada por defecto** (héroe con el nombre de
+  la institución y botón «Ingresar», con los textos de su i18n), de modo que las instituciones existentes funcionan al desplegar sin migrar datos.
 - **`site_home_revision`**: `id`, `tenant_id`, `content jsonb`, `version int`, `created_at`, `created_by`, `note`. Se crea al publicar; se conservan las
   últimas **20** por institución (la poda va en la misma transacción).
 - **`site_maintenance`** (PK `tenant_id`): `enabled boolean`, `title jsonb` y `message jsonb` (mapas `{es,en,…}`), `starts_at timestamptz NULL`,
@@ -73,7 +73,7 @@ Todas las tablas llevan `tenant_id`, RLS forzada por tenant y entran en `RlsInva
 | `richText` | texto Markdown, alineación |
 | `image` | imagen, alt, pie, ancho (contenido / ancho completo) |
 | `features` | 2–4 columnas: icono (catálogo cerrado), título, texto |
-| `featuredCourses` | número (3–12); «categoría» opcional; lee el catálogo vivo |
+| `featuredCourses` | **cursos elegidos a mano** (1–12 `courseIds`); muestra nombre, resumen y portada |
 | `announcement` | tono (info/éxito/aviso), texto, enlace opcional |
 | `faq` | pares pregunta/respuesta en acordeón accesible |
 | `cta` | título, texto, botón |
@@ -82,17 +82,19 @@ Todas las tablas llevan `tenant_id`, RLS forzada por tenant y entran en `RlsInva
 | `footer` | texto, enlaces, contacto |
 | `spacer` | alto (S/M/L) |
 
-`featuredCourses` muestra a los visitantes solo cursos con visibilidad pública; el plan debe confirmar la regla de visibilidad del catálogo actual y,
-si no existe «público», el bloque aparece solo para quien tiene sesión.
+Hoy el catálogo no tiene «curso público» (solo `visible`, y listar exige `course:browse`). Por eso el administrador **elige los cursos** y publicar la portada
+equivale a consentir que se muestren: el endpoint público devuelve solo los cursos elegidos en la portada **publicada** que sigan existiendo y visibles
+(nombre, resumen, id); un curso borrado u oculto se omite sin error.
 
 ## 5. API
 
 Públicas (`/api/public/**`, ya `permitAll`, resueltas por host):
 - `GET /api/public/site/home` → portada **publicada** (o la por defecto), `show_to_signed_in`, `version`. `Cache-Control` corto; el BFF la cachea 60 s con
   etiqueta `site:${host}` y la invalida al publicar.
-- `GET /api/public/site/courses?limit=` → cursos públicos para `featuredCourses`.
-- `GET /api/public/tenant` se amplía con `maintenance: { active, title, message, endsAt|null }` (sin caché en el backend; el BFF mantiene sus 60 s y
-  se invalida con `revalidateTag('tenant:${host}')` al guardar).
+  La respuesta incluye `assets` (assetId → URL pública) y `courses` (los destacados resueltos), así la portada se pinta con una sola petición.
+- `GET /api/public/site/maintenance` → `{ active, title, message, endsAt|null }` ya resueltos para el idioma pedido (`Accept-Language`). Va en el módulo
+  `site`, no en `/api/public/tenant`, para que `tenancy` no dependa de `site`. Sin caché en el backend; el BFF la cachea 60 s con etiqueta `site:${host}` y
+  la invalida al guardar.
 
 Administración (`@perm.has('tenant:site:manage')`):
 - `GET /api/tenant/site/home` → borrador + estado (`draft_version`, `published_version`, `dirty`).
@@ -176,6 +178,7 @@ por defecto**. Sin variables de entorno nuevas. No se despliega a producción de
 
 - **Estado 200 del HTML en mantenimiento**: aceptado y documentado; si el SEO de la pantalla de mantenimiento llegara a importar, el cambio es una ruta de
   proxy que devuelva 503 (reabrir esta decisión).
-- **Regla de «curso público»**: confirmar en el plan cómo expresa hoy el catálogo la visibilidad hacia visitantes.
+- **La ruta `/` vive hoy dentro de `(app)`**, cuyo layout exige sesión: el plan la saca a su propio grupo de rutas y extrae el marco del tenant para
+  compartirlo.
 - **Rendimiento de `/`**: la portada pública se sirve con caché de 60 s y datos en paralelo, siguiendo [[0029-feedback-de-navegacion-sin-loading-tsx]].
 - **Tamaño del editor**: si supera el presupuesto, dividir propiedades de cada bloque en chunks por tipo.
