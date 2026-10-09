@@ -10,8 +10,10 @@ const entry = (over: Partial<AuditEntry>): AuditEntry => ({
 
 describe('AuditTable', () => {
   it('renders the actor, a translated action and the detail', () => {
-    render(<AuditTable entries={[entry({}), entry({ id: '2', action: 'storage.prepare_bucket', detail: 'cors=specific' }), entry({ id: '3', action: 'something.new', detail: null })]} />);
-    expect(screen.getAllByText('root@aulasvirtuales.cloud')).toHaveLength(3);
+    render(<AuditTable entries={[entry({}), entry({ id: '2', action: 'storage.prepare_bucket', detail: 'cors=specific' }), entry({ id: '3', action: 'something.new', detail: null }),
+      entry({ id: '4', action: 'material.video_provider.update', detail: 'tenant=t bunnyEnabled=true' })]} />);
+    expect(screen.getAllByText('root@aulasvirtuales.cloud')).toHaveLength(4);
+    expect(screen.getByText('Destino de vídeo de una institución')).toBeInTheDocument();
     expect(screen.getByText('Ajustes actualizados')).toBeInTheDocument();
     expect(screen.getByText('Bucket preparado')).toBeInTheDocument();
     expect(screen.getByText('something.new')).toBeInTheDocument();   // acción desconocida: se muestra tal cual

@@ -5,7 +5,7 @@ import type { AuditEntry } from '@/lib/api/types';
 
 /** 'storage.prepare_bucket' → 'storagePrepareBucket' (los puntos separan niveles en las claves de next-intl). */
 const actionKey = (action: string) => action.replace(/[._](\w)/g, (_, c: string) => c.toUpperCase());
-const KNOWN = new Set(['settingUpdate', 'settingClear', 'storageTest', 'storagePrepareBucket', 'bunnyTest']);
+const KNOWN = new Set(['settingUpdate', 'settingClear', 'storageTest', 'storagePrepareBucket', 'bunnyTest', 'materialVideoProviderUpdate']);
 
 export function AuditTable({ entries }: { entries: AuditEntry[] }) {
   const t = useTranslations('platformAudit');

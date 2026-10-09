@@ -5,11 +5,12 @@ import { Badge } from '@/components/ui/badge';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { Card } from '@/components/ui/card';
 import { KeyValue } from '@/components/ui/key-value';
-import type { TenantInfo, TenantQuotaDto } from '@/lib/api/types';
+import type { TenantInfo, TenantQuotaDto, VideoProviderDto } from '@/lib/api/types';
 import { requireSession, serverApi } from '@/lib/auth/server';
 import { LOCALE_NAMES, isLocale } from '@/lib/i18n/locale';
 import { STATUS_TONE } from '../tenant-status';
 import { TenantQuotaCard } from './tenant-quota-card';
+import { TenantVideoCard } from './tenant-video-card';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const localeName = (l: string) => (isLocale(l) ? LOCALE_NAMES[l] : l);
@@ -20,10 +21,12 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
   const t = await getTranslations('platform');
   const tc = await getTranslations('common');
   const { access } = await requireSession(`/console/tenants/${id}`);
-  const [tenant, quota] = await Promise.all([
+  const [tenant, quota, video] = await Promise.all([
     serverApi<TenantInfo>(`/api/platform/tenants/${id}`, access),
     // La cuota es secundaria: si falla, la ficha sigue y la tarjeta muestra el aviso.
     serverApi<TenantQuotaDto>(`/api/platform/tenants/${id}/quota`, access).catch(() => null),
+    // El permiso de Bunny también es secundario: si falla, la tarjeta lo dice.
+    serverApi<VideoProviderDto>(`/api/platform/tenants/${id}/video-provider`, access).catch(() => null),
   ]);
   return (
     <>
@@ -41,6 +44,7 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
         ]} />
       </Card>
       <div className="mt-7"><TenantQuotaCard tenantId={tenant.id} initial={quota} /></div>
+      <div className="mt-7"><TenantVideoCard tenantId={tenant.id} initial={video} /></div>
     </>
   );
 }
