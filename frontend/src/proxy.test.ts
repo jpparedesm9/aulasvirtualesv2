@@ -189,12 +189,6 @@ describe('proxy', () => {
     }
   });
 
-  it('protects the tenant root (rewrites to /tenant only with a valid session)', async () => {
-    expect(redirectedTo(await proxy(tenantReq('/')))).toBe('https://inst.aulasvirtuales.cloud/login?next=%2F');
-    const ok = await proxy(tenantReq('/', `av_at=${jwt(future())}; av_kind=USER`));
-    expect(new URL(rewrittenTo(ok)).pathname).toBe('/tenant');
-  });
-
   it('keeps the platform root public', async () => {
     expect(new URL(rewrittenTo(await proxy(platformReq('/')))).pathname).toBe('/platform');
   });
@@ -279,6 +273,62 @@ describe('proxy app modes', () => {
       expect(redirectedTo(await proxy(adminReq('/console/tenants')))).toContain('/login?next=');
       const ok = await proxy(adminReq('/console/tenants', `av_at=${jwt(future())}; av_kind=PLATFORM`));
       expect(rewrittenTo(ok)).toContain('/platform/console/tenants');
+    });
+  });
+
+  describe('tenant root (soft-protected home)', () => {
+    it('lets a visitor without cookies through to the public home (rewrite to /tenant)', async () => {
+      const res = await proxy(tenantReq('/'));
+      expect(redirectedTo(res)).toBe('');
+      expect(rewrittenTo(res)).toMatch(/\/tenant(\?|$)/);
+    });
+
+    it('refreshes an expired access with av_kind=USER', async () => {
+      const res = await proxy(tenantReq('/', `av_at=${jwt(1)}; av_kind=USER`));
+      expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2F');
+    });
+
+    it('refreshes when av_at is missing but av_kind=USER', async () => {
+      const res = await proxy(tenantReq('/', 'av_kind=USER'));
+      expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2F');
+    });
+
+    it('does not refresh a prefetch of the root (passes through, no 401)', async () => {
+      const req = new NextRequest('https://inst.aulasvirtuales.cloud/', { headers: { host: 'inst.aulasvirtuales.cloud', 'next-router-prefetch': '1', cookie: `av_at=${jwt(1)}; av_kind=USER` } });
+      const res = await proxy(req);
+      expect(redirectedTo(res)).toBe('');
+      expect(res.status).toBe(200);
+      expect(rewrittenTo(res)).toMatch(/\/tenant(\?|$)/);
+    });
+
+    it('expired access without av_kind, or with PLATFORM kind, falls through to the public home', async () => {
+      for (const cookie of [`av_at=${jwt(1)}`, `av_at=${jwt(1)}; av_kind=PLATFORM`, `av_at=${jwt(future())}; av_kind=PLATFORM`]) {
+        const res = await proxy(tenantReq('/', cookie));
+        expect(redirectedTo(res)).toBe('');
+        expect(rewrittenTo(res)).toMatch(/\/tenant(\?|$)/);
+      }
+    });
+
+    it('does not loop: a root already marked r=1 with expired access shows the public home', async () => {
+      const res = await proxy(tenantReq('/?r=1', `av_at=${jwt(1)}; av_kind=USER`));
+      expect(redirectedTo(res)).toBe('');
+    });
+
+    it('lets a valid access through', async () => {
+      const res = await proxy(tenantReq('/', `av_at=${jwt(future())}; av_kind=USER`));
+      expect(redirectedTo(res)).toBe('');
+      expect(rewrittenTo(res)).toMatch(/\/tenant(\?|$)/);
+    });
+
+    it('keeps /admin, /profile and /design strictly protected for visitors', async () => {
+      for (const p of ['/admin', '/profile', '/design']) {
+        expect(redirectedTo(await proxy(tenantReq(p)))).toBe(`https://inst.aulasvirtuales.cloud/login?next=${encodeURIComponent(p)}`);
+      }
+    });
+
+    it('still applies the retry-mark loop protection on protected routes only', async () => {
+      const res = await proxy(tenantReq('/admin?r=1', `av_at=${jwt(1)}; av_kind=USER`));
+      expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/bff/auth/logout?next=%2Fadmin');
     });
   });
 });

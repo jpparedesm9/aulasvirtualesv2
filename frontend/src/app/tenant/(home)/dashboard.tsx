@@ -7,7 +7,7 @@ import { hasCapability, requireSession, serverApi } from '@/lib/auth/server';
 
 interface DomainView { id: string; kind: string; verificationStatus: string }
 
-export default async function HomePage() {
+export async function Dashboard() {
   const t = await getTranslations('home');
   const tn = await getTranslations('nav');
   // «Mis cursos» se pide a la vez que /me; los dominios solo si es administrador (hay que conocer sus permisos).

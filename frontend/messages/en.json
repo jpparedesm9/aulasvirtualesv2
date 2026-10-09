@@ -621,6 +621,10 @@
   "site": {
     "course": "Course",
     "featuredCourses": "Featured courses",
+    "default": {
+      "subtitle": "Learn at your own pace, wherever you are.",
+      "signIn": "Sign in"
+    },
     "faq": "Frequently asked questions",
     "loginCard": {
       "title": "Access your classroom",

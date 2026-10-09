@@ -621,6 +621,10 @@
   "site": {
     "course": "Curso",
     "featuredCourses": "Cursos destacados",
+    "default": {
+      "subtitle": "Aprende a tu ritmo, donde estés.",
+      "signIn": "Ingresar"
+    },
     "faq": "Preguntas frecuentes",
     "loginCard": {
       "title": "Accede a tu aula",

@@ -11,7 +11,7 @@ import { hasRetryMark, stripMarks } from '@/lib/auth/retry-mark';
  *     no sirven: su nombre no forma parte de la ruta y ambos definirían `/`). Una petición directa a
  *     /tenant/x se reescribe a /<kind>/tenant/x, que no existe → 404.
  *  2. CSP con nonce por respuesta (orígenes S3 de la plataforma desde STORAGE_ORIGINS, leído de process.env)
- *  3. guardias de sesión: rutas protegidas sin av_at válido → /login; si es un tenant y av_kind=USER (cookie Path=/,
+ *  3. guardias de sesión (la raíz del tenant es la portada pública y solo se refresca de forma blanda, ver más abajo): rutas protegidas sin av_at válido → /login; si es un tenant y av_kind=USER (cookie Path=/,
  *     av_rt no es visible aquí: Path=/bff/auth) → /bff/auth/refresh. Excepciones: los prefetch (Next-Router-Prefetch,
  *     Purpose/Sec-Purpose: prefetch) reciben 401 sin redirigir (así no rotan el refresh token en paralelo), y una URL con
  *     `r=1` (ya volvimos de un refresh rechazado) sin av_at válido cierra la sesión por /bff/auth/logout en vez de refrescar.
@@ -76,10 +76,15 @@ export function proxy(request: NextRequest) {
   if (!passthrough) {
     const access = request.cookies.get(COOKIE.access)?.value ?? null;
     const sessionKind = request.cookies.get(COOKIE.kind)?.value ?? null;
-    // La raíz del tenant (inicio) exige sesión; la raíz de plataforma (landing) no.
+    // La raíz del tenant es la portada pública: no exige sesión (ni la raíz de plataforma, que es la landing).
     const isProtected = kind === 'tenant'
-      ? path === '/' || PROTECTED_TENANT.some((re) => re.test(path))
+      ? PROTECTED_TENANT.some((re) => re.test(path))
       : PROTECTED_PLATFORM.some((re) => re.test(path));
+    // Protección blanda de la raíz del tenant: un alumno con sesión (av_kind=USER) y el access caducado se refresca para ver su panel;
+    // quien no tiene sesión (o la cookie es de plataforma) ve la portada pública. Un prefetch nunca rota el refresh token.
+    if (kind === 'tenant' && path === '/' && sessionKind === 'USER' && (!access || isExpired(access)) && !isPrefetch(request) && !hasRetryMark(path + (url.search || ''))) {
+      return NextResponse.redirect(new URL(`/bff/auth/refresh?next=${encodeURIComponent(path + (url.search || ''))}`, url.origin));
+    }
 
     if (isProtected) {
       const next = encodeURIComponent(path + (url.search || ''));
