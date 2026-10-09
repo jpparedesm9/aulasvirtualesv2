@@ -65,7 +65,8 @@ CREATE POLICY tenant_isolation ON site_maintenance
   USING (tenant_id = app_current_tenant()) WITH CHECK (tenant_id = app_current_tenant());
 
 -- ---------------------------------------------------------------- instituciones existentes: capabilities para el rol MANAGER
--- Las migraciones corren con el rol dueño y las tablas tienen RLS forzada: se fija el tenant en cada vuelta.
+-- Las migraciones corren con el rol dueño, que en producción es SUPERUSER y por tanto NO está sujeto a la RLS:
+-- cada consulta filtra explícitamente por tenant_id (set_config solo cubre el caso de un dueño sin privilegios).
 DO $$
 DECLARE
   t record;
@@ -75,9 +76,9 @@ DECLARE
 BEGIN
   FOR t IN SELECT id FROM tenant LOOP
     PERFORM set_config('app.tenant_id', t.id::text, true);
-    SELECT id INTO sys FROM scope_node WHERE level = 10;
+    SELECT id INTO sys FROM scope_node WHERE tenant_id = t.id AND level = 10 ORDER BY id LIMIT 1;
     IF sys IS NULL THEN CONTINUE; END IF;
-    SELECT id INTO r_admin FROM role WHERE archetype = 'MANAGER' ORDER BY sort_order LIMIT 1;
+    SELECT id INTO r_admin FROM role WHERE tenant_id = t.id AND archetype = 'MANAGER' ORDER BY sort_order, id LIMIT 1;
     IF r_admin IS NOT NULL THEN
       FOREACH cap IN ARRAY ARRAY['tenant:site:manage','tenant:maintenance:manage','tenant:maintenance:bypass'] LOOP
         INSERT INTO role_capability(id, tenant_id, role_id, capability_code, node_id, permission)

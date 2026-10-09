@@ -702,8 +702,32 @@ Decisiones: `memory/decisions/0030-portada-por-bloques-json-validado.md` (ADR-00
    Lo esperado: `aulas` con `rolsuper = true` (el CT 103, como en §9.1: allí funciona por privilegio) y `aulas_app` con `rolsuper = false` y
    `rolbypassrls = false`; las tres columnas `true`. Si alguna sale `false`, los privilegios por defecto no cubrieron las tablas: aplica el `GRANT`
    de DML del esquema a `aulas_app` y vuelve a comprobar.
-4. **Sin variables de entorno nuevas**, ni en el backend ni en los Workers.
-5. **Almacenamiento**: los objetos `SITE_IMAGE` son **públicos** y viven bajo `t/<tenant>/pub/...`, igual que el logo y los recursos de marca. Hacen falta lo mismo
+4. **Diagnóstico de V9 en producción (solo lectura, antes de desplegar).** El *backfill* de `V9__catalog_enrollment_backup.sql` (bloque `DO`, ~l. 213-225)
+   elige el nodo raíz, el rol MANAGER y los roles `teacher`/`assistant`/`student` **sin filtrar por `tenant_id`** y confía en la RLS; como `aulas` es
+   superusuario la RLS no aplica, así que en producción pudo usar el rol o el nodo de **otra** institución. V14 tenía el mismo defecto y está corregido
+   (filtra por `tenant_id`, `V14MigrationTest`); V9 ya está aplicada y **no se edita**. Ejecutar como dueño (`aulas`):
+
+   ```sql
+   -- 1) Filas de capacidades cuyo rol o nodo es de otra institución (lo esperado: 0 y 0).
+   SELECT count(*) FROM role_capability rc JOIN role r ON r.id = rc.role_id WHERE r.tenant_id <> rc.tenant_id;
+   SELECT count(*) FROM role_capability rc JOIN scope_node n ON n.id = rc.node_id WHERE n.tenant_id <> rc.tenant_id;
+   -- 2) Instituciones cuyo rol MANAGER no tiene alguna capacidad de V9 en su nodo raíz (lo esperado: ninguna fila).
+   SELECT t.id, t.slug, c.code AS falta
+   FROM tenant t
+   JOIN LATERAL (SELECT id FROM role WHERE tenant_id = t.id AND archetype = 'MANAGER' ORDER BY sort_order LIMIT 1) r ON true
+   JOIN scope_node n ON n.tenant_id = t.id AND n.level = 10
+   CROSS JOIN unnest(ARRAY['course:browse','course:view','course:viewhidden','course:create','course:update','course:delete',
+       'category:manage','enrol:view','enrol:manage','enrol:config','enrol:self','cohort:view','cohort:manage','backup:manage']) AS c(code)
+   WHERE NOT EXISTS (SELECT 1 FROM role_capability rc
+                     WHERE rc.role_id = r.id AND rc.node_id = n.id AND rc.capability_code = c.code AND rc.permission = 1)
+   ORDER BY t.slug, c.code;
+   ```
+
+   Si alguna consulta devuelve filas, **no desplegar a ciegas**: la decisión de una migración correctiva (borrar las filas cruzadas y reasignar las
+   capacidades por institución) es del dueño tras inspeccionar producción (está en el backlog). Si todo da 0, en producción solo había una institución
+   cuando se aplicó V9 o el orden de filas fue favorable, y no hace falta nada.
+5. **Sin variables de entorno nuevas**, ni en el backend ni en los Workers.
+6. **Almacenamiento**: los objetos `SITE_IMAGE` son **públicos** y viven bajo `t/<tenant>/pub/...`, igual que el logo y los recursos de marca. Hacen falta lo mismo
    que ya exigen esos recursos: `S3_PUBLIC_BASE_URL` (origen distinto al de la app, §1) sirviendo `t/*/pub/*` de R2, `STORAGE_ORIGINS` de ambos Workers
    con ese origen en `img-src` y el CORS del bucket para el `PUT` prefirmado del navegador (§6.8, «Preparar bucket»). Si los logos ya se ven, las
    imágenes de la portada también.
