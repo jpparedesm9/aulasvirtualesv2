@@ -113,8 +113,8 @@ class MediaBunnyServiceTest extends AbstractIntegrationTest {
         assertThat(up.collectionId()).isEqualTo(r.collectionId());
         assertThat(up.signature()).isEqualTo(sha256(FakeBunny.LIBRARY_ID + FakeBunny.API_KEY + up.expire() + r.guid()));
 
-        assertThat(as(t, () -> videos.bunnyBytesInUse())).isEqualTo(700L);
-        assertThat(as(fixtures.provision("mbs3"), () -> videos.bunnyBytesInUse())).isZero();
+        assertThat(as(t, () -> videos.videoBytesInUse())).isEqualTo(700L);
+        assertThat(as(fixtures.provision("mbs3"), () -> videos.videoBytesInUse())).isZero();
     }
 
     @Test
@@ -134,7 +134,7 @@ class MediaBunnyServiceTest extends AbstractIntegrationTest {
         as(t, () -> { videos.delete(v.id()); return null; });
         assertThat(as(t, () -> videos.find(v.id()))).isEmpty();
         assertThat(queued(r.guid())).isTrue();
-        assertThat(as(t, () -> videos.bunnyBytesInUse())).isZero();
+        assertThat(as(t, () -> videos.videoBytesInUse())).isZero();
     }
 
     @Test
@@ -161,7 +161,7 @@ class MediaBunnyServiceTest extends AbstractIntegrationTest {
             jdbc.update("UPDATE media_video SET status = 'FAILED' WHERE id = ?", failed.id());
         });
         assertThat(pending.status()).isEqualTo(VideoStatus.CREATED);
-        assertThat(as(t, () -> videos.bunnyBytesInUse())).isEqualTo(1000L + 200L + 800L);
+        assertThat(as(t, () -> videos.videoBytesInUse())).isEqualTo(1000L + 200L + 800L);
     }
 
     void tenantSql(TestFixtures.ProvisionedTenant tenant, Consumer<JdbcTemplate> work) {

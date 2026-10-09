@@ -63,6 +63,8 @@ public class MediaService implements Videos {
      * I-2: la limpieza (app.material.stale-upload-age, PT48H) borra las subidas sin terminar a las 48 h de crearse. Pasadas 47 h ya no
      * se firma (409) y ninguna firma caduca después de las 48 h: así nunca se limpia un vídeo cuya subida aún se está enviando.
      */
+    /** Un vídeo S3 sin completar cuenta en la cuota este tiempo (igual que un ticket de archivo: QuotaService.PENDING_TTL). */
+    static final Duration S3_PENDING_TTL = Duration.ofHours(24);
     static final Duration UPLOAD_WINDOW = Duration.ofHours(47);
     static final Duration UPLOAD_CUTOFF = Duration.ofHours(48);
     static final String NOT_FOUND_ERROR = "bunny-not-found";
@@ -134,6 +136,7 @@ public class MediaService implements Videos {
         videos.findById(videoId).ifPresent(v -> {
             if (v.getProvider() == MediaProvider.BUNNY) enqueueRemoteDeletion(v.getExternalId());
             videos.delete(v);
+            if (v.getProvider() == MediaProvider.S3) videos.flush();   // antes que el asset, que borra material (Assets#delete)
         });
     }
 
@@ -203,7 +206,30 @@ public class MediaService implements Videos {
 
     @Override
     @Transactional(readOnly = true)
-    public long bunnyBytesInUse() { return videos.bunnyBytesInUse(); }
+    public long videoBytesInUse() { return videos.videoBytesInUse(Instant.now().minus(S3_PENDING_TTL)); }
+
+    @Override
+    public VideoView registerS3(UUID assetId, String title, long declaredBytes, UUID createdBy) {
+        return view(videos.save(MediaVideo.s3(UUID.randomUUID(), assetId, truncate(title), declaredBytes, createdBy)));
+    }
+
+    /** Bajo FOR UPDATE de la fila (quien llama ya tiene el curso: orden curso → vídeo). El flush deja el uso de cuota al día. */
+    @Override
+    public VideoView markS3Ready(UUID videoId, long sizeBytes) {
+        MediaVideo v = videos.lockById(videoId).filter(x -> x.getProvider() == MediaProvider.S3)
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (v.markUploaded(sizeBytes)) {
+            videos.flush();
+            events.publishEvent(new VideoStatusChanged(v.getId(), VideoStatus.READY));
+        }
+        return view(v);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> staleS3Uploads(Instant before) {
+        return videos.idsCreatedBefore(MediaProvider.S3, List.of(VideoStatus.CREATED), before);
+    }
 
     @Override
     @Transactional(readOnly = true)
@@ -290,6 +316,7 @@ public class MediaService implements Videos {
     @Transactional(readOnly = true)
     public PlaybackUrl playbackUrl(UUID videoId) {
         MediaVideo v = videos.findById(videoId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (v.getProvider() == MediaProvider.S3) throw new DomainException(ErrorCode.NOT_FOUND);   // la firma material (Assets)
         if (v.getProvider() == MediaProvider.YOUTUBE) return new PlaybackUrl(new YouTubeLink(v.getExternalId()).embedUrl(), null);
         if (v.getStatus() != VideoStatus.READY) throw new DomainException(ErrorCode.VIDEO_NOT_READY);
         BunnyConfig c = bunnyConfig.current();
@@ -407,7 +434,7 @@ public class MediaService implements Videos {
     static VideoView view(MediaVideo v) {
         String embed = v.getProvider() == MediaProvider.YOUTUBE ? new YouTubeLink(v.getExternalId()).embedUrl() : null;
         return new VideoView(v.getId(), v.getProvider(), v.getExternalId(), v.getTitle(), v.getStatus(), v.getDurationSeconds(),
-                v.getSizeBytes(), v.getThumbnailUrl(), embed);
+                v.getSizeBytes(), v.getThumbnailUrl(), embed, v.getAssetId());
     }
 
     /** Recorta a 255 puntos de código (nunca parte un par sustituto). */

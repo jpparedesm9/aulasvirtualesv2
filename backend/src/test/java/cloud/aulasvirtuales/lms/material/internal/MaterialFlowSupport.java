@@ -157,4 +157,10 @@ abstract class MaterialFlowSupport extends AbstractIntegrationTest {
                 ON CONFLICT (tenant_id) DO UPDATE SET file_bytes_limit = EXCLUDED.file_bytes_limit, max_file_bytes = EXCLUDED.max_file_bytes""",
                 t.tenantId(), fileBytesLimit, maxFileBytes));
     }
+
+    /** Valor de un campo del vídeo de un ítem en el material del docente (null si el ítem no está). */
+    Object itemVideo(String itemId, String field) {
+        List<Object> values = TenantApi.json(getMaterial(teacher, false), "$.sections[*].items[?(@.id=='" + itemId + "')].video." + field);
+        return values.isEmpty() ? null : values.get(0);
+    }
 }

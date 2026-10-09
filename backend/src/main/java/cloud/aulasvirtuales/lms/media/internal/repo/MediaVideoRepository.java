@@ -23,14 +23,18 @@ public interface MediaVideoRepository extends JpaRepository<MediaVideo, UUID> {
     @Query("select v from MediaVideo v where v.id = :id")
     Optional<MediaVideo> lockById(@Param("id") UUID id);
 
-    /** Uso de cuota de vídeo de la institución actual (la RLS acota a ella). FAILED no cuenta. */
+    /**
+     * Uso de cuota de vídeo de la institución actual (la RLS acota a ella): READY por su tamaño real; Bunny pendiente por lo declarado;
+     * S3 CREATED solo si se pidió desde {@code pendingSince} (lo más viejo se considera abandonado y lo borra la limpieza). FAILED no cuenta.
+     */
     @Query(value = """
             SELECT CAST(coalesce(sum(CASE
                      WHEN status = 'READY' THEN coalesce(nullif(size_bytes, 0), declared_size_bytes, 0)
-                     WHEN status IN ('CREATED','UPLOADING','PROCESSING') THEN coalesce(declared_size_bytes, 0)
+                     WHEN provider = 'BUNNY' AND status IN ('CREATED','UPLOADING','PROCESSING') THEN coalesce(declared_size_bytes, 0)
+                     WHEN provider = 'S3' AND status = 'CREATED' AND created_at >= :pendingSince THEN coalesce(declared_size_bytes, 0)
                      ELSE 0 END), 0) AS bigint)
-            FROM media_video WHERE provider = 'BUNNY'""", nativeQuery = true)
-    long bunnyBytesInUse();
+            FROM media_video WHERE provider IN ('BUNNY','S3')""", nativeQuery = true)
+    long videoBytesInUse(@Param("pendingSince") Instant pendingSince);
 
     @Query("select v.id from MediaVideo v where v.provider = :provider and v.status in :statuses and v.createdAt < :before")
     List<UUID> idsCreatedBefore(@Param("provider") MediaProvider provider, @Param("statuses") Collection<VideoStatus> statuses,

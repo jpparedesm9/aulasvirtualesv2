@@ -28,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Cuotas de archivos y de vídeo (spec §7). Límite efectivo = tenant_quota > ajuste de plataforma > valor de fábrica. Uso de archivos
  * = bytes READY de COURSE_MATERIAL; uso de vídeo = tamaño real de los READY de Bunny más lo declarado de los pendientes
- * ({@link Videos#bunnyBytesInUse()}), comprobado antes de llamar a Bunny y otra vez bajo {@link #lockInstitution()} antes de registrar.
+ * ({@link Videos#videoBytesInUse()}), comprobado antes de llamar a Bunny y otra vez bajo {@link #lockInstitution()} antes de registrar.
  * Archivos: Se comprueba al pedir el ticket (uso + tamaño declarado de los PENDING de las últimas 24 h + tamaño pedido; es
  * una comprobación temprana, no una reserva atómica) y otra vez al completar (uso real, con el archivo ya READY). La garantía dura está en esa segunda
  * comprobación, que quien completa debe hacer tras {@link #lockInstitution()}: así dos subidas aceptadas con el mismo uso no
@@ -89,7 +89,7 @@ public class QuotaService implements VideoLimits {
         long videoLimit = o.map(TenantQuota::getVideoBytesLimit).orElse(d.videoBytesLimit());
         long videoMax = o.map(TenantQuota::getMaxVideoBytes).orElse(d.maxVideoBytes());
         return new QuotaView(assets.readyBytes(AssetPurpose.COURSE_MATERIAL), limit, max,
-                videos.bunnyBytesInUse(), videoLimit, videoMax);
+                videos.videoBytesInUse(), videoLimit, videoMax);
     }
 
     /** Máximo por vídeo efectivo de la institución actual (lo usa media para detectar subidas mucho mayores de lo declarado). */
