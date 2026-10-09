@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { CommandPalette, Sheet, SheetContent, useCommandPalette, type CommandItem } from '@/components/ui';
 import { Brand } from './brand';
 import { LocaleSwitcher } from './locale-switcher';
+import { NavigationFeedback } from './navigation-feedback';
 import { NavItem } from './nav-item';
 import { isActive, type NavSection } from './nav-config';
 import { Sidebar } from './sidebar';
@@ -60,7 +61,7 @@ export function AppShell({ nav, user, brand, navStyle, currentPath, rail, comman
           </div>
         ) : null}
         <div className="flex flex-1 gap-[1.75rem] px-6 py-[1.75rem] sm:px-9">
-          <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[var(--content-max)] flex-1 outline-none">{children}</main>
+          <main id="main" tabIndex={-1} className="mx-auto w-full max-w-[var(--content-max)] flex-1 outline-none"><NavigationFeedback>{children}</NavigationFeedback></main>
           {rail ? <aside aria-label={t('rail')} className="hidden w-[var(--rail-width)] shrink-0 xl:block">{rail}</aside> : null}
         </div>
       </div>

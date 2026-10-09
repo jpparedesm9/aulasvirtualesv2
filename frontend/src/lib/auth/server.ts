@@ -33,7 +33,31 @@ export const getMe = cache(async (): Promise<MeResponse | null> => {
  * conserva `r=1`), o cae en /login. Si al volver /me sigue dando 401 (usuario suspendido/borrado, clave desalineada),
  * refrescar de nuevo sería un bucle y se cierra la sesión por /bff/auth/logout?next=.
  */
-export async function requireSession(nextPath: string): Promise<{ me: MeResponse; access: string }> {
+export async function requireSession(nextPath: string): Promise<{ me: MeResponse; access: string }>;
+/**
+ * Con `load`, los datos de la página se piden con el token de la cookie A LA VEZ que /me (en vez de esperar a /me y pedirlos después:
+ * una ida y vuelta menos por navegación). El permiso se sigue comprobando con /me; si no hay sesión o falla, `load` no se espera.
+ */
+export async function requireSession<T>(nextPath: string, load: (access: string) => Promise<T>): Promise<{ me: MeResponse; access: string; data: T }>;
+export async function requireSession<T>(nextPath: string, load?: (access: string) => Promise<T>): Promise<{ me: MeResponse; access: string; data?: T }> {
+  const early = load ? await startLoad(load) : null;
+  const auth = await authenticate(nextPath);
+  return load ? { ...auth, data: await (early?.data ?? load(auth.access)) } : auth;
+}
+
+/**
+ * Lanza `load` ya (solo si hay cookie válida) y evita el rechazo sin manejar si luego /me manda a otra página. Devuelve la promesa
+ * dentro de un objeto: una función `async` que devolviera la promesa a pelo la aplanaría y `await` esperaría los datos antes de /me.
+ */
+async function startLoad<T>(load: (access: string) => Promise<T>): Promise<{ data: Promise<T> } | null> {
+  const session = await getSession();
+  if (!session) return null;
+  const data = load(session.access);
+  data.catch(() => undefined);
+  return { data };
+}
+
+async function authenticate(nextPath: string): Promise<{ me: MeResponse; access: string }> {
   const session = await getSession();
   const me = session ? await getMe() : null;
   if (!session || !me) {
@@ -49,10 +73,13 @@ export function hasCapability(me: MeResponse, capability: string): boolean {
   return me.capabilities.includes(capability) || me.capabilities.includes('platform:*');
 }
 
-export async function requireCapability(nextPath: string, capability: string): Promise<{ me: MeResponse; access: string }> {
-  const s = await requireSession(nextPath);
-  if (!hasCapability(s.me, capability)) redirect('/forbidden');
-  return s;
+export async function requireCapability(nextPath: string, capability: string): Promise<{ me: MeResponse; access: string }>;
+export async function requireCapability<T>(nextPath: string, capability: string, load: (access: string) => Promise<T>): Promise<{ me: MeResponse; access: string; data: T }>;
+export async function requireCapability<T>(nextPath: string, capability: string, load?: (access: string) => Promise<T>): Promise<{ me: MeResponse; access: string; data?: T }> {
+  const early = load ? await startLoad(load) : null;
+  const auth = await authenticate(nextPath);
+  if (!hasCapability(auth.me, capability)) redirect('/forbidden');
+  return load ? { ...auth, data: await (early?.data ?? load(auth.access)) } : auth;
 }
 
 /** Llamada autenticada al backend desde Server Components. Lanza en !ok (las páginas muestran error.tsx). */

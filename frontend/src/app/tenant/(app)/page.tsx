@@ -10,10 +10,10 @@ interface DomainView { id: string; kind: string; verificationStatus: string }
 export default async function HomePage() {
   const t = await getTranslations('home');
   const tn = await getTranslations('nav');
-  const { me, access } = await requireSession('/');
+  // «Mis cursos» se pide a la vez que /me; los dominios solo si es administrador (hay que conocer sus permisos).
+  const { me, access, data: mine } = await requireSession('/', (token) => serverApi<MyCourse[]>('/api/tenant/me/courses', token).catch(() => [] as MyCourse[]));
   const isAdmin = hasCapability(me, 'tenant:domains:manage');
   const domains = isAdmin ? await serverApi<DomainView[]>('/api/tenant/domains', access).catch(() => []) : [];
-  const mine = await serverApi<MyCourse[]>('/api/tenant/me/courses', access).catch(() => []);
   const customPending = domains.some((d) => d.kind === 'CUSTOM' && d.verificationStatus !== 'VERIFIED');
   const quick: { href: string; label: string; icon: LucideIcon }[] = [];
   if (hasCapability(me, 'users:view')) quick.push({ href: '/admin/users', label: tn('users'), icon: Users });

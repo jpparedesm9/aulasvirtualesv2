@@ -13,11 +13,10 @@ export default async function UserDetailPage({ params }: { params: Promise<{ id:
   if (!UUID.test(id)) notFound();
   const t = await getTranslations('admin.users');
   const tc = await getTranslations('common');
-  const { me, access } = await requireCapability(`/admin/users/${id}`, 'users:view');
-  const [detail, roles] = await Promise.all([
+  const { me, data: [detail, roles] } = await requireCapability(`/admin/users/${id}`, 'users:view', (access) => Promise.all([
     serverApi<UserWithRoles>(`/api/tenant/users/${id}`, access),
     serverApi<RoleView[]>('/api/tenant/roles', access),
-  ]);
+  ]));
   return (
     <>
       <PageHeader title={detail.user.displayName} description={t('detail')}

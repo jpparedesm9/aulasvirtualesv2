@@ -6,8 +6,7 @@ import { ThemesTable } from './themes-table';
 
 export default async function ThemesPage() {
   const t = await getTranslations('platform');
-  const { access } = await requireSession('/console/themes');
-  const themes = await serverApi<ThemeSummary[]>('/api/platform/themes', access);
+  const { data: themes } = await requireSession('/console/themes', (access) => serverApi<ThemeSummary[]>('/api/platform/themes', access));
   return (
     <>
       <PageHeader title={t('themes')} />

@@ -6,8 +6,7 @@ import { LazyBunnyForm } from './lazy-bunny-form';
 
 export default async function BunnySettingsPage() {
   const t = await getTranslations('platformBunny');
-  const { access } = await requireSession('/console/settings/bunny');
-  const settings = await serverApi<BunnySettings>('/api/platform/settings/bunny', access);
+  const { data: settings } = await requireSession('/console/settings/bunny', (access) => serverApi<BunnySettings>('/api/platform/settings/bunny', access));
   return (
     <>
       <PageHeader title={t('title')} description={t('description')} />

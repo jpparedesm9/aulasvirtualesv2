@@ -20,14 +20,13 @@ export default async function TenantDetailPage({ params }: { params: Promise<{ i
   if (!UUID.test(id)) notFound();
   const t = await getTranslations('platform');
   const tc = await getTranslations('common');
-  const { access } = await requireSession(`/console/tenants/${id}`);
-  const [tenant, quota, video] = await Promise.all([
+  const { data: [tenant, quota, video] } = await requireSession(`/console/tenants/${id}`, (access) => Promise.all([
     serverApi<TenantInfo>(`/api/platform/tenants/${id}`, access),
     // La cuota es secundaria: si falla, la ficha sigue y la tarjeta muestra el aviso.
     serverApi<TenantQuotaDto>(`/api/platform/tenants/${id}/quota`, access).catch(() => null),
     // El permiso de Bunny también es secundario: si falla, la tarjeta lo dice.
     serverApi<VideoProviderDto>(`/api/platform/tenants/${id}/video-provider`, access).catch(() => null),
-  ]);
+  ]));
   return (
     <>
       <PageHeader title={tenant.name} description={t('tenantDetail')}

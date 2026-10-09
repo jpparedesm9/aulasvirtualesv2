@@ -7,8 +7,7 @@ import { requireCapability, serverApi } from '@/lib/auth/server';
 
 export default async function RolesPage() {
   const t = await getTranslations('admin.roles');
-  const { access } = await requireCapability('/admin/roles', 'users:view');
-  const roles = await serverApi<RoleView[]>('/api/tenant/roles', access);
+  const { data: roles } = await requireCapability('/admin/roles', 'users:view', (access) => serverApi<RoleView[]>('/api/tenant/roles', access));
   return (
     <>
       <PageHeader title={t('title')} description={t('description')} />

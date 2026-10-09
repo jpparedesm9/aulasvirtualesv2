@@ -108,3 +108,61 @@ describe('serverApi', () => {
     await expect(serverApi('/api/tenant/domains', 'tok')).rejects.toThrow('/api/tenant/domains → 403');
   });
 });
+
+describe('loading page data in parallel with /me', () => {
+  const access = () => jwt(future());
+  beforeEach(() => { store.cookies.set('av_at', access()); store.cookies.set('av_kind', 'USER'); });
+
+  /** /me que no responde hasta que el test lo decide: permite comprobar qué ya ha empezado mientras tanto. */
+  function slowMe(caps: string[]) {
+    let answer: () => void = () => undefined;
+    backend.fetchBackend.mockImplementation(() => new Promise<Response>((resolve) => { answer = () => resolve(Response.json(me(caps))); }));
+    return () => answer();
+  }
+
+  it('requireSession starts the page load with the cookie token before /me answers and returns both', async () => {
+    const answer = slowMe(['users:view']);
+    const load = vi.fn(async (token: string) => ({ token }));
+    const pending = requireSession('/admin/users', load);
+    await vi.waitFor(() => expect(backend.fetchBackend).toHaveBeenCalledWith('/api/auth/me', expect.anything()));
+    expect(load).toHaveBeenCalledTimes(1);                       // los datos ya están en vuelo aunque /me no ha respondido
+    answer();
+    const s = await pending;
+    expect(s.data).toEqual({ token: store.cookies.get('av_at') });
+    expect(s.me.id).toBe('u1');
+  });
+
+  it('asks /me while the page load is still running (does not wait for the data first)', async () => {
+    let release = () => undefined as void;
+    const load = vi.fn(() => new Promise<string>((resolve) => { release = () => resolve('datos'); }));
+    backend.fetchBackend.mockResolvedValue(Response.json(me([])));
+    const pending = requireSession('/x', load);
+    await vi.waitFor(() => expect(backend.fetchBackend).toHaveBeenCalledWith('/api/auth/me', expect.anything()), { timeout: 500 });
+    release();
+    await expect(pending).resolves.toMatchObject({ data: 'datos' });
+  });
+
+  it('requireCapability keeps the permission check: no capability redirects and the early load never leaks as an unhandled rejection', async () => {
+    backend.fetchBackend.mockResolvedValue(Response.json(me(['users:view'])));
+    const load = vi.fn(async () => { throw new Error('403 del backend'); });
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    await expect(requireCapability('/admin/domains', 'tenant:domains:manage', load)).rejects.toThrow('NEXT_REDIRECT:/forbidden');
+    await new Promise((r) => setTimeout(r, 20));
+    process.off('unhandledRejection', unhandled);
+    expect(load).toHaveBeenCalled();
+    expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it('without a session it redirects and never calls the backend load', async () => {
+    store.cookies.clear();
+    const load = vi.fn(async () => 1);
+    await expect(requireSession('/admin/users', load)).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh');
+    expect(load).not.toHaveBeenCalled();
+  });
+
+  it('an authorised user still sees the load error (error boundary), as before', async () => {
+    backend.fetchBackend.mockResolvedValue(Response.json(me(['users:view'])));
+    await expect(requireCapability('/admin/users', 'users:view', async () => { throw new Error('boom'); })).rejects.toThrow('boom');
+  });
+});

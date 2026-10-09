@@ -6,8 +6,7 @@ import { LazySettingsForm } from './lazy-settings-form';
 
 export default async function SettingsPage() {
   const t = await getTranslations('admin.settings');
-  const { access } = await requireCapability('/admin/settings', 'tenant:settings:manage');
-  const tenant = await serverApi<TenantInfo>('/api/tenant/settings', access);
+  const { data: tenant } = await requireCapability('/admin/settings', 'tenant:settings:manage', (access) => serverApi<TenantInfo>('/api/tenant/settings', access));
   return (
     <>
       <PageHeader title={t('title')} description={t('description')} />

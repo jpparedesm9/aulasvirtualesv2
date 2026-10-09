@@ -6,8 +6,7 @@ import { QuotaDefaultsForm } from './quota-defaults-form';
 
 export default async function MaterialQuotaPage() {
   const t = await getTranslations('platformQuota');
-  const { access } = await requireSession('/console/settings/material');
-  const defaults = await serverApi<QuotaDefaultsDto>('/api/platform/material/quota-defaults', access);
+  const { data: defaults } = await requireSession('/console/settings/material', (access) => serverApi<QuotaDefaultsDto>('/api/platform/material/quota-defaults', access));
   return (
     <>
       <PageHeader title={t('title')} description={t('description')} />

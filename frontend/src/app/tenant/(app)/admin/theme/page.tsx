@@ -6,11 +6,10 @@ import { LazyThemeEditor } from './lazy-theme-editor';
 
 export default async function ThemePage() {
   const t = await getTranslations('admin.theme');
-  const { access } = await requireCapability('/admin/theme', 'tenant:theme:manage');
-  const [catalog, current] = await Promise.all([
+  const { data: [catalog, current] } = await requireCapability('/admin/theme', 'tenant:theme:manage', (access) => Promise.all([
     serverApi<ThemeSummary[]>('/api/tenant/themes', access),
     serverApi<TenantThemeView>('/api/tenant/theme', access),
-  ]);
+  ]));
   return (
     <>
       <PageHeader title={t('title')} description={t('description')} />
