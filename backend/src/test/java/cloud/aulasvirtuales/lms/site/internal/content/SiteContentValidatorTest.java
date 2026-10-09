@@ -61,7 +61,7 @@ class SiteContentValidatorTest {
     @Test
     void fixtureDirectoriesAreNotEmpty() throws Exception {
         assertThat(validFixtures().count()).isGreaterThanOrEqualTo(5);
-        assertThat(invalidFixtures().count()).isGreaterThanOrEqualTo(25);
+        assertThat(invalidFixtures().count()).isGreaterThanOrEqualTo(32);
     }
 
     @ParameterizedTest(name = "{0}")

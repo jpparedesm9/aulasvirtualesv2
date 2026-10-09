@@ -22,6 +22,10 @@ public final class SiteUrlPolicy {
     public static final int MAX_URL_LENGTH = 2048;
     private static final String HTTPS = "https://";
 
+    public static final String UNSUPPORTED_REFERENCE_DEFINITION = "]: (reference definitions are not supported)";
+    public static final String UNSUPPORTED_REFERENCE_LINK = "][ (reference-style links are not supported)";
+    public static final String UNSUPPORTED_RAW_HTML = "< (raw HTML is not supported)";
+
     private SiteUrlPolicy() {}
 
     public static boolean isSafeUrl(String url) {
@@ -87,10 +91,31 @@ public final class SiteUrlPolicy {
     public static List<String> unsafeMarkdownLinks(String markdown) {
         if (markdown == null || markdown.isEmpty()) return new ArrayList<>();
         Set<String> bad = new LinkedHashSet<>();
+        scanUnsupported(markdown, bad);
         scanInline(markdown, bad);
         scanReferenceDefinitions(markdown, bad);
         scanAutolinks(markdown, bad);
         return new ArrayList<>(bad);
+    }
+
+    /**
+     * Falla cerrado ante lo que el renderizador no admite (solo enlaces en línea, negrita, cursiva y listas): definiciones de
+     * referencia ({@code ]:}, con la etiqueta en varias líneas o con cualquier prefijo), uso por referencia ({@code ][}) y HTML crudo
+     * ({@code <} seguido de letra, {@code /}, {@code !} o {@code ?}). Un {@code <} suelto o seguido de espacio/dígito se tolera.
+     */
+    private static void scanUnsupported(String s, Set<String> bad) {
+        int n = s.length();
+        for (int i = 0; i < n; i++) {
+            char c = s.charAt(i);
+            if (c == ']' && i + 1 < n) {
+                char next = s.charAt(i + 1);
+                if (next == ':') bad.add(UNSUPPORTED_REFERENCE_DEFINITION);
+                else if (next == '[') bad.add(UNSUPPORTED_REFERENCE_LINK);
+            } else if (c == '<' && i + 1 < n) {
+                char next = s.charAt(i + 1);
+                if (isAsciiLetter(next) || next == '/' || next == '!' || next == '?') bad.add(UNSUPPORTED_RAW_HTML);
+            }
+        }
     }
 
     private static boolean safeDestination(String dest) {

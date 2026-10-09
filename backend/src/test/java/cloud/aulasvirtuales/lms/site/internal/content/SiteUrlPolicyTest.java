@@ -36,8 +36,8 @@ class SiteUrlPolicyTest {
 
     @Test
     void markdownWithSafeLinksYieldsNothing() {
-        assertThat(SiteUrlPolicy.unsafeMarkdownLinks("[a](/x) y ![img](https://ejemplo.org/i.png) [b](https://ejemplo.org \"titulo\") [c](</ok>)")).isEmpty();
-        assertThat(SiteUrlPolicy.unsafeMarkdownLinks("sin enlaces <b> y 1 < 2")).isEmpty();
+        assertThat(SiteUrlPolicy.unsafeMarkdownLinks("[a](/x) y ![img](https://ejemplo.org/i.png) [b](https://ejemplo.org \"titulo\") [c](/ok)")).isEmpty();
+        assertThat(SiteUrlPolicy.unsafeMarkdownLinks("sin enlaces y 1 < 2 y a <3 y x <")).isEmpty();
         assertThat(SiteUrlPolicy.unsafeMarkdownLinks(null)).isEmpty();
     }
 
@@ -50,11 +50,11 @@ class SiteUrlPolicyTest {
     @Test
     void markdownHostileVariants() {
         assertThat(SiteUrlPolicy.unsafeMarkdownLinks("![x](JAVASCRIPT:x)")).containsExactly("JAVASCRIPT:x");
-        assertThat(SiteUrlPolicy.unsafeMarkdownLinks("[x](<javascript:x>)")).containsExactly("javascript:x");
+        assertThat(SiteUrlPolicy.unsafeMarkdownLinks("[x](<javascript:x>)")).contains("javascript:x");
         assertThat(SiteUrlPolicy.unsafeMarkdownLinks("[x](  javascript:x  \"t\")")).containsExactly("javascript:x");
         assertThat(SiteUrlPolicy.unsafeMarkdownLinks("[x]()")).containsExactly("");
-        assertThat(SiteUrlPolicy.unsafeMarkdownLinks("[x][r]\n\n[r]: javascript:x")).containsExactly("javascript:x");
-        assertThat(SiteUrlPolicy.unsafeMarkdownLinks("ver <javascript:alert(1)> y <https://ejemplo.org>")).containsExactly("javascript:alert(1)");
+        assertThat(SiteUrlPolicy.unsafeMarkdownLinks("[x][r]\n\n[r]: javascript:x")).contains("javascript:x");
+        assertThat(SiteUrlPolicy.unsafeMarkdownLinks("ver <javascript:alert(1)> y <https://ejemplo.org>")).contains("javascript:alert(1)");
         assertThat(SiteUrlPolicy.unsafeMarkdownLinks("[x](http://ejemplo.org)")).isEqualTo(List.of("http://ejemplo.org"));
     }
 
@@ -70,14 +70,15 @@ class SiteUrlPolicyTest {
     @ValueSource(strings = {"[a [b]](javascript:x)", "[a\\]](javascript:x)", "[![img](/a.png)](javascript:x)", "> [r]: javascript:x\n\n[x][r]",
             "- [r]: javascript:x\n\n[x][r]", "1. [r]: javascript:x", "> - > [r]: javascript:x", "   [r]: javascript:x", "[r]:\njavascript:x", "[r]: <javascript:x>",
             "[x](/&#47;evil.example)", "[x](/&sol;evil.example)", "[x](/a\\/b)", "[x](javascript:x", "[x](<javascript:x", "<javascript:x>", "<JAVASCRIPT:x>",
-            "<data:text/html,x>", "[x](\tjavascript:x)", "[x](java\u0000script:x)", "[x](http://a.org)"})
+            "<data:text/html,x>", "[x](\tjavascript:x)", "[x](java\u0000script:x)", "[x](http://a.org)", "[foo\nbar]: javascript:x\n\n[foo bar]", "[\nfoo\n]: javascript:x\n\n[foo]", "> [foo\n> bar]: javascript:x",
+            "<a href=\"javascript:x\">x</a>", "<img src=x onerror=1>", "x ]: y", "[a][b]", "\u00a0[r]: /ok", "<https://ejemplo.org>", "<b>x</b>", "<!-- c -->", "<?php", "[c](</ok>)"})
     void markdownBypassesAreCaught(String md) {
         assertThat(SiteUrlPolicy.unsafeMarkdownLinks(md)).as(md).isNotEmpty();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"[a [b]](/ok)", "[![img](/a.png)](https://ejemplo.org/x)", "> [r]: /ok\n\n[x][r]", "- item [con](https://a.org/x_(y)) enlace", "2020. año",
-            "[x](https://a.org/p?q=%2F%2F)", "<https://ejemplo.org>", "<b>negrita</b> y <i>cursiva</i>", "a < b > c", "[no enlace] (espacio)"})
+    @ValueSource(strings = {"[a [b]](/ok)", "[![img](/a.png)](https://ejemplo.org/x)", "**negrita** y *cursiva*\n- item [x](/a)\n1. otro", "a < b", "1 <2", "x <", "a <3", "- item [con](https://a.org/x_(y)) enlace", "2020. año",
+            "[x](https://a.org/p?q=%2F%2F)", "a < b > c", "[no enlace] (espacio)"})
     void markdownSafeShapesPass(String md) {
         assertThat(SiteUrlPolicy.unsafeMarkdownLinks(md)).as(md).isEmpty();
     }

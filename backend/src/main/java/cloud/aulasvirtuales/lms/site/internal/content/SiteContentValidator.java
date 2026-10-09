@@ -152,7 +152,7 @@ public final class SiteContentValidator {
             String s = t.stringValue();
             if (s.codePointCount(0, s.length()) > SiteContent.MAX_TEXT_LENGTH) throw fail(p, "at most " + SiteContent.MAX_TEXT_LENGTH + " characters (code points)");
             if (e.getKey().equals(defaultLocale) && s.isBlank()) throw fail(p, "default locale text must not be blank");
-            if (markdown && !SiteUrlPolicy.unsafeMarkdownLinks(s).isEmpty()) throw fail(p, "contains a link that is not an https URL or an internal path");
+            if (markdown && !SiteUrlPolicy.unsafeMarkdownLinks(s).isEmpty()) throw fail(p, "contains an unsafe or unsupported link or markup (only inline [text](url) links with https or internal URLs; no reference links or raw HTML)");
         }
         if (!v.has(defaultLocale)) throw fail(path, "must include the default locale '" + defaultLocale + "'");
     }
