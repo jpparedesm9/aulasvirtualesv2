@@ -262,7 +262,8 @@
       "outline": {
         "title": "Bloques de la página",
         "empty": "Aún no hay bloques.",
-        "hidden": "Oculto"
+        "hidden": "Oculto",
+        "invalid": "tiene errores"
       },
       "canvas": {
         "label": "Vista previa de la portada",
@@ -292,7 +293,166 @@
         "show": "Mostrar",
         "delete": "Eliminar",
         "limitReached": "No se puede duplicar: se alcanzó el máximo de bloques.",
-        "sheetTitle": "Bloque seleccionado"
+        "sheetTitle": "Bloque seleccionado",
+        "localeTabs": "Idioma que se edita",
+        "localeMissingDefault": "falta texto obligatorio",
+        "localeMissingFallback": "usa el idioma por defecto",
+        "required": "Este campo es obligatorio.",
+        "tooLong": "Máximo {max} caracteres.",
+        "counter": "{count} de {max} caracteres",
+        "linkInvalid": "Introduce una ruta que empiece por / o una URL https://",
+        "internalPages": "Páginas internas",
+        "pages": {
+          "home": "Inicio",
+          "login": "Iniciar sesión",
+          "courses": "Cursos"
+        },
+        "markdownUnsafe": "Hay un enlace o una marca no admitidos. Usa [texto](https://…) o una ruta que empiece por /, sin HTML.",
+        "markdownHint": "Markdown: **negrita**, *cursiva*, - lista, [texto](https://…)",
+        "summary": {
+          "title": "{count, plural, one {Este bloque tiene # error} other {Este bloque tiene # errores}}",
+          "item": "{field}: {reason}",
+          "required": "obligatorio",
+          "tooLong": "demasiado largo",
+          "linkInvalid": "enlace no válido",
+          "markdownUnsafe": "enlace o marca no admitidos",
+          "altRequired": "falta el texto alternativo",
+          "youtube": "identificador de YouTube no válido",
+          "tooFew": "faltan elementos",
+          "tooMany": "demasiados elementos",
+          "invalid": "valor no válido"
+        },
+        "fields": {
+          "title": "Título",
+          "subtitle": "Subtítulo",
+          "text": "Texto",
+          "markdown": "Texto",
+          "label": "Texto del botón",
+          "href": "Enlace",
+          "button": "Botón",
+          "primaryButton": "Botón principal",
+          "secondaryButton": "Botón secundario",
+          "link": "Enlace",
+          "links": "Enlaces",
+          "question": "Pregunta",
+          "answer": "Respuesta",
+          "columns": "Columnas",
+          "items": "Preguntas",
+          "icon": "Icono",
+          "youtubeId": "Vídeo",
+          "contact": "Contacto",
+          "caption": "Pie de imagen",
+          "alt": "Texto alternativo",
+          "image": "Imagen",
+          "assetId": "Imagen",
+          "courseIds": "Cursos",
+          "size": "Tamaño",
+          "tone": "Tono",
+          "align": "Alineación",
+          "backgroundImage": "Imagen de fondo"
+        },
+        "list": {
+          "moveUp": "Subir {item}",
+          "moveDown": "Bajar {item}",
+          "remove": "Quitar {item}",
+          "max": "Máximo {max}.",
+          "min": "Mínimo {min}."
+        },
+        "labels": {
+          "title": "Título",
+          "subtitle": "Subtítulo",
+          "text": "Texto",
+          "answer": "Respuesta",
+          "question": "Pregunta",
+          "contact": "Contacto",
+          "align": "Alineación",
+          "tone": "Tono",
+          "icon": "Icono",
+          "size": "Tamaño",
+          "buttonLabel": "Texto del botón",
+          "buttonHref": "Enlace del botón",
+          "linkLabel": "Texto del enlace",
+          "linkHref": "Enlace",
+          "video": "Dirección o identificador de YouTube"
+        },
+        "align": {
+          "left": "Izquierda",
+          "center": "Centro",
+          "right": "Derecha"
+        },
+        "tone": {
+          "info": "Informativo",
+          "success": "Éxito",
+          "warning": "Advertencia"
+        },
+        "size": {
+          "label": "Tamaño del espacio",
+          "S": "Pequeño",
+          "M": "Mediano",
+          "L": "Grande"
+        },
+        "button": {
+          "defaultLabel": "Más información"
+        },
+        "hero": {
+          "primary": "Botón principal",
+          "addPrimary": "Añadir botón principal",
+          "removePrimary": "Quitar botón principal",
+          "secondary": "Botón secundario",
+          "addSecondary": "Añadir botón secundario",
+          "removeSecondary": "Quitar botón secundario"
+        },
+        "announcement": {
+          "link": "Enlace",
+          "addLink": "Añadir enlace",
+          "removeLink": "Quitar enlace"
+        },
+        "cta": {
+          "button": "Botón"
+        },
+        "features": {
+          "legend": "Columnas",
+          "item": "columna {n}",
+          "add": "Añadir columna",
+          "newTitle": "Nueva columna",
+          "newText": "Describe esta columna."
+        },
+        "faq": {
+          "legend": "Preguntas",
+          "item": "pregunta {n}",
+          "add": "Añadir pregunta",
+          "newQuestion": "Nueva pregunta",
+          "newAnswer": "Escribe la respuesta."
+        },
+        "footer": {
+          "legend": "Enlaces",
+          "item": "enlace {n}",
+          "add": "Añadir enlace",
+          "newLabel": "Enlace"
+        },
+        "video": {
+          "help": "Pega la dirección del vídeo o su identificador de 11 caracteres.",
+          "parsed": "Identificador: {id}",
+          "invalid": "No reconocemos ese enlace. Pega una dirección de YouTube o su identificador."
+        }
+      },
+      "icons": {
+        "book-open": "Libro abierto",
+        "users": "Personas",
+        "award": "Premio",
+        "clock": "Reloj",
+        "shield-check": "Escudo",
+        "video": "Vídeo",
+        "message-circle": "Mensaje",
+        "globe": "Mundo",
+        "laptop": "Portátil",
+        "calendar": "Calendario",
+        "star": "Estrella",
+        "heart": "Corazón",
+        "lightbulb": "Bombilla",
+        "graduation-cap": "Birrete",
+        "file-text": "Documento",
+        "check-circle": "Visto bueno"
       },
       "live": {
         "added": "Se añadió «{title}» en la posición {position} de {total}.",

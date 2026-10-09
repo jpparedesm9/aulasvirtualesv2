@@ -1,4 +1,5 @@
 'use client';
+import { AlertCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMemo } from 'react';
 import { Badge, SortableList, type SortableLabels } from '@/components/ui';
@@ -26,12 +27,14 @@ export interface OutlineProps {
   selectedId: string | null;
   locale: string;
   defaultLocale: string;
+  /** Bloques con errores de validación: la fila lleva un icono y un texto «tiene errores». */
+  invalidIds?: ReadonlySet<string>;
   onSelect: (id: string) => void;
   onMove: (id: string, toIndex: number) => void;
 }
 
 /** Lista reordenable de bloques (arrastre, asa de teclado y botones Subir/Bajar); seleccionar una fila selecciona el bloque. */
-export function Outline({ blocks, selectedId, locale, defaultLocale, onSelect, onMove }: OutlineProps) {
+export function Outline({ blocks, selectedId, locale, defaultLocale, invalidIds, onSelect, onMove }: OutlineProps) {
   const t = useTranslations('admin.site');
   const labels = useSortLabels();
   const { typeName, snippet, title } = useBlockLabels(locale, defaultLocale);
@@ -53,6 +56,7 @@ export function Outline({ blocks, selectedId, locale, defaultLocale, onSelect, o
                 <Icon aria-hidden strokeWidth={1.75} className="size-icon shrink-0 text-fg-muted" />
                 <span className={cn('truncate', block.hidden && 'text-fg-muted')}>{snippet(block) || typeName(block.type)}</span>
               </button>
+              {invalidIds?.has(block.id) ? <span className="inline-flex shrink-0 items-center text-status-danger-fg"><AlertCircle aria-hidden strokeWidth={1.75} className="size-icon" /><span className="sr-only">{t('outline.invalid')}</span></span> : null}
               {block.hidden ? <Badge size="sm">{t('outline.hidden')}</Badge> : null}
               {moveButtons}
             </div>

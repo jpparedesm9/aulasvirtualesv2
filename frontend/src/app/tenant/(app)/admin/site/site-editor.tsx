@@ -1,7 +1,7 @@
 'use client';
 import { Undo2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useEffect, useReducer, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, Sheet, SheetContent } from '@/components/ui';
 import type { SiteBlockType, SiteHomeAdmin } from '@/lib/site/types';
 import { Canvas } from './canvas';
@@ -9,7 +9,8 @@ import { isUndoShortcut } from './undo-shortcut';
 import { editorReducer, MAX_BLOCKS, newBlock, type EditorState, type NewBlockSeed } from './editor-state';
 import { Outline } from './outline';
 import { Palette } from './palette';
-import { PropertiesPanel } from './properties-panel';
+import { PropertiesPanel } from './properties';
+import { useEditorValidity } from './properties/validate';
 import { useBlockLabels } from './use-block-labels';
 import { useIsDesktop } from './use-is-desktop';
 
@@ -27,12 +28,15 @@ type FocusRequest = { kind: 'selected' } | { kind: 'row'; id: string } | { kind:
 /** URLs de las imágenes subidas por assetId; T15 las rellena. */
 const NO_ASSETS: Record<string, string> = {};
 
-export function SiteEditor({ initial, defaultLocale }: SiteEditorProps) {
+export function SiteEditor({ initial, defaultLocale, locales, tenantName }: SiteEditorProps) {
   const t = useTranslations('admin.site');
   const tc = useTranslations('common');
   const [state, dispatch] = useReducer(editorReducer, undefined, (): EditorState => ({ content: initial.draft, selectedId: null, undo: [], locale: defaultLocale }));
   const { title, typeName } = useBlockLabels(state.locale, defaultLocale);
   const isDesktop = useIsDesktop();
+  // Validez del documento entero: marca los bloques con errores en la lista (T16 la usa para pausar el autoguardado).
+  const validity = useEditorValidity(state.content, { defaultLocale, locales });
+  const invalidIds = useMemo(() => new Set(validity.invalidBlockIds), [validity.invalidBlockIds]);
   // Cada anuncio es un nodo nuevo (clave distinta): así un mensaje idéntico al anterior se vuelve a anunciar.
   const [live, setLive] = useState({ text: '', seq: 0 });
   const announce = (text: string) => setLive((l) => ({ text, seq: l.seq + 1 }));
@@ -112,7 +116,8 @@ export function SiteEditor({ initial, defaultLocale }: SiteEditorProps) {
 
   const panel = (
     <PropertiesPanel block={selected} typeName={selected ? typeName(selected.type) : ''} atLimit={atLimit}
-      onDuplicate={duplicate} onToggleHidden={toggleHidden} onRemove={remove} />
+      onDuplicate={duplicate} onToggleHidden={toggleHidden} onRemove={remove}
+      dispatch={dispatch} locale={state.locale} locales={locales} defaultLocale={defaultLocale} tenantName={tenantName} />
   );
 
   return (
@@ -120,7 +125,7 @@ export function SiteEditor({ initial, defaultLocale }: SiteEditorProps) {
     <div ref={rootRef} onKeyDown={onKeyDown} className="grid items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">
       <div className="grid gap-7 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:pr-1">
         <Palette count={blocks.length} onAdd={add} />
-        <Outline blocks={blocks} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale}
+        <Outline blocks={blocks} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} invalidIds={invalidIds}
           onSelect={select} onMove={(id, toIndex) => dispatch({ type: 'move', id, toIndex })} />
       </div>
       <Canvas content={state.content} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} assets={NO_ASSETS} onSelect={select}

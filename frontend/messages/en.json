@@ -262,7 +262,8 @@
       "outline": {
         "title": "Page blocks",
         "empty": "There are no blocks yet.",
-        "hidden": "Hidden"
+        "hidden": "Hidden",
+        "invalid": "has errors"
       },
       "canvas": {
         "label": "Home page preview",
@@ -292,7 +293,166 @@
         "show": "Show",
         "delete": "Delete",
         "limitReached": "Cannot duplicate: the block limit has been reached.",
-        "sheetTitle": "Selected block"
+        "sheetTitle": "Selected block",
+        "localeTabs": "Language being edited",
+        "localeMissingDefault": "required text missing",
+        "localeMissingFallback": "uses the default language",
+        "required": "This field is required.",
+        "tooLong": "At most {max} characters.",
+        "counter": "{count} of {max} characters",
+        "linkInvalid": "Enter a path starting with / or an https:// URL",
+        "internalPages": "Internal pages",
+        "pages": {
+          "home": "Home",
+          "login": "Sign in",
+          "courses": "Courses"
+        },
+        "markdownUnsafe": "There is an unsupported link or markup. Use [text](https://…) or a path starting with /, no HTML.",
+        "markdownHint": "Markdown: **bold**, *italic*, - list, [text](https://…)",
+        "summary": {
+          "title": "{count, plural, one {This block has # error} other {This block has # errors}}",
+          "item": "{field}: {reason}",
+          "required": "required",
+          "tooLong": "too long",
+          "linkInvalid": "invalid link",
+          "markdownUnsafe": "unsupported link or markup",
+          "altRequired": "alternative text missing",
+          "youtube": "invalid YouTube id",
+          "tooFew": "not enough items",
+          "tooMany": "too many items",
+          "invalid": "invalid value"
+        },
+        "fields": {
+          "title": "Title",
+          "subtitle": "Subtitle",
+          "text": "Text",
+          "markdown": "Text",
+          "label": "Button text",
+          "href": "Link",
+          "button": "Button",
+          "primaryButton": "Primary button",
+          "secondaryButton": "Secondary button",
+          "link": "Link",
+          "links": "Links",
+          "question": "Question",
+          "answer": "Answer",
+          "columns": "Columns",
+          "items": "Questions",
+          "icon": "Icon",
+          "youtubeId": "Video",
+          "contact": "Contact",
+          "caption": "Image caption",
+          "alt": "Alternative text",
+          "image": "Image",
+          "assetId": "Image",
+          "courseIds": "Courses",
+          "size": "Size",
+          "tone": "Tone",
+          "align": "Alignment",
+          "backgroundImage": "Background image"
+        },
+        "list": {
+          "moveUp": "Move {item} up",
+          "moveDown": "Move {item} down",
+          "remove": "Remove {item}",
+          "max": "Maximum {max}.",
+          "min": "Minimum {min}."
+        },
+        "labels": {
+          "title": "Title",
+          "subtitle": "Subtitle",
+          "text": "Text",
+          "answer": "Answer",
+          "question": "Question",
+          "contact": "Contact",
+          "align": "Alignment",
+          "tone": "Tone",
+          "icon": "Icon",
+          "size": "Size",
+          "buttonLabel": "Button text",
+          "buttonHref": "Button link",
+          "linkLabel": "Link text",
+          "linkHref": "Link",
+          "video": "YouTube address or id"
+        },
+        "align": {
+          "left": "Left",
+          "center": "Center",
+          "right": "Right"
+        },
+        "tone": {
+          "info": "Informative",
+          "success": "Success",
+          "warning": "Warning"
+        },
+        "size": {
+          "label": "Spacer size",
+          "S": "Small",
+          "M": "Medium",
+          "L": "Large"
+        },
+        "button": {
+          "defaultLabel": "Learn more"
+        },
+        "hero": {
+          "primary": "Primary button",
+          "addPrimary": "Add primary button",
+          "removePrimary": "Remove primary button",
+          "secondary": "Secondary button",
+          "addSecondary": "Add secondary button",
+          "removeSecondary": "Remove secondary button"
+        },
+        "announcement": {
+          "link": "Link",
+          "addLink": "Add link",
+          "removeLink": "Remove link"
+        },
+        "cta": {
+          "button": "Button"
+        },
+        "features": {
+          "legend": "Columns",
+          "item": "column {n}",
+          "add": "Add column",
+          "newTitle": "New column",
+          "newText": "Describe this column."
+        },
+        "faq": {
+          "legend": "Questions",
+          "item": "question {n}",
+          "add": "Add question",
+          "newQuestion": "New question",
+          "newAnswer": "Write the answer."
+        },
+        "footer": {
+          "legend": "Links",
+          "item": "link {n}",
+          "add": "Add link",
+          "newLabel": "Link"
+        },
+        "video": {
+          "help": "Paste the video address or its 11-character id.",
+          "parsed": "Id: {id}",
+          "invalid": "We do not recognise that link. Paste a YouTube address or its id."
+        }
+      },
+      "icons": {
+        "book-open": "Open book",
+        "users": "People",
+        "award": "Award",
+        "clock": "Clock",
+        "shield-check": "Shield",
+        "video": "Video",
+        "message-circle": "Message",
+        "globe": "Globe",
+        "laptop": "Laptop",
+        "calendar": "Calendar",
+        "star": "Star",
+        "heart": "Heart",
+        "lightbulb": "Light bulb",
+        "graduation-cap": "Graduation cap",
+        "file-text": "Document",
+        "check-circle": "Checkmark"
       },
       "live": {
         "added": "Added «{title}» at position {position} of {total}.",

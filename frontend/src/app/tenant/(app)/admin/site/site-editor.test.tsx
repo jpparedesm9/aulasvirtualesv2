@@ -281,3 +281,45 @@ describe('SiteEditor — paleta y lienzo', () => {
     await expectNoA11yViolations(container);
   });
 });
+
+describe('SiteEditor — propiedades', () => {
+  it('Ctrl+Z inside a properties field does not trigger the editor undo', async () => {
+    renderEditor();
+    await userEvent.click(row('Héroe: Hola'));
+    const title = screen.getByRole('textbox', { name: /^Título \(Español\)/ });
+    await userEvent.type(title, '!');
+    expect(canvas().getByRole('heading', { name: 'Hola!' })).toBeInTheDocument();
+    await userEvent.keyboard('{Control>}z{/Control}');
+    expect(canvas().getByRole('heading', { name: 'Hola!' })).toBeInTheDocument();
+    expect(screen.queryByText('Cambio deshecho.')).toBeNull();
+  });
+
+  it('editing a field updates the canvas and the outline row', async () => {
+    renderEditor();
+    await userEvent.click(row('Héroe: Hola'));
+    await userEvent.type(screen.getByRole('textbox', { name: /^Título \(Español\)/ }), ' mundo');
+    expect(canvas().getByRole('heading', { name: 'Hola mundo' })).toBeInTheDocument();
+    expect(row('Héroe: Hola mundo')).toBeInTheDocument();
+  });
+
+  it('marks outline rows of blocks with errors and clears the mark when fixed', async () => {
+    const bad: SiteBlock = { id: 'c1', type: 'cta', props: { title: { es: 'Llamada' }, text: { es: 'x' }, button: { label: { es: 'Ir' }, href: 'javascript:x' } } };
+    renderEditor([hero('b1', 'Hola'), bad]);
+    const outline = within(screen.getByRole('region', { name: 'Bloques de la página' }));
+    expect(outline.getAllByText('tiene errores')).toHaveLength(1);
+    await userEvent.click(row('Llamada a la acción: Llamada'));
+    const input = screen.getByRole('textbox', { name: /^Enlace del botón/ });
+    await userEvent.clear(input);
+    await userEvent.type(input, '/login');
+    expect(outline.queryByText('tiene errores')).toBeNull();
+  });
+
+  it('wires the locale tabs to the canvas language', async () => {
+    renderEditor();
+    await userEvent.click(row('Héroe: Hola'));
+    await userEvent.click(screen.getByRole('tab', { name: /English/ }));
+    expect(screen.getByRole('tab', { name: /English/ })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.type(screen.getByRole('textbox', { name: /^Título \(English\)/ }), 'Hi');
+    await waitFor(() => expect(canvas().getByRole('heading', { name: 'Hi' })).toBeInTheDocument());
+  });
+});
