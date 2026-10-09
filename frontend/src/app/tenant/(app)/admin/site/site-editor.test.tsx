@@ -6,6 +6,9 @@ import { SiteEditor } from './site-editor';
 import { COURSES, mockCourses, uuid } from './properties/test-courses';
 import { FakeXhr, mockSiteUploads, pngFile } from './properties/test-upload';
 
+// El panel de propiedades es una pieza diferida: se precarga para que la primera selección no dependa de la transformación de Vite.
+beforeAll(async () => { await import('./properties/block-panel'); });
+
 const hero = (id: string, title: string): SiteBlock => ({ id, type: 'hero', props: { title: { es: title }, subtitle: { es: 'Sub' } } });
 const text = (id: string, markdown: string): SiteBlock => ({ id, type: 'richText', props: { markdown: { es: markdown } } });
 const footer = (id: string, t: string): SiteBlock => ({ id, type: 'footer', props: { text: { es: t }, links: [] } });

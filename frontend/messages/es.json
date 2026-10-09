@@ -296,6 +296,12 @@
       },
       "publish": {
         "button": "Publicar",
+        "reason": {
+          "clean": "No hay cambios sin publicar.",
+          "invalid": "Corrige los campos marcados antes de publicar.",
+          "saving": "Espera a que termine el guardado.",
+          "conflict": "Resuelve primero el conflicto de versiones."
+        },
         "publishedAt": "Publicado el {date}",
         "unpublished": "Sin publicar",
         "published": "Portada publicada",
@@ -321,11 +327,20 @@
       },
       "conflict": {
         "title": "Otra sesión guardó cambios en esta portada.",
-        "description": "Tus cambios no se han guardado. Elige qué versión conservar.",
+        "description": "Tus cambios no se han guardado. Si recargas la versión del servidor, tus cambios locales se perderán; si sobrescribes, se perderán los de la otra sesión.",
         "reload": "Recargar la versión del servidor",
+        "reloadConfirm": "Se perderán tus cambios locales sin guardar. ¿Recargar de todos modos?",
+        "reloadConfirmYes": "Sí, recargar y perder mis cambios",
+        "back": "Volver",
         "overwrite": "Sobrescribir con mis cambios",
         "reloaded": "Se cargó la versión del servidor.",
         "error": "No se pudo consultar la versión del servidor."
+      },
+      "leave": {
+        "title": "Tienes cambios sin guardar. ¿Salir igualmente?",
+        "description": "Los últimos cambios no están en el servidor y se perderán.",
+        "confirm": "Salir y descartar",
+        "cancel": "Seguir editando"
       },
       "properties": {
         "label": "Propiedades del bloque",

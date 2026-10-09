@@ -6,9 +6,8 @@ import { Button, FormMessage, Sheet, SheetContent } from '@/components/ui';
 import type { SiteBlockType, SiteContent, SiteHomeAdmin } from '@/lib/site/types';
 import { Canvas } from './canvas';
 import { EditorDataProvider, useCanvasCourses, useEditorData } from './editor-data';
-import { saveDraft } from './home-api';
-import { lazyPiece } from './lazy-piece';
-import type { SaveToolbarProps } from './save-toolbar';
+import { fetchHome, saveDraft, saveDraftOnExit } from './home-api';
+import { SaveToolbar } from './save-toolbar';
 import { useAutosave } from './use-autosave';
 import { isUndoShortcut } from './undo-shortcut';
 import { editorReducer, MAX_BLOCKS, newBlock, type EditorState, type NewBlockSeed } from './editor-state';
@@ -30,8 +29,6 @@ export interface SiteEditorProps {
 /** Dónde debe quedar el foco cuando el estado ya cambió: la fila del bloque seleccionado, la de un bloque concreto o la paleta. */
 type FocusRequest = { kind: 'selected' } | { kind: 'row'; id: string } | { kind: 'palette' };
 
-// El estado del guardado y la barra de publicación se descargan aparte (el chunk del editor está en el límite del presupuesto).
-const SaveToolbar = lazyPiece<SaveToolbarProps>(() => import('./save-toolbar').then((m) => m.SaveToolbar), null);
 
 /**
  * Las URLs de las imágenes y los cursos conocidos viven en `EditorDataProvider`: el lienzo, los formularios y los diálogos los comparten.
@@ -40,11 +37,16 @@ const SaveToolbar = lazyPiece<SaveToolbarProps>(() => import('./save-toolbar').t
  */
 export function SiteEditor(props: SiteEditorProps) {
   const [loaded, setLoaded] = useState({ initial: props.initial, reloads: 0 });
+  const t = useTranslations('admin.site.conflict');
   const reload = useCallback((initial: SiteHomeAdmin) => setLoaded((l) => ({ initial, reloads: l.reloads + 1 })), []);
   return (
-    <EditorDataProvider key={loaded.reloads} initialAssets={loaded.initial.assets}>
-      <SiteEditorView {...props} initial={loaded.initial} onReload={reload} />
-    </EditorDataProvider>
+    <>
+      <EditorDataProvider key={loaded.reloads} initialAssets={loaded.initial.assets}>
+        <SiteEditorView {...props} initial={loaded.initial} onReload={reload} />
+      </EditorDataProvider>
+      {/* Fuera del editor remontado: el anuncio de la recarga sobrevive al cambio de clave. */}
+      <p role="status" className="sr-only">{loaded.reloads > 0 ? t('reloaded') : ''}</p>
+    </>
   );
 }
 
@@ -60,7 +62,7 @@ function SiteEditorView({ initial, defaultLocale, locales, tenantName, onReload 
   const validity = useEditorValidity(state.content, { defaultLocale, locales });
   const invalidIds = useMemo(() => new Set(validity.invalidBlockIds), [validity.invalidBlockIds]);
   // Autoguardado (pausado mientras el documento no sea válido) y estado de publicación.
-  const autosave = useAutosave({ content: state.content, initialVersion: initial.draftVersion, valid: validity.valid, save: saveDraft });
+  const autosave = useAutosave({ content: state.content, initialVersion: initial.draftVersion, valid: validity.valid, save: saveDraft, verify: fetchHome, saveOnExit: saveDraftOnExit });
   // Cada anuncio es un nodo nuevo (clave distinta): así un mensaje idéntico al anterior se vuelve a anunciar.
   const [live, setLive] = useState({ text: '', seq: 0 });
   const announce = (text: string) => setLive((l) => ({ text, seq: l.seq + 1 }));
@@ -161,7 +163,7 @@ function SiteEditorView({ initial, defaultLocale, locales, tenantName, onReload 
       </div>
       <Canvas content={state.content} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} assets={assets} courses={canvasCourses} onSelect={select}
         actions={
-          <div role="toolbar" aria-label={t('toolbar.label')} className="flex flex-wrap items-center gap-x-5 gap-y-3">
+          <div role="group" aria-label={t('toolbar.label')} className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <Button variant="secondary" size="sm" leading={<Undo2 aria-hidden strokeWidth={1.75} />} disabled={state.undo.length === 0} onClick={undo}>{t('toolbar.undo')}</Button>
             <SaveToolbar initial={initial} content={state.content} valid={validity.valid} autosave={autosave} onReplace={replaceContent} onReload={onReload}
               detail={autosave.status === 'invalid' && validity.documentError ? t(`documentError.${validity.documentError}`) : autosave.message} />

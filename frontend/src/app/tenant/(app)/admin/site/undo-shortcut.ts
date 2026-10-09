@@ -5,6 +5,6 @@ export function isUndoShortcut(e: { key: string; ctrlKey: boolean; metaKey: bool
   if (!(target instanceof Element)) return true;
   // Campos de texto (su deshacer nativo manda) y diálogos ajenos al editor (p. ej. el de vídeo, que llega por el portal): se ignoran.
   if (target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return false;
-  const dialog = target.closest('[role="dialog"]');
+  const dialog = target.closest('[role="dialog"], [role="alertdialog"]');
   return !(dialog && !dialog.hasAttribute('data-editor-panel'));
 }

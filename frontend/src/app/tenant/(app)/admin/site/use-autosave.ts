@@ -17,7 +17,16 @@ export interface AutosaveOptions {
   valid: boolean;
   /** `PUT …/draft`; devuelve la nueva versión del borrador. */
   save: (content: SiteContent, expectedVersion: number) => Promise<{ draftVersion: number }>;
+  /** Estado actual del servidor (`GET …/home`): decide si un 409 tras un fallo ambiguo es un conflicto real o el eco del propio guardado. */
+  verify?: () => Promise<{ draft: SiteContent; draftVersion: number }>;
+  /** Mejor esfuerzo al desmontar con cambios sin guardar (navegación dentro de la app): envía sin esperar (`keepalive`). */
+  saveOnExit?: (content: SiteContent, expectedVersion: number) => void;
 }
+
+const canon = (v: unknown): unknown => Array.isArray(v) ? v.map(canon)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x != null).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canon(x)])) : v;
+/** Igualdad estructural de documentos JSON: ignora el orden de las claves y las claves nulas o ausentes (el servidor normaliza el contenido). */
+export const sameJson = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(canon(a)) === JSON.stringify(canon(b));
 
 export interface Autosave {
   status: AutosaveStatus;
@@ -29,6 +38,12 @@ export interface Autosave {
   flush: () => Promise<SiteContent>;
   /** Espera a que acabe el guardado en vuelo sin iniciar otro (antes de descartar o recargar). */
   settle: () => Promise<void>;
+  /** Tras `settle`, si la acción siguiente falla: vuelve a permitir el autoguardado. */
+  resume: () => void;
+  /** Hay contenido local que el servidor no tiene (se consulta al pulsar, no en el render). */
+  hasUnsaved: () => boolean;
+  /** «Salir y descartar»: al desmontar no se envía nada. */
+  abandon: () => void;
   retry: () => void;
   /** Adopta el contenido del servidor como punto de partida (recarga, descartar): no se vuelve a guardar. */
   reset: (content: SiteContent, version: number) => void;
@@ -40,15 +55,18 @@ interface Core {
   content: SiteContent; valid: boolean; save: AutosaveOptions['save'];
   version: number; saved: SiteContent; conflict: boolean; retries: number; epoch: number;
   timer: ReturnType<typeof setTimeout> | null; inflight: Promise<boolean> | null;
+  verify?: AutosaveOptions['verify']; saveOnExit?: AutosaveOptions['saveOnExit'];
+  /** Contenido del último intento que falló sin saberse si el servidor lo aplicó (red o 5xx). */
+  ambiguous: SiteContent | null; hold: boolean; left: boolean;
 }
 
 const offlineNow = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
-export function useAutosave({ content, initialVersion, valid, save }: AutosaveOptions): Autosave {
+export function useAutosave({ content, initialVersion, valid, save, verify, saveOnExit }: AutosaveOptions): Autosave {
   const [status, setStatusState] = useState<AutosaveStatus>('saved');
   const [message, setMessage] = useState<string | null>(null);
   const [version, setVersion] = useState(initialVersion);
-  const core = useRef<Core>({ content, valid, save, version: initialVersion, saved: content, conflict: false, retries: 0, epoch: 0, timer: null, inflight: null });
+  const core = useRef<Core>({ content, valid, save, version: initialVersion, saved: content, conflict: false, retries: 0, epoch: 0, timer: null, inflight: null, verify, saveOnExit, ambiguous: null, hold: false, left: false });
 
   const controls = useMemo(() => {
     const st = core.current;
@@ -57,20 +75,42 @@ export function useAutosave({ content, initialVersion, valid, save }: AutosaveOp
     const schedule = (ms: number) => { clearTimer(); st.timer = setTimeout(() => { st.timer = null; attempt(); }, ms); };
 
     function attempt() {
-      if (st.conflict || st.inflight) return; // si hay uno en vuelo, al terminar se reevalúa
+      if (st.conflict || st.inflight || st.hold) return; // si hay uno en vuelo, al terminar se reevalúa
       if (st.content === st.saved) { setStatus('saved'); return; }
       if (!st.valid) { setStatus('invalid'); return; }
       void start();
     }
 
-    function failed(e: unknown) {
-      if (isApiError(e) && e.status === 409 && e.code === 'VERSION_CONFLICT') { st.conflict = true; clearTimer(); setStatus('conflict'); return; }
+    /** Devuelve true si el fallo resultó ser un guardado que el servidor ya había aplicado (se da por guardado). */
+    async function failed(e: unknown, sent: SiteContent, epoch: number): Promise<boolean> {
+      if (isApiError(e) && e.status === 409 && e.code === 'VERSION_CONFLICT') {
+        // Tras un fallo ambiguo (red o 5xx) el servidor pudo aplicar el guardado: el reintento con la versión vieja da 409 contra uno mismo.
+        if (st.ambiguous && st.verify) {
+          try {
+            const current = await st.verify();
+            if (st.epoch !== epoch) return false;
+            const echo = [sent, st.ambiguous].find((c) => sameJson(current.draft, c));
+            if (echo) {
+              st.version = current.draftVersion;
+              st.saved = echo;
+              st.retries = 0;
+              st.ambiguous = null;
+              setVersion(current.draftVersion);
+              return true;
+            }
+          } catch { /* sin poder comprobarlo se trata como conflicto: es lo seguro */ }
+        }
+        st.conflict = true; clearTimer(); setStatus('conflict');
+        return false;
+      }
       const detail = isApiError(e) ? e.message || null : null;
       // Un rechazo del servidor (4xx) no mejora reintentando; un fallo de red o un 5xx sí.
-      if (isApiError(e) && e.status < 500) { setStatus('error', detail); return; }
+      if (isApiError(e) && e.status < 500) { setStatus('error', detail); return false; }
+      st.ambiguous = sent;
       setStatus(offlineNow() ? 'offline' : 'error', detail);
       const wait = RETRY_BACKOFF_MS[st.retries];
       if (wait !== undefined) { st.retries += 1; schedule(wait); }
+      return false;
     }
 
     function finished() {
@@ -91,11 +131,11 @@ export function useAutosave({ content, initialVersion, valid, save }: AutosaveOp
           st.version = res.draftVersion;
           st.saved = sent;
           st.retries = 0;
+          st.ambiguous = null;
           setVersion(res.draftVersion);
           return true;
         } catch (e) {
-          if (st.epoch === epoch) failed(e);
-          return false;
+          return st.epoch === epoch && (await failed(e, sent, epoch));
         }
       })().then((ok) => {
         if (st.epoch === epoch) { st.inflight = null; if (ok) finished(); }
@@ -117,7 +157,16 @@ export function useAutosave({ content, initialVersion, valid, save }: AutosaveOp
           if (!(await start())) throw new Error(st.conflict ? 'conflict' : 'error');
         }
       },
-      async settle() { clearTimer(); if (st.inflight) await st.inflight; },
+      async settle() { st.hold = true; clearTimer(); if (st.inflight) await st.inflight; },
+      resume() { st.hold = false; attempt(); },
+      hasUnsaved: () => st.content !== st.saved,
+      abandon() { st.left = true; },
+      /** Al desmontar: último intento de no perder lo escrito (no hay nada que esperar ni reintentar). */
+      leave() {
+        if (st.left || !st.saveOnExit || st.content === st.saved || !st.valid || st.conflict || st.inflight) return;
+        st.left = true;
+        st.saveOnExit(st.content, st.version);
+      },
       retry() { st.retries = 0; clearTimer(); attempt(); },
       reset(next: SiteContent, nextVersion: number) {
         clearTimer();
@@ -126,6 +175,8 @@ export function useAutosave({ content, initialVersion, valid, save }: AutosaveOp
         st.saved = next;
         st.version = nextVersion;
         st.conflict = false;
+        st.hold = false;
+        st.ambiguous = null;
         st.retries = 0;
         setVersion(nextVersion);
         // Si el contenido local ya difiere del nuevo punto de partida (se escribió mientras tanto) sigue pendiente; si no, queda guardado.
@@ -135,6 +186,7 @@ export function useAutosave({ content, initialVersion, valid, save }: AutosaveOp
       },
       resolveConflict(nextVersion: number) {
         st.conflict = false;
+        st.ambiguous = null;
         st.version = nextVersion;
         st.retries = 0;
         setVersion(nextVersion);
@@ -145,7 +197,7 @@ export function useAutosave({ content, initialVersion, valid, save }: AutosaveOp
   }, []);
 
   // Los valores vigentes viajan por la referencia: los temporizadores y `flush` nunca leen un render viejo.
-  useEffect(() => { Object.assign(core.current, { content, valid, save }); });
+  useEffect(() => { Object.assign(core.current, { content, valid, save, verify, saveOnExit }); });
 
   useEffect(() => {
     const st = core.current;
@@ -157,7 +209,7 @@ export function useAutosave({ content, initialVersion, valid, save }: AutosaveOp
     controls.schedule(AUTOSAVE_DELAY_MS);
   }, [content, valid, controls]);
 
-  useEffect(() => () => controls.clearTimer(), [controls]);
+  useEffect(() => () => { controls.clearTimer(); controls.leave(); }, [controls]);
 
   // Al volver la conexión se reintenta enseguida; mientras haya cambios sin guardar (todo estado salvo «saved») el navegador avisa al salir.
   const unsaved = status !== 'saved';
@@ -169,5 +221,5 @@ export function useAutosave({ content, initialVersion, valid, save }: AutosaveOp
     return () => { window.removeEventListener('online', onOnline); window.removeEventListener('beforeunload', warn); };
   }, [controls, unsaved]);
 
-  return { status, version, message, flush: controls.flush, settle: controls.settle, retry: controls.retry, reset: controls.reset, resolveConflict: controls.resolveConflict };
+  return { status, version, message, flush: controls.flush, settle: controls.settle, resume: controls.resume, hasUnsaved: controls.hasUnsaved, abandon: controls.abandon, retry: controls.retry, reset: controls.reset, resolveConflict: controls.resolveConflict };
 }

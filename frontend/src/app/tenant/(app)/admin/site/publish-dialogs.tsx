@@ -6,7 +6,7 @@ import { AlertDialog, AlertDialogContent, Button, Dialog, DialogContent, DialogF
 export const MAX_NOTE = 200;
 
 /** Diálogo de publicación con nota opcional. `onConfirm` lanza un `Error` con el texto a mostrar si no se pudo publicar. */
-export function PublishDialog({ onClose, onConfirm }: { onClose: () => void; onConfirm: (note: string) => Promise<void> }) {
+export function PublishDialog({ onClose, onConfirm, onCloseFocus }: { onClose: () => void; onConfirm: (note: string) => Promise<void>; onCloseFocus: (e: Event) => void }) {
   const t = useTranslations('admin.site.publish');
   const tc = useTranslations('common');
   const [note, setNote] = useState('');
@@ -20,7 +20,7 @@ export function PublishDialog({ onClose, onConfirm }: { onClose: () => void; onC
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <DialogContent title={t('dialog.title')} description={t('dialog.description')} closeLabel={tc('close')}>
+      <DialogContent title={t('dialog.title')} description={t('dialog.description')} closeLabel={tc('close')} onCloseAutoFocus={onCloseFocus}>
         <form onSubmit={submit} className="grid gap-6">
           <Field htmlFor="publish-note" label={t('dialog.note')} help={t('dialog.noteHint', { max: MAX_NOTE })}>
             <Textarea id="publish-note" value={note} maxLength={MAX_NOTE} onChange={(e) => setNote(e.target.value)} />
@@ -43,6 +43,16 @@ export function DiscardDialog({ onClose, onConfirm, onError }: { onClose: () => 
   return (
     <AlertDialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <AlertDialogContent title={t('title')} description={t('description')} confirmLabel={t('confirm')} cancelLabel={tc('cancel')} tone="danger" onConfirm={onConfirm} onError={onError} />
+    </AlertDialog>
+  );
+}
+
+/** Salir de la página con cambios que no están en el servidor. «Seguir editando» es la opción por defecto (Radix enfoca Cancelar). */
+export function LeaveDialog({ onStay, onLeave }: { onStay: () => void; onLeave: () => Promise<void> | void }) {
+  const t = useTranslations('admin.site.leave');
+  return (
+    <AlertDialog open onOpenChange={(open) => { if (!open) onStay(); }}>
+      <AlertDialogContent title={t('title')} description={t('description')} confirmLabel={t('confirm')} cancelLabel={t('cancel')} tone="danger" onConfirm={onLeave} />
     </AlertDialog>
   );
 }

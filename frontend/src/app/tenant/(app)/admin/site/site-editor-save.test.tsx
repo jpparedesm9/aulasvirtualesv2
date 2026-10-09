@@ -2,6 +2,7 @@ import { act } from '@testing-library/react';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent as ue, waitFor, within } from '@/test/render';
 import type { SiteBlock, SiteContent, SiteHomeAdmin } from '@/lib/site/types';
+import { useRouter } from 'next/navigation';
 import { SiteEditor } from './site-editor';
 import { uuid } from './properties/test-courses';
 
@@ -15,7 +16,7 @@ interface Call { method: string; path: string; body: any }
 type Handler = (body: any, calls: Call[]) => Response | Promise<Response>;
 // Los módulos diferidos se cargan antes: con temporizadores falsos `waitFor` no espera lo bastante a la primera transformación de Vite.
 beforeAll(async () => {
-  await Promise.all([import('./publish-actions'), import('./publish-dialogs'), import('./settings-switch'), import('./conflict-dialog'), import('./save-toolbar')]);
+  await Promise.all([import('./publish-actions'), import('./publish-dialogs'), import('./conflict-dialog'), import('./properties/block-panel')]);
 });
 
 let calls: Call[];
@@ -58,11 +59,9 @@ async function axeReal(el: Element, options: { iframes?: boolean } = {}) {
   await expectNoA11yViolations(el, options);
 }
 const user = () => ue.setup({ advanceTimers: vi.advanceTimersByTime });
-/** La barra de guardado/publicación es una pieza diferida: se espera a que llegue. */
+/** Con un enlace del menú lateral al lado, para probar la salida de la página. */
 async function renderEditor(initial: SiteHomeAdmin = view()) {
-  const result = render(<SiteEditor initial={initial} defaultLocale="es" locales={['es', 'en']} tenantName="Instituto Demo" />);
-  await screen.findByRole('button', { name: 'Publicar' });
-  return result;
+  return render(<><a href="/admin/users">Usuarios</a><SiteEditor initial={initial} defaultLocale="es" locales={['es', 'en']} tenantName="Instituto Demo" /></>);
 }
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const row = (name: string) => screen.getByRole('button', { name });
@@ -72,8 +71,13 @@ const discardButton = () => screen.getByRole('button', { name: 'Descartar cambio
 const canvasHeading = (name: string) => within(screen.getByRole('region', { name: 'Vista previa de la portada' })).getByRole('heading', { name });
 const statusLine = () => document.querySelector('[data-save-status]') as HTMLElement;
 
+/** Selecciona un bloque y espera al panel de propiedades (pieza diferida). */
+async function select(u: ReturnType<typeof user>, name: string) {
+  await u.click(row(name));
+  await screen.findByRole('heading', { name: /^Bloque:/ });
+}
 async function edit(u: ReturnType<typeof user>, text: string) {
-  await u.click(row('Héroe: Hola'));
+  await select(u, 'Héroe: Hola');
   await u.type(titleField(), text);
 }
 
@@ -110,7 +114,7 @@ describe('SiteEditor — autoguardado', () => {
   it('does not send an invalid document and says so', async () => {
     const u = user();
     await renderEditor(view({ draft: doc(cta('https://a.example')) }));
-    await u.click(row('Llamada a la acción: Llamada'));
+    await select(u, 'Llamada a la acción: Llamada');
     const href = screen.getByRole('textbox', { name: /^Enlace del botón/ });
     await u.clear(href);
     await u.paste('javascript:x');
@@ -188,15 +192,21 @@ describe('SiteEditor — conflicto de versiones', () => {
     const u = user();
     await renderEditor();
     const dialog = await conflict(u);
+    expect(within(dialog).getByText(/tus cambios locales se perderán/)).toBeInTheDocument();
     await u.click(within(dialog).getByRole('button', { name: 'Recargar la versión del servidor' }));
+    // hay cambios locales sin guardar: pide confirmar antes de tirarlos
+    expect(count(HOME)).toBe(0);
+    expect(within(dialog).getByText('Se perderán tus cambios locales sin guardar. ¿Recargar de todos modos?')).toBeInTheDocument();
+    await u.click(within(dialog).getByRole('button', { name: 'Sí, recargar y perder mis cambios' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Se cargó la versión del servidor.')).toBeInTheDocument();
     expect(canvasHeading('Del servidor')).toBeInTheDocument();
     expect(document.querySelector('img[src="https://cdn.test/nueva.png"]')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Deshacer' })).toBeDisabled();
     await advance(5000);
     expect(count(DRAFT)).toBe(1);
     expect(statusLine()).toHaveTextContent('Guardado');
-    await u.click(row('Héroe: Del servidor'));
+    await select(u, 'Héroe: Del servidor');
     await u.type(titleField(), '!');
     await advance(1500);
     expect(bodyOf(DRAFT, 1).expectedVersion).toBe(7);
@@ -237,6 +247,7 @@ describe('SiteEditor — conflicto de versiones', () => {
     await renderEditor();
     const dialog = await conflict(u);
     await u.click(within(dialog).getByRole('button', { name: 'Recargar la versión del servidor' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Sí, recargar y perder mis cambios' }));
     expect(await within(dialog).findByText('No se pudo consultar la versión del servidor.')).toBeInTheDocument();
   });
 });
@@ -418,5 +429,149 @@ describe('SiteEditor — accesibilidad de la barra', () => {
     const { container } = await renderEditor(view({ dirty: true, publishedAt: '2026-10-09T15:30:00Z' }));
     await screen.findByRole('switch');
     await expectNoA11yViolations(container, { iframes: false });
+  });
+});
+
+describe('SiteEditor — salir de la página', () => {
+  beforeEach(() => { fakeTimers(); mockServer(); });
+  afterEach(realTimers);
+  const usersLink = () => screen.getByRole('link', { name: 'Usuarios' });
+  const clickLink = (init: MouseEventInit = {}) => {
+    let prevented = false;
+    const probe = (e: Event) => { prevented = e.defaultPrevented; e.preventDefault(); };
+    document.addEventListener('click', probe, true);
+    act(() => { usersLink().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init })); });
+    document.removeEventListener('click', probe, true);
+    return prevented;
+  };
+  const breakDoc = async (u: ReturnType<typeof user>) => {
+    await select(u, 'Llamada a la acción: Llamada');
+    await u.clear(screen.getByRole('textbox', { name: /^Enlace del botón/ }));
+    await u.paste('javascript:x');
+  };
+  const invalidInitial = () => view({ draft: doc(cta('https://a.example')) });
+
+  it('sends the pending edits with keepalive when the editor unmounts before the debounce fires', async () => {
+    const u = user();
+    const { unmount } = await renderEditor();
+    await edit(u, '!');
+    expect(count(DRAFT)).toBe(0);
+    unmount();
+    expect(count(DRAFT)).toBe(1);
+    const sent = vi.mocked(globalThis.fetch).mock.calls.find(([, init]) => init?.method === 'PUT')!;
+    expect(sent[1]).toMatchObject({ keepalive: true });
+    expect(bodyOf(DRAFT).expectedVersion).toBe(1);
+    expect(bodyOf(DRAFT).content.blocks[0].props.title.es).toBe('Hola!');
+  });
+
+  it('does not send an invalid document on unmount', async () => {
+    const u = user();
+    const { unmount } = await renderEditor(invalidInitial());
+    await breakDoc(u);
+    unmount();
+    expect(count(DRAFT)).toBe(0);
+  });
+
+  it('asks before following a link while the changes cannot be saved, and leaves only after confirming', async () => {
+    const u = user();
+    await renderEditor(invalidInitial());
+    expect(clickLink()).toBe(false);
+    await breakDoc(u);
+    expect(clickLink()).toBe(true);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Tienes cambios sin guardar. ¿Salir igualmente?' });
+    await u.click(within(dialog).getByRole('button', { name: 'Seguir editando' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(vi.mocked(useRouter)().push).not.toHaveBeenCalled();
+    clickLink();
+    await u.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Salir y descartar' }));
+    expect(vi.mocked(useRouter)().push).toHaveBeenCalledWith('/admin/users');
+  });
+
+  it('does not intercept links while everything is saved', async () => {
+    await renderEditor();
+    expect(clickLink()).toBe(false);
+  });
+
+  it('the leave confirmation passes axe', async () => {
+    const u = user();
+    await renderEditor(invalidInitial());
+    await breakDoc(u);
+    clickLink();
+    await axeReal(await screen.findByRole('alertdialog'));
+  });
+});
+
+describe('SiteEditor — barra: detalles', () => {
+  beforeEach(() => { fakeTimers(); mockServer(); });
+  afterEach(realTimers);
+
+  it('typing the original text back makes the draft clean again', async () => {
+    const u = user();
+    await renderEditor();
+    await edit(u, 'x');
+    expect(publishButton()).toBeEnabled();
+    await u.type(titleField(), '{Backspace}');
+    expect(publishButton()).toBeDisabled();
+  });
+
+  it('explains why Publish and Discard are disabled', async () => {
+    const u = user();
+    await renderEditor(view({ draft: doc(cta('https://a.example')) }));
+    expect(publishButton()).toHaveAccessibleDescription('No hay cambios sin publicar.');
+    expect(discardButton()).toHaveAccessibleDescription('No hay cambios sin publicar.');
+    await select(u, 'Llamada a la acción: Llamada');
+    await u.clear(screen.getByRole('textbox', { name: /^Enlace del botón/ }));
+    await u.paste('javascript:x');
+    expect(publishButton()).toHaveAccessibleDescription('Corrige los campos marcados antes de publicar.');
+  });
+
+  it('disables Publish while a save is in flight and says why', async () => {
+    let release!: () => void;
+    routes[DRAFT] = () => new Promise((r) => { release = () => r(Response.json({ draftVersion: 2 })); });
+    const u = user();
+    await renderEditor();
+    await edit(u, '!');
+    await advance(1500);
+    expect(statusLine()).toHaveTextContent('Guardando');
+    expect(publishButton()).toBeDisabled();
+    expect(publishButton()).toHaveAccessibleDescription('Espera a que termine el guardado.');
+    await act(async () => { release(); });
+    await waitFor(() => expect(publishButton()).toBeEnabled());
+  });
+
+  it('moves focus to the publication line after publishing instead of losing it', async () => {
+    routes[PUBLISH] = () => Response.json(view({ publishedAt: '2026-10-09T15:30:00Z', publishedVersion: 1 }));
+    const u = user();
+    await renderEditor(view({ dirty: true }));
+    await u.click(publishButton());
+    const dialog = await screen.findByRole('dialog', { name: 'Publicar portada' });
+    await u.click(within(dialog).getByRole('button', { name: 'Publicar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(screen.getByText(/^Publicado el /)).toHaveFocus());
+  });
+
+  it('the toolbar is a labelled group', async () => {
+    await renderEditor();
+    expect(screen.getByRole('group', { name: 'Herramientas del editor' })).toBeInTheDocument();
+  });
+
+  it('a discard waits for the save in flight and nothing is saved back afterwards', async () => {
+    let release!: () => void;
+    routes[DRAFT] = () => new Promise((r) => { release = () => r(Response.json({ draftVersion: 2 })); });
+    routes[DISCARD] = () => Response.json(view({ draft: doc(hero('b1', 'Publicado')), draftVersion: 3, dirty: false }));
+    const u = user();
+    await renderEditor(view({ dirty: true }));
+    await edit(u, '!');
+    await advance(1500);
+    await u.type(titleField(), '?');
+    await u.click(discardButton());
+    await u.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Descartar' }));
+    await advance(10);
+    expect(count(DISCARD)).toBe(0);
+    await act(async () => { release(); });
+    await waitFor(() => expect(count(DISCARD)).toBe(1));
+    await advance(10000);
+    expect(count(DRAFT)).toBe(1);
+    expect(canvasHeading('Publicado')).toBeInTheDocument();
   });
 });

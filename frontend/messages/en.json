@@ -296,6 +296,12 @@
       },
       "publish": {
         "button": "Publish",
+        "reason": {
+          "clean": "There are no unpublished changes.",
+          "invalid": "Fix the marked fields before publishing.",
+          "saving": "Wait for saving to finish.",
+          "conflict": "Resolve the version conflict first."
+        },
         "publishedAt": "Published on {date}",
         "unpublished": "Not published",
         "published": "Home page published",
@@ -321,11 +327,20 @@
       },
       "conflict": {
         "title": "Another session saved changes to this home page.",
-        "description": "Your changes have not been saved. Choose which version to keep.",
+        "description": "Your changes have not been saved. If you reload the server version your local changes will be lost; if you overwrite, the other session's changes will be lost.",
         "reload": "Reload the server version",
+        "reloadConfirm": "Your unsaved local changes will be lost. Reload anyway?",
+        "reloadConfirmYes": "Yes, reload and lose my changes",
+        "back": "Back",
         "overwrite": "Overwrite with my changes",
         "reloaded": "The server version was loaded.",
         "error": "Could not fetch the server version."
+      },
+      "leave": {
+        "title": "You have unsaved changes. Leave anyway?",
+        "description": "The latest changes are not on the server and will be lost.",
+        "confirm": "Leave and discard",
+        "cancel": "Keep editing"
       },
       "properties": {
         "label": "Block properties",

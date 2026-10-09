@@ -27,4 +27,8 @@ describe('isUndoShortcut', () => {
     expect(isUndoShortcut(ev(other.querySelector('button')!))).toBe(false);
     expect(isUndoShortcut(ev(own.querySelector('button')!))).toBe(true);
   });
+  it('ignores targets inside an alert dialog (confirmations)', () => {
+    const alert = el('<div role="alertdialog"><button></button></div>');
+    expect(isUndoShortcut(ev(alert.querySelector('button')!))).toBe(false);
+  });
 });

@@ -7,8 +7,8 @@ const doc = (title: string): SiteContent => ({ schemaVersion: 1, blocks: [{ id: 
 const A = doc('A');
 
 type Props = Pick<AutosaveOptions, 'content' | 'valid'>;
-function setup(save: AutosaveOptions['save'], initial: Partial<Props> = {}) {
-  return renderHook((p: Props) => useAutosave({ ...p, initialVersion: 1, save }), { initialProps: { content: A, valid: true, ...initial } });
+function setup(save: AutosaveOptions['save'], initial: Partial<Props> = {}, extra: Pick<AutosaveOptions, 'verify' | 'saveOnExit'> = {}) {
+  return renderHook((p: Props) => useAutosave({ ...p, initialVersion: 1, save, ...extra }), { initialProps: { content: A, valid: true, ...initial } });
 }
 const flushMicrotasks = () => act(async () => { await Promise.resolve(); });
 const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -231,6 +231,115 @@ describe('useAutosave', () => {
       const event = new Event('beforeunload', { cancelable: true });
       window.dispatchEvent(event);
       expect(event.defaultPrevented).toBe(true);
+    });
+  });
+
+  describe('ambiguous failures', () => {
+    const reordered = (title: string): SiteContent => ({ blocks: [{ props: { subtitle: { es: 'S' }, title: { es: title } }, type: 'hero', id: 'b1' }], schemaVersion: 1 });
+
+    it('a 409 after a network failure that the server had applied is adopted, not reported as a conflict', async () => {
+      const save = vi.fn().mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new ApiError(409, 'VERSION_CONFLICT', 'stale'));
+      const verify = vi.fn().mockResolvedValue({ draft: reordered('B'), draftVersion: 2 });
+      const { result, rerender } = setup(save, {}, { verify });
+      rerender({ content: doc('B'), valid: true });
+      await advance(1500);
+      expect(result.current.status).toBe('error');
+      await advance(2000);
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect(result.current.status).toBe('saved');
+      expect(result.current.version).toBe(2);
+      await advance(20000);
+      expect(save).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps saving newer local edits after adopting the version', async () => {
+      const save = vi.fn().mockRejectedValueOnce(new TypeError('x')).mockRejectedValueOnce(new ApiError(409, 'VERSION_CONFLICT', 'stale')).mockResolvedValue({ draftVersion: 3 });
+      const verify = vi.fn().mockResolvedValue({ draft: reordered('B'), draftVersion: 2 });
+      const { result, rerender } = setup(save, {}, { verify });
+      rerender({ content: doc('B'), valid: true });
+      await advance(1500);
+      rerender({ content: doc('BC'), valid: true });
+      await advance(1500);
+      expect(save).toHaveBeenLastCalledWith(doc('BC'), 2);
+      expect(result.current.status).toBe('saved');
+      expect(result.current.version).toBe(3);
+    });
+
+    it('a genuinely different server draft is a conflict', async () => {
+      const save = vi.fn().mockRejectedValueOnce(new TypeError('x')).mockRejectedValueOnce(new ApiError(409, 'VERSION_CONFLICT', 'stale'));
+      const verify = vi.fn().mockResolvedValue({ draft: doc('Otra persona'), draftVersion: 5 });
+      const { result, rerender } = setup(save, {}, { verify });
+      rerender({ content: doc('B'), valid: true });
+      await advance(1500 + 2000);
+      expect(result.current.status).toBe('conflict');
+    });
+
+    it('a 409 without a previous ambiguous failure is a conflict at once (no lookup)', async () => {
+      const save = vi.fn().mockRejectedValue(new ApiError(409, 'VERSION_CONFLICT', 'stale'));
+      const verify = vi.fn();
+      const { result, rerender } = setup(save, {}, { verify });
+      rerender({ content: doc('B'), valid: true });
+      await advance(1500);
+      expect(result.current.status).toBe('conflict');
+      expect(verify).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('leaving the page', () => {
+    it('sends the latest content with the current version on unmount', async () => {
+      const saveOnExit = vi.fn();
+      const { rerender, unmount } = setup(vi.fn(), {}, { saveOnExit });
+      rerender({ content: doc('B'), valid: true });
+      unmount();
+      expect(saveOnExit).toHaveBeenCalledTimes(1);
+      expect(saveOnExit).toHaveBeenCalledWith(doc('B'), 1);
+    });
+    it('sends nothing when saved, invalid, in conflict, while a save is in flight or after abandon()', async () => {
+      const saveOnExit = vi.fn();
+      setup(vi.fn(), {}, { saveOnExit }).unmount();
+      const invalid = setup(vi.fn(), {}, { saveOnExit });
+      invalid.rerender({ content: doc('B'), valid: false });
+      invalid.unmount();
+      const conflict = setup(vi.fn().mockRejectedValue(new ApiError(409, 'VERSION_CONFLICT', 'x')), {}, { saveOnExit });
+      conflict.rerender({ content: doc('B'), valid: true });
+      await advance(1500);
+      conflict.unmount();
+      const inflight = setup(vi.fn(() => new Promise<{ draftVersion: number }>(() => {})), {}, { saveOnExit });
+      inflight.rerender({ content: doc('B'), valid: true });
+      await advance(1500);
+      inflight.unmount();
+      const abandoned = setup(vi.fn(), {}, { saveOnExit });
+      abandoned.rerender({ content: doc('B'), valid: true });
+      act(() => abandoned.result.current.abandon());
+      abandoned.unmount();
+      expect(saveOnExit).not.toHaveBeenCalled();
+    });
+    it('hasUnsaved tells whether the local content differs from the saved one', () => {
+      const { result, rerender } = setup(vi.fn());
+      expect(result.current.hasUnsaved()).toBe(false);
+      rerender({ content: doc('B'), valid: true });
+      expect(result.current.hasUnsaved()).toBe(true);
+    });
+  });
+
+  describe('settle', () => {
+    it('does not start another save after the in-flight one until resumed or reset', async () => {
+      let release!: (v: { draftVersion: number }) => void;
+      const save = vi.fn().mockImplementationOnce(() => new Promise((r) => { release = r; })).mockResolvedValue({ draftVersion: 3 });
+      const { result, rerender } = setup(save);
+      rerender({ content: doc('B'), valid: true });
+      await advance(1500);
+      rerender({ content: doc('C'), valid: true });
+      let settled = false;
+      const p = result.current.settle().then(() => { settled = true; });
+      await act(async () => { release({ draftVersion: 2 }); await p; });
+      expect(settled).toBe(true);
+      await advance(10000);
+      expect(save).toHaveBeenCalledTimes(1);
+      await act(async () => { result.current.resume(); });
+      await advance(0);
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(save).toHaveBeenLastCalledWith(doc('C'), 2);
     });
   });
 });
