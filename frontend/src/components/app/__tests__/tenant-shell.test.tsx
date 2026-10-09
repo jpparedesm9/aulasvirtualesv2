@@ -57,6 +57,14 @@ describe('TenantShell navigation', () => {
     expect(linkNames()).toEqual(expect.arrayContaining(['Tema', 'Componentes', 'Ajustes']));
     expect(linkNames()).not.toContain('Usuarios');
   });
+
+  it('shows Mantenimiento only with tenant:maintenance:manage and links to /admin/maintenance', () => {
+    const { unmount } = render(shell(me(['tenant:site:manage'])));
+    expect(linkNames()).not.toContain('Mantenimiento');
+    unmount();
+    render(shell(me(['tenant:maintenance:manage'])));
+    expect(screen.getByRole('link', { name: 'Mantenimiento' })).toHaveAttribute('href', '/admin/maintenance');
+  });
 });
 
 describe('TenantShell session', () => {

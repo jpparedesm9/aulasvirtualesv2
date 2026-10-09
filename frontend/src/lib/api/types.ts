@@ -126,3 +126,20 @@ export interface PlaybackDto { type?: 'iframe' | 'file'; embedUrl: string | null
 export interface VideoProviderDto { tenantId: string; bunnyEnabled: boolean; bunnyConfigured: boolean; videoProvider: 'S3' | 'BUNNY'; /** Tope técnico de un vídeo en S3 (bytes). */ s3MaxVideoBytes: number }
 export interface BunnySettings { fields: SettingView[]; configured: boolean; webhookUrl: string; cdnOrigin: string; playbackReady: boolean; webhookReady: boolean }
 export type BunnyTestResult = StorageTestResult
+
+/** Estado de mantenimiento de la institución (`GET|PUT /api/tenant/site/maintenance`). Textos por idioma; fechas ISO-8601 (instantes UTC). */
+export interface MaintenanceView {
+  enabled: boolean;
+  title: Record<string, string>;
+  message: Record<string, string>;
+  startsAt: string | null;
+  endsAt: string | null;
+  showEndsAt: boolean;
+  /** Retención de plataforma: la institución sigue en mantenimiento y su administrador no puede levantarla. */
+  platformHold: boolean;
+  platformHoldMessage: string | null;
+  /** Estado efectivo calculado por el backend en el momento de la respuesta. */
+  active: boolean;
+}
+/** Retención de plataforma de una institución (`GET|PUT /api/platform/tenants/{id}/maintenance`). */
+export interface PlatformHoldDto { hold: boolean; message: string | null }
