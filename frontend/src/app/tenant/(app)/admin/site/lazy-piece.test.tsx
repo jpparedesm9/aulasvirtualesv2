@@ -27,4 +27,13 @@ describe('lazyPiece', () => {
     await waitFor(() => expect(screen.getByText('Cargado')).toBeInTheDocument());
     expect(attempts).toBe(2);
   });
+
+  it('logs the real error to console.error while showing the retry UI', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const boom = new Error('ChunkLoadError real');
+    const Piece = lazyPiece<object>(async () => { throw boom; });
+    render(<Piece />);
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+    expect(spy).toHaveBeenCalledWith(expect.anything(), boom);
+  });
 });

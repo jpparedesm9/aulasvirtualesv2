@@ -67,6 +67,8 @@ class MaintenanceFilterTest extends AbstractIntegrationTest {
         assertThat(r).hasStatus(503);
         assertThat(r.getResponse().getContentType()).startsWith("application/problem+json");
         assertThat(r.getResponse().getHeader("Retry-After")).isEqualTo("300");
+        // ni el navegador ni un proxy deben guardar el 503: al terminar el mantenimiento la siguiente petición tiene que llegar
+        assertThat(r.getResponse().getHeader("Cache-Control")).isEqualTo("no-store");
         assertThat(r).bodyJson().extractingPath("$.code").isEqualTo("MAINTENANCE");
         assertThat(r).bodyJson().extractingPath("$.status").isEqualTo(503);
         assertThat(r).bodyJson().extractingPath("$.title").isEqualTo("Cerrado");

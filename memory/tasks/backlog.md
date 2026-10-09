@@ -108,7 +108,7 @@ Menores detectados al ejecutar el plan (2026-10-09): **todos resueltos el mismo 
 ## Portada editable y mantenimiento: siguientes pasos (2026-10-09)
 Contexto: [[0030-portada-por-bloques-json-validado]], [[0031-modo-mantenimiento-por-institucion]]. Fuera de alcance a propósito:
 - **Varias páginas editables** (Acerca de, Contacto…) y **editor de menús**.
-- **503 real para el HTML de mantenimiento** (ruta del proxy o a nivel de ruta) en lugar de 200 con `noindex`; y `Cache-Control: no-store` en el 503 de la API.
+- **503 real para el HTML de mantenimiento** (ruta del proxy o a nivel de ruta) en lugar de 200 con `noindex`  (el `Cache-Control: no-store` del 503 de la API ya está hecho).
 - **Página de registro propia de cada institución** y enlace «Crear cuenta» en `loginCard` (hoy solo «Ingresar»; `registrationOpen` se acepta y no se usa).
 - **Bloque de formulario de contacto** (envío de correo, depende del SMTP real).
 - **Edición colaborativa** de la portada y **analítica** de la portada.
@@ -132,5 +132,12 @@ Salen de los «minors deferred» del libro de ejecución (`.superpowers/sdd/2026
 - **Frontend / portada pública:** `validateForRead` puede analizar N veces al fallar y `keysOf` recorre sin límite de profundidad (lo captura `loadHome`); la prueba «sin bucle» no reproduce el `Set-Cookie`; la de limpieza no asevera `Secure`/`HttpOnly`/`SameSite`; el comportamiento «con sesión + ajuste activo + nada publicado = solo panel» es una lectura deliberada a confirmar con producto.
 - **Frontend / mantenimiento:** las pruebas del «caché modelado» y de `getMaintenance.length` son vacuas (valen las aserciones por llamante); el eco de i18n es débil; `next-intl` sin `timeZone` configurada; el indicador de reinicio puede asignar la navegación dos veces (inofensivo); la insignia usa el reloj del navegador; `fin > inicio` se compara a precisión de minuto; `datetime-local` solo probado en jsdom; el aviso de autobloqueo salta también con el estado ya activo o con retención + activado (lado seguro); la PUT de la prueba de retención descarta el estado (añadir `< 500` y que el mensaje de plataforma no sea visible); el escenario E2E del aviso de autobloqueo no se ejecutó.
 - **Operación / caché:** la retención de plataforma y los cursos ocultos pueden verse hasta 60 s tarde por la caché del BFF.
+- **PRIORIDAD ALTA, comprobar en producción: defecto de backfill en V9.** `V9__catalog_enrollment_backup.sql` (~l. 213 y 215) tiene el mismo patrón sin filtrar por institución que corrigió V14. Ejecutar el SQL de diagnóstico de `docs/deploy.md` §11 y decidir una migración correctiva.
+- **Seguridad / abuso:** sin límite de tasa por IP en `/api/public/site/*` (hueco de la spec §8, aceptado: consultas baratas y caché de 60 s del BFF; riesgo de falsos positivos tras la IP del BFF/Worker).
+- **Backend / publicación:** publicar y descartar sin `expectedVersion` (dos pestañas del editor pueden publicar o descartar el borrador guardado por la otra).
+- **Backend / portada admin:** `GET /api/tenant/site/home` toma un bloqueo de escritura (`HomeService.current` → `row()` con insertIfAbsent + `PESSIMISTIC_WRITE`).
+- **Backend / cuotas:** `SITE_IMAGE` no cuenta contra las cuotas de almacenamiento; añadir el barrido de assets huérfanos.
+- **Operación / caché:** los cambios en el host de plataforma (retención de plataforma) no invalidan la etiqueta `site:` del host de la institución en el BFF (retraso de 60 s).
+- **Backend / V15:** efectos laterales: los usuarios de plataforma con filas de auditoría pueden borrarse sin protección de FK; las publicaciones de las instituciones pueden sacar entradas de plataforma de la vista de 200 filas de auditoría de la consola.
 
 Volver a [[00-index]] · [[estado-actual]]

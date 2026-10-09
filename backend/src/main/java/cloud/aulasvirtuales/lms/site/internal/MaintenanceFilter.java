@@ -67,6 +67,7 @@ public class MaintenanceFilter extends OncePerRequestFilter {
         pd.setTitle(state.title());
         pd.setDetail(state.message());
         response.setHeader("Retry-After", Long.toString(retryAfter(state.endsAt())));
+        response.setHeader("Cache-Control", "no-store");
         problems.write(response, pd);
     }
 

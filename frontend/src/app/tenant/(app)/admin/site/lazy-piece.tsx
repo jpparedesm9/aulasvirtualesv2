@@ -21,7 +21,7 @@ function Failed({ onRetry }: { onRetry: () => void }) {
 class Boundary extends Component<{ onRetry: () => void; children: () => ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
-  override componentDidCatch(_error: Error, _info: ErrorInfo) { /* el fallo ya se muestra: no hay nada más que hacer */ }
+  override componentDidCatch(error: Error, _info: ErrorInfo) { console.error('[lazyPiece] no se pudo cargar o pintar la pieza del editor', error); }
   override render() {
     if (this.state.failed) return <Failed onRetry={() => { this.props.onRetry(); this.setState({ failed: false }); }} />;
     return this.props.children();
