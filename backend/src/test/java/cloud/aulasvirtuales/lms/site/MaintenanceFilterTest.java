@@ -142,6 +142,20 @@ class MaintenanceFilterTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aPlatformHoldShowsItsMessageAndDefaultRetryEvenWithStaleTenantTextsAndEnd() {
+        String ends = "\"" + java.time.Instant.now().plusSeconds(7200).truncatedTo(java.time.temporal.ChronoUnit.SECONDS) + "\"";
+        // la institución tuvo su propio mantenimiento con fin y lo apagó: los textos y el fin quedan guardados
+        assertThat(api.put(admin, MAINT, on(ends).replace("\"enabled\":true", "\"enabled\":false"))).hasStatusOk();
+        assertThat(mvc.put().uri("/api/platform/tenants/" + t.tenantId() + "/maintenance").header("Host", PLATFORM_HOST)
+                .header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON).content("{\"hold\":true,\"message\":\"Pendiente\"}"))
+                .hasStatusOk();
+        MvcTestResult r = api.get(student, COURSES);
+        assertThat(r).hasStatus(503);
+        assertThat(r).bodyJson().extractingPath("$.detail").isEqualTo("Pendiente");
+        assertThat(r.getResponse().getHeader("Retry-After")).isEqualTo("300");
+    }
+
+    @Test
     void switchingOffLetsTheNextRequestThrough() {
         enable("null");
         assertThat(api.get(student, COURSES)).hasStatus(503);

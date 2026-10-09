@@ -101,9 +101,12 @@ function FormBody({ initial, defaultLocale, locales: given, canBypass }: Mainten
   const text = state.message[locale] ?? '';
   const endsIso = toInstant(state.endsAt, saved.endsAt);
   const fallback = (m: Record<string, string>) => (m[locale] ?? '').trim() || (m[defaultLocale] ?? '').trim();
-  // Espejo del backend: el mensaje de la institución va primero y el de la plataforma solo cuando aquella no tiene ninguno.
-  const previewMessage = fallback(state.message) || (saved.platformHold ? (saved.platformHoldMessage ?? '') : '');
-  const hasEnd = state.endsAt !== '' && !clientErrors['endsAt'];
+  // Espejo del backend: durante una retención con mensaje, el público ve el título neutro y el mensaje de la plataforma, sin fin
+  // estimado; sin mensaje de plataforma, los textos de la institución.
+  const holdText = saved.platformHold && (saved.platformHoldMessage ?? '').trim() !== '' ? saved.platformHoldMessage! : null;
+  const previewTitle = holdText !== null ? '' : fallback(state.title);
+  const previewMessage = holdText ?? fallback(state.message);
+  const hasEnd = state.endsAt !== '' && !clientErrors['endsAt'] && !saved.platformHold;
   const fields = (
     <div className="grid gap-6">
       <Field htmlFor={`${uid}-title`} label={t('titleLabel')} help={t('titleHelp', { max: MAX_TITLE })} error={message(`title.${locale}`)}
@@ -205,7 +208,7 @@ function FormBody({ initial, defaultLocale, locales: given, canBypass }: Mainten
         {/* La vista previa es inerte: ni se puede enfocar ni navegar (el botón «Comprobar de nuevo» es un enlace a «/»). */}
         <div inert onClickCapture={(e) => { if ((e.target as HTMLElement).closest('a')) e.preventDefault(); }}
           className="overflow-hidden rounded-xl bg-bg-surface ring-1 ring-inset ring-border-subtle">
-          <MaintenanceScreen title={fallback(state.title)} message={previewMessage} endsAt={state.showEndsAt && hasEnd ? endsIso : null} />
+          <MaintenanceScreen title={previewTitle} message={previewMessage} endsAt={state.showEndsAt && hasEnd ? endsIso : null} />
         </div>
       </section>
     </div>

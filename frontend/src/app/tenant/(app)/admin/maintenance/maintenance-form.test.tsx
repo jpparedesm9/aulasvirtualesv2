@@ -211,7 +211,8 @@ describe('MaintenanceForm', () => {
       const sw = screen.getByRole('switch', { name: 'Activar modo mantenimiento' });
       expect(sw).toBeDisabled();
       expect(screen.getByText('La plataforma ha puesto esta institución en mantenimiento; solo ella puede levantarlo.')).toBeInTheDocument();
-      expect(screen.getByText('en curso', { selector: 'strong' })).toBeInTheDocument();
+      // en el aviso del formulario y, como ve el público, en la vista previa
+      expect(screen.getAllByText('en curso', { selector: 'strong' })).toHaveLength(2);
       expect(screen.queryByRole('textbox', { name: /Mensaje de la plataforma/ })).toBeNull();
       await expectNoA11yViolations(container);
     });
@@ -387,6 +388,21 @@ describe('MaintenanceForm', () => {
     it('links the disabled switch to the explanation', () => {
       setup({ platformHold: true, platformHoldMessage: 'x', active: true });
       expect(screen.getByRole('switch', { name: 'Activar modo mantenimiento' })).toHaveAccessibleDescription(/solo ella puede levantarlo/);
+    });
+    it('previews the platform message (and default title, no end) over the tenant text during a hold', () => {
+      setup({ enabled: true, platformHold: true, platformHoldMessage: 'Aviso **de plataforma**', active: true,
+        title: { es: 'Parada propia' }, message: { es: 'Mensaje propio' }, endsAt: '2099-01-01T10:00:00Z', showEndsAt: true });
+      const region = within(screen.getByRole('region', { name: 'Vista previa' }));
+      expect(region.getByText('de plataforma', { selector: 'strong' })).toBeInTheDocument();
+      expect(region.queryByText('Mensaje propio')).toBeNull();
+      expect(region.getByRole('heading', { name: 'Estamos en mantenimiento' })).toBeInTheDocument();
+      expect(region.queryByText(/Volvemos aproximadamente el/)).toBeNull();
+    });
+    it('keeps previewing the tenant text when the hold has no message', () => {
+      setup({ enabled: true, platformHold: true, platformHoldMessage: null, active: true, title: { es: 'Parada propia' }, message: { es: 'Mensaje propio' } });
+      const region = within(screen.getByRole('region', { name: 'Vista previa' }));
+      expect(region.getByText('Mensaje propio')).toBeInTheDocument();
+      expect(region.getByRole('heading', { name: 'Parada propia' })).toBeInTheDocument();
     });
     it('previews the platform message when the tenant has none', () => {
       setup({ platformHold: true, platformHoldMessage: 'Aviso **de plataforma**', active: true, title: { es: 'T' } });

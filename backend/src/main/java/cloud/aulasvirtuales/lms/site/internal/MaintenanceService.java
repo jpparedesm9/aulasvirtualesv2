@@ -209,17 +209,24 @@ public class MaintenanceService implements SiteMaintenance {
                 s.active(clock.instant()));
     }
 
-    /** Textos en el idioma pedido (si hay), si no en el por defecto de la institución; nunca nulos cuando está activo. */
+    /**
+     * Textos en el idioma pedido (si hay), si no en el por defecto de la institución; nunca nulos cuando está activo.
+     * Durante una retención de plataforma con mensaje, el público ve el título neutro y ese mensaje (la plataforma fija el motivo,
+     * spec §5): los textos que la institución dejó guardados no lo tapan. El fin ({@code endsAt}) solo sale de la ventana propia de la
+     * institución cuando está activa, sin retención y con el fin en el futuro; si no, es nulo ({@code Retry-After} por defecto).
+     */
     private SiteMaintenanceState render(Snapshot s, Instant now, String language) {
         boolean active = s.active(now);
         String lang = language == null ? s.defaultLocale() : language;
         Locale locale = Locale.forLanguageTag(lang);
-        String title = pick(s.title(), lang, s.defaultLocale());
-        String message = pick(s.message(), lang, s.defaultLocale());
-        if (message == null && s.hold() && s.holdMessage() != null && !s.holdMessage().isBlank()) message = s.holdMessage();
+        boolean holdText = s.hold() && s.holdMessage() != null && !s.holdMessage().isBlank();
+        String title = holdText ? null : pick(s.title(), lang, s.defaultLocale());
+        String message = holdText ? s.holdMessage() : pick(s.message(), lang, s.defaultLocale());
         if (title == null) title = messages.get(locale, "site.maintenance.default-title");
         if (message == null) message = messages.get(locale, "site.maintenance.default-message");
-        return new SiteMaintenanceState(active, title, message, s.endsAt(), s.showEndsAt());
+        boolean ownWindow = !s.hold() && active && s.endsAt() != null && s.endsAt().isAfter(now);
+        Instant endsAt = ownWindow ? s.endsAt() : null;
+        return new SiteMaintenanceState(active, title, message, endsAt, ownWindow && s.showEndsAt());
     }
 
     private static String pick(Map<String, String> texts, String lang, String fallback) {

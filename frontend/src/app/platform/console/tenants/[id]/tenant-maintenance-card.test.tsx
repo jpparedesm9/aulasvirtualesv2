@@ -104,6 +104,6 @@ describe('TenantMaintenanceCard', () => {
 
   it('says the message is only shown when the institution has none of its own', () => {
     render(<TenantMaintenanceCard tenantId="t1" initial={off} />);
-    expect(screen.getByText(/Solo se muestra si la institución no tiene mensaje propio/)).toBeInTheDocument();
+    expect(screen.getByText(/Es el mensaje que verán los visitantes mientras dure la retención; sustituye al de la institución\./)).toBeInTheDocument();
   });
 });

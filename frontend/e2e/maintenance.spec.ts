@@ -171,12 +171,11 @@ test.describe('platform hold', () => {
       // La consola vive en otro host y no puede invalidar la caché del BFF de la institución: lo hace la sesión del administrador.
       await login(page, tenant);
       await revalidate(page);
-      const expectHeld = async (platformText = true) => {
+      const expectHeld = async () => {
         await expect(async () => {
           await guest.goto(`http://${tenant.host}/`);
           await expect(guest).toHaveURL(/\/maintenance$/, { timeout: 3_000 });
-          if (platformText) await expect(guest.getByText(platformMessage)).toBeVisible({ timeout: 3_000 });
-          else await expect(guest.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 3_000 });
+          await expect(guest.getByText(platformMessage)).toBeVisible({ timeout: 3_000 });
         }).toPass({ timeout: 20_000, intervals: [1_000, 2_000] });
       };
       await expectHeld();
@@ -193,8 +192,9 @@ test.describe('platform hold', () => {
       await page.evaluate(async () => (await fetch('/bff/tenant/site/maintenance', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: false, title: { es: 'x' }, message: { es: 'y' }, showEndsAt: false }) })).status);
       await expect(await call(page, 'GET', 'tenant/site/maintenance')).toMatchObject({ platformHold: true, active: true });
       await revalidate(page);
-      // El texto propio de la institución (el que acaba de mandar) tiene prioridad sobre el de la plataforma, pero la pantalla sigue.
-      await expectHeld(false);
+      // La retención fija el motivo: los visitantes siguen viendo el mensaje de la plataforma, no el texto que acaba de mandar la institución.
+      await expectHeld();
+      await expect(guest.getByText('y', { exact: true })).toHaveCount(0);
 
       // La plataforma lo levanta y todo vuelve.
       await holdSwitch.click();

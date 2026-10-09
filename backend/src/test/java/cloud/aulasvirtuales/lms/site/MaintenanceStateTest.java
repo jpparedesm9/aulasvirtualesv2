@@ -106,4 +106,37 @@ class MaintenanceStateTest {
         assertThat(s.title()).isEqualTo("site.maintenance.default-title");
         assertThat(s.message()).isEqualTo("site.maintenance.default-message");
     }
+
+    @Test
+    void aPlatformHoldWithMessageReplacesTheTenantTexts() {
+        SiteMaintenanceState s = state(false, null, null, true);
+        assertThat(s.title()).isEqualTo("site.maintenance.default-title");
+        assertThat(s.message()).isEqualTo("Retenido por la plataforma");
+        SiteMaintenanceState both = state(true, null, null, true);
+        assertThat(both.message()).isEqualTo("Retenido por la plataforma");
+    }
+
+    @Test
+    void aPlatformHoldWithoutMessageKeepsTheTenantTexts() {
+        SiteMaintenanceEntity e = new SiteMaintenanceEntity(tenant);
+        e.update(false, "{\"es\":\"Cerrado\"}", "{\"es\":\"Volvemos pronto\"}", null, null, false, null);
+        e.setPlatformHold(true, null, null);
+        when(repo.findById(tenant)).thenReturn(Optional.of(e));
+        SiteMaintenanceState s = service.state(tenant, NOW);
+        assertThat(s.title()).isEqualTo("Cerrado");
+        assertThat(s.message()).isEqualTo("Volvemos pronto");
+    }
+
+    @Test
+    void endsAtOnlyComesFromTheTenantsOwnActiveWindow() {
+        // retención con una ventana propia apagada o vencida: sin fin estimado
+        assertThat(state(false, null, FUTURE, true).endsAt()).isNull();
+        assertThat(state(false, null, FUTURE, true).showEndsAt()).isFalse();
+        assertThat(state(true, null, PAST, true).endsAt()).isNull();
+        // la retención no termina con la ventana de la institución
+        assertThat(state(true, PAST, FUTURE, true).endsAt()).isNull();
+        // inactiva: nunca hay fin
+        assertThat(state(false, null, FUTURE, false).endsAt()).isNull();
+        assertThat(state(true, FUTURE, FUTURE.plusSeconds(60), false).endsAt()).isNull();
+    }
 }

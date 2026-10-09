@@ -185,7 +185,8 @@ class MaintenanceFlowTest extends AbstractIntegrationTest {
         assertThat(off).bodyJson().extractingPath("$.title.es").isEqualTo("Mis textos");
         var pub = publicState(t.host(), null);
         assertThat(pub).bodyJson().extractingPath("$.active").isEqualTo(true);
-        assertThat(pub).bodyJson().extractingPath("$.message").isEqualTo("Mi mensaje");
+        // la retención fija el motivo: el texto de la institución no lo sustituye
+        assertThat(pub).bodyJson().extractingPath("$.message").isEqualTo("Pendiente de pago");
 
         // al soltar la retención la institución vuelve a su propio estado (apagada)
         assertThat(platformPut(t.tenantId(), "{\"hold\":false}")).hasStatusOk().bodyJson().extractingPath("$.hold").isEqualTo(false);
@@ -206,6 +207,23 @@ class MaintenanceFlowTest extends AbstractIntegrationTest {
         assertThat(neutral).bodyJson().extractingPath("$.title").asString().isNotBlank().doesNotStartWith("site.");
         assertThat(publicState(t.host(), "es")).bodyJson().extractingPath("$.title")
                 .isNotEqualTo(TenantApi.json(neutral, "$.title"));
+    }
+
+    @Test
+    void thePlatformHoldMessageWinsOverTheTenantTextAndHidesTheTenantEnd() {
+        // textos y fin visibles que la institución dejó guardados al apagar su mantenimiento
+        assertThat(putTenant(body(false, texts("Cerrado", "Closed"), texts("Volvemos", "Back"), "null", iso(7200), true))).hasStatusOk();
+        assertThat(platformPut(t.tenantId(), "{\"hold\":true,\"message\":\"Retenida por la plataforma\"}")).hasStatusOk();
+        var pub = publicState(t.host(), "es");
+        assertThat(pub).bodyJson().extractingPath("$.active").isEqualTo(true);
+        assertThat(pub).bodyJson().extractingPath("$.message").isEqualTo("Retenida por la plataforma");
+        assertThat(pub).bodyJson().extractingPath("$.title").asString().isNotEqualTo("Cerrado");
+        assertThat(pub).bodyJson().extractingPath("$.endsAt").isNull();
+        // con la ventana propia también activa, la retención sigue mandando
+        assertThat(putTenant(body(true, texts("Cerrado", "Closed"), texts("Volvemos", "Back"), "null", iso(7200), true))).hasStatusOk();
+        var both = publicState(t.host(), "es");
+        assertThat(both).bodyJson().extractingPath("$.message").isEqualTo("Retenida por la plataforma");
+        assertThat(both).bodyJson().extractingPath("$.endsAt").isNull();
     }
 
     @Test

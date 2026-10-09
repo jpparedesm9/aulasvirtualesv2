@@ -111,7 +111,7 @@
     "toggle": "Mantener esta institución en mantenimiento (retención de plataforma)",
     "toggleHelp": "El administrador de la institución no puede levantar esta retención; solo puede hacerlo la plataforma.",
     "messageLabel": "Mensaje para los usuarios",
-    "messageHelp": "Markdown: **negrita**, *cursiva*, - lista, [texto](https://…). Hasta {max} caracteres. Solo se muestra si la institución no tiene mensaje propio.",
+    "messageHelp": "Markdown: **negrita**, *cursiva*, - lista, [texto](https://…). Hasta {max} caracteres. Es el mensaje que verán los visitantes mientras dure la retención; sustituye al de la institución.",
     "counter": "{count} de {max} caracteres",
     "save": "Guardar",
     "saving": "Guardando…",

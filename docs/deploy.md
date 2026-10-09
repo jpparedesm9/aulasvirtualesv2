@@ -757,8 +757,8 @@ pero sin `bypass` puede dejarse fuera al activar el mantenimiento (la pantalla l
 - **Mantenimiento:** en una institución de **prueba** activar el mantenimiento en `/admin/maintenance`: el visitante ve `/maintenance` (200 con `noindex`),
   `GET /api/tenant/...` de un usuario sin `bypass` da 503 con `Retry-After`, `/api/public/**` y `/api/auth/**` siguen respondiendo, y el administrador sigue
   entrando y ve la franja. Apagarlo y comprobar que todo vuelve (hasta 60 s).
-- **Retención de plataforma:** desde la ficha de la institución en el portal, activar la retención con un mensaje: el administrador de la institución no
-  puede apagarla y la interfaz se lo indica. Quitar la retención al terminar.
+- **Retención de plataforma:** desde la ficha de la institución en el portal, activar la retención con un mensaje: los visitantes ven **ese** mensaje (sustituye
+  al de la institución, sin fin estimado; `Retry-After: 300`), y el administrador de la institución no puede apagarla y la interfaz se lo indica. Quitar la retención al terminar.
 - Auditoría de plataforma: aparecen `site.home.publish` y `site.maintenance.update` / `site.maintenance.platform_hold`.
 
 ### 11.6 Rollback y límites conocidos
