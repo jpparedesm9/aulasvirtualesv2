@@ -102,7 +102,7 @@ describe('TenantMaintenanceCard', () => {
     await waitFor(() => expect(calls[0]!.body).toEqual({ hold: false, message: '<b>x</b>' }));
   });
 
-  it('says the message is only shown when the institution has none of its own', () => {
+  it('says the platform message replaces the institution message while the hold lasts', () => {
     render(<TenantMaintenanceCard tenantId="t1" initial={off} />);
     expect(screen.getByText(/Es el mensaje que verán los visitantes mientras dure la retención; sustituye al de la institución\./)).toBeInTheDocument();
   });
