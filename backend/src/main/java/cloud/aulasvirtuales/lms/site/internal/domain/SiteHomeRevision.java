@@ -15,7 +15,7 @@ public class SiteHomeRevision {
     @TenantId @Column(name = "tenant_id", nullable = false) private UUID tenantId;
     @Column(nullable = false) private int version;
     @JdbcTypeCode(SqlTypes.JSON) @Column(nullable = false, columnDefinition = "jsonb") private String content;
-    private String note;
+    @Column(name = "note") private String note;
     @Column(name = "created_at", nullable = false) private Instant createdAt = Instant.now();
     @Column(name = "created_by") private UUID createdBy;
 

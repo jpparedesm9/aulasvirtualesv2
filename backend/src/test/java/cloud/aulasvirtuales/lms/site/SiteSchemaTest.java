@@ -48,9 +48,11 @@ class SiteSchemaTest extends AbstractIntegrationTest {
 
     @Test
     void capabilityTableHasTheThreeNewCapabilities() {
-        assertThat(NEW_CAPS).containsExactly("tenant:site:manage", "tenant:maintenance:manage", "tenant:maintenance:bypass");
-        List<String> codes = owner.queryForList("SELECT code FROM capability WHERE component = 'site'", String.class);
-        assertThat(codes).containsExactlyInAnyOrderElementsOf(NEW_CAPS);
+        var rows = owner.queryForList("SELECT code, risk FROM capability WHERE component = 'site'");
+        assertThat(rows).extracting(r -> r.get("code")).containsExactlyInAnyOrder(
+                "tenant:site:manage", "tenant:maintenance:manage", "tenant:maintenance:bypass");
+        assertThat(rows).extracting(r -> r.get("code") + "=" + r.get("risk")).containsExactlyInAnyOrder(
+                "tenant:site:manage=1", "tenant:maintenance:manage=2", "tenant:maintenance:bypass=2");
         assertThat(Capabilities.ALL).containsAll(NEW_CAPS);
     }
 

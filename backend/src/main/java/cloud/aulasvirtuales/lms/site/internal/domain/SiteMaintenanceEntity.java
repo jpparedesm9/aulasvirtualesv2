@@ -4,15 +4,13 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.annotations.TenantId;
 import org.hibernate.type.SqlTypes;
 
 /** Estado de mantenimiento de la institución (el id es el tenant_id). */
 @Entity
 @Table(name = "site_maintenance")
 public class SiteMaintenanceEntity {
-    @Id @Column(name = "tenant_id") private UUID id;
-    @TenantId @Column(name = "tenant_id", nullable = false, insertable = false, updatable = false) private UUID tenantId;
+    @Id @Column(name = "tenant_id") private UUID id;   // una fila por institución; el aislamiento lo da la RLS (como tenant_quota)
     @Column(nullable = false) private boolean enabled;
     @JdbcTypeCode(SqlTypes.JSON) @Column(columnDefinition = "jsonb") private String title;
     @JdbcTypeCode(SqlTypes.JSON) @Column(columnDefinition = "jsonb") private String message;

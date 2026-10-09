@@ -4,15 +4,13 @@ import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.annotations.TenantId;
 import org.hibernate.type.SqlTypes;
 
 /** Portada de la institución: borrador y última versión publicada (el id es el tenant_id). */
 @Entity
 @Table(name = "site_home")
 public class SiteHomeEntity {
-    @Id @Column(name = "tenant_id") private UUID id;
-    @TenantId @Column(name = "tenant_id", nullable = false, insertable = false, updatable = false) private UUID tenantId;
+    @Id @Column(name = "tenant_id") private UUID id;   // una fila por institución; el aislamiento lo da la RLS (como tenant_quota)
     @JdbcTypeCode(SqlTypes.JSON) @Column(nullable = false, columnDefinition = "jsonb") private String draft;
     @JdbcTypeCode(SqlTypes.JSON) @Column(columnDefinition = "jsonb") private String published;
     @Column(name = "draft_version", nullable = false) private int draftVersion = 1;
