@@ -92,9 +92,11 @@ describe('buildTemplate', () => {
       const content = buildTemplate(id, { ...cfg, locales: cfg.locales, tenantName, fallbackName: 'Nuestra institución' });
       const parsed = createSiteContentSchema({ defaultLocale: cfg.defaultLocale, locales: cfg.locales }).safeParse(content);
       expect(parsed.error?.issues).toBeUndefined();
-      const all = JSON.stringify(content);
-      expect(() => encodeURIComponent(all)).not.toThrow();
-      expect(all).not.toMatch(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F​-‏‪-‮⁠-⁯﻿]/);
+      for (const s of leaves(content)) {
+        expect(LONE.test(s)).toBe(false);
+        expect(BAD.test(s)).toBe(false);
+        expect(() => encodeURIComponent(s)).not.toThrow();
+      }
       const hero = content.blocks[0] as unknown as { props: { title: Record<string, string> } };
       for (const v of Object.values(hero.props.title)) expect(v.trim()).not.toBe('');
     });
