@@ -77,7 +77,7 @@ Todas las tablas llevan `tenant_id`, RLS forzada por tenant y entran en `RlsInva
 | `announcement` | tono (info/éxito/aviso), texto, enlace opcional |
 | `faq` | pares pregunta/respuesta en acordeón accesible |
 | `cta` | título, texto, botón |
-| `video` | YouTube (nocookie) o archivo de S3, con título |
+| `video` | YouTube (nocookie) con título (solo YouTube en esta entrega: no hay propósito de subida para vídeos de la portada) |
 | `loginCard` | tarjeta «Ingresar / Crear cuenta» enlazada a `/login` (y registro si la institución lo permite) |
 | `footer` | texto, enlaces, contacto |
 | `spacer` | alto (S/M/L) |
