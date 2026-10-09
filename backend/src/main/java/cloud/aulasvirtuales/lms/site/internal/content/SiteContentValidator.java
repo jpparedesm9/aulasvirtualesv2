@@ -103,7 +103,7 @@ public final class SiteContentValidator {
             case Localized l -> localized(v, path, false);
             case Markdown md -> localized(v, path, true);
             case Url u -> {
-                if (!v.isString() || !SiteUrlPolicy.isSafeUrl(v.stringValue())) throw fail(path, "must be an https URL or an internal path starting with /");
+                if (!v.isString() || !SiteUrlPolicy.isSafeUrl(v.stringValue())) throw fail(path, "must be an https URL or an internal path starting with / (at most " + SiteUrlPolicy.MAX_URL_LENGTH + " characters)");
             }
             case Image i -> image(v, path, ctx);
             case AssetRef a -> ctx.assets.add(uuid(v, path));
@@ -150,7 +150,7 @@ public final class SiteContentValidator {
             JsonNode t = e.getValue();
             if (!t.isString()) throw fail(p, "must be a string");
             String s = t.stringValue();
-            if (s.length() > SiteContent.MAX_TEXT_LENGTH) throw fail(p, "at most " + SiteContent.MAX_TEXT_LENGTH + " characters");
+            if (s.codePointCount(0, s.length()) > SiteContent.MAX_TEXT_LENGTH) throw fail(p, "at most " + SiteContent.MAX_TEXT_LENGTH + " characters (code points)");
             if (e.getKey().equals(defaultLocale) && s.isBlank()) throw fail(p, "default locale text must not be blank");
             if (markdown && !SiteUrlPolicy.unsafeMarkdownLinks(s).isEmpty()) throw fail(p, "contains a link that is not an https URL or an internal path");
         }

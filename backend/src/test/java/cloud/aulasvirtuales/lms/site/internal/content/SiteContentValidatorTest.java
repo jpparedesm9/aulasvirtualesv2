@@ -61,7 +61,7 @@ class SiteContentValidatorTest {
     @Test
     void fixtureDirectoriesAreNotEmpty() throws Exception {
         assertThat(validFixtures().count()).isGreaterThanOrEqualTo(5);
-        assertThat(invalidFixtures().count()).isGreaterThanOrEqualTo(15);
+        assertThat(invalidFixtures().count()).isGreaterThanOrEqualTo(25);
     }
 
     @ParameterizedTest(name = "{0}")
@@ -76,8 +76,20 @@ class SiteContentValidatorTest {
         JsonNode node = JSON.readTree(Files.readString(file));
         assertThatThrownBy(() -> validator.validate(node)).isInstanceOfSatisfying(DomainException.class, e -> {
             assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION);
-            assertThat(String.valueOf(e.args()[0])).isNotBlank();
+            Path sidecar = file.resolveSibling(file.getFileName().toString().replaceFirst("\\.json$", ".expect.txt"));
+            assertThat(sidecar).as("sidecar .expect.txt para %s", file.getFileName()).exists();
+            String expected = readExpectation(sidecar);
+            assertThat(expected).isNotBlank();
+            assertThat(String.valueOf(e.args()[0])).contains(expected);
         });
+    }
+
+    private static String readExpectation(Path sidecar) {
+        try {
+            return Files.readString(sidecar).strip();
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
     }
 
     // ---- reglas del documento ----
@@ -125,6 +137,32 @@ class SiteContentValidatorTest {
         // 30 pares * 8.000 caracteres = 240 KB > 200 KB (y por debajo del límite de pares)
         String items = String.join(",", java.util.Collections.nCopies(30, item));
         rejects(block("faq", "{\"items\":[" + items + "]}"), "200");
+    }
+
+    @Test
+    void hrefLengthIsCapped() {
+        String ok = "/" + "a".repeat(2047);
+        String tooLong = "/" + "a".repeat(2048);
+        String tpl = "{\"title\":{\"es\":\"T\"},\"subtitle\":{\"es\":\"S\"},\"primaryButton\":{\"label\":{\"es\":\"x\"},\"href\":\"%s\"}}";
+        accepts(block("hero", tpl.formatted(ok)));
+        rejects(block("hero", tpl.formatted(tooLong)), "primaryButton.href");
+    }
+
+    @Test
+    void textLimitCountsCodePointsNotUtf16Units() {
+        String emoji = "\uD83D\uDE00";
+        accepts(block("richText", "{\"markdown\":{\"es\":\"" + emoji.repeat(2000) + "\"}}"));
+        rejects(block("richText", "{\"markdown\":{\"es\":\"" + emoji.repeat(2001) + "\"}}"), "blocks[0].props.markdown.es");
+    }
+
+    @Test
+    void documentJustUnder200KbPasses() {
+        String text = "x".repeat(2000);
+        String item = "{\"question\":{\"es\":\"" + text + "\",\"en\":\"" + text + "\"},\"answer\":{\"es\":\"" + text + "\",\"en\":\"" + text + "\"}}";
+        String json = block("faq", "{\"items\":[" + String.join(",", java.util.Collections.nCopies(25, item)) + "]}");
+        int bytes = JSON.writeValueAsBytes(doc(json)).length;
+        assertThat(bytes).isBetween(190 * 1024, 200 * 1024 - 1);
+        accepts(json);
     }
 
     @Test
