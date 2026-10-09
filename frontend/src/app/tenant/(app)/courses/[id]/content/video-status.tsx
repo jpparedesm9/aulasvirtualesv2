@@ -21,7 +21,7 @@ const STATE_KEY: Record<UploadState, string> = {
 };
 
 /**
- * Subida activa de un ítem: barra con pausar/reanudar/reintentar/cancelar y, ya en Bunny, «Descartar» (deja de seguir
+ * Subida activa de un ítem: barra con pausar/reanudar/reintentar/cancelar (en S3, un único PUT, no hay pausa) y, ya en Bunny, «Descartar» (deja de seguir
  * el procesamiento sin borrar nada). La bandeja flotante completa llega en la fase 3.
  */
 export function ItemUpload({ task, title, onDismissed }: { task: UploadTask; title: string; /** Tras «Descartar» el botón desaparece: quien lo usa recoloca el foco. */ onDismissed?: () => void }) {
@@ -34,6 +34,6 @@ export function ItemUpload({ task, title, onDismissed }: { task: UploadTask; tit
     <UploadRow name={task.file.name} state={snap.state} progress={snap.progress} error={error}
       labels={{ state: t(STATE_KEY[snap.state]), progress: t('uploadProgress', { title }), pause: t('uploadPause', { title }),
         resume: t('uploadResume', { title }), retry: t('uploadRetry', { title }), cancel: t('uploadCancel', { title }), dismiss: t('uploadDismiss', { title }) }}
-      onPause={() => task.pause()} onResume={() => task.resume()} onRetry={() => task.retry()} onCancel={() => task.cancel()} onDismiss={() => { task.cancel(); onDismissed?.(); }} />
+      onPause={task.resumable === false ? undefined : () => task.pause()} onResume={task.resumable === false ? undefined : () => task.resume()} onRetry={() => task.retry()} onCancel={() => task.cancel()} onDismiss={() => { task.cancel(); onDismissed?.(); }} />
   );
 }

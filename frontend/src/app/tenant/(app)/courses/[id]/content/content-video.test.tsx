@@ -16,6 +16,8 @@ const { FakeUpload } = vi.hoisted(() => {
   return { FakeUpload };
 });
 vi.mock('tus-js-client', () => ({ Upload: FakeUpload }));
+const { put } = vi.hoisted(() => ({ put: vi.fn() }));
+vi.mock('@/lib/material/upload', async (original) => ({ ...(await original<typeof import('@/lib/material/upload')>()), putWithProgress: put }));
 
 type Call = { url: string; method: string; body?: unknown };
 const section = (items: MaterialItemDto[]): MaterialSectionDto => ({ id: 's1', title: 'Unidad 1', summary: '', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, items });
@@ -26,7 +28,7 @@ const quota = { fileBytesUsed: 0, fileBytesLimit: 1000, maxFileBytes: 500, video
 const ticket = (itemId: string) => ({ itemId, videoId: 'g-1', libraryId: '12345', endpoint: 'https://video.bunnycdn.com/tusupload', signature: 's',
   expire: Math.floor(Date.now() / 1000) + 86_400, collectionId: 'c' });
 
-function mockApi(calls: Call[], opts: { items?: () => MaterialItemDto[]; upload?: () => Response; quota?: Record<string, number>; del?: (n: number) => Response } = {}) {
+function mockApi(calls: Call[], opts: { items?: () => MaterialItemDto[]; upload?: () => Response; quota?: Record<string, unknown>; del?: (n: number) => Response } = {}) {
   let deletes = 0;
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
@@ -264,5 +266,63 @@ describe('ContentEditor — vídeo', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Clase 1»' }));
     await screen.findByRole('menuitem', { name: 'Eliminar' });
     expect(screen.queryByRole('menuitem', { name: 'Ver vídeo' })).toBeNull();
+  });
+});
+
+describe('Vídeo directo a S3', () => {
+  beforeEach(() => { vi.restoreAllMocks(); put.mockReset(); });
+  const s3Quota = { ...quota, maxVideoBytes: 1_073_741_824, videoProvider: 'S3' };
+  const s3Item = (status: string): MaterialItemDto => ({ ...bunnyItem('v1', status), video: { ...bunnyItem('v1', status).video!, provider: 'S3', externalId: 'a-1' } });
+
+  it('describes the S3 path and rejects other formats before asking for a ticket', async () => {
+    const calls: Call[] = [];
+    mockApi(calls, { quota: s3Quota });
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openFileDialog();
+    await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'], 'clase.mov', { type: 'video/quicktime' }));
+    expect(await within(dialog).findByText(/Este formato de vídeo no se puede subir/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Vídeos en MP4 \(H\.264 y AAC\) o WebM, hasta 1\.00 GB por vídeo/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
+    expect(calls.some((c) => c.url.endsWith('/material/video-uploads'))).toBe(false);
+  });
+
+  it('uploads an MP4 to S3 from the row without offering pause and completes it', async () => {
+    let finish: () => void = () => undefined;
+    put.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+    let state: 'none' | 'created' | 'ready' = 'none';
+    const calls: Call[] = [];
+    const ticket = { provider: 'S3', itemId: 'v1', assetId: 'a-1', uploadUrl: 'https://s3.test/put', headers: { 'Content-Type': 'video/mp4' },
+      expiresAt: new Date(Date.now() + 600_000).toISOString() };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ url, method });
+      if (method === 'GET' && url.endsWith('/material')) {
+        const items = state === 'none' ? [] : [s3Item(state === 'ready' ? 'READY' : 'CREATED')];
+        return Response.json({ courseId: 'c1', canEdit: true, sections: [section(items)] });
+      }
+      if (method === 'GET' && url.endsWith('/material/quota')) return Response.json(s3Quota);
+      if (url.endsWith('/material/video-uploads')) { state = 'created'; return Response.json(ticket, { status: 201 }); }
+      if (url.endsWith('/video-upload/complete')) { state = 'ready'; return Response.json(s3Item('READY')); }
+      return new Response(null, { status: 204 });
+    });
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openFileDialog();
+    await userEvent.upload(within(dialog).getByLabelText(/^Archivo/), new File(['x'.repeat(10)], 'Clase_1.mp4', { type: 'video/mp4' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Subir' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await screen.findByRole('progressbar');
+    expect(screen.queryByRole('button', { name: /Pausar la subida/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Cancelar la subida/ })).toBeInTheDocument();
+    finish();
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/video-upload/complete'))).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+  });
+
+  it('offers «Ver vídeo» for a ready S3 video', async () => {
+    mockApi([], { items: () => [s3Item('READY')], quota: s3Quota });
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Clase 1»' }));
+    expect(await screen.findByRole('menuitem', { name: 'Ver vídeo' })).toBeInTheDocument();
   });
 });

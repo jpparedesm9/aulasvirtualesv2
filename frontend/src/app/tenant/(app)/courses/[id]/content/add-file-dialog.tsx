@@ -7,7 +7,7 @@ import type { MaterialQuotaDto } from '@/lib/api/types';
 import { materialErrorMessage, uploadErrorText } from '@/lib/material/errors';
 import { contentTypeOf, isAllowedMaterialType, isVideoFile, titleFromFilename } from '@/lib/material/files';
 import { useMaterialQuota, type MaterialActions } from '@/lib/material/hooks';
-import type { UploadTask } from '@/lib/material/upload-task';
+import { isDirectVideoFile, type UploadTask } from '@/lib/material/upload-task';
 import { formatBytes } from '@/lib/utils/datetime';
 
 export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions, onCloseAutoFocus }: { open: boolean; onOpenChange: (open: boolean) => void; courseId: string; sectionId: string; actions: MaterialActions; onCloseAutoFocus?: (e: Event) => void }) {
@@ -19,7 +19,7 @@ export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions
   const [video, setVideo] = useState(false);
   // Con un vídeo elegido, el máximo que importa es el de vídeo, no el de archivos.
   const description = video
-    ? t('fileBodyVideo', { max: quota ? formatBytes(quota.maxVideoBytes) : '…' })
+    ? t(quota?.videoProvider === 'S3' ? 'fileBodyVideoS3' : 'fileBodyVideo', { max: quota ? formatBytes(quota.maxVideoBytes) : '…' })
     : t('fileBody', { max: quota ? formatBytes(quota.maxFileBytes) : '…' });
   const change = (o: boolean) => { if (!o) abortRef.current?.abort(); onOpenChange(o); };
   return (
@@ -59,6 +59,8 @@ function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onVideoCh
   /** Comprobación antes de subir (spec §6: «comprobación antes de subir»; §7 para el vídeo); el backend vuelve a comprobarlo todo. */
   const problem = (f: File): string | null => {
     if (isVideoFile(f)) {
+      // Camino S3 (ADR-0028): solo MP4/WebM. Con Bunny (permiso de la institución) se aceptan los demás formatos.
+      if (quota?.videoProvider === 'S3' && !isDirectVideoFile(f)) return t('videoFormatUnsupported');
       if (quota && f.size > quota.maxVideoBytes) return t('videoTooLarge', { max: formatBytes(quota.maxVideoBytes) });
       if (quota && quota.videoBytesUsed + f.size > quota.videoBytesLimit) {
         return t('videoQuotaExceeded', { available: formatBytes(Math.max(0, quota.videoBytesLimit - quota.videoBytesUsed)) });

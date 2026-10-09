@@ -40,9 +40,10 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
   const dialogOwnsFocus = useRef(false);
   const upload = useItemUpload(item.id);
   const hiddenBySection = item.status === 'PUBLISHED' && !item.visibleToStudents;
-  const bunny = item.video?.provider === 'BUNNY' ? item.video : null;
+  // Vídeos alojados por la plataforma (Bunny o S3): estado, «Ver vídeo» y «Publicar cuando esté listo». YouTube no.
+  const hosted = item.video && item.video.provider !== 'YOUTUBE' ? item.video : null;
   // El backend solo acepta la marca en borradores (409 si no): vídeo aún en camino y ítem en DRAFT.
-  const canAutoPublish = bunny !== null && bunny.status !== 'READY' && bunny.status !== 'FAILED' && item.status === 'DRAFT';
+  const canAutoPublish = hosted !== null && hosted.status !== 'READY' && hosted.status !== 'FAILED' && item.status === 'DRAFT';
   // Quitar la marca se acepta siempre (p. ej. si el vídeo falló): con la marca puesta el menú ofrece desactivarla.
   const showAutoPublishToggle = item.publishWhenReady || canAutoPublish;
   const togglePublishWhenReady = () => {
@@ -84,8 +85,8 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
         </div>
         {readOnly ? null : (
           <>
-            {bunny && !upload ? <VideoStatusBadge status={bunny.status} /> : null}
-            {item.publishWhenReady && bunny?.status !== 'FAILED' ? <Badge tone="accent">{t('publishWhenReadyBadge')}</Badge> : null}
+            {hosted && !upload ? <VideoStatusBadge status={hosted.status} /> : null}
+            {item.publishWhenReady && hosted?.status !== 'FAILED' ? <Badge tone="accent">{t('publishWhenReadyBadge')}</Badge> : null}
             <StatusBadge status={item.status} publishAt={item.publishAt} />
             {hiddenBySection ? <Badge tone="warning">{t('hiddenBySection')}</Badge> : null}
             {moveButtons}
@@ -96,7 +97,7 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
                 if (dialogOwnsFocus.current) { dialogOwnsFocus.current = false; return; }
                 requestAnimationFrame(focusRow);
               }}>
-              {bunny?.status === 'READY' ? (
+              {hosted?.status === 'READY' ? (
                 <DropdownMenuItem onSelect={() => { dialogOwnsFocus.current = true; setPreview(true); }}><CirclePlay {...ICON} />{t('previewVideo')}</DropdownMenuItem>
               ) : null}
               {showAutoPublishToggle ? (
@@ -122,7 +123,7 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
                   toast({ title: t('deleted'), tone: 'success' });
                 }} />
             </AlertDialog>
-            {bunny?.status === 'READY' ? <VideoPreviewDialog itemId={item.id} title={item.title} open={preview} onOpenChange={setPreview} onCloseAutoFocus={afterDialog} /> : null}
+            {hosted?.status === 'READY' ? <VideoPreviewDialog itemId={item.id} title={item.title} open={preview} onOpenChange={setPreview} onCloseAutoFocus={afterDialog} /> : null}
           </>
         )}
       </div>
