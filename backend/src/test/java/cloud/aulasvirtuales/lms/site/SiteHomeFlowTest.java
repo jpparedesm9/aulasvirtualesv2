@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -25,6 +26,7 @@ class SiteHomeFlowTest extends AbstractIntegrationTest {
     @Autowired TestFixtures fixtures;
     @Autowired PlatformSettings settings;
     @Autowired JdbcTemplate appJdbc;
+    @Autowired org.springframework.core.env.Environment env;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -151,6 +153,33 @@ class SiteHomeFlowTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<Object>json(list, "$[0].createdBy")).isEqualTo(t.adminUserId().toString());
     }
 
+    /**
+     * Restaurar un respaldo antiguo devuelve site_home.draft_version/published_version atrás pero conserva el historial: las revisiones
+     * nuevas tienen números de versión menores que las viejas. El historial sigue ordenado por fecha y la poda nunca borra lo recién publicado.
+     */
+    @Test
+    void afterVersionsGoBackwardsTheHistoryStaysNewestFirstAndKeepsTheLatestPublish() {
+        for (int i = 1; i <= 20; i++) {
+            assertThat(save(draftVersion(), hero("Antes " + i))).hasStatusOk();
+            assertThat(api.post(admin, "/api/tenant/site/home/publish", "{\"note\":\"antes" + i + "\"}")).hasStatusOk();
+        }
+        // como tras restaurar un respaldo de cuando la portada iba por la versión 1
+        ownerJdbc().update("UPDATE site_home SET draft_version = 1, published_version = 1 WHERE tenant_id = ?", t.tenantId());
+        for (int i = 1; i <= 3; i++) {
+            assertThat(save(draftVersion(), hero("Después " + i))).hasStatusOk();
+            assertThat(api.post(admin, "/api/tenant/site/home/publish", "{\"note\":\"despues" + i + "\"}")).hasStatusOk();
+        }
+        List<Object> notes = TenantApi.json(api.get(admin, "/api/tenant/site/home/revisions"), "$[*].note");
+        assertThat(notes).hasSize(20);
+        assertThat(notes.subList(0, 4)).containsExactly("despues3", "despues2", "despues1", "antes20");
+        assertThat(notes.get(19)).isEqualTo("antes4");
+    }
+
+    private JdbcTemplate ownerJdbc() {
+        return new JdbcTemplate(new DriverManagerDataSource(env.getRequiredProperty("spring.flyway.url"),
+                env.getRequiredProperty("spring.flyway.user"), env.getRequiredProperty("spring.flyway.password")));
+    }
+
     @Test
     void restoreGoesToTheDraftOnlyAndLeavesThePublishedUntouched() {
         assertThat(save(1, hero("Uno"))).hasStatusOk();
@@ -158,7 +187,7 @@ class SiteHomeFlowTest extends AbstractIntegrationTest {
         assertThat(save(2, hero("Dos"))).hasStatusOk();
         assertThat(publish()).hasStatusOk();
         List<Object> ids = TenantApi.json(api.get(admin, "/api/tenant/site/home/revisions"), "$[*].id");
-        String first = ids.get(1).toString();                    // la más antigua (orden por versión descendente)
+        String first = ids.get(1).toString();                    // la más antigua (orden por fecha, la más reciente primero)
 
         assertThat(api.get(admin, "/api/tenant/site/home/revisions/" + first)).hasStatusOk()
                 .bodyJson().extractingPath("$.content.blocks[0].props.title.es").isEqualTo("Uno");

@@ -45,7 +45,7 @@ class SiteEntityPersistenceTest extends AbstractIntegrationTest {
             h.publish("{\"blocks\":[]}", true, a.adminUserId());
             SiteMaintenanceEntity m = maintenance.findById(a.tenantId()).orElseThrow();
             m.update(true, "{\"es\":\"t\"}", "{\"es\":\"m\"}", Instant.now(), null, false, a.adminUserId());
-            assertThat(revisions.findByOrderByVersionDesc()).singleElement().satisfies(r -> {
+            assertThat(revisions.findAll()).singleElement().satisfies(r -> {
                 assertThat(r.getNote()).isEqualTo("primera");
                 assertThat(r.getVersion()).isEqualTo(1);
             });
@@ -60,7 +60,7 @@ class SiteEntityPersistenceTest extends AbstractIntegrationTest {
             assertThat(homes.findById(a.tenantId())).isEmpty();
             assertThat(maintenance.findById(a.tenantId())).isEmpty();
             assertThat(homes.findAll()).isEmpty();
-            assertThat(revisions.findByOrderByVersionDesc()).isEmpty();
+            assertThat(revisions.findAll()).isEmpty();
         }));
     }
 }

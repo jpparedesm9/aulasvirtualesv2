@@ -38,7 +38,7 @@ CREATE TABLE site_home_revision (
   created_at timestamptz NOT NULL DEFAULT now(),
   created_by uuid REFERENCES app_user(id) ON DELETE SET NULL
 );
-CREATE INDEX site_home_revision_tenant_idx ON site_home_revision(tenant_id, version DESC);
+CREATE INDEX site_home_revision_tenant_idx ON site_home_revision(tenant_id, created_at DESC, id DESC);
 ALTER TABLE site_home_revision ENABLE ROW LEVEL SECURITY;
 ALTER TABLE site_home_revision FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON site_home_revision

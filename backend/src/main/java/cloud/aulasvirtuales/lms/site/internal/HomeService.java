@@ -90,16 +90,29 @@ public class HomeService implements SiteHome {
         requireSiteImages(v.assetIds());
         String content = mapper.writeValueAsString(v.doc());
         h.publish(content, h.isShowToSignedIn(), actor);
-        revisions.save(new SiteHomeRevision(h.getPublishedVersion(), content, blankToNull(note), actor));
+        SiteHomeRevision created = revisions.save(new SiteHomeRevision(h.getPublishedVersion(), content, blankToNull(note), actor));
         revisions.flush();
-        List<SiteHomeRevision> all = revisions.findByOrderByVersionDesc();
-        if (all.size() > MAX_REVISIONS) revisions.deleteAll(all.subList(MAX_REVISIONS, all.size()));
+        prune(created.getId());
         return view(h);
+    }
+
+    /** Conserva las {@link #MAX_REVISIONS} más recientes por fecha; la recién creada nunca se poda. */
+    private void prune(UUID keep) {
+        List<UUID> ids = revisions.idsNewestFirst();
+        if (ids.size() <= MAX_REVISIONS) return;
+        List<UUID> kept = new ArrayList<>(MAX_REVISIONS);
+        kept.add(keep);
+        for (UUID id : ids) {
+            if (kept.size() >= MAX_REVISIONS) break;
+            if (!id.equals(keep)) kept.add(id);
+        }
+        List<UUID> doomed = ids.stream().filter(id -> !kept.contains(id)).toList();
+        revisions.deleteAllByIdInBatch(doomed);
     }
 
     @Transactional(readOnly = true)
     public List<RevisionInfo> revisions() {
-        return revisions.findByOrderByVersionDesc().stream()
+        return revisions.summariesNewestFirst().stream()
                 .map(r -> new RevisionInfo(r.getId(), r.getVersion(), r.getNote(), r.getCreatedAt(), r.getCreatedBy())).toList();
     }
 
