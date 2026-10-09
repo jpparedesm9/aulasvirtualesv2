@@ -14,10 +14,11 @@ describe('MaintenanceScreen', () => {
     expect(status.querySelector('strong')).toHaveTextContent('pronto');
   });
 
-  it('shows the estimated return in the locale and timezone of the viewer when endsAt is present', () => {
+  it('shows the estimated return in the viewer locale with an explicit time zone label (the app clock is UTC)', () => {
     render(<MaintenanceScreen title="T" message="M" endsAt="2026-10-10T15:30:00Z" />);
     expect(screen.getByText(/Volvemos aproximadamente el/)).toHaveTextContent(/10 de octubre de 2026/);
     expect(screen.getByText(/Volvemos aproximadamente el/)).toHaveTextContent(/15:30/);
+    expect(screen.getByText(/Volvemos aproximadamente el/)).toHaveTextContent(/UTC/);
   });
 
   it('hides the estimate when endsAt is null', () => {
@@ -31,10 +32,12 @@ describe('MaintenanceScreen', () => {
     expect(screen.getByRole('status')).toHaveTextContent(es.site.maintenance.defaultMessage);
   });
 
-  it('offers a link back to / and renders the actions passed by the page', () => {
-    render(<MaintenanceScreen title="T" message="M" endsAt={null} actions={<a href="/login">Ingresar</a>} />);
-    expect(screen.getByRole('link', { name: es.site.maintenance.retry })).toHaveAttribute('href', '/');
-    expect(screen.getByRole('link', { name: 'Ingresar' })).toHaveAttribute('href', '/login');
+  it('offers a link back to /, outside the status region', () => {
+    render(<MaintenanceScreen title="T" message="M" endsAt={null} />);
+    const retry = screen.getByRole('link', { name: es.site.maintenance.retry });
+    expect(retry).toHaveAttribute('href', '/');
+    expect(screen.getByRole('status')).not.toContainElement(retry);
+    expect(screen.getByRole('status')).not.toContainElement(screen.getByRole('heading', { level: 1 }));
   });
 
   it('has no axe violations in Spanish', async () => {

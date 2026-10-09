@@ -7,6 +7,7 @@ vi.mock('server-only', () => ({}));
 
 const m = vi.hoisted(() => ({
   me: null as unknown,
+  calls: [] as unknown[][],
   maintenance: { active: false, title: '', message: '', endsAt: null as string | null },
 }));
 
@@ -16,7 +17,7 @@ vi.mock('@/lib/auth/server', () => ({
   requireSession: async () => ({ me: m.me, access: 'tok' }),
   hasCapability: (me: MeResponse, c: string) => me.capabilities.includes(c) || me.capabilities.includes('platform:*'),
 }));
-vi.mock('@/lib/site/maintenance', () => ({ getMaintenance: async () => m.maintenance }));
+vi.mock('@/lib/site/maintenance', () => ({ getMaintenance: (...a: unknown[]) => { m.calls.push(a); return Promise.resolve(m.maintenance); } }));
 vi.mock('@/lib/tenant/request', () => ({ tenantRequest: async () => ({ host: 'inst.localhost', kind: 'tenant', nonce: 'n' }) }));
 vi.mock('@/lib/tenant/server', () => ({
   getTenant: async () => ({ id: 't', slug: 'inst', name: 'Instituto Lumen', status: 'ACTIVE', defaultLocale: 'es', supportedLocales: ['es', 'en'], primaryHostname: 'inst.localhost', storage: { publicBaseUrl: '', uploadOrigin: '' } }),
@@ -26,7 +27,7 @@ vi.mock('@/lib/tenant/server', () => ({
 const me = (capabilities: string[]): MeResponse => ({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana', locale: 'es', roles: [], capabilities });
 const frame = async () => (await TenantFrame({ path: '/', children: <p>Contenido</p> })) as ReactElement<{ banner?: ReactElement; children: unknown }>;
 
-beforeEach(() => { m.me = me([]); m.maintenance = { active: false, title: '', message: '', endsAt: null }; });
+beforeEach(() => { m.calls = []; m.me = me([]); m.maintenance = { active: false, title: '', message: '', endsAt: null }; });
 
 describe('TenantFrame banner', () => {
   it('passes the maintenance banner to the shell for an administrator while the tenant is in maintenance', async () => {
@@ -36,6 +37,10 @@ describe('TenantFrame banner', () => {
     expect(el.props.banner!.type).toBe(MaintenanceBanner);
     expect(el.props.banner!.props).toMatchObject({ href: '/admin/maintenance' });
     expect(el.props.children).toBeTruthy();                                   // el shell sigue recibiendo la página
+  });
+  it('asks with the host only, like every other caller', async () => {
+    await frame();
+    expect(m.calls).toEqual([['inst.localhost']]);
   });
   it('shows no banner when the tenant is not in maintenance', async () => {
     m.me = me(['tenant:maintenance:bypass']);

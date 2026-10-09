@@ -52,9 +52,10 @@ describe('/maintenance', () => {
     await expect(MaintenancePage()).rejects.toThrow('NEXT_REDIRECT:/');
   });
 
-  it('asks the backend with the request language', async () => {
+  it('decides from the same getMaintenance(host) call as the guards (identical arguments, no raw Accept-Language)', async () => {
     await run();
-    expect(m.getMaintenance).toHaveBeenCalledWith('inst.localhost', 'es-CO,es;q=0.9');
+    expect(m.getMaintenance).toHaveBeenCalledTimes(1);
+    expect(m.getMaintenance).toHaveBeenCalledWith('inst.localhost');
   });
 
   it('shows the screen with the message and a sign-out button to a signed-in student', async () => {

@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
-import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { Brand } from '@/components/app/brand';
 import { MaintenanceScreen } from '@/components/site/maintenance-screen';
@@ -28,14 +27,14 @@ async function canBypass(session: { kind: 'USER' | 'PLATFORM' } | null): Promise
 }
 
 /**
+ * Con sesión de usuario pero el access vencido, `getSession()` da null y se ve «Ingresar» en vez de «Cerrar sesión»: es aceptable (al ingresar se renueva la sesión).
  * Pantalla pública de mantenimiento (ruta propia: un layout no puede sustituir a la página y ambos se renderizan en paralelo).
  * Sin mantenimiento activo, o con bypass, vuelve a `/`. Sin `loading.tsx` (decisión 0029).
  */
 export default async function MaintenancePage() {
   const { host } = await tenantRequest();
-  const acceptLanguage = (await headers()).get('accept-language');
   const [state, session, tenant, theme, td, tc] = await Promise.all([
-    getMaintenance(host, acceptLanguage), getSession(), getTenant(host), getTheme(host), getTranslations('site.maintenance'), getTranslations('common'),
+    getMaintenance(host), getSession(), getTenant(host), getTheme(host), getTranslations('site.maintenance'), getTranslations('common'),
   ]);
   if (!tenant) notFound();
   if (!state.active) redirect('/');

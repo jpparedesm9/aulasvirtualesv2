@@ -3,11 +3,14 @@ import { redirectToLogin, refreshOnce } from '@/lib/auth/client';
 
 /** Una sola navegación a /maintenance por carga de página: varias peticiones en vuelo fallan a la vez con el mismo 503. */
 let maintenanceRedirected = false;
+/** Si la navegación se cancela (beforeunload, red), el indicador se rearma pasados unos segundos para no desactivar redirecciones posteriores. */
+const REARM_MS = 5_000;
 export function __resetMaintenanceRedirectForTests(): void { maintenanceRedirected = false; }
 
 function redirectToMaintenance(): void {
   if (maintenanceRedirected || location.pathname === '/maintenance') return;
   maintenanceRedirected = true;
+  setTimeout(() => { maintenanceRedirected = false; }, REARM_MS);
   // Navegación completa a propósito: la pantalla es una ruta del servidor y descarta el estado de cliente.
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination
   location.assign('/maintenance');

@@ -57,6 +57,8 @@ describe('AppShell', () => {
     const banner = screen.getByTestId('banner');
     expect(banner.compareDocumentPosition(screen.getByRole('banner')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole('main')).toHaveTextContent('C');
+    const skip = screen.getByRole('link', { name: 'Saltar al contenido' });
+    expect(skip.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // el salto al contenido es la primera parada
     expect(container.firstElementChild).toHaveClass('min-h-dvh', 'flex-col');
     await expectNoA11yViolations(container);
   });

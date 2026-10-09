@@ -39,9 +39,12 @@ export function AppShell({ nav, user, brand, navStyle, currentPath, rail, banner
   const items: CommandItem[] = commands ?? nav.flatMap((s) => s.items.map((i) => ({ id: i.href, label: i.label, href: i.href, group: s.label })));
   const trailing = <><LocaleSwitcher supported={supportedLocales} onChange={onLocaleChange} /><UserMenu user={user} onLogout={onLogout} profileHref={profileHref} /></>;
 
+  const skipLink = (
+    <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-6 focus:top-6 focus:z-50 focus:rounded-md focus:bg-bg-surface focus:px-6 focus:py-4 focus:text-sm focus:focus-ring">{t('skipToContent')}</a>
+  );
   const shell = (
     <div className={banner ? 'flex min-h-0 flex-1 bg-bg-app' : 'flex min-h-dvh bg-bg-app'}>
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-6 focus:top-6 focus:z-50 focus:rounded-md focus:bg-bg-surface focus:px-6 focus:py-4 focus:text-sm focus:focus-ring">{t('skipToContent')}</a>
+      {banner ? null : skipLink}
       {navStyle === 'sidebar' ? (
         <>
           <div className="hidden sidebar:sticky sidebar:top-0 sidebar:block sidebar:h-dvh"><Sidebar nav={nav} brand={brand} currentPath={currentPath} /></div>
@@ -70,5 +73,6 @@ export function AppShell({ nav, user, brand, navStyle, currentPath, rail, banner
       <CommandPalette open={palette.open} onOpenChange={palette.setOpen} items={items} placeholder={t('commandPlaceholder')} emptyLabel={t('commandEmpty')} />
     </div>
   );
-  return banner ? <div className="flex min-h-dvh flex-col bg-bg-app">{banner}{shell}</div> : shell;
+  // Con franja, el salto al contenido va antes que ella (primera parada del tabulador).
+  return banner ? <div className="relative flex min-h-dvh flex-col bg-bg-app">{skipLink}{banner}{shell}</div> : shell;
 }

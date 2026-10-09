@@ -110,6 +110,21 @@ describe('apiFetch', () => {
       expect(assign).not.toHaveBeenCalled();
     });
 
+    it('re-arms after a few seconds so a cancelled navigation does not disable later redirects', async () => {
+      vi.useFakeTimers();
+      try {
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () => problem(503, 'MAINTENANCE'));
+        const assign = vi.fn();
+        vi.stubGlobal('location', { pathname: '/courses', search: '', assign });
+        await expect(apiFetch('tenant/courses')).rejects.toMatchObject({ code: 'MAINTENANCE' });
+        await expect(apiFetch('tenant/courses')).rejects.toMatchObject({ code: 'MAINTENANCE' });
+        expect(assign).toHaveBeenCalledTimes(1);
+        vi.advanceTimersByTime(5_100);
+        await expect(apiFetch('tenant/courses')).rejects.toMatchObject({ code: 'MAINTENANCE' });
+        expect(assign).toHaveBeenCalledTimes(2);
+      } finally { vi.useRealTimers(); }
+    });
+
     it('ignores other 503s', async () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(problem(503, 'UNAVAILABLE'));
       const assign = vi.fn();
