@@ -26,6 +26,13 @@ export type SiteRendererProps = {
   pageTitle?: string;
   /** La página ya tiene su h1 (p. ej. la portada sobre el panel): ningún bloque lo toma, todos los títulos son h2 y no se añade h1 de respaldo. */
   demoteHeadings?: boolean;
+  /**
+   * Solo el editor (lienzo). Envuelve cada bloque ya pintado —también los que no pintan nada, con `node` nulo, para que sigan siendo
+   * seleccionables— sin tocar el orden ni los encabezados. Sin él, la salida es la de producción.
+   */
+  wrapBlock?: (block: SiteBlock, node: ReactNode) => ReactNode;
+  /** Solo el editor: incluye también los bloques ocultos (el editor los atenúa). No participan en el h1 ni en la prioridad de la primera imagen. */
+  showHidden?: boolean;
 };
 
 type RenderArgs<T extends SiteBlock = SiteBlock> = { block: T; ctx: BlockContext; headingLevel: HeadingLevel; priority: boolean; env: Pick<SiteRendererProps, 'courses' | 'signedIn' | 'registrationOpen'> };
@@ -53,7 +60,7 @@ export const BLOCK_RENDERERS: Renderers = {
 /** Bloques cuyo título es el encabezado principal de la sección (el primero visible de ellos es el único h1). */
 const TITLE_BEARING: ReadonlySet<SiteBlockType> = new Set<SiteBlockType>(['hero', 'cta']);
 
-export function SiteRenderer({ content, locale, defaultLocale, assets, courses, signedIn, registrationOpen, pageTitle, demoteHeadings }: SiteRendererProps) {
+export function SiteRenderer({ content, locale, defaultLocale, assets, courses, signedIn, registrationOpen, pageTitle, demoteHeadings, wrapBlock, showHidden }: SiteRendererProps) {
   const ctx: BlockContext = { locale, defaultLocale, assets };
   const env = { courses, signedIn, registrationOpen };
   const visible = content.blocks.filter((b) => !b.hidden);
@@ -62,9 +69,10 @@ export function SiteRenderer({ content, locale, defaultLocale, assets, courses, 
     <div className="@container w-full">
       {firstTitleId === undefined && pageTitle && !demoteHeadings ? <h1 className="sr-only">{pageTitle}</h1> : null}
       <div className="flex flex-col gap-9 @md:gap-12">
-        {visible.map((block) => {
+        {(showHidden ? content.blocks : visible).map((block) => {
           const render = BLOCK_RENDERERS[block.type] as (a: RenderArgs) => ReactNode;
           const node = render({ block, ctx, env, headingLevel: block.id === firstTitleId ? 1 : 2, priority: block.id === visible[0]?.id });
+          if (wrapBlock) return <div key={block.id} data-block={block.type}>{wrapBlock(block, node)}</div>;
           return node === null ? null : <div key={block.id} data-block={block.type}>{node}</div>;
         })}
       </div>

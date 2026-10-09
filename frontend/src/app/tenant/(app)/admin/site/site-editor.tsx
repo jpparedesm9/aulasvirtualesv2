@@ -1,0 +1,140 @@
+'use client';
+import { Undo2 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useEffect, useReducer, useRef, useState, type KeyboardEvent } from 'react';
+import { Button, Sheet, SheetContent, useToast } from '@/components/ui';
+import type { SiteBlockType, SiteHomeAdmin } from '@/lib/site/types';
+import { Canvas } from './canvas';
+import { editorReducer, MAX_BLOCKS, newBlock, type EditorState, type NewBlockSeed } from './editor-state';
+import { Outline } from './outline';
+import { Palette } from './palette';
+import { PropertiesPanel } from './properties-panel';
+import { useBlockLabels } from './use-block-labels';
+import { useIsDesktop } from './use-is-desktop';
+
+export interface SiteEditorProps {
+  initial: SiteHomeAdmin;
+  defaultLocale: string;
+  /** Idiomas de la institución y su nombre: los usan las pestañas de idioma y la publicación (T15/T16). */
+  locales: readonly string[];
+  tenantName: string;
+}
+
+/** Dónde debe quedar el foco cuando el estado ya cambió: la fila del bloque seleccionado, la de un bloque concreto o la paleta. */
+type FocusRequest = { kind: 'selected' } | { kind: 'row'; id: string } | { kind: 'palette' };
+
+/** URLs de las imágenes subidas por assetId; T15 las rellena. */
+const NO_ASSETS: Record<string, string> = {};
+
+const isEditable = (el: EventTarget | null) =>
+  el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
+
+export function SiteEditor({ initial, defaultLocale }: SiteEditorProps) {
+  const t = useTranslations('admin.site');
+  const { toast } = useToast();
+  const [state, dispatch] = useReducer(editorReducer, undefined, (): EditorState => ({ content: initial.draft, selectedId: null, undo: [], locale: defaultLocale }));
+  const { title, typeName } = useBlockLabels(state.locale, defaultLocale);
+  const isDesktop = useIsDesktop();
+  const [live, setLive] = useState('');
+  const rootRef = useRef<HTMLDivElement>(null);
+  const focusRequest = useRef<FocusRequest | null>(null);
+
+  const blocks = state.content.blocks;
+  const selected = blocks.find((b) => b.id === state.selectedId) ?? null;
+  const atLimit = blocks.length >= MAX_BLOCKS;
+
+  // El foco se coloca tras el render que aplica el cambio: nunca queda en un elemento que acaba de desaparecer.
+  useEffect(() => {
+    const request = focusRequest.current;
+    focusRequest.current = null;
+    const root = rootRef.current;
+    if (!request || !root) return;
+    const rowOf = (id: string | null) => id === null ? undefined : Array.from(root.querySelectorAll<HTMLElement>('[data-outline-select]')).find((el) => el.dataset.outlineSelect === id);
+    let target: HTMLElement | undefined;
+    if (request.kind === 'selected') target = rowOf(state.selectedId);
+    else if (request.kind === 'row') target = rowOf(request.id);
+    if (!target && (request.kind === 'palette' || document.activeElement === null || document.activeElement === document.body || !root.contains(document.activeElement))) {
+      target = root.querySelector<HTMLElement>('[data-focus-fallback] button:not(:disabled)') ?? undefined;
+    }
+    target?.focus();
+  }, [state.content, state.selectedId]);
+
+  const add = (type: SiteBlockType, seed?: NewBlockSeed) => {
+    if (atLimit) return;
+    const block = newBlock(type, { defaultLocale, text: (key) => t(`defaults.${key}`) }, seed);
+    const selectedAt = blocks.findIndex((b) => b.id === state.selectedId);
+    const at = selectedAt >= 0 ? selectedAt + 1 : blocks.length;
+    focusRequest.current = { kind: 'selected' };
+    dispatch({ type: 'add', block, atIndex: at });
+    setLive(t('live.added', { title: title(block), position: at + 1, total: blocks.length + 1 }));
+  };
+
+  const select = (id: string) => dispatch({ type: 'select', id });
+
+  const duplicate = () => {
+    if (!selected || atLimit) return;
+    const at = blocks.findIndex((b) => b.id === selected.id);
+    focusRequest.current = { kind: 'selected' };
+    dispatch({ type: 'duplicate', id: selected.id });
+    setLive(t('live.duplicated', { title: title(selected), position: at + 2, total: blocks.length + 1 }));
+  };
+
+  const toggleHidden = () => {
+    if (!selected) return;
+    dispatch({ type: 'toggleHidden', id: selected.id });
+    setLive(t(selected.hidden ? 'live.shown' : 'live.hidden', { title: title(selected) }));
+  };
+
+  const remove = () => {
+    if (!selected) return;
+    const at = blocks.findIndex((b) => b.id === selected.id);
+    const neighbour = blocks[at + 1] ?? blocks[at - 1];
+    focusRequest.current = neighbour ? { kind: 'row', id: neighbour.id } : { kind: 'palette' };
+    dispatch({ type: 'remove', id: selected.id });
+    setLive(t('live.removed', { title: title(selected) }));
+    toast({ title: t('removedToast.title'), description: t('removedToast.description'), tone: 'info' });
+  };
+
+  const undo = () => {
+    if (state.undo.length === 0) return;
+    focusRequest.current = { kind: 'selected' };
+    dispatch({ type: 'undo' });
+    setLive(t('live.undone'));
+  };
+
+  // Ctrl/Cmd+Z, solo dentro del editor y sin pisar el deshacer nativo de los campos de texto.
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && !isEditable(e.target)) {
+      e.preventDefault();
+      undo();
+    }
+  };
+
+  const panel = (
+    <PropertiesPanel block={selected} typeName={selected ? typeName(selected.type) : ''} atLimit={atLimit}
+      onDuplicate={duplicate} onToggleHidden={toggleHidden} onRemove={remove} />
+  );
+
+  return (
+    // El div solo delega el teclado del editor (Ctrl/Cmd+Z); no es un control.
+    <div ref={rootRef} onKeyDown={onKeyDown} className="grid items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">
+      <div className="grid gap-7 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:pr-1">
+        <Palette count={blocks.length} onAdd={add} />
+        <Outline blocks={blocks} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale}
+          onSelect={select} onMove={(id, toIndex) => dispatch({ type: 'move', id, toIndex })} />
+      </div>
+      <Canvas content={state.content} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} assets={NO_ASSETS} onSelect={select}
+        actions={
+          <Button variant="secondary" size="sm" leading={<Undo2 aria-hidden strokeWidth={1.75} />} disabled={state.undo.length === 0} onClick={undo}>{t('toolbar.undo')}</Button>
+        } />
+      {isDesktop ? (
+        <aside aria-label={t('properties.label')} className="rounded-lg border border-border-subtle bg-bg-surface p-6 lg:sticky lg:top-6">{panel}</aside>
+      ) : (
+        <Sheet open={selected !== null} onOpenChange={(open) => { if (!open) dispatch({ type: 'select', id: null }); }}>
+          <SheetContent side="bottom" title={t('properties.sheetTitle')} closeLabel={t('properties.close')}><div className="px-6 pb-6">{panel}</div></SheetContent>
+        </Sheet>
+      )}
+      <div aria-live="polite" aria-atomic="true" className="sr-only">{live}</div>
+    </div>
+  );
+}

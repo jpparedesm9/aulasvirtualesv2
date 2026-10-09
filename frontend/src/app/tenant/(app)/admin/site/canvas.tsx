@@ -1,0 +1,65 @@
+'use client';
+import { useTranslations } from 'next-intl';
+import type { KeyboardEvent, ReactNode } from 'react';
+import { SiteRenderer } from '@/components/site/site-renderer';
+import { Badge } from '@/components/ui';
+import type { SiteBlock, SiteContent, SiteCourse } from '@/lib/site/types';
+import { cn } from '@/lib/utils/cn';
+import { DeviceFrame } from './device-frame';
+import { useBlockLabels } from './use-block-labels';
+
+/** Sin datos reales: T15 rellena `assets` con las URLs de las imágenes subidas. La vista previa no consulta cursos ni sesión. */
+const NO_COURSES: SiteCourse[] = [];
+
+export interface CanvasProps {
+  content: SiteContent;
+  selectedId: string | null;
+  locale: string;
+  defaultLocale: string;
+  assets: Record<string, string>;
+  onSelect: (id: string) => void;
+  /** Se pinta junto al selector de ancho (p. ej. «Deshacer»). */
+  actions?: ReactNode;
+}
+
+/** Vista previa real (`SiteRenderer`) dentro de un marco de dispositivo; cada bloque es un objetivo seleccionable con ratón y teclado. */
+export function Canvas({ content, selectedId, locale, defaultLocale, assets, onSelect, actions }: CanvasProps) {
+  const t = useTranslations('admin.site.canvas');
+  const { title } = useBlockLabels(locale, defaultLocale);
+
+  const wrap = (block: SiteBlock, node: ReactNode) => {
+    const selected = block.id === selectedId;
+    const select = () => onSelect(block.id);
+    const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+      if (e.target !== e.currentTarget) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(); }
+    };
+    return (
+      // El envoltorio es el único objetivo interactivo: el contenido real del bloque (enlaces, botones, formularios, vídeo) queda `inert`
+      // —sin foco, sin clics, fuera del árbol de accesibilidad— para que editar no navegue ni envíe nada. Por eso el envoltorio lleva el
+      // nombre accesible completo del bloque. `pointer-events-none` cubre además el arrastre de texto en navegadores sin `inert`.
+      <div role="button" tabIndex={0} data-canvas-block={block.id} data-type={block.type} data-hidden={block.hidden ? 'true' : undefined}
+        aria-pressed={selected} aria-label={t('select', { title: title(block) })} onClick={select} onKeyDown={onKeyDown}
+        className={cn('relative block cursor-pointer rounded-lg outline-none ring-offset-0 transition-shadow duration-150 motion-reduce:transition-none',
+          'hover:ring-2 hover:ring-border-strong focus-visible:focus-ring', selected && 'ring-2 ring-accent hover:ring-accent', block.hidden && 'opacity-50')}>
+        {block.hidden ? <Badge size="sm" className="absolute left-3 top-3 z-10 bg-bg-inverse text-fg-on-strong">{t('hidden')}</Badge> : null}
+        <div inert className="pointer-events-none select-none">
+          {node ?? <p className="rounded-lg border border-dashed border-border-default p-6 text-center text-xs text-fg-muted">{t('noPreview')}</p>}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <section aria-label={t('label')} className="min-w-0">
+      <DeviceFrame actions={actions}>
+        {content.blocks.length === 0 ? (
+          <p className="p-9 text-center text-sm text-fg-muted">{t('empty')}</p>
+        ) : (
+          <SiteRenderer content={content} locale={locale} defaultLocale={defaultLocale} assets={assets} courses={NO_COURSES}
+            signedIn={false} registrationOpen={false} demoteHeadings showHidden wrapBlock={wrap} />
+        )}
+      </DeviceFrame>
+    </section>
+  );
+}

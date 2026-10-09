@@ -13,7 +13,7 @@
     "categories": "Categories",
     "courses": "Courses", "cohorts": "Cohorts", "backups": "Backups",
     "workspace": "Workspace", "home": "Home", "profile": "My profile", "admin": "Administration", "settings": "Settings", "domains": "Domains",
-    "users": "Users", "roles": "Roles", "theme": "Theme", "design": "Components", "logout": "Sign out",
+    "users": "Users", "roles": "Roles", "theme": "Theme", "site": "Home page", "design": "Components", "logout": "Sign out",
     "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "bunny": "Video (Bunny)", "audit": "Audit"
   },
   "home": {
@@ -200,6 +200,174 @@
       "customCss": "Additional CSS", "customCssWarning": "The CSS applies to all your users. Avoid external URLs.", "charsLeft": "{count} characters left",
       "saved": "Theme saved", "invalidToken": "Invalid value in {path}", "resetToken": "Reset to the theme value",
       "previewTitle": "Theme preview", "fontBaseSize": "Base size (px)", "sidebarWidth": "Sidebar width (px)", "numberRange": "Between {min} and {max}", "uploadFailed": "Could not upload the image"
+    },
+    "site": {
+      "title": "Home page",
+      "description": "Design your institution's public home page with blocks.",
+      "editorLabel": "Home page editor",
+      "palette": {
+        "title": "Add block",
+        "full": "You have reached the maximum of {max} blocks."
+      },
+      "blocks": {
+        "hero": {
+          "name": "Hero",
+          "description": "Large heading with call-to-action buttons."
+        },
+        "richText": {
+          "name": "Text",
+          "description": "Paragraphs with Markdown formatting."
+        },
+        "image": {
+          "name": "Image",
+          "description": "An image with an optional caption."
+        },
+        "features": {
+          "name": "Features",
+          "description": "Three columns with icon and text."
+        },
+        "featuredCourses": {
+          "name": "Featured courses",
+          "description": "Cards for the courses you choose."
+        },
+        "announcement": {
+          "name": "Announcement",
+          "description": "Banner with a short message."
+        },
+        "faq": {
+          "name": "FAQ",
+          "description": "Collapsible questions and answers."
+        },
+        "cta": {
+          "name": "Call to action",
+          "description": "Invites visitors to sign up or sign in."
+        },
+        "video": {
+          "name": "Video",
+          "description": "An embedded YouTube video."
+        },
+        "loginCard": {
+          "name": "Sign-in card",
+          "description": "Sign-in form for visitors."
+        },
+        "footer": {
+          "name": "Footer",
+          "description": "Closing text with links."
+        },
+        "spacer": {
+          "name": "Spacer",
+          "description": "Vertical gap between blocks."
+        }
+      },
+      "outline": {
+        "title": "Page blocks",
+        "empty": "There are no blocks yet.",
+        "hidden": "Hidden"
+      },
+      "canvas": {
+        "label": "Home page preview",
+        "empty": "The page is empty. Add a block from the palette.",
+        "select": "Select block «{title}»",
+        "hidden": "Hidden",
+        "noPreview": "This block shows nothing in the preview."
+      },
+      "device": {
+        "label": "Preview width",
+        "desktop": "Desktop",
+        "tablet": "Tablet",
+        "mobile": "Mobile"
+      },
+      "toolbar": {
+        "label": "Editor tools",
+        "undo": "Undo"
+      },
+      "properties": {
+        "label": "Block properties",
+        "title": "Block: {type}",
+        "hint": "Select a block on the page or in the list to see its actions.",
+        "actions": "Block actions",
+        "duplicate": "Duplicate",
+        "hide": "Hide",
+        "show": "Show",
+        "delete": "Delete",
+        "limitReached": "Cannot duplicate: the block limit has been reached.",
+        "sheetTitle": "Selected block",
+        "close": "Close"
+      },
+      "live": {
+        "added": "Added «{title}» at position {position} of {total}.",
+        "duplicated": "Duplicated «{title}». The copy is at position {position} of {total}.",
+        "removed": "Removed «{title}». You can undo it.",
+        "hidden": "«{title}» is now hidden on the public page.",
+        "shown": "«{title}» is visible again.",
+        "undone": "Change undone."
+      },
+      "removedToast": {
+        "title": "Block removed",
+        "description": "Press Undo or Ctrl+Z to get it back."
+      },
+      "seed": {
+        "video": {
+          "title": "Add video",
+          "description": "Paste the address of a YouTube video or its ID.",
+          "label": "YouTube address or ID",
+          "placeholder": "https://www.youtube.com/watch?v=…",
+          "invalid": "We don't recognise that link. Use an https YouTube address or the 11-character ID.",
+          "submit": "Add video"
+        }
+      },
+      "sort": {
+        "dragHandle": "Reorder «{title}»",
+        "moveUp": "Move up «{title}»",
+        "moveDown": "Move down «{title}»",
+        "grabbed": "«{title}» picked up. Position {position} of {total}.",
+        "moved": "«{title}»: position {position} of {total}.",
+        "dropped": "«{title}» dropped at position {position} of {total}.",
+        "cancelled": "Move of «{title}» cancelled.",
+        "instructions": "Press Space to pick up the block, use the arrow keys to move it and press Space again to drop it. Escape cancels."
+      },
+      "defaults": {
+        "hero": {
+          "title": "Welcome to your virtual classroom",
+          "subtitle": "Learn at your own pace, wherever you are.",
+          "primaryButton": "Sign in"
+        },
+        "richText": {
+          "markdown": "## About us\n\nTell visitors who you are and what you offer."
+        },
+        "features": {
+          "1": {
+            "title": "Courses at your pace",
+            "text": "Move forward when it suits you, from any device."
+          },
+          "2": {
+            "title": "Support",
+            "text": "Teachers and classmates close by when you need them."
+          },
+          "3": {
+            "title": "Certificates",
+            "text": "Recognise what you have learned."
+          }
+        },
+        "announcement": {
+          "text": "Enrolment is open."
+        },
+        "faq": {
+          "question": "How do I enrol?",
+          "answer": "Sign in with your account and choose a course."
+        },
+        "cta": {
+          "title": "Start today",
+          "text": "Sign in and open your courses.",
+          "button": "Sign in"
+        },
+        "video": {
+          "title": "Introduction video"
+        },
+        "footer": {
+          "text": "All rights reserved."
+        }
+      }
     }
   },
   "profile": { "title": "My profile", "description": "Your details and your password.", "displayName": "Name", "locale": "Language", "timezone": "Time zone", "readOnly": "Ask an administrator to change these details.", "timezoneHelp": "For example, America/Guayaquil", "timezoneInvalid": "Invalid time zone", "saved": "Profile saved" },

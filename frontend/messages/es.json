@@ -13,7 +13,7 @@
     "categories": "Categorías",
     "courses": "Cursos", "cohorts": "Cohortes", "backups": "Respaldos",
     "workspace": "Espacio", "home": "Inicio", "profile": "Mi perfil", "admin": "Administración", "settings": "Ajustes", "domains": "Dominios",
-    "users": "Usuarios", "roles": "Roles", "theme": "Tema", "design": "Componentes", "logout": "Cerrar sesión",
+    "users": "Usuarios", "roles": "Roles", "theme": "Tema", "site": "Página principal", "design": "Componentes", "logout": "Cerrar sesión",
     "platform": "Plataforma", "tenants": "Instituciones", "themes": "Temas", "language": "Idioma", "storage": "Almacenamiento", "bunny": "Vídeo (Bunny)", "audit": "Auditoría"
   },
   "home": {
@@ -200,6 +200,174 @@
       "customCss": "CSS adicional", "customCssWarning": "El CSS se aplica a todos tus usuarios. Evita URLs externas.", "charsLeft": "{count} caracteres restantes",
       "saved": "Tema guardado", "invalidToken": "Valor no válido en {path}", "resetToken": "Restablecer al valor del tema",
       "previewTitle": "Vista previa del tema", "fontBaseSize": "Tamaño base (px)", "sidebarWidth": "Ancho de la barra lateral (px)", "numberRange": "Entre {min} y {max}", "uploadFailed": "No se pudo subir la imagen"
+    },
+    "site": {
+      "title": "Página principal",
+      "description": "Diseña la portada pública de tu institución con bloques.",
+      "editorLabel": "Editor de la portada",
+      "palette": {
+        "title": "Añadir bloque",
+        "full": "Has llegado al máximo de {max} bloques."
+      },
+      "blocks": {
+        "hero": {
+          "name": "Héroe",
+          "description": "Título grande con botones de acción."
+        },
+        "richText": {
+          "name": "Texto",
+          "description": "Párrafos con formato Markdown."
+        },
+        "image": {
+          "name": "Imagen",
+          "description": "Una imagen con pie opcional."
+        },
+        "features": {
+          "name": "Ventajas",
+          "description": "Tres columnas con icono y texto."
+        },
+        "featuredCourses": {
+          "name": "Cursos destacados",
+          "description": "Tarjetas de los cursos que elijas."
+        },
+        "announcement": {
+          "name": "Aviso",
+          "description": "Franja con un mensaje breve."
+        },
+        "faq": {
+          "name": "Preguntas frecuentes",
+          "description": "Preguntas y respuestas desplegables."
+        },
+        "cta": {
+          "name": "Llamada a la acción",
+          "description": "Invita a registrarse o entrar."
+        },
+        "video": {
+          "name": "Vídeo",
+          "description": "Un vídeo de YouTube incrustado."
+        },
+        "loginCard": {
+          "name": "Tarjeta de acceso",
+          "description": "Formulario de entrada para visitantes."
+        },
+        "footer": {
+          "name": "Pie de página",
+          "description": "Texto final con enlaces."
+        },
+        "spacer": {
+          "name": "Espacio",
+          "description": "Separación vertical entre bloques."
+        }
+      },
+      "outline": {
+        "title": "Bloques de la página",
+        "empty": "Aún no hay bloques.",
+        "hidden": "Oculto"
+      },
+      "canvas": {
+        "label": "Vista previa de la portada",
+        "empty": "La página está vacía. Añade un bloque desde la paleta.",
+        "select": "Seleccionar bloque «{title}»",
+        "hidden": "Oculto",
+        "noPreview": "Este bloque no muestra nada en la vista previa."
+      },
+      "device": {
+        "label": "Ancho de la vista previa",
+        "desktop": "Escritorio",
+        "tablet": "Tableta",
+        "mobile": "Móvil"
+      },
+      "toolbar": {
+        "label": "Herramientas del editor",
+        "undo": "Deshacer"
+      },
+      "properties": {
+        "label": "Propiedades del bloque",
+        "title": "Bloque: {type}",
+        "hint": "Selecciona un bloque en la página o en la lista para ver sus acciones.",
+        "actions": "Acciones del bloque",
+        "duplicate": "Duplicar",
+        "hide": "Ocultar",
+        "show": "Mostrar",
+        "delete": "Eliminar",
+        "limitReached": "No se puede duplicar: se alcanzó el máximo de bloques.",
+        "sheetTitle": "Bloque seleccionado",
+        "close": "Cerrar"
+      },
+      "live": {
+        "added": "Se añadió «{title}» en la posición {position} de {total}.",
+        "duplicated": "Se duplicó «{title}». La copia está en la posición {position} de {total}.",
+        "removed": "Se eliminó «{title}». Puedes deshacerlo.",
+        "hidden": "«{title}» queda oculto en la página pública.",
+        "shown": "«{title}» vuelve a ser visible.",
+        "undone": "Cambio deshecho."
+      },
+      "removedToast": {
+        "title": "Bloque eliminado",
+        "description": "Pulsa Deshacer o Ctrl+Z para recuperarlo."
+      },
+      "seed": {
+        "video": {
+          "title": "Añadir vídeo",
+          "description": "Pega la dirección de un vídeo de YouTube o su identificador.",
+          "label": "Dirección o identificador de YouTube",
+          "placeholder": "https://www.youtube.com/watch?v=…",
+          "invalid": "No reconocemos ese enlace. Usa una dirección https de YouTube o el identificador de 11 caracteres.",
+          "submit": "Añadir vídeo"
+        }
+      },
+      "sort": {
+        "dragHandle": "Reordenar «{title}»",
+        "moveUp": "Subir «{title}»",
+        "moveDown": "Bajar «{title}»",
+        "grabbed": "«{title}» tomado. Posición {position} de {total}.",
+        "moved": "«{title}»: posición {position} de {total}.",
+        "dropped": "«{title}» soltado en la posición {position} de {total}.",
+        "cancelled": "Movimiento de «{title}» cancelado.",
+        "instructions": "Pulsa Espacio para tomar el bloque, usa las flechas para moverlo y vuelve a pulsar Espacio para soltarlo. Escape cancela."
+      },
+      "defaults": {
+        "hero": {
+          "title": "Bienvenido a tu aula virtual",
+          "subtitle": "Aprende a tu ritmo, donde estés.",
+          "primaryButton": "Ingresar"
+        },
+        "richText": {
+          "markdown": "## Sobre nosotros\n\nCuenta aquí quiénes sois y qué ofrecéis."
+        },
+        "features": {
+          "1": {
+            "title": "Cursos a tu ritmo",
+            "text": "Avanza cuando te convenga, desde cualquier dispositivo."
+          },
+          "2": {
+            "title": "Acompañamiento",
+            "text": "Docentes y compañeros cerca cuando los necesitas."
+          },
+          "3": {
+            "title": "Certificados",
+            "text": "Reconoce lo que has aprendido."
+          }
+        },
+        "announcement": {
+          "text": "La matrícula está abierta."
+        },
+        "faq": {
+          "question": "¿Cómo me inscribo?",
+          "answer": "Entra con tu cuenta y elige un curso."
+        },
+        "cta": {
+          "title": "Empieza hoy",
+          "text": "Entra con tu cuenta y accede a tus cursos.",
+          "button": "Ingresar"
+        },
+        "video": {
+          "title": "Vídeo de presentación"
+        },
+        "footer": {
+          "text": "Todos los derechos reservados."
+        }
+      }
     }
   },
   "profile": { "title": "Mi perfil", "description": "Tus datos y tu contraseña.", "displayName": "Nombre", "locale": "Idioma", "timezone": "Zona horaria", "readOnly": "Pide a un administrador que cambie estos datos.", "timezoneHelp": "Por ejemplo, America/Guayaquil", "timezoneInvalid": "Zona horaria no válida", "saved": "Perfil guardado" },

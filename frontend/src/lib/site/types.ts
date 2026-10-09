@@ -69,3 +69,14 @@ export function localized(value: LocalizedText | undefined | null, locale: strin
   if (!value) return '';
   return value[locale] || value[fallbackLocale] || '';
 }
+
+/** Respuesta de `GET /api/tenant/site/home` (editor de la portada, `tenant:site:manage`). */
+export type SiteHomeAdmin = {
+  draft: SiteContent;
+  draftVersion: number;
+  publishedVersion: number;
+  publishedAt: string | null;
+  /** El borrador difiere de lo publicado. */
+  dirty: boolean;
+  showToSignedIn: boolean;
+};

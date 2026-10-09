@@ -1,0 +1,244 @@
+import { MAX_BLOCKS } from './editor-state';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import type { SiteBlock, SiteHomeAdmin } from '@/lib/site/types';
+import { SiteEditor } from './site-editor';
+
+const hero = (id: string, title: string): SiteBlock => ({ id, type: 'hero', props: { title: { es: title }, subtitle: { es: 'Sub' } } });
+const text = (id: string, markdown: string): SiteBlock => ({ id, type: 'richText', props: { markdown: { es: markdown } } });
+const footer = (id: string, t: string): SiteBlock => ({ id, type: 'footer', props: { text: { es: t }, links: [] } });
+const BASE: SiteBlock[] = [hero('b1', 'Hola'), text('b2', 'Texto uno'), footer('b3', 'Pie')];
+
+function renderEditor(blocks: SiteBlock[] = BASE, { inMain = false } = {}) {
+  const initial: SiteHomeAdmin = { draft: { schemaVersion: 1, blocks }, draftVersion: 1, publishedVersion: 0, publishedAt: null, dirty: false, showToSignedIn: false };
+  const editor = <SiteEditor initial={initial} defaultLocale="es" locales={['es', 'en']} tenantName="Instituto Demo" />;
+  return render(inMain ? <main>{editor}</main> : editor);
+}
+const order = () => Array.from(document.querySelectorAll('[data-canvas-block]')).map((el) => el.getAttribute('data-canvas-block'));
+const types = () => Array.from(document.querySelectorAll('[data-canvas-block]')).map((el) => el.getAttribute('data-type'));
+const palette = () => within(screen.getByRole('region', { name: 'Añadir bloque' }));
+const canvas = () => within(screen.getByRole('region', { name: 'Vista previa de la portada' }));
+const row = (name: string) => screen.getByRole('button', { name });
+const pick = (id: string) => document.querySelector(`[data-canvas-block="${id}"]`) as HTMLElement;
+
+describe('SiteEditor — paleta y lienzo', () => {
+  it('adding a hero selects it and shows it in the canvas', async () => {
+    renderEditor([]);
+    expect(canvas().getByText('La página está vacía. Añade un bloque desde la paleta.')).toBeInTheDocument();
+    await userEvent.click(palette().getByRole('button', { name: /^Héroe/ }));
+    expect(canvas().getByRole('heading', { name: 'Bienvenido a tu aula virtual' })).toBeInTheDocument();
+    expect(row('Héroe: Bienvenido a tu aula virtual')).toHaveAttribute('aria-current', 'true');
+    expect(types()).toEqual(['hero']);
+    expect(document.querySelector('[data-canvas-block][aria-pressed="true"]')).not.toBeNull();
+    expect(screen.getByText('Se añadió «Héroe: Bienvenido a tu aula virtual» en la posición 1 de 1.')).toBeInTheDocument();
+  });
+
+  it('inserts after the selected block, or at the end when nothing is selected', async () => {
+    renderEditor();
+    await userEvent.click(palette().getByRole('button', { name: /^Aviso/ }));
+    expect(types()).toEqual(['hero', 'richText', 'footer', 'announcement']);
+    await userEvent.click(row('Héroe: Hola'));
+    await userEvent.click(palette().getByRole('button', { name: /^Preguntas frecuentes/ }));
+    expect(types()).toEqual(['hero', 'faq', 'richText', 'footer', 'announcement']);
+  });
+
+  it('lists only the types that can be created now: image and featured courses wait for their seed dialog', () => {
+    renderEditor();
+    const names = palette().getAllByRole('button').map((b) => b.textContent ?? '');
+    expect(names.some((n) => n.startsWith('Vídeo'))).toBe(true);
+    expect(names.some((n) => n.startsWith('Imagen'))).toBe(false);
+    expect(names.some((n) => n.startsWith('Cursos destacados'))).toBe(false);
+    expect(names).toHaveLength(10);
+  });
+
+  describe('video seed dialog', () => {
+    it('rejects an invalid address, then accepts a YouTube URL and adds the block', async () => {
+      renderEditor();
+      await userEvent.click(palette().getByRole('button', { name: /^Vídeo/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Añadir vídeo' });
+      await userEvent.type(within(dialog).getByRole('textbox', { name: /Dirección o identificador/ }), 'esto no es un enlace');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Añadir vídeo' }));
+      expect(within(dialog).getByText(/No reconocemos ese enlace/)).toBeInTheDocument();
+      expect(types()).toEqual(['hero', 'richText', 'footer']);
+
+      const input = within(dialog).getByRole('textbox', { name: /Dirección o identificador/ });
+      await userEvent.clear(input);
+      await userEvent.type(input, 'https://youtu.be/dQw4w9WgXcQ');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Añadir vídeo' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(types()).toEqual(['hero', 'richText', 'footer', 'video']);
+      expect(document.querySelector('iframe[src*="dQw4w9WgXcQ"]')).not.toBeNull();
+      await waitFor(() => expect(row('Vídeo: Vídeo de presentación')).toHaveFocus());
+    });
+
+    it('accepts a bare 11-character id and cancelling adds nothing', async () => {
+      renderEditor([]);
+      await userEvent.click(palette().getByRole('button', { name: /^Vídeo/ }));
+      let dialog = await screen.findByRole('dialog');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(types()).toEqual([]);
+      await userEvent.click(palette().getByRole('button', { name: /^Vídeo/ }));
+      dialog = await screen.findByRole('dialog');
+      await userEvent.type(within(dialog).getByRole('textbox'), 'dQw4w9WgXcQ{Enter}');
+      await waitFor(() => expect(types()).toEqual(['video']));
+    });
+  });
+
+  describe('reordering', () => {
+    it('Subir/Bajar buttons announce the new position and reorder the canvas', async () => {
+      renderEditor();
+      await userEvent.click(screen.getByRole('button', { name: 'Bajar «Héroe: Hola»' }));
+      expect(screen.getByText('«Héroe: Hola»: posición 2 de 3.')).toBeInTheDocument();
+      expect(order()).toEqual(['b2', 'b1', 'b3']);
+      expect(screen.getByRole('button', { name: 'Bajar «Héroe: Hola»' })).toHaveFocus();
+      await userEvent.click(screen.getByRole('button', { name: 'Subir «Pie de página: Pie»' }));
+      expect(order()).toEqual(['b2', 'b3', 'b1']);
+    });
+
+    it('the keyboard handle announces and reorders too', async () => {
+      renderEditor();
+      screen.getByRole('button', { name: 'Reordenar «Héroe: Hola»' }).focus();
+      await userEvent.keyboard(' {ArrowDown} ');
+      expect(screen.getByText('«Héroe: Hola» soltado en la posición 2 de 3.')).toBeInTheDocument();
+      expect(order()).toEqual(['b2', 'b1', 'b3']);
+      expect(screen.getByRole('button', { name: 'Reordenar «Héroe: Hola»' })).toHaveFocus();
+    });
+  });
+
+  describe('block actions', () => {
+    it('shows a hint when nothing is selected and the actions when a block is', async () => {
+      renderEditor();
+      const aside = screen.getByRole('complementary', { name: 'Propiedades del bloque' });
+      expect(within(aside).getByText(/Selecciona un bloque/)).toBeInTheDocument();
+      expect(within(aside).queryByRole('button', { name: 'Duplicar' })).toBeNull();
+      await userEvent.click(row('Texto: Texto uno'));
+      expect(within(aside).getByText('Bloque: Texto')).toBeInTheDocument();
+      for (const name of ['Duplicar', 'Ocultar', 'Eliminar']) expect(within(aside).getByRole('button', { name })).toBeInTheDocument();
+    });
+
+    it('selects from the canvas with the mouse and with the keyboard', async () => {
+      renderEditor();
+      await userEvent.click(pick('b2'));
+      expect(row('Texto: Texto uno')).toHaveAttribute('aria-current', 'true');
+      pick('b3').focus();
+      await userEvent.keyboard('{Enter}');
+      expect(row('Pie de página: Pie')).toHaveAttribute('aria-current', 'true');
+      await userEvent.keyboard(' ');
+      expect(row('Pie de página: Pie')).toHaveAttribute('aria-current', 'true');
+    });
+
+    it('does not let clicks reach links and buttons inside the blocks', () => {
+      renderEditor([hero('h', 'Con botón')].map((b) => ({ ...b, props: { ...b.props, primaryButton: { label: { es: 'Entrar' }, href: '/login' } } }) as SiteBlock));
+      const content = within(pick('h')).getByRole('link', { name: 'Entrar' }).closest('[inert]');
+      expect(content).not.toBeNull();
+    });
+
+    it('duplicates the selected block and selects the copy', async () => {
+      renderEditor();
+      await userEvent.click(row('Texto: Texto uno'));
+      await userEvent.click(screen.getByRole('button', { name: 'Duplicar' }));
+      expect(types()).toEqual(['hero', 'richText', 'richText', 'footer']);
+      expect(order()[1]).toBe('b2');
+      expect(order()[2]).not.toBe('b2');
+      expect(screen.getByText('Se duplicó «Texto: Texto uno». La copia está en la posición 3 de 4.')).toBeInTheDocument();
+      await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole('button', { name: 'Texto: Texto uno' })[1]));
+    });
+
+    it('hiding keeps the block in the outline and dims it in the canvas; showing restores it', async () => {
+      renderEditor();
+      await userEvent.click(row('Texto: Texto uno'));
+      await userEvent.click(screen.getByRole('button', { name: 'Ocultar' }));
+      expect(screen.getByText('«Texto: Texto uno» queda oculto en la página pública.')).toBeInTheDocument();
+      expect(row('Texto: Texto uno')).toBeInTheDocument();
+      expect(pick('b2')).toHaveAttribute('data-hidden', 'true');
+      expect(pick('b2').className).toContain('opacity-');
+      expect(within(pick('b2')).getByText('Oculto')).toBeInTheDocument();
+      expect(within(screen.getByRole('list', { name: 'Bloques de la página' })).getByText('Oculto')).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Mostrar' }));
+      expect(pick('b2')).not.toHaveAttribute('data-hidden');
+      expect(screen.getByText('«Texto: Texto uno» vuelve a ser visible.')).toBeInTheDocument();
+    });
+
+    it('deleting removes the block, moves focus to the next row and can be undone from the toolbar', async () => {
+      renderEditor();
+      const undo = screen.getByRole('button', { name: 'Deshacer' });
+      expect(undo).toBeDisabled();
+      await userEvent.click(row('Texto: Texto uno'));
+      await userEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
+      expect(order()).toEqual(['b1', 'b3']);
+      expect(await screen.findByText('Bloque eliminado')).toBeInTheDocument();
+      expect(screen.getByText('Se eliminó «Texto: Texto uno». Puedes deshacerlo.')).toBeInTheDocument();
+      await waitFor(() => expect(row('Pie de página: Pie')).toHaveFocus());
+      expect(undo).toBeEnabled();
+      await userEvent.click(undo);
+      expect(order()).toEqual(['b1', 'b2', 'b3']);
+      expect(row('Texto: Texto uno')).toHaveAttribute('aria-current', 'true');
+      expect(undo).toBeDisabled();
+      await waitFor(() => expect(row('Texto: Texto uno')).toHaveFocus());
+    });
+
+    it('Ctrl+Z undoes inside the editor; deleting the last block focuses the previous row; deleting the only block focuses the palette', async () => {
+      renderEditor([hero('a', 'Uno'), hero('b', 'Dos')]);
+      await userEvent.click(row('Héroe: Dos'));
+      await userEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
+      await waitFor(() => expect(row('Héroe: Uno')).toHaveFocus());
+      await userEvent.keyboard('{Control>}z{/Control}');
+      expect(order()).toEqual(['a', 'b']);
+      await userEvent.click(row('Héroe: Uno'));
+      await userEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
+      await userEvent.click(row('Héroe: Dos'));
+      await userEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
+      expect(order()).toEqual([]);
+      await waitFor(() => expect(palette().getAllByRole('button')[0]).toHaveFocus());
+    });
+  });
+
+  it('disables adding at the block cap, with a message the buttons point to', async () => {
+    renderEditor(Array.from({ length: MAX_BLOCKS }, (_, i) => ({ id: `s${i}`, type: 'spacer', props: { size: 'M' } }) as SiteBlock));
+    expect(palette().getByText(`Has llegado al máximo de ${MAX_BLOCKS} bloques.`)).toBeInTheDocument();
+    for (const b of palette().getAllByRole('button')) expect(b).toBeDisabled();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Espacio' })[0]!);
+    expect(screen.getByRole('button', { name: 'Duplicar' })).toBeDisabled();
+    expect(order()).toHaveLength(MAX_BLOCKS);
+  });
+
+  it('switches the preview width with an accessible segmented control', async () => {
+    renderEditor();
+    const frame = screen.getByTestId('device-frame');
+    expect(frame.className).toContain('w-full');
+    const group = screen.getByRole('radiogroup', { name: 'Ancho de la vista previa' });
+    expect(within(group).getByRole('radio', { name: 'Escritorio' })).toBeChecked();
+    await userEvent.click(within(group).getByRole('radio', { name: 'Tableta' }));
+    expect(frame.className).toContain('w-[48rem]');
+    expect(frame.className).toContain('max-w-full');
+    await userEvent.click(within(group).getByRole('radio', { name: 'Móvil' }));
+    expect(frame.className).toContain('w-[24rem]');
+    expect(frame.className).not.toContain('w-[48rem]');
+    expect(within(group).getByRole('radio', { name: 'Móvil' })).toBeChecked();
+  });
+
+  it('on a narrow screen the block actions open in a bottom sheet', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
+    try {
+      renderEditor();
+      expect(screen.queryByRole('complementary')).toBeNull();
+      await userEvent.click(row('Texto: Texto uno'));
+      const dialog = await screen.findByRole('dialog', { name: 'Bloque seleccionado' });
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Duplicar' }));
+      expect(types()).toEqual(['hero', 'richText', 'richText', 'footer']);
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it('has no axe violations (empty selection, selected block, hidden block, mobile frame)', async () => {
+    const { container } = renderEditor(BASE, { inMain: true }); // dentro de <main>, como en el shell: el aside no debe romper las reglas de landmarks
+    await expectNoA11yViolations(container);
+    await userEvent.click(row('Héroe: Hola'));
+    await userEvent.click(screen.getByRole('button', { name: 'Ocultar' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Móvil' }));
+    await expectNoA11yViolations(container);
+  });
+});

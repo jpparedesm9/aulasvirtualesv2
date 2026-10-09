@@ -143,4 +143,34 @@ describe('container-query only layout', () => {
     expect(screen.queryAllByRole('heading', { level: 1 })).toHaveLength(0);
     expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(0);
   });
+
+  describe('editor hooks (wrapBlock, showHidden)', () => {
+    it('wrapBlock wraps every rendered block and receives the block and its node', () => {
+      const seen: string[] = [];
+      render(<SiteRenderer content={parse(heroFull)} {...props} wrapBlock={(block, node) => { seen.push(block.type); return <section data-testid="wrap">{node}</section>; }} />);
+      expect(seen).toEqual(['hero']);
+      expect(screen.getByTestId('wrap')).toContainElement(screen.getByRole('heading', { level: 1 }));
+    });
+    it('wrapBlock also gets blocks that render nothing (so the editor can still select them), with a null node', () => {
+      const content: SiteContent = { schemaVersion: 1, blocks: [{ id: 'fc', type: 'featuredCourses', props: { courseIds: [NOPE] } }] };
+      const nodes: unknown[] = [];
+      render(<SiteRenderer content={content} {...props} wrapBlock={(_b, node) => { nodes.push(node); return <i data-testid="empty" />; }} />);
+      expect(nodes).toEqual([null]);
+      expect(screen.getByTestId('empty')).toBeInTheDocument();
+    });
+    it('without wrapBlock, blocks that render nothing leave no wrapper (production unchanged)', () => {
+      const content: SiteContent = { schemaVersion: 1, blocks: [{ id: 'fc', type: 'featuredCourses', props: { courseIds: [NOPE] } }] };
+      const { container } = render(<SiteRenderer content={content} {...props} />);
+      expect(container.querySelector('[data-block]')).toBeNull();
+    });
+    it('showHidden renders hidden blocks (default does not) and a hidden hero never takes the h1', () => {
+      const hero = parse(heroFull).blocks[0]!;
+      const content: SiteContent = { schemaVersion: 1, blocks: [{ ...hero, id: 'h0', hidden: true }, { ...hero, id: 'h1' }] };
+      const { container, rerender } = render(<SiteRenderer content={content} {...props} />);
+      expect(container.querySelectorAll('[data-block]')).toHaveLength(1);
+      rerender(<SiteRenderer content={content} {...props} showHidden />);
+      expect(container.querySelectorAll('[data-block]')).toHaveLength(2);
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    });
+  });
 });
