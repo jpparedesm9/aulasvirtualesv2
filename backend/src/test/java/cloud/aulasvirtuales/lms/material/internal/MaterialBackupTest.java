@@ -79,4 +79,23 @@ class MaterialBackupTest extends MaterialFlowSupport {
             assertThat(jdbc.queryForObject("SELECT bunny_enabled FROM tenant_quota", Boolean.class)).isFalse();
         });
     }
+
+    @Test
+    void restoringABackupMadeWithoutFilesWarnsAboutObjectsThatAreGone() {
+        String s = section("Vídeos");
+        String item = s3VideoItem(s, "clase.mp4", new byte[]{1, 2, 3});
+        String assetId = (String) itemVideo(item, "externalId");
+        var backup = api.post(admin, "/api/tenant/backups", "{\"includeFiles\":false}");
+        assertThat(backup).hasStatus(202).bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+        String backupId = TenantApi.json(backup, "$.id");
+
+        assertThat(api.delete(teacher, "/api/tenant/sections/" + s)).hasStatus(204);       // borra también el objeto de R2
+        assertThat(storage.exists(key(assetId))).isFalse();
+
+        var restore = api.post(admin, "/api/tenant/backups/" + backupId + "/restore", "{\"confirm\":\"%s\"}".formatted(t.slug()));
+        assertThat(restore).hasStatus(202);
+        var detail = api.get(admin, "/api/tenant/backups/" + TenantApi.json(restore, "$.id"));
+        assertThat(detail).hasStatusOk().bodyJson().extractingPath("$.stats.filesMissing").isEqualTo(1);
+        assertThat(detail).bodyJson().extractingPath("$.stats.warnings").asList().anyMatch(w -> w.toString().contains("not in storage"));
+    }
 }

@@ -226,6 +226,11 @@ class BackupEngine {
                 if (tables().stream().noneMatch(t -> t.name().equals(name))) warnings.add("table " + name + " ignored (unknown to this version)");
             }
             if (m.includesFiles()) stats.put("filesRestored", restoreFiles(zf, warnings));
+            long missing = countMissingObjects();
+            if (missing > 0) {                              // paquete sin archivos (o con objetos que no se pudieron subir): que no pase en silencio
+                stats.put("filesMissing", missing);
+                warnings.add(missing + " files (including videos) are not in storage: the backup was made without files or they could not be restored");
+            }
         } catch (IOException e) {
             throw invalid("cannot read archive: " + e.getClass().getSimpleName());
         }
@@ -367,6 +372,18 @@ class BackupEngine {
             return ps;
         });
         tenants.evict(tenantId);
+    }
+
+    /** Assets listos cuyo objeto no está en el almacén (un paquete sin archivos restaura las filas pero no los bytes). 0 si no se puede comprobar. */
+    private long countMissingObjects() {
+        try {
+            List<String> keys = readTx.execute(s -> jdbc.queryForList("SELECT storage_key FROM asset WHERE status = 'READY'", String.class));
+            long missing = 0;
+            if (keys != null) for (String key : keys) if (storage.head(key).isEmpty()) missing++;
+            return missing;
+        } catch (RuntimeException e) {
+            return 0;
+        }
     }
 
     /** Vuelve a subir a S3 los archivos del paquete que ya no existen en el almacén (p. ej. otro bucket). */

@@ -81,7 +81,10 @@ public class TokenService {
     /** Siempre lanza TOKEN_INVALID; revoca la familia salvo que la rotación sea más reciente que la gracia. */
     private void rejectReuse(RefreshToken current, Instant now) {
         Instant rotatedAt = refreshTokens.findRotatedAt(current.getId()).orElse(null);
-        boolean withinGrace = rotatedAt != null && Duration.between(rotatedAt, now).compareTo(props.refreshReuseGrace()) < 0;
+        // Dos hilos toman `now` en momentos distintos: si el ganador selló la rotación después del `now` del perdedor la diferencia sale
+        // negativa. Cuenta como «ahora mismo» (0), no como «antes de la gracia»: con gracia 0 nunca hay gracia y se revoca siempre.
+        Duration sinceRotation = rotatedAt == null ? null : Duration.between(rotatedAt, now).isNegative() ? Duration.ZERO : Duration.between(rotatedAt, now);
+        boolean withinGrace = sinceRotation != null && sinceRotation.compareTo(props.refreshReuseGrace()) < 0;
         if (!withinGrace) refreshTokens.revokeFamily(current.getFamilyId(), now);
         throw new DomainException(ErrorCode.TOKEN_INVALID);
     }

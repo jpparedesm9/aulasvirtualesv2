@@ -33,6 +33,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
@@ -63,8 +64,6 @@ public class MediaService implements Videos {
      * I-2: la limpieza (app.material.stale-upload-age, PT48H) borra las subidas sin terminar a las 48 h de crearse. Pasadas 47 h ya no
      * se firma (409) y ninguna firma caduca después de las 48 h: así nunca se limpia un vídeo cuya subida aún se está enviando.
      */
-    /** Un vídeo S3 sin completar cuenta en la cuota este tiempo (igual que un ticket de archivo: QuotaService.PENDING_TTL). */
-    static final Duration S3_PENDING_TTL = Duration.ofHours(24);
     static final Duration UPLOAD_WINDOW = Duration.ofHours(47);
     static final Duration UPLOAD_CUTOFF = Duration.ofHours(48);
     static final String NOT_FOUND_ERROR = "bunny-not-found";
@@ -82,11 +81,15 @@ public class MediaService implements Videos {
     private final ApplicationEventPublisher events;
     private final TransactionTemplate tx;
     private final ObjectProvider<VideoLimits> limits;
+    /** Plazo en que un vídeo S3 sin completar cuenta en la cuota: el mismo de la limpieza (app.material.orphan-asset-age), ni antes ni después. */
+    private final Duration s3PendingTtl;
 
     public MediaService(MediaVideoRepository videos, YouTubeTitles titles, MediaCollectionRepository collections, BunnyConfigProvider bunnyConfig,
                         BunnyHttpClient bunny, BunnyProperties bunnyProps, RemoteDeletions deletions,
                         JdbcTemplate jdbc, ApplicationEventPublisher events, PlatformTransactionManager txManager,
-                        ObjectProvider<VideoLimits> limits) {
+                        ObjectProvider<VideoLimits> limits,
+                        @Value("${app.material.orphan-asset-age:PT24H}") Duration s3PendingTtl) {
+        this.s3PendingTtl = s3PendingTtl;
         this.videos = videos;
         this.titles = titles;
         this.collections = collections;
@@ -206,7 +209,7 @@ public class MediaService implements Videos {
 
     @Override
     @Transactional(readOnly = true)
-    public long videoBytesInUse() { return videos.videoBytesInUse(Instant.now().minus(S3_PENDING_TTL)); }
+    public long videoBytesInUse() { return videos.videoBytesInUse(Instant.now().minus(s3PendingTtl)); }
 
     @Override
     public VideoView registerS3(UUID assetId, String title, long declaredBytes, UUID createdBy) {

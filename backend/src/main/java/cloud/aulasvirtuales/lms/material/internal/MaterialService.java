@@ -459,7 +459,7 @@ public class MaterialService implements Materials {
 
     /** MP4 o WebM (en minúsculas, sin parámetros); cualquier otro tipo, 422 VIDEO_FORMAT_UNSUPPORTED con el tipo en el mensaje. */
     static String directVideoType(String contentType) {
-        String t = contentType == null ? "" : contentType.trim().toLowerCase(Locale.ROOT);
+        String t = contentType == null ? "" : contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);   // «video/mp4; codecs=…» es video/mp4
         if (!DIRECT_VIDEO_TYPES.contains(t)) throw new DomainException(ErrorCode.VIDEO_FORMAT_UNSUPPORTED, t.isEmpty() ? "?" : t);
         return t;
     }

@@ -141,8 +141,8 @@ class BunnyWebhookFlowTest extends VideoFlowSupport {
         String item = videoItem(section("Vídeos"), "clase.mp4", 10);
         String known = body(FakeBunny.LIBRARY_ID, guidOf(item), 3);
         String unknown = body(FakeBunny.LIBRARY_ID, UUID.randomUUID().toString(), 3);
-        MvcTestResult a = post(API_HOST, known, "ab" + sign(known).substring(2), "v1", "hmac-sha256");
-        MvcTestResult b = post(API_HOST, unknown, "ab" + sign(unknown).substring(2), "v1", "hmac-sha256");
+        MvcTestResult a = post(API_HOST, known, tampered(sign(known)), "v1", "hmac-sha256");
+        MvcTestResult b = post(API_HOST, unknown, tampered(sign(unknown)), "v1", "hmac-sha256");
         assertThat(a).hasStatus(401);
         assertThat(b).hasStatus(401);
         assertThat(TenantApi.body(a)).isEqualTo(TenantApi.body(b)).doesNotContain(guidOf(item));
@@ -240,6 +240,11 @@ class BunnyWebhookFlowTest extends VideoFlowSupport {
         assertThat(post(API_HOST, notJson, sign(notJson), "v1", "hmac-sha256")).hasStatusOk();
         assertThat(bunny.count("GET", "/videos")).isZero();
         assertThat(videoStatusOf(item)).isEqualTo("CREATED");
+    }
+
+    /** Firma con el primer carácter SIEMPRE distinto del válido (sustituirlo por un valor fijo coincidía 1 de cada 16 veces). */
+    private static String tampered(String signature) {
+        return (signature.charAt(0) == '0' ? '1' : '0') + signature.substring(1);
     }
 
     @Test

@@ -70,6 +70,7 @@ class PlatformVideoProviderControllerTest extends AbstractIntegrationTest {
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.bunnyEnabled").isEqualTo(false);
         assertThat(r).bodyJson().extractingPath("$.bunnyConfigured").isEqualTo(false);
         assertThat(r).bodyJson().extractingPath("$.videoProvider").isEqualTo("S3");
+        assertThat(r).bodyJson().extractingPath("$.s3MaxVideoBytes").isEqualTo(1_073_741_824);   // tope técnico de un PUT, para el texto de la ficha
 
         var on = put(uri, "{\"bunnyEnabled\":true}");
         assertThat(on).hasStatusOk().bodyJson().extractingPath("$.bunnyEnabled").isEqualTo(true);

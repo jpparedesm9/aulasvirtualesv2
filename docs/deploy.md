@@ -626,14 +626,12 @@ activado por el superadmin (ficha de la institución → «Vídeo en Bunny Strea
 4. Valores de fábrica nuevos: **20 GiB de vídeo por institución y 1 GiB por vídeo** (antes 50 GiB / 5 GiB). Si en
    `/console/settings/material` ya hay valores de plataforma guardados, mandan ellos: revísalos. Las instituciones con Bunny que suban vídeos de
    más de 1 GiB necesitan un «Tamaño máximo por vídeo» propio en su ficha.
-5. **Corte anti-coste de Bunny y valores de fábrica nuevos (riesgo real).** El corte `over-quota` marca `FAILED` y borra en Bunny un vídeo
-   cuyo tamaño real supera 3 × lo declarado + 100 MiB, **o 3 × el «máximo por vídeo» efectivo** de la institución. Ese máximo baja de
-   fábrica de 5 GiB a 1 GiB (el corte pasa de ~15 GiB a ~3 GiB), así que un vídeo de Bunny aún en proceso al desplegar puede borrarse en
-   el siguiente sondeo o aviso. Los vídeos ya `READY` no se tocan (es terminal). Antes de desplegar, para cada institución del paso 3:
-   fija un «Tamaño máximo por vídeo» propio en su ficha (o conserva `material.default.video_*` en `/console/settings/material` con los
-   valores anteriores) y espera a que no queden vídeos de Bunny en `CREATED`/`UPLOADING`/`PROCESSING`:
-   `SELECT t.slug, v.status, count(*) FROM media_video v JOIN tenant t ON t.id = v.tenant_id WHERE v.provider = 'BUNNY' AND v.status <> 'READY' GROUP BY 1, 2;`
-   Lo mismo para el límite total (50 → 20 GiB): una institución de Bunny sin override que ya use más de 20 GiB queda por encima de su cuota.
+5. **Valores de fábrica nuevos y Bunny.** El corte `over-quota` de Bunny (borra un vídeo cuyo tamaño real supera 3 × lo declarado + 100 MiB, o
+   3 × el «máximo por vídeo» de la institución) **ya no baja** con el valor de fábrica nuevo: sin máximo propio ni de plataforma conserva la
+   base anterior de 5 GiB (`QuotaService#maxVideoBytes`), así que un vídeo de Bunny creado antes del despliegue y aún en proceso no se
+   borra. Lo que sí cambia: el «máximo por vídeo» que se aplica a las subidas **nuevas** (1 GiB) y el límite total (50 → 20 GiB). Para cada
+   institución del paso 3 que suba vídeos de más de 1 GiB, fija un «Tamaño máximo por vídeo» propio en su ficha, y revisa las que ya usen
+   más de 20 GiB: `SELECT t.slug, sum(coalesce(nullif(v.size_bytes, 0), v.declared_size_bytes, 0)) AS bytes FROM media_video v JOIN tenant t ON t.id = v.tenant_id WHERE v.provider = 'BUNNY' AND v.status <> 'FAILED' GROUP BY 1 ORDER BY 2 DESC;`
 6. R2: el PUT de un vídeo va al endpoint S3 de R2 (`https://<account>.r2.cloudflarestorage.com`, hasta 5 GiB por PUT); nunca a través de un
    dominio con proxy de Cloudflare (límite de 100 MB por petición). `S3_MATERIAL_MAX_UPLOAD_BYTES` (por defecto `1073741824`) es el tope por
    vídeo y por archivo. El CORS del bucket ya admite `PUT`/`GET` desde las instituciones (§6.8, «Preparar bucket»). `STORAGE_ORIGINS` de ambos
@@ -653,6 +651,10 @@ activado por el superadmin (ficha de la institución → «Vídeo en Bunny Strea
   la limpieza horaria borra a las 24 h el ítem, el vídeo, el asset y el objeto.
 - Solo MP4 (H.264/AAC) y WebM en S3; otros formatos se rechazan antes de subir. Un MP4 con otro códec (HEVC, ProRes…) se sube pero el navegador
   no lo reproduce: el visor lo explica. Sin calidades adaptativas ni subida reanudable: para vídeos grandes o conexiones malas, Bunny.
+- El plazo en que un vídeo S3 o un ticket de archivo sin completar cuenta en la cuota y el plazo tras el que la limpieza lo borra son el mismo:
+  `app.material.orphan-asset-age` (24 h por omisión).
+- Un respaldo creado **sin archivos** restaura las filas (incluidos los vídeos S3) pero no los objetos: el detalle de la restauración muestra
+  `filesMissing` y un aviso con cuántos archivos no están en el almacenamiento.
 - Los respaldos «con archivos» incluyen los bytes de los vídeos S3 y cuentan para `app.backup.max-archive-bytes`; si se supera, el respaldo
   pide crearse sin archivos.
 - Apagar el permiso de Bunny no toca los vídeos de Bunny existentes (siguen reproduciéndose, sondeándose y limpiándose); encenderlo no migra los

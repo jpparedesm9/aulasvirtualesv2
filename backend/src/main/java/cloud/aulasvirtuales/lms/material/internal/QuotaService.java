@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
@@ -46,12 +47,13 @@ public class QuotaService implements VideoLimits {
     public static final long BUILTIN_MAX_FILE_BYTES = 209_715_200L;       // 200 MiB por archivo
     public static final long BUILTIN_VIDEO_BYTES_LIMIT = 21_474_836_480L; // 20 GiB de vídeo por institución (S3 + Bunny, ADR-0028)
     public static final long BUILTIN_MAX_VIDEO_BYTES = 1_073_741_824L;    // 1 GiB por vídeo
+    static final long BUILTIN_BUNNY_CUT_MAX_BYTES = 5_368_709_120L;       // base del corte anti-coste de Bunny sin valor propio (el de antes de V13)
 
     /**
      * Un ticket PENDING cuenta en la comprobación temprana durante este tiempo. Pasado, se considera abandonado y deja de contar
-     * (para no bloquear de por vida al usuario legítimo). La limpieza real del objeto y de la fila PENDING en R2 llega en la fase 2.
+     * (para no bloquear de por vida al usuario legítimo). Es app.material.orphan-asset-age, el mismo plazo tras el que la limpieza lo borra.
      */
-    static final Duration PENDING_TTL = Duration.ofHours(24);
+    private final Duration pendingTtl;
 
     public record Defaults(long fileBytesLimit, long maxFileBytes, long videoBytesLimit, long maxVideoBytes) { }
 
@@ -61,7 +63,9 @@ public class QuotaService implements VideoLimits {
     private final PlatformSettings settings;
     private final JdbcTemplate jdbc;
 
-    public QuotaService(TenantQuotaRepository quotas, Assets assets, Videos videos, PlatformSettings settings, JdbcTemplate jdbc) {
+    public QuotaService(TenantQuotaRepository quotas, Assets assets, Videos videos, PlatformSettings settings, JdbcTemplate jdbc,
+                        @Value("${app.material.orphan-asset-age:PT24H}") Duration pendingTtl) {
+        this.pendingTtl = pendingTtl;
         this.quotas = quotas;
         this.assets = assets;
         this.videos = videos;
@@ -89,17 +93,22 @@ public class QuotaService implements VideoLimits {
         long max = Math.min(o.map(TenantQuota::getMaxFileBytes).orElse(d.maxFileBytes()), assets.maxUploadBytes(AssetPurpose.COURSE_MATERIAL));
         long videoLimit = o.map(TenantQuota::getVideoBytesLimit).orElse(d.videoBytesLimit());
         long videoMax = o.map(TenantQuota::getMaxVideoBytes).orElse(d.maxVideoBytes());
-        MediaProvider destination = videoDestination();
+        MediaProvider destination = destinationOf(o);
         // En S3 un vídeo es un único PUT: nunca más que su tope técnico. Bunny (TUS) admite lo configurado.
         if (destination == MediaProvider.S3) videoMax = Math.min(videoMax, assets.maxUploadBytes(AssetPurpose.COURSE_VIDEO));
         return new QuotaView(assets.readyBytes(AssetPurpose.COURSE_MATERIAL), limit, max,
                 videos.videoBytesInUse(), videoLimit, videoMax, destination);
     }
 
-    /** Máximo por vídeo efectivo de la institución actual (lo usa media para detectar subidas mucho mayores de lo declarado). */
+    /**
+     * Base del corte anti-coste de Bunny (media lo usa para detectar subidas mucho mayores de lo declarado): máximo de la institución, o el de
+     * plataforma si se guardó uno. Sin ninguno NO baja al nuevo valor de fábrica de S3 (1 GiB) sino que conserva el anterior (5 GiB): Bunny sigue
+     * admitiendo vídeos grandes y un vídeo creado con el máximo antiguo que aún se codifica al desplegar no debe borrarse (ADR-0028).
+     */
     @Override
     public long maxVideoBytes() {
-        return override().map(TenantQuota::getMaxVideoBytes).orElse(defaults().maxVideoBytes());
+        return override().map(TenantQuota::getMaxVideoBytes)
+                .orElseGet(() -> positive(settings.snapshot().values().get(SettingKeys.MATERIAL_DEFAULT_MAX_VIDEO_BYTES), BUILTIN_BUNNY_CUT_MAX_BYTES));
     }
 
     /** ¿Tiene la institución actual permiso de Bunny? (ADR-0028; falso si no hay fila de cuota). */
@@ -111,8 +120,16 @@ public class QuotaService implements VideoLimits {
 
     /** Destino de los vídeos nuevos: Bunny solo con permiso Y Bunny configurado (biblioteca + clave API); si no, S3. */
     public MediaProvider videoDestination() {
-        return bunnyEnabled() && videos.bunnyConfigured() ? MediaProvider.BUNNY : MediaProvider.S3;
+        return destinationOf(override());
     }
+
+    /** Con la fila de cuota ya cargada (evita releerla en `current()`); Bunny solo se consulta si hay permiso. */
+    private MediaProvider destinationOf(Optional<TenantQuota> quota) {
+        return quota.map(TenantQuota::isBunnyEnabled).orElse(false) && videos.bunnyConfigured() ? MediaProvider.BUNNY : MediaProvider.S3;
+    }
+
+    /** Tope técnico de un vídeo subido a S3 (un único PUT): lo máximo que admite el destino S3, sea cual sea el máximo configurado. */
+    public long s3MaxVideoBytes() { return assets.maxUploadBytes(AssetPurpose.COURSE_VIDEO); }
 
     /** Solo la API de plataforma. No toca los cuatro límites (el PUT de cuotas tampoco toca este permiso). */
     @Transactional
@@ -146,7 +163,7 @@ public class QuotaService implements VideoLimits {
             throw new DomainException(ErrorCode.UPLOAD_TOO_LARGE, formatted(q.maxFileBytes())).withProperty("maxBytes", q.maxFileBytes());
         }
         // El uso comparable incluye lo ya pedido y aún sin completar (PENDING recientes): pedir tickets en bucle topa con la cuota.
-        long pending = assets.pendingBytes(AssetPurpose.COURSE_MATERIAL, Instant.now().minus(PENDING_TTL));
+        long pending = assets.pendingBytes(AssetPurpose.COURSE_MATERIAL, Instant.now().minus(pendingTtl));
         long used = q.fileBytesUsed() > Long.MAX_VALUE - pending ? Long.MAX_VALUE : q.fileBytesUsed() + pending;
         // Sin sumar (uso + tamaño podría desbordar long): uso ≥ 0 y límite ≥ 0, así que la resta no desborda.
         if (sizeBytes > q.fileBytesLimit() - used) throw exceeded(q, used);

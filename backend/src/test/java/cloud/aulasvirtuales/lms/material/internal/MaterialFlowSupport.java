@@ -208,4 +208,20 @@ abstract class MaterialFlowSupport extends AbstractIntegrationTest {
         assertThat(completeVideo(teacher, itemId)).hasStatusOk();
         return itemId;
     }
+
+    /** Vídeo S3 insertado a mano (asset + vídeo) con la antigüedad dada, para probar cuota y limpieza sin pasar por la API. */
+    void s3Video(String status, long declared, Long size, int hoursAgo) {
+        UUID asset = UUID.randomUUID();
+        tenantSql(jdbc -> {
+            jdbc.update("""
+                    INSERT INTO asset(id, tenant_id, storage_key, content_type, size_bytes, original_filename, visibility, status, purpose, created_at)
+                    VALUES (?, ?, ?, 'video/mp4', ?, 'v.mp4', 'PRIVATE', ?, 'COURSE_VIDEO', now() - make_interval(hours => ?))""",
+                    asset, t.tenantId(), "t/" + t.tenantId() + "/prv/2026/" + asset, size == null ? declared : size,
+                    "READY".equals(status) ? "READY" : "PENDING", hoursAgo);
+            jdbc.update("""
+                    INSERT INTO media_video(id, tenant_id, provider, external_id, asset_id, title, status, size_bytes, declared_size_bytes, created_at)
+                    VALUES (?, ?, 'S3', ?, ?, 'V', ?, ?, ?, now() - make_interval(hours => ?))""",
+                    UUID.randomUUID(), t.tenantId(), asset.toString(), asset, status, size, declared, hoursAgo);
+        });
+    }
 }

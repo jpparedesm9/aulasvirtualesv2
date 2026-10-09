@@ -31,6 +31,6 @@ public final class QuotaDtos {
     /** Permiso de Bunny de una institución (ADR-0028). Obligatorio: un PUT vacío no apaga nada por accidente. */
     public record VideoProviderUpdate(@NotNull Boolean bunnyEnabled) { }
 
-    /** {@code videoProvider}: destino real de los vídeos nuevos (BUNNY solo con permiso y Bunny configurado). */
-    public record VideoProviderDto(UUID tenantId, boolean bunnyEnabled, boolean bunnyConfigured, MediaProvider videoProvider) { }
+    /** {@code videoProvider}: destino real de los vídeos nuevos (BUNNY solo con permiso y Bunny configurado). {@code s3MaxVideoBytes}: tope técnico de un vídeo en S3. */
+    public record VideoProviderDto(UUID tenantId, boolean bunnyEnabled, boolean bunnyConfigured, MediaProvider videoProvider, long s3MaxVideoBytes) { }
 }

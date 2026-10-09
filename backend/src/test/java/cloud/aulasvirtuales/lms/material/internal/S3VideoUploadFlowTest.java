@@ -152,4 +152,14 @@ class S3VideoUploadFlowTest extends MaterialFlowSupport {
         String itemId = TenantApi.json(requestS3Video(teacher, section("Vídeos"), "clase.mp4", "video/mp4", 10), "$.itemId");
         assertThat(api.post(teacher, "/api/tenant/items/" + itemId + "/video-upload/renew", "{}")).hasStatus(404);
     }
+
+    @Test
+    void mimeParametersDoNotChangeTheFormatDecision() {
+        String s = section("Vídeos");
+        var mp4 = requestS3Video(teacher, s, "clase.mp4", "video/mp4; codecs=avc1.42E01E", 10);
+        assertThat(mp4).hasStatus(201).bodyJson().extractingPath("$.headers['Content-Type']").isEqualTo("video/mp4");
+        var mov = requestS3Video(teacher, s, "clase.mov", "video/quicktime; codecs=hvc1", 10);
+        assertThat(mov).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VIDEO_FORMAT_UNSUPPORTED");
+        assertThat(mov).bodyJson().extractingPath("$.detail").asString().contains("video/quicktime");
+    }
 }

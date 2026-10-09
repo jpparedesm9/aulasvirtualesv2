@@ -109,6 +109,22 @@ class VideoStatusFlowTest extends VideoFlowSupport {
         assertThat(deletionQueued(guidOf(item))).isTrue();
     }
 
+    /**
+     * ADR-0028: el máximo por vídeo de fábrica baja de 5 GiB a 1 GiB (S3). El corte anti-coste de Bunny no puede bajar con él: un vídeo creado
+     * cuando el máximo era 5 GiB y que sigue codificándose al desplegar no debe borrarse (declarado 4 GiB, Bunny informa 8 GiB ≈ 2 ×).
+     */
+    @Test
+    void theAntiCostCutDoesNotShrinkWithTheLowerFactoryDefault() {
+        setVideoQuota(50 * GIB, 5 * GIB);                          // como estaba antes de V13
+        String s = section("Vídeos");
+        String item = videoItem(s, "larga.mp4", 4 * GIB);
+        setVideoQuota(null, null);                                 // ahora rige el valor de fábrica nuevo (1 GiB)
+        bunny.setStatus(guidOf(item), 3, 30, 8 * GIB);
+        refresh(item);
+        assertThat(videoStatusOf(item)).isNotEqualTo("FAILED");
+        assertThat(deletionQueued(guidOf(item))).isFalse();
+    }
+
     /** I-1: el tamaño de Bunny suma todas las resoluciones (≈ 2 × el original): eso no es abuso. */
     @Test
     void aLegitimateVideoWithAllItsResolutionsStaysReady() {
