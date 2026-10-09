@@ -15,6 +15,7 @@
     "start": "next start --port 3000",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
+    "check:fixtures": "node scripts/check-site-fixtures.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",

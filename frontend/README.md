@@ -60,6 +60,7 @@ Solo de servidor (nunca `NEXT_PUBLIC_*`); se validan con zod en `src/lib/env.ts`
 | `pnpm lint` | ESLint (Web APIs solo en servidor; sin hex/px literales en `className`/`style`) |
 | `pnpm typecheck` | `tsc --noEmit` |
 | `pnpm test` | Vitest (jsdom, msw, axe) |
+| `pnpm check:fixtures` | Falla si los fixtures de la portada de `backend/src/test/resources/site` y `src/lib/site/fixtures` difieren byte a byte |
 | `pnpm build` | `next build` + `scripts/check-bundle.mjs` (falla por encima de **300 KB gzip real** por ruta, contando el JS inicial más los chunks `next/dynamic`; `BUNDLE_LIMIT_KB`) |
 | `pnpm e2e` | Playwright + axe contra el backend real (ver «E2E») |
 | `pnpm cf:build` / `cf:preview` / `cf:deploy` | OpenNext para Cloudflare (`.open-next/worker.js`); ver `docs/deploy.md` |

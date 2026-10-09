@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
 
 export interface Tenant { slug: string; host: string; adminEmail: string; adminPassword: string; name: string }
 
@@ -7,24 +7,28 @@ export interface Tenant { slug: string; host: string; adminEmail: string; adminP
 export const apiBaseUrl = process.env.E2E_API_BASE_URL ?? 'http://localhost:8080';
 const apiHost = new URL(apiBaseUrl).host;
 
+/** Registra una institución nueva por la API pública (con reintento si la ventana de 1 minuto del límite por IP está llena). */
+export async function registerTenant(playwright: PlaywrightWorkerArgs['playwright']): Promise<Tenant> {
+  // Sufijo aleatorio: dos workers que arrancan en el mismo ms no deben colisionar (SLUG_TAKEN). Subdominio válido: [a-z0-9-], ≤ 63.
+  const slug = `e2e-${Date.now().toString(36)}${randomBytes(3).toString('hex')}`;
+  const t: Tenant = { slug, host: `${slug}.localhost:3000`, adminEmail: `admin@${slug}.test`, adminPassword: 'AdminClave123!', name: `Instituto ${slug}` };
+  const request = await playwright.request.newContext();
+  await expect(async () => {
+    const res = await request.post(`${apiBaseUrl}/api/public/registrations`, {
+      headers: { Host: apiHost, 'Content-Type': 'application/json' },
+      data: { institutionName: t.name, slug, adminEmail: t.adminEmail, adminPassword: t.adminPassword, adminDisplayName: 'Admin E2E', locale: 'es' },
+    });
+    expect(res.status(), await res.text()).toBe(201);
+  }).toPass({ intervals: [2_000, 5_000, 10_000], timeout: 80_000 });
+  await request.dispose();
+  return t;
+}
+
 // Un tenant por worker: el registro público tiene límite por IP (5/min) y los flujos de administración son independientes entre sí.
 export const test = base.extend<object, { tenant: Tenant }>({
   tenant: [
     async ({ playwright }, use) => {
-      // Sufijo aleatorio: dos workers que arrancan en el mismo ms no deben colisionar (SLUG_TAKEN). Subdominio válido: [a-z0-9-], ≤ 63.
-      const slug = `e2e-${Date.now().toString(36)}${randomBytes(3).toString('hex')}`;
-      const t: Tenant = { slug, host: `${slug}.localhost:3000`, adminEmail: `admin@${slug}.test`, adminPassword: 'AdminClave123!', name: `Instituto ${slug}` };
-      const request = await playwright.request.newContext();
-      // Si la ventana de 1 minuto del límite aún está llena (ejecuciones seguidas), espera y reintenta.
-      await expect(async () => {
-        const res = await request.post(`${apiBaseUrl}/api/public/registrations`, {
-          headers: { Host: apiHost, 'Content-Type': 'application/json' },
-          data: { institutionName: t.name, slug, adminEmail: t.adminEmail, adminPassword: t.adminPassword, adminDisplayName: 'Admin E2E', locale: 'es' },
-        });
-        expect(res.status(), await res.text()).toBe(201);
-      }).toPass({ intervals: [2_000, 5_000, 10_000], timeout: 80_000 });
-      await request.dispose();
-      await use(t);
+      await use(await registerTenant(playwright));
     },
     { scope: 'worker', timeout: 100_000 },
   ],
