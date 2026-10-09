@@ -26,6 +26,7 @@ public class MediaVideo {
     @Column(name = "size_bytes") private Long sizeBytes;
     @Column(name = "thumbnail_url") private String thumbnailUrl;
     @Column(name = "declared_size_bytes") private Long declaredSizeBytes;
+    @Column(name = "asset_id") private UUID assetId;
     private String error;
     @Column(name = "created_by") private UUID createdBy;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
@@ -57,6 +58,32 @@ public class MediaVideo {
         v.declaredSizeBytes = declaredBytes;
         v.createdBy = createdBy;
         return v;
+    }
+
+    /** Vídeo que el navegador sube directo a S3/R2: el objeto es el asset COURSE_VIDEO; external_id = id del asset. */
+    public static MediaVideo s3(UUID id, UUID assetId, String title, long declaredBytes, UUID createdBy) {
+        MediaVideo v = new MediaVideo();
+        v.id = id;
+        v.provider = MediaProvider.S3;
+        v.externalId = assetId.toString();
+        v.assetId = assetId;
+        v.title = title;
+        v.status = VideoStatus.CREATED;
+        v.encodeProgress = 0;
+        v.declaredSizeBytes = declaredBytes;
+        v.createdBy = createdBy;
+        return v;
+    }
+
+    /** S3: el objeto ya está subido y comprobado (HEAD). READY al instante, sin codificación. True si cambió. */
+    public boolean markUploaded(long realSize) {
+        if (status == VideoStatus.READY) return false;
+        updatedAt = Instant.now();
+        status = VideoStatus.READY;
+        encodeProgress = 100;
+        sizeBytes = Math.max(0L, realSize);
+        error = null;
+        return true;
     }
 
     /**
@@ -115,6 +142,7 @@ public class MediaVideo {
     public Long getSizeBytes() { return sizeBytes; }
     public String getThumbnailUrl() { return thumbnailUrl; }
     public Long getDeclaredSizeBytes() { return declaredSizeBytes; }
+    public UUID getAssetId() { return assetId; }
     public String getError() { return error; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
