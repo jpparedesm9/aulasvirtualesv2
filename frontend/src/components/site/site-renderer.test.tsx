@@ -43,6 +43,36 @@ describe('SiteRenderer', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getAllByRole('heading')).toHaveLength(1);
   });
+  it('hero page: exactly one h1 and no sr-only duplicate even with pageTitle', () => {
+    const { container } = render(<SiteRenderer content={parse(heroFull)} {...props} pageTitle="Mi aula" />);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(container.querySelector('.sr-only')).toBeNull();
+  });
+  const textOnly = (): SiteContent => ({ schemaVersion: 1, blocks: [...parse(richText).blocks, ...parse(allSimple).blocks.filter((b) => b.type === 'features')] });
+  it('without hero/cta, pageTitle renders a single sr-only h1 first', () => {
+    const { container } = render(<SiteRenderer content={textOnly()} {...props} pageTitle="Mi aula" />);
+    const h1s = screen.getAllByRole('heading', { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0]).toHaveClass('sr-only');
+    expect(container.querySelector('h1')).toBe(container.querySelector('[class*="@container"]')!.firstElementChild);
+  });
+  it('without hero/cta and without pageTitle there is deliberately no h1', () => {
+    render(<SiteRenderer content={textOnly()} {...props} />);
+    expect(screen.queryAllByRole('heading', { level: 1 })).toHaveLength(0);
+  });
+  it('first block hidden: h1 goes to the next visible hero and the first hero is eager', () => {
+    const [hero] = parse(heroFull).blocks;
+    const withBg = (id: string, hidden: boolean): SiteBlock => ({ ...hero!, id, hidden });
+    const { container } = render(<SiteRenderer content={{ schemaVersion: 1, blocks: [withBg('a', true), withBg('b', false), withBg('c', false)] }} {...props} pageTitle="X" />);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    const imgs = container.querySelectorAll('img');
+    expect(imgs[0]).toHaveAttribute('loading', 'eager');
+    expect(imgs[1]).toHaveAttribute('loading', 'lazy');
+  });
+  it('en full page has no axe violations', async () => {
+    const { container } = render(<SiteRenderer content={page()} {...props} locale="en" />);
+    await expectNoA11yViolations(container);
+  });
   it('omits hidden blocks', () => {
     render(<SiteRenderer content={parse(imageHidden)} {...props} />);
     expect(screen.queryByText('Pie')).toBeNull();
@@ -66,13 +96,13 @@ describe('SiteRenderer', () => {
 });
 
 describe('container-query only layout', () => {
-  const sources = import.meta.glob('./**/*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+  const sources = import.meta.glob('./**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
   it('block sources use no viewport breakpoints', () => {
-    const files = Object.entries(sources).filter(([f]) => !f.endsWith('.test.tsx'));
+    const files = Object.entries(sources).filter(([f]) => !/\.test\.tsx?$/.test(f));
     expect(files.length).toBeGreaterThanOrEqual(9);
     for (const [file, src] of files) {
-      const hits = src.match(/(?<![@\w-])(sm|md|lg|xl|2xl):/g);
-      expect(hits, file).toBeNull();
+      expect(src.match(/(?<![@\w-])(sm|md|lg|xl|2xl):/g), file).toBeNull();
+      expect(src.match(/\b(max|min)-(sm|md|lg|xl|2xl):/g), file).toBeNull();
     }
   });
 });

@@ -29,11 +29,24 @@ export function assetUrl(ctx: BlockContext, image: SiteImage): string | null {
 }
 
 /** `<img>` de un activo: `alt` localizado, o `alt=""` + `aria-hidden` si es decorativa. `null` si falta la URL. */
-export function SiteImg({ image, ctx, className }: { image: SiteImage; ctx: BlockContext; className?: string }) {
+export function SiteImg({ image, ctx, className, eager = false }: { image: SiteImage; ctx: BlockContext; className?: string; eager?: boolean }) {
   const src = assetUrl(ctx, image);
   if (!src) return null;
   const decorative = image.decorative === true;
-  return <img src={src} alt={decorative ? '' : text(ctx, image.alt)} aria-hidden={decorative || undefined} loading="lazy" decoding="async" className={className} />;
+  // Limitación conocida: el modelo no guarda las dimensiones del activo, así que no se reservan width/height y la
+  // imagen puede provocar un salto de maquetación al cargar. Perezosa salvo `eager` (imagen principal, probable LCP).
+  return (
+    <img
+      src={src}
+      alt={decorative ? '' : text(ctx, image.alt)}
+      aria-hidden={decorative || undefined}
+      loading={eager ? 'eager' : 'lazy'}
+      fetchPriority={eager ? 'high' : undefined}
+      decoding="async"
+      referrerPolicy="no-referrer"
+      className={className}
+    />
+  );
 }
 
 type ButtonVariant = 'primary' | 'secondary' | 'ghost';
@@ -46,6 +59,7 @@ export function SiteLinkButton({ button, ctx, variant = 'primary', size = 'md', 
   if (!label) return null;
   const href = safeHref(button.href);
   if (href === null) return <span className={cn('font-medium text-fg-muted', className)}>{label}</span>;
+  // safeHref solo admite `https://...` o una ruta con una única `/` inicial: lo que no empieza por `/` es externo.
   const external = !href.startsWith('/');
   return (
     <Link

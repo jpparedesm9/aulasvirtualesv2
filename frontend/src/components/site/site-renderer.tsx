@@ -18,16 +18,18 @@ export type SiteRendererProps = {
   courses: SiteCourse[];
   signedIn: boolean;
   registrationOpen: boolean;
+  /** Título de la página: si ningún bloque visible aporta el h1 (hero/cta), se emite un h1 solo para lectores de pantalla. Sin él, la página queda sin h1 (a propósito). */
+  pageTitle?: string;
 };
 
-type RenderArgs<T extends SiteBlock = SiteBlock> = { block: T; ctx: BlockContext; headingLevel: HeadingLevel; env: Pick<SiteRendererProps, 'courses' | 'signedIn' | 'registrationOpen'> };
+type RenderArgs<T extends SiteBlock = SiteBlock> = { block: T; ctx: BlockContext; headingLevel: HeadingLevel; priority: boolean; env: Pick<SiteRendererProps, 'courses' | 'signedIn' | 'registrationOpen'> };
 type Renderers = { [K in SiteBlockType]: (args: RenderArgs<Extract<SiteBlock, { type: K }>>) => ReactNode };
 
 // Task 10 rellena featuredCourses, faq, video y loginCard; hasta entonces no pintan nada (el tipo obliga a tener la entrada).
 const PENDING_TASK_10 = () => null;
 
 export const BLOCK_RENDERERS: Renderers = {
-  hero: ({ block, ctx, headingLevel }) => <Hero block={block} ctx={ctx} headingLevel={headingLevel} />,
+  hero: ({ block, ctx, headingLevel, priority }) => <Hero block={block} ctx={ctx} headingLevel={headingLevel} priority={priority} />,
   richText: ({ block, ctx }) => <RichText block={block} ctx={ctx} />,
   image: ({ block, ctx }) => <SiteImageBlock block={block} ctx={ctx} />,
   features: ({ block, ctx }) => <Features block={block} ctx={ctx} />,
@@ -44,17 +46,18 @@ export const BLOCK_RENDERERS: Renderers = {
 /** Bloques cuyo título es el encabezado principal de la sección (el primero visible de ellos es el único h1). */
 const TITLE_BEARING: ReadonlySet<SiteBlockType> = new Set<SiteBlockType>(['hero', 'cta']);
 
-export function SiteRenderer({ content, locale, defaultLocale, assets, courses, signedIn, registrationOpen }: SiteRendererProps) {
+export function SiteRenderer({ content, locale, defaultLocale, assets, courses, signedIn, registrationOpen, pageTitle }: SiteRendererProps) {
   const ctx: BlockContext = { locale, defaultLocale, assets };
   const env = { courses, signedIn, registrationOpen };
   const visible = content.blocks.filter((b) => !b.hidden);
   const firstTitleId = visible.find((b) => TITLE_BEARING.has(b.type))?.id;
   return (
     <div className="@container w-full">
+      {firstTitleId === undefined && pageTitle ? <h1 className="sr-only">{pageTitle}</h1> : null}
       <div className="flex flex-col gap-9 @md:gap-12">
         {visible.map((block) => {
           const render = BLOCK_RENDERERS[block.type] as (a: RenderArgs) => ReactNode;
-          const node = render({ block, ctx, env, headingLevel: block.id === firstTitleId ? 1 : 2 });
+          const node = render({ block, ctx, env, headingLevel: block.id === firstTitleId ? 1 : 2, priority: block.id === visible[0]?.id });
           return node === null ? null : <div key={block.id} data-block={block.type}>{node}</div>;
         })}
       </div>

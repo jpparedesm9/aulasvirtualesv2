@@ -56,6 +56,31 @@ describe('Hero', () => {
   });
 });
 
+describe('Hero image priority and contrast', () => {
+  const bg = { assetId: ID, alt: { es: 'Aula' } };
+  it('is lazy by default and eager with high fetch priority when priority', () => {
+    const { container, unmount } = render(<Hero block={hero({ backgroundImage: bg })} ctx={ctx()} headingLevel={1} />);
+    expect(container.querySelector('img')).toHaveAttribute('loading', 'lazy');
+    unmount();
+    const r = render(<Hero block={hero({ backgroundImage: bg })} ctx={ctx()} headingLevel={1} priority />);
+    const img = r.container.querySelector('img')!;
+    expect(img).toHaveAttribute('loading', 'eager');
+    expect(img).toHaveAttribute('fetchpriority', 'high');
+  });
+  it('images never leak the referrer', () => {
+    const { container } = render(<Hero block={hero({ backgroundImage: bg })} ctx={ctx()} headingLevel={1} />);
+    expect(container.querySelector('img')).toHaveAttribute('referrerpolicy', 'no-referrer');
+  });
+  it('strong overlay and primary subtitle with an image; muted without', () => {
+    const { container, unmount } = render(<Hero block={hero({ backgroundImage: bg })} ctx={ctx()} headingLevel={1} />);
+    expect(container.querySelector('.bg-bg-app\\/90')).not.toBeNull();
+    expect(screen.getByText('Aprende').className).toContain('text-fg-primary');
+    unmount();
+    render(<Hero block={hero()} ctx={ctx()} headingLevel={1} />);
+    expect(screen.getByText('Aprende').className).toContain('text-fg-muted');
+  });
+});
+
 describe('RichText', () => {
   const block = (markdown: Record<string, string>): Of<'richText'> => ({ id: 'r', type: 'richText', props: { markdown } });
   it('renders es, en and falls back', () => {
