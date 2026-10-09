@@ -1,0 +1,1 @@
+{"schemaVersion":1,"blocks":[{"id":"t1","type":"richText","props":{"align":"left","markdown":{"es":"Hola **mundo** con [interno](/courses) y [externo](https://ejemplo.org/a). Si a < b o 1 <2 se tolera."}}}]}

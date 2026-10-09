@@ -1,0 +1,1 @@
+{"schemaVersion":1,"blocks":[{"id":"x","type":"spacer","props":{"size":"S","onclick":"alert(1)"}}]}

@@ -1,0 +1,1 @@
+{"schemaVersion":1,"blocks":[{"id":"t2","type":"richText","props":{"markdown":{"es":"**Negrita** y *cursiva*\n\n- uno con [enlace](/courses)\n- dos\n\n1. primero\n2. segundo con [externo](https://ejemplo.org/a?x=1)"}}}]}

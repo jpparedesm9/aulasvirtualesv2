@@ -1,0 +1,1 @@
+{"schemaVersion":1,"blocks":[{"id":"r","type":"richText","props":{"markdown":{"es":"[\nfoo\n]: javascript:x\n\n[foo]"}}}]}

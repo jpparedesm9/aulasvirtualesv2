@@ -1,0 +1,9 @@
+{"schemaVersion":1,"blocks":[
+{"id":"f1","type":"features","props":{"columns":[{"icon":"book-open","title":{"es":"A"},"text":{"es":"a"}},{"icon":"users","title":{"es":"B"},"text":{"es":"b"}}]}},
+{"id":"fc","type":"featuredCourses","props":{"courseIds":["22222222-2222-4222-8222-222222222222"]}},
+{"id":"an","type":"announcement","props":{"tone":"warning","text":{"es":"Aviso"},"link":{"label":{"es":"Ver"},"href":"/news"}}},
+{"id":"fq","type":"faq","props":{"items":[{"question":{"es":"¿Q?"},"answer":{"es":"R"}}]}},
+{"id":"cta","type":"cta","props":{"title":{"es":"T"},"text":{"es":"x"},"button":{"label":{"es":"Ir"},"href":"https://ejemplo.org"}}},
+{"id":"lc","type":"loginCard","props":{}},
+{"id":"ft","type":"footer","props":{"text":{"es":"Pie"},"links":[{"label":{"es":"Términos"},"href":"/terms"}],"contact":{"es":"a@b.org"}}},
+{"id":"sp","type":"spacer","props":{"size":"M"}}]}
