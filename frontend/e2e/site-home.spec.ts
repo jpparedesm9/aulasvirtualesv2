@@ -44,12 +44,11 @@ test('an image uploaded through the editor is stored, saved and published', asyn
   await expect(preview).toHaveCount(1);
   const src = await preview.getAttribute('src');
   expect(src).toBeTruthy();
-  // La política de URL de la portada (SiteUrlPolicy) solo admite https: con un almacenamiento local en http el bloque se omite por diseño.
-  const renders = (src ?? '').startsWith('https://');
+  // El lienzo del editor muestra la imagen (solo cuenta si se descarga de verdad).
   const block = page.locator('[data-canvas-block][data-type="image"]');
   await expect(block).toHaveCount(1);
-  if (renders) await expect(block.locator('img')).toHaveCount(1);
-  else test.info().annotations.push({ type: 'nota', description: 'almacenamiento de E2E en http: el lienzo y la portada omiten la imagen (solo https)' });
+  await expect(block.locator('img')).toHaveCount(1);
+  await expect.poll(() => block.locator('img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
   // La imagen nace decorativa; se le da texto alternativo.
   await selectBlock(page, 'image');
   const panel = page.getByRole('region', { name: 'Propiedades del bloque' });
@@ -64,18 +63,17 @@ test('an image uploaded through the editor is stored, saved and published', asyn
   expect(published.assets[image?.props.image.assetId ?? '']).toBe(src);
 
   const { ctx, page: guest } = await visitor(browser);
-  await expect(async () => {
-    await guest.goto(`http://${tenant.host}/`);
-    await expect(guest.getByRole('link', { name: 'Ingresar' }).first()).toBeVisible({ timeout: 3_000 });
-    if (renders) await expect(guest.getByRole('img', { name: 'Un píxel de prueba' })).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 30_000 });
-  if (renders) {
+  try {
+    const img = guest.getByRole('img', { name: 'Un píxel de prueba' });
+    await expect(async () => {
+      await guest.goto(`http://${tenant.host}/`);
+      await expect(img).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 30_000 });
     // La imagen se descarga de verdad (no queda rota por la CSP o por la URL).
-    await expect.poll(() => guest.getByRole('img', { name: 'Un píxel de prueba' }).evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBeGreaterThan(0);
-  } else {
-    await expect(guest.getByRole('img', { name: 'Un píxel de prueba' })).toHaveCount(0);
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0);
+  } finally {
+    await ctx.close();
   }
-  await ctx.close();
 });
 
 test('featured courses show on the page and a hidden or deleted course does not break it', async ({ page, browser, tenant }) => {
@@ -104,7 +102,7 @@ test('featured courses show on the page and a hidden or deleted course does not 
     await guest.goto(`http://${tenant.host}/`);
     await expect(guest.getByRole('heading', { level: 2, name: 'Cursos destacados' })).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 30_000 });
-  for (const name of ['Curso abierto destacado', 'Curso que se oculta', 'Curso que se borra']) await expect(guest.getByText(name)).toBeVisible();
+  for (const name of ['Curso abierto destacado', 'Curso que se oculta', 'Curso que se borra']) await expect(guest.getByRole('link', { name: new RegExp(name) })).toHaveCount(1);
   await expectAccessible(guest);
 
   // Oculto y borrado: la portada sigue cargando y solo muestra el curso abierto (la caché del BFF caduca sola).
@@ -136,7 +134,7 @@ test('showToSignedIn puts the published home above the dashboard', async ({ page
   await page.goto(`http://${tenant.host}/admin/site`);
   await hydrated(page);
   const toggle = page.getByRole('switch', { name: 'Mostrar la portada también a quien ya ingresó' });
-  const setting = page.waitForResponse((r) => r.request().method() === 'PUT' && /\/site\/home\/settings|show/i.test(r.url()) && r.ok());
+  const setting = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/bff/tenant/site/home/settings') && r.ok());
   await toggle.click();
   await setting;
   await expect(toggle).toBeChecked();
@@ -159,7 +157,7 @@ test('showToSignedIn puts the published home above the dashboard', async ({ page
   // De nuevo apagado: solo el panel.
   await page.goto(`http://${tenant.host}/admin/site`);
   await hydrated(page);
-  const off = page.waitForResponse((r) => r.request().method() === 'PUT' && /\/site\/home\/settings|show/i.test(r.url()) && r.ok());
+  const off = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/bff/tenant/site/home/settings') && r.ok());
   await toggle.click();
   await off;
   await expect(toggle).not.toBeChecked();

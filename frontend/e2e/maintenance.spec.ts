@@ -1,8 +1,7 @@
 import type { Browser, Page } from '@playwright/test';
 import { expectAccessible } from './a11y';
-import { expect, login, type Tenant } from './fixtures';
-import { apiBaseUrl } from './fixtures';
-import { call, createUser, hydrated, loginAs, probe, siteTest as test, unique, visitor } from './support/site-helpers';
+import { apiBaseUrl, expect, login, type Tenant } from './fixtures';
+import { call, createUser, hydrated, loginAs, probe, revalidate, siteTest as test, unique, visitor } from './support/site-helpers';
 
 const platformEmail = process.env.E2E_PLATFORM_EMAIL;
 const platformPassword = process.env.E2E_PLATFORM_PASSWORD;
@@ -138,61 +137,76 @@ test('a maintenance window that already ended is expired and the site keeps work
   await ctx.close();
 });
 
-test('the platform hold keeps the institution in maintenance and only the platform can lift it', async ({ page, browser, playwright, tenant }) => {
+test.describe('platform hold', () => {
   test.skip(!platformEmail || !platformPassword, 'E2E_PLATFORM_EMAIL / E2E_PLATFORM_PASSWORD no definidas');
-  // La consola de plataforma no está en el host de la institución, así que no puede invalidar su caché del BFF (60 s): los cambios tardan en verse.
-  test.setTimeout(240_000);
-  const lookup = await playwright.request.newContext();
-  const info = await lookup.get(`${apiBaseUrl}/api/public/tenant`, { headers: { 'X-Forwarded-Host': tenant.host, 'X-Proxy-Token': process.env.BFF_PROXY_TOKEN ?? 'dev-proxy-token' } });
-  expect(info.ok(), await info.text()).toBe(true);
-  const { id } = (await info.json()) as { id: string };
-  await lookup.dispose();
 
-  const platformCtx = await browser.newContext();
-  const platform = await platformCtx.newPage();
-  await platform.goto('/login');
-  await platform.getByLabel(/Correo o usuario/).fill(platformEmail ?? '');
-  await platform.getByLabel(/^Contraseña/).fill(platformPassword ?? '');
-  await platform.getByRole('button', { name: 'Entrar' }).click();
-  await platform.waitForURL(/\/console\/tenants/);
-  await platform.goto(`/console/tenants/${id}`);
-  const holdSwitch = platform.getByRole('switch', { name: /^Mantener esta institución en mantenimiento/ });
-  await expect(holdSwitch).toBeVisible();
-  await expectAccessible(platform);
-  const platformMessage = `Mantenimiento de plataforma ${unique('p')}`;
-  await holdSwitch.click();
-  await platform.getByLabel(/^Mensaje para los usuarios/).fill(platformMessage);
-  const holdForm = platform.locator('form').filter({ has: holdSwitch });
-  await holdForm.getByRole('button', { name: 'Guardar', exact: true }).click();
-  await expect(platform.getByText('Institución en mantenimiento por la plataforma', { exact: true })).toBeVisible();
+  test('keeps the institution in maintenance and only the platform can lift it', async ({ page, browser, playwright, tenant }) => {
+    const lookup = await playwright.request.newContext();
+    const info = await lookup.get(`${apiBaseUrl}/api/public/tenant`, { headers: { 'X-Forwarded-Host': tenant.host, 'X-Proxy-Token': process.env.BFF_PROXY_TOKEN ?? 'dev-proxy-token' } });
+    expect(info.ok(), await info.text()).toBe(true);
+    const { id } = (await info.json()) as { id: string };
+    await lookup.dispose();
 
-  // Los visitantes ven el mensaje de la plataforma.
-  const { ctx, page: guest } = await visitor(browser);
-  await expect(async () => {
-    await guest.goto(`http://${tenant.host}/`);
-    await expect(guest).toHaveURL(/\/maintenance$/, { timeout: 3_000 });
-    await expect(guest.getByText(platformMessage)).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 90_000, intervals: [2_000, 5_000] });
+    const platformCtx = await browser.newContext();
+    const platform = await platformCtx.newPage();
+    const guestSession = await visitor(browser);
+    const guest = guestSession.page;
+    const platformMessage = `Mantenimiento de plataforma ${unique('p')}`;
+    try {
+      await platform.goto('/login');
+      await platform.getByLabel(/Correo o usuario/).fill(platformEmail ?? '');
+      await platform.getByLabel(/^Contraseña/).fill(platformPassword ?? '');
+      await platform.getByRole('button', { name: 'Entrar' }).click();
+      await platform.waitForURL(/\/console\/tenants/);
+      await platform.goto(`/console/tenants/${id}`);
+      const holdSwitch = platform.getByRole('switch', { name: /^Mantener esta institución en mantenimiento/ });
+      await expect(holdSwitch).toBeVisible();
+      await expectAccessible(platform);
+      await holdSwitch.click();
+      await platform.getByLabel(/^Mensaje para los usuarios/).fill(platformMessage);
+      const holdForm = platform.locator('form').filter({ has: holdSwitch });
+      await holdForm.getByRole('button', { name: 'Guardar', exact: true }).click();
+      await expect(platform.getByText('Institución en mantenimiento por la plataforma', { exact: true })).toBeVisible();
 
-  // El administrador de la institución entiende por qué y no puede levantarlo.
-  await login(page, tenant);
-  await openForm(page, tenant);
-  await expect(page.getByText('La plataforma ha puesto esta institución en mantenimiento; solo ella puede levantarlo.')).toBeVisible();
-  await expect(page.getByText(platformMessage).first()).toBeVisible();
-  await expect(page.getByRole('switch', { name: 'Activar modo mantenimiento' })).toBeDisabled();
-  await expect(page.getByTestId('maintenance-status')).toHaveText('Impuesto por la plataforma');
-  await expectAccessible(page);
-  expect((await probe(page, 'tenant/me/courses')).status).toBe(200);
-  // Aunque lo intentara por la API, el backend rechaza levantar la retención desde la institución.
-  const forced = await page.evaluate(async () => (await fetch('/bff/tenant/site/maintenance', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: false, title: { es: 'x' }, message: { es: 'y' }, showEndsAt: false }) })).status);
-  expect(forced).toBeLessThan(500);
-  await call(page, 'GET', 'tenant/site/maintenance').then((view) => expect(view).toMatchObject({ platformHold: true }));
+      // La consola vive en otro host y no puede invalidar la caché del BFF de la institución: lo hace la sesión del administrador.
+      await login(page, tenant);
+      await revalidate(page);
+      const expectHeld = async (platformText = true) => {
+        await expect(async () => {
+          await guest.goto(`http://${tenant.host}/`);
+          await expect(guest).toHaveURL(/\/maintenance$/, { timeout: 3_000 });
+          if (platformText) await expect(guest.getByText(platformMessage)).toBeVisible({ timeout: 3_000 });
+          else await expect(guest.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 3_000 });
+        }).toPass({ timeout: 20_000, intervals: [1_000, 2_000] });
+      };
+      await expectHeld();
 
-  // La plataforma lo levanta y todo vuelve.
-  await holdSwitch.click();
-  await holdForm.getByRole('button', { name: 'Guardar', exact: true }).click();
-  await expect(platform.getByText('Retención de plataforma levantada', { exact: true })).toBeVisible();
-  await expectVisitorHome(guest, tenant, 90_000);
-  await ctx.close();
-  await platformCtx.close();
+      // El administrador de la institución entiende por qué y no puede levantarlo.
+      await openForm(page, tenant);
+      await expect(page.getByText('La plataforma ha puesto esta institución en mantenimiento; solo ella puede levantarlo.')).toBeVisible();
+      await expect(page.getByText(platformMessage).first()).toBeVisible();
+      await expect(page.getByRole('switch', { name: 'Activar modo mantenimiento' })).toBeDisabled();
+      await expect(page.getByTestId('maintenance-status')).toHaveText('Impuesto por la plataforma');
+      await expectAccessible(page);
+      expect((await probe(page, 'tenant/me/courses')).status).toBe(200);
+      // Aunque lo intentara por la API, la retención sigue: los visitantes siguen en /maintenance.
+      await page.evaluate(async () => (await fetch('/bff/tenant/site/maintenance', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: false, title: { es: 'x' }, message: { es: 'y' }, showEndsAt: false }) })).status);
+      await expect(await call(page, 'GET', 'tenant/site/maintenance')).toMatchObject({ platformHold: true, active: true });
+      await revalidate(page);
+      // El texto propio de la institución (el que acaba de mandar) tiene prioridad sobre el de la plataforma, pero la pantalla sigue.
+      await expectHeld(false);
+
+      // La plataforma lo levanta y todo vuelve.
+      await holdSwitch.click();
+      await holdForm.getByRole('button', { name: 'Guardar', exact: true }).click();
+      await expect(platform.getByText('Retención de plataforma levantada', { exact: true })).toBeVisible();
+      await revalidate(page);
+      await expectVisitorHome(guest, tenant, 20_000);
+    } finally {
+      // Que un fallo no deje la retención puesta: se levanta por la API como usuario de plataforma.
+      await platform.evaluate(async (tenantId) => { await fetch(`/bff/platform/tenants/${tenantId}/maintenance`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hold: false, message: null }) }); }, id).catch(() => undefined);
+      await guestSession.ctx.close();
+      await platformCtx.close();
+    }
+  });
 });

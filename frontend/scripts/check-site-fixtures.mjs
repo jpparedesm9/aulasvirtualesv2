@@ -1,5 +1,5 @@
 // Comprueba que los fixtures del contrato de la portada son idénticos en backend y frontend (comparación byte a byte, recursiva).
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,8 +14,20 @@ function files(dir, base = dir) {
   });
 }
 
+for (const dir of [a, b]) {
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+    console.error(`No existe el directorio de fixtures: ${relative(root, dir)}`);
+    process.exit(1);
+  }
+}
 const left = new Set(files(a));
 const right = new Set(files(b));
+for (const [dir, set] of [[a, left], [b, right]]) {
+  if (set.size === 0) {
+    console.error(`El directorio de fixtures está vacío: ${relative(root, dir)}`);
+    process.exit(1);
+  }
+}
 const problems = [];
 for (const f of left) if (!right.has(f)) problems.push(`solo en backend: ${f}`);
 for (const f of right) if (!left.has(f)) problems.push(`solo en frontend: ${f}`);
