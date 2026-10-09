@@ -19,10 +19,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.time.Year;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.BeforeEach;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -30,6 +32,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
@@ -49,6 +53,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
     @Autowired BackupPolicyService policies;
     @Autowired JdbcTemplate jdbc;
     @Autowired BackupEngine engine;
+    @Autowired DataSource dataSource;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -325,6 +330,91 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(api.put(admin, "/api/tenant/backups/policy", "{\"enabled\":true,\"intervalHours\":0,\"keepLast\":2}")).hasStatus(400);
         assertThat(TenantContext.runAs(t.tenantId(), () -> policies.claimDue())).isPresent();
         assertThat(TenantContext.runAs(t.tenantId(), () -> policies.claimDue())).isEmpty();      // ya reprogramada a +6 h
+    }
+
+    private static String homeDoc(String title, String assetId) {
+        return "{\"schemaVersion\":1,\"blocks\":["
+                + "{\"id\":\"h1\",\"type\":\"hero\",\"props\":{\"title\":{\"es\":\"" + title + "\"},\"subtitle\":{\"es\":\"s\"}}},"
+                + "{\"id\":\"i1\",\"type\":\"image\",\"props\":{\"image\":{\"assetId\":\"" + assetId + "\",\"alt\":{\"es\":\"Foto\"}}}}]}";
+    }
+
+    private void saveHome(String content) {
+        int v = TenantApi.json(api.get(admin, "/api/tenant/site/home"), "$.draftVersion");
+        assertThat(api.put(admin, "/api/tenant/site/home/draft", "{\"expectedVersion\":" + v + ",\"content\":" + content + "}")).hasStatusOk();
+    }
+
+    /** La portada (borrador y publicada, con su imagen) vuelve con el respaldo; el mantenimiento y el historial no se restauran. */
+    @Test
+    void homeIsRestoredButMaintenanceAndRevisionsAreNot() {
+        // imagen de portada subida por los endpoints del sitio
+        var ticket = api.post(admin, "/api/tenant/site/images", "{\"filename\":\"f.png\",\"contentType\":\"image/png\",\"sizeBytes\":3}");
+        assertThat(ticket).hasStatus(201);
+        String image = TenantApi.json(ticket, "$.assetId");
+        String imageKey = "t/" + t.tenantId() + "/pub/" + Year.now() + "/" + image;
+        storage.put(imageKey, "image/png", new byte[]{1, 2, 3});
+        assertThat(api.post(admin, "/api/tenant/site/images/" + image + "/complete", "")).hasStatusOk();
+
+        saveHome(homeDoc("Publicada", image));
+        assertThat(api.post(admin, "/api/tenant/site/home/publish", "{\"note\":\"v1\"}")).hasStatusOk();
+        saveHome(homeDoc("Borrador respaldado", image));
+
+        String backupId = backup(false);
+        byte[] zip = storage.bytes("t/" + t.tenantId() + "/prv/backups/" + backupId + ".zip");
+        String manifest = zipEntry(zip, "manifest.json");
+        net.minidev.json.JSONArray names = com.jayway.jsonpath.JsonPath.read(manifest, "$.tables[*].name");
+        assertThat(names).contains("site_home").doesNotContain("site_home_revision", "site_maintenance");
+
+        // cambios posteriores: otra publicación (segunda revisión), borrador distinto y mantenimiento activado
+        saveHome(homeDoc("Posterior", image));
+        assertThat(api.post(admin, "/api/tenant/site/home/publish", "{\"note\":\"v2\"}")).hasStatusOk();
+        saveHome(homeDoc("Borrador posterior", image));
+        assertThat(api.put(admin, "/api/tenant/site/maintenance", "{\"enabled\":true,\"title\":{\"es\":\"Cerrado\"},\"message\":{\"es\":\"Volvemos\"},"
+                + "\"startsAt\":null,\"endsAt\":null,\"showEndsAt\":false}")).hasStatusOk();
+        var revisionsBefore = TenantApi.<net.minidev.json.JSONArray>json(api.get(admin, "/api/tenant/site/home/revisions"), "$[*]['id','version','note']");
+        assertThat((net.minidev.json.JSONArray) TenantApi.json(api.get(admin, "/api/tenant/site/home/revisions"), "$[*].note")).hasSize(2);
+
+        restore(backupId);
+
+        String adminAfter = api.login(t.adminEmail(), t.adminPassword());
+        var home = api.get(adminAfter, "/api/tenant/site/home");
+        assertThat(home).hasStatusOk().bodyJson().extractingPath("$.draft.blocks[0].props.title.es").isEqualTo("Borrador respaldado");
+        assertThat(home).bodyJson().extractingPath("$.draft.blocks[1].props.image.assetId").isEqualTo(image);
+        var pub = mvc.get().uri("/api/public/site/home").header("Host", t.host()).exchange();
+        assertThat(pub).hasStatusOk().bodyJson().extractingPath("$.content.blocks[0].props.title.es").isEqualTo("Publicada");
+        assertThat(pub).bodyJson().extractingPath("$.assets." + image).isEqualTo("memory://public/" + imageKey);   // la referencia sigue resolviendo
+        // el mantenimiento sigue exactamente como estaba justo antes de restaurar
+        var state = api.get(adminAfter, "/api/tenant/site/maintenance");
+        assertThat(state).bodyJson().extractingPath("$.enabled").isEqualTo(true);
+        assertThat(state).bodyJson().extractingPath("$.title.es").isEqualTo("Cerrado");
+        assertThat(mvc.get().uri("/api/public/site/maintenance").header("Host", t.host()).exchange())
+                .bodyJson().extractingPath("$.active").isEqualTo(true);
+        // el historial no se tocó (id, versión y nota); createdBy puede quedar nulo: la restauración recrea app_user y la FK es ON DELETE SET NULL
+        assertThat(TenantApi.<net.minidev.json.JSONArray>json(api.get(adminAfter, "/api/tenant/site/home/revisions"), "$[*]['id','version','note']"))
+                .isEqualTo(revisionsBefore);
+
+        // una institución sin fila de portada la recupera al restaurar el mismo respaldo
+        new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
+            JdbcTemplate raw = new JdbcTemplate(dataSource);
+            raw.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, t.tenantId().toString());
+            assertThat(raw.update("DELETE FROM site_home")).isEqualTo(1);
+        });
+        assertThat(api.get(adminAfter, "/api/tenant/site/home")).bodyJson().extractingPath("$.publishedVersion").isEqualTo(0);
+        restore(backupId);
+        String adminAgain = api.login(t.adminEmail(), t.adminPassword());
+        assertThat(api.get(adminAgain, "/api/tenant/site/home")).bodyJson().extractingPath("$.draft.blocks[0].props.title.es").isEqualTo("Borrador respaldado");
+        assertThat(mvc.get().uri("/api/public/site/home").header("Host", t.host()).exchange())
+                .bodyJson().extractingPath("$.content.blocks[0].props.title.es").isEqualTo("Publicada");
+        assertThat(api.get(adminAgain, "/api/tenant/site/maintenance")).bodyJson().extractingPath("$.enabled").isEqualTo(true);
+    }
+
+    private static String zipEntry(byte[] zipBytes, String name) {
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
+            ZipEntry e;
+            while ((e = in.getNextEntry()) != null) {
+                if (e.getName().equals(name)) return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        } catch (java.io.IOException ex) { throw new java.io.UncheckedIOException(ex); }
+        throw new AssertionError("falta la entrada " + name);
     }
 
     @Test
