@@ -209,3 +209,13 @@ Volver a [[00-index]] · [[estado-actual]]
 - **Mensaje propio sin código nuevo**: `DomainException.withMessageKey(...)` cambia solo el texto (mismo código y estado HTTP); `MessageBundlesTest` exige la paridad es/en.
 - **Flyway calcula el checksum con los comentarios**: corregir el texto de una migración ya aplicada (aunque solo en desarrollo o E2E) rompe `validate`; la corrección de V12 se documentó en `docs/deploy.md` §9.1 sin tocar el archivo.
 - **Antirrebote del webhook y filas recién creadas**: `updated_at` nace con la creación, así que un «no releer si < 10 s» puro se tragaría el primer aviso de una subida corta; el antirrebote no aplica a vídeos aún `CREATED`.
+
+## 2026-10-09 (vídeo en S3 por defecto, [[0028-video-s3-por-defecto-bunny-con-permiso]])
+- Un asset referenciado desde otra tabla con `ON DELETE NO ACTION` obliga a ordenar los barridos: el de `PENDING` excluye `COURSE_VIDEO` y una fase propia borra primero el vídeo; si no, una carrera de microsegundos entre `asset.created_at` y `media_video.created_at` aborta la limpieza de la institución entera.
+- Un propósito de asset nuevo arrastra tres sitios que filtraban por `COURSE_MATERIAL`: la cuota de archivos (`readyBytes`/`pendingBytes`), el barrido de huérfanos y la API genérica `/api/tenant/assets/**` (que debe admitir solo `BRANDING`).
+- El Chromium de Playwright no trae códecs propietarios: un E2E que reproduzca vídeo necesita WebM (se puede grabar en la página con `MediaRecorder` sobre un `<canvas>`).
+- Un `<video>` con URL prefirmada caducada da el mismo error que un códec no soportado: se distingue por el tiempo (un fallo justo después de una URL nueva es el formato).
+- Cambiar el destino por defecto de un proveedor rompe las pruebas que crean una segunda institución y esperan el proveedor antiguo (`BunnyWebhookFlowTest`): el permiso hay que activarlo también en esa institución.
+- Sin Docker se puede ejecutar todo: Postgres local con `max_connections` alto (`-Dtest.external-db`), un S3 simulado con `moto_server` (PyPI) en lugar de MinIO y `E2E_CHROMIUM` apuntando al Chromium preinstalado; el único E2E que no pasa ahí es el del registro (`getaddrinfo` de `*.localhost` en Node).
+- `BunnyWebhookFlowTest#aRejectionRevealsNothingAboutTheVideo` falla 1 de cada 256 ejecuciones: sustituye los dos primeros caracteres de la firma por `ab` y, si la firma ya empieza por `ab`, queda válida (200 en vez de 401).
+

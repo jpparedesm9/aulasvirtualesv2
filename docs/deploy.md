@@ -600,3 +600,61 @@ Las claves de plataforma son `media.bunny.library_id`, `media.bunny.api_key`, `m
 - **Prueba funcional**: en un curso de prueba, sube un vídeo corto, espera a «Listo» (el webhook lo marca en segundos; sin webhook, el sondeo en ≤ 5 min),
   publícalo y ábrelo como estudiante. Un vídeo que sigue «Procesando» con Bunny en «Finished» durante más de 5 min = el aviso no llega: revisa el paso 4
   de 9.3 y que `curl -X POST https://api.<dominio-base>/api/webhooks/bunny-stream` responda 401.
+
+## 10. Vídeo en S3 por defecto y Bunny con permiso (V13)
+
+Decisión: `memory/decisions/0028-video-s3-por-defecto-bunny-con-permiso.md` (ADR-0028). Por defecto los vídeos van del navegador a R2 con
+una URL prefirmada y se reproducen con un `<video>` nativo (URL de 1 h, `Range`); Bunny Stream solo para las instituciones con el permiso
+activado por el superadmin (ficha de la institución → «Vídeo en Bunny Stream»).
+
+### 10.1 Migración `V13__video_s3.sql`
+
+- `media_video`: proveedor `S3`, columna `asset_id` (FK a `asset`, `ON DELETE NO ACTION`, única), `CHECK` «`asset_id` si y solo si S3» e
+  índice de subidas abandonadas. `asset.purpose` admite `COURSE_VIDEO`. `tenant_quota.bunny_enabled boolean NOT NULL DEFAULT false`.
+- Sin tablas nuevas ni `GRANT`. **No hay migración inversa**: un backend anterior no sabe leer filas `provider = 'S3'` (enum desconocido) y
+  fallaría al listar el material de esos cursos; deshacer = restaurar el `pg_dump` del paso 1 con el backend anterior.
+
+### 10.2 Antes de desplegar
+
+1. Respaldo: `pg_dump` en el CT 103 (`/root/backups/pre-v13-<fecha>.dump`), como antes de V9, V11 y V12.
+2. Probar **V13 sobre una copia de la base de producción** (V12 → V13) antes de tocar producción.
+3. Instituciones que ya usan Bunny (si no se activa su permiso, sus vídeos **nuevos** irían a R2):
+   ```sql
+   SELECT DISTINCT t.slug FROM media_video v JOIN tenant t ON t.id = v.tenant_id WHERE v.provider = 'BUNNY';
+   ```
+   (como `aulas`, superusuario; `aulas_app` no ve filas sin institución). Tras desplegar, activa su permiso en `/console/tenants/<id>`.
+4. Valores de fábrica nuevos: **20 GiB de vídeo por institución y 1 GiB por vídeo** (antes 50 GiB / 5 GiB). Si en
+   `/console/settings/material` ya hay valores de plataforma guardados, mandan ellos: revísalos. Las instituciones con Bunny que suban vídeos de
+   más de 1 GiB necesitan un «Tamaño máximo por vídeo» propio en su ficha.
+5. R2: el PUT de un vídeo va al endpoint S3 de R2 (`https://<account>.r2.cloudflarestorage.com`, hasta 5 GiB por PUT); nunca a través de un
+   dominio con proxy de Cloudflare (límite de 100 MB por petición). `S3_MATERIAL_MAX_UPLOAD_BYTES` (por defecto `1073741824`) es el tope por
+   vídeo y por archivo. El CORS del bucket ya admite `PUT`/`GET` desde las instituciones (§6.8, «Preparar bucket»). `STORAGE_ORIGINS` de ambos
+   Workers ya incluye el endpoint de R2 (la CSP ya permite `media-src` desde él): no hay variables nuevas.
+
+### 10.3 Orden de despliegue
+
+1. Backend (`app` ×2 y `platform-app`): Flyway aplica V13.
+2. **Inmediatamente después**, ambos Workers (`aulasvirtuales-frontend` y `aulasvirtuales-admin`): un frontend anterior recibiría un ticket
+   `provider: "S3"` que no sabe subir (la subida fallaría con un error genérico hasta redesplegar).
+3. Activar el permiso de Bunny en las instituciones del paso 10.2.3, si procede.
+4. Humo (10.5).
+
+### 10.4 Operación y límites conocidos
+
+- Los vídeos S3 cuentan en la **cuota de vídeo** (una sola para S3 y Bunny), no en la de archivos. Un vídeo no completado reserva su tamaño 24 h;
+  la limpieza horaria borra a las 24 h el ítem, el vídeo, el asset y el objeto.
+- Solo MP4 (H.264/AAC) y WebM en S3; otros formatos se rechazan antes de subir. Un MP4 con otro códec (HEVC, ProRes…) se sube pero el navegador
+  no lo reproduce: el visor lo explica. Sin calidades adaptativas ni subida reanudable: para vídeos grandes o conexiones malas, Bunny.
+- Los respaldos «con archivos» incluyen los bytes de los vídeos S3 y cuentan para `app.backup.max-archive-bytes`; si se supera, el respaldo
+  pide crearse sin archivos.
+- Apagar el permiso de Bunny no toca los vídeos de Bunny existentes (siguen reproduciéndose, sondeándose y limpiándose); encenderlo no migra los
+  de S3. El cambio queda en la auditoría de plataforma («Destino de vídeo de una institución»).
+
+### 10.5 Comprobaciones
+
+- `SELECT version FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1;` → `13`.
+- En una institución **sin** permiso: subir un MP4 corto como docente → la fila muestra el progreso y termina sin «Procesando»; publicarlo y
+  abrirlo como estudiante → se reproduce, y saltar a mitad del vídeo funciona (peticiones `206` en la pestaña Red). Subir un `.mov` → mensaje de
+  formato antes de subir.
+- En una institución **con** permiso y Bunny configurado: el flujo de §9.7 sigue igual (TUS, «Procesando», webhook).
+- Ficha de la institución en el portal: la tarjeta «Vídeo en Bunny Stream» muestra el destino real y avisa si Bunny no está configurado.
