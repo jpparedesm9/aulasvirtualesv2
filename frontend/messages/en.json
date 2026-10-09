@@ -283,6 +283,75 @@
         "label": "Editor tools",
         "undo": "Undo"
       },
+      "templates": {
+        "button": "Templates",
+        "title": "Starter templates",
+        "description": "Pick a starting point for your home page. You can edit every block afterwards.",
+        "listLabel": "Available templates",
+        "blocks": "{count, plural, one {# block} other {# blocks}}",
+        "use": "Use the “{name}” template",
+        "useShort": "Use",
+        "reason": {
+          "conflict": "Resolve the version conflict first."
+        },
+        "confirm": {
+          "title": "Replace the content?",
+          "description": "The current content will be replaced. You can undo it.",
+          "action": "Replace"
+        },
+        "applied": "Template “{name}” applied. You can undo it.",
+        "items": {
+          "institucion-educativa": {
+            "name": "Educational institution",
+            "description": "Introduction, benefits, about us, FAQ and sign-in."
+          },
+          "academia-de-cursos": {
+            "name": "Course academy",
+            "description": "Four benefits, an announcement, sign-in card and call to action."
+          },
+          "minima": {
+            "name": "Minimal",
+            "description": "A title, the sign-in card and the footer."
+          }
+        }
+      },
+      "history": {
+        "button": "History",
+        "title": "Version history",
+        "description": "Previously published versions. You can restore one into the draft; what is published does not change.",
+        "listLabel": "Published versions",
+        "loading": "Loading versions…",
+        "empty": "There are no published versions yet.",
+        "version": "Version {version}",
+        "publishedOn": "Published on {date}",
+        "author": "by {author}",
+        "note": "Note: {note}",
+        "previewLabel": "Preview of version {version}",
+        "previewHint": "Select a version to see how it looked.",
+        "previewLoading": "Loading the preview…",
+        "previewEmpty": "This version has no blocks.",
+        "restore": "Restore to draft",
+        "reason": {
+          "conflict": "Resolve the version conflict first.",
+          "invalid": "Fix the marked fields before restoring.",
+          "select": "Select a version."
+        },
+        "confirm": {
+          "title": "Restore version {version}?",
+          "description": "The current draft will be replaced by this version; what is published does not change. You can undo it.",
+          "pending": "You have unsaved changes: they will be replaced too.",
+          "action": "Restore"
+        },
+        "restored": "Version {version} restored to the draft",
+        "errors": {
+          "load": "The history could not be loaded.",
+          "forbidden": "You do not have permission to view the history.",
+          "notFound": "That version no longer exists.",
+          "preview": "The preview could not be loaded.",
+          "restore": "The version could not be restored.",
+          "needsSave": "Wait for your changes to be saved or fix the marked fields before restoring."
+        }
+      },
       "save": {
         "saved": "Saved",
         "saving": "Saving…",

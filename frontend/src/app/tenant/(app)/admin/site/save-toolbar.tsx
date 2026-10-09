@@ -1,5 +1,8 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { History, LayoutTemplate } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useMemo, useRef, useState } from 'react';
+import { Button, useToast } from '@/components/ui';
 import type { SiteContent, SiteHomeAdmin } from '@/lib/site/types';
 import { useNavigate } from '@/lib/nav/use-navigate';
 import { useEditorData } from './editor-data';
@@ -12,6 +15,9 @@ import { useLeaveGuard } from './use-leave-guard';
 // Los diálogos se descargan al abrirlos. La barra (estado, botones, interruptor) NO es diferida: se monta al cargar, forma parte de la ruta usable y cuenta en el presupuesto.
 const ConflictDialog = lazyPiece(() => import('./conflict-dialog').then((m) => m.ConflictDialog));
 const LeaveDialog = lazyPiece(() => import('./publish-dialogs').then((m) => m.LeaveDialog));
+// Plantillas e historial: los botones son eagers (diminutos); los diálogos y los textos de las plantillas llegan al abrirlos.
+const TemplatesDialog = lazyPiece(() => import('./templates-dialog').then((m) => m.TemplatesDialog));
+const HistoryDialog = lazyPiece(() => import('./history-dialog').then((m) => m.HistoryDialog));
 
 export interface SaveToolbarProps {
   initial: SiteHomeAdmin;
@@ -25,6 +31,11 @@ export interface SaveToolbarProps {
   onReplace: (content: SiteContent) => void;
   /** «Recargar la versión del servidor»: el editor se remonta con esta vista. */
   onReload: (current: SiteHomeAdmin) => void;
+  /** Idioma que se edita, idioma por defecto, idiomas y nombre de la institución (plantillas y vista previa del historial). */
+  locale: string;
+  defaultLocale: string;
+  locales: readonly string[];
+  tenantName: string;
 }
 
 /** Lo que el servidor dice de la publicación; `baseline` es el contenido con el que coincide lo publicado (para saber si hay cambios sin publicar). */
@@ -37,8 +48,13 @@ const UNSAVEABLE = ['error', 'offline', 'conflict'];
  * Estado del guardado + publicación + diálogos de conflicto y de salida. Cancelar el de conflicto deja seguir editando (autoguardado
  * en pausa) y el estado ofrece reabrirlo.
  */
-export function SaveToolbar({ initial, content, valid, autosave, detail, onReplace, onReload }: SaveToolbarProps) {
-  const { registerAsset } = useEditorData();
+export function SaveToolbar({ initial, content, valid, autosave, detail, onReplace, onReload, locale, defaultLocale, locales, tenantName }: SaveToolbarProps) {
+  const { registerAsset, assets, courses } = useEditorData();
+  const t = useTranslations('admin.site');
+  const { toast } = useToast();
+  const [library, setLibrary] = useState<'templates' | 'history' | null>(null);
+  const templatesRef = useRef<HTMLButtonElement>(null);
+  const historyRef = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
   const [home, setHome] = useState<HomeState>({ publishedAt: initial.publishedAt, showToSignedIn: initial.showToSignedIn, serverDirty: initial.dirty, baseline: initial.draft });
   const [dismissed, setDismissed] = useState(false);
@@ -52,12 +68,16 @@ export function SaveToolbar({ initial, content, valid, autosave, detail, onRepla
   const dirty = home.serverDirty || changed;
 
   // La respuesta del servidor (publicar o descartar) fija el nuevo estado de publicación.
-  const adopt = (view: SiteHomeAdmin, baseline: SiteContent, force: boolean) => {
+  // `baseline`: contenido con el que coincide lo publicado; `saved`: contenido que el servidor tiene ahora como borrador (el autoguardado parte de él).
+  const adopt = (view: SiteHomeAdmin, baseline: SiteContent, force: boolean, saved: SiteContent = baseline) => {
     setHome((h) => ({ ...h, publishedAt: view.publishedAt, serverDirty: view.dirty, baseline }));
     for (const [id, url] of Object.entries(view.assets)) registerAsset(id, url);
     // Al publicar solo se adopta la versión si cambió (no se interrumpe un guardado en curso); al descartar siempre, para no devolver el resultado al servidor.
-    if (force || view.draftVersion !== autosave.version) autosave.reset(baseline, view.draftVersion);
+    if (force || view.draftVersion !== autosave.version) autosave.reset(saved, view.draftVersion);
   };
+
+  // Al cerrar un diálogo el foco vuelve al botón que lo abrió (el diálogo se monta tarde y Radix ya no conoce el disparador).
+  const refocus = (which: 'templates' | 'history') => (e: Event) => { e.preventDefault(); (which === 'templates' ? templatesRef : historyRef).current?.focus(); };
 
   const leave = () => {
     const target = guard.target;
@@ -76,6 +96,26 @@ export function SaveToolbar({ initial, content, valid, autosave, detail, onRepla
         onPublished={(view, published) => adopt(view, published, false)}
         onDiscarded={(view) => { adopt(view, view.draft, true); onReplace(view.draft); }}
         onShowToSignedInChange={(showToSignedIn) => setHome((h) => ({ ...h, showToSignedIn }))} />
+      <Button ref={templatesRef} size="sm" variant="secondary" leading={<LayoutTemplate aria-hidden strokeWidth={1.75} />} disabled={conflict}
+        aria-describedby={conflict ? 'templates-reason' : undefined} onClick={() => setLibrary('templates')}>{t('templates.button')}</Button>
+      {conflict ? <span id="templates-reason" className="sr-only">{t('templates.reason.conflict')}</span> : null}
+      <Button ref={historyRef} size="sm" variant="secondary" leading={<History aria-hidden strokeWidth={1.75} />} onClick={() => setLibrary('history')}>{t('history.button')}</Button>
+      {library === 'templates' ? (
+        <TemplatesDialog blockCount={content.blocks.length} options={{ defaultLocale, locales, tenantName }} onClose={() => setLibrary(null)} onCloseFocus={refocus('templates')}
+          onApply={(next, name) => { onReplace(next); toast({ title: t('templates.applied', { name }), tone: 'success' }); }} />
+      ) : null}
+      {library === 'history' ? (
+        <HistoryDialog locale={locale} defaultLocale={defaultLocale} assets={assets} courses={courses} status={autosave.status} valid={valid}
+          hasUnsaved={autosave.hasUnsaved} flush={autosave.flush} onClose={() => setLibrary(null)} onCloseFocus={refocus('history')}
+          onRestored={(view, version) => {
+            // Como al descartar: el borrador del servidor cambió, el autoguardado parte de su versión y no se vuelve a guardar lo restaurado.
+            // La base de «sin publicar» solo es el borrador si coincide con lo publicado; si no, sigue siendo la de antes.
+            adopt(view, view.dirty ? home.baseline : view.draft, true, view.draft);
+            onReplace(view.draft);
+            setLibrary(null);
+            toast({ title: t('history.restored', { version }), tone: 'success' });
+          }} />
+      ) : null}
       {conflict && !dismissed ? (
         <ConflictDialog onCancel={() => setDismissed(true)} onReload={onReload} hasLocalEdits={autosave.hasUnsaved}
           onOverwrite={(version) => { autosave.resolveConflict(version); setDismissed(false); }} />

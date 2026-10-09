@@ -176,6 +176,7 @@ function SiteEditorView({ initial, defaultLocale, locales, tenantName, onReload 
           <div role="group" aria-label={t('toolbar.label')} className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <Button variant="secondary" size="sm" leading={<Undo2 aria-hidden strokeWidth={1.75} />} disabled={state.undo.length === 0} onClick={undo}>{t('toolbar.undo')}</Button>
             <SaveToolbar initial={initial} content={state.content} valid={validity.valid} autosave={autosave} onReplace={replaceContent} onReload={onReload}
+              locale={state.locale} defaultLocale={defaultLocale} locales={locales} tenantName={tenantName}
               detail={autosave.status === 'invalid' && validity.documentError ? t(`documentError.${validity.documentError}`) : autosave.message} />
           </div>
         } />

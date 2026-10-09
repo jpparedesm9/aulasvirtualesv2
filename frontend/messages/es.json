@@ -283,6 +283,75 @@
         "label": "Herramientas del editor",
         "undo": "Deshacer"
       },
+      "templates": {
+        "button": "Plantillas",
+        "title": "Plantillas de arranque",
+        "description": "Elige un punto de partida para tu portada. Después podrás editar cada bloque.",
+        "listLabel": "Plantillas disponibles",
+        "blocks": "{count, plural, one {# bloque} other {# bloques}}",
+        "use": "Usar la plantilla «{name}»",
+        "useShort": "Usar",
+        "reason": {
+          "conflict": "Resuelve primero el conflicto de versiones."
+        },
+        "confirm": {
+          "title": "¿Reemplazar el contenido?",
+          "description": "Se reemplazará el contenido actual. Podrás deshacerlo.",
+          "action": "Reemplazar"
+        },
+        "applied": "Plantilla «{name}» aplicada. Puedes deshacerlo.",
+        "items": {
+          "institucion-educativa": {
+            "name": "Institución educativa",
+            "description": "Presentación, ventajas, quiénes somos, preguntas frecuentes y acceso."
+          },
+          "academia-de-cursos": {
+            "name": "Academia de cursos",
+            "description": "Cuatro ventajas, un aviso, tarjeta de acceso y llamada a la acción."
+          },
+          "minima": {
+            "name": "Mínima",
+            "description": "Un título, la tarjeta de acceso y el pie de página."
+          }
+        }
+      },
+      "history": {
+        "button": "Historial",
+        "title": "Historial de versiones",
+        "description": "Versiones publicadas anteriormente. Puedes restaurar una en el borrador; lo publicado no cambia.",
+        "listLabel": "Versiones publicadas",
+        "loading": "Cargando versiones…",
+        "empty": "Aún no hay versiones publicadas.",
+        "version": "Versión {version}",
+        "publishedOn": "Publicada el {date}",
+        "author": "por {author}",
+        "note": "Nota: {note}",
+        "previewLabel": "Vista previa de la versión {version}",
+        "previewHint": "Selecciona una versión para ver cómo era.",
+        "previewLoading": "Cargando la vista previa…",
+        "previewEmpty": "Esta versión no tiene bloques.",
+        "restore": "Restaurar al borrador",
+        "reason": {
+          "conflict": "Resuelve primero el conflicto de versiones.",
+          "invalid": "Corrige los campos marcados antes de restaurar.",
+          "select": "Selecciona una versión."
+        },
+        "confirm": {
+          "title": "¿Restaurar la versión {version}?",
+          "description": "El borrador actual se sustituirá por esta versión; lo publicado no cambia. Podrás deshacerlo.",
+          "pending": "Tienes cambios sin guardar: se sustituirán también.",
+          "action": "Restaurar"
+        },
+        "restored": "Versión {version} restaurada en el borrador",
+        "errors": {
+          "load": "No se pudo cargar el historial.",
+          "forbidden": "No tienes permiso para ver el historial.",
+          "notFound": "Esa versión ya no existe.",
+          "preview": "No se pudo cargar la vista previa.",
+          "restore": "No se pudo restaurar la versión.",
+          "needsSave": "Espera a que se guarden los cambios o corrige los campos marcados antes de restaurar."
+        }
+      },
       "save": {
         "saved": "Guardado",
         "saving": "Guardando…",
