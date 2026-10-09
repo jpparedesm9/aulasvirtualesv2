@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialService;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.PlaybackView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoUploadTicket;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateItem;
@@ -16,7 +17,6 @@ import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchSect
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.RequestUpload;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublication;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublishWhenReady;
-import cloud.aulasvirtuales.lms.media.PlaybackUrl;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
@@ -145,9 +145,9 @@ public class MaterialController {
         return material.courseQuota(courseId);
     }
 
-    /** URL firmada de 15 min: nunca se cachea (ni en el navegador ni en el BFF). */
+    /** URL firmada (Bunny 15 min, S3 1 h): nunca se cachea (ni en el navegador ni en el BFF). */
     @GetMapping("/items/{itemId}/playback")
-    public ResponseEntity<PlaybackUrl> playback(@PathVariable UUID itemId) {
+    public ResponseEntity<PlaybackView> playback(@PathVariable UUID itemId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(material.playback(itemId));
     }
 }

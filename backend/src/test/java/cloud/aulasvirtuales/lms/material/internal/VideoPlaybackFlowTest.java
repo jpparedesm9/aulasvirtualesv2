@@ -43,6 +43,8 @@ class VideoPlaybackFlowTest extends VideoFlowSupport {
 
         var r = api.get(student, playback(item));
         assertThat(r).hasStatusOk();
+        assertThat(r).bodyJson().extractingPath("$.type").isEqualTo("iframe");
+        assertThat(r).bodyJson().extractingPath("$.url").isNull();
         assertThat(r.getResponse().getHeader("Cache-Control")).contains("no-store");
         String url = TenantApi.json(r, "$.embedUrl");
         Matcher m = EMBED.matcher(url);
@@ -78,6 +80,7 @@ class VideoPlaybackFlowTest extends VideoFlowSupport {
         String yt = youtube(s, "https://youtu.be/dQw4w9WgXcQ");
         var r = api.get(teacher, playback(yt));
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.embedUrl").isEqualTo("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+        assertThat(r).bodyJson().extractingPath("$.type").isEqualTo("iframe");
         assertThat(r).bodyJson().extractingPath("$.expiresAt").isNull();
         assertThat(api.get(teacher, playback(link(s, "Enlace", "https://example.org")))).hasStatus(404);
     }
@@ -110,5 +113,16 @@ class VideoPlaybackFlowTest extends VideoFlowSupport {
         assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"visible\":false}")).hasStatusOk();
         assertThat(api.get(student, playback(item))).hasStatus(404);
         assertThat(api.get(teacher, playback(item))).hasStatusOk();
+    }
+
+    @Test
+    void turningThePermissionOffKeepsBunnyVideosPlayable() {
+        String s = section("Vídeos");
+        String item = readyVideo(s);
+        setBunnyEnabled(false);
+        var r = api.get(teacher, playback(item));
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.type").isEqualTo("iframe");
+        assertThat(EMBED.matcher(TenantApi.json(r, "$.embedUrl")).matches()).isTrue();
+        assertThat(requestVideoUpload(teacher, s, "nuevo.mp4", 10)).bodyJson().extractingPath("$.provider").isEqualTo("S3");
     }
 }

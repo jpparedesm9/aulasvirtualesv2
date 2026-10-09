@@ -5,12 +5,14 @@ import cloud.aulasvirtuales.lms.material.PublicationStatus;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.media.MediaProvider;
+import cloud.aulasvirtuales.lms.media.PlaybackUrl;
 import cloud.aulasvirtuales.lms.media.TusUpload;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.storage.AssetView;
 import cloud.aulasvirtuales.lms.storage.Assets;
+import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -19,7 +21,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
-import cloud.aulasvirtuales.lms.storage.UploadTicket;
 
 /** Vistas JSON del material (la API las devuelve tal cual). Agrupa las consultas de archivos y vídeos para no hacer N+1. */
 @Component
@@ -50,6 +51,15 @@ public class MaterialViews {
         public static VideoUploadTicket s3(UUID itemId, UploadTicket u) {
             return new VideoUploadTicket("S3", itemId, null, null, null, null, null, null, u.assetId(), u.uploadUrl(), u.headers(), u.expiresAt());
         }
+    }
+
+    /**
+     * Reproducción: {@code iframe} (Bunny firmado 15 min y YouTube, en {@code embedUrl}) o {@code file} (S3: GET prefirmado de 1 h en
+     * {@code url}, para un {@code <video>} nativo). {@code embedUrl} se conserva para los clientes anteriores.
+     */
+    public record PlaybackView(String type, String embedUrl, String url, Instant expiresAt) {
+        public static PlaybackView iframe(PlaybackUrl p) { return new PlaybackView("iframe", p.embedUrl(), null, p.expiresAt()); }
+        public static PlaybackView file(String url, Instant expiresAt) { return new PlaybackView("file", null, url, expiresAt); }
     }
 
     private final Assets assets;

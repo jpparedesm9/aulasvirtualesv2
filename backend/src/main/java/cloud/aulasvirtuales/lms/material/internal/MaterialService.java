@@ -10,6 +10,7 @@ import cloud.aulasvirtuales.lms.material.PublicationStatus;
 import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.PlaybackView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoUploadTicket;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
@@ -17,7 +18,6 @@ import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
 import cloud.aulasvirtuales.lms.media.MediaProvider;
-import cloud.aulasvirtuales.lms.media.PlaybackUrl;
 import cloud.aulasvirtuales.lms.media.RemoteVideo;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
@@ -36,6 +36,7 @@ import java.net.URI;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -67,6 +68,8 @@ public class MaterialService implements Materials {
     private static final Logger log = LoggerFactory.getLogger(MaterialService.class);
 
     static final int MAX_TITLE = 255;
+    /** Una clase dura más de 10 min: la URL del vídeo S3 vale 1 h y el reproductor pide otra si caduca. */
+    static final Duration S3_PLAYBACK_TTL = Duration.ofHours(1);
     /** Tipos que se suben directos a S3 (ADR-0028): los navegadores los reproducen sin codificar. */
     static final Set<String> DIRECT_VIDEO_TYPES = Set.of("video/mp4", "video/webm");
 
@@ -375,7 +378,7 @@ public class MaterialService implements Materials {
 
     /** Exige sesión y acceso efectivo; a quien no edita solo se le firma si sección e ítem están vivos (si no, 404). */
     @Transactional(readOnly = true)
-    public PlaybackUrl playback(UUID itemId) {
+    public PlaybackView playback(UUID itemId) {
         CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         CourseView c = access.requireView(i.getCourseId());
@@ -383,7 +386,13 @@ public class MaterialService implements Materials {
             Instant now = Instant.now();
             if (!section(i.getSectionId()).liveAt(now) || !i.liveAt(now)) throw new DomainException(ErrorCode.NOT_FOUND);
         }
-        return videos.playbackUrl(i.getVideoId());
+        VideoView v = videos.find(i.getVideoId()).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (v.provider() == MediaProvider.S3) {
+            if (v.status() != VideoStatus.READY || v.assetId() == null) throw new DomainException(ErrorCode.VIDEO_NOT_READY);
+            Instant expiresAt = Instant.now().plus(S3_PLAYBACK_TTL).truncatedTo(ChronoUnit.SECONDS);
+            return PlaybackView.file(assets.downloadUrl(v.assetId(), true, S3_PLAYBACK_TTL), expiresAt);
+        }
+        return PlaybackView.iframe(videos.playbackUrl(i.getVideoId()));
     }
 
     /**
