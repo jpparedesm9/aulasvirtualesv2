@@ -1,7 +1,7 @@
 ---
 tipo: index
 proyecto: "Aulas Virtuales v2"
-actualizado: 2026-10-07
+actualizado: 2026-10-08
 tags: [memoria, indice]
 ---
 
@@ -24,6 +24,7 @@ tags: [memoria, indice]
 - Catálogo, matrícula y respaldos: spec `docs/superpowers/specs/2026-10-07-matricula-y-respaldos-diseno.md` · ADR [[0023-matricula-metodos-roles-con-origen]] [[0024-respaldo-nativo-institucion]] [[0025-archivos-solo-en-s3-videos-bunny]] · cobertura frente a Moodle: [[matricula-moodle-vs-plataforma]] · despliegue: `docs/deploy.md` §7
 - Material de curso (fase 1): spec `docs/superpowers/specs/2026-10-07-material-de-curso-y-bunny-diseno.md` · plan `docs/superpowers/plans/2026-10-07-material-fase-1-contenido-base.md` · ADR [[0026-modelo-material-curso]] · despliegue: `docs/deploy.md` §8
 - Material de curso (fase 2, Bunny Stream): plan `docs/superpowers/plans/2026-10-07-material-fase-2-bunny.md` · ADR [[0027-video-bunny-subida-directa-reproduccion-firmada]] · despliegue: `docs/deploy.md` §9 · humo: `infra/smoke-media.sh`
+- Vídeo en S3 por defecto, Bunny solo con permiso (V13): spec `docs/superpowers/specs/2026-10-08-video-s3-por-defecto-diseno.md` · plan `docs/superpowers/plans/2026-10-08-material-video-s3-por-defecto.md` · ADR [[0028-video-s3-por-defecto-bunny-con-permiso]] · despliegue: `docs/deploy.md` §10 (lo escribe el plan)
 - [[moodle-00-mapa]] — conocimiento de Moodle 5 (96 notas: lectura, pase profundo, validación en vivo, fuentes oficiales y fixtures) · [[moodle-requisitos-verificados-y-cobertura]] · [[moodle-sintesis-nueva-plataforma]]
 
 ## Stack

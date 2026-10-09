@@ -94,4 +94,13 @@ Contexto: [[0026-modelo-material-curso]]. Detalle completo en `.superpowers/sdd/
 - Paso manual pendiente: revisar `/design` y un curso con subida con `prefers-reduced-motion` en un navegador real; ejecutar `infra/smoke-media.sh` con la biblioteca real en el despliegue.
 - Reanudar subidas tras recargar la página (huellas de `tus-js-client`) con la bandeja de subidas de la fase 3.
 
+## Vídeo en S3 por defecto: fuera de alcance (2026-10-08)
+Plan `docs/superpowers/plans/2026-10-08-material-video-s3-por-defecto.md` · [[0028-video-s3-por-defecto-bunny-con-permiso]]. Quedan fuera a propósito:
+- **Transcodificación, HLS y calidades adaptativas** para los vídeos de S3 (hoy se sirven tal cual; quien las necesite, Bunny con permiso).
+- **Subtítulos** (pistas `<track>` en el reproductor nativo y en Bunny).
+- **Subida multiparte reanudable a S3** (hoy un único PUT de hasta 1 GiB; pausar/reanudar solo con Bunny/TUS).
+- **Migración de vídeos entre proveedores** (S3 → Bunny al activar el permiso, Bunny → S3 al quitarlo).
+- **Miniaturas y pósteres** de los vídeos S3 (atributo `poster`, generación de fotogramas).
+- Objetos huérfanos en R2 si se borra un ítem mientras otra pestaña aún sube su vídeo (barrido de objetos sin fila).
+
 Volver a [[00-index]] · [[estado-actual]]

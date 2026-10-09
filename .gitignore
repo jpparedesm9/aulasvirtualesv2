@@ -17,3 +17,6 @@ frontend/.open-next/
 frontend/playwright-report/
 frontend/test-results/
 frontend/.env
+
+# Configuración personal de Claude Code
+.claude/settings.local.json
