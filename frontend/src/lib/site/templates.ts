@@ -12,6 +12,10 @@ export interface TemplateOptions {
 /** Texto en español e inglés; el resto de idiomas no tiene plantilla propia. */
 type Pair = { es: string; en: string };
 
+/** Nombre dentro de un texto Markdown: se quitan los caracteres que el validador rechaza o que abren enlaces/HTML/énfasis (el renderizador no interpreta escapes con barra) y se acorta. */
+const markdownSafe = (name: string) => Array.from(name.replace(/[<>[\]*_`\\]/g, '')).slice(0, 120).join('').trim();
+const plainName = (name: string) => Array.from(name).slice(0, 200).join('');
+
 const randomId = () => {
   const bytes = new Uint8Array(4);
   crypto.getRandomValues(bytes);
@@ -35,7 +39,7 @@ export function buildTemplate(id: TemplateId, { defaultLocale, locales, tenantNa
     }
     return out;
   };
-  const name = (): LocalizedText => text({ es: tenantName, en: tenantName });
+  const name = (): LocalizedText => text({ es: plainName(tenantName), en: plainName(tenantName) });
   const used = new Set<string>();
   const fresh = () => {
     for (;;) {
@@ -57,7 +61,7 @@ export function buildTemplate(id: TemplateId, { defaultLocale, locales, tenantNa
   const footer = (): SiteBlock => ({
     id: fresh(), type: 'footer',
     props: {
-      text: text({ es: `© ${tenantName}. Todos los derechos reservados.`, en: `© ${tenantName}. All rights reserved.` }),
+      text: text({ es: `© ${plainName(tenantName).slice(0, 120)}. Todos los derechos reservados.`, en: `© ${plainName(tenantName).slice(0, 120)}. All rights reserved.` }),
       links: [{ label: text({ es: 'Iniciar sesión', en: 'Sign in' }), href: '/login' }],
     },
   });
@@ -74,8 +78,8 @@ export function buildTemplate(id: TemplateId, { defaultLocale, locales, tenantNa
         id: fresh(), type: 'richText',
         props: {
           markdown: text({
-            es: `## Quiénes somos\n\n${tenantName} es una institución educativa comprometida con la formación de sus estudiantes. Cuenta aquí tu historia, tu misión y tus valores.`,
-            en: `## About us\n\n${tenantName} is an educational institution committed to its students. Tell your story, your mission and your values here.`,
+            es: `## Quiénes somos\n\n${markdownSafe(tenantName)} es una institución educativa comprometida con la formación de sus estudiantes. Cuenta aquí tu historia, tu misión y tus valores.`,
+            en: `## About us\n\n${markdownSafe(tenantName)} is an educational institution committed to its students. Tell your story, your mission and your values here.`,
           }),
         },
       },

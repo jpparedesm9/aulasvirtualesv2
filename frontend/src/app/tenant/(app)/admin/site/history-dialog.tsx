@@ -63,7 +63,10 @@ export function HistoryDialog({ locale, defaultLocale, assets, courses, status, 
     return out;
   }, [content, courses]);
 
-  const date = (iso: string) => new Intl.DateTimeFormat(formatLocale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+  const date = (iso: string) => {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? iso : new Intl.DateTimeFormat(formatLocale, { dateStyle: 'medium', timeStyle: 'short' }).format(d);
+  };
   // Por qué no se puede restaurar (lo lee el lector de pantalla en el botón desactivado).
   const reason = !selected ? 'select' : status === 'conflict' ? 'conflict' : !valid ? 'invalid' : null;
   const canRestore = reason === null && content !== undefined;
@@ -108,6 +111,7 @@ export function HistoryDialog({ locale, defaultLocale, assets, courses, status, 
                 onValueChange={(v) => { setSelectedId(v); setConfirming(false); setError(null); }}
                 options={revisions.map((r) => ({
                   value: r.id,
+                  disabled: busy,
                   label: t('version', { version: r.version }),
                   description: (
                     <>

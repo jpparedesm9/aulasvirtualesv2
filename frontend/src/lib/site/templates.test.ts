@@ -73,4 +73,19 @@ describe('buildTemplate', () => {
     expect(a.blocks.map((b) => b.id)).toEqual(['id0', 'id1', 'id2']);
     expect(buildTemplate('minima', o).blocks[0]!.id).not.toBe(buildTemplate('minima', o).blocks[0]!.id);
   });
+
+  describe.each(['Escuela <Arte>', 'A ][ B', 'x]: y', '*bold* _it_', 'a<b', '`code` \\ & [x](y)', 'N'.repeat(3000)].map((n) => [n.slice(0, 20), n]))('hostile tenant name %s', (_label, tenantName) => {
+    it.each(TEMPLATE_IDS.flatMap((id) => CONFIGS.map((c) => [id, c] as const)))('%s stays schema-valid in %o', (id, cfg) => {
+      const content = buildTemplate(id, { ...cfg, locales: cfg.locales, tenantName });
+      const parsed = createSiteContentSchema({ defaultLocale: cfg.defaultLocale, locales: cfg.locales }).safeParse(content);
+      expect(parsed.error?.issues).toBeUndefined();
+    });
+  });
+
+  it('keeps the original name in the hero title and truncates only the very long ones', () => {
+    const o = { defaultLocale: 'es', locales: ['es'] as string[] };
+    const hero = (n: string) => (buildTemplate('minima', { ...o, tenantName: n }).blocks[0] as unknown as { props: { title: { es: string } } }).props.title.es;
+    expect(hero('Escuela <Arte>')).toBe('Escuela <Arte>');
+    expect(hero('N'.repeat(3000))).toHaveLength(200);
+  });
 });

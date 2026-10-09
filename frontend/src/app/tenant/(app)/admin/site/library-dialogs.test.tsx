@@ -135,6 +135,15 @@ describe('SiteEditor — plantillas', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Plantillas' })).toHaveFocus());
   });
 
+  it('returns the focus to the Plantillas button after applying a template', async () => {
+    const u = user();
+    await renderEditor(view({ draft: doc() }));
+    const dialog = await open(u);
+    await u.click(within(dialog).getByRole('button', { name: 'Usar la plantilla «Mínima»' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Plantillas' })).toHaveFocus());
+  });
+
   it('is disabled with a reason while there is a version conflict', async () => {
     routes[DRAFT] = () => problem(409, 'VERSION_CONFLICT', 'stale');
     routes[HOME] = () => Response.json(view({ draft: doc(hero('b1', 'Del servidor')), draftVersion: 7 }));
@@ -325,6 +334,49 @@ describe('SiteEditor — historial', () => {
     const button = within(dialog).getByRole('button', { name: 'Restaurar al borrador' });
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription('Resuelve primero el conflicto de versiones.');
+  });
+
+  it('does not throw on a malformed date', async () => {
+    routes[REVISIONS] = () => Response.json([{ ...REV1, createdAt: 'no-es-fecha' }]);
+    const u = user();
+    await renderEditor();
+    const dialog = await open(u);
+    expect(await within(dialog).findByRole('radio', { name: /^Versión 1/ })).toBeInTheDocument();
+  });
+
+  it('locks the revision list while a restore is in flight', async () => {
+    let release: () => void = () => {};
+    routes[restorePath('r2')] = () => new Promise<Response>((r) => { release = () => r(Response.json(view({ draft: RESTORED, draftVersion: 9, dirty: true }))); });
+    const u = user();
+    await renderEditor();
+    const dialog = await open(u);
+    await pick(u, dialog, 2);
+    await within(dialog).findByRole('region', { name: 'Vista previa de la versión 2' });
+    await u.click(within(dialog).getByRole('button', { name: 'Restaurar al borrador' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Restaurar' }));
+    await waitFor(() => expect(count(restorePath('r2'))).toBe(1));
+    expect(within(dialog).getByRole('radio', { name: /^Versión 1/ })).toBeDisabled();
+    await act(async () => { release(); });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('a restore that leaves the draft equal to the published one is clean, and the baseline is the restored draft', async () => {
+    routes[restorePath('r2')] = () => Response.json(view({ draft: RESTORED, draftVersion: 9, publishedVersion: 2, publishedAt: '2026-10-09T15:30:00Z', dirty: false, assets: { [IMG]: 'https://cdn.test/fachada.png' } }));
+    const u = user();
+    await renderEditor(view({ dirty: true }));
+    const dialog = await open(u);
+    await pick(u, dialog, 2);
+    await within(dialog).findByRole('region', { name: 'Vista previa de la versión 2' });
+    await u.click(within(dialog).getByRole('button', { name: 'Restaurar al borrador' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Restaurar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Publicar' })).toBeDisabled();
+    await u.click(row('Héroe: Lema antiguo'));
+    await screen.findByRole('heading', { name: /^Bloque:/ });
+    await u.type(titleField(), '!');
+    expect(screen.getByRole('button', { name: 'Publicar' })).toBeEnabled();
+    await u.type(titleField(), '{Backspace}');
+    expect(screen.getByRole('button', { name: 'Publicar' })).toBeDisabled();
   });
 
   it('returns the focus to the Historial button when closed with Escape', async () => {
