@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.domain.TenantQuota;
 import cloud.aulasvirtuales.lms.material.internal.repo.TenantQuotaRepository;
+import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.VideoLimits;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
@@ -27,8 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Cuotas de archivos y de vídeo (spec §7). Límite efectivo = tenant_quota > ajuste de plataforma > valor de fábrica. Uso de archivos
- * = bytes READY de COURSE_MATERIAL; uso de vídeo = tamaño real de los READY de Bunny más lo declarado de los pendientes
- * ({@link Videos#videoBytesInUse()}), comprobado antes de llamar a Bunny y otra vez bajo {@link #lockInstitution()} antes de registrar.
+ * = bytes READY de COURSE_MATERIAL; uso de vídeo = S3 + Bunny ({@link Videos#videoBytesInUse()}): tamaño real de los READY más lo
+ * declarado de los pendientes, comprobado antes de llamar a Bunny y otra vez bajo {@link #lockInstitution()} antes de registrar.
  * Archivos: Se comprueba al pedir el ticket (uso + tamaño declarado de los PENDING de las últimas 24 h + tamaño pedido; es
  * una comprobación temprana, no una reserva atómica) y otra vez al completar (uso real, con el archivo ya READY). La garantía dura está en esa segunda
  * comprobación, que quien completa debe hacer tras {@link #lockInstitution()}: así dos subidas aceptadas con el mismo uso no
@@ -43,8 +44,8 @@ public class QuotaService implements VideoLimits {
 
     public static final long BUILTIN_FILE_BYTES_LIMIT = 5_368_709_120L;   // 5 GiB por institución
     public static final long BUILTIN_MAX_FILE_BYTES = 209_715_200L;       // 200 MiB por archivo
-    public static final long BUILTIN_VIDEO_BYTES_LIMIT = 53_687_091_200L; // 50 GiB de vídeo por institución
-    public static final long BUILTIN_MAX_VIDEO_BYTES = 5_368_709_120L;    // 5 GiB por vídeo
+    public static final long BUILTIN_VIDEO_BYTES_LIMIT = 21_474_836_480L; // 20 GiB de vídeo por institución (S3 + Bunny, ADR-0028)
+    public static final long BUILTIN_MAX_VIDEO_BYTES = 1_073_741_824L;    // 1 GiB por vídeo
 
     /**
      * Un ticket PENDING cuenta en la comprobación temprana durante este tiempo. Pasado, se considera abandonado y deja de contar
@@ -88,14 +89,38 @@ public class QuotaService implements VideoLimits {
         long max = Math.min(o.map(TenantQuota::getMaxFileBytes).orElse(d.maxFileBytes()), assets.maxUploadBytes(AssetPurpose.COURSE_MATERIAL));
         long videoLimit = o.map(TenantQuota::getVideoBytesLimit).orElse(d.videoBytesLimit());
         long videoMax = o.map(TenantQuota::getMaxVideoBytes).orElse(d.maxVideoBytes());
+        MediaProvider destination = videoDestination();
+        // En S3 un vídeo es un único PUT: nunca más que su tope técnico. Bunny (TUS) admite lo configurado.
+        if (destination == MediaProvider.S3) videoMax = Math.min(videoMax, assets.maxUploadBytes(AssetPurpose.COURSE_VIDEO));
         return new QuotaView(assets.readyBytes(AssetPurpose.COURSE_MATERIAL), limit, max,
-                videos.videoBytesInUse(), videoLimit, videoMax);
+                videos.videoBytesInUse(), videoLimit, videoMax, destination);
     }
 
     /** Máximo por vídeo efectivo de la institución actual (lo usa media para detectar subidas mucho mayores de lo declarado). */
     @Override
     public long maxVideoBytes() {
         return override().map(TenantQuota::getMaxVideoBytes).orElse(defaults().maxVideoBytes());
+    }
+
+    /** ¿Tiene la institución actual permiso de Bunny? (ADR-0028; falso si no hay fila de cuota). */
+    public boolean bunnyEnabled() {
+        return override().map(TenantQuota::isBunnyEnabled).orElse(false);
+    }
+
+    public boolean bunnyConfigured() { return videos.bunnyConfigured(); }
+
+    /** Destino de los vídeos nuevos: Bunny solo con permiso Y Bunny configurado (biblioteca + clave API); si no, S3. */
+    public MediaProvider videoDestination() {
+        return bunnyEnabled() && videos.bunnyConfigured() ? MediaProvider.BUNNY : MediaProvider.S3;
+    }
+
+    /** Solo la API de plataforma. No toca los cuatro límites (el PUT de cuotas tampoco toca este permiso). */
+    @Transactional
+    public TenantQuota setBunnyEnabled(boolean enabled) {
+        UUID tenantId = TenantContext.require();
+        TenantQuota q = quotas.findById(tenantId).orElseGet(() -> new TenantQuota(tenantId));
+        q.setBunnyEnabled(enabled);
+        return quotas.save(q);
     }
 
     /** Fija (o borra con nulos) las cuatro cuotas de la institución actual. Lo usa solo la API de plataforma. */
@@ -139,6 +164,16 @@ public class QuotaService implements VideoLimits {
         }
         // Sin sumar (uso + tamaño podría desbordar long): uso ≥ 0 y límite ≥ 0, así que la resta no desborda.
         if (sizeBytes > q.videoBytesLimit() - q.videoBytesUsed()) throw exceededVideo(q);
+    }
+
+    /**
+     * Al completar una subida de vídeo a S3, ya READY con su tamaño real y tras {@link #lockInstitution()}: si el uso supera el límite
+     * (p. ej. se bajó la cuota mientras subía), QUOTA_EXCEEDED. {@code noRollbackFor}: quien completa borra el ítem y confirma.
+     */
+    @Transactional(readOnly = true, noRollbackFor = DomainException.class)
+    public void checkVideoAfterUpload() {
+        QuotaView q = current();
+        if (q.videoBytesUsed() > q.videoBytesLimit()) throw exceededVideo(q);
     }
 
     /**

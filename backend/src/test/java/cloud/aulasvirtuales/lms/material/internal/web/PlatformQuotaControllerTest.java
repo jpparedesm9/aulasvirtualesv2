@@ -108,8 +108,8 @@ class PlatformQuotaControllerTest extends AbstractIntegrationTest {
     @Test
     void videoQuotasAreManagedLikeFileQuotasAndApplyToUploads() {
         var d = get("/api/platform/material/quota-defaults");
-        assertThat(d).hasStatusOk().bodyJson().extractingPath("$.videoBytesLimit").isEqualTo(53_687_091_200L);
-        assertThat(d).bodyJson().extractingPath("$.maxVideoBytes").isEqualTo(5_368_709_120L);
+        assertThat(d).hasStatusOk().bodyJson().extractingPath("$.videoBytesLimit").isEqualTo(21_474_836_480L);
+        assertThat(d).bodyJson().extractingPath("$.maxVideoBytes").isEqualTo(1_073_741_824);
         assertThat(put("/api/platform/material/quota-defaults",
                 "{\"fileBytesLimit\":1073741824,\"maxFileBytes\":104857600,\"videoBytesLimit\":2147483648,\"maxVideoBytes\":1073741824}"))
                 .hasStatusOk().bodyJson().extractingPath("$.videoBytesLimit").isEqualTo(2_147_483_648L);
@@ -147,7 +147,7 @@ class PlatformQuotaControllerTest extends AbstractIntegrationTest {
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.fileBytesLimit").isEqualTo(1000);
         assertThat(r).bodyJson().extractingPath("$.videoBytesLimit").isNull();
         assertThat(r).bodyJson().extractingPath("$.maxVideoBytes").isNull();
-        assertThat(r).bodyJson().extractingPath("$.effectiveVideoBytesLimit").isEqualTo(53_687_091_200L);
-        assertThat(r).bodyJson().extractingPath("$.effectiveMaxVideoBytes").isEqualTo(5_368_709_120L);
+        assertThat(r).bodyJson().extractingPath("$.effectiveVideoBytesLimit").isEqualTo(21_474_836_480L);
+        assertThat(r).bodyJson().extractingPath("$.effectiveMaxVideoBytes").isEqualTo(1_073_741_824);
     }
 }

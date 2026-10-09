@@ -30,6 +30,7 @@ abstract class VideoFlowSupport extends MaterialFlowSupport {
         bunny.reset();
         rootId = BunnyTestSettings.rootId(dataSource);
         BunnyTestSettings.configure(settings, rootId);
+        setBunnyEnabled(true);   // las pruebas de Bunny dan por hecho que la institución tiene el permiso (ADR-0028)
     }
 
     @AfterEach
@@ -62,12 +63,6 @@ abstract class VideoFlowSupport extends MaterialFlowSupport {
         return ((Number) TenantApi.json(api.get(teacher, "/api/tenant/courses/" + courseId + "/material/quota"), "$.videoBytesUsed")).longValue();
     }
 
-    void setVideoQuota(Long limit, Long max) {
-        tenantSql(jdbc -> jdbc.update("""
-                INSERT INTO tenant_quota(tenant_id, video_bytes_limit, max_video_bytes) VALUES (?, ?, ?)
-                ON CONFLICT (tenant_id) DO UPDATE SET video_bytes_limit = EXCLUDED.video_bytes_limit, max_video_bytes = EXCLUDED.max_video_bytes""",
-                t.tenantId(), limit, max));
-    }
 
     boolean deletionQueued(String guid) {
         return new JdbcTemplate(dataSource).queryForObject("SELECT count(*) FROM media_remote_deletion WHERE external_id = ?", Integer.class, guid) == 1;

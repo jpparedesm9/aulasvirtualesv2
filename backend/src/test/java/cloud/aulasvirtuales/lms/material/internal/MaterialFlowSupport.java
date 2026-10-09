@@ -163,4 +163,23 @@ abstract class MaterialFlowSupport extends AbstractIntegrationTest {
         List<Object> values = TenantApi.json(getMaterial(teacher, false), "$.sections[*].items[?(@.id=='" + itemId + "')].video." + field);
         return values.isEmpty() ? null : values.get(0);
     }
+
+    /** Permiso de Bunny de la institución (en producción solo lo cambia el superadmin, Task 8). */
+    void setBunnyEnabled(boolean enabled) {
+        tenantSql(jdbc -> jdbc.update("""
+                INSERT INTO tenant_quota(tenant_id, bunny_enabled) VALUES (?, ?)
+                ON CONFLICT (tenant_id) DO UPDATE SET bunny_enabled = EXCLUDED.bunny_enabled""", t.tenantId(), enabled));
+    }
+
+    void setVideoQuota(Long limit, Long max) {
+        tenantSql(jdbc -> jdbc.update("""
+                INSERT INTO tenant_quota(tenant_id, video_bytes_limit, max_video_bytes) VALUES (?, ?, ?)
+                ON CONFLICT (tenant_id) DO UPDATE SET video_bytes_limit = EXCLUDED.video_bytes_limit, max_video_bytes = EXCLUDED.max_video_bytes""",
+                t.tenantId(), limit, max));
+    }
+
+    /** Un campo de GET …/material/quota visto por la docente. */
+    Object quota(String field) {
+        return TenantApi.json(api.get(teacher, "/api/tenant/courses/" + courseId + "/material/quota"), "$." + field);
+    }
 }
