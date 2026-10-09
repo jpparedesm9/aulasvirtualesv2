@@ -37,8 +37,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-const setup = (over: Partial<MaintenanceView> = {}, locales = ['es', 'en']) =>
-  render(<MaintenanceForm initial={view(over)} defaultLocale="es" locales={locales} />);
+const setup = (over: Partial<MaintenanceView> = {}, locales = ['es', 'en'], canBypass = true) =>
+  render(<MaintenanceForm initial={view(over)} defaultLocale="es" locales={locales} canBypass={canBypass} />);
 const save = () => screen.getByRole('button', { name: 'Guardar cambios' });
 const title = () => screen.getByRole('textbox', { name: /^Título/ });
 const message = () => screen.getByRole('textbox', { name: /^Mensaje/ });
@@ -303,5 +303,75 @@ describe('MaintenanceForm', () => {
     setup({}, ['es']);
     expect(screen.queryByRole('tab')).toBeNull();
     expect(title()).toBeInTheDocument();
+  });
+
+  describe('local time in the badge', () => {
+    const original = process.env.TZ;
+    afterEach(() => { if (original === undefined) delete process.env.TZ; else process.env.TZ = original; });
+
+    it.each([['Asia/Tokyo', '17:00', /GMT\+9/], ['America/New_York', '04:00', /GMT-4/]])('shows the schedule in the browser zone (%s) with its label', (zone, hour, label) => {
+      process.env.TZ = zone;
+      setup({ enabled: true, startsAt: '2026-10-10T08:00:00.000Z', title: { es: 'a' }, message: { es: 'b' } });
+      const text = screen.getByTestId('maintenance-status').textContent!;
+      expect(text).toContain(hour);
+      expect(text).toMatch(label);
+      expect(start()).toHaveValue(`2026-10-10T${hour}`);
+    });
+  });
+
+  describe('lockout warning', () => {
+    const on = { title: { es: 'a' }, message: { es: 'b' } };
+    it('without bypass, activating now warns and needs an explicit confirmation before saving', async () => {
+      setup(on, ['es', 'en'], false);
+      await ue.click(screen.getByRole('switch', { name: 'Activar modo mantenimiento' }));
+      expect(screen.getByText(/Tu rol no tiene acceso durante el mantenimiento/)).toBeInTheDocument();
+      expect(save()).toBeDisabled();
+      await ue.click(screen.getByRole('checkbox', { name: 'Entiendo que me bloquearé' }));
+      expect(save()).toBeEnabled();
+      await ue.click(save());
+      await waitFor(() => expect(puts()).toHaveLength(1));
+    });
+    it('without bypass, a future window or a disabled switch does not warn', async () => {
+      setup(on, ['es', 'en'], false);
+      expect(screen.queryByText(/Tu rol no tiene acceso/)).toBeNull();
+      await ue.click(screen.getByRole('switch', { name: 'Activar modo mantenimiento' }));
+      setDate(start(), '2026-10-20T08:00');
+      await waitFor(() => expect(screen.queryByText(/Tu rol no tiene acceso/)).toBeNull());
+      expect(screen.queryByRole('checkbox', { name: 'Entiendo que me bloquearé' })).toBeNull();
+    });
+    it('with bypass there is no warning, only the soft info line', async () => {
+      setup(on);
+      expect(screen.getByText('Los usuarios sin permiso de acceso verán la pantalla de mantenimiento; los administradores seguirán entrando.')).toBeInTheDocument();
+      await ue.click(screen.getByRole('switch', { name: 'Activar modo mantenimiento' }));
+      expect(screen.queryByText(/Tu rol no tiene acceso/)).toBeNull();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+    });
+  });
+
+  it('clearing the end resets showEndsAt in the state and the body', async () => {
+    setup({ title: { es: 'a' }, message: { es: 'b' }, endsAt: '2026-10-10T10:00:00.000Z', showEndsAt: true });
+    await ue.clear(end());
+    expect(screen.getByRole('switch', { name: 'Mostrar hora estimada de fin' })).not.toBeChecked();
+    await ue.click(save());
+    await waitFor(() => expect(puts()).toHaveLength(1));
+    expect(puts()[0]!.body).toMatchObject({ endsAt: null, showEndsAt: false });
+  });
+
+  describe('platform hold extras', () => {
+    it('keeps enabled: true in the PUT body while the hold is active', async () => {
+      setup({ enabled: true, platformHold: true, platformHoldMessage: 'x', active: true, title: { es: 'a' }, message: { es: 'b' } });
+      await ue.click(title()); await ue.paste('z');
+      await ue.click(save());
+      await waitFor(() => expect(puts()).toHaveLength(1));
+      expect(puts()[0]!.body).toMatchObject({ enabled: true });
+    });
+    it('links the disabled switch to the explanation', () => {
+      setup({ platformHold: true, platformHoldMessage: 'x', active: true });
+      expect(screen.getByRole('switch', { name: 'Activar modo mantenimiento' })).toHaveAccessibleDescription(/solo ella puede levantarlo/);
+    });
+    it('previews the platform message when the tenant has none', () => {
+      setup({ platformHold: true, platformHoldMessage: 'Aviso **de plataforma**', active: true, title: { es: 'T' } });
+      expect(within(screen.getByRole('region', { name: 'Vista previa' })).getByText('de plataforma', { selector: 'strong' })).toBeInTheDocument();
+    });
   });
 });

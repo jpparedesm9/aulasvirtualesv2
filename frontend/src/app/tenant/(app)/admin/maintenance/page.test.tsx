@@ -4,9 +4,9 @@ import MaintenancePage from './page';
 vi.mock('server-only', () => ({}));
 
 const mocks = vi.hoisted(() => ({
-  requireCapability: vi.fn(), serverApi: vi.fn(), getTenant: vi.fn(), tenantRequest: vi.fn(),
+  requireCapability: vi.fn(), serverApi: vi.fn(), getTenant: vi.fn(), tenantRequest: vi.fn(), caps: [] as string[],
 }));
-vi.mock('@/lib/auth/server', () => ({ requireCapability: mocks.requireCapability, serverApi: mocks.serverApi }));
+vi.mock('@/lib/auth/server', () => ({ requireCapability: mocks.requireCapability, serverApi: mocks.serverApi, hasCapability: (me: { capabilities: string[] }, c: string) => me.capabilities.includes(c) }));
 vi.mock('@/lib/tenant/server', () => ({ getTenant: mocks.getTenant }));
 vi.mock('@/lib/tenant/request', () => ({ tenantRequest: mocks.tenantRequest }));
 vi.mock('next-intl/server', () => ({ getTranslations: async () => (key: string) => key }));
@@ -19,7 +19,7 @@ beforeEach(() => {
   mocks.tenantRequest.mockReset().mockResolvedValue({ host: 'inst.localhost' });
   mocks.serverApi.mockReset().mockResolvedValue(view);
   mocks.getTenant.mockReset().mockResolvedValue(tenant);
-  mocks.requireCapability.mockReset().mockImplementation(async (_p: string, _c: string, load: (a: string) => Promise<unknown>) => ({ me: {}, access: 'tok', data: await load('tok') }));
+  mocks.requireCapability.mockReset().mockImplementation(async (_p: string, _c: string, load: (a: string) => Promise<unknown>) => ({ me: { capabilities: mocks.caps }, access: 'tok', data: await load('tok') }));
 });
 
 describe('tenant /admin/maintenance', () => {
@@ -38,6 +38,13 @@ describe('tenant /admin/maintenance', () => {
     const el = await MaintenancePage();
     const children = (el as { props: { children: { props: Record<string, unknown> }[] } }).props.children;
     expect(children[children.length - 1]!.props).toMatchObject({ initial: view, defaultLocale: 'es', locales: ['es', 'en'] });
+  });
+
+  it.each([[['tenant:maintenance:manage'], false], [['tenant:maintenance:manage', 'tenant:maintenance:bypass'], true]])('passes canBypass from the capabilities (%j -> %s)', async (caps, expected) => {
+    mocks.caps.splice(0, mocks.caps.length, ...caps);
+    const el = await MaintenancePage();
+    const children = (el as { props: { children: { props: Record<string, unknown> }[] } }).props.children;
+    expect(children[children.length - 1]!.props).toMatchObject({ canBypass: expected });
   });
 
   it('fails visibly when the tenant cannot be resolved', async () => {

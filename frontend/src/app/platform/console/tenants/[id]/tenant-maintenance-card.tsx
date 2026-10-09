@@ -24,7 +24,7 @@ export function TenantMaintenanceCard({ tenantId, initial }: { tenantId: string;
   if (!saved) return <Card>{header}<CardContent><Alert tone="danger">{t('loadError')}</Alert></CardContent></Card>;
 
   const text = message.trim();
-  const fieldError = codePoints(text) > MAX_MESSAGE ? t('tooLong', { max: MAX_MESSAGE }) : unsafeMarkdownLinks(text).length > 0 ? t('unsafe') : undefined;
+  const fieldError = !hold ? undefined : codePoints(text) > MAX_MESSAGE ? t('tooLong', { max: MAX_MESSAGE }) : unsafeMarkdownLinks(text).length > 0 ? t('unsafe') : undefined;
   const dirty = hold !== saved.hold || text !== (saved.message ?? '');
 
   const submit = async () => {

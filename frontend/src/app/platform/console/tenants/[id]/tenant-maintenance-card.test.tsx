@@ -57,6 +57,7 @@ describe('TenantMaintenanceCard', () => {
   it('rejects an over-long or unsafe message before sending', async () => {
     mockPut();
     render(<TenantMaintenanceCard tenantId="t1" initial={off} />);
+    await userEvent.click(toggle());                                                        // el mensaje solo se valida con la retención activa
     const box = screen.getByRole('textbox', { name: /Mensaje para los usuarios/ });
     await userEvent.click(box);
     await userEvent.paste('<script>x</script>');
@@ -90,5 +91,19 @@ describe('TenantMaintenanceCard', () => {
     expect(screen.getByText(/No se pudo cargar el estado de mantenimiento/)).toBeInTheDocument();
     expect(screen.queryByRole('switch')).toBeNull();
     await expectNoA11yViolations(container);
+  });
+
+  it('never blocks turning the hold off, even with a stale invalid message', async () => {
+    mockPut();
+    render(<TenantMaintenanceCard tenantId="t1" initial={{ hold: true, message: '<b>x</b>' }} />);
+    await userEvent.click(toggle());
+    expect(screen.queryByText(/contiene HTML/)).toBeNull();
+    await userEvent.click(save());
+    await waitFor(() => expect(calls[0]!.body).toEqual({ hold: false, message: '<b>x</b>' }));
+  });
+
+  it('says the message is only shown when the institution has none of its own', () => {
+    render(<TenantMaintenanceCard tenantId="t1" initial={off} />);
+    expect(screen.getByText(/Solo se muestra si la institución no tiene mensaje propio/)).toBeInTheDocument();
   });
 });

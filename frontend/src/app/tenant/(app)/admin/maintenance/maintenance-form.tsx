@@ -3,7 +3,7 @@ import { AlertTriangle } from 'lucide-react';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useState, useSyncExternalStore } from 'react';
-import { Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, useToast } from '@/components/ui';
+import { Alert, Badge, Button, Card, Checkbox, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea, useToast } from '@/components/ui';
 import { MaintenanceScreen } from '@/components/site/maintenance-screen';
 import { api } from '@/lib/api/client';
 import type { MaintenanceView } from '@/lib/api/types';
@@ -15,7 +15,7 @@ import {
   type Errors, type FormState,
 } from './maintenance-model';
 
-export interface MaintenanceFormProps { initial: MaintenanceView; defaultLocale: string; locales: readonly string[] }
+export interface MaintenanceFormProps { initial: MaintenanceView; defaultLocale: string; locales: readonly string[]; /** El rol del usuario tiene `tenant:maintenance:bypass`: sigue entrando durante el mantenimiento. */ canBypass: boolean }
 
 const TONE = { inactive: 'neutral', active: 'warning', scheduled: 'info', expired: 'neutral', platform: 'danger' } as const;
 const noop = () => () => undefined;
@@ -36,7 +36,7 @@ export function MaintenanceForm(props: MaintenanceFormProps) {
   return useHydrated() ? <FormBody {...props} /> : null;
 }
 
-function FormBody({ initial, defaultLocale, locales: given }: MaintenanceFormProps) {
+function FormBody({ initial, defaultLocale, locales: given, canBypass }: MaintenanceFormProps) {
   const t = useTranslations('admin.maintenance');
   const f = useFormatter();
   const uiLocale = useLocale();
@@ -54,7 +54,7 @@ function FormBody({ initial, defaultLocale, locales: given }: MaintenanceFormPro
   const now = useNow();
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-  const edit = (patch: Partial<FormState>) => { setState((s) => ({ ...s, ...patch })); setServerErrors({}); setGeneral(false); };
+  const edit = (patch: Partial<FormState>) => { setState((s) => ({ ...s, ...patch, ...(patch.endsAt === '' ? { showEndsAt: false } : {}) })); setServerErrors({}); setGeneral(false); };
   const editText = (field: 'title' | 'message', value: string) => edit({ [field]: { ...state[field], [locale]: value } });
 
   const clientErrors = validate(state, defaultLocale, locales, attempted);
@@ -67,13 +67,16 @@ function FormBody({ initial, defaultLocale, locales: given }: MaintenanceFormPro
   const dirty = isDirty(state, fromView(saved), locales);
   const status = statusOf(state, saved.platformHold, now);
   const statusLabel = status.kind === 'scheduled'
-    ? t('status.scheduled', { date: f.dateTime(status.at, { dateStyle: 'medium', timeStyle: 'short' }) })
+    ? t('status.scheduled', { date: f.dateTime(status.at, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: zone, timeZoneName: 'short' }) })
     : t(`status.${status.kind}`);
+  const lockout = !canBypass && statusOf(state, false, now).kind === 'active';
+  const [confirmed, setConfirmed] = useState(false);
+  const needsConfirm = lockout && !confirmed;
   const hasErrors = Object.keys(validate(state, defaultLocale, locales, true)).length > 0;
 
   const submit = async () => {
     setAttempted(true);
-    if (hasErrors || pending) return;
+    if (hasErrors || pending || needsConfirm) return;
     setPending(true);
     setServerErrors({});
     setGeneral(false);
@@ -82,6 +85,7 @@ function FormBody({ initial, defaultLocale, locales: given }: MaintenanceFormPro
       setSaved(result);
       setState(fromView(result));
       setAttempted(false);
+      setConfirmed(false);
       toast({ title: t('saved'), tone: 'success' });
       await revalidateSite();
       router.refresh();
@@ -97,6 +101,8 @@ function FormBody({ initial, defaultLocale, locales: given }: MaintenanceFormPro
   const text = state.message[locale] ?? '';
   const endsIso = toInstant(state.endsAt, saved.endsAt);
   const fallback = (m: Record<string, string>) => (m[locale] ?? '').trim() || (m[defaultLocale] ?? '').trim();
+  // Espejo del backend: el mensaje de la institución va primero y el de la plataforma solo cuando aquella no tiene ninguno.
+  const previewMessage = fallback(state.message) || (saved.platformHold ? (saved.platformHoldMessage ?? '') : '');
   const hasEnd = state.endsAt !== '' && !clientErrors['endsAt'];
   const fields = (
     <div className="grid gap-6">
@@ -127,7 +133,7 @@ function FormBody({ initial, defaultLocale, locales: given }: MaintenanceFormPro
           <CardContent className="grid gap-5">
             {saved.platformHold ? (
               <Alert tone="warning">
-                <p>{t('platformHoldNotice')}</p>
+                <p id={`${uid}-hold`}>{t('platformHoldNotice')}</p>
                 {saved.platformHoldMessage ? (
                   <div className="mt-3 border-l-2 border-border-default pl-5">
                     <p className="text-xs font-medium">{t('platformHoldMessage')}</p>
@@ -136,7 +142,14 @@ function FormBody({ initial, defaultLocale, locales: given }: MaintenanceFormPro
                 ) : null}
               </Alert>
             ) : null}
-            <Switch id={`${uid}-enabled`} checked={state.enabled} disabled={saved.platformHold} label={t('enable')}
+            {canBypass ? <p className="text-sm text-fg-muted">{t('bypassInfo')}</p> : null}
+            {lockout ? (
+              <Alert tone="warning">
+                <p>{t('lockoutWarning')}</p>
+                <Checkbox id={`${uid}-confirm`} checked={confirmed} onCheckedChange={setConfirmed} label={t('lockoutConfirm')} className="mt-3" />
+              </Alert>
+            ) : null}
+            <Switch id={`${uid}-enabled`} checked={state.enabled} disabled={saved.platformHold} label={t('enable')} aria-describedby={saved.platformHold ? `${uid}-hold` : undefined}
               onCheckedChange={(v) => edit({ enabled: v })} />
           </CardContent>
         </Card>
@@ -182,7 +195,7 @@ function FormBody({ initial, defaultLocale, locales: given }: MaintenanceFormPro
         {general ? <Alert tone="danger">{t('errors.generic')}</Alert> : null}
         {attempted && Object.keys(clientErrors).length > 0 ? <Alert tone="danger">{t('review')}</Alert> : null}
         <div className="flex flex-wrap items-center gap-4">
-          <Button type="submit" loading={pending} disabled={!dirty || pending}>{pending ? t('saving') : t('save')}</Button>
+          <Button type="submit" loading={pending} disabled={!dirty || pending || needsConfirm}>{pending ? t('saving') : t('save')}</Button>
           {!dirty && !pending ? <span className="text-xs text-fg-muted">{t('unchanged')}</span> : null}
         </div>
       </form>
@@ -192,7 +205,7 @@ function FormBody({ initial, defaultLocale, locales: given }: MaintenanceFormPro
         {/* La vista previa es inerte: ni se puede enfocar ni navegar (el botón «Comprobar de nuevo» es un enlace a «/»). */}
         <div inert onClickCapture={(e) => { if ((e.target as HTMLElement).closest('a')) e.preventDefault(); }}
           className="overflow-hidden rounded-xl bg-bg-surface ring-1 ring-inset ring-border-subtle">
-          <MaintenanceScreen title={fallback(state.title)} message={fallback(state.message)} endsAt={state.showEndsAt && hasEnd ? endsIso : null} />
+          <MaintenanceScreen title={fallback(state.title)} message={previewMessage} endsAt={state.showEndsAt && hasEnd ? endsIso : null} />
         </div>
       </section>
     </div>
