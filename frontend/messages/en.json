@@ -617,5 +617,14 @@
   "quotaExceededGeneric": "There is not enough space left for this file.",
   "fileTooLargeGeneric": "The file exceeds the maximum allowed size.",
   "conflict": "Another change crossed yours. Please try again."
-}
+},
+  "site": {
+    "course": "Course",
+    "featuredCourses": "Featured courses",
+    "faq": "Frequently asked questions",
+    "loginCard": {
+      "title": "Access your classroom",
+      "signIn": "Sign in"
+    }
+  }
 }

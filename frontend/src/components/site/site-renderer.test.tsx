@@ -11,6 +11,10 @@ import allSimple from '@/lib/site/fixtures/valid/all-simple-blocks.json';
 const ID = '11111111-1111-4111-8111-111111111111';
 const assets = { [ID]: 'https://cdn.ejemplo.org/a.png' };
 const parse = (j: unknown) => siteContentSchema.parse(j);
+const C1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+const C2 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
+const NOPE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9';
+const courses = [{ id: C1, fullName: 'Álgebra', summary: 'Ecuaciones' }, { id: C2, fullName: 'Historia', summary: null }];
 const props = { locale: 'es', defaultLocale: 'es', assets, courses: [], signedIn: false, registrationOpen: true };
 
 function page(): SiteContent {
@@ -86,12 +90,41 @@ describe('SiteRenderer', () => {
     const { container } = render(<SiteRenderer content={parse(heroFull)} {...props} />);
     expect(container.firstElementChild!.className).toContain('@container');
   });
-  it('does not crash on Task 10 block types', () => {
+  it('renders the data/state blocks from the environment', () => {
     const content = parse({ schemaVersion: 1, blocks: [
       { id: 'lc', type: 'loginCard', props: {} },
       { id: 'v', type: 'video', props: { youtubeId: 'dQw4w9WgXcQ', title: { es: 'V' } } },
+      { id: 'fc', type: 'featuredCourses', props: { courseIds: [C2, NOPE, C1] } },
     ] });
-    expect(() => render(<SiteRenderer content={content} {...props} />)).not.toThrow();
+    const { container } = render(<SiteRenderer content={content} {...props} courses={courses} />);
+    expect(container.querySelector('iframe')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/login', `/courses/${C2}`, `/courses/${C1}`]);
+  });
+  it('signed-in visitors do not see the login card', () => {
+    const content = parse({ schemaVersion: 1, blocks: [{ id: 'lc', type: 'loginCard', props: {} }] });
+    const { container } = render(<SiteRenderer content={content} {...props} signedIn />);
+    expect(container.querySelector('[data-block]')).toBeNull();
+  });
+  it('blocks that render nothing leave no empty wrapper (no layout gaps)', () => {
+    const content = parse({ schemaVersion: 1, blocks: [
+      { id: 'fc', type: 'featuredCourses', props: { courseIds: [NOPE] } },
+      { id: 'lc', type: 'loginCard', props: {} },
+    ] });
+    const { container } = render(<SiteRenderer content={content} {...props} courses={courses} signedIn />);
+    expect(container.querySelector('[data-block]')).toBeNull();
+  });
+  it.each(['es', 'en'])('page with all 12 block types (%s): axe clean and exactly one h1', async (locale) => {
+    const everything: SiteBlock[] = [
+      ...page().blocks,
+      { id: 'fc', type: 'featuredCourses', props: { courseIds: [C1, C2] } },
+      { id: 'fq', type: 'faq', props: { items: [{ question: { es: '¿Q?', en: 'Q?' }, answer: { es: 'R', en: 'A' } }] } },
+      { id: 'vd', type: 'video', props: { youtubeId: 'dQw4w9WgXcQ', title: { es: 'Vídeo', en: 'Video' } } },
+      { id: 'lc', type: 'loginCard', props: {} },
+    ];
+    expect(new Set(everything.map((b) => b.type)).size).toBe(12);
+    const { container } = render(<main><SiteRenderer content={{ schemaVersion: 1, blocks: everything }} {...props} locale={locale} courses={courses} /></main>);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    await expectNoA11yViolations(container, { iframes: false });
   });
 });
 

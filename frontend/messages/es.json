@@ -617,5 +617,14 @@
   "quotaExceededGeneric": "No queda espacio suficiente para este archivo.",
   "fileTooLargeGeneric": "El archivo supera el tamaño máximo permitido.",
   "conflict": "Otro cambio se cruzó con el tuyo. Vuelve a intentarlo."
-}
+},
+  "site": {
+    "course": "Curso",
+    "featuredCourses": "Cursos destacados",
+    "faq": "Preguntas frecuentes",
+    "loginCard": {
+      "title": "Accede a tu aula",
+      "signIn": "Ingresar"
+    }
+  }
 }

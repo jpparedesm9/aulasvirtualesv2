@@ -3,12 +3,16 @@ import type { SiteBlock, SiteBlockType, SiteContent, SiteCourse } from '@/lib/si
 import { Announcement } from './blocks/announcement';
 import { Cta } from './blocks/cta';
 import { Features } from './blocks/features';
+import { Faq } from './blocks/faq';
+import { FeaturedCourses, resolveFeatured } from './blocks/featured-courses';
 import { Footer } from './blocks/footer';
 import { Hero } from './blocks/hero';
 import { SiteImageBlock } from './blocks/image';
+import { LoginCard } from './blocks/login-card';
 import { RichText } from './blocks/rich-text';
 import type { BlockContext, HeadingLevel } from './blocks/shared';
 import { Spacer } from './blocks/spacer';
+import { Video, isYoutubeId } from './blocks/video';
 
 export type SiteRendererProps = {
   content: SiteContent;
@@ -25,9 +29,6 @@ export type SiteRendererProps = {
 type RenderArgs<T extends SiteBlock = SiteBlock> = { block: T; ctx: BlockContext; headingLevel: HeadingLevel; priority: boolean; env: Pick<SiteRendererProps, 'courses' | 'signedIn' | 'registrationOpen'> };
 type Renderers = { [K in SiteBlockType]: (args: RenderArgs<Extract<SiteBlock, { type: K }>>) => ReactNode };
 
-// Task 10 rellena featuredCourses, faq, video y loginCard; hasta entonces no pintan nada (el tipo obliga a tener la entrada).
-const PENDING_TASK_10 = () => null;
-
 export const BLOCK_RENDERERS: Renderers = {
   hero: ({ block, ctx, headingLevel, priority }) => <Hero block={block} ctx={ctx} headingLevel={headingLevel} priority={priority} />,
   richText: ({ block, ctx }) => <RichText block={block} ctx={ctx} />,
@@ -37,10 +38,11 @@ export const BLOCK_RENDERERS: Renderers = {
   cta: ({ block, ctx, headingLevel }) => <Cta block={block} ctx={ctx} headingLevel={headingLevel} />,
   spacer: ({ block }) => <Spacer block={block} />,
   footer: ({ block, ctx }) => <Footer block={block} ctx={ctx} />,
-  featuredCourses: PENDING_TASK_10,
-  faq: PENDING_TASK_10,
-  video: PENDING_TASK_10,
-  loginCard: PENDING_TASK_10,
+  // Los que no pintan nada devuelven null aquí (no dentro del componente) para no dejar un contenedor vacío que añada hueco.
+  featuredCourses: ({ block, ctx, env }) => resolveFeatured(block.props.courseIds, env.courses).length === 0 ? null : <FeaturedCourses block={block} ctx={ctx} courses={env.courses} />,
+  faq: ({ block, ctx }) => <Faq block={block} ctx={ctx} />,
+  video: ({ block, ctx }) => !isYoutubeId(block.props.youtubeId) ? null : <Video block={block} ctx={ctx} />,
+  loginCard: ({ block, ctx, env }) => env.signedIn ? null : <LoginCard block={block} ctx={ctx} signedIn={env.signedIn} registrationOpen={env.registrationOpen} />,
 };
 
 /** Bloques cuyo título es el encabezado principal de la sección (el primero visible de ellos es el único h1). */
