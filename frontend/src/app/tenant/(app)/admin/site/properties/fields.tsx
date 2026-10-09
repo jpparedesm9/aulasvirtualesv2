@@ -206,11 +206,11 @@ export function SelectField({ label, value, onChange, options, preview }: Select
   );
 }
 
-export interface ToggleFieldProps { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }
+export interface ToggleFieldProps { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean; /** Id del texto de ayuda que describe el conmutador. */ describedBy?: string }
 
-export function ToggleField({ label, checked, onChange, disabled }: ToggleFieldProps) {
+export function ToggleField({ label, checked, onChange, disabled, describedBy }: ToggleFieldProps) {
   const id = useId();
-  return <Switch id={id} label={label} checked={checked} onCheckedChange={onChange} disabled={disabled} />;
+  return <Switch id={id} label={label} checked={checked} onCheckedChange={onChange} disabled={disabled} aria-describedby={describedBy} />;
 }
 
 // ---------------------------------------------------------------- listas

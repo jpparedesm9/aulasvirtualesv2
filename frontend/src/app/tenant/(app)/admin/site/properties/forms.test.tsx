@@ -88,9 +88,9 @@ describe('hero form', () => {
     expect(JSON.stringify(last.content)).not.toContain('null');
   });
 
-  it('has no background image field yet', () => {
+  it('has an optional background image field', () => {
     show(hero());
-    expect(screen.queryByText(/imagen de fondo/i)).toBeNull();
+    expect(screen.getByRole('group', { name: 'Imagen de fondo' })).toBeInTheDocument();
   });
 
   it('changes the alignment', async () => {
@@ -271,17 +271,6 @@ describe('spacer form', () => {
     show({ id: 's', type: 'spacer', props: { size: 'M' } });
     await userEvent.click(screen.getByRole('radio', { name: 'Grande' }));
     expect(props().size).toBe('L');
-  });
-});
-
-describe('image and featuredCourses', () => {
-  it.each([
-    [{ id: 'i', type: 'image', props: { image: { assetId: '123e4567-e89b-42d3-a456-426614174000', decorative: true } } } as SiteBlock],
-    [{ id: 'c', type: 'featuredCourses', props: { courseIds: ['123e4567-e89b-42d3-a456-426614174000'] } } as SiteBlock],
-  ])('shows only the block actions', (block) => {
-    show(block, { locales: ['es'] });
-    expect(screen.getByRole('group', { name: 'Acciones del bloque' })).toBeInTheDocument();
-    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
   });
 });
 

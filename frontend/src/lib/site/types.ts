@@ -82,4 +82,6 @@ export type SiteHomeAdmin = {
   /** El borrador difiere de lo publicado. */
   dirty: boolean;
   showToSignedIn: boolean;
+  /** assetId -> URL pública de las imágenes (SITE_IMAGE) que usan el borrador o lo publicado. */
+  assets: Record<string, string>;
 };

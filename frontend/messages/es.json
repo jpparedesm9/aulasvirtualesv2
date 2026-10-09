@@ -436,6 +436,59 @@
           "help": "Pega la dirección del vídeo o su identificador de 11 caracteres.",
           "parsed": "Identificador: {id}",
           "invalid": "No reconocemos ese enlace; se mantiene el vídeo actual. Pega una dirección de YouTube o su identificador."
+        },
+        "image": {
+          "upload": "Subir imagen",
+          "replace": "Cambiar imagen",
+          "remove": "Quitar imagen",
+          "current": "Imagen actual",
+          "empty": "Todavía no hay imagen.",
+          "noPreview": "Vista previa no disponible.",
+          "formats": "JPEG, PNG, WebP o AVIF · hasta 5 MB",
+          "dropHint": "También puedes arrastrar una imagen hasta aquí.",
+          "uploading": "Subiendo {name}… {percent}%",
+          "progress": "Progreso de la subida",
+          "cancel": "Cancelar subida",
+          "uploaded": "Imagen subida.",
+          "errors": {
+            "type": "Formato no admitido. Usa JPEG, PNG, WebP o AVIF.",
+            "size": "La imagen supera 5 MB.",
+            "network": "No se pudo subir la imagen. Revisa la conexión e inténtalo de nuevo.",
+            "server": "El servidor no aceptó la imagen."
+          },
+          "decorative": "Imagen decorativa",
+          "decorativeHint": "Sin texto alternativo: los lectores de pantalla la ignoran. Úsalo solo si la imagen no aporta información.",
+          "decorativeBackgroundHint": "Las imágenes de fondo suelen ser decorativas: déjalo activado salvo que transmitan información.",
+          "alt": "Texto alternativo",
+          "altHint": "Describe la imagen para quien no puede verla.",
+          "caption": "Pie de imagen",
+          "width": "Ancho",
+          "widthContent": "Ancho del contenido",
+          "widthFull": "Ancho completo",
+          "background": "Imagen de fondo",
+          "block": "Imagen"
+        },
+        "courses": {
+          "legend": "Cursos destacados",
+          "search": "Buscar cursos",
+          "searchHint": "Busca por nombre. Marca hasta {max} cursos.",
+          "count": "{count, plural, one {# curso elegido} other {# cursos elegidos}} de {max}",
+          "max": "Máximo {max} cursos: desmarca uno para elegir otro.",
+          "atLeastOne": "Elige al menos un curso.",
+          "hiddenBadge": "Oculto",
+          "hiddenNote": "Oculto: no se mostrará a los visitantes mientras siga oculto.",
+          "loading": "Cargando cursos…",
+          "error": "No se pudieron cargar los cursos.",
+          "retry": "Reintentar",
+          "empty": "Todavía no hay cursos en la institución.",
+          "noMatches": "Ningún curso coincide con la búsqueda.",
+          "orderLegend": "Orden en la portada",
+          "orderHint": "Los cursos se muestran en este orden.",
+          "moveUp": "Subir {name}",
+          "moveDown": "Bajar {name}",
+          "remove": "Quitar {name}",
+          "unknown": "Curso no disponible (se omitirá)",
+          "moved": "{name} movido a la posición {position} de {total}."
         }
       },
       "documentError": {
@@ -477,6 +530,17 @@
           "placeholder": "https://www.youtube.com/watch?v=…",
           "invalid": "No reconocemos ese enlace. Usa una dirección https de YouTube o el identificador de 11 caracteres.",
           "submit": "Añadir vídeo"
+        },
+        "image": {
+          "title": "Añadir imagen",
+          "description": "Sube una imagen JPEG, PNG, WebP o AVIF de hasta 5 MB. Luego podrás añadir su texto alternativo.",
+          "cancel": "Cancelar"
+        },
+        "featuredCourses": {
+          "title": "Añadir cursos destacados",
+          "description": "Elige los cursos que quieres mostrar, de uno a 12. Se mostrarán en el orden elegido.",
+          "submit": "Añadir cursos",
+          "none": "Elige al menos un curso para continuar."
         }
       },
       "sort": {

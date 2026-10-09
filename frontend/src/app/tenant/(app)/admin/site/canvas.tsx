@@ -8,22 +8,21 @@ import { cn } from '@/lib/utils/cn';
 import { DeviceFrame } from './device-frame';
 import { useBlockLabels } from './use-block-labels';
 
-/** Sin datos reales: T15 rellena `assets` con las URLs de las imágenes subidas. La vista previa no consulta cursos ni sesión. */
-const NO_COURSES: SiteCourse[] = [];
-
 export interface CanvasProps {
   content: SiteContent;
   selectedId: string | null;
   locale: string;
   defaultLocale: string;
   assets: Record<string, string>;
+  /** Cursos ya resueltos como en la portada pública (existentes y visibles). La vista previa no consulta la sesión. */
+  courses: SiteCourse[];
   onSelect: (id: string) => void;
   /** Se pinta junto al selector de ancho (p. ej. «Deshacer»). */
   actions?: ReactNode;
 }
 
 /** Vista previa real (`SiteRenderer`) dentro de un marco de dispositivo; cada bloque es un objetivo seleccionable con ratón y teclado. */
-export function Canvas({ content, selectedId, locale, defaultLocale, assets, onSelect, actions }: CanvasProps) {
+export function Canvas({ content, selectedId, locale, defaultLocale, assets, courses, onSelect, actions }: CanvasProps) {
   const t = useTranslations('admin.site.canvas');
   const { title } = useBlockLabels(locale, defaultLocale);
 
@@ -57,7 +56,7 @@ export function Canvas({ content, selectedId, locale, defaultLocale, assets, onS
         {content.blocks.length === 0 ? (
           <p className="p-9 text-center text-sm text-fg-muted">{t('empty')}</p>
         ) : (
-          <SiteRenderer content={content} locale={locale} defaultLocale={defaultLocale} assets={assets} courses={NO_COURSES}
+          <SiteRenderer content={content} locale={locale} defaultLocale={defaultLocale} assets={assets} courses={courses}
             signedIn={false} registrationOpen={false} demoteHeadings showHidden wrapBlock={wrap} />
         )}
       </DeviceFrame>

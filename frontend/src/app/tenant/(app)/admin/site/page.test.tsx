@@ -12,7 +12,7 @@ vi.mock('@/lib/tenant/request', () => ({ tenantRequest: mocks.tenantRequest }));
 vi.mock('next-intl/server', () => ({ getTranslations: async () => (key: string) => key }));
 vi.mock('./lazy', () => ({ LazySiteEditor: () => null }));
 
-const home = { draft: { schemaVersion: 1, blocks: [] }, draftVersion: 3, publishedVersion: 2, publishedAt: null, dirty: true, showToSignedIn: false };
+const home = { draft: { schemaVersion: 1, blocks: [] }, draftVersion: 3, publishedVersion: 2, publishedAt: null, dirty: true, showToSignedIn: false, assets: { 'a-1': 'https://cdn.test/a.png' } };
 const tenant = { name: 'Instituto Demo', defaultLocale: 'es', supportedLocales: ['es', 'en'] };
 
 beforeEach(() => {

@@ -1,4 +1,5 @@
 'use client';
+import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { useMemo, type Dispatch } from 'react';
 import type { EditorAction, DeepPatch } from '../editor-state';
@@ -19,6 +20,10 @@ import { SpacerForm } from './spacer';
 import { validateBlock } from './validate';
 import { VideoForm } from './video';
 
+// Los formularios con subida de imágenes y selector de cursos se descargan al seleccionar un bloque de ese tipo.
+const ImageForm = dynamic(() => import('./image-form').then((m) => m.ImageForm), { ssr: false });
+const FeaturedCoursesForm = dynamic(() => import('./featured-courses-form').then((m) => m.FeaturedCoursesForm), { ssr: false });
+
 export interface PropertiesPanelProps {
   /** Bloque seleccionado, o null. */
   block: SiteBlock | null;
@@ -36,7 +41,7 @@ export interface PropertiesPanelProps {
   tenantName: string;
 }
 
-/** Formulario del tipo del bloque; `image` y `featuredCourses` no tienen aún (T15b): solo muestran las acciones. */
+/** Formulario del tipo del bloque. */
 function BlockForm({ block, change }: { block: SiteBlock; change: (patch: DeepPatch, coalesce?: string) => void }) {
   switch (block.type) {
     case 'hero': return <HeroForm block={block} change={change} />;
@@ -49,11 +54,12 @@ function BlockForm({ block, change }: { block: SiteBlock; change: (patch: DeepPa
     case 'loginCard': return <LoginCardForm block={block} change={change} />;
     case 'footer': return <FooterForm block={block} change={change} />;
     case 'spacer': return <SpacerForm block={block} change={change} />;
-    case 'image': case 'featuredCourses': return null;
+    case 'image': return <ImageForm block={block} change={change} />;
+    case 'featuredCourses': return <FeaturedCoursesForm block={block} change={change} />;
   }
 }
 
-const HAS_FORM: ReadonlySet<SiteBlock['type']> = new Set(['hero', 'richText', 'announcement', 'cta', 'features', 'faq', 'video', 'loginCard', 'footer', 'spacer']);
+const HAS_FORM: ReadonlySet<SiteBlock['type']> = new Set(['hero', 'richText', 'announcement', 'cta', 'features', 'faq', 'video', 'loginCard', 'footer', 'spacer', 'image', 'featuredCourses']);
 
 /** Contenido del panel de propiedades: errores del bloque, pestañas de idioma, formulario del tipo y acciones del bloque. */
 export function PropertiesPanel({ block, ...rest }: PropertiesPanelProps) {

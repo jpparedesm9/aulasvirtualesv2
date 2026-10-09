@@ -3,14 +3,16 @@ import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import type { SiteBlock, SiteHomeAdmin } from '@/lib/site/types';
 import { SiteEditor } from './site-editor';
+import { COURSES, mockCourses, uuid } from './properties/test-courses';
+import { FakeXhr, mockSiteUploads, pngFile } from './properties/test-upload';
 
 const hero = (id: string, title: string): SiteBlock => ({ id, type: 'hero', props: { title: { es: title }, subtitle: { es: 'Sub' } } });
 const text = (id: string, markdown: string): SiteBlock => ({ id, type: 'richText', props: { markdown: { es: markdown } } });
 const footer = (id: string, t: string): SiteBlock => ({ id, type: 'footer', props: { text: { es: t }, links: [] } });
 const BASE: SiteBlock[] = [hero('b1', 'Hola'), text('b2', 'Texto uno'), footer('b3', 'Pie')];
 
-function renderEditor(blocks: SiteBlock[] = BASE, { inMain = false } = {}) {
-  const initial: SiteHomeAdmin = { draft: { schemaVersion: 1, blocks }, draftVersion: 1, publishedVersion: 0, publishedAt: null, dirty: false, showToSignedIn: false };
+function renderEditor(blocks: SiteBlock[] = BASE, { inMain = false, assets = {} }: { inMain?: boolean; assets?: Record<string, string> } = {}) {
+  const initial: SiteHomeAdmin = { draft: { schemaVersion: 1, blocks }, draftVersion: 1, publishedVersion: 0, publishedAt: null, dirty: false, showToSignedIn: false, assets };
   const editor = <SiteEditor initial={initial} defaultLocale="es" locales={['es', 'en']} tenantName="Instituto Demo" />;
   return render(inMain ? <main>{editor}</main> : editor);
 }
@@ -42,13 +44,13 @@ describe('SiteEditor — paleta y lienzo', () => {
     expect(types()).toEqual(['hero', 'faq', 'richText', 'footer', 'announcement']);
   });
 
-  it('lists only the types that can be created now: image and featured courses wait for their seed dialog', () => {
+  it('lists every type: image and featured courses now have their seed dialog', () => {
     renderEditor();
     const names = palette().getAllByRole('button').map((b) => b.textContent ?? '');
     expect(names.some((n) => n.startsWith('Vídeo'))).toBe(true);
-    expect(names.some((n) => n.startsWith('Imagen'))).toBe(false);
-    expect(names.some((n) => n.startsWith('Cursos destacados'))).toBe(false);
-    expect(names).toHaveLength(10);
+    expect(names.some((n) => n.startsWith('Imagen'))).toBe(true);
+    expect(names.some((n) => n.startsWith('Cursos destacados'))).toBe(true);
+    expect(names).toHaveLength(12);
   });
 
   describe('video seed dialog', () => {
@@ -327,5 +329,110 @@ describe('SiteEditor — propiedades', () => {
     const many: SiteBlock[] = Array.from({ length: 41 }, (_, i) => ({ id: `s${i}`, type: 'spacer', props: { size: 'M' } }));
     renderEditor(many);
     expect(screen.getByText(/demasiados bloques/)).toBeInTheDocument();
+  });
+});
+
+
+describe('SiteEditor — imágenes y cursos destacados', () => {
+  beforeEach(() => vi.restoreAllMocks());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('the canvas renders an image block from the assets map of the page', () => {
+    renderEditor([{ id: 'i1', type: 'image', props: { image: { assetId: uuid(7), alt: { es: 'Fachada' } } } } as SiteBlock], { assets: { [uuid(7)]: 'https://cdn.test/fachada.png' } });
+    const img = canvas().getByRole('img', { name: 'Fachada' });
+    expect(img).toHaveAttribute('src', expect.stringContaining('fachada.png'));
+  });
+
+  describe('image seed dialog', () => {
+    it('uploads, creates a decorative image block after the selection and shows it in the canvas', async () => {
+      mockSiteUploads();
+      renderEditor();
+      await userEvent.click(palette().getByRole('button', { name: /^Imagen/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Añadir imagen' });
+      await userEvent.upload(within(dialog).getByLabelText(/^Subir imagen/), pngFile());
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(types()).toEqual(['hero', 'richText', 'footer', 'image']);
+      const imageEl = document.querySelector('[data-canvas-block][data-type="image"] img');
+      expect(imageEl).toHaveAttribute('src', expect.stringContaining('new.png'));
+      // El bloque nace decorativo: el panel lo muestra activado y no pide alt.
+      expect(screen.getByRole('switch', { name: 'Imagen decorativa' })).toBeChecked();
+      expect(screen.getByText('Imagen actual')).toBeInTheDocument();
+    });
+
+    it('shows a wrong type inside the dialog without any request, and cancel closes without creating a block', async () => {
+      const mock = mockSiteUploads();
+      const user = userEvent.setup({ applyAccept: false });
+      renderEditor();
+      await user.click(palette().getByRole('button', { name: /^Imagen/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Añadir imagen' });
+      await user.upload(within(dialog).getByLabelText(/^Subir imagen/), pngFile(3, 'image/gif', 'a.gif'));
+      expect(await within(dialog).findByText(/Formato no admitido/)).toBeInTheDocument();
+      expect(mock.calls).toHaveLength(0);
+      await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(types()).toEqual(['hero', 'richText', 'footer']);
+    });
+
+    it('cancelling while the upload is in flight leaves no block behind', async () => {
+      mockSiteUploads();
+      FakeXhr.hang = true;
+      renderEditor();
+      await userEvent.click(palette().getByRole('button', { name: /^Imagen/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Añadir imagen' });
+      await userEvent.upload(within(dialog).getByLabelText(/^Subir imagen/), pngFile());
+      await within(dialog).findByRole('progressbar');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(types()).toEqual(['hero', 'richText', 'footer']);
+    });
+  });
+
+  describe('featured courses seed dialog', () => {
+    it('requires at least one course, then creates the block and the canvas shows the course', async () => {
+      mockCourses(COURSES);
+      renderEditor();
+      await userEvent.click(palette().getByRole('button', { name: /^Cursos destacados/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Añadir cursos destacados' });
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Añadir cursos' }));
+      expect(await within(dialog).findByText('Elige al menos un curso para continuar.')).toBeInTheDocument();
+      expect(types()).toEqual(['hero', 'richText', 'footer']);
+      await userEvent.click(await within(dialog).findByRole('checkbox', { name: /Cálculo/ }));
+      await userEvent.click(within(dialog).getByRole('checkbox', { name: /Álgebra/ }));
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Añadir cursos' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(types()).toEqual(['hero', 'richText', 'footer', 'featuredCourses']);
+      const block = canvas().getByText('Cálculo').closest('[data-canvas-block]')!;
+      expect(within(block as HTMLElement).getAllByRole('link').map((a) => a.textContent)).toEqual([expect.stringContaining('Cálculo'), expect.stringContaining('Álgebra')]);
+    });
+
+    it('limits the choice to 12 inside the dialog', async () => {
+      const many = Array.from({ length: 14 }, (_, i) => ({ ...COURSES[0]!, id: uuid(i + 1), fullName: `Curso ${i + 1}`, shortName: `C${i + 1}` }));
+      mockCourses(many);
+      renderEditor();
+      await userEvent.click(palette().getByRole('button', { name: /^Cursos destacados/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'Añadir cursos destacados' });
+      for (let i = 1; i <= 12; i++) await userEvent.click(await within(dialog).findByRole('checkbox', { name: new RegExp(`Curso ${i} `) }));
+      expect(within(dialog).getByRole('checkbox', { name: /Curso 13 / })).toBeDisabled();
+      expect(within(dialog).getByText(/Máximo 12 cursos/)).toBeInTheDocument();
+    });
+  });
+
+  it('the canvas resolves featured courses from the course query: unknown and hidden ids are omitted like the public page', async () => {
+    mockCourses(COURSES);
+    renderEditor([{ id: 'f1', type: 'featuredCourses', props: { courseIds: [uuid(3), uuid(99), uuid(2), uuid(1)] } } as SiteBlock]);
+    const block = () => document.querySelector('[data-canvas-block="f1"]') as HTMLElement;
+    await waitFor(() => expect(within(block()).getByText('Cálculo')).toBeInTheDocument());
+    expect(within(block()).getAllByRole('link').map((a) => a.textContent)).toEqual([expect.stringContaining('Cálculo'), expect.stringContaining('Álgebra')]);
+    expect(within(block()).queryByText('Biología')).toBeNull();
+  });
+
+  it('has no accessibility violations with an image and featured courses in the page', async () => {
+    mockCourses(COURSES);
+    const { container } = renderEditor([
+      { id: 'i1', type: 'image', props: { image: { assetId: uuid(7), alt: { es: 'Fachada' } } } } as SiteBlock,
+      { id: 'f1', type: 'featuredCourses', props: { courseIds: [uuid(1)] } } as SiteBlock,
+    ], { inMain: true, assets: { [uuid(7)]: 'https://cdn.test/fachada.png' } });
+    await waitFor(() => expect(canvas().getByText('Álgebra')).toBeInTheDocument());
+    await expectNoA11yViolations(container, { iframes: false });
   });
 });

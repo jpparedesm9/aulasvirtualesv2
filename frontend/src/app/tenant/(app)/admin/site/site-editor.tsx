@@ -5,6 +5,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } 
 import { Button, FormMessage, Sheet, SheetContent } from '@/components/ui';
 import type { SiteBlockType, SiteHomeAdmin } from '@/lib/site/types';
 import { Canvas } from './canvas';
+import { EditorDataProvider, useCanvasCourses, useEditorData } from './editor-data';
 import { isUndoShortcut } from './undo-shortcut';
 import { editorReducer, MAX_BLOCKS, newBlock, type EditorState, type NewBlockSeed } from './editor-state';
 import { Outline } from './outline';
@@ -25,15 +26,23 @@ export interface SiteEditorProps {
 /** Dónde debe quedar el foco cuando el estado ya cambió: la fila del bloque seleccionado, la de un bloque concreto o la paleta. */
 type FocusRequest = { kind: 'selected' } | { kind: 'row'; id: string } | { kind: 'palette' };
 
-/** URLs de las imágenes subidas por assetId; T15 las rellena. */
-const NO_ASSETS: Record<string, string> = {};
+/** Las URLs de las imágenes y los cursos conocidos viven en `EditorDataProvider`: el lienzo, los formularios y los diálogos los comparten. */
+export function SiteEditor(props: SiteEditorProps) {
+  return (
+    <EditorDataProvider initialAssets={props.initial.assets}>
+      <SiteEditorView {...props} />
+    </EditorDataProvider>
+  );
+}
 
-export function SiteEditor({ initial, defaultLocale, locales, tenantName }: SiteEditorProps) {
+function SiteEditorView({ initial, defaultLocale, locales, tenantName }: SiteEditorProps) {
   const t = useTranslations('admin.site');
   const tc = useTranslations('common');
   const [state, dispatch] = useReducer(editorReducer, undefined, (): EditorState => ({ content: initial.draft, selectedId: null, undo: [], lastEdit: null, locale: defaultLocale }));
   const { title, typeName } = useBlockLabels(state.locale, defaultLocale);
   const isDesktop = useIsDesktop();
+  const { assets } = useEditorData();
+  const canvasCourses = useCanvasCourses(state.content);
   // Validez del documento entero: marca los bloques con errores en la lista (T16 la usa para pausar el autoguardado).
   const validity = useEditorValidity(state.content, { defaultLocale, locales });
   const invalidIds = useMemo(() => new Set(validity.invalidBlockIds), [validity.invalidBlockIds]);
@@ -129,7 +138,7 @@ export function SiteEditor({ initial, defaultLocale, locales, tenantName }: Site
         <Outline blocks={blocks} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} invalidIds={invalidIds}
           onSelect={select} onMove={(id, toIndex) => dispatch({ type: 'move', id, toIndex })} />
       </div>
-      <Canvas content={state.content} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} assets={NO_ASSETS} onSelect={select}
+      <Canvas content={state.content} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} assets={assets} courses={canvasCourses} onSelect={select}
         actions={
           <Button variant="secondary" size="sm" leading={<Undo2 aria-hidden strokeWidth={1.75} />} disabled={state.undo.length === 0} onClick={undo}>{t('toolbar.undo')}</Button>
         } />

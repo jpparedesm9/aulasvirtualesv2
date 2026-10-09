@@ -436,6 +436,59 @@
           "help": "Paste the video address or its 11-character id.",
           "parsed": "Id: {id}",
           "invalid": "We do not recognise that link; the current video is kept. Paste a YouTube address or its id."
+        },
+        "image": {
+          "upload": "Upload image",
+          "replace": "Change image",
+          "remove": "Remove image",
+          "current": "Current image",
+          "empty": "No image yet.",
+          "noPreview": "Preview not available.",
+          "formats": "JPEG, PNG, WebP or AVIF · up to 5 MB",
+          "dropHint": "You can also drag an image here.",
+          "uploading": "Uploading {name}… {percent}%",
+          "progress": "Upload progress",
+          "cancel": "Cancel upload",
+          "uploaded": "Image uploaded.",
+          "errors": {
+            "type": "Unsupported format. Use JPEG, PNG, WebP or AVIF.",
+            "size": "The image is larger than 5 MB.",
+            "network": "The image could not be uploaded. Check your connection and try again.",
+            "server": "The server did not accept the image."
+          },
+          "decorative": "Decorative image",
+          "decorativeHint": "No alternative text: screen readers skip it. Use it only if the image adds no information.",
+          "decorativeBackgroundHint": "Background images are usually decorative: keep this on unless they convey information.",
+          "alt": "Alternative text",
+          "altHint": "Describe the image for people who cannot see it.",
+          "caption": "Caption",
+          "width": "Width",
+          "widthContent": "Content width",
+          "widthFull": "Full width",
+          "background": "Background image",
+          "block": "Image"
+        },
+        "courses": {
+          "legend": "Featured courses",
+          "search": "Search courses",
+          "searchHint": "Search by name. Check up to {max} courses.",
+          "count": "{count, plural, one {# course chosen} other {# courses chosen}} of {max}",
+          "max": "Maximum {max} courses: uncheck one to choose another.",
+          "atLeastOne": "Choose at least one course.",
+          "hiddenBadge": "Hidden",
+          "hiddenNote": "Hidden: it will not be shown to visitors while it stays hidden.",
+          "loading": "Loading courses…",
+          "error": "The courses could not be loaded.",
+          "retry": "Retry",
+          "empty": "The institution has no courses yet.",
+          "noMatches": "No course matches the search.",
+          "orderLegend": "Order on the home page",
+          "orderHint": "Courses are shown in this order.",
+          "moveUp": "Move {name} up",
+          "moveDown": "Move {name} down",
+          "remove": "Remove {name}",
+          "unknown": "Course not available (it will be skipped)",
+          "moved": "{name} moved to position {position} of {total}."
         }
       },
       "documentError": {
@@ -477,6 +530,17 @@
           "placeholder": "https://www.youtube.com/watch?v=…",
           "invalid": "We don't recognise that link. Use an https YouTube address or the 11-character ID.",
           "submit": "Add video"
+        },
+        "image": {
+          "title": "Add image",
+          "description": "Upload a JPEG, PNG, WebP or AVIF image up to 5 MB. You can add its alternative text afterwards.",
+          "cancel": "Cancel"
+        },
+        "featuredCourses": {
+          "title": "Add featured courses",
+          "description": "Choose the courses to show, from one to 12. They appear in the order you choose.",
+          "submit": "Add courses",
+          "none": "Choose at least one course to continue."
         }
       },
       "sort": {
