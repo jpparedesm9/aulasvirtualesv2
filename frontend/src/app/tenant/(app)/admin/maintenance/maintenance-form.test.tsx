@@ -331,6 +331,25 @@ describe('MaintenanceForm', () => {
       await ue.click(save());
       await waitFor(() => expect(puts()).toHaveLength(1));
     });
+    it('resets the confirmation when the switch is toggled off and on again', async () => {
+      setup(on, ['es', 'en'], false);
+      const sw = () => screen.getByRole('switch', { name: 'Activar modo mantenimiento' });
+      await ue.click(sw());
+      await ue.click(screen.getByRole('checkbox', { name: 'Entiendo que me bloquearé' }));
+      await ue.click(sw()); await ue.click(sw());
+      expect(screen.getByRole('checkbox', { name: 'Entiendo que me bloquearé' })).not.toBeChecked();
+      expect(save()).toBeDisabled();
+    });
+    it('resets the confirmation when the start date moves to the future and back', async () => {
+      setup(on, ['es', 'en'], false);
+      await ue.click(screen.getByRole('switch', { name: 'Activar modo mantenimiento' }));
+      await ue.click(screen.getByRole('checkbox', { name: 'Entiendo que me bloquearé' }));
+      setDate(start(), '2026-10-20T08:00');
+      await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'Entiendo que me bloquearé' })).toBeNull());
+      setDate(start(), '');
+      expect(await screen.findByRole('checkbox', { name: 'Entiendo que me bloquearé' })).not.toBeChecked();
+      expect(save()).toBeDisabled();
+    });
     it('without bypass, a future window or a disabled switch does not warn', async () => {
       setup(on, ['es', 'en'], false);
       expect(screen.queryByText(/Tu rol no tiene acceso/)).toBeNull();

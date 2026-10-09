@@ -51,10 +51,11 @@ function FormBody({ initial, defaultLocale, locales: given, canBypass }: Mainten
   const [serverErrors, setServerErrors] = useState<Errors>({});
   const [general, setGeneral] = useState(false);
   const [pending, setPending] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const now = useNow();
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-  const edit = (patch: Partial<FormState>) => { setState((s) => ({ ...s, ...patch, ...(patch.endsAt === '' ? { showEndsAt: false } : {}) })); setServerErrors({}); setGeneral(false); };
+  const edit = (patch: Partial<FormState>) => { setState((s) => ({ ...s, ...patch, ...(patch.endsAt === '' ? { showEndsAt: false } : {}) })); setServerErrors({}); setGeneral(false); setConfirmed(false); };
   const editText = (field: 'title' | 'message', value: string) => edit({ [field]: { ...state[field], [locale]: value } });
 
   const clientErrors = validate(state, defaultLocale, locales, attempted);
@@ -70,7 +71,6 @@ function FormBody({ initial, defaultLocale, locales: given, canBypass }: Mainten
     ? t('status.scheduled', { date: f.dateTime(status.at, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: zone, timeZoneName: 'short' }) })
     : t(`status.${status.kind}`);
   const lockout = !canBypass && statusOf(state, false, now).kind === 'active';
-  const [confirmed, setConfirmed] = useState(false);
   const needsConfirm = lockout && !confirmed;
   const hasErrors = Object.keys(validate(state, defaultLocale, locales, true)).length > 0;
 
