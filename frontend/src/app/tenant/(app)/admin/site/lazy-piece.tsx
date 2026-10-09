@@ -30,15 +30,15 @@ class Boundary extends Component<{ onRetry: () => void; children: () => ReactNod
 
 /**
  * Pieza del editor que se descarga bajo demanda (React.lazy): mientras llega muestra un estado de carga accesible y, si el chunk falla,
- * un error con «Reintentar» que vuelve a pedirlo. Solo cuenta en el presupuesto de la ruta el chunk que de verdad se descarga.
+ * un error con «Reintentar» que vuelve a pedirlo. `fallback` sustituye al estado de carga por defecto (p. ej. `null` en piezas pequeñas de la barra). Solo cuenta en el presupuesto de la ruta el chunk que de verdad se descarga.
  */
-export function lazyPiece<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
+export function lazyPiece<P extends object>(load: () => Promise<ComponentType<P>>, fallback?: ReactNode): ComponentType<P> {
   const lazily = () => load().then((component) => ({ default: component }));
   let Lazy = lazy(lazily);
   return function LazyPiece(props: P) {
     return (
       <Boundary onRetry={() => { Lazy = lazy(lazily); }}>
-        {() => <Suspense fallback={<Pending />}><Lazy {...props} /></Suspense>}
+        {() => <Suspense fallback={fallback === undefined ? <Pending /> : fallback}><Lazy {...props} /></Suspense>}
       </Boundary>
     );
   };

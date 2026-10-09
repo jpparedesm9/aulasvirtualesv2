@@ -1,11 +1,15 @@
 'use client';
 import { Undo2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, FormMessage, Sheet, SheetContent } from '@/components/ui';
-import type { SiteBlockType, SiteHomeAdmin } from '@/lib/site/types';
+import type { SiteBlockType, SiteContent, SiteHomeAdmin } from '@/lib/site/types';
 import { Canvas } from './canvas';
 import { EditorDataProvider, useCanvasCourses, useEditorData } from './editor-data';
+import { saveDraft } from './home-api';
+import { lazyPiece } from './lazy-piece';
+import type { SaveToolbarProps } from './save-toolbar';
+import { useAutosave } from './use-autosave';
 import { isUndoShortcut } from './undo-shortcut';
 import { editorReducer, MAX_BLOCKS, newBlock, type EditorState, type NewBlockSeed } from './editor-state';
 import { Outline } from './outline';
@@ -26,16 +30,25 @@ export interface SiteEditorProps {
 /** Dónde debe quedar el foco cuando el estado ya cambió: la fila del bloque seleccionado, la de un bloque concreto o la paleta. */
 type FocusRequest = { kind: 'selected' } | { kind: 'row'; id: string } | { kind: 'palette' };
 
-/** Las URLs de las imágenes y los cursos conocidos viven en `EditorDataProvider`: el lienzo, los formularios y los diálogos los comparten. */
+// El estado del guardado y la barra de publicación se descargan aparte (el chunk del editor está en el límite del presupuesto).
+const SaveToolbar = lazyPiece<SaveToolbarProps>(() => import('./save-toolbar').then((m) => m.SaveToolbar), null);
+
+/**
+ * Las URLs de las imágenes y los cursos conocidos viven en `EditorDataProvider`: el lienzo, los formularios y los diálogos los comparten.
+ * Tras «Recargar la versión del servidor» (conflicto) se parte de cero: el contador de recargas remonta el proveedor y el editor con el
+ * borrador y las URLs nuevas, y el historial de deshacer vuelve a empezar.
+ */
 export function SiteEditor(props: SiteEditorProps) {
+  const [loaded, setLoaded] = useState({ initial: props.initial, reloads: 0 });
+  const reload = useCallback((initial: SiteHomeAdmin) => setLoaded((l) => ({ initial, reloads: l.reloads + 1 })), []);
   return (
-    <EditorDataProvider initialAssets={props.initial.assets}>
-      <SiteEditorView {...props} />
+    <EditorDataProvider key={loaded.reloads} initialAssets={loaded.initial.assets}>
+      <SiteEditorView {...props} initial={loaded.initial} onReload={reload} />
     </EditorDataProvider>
   );
 }
 
-function SiteEditorView({ initial, defaultLocale, locales, tenantName }: SiteEditorProps) {
+function SiteEditorView({ initial, defaultLocale, locales, tenantName, onReload }: SiteEditorProps & { onReload: (initial: SiteHomeAdmin) => void }) {
   const t = useTranslations('admin.site');
   const tc = useTranslations('common');
   const [state, dispatch] = useReducer(editorReducer, undefined, (): EditorState => ({ content: initial.draft, selectedId: null, undo: [], lastEdit: null, locale: defaultLocale }));
@@ -46,6 +59,8 @@ function SiteEditorView({ initial, defaultLocale, locales, tenantName }: SiteEdi
   // Validez del documento entero: marca los bloques con errores en la lista (T16 la usa para pausar el autoguardado).
   const validity = useEditorValidity(state.content, { defaultLocale, locales });
   const invalidIds = useMemo(() => new Set(validity.invalidBlockIds), [validity.invalidBlockIds]);
+  // Autoguardado (pausado mientras el documento no sea válido) y estado de publicación.
+  const autosave = useAutosave({ content: state.content, initialVersion: initial.draftVersion, valid: validity.valid, save: saveDraft });
   // Cada anuncio es un nodo nuevo (clave distinta): así un mensaje idéntico al anterior se vuelve a anunciar.
   const [live, setLive] = useState({ text: '', seq: 0 });
   const announce = (text: string) => setLive((l) => ({ text, seq: l.seq + 1 }));
@@ -123,6 +138,12 @@ function SiteEditorView({ initial, defaultLocale, locales, tenantName }: SiteEdi
     }
   };
 
+  // Tras descartar: el borrador del servidor pasa a ser el contenido (se puede deshacer).
+  const replaceContent = (content: SiteContent) => {
+    focusRequest.current = { kind: 'selected' };
+    dispatch({ type: 'replace', content });
+  };
+
   const panel = (
     <PropertiesPanel block={selected} typeName={selected ? typeName(selected.type) : ''} atLimit={atLimit}
       onDuplicate={duplicate} onToggleHidden={toggleHidden} onRemove={remove}
@@ -140,7 +161,11 @@ function SiteEditorView({ initial, defaultLocale, locales, tenantName }: SiteEdi
       </div>
       <Canvas content={state.content} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} assets={assets} courses={canvasCourses} onSelect={select}
         actions={
-          <Button variant="secondary" size="sm" leading={<Undo2 aria-hidden strokeWidth={1.75} />} disabled={state.undo.length === 0} onClick={undo}>{t('toolbar.undo')}</Button>
+          <div role="toolbar" aria-label={t('toolbar.label')} className="flex flex-wrap items-center gap-x-5 gap-y-3">
+            <Button variant="secondary" size="sm" leading={<Undo2 aria-hidden strokeWidth={1.75} />} disabled={state.undo.length === 0} onClick={undo}>{t('toolbar.undo')}</Button>
+            <SaveToolbar initial={initial} content={state.content} valid={validity.valid} autosave={autosave} onReplace={replaceContent} onReload={onReload}
+              detail={autosave.status === 'invalid' && validity.documentError ? t(`documentError.${validity.documentError}`) : autosave.message} />
+          </div>
         } />
       {isDesktop ? (
         <section aria-label={t('properties.label')} className="rounded-lg border border-border-subtle bg-bg-surface p-6 lg:sticky lg:top-6">{panel}</section>

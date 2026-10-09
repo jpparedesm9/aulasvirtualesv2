@@ -1,0 +1,422 @@
+import { act } from '@testing-library/react';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen, userEvent as ue, waitFor, within } from '@/test/render';
+import type { SiteBlock, SiteContent, SiteHomeAdmin } from '@/lib/site/types';
+import { SiteEditor } from './site-editor';
+import { uuid } from './properties/test-courses';
+
+const hero = (id: string, title: string): SiteBlock => ({ id, type: 'hero', props: { title: { es: title }, subtitle: { es: 'Sub' } } });
+const doc = (...blocks: SiteBlock[]): SiteContent => ({ schemaVersion: 1, blocks });
+const cta = (href: string): SiteBlock => ({ id: 'c1', type: 'cta', props: { title: { es: 'Llamada' }, text: { es: 'x' }, button: { label: { es: 'Ir' }, href } } });
+const view = (over: Partial<SiteHomeAdmin> = {}): SiteHomeAdmin => ({ draft: doc(hero('b1', 'Hola')), draftVersion: 1, publishedVersion: 0, publishedAt: null, dirty: false, showToSignedIn: false, assets: {}, ...over });
+const problem = (status: number, code: string, detail = '') => Response.json({ type: 'about:blank', title: code, status, code, detail }, { status, headers: { 'content-type': 'application/problem+json' } });
+
+interface Call { method: string; path: string; body: any }
+type Handler = (body: any, calls: Call[]) => Response | Promise<Response>;
+// Los módulos diferidos se cargan antes: con temporizadores falsos `waitFor` no espera lo bastante a la primera transformación de Vite.
+beforeAll(async () => {
+  await Promise.all([import('./publish-actions'), import('./publish-dialogs'), import('./settings-switch'), import('./conflict-dialog'), import('./save-toolbar')]);
+});
+
+let calls: Call[];
+let routes: Record<string, Handler>;
+const count = (key: string) => calls.filter((c) => `${c.method} ${c.path}` === key).length;
+const bodyOf = (key: string, n = 0) => calls.filter((c) => `${c.method} ${c.path}` === key)[n]?.body;
+const DRAFT = 'PUT /bff/tenant/site/home/draft';
+const PUBLISH = 'POST /bff/tenant/site/home/publish';
+const DISCARD = 'POST /bff/tenant/site/home/discard';
+const SETTINGS = 'PUT /bff/tenant/site/home/settings';
+const HOME = 'GET /bff/tenant/site/home';
+const REVALIDATE = 'POST /bff/revalidate';
+
+function mockServer(extra: Record<string, Handler> = {}) {
+  calls = [];
+  routes = { [DRAFT]: (b) => Response.json({ draftVersion: (b as { expectedVersion: number }).expectedVersion + 1 }), [REVALIDATE]: () => new Response(null, { status: 204 }), ...extra };
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input), 'http://x.test');
+    const call: Call = { method: init?.method ?? 'GET', path: url.pathname, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined };
+    calls.push(call);
+    const handler = routes[`${call.method} ${call.path}`];
+    if (!handler) return problem(404, 'NOT_FOUND');
+    return handler(call.body, calls);
+  });
+}
+
+/** Testing Library solo avanza los temporizadores falsos si ve un `jest` global (si no, `userEvent` y `waitFor` se quedan esperando). */
+function fakeTimers() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  vi.stubGlobal('jest', { advanceTimersByTime: (ms: number) => vi.advanceTimersByTime(ms) });
+}
+function realTimers() {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+}
+/** axe usa temporizadores propios: se audita con los reales. */
+async function axeReal(el: Element, options: { iframes?: boolean } = {}) {
+  vi.useRealTimers();
+  await expectNoA11yViolations(el, options);
+}
+const user = () => ue.setup({ advanceTimers: vi.advanceTimersByTime });
+/** La barra de guardado/publicación es una pieza diferida: se espera a que llegue. */
+async function renderEditor(initial: SiteHomeAdmin = view()) {
+  const result = render(<SiteEditor initial={initial} defaultLocale="es" locales={['es', 'en']} tenantName="Instituto Demo" />);
+  await screen.findByRole('button', { name: 'Publicar' });
+  return result;
+}
+const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const row = (name: string) => screen.getByRole('button', { name });
+const titleField = () => screen.getByRole('textbox', { name: /^Título \(Español\)/ });
+const publishButton = () => screen.getByRole('button', { name: 'Publicar' });
+const discardButton = () => screen.getByRole('button', { name: 'Descartar cambios' });
+const canvasHeading = (name: string) => within(screen.getByRole('region', { name: 'Vista previa de la portada' })).getByRole('heading', { name });
+const statusLine = () => document.querySelector('[data-save-status]') as HTMLElement;
+
+async function edit(u: ReturnType<typeof user>, text: string) {
+  await u.click(row('Héroe: Hola'));
+  await u.type(titleField(), text);
+}
+
+describe('SiteEditor — autoguardado', () => {
+  beforeEach(() => { fakeTimers(); mockServer(); });
+  afterEach(realTimers);
+
+  it('shows Guardado at start and sends a single PUT 1.5 s after a burst of typing, with the version and the content', async () => {
+    const u = user();
+    await renderEditor();
+    expect(statusLine()).toHaveTextContent('Guardado');
+    await edit(u, ' mundo');
+    expect(statusLine()).toHaveTextContent('Cambios sin guardar');
+    await advance(1400);
+    expect(count(DRAFT)).toBe(0);
+    await advance(200);
+    expect(count(DRAFT)).toBe(1);
+    expect(bodyOf(DRAFT).expectedVersion).toBe(1);
+    expect(bodyOf(DRAFT).content.blocks[0].props.title.es).toBe('Hola mundo');
+    expect(statusLine()).toHaveTextContent('Guardado');
+  });
+
+  it('uses the version returned by the previous save for the next one and keeps the undo stack', async () => {
+    const u = user();
+    await renderEditor();
+    await edit(u, '1');
+    await advance(1500);
+    await u.type(titleField(), '2');
+    await advance(1500);
+    expect(bodyOf(DRAFT, 1).expectedVersion).toBe(2);
+    expect(screen.getByRole('button', { name: 'Deshacer' })).toBeEnabled();
+  });
+
+  it('does not send an invalid document and says so', async () => {
+    const u = user();
+    await renderEditor(view({ draft: doc(cta('https://a.example')) }));
+    await u.click(row('Llamada a la acción: Llamada'));
+    const href = screen.getByRole('textbox', { name: /^Enlace del botón/ });
+    await u.clear(href);
+    await u.paste('javascript:x');
+    await advance(6000);
+    expect(count(DRAFT)).toBe(0);
+    expect(statusLine()).toHaveTextContent('Cambios sin guardar: corrige los campos marcados');
+    expect(publishButton()).toBeDisabled();
+  });
+
+  it('shows the server detail of a 422', async () => {
+    routes[DRAFT] = () => problem(422, 'VALIDATION_FAILED', 'El contenido no es válido');
+    const u = user();
+    await renderEditor();
+    await edit(u, '!');
+    await advance(1500);
+    expect(statusLine()).toHaveTextContent('Error al guardar: El contenido no es válido');
+    await advance(30000);
+    expect(count(DRAFT)).toBe(1);
+  });
+
+  it('retries a network failure automatically and then on demand with Reintentar', async () => {
+    routes[DRAFT] = () => { throw new TypeError('Failed to fetch'); };
+    const u = user();
+    await renderEditor();
+    await edit(u, '!');
+    await advance(1500);
+    expect(statusLine()).toHaveTextContent('Error al guardar');
+    await advance(2000 + 5000 + 15000);
+    expect(count(DRAFT)).toBe(4);
+    await advance(60000);
+    expect(count(DRAFT)).toBe(4);
+    routes[DRAFT] = () => Response.json({ draftVersion: 2 });
+    await u.click(within(statusLine()).getByRole('button', { name: 'Reintentar' }));
+    await advance(0);
+    expect(count(DRAFT)).toBe(5);
+    expect(statusLine()).toHaveTextContent('Guardado');
+  });
+
+  it('announces problems and recoveries but not the saving ticks', async () => {
+    routes[DRAFT] = () => problem(422, 'X', 'No válido');
+    const u = user();
+    await renderEditor();
+    await edit(u, '!');
+    expect(within(statusLine()).getByRole('status')).toBeEmptyDOMElement();
+    await advance(1500);
+    expect(within(statusLine()).getByRole('status')).toHaveTextContent('Error al guardar: No válido');
+  });
+});
+
+describe('SiteEditor — conflicto de versiones', () => {
+  const SERVER = view({ draft: doc(hero('b1', 'Del servidor'), { id: 'i1', type: 'image', props: { image: { assetId: uuid(7), alt: { es: 'Fachada' } } } } as SiteBlock), draftVersion: 7, dirty: true, assets: { [uuid(7)]: 'https://cdn.test/nueva.png' } });
+  beforeEach(() => {
+    fakeTimers();
+    mockServer({ [DRAFT]: (b) => (b.expectedVersion === 1 ? problem(409, 'VERSION_CONFLICT', 'stale') : Response.json({ draftVersion: b.expectedVersion + 1 })), [HOME]: () => Response.json(SERVER) });
+  });
+  afterEach(realTimers);
+
+  async function conflict(u: ReturnType<typeof user>) {
+    await edit(u, '!');
+    await advance(1500);
+    return screen.findByRole('dialog', { name: 'Otra sesión guardó cambios en esta portada.' });
+  }
+
+  it('opens the dialog on a 409, stops autosaving and passes axe', async () => {
+    const u = user();
+    await renderEditor();
+    const dialog = await conflict(u);
+    expect(statusLine()).toHaveTextContent('Conflicto');
+    await advance(20000);
+    expect(count(DRAFT)).toBe(1);
+    await axeReal(dialog);
+  });
+
+  it('Recargar replaces content, version and image URLs, resets undo and saves the next edit on the new version', async () => {
+    const u = user();
+    await renderEditor();
+    const dialog = await conflict(u);
+    await u.click(within(dialog).getByRole('button', { name: 'Recargar la versión del servidor' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(canvasHeading('Del servidor')).toBeInTheDocument();
+    expect(document.querySelector('img[src="https://cdn.test/nueva.png"]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Deshacer' })).toBeDisabled();
+    await advance(5000);
+    expect(count(DRAFT)).toBe(1);
+    expect(statusLine()).toHaveTextContent('Guardado');
+    await u.click(row('Héroe: Del servidor'));
+    await u.type(titleField(), '!');
+    await advance(1500);
+    expect(bodyOf(DRAFT, 1).expectedVersion).toBe(7);
+  });
+
+  it('Sobrescribir fetches the current version and re-sends the local content with it', async () => {
+    const u = user();
+    await renderEditor();
+    const dialog = await conflict(u);
+    await u.click(within(dialog).getByRole('button', { name: 'Sobrescribir con mis cambios' }));
+    await advance(10);
+    await waitFor(() => expect(count(DRAFT)).toBe(2));
+    expect(bodyOf(DRAFT, 1).expectedVersion).toBe(7);
+    expect(bodyOf(DRAFT, 1).content.blocks[0].props.title.es).toBe('Hola!');
+    expect(canvasHeading('Hola!')).toBeInTheDocument();
+    await waitFor(() => expect(statusLine()).toHaveTextContent('Guardado'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('cancelling keeps editing with autosave paused, and the status line reopens the dialog', async () => {
+    const u = user();
+    await renderEditor();
+    const dialog = await conflict(u);
+    await u.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await u.type(titleField(), '?');
+    await advance(10000);
+    expect(count(DRAFT)).toBe(1);
+    expect(statusLine()).toHaveTextContent('Conflicto');
+    expect(publishButton()).toBeDisabled();
+    await u.click(within(statusLine()).getByRole('button', { name: 'Resolver' }));
+    expect(await screen.findByRole('dialog', { name: 'Otra sesión guardó cambios en esta portada.' })).toBeInTheDocument();
+  });
+
+  it('shows an error and stays open when the server version cannot be fetched', async () => {
+    routes[HOME] = () => problem(500, 'INTERNAL');
+    const u = user();
+    await renderEditor();
+    const dialog = await conflict(u);
+    await u.click(within(dialog).getByRole('button', { name: 'Recargar la versión del servidor' }));
+    expect(await within(dialog).findByText('No se pudo consultar la versión del servidor.')).toBeInTheDocument();
+  });
+});
+
+describe('SiteEditor — publicar', () => {
+  beforeEach(() => { fakeTimers(); mockServer(); });
+  afterEach(realTimers);
+  const PUBLISHED = view({ draft: doc(hero('b1', 'Hola')), draftVersion: 3, publishedVersion: 2, publishedAt: '2026-10-09T15:30:00Z', dirty: false });
+
+  it('is disabled when the draft equals the published one and shows the publication state', async () => {
+    await renderEditor();
+    expect(publishButton()).toBeDisabled();
+    expect(discardButton()).toBeDisabled();
+    expect(screen.getByText('Sin publicar')).toBeInTheDocument();
+  });
+
+  it('shows the publication date', async () => {
+    await renderEditor(PUBLISHED);
+    expect(screen.getByText(/^Publicado el /)).toHaveTextContent(/2026/);
+  });
+
+  it('is enabled when the server says dirty or after a local change', async () => {
+    const u = user();
+    const { unmount } = await renderEditor(view({ dirty: true }));
+    expect(publishButton()).toBeEnabled();
+    unmount();
+    await renderEditor();
+    await edit(u, '!');
+    expect(publishButton()).toBeEnabled();
+  });
+
+  it('saves what is pending first, then publishes with the note, revalidates and updates the state', async () => {
+    routes[PUBLISH] = () => Response.json(view({ draft: doc(hero('b1', 'Hola!')), draftVersion: 3, publishedVersion: 1, publishedAt: '2026-10-09T15:30:00Z', dirty: false }));
+    const u = user();
+    await renderEditor();
+    await edit(u, '!');
+    await u.click(publishButton());
+    const dialog = await screen.findByRole('dialog', { name: 'Publicar portada' });
+    await u.type(within(dialog).getByRole('textbox', { name: /Nota de la publicación/ }), 'Primera versión');
+    await u.click(within(dialog).getByRole('button', { name: 'Publicar' }));
+    await waitFor(() => expect(count(PUBLISH)).toBe(1));
+    expect(calls.filter((c) => [DRAFT, PUBLISH, REVALIDATE].includes(`${c.method} ${c.path}`)).map((c) => `${c.method} ${c.path}`)).toEqual([DRAFT, PUBLISH, REVALIDATE]);
+    expect(bodyOf(PUBLISH)).toEqual({ note: 'Primera versión' });
+    expect(await screen.findByText('Portada publicada')).toBeInTheDocument();
+    await waitFor(() => expect(publishButton()).toBeDisabled());
+    expect(screen.getByText(/^Publicado el /)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('omits an empty note', async () => {
+    routes[PUBLISH] = () => Response.json(PUBLISHED);
+    const u = user();
+    await renderEditor(view({ dirty: true }));
+    await u.click(publishButton());
+    const dialog = await screen.findByRole('dialog', { name: 'Publicar portada' });
+    await u.click(within(dialog).getByRole('button', { name: 'Publicar' }));
+    await waitFor(() => expect(count(PUBLISH)).toBe(1));
+    expect(bodyOf(PUBLISH)).toEqual({});
+    expect(count(DRAFT)).toBe(0);
+  });
+
+  it('shows the server detail when publishing is rejected and keeps the dialog open', async () => {
+    routes[PUBLISH] = () => problem(422, 'VALIDATION_FAILED', 'La portada no es válida');
+    const u = user();
+    await renderEditor(view({ dirty: true }));
+    await u.click(publishButton());
+    const dialog = await screen.findByRole('dialog', { name: 'Publicar portada' });
+    await u.click(within(dialog).getByRole('button', { name: 'Publicar' }));
+    expect(await within(dialog).findByText('La portada no es válida')).toBeInTheDocument();
+    expect(count(REVALIDATE)).toBe(0);
+  });
+
+  it('does not publish when the pending changes cannot be saved', async () => {
+    routes[DRAFT] = () => problem(422, 'X', 'No válido');
+    const u = user();
+    await renderEditor();
+    await edit(u, '!');
+    await u.click(publishButton());
+    const dialog = await screen.findByRole('dialog', { name: 'Publicar portada' });
+    await u.click(within(dialog).getByRole('button', { name: 'Publicar' }));
+    expect(await within(dialog).findByText(/Espera a que se guarden los cambios/)).toBeInTheDocument();
+    expect(count(PUBLISH)).toBe(0);
+  });
+
+  it('the dialog passes axe', async () => {
+    const u = user();
+    await renderEditor(view({ dirty: true }));
+    await u.click(publishButton());
+    await axeReal(await screen.findByRole('dialog', { name: 'Publicar portada' }));
+  });
+});
+
+describe('SiteEditor — descartar', () => {
+  beforeEach(() => { fakeTimers(); mockServer(); });
+  afterEach(realTimers);
+
+  it('asks for confirmation, replaces the content (undoable) and does not save the result back', async () => {
+    routes[DISCARD] = () => Response.json(view({ draft: doc(hero('b1', 'Publicado')), draftVersion: 5, publishedVersion: 2, publishedAt: '2026-10-09T15:30:00Z', dirty: false }));
+    const u = user();
+    await renderEditor(view({ dirty: true }));
+    await edit(u, '!');
+    await advance(1500);
+    expect(count(DRAFT)).toBe(1);
+    await u.click(discardButton());
+    const dialog = await screen.findByRole('alertdialog', { name: '¿Descartar los cambios?' });
+    await u.click(within(dialog).getByRole('button', { name: 'Descartar' }));
+    await waitFor(() => expect(count(DISCARD)).toBe(1));
+    expect(await screen.findByText(/Cambios descartados/)).toBeInTheDocument();
+    expect(canvasHeading('Publicado')).toBeInTheDocument();
+    await advance(5000);
+    expect(count(DRAFT)).toBe(1);
+    expect(count(REVALIDATE)).toBe(0);
+    expect(discardButton()).toBeDisabled();
+    expect(publishButton()).toBeDisabled();
+    // Deshacer lo descartado
+    await u.click(screen.getByRole('button', { name: 'Deshacer' }));
+    expect(canvasHeading('Hola!')).toBeInTheDocument();
+    await advance(1500);
+    expect(count(DRAFT)).toBe(2);
+    expect(bodyOf(DRAFT, 1).expectedVersion).toBe(5);
+  });
+
+  it('the confirmation passes axe', async () => {
+    const u = user();
+    await renderEditor(view({ dirty: true }));
+    await u.click(discardButton());
+    await axeReal(await screen.findByRole('alertdialog', { name: '¿Descartar los cambios?' }));
+  });
+
+  it('keeps the dialog open and reports a failure', async () => {
+    routes[DISCARD] = () => problem(500, 'X');
+    const u = user();
+    await renderEditor(view({ dirty: true }));
+    await u.click(discardButton());
+    const dialog = await screen.findByRole('alertdialog');
+    await u.click(within(dialog).getByRole('button', { name: 'Descartar' }));
+    expect(await screen.findByText('No se pudieron descartar los cambios.')).toBeInTheDocument();
+  });
+});
+
+describe('SiteEditor — mostrar a quien ya ingresó', () => {
+  beforeEach(() => { fakeTimers(); mockServer(); });
+  afterEach(realTimers);
+  const toggle = () => screen.getByRole('switch', { name: 'Mostrar la portada también a quien ya ingresó' });
+  const toggleReady = () => screen.findByRole('switch', { name: 'Mostrar la portada también a quien ya ingresó' });
+
+  it('flips at once, saves the setting and revalidates', async () => {
+    let release!: () => void;
+    routes[SETTINGS] = (b) => new Promise((r) => { release = () => r(Response.json(view({ showToSignedIn: b.showToSignedIn }))); });
+    const u = user();
+    await renderEditor();
+    await toggleReady();
+    expect(toggle()).not.toBeChecked();
+    await u.click(toggle());
+    expect(toggle()).toBeChecked();
+    await waitFor(() => expect(bodyOf(SETTINGS)).toEqual({ showToSignedIn: true }));
+    expect(count(REVALIDATE)).toBe(0);
+    await act(async () => { release(); });
+    await waitFor(() => expect(count(REVALIDATE)).toBe(1));
+    expect(toggle()).toBeChecked();
+  });
+
+  it('reverts and reports an error when the server rejects it', async () => {
+    routes[SETTINGS] = () => problem(500, 'X');
+    const u = user();
+    await renderEditor();
+    await toggleReady();
+    await u.click(toggle());
+    expect(await screen.findByText('No se pudo cambiar el ajuste.')).toBeInTheDocument();
+    expect(toggle()).not.toBeChecked();
+    expect(count(REVALIDATE)).toBe(0);
+  });
+});
+
+describe('SiteEditor — accesibilidad de la barra', () => {
+  beforeEach(() => mockServer());
+  afterEach(() => vi.restoreAllMocks());
+  it('has no axe violations', async () => {
+    const { container } = await renderEditor(view({ dirty: true, publishedAt: '2026-10-09T15:30:00Z' }));
+    await screen.findByRole('switch');
+    await expectNoA11yViolations(container, { iframes: false });
+  });
+});

@@ -283,6 +283,50 @@
         "label": "Editor tools",
         "undo": "Undo"
       },
+      "save": {
+        "saved": "Saved",
+        "saving": "Saving…",
+        "pending": "Unsaved changes",
+        "invalid": "Unsaved changes: fix the marked fields",
+        "error": "Could not save",
+        "offline": "Offline",
+        "conflict": "Conflict: another session saved changes",
+        "retry": "Retry",
+        "resolve": "Resolve"
+      },
+      "publish": {
+        "button": "Publish",
+        "publishedAt": "Published on {date}",
+        "unpublished": "Not published",
+        "published": "Home page published",
+        "error": "Could not publish the home page.",
+        "needsSave": "Wait for the changes to be saved, or fix the marked fields, before publishing.",
+        "dialog": {
+          "title": "Publish home page",
+          "description": "Visitors will see this version of the home page.",
+          "note": "Publication note (optional)",
+          "noteHint": "Helps you recognise this version in the history. {max} characters at most.",
+          "confirm": "Publish"
+        },
+        "discard": {
+          "button": "Discard changes",
+          "title": "Discard the changes?",
+          "description": "The draft will go back to the published version. You can undo this with “Undo”.",
+          "confirm": "Discard",
+          "done": "Changes discarded. You can undo this.",
+          "error": "Could not discard the changes."
+        },
+        "showToSignedIn": "Also show the home page to people who are already signed in",
+        "settingError": "Could not change the setting."
+      },
+      "conflict": {
+        "title": "Another session saved changes to this home page.",
+        "description": "Your changes have not been saved. Choose which version to keep.",
+        "reload": "Reload the server version",
+        "overwrite": "Overwrite with my changes",
+        "reloaded": "The server version was loaded.",
+        "error": "Could not fetch the server version."
+      },
       "properties": {
         "label": "Block properties",
         "title": "Block: {type}",

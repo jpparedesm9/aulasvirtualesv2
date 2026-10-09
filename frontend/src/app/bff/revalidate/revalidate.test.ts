@@ -13,11 +13,12 @@ const req = (o: { site?: string; cookie?: string; host?: string } = {}) =>
 describe('POST /bff/revalidate', () => {
   beforeEach(() => vi.mocked(revalidateTag).mockClear());
 
-  it('expires the theme and tenant tags of the host and returns 204', () => {
+  it('expires the theme, tenant and site tags of the host and returns 204', () => {
     const res = POST(req({ cookie: 'av_at=abc', host: 'Inst.Aulasvirtuales.Cloud:3000' }));
     expect(res.status).toBe(204);
     expect(revalidateTag).toHaveBeenCalledWith('theme:inst.aulasvirtuales.cloud', { expire: 0 });
     expect(revalidateTag).toHaveBeenCalledWith('tenant:inst.aulasvirtuales.cloud', { expire: 0 });
+    expect(revalidateTag).toHaveBeenCalledWith('site:inst.aulasvirtuales.cloud', { expire: 0 });
   });
   it('rejects cross-site requests and requests without a session', () => {
     expect(POST(req({ site: 'cross-site', cookie: 'av_at=abc' })).status).toBe(403);

@@ -283,6 +283,50 @@
         "label": "Herramientas del editor",
         "undo": "Deshacer"
       },
+      "save": {
+        "saved": "Guardado",
+        "saving": "Guardando…",
+        "pending": "Cambios sin guardar",
+        "invalid": "Cambios sin guardar: corrige los campos marcados",
+        "error": "Error al guardar",
+        "offline": "Sin conexión",
+        "conflict": "Conflicto: otra sesión guardó cambios",
+        "retry": "Reintentar",
+        "resolve": "Resolver"
+      },
+      "publish": {
+        "button": "Publicar",
+        "publishedAt": "Publicado el {date}",
+        "unpublished": "Sin publicar",
+        "published": "Portada publicada",
+        "error": "No se pudo publicar la portada.",
+        "needsSave": "Espera a que se guarden los cambios o corrige los campos marcados antes de publicar.",
+        "dialog": {
+          "title": "Publicar portada",
+          "description": "Los visitantes verán esta versión de la portada.",
+          "note": "Nota de la publicación (opcional)",
+          "noteHint": "Ayuda a reconocer esta versión en el historial. Máximo {max} caracteres.",
+          "confirm": "Publicar"
+        },
+        "discard": {
+          "button": "Descartar cambios",
+          "title": "¿Descartar los cambios?",
+          "description": "El borrador volverá a la versión publicada. Puedes deshacerlo con «Deshacer».",
+          "confirm": "Descartar",
+          "done": "Cambios descartados. Puedes deshacerlo.",
+          "error": "No se pudieron descartar los cambios."
+        },
+        "showToSignedIn": "Mostrar la portada también a quien ya ingresó",
+        "settingError": "No se pudo cambiar el ajuste."
+      },
+      "conflict": {
+        "title": "Otra sesión guardó cambios en esta portada.",
+        "description": "Tus cambios no se han guardado. Elige qué versión conservar.",
+        "reload": "Recargar la versión del servidor",
+        "overwrite": "Sobrescribir con mis cambios",
+        "reloaded": "Se cargó la versión del servidor.",
+        "error": "No se pudo consultar la versión del servidor."
+      },
       "properties": {
         "label": "Propiedades del bloque",
         "title": "Bloque: {type}",

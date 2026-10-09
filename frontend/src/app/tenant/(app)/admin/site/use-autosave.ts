@@ -1,0 +1,173 @@
+'use client';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { isApiError } from '@/lib/api/problem';
+import type { SiteContent } from '@/lib/site/types';
+
+export type AutosaveStatus = 'saved' | 'saving' | 'pending' | 'invalid' | 'error' | 'conflict' | 'offline';
+
+/** Espera tras el último cambio antes de guardar. */
+export const AUTOSAVE_DELAY_MS = 1500;
+/** Reintentos automáticos tras un fallo de red o un 5xx; después el estado se queda en «error» hasta pulsar «Reintentar». */
+export const RETRY_BACKOFF_MS = [2000, 5000, 15000] as const;
+
+export interface AutosaveOptions {
+  content: SiteContent;
+  initialVersion: number;
+  /** El documento entero pasa el esquema: un documento inválido nunca se envía (se evitan los 422 y no se pisa el último borrador bueno). */
+  valid: boolean;
+  /** `PUT …/draft`; devuelve la nueva versión del borrador. */
+  save: (content: SiteContent, expectedVersion: number) => Promise<{ draftVersion: number }>;
+}
+
+export interface Autosave {
+  status: AutosaveStatus;
+  /** Versión del borrador que conoce el servidor. */
+  version: number;
+  /** Detalle del servidor si el último guardado fue rechazado (p. ej. un 422). */
+  message: string | null;
+  /** Guarda ya lo pendiente; resuelve (con el contenido guardado) cuando todo está guardado y rechaza si el documento es inválido, hay conflicto o el guardado falla. */
+  flush: () => Promise<SiteContent>;
+  /** Espera a que acabe el guardado en vuelo sin iniciar otro (antes de descartar o recargar). */
+  settle: () => Promise<void>;
+  retry: () => void;
+  /** Adopta el contenido del servidor como punto de partida (recarga, descartar): no se vuelve a guardar. */
+  reset: (content: SiteContent, version: number) => void;
+  /** «Sobrescribir»: sigue guardando el contenido local sobre la versión actual del servidor. */
+  resolveConflict: (version: number) => void;
+}
+
+interface Core {
+  content: SiteContent; valid: boolean; save: AutosaveOptions['save'];
+  version: number; saved: SiteContent; conflict: boolean; retries: number; epoch: number;
+  timer: ReturnType<typeof setTimeout> | null; inflight: Promise<boolean> | null;
+}
+
+const offlineNow = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+export function useAutosave({ content, initialVersion, valid, save }: AutosaveOptions): Autosave {
+  const [status, setStatusState] = useState<AutosaveStatus>('saved');
+  const [message, setMessage] = useState<string | null>(null);
+  const [version, setVersion] = useState(initialVersion);
+  const core = useRef<Core>({ content, valid, save, version: initialVersion, saved: content, conflict: false, retries: 0, epoch: 0, timer: null, inflight: null });
+
+  const controls = useMemo(() => {
+    const st = core.current;
+    const setStatus = (next: AutosaveStatus, detail: string | null = null) => { setStatusState(next); setMessage(detail); };
+    const clearTimer = () => { if (st.timer) { clearTimeout(st.timer); st.timer = null; } };
+    const schedule = (ms: number) => { clearTimer(); st.timer = setTimeout(() => { st.timer = null; attempt(); }, ms); };
+
+    function attempt() {
+      if (st.conflict || st.inflight) return; // si hay uno en vuelo, al terminar se reevalúa
+      if (st.content === st.saved) { setStatus('saved'); return; }
+      if (!st.valid) { setStatus('invalid'); return; }
+      void start();
+    }
+
+    function failed(e: unknown) {
+      if (isApiError(e) && e.status === 409 && e.code === 'VERSION_CONFLICT') { st.conflict = true; clearTimer(); setStatus('conflict'); return; }
+      const detail = isApiError(e) ? e.message || null : null;
+      // Un rechazo del servidor (4xx) no mejora reintentando; un fallo de red o un 5xx sí.
+      if (isApiError(e) && e.status < 500) { setStatus('error', detail); return; }
+      setStatus(offlineNow() ? 'offline' : 'error', detail);
+      const wait = RETRY_BACKOFF_MS[st.retries];
+      if (wait !== undefined) { st.retries += 1; schedule(wait); }
+    }
+
+    function finished() {
+      if (st.content === st.saved) { setStatus('saved'); return; }
+      if (!st.valid) { setStatus('invalid'); return; }
+      if (st.timer) setStatus('pending'); // el antirrebote de lo escrito mientras se guardaba sigue en marcha
+      else attempt();
+    }
+
+    function start(): Promise<boolean> {
+      const sent = st.content;
+      const epoch = st.epoch;
+      setStatus('saving');
+      const run = (async () => {
+        try {
+          const res = await st.save(sent, st.version);
+          if (st.epoch !== epoch) return true; // el contenido del servidor se adoptó mientras tanto (reset): este resultado ya no cuenta
+          st.version = res.draftVersion;
+          st.saved = sent;
+          st.retries = 0;
+          setVersion(res.draftVersion);
+          return true;
+        } catch (e) {
+          if (st.epoch === epoch) failed(e);
+          return false;
+        }
+      })().then((ok) => {
+        if (st.epoch === epoch) { st.inflight = null; if (ok) finished(); }
+        return ok;
+      });
+      st.inflight = run;
+      return run;
+    }
+
+    return {
+      clearTimer, schedule, attempt, setStatus,
+      async flush() {
+        clearTimer();
+        for (;;) {
+          if (st.conflict) throw new Error('conflict');
+          if (st.inflight) { await st.inflight; continue; }
+          if (st.content === st.saved) return st.saved;
+          if (!st.valid) throw new Error('invalid');
+          if (!(await start())) throw new Error(st.conflict ? 'conflict' : 'error');
+        }
+      },
+      async settle() { clearTimer(); if (st.inflight) await st.inflight; },
+      retry() { st.retries = 0; clearTimer(); attempt(); },
+      reset(next: SiteContent, nextVersion: number) {
+        clearTimer();
+        st.epoch += 1;
+        st.inflight = null;
+        st.saved = next;
+        st.version = nextVersion;
+        st.conflict = false;
+        st.retries = 0;
+        setVersion(nextVersion);
+        // Si el contenido local ya difiere del nuevo punto de partida (se escribió mientras tanto) sigue pendiente; si no, queda guardado.
+        if (st.content === next) setStatus('saved');
+        else if (!st.valid) setStatus('invalid');
+        else { setStatus('pending'); schedule(AUTOSAVE_DELAY_MS); }
+      },
+      resolveConflict(nextVersion: number) {
+        st.conflict = false;
+        st.version = nextVersion;
+        st.retries = 0;
+        setVersion(nextVersion);
+        setStatus('pending');
+        schedule(0);
+      },
+    };
+  }, []);
+
+  // Los valores vigentes viajan por la referencia: los temporizadores y `flush` nunca leen un render viejo.
+  useEffect(() => { Object.assign(core.current, { content, valid, save }); });
+
+  useEffect(() => {
+    const st = core.current;
+    if (st.conflict) return;
+    if (content === st.saved) { controls.clearTimer(); if (!st.inflight) controls.setStatus('saved'); return; }
+    st.retries = 0;
+    if (!valid) { controls.clearTimer(); if (!st.inflight) controls.setStatus('invalid'); return; }
+    if (!st.inflight) controls.setStatus('pending');
+    controls.schedule(AUTOSAVE_DELAY_MS);
+  }, [content, valid, controls]);
+
+  useEffect(() => () => controls.clearTimer(), [controls]);
+
+  // Al volver la conexión se reintenta enseguida; mientras haya cambios sin guardar (todo estado salvo «saved») el navegador avisa al salir.
+  const unsaved = status !== 'saved';
+  useEffect(() => {
+    const onOnline = () => { const st = core.current; if (!st.conflict && st.content !== st.saved && !st.inflight) controls.retry(); };
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('online', onOnline);
+    if (unsaved) window.addEventListener('beforeunload', warn);
+    return () => { window.removeEventListener('online', onOnline); window.removeEventListener('beforeunload', warn); };
+  }, [controls, unsaved]);
+
+  return { status, version, message, flush: controls.flush, settle: controls.settle, retry: controls.retry, reset: controls.reset, resolveConflict: controls.resolveConflict };
+}

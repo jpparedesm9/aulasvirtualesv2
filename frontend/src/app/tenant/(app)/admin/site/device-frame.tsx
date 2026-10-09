@@ -49,7 +49,7 @@ export function DeviceFrame({ children, actions }: { children: ReactNode; action
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">{actions}</div>
+        <div className="flex min-w-0 flex-wrap items-center gap-3">{actions}</div>
         <ToggleGroup.Root type="single" value={device} onValueChange={(v) => { if (v) setDevice(v as Device); }} aria-label={t('label')}
           className="inline-flex items-center gap-1 rounded-md bg-fill-subtle p-1">
           {DEVICES.map((d) => {
