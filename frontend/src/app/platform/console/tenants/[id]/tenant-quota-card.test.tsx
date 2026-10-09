@@ -3,7 +3,7 @@ import { renderWithProviders as render, screen, userEvent, waitFor } from '@/tes
 import { TenantQuotaCard } from './tenant-quota-card';
 
 const initial = { tenantId: 't1', fileBytesLimit: null, maxFileBytes: null, effectiveFileBytesLimit: 5_368_709_120, effectiveMaxFileBytes: 209_715_200, fileBytesUsed: 1_073_741_824,
-  videoBytesLimit: null, maxVideoBytes: null, effectiveVideoBytesLimit: 53_687_091_200, effectiveMaxVideoBytes: 5_368_709_120, videoBytesUsed: 10_737_418_240 };
+  videoBytesLimit: null, maxVideoBytes: null, effectiveVideoBytesLimit: 21_474_836_480, effectiveMaxVideoBytes: 1_073_741_824, videoBytesUsed: 10_737_418_240 };
 
 describe('TenantQuotaCard', () => {
   beforeEach(() => vi.restoreAllMocks());
@@ -12,17 +12,17 @@ describe('TenantQuotaCard', () => {
     const calls: { url: string; body: unknown }[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       calls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      return Response.json({ ...initial, videoBytesLimit: 21_474_836_480, effectiveVideoBytesLimit: 21_474_836_480 });
+      return Response.json({ ...initial, videoBytesLimit: 32_212_254_720, effectiveVideoBytesLimit: 32_212_254_720 });
     });
     const { container } = render(<TenantQuotaCard tenantId="t1" initial={initial} />);
     expect(screen.getByRole('meter', { name: 'Espacio de archivos en uso' })).toHaveAttribute('aria-valuetext', '1.00 GB de 5.00 GB');
-    expect(screen.getByRole('meter', { name: 'Espacio de vídeo en uso' })).toHaveAttribute('aria-valuetext', '10.00 GB de 50.00 GB');
+    expect(screen.getByRole('meter', { name: 'Espacio de vídeo en uso' })).toHaveAttribute('aria-valuetext', '10.00 GB de 20.00 GB');
     await expectNoA11yViolations(container);
-    await userEvent.type(screen.getByRole('textbox', { name: /Espacio total de vídeo/ }), '20480');
+    await userEvent.type(screen.getByRole('textbox', { name: /Espacio total de vídeo/ }), '30720');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(calls).toContainEqual({ url: '/bff/platform/tenants/t1/quota',
-      body: { fileBytesLimit: null, maxFileBytes: null, videoBytesLimit: 21_474_836_480, maxVideoBytes: null } }));
-    expect(await screen.findByRole('meter', { name: 'Espacio de vídeo en uso' })).toHaveAttribute('aria-valuetext', '10.00 GB de 20.00 GB');
+      body: { fileBytesLimit: null, maxFileBytes: null, videoBytesLimit: 32_212_254_720, maxVideoBytes: null } }));
+    expect(await screen.findByRole('meter', { name: 'Espacio de vídeo en uso' })).toHaveAttribute('aria-valuetext', '10.00 GB de 30.00 GB');
   });
 
   it('sends all four fields so saving does not erase the existing video overrides', async () => {

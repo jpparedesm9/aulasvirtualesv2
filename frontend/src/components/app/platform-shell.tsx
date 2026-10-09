@@ -3,6 +3,7 @@ import { Building2, Clapperboard, Gauge, HardDrive, Palette, ScrollText, Shapes 
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { NavigateProvider, useNavigate } from '@/lib/nav/use-navigate';
 import { AppShell } from './app-shell';
 import type { NavSection } from './nav-config';
 import { useLocaleSeed } from './use-locale-seed';
@@ -20,10 +21,15 @@ export interface PlatformShellProps {
  * Shell de la consola de plataforma. A diferencia de `TenantShell` no monta `useSessionKeepAlive`: las cuentas de plataforma no
  * tienen refresh token (el access token dura 1 h) y el proxy envía las sesiones caducadas a /login.
  */
-export function PlatformShell({ me, initialLocale, children }: PlatformShellProps) {
+export function PlatformShell(props: PlatformShellProps) {
+  return <NavigateProvider><PlatformShellContent {...props} /></NavigateProvider>;
+}
+
+function PlatformShellContent({ me, initialLocale, children }: PlatformShellProps) {
   const t = useTranslations('nav');
   const pathname = usePathname();
   const router = useRouter();
+  const navigate = useNavigate();
   useLocaleSeed(initialLocale, me.id);
 
   const nav: NavSection[] = [{
@@ -40,7 +46,7 @@ export function PlatformShell({ me, initialLocale, children }: PlatformShellProp
   }];
   const logout = async () => {
     await fetch('/bff/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
-    router.replace('/login');
+    navigate.replace('/login');
     router.refresh();
   };
   return (

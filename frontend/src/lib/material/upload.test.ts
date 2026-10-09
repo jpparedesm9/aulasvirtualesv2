@@ -43,6 +43,45 @@ describe('material upload', () => {
     await expect(putWithProgress('https://s3.test/put', {}, new Blob(['x']))).rejects.toThrow('403');
   });
 
+  describe('stalled transfers', () => {
+    beforeEach(() => { vi.useFakeTimers(); FakeXhr.hang = true; });
+    afterEach(() => vi.useRealTimers());
+
+    it('fails with a stall error when no bytes move for the whole window', async () => {
+      const pending = putWithProgress('https://s3.test/put', {}, new Blob(['x']), undefined, undefined, 60_000);
+      const caught = pending.catch((e: Error) => e);
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(FakeXhr.last).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(String(await caught)).toContain('stalled');
+    });
+
+    it('keeps waiting while progress keeps arriving, and stalls only after the last one', async () => {
+      const pending = putWithProgress('https://s3.test/put', {}, new Blob(['x']), undefined, undefined, 60_000);
+      const caught = pending.then(() => 'ok', (e: Error) => e.message);
+      await vi.advanceTimersByTimeAsync(50_000);
+      FakeXhr.last!.upload.onprogress?.({ lengthComputable: true, loaded: 1, total: 10 });
+      await vi.advanceTimersByTimeAsync(50_000);                     // 100 s en total pero solo 50 s desde el último avance
+      FakeXhr.last!.upload.onprogress?.({ lengthComputable: true, loaded: 2, total: 10 });
+      await vi.advanceTimersByTimeAsync(59_999);
+      let settled = false;
+      void caught.then(() => { settled = true; });
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await caught).toContain('stalled');
+    });
+
+    it('a user abort is still an abort, not a stall, and stops the timer', async () => {
+      const ctrl = new AbortController();
+      const pending = putWithProgress('https://s3.test/put', {}, new Blob(['x']), undefined, ctrl.signal, 60_000);
+      const caught = pending.catch((e: DOMException) => e.name);
+      ctrl.abort();
+      expect(await caught).toBe('AbortError');
+      await vi.advanceTimersByTimeAsync(120_000);                    // no queda ningún temporizador vivo que rechace de nuevo
+    });
+  });
+
   it('aborts the transfer when the signal fires', async () => {
     FakeXhr.hang = true;
     const ctrl = new AbortController();

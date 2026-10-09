@@ -325,4 +325,21 @@ describe('Vídeo directo a S3', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Clase 1»' }));
     expect(await screen.findByRole('menuitem', { name: 'Ver vídeo' })).toBeInTheDocument();
   });
+
+  it('flags an S3 upload that never finished (page reloaded mid-PUT) and does not offer to publish it when ready', async () => {
+    mockApi([], { items: () => [s3Item('CREATED')], quota: s3Quota });
+    render(<ContentEditor courseId="c1" />);
+    expect(await screen.findByText('Subida interrumpida')).toBeInTheDocument();
+    expect(screen.queryByText('Esperando la subida')).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de «Clase 1»' }));
+    await screen.findByRole('menuitem', { name: 'Eliminar' });                       // se puede quitar para liberar la cuota reservada
+    expect(screen.queryByRole('menuitem', { name: /Publicar cuando esté listo/ })).toBeNull();
+  });
+
+  it('keeps showing «waiting for the upload» for a Bunny video that is still being sent', async () => {
+    mockApi([], { items: () => [bunnyItem('v1', 'CREATED')] });
+    render(<ContentEditor courseId="c1" />);
+    expect(await screen.findByText('Esperando la subida')).toBeInTheDocument();
+    expect(screen.queryByText('Subida interrumpida')).toBeNull();
+  });
 });

@@ -8,12 +8,13 @@ import { PageSkeleton } from './page-skeleton';
 /**
  * Feedback de navegación sin `loading.tsx` (que fuerza ~300 ms de espera aunque el backend responda antes): si la página nueva llega
  * rápido se renderiza directa; si tarda, barra superior a los 400 ms y esqueleto sobre la página anterior (sin desmontarla) a 1 s.
+ * `skeleton={false}` (pantallas de acceso, sin página que atenuar): solo la barra.
  */
-export function NavigationFeedback({ children }: { children: ReactNode }) {
+export function NavigationFeedback({ children, skeleton: withSkeleton = true }: { children: ReactNode; skeleton?: boolean }) {
   const t = useTranslations('common');
   const pending = usePendingNavigation();
   const bar = useDelayedFlag(pending, NAV_DELAYS.bar);
-  const skeleton = useDelayedFlag(pending, NAV_DELAYS.skeleton);
+  const skeleton = useDelayedFlag(pending && withSkeleton, NAV_DELAYS.skeleton);
   return (
     <>
       {bar ? (

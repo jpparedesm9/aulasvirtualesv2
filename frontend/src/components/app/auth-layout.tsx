@@ -1,9 +1,16 @@
 import type { ReactNode } from 'react';
+import { AuthNavigation } from './auth-navigation';
 import { Brand } from './brand';
 
 const WIDTH = { md: 'max-w-md', xl: 'max-w-xl' } as const;
 
-export function AuthLayout({ brand, title, subtitle, footer, width = 'md', children }: { brand: { name: string; logoUrl?: string | null }; title: ReactNode; subtitle?: ReactNode; footer?: ReactNode; width?: keyof typeof WIDTH; children: ReactNode }) {
+interface AuthLayoutProps { brand: { name: string; logoUrl?: string | null }; title: ReactNode; subtitle?: ReactNode; footer?: ReactNode; width?: keyof typeof WIDTH; children: ReactNode }
+
+export function AuthLayout(props: AuthLayoutProps) {
+  return <AuthNavigation><AuthLayoutContent {...props} /></AuthNavigation>;
+}
+
+function AuthLayoutContent({ brand, title, subtitle, footer, width = 'md', children }: AuthLayoutProps) {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-bg-app p-6">
       <div className={`w-full ${WIDTH[width]}`}>

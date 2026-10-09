@@ -12,6 +12,8 @@ export function isHttpUrl(src: string): boolean {
   try { return /^https?:$/.test(new URL(src).protocol); } catch { return false; }
 }
 
+export interface NativeVideoTrack { src: string; srcLang: string; label: string; default?: boolean }
+
 export interface NativeVideoProps {
   src: string;
   /** Nombre accesible del reproductor («Vídeo: …»). */
@@ -20,6 +22,8 @@ export interface NativeVideoProps {
   unsupportedLabel: string;
   /** Texto si el fallo parece de red o de carga interrumpida (no del formato). Sin él se usa `unsupportedLabel`. */
   failedLabel?: string;
+  /** Subtítulos (WebVTT). Solo se emiten pistas con URL http(s); sin pistas no se pinta ninguna. */
+  tracks?: readonly NativeVideoTrack[];
   /** La URL firmada pudo caducar: quien lo usa pide otra y cambia `src`; el reproductor reanuda en el mismo segundo. */
   onExpired: () => void;
   className?: string;
@@ -29,7 +33,7 @@ export interface NativeVideoProps {
  * Vídeo servido tal cual desde el almacenamiento (streaming progresivo con Range; ADR-0028). Sin autoplay; solo metadatos al cargar.
  * Un error justo después de una URL nueva no es caducidad (es el formato): se deja de reintentar y se explica qué hacer.
  */
-export function NativeVideo({ src, title, unsupportedLabel, failedLabel, onExpired, className }: NativeVideoProps) {
+export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks, onExpired, className }: NativeVideoProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const resume = useRef<{ time: number; play: boolean } | null>(null);
   const lastRetry = useRef(Number.NEGATIVE_INFINITY);
@@ -62,7 +66,9 @@ export function NativeVideo({ src, title, unsupportedLabel, failedLabel, onExpir
   return (
     <div className={cn('grid gap-4', className)}>
       <video ref={ref} src={src} controls preload="metadata" playsInline aria-label={title} onError={onError} onLoadedMetadata={onLoadedMetadata}
-        className="aspect-video w-full rounded-xl bg-bg-sunken animate-in fade-in-0 duration-200 ease-out motion-reduce:animate-none" />
+        className="aspect-video w-full rounded-xl bg-bg-sunken animate-in fade-in-0 duration-200 ease-out motion-reduce:animate-none">
+        {tracks?.filter((tr) => isHttpUrl(tr.src)).map((tr) => <track key={`${tr.srcLang}-${tr.src}`} kind="subtitles" src={tr.src} srcLang={tr.srcLang} label={tr.label} default={tr.default} />)}
+      </video>
       {failed ? <Alert tone="danger">{failed === 'network' && failedLabel ? failedLabel : unsupportedLabel}</Alert> : null}
     </div>
   );

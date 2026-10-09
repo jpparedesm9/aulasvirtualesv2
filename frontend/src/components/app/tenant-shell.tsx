@@ -3,6 +3,7 @@ import { BookOpen, FolderTree, DatabaseBackup, Globe, Home, Palette, Settings, S
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { NavigateProvider, useNavigate } from '@/lib/nav/use-navigate';
 import { AppShell } from './app-shell';
 import { useLocaleSeed } from './use-locale-seed';
 import type { NavSection } from './nav-config';
@@ -24,12 +25,18 @@ export interface TenantShellProps {
   children: ReactNode;
 }
 
-export function TenantShell({ me, brand, navStyle, supportedLocales, initialLocale, children }: TenantShellProps) {
+/** El proveedor de navegación envuelve todo el shell: sobrevive a los diálogos, a la paleta y al cierre de sesión, que navegan y se desmontan. */
+export function TenantShell(props: TenantShellProps) {
+  return <NavigateProvider><TenantShellContent {...props} /></NavigateProvider>;
+}
+
+function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLocale, children }: TenantShellProps) {
   const t = useTranslations('nav');
   const te = useTranslations('errors');
   const { toast } = useToast();
   const pathname = usePathname();
   const router = useRouter();
+  const navigate = useNavigate();
   useSessionKeepAlive();
 
   useLocaleSeed(initialLocale, me.id);
@@ -50,7 +57,7 @@ export function TenantShell({ me, brand, navStyle, supportedLocales, initialLoca
   const logout = async () => {
     clearUploads();                                    // las subidas de vídeo no sobreviven a la sesión
     await fetch('/bff/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => undefined);
-    router.replace('/login');
+    navigate.replace('/login');
     router.refresh();
   };
   // Sincroniza la preferencia de idioma del usuario cuando puede editarse (PATCH exige users:manage; ver spec §8).

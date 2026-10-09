@@ -7,6 +7,7 @@ const storageOrigins = process.env.E2E_STORAGE_ORIGINS ?? 'http://localhost:9000
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
+  globalSetup: './e2e/global-setup.ts',
   retries: 0,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: { baseURL: 'http://localhost:3000', trace: 'retain-on-failure', locale: 'es-ES' },

@@ -123,6 +123,6 @@ export type VideoUploadResponse = VideoUploadTicket | S3VideoUploadTicket;
 /** Reproductor: `iframe` (Bunny firmado / YouTube, en `embedUrl`) o `file` (S3, `url` prefirmada de 1 h). Sin `type` (backend anterior) = iframe. */
 export interface PlaybackDto { type?: 'iframe' | 'file'; embedUrl: string | null; url?: string | null; expiresAt: string | null }
 /** Permiso de Bunny de una institución (portal). `videoProvider`: destino real de los vídeos nuevos. */
-export interface VideoProviderDto { tenantId: string; bunnyEnabled: boolean; bunnyConfigured: boolean; videoProvider: 'S3' | 'BUNNY' }
+export interface VideoProviderDto { tenantId: string; bunnyEnabled: boolean; bunnyConfigured: boolean; videoProvider: 'S3' | 'BUNNY'; /** Tope técnico de un vídeo en S3 (bytes). */ s3MaxVideoBytes: number }
 export interface BunnySettings { fields: SettingView[]; configured: boolean; webhookUrl: string; cdnOrigin: string; playbackReady: boolean; webhookReady: boolean }
 export type BunnyTestResult = StorageTestResult

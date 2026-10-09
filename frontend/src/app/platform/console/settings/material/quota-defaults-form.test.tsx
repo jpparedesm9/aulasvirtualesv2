@@ -11,13 +11,13 @@ describe('QuotaDefaultsForm', () => {
     const calls: { url: string; body: unknown }[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       calls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      return Response.json({ fileBytesLimit: 1_073_741_824, maxFileBytes: 209_715_200, videoBytesLimit: 107_374_182_400, maxVideoBytes: 5_368_709_120 });
+      return Response.json({ fileBytesLimit: 1_073_741_824, maxFileBytes: 209_715_200, videoBytesLimit: 107_374_182_400, maxVideoBytes: 1_073_741_824 });
     });
-    const { container } = render(<QuotaDefaultsForm initial={{ fileBytesLimit: 5_368_709_120, maxFileBytes: 209_715_200, videoBytesLimit: 53_687_091_200, maxVideoBytes: 5_368_709_120 }} />);
+    const { container } = render(<QuotaDefaultsForm initial={{ fileBytesLimit: 5_368_709_120, maxFileBytes: 209_715_200, videoBytesLimit: 21_474_836_480, maxVideoBytes: 1_073_741_824 }} />);
     const limit = screen.getByRole('textbox', { name: /Espacio total de archivos/ });
     const video = screen.getByRole('textbox', { name: /Espacio total de vídeo/ });
     expect(limit).toHaveValue('5120');
-    expect(video).toHaveValue('51200');
+    expect(video).toHaveValue('20480');
     await expectNoA11yViolations(container);
     await userEvent.clear(video);
     await userEvent.type(video, '0');
@@ -30,7 +30,7 @@ describe('QuotaDefaultsForm', () => {
     await userEvent.type(video, '102400');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(calls).toContainEqual({ url: '/bff/platform/material/quota-defaults',
-      body: { fileBytesLimit: 1_073_741_824, maxFileBytes: 209_715_200, videoBytesLimit: 107_374_182_400, maxVideoBytes: 5_368_709_120 } }));
+      body: { fileBytesLimit: 1_073_741_824, maxFileBytes: 209_715_200, videoBytesLimit: 107_374_182_400, maxVideoBytes: 1_073_741_824 } }));
   });
 
   it('resends the original bytes of an untouched default that is not a multiple of MiB', async () => {
@@ -39,12 +39,12 @@ describe('QuotaDefaultsForm', () => {
       calls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined });
       return Response.json({});
     });
-    render(<QuotaDefaultsForm initial={{ fileBytesLimit: 5_368_709_120, maxFileBytes: 209_715_200, videoBytesLimit: 53_687_091_200, maxVideoBytes: 1_500_000_000 }} />);
+    render(<QuotaDefaultsForm initial={{ fileBytesLimit: 5_368_709_120, maxFileBytes: 209_715_200, videoBytesLimit: 21_474_836_480, maxVideoBytes: 1_500_000_000 }} />);
     const limit = screen.getByRole('textbox', { name: /Espacio total de archivos/ });
     await userEvent.clear(limit);
     await userEvent.type(limit, '1024');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(calls).toContainEqual({ url: '/bff/platform/material/quota-defaults',
-      body: { fileBytesLimit: 1_073_741_824, maxFileBytes: 209_715_200, videoBytesLimit: 53_687_091_200, maxVideoBytes: 1_500_000_000 } }));
+      body: { fileBytesLimit: 1_073_741_824, maxFileBytes: 209_715_200, videoBytesLimit: 21_474_836_480, maxVideoBytes: 1_500_000_000 } }));
   });
 });

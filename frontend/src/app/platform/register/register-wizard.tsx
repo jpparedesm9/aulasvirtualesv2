@@ -1,7 +1,7 @@
 'use client';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useLocale, useTranslations } from 'next-intl';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from '@/lib/nav/use-navigate';
 import { forwardRef, useEffect, useState, type FormEvent } from 'react';
 import { useForm, useWatch, type FieldPath, type Resolver } from 'react-hook-form';
 import * as z from 'zod/mini';
@@ -58,7 +58,7 @@ export function RegisterWizard({ baseDomain }: { baseDomain: string }) {
   const tc = useTranslations('common');
   const te = useTranslations('errors');
   const locale = useLocale();
-  const router = useRouter();
+  const navigate = useNavigate();
   const [step, setStep] = useState<Step>(1);
   const [check, setCheck] = useState<Check | null>(null);
   const [pending, setPending] = useState(false);
@@ -112,7 +112,7 @@ export function RegisterWizard({ baseDomain }: { baseDomain: string }) {
         body: { institutionName: v.institutionName.trim(), slug: v.slug, customDomain: v.useCustomDomain ? v.customDomain.trim() : null, adminEmail: v.adminEmail, adminPassword: v.adminPassword, adminDisplayName: v.adminDisplayName.trim(), locale: v.locale },
       });
       try { sessionStorage.setItem('av_registration', JSON.stringify(result)); } catch { /* sin storage la página final no tiene datos: el usuario vuelve a /register */ }
-      router.push('/register/done');
+      navigate.push('/register/done');
     } catch (e) {
       if (!isApiError(e)) { setFormError(te('network')); return; }
       const fields = Object.entries(e.fieldErrors);

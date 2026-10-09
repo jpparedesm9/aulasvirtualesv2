@@ -42,8 +42,10 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
   const hiddenBySection = item.status === 'PUBLISHED' && !item.visibleToStudents;
   // Vídeos alojados por la plataforma (Bunny o S3): estado, «Ver vídeo» y «Publicar cuando esté listo». YouTube no.
   const hosted = item.video && item.video.provider !== 'YOUTUBE' ? item.video : null;
+  // Vídeo S3 que sigue CREATED sin ninguna subida en este navegador (se recargó o se cerró la pestaña a mitad del PUT): no va a terminar solo.
+  const interrupted = hosted?.provider === 'S3' && hosted.status === 'CREATED' && !upload;
   // El backend solo acepta la marca en borradores (409 si no): vídeo aún en camino y ítem en DRAFT.
-  const canAutoPublish = hosted !== null && hosted.status !== 'READY' && hosted.status !== 'FAILED' && item.status === 'DRAFT';
+  const canAutoPublish = hosted !== null && !interrupted && hosted.status !== 'READY' && hosted.status !== 'FAILED' && item.status === 'DRAFT';
   // Quitar la marca se acepta siempre (p. ej. si el vídeo falló): con la marca puesta el menú ofrece desactivarla.
   const showAutoPublishToggle = item.publishWhenReady || canAutoPublish;
   const togglePublishWhenReady = () => {
@@ -85,7 +87,7 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
         </div>
         {readOnly ? null : (
           <>
-            {hosted && !upload ? <VideoStatusBadge status={hosted.status} /> : null}
+            {interrupted ? <Badge tone="warning">{t('videoInterrupted')}</Badge> : hosted && !upload ? <VideoStatusBadge status={hosted.status} /> : null}
             {item.publishWhenReady && hosted?.status !== 'FAILED' ? <Badge tone="accent">{t('publishWhenReadyBadge')}</Badge> : null}
             <StatusBadge status={item.status} publishAt={item.publishAt} />
             {hiddenBySection ? <Badge tone="warning">{t('hiddenBySection')}</Badge> : null}

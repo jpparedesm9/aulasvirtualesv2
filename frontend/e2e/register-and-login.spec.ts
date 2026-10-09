@@ -29,6 +29,7 @@ test('registers an institution through the wizard and logs in on its subdomain',
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Hola, Ana');
   await expectAccessible(page);
-  const csp = (await page.request.get(`http://${slug}.localhost:3000/`)).headers()['content-security-policy'];
-  expect(csp).toContain("script-src 'self' 'nonce-");
+  // Desde la propia página: el navegador resuelve *.localhost (el resolvedor de Node no lo hace en todos los entornos).
+  const csp = await page.evaluate(async () => (await fetch('/', { credentials: 'same-origin' })).headers.get('content-security-policy'));
+  expect(csp ?? '').toContain("script-src 'self' 'nonce-");
 });

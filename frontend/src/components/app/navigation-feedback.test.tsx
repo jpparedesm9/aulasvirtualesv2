@@ -45,4 +45,15 @@ describe('NavigationFeedback', () => {
     expect(screen.queryByTestId('nav-skeleton')).toBeNull();
     expect(screen.getByTestId('nav-content')).not.toHaveAttribute('aria-busy');
   });
+
+  it('can skip the skeleton (auth screens) and still show the bar', () => {
+    render(<NavigationFeedback skeleton={false}><h1>Entrar</h1></NavigationFeedback>);
+    const end = start();
+    wait(1500);
+    expect(screen.getByTestId('nav-progress')).toBeInTheDocument();
+    expect(screen.queryByTestId('nav-skeleton')).toBeNull();
+    expect(screen.getByTestId('nav-content')).not.toHaveAttribute('aria-busy');
+    act(() => end());
+    expect(screen.queryByTestId('nav-progress')).toBeNull();
+  });
 });

@@ -1,6 +1,7 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
+import { useNavigate } from '@/lib/nav/use-navigate';
 import * as z from 'zod/mini';
 import { Alert, Button, Field, Input, PasswordInput } from '@/components/ui';
 import { required } from '@/components/forms/schemas';
@@ -16,10 +17,11 @@ export function LoginForm({ next }: { next: string }) {
   const tc = useTranslations('common');
   const te = useTranslations('errors');
   const router = useRouter();
+  const navigate = useNavigate();
   const { form, onSubmit, formError, pending } = useApiForm({
     schema, defaultValues: { login: '', password: '' }, fallbackError: te('network'),
     mutate: (v) => apiFetch('auth/login', { method: 'POST', body: v, retry: false }),
-    onSuccess: () => { router.replace(safeNext(next)); router.refresh(); },
+    onSuccess: () => { navigate.replace(safeNext(next)); router.refresh(); },
   });
   const { register, formState: { errors } } = form;
   const msg = (m?: string) => (m === 'required' ? t('fieldRequired') : m);

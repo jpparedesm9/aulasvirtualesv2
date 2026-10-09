@@ -188,6 +188,23 @@ describe('NativeVideo', () => {
     expect(screen.queryByText('No se puede reproducir')).toBeNull();
   });
 
+  it('renders subtitle tracks only for http(s) sources, the first one on by default when asked', () => {
+    render(<NativeVideo src="https://s3.test/v?1" title="Vídeo: Clase 1" unsupportedLabel="No se puede reproducir" onExpired={() => {}}
+      tracks={[{ src: 'https://s3.test/es.vtt', srcLang: 'es', label: 'Español', default: true }, { src: 'javascript:alert(1)', srcLang: 'en', label: 'English' }]} />);
+    const tracks = screen.getByLabelText('Vídeo: Clase 1').querySelectorAll('track');
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0]).toHaveAttribute('kind', 'subtitles');
+    expect(tracks[0]).toHaveAttribute('srclang', 'es');
+    expect(tracks[0]).toHaveAttribute('label', 'Español');
+    expect(tracks[0]).toHaveAttribute('src', 'https://s3.test/es.vtt');
+    expect(tracks[0]).toHaveProperty('default', true);
+  });
+
+  it('has no tracks unless given', () => {
+    setup();
+    expect(screen.getByLabelText('Vídeo: Clase 1').querySelectorAll('track')).toHaveLength(0);
+  });
+
   it('gives up after three renewals even if they are far apart', () => {
     vi.useFakeTimers();
     const { onExpired } = setup();

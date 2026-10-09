@@ -103,10 +103,6 @@ Plan `docs/superpowers/plans/2026-10-08-material-video-s3-por-defecto.md` · [[0
 - **Miniaturas y pósteres** de los vídeos S3 (atributo `poster`, generación de fotogramas).
 - Objetos huérfanos en R2 si se borra un ítem mientras otra pestaña aún sube su vídeo (barrido de objetos sin fila).
 
-Menores detectados al ejecutar el plan (2026-10-09):
-- `BunnyWebhookFlowTest#aRejectionRevealsNothingAboutTheVideo` es intermitente (1/256): reemplaza los 2 primeros caracteres de la firma por `ab` y a veces la firma ya empieza así; hay que corromper otro carácter.
-- `RefreshGraceTest#concurrentRefreshWithoutGraceRevokesFamilyIncludingWinner` falló 2 de 6 ejecuciones completas en una máquina cargada (pasa aislado): prueba de carrera sensible a la carga.
-- Menores de la revisión independiente: un ítem S3 interrumpido (recarga a mitad del PUT) queda 24 h en «subiendo» sin tarea y ofrece «Publicar cuando esté listo»; `putWithProgress` sin detección de bloqueo; sin subtítulos (`<track>`) en el reproductor; `platformVideo.maxHint` fija «1 GB»; `MediaService.S3_PENDING_TTL` (24 h) y `app.material.orphan-asset-age` deberían compartir una sola fuente; `QuotaService.current()` resuelve el destino de Bunny en cada lectura; un respaldo sin archivos restaura vídeos S3 `READY` sin objeto; `video/mp4; codecs=…` da 422 de validación y no `VIDEO_FORMAT_UNSUPPORTED`.
-- Datos de prueba del portal (`quota-defaults-form.test`, `tenant-quota-card.test`) siguen con los valores de fábrica antiguos (50 GiB / 5 GiB); no afectan a ninguna aserción.
+Menores detectados al ejecutar el plan (2026-10-09): **todos resueltos el mismo día** (ver [[aprendizajes]]). Queda fuera de alcance: subir subtítulos (la pista `<track>` ya está soportada en `NativeVideo`, falta el flujo de subida y el almacenamiento) y medir el rendimiento de navegación en producción real.
 
 Volver a [[00-index]] · [[estado-actual]]

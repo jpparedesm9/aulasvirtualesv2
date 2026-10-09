@@ -3,7 +3,7 @@ import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { TenantVideoCard } from './tenant-video-card';
 
-const off: VideoProviderDto = { tenantId: 't1', bunnyEnabled: false, bunnyConfigured: true, videoProvider: 'S3' };
+const off: VideoProviderDto = { tenantId: 't1', bunnyEnabled: false, bunnyConfigured: true, videoProvider: 'S3', s3MaxVideoBytes: 1_073_741_824 };
 
 describe('TenantVideoCard', () => {
   beforeEach(() => vi.restoreAllMocks());
@@ -17,6 +17,7 @@ describe('TenantVideoCard', () => {
     const { container } = render(<TenantVideoCard tenantId="t1" initial={off} />);
     expect(screen.getByRole('heading', { name: 'Vídeo en Bunny Stream' })).toBeInTheDocument();
     expect(screen.getByText('Almacenamiento (S3)')).toBeInTheDocument();
+    expect(screen.getByText(/cada vídeo puede pesar hasta 1\.00 GB/)).toBeInTheDocument();      // el tope viene del backend, no está fijo en el texto
     await expectNoA11yViolations(container);
     const toggle = screen.getByRole('switch', { name: 'Subir los vídeos nuevos de esta institución a Bunny Stream' });
     expect(toggle).toHaveAccessibleDescription(/Los vídeos ya subidos no se mueven/);
@@ -30,6 +31,7 @@ describe('TenantVideoCard', () => {
   it('warns when Bunny is not configured', () => {
     render(<TenantVideoCard tenantId="t1" initial={{ ...off, bunnyEnabled: true, bunnyConfigured: false }} />);
     expect(screen.getByText(/Bunny Stream no está configurado en la plataforma/).closest('[data-tone]')).toHaveAttribute('data-tone', 'warning');
+    expect(screen.getByText(/Ajustes → Vídeo \(Bunny\)/)).toBeInTheDocument();                    // mismo nombre que el menú de la consola
     expect(screen.getByText('Almacenamiento (S3)')).toBeInTheDocument();
   });
 

@@ -7,21 +7,28 @@ export interface UploadOptions { title?: string; onProgress?: (percent: number) 
 
 const aborted = () => new DOMException('Aborted', 'AbortError');
 
+/** Sin ningún avance durante este tiempo se da por colgada (red caída sin error, proxy que retiene): se aborta y se puede reintentar. */
+export const PUT_STALL_MS = 60_000;
+
 /** PUT directo a S3 con TODAS las cabeceras firmadas y progreso real (fetch no informa del progreso de subida). */
-export function putWithProgress(url: string, headers: Record<string, string>, body: Blob, onProgress?: (percent: number) => void, signal?: AbortSignal): Promise<void> {
+export function putWithProgress(url: string, headers: Record<string, string>, body: Blob, onProgress?: (percent: number) => void, signal?: AbortSignal, stallMs = PUT_STALL_MS): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(aborted()); return; }
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', url);
     for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
-    xhr.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100)); };
+    let stalled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => { clearTimeout(timer); timer = setTimeout(() => { stalled = true; xhr.abort(); }, stallMs); };
+    xhr.upload.onprogress = (e) => { arm(); if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100)); };
     const onAbort = () => xhr.abort();
     signal?.addEventListener('abort', onAbort, { once: true });
-    const settled = () => signal?.removeEventListener('abort', onAbort);
+    const settled = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
     const done = (finish: () => void) => () => { settled(); finish(); };
     xhr.onload = done(() => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`upload failed: ${xhr.status}`))));
     xhr.onerror = done(() => reject(new Error('upload failed: network')));
-    xhr.onabort = done(() => reject(aborted()));
+    xhr.onabort = done(() => reject(stalled ? new Error('upload failed: stalled') : aborted()));
+    arm();
     xhr.send(body);
   });
 }

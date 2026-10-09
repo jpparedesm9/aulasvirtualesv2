@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { Alert, Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Switch, useToast } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import type { VideoProviderDto } from '@/lib/api/types';
+import { formatBytes } from '@/lib/utils/datetime';
 
 /** Permiso de Bunny Stream de la institución (ADR-0028). `initial` es null si no se pudo cargar: la ficha sigue y la tarjeta avisa. */
 export function TenantVideoCard({ tenantId, initial }: { tenantId: string; initial: VideoProviderDto | null }) {
@@ -41,7 +42,7 @@ export function TenantVideoCard({ tenantId, initial }: { tenantId: string; initi
           <span className="text-fg-muted">{t('destination')}</span>
           <Badge tone={state.videoProvider === 'BUNNY' ? 'accent' : 'neutral'}>{t(`destination${state.videoProvider}`)}</Badge>
         </div>
-        <p className="text-sm text-fg-muted">{t('maxHint')}</p>
+        <p className="text-sm text-fg-muted">{t('maxHint', { max: formatBytes(state.s3MaxVideoBytes) })}</p>
         {error ? <Alert tone="danger">{error}</Alert> : null}
       </CardContent>
     </Card>
