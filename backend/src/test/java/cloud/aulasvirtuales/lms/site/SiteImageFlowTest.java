@@ -100,6 +100,16 @@ class SiteImageFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void ticketAcceptsEveryAllowedImageTypeAndExactlyFiveMb() {
+        for (String type : new String[]{"image/jpeg", "image/webp", "image/avif", "image/png"}) {
+            assertThat(ticket("a.img", type, 3)).hasStatus(201);
+        }
+        assertThat(ticket("max.png", "image/png", 5L * 1024 * 1024)).hasStatus(201);
+        assertThat(ticket("over.png", "image/png", 5L * 1024 * 1024 + 1)).hasStatus(422);
+        assertThat(ticket("long.png", "image/" + "x".repeat(101), 3)).hasStatus(422);
+    }
+
+    @Test
     void siteEndpointsRequireTheCapability() {
         var r = mvc.post().uri("/api/tenant/site/images").header("Host", t.host()).contentType("application/json")
                 .content("{\"filename\":\"a.png\",\"contentType\":\"image/png\",\"sizeBytes\":3}").exchange();

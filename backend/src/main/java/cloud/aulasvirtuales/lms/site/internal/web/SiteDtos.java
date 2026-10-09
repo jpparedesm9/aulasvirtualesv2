@@ -14,7 +14,7 @@ public final class SiteDtos {
 
     public record SaveDraftRequest(@NotNull Integer expectedVersion, @NotNull JsonNode content) { }
 
-    public record ImageUploadRequest(@NotBlank @Size(max = 255) String filename, @NotBlank String contentType, @Min(1) long sizeBytes) { }
+    public record ImageUploadRequest(@NotBlank @Size(max = 255) String filename, @NotBlank @Size(max = 100) String contentType, @Min(1) long sizeBytes) { }
 
     public record DraftSaved(int draftVersion) { }
 

@@ -53,9 +53,8 @@ public final class SiteBlockTypes {
         m.put("announcement", obj(req("tone", new Choice(Set.of("info", "success", "warning"))), req("text", LOC), opt("link", link)));
         m.put("faq", obj(req("items", new ListOf(1, MAX_FAQ_ITEMS, obj(req("question", LOC), req("answer", LOC))))));
         m.put("cta", obj(req("title", LOC), req("text", LOC), req("button", button)));
-        // kind decide si youtubeId o assetId es obligatorio (regla cruzada en el validador)
-        m.put("video", obj(req("kind", new Choice(Set.of("youtube", "file"))), opt("youtubeId", new YouTubeId()), opt("assetId", new AssetRef()),
-                req("title", LOC)));
+        // Solo YouTube en esta versión: no hay propósito/subida de vídeos de portada (un vídeo S3 esquivaría la cuota de vídeo de curso).
+        m.put("video", obj(req("youtubeId", new YouTubeId()), req("title", LOC)));
         m.put("loginCard", obj(opt("title", LOC)));
         m.put("footer", obj(req("text", LOC), req("links", new ListOf(0, MAX_FOOTER_LINKS, link)), opt("contact", LOC)));
         m.put("spacer", obj(req("size", new Choice(Set.of("S", "M", "L")))));

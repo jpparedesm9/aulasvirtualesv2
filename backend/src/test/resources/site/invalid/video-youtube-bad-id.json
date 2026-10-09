@@ -1,1 +1,1 @@
-{"schemaVersion":1,"blocks":[{"id":"v","type":"video","props":{"kind":"youtube","youtubeId":"short","title":{"es":"T"}}}]}
+{"schemaVersion":1,"blocks":[{"id":"v","type":"video","props":{"youtubeId":"short","title":{"es":"T"}}}]}

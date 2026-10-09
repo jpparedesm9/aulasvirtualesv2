@@ -71,18 +71,6 @@ public final class SiteContentValidator {
         if (props == null || !props.isObject()) throw fail(path + ".props", "must be an object");
         String t = type.stringValue();
         object(SiteBlockTypes.SPECS.get(t), props, path + ".props", ctx);
-        if (t.equals("video")) video(props, path + ".props");
-    }
-
-    private void video(JsonNode props, String path) {
-        boolean youtube = "youtube".equals(props.get("kind").stringValue());
-        if (youtube) {
-            if (!props.has("youtubeId")) throw fail(path + ".youtubeId", "required for kind youtube");
-            if (props.has("assetId")) throw fail(path + ".assetId", "not allowed for kind youtube");
-        } else {
-            if (!props.has("assetId")) throw fail(path + ".assetId", "required for kind file");
-            if (props.has("youtubeId")) throw fail(path + ".youtubeId", "not allowed for kind file");
-        }
     }
 
     private void object(Obj spec, JsonNode node, String path, Ctx ctx) {

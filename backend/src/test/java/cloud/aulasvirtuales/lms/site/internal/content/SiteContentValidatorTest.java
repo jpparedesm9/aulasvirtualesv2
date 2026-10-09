@@ -279,16 +279,16 @@ class SiteContentValidatorTest {
 
     @Test
     void videoRules() {
-        accepts(block("video", "{\"kind\":\"youtube\",\"youtubeId\":\"dQw4w9WgXcQ\",\"title\":{\"es\":\"V\"}}"));
-        accepts(block("video", "{\"kind\":\"youtube\",\"youtubeId\":\"a-_B1234567\",\"title\":{\"es\":\"V\"}}"));
+        accepts(block("video", "{\"youtubeId\":\"dQw4w9WgXcQ\",\"title\":{\"es\":\"V\"}}"));
+        accepts(block("video", "{\"youtubeId\":\"a-_B1234567\",\"title\":{\"es\":\"V\"}}"));
         for (String id : List.of("short", "dQw4w9WgXcQx", "dQw4w9WgX!Q", "dQw4w9WgX Q"))
-            rejects(block("video", "{\"kind\":\"youtube\",\"youtubeId\":\"" + id + "\",\"title\":{\"es\":\"V\"}}"), "youtubeId");
-        rejects(block("video", "{\"kind\":\"youtube\",\"title\":{\"es\":\"V\"}}"), "youtubeId");
-        rejects(block("video", "{\"kind\":\"youtube\",\"youtubeId\":\"dQw4w9WgXcQ\",\"assetId\":\"" + A + "\",\"title\":{\"es\":\"V\"}}"), "assetId");
-        accepts(block("video", "{\"kind\":\"file\",\"assetId\":\"" + A + "\",\"title\":{\"es\":\"V\"}}"));
-        rejects(block("video", "{\"kind\":\"file\",\"title\":{\"es\":\"V\"}}"), "assetId");
-        rejects(block("video", "{\"kind\":\"file\",\"assetId\":\"" + A + "\",\"youtubeId\":\"dQw4w9WgXcQ\",\"title\":{\"es\":\"V\"}}"), "youtubeId");
-        rejects(block("video", "{\"kind\":\"vimeo\",\"title\":{\"es\":\"V\"}}"), "kind");
+            rejects(block("video", "{\"youtubeId\":\"" + id + "\",\"title\":{\"es\":\"V\"}}"), "youtubeId");
+        rejects(block("video", "{\"title\":{\"es\":\"V\"}}"), "youtubeId");
+        rejects(block("video", "{\"youtubeId\":\"dQw4w9WgXcQ\"}"), "title");
+        // solo YouTube: ni kind ni assetId existen
+        rejects(block("video", "{\"kind\":\"youtube\",\"youtubeId\":\"dQw4w9WgXcQ\",\"title\":{\"es\":\"V\"}}"), "kind");
+        rejects(block("video", "{\"youtubeId\":\"dQw4w9WgXcQ\",\"assetId\":\"" + A + "\",\"title\":{\"es\":\"V\"}}"), "assetId");
+        rejects(block("video", "{\"kind\":\"file\",\"assetId\":\"" + A + "\",\"title\":{\"es\":\"V\"}}"), "kind");
     }
 
     @Test
@@ -319,7 +319,7 @@ class SiteContentValidatorTest {
     void collectsAssetAndCourseIds() {
         String json = "{\"schemaVersion\":1,\"blocks\":["
                 + "{\"id\":\"h\",\"type\":\"hero\",\"props\":{\"title\":{\"es\":\"T\"},\"subtitle\":{\"es\":\"S\"},\"backgroundImage\":{\"assetId\":\"" + A + "\",\"decorative\":true}}},"
-                + "{\"id\":\"v\",\"type\":\"video\",\"props\":{\"kind\":\"file\",\"assetId\":\"33333333-3333-4333-8333-333333333333\",\"title\":{\"es\":\"V\"}}},"
+                + "{\"id\":\"i\",\"type\":\"image\",\"props\":{\"image\":{\"assetId\":\"33333333-3333-4333-8333-333333333333\",\"decorative\":true}}},"
                 + "{\"id\":\"c\",\"type\":\"featuredCourses\",\"props\":{\"courseIds\":[\"" + C + "\"]}}]}";
         var v = validator.validate(doc(json));
         assertThat(v.assetIds()).containsExactlyInAnyOrder(UUID.fromString(A), UUID.fromString("33333333-3333-4333-8333-333333333333"));
