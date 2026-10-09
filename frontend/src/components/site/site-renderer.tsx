@@ -1,0 +1,63 @@
+import type { ReactNode } from 'react';
+import type { SiteBlock, SiteBlockType, SiteContent, SiteCourse } from '@/lib/site/types';
+import { Announcement } from './blocks/announcement';
+import { Cta } from './blocks/cta';
+import { Features } from './blocks/features';
+import { Footer } from './blocks/footer';
+import { Hero } from './blocks/hero';
+import { SiteImageBlock } from './blocks/image';
+import { RichText } from './blocks/rich-text';
+import type { BlockContext, HeadingLevel } from './blocks/shared';
+import { Spacer } from './blocks/spacer';
+
+export type SiteRendererProps = {
+  content: SiteContent;
+  locale: string;
+  defaultLocale: string;
+  assets: Record<string, string>;
+  courses: SiteCourse[];
+  signedIn: boolean;
+  registrationOpen: boolean;
+};
+
+type RenderArgs<T extends SiteBlock = SiteBlock> = { block: T; ctx: BlockContext; headingLevel: HeadingLevel; env: Pick<SiteRendererProps, 'courses' | 'signedIn' | 'registrationOpen'> };
+type Renderers = { [K in SiteBlockType]: (args: RenderArgs<Extract<SiteBlock, { type: K }>>) => ReactNode };
+
+// Task 10 rellena featuredCourses, faq, video y loginCard; hasta entonces no pintan nada (el tipo obliga a tener la entrada).
+const PENDING_TASK_10 = () => null;
+
+export const BLOCK_RENDERERS: Renderers = {
+  hero: ({ block, ctx, headingLevel }) => <Hero block={block} ctx={ctx} headingLevel={headingLevel} />,
+  richText: ({ block, ctx }) => <RichText block={block} ctx={ctx} />,
+  image: ({ block, ctx }) => <SiteImageBlock block={block} ctx={ctx} />,
+  features: ({ block, ctx }) => <Features block={block} ctx={ctx} />,
+  announcement: ({ block, ctx }) => <Announcement block={block} ctx={ctx} />,
+  cta: ({ block, ctx, headingLevel }) => <Cta block={block} ctx={ctx} headingLevel={headingLevel} />,
+  spacer: ({ block }) => <Spacer block={block} />,
+  footer: ({ block, ctx }) => <Footer block={block} ctx={ctx} />,
+  featuredCourses: PENDING_TASK_10,
+  faq: PENDING_TASK_10,
+  video: PENDING_TASK_10,
+  loginCard: PENDING_TASK_10,
+};
+
+/** Bloques cuyo título es el encabezado principal de la sección (el primero visible de ellos es el único h1). */
+const TITLE_BEARING: ReadonlySet<SiteBlockType> = new Set<SiteBlockType>(['hero', 'cta']);
+
+export function SiteRenderer({ content, locale, defaultLocale, assets, courses, signedIn, registrationOpen }: SiteRendererProps) {
+  const ctx: BlockContext = { locale, defaultLocale, assets };
+  const env = { courses, signedIn, registrationOpen };
+  const visible = content.blocks.filter((b) => !b.hidden);
+  const firstTitleId = visible.find((b) => TITLE_BEARING.has(b.type))?.id;
+  return (
+    <div className="@container w-full">
+      <div className="flex flex-col gap-9 @md:gap-12">
+        {visible.map((block) => {
+          const render = BLOCK_RENDERERS[block.type] as (a: RenderArgs) => ReactNode;
+          const node = render({ block, ctx, env, headingLevel: block.id === firstTitleId ? 1 : 2 });
+          return node === null ? null : <div key={block.id} data-block={block.type}>{node}</div>;
+        })}
+      </div>
+    </div>
+  );
+}
