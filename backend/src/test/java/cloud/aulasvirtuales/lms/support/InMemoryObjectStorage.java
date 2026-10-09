@@ -17,7 +17,10 @@ public class InMemoryObjectStorage implements ObjectStorage {
     private final Map<String, byte[]> objects = new ConcurrentHashMap<>();
     private final Map<String, String> types = new ConcurrentHashMap<>();
 
-    public void put(String key, String contentType, byte[] bytes) { objects.put(key, bytes); types.put(key, contentType); }
+    public void put(String key, String contentType, byte[] bytes) {
+        objects.put(key, bytes);
+        if (contentType == null) types.remove(key); else types.put(key, contentType);
+    }
     public byte[] bytes(String key) { return objects.get(key); }
     public boolean exists(String key) { return objects.containsKey(key); }
     public int count() { return objects.size(); }

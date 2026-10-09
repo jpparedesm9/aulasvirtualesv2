@@ -17,6 +17,8 @@ public interface Assets {
     String accessUrl(UUID assetId);
     /** GET prefirmado 10 min con Content-Disposition: {@code inline} solo si se pide y el tipo es seguro; si no, {@code attachment}. 409 si no está READY. */
     String downloadUrl(UUID assetId, boolean inline);
+    /** Como {@link #downloadUrl(UUID, boolean)} pero con la vigencia dada (vídeo S3: 1 h, para no cortar una clase a los 10 min). */
+    String downloadUrl(UUID assetId, boolean inline, java.time.Duration ttl);
     Optional<String> publicUrl(UUID assetId);
     /** Bytes de los assets READY del propósito dado en la institución actual (cuotas). */
     long readyBytes(AssetPurpose purpose);
@@ -24,7 +26,7 @@ public interface Assets {
     long pendingBytes(AssetPurpose purpose, java.time.Instant since);
     /** Borra la fila en la transacción en curso y el objeto de S3 después del commit; un fallo de S3 solo se registra. */
     void delete(UUID assetId);
-    /** Borra los assets PENDING creados antes de {@code before} (subidas abandonadas): fila ya, objeto tras el commit. */
+    /** Borra los assets PENDING creados antes de {@code before} (subidas abandonadas), salvo COURSE_VIDEO: fila ya, objeto tras el commit. */
     int deleteStalePending(Instant before);
     /** Ids de los assets READY de ese propósito completados antes de {@code before} (para buscar huérfanos). */
     List<UUID> readyIdsCompletedBefore(AssetPurpose purpose, Instant before);

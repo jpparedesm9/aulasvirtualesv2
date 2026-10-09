@@ -38,4 +38,17 @@ class AssetTypePolicyTest {
         assertThat(AssetTypePolicy.contentDisposition(true, "guía 1.pdf")).isEqualTo("inline; filename=\"gu_a_1.pdf\"");
         assertThat(AssetTypePolicy.contentDisposition(false, "x.svg")).isEqualTo("attachment; filename=\"x.svg\"");
     }
+
+    @Test
+    void courseVideoOnlyAcceptsMp4AndWebmAndPlaysInline() {
+        for (String ok : List.of("video/mp4", "video/webm", "VIDEO/MP4")) {
+            assertThat(AssetTypePolicy.allows(AssetPurpose.COURSE_VIDEO, ok)).as(ok).isTrue();
+        }
+        for (String no : List.of("video/quicktime", "video/x-matroska", "application/pdf", "image/png", "")) {
+            assertThat(AssetTypePolicy.allows(AssetPurpose.COURSE_VIDEO, no)).as(no).isFalse();
+        }
+        assertThat(AssetTypePolicy.allows(AssetPurpose.COURSE_MATERIAL, "video/mp4")).isFalse();   // el material sigue sin vídeos
+        assertThat(AssetTypePolicy.isInlineSafe("video/mp4")).isTrue();
+        assertThat(AssetTypePolicy.isInlineSafe("video/webm")).isTrue();
+    }
 }

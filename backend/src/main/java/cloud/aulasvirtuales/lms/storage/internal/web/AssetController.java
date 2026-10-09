@@ -38,19 +38,19 @@ public class AssetController {
 
     @PostMapping("/{id}/complete")
     public AssetView complete(@PathVariable UUID id) {
-        rejectCourseMaterial(id);
+        rejectCourseContent(id);
         return assets.complete(id);
     }
 
     @GetMapping("/{id}/url")
     public ResponseEntity<Map<String, String>> url(@PathVariable UUID id) {
-        rejectCourseMaterial(id);
+        rejectCourseContent(id);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("url", assets.accessUrl(id)));
     }
 
-    /** El material de curso se sirve solo desde el módulo material (descarga como adjunto para tipos activos). */
-    private void rejectCourseMaterial(UUID id) {
-        assets.find(id).filter(a -> AssetPurpose.COURSE_MATERIAL.name().equals(a.purpose()))
+    /** Material y vídeo de curso se sirven solo desde el módulo material (permisos por curso, cuota y descarga segura). */
+    private void rejectCourseContent(UUID id) {
+        assets.find(id).filter(a -> !AssetPurpose.BRANDING.name().equals(a.purpose()))
                 .ifPresent(a -> { throw new DomainException(ErrorCode.ASSET_INVALID, "purpose"); });
     }
 }

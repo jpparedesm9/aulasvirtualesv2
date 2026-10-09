@@ -20,6 +20,10 @@ public interface AssetRepository extends JpaRepository<Asset, UUID> {
     @Query("select a.id from Asset a where a.status = :status and a.createdAt < :before")
     List<UUID> idsByStatusCreatedBefore(@Param("status") Asset.Status status, @Param("before") Instant before);
 
+    @Query("select a.id from Asset a where a.status = :status and a.createdAt < :before and a.purpose <> :except")
+    List<UUID> idsByStatusCreatedBeforeExcept(@Param("status") Asset.Status status, @Param("before") Instant before,
+                                             @Param("except") AssetPurpose except);
+
     @Query("select a.id from Asset a where a.purpose = :purpose and a.status = :status and a.completedAt < :before")
     List<UUID> idsByPurposeStatusCompletedBefore(@Param("purpose") AssetPurpose purpose, @Param("status") Asset.Status status,
                                                  @Param("before") Instant before);

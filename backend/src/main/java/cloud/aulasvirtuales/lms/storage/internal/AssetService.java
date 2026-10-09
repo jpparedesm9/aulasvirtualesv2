@@ -57,7 +57,7 @@ public class AssetService implements Assets {
         if (!AssetTypePolicy.allows(purpose, r.contentType())) throw new DomainException(ErrorCode.ASSET_INVALID, r.contentType());
         long max = maxBytes(purpose, props);
         if (r.sizeBytes() > max) throw new DomainException(ErrorCode.ASSET_INVALID, "size > " + max);
-        if (purpose == AssetPurpose.COURSE_MATERIAL && r.visibility() != UploadRequest.Visibility.PRIVATE) {
+        if (purpose != AssetPurpose.BRANDING && r.visibility() != UploadRequest.Visibility.PRIVATE) {
             throw new DomainException(ErrorCode.ASSET_INVALID, "visibility");
         }
         UUID id = UUID.randomUUID();
@@ -70,8 +70,9 @@ public class AssetService implements Assets {
         return new UploadTicket(id, url, uploadHeaders(r.contentType(), props.conditionalPut()), Instant.now().plus(UPLOAD_TTL));
     }
 
+    /** Material y vídeo de curso comparten el tope técnico de un PUT (S3_MATERIAL_MAX_UPLOAD_BYTES); la marca tiene el suyo. */
     private long maxBytes(AssetPurpose purpose, StorageProperties props) {
-        return purpose == AssetPurpose.COURSE_MATERIAL ? material.maxUploadBytes() : props.maxUploadBytes();
+        return purpose == AssetPurpose.BRANDING ? props.maxUploadBytes() : material.maxUploadBytes();
     }
 
     private static Map<String, String> uploadHeaders(String contentType, boolean conditionalPut) {
@@ -87,7 +88,9 @@ public class AssetService implements Assets {
         if (a.getStatus() == Asset.Status.READY) return view(a);
         ObjectStorage.ObjectMeta meta = storage.head(a.getStorageKey())
                 .orElseThrow(() -> new DomainException(ErrorCode.ASSET_INVALID, "object not uploaded"));
-        boolean typeOk = meta.contentType() == null || meta.contentType().equalsIgnoreCase(a.getContentType());
+        // Un vídeo sin Content-Type no se puede servir en línea con su tipo: se rechaza (R2/S3 guardan el tipo firmado en el PUT).
+        boolean typeOk = meta.contentType() == null ? a.getPurpose() != AssetPurpose.COURSE_VIDEO
+                : meta.contentType().equalsIgnoreCase(a.getContentType());
         if (meta.sizeBytes() != a.getSizeBytes() || meta.sizeBytes() > maxBytes(a.getPurpose(), props) || !typeOk) {
             storage.delete(a.getStorageKey());
             throw new DomainException(ErrorCode.ASSET_INVALID, "size/type mismatch");
@@ -132,10 +135,16 @@ public class AssetService implements Assets {
     @Override
     @Transactional(readOnly = true)
     public String downloadUrl(UUID assetId, boolean inline) {
+        return downloadUrl(assetId, inline, DOWNLOAD_TTL);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String downloadUrl(UUID assetId, boolean inline, Duration ttl) {
         Asset a = assets.findById(assetId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (a.getStatus() != Asset.Status.READY) throw new DomainException(ErrorCode.CONFLICT);
         boolean asInline = inline && AssetTypePolicy.isInlineSafe(a.getContentType());
-        return storage.presignGet(a.getStorageKey(), DOWNLOAD_TTL, AssetTypePolicy.contentDisposition(asInline, a.getOriginalFilename()));
+        return storage.presignGet(a.getStorageKey(), ttl, AssetTypePolicy.contentDisposition(asInline, a.getOriginalFilename()));
     }
 
     @Override
@@ -159,9 +168,10 @@ public class AssetService implements Assets {
         });
     }
 
+    /** COURSE_VIDEO queda fuera: su vídeo (FK NO ACTION) lo borra antes la limpieza de vídeos S3 abandonados del módulo material. */
     @Override
     public int deleteStalePending(Instant before) {
-        List<UUID> ids = assets.idsByStatusCreatedBefore(Asset.Status.PENDING, before);
+        List<UUID> ids = assets.idsByStatusCreatedBeforeExcept(Asset.Status.PENDING, before, AssetPurpose.COURSE_VIDEO);
         ids.forEach(this::delete);
         return ids.size();
     }

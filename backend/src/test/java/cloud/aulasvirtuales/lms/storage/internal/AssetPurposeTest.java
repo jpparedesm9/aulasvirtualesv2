@@ -166,4 +166,67 @@ class AssetPurposeTest extends AbstractIntegrationTest {
         assertThat(as(() -> assets.find(a))).isEmpty();
         assertThat(storage.exists(key(a))).isFalse();
     }
+
+    UploadRequest courseVideo(String name, String type, long size) {
+        return new UploadRequest(name, type, size, UploadRequest.Visibility.PRIVATE, AssetPurpose.COURSE_VIDEO);
+    }
+
+    @Test
+    void courseVideoIsPrivateMp4OrWebmAndCappedLikeCourseMaterial() {
+        UploadTicket ticket = as(() -> assets.requestUpload(courseVideo("clase.mp4", "video/mp4", 10), t.adminUserId()));
+        assertThat(ticket.headers()).containsEntry("Content-Type", "video/mp4");
+        storage.put(key(ticket.assetId()), "video/mp4", new byte[10]);
+        AssetView v = as(() -> assets.complete(ticket.assetId()));
+        assertThat(v.status()).isEqualTo("READY");
+        assertThat(v.purpose()).isEqualTo("COURSE_VIDEO");
+        assertThatThrownBy(() -> as(() -> assets.requestUpload(courseVideo("clase.mov", "video/quicktime", 10), t.adminUserId())))
+                .satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.ASSET_INVALID));
+        assertThatThrownBy(() -> as(() -> assets.requestUpload(new UploadRequest("c.mp4", "video/mp4", 10, UploadRequest.Visibility.PUBLIC,
+                AssetPurpose.COURSE_VIDEO), t.adminUserId()))).satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.ASSET_INVALID));
+        assertThat(as(() -> assets.maxUploadBytes(AssetPurpose.COURSE_VIDEO))).isEqualTo(as(() -> assets.maxUploadBytes(AssetPurpose.COURSE_MATERIAL)));
+        assertThatThrownBy(() -> as(() -> assets.requestUpload(courseVideo("enorme.mp4", "video/mp4", (1L << 30) + 1), t.adminUserId())))
+                .satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.ASSET_INVALID));
+    }
+
+    @Test
+    void aVideoObjectWithoutContentTypeIsRejectedAndDeleted() {
+        UploadTicket ticket = as(() -> assets.requestUpload(courseVideo("clase.mp4", "video/mp4", 10), t.adminUserId()));
+        storage.put(key(ticket.assetId()), null, new byte[10]);
+        assertThatThrownBy(() -> as(() -> assets.complete(ticket.assetId()))).satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.ASSET_INVALID));
+        assertThat(storage.exists(key(ticket.assetId()))).isFalse();
+    }
+
+    @Test
+    void theGenericEndpointsNeverSignOrCompleteCourseVideos() {
+        UploadTicket ticket = as(() -> assets.requestUpload(courseVideo("clase.mp4", "video/mp4", 3), t.adminUserId()));
+        storage.put(key(ticket.assetId()), "video/mp4", new byte[3]);
+        TenantApi api = new TenantApi(mvc, t.host());
+        String admin = api.login(t.adminEmail(), t.adminPassword());
+        assertThat(api.post(admin, "/api/tenant/assets/uploads",
+                "{\"filename\":\"c.mp4\",\"contentType\":\"video/mp4\",\"sizeBytes\":3,\"visibility\":\"PRIVATE\",\"purpose\":\"COURSE_VIDEO\"}"))
+                .hasStatus(422);
+        assertThat(api.post(admin, "/api/tenant/assets/" + ticket.assetId() + "/complete", "")).hasStatus(422);
+        as(() -> assets.complete(ticket.assetId()));
+        assertThat(api.get(admin, "/api/tenant/assets/" + ticket.assetId() + "/url")).hasStatus(422);
+    }
+
+    @Test
+    void theStalePendingSweepLeavesVideoAssetsToTheirOwnPhase() {
+        UploadTicket doc = as(() -> assets.requestUpload(material("viejo.pdf", "application/pdf", 3), t.adminUserId()));
+        UploadTicket vid = as(() -> assets.requestUpload(courseVideo("viejo.mp4", "video/mp4", 3), t.adminUserId()));
+        java.time.Instant future = java.time.Instant.now().plusSeconds(60);
+        assertThat(as(() -> assets.deleteStalePending(future))).isEqualTo(1);
+        assertThat(as(() -> assets.find(doc.assetId()))).isEmpty();
+        assertThat(as(() -> assets.find(vid.assetId()))).isPresent();
+    }
+
+    @Test
+    void videoDownloadUrlsAreInlineWithTheRequestedLifetime() {
+        UploadTicket ticket = as(() -> assets.requestUpload(courseVideo("clase.mp4", "video/mp4", 4), t.adminUserId()));
+        storage.put(key(ticket.assetId()), "video/mp4", new byte[4]);
+        as(() -> assets.complete(ticket.assetId()));
+        String enc = URLEncoder.encode("inline; filename=\"clase.mp4\"", StandardCharsets.UTF_8);
+        assertThat(as(() -> assets.downloadUrl(ticket.assetId(), true, java.time.Duration.ofHours(1))))
+                .isEqualTo("memory://get/" + key(ticket.assetId()) + "?disposition=" + enc);
+    }
 }

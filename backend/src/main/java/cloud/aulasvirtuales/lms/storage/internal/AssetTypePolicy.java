@@ -22,9 +22,12 @@ final class AssetTypePolicy {
             "audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav", "audio/webm",
             "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml");
 
+    /** Vídeo subido directo a S3 (ADR-0028): solo contenedores que los navegadores reproducen de forma nativa. */
+    static final Set<String> COURSE_VIDEO = Set.of("video/mp4", "video/webm");
+
     /** Tipos que el navegador puede mostrar sin ejecutar nada. SVG y HTML quedan fuera: siempre `attachment`. */
     static final Set<String> INLINE_SAFE = Set.of("application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp",
-            "text/plain", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav", "audio/webm");
+            "text/plain", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav", "audio/webm", "video/mp4", "video/webm");
 
     private AssetTypePolicy() { }
 
@@ -36,7 +39,12 @@ final class AssetTypePolicy {
 
     static boolean allows(AssetPurpose purpose, String contentType) {
         String t = normalize(contentType);
-        return !t.isEmpty() && (purpose == AssetPurpose.COURSE_MATERIAL ? COURSE_MATERIAL : BRANDING).contains(t);
+        Set<String> allowed = switch (purpose) {
+            case BRANDING -> BRANDING;
+            case COURSE_MATERIAL -> COURSE_MATERIAL;
+            case COURSE_VIDEO -> COURSE_VIDEO;
+        };
+        return !t.isEmpty() && allowed.contains(t);
     }
 
     static boolean isInlineSafe(String contentType) {
