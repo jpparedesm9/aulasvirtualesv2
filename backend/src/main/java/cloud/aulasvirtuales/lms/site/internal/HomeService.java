@@ -1,0 +1,224 @@
+package cloud.aulasvirtuales.lms.site.internal;
+
+import cloud.aulasvirtuales.lms.catalog.CourseView;
+import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.site.SiteHome;
+import cloud.aulasvirtuales.lms.site.internal.content.SiteContentValidator;
+import cloud.aulasvirtuales.lms.site.internal.domain.SiteHomeEntity;
+import cloud.aulasvirtuales.lms.site.internal.domain.SiteHomeRevision;
+import cloud.aulasvirtuales.lms.site.internal.repo.SiteHomeRepository;
+import cloud.aulasvirtuales.lms.site.internal.repo.SiteHomeRevisionRepository;
+import cloud.aulasvirtuales.lms.storage.AssetView;
+import cloud.aulasvirtuales.lms.storage.Assets;
+import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
+import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Borrador, publicación e historial de la portada (spec §3 y §5). Toda mutación bloquea la fila {@code site_home} de la institución
+ * (PESSIMISTIC_WRITE); no hay llamadas de red dentro de las transacciones.
+ */
+@Service
+public class HomeService implements SiteHome {
+
+    public static final int MAX_REVISIONS = 20;
+    static final String EMPTY_DOC = "{\"schemaVersion\":1,\"blocks\":[]}";
+
+    public record Home(JsonNode draft, int draftVersion, int publishedVersion, Instant publishedAt, boolean dirty, boolean showToSignedIn) { }
+
+    public record RevisionInfo(UUID id, int version, String note, Instant createdAt, UUID createdBy) { }
+
+    private final SiteHomeRepository homes;
+    private final SiteHomeRevisionRepository revisions;
+    private final TenantLookup tenants;
+    private final Courses courses;
+    private final Assets assets;
+    private final ObjectMapper mapper;
+
+    public HomeService(SiteHomeRepository homes, SiteHomeRevisionRepository revisions, TenantLookup tenants, Courses courses,
+                       Assets assets, ObjectMapper mapper) {
+        this.homes = homes;
+        this.revisions = revisions;
+        this.tenants = tenants;
+        this.courses = courses;
+        this.assets = assets;
+        this.mapper = mapper;
+    }
+
+    // ------------------------------------------------------------------ administración
+
+    @Transactional
+    public Home current() {
+        return view(row());
+    }
+
+    @Transactional
+    public int saveDraft(int expectedVersion, JsonNode content, UUID actor) {
+        SiteContentValidator.ValidatedContent v = validate(content);
+        SiteHomeEntity h = row();
+        if (h.getDraftVersion() != expectedVersion) throw new DomainException(ErrorCode.VERSION_CONFLICT);
+        requireCoursesExist(v.courseIds());
+        h.saveDraft(mapper.writeValueAsString(v.doc()), actor);
+        return h.getDraftVersion();
+    }
+
+    @Transactional
+    public Home publish(String note, UUID actor) {
+        SiteHomeEntity h = row();
+        SiteContentValidator.ValidatedContent v = validate(mapper.readTree(h.getDraft()));
+        requireCoursesExist(v.courseIds());
+        String content = mapper.writeValueAsString(v.doc());
+        h.publish(content, h.isShowToSignedIn(), actor);
+        revisions.save(new SiteHomeRevision(h.getPublishedVersion(), content, blankToNull(note), actor));
+        revisions.flush();
+        List<SiteHomeRevision> all = revisions.findByOrderByVersionDesc();
+        if (all.size() > MAX_REVISIONS) revisions.deleteAll(all.subList(MAX_REVISIONS, all.size()));
+        return view(h);
+    }
+
+    @Transactional(readOnly = true)
+    public List<RevisionInfo> revisions() {
+        return revisions.findByOrderByVersionDesc().stream()
+                .map(r -> new RevisionInfo(r.getId(), r.getVersion(), r.getNote(), r.getCreatedAt(), r.getCreatedBy())).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public JsonNode revisionContent(UUID id) {
+        return mapper.readTree(revision(id).getContent());
+    }
+
+    /** Copia la revisión al borrador (no publica). */
+    @Transactional
+    public Home restore(UUID revisionId, UUID actor) {
+        SiteHomeEntity h = row();
+        h.saveDraft(revision(revisionId).getContent(), actor);
+        return view(h);
+    }
+
+    @Transactional
+    public Home discard(UUID actor) {
+        SiteHomeEntity h = row();
+        h.saveDraft(h.getPublished() != null ? h.getPublished() : EMPTY_DOC, actor);
+        return view(h);
+    }
+
+    @Transactional
+    public Home updateSettings(boolean showToSignedIn, UUID actor) {
+        SiteHomeEntity h = row();
+        h.setShowToSignedIn(showToSignedIn, actor);
+        return view(h);
+    }
+
+    // ------------------------------------------------------------------ pública
+
+    @Override
+    @Transactional(readOnly = true)
+    public PublicHome publicHome() {
+        SiteHomeEntity h = homes.findById(TenantContext.require()).orElse(null);
+        if (h == null || h.getPublished() == null) return new PublicHome(null, 0, h != null && h.isShowToSignedIn(), Map.of(), List.of());
+        JsonNode content = mapper.readTree(h.getPublished());
+        Set<UUID> assetIds = new LinkedHashSet<>();
+        List<UUID> courseIds = new ArrayList<>();
+        collect(content, assetIds, courseIds);
+        return new PublicHome(content, h.getPublishedVersion(), h.isShowToSignedIn(), resolveAssets(assetIds), resolveCourses(courseIds));
+    }
+
+    private Map<String, String> resolveAssets(Set<UUID> ids) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (ids.isEmpty()) return out;
+        for (Map.Entry<UUID, AssetView> e : assets.findAll(ids).entrySet()) {
+            if (!"READY".equals(e.getValue().status())) continue;
+            assets.publicUrl(e.getKey()).ifPresent(url -> out.put(e.getKey().toString(), url));
+        }
+        return out;
+    }
+
+    private List<FeaturedCourse> resolveCourses(List<UUID> ids) {
+        if (ids.isEmpty()) return List.of();
+        Map<UUID, CourseView> byId = new LinkedHashMap<>();
+        for (CourseView c : courses.findAll(ids)) byId.put(c.id(), c);
+        List<FeaturedCourse> out = new ArrayList<>();
+        Set<UUID> seen = new HashSet<>();
+        for (UUID id : ids) {
+            CourseView c = byId.get(id);
+            if (c != null && c.visible() && seen.add(id)) out.add(new FeaturedCourse(c.id(), c.fullName(), c.summary()));
+        }
+        return out;
+    }
+
+    /** Recorrido tolerante (no valida): el contenido publicado ya se validó al publicar y no debe romper la pública si cambian los idiomas. */
+    private static void collect(JsonNode node, Set<UUID> assetIds, List<UUID> courseIds) {
+        if (node == null) return;
+        if (node.isObject()) {
+            node.properties().forEach(e -> {
+                JsonNode v = e.getValue();
+                if (e.getKey().equals("assetId") && v.isString()) parseUuid(v.stringValue()).ifPresent(assetIds::add);
+                else if (e.getKey().equals("courseIds") && v.isArray()) {
+                    v.forEach(x -> { if (x.isString()) parseUuid(x.stringValue()).ifPresent(courseIds::add); });
+                } else collect(v, assetIds, courseIds);
+            });
+        } else if (node.isArray()) {
+            node.forEach(x -> collect(x, assetIds, courseIds));
+        }
+    }
+
+    private static java.util.Optional<UUID> parseUuid(String s) {
+        try {
+            return java.util.Optional.of(UUID.fromString(s));
+        } catch (IllegalArgumentException e) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    // ------------------------------------------------------------------ interno
+
+    /** Fila de la institución bloqueada para escritura; se crea con el borrador vacío si aún no existe. */
+    private SiteHomeEntity row() {
+        UUID tenantId = TenantContext.require();
+        homes.insertIfAbsent(tenantId, EMPTY_DOC);
+        return homes.lockById(tenantId).orElseThrow(() -> new DomainException(ErrorCode.INTERNAL_ERROR));
+    }
+
+    private SiteHomeRevision revision(UUID id) {
+        return revisions.findById(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    private Home view(SiteHomeEntity h) {
+        JsonNode draft = mapper.readTree(h.getDraft());
+        JsonNode published = mapper.readTree(h.getPublished() != null ? h.getPublished() : EMPTY_DOC);
+        return new Home(draft, h.getDraftVersion(), h.getPublishedVersion(), h.getPublishedAt(), !draft.equals(published), h.isShowToSignedIn());
+    }
+
+    private SiteContentValidator.ValidatedContent validate(JsonNode content) {
+        TenantInfo t = tenants.require();
+        Set<String> locales = new HashSet<>(t.supportedLocales());
+        locales.add(t.defaultLocale());
+        return new SiteContentValidator(locales, t.defaultLocale()).validate(content);
+    }
+
+    private void requireCoursesExist(Set<UUID> ids) {
+        if (ids.isEmpty()) return;
+        Set<UUID> found = new HashSet<>();
+        courses.findAll(ids).forEach(c -> found.add(c.id()));
+        for (UUID id : ids) {
+            if (!found.contains(id)) throw new DomainException(ErrorCode.VALIDATION, "courseIds: unknown course " + id);
+        }
+    }
+
+    private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.strip(); }
+}

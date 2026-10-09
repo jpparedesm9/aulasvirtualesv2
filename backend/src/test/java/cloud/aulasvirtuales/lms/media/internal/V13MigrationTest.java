@@ -54,7 +54,7 @@ class V13MigrationTest extends AbstractIntegrationTest {
                 VALUES (?, ?, ?, 'application/pdf', 4, 'g.pdf', 'PRIVATE', 'READY', 'COURSE_MATERIAL')""",
                 UUID.randomUUID(), tenant, "t/" + tenant + "/prv/2026/g");
 
-        Flyway.configure().dataSource(db).locations("classpath:db/migration").load().migrate();
+        Flyway.configure().dataSource(db).locations("classpath:db/migration").target("13").load().migrate();
 
         assertThat(j.queryForObject("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1", String.class))
                 .isEqualTo("13");

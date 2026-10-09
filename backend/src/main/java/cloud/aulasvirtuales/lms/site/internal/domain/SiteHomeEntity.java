@@ -46,6 +46,12 @@ public class SiteHomeEntity {
         this.updatedBy = by;
     }
 
+    public void setShowToSignedIn(boolean show, UUID by) {
+        this.showToSignedIn = show;
+        this.updatedAt = Instant.now();
+        this.updatedBy = by;
+    }
+
     public void publish(String content, boolean showToSignedIn, UUID by) {
         this.published = content;
         this.publishedVersion = this.draftVersion;
