@@ -183,9 +183,9 @@ public class MediaService implements Videos {
     @Override
     @Transactional(readOnly = true)
     public TusUpload signUpload(UUID videoId) {
-        BunnyConfig c = bunnyConfig.require();
         MediaVideo v = videos.findById(videoId).filter(x -> x.getProvider() == MediaProvider.BUNNY)
-                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));   // un vídeo S3 nunca se firma: 404 aunque Bunny no esté configurado
+        BunnyConfig c = bunnyConfig.require();
         if (v.getStatus() != VideoStatus.CREATED && v.getStatus() != VideoStatus.UPLOADING) throw new DomainException(ErrorCode.CONFLICT);
         Instant now = Instant.now();
         if (!now.isBefore(v.getCreatedAt().plus(UPLOAD_WINDOW))) {

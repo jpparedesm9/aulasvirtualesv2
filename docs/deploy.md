@@ -626,7 +626,15 @@ activado por el superadmin (ficha de la institución → «Vídeo en Bunny Strea
 4. Valores de fábrica nuevos: **20 GiB de vídeo por institución y 1 GiB por vídeo** (antes 50 GiB / 5 GiB). Si en
    `/console/settings/material` ya hay valores de plataforma guardados, mandan ellos: revísalos. Las instituciones con Bunny que suban vídeos de
    más de 1 GiB necesitan un «Tamaño máximo por vídeo» propio en su ficha.
-5. R2: el PUT de un vídeo va al endpoint S3 de R2 (`https://<account>.r2.cloudflarestorage.com`, hasta 5 GiB por PUT); nunca a través de un
+5. **Corte anti-coste de Bunny y valores de fábrica nuevos (riesgo real).** El corte `over-quota` marca `FAILED` y borra en Bunny un vídeo
+   cuyo tamaño real supera 3 × lo declarado + 100 MiB, **o 3 × el «máximo por vídeo» efectivo** de la institución. Ese máximo baja de
+   fábrica de 5 GiB a 1 GiB (el corte pasa de ~15 GiB a ~3 GiB), así que un vídeo de Bunny aún en proceso al desplegar puede borrarse en
+   el siguiente sondeo o aviso. Los vídeos ya `READY` no se tocan (es terminal). Antes de desplegar, para cada institución del paso 3:
+   fija un «Tamaño máximo por vídeo» propio en su ficha (o conserva `material.default.video_*` en `/console/settings/material` con los
+   valores anteriores) y espera a que no queden vídeos de Bunny en `CREATED`/`UPLOADING`/`PROCESSING`:
+   `SELECT t.slug, v.status, count(*) FROM media_video v JOIN tenant t ON t.id = v.tenant_id WHERE v.provider = 'BUNNY' AND v.status <> 'READY' GROUP BY 1, 2;`
+   Lo mismo para el límite total (50 → 20 GiB): una institución de Bunny sin override que ya use más de 20 GiB queda por encima de su cuota.
+6. R2: el PUT de un vídeo va al endpoint S3 de R2 (`https://<account>.r2.cloudflarestorage.com`, hasta 5 GiB por PUT); nunca a través de un
    dominio con proxy de Cloudflare (límite de 100 MB por petición). `S3_MATERIAL_MAX_UPLOAD_BYTES` (por defecto `1073741824`) es el tope por
    vídeo y por archivo. El CORS del bucket ya admite `PUT`/`GET` desde las instituciones (§6.8, «Preparar bucket»). `STORAGE_ORIGINS` de ambos
    Workers ya incluye el endpoint de R2 (la CSP ya permite `media-src` desde él): no hay variables nuevas.

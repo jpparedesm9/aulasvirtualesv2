@@ -146,4 +146,10 @@ class S3VideoUploadFlowTest extends MaterialFlowSupport {
         }
         assertThat(quota("videoBytesUsed")).isEqualTo(600);
     }
+
+    @Test
+    void renewingAnS3VideoIsAlwaysNotFoundNeverANotConfiguredConflict() {
+        String itemId = TenantApi.json(requestS3Video(teacher, section("Vídeos"), "clase.mp4", "video/mp4", 10), "$.itemId");
+        assertThat(api.post(teacher, "/api/tenant/items/" + itemId + "/video-upload/renew", "{}")).hasStatus(404);
+    }
 }
