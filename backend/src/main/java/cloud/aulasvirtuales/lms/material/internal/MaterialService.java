@@ -578,7 +578,7 @@ public class MaterialService implements Materials {
         }
     }
 
-    public record CleanupResult(int staleVideos, int pendingAssets, int orphanAssets) { }
+    public record CleanupResult(int staleVideos, int pendingAssets, int orphanAssets, int staleS3Videos) { }
 
     /**
      * Limpieza de lo abandonado (spec §5 y punto reservado del Plan 1), en la institución actual:
@@ -587,6 +587,8 @@ public class MaterialService implements Materials {
      *       remoto va a la cola, que solo actúa tras el commit). Antes de borrar se relee cada candidato en Bunny SIN transacción
      *       ({@link Videos#confirmAbandoned}, I-2): un respaldo restaurado o una subida que terminó sin aviso no se pierden; solo se
      *       borra lo que Bunny sigue viendo sin subir o ya no conoce (404). Sin Bunny configurado esta fase se salta (M-4);</li>
+     *   <li>vídeos S3 que siguen CREATED {@code orphanAge} después de crearse (subida nunca completada), con su ítem, su asset y su
+     *       objeto; el barrido de PENDING ya no toca COURSE_VIDEO;</li>
      *   <li>assets PENDING creados hace más de {@code orphanAge} (la firma del PUT dura 10 min);</li>
      *   <li>material de curso READY completado hace más de {@code orphanAge} que ningún ítem usa (nunca otro propósito).</li>
      * </ul>
@@ -606,9 +608,10 @@ public class MaterialService implements Materials {
             Boolean locked = jdbc.queryForObject(
                     "SELECT pg_try_advisory_xact_lock(hashtextextended('material-cleanup:' || coalesce(current_setting('app.tenant_id', true), ''), 0))",
                     Boolean.class);
-            if (!Boolean.TRUE.equals(locked)) return new CleanupResult(0, 0, 0);
+            if (!Boolean.TRUE.equals(locked)) return new CleanupResult(0, 0, 0, 0);
             int staleVideos = confirmed.isEmpty() ? 0 : removeAbandonedVideos(confirmed);
             Instant orphanBefore = now.minus(orphanAge);
+            int staleS3 = removeStaleS3Uploads(orphanBefore);           // antes que el barrido de PENDING (FK NO ACTION)
             int pending = assets.deleteStalePending(orphanBefore);
             int orphans = 0;
             for (UUID assetId : assets.readyIdsCompletedBefore(AssetPurpose.COURSE_MATERIAL, orphanBefore)) {
@@ -617,8 +620,35 @@ public class MaterialService implements Materials {
                     orphans++;
                 }
             }
-            return new CleanupResult(staleVideos, pending, orphans);
+            return new CleanupResult(staleVideos, pending, orphans, staleS3);
         });
+    }
+
+    /**
+     * Subidas a S3 nunca completadas ({@code orphanAge}, 24 h): ítem, vídeo, asset PENDING y objeto (tras el commit). R-B: cursos
+     * bloqueados (ordenados) antes de cargar ítems; se relee el estado bajo el bloqueo y lo completado entretanto se conserva.
+     */
+    private int removeStaleS3Uploads(Instant before) {
+        List<UUID> stale = videos.staleS3Uploads(before);
+        if (stale.isEmpty()) return 0;
+        items.findCourseIdsByVideoIdIn(stale).forEach(this::lockCourse);
+        int removed = 0;
+        for (UUID videoId : stale) {
+            VideoView v = videos.find(videoId).filter(x -> x.status() == VideoStatus.CREATED).orElse(null);
+            if (v == null) continue;
+            List<CourseItem> its = items.findByVideoId(videoId);
+            for (CourseItem i : its) {
+                UUID sectionId = i.getSectionId();
+                removeItem(i);                                         // vídeo y asset incluidos
+                applyItemPositions(items.findBySectionIdOrderByPositionAsc(sectionId));
+            }
+            if (its.isEmpty()) {
+                videos.delete(videoId);
+                if (v.assetId() != null) assets.delete(v.assetId());
+            }
+            removed++;
+        }
+        return removed;
     }
 
     private int removeAbandonedVideos(Set<UUID> confirmed) {

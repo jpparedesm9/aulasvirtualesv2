@@ -52,4 +52,31 @@ class MaterialBackupTest extends MaterialFlowSupport {
             assertThat(jdbc.queryForObject("SELECT file_bytes_limit FROM tenant_quota", Long.class)).isEqualTo(2_000_000L);
         });
     }
+
+    @Test
+    void restoringABackupBringsBackS3VideosWithTheirObjectButNotTheBunnyPermission() {
+        String s = section("Vídeos");
+        String item = s3VideoItem(s, "clase.mp4", new byte[]{1, 2, 3, 4, 5});
+        String assetId = (String) itemVideo(item, "externalId");
+        setBunnyEnabled(true);                                                         // tenant_quota queda fuera del respaldo
+
+        var job = api.post(admin, "/api/tenant/backups", "{\"includeFiles\":true}");
+        assertThat(job).hasStatus(202).bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+        String backupId = TenantApi.json(job, "$.id");
+        assertThat(api.get(admin, "/api/tenant/backups/" + backupId)).bodyJson().extractingPath("$.stats.media_video").isEqualTo(1);
+
+        assertThat(api.delete(teacher, "/api/tenant/sections/" + s)).hasStatus(204);
+        assertThat(storage.exists(key(assetId))).isFalse();
+        setBunnyEnabled(false);
+
+        assertThat(api.post(admin, "/api/tenant/backups/" + backupId + "/restore", "{\"confirm\":\"%s\"}".formatted(t.slug()))).hasStatus(202);
+        String teacherAgain = api.login("profe", "ClaveUser123");
+        assertThat(itemTitles(teacherAgain, s)).containsExactly("clase");
+        assertThat(storage.exists(key(assetId))).isTrue();
+        assertThat(api.get(teacherAgain, "/api/tenant/items/" + item + "/playback")).hasStatusOk().bodyJson().extractingPath("$.type").isEqualTo("file");
+        tenantSql(jdbc -> {
+            assertThat(jdbc.queryForObject("SELECT asset_id::text FROM media_video WHERE provider = 'S3'", String.class)).isEqualTo(assetId);
+            assertThat(jdbc.queryForObject("SELECT bunny_enabled FROM tenant_quota", Boolean.class)).isFalse();
+        });
+    }
 }
