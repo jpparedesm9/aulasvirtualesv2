@@ -8,7 +8,7 @@ import type { MaterialFileInfo, MaterialItemDto } from '@/lib/api/types';
 import { canShowInline } from '@/lib/material/files';
 import { fetchFileUrl } from '@/lib/material/hooks';
 import type { FlatItem } from '@/lib/material/outline';
-import { BunnyPlayer } from './bunny-player';
+import { VideoPlayer } from './video-player';
 import { itemMeta } from './item-meta';
 
 const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
@@ -55,7 +55,7 @@ export function ItemViewer({ entry, position, total, onPrevious, onNext, onBack 
 
 function ItemBody({ item }: { item: MaterialItemDto }) {
   const t = useTranslations('material');
-  if (item.video?.provider === 'BUNNY') return <BunnyPlayer itemId={item.id} title={item.title} status={item.video.status} />;
+  if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer itemId={item.id} title={item.title} status={item.video.status} />;
   if (item.video) {
     // Solo se incrusta el origen de YouTube sin cookies; cualquier otra URL del DTO no se renderiza.
     if (!isYouTubeEmbed(item.video.embedUrl)) return <p className="text-sm text-fg-muted">{t('noPreview')}</p>;

@@ -1,0 +1,62 @@
+'use client';
+import { useRef, useState } from 'react';
+import { cn } from '@/lib/utils/cn';
+import { Alert } from './alert';
+
+/** Tras un fallo se pide otra URL como mucho una vez cada 30 s y 3 veces por montaje (mismo criterio que el audio/PDF del visor). */
+const NATIVE_VIDEO_RETRY_GUARD_MS = 30_000;
+const NATIVE_VIDEO_MAX_RETRIES = 3;
+
+/** Solo http(s): un `javascript:` o `data:` nunca llega a un <video> (en desarrollo, MinIO sirve por http). */
+export function isHttpUrl(src: string): boolean {
+  try { return /^https?:$/.test(new URL(src).protocol); } catch { return false; }
+}
+
+export interface NativeVideoProps {
+  src: string;
+  /** Nombre accesible del reproductor («Vídeo: …»). */
+  title: string;
+  /** Texto si el navegador no puede reproducirlo (códec no soportado): qué hacer. */
+  unsupportedLabel: string;
+  /** La URL firmada pudo caducar: quien lo usa pide otra y cambia `src`; el reproductor reanuda en el mismo segundo. */
+  onExpired: () => void;
+  className?: string;
+}
+
+/**
+ * Vídeo servido tal cual desde el almacenamiento (streaming progresivo con Range; ADR-0028). Sin autoplay; solo metadatos al cargar.
+ * Un error justo después de una URL nueva no es caducidad (es el formato): se deja de reintentar y se explica qué hacer.
+ */
+export function NativeVideo({ src, title, unsupportedLabel, onExpired, className }: NativeVideoProps) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const resume = useRef<{ time: number; play: boolean } | null>(null);
+  const lastRetry = useRef(Number.NEGATIVE_INFINITY);
+  const retries = useRef(0);
+  const [failed, setFailed] = useState(false);
+  if (!isHttpUrl(src)) return null;
+  const onError = () => {
+    const now = Date.now();
+    if (retries.current >= NATIVE_VIDEO_MAX_RETRIES || now - lastRetry.current < NATIVE_VIDEO_RETRY_GUARD_MS) { setFailed(true); return; }
+    retries.current++;
+    lastRetry.current = now;
+    const el = ref.current;
+    resume.current = el ? { time: el.currentTime, play: !el.paused } : null;
+    onExpired();
+  };
+  const onLoadedMetadata = () => {
+    setFailed(false);
+    const el = ref.current;
+    const r = resume.current;
+    if (!el || !r) return;
+    resume.current = null;
+    el.currentTime = r.time;
+    if (r.play) void el.play()?.catch(() => {});
+  };
+  return (
+    <div className={cn('grid gap-4', className)}>
+      <video ref={ref} src={src} controls preload="metadata" playsInline aria-label={title} onError={onError} onLoadedMetadata={onLoadedMetadata}
+        className="aspect-video w-full rounded-xl bg-bg-sunken animate-in fade-in-0 duration-200 ease-out motion-reduce:animate-none" />
+      {failed ? <Alert tone="danger">{unsupportedLabel}</Alert> : null}
+    </div>
+  );
+}

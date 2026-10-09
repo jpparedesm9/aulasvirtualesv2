@@ -1,4 +1,4 @@
-import { CopyField, UploadRow, VideoFrame } from '@/components/ui';
+import { CopyField, NativeVideo, UploadRow, VideoFrame } from '@/components/ui';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 
@@ -131,5 +131,63 @@ describe('UploadRow', () => {
       error="No se pudo subir." onRetry={vi.fn()} onDismiss={onDismiss} />);
     expect(screen.queryByRole('button', { name: 'Descartar' })).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('No se pudo subir.');
+  });
+});
+
+describe('NativeVideo', () => {
+  const setup = (src = 'https://s3.test/v?1') => {
+    const onExpired = vi.fn();
+    const view = render(<NativeVideo src={src} title="Vídeo: Clase 1" unsupportedLabel="No se puede reproducir" onExpired={onExpired} />);
+    return { onExpired, ...view };
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('renders a native player that only loads metadata and plays inline', async () => {
+    const { container } = setup();
+    const video = screen.getByLabelText('Vídeo: Clase 1');
+    expect(video.tagName).toBe('VIDEO');
+    expect(video).toHaveAttribute('controls');
+    expect(video).toHaveAttribute('preload', 'metadata');
+    expect(video).toHaveAttribute('playsinline');
+    expect(video).not.toHaveAttribute('autoplay');
+    await expectNoA11yViolations(container);
+  });
+
+  it('asks for a new URL once and resumes at the same second', () => {
+    const { onExpired, rerender } = setup();
+    const video = screen.getByLabelText('Vídeo: Clase 1') as HTMLVideoElement;
+    Object.defineProperty(video, 'currentTime', { value: 754, writable: true, configurable: true });
+    Object.defineProperty(video, 'paused', { value: false, configurable: true });
+    const play = vi.spyOn(video, 'play').mockResolvedValue(undefined);
+    fireEvent.error(video);
+    expect(onExpired).toHaveBeenCalledTimes(1);
+    rerender(<NativeVideo src="https://s3.test/v?2" title="Vídeo: Clase 1" unsupportedLabel="No se puede reproducir" onExpired={onExpired} />);
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(754);
+    expect(play).toHaveBeenCalled();
+    expect(screen.queryByText('No se puede reproducir')).toBeNull();
+  });
+
+  it('shows the convert-to-MP4 message when it fails again right after a fresh URL', () => {
+    const { onExpired } = setup();
+    const video = screen.getByLabelText('Vídeo: Clase 1');
+    fireEvent.error(video);
+    fireEvent.error(video);                                   // < 30 s después: no es caducidad, es el formato
+    expect(onExpired).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('No se puede reproducir');
+  });
+
+  it('gives up after three renewals even if they are far apart', () => {
+    vi.useFakeTimers();
+    const { onExpired } = setup();
+    const video = screen.getByLabelText('Vídeo: Clase 1');
+    for (let i = 0; i < 4; i++) { fireEvent.error(video); vi.advanceTimersByTime(31_000); }
+    expect(onExpired).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+  });
+
+  it.each(['javascript:alert(1)', 'data:video/mp4;base64,AAAA', '/relative', 'not a url'])('does not render a video for %s', (src) => {
+    setup(src);
+    expect(screen.queryByLabelText('Vídeo: Clase 1')).toBeNull();
   });
 });

@@ -273,3 +273,30 @@ describe('MaterialViewer — Bunny', () => {
     expect(screen.queryByTitle('Vídeo: Clase Bunny')).toBeNull();
   });
 });
+
+describe('MaterialViewer — S3', () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  const s3: MaterialItemDto = { ...base, id: 'm1', sectionId: 's1', kind: 'VIDEO', title: 'Clase S3', position: 0,
+    video: { videoId: 'mv3', provider: 'S3', externalId: 'a-1', status: 'READY', durationSeconds: null, thumbnailUrl: null, embedUrl: null } };
+  const course: CourseMaterialDto = { courseId: 'c1', canEdit: false, sections: [
+    { id: 's1', title: 'Unidad 1', summary: '', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [s3] }] };
+
+  it('plays S3 videos natively and asks for a fresh playback URL when the video fails', async () => {
+    let serial = 0;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/playback')) {
+        return Response.json({ type: 'file', embedUrl: null, url: `https://s3.test/clase.mp4?v=${++serial}`, expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
+      }
+      return Response.json(course);
+    });
+    const { container } = render(<MaterialViewer courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: /Clase S3/ }));
+    const video = await screen.findByLabelText('Vídeo: Clase S3');
+    expect(video).toHaveAttribute('src', 'https://s3.test/clase.mp4?v=1');
+    await expectNoA11yViolations(container);
+    fireEvent.error(video);
+    await waitFor(() => expect(screen.getByLabelText('Vídeo: Clase S3')).toHaveAttribute('src', 'https://s3.test/clase.mp4?v=2'));
+    expect(fetch.mock.calls.filter(([u]) => String(u).endsWith('/playback'))).toHaveLength(2);
+  });
+});

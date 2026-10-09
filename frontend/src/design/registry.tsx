@@ -282,6 +282,7 @@ export const GALLERY: GalleryEntry[] = [
     </div>
   ) },
   { group: 'Superficies', name: 'VideoFrame', render: () => <div className="max-w-md"><UI.VideoFrame src="https://video.invalid/embed" title="Reproductor de ejemplo" /></div> },
+  { group: 'Superficies', name: 'NativeVideo', render: () => <div className="max-w-md"><UI.NativeVideo src="https://video.invalid/clase.mp4" title="Vídeo de ejemplo" unsupportedLabel="Tu navegador no puede reproducir este vídeo." onExpired={() => {}} /></div> },
   { group: 'Superficies', name: 'Alert', render: () => (
     <Stack>
       {(['info', 'success', 'warning', 'danger'] as const).map((tone) => <UI.Alert key={tone} tone={tone} title={`Aviso ${tone}`}>Texto de apoyo del aviso.</UI.Alert>)}
