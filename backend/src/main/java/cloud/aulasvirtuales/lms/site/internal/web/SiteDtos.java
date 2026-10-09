@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 
@@ -27,4 +28,16 @@ public final class SiteDtos {
     public record RevisionSummary(UUID id, int version, String note, Instant createdAt, UUID createdBy) { }
 
     public record RevisionContent(JsonNode content) { }
+
+    public record MaintenanceRequest(@NotNull Boolean enabled, Map<String, String> title, Map<String, String> message, Instant startsAt, Instant endsAt,
+                                     Boolean showEndsAt) { }
+
+    public record MaintenanceView(boolean enabled, Map<String, String> title, Map<String, String> message, Instant startsAt, Instant endsAt,
+                                  boolean showEndsAt, boolean platformHold, String platformHoldMessage, boolean active) { }
+
+    public record PublicMaintenance(boolean active, String title, String message, Instant endsAt) { }
+
+    public record PlatformHoldRequest(@NotNull Boolean hold, String message) { }
+
+    public record PlatformHoldView(boolean hold, String message) { }
 }
