@@ -31,6 +31,7 @@ export function materialErrorMessage(e: unknown, t: T, fallback: string): string
     case 'CONFLICT': return t('conflict');
     case 'MEDIA_NOT_CONFIGURED': return t('videoUnavailable');
     case 'VIDEO_NOT_READY': return t('videoNotReady');
+    case 'VIDEO_FORMAT_UNSUPPORTED': return t('videoFormatUnsupported');
     case 'MEDIA_PROVIDER_ERROR': return t('videoProviderError');
     default: return e.message || fallback;
   }
@@ -43,6 +44,8 @@ export function uploadErrorText(code: string | undefined, t: T): string {
     case 'QUOTA_EXCEEDED': return t('videoQuotaFull');
     case 'UPLOAD_TOO_LARGE': return t('videoTooLargeShort');
     case 'MEDIA_PROVIDER_ERROR': return t('videoProviderError');
+    case 'VIDEO_FORMAT_UNSUPPORTED': return t('videoFormatUnsupported');
+    case 'ASSET_INVALID': return t('assetInvalid');
     case 'PROCESSING_FAILED': return t('videoFailedBody');
     case 'PROCESSING_TIMEOUT': return t('videoProcessingTimeout');
     case 'FORBIDDEN': return t('forbidden');

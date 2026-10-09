@@ -35,6 +35,10 @@ describe('materialErrorMessage', () => {
 });
 
 describe('video errors', () => {
+  it('explains video formats that cannot go to S3', () => {
+    expect(materialErrorMessage(new ApiError(422, 'VIDEO_FORMAT_UNSUPPORTED', 'x'), t, 'f')).toBe('videoFormatUnsupported');
+  });
+
   it('distinguishes video quota and size from file quota and size', () => {
     const quota = new ApiError(409, 'QUOTA_EXCEEDED', 'x', {}, { status: 409, code: 'QUOTA_EXCEEDED', availableBytes: 1024, quota: 'video' } as never);
     expect(materialErrorMessage(quota, t, 'f')).toBe('videoQuotaExceeded{"available":"1.0 KB"}');
@@ -53,6 +57,8 @@ describe('video errors', () => {
     expect(uploadErrorText('UPLOAD_TOO_LARGE', t)).toBe('videoTooLargeShort');
     expect(uploadErrorText('PROCESSING_FAILED', t)).toBe('videoFailedBody');
     expect(uploadErrorText('MEDIA_PROVIDER_ERROR', t)).toBe('videoProviderError');
+    expect(uploadErrorText('VIDEO_FORMAT_UNSUPPORTED', t)).toBe('videoFormatUnsupported');
+    expect(uploadErrorText('ASSET_INVALID', t)).toBe('assetInvalid');
     expect(uploadErrorText('UPLOAD_FAILED', t)).toBe('uploadFailed');
     expect(uploadErrorText('PROCESSING_TIMEOUT', t)).toBe('videoProcessingTimeout');
     expect(uploadErrorText(undefined, t)).toBe('uploadFailed');

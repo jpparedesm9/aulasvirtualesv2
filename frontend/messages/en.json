@@ -90,6 +90,21 @@
     "originsBody": "The public site's content security policy (CSP) is set by the Worker. Assign this value to the STORAGE_ORIGINS variable and redeploy it once.",
     "originsEmpty": "There are no origins yet: set the endpoint and the public URL.", "copy": "Copy", "copied": "Copied"
   },
+  "platformVideo": {
+    "title": "Video on Bunny Stream",
+    "body": "By default videos are stored in storage (S3) and played as they are, without encoding. With Bunny Stream they are encoded in several qualities and uploads can be paused and resumed, but storage and delivery cost money.",
+    "toggle": "Upload this institution's new videos to Bunny Stream",
+    "toggleHelp": "Videos already uploaded are not moved: if you turn it off, Bunny videos keep playing and new ones go to storage.",
+    "notConfigured": "Bunny Stream is not configured on the platform: meanwhile videos are uploaded to storage. Configure it in Settings → Video (Bunny Stream).",
+    "destination": "Destination of new videos",
+    "destinationS3": "Storage (S3)",
+    "destinationBUNNY": "Bunny Stream",
+    "maxHint": "The factory maximum per video is 1 GB. With Bunny you can raise it in «Material quotas» on this page.",
+    "enabledToast": "Bunny Stream enabled for this institution",
+    "disabledToast": "Bunny Stream disabled: new videos will go to storage",
+    "saveError": "The change could not be saved. Try again.",
+    "loadError": "The video settings of this institution could not be loaded."
+  },
   "platformBunny": {
     "title": "Video (Bunny Stream)",
     "description": "The platform's video library. Changes apply in under a minute without restarting; keys are stored encrypted.",
@@ -148,7 +163,7 @@
   "platformAudit": {
     "title": "Audit", "description": "Configuration changes and tests on the platform. Values are never recorded.",
     "when": "Date", "who": "Who", "action": "Action", "key": "Key", "detail": "Detail", "empty": "There is no activity yet",
-    "actions": { "settingUpdate": "Settings updated", "settingClear": "Setting cleared", "storageTest": "Connection test", "storagePrepareBucket": "Bucket prepared", "bunnyTest": "Bunny Stream test" }
+    "actions": { "settingUpdate": "Settings updated", "settingClear": "Setting cleared", "storageTest": "Connection test", "storagePrepareBucket": "Bucket prepared", "bunnyTest": "Bunny Stream test", "materialVideoProviderUpdate": "Institution video destination" }
   },
   "admin": {
     "settings": { "title": "Settings", "description": "Institution name and languages.", "name": "Name", "defaultLocale": "Default language", "supportedLocales": "Available languages", "saved": "Settings saved",
@@ -559,6 +574,9 @@
   "videoFailedBody": "The video could not be processed. Delete it and upload it again.",
   "videoProcessingTimeout": "The video is still being processed. Reload the page later to see its status.",
   "videoPlaybackError": "The player could not be loaded. Please try again.",
+  "videoFormatUnsupported": "This video format cannot be uploaded. Convert it to MP4 (H.264 and AAC) or WebM, or ask for Bunny Stream to be enabled for your institution.",
+  "fileBodyVideoS3": "MP4 (H.264 and AAC) or WebM videos, up to {max} per video. If an MP4 does not play, convert it with H.264.",
+  "videoCannotPlay": "Your browser cannot play this video. If you uploaded it, convert it to MP4 (H.264 and AAC) and upload it again.",
   "previewVideo": "Watch video",
   "previewVideoTitle": "Preview: {title}",
   "fileTypeInvalid": "This file type is not allowed.",

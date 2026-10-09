@@ -23,6 +23,6 @@ export function BunnyPlayer({ itemId, title, status }: { itemId: string; title: 
     return <Alert tone="danger">{known ? materialErrorMessage(error, t, t('videoPlaybackError')) : t('videoPlaybackError')}</Alert>;
   }
   if (!data) return <Skeleton variant="rect" className="aspect-video w-full rounded-xl" />;
-  if (!isHttpsUrl(data.embedUrl)) return <Alert tone="danger">{t('videoPlaybackError')}</Alert>;
+  if (!data.embedUrl || !isHttpsUrl(data.embedUrl)) return <Alert tone="danger">{t('videoPlaybackError')}</Alert>;
   return <VideoFrame src={data.embedUrl} title={t('videoTitle', { title })} />;
 }

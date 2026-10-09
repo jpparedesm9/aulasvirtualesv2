@@ -6,7 +6,7 @@ import { isPlaybackFresh, playbackKey, usePlayback } from './playback';
 function Player({ itemId }: { itemId: string }) {
   const { data, isError } = usePlayback(itemId);
   if (isError) return <p>error</p>;
-  return data ? <iframe title="reproductor" src={data.embedUrl} /> : <p>cargando</p>;
+  return data ? <iframe title="reproductor" src={data.embedUrl ?? undefined} /> : <p>cargando</p>;
 }
 
 const at = (ms: number) => new Date(Date.now() + ms).toISOString();

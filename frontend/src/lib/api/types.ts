@@ -98,7 +98,7 @@ export interface BackupDownload { url: string; expiresAt: string; filename: stri
 // ---- material de curso (spec 2026-10-07 material-de-curso-y-bunny)
 export type ItemKind = 'PAGE' | 'FILE' | 'LINK' | 'VIDEO';
 export type PublicationStatus = 'DRAFT' | 'PUBLISHED' | 'SCHEDULED';
-export type MediaProvider = 'BUNNY' | 'YOUTUBE';
+export type MediaProvider = 'BUNNY' | 'YOUTUBE' | 'S3';
 export type VideoStatus = 'CREATED' | 'UPLOADING' | 'PROCESSING' | 'READY' | 'FAILED';
 export interface MaterialFileInfo { assetId: string; filename: string; contentType: string; sizeBytes: number }
 export interface MaterialVideoInfo { videoId: string; provider: MediaProvider; externalId: string; status: VideoStatus; durationSeconds: number | null; thumbnailUrl: string | null; embedUrl: string | null }
@@ -110,13 +110,19 @@ export interface MaterialItemDto {
 }
 export interface MaterialSectionDto { id: string; title: string; summary: string; position: number; status: PublicationStatus; publishAt: string | null; visibleToStudents: boolean; items: MaterialItemDto[] }
 export interface CourseMaterialDto { courseId: string; canEdit: boolean; sections: MaterialSectionDto[] }
-export interface MaterialQuotaDto { fileBytesUsed: number; fileBytesLimit: number; maxFileBytes: number; videoBytesUsed: number; videoBytesLimit: number; maxVideoBytes: number }
+export interface MaterialQuotaDto { fileBytesUsed: number; fileBytesLimit: number; maxFileBytes: number; videoBytesUsed: number; videoBytesLimit: number; maxVideoBytes: number;
+  /** Destino de los vídeos nuevos (S3 por defecto; BUNNY con permiso y Bunny configurado). */ videoProvider?: 'S3' | 'BUNNY' }
 export interface QuotaDefaultsDto { fileBytesLimit: number; maxFileBytes: number; videoBytesLimit: number; maxVideoBytes: number }
 export interface TenantQuotaDto { tenantId: string; fileBytesLimit: number | null; maxFileBytes: number | null; effectiveFileBytesLimit: number; effectiveMaxFileBytes: number; fileBytesUsed: number;
   videoBytesLimit: number | null; maxVideoBytes: number | null; effectiveVideoBytesLimit: number; effectiveMaxVideoBytes: number; videoBytesUsed: number }
-/** Respuesta de POST …/material/video-uploads y de …/video-upload/renew: `videoId` es el GUID de Bunny; `expire` en segundos Unix. */
-export interface VideoUploadTicket { itemId: string; videoId: string; libraryId: string; endpoint: string; signature: string; expire: number; collectionId: string }
-/** URL del reproductor; `expiresAt` nulo para YouTube. */
-export interface PlaybackDto { embedUrl: string; expiresAt: string | null }
+/** Ticket de Bunny (TUS) de POST …/material/video-uploads y de …/video-upload/renew: `videoId` es el GUID de Bunny; `expire` en segundos Unix. */
+export interface VideoUploadTicket { provider?: 'BUNNY'; itemId: string; videoId: string; libraryId: string; endpoint: string; signature: string; expire: number; collectionId: string }
+/** Ticket de S3 (ADR-0028): PUT prefirmado (10 min) con `headers` y luego POST …/items/{itemId}/video-upload/complete. */
+export interface S3VideoUploadTicket { provider: 'S3'; itemId: string; assetId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
+export type VideoUploadResponse = VideoUploadTicket | S3VideoUploadTicket;
+/** Reproductor: `iframe` (Bunny firmado / YouTube, en `embedUrl`) o `file` (S3, `url` prefirmada de 1 h). Sin `type` (backend anterior) = iframe. */
+export interface PlaybackDto { type?: 'iframe' | 'file'; embedUrl: string | null; url?: string | null; expiresAt: string | null }
+/** Permiso de Bunny de una institución (portal). `videoProvider`: destino real de los vídeos nuevos. */
+export interface VideoProviderDto { tenantId: string; bunnyEnabled: boolean; bunnyConfigured: boolean; videoProvider: 'S3' | 'BUNNY' }
 export interface BunnySettings { fields: SettingView[]; configured: boolean; webhookUrl: string; cdnOrigin: string; playbackReady: boolean; webhookReady: boolean }
 export type BunnyTestResult = StorageTestResult

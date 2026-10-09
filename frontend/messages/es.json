@@ -90,6 +90,21 @@
     "originsBody": "La política de seguridad (CSP) del sitio público la fija el Worker. Asigna este valor a la variable STORAGE_ORIGINS y vuelve a desplegarlo una vez.",
     "originsEmpty": "Aún no hay orígenes: configura el endpoint y la URL pública.", "copy": "Copiar", "copied": "Copiado"
   },
+  "platformVideo": {
+    "title": "Vídeo en Bunny Stream",
+    "body": "Por defecto los vídeos se guardan en el almacenamiento (S3) y se reproducen tal cual, sin codificar. Con Bunny Stream se codifican en varias calidades y la subida se puede pausar y reanudar, pero tiene coste por almacenamiento y entrega.",
+    "toggle": "Subir los vídeos nuevos de esta institución a Bunny Stream",
+    "toggleHelp": "Los vídeos ya subidos no se mueven: si lo desactivas, los de Bunny se siguen reproduciendo y los nuevos van al almacenamiento.",
+    "notConfigured": "Bunny Stream no está configurado en la plataforma: mientras tanto los vídeos se suben al almacenamiento. Configúralo en Ajustes → Vídeo (Bunny Stream).",
+    "destination": "Destino de los vídeos nuevos",
+    "destinationS3": "Almacenamiento (S3)",
+    "destinationBUNNY": "Bunny Stream",
+    "maxHint": "El tamaño máximo por vídeo de fábrica es 1 GB. Con Bunny puedes subirlo en «Cuotas de material» de esta ficha.",
+    "enabledToast": "Bunny Stream activado para esta institución",
+    "disabledToast": "Bunny Stream desactivado: los vídeos nuevos irán al almacenamiento",
+    "saveError": "No se pudo guardar el cambio. Inténtalo de nuevo.",
+    "loadError": "No se pudo cargar la configuración de vídeo de esta institución."
+  },
   "platformBunny": {
     "title": "Vídeo (Bunny Stream)",
     "description": "Biblioteca de vídeo de la plataforma. Los cambios se aplican en menos de un minuto, sin reiniciar; las claves se guardan cifradas.",
@@ -148,7 +163,7 @@
   "platformAudit": {
     "title": "Auditoría", "description": "Cambios y pruebas de configuración de la plataforma. Nunca se registran valores.",
     "when": "Fecha", "who": "Quién", "action": "Acción", "key": "Clave", "detail": "Detalle", "empty": "Aún no hay actividad",
-    "actions": { "settingUpdate": "Ajustes actualizados", "settingClear": "Ajuste borrado", "storageTest": "Prueba de conexión", "storagePrepareBucket": "Bucket preparado", "bunnyTest": "Prueba de Bunny Stream" }
+    "actions": { "settingUpdate": "Ajustes actualizados", "settingClear": "Ajuste borrado", "storageTest": "Prueba de conexión", "storagePrepareBucket": "Bucket preparado", "bunnyTest": "Prueba de Bunny Stream", "materialVideoProviderUpdate": "Destino de vídeo de una institución" }
   },
   "admin": {
     "settings": { "title": "Ajustes", "description": "Nombre e idiomas de la institución.", "name": "Nombre", "defaultLocale": "Idioma por defecto", "supportedLocales": "Idiomas disponibles", "saved": "Ajustes guardados",
@@ -559,6 +574,9 @@
   "videoFailedBody": "No se pudo procesar el vídeo. Elimínalo y vuelve a subirlo.",
   "videoProcessingTimeout": "El vídeo sigue procesándose. Recarga la página más tarde para ver su estado.",
   "videoPlaybackError": "No se pudo cargar el reproductor. Vuelve a intentarlo.",
+  "videoFormatUnsupported": "Este formato de vídeo no se puede subir. Conviértelo a MP4 (H.264 y AAC) o WebM, o pide que activen Bunny Stream para tu institución.",
+  "fileBodyVideoS3": "Vídeos en MP4 (H.264 y AAC) o WebM, hasta {max} por vídeo. Si un MP4 no se reproduce, conviértelo con H.264.",
+  "videoCannotPlay": "Tu navegador no puede reproducir este vídeo. Si lo subiste tú, conviértelo a MP4 (H.264 y AAC) y vuelve a subirlo.",
   "previewVideo": "Ver vídeo",
   "previewVideoTitle": "Vista previa: {title}",
   "fileTypeInvalid": "Este tipo de archivo no está permitido.",
