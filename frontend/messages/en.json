@@ -268,6 +268,7 @@
         "label": "Home page preview",
         "empty": "The page is empty. Add a block from the palette.",
         "select": "Select block «{title}»",
+        "selectHidden": "Select block «{title}» (hidden)",
         "hidden": "Hidden",
         "noPreview": "This block shows nothing in the preview."
       },
@@ -291,8 +292,7 @@
         "show": "Show",
         "delete": "Delete",
         "limitReached": "Cannot duplicate: the block limit has been reached.",
-        "sheetTitle": "Selected block",
-        "close": "Close"
+        "sheetTitle": "Selected block"
       },
       "live": {
         "added": "Added «{title}» at position {position} of {total}.",
@@ -301,10 +301,6 @@
         "hidden": "«{title}» is now hidden on the public page.",
         "shown": "«{title}» is visible again.",
         "undone": "Change undone."
-      },
-      "removedToast": {
-        "title": "Block removed",
-        "description": "Press Undo or Ctrl+Z to get it back."
       },
       "seed": {
         "video": {

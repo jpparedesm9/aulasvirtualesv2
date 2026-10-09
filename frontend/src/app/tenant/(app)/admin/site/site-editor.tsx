@@ -2,9 +2,10 @@
 import { Undo2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useReducer, useRef, useState, type KeyboardEvent } from 'react';
-import { Button, Sheet, SheetContent, useToast } from '@/components/ui';
+import { Button, Sheet, SheetContent } from '@/components/ui';
 import type { SiteBlockType, SiteHomeAdmin } from '@/lib/site/types';
 import { Canvas } from './canvas';
+import { isUndoShortcut } from './undo-shortcut';
 import { editorReducer, MAX_BLOCKS, newBlock, type EditorState, type NewBlockSeed } from './editor-state';
 import { Outline } from './outline';
 import { Palette } from './palette';
@@ -26,16 +27,15 @@ type FocusRequest = { kind: 'selected' } | { kind: 'row'; id: string } | { kind:
 /** URLs de las imágenes subidas por assetId; T15 las rellena. */
 const NO_ASSETS: Record<string, string> = {};
 
-const isEditable = (el: EventTarget | null) =>
-  el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
-
 export function SiteEditor({ initial, defaultLocale }: SiteEditorProps) {
   const t = useTranslations('admin.site');
-  const { toast } = useToast();
+  const tc = useTranslations('common');
   const [state, dispatch] = useReducer(editorReducer, undefined, (): EditorState => ({ content: initial.draft, selectedId: null, undo: [], locale: defaultLocale }));
   const { title, typeName } = useBlockLabels(state.locale, defaultLocale);
   const isDesktop = useIsDesktop();
-  const [live, setLive] = useState('');
+  // Cada anuncio es un nodo nuevo (clave distinta): así un mensaje idéntico al anterior se vuelve a anunciar.
+  const [live, setLive] = useState({ text: '', seq: 0 });
+  const announce = (text: string) => setLive((l) => ({ text, seq: l.seq + 1 }));
   const rootRef = useRef<HTMLDivElement>(null);
   const focusRequest = useRef<FocusRequest | null>(null);
 
@@ -53,7 +53,8 @@ export function SiteEditor({ initial, defaultLocale }: SiteEditorProps) {
     let target: HTMLElement | undefined;
     if (request.kind === 'selected') target = rowOf(state.selectedId);
     else if (request.kind === 'row') target = rowOf(request.id);
-    if (!target && (request.kind === 'palette' || document.activeElement === null || document.activeElement === document.body || !root.contains(document.activeElement))) {
+    // Si no hay fila a la que ir (nada seleccionado tras deshacer, fila desaparecida) el foco no se queda en un botón desactivado: va a la paleta.
+    if (!target) {
       target = root.querySelector<HTMLElement>('[data-focus-fallback] button:not(:disabled)') ?? undefined;
     }
     target?.focus();
@@ -66,7 +67,7 @@ export function SiteEditor({ initial, defaultLocale }: SiteEditorProps) {
     const at = selectedAt >= 0 ? selectedAt + 1 : blocks.length;
     focusRequest.current = { kind: 'selected' };
     dispatch({ type: 'add', block, atIndex: at });
-    setLive(t('live.added', { title: title(block), position: at + 1, total: blocks.length + 1 }));
+    announce(t('live.added', { title: title(block), position: at + 1, total: blocks.length + 1 }));
   };
 
   const select = (id: string) => dispatch({ type: 'select', id });
@@ -76,13 +77,13 @@ export function SiteEditor({ initial, defaultLocale }: SiteEditorProps) {
     const at = blocks.findIndex((b) => b.id === selected.id);
     focusRequest.current = { kind: 'selected' };
     dispatch({ type: 'duplicate', id: selected.id });
-    setLive(t('live.duplicated', { title: title(selected), position: at + 2, total: blocks.length + 1 }));
+    announce(t('live.duplicated', { title: title(selected), position: at + 2, total: blocks.length + 1 }));
   };
 
   const toggleHidden = () => {
     if (!selected) return;
     dispatch({ type: 'toggleHidden', id: selected.id });
-    setLive(t(selected.hidden ? 'live.shown' : 'live.hidden', { title: title(selected) }));
+    announce(t(selected.hidden ? 'live.shown' : 'live.hidden', { title: title(selected) }));
   };
 
   const remove = () => {
@@ -91,20 +92,19 @@ export function SiteEditor({ initial, defaultLocale }: SiteEditorProps) {
     const neighbour = blocks[at + 1] ?? blocks[at - 1];
     focusRequest.current = neighbour ? { kind: 'row', id: neighbour.id } : { kind: 'palette' };
     dispatch({ type: 'remove', id: selected.id });
-    setLive(t('live.removed', { title: title(selected) }));
-    toast({ title: t('removedToast.title'), description: t('removedToast.description'), tone: 'info' });
+    announce(t('live.removed', { title: title(selected) }));
   };
 
   const undo = () => {
     if (state.undo.length === 0) return;
     focusRequest.current = { kind: 'selected' };
     dispatch({ type: 'undo' });
-    setLive(t('live.undone'));
+    announce(t('live.undone'));
   };
 
   // Ctrl/Cmd+Z, solo dentro del editor y sin pisar el deshacer nativo de los campos de texto.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && !isEditable(e.target)) {
+    if (isUndoShortcut(e)) {
       e.preventDefault();
       undo();
     }
@@ -128,13 +128,15 @@ export function SiteEditor({ initial, defaultLocale }: SiteEditorProps) {
           <Button variant="secondary" size="sm" leading={<Undo2 aria-hidden strokeWidth={1.75} />} disabled={state.undo.length === 0} onClick={undo}>{t('toolbar.undo')}</Button>
         } />
       {isDesktop ? (
-        <aside aria-label={t('properties.label')} className="rounded-lg border border-border-subtle bg-bg-surface p-6 lg:sticky lg:top-6">{panel}</aside>
+        <section aria-label={t('properties.label')} className="rounded-lg border border-border-subtle bg-bg-surface p-6 lg:sticky lg:top-6">{panel}</section>
       ) : (
-        <Sheet open={selected !== null} onOpenChange={(open) => { if (!open) dispatch({ type: 'select', id: null }); }}>
-          <SheetContent side="bottom" title={t('properties.sheetTitle')} closeLabel={t('properties.close')}><div className="px-6 pb-6">{panel}</div></SheetContent>
+        // No modal: un diálogo modal oculta (aria-hidden) la región en vivo y la lista, y atrapa el foco que el editor quiere llevar a la fila.
+        <Sheet modal={false} open={selected !== null} onOpenChange={(open) => { if (!open) dispatch({ type: 'select', id: null }); }}>
+          <SheetContent side="bottom" title={t('properties.sheetTitle')} closeLabel={tc('close')} data-editor-panel
+            onOpenAutoFocus={(e) => e.preventDefault()} onCloseAutoFocus={(e) => e.preventDefault()} onInteractOutside={(e) => e.preventDefault()}><div className="px-6 pb-6">{panel}</div></SheetContent>
         </Sheet>
       )}
-      <div aria-live="polite" aria-atomic="true" className="sr-only">{live}</div>
+      <div aria-live="polite" aria-atomic="true" className="sr-only"><p key={live.seq}>{live.text}</p></div>
     </div>
   );
 }

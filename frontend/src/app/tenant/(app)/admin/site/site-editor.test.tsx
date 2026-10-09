@@ -29,7 +29,7 @@ describe('SiteEditor — paleta y lienzo', () => {
     expect(canvas().getByRole('heading', { name: 'Bienvenido a tu aula virtual' })).toBeInTheDocument();
     expect(row('Héroe: Bienvenido a tu aula virtual')).toHaveAttribute('aria-current', 'true');
     expect(types()).toEqual(['hero']);
-    expect(document.querySelector('[data-canvas-block][aria-pressed="true"]')).not.toBeNull();
+    expect(document.querySelector('[data-canvas-block][aria-current="true"]')).not.toBeNull();
     expect(screen.getByText('Se añadió «Héroe: Bienvenido a tu aula virtual» en la posición 1 de 1.')).toBeInTheDocument();
   });
 
@@ -109,7 +109,7 @@ describe('SiteEditor — paleta y lienzo', () => {
   describe('block actions', () => {
     it('shows a hint when nothing is selected and the actions when a block is', async () => {
       renderEditor();
-      const aside = screen.getByRole('complementary', { name: 'Propiedades del bloque' });
+      const aside = screen.getByRole('region', { name: 'Propiedades del bloque' });
       expect(within(aside).getByText(/Selecciona un bloque/)).toBeInTheDocument();
       expect(within(aside).queryByRole('button', { name: 'Duplicar' })).toBeNull();
       await userEvent.click(row('Texto: Texto uno'));
@@ -128,7 +128,7 @@ describe('SiteEditor — paleta y lienzo', () => {
       expect(row('Pie de página: Pie')).toHaveAttribute('aria-current', 'true');
     });
 
-    it('does not let clicks reach links and buttons inside the blocks', () => {
+    it('wraps block content in an inert subtree (jsdom cannot prove non-tabbability; this checks the markup contract)', () => {
       renderEditor([hero('h', 'Con botón')].map((b) => ({ ...b, props: { ...b.props, primaryButton: { label: { es: 'Entrar' }, href: '/login' } } }) as SiteBlock));
       const content = within(pick('h')).getByRole('link', { name: 'Entrar' }).closest('[inert]');
       expect(content).not.toBeNull();
@@ -152,6 +152,7 @@ describe('SiteEditor — paleta y lienzo', () => {
       expect(screen.getByText('«Texto: Texto uno» queda oculto en la página pública.')).toBeInTheDocument();
       expect(row('Texto: Texto uno')).toBeInTheDocument();
       expect(pick('b2')).toHaveAttribute('data-hidden', 'true');
+      expect(pick('b2')).toHaveAccessibleName('Seleccionar bloque «Texto: Texto uno» (oculto)');
       expect(pick('b2').className).toContain('opacity-');
       expect(within(pick('b2')).getByText('Oculto')).toBeInTheDocument();
       expect(within(screen.getByRole('list', { name: 'Bloques de la página' })).getByText('Oculto')).toBeInTheDocument();
@@ -167,7 +168,7 @@ describe('SiteEditor — paleta y lienzo', () => {
       await userEvent.click(row('Texto: Texto uno'));
       await userEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
       expect(order()).toEqual(['b1', 'b3']);
-      expect(await screen.findByText('Bloque eliminado')).toBeInTheDocument();
+      expect(screen.queryByText('Bloque eliminado')).toBeNull(); // sin toast: el anuncio lo da la región aria-live
       expect(screen.getByText('Se eliminó «Texto: Texto uno». Puedes deshacerlo.')).toBeInTheDocument();
       await waitFor(() => expect(row('Pie de página: Pie')).toHaveFocus());
       expect(undo).toBeEnabled();
@@ -203,31 +204,69 @@ describe('SiteEditor — paleta y lienzo', () => {
     expect(order()).toHaveLength(MAX_BLOCKS);
   });
 
-  it('switches the preview width with an accessible segmented control', async () => {
+  it('switches the preview width with an accessible segmented control (nominal widths, scaled to fit)', async () => {
     renderEditor();
     const frame = screen.getByTestId('device-frame');
-    expect(frame.className).toContain('w-full');
+    expect(frame.style.width).toBe('75rem');
     const group = screen.getByRole('radiogroup', { name: 'Ancho de la vista previa' });
     expect(within(group).getByRole('radio', { name: 'Escritorio' })).toBeChecked();
     await userEvent.click(within(group).getByRole('radio', { name: 'Tableta' }));
-    expect(frame.className).toContain('w-[48rem]');
-    expect(frame.className).toContain('max-w-full');
+    expect(frame.style.width).toBe('48rem');
     await userEvent.click(within(group).getByRole('radio', { name: 'Móvil' }));
-    expect(frame.className).toContain('w-[24rem]');
-    expect(frame.className).not.toContain('w-[48rem]');
+    expect(frame.style.width).toBe('24rem');
     expect(within(group).getByRole('radio', { name: 'Móvil' })).toBeChecked();
   });
 
-  it('on a narrow screen the block actions open in a bottom sheet', async () => {
+  it('repeating a live message is announced again (new node), e.g. two undos in a row', async () => {
+    renderEditor();
+    await userEvent.click(row('Texto: Texto uno'));
+    await userEvent.click(screen.getByRole('button', { name: 'Ocultar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Mostrar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Deshacer' }));
+    const first = screen.getByText('Cambio deshecho.');
+    await userEvent.click(screen.getByRole('button', { name: 'Deshacer' }));
+    const second = screen.getByText('Cambio deshecho.');
+    expect(second).not.toBe(first);
+  });
+
+  it('after an undo that leaves nothing selected, focus falls back to the palette (not the disabled Undo button)', async () => {
+    renderEditor([]);
+    await userEvent.click(palette().getByRole('button', { name: /^Héroe/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Deshacer' }));
+    expect(order()).toEqual([]);
+    await waitFor(() => expect(palette().getAllByRole('button')[0]).toHaveFocus());
+  });
+
+  it('ignores Ctrl+Z typed in a dialog that is not the editor panel (seed dialog)', async () => {
+    renderEditor();
+    await userEvent.click(row('Texto: Texto uno'));
+    await userEvent.click(screen.getByRole('button', { name: 'Eliminar' }));
+    expect(order()).toEqual(['b1', 'b3']);
+    await userEvent.click(palette().getByRole('button', { name: /^Vídeo/ }));
+    const input = within(await screen.findByRole('dialog')).getByRole('textbox');
+    await userEvent.type(input, 'x');
+    await userEvent.keyboard('{Control>}z{/Control}');
+    expect(order()).toEqual(['b1', 'b3']);
+  });
+
+  it('on a narrow screen the block actions open in a NON-modal bottom sheet: live region and focus keep working', async () => {
     const original = window.matchMedia;
     window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
     try {
       renderEditor();
-      expect(screen.queryByRole('complementary')).toBeNull();
+      expect(screen.queryByRole('region', { name: 'Propiedades del bloque' })).toBeNull();
       await userEvent.click(row('Texto: Texto uno'));
       const dialog = await screen.findByRole('dialog', { name: 'Bloque seleccionado' });
+      expect(row('Texto: Texto uno')).toBeInTheDocument(); // la lista sigue en el árbol de accesibilidad (sin aria-hidden)
       await userEvent.click(within(dialog).getByRole('button', { name: 'Duplicar' }));
       expect(types()).toEqual(['hero', 'richText', 'richText', 'footer']);
+      const live = screen.getByText('Se duplicó «Texto: Texto uno». La copia está en la posición 3 de 4.');
+      expect(live.closest('[aria-hidden="true"]')).toBeNull();
+      expect(document.querySelector('[data-aria-hidden]')).toBeNull();
+      const copy = screen.getAllByRole('button', { name: 'Texto: Texto uno' })[1]!;
+      await waitFor(() => expect(copy).toHaveFocus());
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     } finally {
       window.matchMedia = original;
     }

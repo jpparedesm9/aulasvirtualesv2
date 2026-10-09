@@ -39,9 +39,10 @@ export function Canvas({ content, selectedId, locale, defaultLocale, assets, onS
       // —sin foco, sin clics, fuera del árbol de accesibilidad— para que editar no navegue ni envíe nada. Por eso el envoltorio lleva el
       // nombre accesible completo del bloque. `pointer-events-none` cubre además el arrastre de texto en navegadores sin `inert`.
       <div role="button" tabIndex={0} data-canvas-block={block.id} data-type={block.type} data-hidden={block.hidden ? 'true' : undefined}
-        aria-pressed={selected} aria-label={t('select', { title: title(block) })} onClick={select} onKeyDown={onKeyDown}
-        className={cn('relative block cursor-pointer rounded-lg outline-none ring-offset-0 transition-shadow duration-150 motion-reduce:transition-none',
-          'hover:ring-2 hover:ring-border-strong focus-visible:focus-ring', selected && 'ring-2 ring-accent hover:ring-accent', block.hidden && 'opacity-50')}>
+        aria-current={selected ? 'true' : undefined} aria-label={t(block.hidden ? 'selectHidden' : 'select', { title: title(block) })} onClick={select} onKeyDown={onKeyDown}
+        className={cn('relative block cursor-pointer rounded-lg outline-none transition-shadow duration-150 motion-reduce:transition-none',
+          // Anillos interiores: el marco y los bloques recortan (`overflow-hidden`), un anillo exterior se perdería en los bordes.
+          'hover:ring-2 hover:ring-inset hover:ring-border-strong focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent', selected && 'ring-2 ring-inset ring-accent hover:ring-accent', block.hidden && 'opacity-50')}>
         {block.hidden ? <Badge size="sm" className="absolute left-3 top-3 z-10 bg-bg-inverse text-fg-on-strong">{t('hidden')}</Badge> : null}
         <div inert className="pointer-events-none select-none">
           {node ?? <p className="rounded-lg border border-dashed border-border-default p-6 text-center text-xs text-fg-muted">{t('noPreview')}</p>}
