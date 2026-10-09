@@ -52,4 +52,7 @@ ya separa el ítem `VIDEO` del registro `media_video`, que admite varios proveed
 - **Cuota separada por proveedor** (una para S3 y otra para Bunny): dos números que el docente no distingue y que el superadministrador tendría
   que repartir; una sola cuota de vídeo es más simple y el coste de Bunny ya lo acota el permiso.
 
+## Implementación (2026-10-09)
+Ejecutada según el plan en la rama `claude/sharp-clarke-e8vh63` (15 commits + cierre). Sin cambios de diseño; ajustes menores: el DTO de `video-uploads` acepta `VIDEO/MP4` en mayúsculas (se normaliza), y las constantes de reintento de `NativeVideo` no se exportan. Cifras y lecciones en [[aprendizajes]] y [[estado-actual]]; pendiente de fusión y despliegue (`docs/deploy.md` §10).
+
 Relacionado: [[0025-archivos-solo-en-s3-videos-bunny]] · [[0026-modelo-material-curso]] · [[0027-video-bunny-subida-directa-reproduccion-firmada]] · [[0017-almacenamiento-s3]] · [[0022-portal-superadmin-separado]] · [[decisions/README|ADR]]
