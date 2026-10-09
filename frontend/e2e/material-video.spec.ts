@@ -13,13 +13,23 @@ test.skip(!PLATFORM_EMAIL || !PLATFORM_PASSWORD, 'Necesita E2E_PLATFORM_EMAIL/E2
 let bunny: FakeBunnyApi;
 
 /** Configura Bunny como el superadministrador (API de plataforma del backend de desarrollo, host localhost = plataforma). */
-async function platform(method: string, path: string, body?: unknown) {
+async function platform<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   const auth = await fetch(`${API}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ login: PLATFORM_EMAIL, password: PLATFORM_PASSWORD }) });
   if (!auth.ok) throw new Error(`login de plataforma → ${auth.status}`);
   const { accessToken } = (await auth.json()) as { accessToken: string };
   const res = await fetch(`${API}${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` }, body: body ? JSON.stringify(body) : undefined });
   if (!res.ok) throw new Error(`${method} ${path} → ${res.status}`);
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+/** Bunny solo con permiso (ADR-0028): el superadmin lo activa para la institución del test. */
+async function enableBunnyFor(t: Tenant) {
+  const page = await platform<{ content: { id: string; slug: string }[] }>('GET', '/api/platform/tenants?size=200');
+  const id = page.content.find((x) => x.slug === t.slug)?.id;
+  if (!id) throw new Error(`institución ${t.slug} no encontrada`);
+  await platform('PUT', `/api/platform/tenants/${id}/video-provider`, { bunnyEnabled: true });
 }
 
 test.beforeAll(async () => {
@@ -92,6 +102,7 @@ async function loginAs(page: Page, t: Tenant, username: string) {
 
 test('a teacher uploads a video straight to Bunny and a student plays it with a signed URL', async ({ page, browser, tenant }) => {
   const tus = { bytes: 0 };
+  await enableBunnyFor(tenant);
   await stubBunnyNetwork(page, tus);
   await login(page, tenant);
   await page.goto(`http://${tenant.host}/courses`);
