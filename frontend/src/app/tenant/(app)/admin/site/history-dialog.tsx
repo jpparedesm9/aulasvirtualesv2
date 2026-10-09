@@ -107,11 +107,11 @@ export function HistoryDialog({ locale, defaultLocale, assets, courses, status, 
             ) : null}
             {revisions && revisions.length === 0 ? <p className="text-sm text-fg-muted">{t('empty')}</p> : null}
             {revisions && revisions.length > 0 ? (
+              <div aria-busy={busy}>
               <RadioGroup aria-label={t('listLabel')} value={selectedId} className="max-h-96 gap-3 overflow-y-auto pr-1"
-                onValueChange={(v) => { setSelectedId(v); setConfirming(false); setError(null); }}
+                onValueChange={(v) => { if (busy) return; setSelectedId(v); setConfirming(false); setError(null); }}
                 options={revisions.map((r) => ({
                   value: r.id,
-                  disabled: busy,
                   label: t('version', { version: r.version }),
                   description: (
                     <>
@@ -121,6 +121,7 @@ export function HistoryDialog({ locale, defaultLocale, assets, courses, status, 
                     </>
                   ),
                 }))} />
+              </div>
             ) : null}
           </div>
           <div className="min-w-0">

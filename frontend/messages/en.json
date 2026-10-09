@@ -290,6 +290,7 @@
         "listLabel": "Available templates",
         "blocks": "{count, plural, one {# block} other {# blocks}}",
         "use": "Use the “{name}” template",
+        "fallbackName": "Our institution",
         "useShort": "Use",
         "reason": {
           "conflict": "Resolve the version conflict first."

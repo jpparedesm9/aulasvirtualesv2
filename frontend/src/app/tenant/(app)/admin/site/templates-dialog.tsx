@@ -20,14 +20,15 @@ export function TemplatesDialog({ blockCount, options, onApply, onClose, onClose
   const t = useTranslations('admin.site.templates');
   const tc = useTranslations('common');
   const [pending, setPending] = useState<TemplateId | null>(null);
+  const fallbackName = t('fallbackName');
   const { defaultLocale, tenantName } = options;
   const locales = options.locales.join(',');
   const sizes = useMemo(
-    () => Object.fromEntries(TEMPLATE_IDS.map((id) => [id, buildTemplate(id, { defaultLocale, locales: locales.split(','), tenantName }).blocks.length])) as Record<TemplateId, number>,
-    [defaultLocale, locales, tenantName],
+    () => Object.fromEntries(TEMPLATE_IDS.map((id) => [id, buildTemplate(id, { defaultLocale, locales: locales.split(','), tenantName, fallbackName }).blocks.length])) as Record<TemplateId, number>,
+    [defaultLocale, locales, tenantName, fallbackName],
   );
   const apply = (id: TemplateId) => {
-    onApply(buildTemplate(id, options), t(`items.${id}.name`));
+    onApply(buildTemplate(id, { ...options, fallbackName }), t(`items.${id}.name`));
     onClose();
   };
   const choose = (id: TemplateId) => (blockCount > 0 ? setPending(id) : apply(id));

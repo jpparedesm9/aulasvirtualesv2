@@ -290,6 +290,7 @@
         "listLabel": "Plantillas disponibles",
         "blocks": "{count, plural, one {# bloque} other {# bloques}}",
         "use": "Usar la plantilla «{name}»",
+        "fallbackName": "Nuestra institución",
         "useShort": "Usar",
         "reason": {
           "conflict": "Resuelve primero el conflicto de versiones."

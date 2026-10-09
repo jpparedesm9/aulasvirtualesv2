@@ -137,9 +137,10 @@ describe('SiteEditor — plantillas', () => {
 
   it('returns the focus to the Plantillas button after applying a template', async () => {
     const u = user();
-    await renderEditor(view({ draft: doc() }));
+    await renderEditor();
     const dialog = await open(u);
     await u.click(within(dialog).getByRole('button', { name: 'Usar la plantilla «Mínima»' }));
+    await u.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reemplazar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Plantillas' })).toHaveFocus());
   });
@@ -341,10 +342,10 @@ describe('SiteEditor — historial', () => {
     const u = user();
     await renderEditor();
     const dialog = await open(u);
-    expect(await within(dialog).findByRole('radio', { name: /^Versión 1/ })).toBeInTheDocument();
+    expect(await within(dialog).findByRole('radio', { name: /^Versión 1/ })).toHaveAccessibleName(expect.stringContaining('Publicada el no-es-fecha'));
   });
 
-  it('locks the revision list while a restore is in flight', async () => {
+  it('ignores changes of revision while a restore is in flight without dropping the focus', async () => {
     let release: () => void = () => {};
     routes[restorePath('r2')] = () => new Promise<Response>((r) => { release = () => r(Response.json(view({ draft: RESTORED, draftVersion: 9, dirty: true }))); });
     const u = user();
@@ -355,7 +356,12 @@ describe('SiteEditor — historial', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Restaurar al borrador' }));
     await u.click(within(dialog).getByRole('button', { name: 'Restaurar' }));
     await waitFor(() => expect(count(restorePath('r2'))).toBe(1));
-    expect(within(dialog).getByRole('radio', { name: /^Versión 1/ })).toBeDisabled();
+    const other = within(dialog).getByRole('radio', { name: /^Versión 1/ });
+    expect(other).not.toBeDisabled();
+    act(() => other.focus());
+    await u.click(other);
+    expect(other).toHaveFocus();
+    expect(within(dialog).getByRole('region', { name: 'Vista previa de la versión 2' })).toBeInTheDocument();
     await act(async () => { release(); });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });

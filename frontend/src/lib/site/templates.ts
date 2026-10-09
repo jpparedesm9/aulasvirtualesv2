@@ -7,14 +7,20 @@ export interface TemplateOptions {
   defaultLocale: string;
   locales: readonly string[];
   tenantName: string;
+  /** Título neutro (ya traducido) para cuando el nombre queda en blanco tras sanearlo. */
+  fallbackName?: string;
 }
 
 /** Texto en español e inglés; el resto de idiomas no tiene plantilla propia. */
 type Pair = { es: string; en: string };
 
-/** Nombre dentro de un texto Markdown: se quitan los caracteres que el validador rechaza o que abren enlaces/HTML/énfasis (el renderizador no interpreta escapes con barra) y se acorta. */
-const markdownSafe = (name: string) => Array.from(name.replace(/[<>[\]*_`\\]/g, '')).slice(0, 120).join('').trim();
-const plainName = (name: string) => Array.from(name).slice(0, 200).join('');
+const INVISIBLE = /[\u0000-\u001F\u007F-\u009F​-‏‪-‮⁠-⁯﻿]/g;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const cut = (text: string, max: number) => Array.from(text).slice(0, max).join('').trim();
+/** Una línea, sin caracteres de control, invisibles ni de dirección (suplantación visual) y sin sustitutos sueltos. */
+const clean = (name: string) => name.replace(/\s+/g, ' ').replace(INVISIBLE, '').replace(LONE_SURROGATE, '').replace(/\s+/g, ' ').trim();
+/** Nombre dentro de un texto Markdown: sin marcas de lista/cita/título al principio ni caracteres que abren enlaces, HTML o énfasis (el renderizador no interpreta escapes con barra). */
+const markdownName = (name: string) => cut(clean(name).replace(/[<>[\]*_`\\]/g, '').replace(/^(?:(?:[-+>#]|\d+[.)])\s*)+/, ''), 120);
 
 const randomId = () => {
   const bytes = new Uint8Array(4);
@@ -27,7 +33,9 @@ const randomId = () => {
  * institución que tienen traducción (es/en) y SIEMPRE en el idioma por defecto (en inglés si no es ninguno de los dos); nunca en idiomas
  * que la institución no admite. Los ids de bloque son nuevos en cada llamada (`idFactory` permite fijarlos en pruebas).
  */
-export function buildTemplate(id: TemplateId, { defaultLocale, locales, tenantName }: TemplateOptions, idFactory: () => string = randomId): SiteContent {
+export function buildTemplate(id: TemplateId, { defaultLocale, locales, tenantName: rawName, fallbackName = 'Our institution' }: TemplateOptions, idFactory: () => string = randomId): SiteContent {
+  const tenantName = clean(rawName) || clean(fallbackName) || 'Our institution';
+  const mdName = markdownName(tenantName) || markdownName(fallbackName) || 'Our institution';
   const wanted = new Set<string>(locales);
   wanted.add(defaultLocale);
   const text = (p: Pair): LocalizedText => {
@@ -39,7 +47,7 @@ export function buildTemplate(id: TemplateId, { defaultLocale, locales, tenantNa
     }
     return out;
   };
-  const name = (): LocalizedText => text({ es: plainName(tenantName), en: plainName(tenantName) });
+  const name = (): LocalizedText => text({ es: cut(tenantName, 200), en: cut(tenantName, 200) });
   const used = new Set<string>();
   const fresh = () => {
     for (;;) {
@@ -61,7 +69,7 @@ export function buildTemplate(id: TemplateId, { defaultLocale, locales, tenantNa
   const footer = (): SiteBlock => ({
     id: fresh(), type: 'footer',
     props: {
-      text: text({ es: `© ${plainName(tenantName).slice(0, 120)}. Todos los derechos reservados.`, en: `© ${plainName(tenantName).slice(0, 120)}. All rights reserved.` }),
+      text: text({ es: `© ${cut(tenantName, 120)}. Todos los derechos reservados.`, en: `© ${cut(tenantName, 120)}. All rights reserved.` }),
       links: [{ label: text({ es: 'Iniciar sesión', en: 'Sign in' }), href: '/login' }],
     },
   });
@@ -78,8 +86,8 @@ export function buildTemplate(id: TemplateId, { defaultLocale, locales, tenantNa
         id: fresh(), type: 'richText',
         props: {
           markdown: text({
-            es: `## Quiénes somos\n\n${markdownSafe(tenantName)} es una institución educativa comprometida con la formación de sus estudiantes. Cuenta aquí tu historia, tu misión y tus valores.`,
-            en: `## About us\n\n${markdownSafe(tenantName)} is an educational institution committed to its students. Tell your story, your mission and your values here.`,
+            es: `**Quiénes somos**\n\n${mdName} es una institución educativa comprometida con la formación de sus estudiantes. Cuenta aquí tu historia, tu misión y tus valores.`,
+            en: `**About us**\n\n${mdName} is an educational institution committed to its students. Tell your story, your mission and your values here.`,
           }),
         },
       },

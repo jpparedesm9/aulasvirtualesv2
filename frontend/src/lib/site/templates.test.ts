@@ -74,18 +74,50 @@ describe('buildTemplate', () => {
     expect(buildTemplate('minima', o).blocks[0]!.id).not.toBe(buildTemplate('minima', o).blocks[0]!.id);
   });
 
-  describe.each(['Escuela <Arte>', 'A ][ B', 'x]: y', '*bold* _it_', 'a<b', '`code` \\ & [x](y)', 'N'.repeat(3000)].map((n) => [n.slice(0, 20), n]))('hostile tenant name %s', (_label, tenantName) => {
-    it.each(TEMPLATE_IDS.flatMap((id) => CONFIGS.map((c) => [id, c] as const)))('%s stays schema-valid in %o', (id, cfg) => {
-      const content = buildTemplate(id, { ...cfg, locales: cfg.locales, tenantName });
+  const EMOJI_120 = 'a'.repeat(119) + '😀tail';
+  const EMOJI_200 = 'a'.repeat(199) + '😀tail';
+  const HOSTILE = ['Escuela <Arte>', 'A ][ B', 'x]: y', '*bold* _it_', 'a<b', '`code` \\ & [x](y)', 'N'.repeat(3000),
+    'x\n\n- y', '- item', '1. x', '> q', '# t', '\t- a\r\n+ b', 'ab‮cd', 'a​b⁠c﻿d', 'x\u0007y\u0085z', '', '   ', '\n', '-', EMOJI_120, EMOJI_200, 'a\uD83Db'];
+
+  describe.each(HOSTILE.map((n) => [JSON.stringify(n).slice(0, 24), n]))('hostile tenant name %s', (_label, tenantName) => {
+    it.each(TEMPLATE_IDS.flatMap((id) => CONFIGS.map((c) => [id, c] as const)))('%s stays schema-valid in %o, with a well-formed non-blank hero', (id, cfg) => {
+      const content = buildTemplate(id, { ...cfg, locales: cfg.locales, tenantName, fallbackName: 'Nuestra institución' });
       const parsed = createSiteContentSchema({ defaultLocale: cfg.defaultLocale, locales: cfg.locales }).safeParse(content);
       expect(parsed.error?.issues).toBeUndefined();
+      const all = JSON.stringify(content);
+      expect(() => encodeURIComponent(all)).not.toThrow();
+      expect(all).not.toMatch(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F​-‏‪-‮⁠-⁯﻿]/);
+      const hero = content.blocks[0] as unknown as { props: { title: Record<string, string> } };
+      for (const v of Object.values(hero.props.title)) expect(v.trim()).not.toBe('');
     });
   });
 
-  it('keeps the original name in the hero title and truncates only the very long ones', () => {
+  it('keeps one line and no list/quote/heading marker at the start of the Markdown name', () => {
+    const o = { defaultLocale: 'es', locales: ['es'] as string[] };
+    const md = (n: string) => ((buildTemplate('institucion-educativa', { ...o, tenantName: n }).blocks[2] as unknown as { props: { markdown: { es: string } } }).props.markdown.es);
+    for (const n of ['x\n\n- y', '- item', '1. x', '> q', '# t']) {
+      const lines = md(n).split('\n').filter((l) => l.trim() !== '');
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toMatch(/^[^-+>#\d]/);
+    }
+    expect(md('Escuela\nArte')).toContain('Escuela Arte es una');
+  });
+
+  it('uses a bold line instead of a heading and the neutral fallback for blank names', () => {
+    const o = { defaultLocale: 'es', locales: ['es', 'en'] as string[], fallbackName: 'Nuestra institución' };
+    const c = buildTemplate('institucion-educativa', { ...o, tenantName: '  \n ' });
+    expect((c.blocks[0] as unknown as { props: { title: Record<string, string> } }).props.title.es).toBe('Nuestra institución');
+    const md = (c.blocks[2] as unknown as { props: { markdown: Record<string, string> } }).props.markdown;
+    expect(md.es).toMatch(/^\*\*Quiénes somos\*\*/);
+    expect(md.en).toMatch(/^\*\*About us\*\*/);
+  });
+
+  it('keeps the original name in the hero title and cuts by code points', () => {
     const o = { defaultLocale: 'es', locales: ['es'] as string[] };
     const hero = (n: string) => (buildTemplate('minima', { ...o, tenantName: n }).blocks[0] as unknown as { props: { title: { es: string } } }).props.title.es;
     expect(hero('Escuela <Arte>')).toBe('Escuela <Arte>');
     expect(hero('N'.repeat(3000))).toHaveLength(200);
+    expect(Array.from(hero(EMOJI_200))).toHaveLength(200);
+    expect(hero(EMOJI_200).endsWith('😀')).toBe(true);
   });
 });
