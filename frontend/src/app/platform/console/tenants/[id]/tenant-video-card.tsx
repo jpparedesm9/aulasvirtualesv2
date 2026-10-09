@@ -33,8 +33,8 @@ export function TenantVideoCard({ tenantId, initial }: { tenantId: string; initi
     <Card>
       {header}
       <CardContent className="grid gap-6">
-        <Switch id={switchId} checked={state.bunnyEnabled} disabled={pending} label={t('toggle')} aria-describedby={helpId}
-          onCheckedChange={(v) => { void change(v); }} />
+        <Switch id={switchId} checked={state.bunnyEnabled} label={t('toggle')} aria-describedby={helpId}
+          onCheckedChange={(v) => { if (!pending) void change(v); }} />
         <p id={helpId} className="text-sm text-fg-muted">{t('toggleHelp')}</p>
         {state.bunnyEnabled && !state.bunnyConfigured ? <Alert tone="warning">{t('notConfigured')}</Alert> : null}
         <div className="flex flex-wrap items-center gap-3 text-sm">

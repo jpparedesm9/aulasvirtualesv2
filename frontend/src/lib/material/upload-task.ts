@@ -96,6 +96,9 @@ class VideoUploadTask implements UploadTask {
   #upload: TusUploadLike | null = null;
   #provider: 'BUNNY' | 'S3' | null = null;
   #s3: AbortController | null = null;
+  /** S3: ticket vigente y si el PUT ya terminó (entonces un fallo posterior de «completar» no obliga a subir el archivo otra vez). */
+  #s3Ticket: S3VideoUploadTicket | null = null;
+  #putDone = false;
   /** Bunny ya tiene todos los bytes: cancelar a partir de aquí no borra el ítem ni termina el upload TUS. */
   #uploaded = false;
   /** Hay que crear ítem y vídeo nuevos (el anterior falló al codificarse); el ítem viejo se borra al llegar el ticket nuevo. */
@@ -172,9 +175,24 @@ class VideoUploadTask implements UploadTask {
     const previous = this.#upload;
     this.#upload = null;
     if (!this.#itemId) { void this.#begin(gen); return; }
-    if (this.#provider === 'S3') {                               // un PUT no se reanuda: ítem nuevo; el viejo se borra al llegar el ticket
-      this.#replacing = true;
-      void this.#begin(gen);
+    if (this.#provider === 'S3') {
+      const ticket = this.#s3Ticket;
+      if (this.#putDone && ticket && this.#error !== 'ASSET_INVALID' && this.#error !== 'NOT_FOUND') {
+        this.#set({ state: 'uploading', error: undefined });     // el objeto ya está en S3: solo se repite «completar» (idempotente)
+        void this.#finishS3(gen, ticket);
+        return;
+      }
+      // Un PUT no se reanuda: ítem nuevo. El abandonado se borra ANTES de pedir el ticket, porque su tamaño sigue reservado en la
+      // cuota de vídeo (24 h) y un reintento cerca del límite recibiría QUOTA_EXCEEDED.
+      const old = this.#itemId;
+      this.#itemId = null;
+      this.#putDone = false;
+      this.#s3Ticket = null;
+      this.#set({ state: 'queued', progress: 0, error: undefined });
+      void (async () => {
+        await api.delete<void>(`tenant/items/${enc(old)}`).catch(ignore);
+        await this.#begin(gen);
+      })();
       return;
     }
     if (this.#error === 'PROCESSING_FAILED') this.#replacing = true;
@@ -245,12 +263,27 @@ class VideoUploadTask implements UploadTask {
   async #startS3(gen: number, ticket: S3VideoUploadTicket) {
     const controller = new AbortController();
     this.#s3 = controller;
+    this.#s3Ticket = ticket;
+    this.#putDone = false;
     this.#set({ state: 'uploading', progress: 0, error: undefined });
     try {
       await putWithProgress(ticket.uploadUrl, ticket.headers, this.file, (percent) => {
         if (gen === this.#gen && this.#state === 'uploading') this.#set({ progress: Math.min(0.99, percent / 100) });
       }, controller.signal);
+    } catch (e) {
       if (gen !== this.#gen) return;
+      this.#s3 = null;
+      this.#fail(e);
+      return;
+    }
+    if (gen !== this.#gen) return;
+    this.#putDone = true;
+    await this.#finishS3(gen, ticket);
+  }
+
+  /** «Completar»: el backend comprueba el objeto real y deja el vídeo READY. Se puede repetir sin volver a subir el archivo. */
+  async #finishS3(gen: number, ticket: S3VideoUploadTicket) {
+    try {
       await api.post<unknown>(`tenant/items/${enc(ticket.itemId)}/video-upload/complete`);
       if (gen !== this.#gen) return;
       this.#s3 = null;

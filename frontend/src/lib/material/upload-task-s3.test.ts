@@ -87,6 +87,51 @@ describe('createVideoUploadTask — S3', () => {
     expect(calls.filter((c) => c.url.endsWith('/material/video-uploads'))).toHaveLength(2);
   });
 
+  it('retry deletes the abandoned item BEFORE asking for a new ticket so its reserved quota is free', async () => {
+    put.mockRejectedValueOnce(new Error('upload failed: 500')).mockResolvedValueOnce(undefined);
+    let tickets = 0;
+    const calls = mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(s3Ticket(++tickets === 1 ? 'i1' : 'i2'), { status: 201 })
+      : url.endsWith('/video-upload/complete') ? Response.json({ id: 'i2' }) : undefined));
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+    await vi.waitFor(() => expect(task.state).toBe('failed'));
+    task.retry();
+    await vi.waitFor(() => expect(task.state).toBe('done'));
+    const order = calls.map((c) => `${c.method} ${c.url}`);
+    expect(order.indexOf('DELETE /bff/tenant/items/i1')).toBeGreaterThan(-1);
+    expect(order.indexOf('DELETE /bff/tenant/items/i1')).toBeLessThan(order.lastIndexOf('POST /bff/tenant/courses/c1/material/video-uploads'));
+  });
+
+  it('if only the completion failed, retry repeats just the completion and does not upload the file again', async () => {
+    put.mockResolvedValue(undefined);
+    let completes = 0;
+    const calls = mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(s3Ticket(), { status: 201 })
+      : url.endsWith('/video-upload/complete') ? (++completes === 1 ? new Response(null, { status: 503 }) : Response.json({ id: 'i1' })) : undefined));
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+    await vi.waitFor(() => expect(task.state).toBe('failed'));
+    task.retry();
+    await vi.waitFor(() => expect(task.state).toBe('done'));
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(calls.filter((c) => c.url.endsWith('/material/video-uploads'))).toHaveLength(1);
+    expect(calls.filter((c) => c.url.endsWith('/video-upload/complete'))).toHaveLength(2);
+    expect(task.itemId).toBe('i1');
+  });
+
+  it('if the backend says the uploaded object is invalid, retry uploads again into a new item', async () => {
+    put.mockResolvedValue(undefined);
+    let tickets = 0;
+    let completes = 0;
+    const calls = mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(s3Ticket(++tickets === 1 ? 'i1' : 'i2'), { status: 201 })
+      : url.endsWith('/video-upload/complete') ? (++completes === 1 ? problem(422, 'ASSET_INVALID') : Response.json({ id: 'i2' })) : undefined));
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+    await vi.waitFor(() => expect(task.state).toBe('failed'));
+    expect(task.error).toBe('ASSET_INVALID');
+    task.retry();
+    await vi.waitFor(() => expect(task.state).toBe('done'));
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(calls.filter((c) => c.url.endsWith('/material/video-uploads'))).toHaveLength(2);
+    expect(task.itemId).toBe('i2');
+  });
+
   it('a rejected completion fails with its code', async () => {
     put.mockResolvedValue(undefined);
     mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(s3Ticket(), { status: 201 })

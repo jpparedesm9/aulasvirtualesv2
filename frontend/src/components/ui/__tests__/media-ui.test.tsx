@@ -177,6 +177,17 @@ describe('NativeVideo', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('No se puede reproducir');
   });
 
+  it('tells a network failure apart from an unsupported format and offers to try again', () => {
+    const onExpired = vi.fn();
+    render(<NativeVideo src="https://s3.test/v?1" title="Vídeo: Clase 1" unsupportedLabel="No se puede reproducir" failedLabel="Se interrumpió la carga" onExpired={onExpired} />);
+    const video = screen.getByLabelText('Vídeo: Clase 1');
+    Object.defineProperty(video, 'error', { value: { code: 2 }, configurable: true });   // MEDIA_ERR_NETWORK
+    fireEvent.error(video);
+    fireEvent.error(video);
+    expect(screen.getByRole('alert')).toHaveTextContent('Se interrumpió la carga');
+    expect(screen.queryByText('No se puede reproducir')).toBeNull();
+  });
+
   it('gives up after three renewals even if they are far apart', () => {
     vi.useFakeTimers();
     const { onExpired } = setup();

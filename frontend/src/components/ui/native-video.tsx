@@ -18,6 +18,8 @@ export interface NativeVideoProps {
   title: string;
   /** Texto si el navegador no puede reproducirlo (códec no soportado): qué hacer. */
   unsupportedLabel: string;
+  /** Texto si el fallo parece de red o de carga interrumpida (no del formato). Sin él se usa `unsupportedLabel`. */
+  failedLabel?: string;
   /** La URL firmada pudo caducar: quien lo usa pide otra y cambia `src`; el reproductor reanuda en el mismo segundo. */
   onExpired: () => void;
   className?: string;
@@ -27,16 +29,21 @@ export interface NativeVideoProps {
  * Vídeo servido tal cual desde el almacenamiento (streaming progresivo con Range; ADR-0028). Sin autoplay; solo metadatos al cargar.
  * Un error justo después de una URL nueva no es caducidad (es el formato): se deja de reintentar y se explica qué hacer.
  */
-export function NativeVideo({ src, title, unsupportedLabel, onExpired, className }: NativeVideoProps) {
+export function NativeVideo({ src, title, unsupportedLabel, failedLabel, onExpired, className }: NativeVideoProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const resume = useRef<{ time: number; play: boolean } | null>(null);
   const lastRetry = useRef(Number.NEGATIVE_INFINITY);
   const retries = useRef(0);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<'format' | 'network' | null>(null);
   if (!isHttpUrl(src)) return null;
   const onError = () => {
     const now = Date.now();
-    if (retries.current >= NATIVE_VIDEO_MAX_RETRIES || now - lastRetry.current < NATIVE_VIDEO_RETRY_GUARD_MS) { setFailed(true); return; }
+    if (retries.current >= NATIVE_VIDEO_MAX_RETRIES || now - lastRetry.current < NATIVE_VIDEO_RETRY_GUARD_MS) {
+      // MEDIA_ERR_ABORTED (1) y MEDIA_ERR_NETWORK (2) son de carga, no del formato: no se acusa al archivo.
+      const code = ref.current?.error?.code;
+      setFailed(code === 1 || code === 2 ? 'network' : 'format');
+      return;
+    }
     retries.current++;
     lastRetry.current = now;
     const el = ref.current;
@@ -44,7 +51,7 @@ export function NativeVideo({ src, title, unsupportedLabel, onExpired, className
     onExpired();
   };
   const onLoadedMetadata = () => {
-    setFailed(false);
+    setFailed(null);
     const el = ref.current;
     const r = resume.current;
     if (!el || !r) return;
@@ -56,7 +63,7 @@ export function NativeVideo({ src, title, unsupportedLabel, onExpired, className
     <div className={cn('grid gap-4', className)}>
       <video ref={ref} src={src} controls preload="metadata" playsInline aria-label={title} onError={onError} onLoadedMetadata={onLoadedMetadata}
         className="aspect-video w-full rounded-xl bg-bg-sunken animate-in fade-in-0 duration-200 ease-out motion-reduce:animate-none" />
-      {failed ? <Alert tone="danger">{unsupportedLabel}</Alert> : null}
+      {failed ? <Alert tone="danger">{failed === 'network' && failedLabel ? failedLabel : unsupportedLabel}</Alert> : null}
     </div>
   );
 }
