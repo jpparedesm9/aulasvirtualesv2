@@ -3,6 +3,7 @@ import { isPlatformHost, normalizeHost } from '@/lib/tenant/host';
 import { buildCsp, originOf, randomNonce } from '@/lib/security/csp';
 import { COOKIE } from '@/lib/auth/cookies';
 import { isExpired } from '@/lib/auth/jwt';
+import { applyCookies, clearSessionCookies } from '@/lib/auth/session';
 import { hasRetryMark, stripMarks } from '@/lib/auth/retry-mark';
 
 /**
@@ -80,19 +81,24 @@ export function proxy(request: NextRequest) {
     const isProtected = kind === 'tenant'
       ? PROTECTED_TENANT.some((re) => re.test(path))
       : PROTECTED_PLATFORM.some((re) => re.test(path));
+    const requested = path + (url.search || '');
+    const next = encodeURIComponent(requested);
+    const toLogin = () => NextResponse.redirect(new URL(`/login?next=${next}`, url.origin));
+    const toRefresh = () => NextResponse.redirect(new URL(`/bff/auth/refresh?next=${next}`, url.origin));
+    const noAccess = !access || isExpired(access);
     // Protección blanda de la raíz del tenant: un alumno con sesión (av_kind=USER) y el access caducado se refresca para ver su panel;
-    // quien no tiene sesión (o la cookie es de plataforma) ve la portada pública. Un prefetch nunca rota el refresh token.
-    if (kind === 'tenant' && path === '/' && sessionKind === 'USER' && (!access || isExpired(access)) && !isPrefetch(request) && !hasRetryMark(path + (url.search || ''))) {
-      return NextResponse.redirect(new URL(`/bff/auth/refresh?next=${encodeURIComponent(path + (url.search || ''))}`, url.origin));
+    // quien no tiene sesión (o la cookie es de plataforma) ve la portada pública.
+    if (kind === 'tenant' && path === '/' && sessionKind === 'USER' && noAccess) {
+      // Un prefetch nunca rota el refresh token ni debe cachear la variante de visitante para quien tiene sesión.
+      if (isPrefetch(request)) return new Response(null, { status: 401, headers: { 'cache-control': 'no-store' } });
+      if (!hasRetryMark(requested)) return toRefresh();
+      // Ya se intentó el refresh y no hay access válido: se limpian las cookies muertas (si no, cada visita repetiría el viaje) y se vuelve a la raíz limpia, ya como visitante.
+      return applyCookies(NextResponse.redirect(new URL(stripMarks(requested), url.origin)), clearSessionCookies(process.env.COOKIE_SECURE !== 'false')) as NextResponse;
     }
 
     if (isProtected) {
-      const next = encodeURIComponent(path + (url.search || ''));
-      const toLogin = () => NextResponse.redirect(new URL(`/login?next=${next}`, url.origin));
-      const toRefresh = () => NextResponse.redirect(new URL(`/bff/auth/refresh?next=${next}`, url.origin));
-      if (!access || isExpired(access)) {
+      if (noAccess) {
         if (isPrefetch(request)) return new Response(null, { status: 401, headers: { 'cache-control': 'no-store' } });
-        const requested = path + (url.search || '');
         if (hasRetryMark(requested)) return NextResponse.redirect(new URL(`/bff/auth/logout?next=${encodeURIComponent(stripMarks(requested))}`, url.origin));
         return kind === 'tenant' && sessionKind === 'USER' ? toRefresh() : toLogin();
       }

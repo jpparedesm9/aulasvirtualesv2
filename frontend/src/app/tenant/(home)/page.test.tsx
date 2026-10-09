@@ -26,7 +26,7 @@ vi.mock('next-intl/server', async () => {
     getTranslations: async (ns: string) => (key: string) => get(ns)[key] ?? `${ns}.${key}`,
   };
 });
-vi.mock('./dashboard', () => ({ Dashboard: () => <div data-testid="dashboard">Panel</div> }));
+vi.mock('./dashboard', () => ({ Dashboard: () => <div data-testid="dashboard"><h1>Hola, Ana</h1></div> }));
 
 const response = (over: Partial<SiteHomeResponse> = {}): SiteHomeResponse => ({ content: null, version: 1, showToSignedIn: false, assets: {}, courses: [], ...over });
 const published = { schemaVersion: 1, blocks: [{ id: 'r1', type: 'richText', props: { markdown: { es: 'Bienvenidos a la portada publicada' } } }] };
@@ -66,6 +66,16 @@ describe('/ for a visitor', () => {
     expect(screen.getByRole('link', { name: 'Saltar al contenido' })).toHaveAttribute('href', '#main');
   });
 
+  it('still renders the default hero and the Ingresar link when the site lookup fails', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    m.getSiteHome.mockRejectedValue(new Error('site home lookup failed: 503'));
+    await renderPage();
+    expect(screen.getByRole('heading', { level: 1, name: 'Instituto Lumen' })).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Ingresar' }).length).toBeGreaterThan(0);
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
   it('renders the published content', async () => {
     m.getSiteHome.mockResolvedValue(response({ content: published as SiteHomeResponse['content'] }));
     await renderPage();
@@ -101,6 +111,14 @@ describe('/ for a signed-in user', () => {
     expect(text.compareDocumentPosition(dash) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // dentro del marco ya hay <main>/h1 del panel: la portada no aporta banner propio
     expect(screen.queryByRole('banner')).toBeNull();
+  });
+
+  it('keeps exactly one h1 (the dashboard) when a published hero is shown above it', async () => {
+    const hero = { schemaVersion: 1, blocks: [{ id: 'h1', type: 'hero', props: { title: { es: 'Portada' }, subtitle: { es: 'Sub' } } }] };
+    m.getSiteHome.mockResolvedValue(response({ content: hero as SiteHomeResponse['content'], showToSignedIn: true }));
+    await renderPage();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 2, name: 'Portada' })).toBeInTheDocument();
   });
 
   it('does not add the default home above the dashboard when nothing is published', async () => {

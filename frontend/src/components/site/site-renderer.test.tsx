@@ -138,4 +138,9 @@ describe('container-query only layout', () => {
       expect(src.match(/\b(max|min)-(sm|md|lg|xl|2xl):/g), file).toBeNull();
     }
   });
+  it('demoteHeadings: no block takes the h1 and no sr-only h1 is added', () => {
+    render(<SiteRenderer content={parse(heroFull)} {...props} pageTitle="Inst" demoteHeadings />);
+    expect(screen.queryAllByRole('heading', { level: 1 })).toHaveLength(0);
+    expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(0);
+  });
 });

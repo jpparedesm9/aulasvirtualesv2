@@ -42,4 +42,22 @@ describe('getSiteHome', () => {
     mockBackend(new Response(null, { status: 503 }));
     await expect(getSiteHome('inst.localhost', tenant)).rejects.toThrow('site home lookup failed: 503');
   });
+
+  it('keeps content published with en/es texts after the tenant dropped en', async () => {
+    const c = { schemaVersion: 1, blocks: [{ id: 'h1', type: 'hero', props: { title: { es: 'Hola', en: 'Hi' }, subtitle: { es: 'Mundo', en: 'World' } } }] };
+    mockBackend(Response.json(body(c)));
+    expect((await getSiteHome('inst.localhost', { defaultLocale: 'es', supportedLocales: ['es'] })).content).toEqual(c);
+  });
+
+  it('keeps content published with only en texts while the tenant default is now es', async () => {
+    const c = { schemaVersion: 1, blocks: [{ id: 'h1', type: 'hero', props: { title: { en: 'Hi' }, subtitle: { en: 'World' } } }] };
+    mockBackend(Response.json(body(c)));
+    expect((await getSiteHome('inst.localhost', tenant)).content).toEqual(c);
+  });
+
+  it('keeps content in a locale the tenant no longer supports and the app does not know', async () => {
+    const c = { schemaVersion: 1, blocks: [{ id: 'h1', type: 'hero', props: { title: { pt: 'Oi' }, subtitle: { pt: 'Mundo' } } }] };
+    mockBackend(Response.json(body(c)));
+    expect((await getSiteHome('inst.localhost', tenant)).content).toEqual(c);
+  });
 });

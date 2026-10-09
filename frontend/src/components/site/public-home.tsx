@@ -7,6 +7,18 @@ import { defaultHome } from '@/lib/site/default-home';
 import { getSiteHome } from '@/lib/site/server';
 import { tenantRequest } from '@/lib/tenant/request';
 import { getTenant, getTheme } from '@/lib/tenant/server';
+import type { TenantInfo } from '@/lib/tenant/types';
+import type { SiteHomeResponse } from '@/lib/site/types';
+
+/** Si la portada no se puede leer (backend caído, 5xx), la puerta de entrada muestra el héroe por defecto en vez de la página de error. */
+async function loadHome(host: string, tenant: TenantInfo): Promise<Pick<SiteHomeResponse, 'content' | 'assets' | 'courses'>> {
+  try {
+    return await getSiteHome(host, tenant);
+  } catch (err) {
+    console.error('[site] public home unavailable for host', host, err);
+    return { content: null, assets: {}, courses: [] };
+  }
+}
 
 /** Portada para visitantes: cabecera mínima con la marca y «Ingresar», y el documento publicado (o el héroe por defecto). */
 export async function PublicHome() {
@@ -14,7 +26,7 @@ export async function PublicHome() {
   const tenant = await getTenant(host);
   if (!tenant) notFound();
   const [theme, home, locale, td, tc] = await Promise.all([
-    getTheme(host), getSiteHome(host, tenant), getLocale(), getTranslations('site.default'), getTranslations('common'),
+    getTheme(host), loadHome(host, tenant), getLocale(), getTranslations('site.default'), getTranslations('common'),
   ]);
   const content = home.content ?? defaultHome(tenant.name, (key) => td(key), locale);
   return (

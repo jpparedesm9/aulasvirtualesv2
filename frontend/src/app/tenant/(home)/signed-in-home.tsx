@@ -9,7 +9,7 @@ export async function SignedInHome() {
   const data = await load();
   if (!data) return null;
   const { home, tenant, locale } = data;
-  return <SiteRenderer content={home.content} locale={locale} defaultLocale={tenant.defaultLocale} assets={home.assets} courses={home.courses} signedIn registrationOpen={false} />;
+  return <SiteRenderer content={home.content} locale={locale} defaultLocale={tenant.defaultLocale} assets={home.assets} courses={home.courses} signedIn registrationOpen={false} demoteHeadings />;
 }
 
 async function load() {

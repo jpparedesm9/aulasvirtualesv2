@@ -293,10 +293,19 @@ describe('proxy app modes', () => {
       expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2F');
     });
 
-    it('does not refresh a prefetch of the root (passes through, no 401)', async () => {
-      const req = new NextRequest('https://inst.aulasvirtuales.cloud/', { headers: { host: 'inst.aulasvirtuales.cloud', 'next-router-prefetch': '1', cookie: `av_at=${jwt(1)}; av_kind=USER` } });
+    it('answers a prefetch of the root 401 no-store when av_kind=USER and the access is invalid (never caches the visitor variant for a signed-in user)', async () => {
+      for (const cookie of [`av_at=${jwt(1)}; av_kind=USER`, 'av_kind=USER']) {
+        const req = new NextRequest('https://inst.aulasvirtuales.cloud/', { headers: { host: 'inst.aulasvirtuales.cloud', 'next-router-prefetch': '1', cookie } });
+        const res = await proxy(req);
+        expect(res.status).toBe(401);
+        expect(res.headers.get('cache-control')).toBe('no-store');
+        expect(redirectedTo(res)).toBe('');
+      }
+    });
+
+    it('lets a visitor prefetch of the root through', async () => {
+      const req = new NextRequest('https://inst.aulasvirtuales.cloud/', { headers: { host: 'inst.aulasvirtuales.cloud', 'next-router-prefetch': '1' } });
       const res = await proxy(req);
-      expect(redirectedTo(res)).toBe('');
       expect(res.status).toBe(200);
       expect(rewrittenTo(res)).toMatch(/\/tenant(\?|$)/);
     });
@@ -309,9 +318,26 @@ describe('proxy app modes', () => {
       }
     });
 
-    it('does not loop: a root already marked r=1 with expired access shows the public home', async () => {
+    it('r=1 + expired access + USER (refresh already tried): clears the dead session cookies and redirects to the clean root', async () => {
       const res = await proxy(tenantReq('/?r=1', `av_at=${jwt(1)}; av_kind=USER`));
+      expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/');
+      const set = res.headers.getSetCookie();
+      expect(set.find((c) => c.startsWith('av_at='))).toMatch(/Max-Age=0/);
+      expect(set.find((c) => c.startsWith('av_kind='))).toMatch(/Max-Age=0/);
+      expect(set.find((c) => c.startsWith('av_rt='))).toMatch(/Path=\/bff\/auth.*Max-Age=0|Max-Age=0.*Path=\/bff\/auth/);
+    });
+
+    it('r=1 with a valid access (a concurrent refresh succeeded) passes through untouched', async () => {
+      const res = await proxy(tenantReq('/?r=1', `av_at=${jwt(future())}; av_kind=USER`));
       expect(redirectedTo(res)).toBe('');
+      expect(res.headers.getSetCookie()).toEqual([]);
+      expect(rewrittenTo(res)).toMatch(/\/tenant(\?|$)/);
+    });
+
+    it('does not loop: after the cleanup the request has no av_kind and is a plain visitor request', async () => {
+      const res = await proxy(tenantReq('/', 'av_at=; '));
+      expect(redirectedTo(res)).toBe('');
+      expect(res.headers.getSetCookie()).toEqual([]);
     });
 
     it('lets a valid access through', async () => {

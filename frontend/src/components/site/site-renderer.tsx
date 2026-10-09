@@ -24,6 +24,8 @@ export type SiteRendererProps = {
   registrationOpen: boolean;
   /** Título de la página: si ningún bloque visible aporta el h1 (hero/cta), se emite un h1 solo para lectores de pantalla. Sin él, la página queda sin h1 (a propósito). */
   pageTitle?: string;
+  /** La página ya tiene su h1 (p. ej. la portada sobre el panel): ningún bloque lo toma, todos los títulos son h2 y no se añade h1 de respaldo. */
+  demoteHeadings?: boolean;
 };
 
 type RenderArgs<T extends SiteBlock = SiteBlock> = { block: T; ctx: BlockContext; headingLevel: HeadingLevel; priority: boolean; env: Pick<SiteRendererProps, 'courses' | 'signedIn' | 'registrationOpen'> };
@@ -51,14 +53,14 @@ export const BLOCK_RENDERERS: Renderers = {
 /** Bloques cuyo título es el encabezado principal de la sección (el primero visible de ellos es el único h1). */
 const TITLE_BEARING: ReadonlySet<SiteBlockType> = new Set<SiteBlockType>(['hero', 'cta']);
 
-export function SiteRenderer({ content, locale, defaultLocale, assets, courses, signedIn, registrationOpen, pageTitle }: SiteRendererProps) {
+export function SiteRenderer({ content, locale, defaultLocale, assets, courses, signedIn, registrationOpen, pageTitle, demoteHeadings }: SiteRendererProps) {
   const ctx: BlockContext = { locale, defaultLocale, assets };
   const env = { courses, signedIn, registrationOpen };
   const visible = content.blocks.filter((b) => !b.hidden);
-  const firstTitleId = visible.find((b) => TITLE_BEARING.has(b.type))?.id;
+  const firstTitleId = demoteHeadings ? undefined : visible.find((b) => TITLE_BEARING.has(b.type))?.id;
   return (
     <div className="@container w-full">
-      {firstTitleId === undefined && pageTitle ? <h1 className="sr-only">{pageTitle}</h1> : null}
+      {firstTitleId === undefined && pageTitle && !demoteHeadings ? <h1 className="sr-only">{pageTitle}</h1> : null}
       <div className="flex flex-col gap-9 @md:gap-12">
         {visible.map((block) => {
           const render = BLOCK_RENDERERS[block.type] as (a: RenderArgs) => ReactNode;
