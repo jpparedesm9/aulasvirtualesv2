@@ -6,6 +6,8 @@ import cloud.aulasvirtuales.lms.material.internal.domain.TenantQuota;
 import cloud.aulasvirtuales.lms.material.internal.web.QuotaDtos.QuotaDefaultsDto;
 import cloud.aulasvirtuales.lms.material.internal.web.QuotaDtos.TenantQuotaDto;
 import cloud.aulasvirtuales.lms.material.internal.web.QuotaDtos.TenantQuotaUpdate;
+import cloud.aulasvirtuales.lms.material.internal.web.QuotaDtos.VideoProviderDto;
+import cloud.aulasvirtuales.lms.material.internal.web.QuotaDtos.VideoProviderUpdate;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -71,6 +73,28 @@ public class PlatformQuotaController {
         settings.recordAudit(actor(), "material.quota.update", null, "tenant=" + tenantId + " file=" + body.fileBytesLimit()
                 + " max=" + body.maxFileBytes() + " video=" + body.videoBytesLimit() + " maxVideo=" + body.maxVideoBytes());
         return out;
+    }
+
+    @GetMapping("/tenants/{tenantId}/video-provider")
+    public VideoProviderDto videoProvider(@PathVariable UUID tenantId) {
+        requireTenant(tenantId);
+        return TenantContext.runAs(tenantId, () -> videoProviderView(tenantId));
+    }
+
+    /** Endpoint propio (no el PUT de cuotas, que reemplaza los cuatro límites); auditado. */
+    @PutMapping("/tenants/{tenantId}/video-provider")
+    public VideoProviderDto updateVideoProvider(@PathVariable UUID tenantId, @Valid @RequestBody VideoProviderUpdate body) {
+        requireTenant(tenantId);
+        VideoProviderDto out = TenantContext.runAs(tenantId, () -> {
+            quotas.setBunnyEnabled(body.bunnyEnabled());
+            return videoProviderView(tenantId);
+        });
+        settings.recordAudit(actor(), "material.video_provider.update", null, "tenant=" + tenantId + " bunnyEnabled=" + body.bunnyEnabled());
+        return out;
+    }
+
+    private VideoProviderDto videoProviderView(UUID tenantId) {
+        return new VideoProviderDto(tenantId, quotas.bunnyEnabled(), quotas.bunnyConfigured(), quotas.videoDestination());
     }
 
     private TenantQuotaDto view(UUID tenantId) {

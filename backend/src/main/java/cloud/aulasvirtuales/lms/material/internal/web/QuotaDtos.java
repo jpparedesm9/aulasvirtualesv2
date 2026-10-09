@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.material.internal.web;
 
+import cloud.aulasvirtuales.lms.media.MediaProvider;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -26,4 +27,10 @@ public final class QuotaDtos {
                                  long effectiveMaxFileBytes, long fileBytesUsed,
                                  Long videoBytesLimit, Long maxVideoBytes, long effectiveVideoBytesLimit,
                                  long effectiveMaxVideoBytes, long videoBytesUsed) { }
+
+    /** Permiso de Bunny de una institución (ADR-0028). Obligatorio: un PUT vacío no apaga nada por accidente. */
+    public record VideoProviderUpdate(@NotNull Boolean bunnyEnabled) { }
+
+    /** {@code videoProvider}: destino real de los vídeos nuevos (BUNNY solo con permiso y Bunny configurado). */
+    public record VideoProviderDto(UUID tenantId, boolean bunnyEnabled, boolean bunnyConfigured, MediaProvider videoProvider) { }
 }
