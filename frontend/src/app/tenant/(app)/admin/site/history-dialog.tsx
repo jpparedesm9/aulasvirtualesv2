@@ -107,7 +107,7 @@ export function HistoryDialog({ locale, defaultLocale, assets, courses, status, 
             ) : null}
             {revisions && revisions.length === 0 ? <p className="text-sm text-fg-muted">{t('empty')}</p> : null}
             {revisions && revisions.length > 0 ? (
-              <div aria-busy={busy}>
+              <div aria-busy={busy} onKeyDownCapture={(e) => { if (busy && e.key.startsWith('Arrow')) { e.preventDefault(); e.stopPropagation(); } }}>
               <RadioGroup aria-label={t('listLabel')} value={selectedId} className="max-h-96 gap-3 overflow-y-auto pr-1"
                 onValueChange={(v) => { if (busy) return; setSelectedId(v); setConfirming(false); setError(null); }}
                 options={revisions.map((r) => ({

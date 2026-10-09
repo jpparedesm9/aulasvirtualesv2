@@ -14,7 +14,7 @@ export interface TemplateOptions {
 /** Texto en español e inglés; el resto de idiomas no tiene plantilla propia. */
 type Pair = { es: string; en: string };
 
-const INVISIBLE = /[\u0000-\u001F\u007F-\u009F​-‏‪-‮⁠-⁯﻿]/g;
+const INVISIBLE = /[\u0000-\u001F\u007F-\u009F­؜᠎​-‏‪-‮⁠-⁯﻿￹-￻\u{E0000}-\u{E007F}]/gu;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const cut = (text: string, max: number) => Array.from(text).slice(0, max).join('').trim();
 /** Una línea, sin caracteres de control, invisibles ni de dirección (suplantación visual) y sin sustitutos sueltos. */

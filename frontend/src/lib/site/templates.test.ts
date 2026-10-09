@@ -74,10 +74,18 @@ describe('buildTemplate', () => {
     expect(buildTemplate('minima', o).blocks[0]!.id).not.toBe(buildTemplate('minima', o).blocks[0]!.id);
   });
 
+  const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  const BAD = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/u;
+  const leaves = (v: unknown, out: string[] = []): string[] => {
+    if (typeof v === 'string') out.push(v);
+    else if (Array.isArray(v)) v.forEach((x) => leaves(x, out));
+    else if (v && typeof v === 'object') Object.values(v).forEach((x) => leaves(x, out));
+    return out;
+  };
   const EMOJI_120 = 'a'.repeat(119) + '😀tail';
   const EMOJI_200 = 'a'.repeat(199) + '😀tail';
   const HOSTILE = ['Escuela <Arte>', 'A ][ B', 'x]: y', '*bold* _it_', 'a<b', '`code` \\ & [x](y)', 'N'.repeat(3000),
-    'x\n\n- y', '- item', '1. x', '> q', '# t', '\t- a\r\n+ b', 'ab‮cd', 'a​b⁠c﻿d', 'x\u0007y\u0085z', '', '   ', '\n', '-', EMOJI_120, EMOJI_200, 'a\uD83Db'];
+    'x\n\n- y', '- item', '1. x', '> q', '# t', '\t- a\r\n+ b', 'ab‮cd', 'a​b⁠c﻿d', 'x\u0007y\u0085z', '', '   ', '\n', '-', EMOJI_120, EMOJI_200, 'a\uD83Db', 'a\u061Cb', 'a\u00ADb', 'a\u180Eb', 'a\uFFF9b\uFFFBc', 'a\u{E0041}\u{E007F}b'];
 
   describe.each(HOSTILE.map((n) => [JSON.stringify(n).slice(0, 24), n]))('hostile tenant name %s', (_label, tenantName) => {
     it.each(TEMPLATE_IDS.flatMap((id) => CONFIGS.map((c) => [id, c] as const)))('%s stays schema-valid in %o, with a well-formed non-blank hero', (id, cfg) => {

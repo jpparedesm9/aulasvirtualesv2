@@ -366,6 +366,28 @@ describe('SiteEditor — historial', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('ignores the arrow keys on the revision list while a restore is in flight', async () => {
+    let release: () => void = () => {};
+    routes[restorePath('r2')] = () => new Promise<Response>((r) => { release = () => r(Response.json(view({ draft: RESTORED, draftVersion: 9, dirty: true }))); });
+    const u = user();
+    await renderEditor();
+    const dialog = await open(u);
+    await pick(u, dialog, 2);
+    await within(dialog).findByRole('region', { name: 'Vista previa de la versión 2' });
+    await u.click(within(dialog).getByRole('button', { name: 'Restaurar al borrador' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Restaurar' }));
+    await waitFor(() => expect(count(restorePath('r2'))).toBe(1));
+    const selected = within(dialog).getByRole('radio', { name: /^Versión 2/ });
+    act(() => selected.focus());
+    await u.keyboard('{ArrowDown}');
+    await u.keyboard('{ArrowUp}');
+    expect(within(dialog).getByRole('radio', { name: /^Versión 2/ })).toBeChecked();
+    expect(within(dialog).getByRole('radio', { name: /^Versión 2/ })).toHaveFocus();
+    expect(within(dialog).getByRole('region', { name: 'Vista previa de la versión 2' })).toBeInTheDocument();
+    await act(async () => { release(); });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('a restore that leaves the draft equal to the published one is clean, and the baseline is the restored draft', async () => {
     routes[restorePath('r2')] = () => Response.json(view({ draft: RESTORED, draftVersion: 9, publishedVersion: 2, publishedAt: '2026-10-09T15:30:00Z', dirty: false, assets: { [IMG]: 'https://cdn.test/fachada.png' } }));
     const u = user();
