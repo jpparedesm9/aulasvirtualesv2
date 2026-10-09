@@ -182,3 +182,32 @@ por defecto**. Sin variables de entorno nuevas. No se despliega a producción de
   compartirlo.
 - **Rendimiento de `/`**: la portada pública se sirve con caché de 60 s y datos en paralelo, siguiendo [[0029-feedback-de-navegacion-sin-loading-tsx]].
 - **Tamaño del editor**: si supera el presupuesto, dividir propiedades de cada bloque en chunks por tipo.
+
+## 12. Enmiendas durante la ejecución
+
+Desviaciones respecto de lo escrito arriba, decididas durante la ejecución del plan (detalle y coste de cada una en el libro de ejecución y en los ADR
+[[0030-portada-por-bloques-json-validado]] y [[0031-modo-mantenimiento-por-institucion]]):
+
+- **Vídeo solo YouTube (§4):** no existe propósito de subida para vídeos de la portada y los vídeos en S3 esquivarían la cuota de vídeo de los cursos; el
+  validador rechaza `kind: file`.
+- **`loginCard` sin «Crear cuenta» (§4):** las instituciones no tienen ruta de registro propio (`/register` solo existe en el host de plataforma); la tarjeta
+  muestra «Ingresar» → `/login` y `registrationOpen` se acepta sin usarse.
+- **Sin «+» dentro del lienzo (§7):** la paleta inserta tras el bloque seleccionado.
+- **Estado de mantenimiento en `/api/public/site/maintenance` (§5):** en el módulo `site`, no en `/api/public/tenant`.
+- **Portada por defecto dibujada por el frontend (§3):** sin fila o sin publicar, `content` es `null` y el frontend pinta el héroe por defecto.
+- **Cursos destacados por id (§4):** el administrador elige los cursos (1–12 `courseIds`); el endpoint público devuelve los de la portada publicada que sigan existiendo y visibles.
+- **Ruta pública `/maintenance` en lugar de renderizar en el sitio (§6):** un helper de servidor no puede devolver JSX en lugar de la página, así que las guardas
+  redirigen a `/maintenance` (fuera de `(app)`, `noindex`, HTML 200) y `apiFetch` navega allí ante un 503 `MAINTENANCE`; `/maintenance` redirige a `/` si no hay
+  mantenimiento o el usuario tiene `bypass`.
+- **Protección blanda de `/` en el proxy (§6, §11):** `/` deja de ser ruta protegida; sin access válido, con la cookie `av_kind=USER` y sin ser prefetch se
+  refresca la sesión (`/bff/auth/refresh?next=/`); sin `av_kind` (o con sesión de plataforma) es la portada pública. El §6 decía «sin cambios en el proxy».
+- **URLs de imagen `http` en bucle local (§8):** el renderizador acepta `http` solo para URLs de asset de `localhost`, `127.0.0.1`, `[::1]` y `*.localhost`
+  (almacenamiento de desarrollo y E2E); el resto sigue siendo `https`.
+- **La vista de administración devuelve `assets` (§5):** `GET /api/tenant/site/home` incluye el mapa assetId → URL pública y «completar» una imagen devuelve su `url`,
+  para que el editor muestre las imágenes del borrador tras recargar.
+- **V15 (§3):** `V15__platform_audit_tenant_actor.sql` elimina la FK de `platform_audit.actor` para auditar a personas de una institución (la alternativa, una tabla
+  de auditoría por institución, queda en el backlog).
+- **Clave única de caché y deshacer por ráfagas (§6, §7):** una sola clave de caché del estado de mantenimiento (el idioma sale de `next-intl`) y el deshacer del
+  editor agrupa ediciones de la misma clave en 1 s.
+- **Plan dividido:** las tareas 15 y 16 se ejecutaron como 15a/15b (más una tarea previa de backend, 15b-0, para el mapa `assets`) y 16a/16b (autoguardado y
+  publicación; historial y plantillas).

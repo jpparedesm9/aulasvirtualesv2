@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-10-08
+actualizado: 2026-10-09
 tags: [tarea, backlog]
 ---
 
@@ -104,5 +104,33 @@ Plan `docs/superpowers/plans/2026-10-08-material-video-s3-por-defecto.md` · [[0
 - Objetos huérfanos en R2 si se borra un ítem mientras otra pestaña aún sube su vídeo (barrido de objetos sin fila).
 
 Menores detectados al ejecutar el plan (2026-10-09): **todos resueltos el mismo día** (ver [[aprendizajes]]). Queda fuera de alcance: subir subtítulos (la pista `<track>` ya está soportada en `NativeVideo`, falta el flujo de subida y el almacenamiento) y medir el rendimiento de navegación en producción real.
+
+## Portada editable y mantenimiento: siguientes pasos (2026-10-09)
+Contexto: [[0030-portada-por-bloques-json-validado]], [[0031-modo-mantenimiento-por-institucion]]. Fuera de alcance a propósito:
+- **Varias páginas editables** (Acerca de, Contacto…) y **editor de menús**.
+- **503 real para el HTML de mantenimiento** (ruta del proxy o a nivel de ruta) en lugar de 200 con `noindex`; y `Cache-Control: no-store` en el 503 de la API.
+- **Página de registro propia de cada institución** y enlace «Crear cuenta» en `loginCard` (hoy solo «Ingresar»; `registrationOpen` se acepta y no se usa).
+- **Bloque de formulario de contacto** (envío de correo, depende del SMTP real).
+- **Edición colaborativa** de la portada y **analítica** de la portada.
+- **Tabla de auditoría por institución** (con RLS) en lugar de `platform_audit` sin FK (trade-off de V15).
+- **Vídeo de la portada desde S3** (hoy solo YouTube): exigiría propósito de subida propio y decidir cómo cuenta en la cuota de vídeo.
+
+## Deudas menores de portada y mantenimiento (2026-10-09)
+Salen de los «minors deferred» del libro de ejecución (`.superpowers/sdd/2026-10-09-portada-y-mantenimiento/progress.md`, no versionado). Una línea cada una.
+- **Backend / publicación:** publicar un borrador sin cambios crea una revisión duplicada con la misma versión (guarda: no-op o 409 cuando `!dirty`); restaurar una revisión no invalida la caché como sí hace publicar; `POST …/restore` sin `expectedVersion`; la auditoría se escribe después de la transacción del servicio (si el insert falla queda publicada sin auditoría y un 500).
+- **Backend / assets:** `HomeService.resolveAssets` llama a `assets.publicUrl` por id aunque `AssetView.url` ya viene resuelta (usar `a.url()`); faltan pruebas negativas de `assetId` `PENDING`, de otro propósito o UUID inválido, y de la ruta solo-publicada; `AssetRef` muerto en `SiteBlockTypes`/`SiteContentValidator`; `contentType` con `@Size` redundante y prueba de «101 caracteres» que usa 107; faltan límites positivos de JPEG/WebP/AVIF y 5 MB.
+- **Backend / Markdown y URLs:** `SiteUrlPolicy.isSafeUrl` con `regionMatches(ignoreCase)` acepta `httpſ://` (comparar en minúsculas ASCII); `scanReferenceDefinitions` y `scanAutolinks` quedaron redundantes; `unsafeMarkdownLinks` mezcla marcadores y URLs; la prosa «[nota]: x» o «a<b» es inválida por el fail-closed.
+- **Backend / mantenimiento:** el filtro llama a `render()` en toda petición autenticada aunque no esté activo; el prefijo `/actuator` va sin barra; la prueba `order > -100` es frágil; la seguridad ante trucos de ruta descansa en `StrictHttpFirewall` sin prueba explícita; condición de carrera de la caché local acotada por el TTL de 5 s; `publicState` en un host sin institución lanza `TENANT_REQUIRED`.
+- **Backend / pruebas y respaldo:** prueba de persistencia solo comprueba aislamiento de lectura; escenario «sin fila de portada» de la restauración mal etiquetado (el GET la recrea); la restauración deja a `NULL` los autores de revisiones y de `site_home`; la prueba de conflicto es solo secuencial.
+- **Frontend / esquema y Markdown:** `localized()` debería usar `Object.hasOwn`; `![alt](url)` se renderiza como `!` + enlace (seguro); el *cast* del esquema oculta deriva de tipos; `safeAssetUrl` duplica el final del análisis de autoridad de `isSafeUrl` y sus pruebas no cubren todas las formas hostiles.
+- **Frontend / bloques:** el aviso de la guarda que marcaría `@max-md:` es latente; la prioridad de imagen va por id de bloque; `wrapTitle` añade `mt-0.5` también al panel; `courses-view.tsx` aún importa el shim `./cover`; el bloque `image` desplaza el diseño al cargar (el modelo no guarda dimensiones).
+- **Frontend / editor (estado):** `mergePatch`/`clean` no saltan `__proto__`/`constructor`/`prototype` (los parches vienen de nuestra interfaz); `atIndex`/`toIndex` NaN sin normalizar; `replace()` no limita a `MAX_BLOCKS`; `newBlock` no protege `ctx.text` en blanco ni valida el tipo de la semilla; la regla de «el espacio inicial se traga en idiomas no predeterminados» es por diseño.
+- **Frontend / editor (lienzo y marco):** el anillo de foco escalado se queda fino a escala pequeña (~1 px a 0,47: `calc(2px/var(--scale))` o una capa sin escalar); la hoja inferior móvil puede tapar los últimos bloques (falta *padding* inferior) y su orden de teclado va al final del `body`; la altura del escenario queda 2 px corta; posible parpadeo al redimensionar con la barra de desplazamiento; el título de la hoja se repite como descripción.
+- **Frontend / editor (listas y propiedades):** `ListEditor` con foco `pending` obsoleto que puede robar el foco en la pulsación siguiente al intercambiar dos elementos iguales (limpiar `pending` en cada render); un movimiento sin efecto aún se anuncia; el participio femenino de `list.moved` con nombres masculinos; faltan pruebas de `at` ausente o NaN; `useSiteCoursesById` re-parpadea «Cargando…» con ids 404 y un 500 hunde todos (usar `allSettled`/consultas por id); el *boundary* de piezas diferidas se traga cualquier error (registrarlo), parpadea el *spinner* y pierde el foco tras «Reintentar»; línea muerta `if (false)` en `properties/test-upload.ts`; importaciones duplicadas en `client.ts`; las consultas por id ignoran `AbortSignal`; el listado de cursos exige `course:browse` y `viewhidden` (los administradores ya lo tienen); subidas abortadas dejan assets `SITE_IMAGE` huérfanos (documentar/barrer).
+- **Frontend / autoguardado:** el cableado de «abandonar/quedarse» solo se prueba a nivel de hook; el reinicio de la izquierda también salta cuando solo cambia `valid`; la guarda de salida sigue activa con `!valid` aunque el contenido coincida con el guardado; la cuota de `keepalive` de 64 KiB es compartida (margen de 60.000 bytes); la pestaña cerrada depende de `beforeunload`; `popstate`/Atrás y `router.push` desde botones no están protegidos; la prueba de `dismissed` es solo de regresión; el cliente puede quedar con `dirty` verdadero tras volver a lo publicado si el servidor dijo `dirty`.
+- **Frontend / historial y plantillas:** la guarda de las flechas de Radix pasa sin la guarda en jsdom; el borrado de marcadores quita prefijos numéricos como «2024. » del nombre en el cuerpo Markdown; faltan vistas previas de plantillas.
+- **Frontend / portada pública:** `validateForRead` puede analizar N veces al fallar y `keysOf` recorre sin límite de profundidad (lo captura `loadHome`); la prueba «sin bucle» no reproduce el `Set-Cookie`; la de limpieza no asevera `Secure`/`HttpOnly`/`SameSite`; el comportamiento «con sesión + ajuste activo + nada publicado = solo panel» es una lectura deliberada a confirmar con producto.
+- **Frontend / mantenimiento:** las pruebas del «caché modelado» y de `getMaintenance.length` son vacuas (valen las aserciones por llamante); el eco de i18n es débil; `next-intl` sin `timeZone` configurada; el indicador de reinicio puede asignar la navegación dos veces (inofensivo); la insignia usa el reloj del navegador; `fin > inicio` se compara a precisión de minuto; `datetime-local` solo probado en jsdom; el aviso de autobloqueo salta también con el estado ya activo o con retención + activado (lado seguro); la PUT de la prueba de retención descarta el estado (añadir `< 500` y que el mensaje de plataforma no sea visible); el escenario E2E del aviso de autobloqueo no se ejecutó.
+- **Operación / caché:** la retención de plataforma y los cursos ocultos pueden verse hasta 60 s tarde por la caché del BFF.
 
 Volver a [[00-index]] · [[estado-actual]]

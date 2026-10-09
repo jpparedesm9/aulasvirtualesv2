@@ -668,3 +668,80 @@ activado por el superadmin (ficha de la institución → «Vídeo en Bunny Strea
   formato antes de subir.
 - En una institución **con** permiso y Bunny configurado: el flujo de §9.7 sigue igual (TUS, «Procesando», webhook).
 - Ficha de la institución en el portal: la tarjeta «Vídeo en Bunny Stream» muestra el destino real y avisa si Bunny no está configurado.
+
+## 11. Portada editable y modo mantenimiento (V14, V15)
+
+Decisiones: `memory/decisions/0030-portada-por-bloques-json-validado.md` (ADR-0030) y `memory/decisions/0031-modo-mantenimiento-por-institucion.md`
+(ADR-0031). Spec: `docs/superpowers/specs/2026-10-09-portada-editable-y-mantenimiento-diseno.md`. No se despliega desde la sesión de desarrollo: lo decide el usuario.
+
+### 11.1 Migraciones
+
+- **`V14__site_home_maintenance.sql`** (aditiva): tablas `site_home`, `site_home_revision` y `site_maintenance` (RLS forzada por institución); capacidades
+  `tenant:site:manage`, `tenant:maintenance:manage` y `tenant:maintenance:bypass` con *backfill* para el rol administrador de las instituciones existentes;
+  `asset.purpose` admite `SITE_IMAGE`. `site_home` entra en los respaldos; `site_home_revision` y `site_maintenance` quedan excluidas a propósito
+  (restaurar una copia no debe dejar la institución en mantenimiento).
+- **`V15__platform_audit_tenant_actor.sql`**: elimina la FK `platform_audit_actor_fkey` (`platform_audit.actor → platform_user`) para que las
+  acciones de personas de una institución (publicar la portada, cambiar el mantenimiento) se puedan auditar. Las filas de auditoría de usuarios de
+  institución quedan sin integridad referencial y llevan `tenant=<id>` en el detalle (ver ADR-0031 y el backlog).
+- Sin tablas de runtime nuevas que exijan `GRANT` propios: `aulas_app` recibe el DML por los privilegios por defecto del dueño, como en §9.1 y §10.
+
+### 11.2 Antes de desplegar
+
+1. Respaldo: `pg_dump` en el CT 103 (`/root/backups/pre-v14-<fecha>.dump`), como antes de V9, V11, V12 y V13.
+2. Probar **V14 y V15 sobre una copia de la base de producción** (V13 → V15) antes de tocar producción; comprobar que el *backfill* de capacidades dio
+   `tenant:maintenance:bypass` y `tenant:site:manage` al rol administrador de las instituciones existentes.
+3. Confirmar que `aulas_app` puede leer y escribir las tablas nuevas por los privilegios por defecto (y que sigue sin ser superusuario ni saltarse la RLS):
+
+   ```sql
+   SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname IN ('aulas', 'aulas_app');
+   SELECT has_table_privilege('aulas_app', 'site_home', 'SELECT,INSERT,UPDATE,DELETE') AS home,
+          has_table_privilege('aulas_app', 'site_home_revision', 'SELECT,INSERT,UPDATE,DELETE') AS revisions,
+          has_table_privilege('aulas_app', 'site_maintenance', 'SELECT,INSERT,UPDATE,DELETE') AS maintenance;
+   ```
+
+   Lo esperado: `aulas` con `rolsuper = true` (el CT 103, como en §9.1: allí funciona por privilegio) y `aulas_app` con `rolsuper = false` y
+   `rolbypassrls = false`; las tres columnas `true`. Si alguna sale `false`, los privilegios por defecto no cubrieron las tablas: aplica el `GRANT`
+   de DML del esquema a `aulas_app` y vuelve a comprobar.
+4. **Sin variables de entorno nuevas**, ni en el backend ni en los Workers.
+5. **Almacenamiento**: los objetos `SITE_IMAGE` son **públicos** y viven bajo `t/<tenant>/pub/...`, igual que el logo y los recursos de marca. Hacen falta lo mismo
+   que ya exigen esos recursos: `S3_PUBLIC_BASE_URL` (origen distinto al de la app, §1) sirviendo `t/*/pub/*` de R2, `STORAGE_ORIGINS` de ambos Workers
+   con ese origen en `img-src` y el CORS del bucket para el `PUT` prefirmado del navegador (§6.8, «Preparar bucket»). Si los logos ya se ven, las
+   imágenes de la portada también.
+
+### 11.3 Orden de despliegue
+
+1. Backend (`app` ×2 y `platform-app`): Flyway aplica V14 y V15.
+2. **Inmediatamente después**, ambos Workers: `aulasvirtuales-frontend` (portada pública, `/maintenance`, editor `/admin/site`, `/admin/maintenance`) y
+   `aulasvirtuales-admin` (interruptor de retención de plataforma en la ficha de la institución). Un frontend anterior no conoce las rutas nuevas, y
+   un backend nuevo con un frontend anterior sigue redirigiendo `/` a `/login`.
+3. Humo (11.5).
+
+### 11.4 Aviso: cambio de comportamiento
+
+**Desde el despliegue, `/` de cada institución deja de redirigir a `/login`** y muestra la **portada por defecto** (héroe con el nombre de la
+institución y botón «Ingresar»); las instituciones no tienen que migrar nada, pero los administradores pueden diseñar la suya en `/admin/site`. Avisa a las
+instituciones antes de desplegar. Las personas con sesión siguen viendo su panel en `/`; los enlaces y marcadores a `/login` no cambian.
+Los administradores existentes reciben el permiso de mantenimiento (`bypass`) por el *backfill*; un rol personalizado con `tenant:maintenance:manage`
+pero sin `bypass` puede dejarse fuera al activar el mantenimiento (la pantalla lo advierte y pide confirmación).
+
+### 11.5 Comprobaciones tras desplegar
+
+- `SELECT version FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1;` → `15`.
+- **Visitante:** abrir `https://<institución>.<dominio-base>/` sin sesión → se ve la portada por defecto (no el login) y «Ingresar» lleva a `/login`.
+- **Publicar:** como administrador de una institución de prueba, entrar en `/admin/site`, editar, esperar «Guardado», publicar y comprobar como visitante (puede
+  tardar hasta 60 s por la caché) que la portada publicada sustituye a la por defecto. Subir una imagen y comprobar que se ve en el lienzo y en la portada pública.
+- **Mantenimiento:** en una institución de **prueba** activar el mantenimiento en `/admin/maintenance`: el visitante ve `/maintenance` (200 con `noindex`),
+  `GET /api/tenant/...` de un usuario sin `bypass` da 503 con `Retry-After`, `/api/public/**` y `/api/auth/**` siguen respondiendo, y el administrador sigue
+  entrando y ve la franja. Apagarlo y comprobar que todo vuelve (hasta 60 s).
+- **Retención de plataforma:** desde la ficha de la institución en el portal, activar la retención con un mensaje: el administrador de la institución no
+  puede apagarla y la interfaz se lo indica. Quitar la retención al terminar.
+- Auditoría de plataforma: aparecen `site.home.publish` y `site.maintenance.update` / `site.maintenance.platform_hold`.
+
+### 11.6 Rollback y límites conocidos
+
+- **Primero apagar el mantenimiento** si algo sale mal (desde `/admin/maintenance` o, para una retención de plataforma, desde el portal).
+- V14 y V15 son **aditivas** (tablas nuevas, capacidades y propósito de asset nuevos, y una FK eliminada): volver a la aplicación anterior = redesplegar la versión
+  previa del backend y de los dos Workers. Las tablas y las revisiones se conservan; la aplicación anterior las ignora (y vuelve a redirigir `/` a `/login`).
+  No hay migración inversa: la FK de `platform_audit` no se restituye (restituirla fallaría si ya hay filas de actores de institución).
+- El HTML de mantenimiento responde 200 con `noindex`, no un 503 real; la API sí responde 503 con `Retry-After`.
+- Hasta 5 s (caché del backend) más 60 s (caché del BFF) tardan en notarse los cambios de mantenimiento, de la retención y de los cursos ocultos.
