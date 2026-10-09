@@ -6,7 +6,17 @@ import type { SiteBlock } from '@/lib/site/types';
 import { lazyPiece } from '../lazy-piece';
 
 // El panel de un bloque (todos los formularios, listas, selector de idiomas...) se descarga al seleccionar el primero: no se monta al cargar.
-const BlockPanel = lazyPiece(() => import('./block-panel').then((m) => m.BlockPanel));
+export const panelLoader = { load: () => import('./block-panel') };
+const BlockPanel = lazyPiece(() => panelLoader.load().then((m) => m.BlockPanel));
+
+let preloaded = false;
+/** Descarga el panel por adelantado (en reposo o al acercarse a un bloque) para que la primera selección no muestre «Cargando…». Una sola vez; los errores se ignoran (queda el reintento de la pieza). */
+export function preloadBlockPanel(): void {
+  if (preloaded) return;
+  preloaded = true;
+  panelLoader.load().catch(() => { preloaded = false; });
+}
+export function __resetPanelPreloadForTests(): void { preloaded = false; }
 
 export interface PropertiesPanelProps {
   /** Bloque seleccionado, o null. */

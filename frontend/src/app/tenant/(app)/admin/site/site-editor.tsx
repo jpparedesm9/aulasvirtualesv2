@@ -13,7 +13,7 @@ import { isUndoShortcut } from './undo-shortcut';
 import { editorReducer, MAX_BLOCKS, newBlock, type EditorState, type NewBlockSeed } from './editor-state';
 import { Outline } from './outline';
 import { Palette } from './palette';
-import { PropertiesPanel } from './properties';
+import { PropertiesPanel, preloadBlockPanel } from './properties';
 import { useEditorValidity } from './properties/validate';
 import { useBlockLabels } from './use-block-labels';
 import { useIsDesktop } from './use-is-desktop';
@@ -45,7 +45,7 @@ export function SiteEditor(props: SiteEditorProps) {
         <SiteEditorView {...props} initial={loaded.initial} onReload={reload} />
       </EditorDataProvider>
       {/* Fuera del editor remontado: el anuncio de la recarga sobrevive al cambio de clave. */}
-      <p role="status" className="sr-only">{loaded.reloads > 0 ? t('reloaded') : ''}</p>
+      <p key={`reloaded-${loaded.reloads}`} role="status" className="sr-only">{loaded.reloads > 0 ? t('reloaded') : ''}</p>
     </>
   );
 }
@@ -72,6 +72,16 @@ function SiteEditorView({ initial, defaultLocale, locales, tenantName, onReload 
   const blocks = state.content.blocks;
   const selected = blocks.find((b) => b.id === state.selectedId) ?? null;
   const atLimit = blocks.length >= MAX_BLOCKS;
+
+  // El panel de propiedades se descarga cuando el navegador está en reposo (o al acercarse a un bloque, ver `onPointerOver`).
+  useEffect(() => {
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(preloadBlockPanel);
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const id = setTimeout(preloadBlockPanel, 2000);
+    return () => clearTimeout(id);
+  }, []);
 
   // El foco se coloca tras el render que aplica el cambio: nunca queda en un elemento que acaba de desaparecer.
   useEffect(() => {
@@ -154,7 +164,7 @@ function SiteEditorView({ initial, defaultLocale, locales, tenantName, onReload 
 
   return (
     // El div solo delega el teclado del editor (Ctrl/Cmd+Z); no es un control.
-    <div ref={rootRef} onKeyDown={onKeyDown} className="grid items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">
+    <div ref={rootRef} onKeyDown={onKeyDown} onPointerOver={preloadBlockPanel} onFocus={preloadBlockPanel} className="grid items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">
       <div className="grid gap-7 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:pr-1">
         {validity.documentError ? <FormMessage tone="error" role="status">{t(`documentError.${validity.documentError}`)}</FormMessage> : null}
         <Palette count={blocks.length} onAdd={add} />

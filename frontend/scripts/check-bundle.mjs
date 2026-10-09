@@ -7,6 +7,10 @@
 //   rootMainFiles (build-manifest.json) + otherChunks de su chunk group + entryJSFiles de su
 //   page_client-reference-manifest.js. Los chunks lazy salen del react-loadable-manifest.json de la página
 //   (.next/server/app/<ruta>/page/), sin repetir los que ya están en el inicial. Los polyfills (nomodule) se excluyen.
+// REGLA: este script solo ve los chunks de `next/dynamic` (react-loadable-manifest); NO ve los de `React.lazy` ni `import()`. Una pieza que
+// se monta al cargar la página (barra de estado, botones, interruptores...) es JS usable de la ruta aunque sea `React.lazy`/`import()`
+// y cuenta en el presupuesto: no se usa para esconderla de este script. Solo se difiere lo que NO se monta al cargar (diálogos, el panel
+// de un bloque que aún no está seleccionado...).
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';

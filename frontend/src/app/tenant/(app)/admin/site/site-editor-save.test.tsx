@@ -575,3 +575,103 @@ describe('SiteEditor — barra: detalles', () => {
     expect(canvasHeading('Publicado')).toBeInTheDocument();
   });
 });
+
+describe('SiteEditor — salir, anuncios y precarga', () => {
+  beforeEach(() => { fakeTimers(); mockServer(); });
+  afterEach(realTimers);
+  const clickLink = () => {
+    let prevented = false;
+    const probe = (e: Event) => { prevented = e.defaultPrevented; e.preventDefault(); };
+    document.addEventListener('click', probe, true);
+    act(() => { screen.getByRole('link', { name: 'Usuarios' }).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })); });
+    document.removeEventListener('click', probe, true);
+    return prevented;
+  };
+
+  it('asks before leaving when the document becomes invalid while a save is still in flight', async () => {
+    routes[DRAFT] = () => new Promise(() => {});
+    const u = user();
+    await renderEditor(view({ draft: doc(cta('https://a.example')) }));
+    await select(u, 'Llamada a la acción: Llamada');
+    await u.type(screen.getByRole('textbox', { name: /^Título \(Español\)/ }), '!');
+    await advance(1500);
+    expect(statusLine()).toHaveTextContent('Guardando');
+    expect(clickLink()).toBe(false);
+    await u.clear(screen.getByRole('textbox', { name: /^Enlace del botón/ }));
+    await u.paste('javascript:x');
+    expect(statusLine()).toHaveTextContent('Guardando');
+    expect(clickLink()).toBe(true);
+  });
+
+  it('announces every reload, also the second one', async () => {
+    const SERVER = view({ draft: doc(hero('b1', 'Del servidor')), draftVersion: 7, dirty: true });
+    routes[DRAFT] = (b) => (b.expectedVersion === 1 || b.expectedVersion === 7 ? problem(409, 'VERSION_CONFLICT', 'stale') : Response.json({ draftVersion: b.expectedVersion + 1 }));
+    routes[HOME] = () => Response.json(SERVER);
+    const u = user();
+    await renderEditor();
+    const reload = async (title: string) => {
+      await select(u, title);
+      await u.type(titleField(), '!');
+      await advance(1500);
+      const dialog = await screen.findByRole('dialog', { name: 'Otra sesión guardó cambios en esta portada.' });
+      await u.click(within(dialog).getByRole('button', { name: 'Recargar la versión del servidor' }));
+      await u.click(within(dialog).getByRole('button', { name: 'Sí, recargar y perder mis cambios' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      return screen.getByText('Se cargó la versión del servidor.');
+    };
+    const first = await reload('Héroe: Hola');
+    const second = await reload('Héroe: Del servidor');
+    expect(second).not.toBe(first);
+  });
+
+  it('shows the conflict dialog again after the status left conflict and came back (a dismissed dialog does not stay dismissed)', async () => {
+    routes[DRAFT] = (b) => (b.expectedVersion === 1 ? problem(409, 'VERSION_CONFLICT', 'stale') : Response.json({ draftVersion: b.expectedVersion + 1 }));
+    routes[DISCARD] = () => Response.json(view({ draft: doc(hero('b1', 'Publicado')), draftVersion: 1, dirty: false }));
+    const u = user();
+    await renderEditor(view({ dirty: true }));
+    await edit(u, '!');
+    await advance(1500);
+    await u.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // se sale del conflicto descartando (reset); después, otro 409 debe abrir el diálogo de nuevo
+    await u.click(discardButton());
+    await u.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Descartar' }));
+    await waitFor(() => expect(statusLine()).toHaveTextContent('Guardado'));
+    await select(u, 'Héroe: Publicado');
+    await u.type(titleField(), '?');
+    await advance(1500);
+    expect(await screen.findByRole('dialog', { name: 'Otra sesión guardó cambios en esta portada.' })).toBeInTheDocument();
+  });
+
+  it('preloads the properties panel when the browser is idle, once, and on hovering the editor', async () => {
+    const { panelLoader, __resetPanelPreloadForTests } = await import('./properties');
+    __resetPanelPreloadForTests();
+    const load = vi.spyOn(panelLoader, 'load');
+    let idle: (() => void) | undefined;
+    const ric = vi.fn((cb: () => void) => { idle = cb; return 1; });
+    vi.stubGlobal('requestIdleCallback', ric);
+    vi.stubGlobal('cancelIdleCallback', vi.fn());
+    const u = user();
+    await renderEditor();
+    expect(ric).toHaveBeenCalledTimes(1);
+    expect(load).not.toHaveBeenCalled();
+    act(() => idle!());
+    expect(load).toHaveBeenCalledTimes(1);
+    await u.hover(row('Héroe: Hola'));
+    act(() => idle!());
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('preloads on hover when the browser never goes idle', async () => {
+    const { panelLoader, __resetPanelPreloadForTests } = await import('./properties');
+    __resetPanelPreloadForTests();
+    const load = vi.spyOn(panelLoader, 'load');
+    vi.stubGlobal('requestIdleCallback', vi.fn(() => 1));
+    vi.stubGlobal('cancelIdleCallback', vi.fn());
+    const u = user();
+    await renderEditor();
+    expect(load).not.toHaveBeenCalled();
+    await u.hover(row('Héroe: Hola'));
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+});

@@ -26,7 +26,8 @@ export interface AutosaveOptions {
 const canon = (v: unknown): unknown => Array.isArray(v) ? v.map(canon)
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x != null).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, canon(x)])) : v;
 /** Igualdad estructural de documentos JSON: ignora el orden de las claves y las claves nulas o ausentes (el servidor normaliza el contenido). */
-export const sameJson = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+export const canonicalJson = (v: unknown): string => JSON.stringify(canon(v));
+export const sameJson = (a: unknown, b: unknown): boolean => a === b || canonicalJson(a) === canonicalJson(b);
 
 export interface Autosave {
   status: AutosaveStatus;
@@ -42,8 +43,8 @@ export interface Autosave {
   resume: () => void;
   /** Hay contenido local que el servidor no tiene (se consulta al pulsar, no en el render). */
   hasUnsaved: () => boolean;
-  /** «Salir y descartar»: al desmontar no se envía nada. */
-  abandon: () => void;
+  /** «Salir y descartar»: al desmontar no se envía nada ni el navegador avisa al salir. `abandon(false)` o editar de nuevo lo anulan. */
+  abandon: (on?: boolean) => void;
   retry: () => void;
   /** Adopta el contenido del servidor como punto de partida (recarga, descartar): no se vuelve a guardar. */
   reset: (content: SiteContent, version: number) => void;
@@ -160,8 +161,12 @@ export function useAutosave({ content, initialVersion, valid, save, verify, save
       async settle() { st.hold = true; clearTimer(); if (st.inflight) await st.inflight; },
       resume() { st.hold = false; attempt(); },
       hasUnsaved: () => st.content !== st.saved,
-      abandon() { st.left = true; },
-      /** Al desmontar: último intento de no perder lo escrito (no hay nada que esperar ni reintentar). */
+      abandon(on = true) { st.left = on; },
+      /**
+       * Al desmontar: último intento de no perder lo escrito (no hay nada que esperar ni reintentar). Con un guardado en vuelo no se envía
+       * nada: la petición sigue su curso aunque el componente se desmonte y, al terminar, `finished()` envía lo más nuevo con la versión
+       * que devuelva el servidor (enviar ahora usaría una versión vieja y daría un 409 contra uno mismo).
+       */
       leave() {
         if (st.left || !st.saveOnExit || st.content === st.saved || !st.valid || st.conflict || st.inflight) return;
         st.left = true;
@@ -204,6 +209,7 @@ export function useAutosave({ content, initialVersion, valid, save, verify, save
     if (st.conflict) return;
     if (content === st.saved) { controls.clearTimer(); if (!st.inflight) controls.setStatus('saved'); return; }
     st.retries = 0;
+    st.left = false; // se editó de nuevo: lo que se eligió descartar ya no es lo que hay
     if (!valid) { controls.clearTimer(); if (!st.inflight) controls.setStatus('invalid'); return; }
     if (!st.inflight) controls.setStatus('pending');
     controls.schedule(AUTOSAVE_DELAY_MS);
@@ -215,7 +221,7 @@ export function useAutosave({ content, initialVersion, valid, save, verify, save
   const unsaved = status !== 'saved';
   useEffect(() => {
     const onOnline = () => { const st = core.current; if (!st.conflict && st.content !== st.saved && !st.inflight) controls.retry(); };
-    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    const warn = (e: BeforeUnloadEvent) => { if (core.current.left) return; e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('online', onOnline);
     if (unsaved) window.addEventListener('beforeunload', warn);
     return () => { window.removeEventListener('online', onOnline); window.removeEventListener('beforeunload', warn); };

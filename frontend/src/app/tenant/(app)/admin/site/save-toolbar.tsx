@@ -6,7 +6,7 @@ import { useEditorData } from './editor-data';
 import { lazyPiece } from './lazy-piece';
 import { PublishBar } from './publish-bar';
 import { SaveStatus } from './save-status';
-import { sameJson, type Autosave } from './use-autosave';
+import { canonicalJson, type Autosave } from './use-autosave';
 import { useLeaveGuard } from './use-leave-guard';
 
 // Los diálogos se descargan al abrirlos. La barra (estado, botones, interruptor) NO es diferida: se monta al cargar, forma parte de la ruta usable y cuenta en el presupuesto.
@@ -30,8 +30,8 @@ export interface SaveToolbarProps {
 /** Lo que el servidor dice de la publicación; `baseline` es el contenido con el que coincide lo publicado (para saber si hay cambios sin publicar). */
 interface HomeState { publishedAt: string | null; showToSignedIn: boolean; serverDirty: boolean; baseline: SiteContent }
 
-/** Estados con cambios que ni el autoguardado ni el envío al desmontar pueden asegurar: salir de la página pide confirmación. */
-const UNSAVEABLE = ['invalid', 'error', 'offline', 'conflict'];
+/** Estados con cambios que ni el autoguardado ni el envío al desmontar pueden asegurar: salir de la página pide confirmación (también si el documento es inválido aunque haya un guardado en vuelo). */
+const UNSAVEABLE = ['error', 'offline', 'conflict'];
 
 /**
  * Estado del guardado + publicación + diálogos de conflicto y de salida. Cancelar el de conflicto deja seguir editando (autoguardado
@@ -44,9 +44,11 @@ export function SaveToolbar({ initial, content, valid, autosave, detail, onRepla
   const [dismissed, setDismissed] = useState(false);
   const conflict = autosave.status === 'conflict';
   if (!conflict && dismissed) setDismissed(false);
-  const guard = useLeaveGuard(UNSAVEABLE.includes(autosave.status));
-  // Estructural: escribir de vuelta el texto original deja el borrador limpio.
-  const changed = useMemo(() => content !== home.baseline && !sameJson(content, home.baseline), [content, home.baseline]);
+  const guard = useLeaveGuard(!valid || UNSAVEABLE.includes(autosave.status));
+  // Estructural: escribir de vuelta el texto original deja el borrador limpio. La forma canónica de lo publicado se calcula una vez y la del
+  // contenido solo si hace falta (si el servidor ya dice que hay cambios no se compara nada).
+  const baselineKey = useMemo(() => canonicalJson(home.baseline), [home.baseline]);
+  const changed = useMemo(() => !home.serverDirty && content !== home.baseline && canonicalJson(content) !== baselineKey, [content, home.baseline, home.serverDirty, baselineKey]);
   const dirty = home.serverDirty || changed;
 
   // La respuesta del servidor (publicar o descartar) fija el nuevo estado de publicación.
@@ -60,7 +62,7 @@ export function SaveToolbar({ initial, content, valid, autosave, detail, onRepla
   const leave = () => {
     const target = guard.target;
     autosave.abandon();
-    guard.stay();
+    guard.stay(); // cierra el diálogo; si la navegación no llega a ocurrir, editar de nuevo anula el abandono
     if (!target) return;
     if (target.startsWith('/bff/')) window.location.assign(target); // rutas del BFF (cerrar sesión...): navegación completa
     else navigate.push(target);
@@ -78,7 +80,7 @@ export function SaveToolbar({ initial, content, valid, autosave, detail, onRepla
         <ConflictDialog onCancel={() => setDismissed(true)} onReload={onReload} hasLocalEdits={autosave.hasUnsaved}
           onOverwrite={(version) => { autosave.resolveConflict(version); setDismissed(false); }} />
       ) : null}
-      {guard.target ? <LeaveDialog onStay={guard.stay} onLeave={leave} /> : null}
+      {guard.target ? <LeaveDialog onStay={() => { autosave.abandon(false); guard.stay(); }} onLeave={leave} /> : null}
     </>
   );
 }

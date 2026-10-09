@@ -342,4 +342,43 @@ describe('useAutosave', () => {
       expect(save).toHaveBeenLastCalledWith(doc('C'), 2);
     });
   });
+
+  describe('abandon and in-flight saves', () => {
+    const unload = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+
+    it('abandon() silences the beforeunload warning and editing again re-arms it', () => {
+      const { result, rerender } = setup(vi.fn());
+      rerender({ content: doc('B'), valid: true });
+      expect(unload()).toBe(true);
+      act(() => result.current.abandon());
+      expect(unload()).toBe(false);
+      rerender({ content: doc('BC'), valid: true });
+      expect(unload()).toBe(true);
+    });
+    it('abandon(false) cancels the abandon', () => {
+      const saveOnExit = vi.fn();
+      const { result, rerender, unmount } = setup(vi.fn(), {}, { saveOnExit });
+      rerender({ content: doc('B'), valid: true });
+      act(() => result.current.abandon());
+      act(() => result.current.abandon(false));
+      expect(unload()).toBe(true);
+      unmount();
+      expect(saveOnExit).toHaveBeenCalledTimes(1);
+    });
+    it('with a save in flight nothing is sent on unmount; the newer edits go out when it resolves, with the returned version', async () => {
+      let release!: (v: { draftVersion: number }) => void;
+      const save = vi.fn().mockImplementationOnce(() => new Promise((r) => { release = r; })).mockResolvedValue({ draftVersion: 3 });
+      const saveOnExit = vi.fn();
+      const { rerender, unmount } = setup(save, {}, { saveOnExit });
+      rerender({ content: doc('B'), valid: true });
+      await advance(1500);
+      rerender({ content: doc('C'), valid: true });
+      unmount();
+      expect(saveOnExit).not.toHaveBeenCalled();
+      await act(async () => { release({ draftVersion: 2 }); });
+      await advance(0);
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(save).toHaveBeenLastCalledWith(doc('C'), 2);
+    });
+  });
 });
