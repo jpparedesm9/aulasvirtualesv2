@@ -542,7 +542,7 @@ por `infra/docker-compose.prod.yml` (`MEDIA_CDN_ORIGINS`, vacía por defecto; ta
 Las claves de plataforma son `media.bunny.library_id`, `media.bunny.api_key`, `media.bunny.token_key`, `media.bunny.readonly_key` y
 `media.bunny.cdn_host`. Ninguna variable de entorno las sustituye.
 
-- **Cuotas de vídeo**: por defecto **50 GiB por institución y 5 GiB por vídeo**; se cambian en `/console/settings/material` y en la ficha de cada
+- **Cuotas de vídeo**: por defecto **50 GiB por institución y 5 GiB por vídeo** (desde V13 son 20 GiB y 1 GiB, ver §10); se cambian en `/console/settings/material` y en la ficha de cada
   institución (el guardado envía los cuatro valores: archivos y vídeo). El uso es el real de los vídeos `READY` más el tamaño declarado de los
   pendientes; los `FAILED` no cuentan.
 - **Límites de tasa (por IP)**: crear una subida de vídeo, 30/min (`app.rate-limit.video-uploads-per-minute`); webhook de Bunny, 300/min. Un

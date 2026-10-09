@@ -103,4 +103,9 @@ Plan `docs/superpowers/plans/2026-10-08-material-video-s3-por-defecto.md` · [[0
 - **Miniaturas y pósteres** de los vídeos S3 (atributo `poster`, generación de fotogramas).
 - Objetos huérfanos en R2 si se borra un ítem mientras otra pestaña aún sube su vídeo (barrido de objetos sin fila).
 
+Menores detectados al ejecutar el plan (2026-10-09):
+- `BunnyWebhookFlowTest#aRejectionRevealsNothingAboutTheVideo` es intermitente (1/256): reemplaza los 2 primeros caracteres de la firma por `ab` y a veces la firma ya empieza así; hay que corromper otro carácter.
+- `RefreshGraceTest#concurrentRefreshWithoutGraceRevokesFamilyIncludingWinner` falló 2 de 6 ejecuciones completas en una máquina cargada (pasa aislado): prueba de carrera sensible a la carga.
+- Datos de prueba del portal (`quota-defaults-form.test`, `tenant-quota-card.test`) siguen con los valores de fábrica antiguos (50 GiB / 5 GiB); no afectan a ninguna aserción.
+
 Volver a [[00-index]] · [[estado-actual]]
