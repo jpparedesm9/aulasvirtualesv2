@@ -35,9 +35,9 @@ public class SiteAdminController {
 
     @PostMapping("/publish")
     public HomeView publish(@Valid @RequestBody(required = false) PublishRequest body) {
-        HomeService.Home h = home.publish(body == null ? null : body.note(), actor());
-        audit("site.home.publish", "version=" + h.publishedVersion());
-        return dto(h);
+        HomeService.Publication p = home.publish(body == null ? null : body.note(), actor());
+        if (p.changed()) audit("site.home.publish", "version=" + p.home().publishedVersion());
+        return dto(p.home());
     }
 
     @GetMapping("/revisions")

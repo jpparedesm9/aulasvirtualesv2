@@ -82,9 +82,15 @@ public class HomeService implements SiteHome {
         return h.getDraftVersion();
     }
 
+    /** Resultado de publicar: {@code changed=false} si el borrador ya era lo publicado (no hay revisión ni auditoría). */
+    public record Publication(Home home, boolean changed) { }
+
     @Transactional
-    public Home publish(String note, UUID actor) {
+    public Publication publish(String note, UUID actor) {
         SiteHomeEntity h = row();
+        if (h.getPublished() != null && mapper.readTree(h.getDraft()).equals(mapper.readTree(h.getPublished()))) {
+            return new Publication(view(h), false);      // sin cambios: no duplica revisiones (p. ej. doble clic o tras descartar)
+        }
         SiteContentValidator.ValidatedContent v = validate(mapper.readTree(h.getDraft()));
         requireCoursesExist(v.courseIds());
         requireSiteImages(v.assetIds());
@@ -93,7 +99,7 @@ public class HomeService implements SiteHome {
         SiteHomeRevision created = revisions.save(new SiteHomeRevision(h.getPublishedVersion(), content, blankToNull(note), actor));
         revisions.flush();
         prune(created.getId());
-        return view(h);
+        return new Publication(view(h), true);
     }
 
     /** Conserva las {@link #MAX_REVISIONS} más recientes por fecha; la recién creada nunca se poda. */

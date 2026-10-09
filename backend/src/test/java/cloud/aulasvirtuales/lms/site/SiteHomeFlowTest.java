@@ -175,6 +175,59 @@ class SiteHomeFlowTest extends AbstractIntegrationTest {
         assertThat(notes.get(19)).isEqualTo("antes4");
     }
 
+    long publishAudits() {
+        return settings.recentAudit(200).stream()
+                .filter(a -> a.action().equals("site.home.publish") && a.detail().contains(t.tenantId().toString())).count();
+    }
+
+    int revisionCount() { return TenantApi.<List<Object>>json(api.get(admin, "/api/tenant/site/home/revisions"), "$[*].id").size(); }
+
+    @Test
+    void publishingAnUnchangedDraftIsANoOp() {
+        assertThat(save(1, hero("Uno"))).hasStatusOk();
+        var first = publish();
+        assertThat(first).hasStatusOk();
+        int published = TenantApi.json(first, "$.publishedVersion");
+        String publishedAt = TenantApi.json(api.get(admin, "/api/tenant/site/home"), "$.publishedAt");   // tal como quedó en la base
+
+        // segunda publicación seguida
+        var again = publish();
+        assertThat(again).hasStatusOk();
+        assertThat(again).bodyJson().extractingPath("$.publishedVersion").isEqualTo(published);
+        assertThat(again).bodyJson().extractingPath("$.publishedAt").isEqualTo(publishedAt);
+        assertThat(again).bodyJson().extractingPath("$.dirty").isEqualTo(false);
+        assertThat(revisionCount()).isEqualTo(1);
+        assertThat(publishAudits()).isEqualTo(1);
+
+        // tras descartar (el borrador vuelve a ser lo publicado, aunque su versión suba)
+        assertThat(save(draftVersion(), hero("Cambio"))).hasStatusOk();
+        assertThat(api.post(admin, "/api/tenant/site/home/discard", "")).hasStatusOk();
+        assertThat(publish()).hasStatusOk();
+        assertThat(revisionCount()).isEqualTo(1);
+        assertThat(publishAudits()).isEqualTo(1);
+    }
+
+    @Test
+    void publishingAfterRestoringAnOlderRevisionStillPublishes() {
+        assertThat(save(1, hero("Uno"))).hasStatusOk();
+        assertThat(publish()).hasStatusOk();
+        assertThat(save(draftVersion(), hero("Dos"))).hasStatusOk();
+        assertThat(publish()).hasStatusOk();
+        String oldest = TenantApi.json(api.get(admin, "/api/tenant/site/home/revisions"), "$[1].id");
+        assertThat(api.post(admin, "/api/tenant/site/home/revisions/" + oldest + "/restore", "")).hasStatusOk();
+        assertThat(publish()).hasStatusOk();
+        assertThat(publicHome(t.host())).bodyJson().extractingPath("$.content.blocks[0].props.title.es").isEqualTo("Uno");
+        assertThat(revisionCount()).isEqualTo(3);
+        assertThat(publishAudits()).isEqualTo(3);
+        // una publicación con cambios pero inválidos sigue dando 422 (la portada pública no cambia)
+        appJdbcUpdateDraft("{\"schemaVersion\":1,\"blocks\":[{\"id\":\"x\",\"type\":\"nope\",\"props\":{}}]}");
+        assertThat(publish()).hasStatus(422);
+    }
+
+    private void appJdbcUpdateDraft(String json) {
+        ownerJdbc().update("UPDATE site_home SET draft = ?::jsonb, draft_version = draft_version + 1 WHERE tenant_id = ?", json, t.tenantId());
+    }
+
     private JdbcTemplate ownerJdbc() {
         return new JdbcTemplate(new DriverManagerDataSource(env.getRequiredProperty("spring.flyway.url"),
                 env.getRequiredProperty("spring.flyway.user"), env.getRequiredProperty("spring.flyway.password")));
