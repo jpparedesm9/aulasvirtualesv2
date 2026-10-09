@@ -23,7 +23,8 @@ public final class SiteDtos {
 
     public record SettingsRequest(@NotNull Boolean showToSignedIn) { }
 
-    public record HomeView(JsonNode draft, int draftVersion, int publishedVersion, Instant publishedAt, boolean dirty, boolean showToSignedIn) { }
+    public record HomeView(JsonNode draft, int draftVersion, int publishedVersion, Instant publishedAt, boolean dirty, boolean showToSignedIn,
+                           Map<String, String> assets) { }
 
     public record RevisionSummary(UUID id, int version, String note, Instant createdAt, UUID createdBy) { }
 

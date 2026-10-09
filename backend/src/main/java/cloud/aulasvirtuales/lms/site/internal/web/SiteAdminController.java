@@ -70,6 +70,6 @@ public class SiteAdminController {
     private static UUID actor() { return AuthenticatedPrincipal.current().userId(); }
 
     private static HomeView dto(HomeService.Home h) {
-        return new HomeView(h.draft(), h.draftVersion(), h.publishedVersion(), h.publishedAt(), h.dirty(), h.showToSignedIn());
+        return new HomeView(h.draft(), h.draftVersion(), h.publishedVersion(), h.publishedAt(), h.dirty(), h.showToSignedIn(), h.assets());
     }
 }

@@ -42,7 +42,8 @@ public class HomeService implements SiteHome {
     public static final int MAX_REVISIONS = 20;
     static final String EMPTY_DOC = "{\"schemaVersion\":1,\"blocks\":[]}";
 
-    public record Home(JsonNode draft, int draftVersion, int publishedVersion, Instant publishedAt, boolean dirty, boolean showToSignedIn) { }
+    public record Home(JsonNode draft, int draftVersion, int publishedVersion, Instant publishedAt, boolean dirty, boolean showToSignedIn,
+                       Map<String, String> assets) { }
 
     public record RevisionInfo(UUID id, int version, String note, Instant createdAt, UUID createdBy) { }
 
@@ -157,11 +158,13 @@ public class HomeService implements SiteHome {
         return new PublicHome(content, h.getPublishedVersion(), h.isShowToSignedIn(), resolveAssets(assetIds), resolveCourses(courseIds));
     }
 
+    /** Id → URL pública de los SITE_IMAGE públicos y READY de la institución; el resto (ajenos, borrados, pendientes) se omite. */
     private Map<String, String> resolveAssets(Set<UUID> ids) {
         Map<String, String> out = new LinkedHashMap<>();
         if (ids.isEmpty()) return out;
         for (Map.Entry<UUID, AssetView> e : assets.findAll(ids).entrySet()) {
-            if (!"READY".equals(e.getValue().status())) continue;
+            AssetView a = e.getValue();
+            if (!"READY".equals(a.status()) || !"PUBLIC".equals(a.visibility()) || !AssetPurpose.SITE_IMAGE.name().equals(a.purpose())) continue;
             assets.publicUrl(e.getKey()).ifPresent(url -> out.put(e.getKey().toString(), url));
         }
         return out;
@@ -220,7 +223,11 @@ public class HomeService implements SiteHome {
     private Home view(SiteHomeEntity h) {
         JsonNode draft = mapper.readTree(h.getDraft());
         JsonNode published = mapper.readTree(h.getPublished() != null ? h.getPublished() : EMPTY_DOC);
-        return new Home(draft, h.getDraftVersion(), h.getPublishedVersion(), h.getPublishedAt(), !draft.equals(published), h.isShowToSignedIn());
+        Set<UUID> assetIds = new LinkedHashSet<>();
+        collect(draft, assetIds, new ArrayList<>());
+        collect(published, assetIds, new ArrayList<>());
+        return new Home(draft, h.getDraftVersion(), h.getPublishedVersion(), h.getPublishedAt(), !draft.equals(published), h.isShowToSignedIn(),
+                resolveAssets(assetIds));
     }
 
     private SiteContentValidator.ValidatedContent validate(JsonNode content) {
