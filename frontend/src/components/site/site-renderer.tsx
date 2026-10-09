@@ -39,7 +39,10 @@ export const BLOCK_RENDERERS: Renderers = {
   spacer: ({ block }) => <Spacer block={block} />,
   footer: ({ block, ctx }) => <Footer block={block} ctx={ctx} />,
   // Los que no pintan nada devuelven null aquí (no dentro del componente) para no dejar un contenedor vacío que añada hueco.
-  featuredCourses: ({ block, ctx, env }) => resolveFeatured(block.props.courseIds, env.courses).length === 0 ? null : <FeaturedCourses block={block} ctx={ctx} courses={env.courses} />,
+  featuredCourses: ({ block, env }) => {
+    const shown = resolveFeatured(block.props.courseIds, env.courses);
+    return shown.length === 0 ? null : <FeaturedCourses courses={shown} />;
+  },
   faq: ({ block, ctx }) => <Faq block={block} ctx={ctx} />,
   video: ({ block, ctx }) => !isYoutubeId(block.props.youtubeId) ? null : <Video block={block} ctx={ctx} />,
   loginCard: ({ block, ctx, env }) => env.signedIn ? null : <LoginCard block={block} ctx={ctx} signedIn={env.signedIn} registrationOpen={env.registrationOpen} />,

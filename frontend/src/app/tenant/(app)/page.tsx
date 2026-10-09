@@ -2,7 +2,7 @@ import { Globe, Palette, Users, type LucideIcon } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 import { Card, CardContent, CardHeader, CardTitle, CourseCard, Hero, Link, Widget } from '@/components/ui';
 import type { MyCourse } from '@/lib/api/types';
-import { coverFor } from './courses/cover';
+import { coverFor } from '@/lib/courses/cover';
 import { hasCapability, requireSession, serverApi } from '@/lib/auth/server';
 
 interface DomainView { id: string; kind: string; verificationStatus: string }

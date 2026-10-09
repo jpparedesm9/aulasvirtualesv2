@@ -11,7 +11,7 @@ export function Faq({ block, ctx }: { block: FaqBlock; ctx: BlockContext }) {
       <h2 className="text-xl font-semibold tracking-tight text-fg-primary">{t('faq')}</h2>
       <div className="flex flex-col gap-4">
         {block.props.items.map((item, i) => (
-          <CollapsibleSection key={i} defaultOpen={false} headingLevel={3} title={text(ctx, item.question)}>
+          <CollapsibleSection key={i} defaultOpen={false} headingLevel={3} wrapTitle title={text(ctx, item.question)}>
             <Markdown source={item.answer} locale={ctx.locale} fallbackLocale={ctx.defaultLocale} className="text-base text-fg-default" />
           </CollapsibleSection>
         ))}

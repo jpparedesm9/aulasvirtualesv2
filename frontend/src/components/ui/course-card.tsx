@@ -6,7 +6,7 @@ import { ProgressBar, type ProgressBarProps } from './progress-bar';
 const COVERS = { iris: 'from-iris-300 to-iris-500', sunset: 'from-citrus-300 to-coral-500', sky: 'from-sky-300 to-sky-500', leaf: 'from-leaf-300 to-leaf-500', coral: 'from-coral-300 to-coral-500' } as const;
 const TAG_TONE = { iris: 'text-iris-700', sunset: 'text-coral-600', sky: 'text-sky-700', leaf: 'text-leaf-700', coral: 'text-coral-600' } as const;
 
-export interface CourseCardProps { title: string; meta: string; tag: string; cover: keyof typeof COVERS; progress?: number; progressTone?: ProgressBarProps['tone']; progressLabel?: string; streak?: string; href?: string; className?: string }
+export interface CourseCardProps { title: string; meta?: string; tag: string; cover: keyof typeof COVERS; progress?: number; progressTone?: ProgressBarProps['tone']; progressLabel?: string; streak?: string; href?: string; className?: string }
 
 export function CourseCard({ title, meta, tag, cover, progress, progressTone = 'accent', progressLabel, streak, href, className }: CourseCardProps) {
   const body = (
@@ -17,7 +17,7 @@ export function CourseCard({ title, meta, tag, cover, progress, progressTone = '
       </div>
       <div className="p-6">
         <h3 className="text-sm font-semibold tracking-tight text-fg-primary">{title}</h3>
-        <p className="mt-0.5 text-xs text-fg-muted">{meta}</p>
+        {meta ? <p className="mt-0.5 text-xs text-fg-muted">{meta}</p> : null}
         {typeof progress === 'number' ? <ProgressBar className="mt-6" value={progress} tone={progressTone} label={progressLabel ?? title} showValue /> : null}
       </div>
     </>

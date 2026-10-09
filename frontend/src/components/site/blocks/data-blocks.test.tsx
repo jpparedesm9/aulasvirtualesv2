@@ -4,7 +4,7 @@ import { renderWithProviders, render as rtlRender, screen, userEvent } from '@/t
 import { expectNoA11yViolations } from '@/test/a11y';
 import type { SiteBlock, SiteCourse } from '@/lib/site/types';
 import en from '../../../../messages/en.json';
-import { FeaturedCourses } from './featured-courses';
+import { FeaturedCourses, resolveFeatured } from './featured-courses';
 import { Faq } from './faq';
 import { Video } from './video';
 import { LoginCard } from './login-card';
@@ -18,11 +18,10 @@ const courses: SiteCourse[] = [
   { id: 'c2', fullName: 'Historia', summary: null },
   { id: 'c3', fullName: 'Química', summary: 'Átomos' },
 ];
-const fc = (courseIds: string[]): Of<'featuredCourses'> => ({ id: 'f', type: 'featuredCourses', props: { courseIds } });
 
 describe('FeaturedCourses', () => {
   it('renders es heading, cards linking to /courses/<id> in courseIds order', () => {
-    renderWithProviders(<FeaturedCourses block={fc(['c3', 'c1'])} ctx={ctx()} courses={courses} />);
+    renderWithProviders(<FeaturedCourses courses={resolveFeatured(['c3', 'c1'], courses)} />);
     expect(screen.getByRole('heading', { level: 2, name: 'Cursos destacados' })).toBeInTheDocument();
     const links = screen.getAllByRole('link');
     expect(links.map((l) => l.getAttribute('href'))).toEqual(['/courses/c3', '/courses/c1']);
@@ -31,23 +30,23 @@ describe('FeaturedCourses', () => {
     expect(links[0]).toHaveTextContent('Curso');
   });
   it('renders en strings', () => {
-    renderEn(<FeaturedCourses block={fc(['c1'])} ctx={ctx('en')} courses={courses} />);
+    renderEn(<FeaturedCourses courses={resolveFeatured(['c1'], courses)} />);
     expect(screen.getByRole('heading', { name: 'Featured courses' })).toBeInTheDocument();
     expect(screen.getByRole('link')).toHaveTextContent('Course');
   });
   it('silently omits ids without data, with no crash and no gaps', () => {
-    renderWithProviders(<FeaturedCourses block={fc(['zz', 'c2', 'yy'])} ctx={ctx()} courses={courses} />);
+    renderWithProviders(<FeaturedCourses courses={resolveFeatured(['zz', 'c2', 'yy'], courses)} />);
     expect(screen.getAllByRole('link')).toHaveLength(1);
     expect(screen.getByRole('link')).toHaveAttribute('href', '/courses/c2');
   });
   it('renders nothing when no course remains', () => {
-    const { container } = renderWithProviders(<FeaturedCourses block={fc(['zz'])} ctx={ctx()} courses={courses} />);
+    const { container } = renderWithProviders(<FeaturedCourses courses={resolveFeatured(['zz'], courses)} />);
     expect(container).toBeEmptyDOMElement();
-    const r = renderWithProviders(<FeaturedCourses block={fc(['c1'])} ctx={ctx()} courses={[]} />);
+    const r = renderWithProviders(<FeaturedCourses courses={[]} />);
     expect(r.container).toBeEmptyDOMElement();
   });
   it('has no axe violations', async () => {
-    const { container } = renderWithProviders(<main><FeaturedCourses block={fc(['c1', 'c2', 'c3'])} ctx={ctx()} courses={courses} /></main>);
+    const { container } = renderWithProviders(<main><FeaturedCourses courses={resolveFeatured(['c1', 'c2', 'c3'], courses)} /></main>);
     await expectNoA11yViolations(container);
   });
 });
@@ -89,6 +88,11 @@ describe('Faq', () => {
     expect(q).toHaveAttribute('aria-expanded', 'false');
     await userEvent.keyboard(' ');
     expect(q).toHaveAttribute('aria-expanded', 'true');
+  });
+  it('does not truncate long questions', () => {
+    const long = 'P'.repeat(300);
+    renderWithProviders(<Faq block={{ id: 'q', type: 'faq', props: { items: [{ question: { es: long }, answer: { es: 'R' } }] } }} ctx={ctx()} />);
+    expect(screen.getByText(long).className).not.toContain('truncate');
   });
   it('has no axe violations', async () => {
     const { container } = renderWithProviders(<main><Faq block={faq()} ctx={ctx()} /></main>);

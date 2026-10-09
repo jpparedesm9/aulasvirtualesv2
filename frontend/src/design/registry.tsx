@@ -293,6 +293,7 @@ export const GALLERY: GalleryEntry[] = [
     <div className="grid max-w-xl gap-5">
       <UI.CollapsibleSection title="Unidad 1 · Introducción" meta="3 elementos"><p className="text-sm text-fg-muted">Lecturas y vídeos de la semana.</p></UI.CollapsibleSection>
       <UI.CollapsibleSection title="Unidad 2 · Plegada" meta="Vacía" defaultOpen={false}><p className="text-sm text-fg-muted">Sin contenido.</p></UI.CollapsibleSection>
+      <UI.CollapsibleSection title="Título muy largo que se reparte en varias líneas en lugar de recortarse con puntos suspensivos cuando no cabe en el ancho disponible" wrapTitle defaultOpen={false}><p className="text-sm text-fg-muted">Título sin recortar.</p></UI.CollapsibleSection>
       <UI.CollapsibleSection title="Unidad 3 · Con acciones" actions={<UI.Button size="sm" variant="secondary">Añadir</UI.Button>}><UI.Skeleton variant="text" /></UI.CollapsibleSection>
     </div>
   ) },
