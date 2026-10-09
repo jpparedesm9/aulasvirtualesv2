@@ -40,6 +40,7 @@ public enum ErrorCode {
     MEDIA_PROVIDER_ERROR(HttpStatus.BAD_GATEWAY, "error.media.provider"),
     VIDEO_FORMAT_UNSUPPORTED(HttpStatus.UNPROCESSABLE_CONTENT, "error.media.video-format"),
     VERSION_CONFLICT(HttpStatus.CONFLICT, "error.site.version-conflict"),
+    MAINTENANCE(HttpStatus.SERVICE_UNAVAILABLE, "error.maintenance"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

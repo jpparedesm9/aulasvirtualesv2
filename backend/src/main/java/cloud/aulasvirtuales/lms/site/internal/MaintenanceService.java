@@ -96,6 +96,11 @@ public class MaintenanceService implements SiteMaintenance {
         return render(snapshot(tenantId), clock.instant(), null);
     }
 
+    /** Como {@link #stateCached(UUID)} pero con los textos en el idioma pedido ({@code null}: el de la institución). */
+    public SiteMaintenanceState stateCached(UUID tenantId, String language) {
+        return render(snapshot(tenantId), clock.instant(), language);
+    }
+
     @Override
     public SiteMaintenanceState current(UUID tenantId) { return stateCached(tenantId); }
 
