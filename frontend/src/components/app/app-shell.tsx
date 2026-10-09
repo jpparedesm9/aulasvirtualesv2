@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { CommandPalette, Sheet, SheetContent, useCommandPalette, type CommandItem } from '@/components/ui';
 import { Brand } from './brand';
 import { LocaleSwitcher } from './locale-switcher';
+import { NavigateProvider } from '@/lib/nav/use-navigate';
 import { NavigationFeedback } from './navigation-feedback';
 import { NavItem } from './nav-item';
 import { isActive, type NavSection } from './nav-config';
@@ -27,7 +28,12 @@ export interface AppShellProps {
   children: ReactNode;
 }
 
-export function AppShell({ nav, user, brand, navStyle, currentPath, rail, commands, onLogout, profileHref, supportedLocales, onLocaleChange, children }: AppShellProps) {
+/** El proveedor de navegación envuelve todo el shell: sobrevive a los diálogos y a la paleta, que se cierran justo al navegar. */
+export function AppShell(props: AppShellProps) {
+  return <NavigateProvider><AppShellContent {...props} /></NavigateProvider>;
+}
+
+function AppShellContent({ nav, user, brand, navStyle, currentPath, rail, commands, onLogout, profileHref, supportedLocales, onLocaleChange, children }: AppShellProps) {
   const t = useTranslations('common');
   const [menuOpen, setMenuOpen] = useState(false);
   // El menú móvil se cierra al navegar (la ruta cambia pero AppShell sigue montado): se ajusta el estado durante el render.

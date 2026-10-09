@@ -18,6 +18,7 @@ Al cambiar de pantalla desde el sidebar se notaba lento aunque el backend respon
 ## Consecuencias
 - Medido con 100 ms de latencia por llamada: 200-290 ms hasta ver el contenido (antes 306-900 ms). Con backend lento: barra a ~400 ms y esqueleto a ~1 s; con backend rápido, ninguno de los dos.
 - Una petición de datos se adelanta aunque el usuario no tenga el permiso (el backend lo vuelve a comprobar y la respuesta se descarta).
-- Solo los enlaces del menú registran la navegación pendiente (Next no expone un estado global); otros enlaces o `router.push` no muestran barra/esqueleto hasta que se envuelvan igual.
+- Next no expone un estado global de navegación, así que se registra en los dos caminos: todos los enlaces de la app llevan `LinkPendingReporter` (`useLinkStatus` por enlace: menú, migas, tarjetas, tablas, marca, menú de usuario) y la navegación por código (`router.push/replace`) usa `useNavigate()`, cuya transición pertenece a un `NavigateProvider` montado en el shell. Importa que el dueño sea el shell: los diálogos y la paleta de comandos se desmontan al cerrarse justo después de navegar y, si la transición fuera suya, el aviso se perdía (se vio en navegador real aunque la prueba unitaria pasaba).
+- Fuera del shell (login, registro, cierre de sesión) se navega igual pero sin barra ni esqueleto: no hay `NavigationFeedback` montado.
 
 Relacionado: [[aprendizajes]] · [[estado-actual]]

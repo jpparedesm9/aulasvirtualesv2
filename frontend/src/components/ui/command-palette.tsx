@@ -1,6 +1,6 @@
 'use client';
 import { Search } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from '@/lib/nav/use-navigate';
 import { Dialog as D } from 'radix-ui';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils/cn';
@@ -39,13 +39,13 @@ function PaletteBody({ items, placeholder, emptyLabel, onClose }: Pick<CommandPa
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const listId = useId();
-  const router = useRouter();
+  const navigate = useNavigate();
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return q ? items.filter((i) => i.label.toLowerCase().includes(q)) : items;
   }, [items, query]);
 
-  const run = (item: CommandItem) => { onClose(); item.onSelect?.(); if (item.href) router.push(item.href); };
+  const run = (item: CommandItem) => { onClose(); item.onSelect?.(); if (item.href) navigate.push(item.href); };
 
   // `active` puede quedar fuera de rango si `items` se reduce mientras la paleta está abierta.
   const current = Math.min(active, Math.max(0, filtered.length - 1));

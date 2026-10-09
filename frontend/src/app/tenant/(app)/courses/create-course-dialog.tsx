@@ -1,7 +1,7 @@
 'use client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from '@/lib/nav/use-navigate';
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Checkbox, Dialog, DialogContent, DialogFooter, Field, Input, Select, Textarea, useToast } from '@/components/ui';
 import { api } from '@/lib/api/hooks';
@@ -18,7 +18,7 @@ export function CreateCourseDialog({ open, onOpenChange, categories }: { open: b
   const ta = useTranslations('auth');
   const { toast } = useToast();
   const qc = useQueryClient();
-  const router = useRouter();
+  const navigate = useNavigate();
   const [shortName, setShortName] = useState('');
   const [fullName, setFullName] = useState('');
   const [summary, setSummary] = useState('');
@@ -48,7 +48,7 @@ export function CreateCourseDialog({ open, onOpenChange, categories }: { open: b
       await qc.invalidateQueries({ queryKey: ['courses'] });
       toast({ title: t('created'), tone: 'success' });
       onOpenChange(false);
-      router.push(`/courses/${created.id}`);
+      navigate.push(`/courses/${created.id}`);
     } catch (e) {
       setFormError(isApiError(e) && e.code === 'CONFLICT' ? t('duplicate') : te('generic'));
     } finally { setPending(false); }

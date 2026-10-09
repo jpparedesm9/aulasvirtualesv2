@@ -1,7 +1,6 @@
 'use client';
-import NextLink, { useLinkStatus } from 'next/link';
-import { useEffect } from 'react';
-import { beginNavigation } from '@/lib/nav/pending';
+import NextLink from 'next/link';
+import { useReportLinkPending } from '@/lib/nav/link-pending';
 import { cn } from '@/lib/utils/cn';
 import type { NavItemDef } from './nav-config';
 
@@ -10,8 +9,7 @@ import type { NavItemDef } from './nav-config';
  * aparece a los 150 ms por CSS (invisible antes, así una navegación rápida no parpadea).
  */
 function Pending() {
-  const { pending } = useLinkStatus();
-  useEffect(() => (pending ? beginNavigation() : undefined), [pending]);
+  const pending = useReportLinkPending();
   return pending ? <span data-testid="nav-item-pending" aria-hidden="true" className="ml-auto size-1.5 shrink-0 animate-in fade-in-0 rounded-full bg-accent duration-150 [animation-delay:150ms] [animation-fill-mode:backwards] motion-reduce:animate-none" /> : null;
 }
 

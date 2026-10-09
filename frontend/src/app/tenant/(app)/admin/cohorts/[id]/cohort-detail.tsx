@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
+import { useNavigate } from '@/lib/nav/use-navigate';
 import { useState } from 'react';
 import { PageHeader } from '@/components/app/page-header';
 import { AlertDialog, AlertDialogContent, Avatar, Breadcrumbs, Button, IconButton, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow, useToast } from '@/components/ui';
@@ -19,6 +20,7 @@ export function CohortDetail({ initial, initialMembers, canManage }: { initial: 
   const { toast } = useToast();
   const qc = useQueryClient();
   const router = useRouter();
+  const navigate = useNavigate();
   const { data: cohort = initial } = useApiQuery<CohortDto>(['cohort', initial.id], `tenant/cohorts/${initial.id}`, { initialData: initial });
   const { data: members = initialMembers } = useApiQuery<CohortMember[]>(['cohort-members', initial.id], `tenant/cohorts/${initial.id}/members`, { initialData: initialMembers });
   const [dialog, setDialog] = useState<null | 'add' | 'edit'>(null);
@@ -39,7 +41,7 @@ export function CohortDetail({ initial, initialMembers, canManage }: { initial: 
     await api.delete(`tenant/cohorts/${cohort.id}`);
     await qc.invalidateQueries({ queryKey: ['cohorts'] });
     toast({ title: t('deleted'), tone: 'success' });
-    router.replace('/admin/cohorts');
+    navigate.replace('/admin/cohorts');
     router.refresh();
   };
 

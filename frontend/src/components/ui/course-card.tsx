@@ -1,4 +1,5 @@
 import NextLink from 'next/link';
+import { LinkPendingReporter } from '@/lib/nav/link-pending';
 import { cn } from '@/lib/utils/cn';
 import { ProgressBar, type ProgressBarProps } from './progress-bar';
 
@@ -22,5 +23,5 @@ export function CourseCard({ title, meta, tag, cover, progress, progressTone = '
     </>
   );
   const classes = cn('block overflow-hidden rounded-xl bg-bg-surface shadow-xs ring-1 ring-inset ring-border-subtle transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-lg focus-visible:focus-ring motion-reduce:hover:translate-y-0', className);
-  return href ? <NextLink href={href} className={classes}>{body}</NextLink> : <article className={classes}>{body}</article>;
+  return href ? <NextLink href={href} className={classes}>{body}<LinkPendingReporter /></NextLink> : <article className={classes}>{body}</article>;
 }

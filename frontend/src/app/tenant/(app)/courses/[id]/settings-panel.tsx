@@ -2,6 +2,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
+import { useNavigate } from '@/lib/nav/use-navigate';
 import { useState, type FormEvent } from 'react';
 import { Alert, AlertDialog, AlertDialogContent, Button, Card, CardContent, CardHeader, Checkbox, Field, Input, Select, Textarea, useToast } from '@/components/ui';
 import { api } from '@/lib/api/hooks';
@@ -19,6 +20,7 @@ export function SettingsPanel({ course, categories, canDelete }: { course: Cours
   const { toast } = useToast();
   const qc = useQueryClient();
   const router = useRouter();
+  const navigate = useNavigate();
   const [fullName, setFullName] = useState(course.fullName);
   const [shortName, setShortName] = useState(course.shortName);
   const [summary, setSummary] = useState(course.summary);
@@ -52,7 +54,7 @@ export function SettingsPanel({ course, categories, canDelete }: { course: Cours
     await api.delete(`tenant/courses/${course.id}`);
     await qc.invalidateQueries({ queryKey: ['courses'] });
     toast({ title: t('deleted'), tone: 'success' });
-    router.replace('/courses');
+    navigate.replace('/courses');
     router.refresh();
   };
 

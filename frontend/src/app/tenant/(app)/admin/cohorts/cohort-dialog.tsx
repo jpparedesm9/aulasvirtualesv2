@@ -2,6 +2,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
+import { useNavigate } from '@/lib/nav/use-navigate';
 import { useState, type FormEvent } from 'react';
 import { Alert, Button, Dialog, DialogContent, DialogFooter, Field, Input, Textarea, useToast } from '@/components/ui';
 import { api } from '@/lib/api/hooks';
@@ -16,6 +17,7 @@ export function CohortDialog({ open, onOpenChange, cohort }: { open: boolean; on
   const { toast } = useToast();
   const qc = useQueryClient();
   const router = useRouter();
+  const navigate = useNavigate();
   const [name, setName] = useState(cohort?.name ?? '');
   const [idNumber, setIdNumber] = useState(cohort?.idNumber ?? '');
   const [description, setDescription] = useState(cohort?.description ?? '');
@@ -30,7 +32,7 @@ export function CohortDialog({ open, onOpenChange, cohort }: { open: boolean; on
     try {
       const body = { name: name.trim(), idNumber, description };
       if (cohort) await api.patch(`tenant/cohorts/${cohort.id}`, body);
-      else { const created = await api.post<CohortDto>('tenant/cohorts', body); router.push(`/admin/cohorts/${created.id}`); }
+      else { const created = await api.post<CohortDto>('tenant/cohorts', body); navigate.push(`/admin/cohorts/${created.id}`); }
       await qc.invalidateQueries({ queryKey: ['cohorts'] });
       toast({ title: cohort ? t('saved') : t('created'), tone: 'success' });
       onOpenChange(false);

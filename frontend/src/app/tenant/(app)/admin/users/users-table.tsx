@@ -1,7 +1,8 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import NextLink from 'next/link';
-import { useRouter } from 'next/navigation';
+import { LinkPendingReporter } from '@/lib/nav/link-pending';
+import { useNavigate } from '@/lib/nav/use-navigate';
 import { useState } from 'react';
 import { PageHeader } from '@/components/app/page-header';
 import { Avatar, Badge, Button, Pagination, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui';
@@ -15,7 +16,7 @@ const SIZE = 50;
 export function UsersTable({ initial, page, canManage, canManageRoles }: { initial: PageResponse<UserAccount>; page: number; canManage: boolean; canManageRoles: boolean }) {
   const t = useTranslations('admin.users');
   const tc = useTranslations('common');
-  const router = useRouter();
+  const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const [mounted, setMounted] = useState(false);
   const { data = initial } = useApiQuery<PageResponse<UserAccount>>(['users', page], `tenant/users?page=${page}&size=${SIZE}`, { initialData: initial });
@@ -39,6 +40,7 @@ export function UsersTable({ initial, page, canManage, canManageRoles }: { initi
               <TableCell className="font-medium">
                 <NextLink href={`/admin/users/${u.id}`} className="inline-flex items-center gap-5 rounded-sm text-fg-link hover:underline focus-visible:focus-ring">
                   <Avatar name={u.displayName} size="sm" seed={u.id} />{u.displayName}
+                <LinkPendingReporter />
                 </NextLink>
               </TableCell>
               <TableCell className="font-mono text-xs">{u.username}</TableCell>
@@ -54,7 +56,7 @@ export function UsersTable({ initial, page, canManage, canManageRoles }: { initi
         </TableBody>
       </Table>
       {data.totalElements > 0 ? (
-        <Pagination page={data.page} size={data.size} total={data.totalElements} onPageChange={(p) => router.push(p > 0 ? `?page=${p}` : '?')}
+        <Pagination page={data.page} size={data.size} total={data.totalElements} onPageChange={(p) => navigate.push(p > 0 ? `?page=${p}` : '?')}
           labels={{ previous: tc('previous'), next: tc('next'), navigation: tc('pagination'), status: (from, to, total) => tc('paginationStatus', { from, to, total }) }} />
       ) : null}
       {canManage && mounted ? <LazyCreateUserDialog open={creating} onOpenChange={setCreating} canManageRoles={canManageRoles} /> : null}

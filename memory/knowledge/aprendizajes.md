@@ -225,3 +225,6 @@ Volver a [[00-index]] · [[estado-actual]]
 - **Trampa de `async`:** una función `async` que devuelve una promesa la aplana; para lanzar algo en segundo plano y esperarlo después hay que devolverlo dentro de un objeto (`{ data }`). La primera prueba no lo detectaba: hay que probar la *concurrencia* (que `/me` se pida mientras `load` sigue sin resolver), no solo que `load` empezó.
 - **Medir en este entorno:** `pkill -f` / `pgrep -f` dentro de un comando que contiene el patrón mata al propio shell (exit 144): usar archivos de PID o scripts aparte con `[p]atrón`. Un `next start` antiguo en el puerto 3000 hace que las reconstrucciones no se sirvan (EADDRINUSE): comprobar `/tmp/next.log`.
 
+
+- **El estado de una transición pertenece a quien sigue montado:** `useTransition` dentro de un diálogo o de la paleta de comandos pierde el «pendiente» en cuanto se cierra (se desmonta) justo tras `router.push`. Se vio solo en navegador real; la prueba unitaria pasaba porque su arnés mantenía montado al dueño. La prueba que lo cubre desmonta al llamante a propósito. Moraleja: tras una prueba unitaria de comportamiento temporal, comprobarlo una vez en un navegador real con el backend lento.
+\n

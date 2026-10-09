@@ -2,7 +2,8 @@
 import { MoreHorizontal } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import NextLink from 'next/link';
-import { useRouter } from 'next/navigation';
+import { LinkPendingReporter } from '@/lib/nav/link-pending';
+import { useNavigate } from '@/lib/nav/use-navigate';
 import { useState } from 'react';
 import {
   AlertDialog, AlertDialogContent, Badge, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, IconButton, Pagination,
@@ -19,7 +20,7 @@ export function TenantsTable({ initial, page }: { initial: PageResponse<TenantIn
   const t = useTranslations('platform');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
-  const router = useRouter();
+  const navigate = useNavigate();
   const { toast } = useToast();
   const [target, setTarget] = useState<{ tenant: TenantInfo; action: Action } | null>(null);
   const { data = initial } = useApiQuery<PageResponse<TenantInfo>>(['platform', 'tenants', page], `platform/tenants?page=${page}&size=${SIZE}`, { initialData: initial });
@@ -48,7 +49,7 @@ export function TenantsTable({ initial, page }: { initial: PageResponse<TenantIn
         <TableBody>
           {data.content.length === 0 ? <TableEmpty colSpan={5}>{t('noTenants')}</TableEmpty> : data.content.map((tenant) => (
             <TableRow key={tenant.id}>
-              <TableCell className="font-medium"><NextLink href={`/console/tenants/${tenant.id}`} className="rounded-sm text-fg-link hover:underline focus-visible:focus-ring">{tenant.name}</NextLink></TableCell>
+              <TableCell className="font-medium"><NextLink href={`/console/tenants/${tenant.id}`} className="rounded-sm text-fg-link hover:underline focus-visible:focus-ring">{tenant.name}<LinkPendingReporter /></NextLink></TableCell>
               <TableCell className="font-mono text-xs">{tenant.slug}</TableCell>
               <TableCell>{tenant.primaryHostname}</TableCell>
               <TableCell><Badge tone={STATUS_TONE[tenant.status] ?? 'neutral'} dot>{t(`status${tenant.status}`)}</Badge></TableCell>
@@ -66,7 +67,7 @@ export function TenantsTable({ initial, page }: { initial: PageResponse<TenantIn
         </TableBody>
       </Table>
       {data.totalElements > 0 ? (
-        <Pagination page={data.page} size={data.size} total={data.totalElements} onPageChange={(p) => router.push(p > 0 ? `?page=${p}` : '?')}
+        <Pagination page={data.page} size={data.size} total={data.totalElements} onPageChange={(p) => navigate.push(p > 0 ? `?page=${p}` : '?')}
           labels={{ previous: tc('previous'), next: tc('next'), navigation: tc('pagination'), status: (from, to, total) => tc('paginationStatus', { from, to, total }) }} />
       ) : null}
       <AlertDialog open={target !== null} onOpenChange={(o) => { if (!o) setTarget(null); }}>

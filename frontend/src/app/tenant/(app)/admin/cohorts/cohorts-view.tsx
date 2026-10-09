@@ -1,5 +1,6 @@
 'use client';
 import NextLink from 'next/link';
+import { LinkPendingReporter } from '@/lib/nav/link-pending';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { PageHeader } from '@/components/app/page-header';
@@ -21,7 +22,7 @@ export function CohortsView({ initial, canManage }: { initial: CohortDto[]; canM
         <TableBody>
           {data.length === 0 ? <TableEmpty colSpan={3}>{t('empty')}</TableEmpty> : data.map((c) => (
             <TableRow key={c.id}>
-              <TableCell className="font-medium"><NextLink href={`/admin/cohorts/${c.id}`} className="rounded-sm text-fg-link hover:underline focus-visible:focus-ring">{c.name}</NextLink></TableCell>
+              <TableCell className="font-medium"><NextLink href={`/admin/cohorts/${c.id}`} className="rounded-sm text-fg-link hover:underline focus-visible:focus-ring">{c.name}<LinkPendingReporter /></NextLink></TableCell>
               <TableCell className="font-mono text-xs">{c.idNumber ?? '—'}</TableCell>
               <TableCell>{c.memberCount}</TableCell>
             </TableRow>

@@ -1,4 +1,5 @@
 import NextLink from 'next/link';
+import { LinkPendingReporter } from '@/lib/nav/link-pending';
 import { cn } from '@/lib/utils/cn';
 
 export function Brand({ name, logoUrl, size = 28, href, className }: { name: string; logoUrl?: string | null; size?: number; href?: string; className?: string }) {
@@ -8,5 +9,5 @@ export function Brand({ name, logoUrl, size = 28, href, className }: { name: str
       <span className="truncate text-sm font-semibold text-fg-primary">{name}</span>
     </span>
   );
-  return href ? <NextLink href={href} className="rounded-sm focus-visible:focus-ring">{inner}</NextLink> : inner;
+  return href ? <NextLink href={href} className="rounded-sm focus-visible:focus-ring">{inner}<LinkPendingReporter /></NextLink> : inner;
 }
