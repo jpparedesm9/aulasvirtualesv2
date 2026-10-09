@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { COOKIE } from './cookies';
 import { isExpired } from './jwt';
 import { hasRetryMark, markRetry, stripRetryMark } from './retry-mark';
+import { getMaintenance } from '@/lib/site/maintenance';
 import { fetchBackend } from '@/lib/tenant/server';
 import { tenantRequest } from '@/lib/tenant/request';
 import type { MeResponse } from '@/lib/tenant/types';
@@ -59,13 +60,20 @@ async function startLoad<T>(load: (access: string) => Promise<T>): Promise<{ dat
 
 async function authenticate(nextPath: string): Promise<{ me: MeResponse; access: string }> {
   const session = await getSession();
-  const me = session ? await getMe() : null;
+  const { host, kind } = await tenantRequest();
+  // El estado de mantenimiento se pide A LA VEZ que /me (y que la carga de la página). Solo en un tenant y con sesión de usuario:
+  // la consola de plataforma y las sesiones de plataforma nunca se bloquean.
+  const [me, maintenance] = session
+    ? await Promise.all([getMe(), kind === 'tenant' && session.kind === 'USER' ? getMaintenance(host) : null])
+    : [null, null];
   if (!session || !me) {
     const requested = (await headers()).get('x-pathname') ?? nextPath;
     if (session && hasRetryMark(requested)) redirect(`/bff/auth/logout?next=${encodeURIComponent(stripRetryMark(nextPath))}`);
     // `r=1` ya en el `next` de ida: si el refresh tiene éxito y /me vuelve a dar 401, la segunda pasada cae en la rama de logout.
     redirect(`/bff/auth/refresh?next=${encodeURIComponent(markRetry(stripRetryMark(nextPath)))}`);
   }
+  // Nunca a /login (un alumno con el access vencido ya se refrescó arriba): la pantalla vive en /maintenance.
+  if (maintenance?.active && me.kind !== 'PLATFORM' && !hasCapability(me, 'tenant:maintenance:bypass')) redirect('/maintenance');
   return { me, access: session.access };
 }
 

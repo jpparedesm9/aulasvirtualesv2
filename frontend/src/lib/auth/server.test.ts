@@ -6,6 +6,8 @@ vi.mock('server-only', () => ({}));
 
 const store = vi.hoisted(() => ({ cookies: new Map<string, string>(), pathname: null as string | null }));
 const backend = vi.hoisted(() => ({ fetchBackend: vi.fn() }));
+const maint = vi.hoisted(() => ({ getMaintenance: vi.fn(), active: false }));
+const ctx = vi.hoisted(() => ({ kind: 'tenant' as 'tenant' | 'platform' }));
 
 vi.mock('next/headers', () => ({
   cookies: async () => ({ get: (n: string) => (store.cookies.has(n) ? { value: store.cookies.get(n) } : undefined) }),
@@ -14,7 +16,8 @@ vi.mock('next/headers', () => ({
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); },
 }));
-vi.mock('@/lib/tenant/request', () => ({ tenantRequest: async () => ({ host: 'inst.localhost', kind: 'tenant', nonce: 'n' }) }));
+vi.mock('@/lib/tenant/request', () => ({ tenantRequest: async () => ({ host: 'inst.localhost', kind: ctx.kind, nonce: 'n' }) }));
+vi.mock('@/lib/site/maintenance', () => ({ getMaintenance: (...a: unknown[]) => maint.getMaintenance(...a) }));
 vi.mock('@/lib/tenant/server', () => backend);
 
 const b64url = (s: string) => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -22,7 +25,12 @@ const jwt = (exp: number) => `${b64url('{"alg":"RS256"}')}.${b64url(JSON.stringi
 const future = () => Math.floor(Date.now() / 1000) + 600;
 const me = (capabilities: string[]): MeResponse => ({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities });
 
-beforeEach(() => { store.cookies.clear(); store.pathname = null; backend.fetchBackend.mockReset(); });
+beforeEach(() => {
+  store.cookies.clear(); store.pathname = null; backend.fetchBackend.mockReset(); ctx.kind = 'tenant';
+  maint.active = false;
+  maint.getMaintenance.mockReset();
+  maint.getMaintenance.mockImplementation(async () => ({ active: maint.active, title: 'T', message: 'M', endsAt: null }));
+});
 
 describe('hasCapability', () => {
   it('matches exact capabilities and the platform wildcard', () => {
@@ -100,6 +108,59 @@ describe('requireCapability', () => {
   });
 });
 
+describe('maintenance gate', () => {
+  beforeEach(() => { store.cookies.set('av_at', jwt(future())); store.cookies.set('av_kind', 'USER'); });
+
+  it('redirects a student to /maintenance (never to /login) while the tenant is in maintenance', async () => {
+    maint.active = true;
+    backend.fetchBackend.mockResolvedValue(Response.json(me(['course:browse'])));
+    await expect(requireSession('/courses')).rejects.toThrow('NEXT_REDIRECT:/maintenance');
+  });
+  it('also gates requireCapability (before the forbidden check)', async () => {
+    maint.active = true;
+    backend.fetchBackend.mockResolvedValue(Response.json(me([])));
+    await expect(requireCapability('/admin/users', 'users:view')).rejects.toThrow('NEXT_REDIRECT:/maintenance');
+  });
+  it('lets an administrator with the bypass capability through', async () => {
+    maint.active = true;
+    backend.fetchBackend.mockResolvedValue(Response.json(me(['tenant:maintenance:bypass'])));
+    await expect(requireSession('/')).resolves.toMatchObject({ me: { id: 'u1' } });
+  });
+  it('does not change anything when the tenant is not in maintenance', async () => {
+    backend.fetchBackend.mockResolvedValue(Response.json(me([])));
+    await expect(requireSession('/')).resolves.toMatchObject({ me: { id: 'u1' } });
+  });
+  it('an expired student still refreshes first (no maintenance redirect without a valid /me)', async () => {
+    maint.active = true;
+    store.cookies.set('av_at', jwt(1));
+    await expect(requireSession('/')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh');
+  });
+  it('never blocks platform sessions', async () => {
+    maint.active = true;
+    backend.fetchBackend.mockResolvedValue(Response.json({ ...me(['platform:*']), kind: 'PLATFORM' }));
+    store.cookies.set('av_kind', 'PLATFORM');
+    await expect(requireSession('/console')).resolves.toMatchObject({ me: { kind: 'PLATFORM' } });
+  });
+  it('leaves the platform console untouched: the platform host never asks about maintenance', async () => {
+    ctx.kind = 'platform';
+    maint.active = true;
+    store.cookies.set('av_kind', 'PLATFORM');
+    backend.fetchBackend.mockResolvedValue(Response.json({ ...me([]), kind: 'PLATFORM' }));
+    await expect(requireSession('/console')).resolves.toMatchObject({ me: { kind: 'PLATFORM' } });
+    expect(maint.getMaintenance).not.toHaveBeenCalled();
+  });
+  it('asks about maintenance for the request host', async () => {
+    backend.fetchBackend.mockResolvedValue(Response.json(me([])));
+    await requireSession('/');
+    expect(maint.getMaintenance).toHaveBeenCalledWith('inst.localhost');
+  });
+  it('without a session it does not ask about maintenance', async () => {
+    store.cookies.clear();
+    await expect(requireSession('/')).rejects.toThrow('NEXT_REDIRECT:/bff/auth/refresh');
+    expect(maint.getMaintenance).not.toHaveBeenCalled();
+  });
+});
+
 describe('serverApi', () => {
   it('returns json and throws on !ok', async () => {
     backend.fetchBackend.mockResolvedValueOnce(Response.json([{ id: 'd1' }]));
@@ -139,6 +200,21 @@ describe('loading page data in parallel with /me', () => {
     const pending = requireSession('/x', load);
     await vi.waitFor(() => expect(backend.fetchBackend).toHaveBeenCalledWith('/api/auth/me', expect.anything()), { timeout: 500 });
     release();
+    await expect(pending).resolves.toMatchObject({ data: 'datos' });
+  });
+
+  it('asks /me, the maintenance state and the page load all together before any of them answers', async () => {
+    const answer = slowMe(['users:view']);
+    let releaseMaint: () => void = () => undefined;
+    maint.getMaintenance.mockImplementation(() => new Promise((resolve) => { releaseMaint = () => resolve({ active: false, title: '', message: '', endsAt: null }); }));
+    const load = vi.fn(async () => 'datos');
+    const pending = requireSession('/admin/users', load);
+    await vi.waitFor(() => {
+      expect(backend.fetchBackend).toHaveBeenCalledWith('/api/auth/me', expect.anything());
+      expect(maint.getMaintenance).toHaveBeenCalledWith('inst.localhost');
+      expect(load).toHaveBeenCalledTimes(1);
+    });
+    answer(); releaseMaint();
     await expect(pending).resolves.toMatchObject({ data: 'datos' });
   });
 

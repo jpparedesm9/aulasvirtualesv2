@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { MaintenanceBanner } from '@/components/site/maintenance-banner';
 import { TenantShell } from '@/components/app/tenant-shell';
-import { requireSession } from '@/lib/auth/server';
+import { hasCapability, requireSession } from '@/lib/auth/server';
 import { COOKIE } from '@/lib/auth/cookies';
 import { isLocale } from '@/lib/i18n/locale';
+import { getMaintenance } from '@/lib/site/maintenance';
 import { tenantRequest } from '@/lib/tenant/request';
 import { getTenant, getTheme } from '@/lib/tenant/server';
 
@@ -13,9 +15,11 @@ import { getTenant, getTheme } from '@/lib/tenant/server';
  * (este último solo cuando hay sesión: sin ella `/` es la portada pública).
  */
 export async function TenantFrame({ path, children }: { path: string; children: ReactNode }) {
-  const { me } = await requireSession(path);
   const { host } = await tenantRequest();
-  const [tenant, theme] = await Promise.all([getTenant(host), getTheme(host)]);
+  // Mismos argumentos que la guardia de requireSession: `cache` los une en una sola petición, que corre a la vez que /me.
+  const maintenance = getMaintenance(host);
+  const { me } = await requireSession(path);
+  const [tenant, theme, state] = await Promise.all([getTenant(host), getTheme(host), maintenance]);
   if (!tenant) notFound();
   // Vista previa del editor de tema (iframe): solo contenido, sin shell. Únicamente en /design: en cualquier otra ruta `?preview=1` se ignora.
   if ((await headers()).get('x-preview') === '1' && /^\/design(\/|\?|$)/.test(path)) return <>{children}</>;
@@ -23,7 +27,8 @@ export async function TenantFrame({ path, children }: { path: string; children: 
   const hasLocaleCookie = Boolean((await cookies()).get(COOKIE.locale)?.value);
   const initialLocale = !hasLocaleCookie && isLocale(me.locale) && tenant.supportedLocales.includes(me.locale) ? me.locale : undefined;
   return (
-    <TenantShell me={me} brand={{ name: tenant.name, logoUrl: theme.logoUrl }} navStyle={theme.tokens.layout.navStyle} supportedLocales={tenant.supportedLocales} initialLocale={initialLocale}>
+    <TenantShell me={me} brand={{ name: tenant.name, logoUrl: theme.logoUrl }} navStyle={theme.tokens.layout.navStyle} supportedLocales={tenant.supportedLocales} initialLocale={initialLocale}
+      banner={state.active && hasCapability(me, 'tenant:maintenance:bypass') ? <MaintenanceBanner href="/admin/maintenance" /> : undefined}>
       {children}
     </TenantShell>
   );

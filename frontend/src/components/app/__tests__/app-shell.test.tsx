@@ -52,4 +52,17 @@ describe('AppShell', () => {
     rerender(shell('/admin/settings'));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
+  it('renders the banner slot above the whole shell without losing landmarks or the full-height layout', async () => {
+    const { container } = render(<AppShell nav={nav} user={user} brand={brand} navStyle="sidebar" currentPath="/" banner={<div data-testid="banner">Aviso</div>}><p>C</p></AppShell>);
+    const banner = screen.getByTestId('banner');
+    expect(banner.compareDocumentPosition(screen.getByRole('banner')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('main')).toHaveTextContent('C');
+    expect(container.firstElementChild).toHaveClass('min-h-dvh', 'flex-col');
+    await expectNoA11yViolations(container);
+  });
+  it('renders exactly as before without a banner', () => {
+    const { container } = render(<AppShell nav={nav} user={user} brand={brand} navStyle="sidebar" currentPath="/"><p>C</p></AppShell>);
+    expect(container.firstElementChild).toHaveClass('flex', 'min-h-dvh');
+    expect(container.firstElementChild).not.toHaveClass('flex-col');
+  });
 });

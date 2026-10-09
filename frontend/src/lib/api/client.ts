@@ -1,6 +1,18 @@
 import { ApiError, parseProblem } from './problem';
 import { redirectToLogin, refreshOnce } from '@/lib/auth/client';
 
+/** Una sola navegación a /maintenance por carga de página: varias peticiones en vuelo fallan a la vez con el mismo 503. */
+let maintenanceRedirected = false;
+export function __resetMaintenanceRedirectForTests(): void { maintenanceRedirected = false; }
+
+function redirectToMaintenance(): void {
+  if (maintenanceRedirected || location.pathname === '/maintenance') return;
+  maintenanceRedirected = true;
+  // Navegación completa a propósito: la pantalla es una ruta del servidor y descarta el estado de cliente.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  location.assign('/maintenance');
+}
+
 export interface ApiInit extends Omit<RequestInit, 'body'> { body?: unknown; retry?: boolean }
 
 /** fetch al BFF: JSON por defecto, problem+json → ApiError, reintento único tras 401 con refresh single-flight. */
@@ -22,6 +34,7 @@ export async function apiFetch<T = unknown>(path: string, init: ApiInit = {}): P
     if (ok) return apiFetch<T>(path, { ...init, retry: false });
     redirectToLogin();
   }
+  if (res.status === 503 && err.code === 'MAINTENANCE') redirectToMaintenance();
   throw err;
 }
 

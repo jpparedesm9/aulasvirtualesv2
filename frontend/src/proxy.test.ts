@@ -193,6 +193,9 @@ describe('proxy', () => {
     expect(new URL(rewrittenTo(await proxy(platformReq('/')))).pathname).toBe('/platform');
   });
 
+  it('keeps the tenant /maintenance screen public (visitors reach it)', async () => {
+    expect(rewrittenTo(await proxy(tenantReq('/maintenance')))).toContain('/tenant/maintenance');
+  });
   it('keeps tenant /login public', async () => {
     expect(rewrittenTo(await proxy(tenantReq('/login')))).toContain('/tenant/login');
   });

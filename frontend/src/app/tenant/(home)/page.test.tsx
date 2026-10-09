@@ -9,7 +9,10 @@ const m = vi.hoisted(() => ({
   session: null as null | { access: string; kind: 'USER' | 'PLATFORM' },
   home: null as unknown,
   getSiteHome: vi.fn(),
+  maintenance: { active: false, title: '', message: '', endsAt: null as string | null },
 }));
+vi.mock('next/navigation', () => ({ redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); } }));
+vi.mock('@/lib/site/maintenance', () => ({ getMaintenance: async () => m.maintenance }));
 
 vi.mock('@/lib/auth/server', () => ({ getSession: async () => m.session }));
 vi.mock('@/lib/tenant/request', () => ({ tenantRequest: async () => ({ host: 'inst.localhost', kind: 'tenant', nonce: 'n' }) }));
@@ -47,7 +50,7 @@ async function renderPage() {
   return render((await resolve(await HomePage())) as ReactElement);
 }
 
-beforeEach(() => { m.session = null; m.getSiteHome.mockReset(); m.getSiteHome.mockResolvedValue(response()); });
+beforeEach(() => { m.maintenance = { active: false, title: '', message: '', endsAt: null }; m.session = null; m.getSiteHome.mockReset(); m.getSiteHome.mockResolvedValue(response()); });
 
 describe('/ for a visitor', () => {
   it('shows the default hero with the tenant name and a link to /login', async () => {
@@ -81,6 +84,21 @@ describe('/ for a visitor', () => {
     await renderPage();
     expect(screen.getByText('Bienvenidos a la portada publicada')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Instituto Lumen' })).toBeInTheDocument(); // h1 de respaldo (sr-only)
+  });
+});
+
+describe('/ during maintenance', () => {
+  beforeEach(() => { m.maintenance = { active: true, title: 'T', message: 'M', endsAt: null }; });
+  it('sends a visitor to /maintenance', async () => {
+    await expect(HomePage()).rejects.toThrow('NEXT_REDIRECT:/maintenance');
+  });
+  it('sends a platform session on a tenant host to /maintenance too (it is a visitor here)', async () => {
+    m.session = { access: 'tok', kind: 'PLATFORM' };
+    await expect(HomePage()).rejects.toThrow('NEXT_REDIRECT:/maintenance');
+  });
+  it('leaves the signed-in dashboard to the frame (requireSession decides by capability)', async () => {
+    m.session = { access: 'tok', kind: 'USER' };
+    await expect(HomePage()).resolves.toBeTruthy();
   });
 });
 

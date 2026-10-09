@@ -133,4 +133,9 @@ describe('TenantShell locale', () => {
     await waitFor(() => expect(calls.some((c) => c.url === '/bff/locale')).toBe(true));
     expect(calls.some((c) => c.url.startsWith('/bff/tenant/users'))).toBe(false);
   });
+  it('forwards the banner slot to the shell and keeps rendering the page', () => {
+    render(<TenantShell me={me([])} brand={brand} navStyle="sidebar" supportedLocales={['es', 'en']} banner={<div data-testid="banner">Aviso</div>}><p>Contenido</p></TenantShell>);
+    expect(screen.getByTestId('banner')).toBeInTheDocument();
+    expect(screen.getByRole('main')).toHaveTextContent('Contenido');
+  });
 });

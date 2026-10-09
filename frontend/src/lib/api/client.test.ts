@@ -1,5 +1,6 @@
 import { apiFetch, api } from './client';
 import { __resetRefreshForTests } from '@/lib/auth/client';
+import { __resetMaintenanceRedirectForTests } from './client';
 
 const problem = (status: number, code: string, extra: Record<string, unknown> = {}) =>
   new Response(JSON.stringify({ status, code, ...extra }), { status, headers: { 'content-type': 'application/problem+json' } });
@@ -86,5 +87,35 @@ describe('apiFetch', () => {
     const [, init] = spy.mock.calls[0]!;
     expect(init?.body).toBe(fd);
     expect(new Headers(init?.headers).has('content-type')).toBe(false);
+  });
+
+  describe('503 MAINTENANCE', () => {
+    beforeEach(() => { __resetMaintenanceRedirectForTests(); });
+
+    it('does one hard navigation to /maintenance, even with parallel failing requests, and still throws the ApiError', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => problem(503, 'MAINTENANCE', { title: 'Mantenimiento' }));
+      const assign = vi.fn();
+      vi.stubGlobal('location', { pathname: '/courses', search: '', assign });
+      const results = await Promise.allSettled([apiFetch('tenant/courses'), apiFetch('tenant/users')]);
+      for (const r of results) expect(r).toMatchObject({ status: 'rejected', reason: { code: 'MAINTENANCE', status: 503 } });
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign).toHaveBeenCalledWith('/maintenance');
+    });
+
+    it('does not navigate when already on /maintenance', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(problem(503, 'MAINTENANCE'));
+      const assign = vi.fn();
+      vi.stubGlobal('location', { pathname: '/maintenance', search: '', assign });
+      await expect(apiFetch('tenant/courses')).rejects.toMatchObject({ code: 'MAINTENANCE' });
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it('ignores other 503s', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(problem(503, 'UNAVAILABLE'));
+      const assign = vi.fn();
+      vi.stubGlobal('location', { pathname: '/courses', search: '', assign });
+      await expect(apiFetch('tenant/courses')).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+      expect(assign).not.toHaveBeenCalled();
+    });
   });
 });

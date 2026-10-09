@@ -626,6 +626,16 @@
       "signIn": "Sign in"
     },
     "faq": "Frequently asked questions",
+    "maintenance": {
+      "defaultTitle": "We are under maintenance",
+      "defaultMessage": "We will be back in a few minutes. Thank you for your patience.",
+      "estimatedBack": "We expect to be back around {date}",
+      "retry": "Check again",
+      "signIn": "Sign in",
+      "signOut": "Sign out",
+      "bannerText": "Maintenance mode is on — users cannot sign in",
+      "bannerLink": "Manage maintenance"
+    },
     "loginCard": {
       "title": "Access your classroom",
       "signIn": "Sign in"

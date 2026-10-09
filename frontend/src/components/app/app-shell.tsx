@@ -18,6 +18,8 @@ export interface AppShellProps {
   navStyle: 'sidebar' | 'topbar';
   currentPath: string;
   rail?: ReactNode;
+  /** Franja a todo el ancho sobre el shell (p. ej. aviso de mantenimiento): en flujo, se desplaza con la página. */
+  banner?: ReactNode;
   commands?: CommandItem[];
   onLogout?: () => void;
   profileHref?: string | null;
@@ -27,7 +29,7 @@ export interface AppShellProps {
   children: ReactNode;
 }
 
-export function AppShell({ nav, user, brand, navStyle, currentPath, rail, commands, onLogout, profileHref, supportedLocales, onLocaleChange, children }: AppShellProps) {
+export function AppShell({ nav, user, brand, navStyle, currentPath, rail, banner, commands, onLogout, profileHref, supportedLocales, onLocaleChange, children }: AppShellProps) {
   const t = useTranslations('common');
   const [menuOpen, setMenuOpen] = useState(false);
   // El menú móvil se cierra al navegar (la ruta cambia pero AppShell sigue montado): se ajusta el estado durante el render.
@@ -37,8 +39,8 @@ export function AppShell({ nav, user, brand, navStyle, currentPath, rail, comman
   const items: CommandItem[] = commands ?? nav.flatMap((s) => s.items.map((i) => ({ id: i.href, label: i.label, href: i.href, group: s.label })));
   const trailing = <><LocaleSwitcher supported={supportedLocales} onChange={onLocaleChange} /><UserMenu user={user} onLogout={onLogout} profileHref={profileHref} /></>;
 
-  return (
-    <div className="flex min-h-dvh bg-bg-app">
+  const shell = (
+    <div className={banner ? 'flex min-h-0 flex-1 bg-bg-app' : 'flex min-h-dvh bg-bg-app'}>
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-6 focus:top-6 focus:z-50 focus:rounded-md focus:bg-bg-surface focus:px-6 focus:py-4 focus:text-sm focus:focus-ring">{t('skipToContent')}</a>
       {navStyle === 'sidebar' ? (
         <>
@@ -68,4 +70,5 @@ export function AppShell({ nav, user, brand, navStyle, currentPath, rail, comman
       <CommandPalette open={palette.open} onOpenChange={palette.setOpen} items={items} placeholder={t('commandPlaceholder')} emptyLabel={t('commandEmpty')} />
     </div>
   );
+  return banner ? <div className="flex min-h-dvh flex-col bg-bg-app">{banner}{shell}</div> : shell;
 }

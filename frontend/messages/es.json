@@ -626,6 +626,16 @@
       "signIn": "Ingresar"
     },
     "faq": "Preguntas frecuentes",
+    "maintenance": {
+      "defaultTitle": "Estamos en mantenimiento",
+      "defaultMessage": "Volvemos en unos minutos. Gracias por tu paciencia.",
+      "estimatedBack": "Volvemos aproximadamente el {date}",
+      "retry": "Comprobar de nuevo",
+      "signIn": "Ingresar",
+      "signOut": "Cerrar sesión",
+      "bannerText": "Modo mantenimiento activo — los usuarios no pueden entrar",
+      "bannerLink": "Gestionar mantenimiento"
+    },
     "loginCard": {
       "title": "Accede a tu aula",
       "signIn": "Ingresar"

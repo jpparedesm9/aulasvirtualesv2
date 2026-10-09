@@ -22,6 +22,8 @@ export interface TenantShellProps {
   supportedLocales: readonly string[];
   /** Idioma del usuario cuando aún no hay cookie `av_locale`: se publica una vez por sesión del navegador y se refresca. */
   initialLocale?: string;
+  /** Franja sobre el shell (aviso de mantenimiento para administradores). */
+  banner?: ReactNode;
   children: ReactNode;
 }
 
@@ -30,7 +32,7 @@ export function TenantShell(props: TenantShellProps) {
   return <NavigateProvider><TenantShellContent {...props} /></NavigateProvider>;
 }
 
-function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLocale, children }: TenantShellProps) {
+function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLocale, banner, children }: TenantShellProps) {
   const t = useTranslations('nav');
   const te = useTranslations('errors');
   const { toast } = useToast();
@@ -67,7 +69,7 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
     }
     : undefined;
   return (
-    <AppShell nav={nav} user={{ name: me.displayName, email: me.email }} brand={brand} navStyle={navStyle} currentPath={pathname} onLogout={logout} supportedLocales={supportedLocales} onLocaleChange={onLocaleChange}>
+    <AppShell nav={nav} user={{ name: me.displayName, email: me.email }} brand={brand} navStyle={navStyle} currentPath={pathname} banner={banner} onLogout={logout} supportedLocales={supportedLocales} onLocaleChange={onLocaleChange}>
       {children}
     </AppShell>
   );
