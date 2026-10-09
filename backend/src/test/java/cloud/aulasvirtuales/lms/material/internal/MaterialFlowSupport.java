@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.time.Year;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -137,10 +138,13 @@ abstract class MaterialFlowSupport extends AbstractIntegrationTest {
     }
 
     /** SQL directo con el rol de la aplicación y el tenant fijado (respeta la RLS). */
-    void tenantSql(Consumer<JdbcTemplate> work) {
+    void tenantSql(Consumer<JdbcTemplate> work) { tenantSql(t.tenantId(), work); }
+
+    /** Igual, para otra institución (pruebas de aislamiento entre instituciones). */
+    void tenantSql(UUID tenantId, Consumer<JdbcTemplate> work) {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
-            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, t.tenantId().toString());
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenantId.toString());
             work.accept(jdbc);
         });
     }
@@ -165,10 +169,12 @@ abstract class MaterialFlowSupport extends AbstractIntegrationTest {
     }
 
     /** Permiso de Bunny de la institución (en producción solo lo cambia el superadmin, Task 8). */
-    void setBunnyEnabled(boolean enabled) {
-        tenantSql(jdbc -> jdbc.update("""
+    void setBunnyEnabled(boolean enabled) { setBunnyEnabled(t.tenantId(), enabled); }
+
+    void setBunnyEnabled(UUID tenantId, boolean enabled) {
+        tenantSql(tenantId, jdbc -> jdbc.update("""
                 INSERT INTO tenant_quota(tenant_id, bunny_enabled) VALUES (?, ?)
-                ON CONFLICT (tenant_id) DO UPDATE SET bunny_enabled = EXCLUDED.bunny_enabled""", t.tenantId(), enabled));
+                ON CONFLICT (tenant_id) DO UPDATE SET bunny_enabled = EXCLUDED.bunny_enabled""", tenantId, enabled));
     }
 
     void setVideoQuota(Long limit, Long max) {
@@ -181,5 +187,25 @@ abstract class MaterialFlowSupport extends AbstractIntegrationTest {
     /** Un campo de GET …/material/quota visto por la docente. */
     Object quota(String field) {
         return TenantApi.json(api.get(teacher, "/api/tenant/courses/" + courseId + "/material/quota"), "$." + field);
+    }
+
+    MvcTestResult requestS3Video(String token, String sectionId, String filename, String contentType, long size) {
+        return api.post(token, "/api/tenant/courses/" + courseId + "/material/video-uploads",
+                "{\"sectionId\":\"%s\",\"filename\":\"%s\",\"sizeBytes\":%d,\"contentType\":\"%s\"}".formatted(sectionId, filename, size, contentType));
+    }
+
+    MvcTestResult completeVideo(String token, String itemId) {
+        return api.post(token, "/api/tenant/items/" + itemId + "/video-upload/complete", "{}");
+    }
+
+    /** Vídeo por el camino S3 como lo sube el navegador: ticket → PUT (en memoria) → completar. Devuelve el id del ítem. */
+    String s3VideoItem(String sectionId, String filename, byte[] bytes) {
+        var r = requestS3Video(teacher, sectionId, filename, "video/mp4", bytes.length);
+        assertThat(r).hasStatus(201).bodyJson().extractingPath("$.provider").isEqualTo("S3");
+        String itemId = TenantApi.json(r, "$.itemId");
+        String assetId = TenantApi.json(r, "$.assetId");
+        storage.put(key(assetId), "video/mp4", bytes);
+        assertThat(completeVideo(teacher, itemId)).hasStatusOk();
+        return itemId;
     }
 }

@@ -16,6 +16,7 @@ import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
+import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.PlaybackUrl;
 import cloud.aulasvirtuales.lms.media.RemoteVideo;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
@@ -37,6 +38,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -65,6 +67,8 @@ public class MaterialService implements Materials {
     private static final Logger log = LoggerFactory.getLogger(MaterialService.class);
 
     static final int MAX_TITLE = 255;
+    /** Tipos que se suben directos a S3 (ADR-0028): los navegadores los reproducen sin codificar. */
+    static final Set<String> DIRECT_VIDEO_TYPES = Set.of("video/mp4", "video/webm");
 
     final CourseSectionRepository sections;
     final CourseItemRepository items;
@@ -389,16 +393,21 @@ public class MaterialService implements Materials {
      * borrarse: nunca queda cuota reservada ni un vídeo huérfano en Bunny.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public VideoUploadTicket createVideoUpload(UUID courseId, UUID sectionId, String title, String filename, long sizeBytes) {
+    public VideoUploadTicket createVideoUpload(UUID courseId, UUID sectionId, String title, String filename, long sizeBytes, String contentType) {
         String name = blank(title) ? titleFromFilename(filename) : truncate(title.strip());
         UUID me = userId();
-        tx.executeWithoutResult(st -> {
+        MediaProvider destination = tx.execute(st -> {
             UUID sectionCourse = sections.findCourseId(sectionId).filter(courseId::equals)
                     .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
             access.requireEdit(sectionCourse);
-            if (!videos.bunnyConfigured()) throw new DomainException(ErrorCode.MEDIA_NOT_CONFIGURED);
+            MediaProvider d = quotas.videoDestination();
+            if (d == MediaProvider.S3) directVideoType(contentType);
             quotas.checkVideoUpload(sizeBytes);
+            return d;
         });
+        if (destination == MediaProvider.S3) {
+            return createS3VideoUpload(courseId, sectionId, name, filename, directVideoType(contentType), sizeBytes, me);
+        }
         RemoteVideo remote = videos.createRemote(name);
         Registered created;
         try {
@@ -419,6 +428,68 @@ public class MaterialService implements Materials {
     }
 
     private record Registered(UUID itemId, UUID videoId) { }
+
+    /**
+     * Camino S3 (ADR-0028), en una transacción con el orden curso → institución (R-B): asset PENDING (COURSE_VIDEO, privado, PUT de
+     * 10 min), vídeo CREATED que reserva la cuota e ítem en borrador. Ningún byte pasa por aquí.
+     */
+    private VideoUploadTicket createS3VideoUpload(UUID courseId, UUID sectionId, String name, String filename, String contentType,
+                                                  long sizeBytes, UUID me) {
+        return tx.execute(st -> {
+            CourseSection s = lockedEditableSection(sectionId);
+            if (!s.getCourseId().equals(courseId)) throw new DomainException(ErrorCode.NOT_FOUND);
+            quotas.lockInstitution();
+            quotas.checkVideoUpload(sizeBytes);
+            UploadTicket upload = assets.requestUpload(new UploadRequest(filename, contentType, sizeBytes, UploadRequest.Visibility.PRIVATE,
+                    AssetPurpose.COURSE_VIDEO), me);
+            VideoView v = videos.registerS3(upload.assetId(), name, sizeBytes, me);
+            CourseItem i = items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me));
+            return VideoUploadTicket.s3(i.getId(), upload);
+        });
+    }
+
+    /** MP4 o WebM (en minúsculas, sin parámetros); cualquier otro tipo, 422 VIDEO_FORMAT_UNSUPPORTED con el tipo en el mensaje. */
+    static String directVideoType(String contentType) {
+        String t = contentType == null ? "" : contentType.trim().toLowerCase(Locale.ROOT);
+        if (!DIRECT_VIDEO_TYPES.contains(t)) throw new DomainException(ErrorCode.VIDEO_FORMAT_UNSUPPORTED, t.isEmpty() ? "?" : t);
+        return t;
+    }
+
+    /**
+     * El navegador terminó el PUT: HEAD del objeto fuera de transacción (R-D; Assets#complete exige existencia, tamaño y tipo reales y
+     * borra lo que no encaja), y después, con el curso y la institución bloqueados (R-B), vídeo READY al instante y cuota recomprobada. Si ya
+     * no cabe, se borran ítem, vídeo y objeto y se responde QUOTA_EXCEEDED (como createFile). Idempotente si el vídeo ya está READY.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public ItemView completeVideoUpload(UUID itemId) {
+        VideoView pending = tx.execute(st -> {
+            access.requireEdit(items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
+            CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
+                    .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+            return videos.find(i.getVideoId()).filter(v -> v.provider() == MediaProvider.S3)
+                    .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        });
+        if (pending.status() != VideoStatus.READY) assets.complete(pending.assetId());
+        Attached result = tx.execute(st -> {
+            CourseItem i = lockedEditableItem(itemId);
+            quotas.lockInstitution();
+            AssetView a = assets.find(pending.assetId()).filter(x -> "READY".equals(x.status()))
+                    .orElseThrow(() -> new DomainException(ErrorCode.CONFLICT));
+            videos.markS3Ready(pending.id(), a.sizeBytes());
+            try {
+                quotas.checkVideoAfterUpload();
+            } catch (DomainException e) {
+                if (e.code() != ErrorCode.QUOTA_EXCEEDED) throw e;
+                UUID sectionId = i.getSectionId();
+                removeItem(i);
+                applyItemPositions(items.findBySectionIdOrderByPositionAsc(sectionId));
+                return new Attached(null, e);
+            }
+            return new Attached(views.item(i, section(i.getSectionId()), Instant.now()), null);
+        });
+        if (result.rejection() != null) throw result.rejection();
+        return result.item();
+    }
 
     /**
      * Casilla «Publicar cuando esté listo» (spec §6), solo para ítems en borrador (si no, 409: la marca quedaría colgada o se
@@ -622,7 +693,11 @@ public class MaterialService implements Materials {
         items.delete(i);
         items.flush();
         if (i.getAssetId() != null && !items.existsByAssetId(i.getAssetId())) assets.delete(i.getAssetId());
-        if (i.getVideoId() != null) videos.delete(i.getVideoId());
+        if (i.getVideoId() != null) {
+            UUID videoAsset = videos.find(i.getVideoId()).map(VideoView::assetId).orElse(null);
+            videos.delete(i.getVideoId());                       // S3: la fila sale antes que su asset (FK NO ACTION)
+            if (videoAsset != null) assets.delete(videoAsset);   // objeto de R2 tras el commit
+        }
         events.publishEvent(new ItemDeleted(i.getCourseId(), i.getId(), i.getKind()));
     }
 

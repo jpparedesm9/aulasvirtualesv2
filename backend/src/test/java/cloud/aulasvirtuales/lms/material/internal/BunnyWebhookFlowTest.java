@@ -247,6 +247,7 @@ class BunnyWebhookFlowTest extends VideoFlowSupport {
     void aNoticeOnlyTouchesTheInstitutionThatOwnsTheVideo() {
         String mine = videoItem(section("Vídeos"), "mio.mp4", 10);
         TestFixtures.ProvisionedTenant other = fixtures.provision("whk");
+        setBunnyEnabled(other.tenantId(), true);   // sin el permiso su vídeo iría a S3 (ADR-0028)
         TenantApi otherApi = new TenantApi(mvc, other.host());
         String otherAdmin = otherApi.login(other.adminEmail(), other.adminPassword());
         String otherCourse = TenantApi.json(otherApi.post(otherAdmin, "/api/tenant/courses", "{\"shortName\":\"WHK\",\"fullName\":\"Otro\"}"), "$.id");

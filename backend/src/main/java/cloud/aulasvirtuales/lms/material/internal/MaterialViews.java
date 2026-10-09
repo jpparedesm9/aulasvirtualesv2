@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
+import cloud.aulasvirtuales.lms.storage.UploadTicket;
 
 /** Vistas JSON del material (la API las devuelve tal cual). Agrupa las consultas de archivos y vídeos para no hacer N+1. */
 @Component
@@ -34,10 +35,20 @@ public class MaterialViews {
                               boolean visibleToStudents, List<ItemView> items) { }
     public record CourseMaterialView(UUID courseId, boolean canEdit, List<SectionView> sections) { }
 
-    /** Respuesta del contrato con el Plan 3: {@code videoId} es el GUID de Bunny (cabecera TUS VideoId); {@code expire} en segundos. */
-    public record VideoUploadTicket(UUID itemId, String videoId, String libraryId, String endpoint, String signature, long expire, String collectionId) {
+    /**
+     * Respuesta de POST …/video-uploads (contrato con el frontend), discriminada por {@code provider}. BUNNY: {@code videoId} es el GUID de
+     * Bunny (cabecera TUS VideoId) y {@code expire} está en segundos. S3: PUT prefirmado ({@code uploadUrl} + {@code headers}) hasta
+     * {@code expiresAt}, y luego POST …/video-upload/complete. Los campos del otro proveedor van nulos.
+     */
+    public record VideoUploadTicket(String provider, UUID itemId, String videoId, String libraryId, String endpoint, String signature, Long expire,
+                                    String collectionId, UUID assetId, String uploadUrl, Map<String, String> headers, Instant expiresAt) {
         public static VideoUploadTicket of(UUID itemId, TusUpload t) {
-            return new VideoUploadTicket(itemId, t.videoId(), t.libraryId(), t.endpoint(), t.signature(), t.expire(), t.collectionId());
+            return new VideoUploadTicket("BUNNY", itemId, t.videoId(), t.libraryId(), t.endpoint(), t.signature(), t.expire(), t.collectionId(),
+                    null, null, null, null);
+        }
+
+        public static VideoUploadTicket s3(UUID itemId, UploadTicket u) {
+            return new VideoUploadTicket("S3", itemId, null, null, null, null, null, null, u.assetId(), u.uploadUrl(), u.headers(), u.expiresAt());
         }
     }
 

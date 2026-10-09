@@ -40,5 +40,5 @@ public final class MaterialRequests {
                                     @Size(max = 255) String title,
                                     @NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
                                     @Min(1) long sizeBytes,
-                                    @NotBlank(message = "{validation.required}") @Pattern(regexp = "^video/[A-Za-z0-9.+-]{1,100}$") String contentType) { }
+                                    @NotBlank(message = "{validation.required}") @Pattern(regexp = "^(?i:video)/[A-Za-z0-9.+-]{1,100}$") String contentType) { }
 }

@@ -122,11 +122,17 @@ public class MaterialController {
         return material.requestFileUpload(courseId, b.filename(), b.contentType(), b.sizeBytes());
     }
 
-    /** Contrato con el Plan 3. Lleva una firma: nunca se cachea. */
+    /** Unión discriminada por {@code provider} (S3 por defecto, BUNNY con permiso). Puede llevar una firma: nunca se cachea. */
     @PostMapping("/courses/{courseId}/material/video-uploads")
     public ResponseEntity<VideoUploadTicket> videoUpload(@PathVariable UUID courseId, @Valid @RequestBody CreateVideoUpload b) {
-        VideoUploadTicket ticket = material.createVideoUpload(courseId, b.sectionId(), b.title(), b.filename(), b.sizeBytes());
+        VideoUploadTicket ticket = material.createVideoUpload(courseId, b.sectionId(), b.title(), b.filename(), b.sizeBytes(), b.contentType());
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(ticket);
+    }
+
+    /** Camino S3: el navegador terminó el PUT; el backend comprueba el objeto real y deja el vídeo READY (ADR-0028). */
+    @PostMapping("/items/{itemId}/video-upload/complete")
+    public ResponseEntity<ItemView> completeVideoUpload(@PathVariable UUID itemId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(material.completeVideoUpload(itemId));
     }
 
     @PostMapping("/items/{itemId}/video-upload/renew")

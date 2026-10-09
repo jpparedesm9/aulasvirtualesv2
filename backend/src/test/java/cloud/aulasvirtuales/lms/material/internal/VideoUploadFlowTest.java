@@ -20,11 +20,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class VideoUploadFlowTest extends VideoFlowSupport {
 
     @Test
-    void withoutBunnyTeachersGetAClearConflictAndNothingIsCreated() {
+    void withoutBunnyConfiguredVideosFallBackToS3AndNothingGoesToBunny() {
         BunnyTestSettings.clear(settings, rootId);
         String s = section("Vídeos");
-        assertThat(requestVideoUpload(teacher, s, "clase.mp4", 1_000)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEDIA_NOT_CONFIGURED");
-        assertThat(itemTitles(teacher, s)).isEmpty();
+        assertThat(requestVideoUpload(teacher, s, "clase.mp4", 1_000)).hasStatus(201).bodyJson().extractingPath("$.provider").isEqualTo("S3");
         assertThat(bunny.count("POST", "/videos")).isZero();
     }
 
@@ -33,6 +32,7 @@ class VideoUploadFlowTest extends VideoFlowSupport {
         String s = section("Vídeos");
         var r = requestVideoUpload(teacher, s, "Clase_1.mp4", 1_000);
         assertThat(r).hasStatus(201);
+        assertThat(r).bodyJson().extractingPath("$.provider").isEqualTo("BUNNY");
         assertThat(r.getResponse().getHeader("Cache-Control")).contains("no-store");
         assertThat(r.getResponse().getContentAsString()).doesNotContain(FakeBunny.API_KEY);
         String itemId = TenantApi.json(r, "$.itemId");
