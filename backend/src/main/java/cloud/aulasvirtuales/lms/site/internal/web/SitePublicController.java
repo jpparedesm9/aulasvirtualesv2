@@ -31,6 +31,7 @@ public class SitePublicController {
     @GetMapping("/api/public/site/maintenance")
     public ResponseEntity<PublicMaintenance> maintenance() {
         MaintenanceService.PublicState s = maintenance.publicState(LocaleContextHolder.getLocale());
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new PublicMaintenance(s.active(), s.title(), s.message(), s.endsAt()));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new PublicMaintenance(s.active(), s.title(), s.message(), s.endsAt(),
+                new SiteDtos.MaintenanceWindow(s.window().hold(), s.window().enabled(), s.window().startsAt(), s.window().endsAt())));
     }
 }

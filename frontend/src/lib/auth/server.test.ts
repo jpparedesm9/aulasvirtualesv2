@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { getMe, hasCapability, requireCapability, requireSession, serverApi } from './server';
+import { getMe, hasCapability, requireCapability, requireSession, serverApi, serverApiOrNull } from './server';
 import type { MeResponse } from '@/lib/tenant/types';
 
 vi.mock('server-only', () => ({}));
@@ -167,6 +167,23 @@ describe('serverApi', () => {
     await expect(serverApi('/api/tenant/domains', 'tok')).resolves.toEqual([{ id: 'd1' }]);
     backend.fetchBackend.mockResolvedValueOnce(new Response(null, { status: 403 }));
     await expect(serverApi('/api/tenant/domains', 'tok')).rejects.toThrow('/api/tenant/domains → 403');
+  });
+
+  const maintenance503 = () => new Response(JSON.stringify({ status: 503, code: 'MAINTENANCE', title: 'T', detail: 'M' }),
+    { status: 503, headers: { 'content-type': 'application/problem+json', 'retry-after': '300' } });
+
+  it('a 503 MAINTENANCE redirects to /maintenance instead of falling into the error boundary', async () => {
+    backend.fetchBackend.mockResolvedValueOnce(maintenance503());
+    await expect(serverApi('/api/tenant/me/courses', 'tok')).rejects.toThrow('NEXT_REDIRECT:/maintenance');
+    backend.fetchBackend.mockResolvedValueOnce(maintenance503());
+    await expect(serverApiOrNull('/api/tenant/courses/x', 'tok')).rejects.toThrow('NEXT_REDIRECT:/maintenance');
+  });
+
+  it('any other 503 still throws (error boundary)', async () => {
+    backend.fetchBackend.mockResolvedValueOnce(new Response('{"code":"UNAVAILABLE"}', { status: 503, headers: { 'content-type': 'application/problem+json' } }));
+    await expect(serverApi('/api/tenant/domains', 'tok')).rejects.toThrow('/api/tenant/domains → 503');
+    backend.fetchBackend.mockResolvedValueOnce(new Response('<html>', { status: 503 }));
+    await expect(serverApi('/api/tenant/domains', 'tok')).rejects.toThrow('/api/tenant/domains → 503');
   });
 });
 

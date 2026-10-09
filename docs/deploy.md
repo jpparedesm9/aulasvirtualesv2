@@ -768,4 +768,8 @@ pero sin `bypass` puede dejarse fuera al activar el mantenimiento (la pantalla l
   previa del backend y de los dos Workers. Las tablas y las revisiones se conservan; la aplicación anterior las ignora (y vuelve a redirigir `/` a `/login`).
   No hay migración inversa: la FK de `platform_audit` no se restituye (restituirla fallaría si ya hay filas de actores de institución).
 - El HTML de mantenimiento responde 200 con `noindex`, no un 503 real; la API sí responde 503 con `Retry-After`.
-- Hasta 5 s (caché del backend) más 60 s (caché del BFF) tardan en notarse los cambios de mantenimiento, de la retención y de los cursos ocultos.
+- Los **límites programados** de la ventana (inicio y fin) se aplican **al instante** en todas partes: la API los evalúa con la configuración cacheada 5 s y el
+  frontend recalcula `active` con su reloj a partir de la ventana cruda (`window`) de `/api/public/site/maintenance`; un 503 `MAINTENANCE` en una
+  página renderizada en el servidor lleva a `/maintenance` (no a la página de error). Los **cambios manuales** (activar o apagar, cambiar la ventana,
+  la retención, los textos) y los cursos ocultos tardan hasta 5 s (caché del backend) más 60 s (caché del BFF) en notarse, salvo cuando el propio
+  administrador de la institución guarda (revalida la etiqueta `site:<host>`).

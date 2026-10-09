@@ -36,7 +36,10 @@ public final class SiteDtos {
     public record MaintenanceView(boolean enabled, Map<String, String> title, Map<String, String> message, Instant startsAt, Instant endsAt,
                                   boolean showEndsAt, boolean platformHold, String platformHoldMessage, boolean active) { }
 
-    public record PublicMaintenance(boolean active, String title, String message, Instant endsAt) { }
+    /** {@code window}: ventana cruda para que el frontend recalcule {@code active} con el reloj actual (su caché dura 60 s). */
+    public record PublicMaintenance(boolean active, String title, String message, Instant endsAt, MaintenanceWindow window) { }
+
+    public record MaintenanceWindow(boolean hold, boolean enabled, Instant startsAt, Instant endsAt) { }
 
     public record PlatformHoldRequest(@NotNull Boolean hold, String message) { }
 

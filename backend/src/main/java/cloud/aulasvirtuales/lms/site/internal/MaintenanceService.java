@@ -52,8 +52,14 @@ public class MaintenanceService implements SiteMaintenance {
     /** Cuerpo de la actualización de la institución. */
     public record Update(boolean enabled, Map<String, String> title, Map<String, String> message, Instant startsAt, Instant endsAt, boolean showEndsAt) { }
 
-    /** Estado público resuelto para un idioma. */
-    public record PublicState(boolean active, String title, String message, Instant endsAt) { }
+    /** Estado público resuelto para un idioma; {@code window} permite recalcular {@code active} con otro reloj. */
+    public record PublicState(boolean active, String title, String message, Instant endsAt, Window window) { }
+
+    /**
+     * Ventana cruda: {@code active = hold || (enabled && (startsAt==null || now>=startsAt) && (endsAt==null || now<endsAt))}. Solo dice si hay
+     * mantenimiento programado (las fechas van nulas cuando la institución lo tiene apagado); no lleva textos ni datos de quién lo cambió.
+     */
+    public record Window(boolean hold, boolean enabled, Instant startsAt, Instant endsAt) { }
 
     /** Copia inmutable de la fila (lo que se cachea). */
     record Snapshot(boolean enabled, Map<String, String> title, Map<String, String> message, Instant startsAt, Instant endsAt,
@@ -110,7 +116,8 @@ public class MaintenanceService implements SiteMaintenance {
     public PublicState publicState(Locale locale) {
         Snapshot s = snapshot(TenantContext.require());
         SiteMaintenanceState st = render(s, clock.instant(), locale.getLanguage());
-        return new PublicState(st.active(), st.title(), st.message(), st.active() && st.showEndsAt() ? st.endsAt() : null);
+        Window w = new Window(s.hold(), s.enabled(), s.enabled() ? s.startsAt() : null, s.enabled() ? s.endsAt() : null);
+        return new PublicState(st.active(), st.title(), st.message(), st.active() && st.showEndsAt() ? st.endsAt() : null, w);
     }
 
     // ------------------------------------------------------------------ administración de la institución

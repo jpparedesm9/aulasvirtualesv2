@@ -82,4 +82,54 @@ describe('getMaintenance', () => {
     const keys = new Set(spy.mock.calls.map(([u, i]) => `${String(u)}|${new Headers((i as RequestInit).headers).get('Accept-Language')}|${JSON.stringify((i as { next?: unknown }).next)}`));
     expect(keys.size).toBe(1);
   });
+
+  describe('recomputes active with the current clock from the raw window (the cached answer may be up to 60 s old)', () => {
+    const START = '2026-10-10T10:00:00Z';
+    const END = '2026-10-10T12:00:00Z';
+    const scheduled = { active: false, title: 'Parada', message: 'Volvemos', endsAt: null, window: { hold: false, enabled: true, startsAt: START, endsAt: END } };
+    // Caché de datos de Next modelada: la primera respuesta se sirve tal cual en cada llamada.
+    const cachedOnce = (body: unknown) => {
+      let first: Response | null = null;
+      return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => { first ??= Response.json(body); return first.clone(); });
+    };
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('flips to active exactly at startsAt without waiting for the cache', async () => {
+      const spy = cachedOnce(scheduled);
+      vi.setSystemTime(new Date(Date.parse(START) - 1));
+      expect((await getMaintenance('inst.localhost')).active).toBe(false);
+      vi.setSystemTime(new Date(START));
+      const now = await getMaintenance('inst.localhost');
+      expect(now.active).toBe(true);
+      expect(now).toMatchObject({ title: 'Parada', message: 'Volvemos', endsAt: null });
+      expect(spy).toHaveBeenCalledTimes(2);                    // la misma entrada cacheada; ninguna petición distinta
+    });
+
+    it('flips to inactive exactly at endsAt and drops the estimated end', async () => {
+      cachedOnce({ ...scheduled, active: true, endsAt: END });
+      vi.setSystemTime(new Date(Date.parse(END) - 1));
+      expect(await getMaintenance('inst.localhost')).toMatchObject({ active: true, endsAt: END });
+      vi.setSystemTime(new Date(END));
+      expect(await getMaintenance('inst.localhost')).toMatchObject({ active: false, endsAt: null });
+    });
+
+    it('a platform hold is active whatever the clock', async () => {
+      cachedOnce({ ...scheduled, active: true, window: { hold: true, enabled: false, startsAt: null, endsAt: null } });
+      vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+      expect((await getMaintenance('inst.localhost')).active).toBe(true);
+    });
+
+    it('switched off stays inactive', async () => {
+      cachedOnce({ ...scheduled, window: { hold: false, enabled: false, startsAt: null, endsAt: null } });
+      vi.setSystemTime(new Date(START));
+      expect((await getMaintenance('inst.localhost')).active).toBe(false);
+    });
+
+    it('without the window (older backend) trusts the cached active flag', async () => {
+      cachedOnce(ACTIVE);
+      vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+      expect((await getMaintenance('inst.localhost')).active).toBe(true);
+    });
+  });
 });

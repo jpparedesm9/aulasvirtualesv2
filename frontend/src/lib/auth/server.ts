@@ -90,10 +90,21 @@ export async function requireCapability<T>(nextPath: string, capability: string,
   return load ? { ...auth, data: await (early?.data ?? load(auth.access)) } : auth;
 }
 
-/** Llamada autenticada al backend desde Server Components. Lanza en !ok (las páginas muestran error.tsx). */
+/**
+ * Un 503 `MAINTENANCE` del backend (la institución entró en mantenimiento entre la guardia y la carga de datos) lleva a la pantalla de
+ * mantenimiento, como hace `apiFetch` en el cliente, en lugar de caer en error.tsx.
+ */
+async function redirectOnMaintenance(res: Response): Promise<void> {
+  if (res.status !== 503) return;
+  const code = await res.clone().json().then((p: unknown) => (p && typeof p === 'object' ? (p as { code?: unknown }).code : null), () => null);
+  if (code === 'MAINTENANCE') redirect('/maintenance');
+}
+
+/** Llamada autenticada al backend desde Server Components. Lanza en !ok (las páginas muestran error.tsx); 503 de mantenimiento → `/maintenance`. */
 export async function serverApi<T>(path: string, access: string, init: RequestInit = {}): Promise<T> {
   const { host } = await tenantRequest();
   const res = await fetchBackend(path, { host, accessToken: access, cache: 'no-store', ...init });
+  await redirectOnMaintenance(res);
   if (!res.ok) throw new Error(`${path} → ${res.status}`);
   return (await res.json()) as T;
 }
@@ -103,6 +114,7 @@ export async function serverApiOrNull<T>(path: string, access: string): Promise<
   const { host } = await tenantRequest();
   const res = await fetchBackend(path, { host, accessToken: access, cache: 'no-store' });
   if (res.status === 403 || res.status === 404) return null;
+  await redirectOnMaintenance(res);
   if (!res.ok) throw new Error(`${path} → ${res.status}`);
   return (await res.json()) as T;
 }

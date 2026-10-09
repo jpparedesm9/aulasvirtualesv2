@@ -141,6 +141,41 @@ class MaintenanceFlowTest extends AbstractIntegrationTest {
         assertThat(publicState(t.host(), null)).bodyJson().extractingPath("$.active").isEqualTo(false);
     }
 
+    /** El público recibe la ventana cruda para recalcular {@code active} con su propio reloj (el BFF cachea 60 s). */
+    @Test
+    void thePublicStateCarriesTheRawWindowAndNothingElse() {
+        var none = publicState(t.host(), null);
+        assertThat(none).bodyJson().extractingPath("$.window.hold").isEqualTo(false);
+        assertThat(none).bodyJson().extractingPath("$.window.enabled").isEqualTo(false);
+        assertThat(none).bodyJson().extractingPath("$.window.startsAt").isNull();
+        assertThat(none).bodyJson().extractingPath("$.window.endsAt").isNull();
+
+        String starts = "\"2099-01-01T10:00:00Z\"";
+        String ends = "\"2099-01-01T12:00:00Z\"";
+        assertThat(putTenant(body(true, texts("T", null), texts("M", null), starts, ends, false))).hasStatusOk();
+        var scheduled = publicState(t.host(), null);
+        assertThat(scheduled).bodyJson().extractingPath("$.active").isEqualTo(false);
+        assertThat(scheduled).bodyJson().extractingPath("$.endsAt").isNull();                   // el fin público sigue sujeto a showEndsAt
+        assertThat(scheduled).bodyJson().extractingPath("$.window.enabled").isEqualTo(true);
+        assertThat(scheduled).bodyJson().extractingPath("$.window.startsAt").isEqualTo("2099-01-01T10:00:00Z");
+        assertThat(scheduled).bodyJson().extractingPath("$.window.endsAt").isEqualTo("2099-01-01T12:00:00Z");
+        // los textos del estado ya resueltos, para pintar la pantalla si el reloj del frontend la activa antes de refrescar
+        assertThat(scheduled).bodyJson().extractingPath("$.title").isEqualTo("T");
+        assertThat(scheduled).bodyJson().extractingPath("$.window").asMap().containsOnlyKeys("hold", "enabled", "startsAt", "endsAt");
+
+        // apagado: las fechas guardadas no se exponen
+        assertThat(putTenant(body(false, texts("T", null), texts("M", null), starts, ends, false))).hasStatusOk();
+        var off = publicState(t.host(), null);
+        assertThat(off).bodyJson().extractingPath("$.window.enabled").isEqualTo(false);
+        assertThat(off).bodyJson().extractingPath("$.window.startsAt").isNull();
+        assertThat(off).bodyJson().extractingPath("$.window.endsAt").isNull();
+
+        assertThat(platformPut(t.tenantId(), "{\"hold\":true,\"message\":\"x\"}")).hasStatusOk();
+        assertThat(publicState(t.host(), null)).bodyJson().extractingPath("$.window.hold").isEqualTo(true);
+        assertThat(publicState(t.host(), null)).bodyJson().extractingPath("$").asMap()
+                .containsOnlyKeys("active", "title", "message", "endsAt", "window");
+    }
+
     @Test
     void anIncoherentWindowIsRejectedWith422() {
         String a = iso(3600);
