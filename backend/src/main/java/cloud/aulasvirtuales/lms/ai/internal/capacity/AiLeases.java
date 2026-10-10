@@ -1,8 +1,6 @@
 package cloud.aulasvirtuales.lms.ai.internal.capacity;
 
-import java.sql.Timestamp;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -10,11 +8,15 @@ import javax.sql.DataSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Permisos en vuelo compartidos por todas las réplicas (ai_lease). Transacción corta con bloqueo asesor por modelo:
  * contar vivos → insertar si cabe. Liberar borra la fila y avisa (NOTIFY) a los que esperan en cualquier réplica.
+ * Adquirir y liberar corren en su PROPIA transacción (REQUIRES_NEW), aunque el llamador tenga una abierta: el bloqueo asesor
+ * se suelta al terminar la operación y una liberación no se difiere ni se pierde por el rollback del llamador. La caducidad
+ * se calcula con el reloj de la BD, el mismo que decide quién está vivo.
  */
 @Component
 public class AiLeases {
@@ -27,6 +29,7 @@ public class AiLeases {
     public AiLeases(DataSource dataSource) {
         this.jdbc = JdbcClient.create(dataSource);
         this.tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        this.tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /** @return id del lease, o null si ya hay {@code cap} vivos. */
@@ -37,15 +40,17 @@ public class AiLeases {
                     .query(Integer.class).single();
             if (live >= cap) return null;
             UUID id = UUID.randomUUID();
-            jdbc.sql("INSERT INTO ai_lease (id, model_key, expires_at) VALUES (:id, :k, :exp)")
-                    .param("id", id).param("k", modelKey).param("exp", Timestamp.from(Instant.now().plus(ttl))).update();
+            jdbc.sql("INSERT INTO ai_lease (id, model_key, expires_at) VALUES (:id, :k, now() + (:ttlMs * interval '1 millisecond'))")
+                    .param("id", id).param("k", modelKey).param("ttlMs", ttl.toMillis()).update();
             return id;
         });
     }
 
+    /** Borra la fila y emite el NOTIFY en una sola sentencia y transacción: el aviso sale al confirmarse el borrado. */
     public void release(UUID id, String modelKey) {
-        jdbc.sql("DELETE FROM ai_lease WHERE id = :id").param("id", id).update();
-        jdbc.sql("SELECT pg_notify(:ch, :k)").param("ch", CHANNEL).param("k", modelKey).query(String.class).optional();
+        tx.executeWithoutResult(status -> jdbc.sql(
+                        "WITH d AS (DELETE FROM ai_lease WHERE id = :id RETURNING 1) SELECT pg_notify(:ch, :k)")
+                .param("id", id).param("ch", CHANNEL).param("k", modelKey).query((rs, i) -> 1).optional());
     }
 
     public int live(String modelKey) {

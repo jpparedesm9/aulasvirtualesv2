@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.ai.internal.capacity;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.ai.internal.provider.AiProperties;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +18,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class AiCapacityTest extends AbstractIntegrationTest {
 
@@ -24,6 +27,8 @@ class AiCapacityTest extends AbstractIntegrationTest {
     @Autowired AiLeases leases;
     @Autowired AiLeaseListener listener;
     @Autowired JdbcTemplate jdbc;
+    @Autowired AiProperties props;
+    @Autowired PlatformTransactionManager txManager;
 
     String key;
 
@@ -37,20 +42,30 @@ class AiCapacityTest extends AbstractIntegrationTest {
     void neverExceedsCapUnderContention() throws Exception {
         int cap = 5;
         int workers = 50;
+        // Tres "réplicas" (semáforos locales independientes) sobre la misma BD: hasta 15 permisos locales compiten por 5 leases
+        // globales, así que el tope lo sostiene la capa de Postgres y no solo el semáforo local.
+        List<AiCapacity> replicas = List.of(
+                new AiCapacity(leases, listener, props, Duration.ofSeconds(65)),
+                new AiCapacity(leases, listener, props, Duration.ofSeconds(65)),
+                new AiCapacity(leases, listener, props, Duration.ofSeconds(65)));
         AtomicInteger inFlight = new AtomicInteger();
         AtomicInteger maxSeen = new AtomicInteger();
+        AtomicInteger maxLive = new AtomicInteger();
         AtomicInteger done = new AtomicInteger();
         CountDownLatch start = new CountDownLatch(1);
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<?>> fs = new ArrayList<>();
             for (int i = 0; i < workers; i++) {
+                AiCapacity replica = replicas.get(i % replicas.size());
                 fs.add(pool.submit(() -> {
                     start.await();
-                    try (AiCapacity.Permit p = capacity.acquire(key, cap, Duration.ofSeconds(20))) {
+                    try (AiCapacity.Permit p = replica.acquire(key, cap, Duration.ofSeconds(20))) {
                         assertThat(p).isNotNull();
                         int now = inFlight.incrementAndGet();
                         maxSeen.accumulateAndGet(now, Math::max);
-                        assertThat(leases.live(key)).isLessThanOrEqualTo(cap);
+                        int live = leases.live(key);
+                        maxLive.accumulateAndGet(live, Math::max);
+                        assertThat(live).isLessThanOrEqualTo(cap);
                         Thread.sleep(30);
                         inFlight.decrementAndGet();
                         done.incrementAndGet();
@@ -62,6 +77,7 @@ class AiCapacityTest extends AbstractIntegrationTest {
             for (Future<?> f : fs) f.get(60, TimeUnit.SECONDS);
         }
         assertThat(maxSeen.get()).isLessThanOrEqualTo(cap);
+        assertThat(maxLive.get()).isLessThanOrEqualTo(cap);
         assertThat(done.get()).isEqualTo(workers);
         assertThat(leases.live(key)).isZero();
     }
@@ -135,12 +151,13 @@ class AiCapacityTest extends AbstractIntegrationTest {
     void listenerReceivesNotifyFromAnotherConnection() throws Exception {
         // Aísla el oyente: sin sondeo de por medio, solo un NOTIFY de otra conexión puede despertar este await.
         UUID remote = leases.tryAcquire(key, 1, Duration.ofMinutes(1));
+        long seen = listener.generation(key);
         long[] elapsed = new long[1];
         boolean[] woken = new boolean[1];
         Thread waiter = Thread.ofVirtual().start(() -> {
             long t0 = System.nanoTime();
             try {
-                woken[0] = listener.await(key, 5_000);
+                woken[0] = listener.await(key, seen, 5_000);
             } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             elapsed[0] = (System.nanoTime() - t0) / 1_000_000;
         });
@@ -149,5 +166,56 @@ class AiCapacityTest extends AbstractIntegrationTest {
         waiter.join(6_000);
         assertThat(woken[0]).isTrue();
         assertThat(elapsed[0]).as("despertado por el NOTIFY (~300 ms), no por el plazo de 5 s").isLessThan(1_500);
+    }
+
+    @Test
+    void wakeBeforeAwaitIsNotLost() throws Exception {
+        // Hueco entre el intento fallido de lease y el wait: el aviso llega con nadie esperando. La generación evita perderlo.
+        long seen = listener.generation(key);
+        listener.wake(key);
+        long t0 = System.nanoTime();
+        assertThat(listener.await(key, seen, 5_000)).isTrue();
+        assertThat((System.nanoTime() - t0) / 1_000_000).isLessThan(500);
+    }
+
+    @Test
+    void awaitWithoutWakeTimesOut() throws Exception {
+        long seen = listener.generation(key);
+        long t0 = System.nanoTime();
+        assertThat(listener.await(key, seen, 200)).isFalse();
+        assertThat((System.nanoTime() - t0) / 1_000_000).isGreaterThanOrEqualTo(190);
+    }
+
+    @Test
+    void leaseOperationsAreIndependentOfTheCallersTransaction() throws Exception {
+        TransactionTemplate outer = new TransactionTemplate(txManager);
+        outer.executeWithoutResult(status -> {
+            jdbc.queryForObject("SELECT 1", Integer.class);   // la transacción externa ya tiene su conexión
+            UUID id = leases.tryAcquire(key, 1, Duration.ofMinutes(1));
+            assertThat(id).isNotNull();
+            // Otra conexión (otro hilo, sin transacción enlazada) ya ve el lease: se confirmó sin esperar al commit externo.
+            assertThat(inOtherThread(() -> leases.live(key))).isEqualTo(1);
+            leases.release(id, key);
+            assertThat(inOtherThread(() -> leases.live(key))).isZero();
+            status.setRollbackOnly();
+        });
+        // El rollback externo no deshace la liberación.
+        assertThat(leases.live(key)).isZero();
+    }
+
+    @Test
+    void expiryIsComputedWithTheDatabaseClock() throws Exception {
+        UUID id = leases.tryAcquire(key, 1, Duration.ofSeconds(65));
+        Long ttlMs = jdbc.queryForObject(
+                "SELECT (extract(epoch FROM (expires_at - acquired_at)) * 1000)::bigint FROM ai_lease WHERE id = ?", Long.class, id);
+        assertThat(ttlMs).isEqualTo(65_000L);   // ambos con now() de la misma transacción: sin deriva del reloj de la app
+    }
+
+    private static <T> T inOtherThread(java.util.concurrent.Callable<T> task) {
+        try (ExecutorService ex = Executors.newSingleThreadExecutor()) {
+            return ex.submit(task).get(10, TimeUnit.SECONDS);
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

@@ -83,6 +83,7 @@ public class AiCapacity {
         boolean ok = false;
         try {
             while (true) {
+                long seen = listener.generation(modelKey);   // antes del intento: un aviso posterior no se pierde
                 UUID lease = leases.tryAcquire(modelKey, n, ttl);
                 if (lease != null) {
                     ok = true;
@@ -90,7 +91,7 @@ public class AiCapacity {
                 }
                 long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
                 if (remainingMs <= 0) return null;
-                listener.await(modelKey, Math.min(remainingMs, SAFETY_POLL_MS));
+                listener.await(modelKey, seen, Math.min(remainingMs, SAFETY_POLL_MS));
             }
         } finally {
             if (!ok) local.sem().release();

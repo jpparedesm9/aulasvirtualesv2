@@ -31,7 +31,13 @@ public class AiLeaseListener implements SmartLifecycle {
     private final String user;
     private final String password;
     private final boolean enabled;
-    private final Map<String, Object> monitors = new ConcurrentHashMap<>();
+    /** Monitor por modelo; {@code generation} y {@code waiters} se leen y escriben siempre bajo su monitor. */
+    private static final class Gate {
+        long generation;
+        int waiters;
+    }
+
+    private final Map<String, Gate> gates = new ConcurrentHashMap<>();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private Thread thread;
 
@@ -43,22 +49,53 @@ public class AiLeaseListener implements SmartLifecycle {
         this.enabled = props.listenerEnabled();
     }
 
-    /** Espera hasta {@code millis} a que alguien libere ese modelo. @return true si llegó un aviso (o alguien llamó a wake). */
-    public boolean await(String modelKey, long millis) throws InterruptedException {
-        Object m = monitors.computeIfAbsent(modelKey, k -> new Object());
-        synchronized (m) {
-            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(1, millis));
-            long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
-            if (remaining <= 0) return false;
-            m.wait(remaining);
-            return TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()) > 5;
+    /** Instantánea de la generación del modelo. Tomarla ANTES de intentar el lease y pasarla a {@link #await}. */
+    public long generation(String modelKey) {
+        return gate(modelKey).generation;
+    }
+
+    /**
+     * Espera hasta {@code millis} a que alguien libere ese modelo. Si desde la instantánea {@code seenGeneration} ya hubo un
+     * aviso (aunque nadie estuviera esperando entonces) devuelve true al instante: así no se pierde el aviso que cae entre
+     * un intento de lease fallido y el wait.
+     *
+     * @return true si llegó un aviso (o alguien llamó a wake), false si venció el plazo.
+     */
+    public boolean await(String modelKey, long seenGeneration, long millis) throws InterruptedException {
+        Gate g = gate(modelKey);
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0, millis));
+        synchronized (g) {
+            g.waiters++;
+            try {
+                while (g.generation == seenGeneration) {
+                    long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+                    if (remainingMs <= 0) return false;
+                    g.wait(remainingMs);
+                }
+                return true;
+            } finally {
+                g.waiters--;
+            }
         }
     }
 
+    /**
+     * Avisa de una liberación: sube la generación (barato, siempre) y despierta a UN solo esperador, y solo si hay alguno; el
+     * resto de los avisos no tiene a quién despertar y es un no-op. Cada liberación llega dos veces (el cierre del permiso
+     * local y el eco del NOTIFY), de modo que como mucho se despierta a dos esperadores por liberación; el que no encuentre
+     * cupo vuelve a esperar. Un aviso que cae justo en el instante en que el despertado agota su plazo puede dejar a otro
+     * esperador hasta el sondeo de seguridad de 1 s.
+     */
     public void wake(String modelKey) {
-        Object m = monitors.get(modelKey);
-        if (m == null) return;
-        synchronized (m) { m.notifyAll(); }
+        Gate g = gate(modelKey);
+        synchronized (g) {
+            g.generation++;
+            if (g.waiters > 0) g.notify();
+        }
+    }
+
+    private Gate gate(String modelKey) {
+        return gates.computeIfAbsent(modelKey, k -> new Gate());
     }
 
     @Override
