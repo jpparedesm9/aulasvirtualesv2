@@ -1,0 +1,134 @@
+package cloud.aulasvirtuales.lms.ai.internal.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.ai.AiProvider;
+import cloud.aulasvirtuales.lms.ai.internal.config.AiConfig;
+import cloud.aulasvirtuales.lms.ai.internal.config.AiConfigProvider;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.support.AiTestSettings;
+import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakeBedrock;
+import cloud.aulasvirtuales.lms.support.FakeDeepInfra;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import cloud.aulasvirtuales.lms.support.TestFixtures;
+import com.jayway.jsonpath.JsonPath;
+import java.util.List;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+class PlatformAiSettingsControllerTest extends AbstractIntegrationTest {
+
+    static final String BASE = "/api/platform/settings/ai";
+    static final String HOST = "aulasvirtuales.cloud";
+
+    @Autowired MockMvcTester mvc;
+    @Autowired PlatformSettings settings;
+    @Autowired DataSource dataSource;
+    @Autowired TestFixtures fixtures;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired AiProviderProbe probe;
+    @Autowired AiConfigProvider configProvider;
+
+    String root;
+    UUID rootId;
+
+    @BeforeEach
+    void login() throws Exception {
+        FakeDeepInfra.get().reset();
+        FakeBedrock.get().reset();
+        root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(),
+                "$.accessToken");
+        rootId = BunnyTestSettings.rootId(dataSource);
+    }
+
+    @AfterEach
+    void clear() { AiTestSettings.clear(settings, rootId); }
+
+    MvcTestResult get() { return mvc.get().uri(BASE).header("Host", HOST).header("Authorization", "Bearer " + root).exchange(); }
+
+    MvcTestResult send(String method, String uri, String json) {
+        var req = method.equals("PUT") ? mvc.put().uri(uri) : mvc.post().uri(uri);
+        return req.header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON).content(json).exchange();
+    }
+
+    String all() {
+        return """
+                {"bedrockRegion":"us-east-1","bedrockAccessKey":"%s","bedrockSecretKey":"%s","deepInfraApiKey":"%s","deepInfraBaseUrl":"%s",
+                 "queueMaxWaitMs":"20000"}""".formatted(AiTestSettings.AWS_ACCESS, AiTestSettings.AWS_SECRET, AiTestSettings.DEEPINFRA_KEY, FakeDeepInfra.get().baseUrl());
+    }
+
+    @Test
+    void onlyPlatformAdmins() {
+        assertThat(mvc.get().uri(BASE).header("Host", HOST)).hasStatus(401);
+        TestFixtures.ProvisionedTenant t = fixtures.provision("ais");
+        TenantApi api = new TenantApi(mvc, t.host());
+        assertThat(api.get(api.login(t.adminEmail(), t.adminPassword()), BASE)).hasStatus(403);
+    }
+
+    @Test
+    void startsUnconfiguredWithElevenFields() {
+        var r = get();
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.bedrockConfigured").isEqualTo(false);
+        assertThat(r).bodyJson().extractingPath("$.deepInfraConfigured").isEqualTo(false);
+        assertThat(r).bodyJson().extractingPath("$.fields.length()").isEqualTo(11);
+    }
+
+    @Test
+    void savesSecretsEncryptedAndMasksThem() throws Exception {
+        var r = send("PUT", BASE, all());
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.bedrockConfigured").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.deepInfraConfigured").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.fields[?(@.key=='ai.deepinfra.api_key')].last4").isEqualTo(List.of("0000"));
+        assertThat(r).bodyJson().extractingPath("$.fields[?(@.key=='ai.queue.max_wait_ms')].value").isEqualTo(List.of("20000"));
+        String body = r.getResponse().getContentAsString();
+        assertThat(body).doesNotContain(AiTestSettings.AWS_SECRET).doesNotContain(AiTestSettings.DEEPINFRA_KEY);
+        assertThat(jdbc.queryForObject("SELECT value_plain FROM platform_setting WHERE key = 'ai.deepinfra.api_key'", String.class)).isNull();
+        assertThat(send("PUT", BASE, "{\"bedrockRegion\":\"US East\"}")).hasStatus(422);
+        assertThat(send("PUT", BASE, "{\"queueMaxWaitMs\":\"100\"}")).hasStatus(422);
+        // secreto en blanco conserva; no secreto en blanco borra
+        assertThat(send("PUT", BASE, "{\"deepInfraApiKey\":\"\",\"bedrockRegion\":\"\"}")).hasStatusOk()
+                .bodyJson().extractingPath("$.bedrockConfigured").isEqualTo(false);
+        assertThat(get()).bodyJson().extractingPath("$.deepInfraConfigured").isEqualTo(true);
+    }
+
+    @Test
+    void testsProposedCredentialsWithoutSaving() throws Exception {
+        var ok = send("POST", BASE + "/test/DEEPINFRA", "{\"deepInfraApiKey\":\"%s\",\"deepInfraBaseUrl\":\"%s\"}"
+                .formatted(AiTestSettings.DEEPINFRA_KEY, FakeDeepInfra.get().baseUrl()));
+        assertThat(ok).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
+        assertThat(ok).bodyJson().extractingPath("$.message").asString().contains("modelo");
+        assertThat(get()).bodyJson().extractingPath("$.deepInfraConfigured").isEqualTo(false);
+        var bad = send("POST", BASE + "/test/DEEPINFRA", "{\"deepInfraApiKey\":\"wrong-key-00000000000\",\"deepInfraBaseUrl\":\"%s\"}".formatted(FakeDeepInfra.get().baseUrl()));
+        assertThat(bad).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(false);
+        assertThat(bad).bodyJson().extractingPath("$.message").asString().contains("401");
+        var none = send("POST", BASE + "/test/BEDROCK", "{}");
+        assertThat(none).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(false);
+        assertThat(none).bodyJson().extractingPath("$.step").isEqualTo("config");
+        var br = send("POST", BASE + "/test/BEDROCK", "{\"bedrockRegion\":\"us-east-1\",\"bedrockAccessKey\":\"%s\",\"bedrockSecretKey\":\"%s\"}"
+                .formatted(AiTestSettings.AWS_ACCESS, AiTestSettings.AWS_SECRET));
+        assertThat(br).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM platform_audit WHERE action = 'ai.test'", Integer.class)).isEqualTo(4);
+        assertThat(jdbc.queryForList("SELECT detail FROM platform_audit WHERE action = 'ai.test'", String.class)).noneMatch(d -> d.contains(AiTestSettings.AWS_SECRET));
+    }
+
+    @Test
+    void probeNeverThrowsOnUnexpectedFailures() {
+        AiConfig bad = new AiConfig("us-east-1", AiTestSettings.AWS_ACCESS, AiTestSettings.AWS_SECRET, null, null, null, null, null, null, java.time.Duration.ofSeconds(-1), null);
+        var r = probe.test(AiProvider.BEDROCK, bad);
+        assertThat(r.ok()).isFalse();
+        assertThat(r.step()).isEqualTo("list-models");
+        assertThat(r.message()).startsWith("Fallo inesperado: ");
+        assertThat(r.message()).doesNotContain(AiTestSettings.AWS_SECRET).doesNotContain(AiTestSettings.AWS_ACCESS);
+    }
+}

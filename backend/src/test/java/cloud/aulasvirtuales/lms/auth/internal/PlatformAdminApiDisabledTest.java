@@ -54,6 +54,14 @@ class PlatformAdminApiDisabledTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aiEndpointsAreClosed() {
+        assertThat(context.getBeanNamesForType(cloud.aulasvirtuales.lms.ai.internal.web.PlatformAiSettingsController.class)).isEmpty();
+        String token = tokens.issuePlatformToken(UUID.randomUUID());
+        assertThat(mvc.get().uri("/api/platform/settings/ai").header("Host", "aulasvirtuales.cloud").header("Authorization", "Bearer " + token)).hasStatus(401);
+        assertThat(mvc.get().uri("/api/platform/ai/models").header("Host", "aulasvirtuales.cloud").header("Authorization", "Bearer " + token)).hasStatus(401);
+    }
+
+    @Test
     void tenantFlowsKeepWorking() {
         TestFixtures.ProvisionedTenant t = fixtures.provision("flag");
         assertThat(mvc.get().uri("/api/public/tenant").header("Host", t.host())).hasStatusOk();
