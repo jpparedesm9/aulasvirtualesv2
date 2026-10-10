@@ -17,6 +17,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import jakarta.annotation.PreDestroy;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -30,7 +37,12 @@ public class DeepInfraClient implements ChatProvider, EmbeddingProvider {
     private final ObjectMapper json;
     private final HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
 
+    private final ExecutorService readers = Executors.newVirtualThreadPerTaskExecutor();
+
     public DeepInfraClient(ObjectMapper json) { this.json = json; }
+
+    @PreDestroy
+    void shutdown() { readers.shutdownNow(); }
 
     @Override
     public AiProvider provider() { return AiProvider.DEEPINFRA; }
@@ -86,6 +98,7 @@ public class DeepInfraClient implements ChatProvider, EmbeddingProvider {
 
     private JsonNode send(AiConfig cfg, HttpRequest.Builder b, Duration timeout) {
         HttpRequest req = b.header("Authorization", "Bearer " + cfg.deepInfraApiKey()).header("Accept", "application/json").timeout(timeout).build();
+        long deadline = System.nanoTime() + timeout.toNanos();
         HttpResponse<InputStream> res;
         try {
             res = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
@@ -102,13 +115,32 @@ public class DeepInfraClient implements ChatProvider, EmbeddingProvider {
             closeQuietly(res.body());
             throw new ProviderException(s, s == 429 || s >= 500, "DeepInfra HTTP " + s);
         }
+        // HttpRequest.timeout solo cubre hasta las cabeceras: la lectura del cuerpo tiene su propio plazo (el mismo desde el inicio).
         // Se lee como máximo MAX_BODY + 1 bytes: el tope acota la memoria y no solo el parseo.
-        byte[] body;
-        try (InputStream in = res.body()) {
-            body = in.readNBytes(MAX_BODY + 1);
-        } catch (IOException e) {
-            throw new ProviderException(0, true, e.getClass().getSimpleName());
+        InputStream in = res.body();
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0) {
+            closeQuietly(in);
+            throw new ProviderException(0, true, "timeout");
         }
+        Future<byte[]> read = readers.submit(() -> in.readNBytes(MAX_BODY + 1));
+        byte[] body;
+        try {
+            body = read.get(remaining, TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+            closeQuietly(in);
+            read.cancel(true);
+            throw new ProviderException(0, true, "timeout");
+        } catch (ExecutionException e) {
+            closeQuietly(in);
+            throw new ProviderException(0, true, e.getCause() == null ? "error de lectura" : e.getCause().getClass().getSimpleName());
+        } catch (InterruptedException e) {
+            closeQuietly(in);
+            read.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new ProviderException(0, true, "interrumpido");
+        }
+        closeQuietly(in);
         if (body.length > MAX_BODY) throw new ProviderException(s, false, "respuesta demasiado grande");
         try {
             return json.readTree(body);

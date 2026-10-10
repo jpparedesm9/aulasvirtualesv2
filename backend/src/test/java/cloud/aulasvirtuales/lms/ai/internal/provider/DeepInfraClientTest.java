@@ -103,4 +103,16 @@ class DeepInfraClientTest {
                     assertThat(((ProviderException) e).transientFailure()).isFalse();
                 });
     }
+
+    @Test
+    void stalledBodyAfterHeadersTimesOutAsTransientStatusZero() {
+        fake.stallBodyMs(3000);
+        long t0 = System.nanoTime();
+        assertThatThrownBy(() -> client.chat(cfg(Duration.ofMillis(300)), model("m", AiModelSpec.Kind.CHAT, false, Map.of()), List.of(ChatMessage.user("x")), new ChatParams(8, 0.3, false)))
+                .isInstanceOf(ProviderException.class).satisfies(e -> {
+                    assertThat(((ProviderException) e).status()).isZero();
+                    assertThat(((ProviderException) e).transientFailure()).isTrue();
+                });
+        assertThat(Duration.ofNanos(System.nanoTime() - t0)).isLessThan(Duration.ofSeconds(1));
+    }
 }

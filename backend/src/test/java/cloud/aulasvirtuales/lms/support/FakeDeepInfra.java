@@ -31,6 +31,7 @@ public final class FakeDeepInfra {
     private final AtomicInteger failNext = new AtomicInteger(0);
     private final AtomicInteger failAll = new AtomicInteger(0);
     private final AtomicLong delayMs = new AtomicLong(0);
+    private final AtomicLong stallBodyMs = new AtomicLong(0);
     private final AtomicReference<String> content = new AtomicReference<>("OK");
 
     private FakeDeepInfra() {
@@ -48,7 +49,7 @@ public final class FakeDeepInfra {
 
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
 
-    public void reset() { requests.clear(); failNext.set(0); failAll.set(0); delayMs.set(0); content.set("OK"); }
+    public void reset() { requests.clear(); failNext.set(0); failAll.set(0); delayMs.set(0); stallBodyMs.set(0); content.set("OK"); }
 
     public List<Request> requests() { return new ArrayList<>(requests); }
 
@@ -57,6 +58,9 @@ public final class FakeDeepInfra {
     public void failAllWith(int status) { failAll.set(status); }
 
     public void delayMs(long ms) { delayMs.set(ms); }
+
+    /** Envía las cabeceras 200 enseguida, escribe unos bytes de un cuerpo más largo de lo declarado y se queda parado. */
+    public void stallBodyMs(long ms) { stallBodyMs.set(ms); }
 
     public void respondWith(String text) { content.set(text); }
 
@@ -80,10 +84,12 @@ public final class FakeDeepInfra {
         int fail = failNext.getAndSet(0);
         if (fail == 0) fail = failAll.get();
         String reply = content.get();
+        long stall = stallBodyMs.get();
         long d = delayMs.get();
         if (d > 0) {
             try { Thread.sleep(d); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         }
+        if (stall > 0 && fail == 0) { stallBody(ex, stall); return; }
         if (fail != 0) { reply(ex, fail, "{\"error\":{\"message\":\"simulated\"}}"); return; }
         if (!("Bearer " + API_KEY).equals(auth)) { reply(ex, 401, "{\"error\":{\"message\":\"unauthorized\"}}"); return; }
         switch (path) {
@@ -103,6 +109,15 @@ public final class FakeDeepInfra {
             case "/models" -> reply(ex, 200, "{\"data\":[{\"id\":\"deepseek-ai/DeepSeek-V3.2\"},{\"id\":\"BAAI/bge-m3\"}]}");
             default -> reply(ex, 404, "{\"error\":{\"message\":\"not found\"}}");
         }
+    }
+
+    private static void stallBody(HttpExchange ex, long ms) throws IOException {
+        ex.getResponseHeaders().add("Content-Type", "application/json");
+        ex.sendResponseHeaders(200, 1000);
+        OutputStream os = ex.getResponseBody();
+        os.write("{\"choices\"".getBytes(StandardCharsets.UTF_8));
+        os.flush();
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
     private static void reply(HttpExchange ex, int status, String body) throws IOException {
