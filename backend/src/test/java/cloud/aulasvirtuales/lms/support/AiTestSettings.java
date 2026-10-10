@@ -19,7 +19,7 @@ public final class AiTestSettings {
                 SettingKeys.AI_BEDROCK_ACCESS_KEY, AWS_ACCESS,
                 SettingKeys.AI_BEDROCK_SECRET_KEY, AWS_SECRET,
                 SettingKeys.AI_DEEPINFRA_API_KEY, DEEPINFRA_KEY,
-                SettingKeys.AI_DEEPINFRA_BASE_URL, "https://api.deepinfra.com/v1/openai"));
+                SettingKeys.AI_DEEPINFRA_BASE_URL, FakeDeepInfra.get().baseUrl()));
     }
 
     public static void clear(PlatformSettings settings, UUID actor) {

@@ -18,6 +18,11 @@ public record AiConfig(String bedrockRegion, String bedrockAccessKey, String bed
         };
     }
 
+    /** Auxiliar de pruebas: la misma configuración con otra clave de DeepInfra. */
+    public AiConfig withKey(String k) {
+        return new AiConfig(bedrockRegion, bedrockAccessKey, bedrockSecretKey, k, deepInfraBaseUrl, maxWait, fallbackWait, chatTtl, embeddingTtl, providerTimeout, fastFail);
+    }
+
     private static boolean notBlank(String s) { return s != null && !s.isBlank(); }
 
     @Override
