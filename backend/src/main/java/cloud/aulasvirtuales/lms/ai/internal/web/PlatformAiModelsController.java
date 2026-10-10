@@ -15,6 +15,7 @@ import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
@@ -70,7 +71,9 @@ public class PlatformAiModelsController {
     public ModelView update(@PathVariable UUID id, @Valid @RequestBody ModelUpsert body) {
         checkExtraParams(body);
         AiModelSpec before = catalog.byId(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        if (!body.active() && catalog.isAssigned(id)) throw new DomainException(ErrorCode.CONFLICT).withMessageKey("error.ai.model-in-use");
+        if (catalog.isAssigned(id) && (!body.active() || changesIdentity(before, body))) {
+            throw new DomainException(ErrorCode.CONFLICT).withMessageKey("error.ai.model-in-use");
+        }
         catalog.update(id, input(body));
         if (before.maxConcurrency() != body.maxConcurrency() || !before.key().equals(body.provider() + ":" + body.modelId().trim())) {
             capacity.reset(before.key());
@@ -102,6 +105,13 @@ public class PlatformAiModelsController {
 
     private ModelView view(UUID id) {
         return catalog.byId(id).map(m -> ModelView.of(m, catalog.isAssigned(m.id()))).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    /** Un modelo asignado no cambia de tipo; el de Embeddings tampoco de proveedor, id ni dimensiones (el índice usa un solo modelo). */
+    private static boolean changesIdentity(AiModelSpec before, ModelUpsert body) {
+        if (before.kind() != body.kind()) return true;
+        return before.kind() == AiModelSpec.Kind.EMBEDDING
+                && (before.provider() != body.provider() || !before.modelId().equals(body.modelId().trim()) || !Objects.equals(before.dimensions(), body.dimensions()));
     }
 
     private static void checkExtraParams(ModelUpsert b) {

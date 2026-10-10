@@ -150,4 +150,28 @@ class PlatformAiModelsControllerTest extends AbstractIntegrationTest {
         assertThat(send("POST", BASE, model("test/n", "CHAT", true).replace("{\"reasoning_effort\":\"low\"}", many))).hasStatus(422);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_model WHERE model_id = 'test/n'", Integer.class)).isZero();
     }
+
+    @Test
+    void assignedChatModelCannotChangeKindButMayChangeModelId() throws Exception {
+        String id = JsonPath.read(send("POST", BASE, model("test/k", "CHAT", true)).getResponse().getContentAsString(), "$.id");
+        catalog.assign(AiSlot.STUDENT, UUID.fromString(id), null, 0.3, null);
+        assertThat(send("PUT", BASE + "/" + id, model("test/k", "EMBEDDING", true))).hasStatus(409);
+        assertThat(send("PUT", BASE + "/" + id, model("test/k2", "CHAT", true))).hasStatusOk().bodyJson().extractingPath("$.modelId").isEqualTo("test/k2");
+        assertThat(jdbc.queryForObject("SELECT kind FROM ai_model WHERE id = ?::uuid", String.class, id)).isEqualTo("CHAT");
+    }
+
+    @Test
+    void assignedEmbeddingModelKeepsProviderModelIdAndDimensions() throws Exception {
+        String base = model("test/emb", "EMBEDDING", true).replace("\"dimensions\":null", "\"dimensions\":64");
+        String id = JsonPath.read(send("POST", BASE, base).getResponse().getContentAsString(), "$.id");
+        catalog.assign(AiSlot.EMBEDDING, UUID.fromString(id), null, 0.0, null);
+        assertThat(send("PUT", BASE + "/" + id, base.replace("test/emb", "test/emb2"))).hasStatus(409);
+        assertThat(send("PUT", BASE + "/" + id, base.replace("DEEPINFRA", "BEDROCK"))).hasStatus(409);
+        assertThat(send("PUT", BASE + "/" + id, base.replace("\"dimensions\":64", "\"dimensions\":128"))).hasStatus(409);
+        assertThat(send("PUT", BASE + "/" + id, base.replace("\"dimensions\":64", "\"dimensions\":null"))).hasStatus(409);
+        assertThat(send("PUT", BASE + "/" + id, base.replace("\"label\":\"Test\"", "\"label\":\"Otro\"").replace("\"notes\":\"n\"", "\"notes\":\"m\"")
+                .replace("\"priceIn\":0.1", "\"priceIn\":0.5")))
+                .hasStatusOk().bodyJson().extractingPath("$.label").isEqualTo("Otro");
+        assertThat(jdbc.queryForObject("SELECT model_id || ':' || dimensions FROM ai_model WHERE id = ?::uuid", String.class, id)).isEqualTo("test/emb:64");
+    }
 }
