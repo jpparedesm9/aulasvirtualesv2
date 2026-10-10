@@ -10,6 +10,7 @@ import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import jakarta.validation.Valid;
+import java.net.URI;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -55,10 +56,38 @@ public class PlatformAiSettingsController {
     @PostMapping("/test/{provider}")
     public TestResult test(@PathVariable AiProvider provider, @Valid @RequestBody(required = false) AiSettingsUpdate body) {
         if (body != null) body.toValues().forEach(settings::validate);
-        AiConfig proposed = body == null ? config.current() : body.applyTo(config.current());
-        TestResult r = probe.test(provider, proposed);
-        settings.recordAudit(actor(), "ai.test", null, "provider=" + provider + " ok=" + r.ok() + " step=" + r.step() + " ms=" + r.elapsedMs());
+        AiConfig current = config.current();
+        AiConfig proposed = body == null ? current : body.applyTo(current);
+        TestResult r = needsKeyForOtherUrl(provider, body, current)
+                ? new TestResult(false, "config", "Para probar otra URL indica también la clave API", 0)
+                : probe.test(provider, proposed);
+        String target = provider == AiProvider.BEDROCK ? " region=" + proposed.bedrockRegion() : " host=" + hostOf(proposed.deepInfraBaseUrl());
+        settings.recordAudit(actor(), "ai.test", null, "provider=" + provider + " ok=" + r.ok() + " step=" + r.step() + " ms=" + r.elapsedMs() + target);
         return r;
+    }
+
+    /** Evita que la clave guardada (solo escritura) viaje a un host propuesto: otra URL exige proponer también la clave. */
+    private static boolean needsKeyForOtherUrl(AiProvider provider, AiSettingsUpdate body, AiConfig current) {
+        if (provider != AiProvider.DEEPINFRA || body == null) return false;
+        String url = body.deepInfraBaseUrl();
+        if (url == null || url.isBlank()) return false;
+        boolean hasKey = body.deepInfraApiKey() != null && !body.deepInfraApiKey().isBlank();
+        return !hasKey && !normalize(url).equals(normalize(current.deepInfraBaseUrl()));
+    }
+
+    private static String normalize(String url) {
+        String u = url == null ? "" : url.trim();
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        return u;
+    }
+
+    private static String hostOf(String url) {
+        try {
+            String h = url == null ? null : URI.create(url.trim()).getHost();
+            return h == null ? "?" : h;
+        } catch (IllegalArgumentException e) {
+            return "?";
+        }
     }
 
     private static UUID actor() { return AuthenticatedPrincipal.current().userId(); }

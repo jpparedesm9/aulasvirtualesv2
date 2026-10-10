@@ -46,6 +46,7 @@ class PlatformAiSettingsControllerTest extends AbstractIntegrationTest {
     void login() throws Exception {
         FakeDeepInfra.get().reset();
         FakeBedrock.get().reset();
+        jdbc.update("DELETE FROM platform_audit WHERE action = 'ai.test'");
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(),
                 "$.accessToken");
@@ -120,6 +121,37 @@ class PlatformAiSettingsControllerTest extends AbstractIntegrationTest {
         assertThat(br).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM platform_audit WHERE action = 'ai.test'", Integer.class)).isEqualTo(4);
         assertThat(jdbc.queryForList("SELECT detail FROM platform_audit WHERE action = 'ai.test'", String.class)).noneMatch(d -> d.contains(AiTestSettings.AWS_SECRET));
+    }
+
+    @Test
+    void doesNotSendStoredKeyToAnotherUrl() {
+        assertThat(send("PUT", BASE, all())).hasStatusOk();
+        FakeDeepInfra.get().reset();
+        var r = send("POST", BASE + "/test/DEEPINFRA", "{\"deepInfraBaseUrl\":\"https://attacker.example\"}");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(false);
+        assertThat(r).bodyJson().extractingPath("$.step").isEqualTo("config");
+        assertThat(FakeDeepInfra.get().requests()).isEmpty();
+        // la misma URL guardada (con barra final) sí usa la clave vigente
+        assertThat(send("POST", BASE + "/test/DEEPINFRA", "{\"deepInfraBaseUrl\":\"%s/\"}".formatted(FakeDeepInfra.get().baseUrl())))
+                .hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
+        // otra URL con clave propuesta sondea normalmente
+        FakeDeepInfra.get().reset();
+        var both = send("POST", BASE + "/test/DEEPINFRA", "{\"deepInfraApiKey\":\"%s\",\"deepInfraBaseUrl\":\"%s/v1\"}"
+                .formatted(AiTestSettings.DEEPINFRA_KEY, FakeDeepInfra.get().baseUrl()));
+        assertThat(both).hasStatusOk().bodyJson().extractingPath("$.step").isNotEqualTo("config");
+        assertThat(FakeDeepInfra.get().requests()).isNotEmpty();
+    }
+
+    @Test
+    void auditRecordsTargetHostWithoutKeyMaterial() {
+        send("POST", BASE + "/test/DEEPINFRA", "{\"deepInfraApiKey\":\"%s\",\"deepInfraBaseUrl\":\"%s\"}"
+                .formatted(AiTestSettings.DEEPINFRA_KEY, FakeDeepInfra.get().baseUrl()));
+        send("POST", BASE + "/test/BEDROCK", "{\"bedrockRegion\":\"us-east-1\",\"bedrockAccessKey\":\"%s\",\"bedrockSecretKey\":\"%s\"}"
+                .formatted(AiTestSettings.AWS_ACCESS, AiTestSettings.AWS_SECRET));
+        List<String> details = jdbc.queryForList("SELECT detail FROM platform_audit WHERE action = 'ai.test'", String.class);
+        assertThat(details).anyMatch(d -> d.contains("provider=DEEPINFRA") && d.contains("host=127.0.0.1"));
+        assertThat(details).anyMatch(d -> d.contains("provider=BEDROCK") && d.contains("region=us-east-1"));
+        assertThat(details).noneMatch(d -> d.contains(AiTestSettings.DEEPINFRA_KEY) || d.contains(AiTestSettings.AWS_SECRET) || d.contains(AiTestSettings.AWS_ACCESS));
     }
 
     @Test
