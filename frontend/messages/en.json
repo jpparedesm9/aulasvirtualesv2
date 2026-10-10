@@ -266,6 +266,7 @@
     "slotHelpTEACHER": "Most capable model: grading, material generation, analysis.",
     "slotHelpSTUDENT": "Light, cheap model: tutor, questions, high volume.",
     "slotHelpEMBEDDING": "A single model for the whole RAG index; changing it forces a reindex.",
+    "slotNoFallbackEMBEDDING": "The index uses a single model: this section has no fallback.",
     "primary": "Primary model",
     "fallback": "Fallback model",
     "noFallback": "No fallback",

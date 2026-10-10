@@ -266,6 +266,7 @@
     "slotHelpTEACHER": "Modelo más capaz: corrección, generación de material, análisis.",
     "slotHelpSTUDENT": "Modelo liviano y barato: tutor, dudas, alto volumen.",
     "slotHelpEMBEDDING": "Un único modelo para todo el índice RAG; cambiarlo obliga a reindexar.",
+    "slotNoFallbackEMBEDDING": "El índice usa un solo modelo: esta sección no tiene respaldo.",
     "primary": "Modelo primario",
     "fallback": "Modelo de respaldo",
     "noFallback": "Sin respaldo",
