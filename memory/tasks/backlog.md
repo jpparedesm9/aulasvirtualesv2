@@ -139,5 +139,6 @@ Salen de los «minors deferred» del libro de ejecución (`.superpowers/sdd/2026
 - **Backend / cuotas:** `SITE_IMAGE` no cuenta contra las cuotas de almacenamiento; añadir el barrido de assets huérfanos.
 - **Operación / caché:** los cambios en el host de plataforma (retención de plataforma) no invalidan la etiqueta `site:` del host de la institución en el BFF (retraso de 60 s).
 - **Backend / V15:** efectos laterales: los usuarios de plataforma con filas de auditoría pueden borrarse sin protección de FK; las publicaciones de las instituciones pueden sacar entradas de plataforma de la vista de 200 filas de auditoría de la consola.
+- **Caché del BFF en Workers (2026-10-09):** `open-next.config.ts` no define caché incremental; `revalidate: 60` vive en la memoria de cada isolate y `revalidateTag` es no-op (los cambios de portada pueden tardar hasta 60 s en verse). Para invalidación real habría que configurar una caché incremental de OpenNext en R2 o KV.
 
 Volver a [[00-index]] · [[estado-actual]]
