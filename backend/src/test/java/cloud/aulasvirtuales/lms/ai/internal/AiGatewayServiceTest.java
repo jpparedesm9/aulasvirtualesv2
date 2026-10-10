@@ -1,0 +1,254 @@
+package cloud.aulasvirtuales.lms.ai.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.ai.AiGateway;
+import cloud.aulasvirtuales.lms.ai.AiProvider;
+import cloud.aulasvirtuales.lms.ai.AiSlot;
+import cloud.aulasvirtuales.lms.ai.ChatMessage;
+import cloud.aulasvirtuales.lms.ai.ChatRequest;
+import cloud.aulasvirtuales.lms.ai.ChatResponse;
+import cloud.aulasvirtuales.lms.ai.EmbeddingRequest;
+import cloud.aulasvirtuales.lms.ai.EmbeddingResponse;
+import cloud.aulasvirtuales.lms.ai.internal.catalog.AiCatalog;
+import cloud.aulasvirtuales.lms.ai.internal.catalog.AiCatalog.ModelInput;
+import cloud.aulasvirtuales.lms.ai.internal.catalog.AiModelSpec;
+import cloud.aulasvirtuales.lms.ai.internal.capacity.AiCapacity;
+import cloud.aulasvirtuales.lms.ai.internal.resilience.AiCircuitBreaker;
+import cloud.aulasvirtuales.lms.ai.internal.usage.AiCallRecorder;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.support.AiTestSettings;
+import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakeBedrock;
+import cloud.aulasvirtuales.lms.support.FakeDeepInfra;
+import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Supplier;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+class AiGatewayServiceTest extends AbstractIntegrationTest {
+
+    @Autowired AiGateway gateway;
+    @Autowired AiCatalog catalog;
+    @Autowired AiCapacity capacity;
+    @Autowired AiCircuitBreaker breaker;
+    @Autowired AiCallRecorder recorder;
+    @Autowired PlatformSettings settings;
+    @Autowired DataSource dataSource;
+    @Autowired TestFixtures fixtures;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager txm;
+
+    UUID root;
+    UUID tenant;
+    UUID deepInfraChat;
+    UUID bedrockChat;
+    UUID deepInfraEmb;
+
+    @BeforeEach
+    void setUp() {
+        FakeDeepInfra.get().reset();
+        FakeBedrock.get().reset();
+        root = BunnyTestSettings.rootId(dataSource);
+        AiTestSettings.configure(settings, root);
+        settings.update(root, Map.of(SettingKeys.AI_QUEUE_MAX_WAIT_MS, "1000", SettingKeys.AI_QUEUE_FALLBACK_WAIT_MS, "500",
+                SettingKeys.AI_RETRY_FAST_FAIL_MS, "10000", SettingKeys.AI_PROVIDER_TIMEOUT_MS, "5000"));
+        tenant = fixtures.provision("gw").tenantId();
+        recorder.flush();   // filas en cola de la prueba anterior: sin esto se insertan después del DELETE
+        jdbc.update("DELETE FROM ai_call");
+        jdbc.update("DELETE FROM ai_lease");
+        jdbc.update("DELETE FROM ai_embedding_cache");
+        deepInfraChat = catalog.create(model(AiProvider.DEEPINFRA, AiModelSpec.Kind.CHAT, "test/di-chat", 2));
+        bedrockChat = catalog.create(model(AiProvider.BEDROCK, AiModelSpec.Kind.CHAT, "test/br-chat", 2));
+        deepInfraEmb = catalog.create(model(AiProvider.DEEPINFRA, AiModelSpec.Kind.EMBEDDING, "test/di-emb", 2));
+        catalog.assign(AiSlot.STUDENT, deepInfraChat, bedrockChat, 0.0, 64);
+        catalog.assign(AiSlot.TEACHER, bedrockChat, null, 0.5, null);
+        catalog.assign(AiSlot.EMBEDDING, deepInfraEmb, null, 0.0, null);
+        for (String k : List.of("DEEPINFRA:test/di-chat", "BEDROCK:test/br-chat", "DEEPINFRA:test/di-emb")) { breaker.reset(k); capacity.reset(k); }
+    }
+
+    @AfterEach
+    void tearDown() {
+        jdbc.update("UPDATE ai_assignment SET primary_model_id = NULL, fallback_model_id = NULL");
+        jdbc.update("DELETE FROM ai_model WHERE model_id LIKE 'test/%'");
+        catalog.invalidate();
+        AiTestSettings.clear(settings, root);
+    }
+
+    static ModelInput model(AiProvider p, AiModelSpec.Kind kind, String id, int cap) {
+        return new ModelInput(p, kind, id, id, new BigDecimal("1.00"), new BigDecimal("2.00"), new BigDecimal("0.10"), cap, true,
+                kind == AiModelSpec.Kind.EMBEDDING ? 1024 : null, Map.of(), true, 1, null);
+    }
+
+    ChatResponse chat(AiSlot slot, boolean cacheable) {
+        return TenantContext.runAs(tenant, () -> gateway.chat(new ChatRequest(slot, List.of(ChatMessage.stableSystem("s"), ChatMessage.user("hola")),
+                null, null, false, cacheable, null)));
+    }
+
+    /** SQL directo con la RLS aplicada: sin app.tenant_id el rol de la app no ve filas de ai_chat_cache. */
+    <T> T asTenant(Supplier<T> sql) {
+        return TenantContext.runAs(tenant, () -> new TransactionTemplate(txm).execute(status -> sql.get()));
+    }
+
+    int calls(String outcome) {
+        recorder.flush();
+        return jdbc.queryForObject("SELECT count(*) FROM ai_call WHERE outcome = ?", Integer.class, outcome);
+    }
+
+    @Test
+    void happyPathRecordsUsageWithCost() {
+        ChatResponse r = chat(AiSlot.STUDENT, false);
+        assertThat(r.content()).isEqualTo("OK");
+        assertThat(r.provider()).isEqualTo(AiProvider.DEEPINFRA);
+        assertThat(r.wasFallback()).isFalse();
+        assertThat(r.fromCache()).isFalse();
+        assertThat(r.cachedTokens()).isEqualTo(4);
+        assertThat(FakeDeepInfra.get().requests().get(0).body().path("max_tokens").asInt()).isEqualTo(64);
+        assertThat(calls("OK")).isEqualTo(1);
+        recorder.flush();
+        // 12 prompt (4 cached) → 8×1 + 4×0.1 + 3×2 = 14.4 / 1e6
+        assertThat(jdbc.queryForObject("SELECT cost_usd FROM ai_call", BigDecimal.class)).isEqualByComparingTo("0.000014");
+        assertThat(jdbc.queryForObject("SELECT tenant_id FROM ai_call", UUID.class)).isEqualTo(tenant);
+    }
+
+    @Test
+    void cacheHitSkipsProviderAndIsIsolatedByTenant() {
+        chat(AiSlot.STUDENT, true);
+        ChatResponse again = chat(AiSlot.STUDENT, true);
+        assertThat(again.fromCache()).isTrue();
+        assertThat(FakeDeepInfra.get().requests()).hasSize(1);
+        assertThat(calls("CACHE")).isEqualTo(1);
+        UUID other = fixtures.provision("gw2").tenantId();
+        TenantContext.runAs(other, () -> gateway.chat(new ChatRequest(AiSlot.STUDENT, List.of(ChatMessage.stableSystem("s"), ChatMessage.user("hola")), null, null, false, true, null)));
+        assertThat(FakeDeepInfra.get().requests()).hasSize(2);
+    }
+
+    @Test
+    void nonZeroTemperatureIsNeverCached() {
+        TenantContext.runAs(tenant, () -> gateway.chat(new ChatRequest(AiSlot.STUDENT, List.of(ChatMessage.user("x")), null, 0.7, false, true, null)));
+        TenantContext.runAs(tenant, () -> gateway.chat(new ChatRequest(AiSlot.STUDENT, List.of(ChatMessage.user("x")), null, 0.7, false, true, null)));
+        assertThat(FakeDeepInfra.get().requests()).hasSize(2);
+    }
+
+    @Test
+    void rateLimitedPrimaryRetriesOnceThenFallsBackToOtherProvider() {
+        FakeDeepInfra.get().failAllWith(429);
+        ChatResponse r = chat(AiSlot.STUDENT, false);
+        assertThat(r.provider()).isEqualTo(AiProvider.BEDROCK);
+        assertThat(r.wasFallback()).isTrue();
+        assertThat(FakeDeepInfra.get().requests()).hasSize(2);           // intento + un reintento
+        assertThat(FakeBedrock.get().requests()).hasSize(1);
+        assertThat(calls("RATE_LIMITED")).isEqualTo(2);
+        assertThat(calls("OK")).isEqualTo(1);
+        recorder.flush();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_call WHERE was_fallback", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void nonTransientErrorDoesNotRetryButFallsBack() {
+        FakeDeepInfra.get().failAllWith(400);
+        ChatResponse r = chat(AiSlot.STUDENT, false);
+        assertThat(r.wasFallback()).isTrue();
+        assertThat(FakeDeepInfra.get().requests()).hasSize(1);
+        assertThat(calls("ERROR")).isEqualTo(1);
+    }
+
+    @Test
+    void noFallbackSurfacesProviderError() {
+        FakeBedrock.get().failAllWith(500, "InternalServerException");
+        assertThatThrownBy(() -> chat(AiSlot.TEACHER, false)).isInstanceOf(DomainException.class)
+                .extracting("code").isEqualTo(ErrorCode.AI_PROVIDER_ERROR);
+    }
+
+    @Test
+    void fullQueueOnPrimaryUsesFallbackAndBusyWhenBothFull() throws Exception {
+        try (var a = capacity.acquire("DEEPINFRA:test/di-chat", 2, Duration.ZERO); var b = capacity.acquire("DEEPINFRA:test/di-chat", 2, Duration.ZERO)) {
+            ChatResponse r = chat(AiSlot.STUDENT, false);
+            assertThat(r.wasFallback()).isTrue();
+            assertThat(r.queueWaitMs()).isGreaterThanOrEqualTo(900);
+            assertThat(calls("BUSY")).isEqualTo(1);
+            try (var c = capacity.acquire("BEDROCK:test/br-chat", 2, Duration.ZERO); var d = capacity.acquire("BEDROCK:test/br-chat", 2, Duration.ZERO)) {
+                assertThatThrownBy(() -> chat(AiSlot.STUDENT, false)).isInstanceOf(DomainException.class).satisfies(e -> {
+                    assertThat(((DomainException) e).code()).isEqualTo(ErrorCode.AI_BUSY);
+                    assertThat(((DomainException) e).properties()).containsEntry("retryAfterSeconds", 5);
+                });
+            }
+        }
+    }
+
+    @Test
+    void openBreakerGoesStraightToFallback() {
+        for (int i = 0; i < 20; i++) breaker.record("DEEPINFRA:test/di-chat", false);
+        ChatResponse r = chat(AiSlot.STUDENT, false);
+        assertThat(r.wasFallback()).isTrue();
+        assertThat(FakeDeepInfra.get().requests()).isEmpty();
+        assertThat(calls("CIRCUIT_OPEN")).isEqualTo(1);
+    }
+
+    @Test
+    void emptyContentIsInvalidAndFallsBack() {
+        FakeDeepInfra.get().respondWith("");
+        ChatResponse r = chat(AiSlot.STUDENT, true);
+        assertThat(r.wasFallback()).isTrue();
+        assertThat(calls("INVALID")).isGreaterThanOrEqualTo(1);
+        assertThat(asTenant(() -> jdbc.queryForObject("SELECT count(*) FROM ai_chat_cache", Integer.class))).isEqualTo(
+                asTenant(() -> jdbc.queryForObject("SELECT count(*) FROM ai_chat_cache WHERE content <> ''", Integer.class)));
+    }
+
+    @Test
+    void missingPrimaryIsNotConfigured() {
+        jdbc.update("DELETE FROM ai_model WHERE id = ?", deepInfraChat);   // ON DELETE SET NULL
+        catalog.invalidate();
+        assertThatThrownBy(() -> chat(AiSlot.STUDENT, false)).extracting("code").isEqualTo(ErrorCode.AI_NOT_CONFIGURED);
+        assertThat(gateway.status().student()).isFalse();
+        assertThat(gateway.status().teacher()).isTrue();
+    }
+
+    @Test
+    void providerWithoutCredentialsIsNotConfigured() {
+        settings.clear(root, SettingKeys.AI_DEEPINFRA_API_KEY);
+        assertThatThrownBy(() -> chat(AiSlot.STUDENT, false)).extracting("code").isEqualTo(ErrorCode.AI_NOT_CONFIGURED);
+    }
+
+    @Test
+    void inputLimitsAreCheckedLocally() {
+        assertThatThrownBy(() -> TenantContext.runAs(tenant, () -> gateway.chat(new ChatRequest(AiSlot.STUDENT,
+                List.of(ChatMessage.user("x".repeat(200_001))), null, null, false, false, null))))
+                .extracting("code").isEqualTo(ErrorCode.AI_INPUT_TOO_LARGE);
+        assertThatThrownBy(() -> TenantContext.runAs(tenant, () -> gateway.chat(new ChatRequest(AiSlot.EMBEDDING, List.of(ChatMessage.user("x")), null, null, false, false, null))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(FakeDeepInfra.get().requests()).isEmpty();
+    }
+
+    @Test
+    void embeddingsUseCacheAndBatchesKeepingOrder() {
+        EmbeddingResponse first = TenantContext.runAs(tenant, () -> gateway.embed(new EmbeddingRequest(List.of("uno", "dos"), null)));
+        assertThat(first.vectors()).hasSize(2);
+        assertThat(first.fromCache()).isZero();
+        assertThat(first.dimensions()).isEqualTo(8);
+        EmbeddingResponse second = TenantContext.runAs(tenant, () -> gateway.embed(new EmbeddingRequest(List.of("dos", "tres", "uno"), null)));
+        assertThat(second.fromCache()).isEqualTo(2);
+        assertThat(second.vectors().get(0)).containsExactly(first.vectors().get(1));
+        assertThat(second.vectors().get(2)).containsExactly(first.vectors().get(0));
+        assertThat(FakeDeepInfra.get().requests()).hasSize(2);
+        assertThat(FakeDeepInfra.get().requests().get(1).body().path("input").size()).isEqualTo(1);
+        assertThat(calls("OK")).isEqualTo(2);
+    }
+}

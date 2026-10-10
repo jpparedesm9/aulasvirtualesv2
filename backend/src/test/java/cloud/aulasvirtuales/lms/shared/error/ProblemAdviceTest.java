@@ -42,6 +42,15 @@ class ProblemAdviceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void retryAfterPropertyAlsoTravelsAsHeader() {
+        var busy = mvc.get().uri("/api/public/probe/busy").header("Host", "aulasvirtuales.cloud");
+        assertThat(busy).hasStatus(503).hasHeader("Retry-After", "5").hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
+                .bodyJson().extractingPath("$.retryAfterSeconds").isEqualTo(5);
+        assertThat(mvc.get().uri("/api/public/probe/conflict").header("Host", "aulasvirtuales.cloud")).hasStatus(409)
+                .headers().doesNotContainHeader("Retry-After");
+    }
+
+    @Test
     void quotaMessageSubstitutesArgumentInBothLanguages() {
         assertThat(mvc.get().uri("/api/public/probe/quota").header("Host", "aulasvirtuales.cloud").header("Accept-Language", "en"))
                 .bodyJson().extractingPath("$.detail")

@@ -33,11 +33,14 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(DomainException.class)
-    public ProblemDetail handleDomain(DomainException ex) {
+    public ResponseEntity<ProblemDetail> handleDomain(DomainException ex) {
         ProblemDetail pd = problem(ex.code(), ex.args());
         pd.setDetail(messages.get(ex.messageKey(), ex.args()));
         ex.properties().forEach(pd::setProperty);
-        return pd;
+        HttpHeaders headers = new HttpHeaders();
+        // Un 503 con reintento sugerido (p. ej. AI_BUSY) lo anuncia también en la cabecera estándar.
+        if (ex.properties().get("retryAfterSeconds") instanceof Number n) headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(n.longValue()));
+        return ResponseEntity.status(ex.code().status()).headers(headers).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(pd);
     }
 
     /** Seguridad de método (@PreAuthorize) lanza dentro de MVC: sin esto caería en el catch-all como 500. */

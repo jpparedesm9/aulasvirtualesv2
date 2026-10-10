@@ -24,6 +24,9 @@ public class ProbeController {
         throw new DomainException(ErrorCode.QUOTA_EXCEEDED, 1024L).withProperty("availableBytes", 1024L).withProperty("limitBytes", 4096L);
     }
 
+    @GetMapping("/api/public/probe/busy")
+    public String busy() { throw new DomainException(ErrorCode.AI_BUSY).withProperty("retryAfterSeconds", 5); }
+
     @GetMapping("/api/public/probe/media")
     public String media(@RequestParam String kind) {
         throw switch (kind) {
