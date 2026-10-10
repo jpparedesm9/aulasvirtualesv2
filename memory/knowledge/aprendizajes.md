@@ -271,3 +271,7 @@ Volver a [[00-index]] · [[estado-actual]]
 - **`Document` y `CachePoint` existen en la BOM del SDK de AWS 2.55.11** (Bedrock Converse con prompt caching).
 - **`notifyAll` al liberar un cupo vacía el pool:** despertar de uno en uno con un contador de generación; `expires_at` con el reloj de la BD, no el de la JVM.
 - **Un modelo asignado no puede cambiar de identidad** (kind, y en Embeddings proveedor/id/dimensiones): invalidaría el índice o las asignaciones en silencio.
+- **Un `reset()` solo afecta al proceso que lo llama:** el portal (otro proceso) no puede resetear el semáforo local de la app pública; el estado local derivado de un dato compartido debe rehacerse solo al ver el dato cambiado (`compute` con tamaño ≠ cupo).
+- **El TTL de un lease debe cubrir todo lo que el permiso abarca** (llamada + backoff + reintento, o un lote secuencial de Titan), no solo una llamada: si caduca en vuelo, otra réplica supera el cupo.
+- **`DomainException(VALIDATION, "…")` no lleva el texto al cliente:** `ProblemAdvice` usa el mensaje genérico de `error.validation` (los argumentos no se interpolan); la explicación para el usuario va en la ayuda del campo.
+

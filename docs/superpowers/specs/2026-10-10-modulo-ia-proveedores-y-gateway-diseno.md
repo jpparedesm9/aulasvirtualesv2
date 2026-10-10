@@ -224,20 +224,20 @@ chat(req)
 
 Dos niveles, para que miles de esperas no golpeen la BD:
 
-1. **Semáforo local justo** por `model_key`, de tamaño `cap` (el del catálogo), creado en la primera llamada y reseteado al cambiar el cupo en el catálogo. Quien espera aquí no tiene conexión a BD. Esto acota a ≤ `cap` por réplica los hilos que pueden intentar el paso 2.
-2. **Lease en Postgres**: transacción corta → `pg_advisory_xact_lock(hashtext('ai:' || model_key))` → `SELECT count(*) FROM ai_lease WHERE model_key = ? AND expires_at > now()` → si `< cap`, `INSERT` con `expires_at = now() + timeout_ms + 5 s` → commit. Si no hay cupo, el hilo se aparca en una `Condition` local hasta que (a) llegue un `NOTIFY ai_lease` o (b) pase 1 s (sondeo de seguridad), y repite hasta agotar `maxWait`. Liberar = `DELETE` + `NOTIFY ai_lease, model_key`.
+1. **Semáforo local justo** por `model_key`, de tamaño `cap` (el del catálogo), creado en la primera llamada y rehecho en cuanto una adquisición ve otro cupo (enmienda §14: el portal, otro proceso, no puede resetear el de la app pública). Quien espera aquí no tiene conexión a BD. Esto acota a ≤ `cap` por réplica los hilos que pueden intentar el paso 2.
+2. **Lease en Postgres**: transacción corta → `pg_advisory_xact_lock(hashtext('ai:' || model_key))` → `SELECT count(*) FROM ai_lease WHERE model_key = ? AND expires_at > now()` → si `< cap`, `INSERT` con `expires_at = now() + TTL` → commit (TTL derivado de `timeout_ms`, fórmula en §14). Si no hay cupo, el hilo se aparca en una `Condition` local hasta que (a) llegue un `NOTIFY ai_lease` o (b) pase 1 s (sondeo de seguridad), y repite hasta agotar `maxWait`. Liberar = `DELETE` + `NOTIFY ai_lease, model_key`.
 3. **Oyente** (`AiLeaseListener`): un hilo por proceso con una conexión JDBC **propia** (fuera de Hikari, `DriverManager` con la misma URL) en `LISTEN ai_lease`; al recibir una notificación despierta a los que esperan ese `model_key`. Si la conexión cae, la reabre con backoff; mientras tanto el sondeo de 1 s sostiene la cola.
 
 Invariantes: `in_flight(model) ≤ cap` en todo el clúster salvo durante unos segundos tras editar el cupo a la baja (los permisos ya tomados terminan); un lease nunca sobrevive a su `expires_at` (el `count` lo ignora y el barrido lo borra). Virtual threads ya activos (`spring.threads.virtual.enabled`): una espera bloqueante no consume hilo de plataforma.
 
 ### 6.2 Circuit breaker y reintento
 
-Por réplica y `model_key` (no hace falta compartirlo): ventana de 20 llamadas, abre al 50 % de fallos, 30 s abierto, una llamada de prueba al cerrar. Un breaker abierto manda al respaldo sin esperar cola. Reintento solo en el primario, solo si el fallo fue transitorio **y** rápido (`< fast_fail_ms`): un timeout ya consumió la paciencia del usuario.
+Por réplica y `model_key` (no hace falta compartirlo): ventana de 20 llamadas, abre al 50 % de fallos, 30 s abierto, una llamada de prueba al cerrar. Un breaker abierto manda al respaldo sin esperar cola. Reintento solo en el primario, solo si el fallo fue transitorio **y** rápido (`< fast_fail_ms`): un timeout ya consumió la paciencia del usuario. *(Enmienda)* Antes del reintento se vuelve a consultar el breaker: si el primer fallo lo abrió, no se reintenta. Un error 4xx distinto de 401, 403 y 429 (petición mal formada, contexto demasiado largo…) es un problema de la petición y **no** alimenta el breaker; sigue quedando en `ai_call` como `ERROR` no transitorio.
 
 ### 6.3 Caché
 
 - **Chat**: `cacheable && temperature == 0`. Clave = SHA-256 del JSON canónico de (provider, model_id, messages, max_tokens, json, extra_params). TTL = `chat_ttl_hours`. `hits++` en cada acierto (estadística del panel). Aislada por institución (RLS).
-- **Embeddings**: siempre. Clave = SHA-256(model_key, texto con espacios normalizados). TTL = `embedding_ttl_days`. Global.
+- **Embeddings**: siempre. Clave = SHA-256(model_key, dimensions, extra_params ordenados, texto con espacios normalizados) *(enmienda §14)*. TTL = `embedding_ttl_days`. Global.
 - **Proveedor**: los `ChatMessage` con `stable = true` deben ir primero; Bedrock recibe un `cachePoint` tras el último estable (Converse API); DeepInfra lo aprovecha solo (caché de prefijo automática en DeepSeek). `cachedTokens` viene del `usage` del proveedor.
 - Barrido: tarea programada (app pública) cada 10 min borra filas vencidas de las dos cachés y los `ai_lease` caducados.
 
@@ -331,9 +331,18 @@ Sin variables nuevas obligatorias. `docs/deploy.md` §12 (nuevo): el superadmin 
 - **Probar otra URL de DeepInfra exige proponer la clave**: `POST /settings/ai/test/DEEPINFRA` con una `base_url` distinta de la guardada y sin clave devuelve `step=config`, y el audit `ai.test` registra `host=` / `region=` del destino (evita que la clave guardada viaje a un host elegido por el admin).
 - **Un modelo asignado no cambia de identidad**: el portal rechaza (409 `error.ai.model-in-use`) cambiar `kind` de un modelo asignado y, si es de Embeddings, cambiar proveedor, id o dimensiones.
 - **`ai_call` y `ai_chat_cache` quedan fuera del respaldo por institución** (`BackupFlowTest`): métrica global y caché re-derivable.
-- **`AiLeases` usa una conexión JDBC propia** (fuera de Hikari/`DataSourceUtils`) con commit manual: con `JpaTransactionManager`, un `DataSourceTransactionManager` en `REQUIRES_NEW` reutiliza la conexión del llamador. Regla: nunca llamar a `AiCapacity.acquire` dentro de una transacción abierta.
+- **`AiLeases` toma una conexión nueva del pool Hikari** (`dataSource.getConnection()`, JDBC plano, nunca la enlazada al hilo vía `DataSourceUtils`) con commit manual, solo durante la transacción corta de adquirir o liberar: con `JpaTransactionManager`, un `DataSourceTransactionManager` en `REQUIRES_NEW` reutiliza la conexión del llamador. Regla: nunca llamar a `AiCapacity.acquire` dentro de una transacción abierta (el oyente `LISTEN` sí va fuera del pool).
 - **El cupo despierta de uno en uno con contador de generación** (no `notifyAll`) para no vaciar el pool al liberar; `expires_at` se calcula con el reloj de la BD.
 - **Clientes de proveedor**: el cuerpo de la respuesta se lee acotado (4 MiB) y con plazo total `providerTimeout` también sobre la lectura; Bedrock sin reintentos del SDK (`doNotRetry`); `BedrockClient` publica clave y cliente en un solo holder y no imprime credenciales.
 - **El registro de uso cuenta como descartadas las filas de un lote cuya inserción falla** (no reencola; el log es veraz y se limita a uno por minuto).
 - **El breaker caduca la prueba en media apertura** (`probeUntil`) si nadie registra su resultado.
 - **`ModelUpsert.supportsJson` y `active` son obligatorios** (`@NotNull Boolean`): omitirlos ya no activa ni desactiva un modelo por accidente.
+- **Ola final de correcciones** (revisión de rama completa):
+  - **TTL del lease derivado del plazo del proveedor** (sustituye «timeout_ms + 5 s» de §6.1): primario (puede reintentar) `providerTimeout × 2 + fast_fail_ms + 5 s` (llamada + backoff ≤ 0,8 s + reintento; el primer intento solo reintenta si duró menos de `fast_fail_ms`); respaldo `providerTimeout + 5 s`. En embeddings el plazo por llamada es `providerTimeout × tamaño del lote` cuando el modelo es Bedrock no Cohere (Titan: un `InvokeModel` por texto, en serie); DeepInfra y Cohere hacen una sola llamada por lote y usan `providerTimeout`. `AiCapacity.acquire(key, cap, wait)` sin TTL (65 s) queda para usos sin proveedor.
+  - **El semáforo local se rehace cuando cambia el cupo** (`locals.compute`, tamaño ≠ cupo actual): en la app pública nadie llama a `reset()`; los permisos ya tomados liberan sobre el semáforo viejo.
+  - **`Permit.close()` nunca lanza**: si liberar el lease falla (BD), se registra la clase de la excepción y el lease caduca por TTL; el permiso local se devuelve siempre.
+  - **Clave de caché de embeddings con `dimensions` y `extra_params`**: un modelo reconfigurado (p. ej. Titan 1024 → 512) no sirve vectores con la forma anterior. Además `embed()` trata como `INVALID` (nunca cachea) cualquier vector cuya longitud difiera de `ai_model.dimensions` cuando no es null.
+  - **`PUT /api/platform/settings/ai` aplica la regla de la prueba**: una `deepInfraBaseUrl` no vacía y distinta de la vigente (misma normalización: sin espacios ni barras finales) sin `deepInfraApiKey` en la misma petición → 422 `VALIDATION` y no se guarda nada; si la URL cambia se audita `ai.settings.update host=<host>` (además del `setting.update` genérico).
+  - **`AiGateway.chat/embed` rechazan una transacción abierta** (`IllegalStateException`, documentado en la interfaz): el lease toma su propia conexión del pool y la del llamador quedaría retenida toda la llamada.
+  - **Breaker** (§6.2): 4xx distintos de 401/403/429 no cuentan; el reintento vuelve a consultar el breaker.
+  - **`platform-app` no abre el oyente** (`app.ai.listener-enabled: false` en `application-platform.yml`): el portal no llama al gateway.
