@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.ai.internal.catalog.AiModelSpec;
 import cloud.aulasvirtuales.lms.ai.internal.config.AiConfig;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.settings.SettingView;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -72,9 +73,10 @@ public final class AiDtos {
     }
 
     public record ModelUpsert(@NotNull AiProvider provider, @NotNull AiModelSpec.Kind kind, @NotBlank @Size(max = 160) String modelId,
-                              @NotBlank @Size(max = 80) String label, BigDecimal priceIn, BigDecimal priceOut, BigDecimal priceCached,
-                              @NotNull @Min(1) @Max(10000) Integer maxConcurrency, boolean supportsJson, @Min(64) @Max(8192) Integer dimensions,
-                              Map<String, Object> extraParams, boolean active, @NotNull Integer sortOrder, @Size(max = 500) String notes) { }
+                              @NotBlank @Size(max = 80) String label,
+                              @DecimalMin("0") BigDecimal priceIn, @DecimalMin("0") BigDecimal priceOut, @DecimalMin("0") BigDecimal priceCached,
+                              @NotNull @Min(1) @Max(10000) Integer maxConcurrency, @NotNull Boolean supportsJson, @Min(64) @Max(8192) Integer dimensions,
+                              Map<String, Object> extraParams, @NotNull Boolean active, @NotNull @Min(0) @Max(100000) Integer sortOrder, @Size(max = 500) String notes) { }
 
     public record ModelTestResult(boolean ok, String message, long elapsedMs, int promptTokens, int completionTokens, Boolean jsonHonored) { }
 
