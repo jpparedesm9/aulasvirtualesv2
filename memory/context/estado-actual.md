@@ -83,3 +83,8 @@ Relacionado: [[00-index]] · [[objetivos]] · [[backlog]]
 - Novedad operativa: límite de tasa por IP en `/api/public/site/*` (`app.rate-limit.public-site-per-minute`, 300/min). Vigilar 429 si el BFF/Worker comparte IP sin token de proxy. `expectedVersion` opcional en publicar/descartar/restaurar.
 - Deudas restantes: ver `memory/tasks/backlog.md` § «Deudas menores de portada y mantenimiento». Lo que queda del propietario: humo de administrador en `testing`, avisar del cambio de `/`, credenciales de Bunny.
 - Nota de despliegue: `/opt/aulasvirtuales` en el CT no es repo git (se sincroniza con `tar` por ssh, ver `docs/deploy.md`); no usar `pgrep -f "docker compose"` dentro de `bash -c` para esperar (coincide consigo mismo).
+
+## Prueba integral en producción y correcciones (2026-10-09)
+- Prueba manual en `testing.aulasvirtuales.cloud` con el navegador del panel: usuarios → cohorte → categoría → curso → profesor + método Cohorte → contenido (enlace, YouTube) → vista de estudiante. Todo el flujo funcionó; la subida de archivo/MP4 queda para probar a mano.
+- Correcciones **sin fusionar ni desplegar** (frontend): nonce para el `<style>` del scroll-lock (CSP), diálogos con alto máximo y scroll, `DialogLoading` en los 14 diálogos perezosos, aviso al publicar una sección con ítems en borrador. Vitest dirigido 774 verdes, eslint y tsc limpios. Detalle en [[aprendizajes]].
+- Datos `QA-*` siguen en la institución `testing`.

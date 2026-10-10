@@ -1,10 +1,11 @@
 'use client';
 import dynamic from 'next/dynamic';
+import { DialogLoading } from '@/components/ui/dialog-loading';
 import { Skeleton } from '@/components/ui/skeleton';
 
 /** Los diálogos de «Agregar» se cargan al abrirlos por primera vez (presupuesto de bundle por ruta). */
-export const LazyAddFileDialog = dynamic(() => import('./add-file-dialog').then((m) => m.AddFileDialog), { loading: () => null });
-export const LazyAddLinkDialog = dynamic(() => import('./add-link-dialog').then((m) => m.AddLinkDialog), { loading: () => null });
+export const LazyAddFileDialog = dynamic(() => import('./add-file-dialog').then((m) => m.AddFileDialog), { loading: () => <DialogLoading /> });
+export const LazyAddLinkDialog = dynamic(() => import('./add-link-dialog').then((m) => m.AddLinkDialog), { loading: () => <DialogLoading /> });
 
 const loading = () => <div className="grid gap-5" aria-hidden><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;
 

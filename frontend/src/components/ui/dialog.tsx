@@ -20,7 +20,7 @@ export function DialogContent({ title, description, size = 'md', closeLabel = 'C
   return (
     <D.Portal>
       <D.Overlay className={overlayClassName} />
-      <D.Content className={cn('fixed left-1/2 top-1/2 w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2', panelClassName, SIZES[size], className)} {...props}>
+      <D.Content className={cn('fixed left-1/2 top-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain', panelClassName, SIZES[size], className)} {...props}>
         <div className="mb-8 flex items-start justify-between gap-6">
           <div className="grid gap-2">
             <D.Title className="text-lg font-semibold tracking-tight text-fg-primary">{title}</D.Title>

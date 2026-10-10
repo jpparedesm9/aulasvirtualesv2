@@ -1114,6 +1114,7 @@
   "scheduledFor": "Publishes on {date}",
   "hiddenBySection": "Hidden: the section is a draft",
   "toastPublished": "Published: students can see it now",
+  "toastSectionPublishedDrafts": "Section published. {count, plural, one {Its item is still a draft and stays hidden until you publish it} other {Its # items are still drafts and stay hidden until you publish them}}",
   "toastDraft": "Moved to draft",
   "toastScheduled": "Publication scheduled",
   "scheduleTitle": "Schedule publication",

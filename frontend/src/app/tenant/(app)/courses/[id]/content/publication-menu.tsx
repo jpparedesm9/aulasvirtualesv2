@@ -17,19 +17,21 @@ export interface PublicationMenuProps {
   /** `context` es `'schedule'` cuando el fallo ocurrió al programar (un VALIDATION allí significa fecha no futura). */
   onError: (e: unknown, context?: 'schedule') => void;
   children?: ReactNode;
+  /** Aviso propio al publicar (p. ej. una sección que aún tiene ítems en borrador); por defecto el genérico. */
+  publishedMessage?: string;
   /** Al cerrarse el menú; permite llevar el foco a un sitio estable si la fila cambió de lugar (WCAG 2.4.3). */
   onCloseAutoFocus?: (e: Event) => void;
 }
 
 /** Menú «…» de una sección o un ítem: publicar, pasar a borrador, programar y acciones extra (mover, eliminar). */
-export function PublicationMenu({ label, status, publishAt, onChange, onError, children, onCloseAutoFocus }: PublicationMenuProps) {
+export function PublicationMenu({ label, status, publishAt, onChange, onError, children, publishedMessage, onCloseAutoFocus }: PublicationMenuProps) {
   const t = useTranslations('material');
   const { toast } = useToast();
   const [scheduling, setScheduling] = useState(false);
   const change = async (next: PublicationStatus, at: string | null = null) => {
     try {
       await onChange(next, at);
-      toast({ title: t(TOAST[next]), tone: 'success' });
+      toast({ title: next === 'PUBLISHED' && publishedMessage ? publishedMessage : t(TOAST[next]), tone: next === 'PUBLISHED' && publishedMessage ? 'info' : 'success' });
     } catch (e) {
       onError(e, next === 'SCHEDULED' ? 'schedule' : undefined);
       throw e;

@@ -28,6 +28,8 @@ export function SectionPanel({ section, handle, moveButtons, actions, onError, r
   const tc = useTranslations('common');
   const { toast } = useToast();
   const [confirm, setConfirm] = useState(false);
+  // Publicar la sección no publica sus ítems: si quedan en borrador, el aviso lo dice en vez de prometer que ya se ven.
+  const draftItems = section.items.filter((it) => it.status !== 'PUBLISHED').length;
   return (
     <Card padding="none">
       <div className="flex flex-wrap items-center gap-4 border-b border-border-subtle px-5 py-4">
@@ -44,7 +46,8 @@ export function SectionPanel({ section, handle, moveButtons, actions, onError, r
           <>
             {moveButtons}
             <PublicationMenu label={t('sectionActions', { title: section.title })} status={section.status} publishAt={section.publishAt}
-              onChange={(status, at) => actions.setSectionPublication(section.id, status, at)} onError={onError}>
+              onChange={(status, at) => actions.setSectionPublication(section.id, status, at)} onError={onError}
+              publishedMessage={draftItems > 0 ? t('toastSectionPublishedDrafts', { count: draftItems }) : undefined}>
               <DropdownMenuItem tone="danger" onSelect={() => setConfirm(true)}><Trash2 aria-hidden strokeWidth={1.75} />{tc('delete')}</DropdownMenuItem>
             </PublicationMenu>
           </>

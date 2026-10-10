@@ -106,6 +106,19 @@ describe('ContentEditor — secciones', () => {
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 
+  it('warns that draft items stay hidden when their section is published', async () => {
+    const calls: Call[] = [];
+    const draft = (id: string, title: string, position: number) => ({
+      id, sectionId: 's1', kind: 'LINK' as const, title, position, status: 'DRAFT' as const, publishAt: null, visibleToStudents: false, file: null, link: { url: 'https://example.org/x' }, video: null,
+    });
+    mockApi({ courseId: 'c1', canEdit: true, sections: [{ ...section('s1', 'Unidad 1', 0), items: [draft('i1', 'Uno', 0), draft('i2', 'Dos', 1)] }] }, calls);
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Acciones de la sección «Unidad 1»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Publicar' }));
+    expect(await screen.findByText('Sección publicada. Sus 2 ítems siguen en borrador y no se verán hasta que los publiques')).toBeInTheDocument();
+    expect(screen.queryByText('Publicado: ya lo ven los estudiantes')).toBeNull();
+  });
+
   it('maps a VALIDATION error to the future-date message only when scheduling', async () => {
     const calls: Call[] = [];
     mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0)] }, calls, { failPublication: true });

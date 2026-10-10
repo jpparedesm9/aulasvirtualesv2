@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-08
+actualizado: 2026-10-09
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -253,3 +253,10 @@ Volver a [[00-index]] · [[estado-actual]]
 - **Auditar a personas de institución en `platform_audit` obligó a quitar la FK** (V15): atajo con coste en integridad; la tabla por institución queda en [[backlog]].
 - **Probar la caída del mantenimiento con la retención de plataforma:** las pruebas E2E deben levantar la retención en un `finally`, o dejan una institución bloqueada para el resto de la suite.
 - **Cifras de la última pasada completa (Task 18, informadas por el libro de ejecución):** eslint y tsc limpios; Vitest 149 ficheros / 1862 tests; bundle máx. 291 KB (`/admin/site` 287 KB); backend `verify` 880 tests; E2E 26 passed. Después solo se re-ejecutaron pruebas enfocadas.
+
+## Prueba integral en producción (2026-10-09)
+- **El scroll-lock de Radix (`react-style-singleton`) inyecta un `<style>` en tiempo de ejecución** al abrir menús y diálogos y toma el nonce de `window.__webpack_nonce__`; Turbopack no lo define, así que la CSP (`style-src` con nonce) lo bloqueaba (violación `style-src-elem`, ~27 por pantalla). Arreglo: `<script nonce>` en `<head>` de `app/layout.tsx` que fija `__webpack_nonce__`. Se localizó con un listener `securitypolicyviolation` (da `sourceFile`/columna). Verificar en producción tras desplegar.
+- **`DialogContent` no tenía alto máximo ni scroll:** en ventanas bajas (~800 px) «Nuevo usuario» y «Añadir método» quedaban cortados y sin botones alcanzables. Ahora `max-h-[calc(100dvh-2rem)] overflow-y-auto`.
+- **Diálogos perezosos (`next/dynamic`) con `loading: () => null` parecen botones muertos:** la gente vuelve a pulsar y el segundo clic cierra el diálogo. Ahora usan `DialogLoading` (overlay + spinner).
+- **Publicar una sección no publica sus ítems** (estado independiente; el estudiante ve un ítem solo si sección e ítem están publicados). El aviso decía «ya lo ven los estudiantes»; ahora avisa cuántos ítems siguen en borrador (`toastSectionPublishedDrafts`).
+- Navegador integrado del panel: no controla el selector de archivos nativo; la subida de PDF/MP4 hay que hacerla a mano. Datos de la prueba en `testing`: usuarios `qa.profesor`, `qa.est1`, `qa.est2`, `QA-Cohorte`, `QA-Categoría`, `QA101`.

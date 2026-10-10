@@ -32,9 +32,12 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const attrs = theme ? themeAttributes(theme.tokens) : DEFAULT_ATTRS;
   const locale = await getLocale();
   const messages = await getMessages();
+  const { nonce } = await tenantRequest();
   return (
     <html lang={locale} className={fontClassNames} {...attrs}>
       <head>
+        {/* react-style-singleton (scroll-lock de Radix en menús y diálogos) inyecta un <style> en tiempo de ejecución y toma su nonce de __webpack_nonce__; sin él la CSP lo bloquea. */}
+        {nonce ? <script nonce={nonce} dangerouslySetInnerHTML={{ __html: `window.__webpack_nonce__=${JSON.stringify(nonce)};` }} /> : null}
         <title>{title}</title>
         <link rel="icon" href={theme?.faviconUrl ?? '/brand/logo-mark.svg'} type={theme?.faviconUrl ? undefined : 'image/svg+xml'} />
         {/* Hoja externa del mismo origen (sin nonce): sobrevive a `router.refresh()`, que trae un nonce distinto al de la CSP del documento. */}

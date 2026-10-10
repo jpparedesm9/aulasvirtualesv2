@@ -1114,6 +1114,7 @@
   "scheduledFor": "Se publica el {date}",
   "hiddenBySection": "Oculto: la sección está en borrador",
   "toastPublished": "Publicado: ya lo ven los estudiantes",
+  "toastSectionPublishedDrafts": "Sección publicada. {count, plural, one {Su ítem sigue en borrador y no se verá hasta que lo publiques} other {Sus # ítems siguen en borrador y no se verán hasta que los publiques}}",
   "toastDraft": "Pasó a borrador",
   "toastScheduled": "Publicación programada",
   "scheduleTitle": "Programar publicación",
