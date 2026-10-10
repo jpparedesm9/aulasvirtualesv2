@@ -145,5 +145,8 @@ Contexto: [[0030-portada-por-bloques-json-validado]], [[0031-modo-mantenimiento-
 - Fusionar turnos consecutivos del mismo rol en Converse de Bedrock.
 - Liveness del oyente `LISTEN` (detectar y reabrir una conexión muerta).
 - Pruebas con modelos reales de Bedrock y DeepInfra antes de activar en producción (`infra/smoke-ai.sh` solo comprueba el portal).
+- Breaker: pasar a una lista explícita de 4xx «de petición» (400/413/422); hoy la exclusión genérica también deja fuera 408/424/402/404 (fallos de modelo o cuenta) y el respaldo solo entra tras el plazo del cliente.
+- Un vector con dimensiones distintas al catálogo se trata como transitorio (un reintento pagado); tratarlo como no transitorio. El TTL del primario (`plazo × 2`) es holgado: una réplica caída puede dejar cupo ocupado hasta ~6 h con lotes Titan largos.
+- Despliegue del módulo de IA: V16 sobre copia de producción, reconstruir `app` ×2 y `platform-app`, Workers del portal, `infra/smoke-ai.sh`, y recién entonces credenciales + Probar en `/console/settings/ai`.
 
 Volver a [[00-index]] · [[estado-actual]]
