@@ -233,6 +233,7 @@
     "extraParams": "Extra parameters (JSON)",
     "extraParamsHelp": "JSON object added to the body of every call, for example {\"reasoning_effort\":\"low\"}.",
     "extraParamsInvalid": "Must be a valid JSON object",
+    "numberInvalid": "Invalid number or out of range",
     "active": "Active",
     "inactive": "Inactive",
     "sortOrder": "Order",

@@ -233,6 +233,7 @@
     "extraParams": "Parámetros extra (JSON)",
     "extraParamsHelp": "Objeto JSON que se añade al cuerpo de cada llamada, por ejemplo {\"reasoning_effort\":\"low\"}.",
     "extraParamsInvalid": "Debe ser un objeto JSON válido",
+    "numberInvalid": "Número no válido o fuera de rango",
     "active": "Activo",
     "inactive": "Inactivo",
     "sortOrder": "Orden",
