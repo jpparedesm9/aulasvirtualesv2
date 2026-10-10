@@ -47,12 +47,18 @@ public class BedrockClient implements ChatProvider, EmbeddingProvider {
 
     private static final String JSON_INSTRUCTION = "Responde únicamente con un objeto JSON válido, sin texto antes ni después.";
 
-    private record Key(String region, String access, String secret, Duration timeout) { }
+    private record Key(String region, String access, String secret, Duration timeout) {
+        /** Sin credenciales: un log accidental de la clave no debe filtrar ni el access key ni el secreto. */
+        @Override
+        public String toString() { return "Key[region=" + region + ", timeout=" + timeout + "]"; }
+    }
+
+    /** Clave y cliente publicados juntos: un lector nunca ve un cliente emparejado con la clave de otro. */
+    private record Holder(Key key, BedrockRuntimeClient client) { }
 
     private final ObjectMapper json;
     private final String endpointOverride;
-    private volatile Key key;
-    private volatile BedrockRuntimeClient runtime;
+    private volatile Holder holder;
 
     public BedrockClient(ObjectMapper json, AiProperties props) {
         this.json = json;
@@ -153,20 +159,20 @@ public class BedrockClient implements ChatProvider, EmbeddingProvider {
 
     private BedrockRuntimeClient client(AiConfig cfg) {
         Key k = new Key(cfg.bedrockRegion(), cfg.bedrockAccessKey(), cfg.bedrockSecretKey(), cfg.providerTimeout());
-        BedrockRuntimeClient c = runtime;
-        if (c != null && k.equals(key)) return c;
+        Holder h = holder;
+        if (h != null && k.equals(h.key())) return h.client();
         synchronized (this) {
-            if (runtime != null && k.equals(key)) return runtime;
+            h = holder;
+            if (h != null && k.equals(h.key())) return h.client();
             var b = BedrockRuntimeClient.builder().region(Region.of(k.region()))
                     .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create(k.access(), k.secret())))
                     .httpClientBuilder(UrlConnectionHttpClient.builder().socketTimeout(k.timeout()).connectionTimeout(Duration.ofSeconds(5)))
                     .overrideConfiguration(bounded(k.timeout()));
             if (endpointOverride != null) b.endpointOverride(URI.create(endpointOverride));
-            BedrockRuntimeClient old = runtime;
-            runtime = b.build();
-            key = k;
-            if (old != null) old.close();
-            return runtime;
+            Holder fresh = new Holder(k, b.build());
+            holder = fresh;
+            if (h != null) h.client().close();
+            return fresh.client();
         }
     }
 

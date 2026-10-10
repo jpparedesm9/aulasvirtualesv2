@@ -59,7 +59,12 @@ public final class FakeBedrock {
         byte[] raw = ex.getRequestBody().readAllBytes();
         JsonNode body = raw.length == 0 ? json.nullNode() : json.readTree(raw);
         requests.add(new Request(path, body));
+        // estado leído al entrar, antes de dormir: un manejador rezagado de una prueba anterior no consume el de la siguiente
         long delay = delayNextMs.getAndSet(0);
+        int fail = failStatus.getAndSet(0);
+        if (fail == 0) fail = failAll.get();
+        String type = failType.get();
+        String text = content.get();
         if (delay > 0) {
             try {
                 Thread.sleep(delay);
@@ -67,16 +72,14 @@ public final class FakeBedrock {
                 Thread.currentThread().interrupt();
             }
         }
-        int fail = failStatus.getAndSet(0);
-        if (fail == 0) fail = failAll.get();
         if (fail != 0) {
-            ex.getResponseHeaders().add("x-amzn-ErrorType", failType.get());
+            ex.getResponseHeaders().add("x-amzn-ErrorType", type);
             reply(ex, fail, "{\"message\":\"simulated\"}");
             return;
         }
         if (path.endsWith("/converse")) {
             reply(ex, 200, json.writeValueAsString(Map.of(
-                    "output", Map.of("message", Map.of("role", "assistant", "content", List.of(Map.of("text", content.get())))),
+                    "output", Map.of("message", Map.of("role", "assistant", "content", List.of(Map.of("text", text)))),
                     "stopReason", "end_turn",
                     "usage", Map.of("inputTokens", 12, "outputTokens", 3, "totalTokens", 15, "cacheReadInputTokens", 4))));
         } else if (path.endsWith("/invoke")) {
