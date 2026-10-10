@@ -392,14 +392,33 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<net.minidev.json.JSONArray>json(api.get(adminAfter, "/api/tenant/site/home/revisions"), "$[*]['id','version','note']"))
                 .isEqualTo(revisionsBefore);
 
-        // una institución sin fila de portada la recupera al restaurar el mismo respaldo
+        // (1) sin fila de portada de verdad (la lectura pública no la crea): el respaldo la recupera
+        deleteHomeRow();
+        var noRow = mvc.get().uri("/api/public/site/home").header("Host", t.host()).exchange();
+        assertThat(noRow).bodyJson().extractingPath("$.content").isNull();
+        assertThat(noRow).bodyJson().extractingPath("$.version").isEqualTo(0);
+        restore(backupId);
+        assertHomeRecovered();
+
+        // (2) fila recreada vacía por la lectura de administración (el GET la recrea con el borrador vacío): también se sobrescribe
+        deleteHomeRow();
+        String adminEmpty = api.login(t.adminEmail(), t.adminPassword());
+        var recreated = api.get(adminEmpty, "/api/tenant/site/home");
+        assertThat(recreated).bodyJson().extractingPath("$.publishedVersion").isEqualTo(0);
+        assertThat(recreated).bodyJson().extractingPath("$.draft.blocks").asList().isEmpty();
+        restore(backupId);
+        assertHomeRecovered();
+    }
+
+    private void deleteHomeRow() {
         new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
             JdbcTemplate raw = new JdbcTemplate(dataSource);
             raw.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, t.tenantId().toString());
             assertThat(raw.update("DELETE FROM site_home")).isEqualTo(1);
         });
-        assertThat(api.get(adminAfter, "/api/tenant/site/home")).bodyJson().extractingPath("$.publishedVersion").isEqualTo(0);
-        restore(backupId);
+    }
+
+    private void assertHomeRecovered() {
         String adminAgain = api.login(t.adminEmail(), t.adminPassword());
         assertThat(api.get(adminAgain, "/api/tenant/site/home")).bodyJson().extractingPath("$.draft.blocks[0].props.title.es").isEqualTo("Borrador respaldado");
         assertThat(mvc.get().uri("/api/public/site/home").header("Host", t.host()).exchange())

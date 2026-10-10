@@ -34,7 +34,7 @@ public final class SiteUrlPolicy {
             if (isControlOrSpace(url.charAt(i)) || url.charAt(i) == '\\') return false;
         }
         if (url.charAt(0) == '/') return url.length() == 1 || url.charAt(1) != '/';
-        if (url.length() <= HTTPS.length() || !url.regionMatches(true, 0, HTTPS, 0, HTTPS.length())) return false;
+        if (url.length() <= HTTPS.length() || !startsWithHttps(url)) return false;
         String rest = url.substring(HTTPS.length());
         int end = rest.length();
         for (char sep : new char[] {'/', '?', '#'}) {
@@ -42,6 +42,16 @@ public final class SiteUrlPolicy {
             if (idx >= 0 && idx < end) end = idx;
         }
         return validAuthority(rest.substring(0, end));
+    }
+
+    /** Compara el esquema en minúsculas ASCII (sin plegado Unicode: «\u017f» o «\u0130» no equivalen a «s» o «i»). */
+    private static boolean startsWithHttps(String url) {
+        for (int i = 0; i < HTTPS.length(); i++) {
+            char c = url.charAt(i);
+            if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+            if (c != HTTPS.charAt(i)) return false;
+        }
+        return true;
     }
 
     /** {@code host[:puerto]}: etiquetas alfanuméricas con guiones internos separadas por puntos (sin vacías) y puerto 1-65535. */

@@ -28,12 +28,16 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /** path exacto → peticiones por minuto y por IP (por instancia; con clúster pasar a Redis). */
     private final Map<String, Integer> limits;
     private final int videoUploadsPerMinute;
+    private final int publicSitePerMinute;
     /**
      * Rutas con identificador: la clave de contador es la plantilla (no el path), de modo que cambiar de curso no reinicia
      * el límite. Cada llamada a video-uploads crea un objeto en Bunny (por defecto 30 por minuto e IP).
      */
     private static final Pattern VIDEO_UPLOADS = Pattern.compile("^/api/tenant/courses/[^/]+/material/video-uploads$");
     private static final String VIDEO_UPLOADS_KEY = "/api/tenant/courses/{courseId}/material/video-uploads";
+    /** Lecturas públicas de la portada y del mantenimiento: un solo contador por IP para todo el prefijo (solo GET). */
+    private static final String PUBLIC_SITE_PREFIX = "/api/public/site/";
+    private static final String PUBLIC_SITE_KEY = PUBLIC_SITE_PREFIX + "*";
 
     private final Cache<String, AtomicInteger> counters = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(1)).maximumSize(200_000).build();
@@ -44,6 +48,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         this.problems = problems;
         this.proxy = proxy;
         this.videoUploadsPerMinute = props.videoUploadsPerMinute();
+        this.publicSitePerMinute = props.publicSitePerMinute() > 0 ? props.publicSitePerMinute() : 300;
         this.limits = Map.of(
                 "/api/auth/login", props.loginPerMinute(),
                 "/api/auth/refresh", props.refreshPerMinute(),
@@ -58,23 +63,26 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !"POST".equals(request.getMethod()) || routeKey(path(request)) == null;
+        return routeKey(request.getMethod(), path(request)) == null;
     }
 
     /** Clave de límite de la ruta (el path exacto o la plantilla de una ruta con id), o nulo si no está limitada. */
-    private String routeKey(String path) {
+    private String routeKey(String method, String path) {
+        if ("GET".equals(method)) return path.startsWith(PUBLIC_SITE_PREFIX) ? PUBLIC_SITE_KEY : null;
+        if (!"POST".equals(method)) return null;
         if (limits.containsKey(path)) return path;
         return VIDEO_UPLOADS.matcher(path).matches() ? VIDEO_UPLOADS_KEY : null;
     }
 
     private int limitOf(String key) {
+        if (PUBLIC_SITE_KEY.equals(key)) return publicSitePerMinute;
         return VIDEO_UPLOADS_KEY.equals(key) ? videoUploadsPerMinute : limits.get(key);
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
             throws ServletException, IOException {
-        String route = routeKey(path(req));
+        String route = routeKey(req.getMethod(), path(req));
         String key = route + "|" + proxy.clientIp(req);
         int count = counters.get(key, k -> new AtomicInteger()).incrementAndGet();
         if (count > limitOf(route)) {

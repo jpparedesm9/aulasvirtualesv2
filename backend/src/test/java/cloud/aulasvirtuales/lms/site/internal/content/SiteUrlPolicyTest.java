@@ -29,6 +29,20 @@ class SiteUrlPolicyTest {
         assertThat(SiteUrlPolicy.isSafeUrl(url)).as(url).isFalse();
     }
 
+    /** El esquema se compara en minúsculas ASCII: caracteres cuyo plegado Unicode da «s», «k»... no deben colar otro esquema. */
+    @ParameterizedTest
+    @ValueSource(strings = {"http\u017f://ejemplo.org", "HTTP\u017f://EJEMPLO.ORG/a", "htt\u017fps://ejemplo.org", "\u0130ttps://ejemplo.org",
+            "https\uff1a//ejemplo.org", "ｈttps://ejemplo.org"})
+    void unicodeFoldingLookalikesOfHttpsAreUnsafe(String url) {
+        assertThat(SiteUrlPolicy.isSafeUrl(url)).as(url).isFalse();
+    }
+
+    @Test
+    void lookalikeSchemeInsideAMarkdownLinkIsReported() {
+        assertThat(SiteUrlPolicy.unsafeMarkdownLinks("[x](http\u017f://ejemplo.org)")).isNotEmpty();
+        assertThat(SiteUrlPolicy.unsafeMarkdownLinks("[x](HTTPS://ejemplo.org)")).isEmpty();
+    }
+
     @Test
     void nullIsUnsafe() {
         assertThat(SiteUrlPolicy.isSafeUrl(null)).isFalse();

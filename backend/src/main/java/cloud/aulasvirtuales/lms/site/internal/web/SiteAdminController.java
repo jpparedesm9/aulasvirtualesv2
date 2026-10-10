@@ -1,8 +1,6 @@
 package cloud.aulasvirtuales.lms.site.internal.web;
 
-import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
-import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.site.internal.HomeService;
 import cloud.aulasvirtuales.lms.site.internal.web.SiteDtos.*;
 import jakarta.validation.Valid;
@@ -18,11 +16,9 @@ import org.springframework.web.bind.annotation.*;
 public class SiteAdminController {
 
     private final HomeService home;
-    private final PlatformSettings settings;
 
-    public SiteAdminController(HomeService home, PlatformSettings settings) {
+    public SiteAdminController(HomeService home) {
         this.home = home;
-        this.settings = settings;
     }
 
     @GetMapping
@@ -35,8 +31,7 @@ public class SiteAdminController {
 
     @PostMapping("/publish")
     public HomeView publish(@Valid @RequestBody(required = false) PublishRequest body) {
-        HomeService.Publication p = home.publish(body == null ? null : body.note(), actor());
-        if (p.changed()) audit("site.home.publish", "version=" + p.home().publishedVersion());
+        HomeService.Publication p = home.publish(body == null ? null : body.note(), actor(), body == null ? null : body.expectedVersion());
         return dto(p.home());
     }
 
@@ -49,10 +44,8 @@ public class SiteAdminController {
     public RevisionContent revision(@PathVariable UUID id) { return new RevisionContent(home.revisionContent(id)); }
 
     @PostMapping("/revisions/{id}/restore")
-    public HomeView restore(@PathVariable UUID id) {
-        HomeService.Home h = home.restore(id, actor());
-        audit("site.home.restore", "revision=" + id + " draftVersion=" + h.draftVersion());
-        return dto(h);
+    public HomeView restore(@PathVariable UUID id, @Valid @RequestBody(required = false) VersionGuardRequest body) {
+        return dto(home.restore(id, actor(), body == null ? null : body.expectedVersion()));
     }
 
     @PutMapping("/settings")
@@ -61,10 +54,8 @@ public class SiteAdminController {
     }
 
     @PostMapping("/discard")
-    public HomeView discard() { return dto(home.discard(actor())); }
-
-    private void audit(String action, String detail) {
-        settings.recordAudit(actor(), action, null, "tenant=" + TenantContext.require() + " " + detail);
+    public HomeView discard(@Valid @RequestBody(required = false) VersionGuardRequest body) {
+        return dto(home.discard(actor(), body == null ? null : body.expectedVersion()));
     }
 
     private static UUID actor() { return AuthenticatedPrincipal.current().userId(); }

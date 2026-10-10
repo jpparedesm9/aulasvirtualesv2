@@ -16,15 +16,13 @@ public final class SiteBlockTypes {
     public static final int MAX_FOOTER_LINKS = 20;
 
     /** Especificación del valor de una propiedad. */
-    public sealed interface Spec permits Localized, Markdown, Url, Image, AssetRef, Choice, Obj, ListOf, CourseIds, YouTubeId {}
+    public sealed interface Spec permits Localized, Markdown, Url, Image, Choice, Obj, ListOf, CourseIds, YouTubeId {}
 
     public record Localized() implements Spec {}
     public record Markdown() implements Spec {}
     public record Url() implements Spec {}
     /** {assetId, alt|decorative}. */
     public record Image() implements Spec {}
-    /** UUID de un recurso de la institución (el servicio comprueba que existe y es SITE_IMAGE). */
-    public record AssetRef() implements Spec {}
     public record Choice(Set<String> values) implements Spec {}
     public record Obj(Map<String, Field> fields) implements Spec {}
     public record ListOf(int min, int max, Spec item) implements Spec {}

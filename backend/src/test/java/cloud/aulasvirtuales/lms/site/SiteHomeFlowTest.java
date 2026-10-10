@@ -339,4 +339,120 @@ class SiteHomeFlowTest extends AbstractIntegrationTest {
             assertThat(a.actor()).isEqualTo(t.adminUserId());
         });
     }
+
+    // ------------------------------------------------------------------ expectedVersion opcional en publicar, descartar y restaurar
+
+    @Test
+    void publishWithAStaleExpectedVersionConflictsAndPublishesNothing() {
+        assertThat(save(1, hero("Uno"))).hasStatusOk();                       // draftVersion = 2
+        var stale = api.post(admin, "/api/tenant/site/home/publish", "{\"expectedVersion\":1}");
+        assertThat(stale).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("VERSION_CONFLICT");
+        assertThat(publicHome(t.host())).bodyJson().extractingPath("$.content").isNull();
+        assertThat(revisionCount()).isZero();
+        assertThat(publishAudits()).isZero();
+
+        assertThat(api.post(admin, "/api/tenant/site/home/publish", "{\"expectedVersion\":null,\"note\":\"a\"}")).hasStatusOk();   // null = ausente
+        assertThat(save(draftVersion(), hero("Dos"))).hasStatusOk();
+        int current = draftVersion();
+        assertThat(api.post(admin, "/api/tenant/site/home/publish", "{\"expectedVersion\":" + current + ",\"note\":\"b\"}")).hasStatusOk();
+        assertThat(publicHome(t.host())).bodyJson().extractingPath("$.content.blocks[0].props.title.es").isEqualTo("Dos");
+    }
+
+    @Test
+    void discardWithAStaleExpectedVersionConflictsAndKeepsTheDraft() {
+        assertThat(save(1, hero("Mío"))).hasStatusOk();                       // draftVersion = 2
+        var stale = api.post(admin, "/api/tenant/site/home/discard", "{\"expectedVersion\":1}");
+        assertThat(stale).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("VERSION_CONFLICT");
+        assertThat(api.get(admin, "/api/tenant/site/home")).bodyJson().extractingPath("$.draft.blocks[0].props.title.es").isEqualTo("Mío");
+
+        var ok = api.post(admin, "/api/tenant/site/home/discard", "{\"expectedVersion\":2}");
+        assertThat(ok).hasStatusOk().bodyJson().extractingPath("$.draft.blocks").asList().isEmpty();
+    }
+
+    @Test
+    void restoreWithAStaleExpectedVersionConflictsAndKeepsTheDraft() {
+        assertThat(save(1, hero("Uno"))).hasStatusOk();
+        assertThat(publish()).hasStatusOk();
+        String rev = TenantApi.json(api.get(admin, "/api/tenant/site/home/revisions"), "$[0].id");
+        assertThat(save(draftVersion(), hero("Otro"))).hasStatusOk();
+        int current = draftVersion();
+
+        var stale = api.post(admin, "/api/tenant/site/home/revisions/" + rev + "/restore", "{\"expectedVersion\":" + (current - 1) + "}");
+        assertThat(stale).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("VERSION_CONFLICT");
+        assertThat(draftVersion()).isEqualTo(current);
+
+        var ok = api.post(admin, "/api/tenant/site/home/revisions/" + rev + "/restore", "{\"expectedVersion\":" + current + "}");
+        assertThat(ok).hasStatusOk().bodyJson().extractingPath("$.draft.blocks[0].props.title.es").isEqualTo("Uno");
+    }
+
+    @Test
+    void concurrentPublishesOfTheSameDraftCreateOneRevisionAndOneAudit() throws Exception {
+        assertThat(save(1, hero("Carrera"))).hasStatusOk();
+        int expected = draftVersion();
+        List<Integer> statuses = inParallel(2, i -> api.post(admin, "/api/tenant/site/home/publish",
+                "{\"expectedVersion\":" + expected + ",\"note\":\"p" + i + "\"}").getResponse().getStatus());
+        assertThat(statuses).containsExactly(200, 200);      // la segunda ve el borrador ya publicado: sin cambios
+        assertThat(revisionCount()).isEqualTo(1);
+        assertThat(publishAudits()).isEqualTo(1);
+    }
+
+    @Test
+    void aSaveRacingAPublishWithTheOldExpectedVersionNeverPublishesTheWrongContent() throws Exception {
+        assertThat(save(1, hero("Base"))).hasStatusOk();
+        int expected = draftVersion();
+        // hilo 0: guarda el borrador siguiente; hilo 1: publica esperando la versión anterior
+        List<Integer> statuses = inParallel(2, i -> i == 0
+                ? save(expected, hero("Nuevo")).getResponse().getStatus()
+                : api.post(admin, "/api/tenant/site/home/publish", "{\"expectedVersion\":" + expected + "}").getResponse().getStatus());
+        assertThat(statuses.get(0)).isEqualTo(200);
+        var pub = publicHome(t.host());
+        if (statuses.get(1) == 200) {
+            // la publicación ganó la carrera: publicó exactamente lo que esperaba, no el guardado posterior
+            assertThat(pub).bodyJson().extractingPath("$.content.blocks[0].props.title.es").isEqualTo("Base");
+            assertThat(publishAudits()).isEqualTo(1);
+        } else {
+            assertThat(statuses.get(1)).isEqualTo(409);
+            assertThat(pub).bodyJson().extractingPath("$.content").isNull();
+            assertThat(publishAudits()).isZero();
+        }
+    }
+
+    /** Lanza {@code n} tareas a la vez tras una barrera y devuelve sus resultados en orden de índice. */
+    private static List<Integer> inParallel(int n, java.util.function.IntFunction<Integer> task) throws Exception {
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(n);
+        try {
+            java.util.concurrent.CyclicBarrier gate = new java.util.concurrent.CyclicBarrier(n);
+            List<java.util.concurrent.Future<Integer>> fs = new java.util.ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                int idx = i;
+                fs.add(pool.submit(() -> { gate.await(10, java.util.concurrent.TimeUnit.SECONDS); return task.apply(idx); }));
+            }
+            List<Integer> out = new java.util.ArrayList<>();
+            for (var f : fs) out.add(f.get(30, java.util.concurrent.TimeUnit.SECONDS));
+            return out;
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    // ------------------------------------------------------------------ lectura sin bloqueo de escritura
+
+    @Test
+    void readingTheAdminHomeDoesNotTakeTheWriteLock() throws Exception {
+        assertThat(save(1, hero("Existe"))).hasStatusOk();       // la fila ya existe: la lectura no debe necesitar bloquearla
+        try (java.sql.Connection holder = ownerJdbc().getDataSource().getConnection()) {
+            holder.setAutoCommit(false);
+            try (var st = holder.createStatement()) {
+                st.execute("SELECT 1 FROM site_home WHERE tenant_id = '" + t.tenantId() + "' FOR UPDATE");
+                var pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+                try {
+                    var future = pool.submit(() -> api.get(admin, "/api/tenant/site/home").getResponse().getStatus());
+                    assertThat(future.get(8, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(200);
+                } finally {
+                    holder.rollback();
+                    pool.shutdownNow();
+                }
+            }
+        }
+    }
 }

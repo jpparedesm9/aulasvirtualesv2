@@ -12,7 +12,11 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import cloud.aulasvirtuales.lms.auth.internal.security.RateLimitFilter;
+import cloud.aulasvirtuales.lms.tenancy.internal.resolve.TenantContextFilter;
+import org.springframework.boot.web.servlet.DelegatingFilterProxyRegistrationBean;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.core.annotation.OrderUtils;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
@@ -28,6 +32,7 @@ class MaintenanceFilterTest extends AbstractIntegrationTest {
     @Autowired TestFixtures fixtures;
     @Autowired cloud.aulasvirtuales.lms.site.internal.MaintenanceService service;
     @Autowired Map<String, FilterRegistrationBean<?>> registrations;
+    @Autowired DelegatingFilterProxyRegistrationBean securityFilterChainRegistration;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -184,11 +189,21 @@ class MaintenanceFilterTest extends AbstractIntegrationTest {
         assertThat(mvc.get().uri(COURSES).header("Host", t.host())).hasStatus(401);
     }
 
-    /** Spring Security registra su cadena con orden -100: el filtro debe ir detrás para ver al principal. */
+    /**
+     * Orden relativo real: el contexto de institución y el límite de tasa van antes de la cadena de Spring Security, y el filtro de
+     * mantenimiento después de ella (necesita al principal autenticado); no depende de un número fijo.
+     */
     @Test
-    void theFilterRunsAfterTheSecurityChain() {
+    void theFilterRunsAfterTheTenantAndSecurityFilters() {
         FilterRegistrationBean<?> mine = registrations.get("maintenanceFilterRegistration");
         assertThat(mine).isNotNull();
-        assertThat(mine.getOrder()).isGreaterThan(-100);
+        int security = securityFilterChainRegistration.getOrder();
+        Integer tenant = OrderUtils.getOrder(TenantContextFilter.class);
+        Integer rateLimit = OrderUtils.getOrder(RateLimitFilter.class);
+        assertThat(tenant).isNotNull();
+        assertThat(rateLimit).isNotNull();
+        assertThat(tenant).isLessThan(security);
+        assertThat(rateLimit).isLessThan(security);
+        assertThat(security).isLessThan(mine.getOrder());
     }
 }

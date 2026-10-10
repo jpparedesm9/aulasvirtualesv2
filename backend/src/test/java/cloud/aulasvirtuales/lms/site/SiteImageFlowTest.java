@@ -106,7 +106,9 @@ class SiteImageFlowTest extends AbstractIntegrationTest {
         }
         assertThat(ticket("max.png", "image/png", 5L * 1024 * 1024)).hasStatus(201);
         assertThat(ticket("over.png", "image/png", 5L * 1024 * 1024 + 1)).hasStatus(422);
-        assertThat(ticket("long.png", "image/" + "x".repeat(101), 3)).hasStatus(422);
+        String exactly101 = "image/" + "x".repeat(95);
+        assertThat(exactly101).hasSize(101);
+        assertThat(ticket("long.png", exactly101, 3)).hasStatus(422);
     }
 
     @Test
@@ -180,5 +182,77 @@ class SiteImageFlowTest extends AbstractIntegrationTest {
         assertThat(save(image(id))).hasStatusOk();
         as(t.tenantId(), () -> { assets.delete(UUID.fromString(id)); return null; });
         assertThat(api.post(admin, "/api/tenant/site/home/publish", "{}")).hasStatus(422);
+    }
+
+    // ------------------------------------------------------------------ resolución de assets en la portada pública
+
+    @Autowired org.springframework.core.env.Environment env;
+
+    private void forcePublished(String json) {
+        var owner = new org.springframework.jdbc.core.JdbcTemplate(new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password")));
+        // como si el activo hubiera cambiado de estado después de publicar (la validación solo corre al guardar y publicar)
+        owner.update("UPDATE site_home SET published = ?::jsonb WHERE tenant_id = ?", json, t.tenantId());
+    }
+
+    private String publishWithReadyImage() {
+        String id = readyImage();
+        assertThat(save(image(id))).hasStatusOk();
+        assertThat(api.post(admin, "/api/tenant/site/home/publish", "{}")).hasStatusOk();
+        return id;
+    }
+
+    private Object publicAssets() {
+        var pub = mvc.get().uri("/api/public/site/home").header("Host", t.host()).exchange();
+        assertThat(pub).hasStatusOk();
+        return TenantApi.json(pub, "$.assets");
+    }
+
+    @Test
+    void publicHomeOmitsPendingAssets() {
+        publishWithReadyImage();
+        String pending = TenantApi.json(ticket("p.png", "image/png", 3), "$.assetId");        // sigue PENDING
+        forcePublished(image(pending));
+        assertThat((java.util.Map<?, ?>) publicAssets()).isEmpty();
+    }
+
+    @Test
+    void publicHomeOmitsReadyAssetsOfAnotherPurpose() {
+        publishWithReadyImage();
+        UploadTicket branding = as(t.tenantId(), () -> assets.requestUpload(
+                new UploadRequest("l.png", "image/png", 3, UploadRequest.Visibility.PUBLIC, AssetPurpose.BRANDING), t.adminUserId()));
+        storage.put(key(t.tenantId(), branding.assetId()), "image/png", new byte[]{1, 2, 3});
+        as(t.tenantId(), () -> assets.complete(branding.assetId()));
+        forcePublished(image(branding.assetId().toString()));
+        assertThat((java.util.Map<?, ?>) publicAssets()).isEmpty();
+    }
+
+    @Test
+    void publicHomeIgnoresAnInvalidAssetUuidWithoutFailing() {
+        publishWithReadyImage();
+        forcePublished(image("no-es-un-uuid"));
+        assertThat((java.util.Map<?, ?>) publicAssets()).isEmpty();
+    }
+
+    @Test
+    void publicHomeResolvesAnAssetReferencedOnlyByThePublishedContent() {
+        String id = publishWithReadyImage();
+        assertThat(save("{\"schemaVersion\":1,\"blocks\":[]}")).hasStatusOk();            // el borrador ya no la referencia
+        var admin = api.get(this.admin, "/api/tenant/site/home");
+        assertThat(admin).bodyJson().extractingPath("$.assets." + id).isEqualTo("memory://public/" + key(t.tenantId(), UUID.fromString(id)));
+        var pub = mvc.get().uri("/api/public/site/home").header("Host", t.host()).exchange();
+        assertThat(pub).bodyJson().extractingPath("$.assets." + id).isEqualTo("memory://public/" + key(t.tenantId(), UUID.fromString(id)));
+    }
+
+    /** Las subidas abandonadas de la portada las barre la limpieza general de PENDING (no hay un barrido propio de SITE_IMAGE). */
+    @Test
+    void theGeneralStalePendingSweepRemovesAbandonedSiteImagesButNotReadyOnes() {
+        String ready = readyImage();
+        UUID pending = UUID.fromString(TenantApi.json(ticket("a.png", "image/png", 3), "$.assetId"));
+        int removed = as(t.tenantId(), () -> assets.deleteStalePending(java.time.Instant.now().plusSeconds(3600)));
+        assertThat(removed).isEqualTo(1);
+        assertThat(as(t.tenantId(), () -> assets.find(pending))).isEmpty();
+        assertThat(as(t.tenantId(), () -> assets.find(UUID.fromString(ready)))).isPresent();
     }
 }

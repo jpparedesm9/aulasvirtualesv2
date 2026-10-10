@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.site.internal;
 
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
@@ -53,22 +54,31 @@ public class HomeService implements SiteHome {
     private final Courses courses;
     private final Assets assets;
     private final ObjectMapper mapper;
+    private final PlatformSettings settings;
 
     public HomeService(SiteHomeRepository homes, SiteHomeRevisionRepository revisions, TenantLookup tenants, Courses courses,
-                       Assets assets, ObjectMapper mapper) {
+                       Assets assets, ObjectMapper mapper, PlatformSettings settings) {
         this.homes = homes;
         this.revisions = revisions;
         this.tenants = tenants;
         this.courses = courses;
         this.assets = assets;
         this.mapper = mapper;
+        this.settings = settings;
     }
 
     // ------------------------------------------------------------------ administración
 
+    /** Lectura simple (sin bloqueo de escritura); solo si la fila no existe se crea (insert idempotente) y se vuelve a leer. */
     @Transactional
     public Home current() {
-        return view(row());
+        UUID tenantId = TenantContext.require();
+        SiteHomeEntity h = homes.findById(tenantId).orElse(null);
+        if (h == null) {
+            homes.insertIfAbsent(tenantId, EMPTY_DOC);
+            h = homes.findById(tenantId).orElseThrow(() -> new DomainException(ErrorCode.INTERNAL_ERROR));
+        }
+        return view(h);
     }
 
     @Transactional
@@ -85,9 +95,14 @@ public class HomeService implements SiteHome {
     /** Resultado de publicar: {@code changed=false} si el borrador ya era lo publicado (no hay revisión ni auditoría). */
     public record Publication(Home home, boolean changed) { }
 
+    /**
+     * Publica el borrador. {@code expectedVersion} es opcional: si viene y no coincide con la versión actual del borrador, 409
+     * {@code VERSION_CONFLICT} (otra sesión lo guardó después). La auditoría se escribe en esta misma transacción.
+     */
     @Transactional
-    public Publication publish(String note, UUID actor) {
+    public Publication publish(String note, UUID actor, Long expectedVersion) {
         SiteHomeEntity h = row();
+        checkExpected(h, expectedVersion);
         if (h.getPublished() != null && mapper.readTree(h.getDraft()).equals(mapper.readTree(h.getPublished()))) {
             return new Publication(view(h), false);      // sin cambios: no duplica revisiones (p. ej. doble clic o tras descartar)
         }
@@ -99,6 +114,7 @@ public class HomeService implements SiteHome {
         SiteHomeRevision created = revisions.save(new SiteHomeRevision(h.getPublishedVersion(), content, blankToNull(note), actor));
         revisions.flush();
         prune(created.getId());
+        audit(actor, "site.home.publish", "version=" + h.getPublishedVersion());
         return new Publication(view(h), true);
     }
 
@@ -129,17 +145,31 @@ public class HomeService implements SiteHome {
 
     /** Copia la revisión al borrador (no publica). */
     @Transactional
-    public Home restore(UUID revisionId, UUID actor) {
+    public Home restore(UUID revisionId, UUID actor, Long expectedVersion) {
         SiteHomeEntity h = row();
+        checkExpected(h, expectedVersion);
         h.saveDraft(revision(revisionId).getContent(), actor);
+        audit(actor, "site.home.restore", "revision=" + revisionId + " draftVersion=" + h.getDraftVersion());
         return view(h);
     }
 
     @Transactional
-    public Home discard(UUID actor) {
+    public Home discard(UUID actor, Long expectedVersion) {
         SiteHomeEntity h = row();
+        checkExpected(h, expectedVersion);
         h.saveDraft(h.getPublished() != null ? h.getPublished() : EMPTY_DOC, actor);
+        audit(actor, "site.home.discard", "draftVersion=" + h.getDraftVersion());
         return view(h);
+    }
+
+    /** {@code null} = sin comprobación (compatibilidad); si viene, debe ser la versión actual del borrador. */
+    private static void checkExpected(SiteHomeEntity h, Long expectedVersion) {
+        if (expectedVersion != null && expectedVersion != h.getDraftVersion()) throw new DomainException(ErrorCode.VERSION_CONFLICT);
+    }
+
+    /** Auditoría en la transacción del servicio: si el insert falla, la mutación se revierte. */
+    private void audit(UUID actor, String action, String detail) {
+        settings.recordAudit(actor, action, null, "tenant=" + TenantContext.require() + " " + detail);
     }
 
     @Transactional
@@ -184,7 +214,7 @@ public class HomeService implements SiteHome {
         for (Map.Entry<UUID, AssetView> e : assets.findAll(ids).entrySet()) {
             AssetView a = e.getValue();
             if (!"READY".equals(a.status()) || !"PUBLIC".equals(a.visibility()) || !AssetPurpose.SITE_IMAGE.name().equals(a.purpose())) continue;
-            assets.publicUrl(e.getKey()).ifPresent(url -> out.put(e.getKey().toString(), url));
+            if (a.url() != null) out.put(e.getKey().toString(), a.url());
         }
         return out;
     }

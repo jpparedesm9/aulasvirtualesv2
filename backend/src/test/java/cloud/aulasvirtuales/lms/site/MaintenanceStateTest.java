@@ -139,4 +139,28 @@ class MaintenanceStateTest {
         assertThat(state(false, null, FUTURE, false).endsAt()).isNull();
         assertThat(state(true, FUTURE, FUTURE.plusSeconds(60), false).endsAt()).isNull();
     }
+
+    @Test
+    void isActiveIsTheCheapRuleOverTheCachedSnapshot() {
+        SiteMaintenanceEntity e = new SiteMaintenanceEntity(tenant);
+        e.update(true, "{}", "{}", null, FUTURE, false, null);
+        when(repo.findById(tenant)).thenReturn(Optional.of(e));
+        assertThat(service.isActive(tenant)).isTrue();
+        e.update(true, "{}", "{}", FUTURE, null, false, null);     // la caché de 5 s aún tiene la ventana anterior
+        assertThat(service.isActive(tenant)).isTrue();
+        service.invalidate(tenant);
+        assertThat(service.isActive(tenant)).isFalse();             // aún no empieza
+    }
+
+    @Test
+    void publicStateWithoutAnInstitutionIsInactiveInsteadOfThrowing() {
+        cloud.aulasvirtuales.lms.shared.tenant.TenantContext.clear();
+        var s = service.publicState(java.util.Locale.forLanguageTag("es"));
+        assertThat(s.active()).isFalse();
+        assertThat(s.endsAt()).isNull();
+        assertThat(s.window()).isEqualTo(new MaintenanceService.Window(false, false, null, null));
+        cloud.aulasvirtuales.lms.shared.tenant.TenantContext.runAs(cloud.aulasvirtuales.lms.shared.tenant.TenantContext.PLATFORM, () -> {
+            assertThat(service.publicState(java.util.Locale.forLanguageTag("es")).active()).isFalse();
+        });
+    }
 }

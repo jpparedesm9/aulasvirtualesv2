@@ -94,7 +94,6 @@ public final class SiteContentValidator {
                 if (!v.isString() || !SiteUrlPolicy.isSafeUrl(v.stringValue())) throw fail(path, "must be an https URL or an internal path starting with / (at most " + SiteUrlPolicy.MAX_URL_LENGTH + " characters)");
             }
             case Image i -> image(v, path, ctx);
-            case AssetRef a -> ctx.assets.add(uuid(v, path));
             case Choice c -> {
                 if (!v.isString() || !c.values().contains(v.stringValue())) throw fail(path, "must be one of " + new java.util.TreeSet<>(c.values()));
             }

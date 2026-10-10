@@ -107,14 +107,23 @@ public class MaintenanceService implements SiteMaintenance {
         return render(snapshot(tenantId), clock.instant(), language);
     }
 
+    /** Chequeo barato para el camino caliente: solo la regla sobre la configuración cacheada, sin resolver textos ni idiomas. */
+    public boolean isActive(UUID tenantId) {
+        return snapshot(tenantId).active(clock.instant());
+    }
+
     @Override
     public SiteMaintenanceState current(UUID tenantId) { return stateCached(tenantId); }
 
     public void invalidate(UUID tenantId) { cache.invalidate(tenantId); }
 
-    /** Estado público de la institución actual para el idioma pedido (respaldo: el idioma por defecto). */
+    /**
+     * Estado público de la institución actual para el idioma pedido (respaldo: el idioma por defecto). Sin institución (host de
+     * plataforma o sin contexto) no hay mantenimiento que mostrar: devuelve el estado inactivo en lugar de fallar.
+     */
     public PublicState publicState(Locale locale) {
-        Snapshot s = snapshot(TenantContext.require());
+        UUID tenantId = TenantContext.current().filter(id -> !id.equals(TenantContext.PLATFORM)).orElse(null);
+        Snapshot s = tenantId == null ? new Snapshot(false, Map.of(), Map.of(), null, null, false, false, null, "es") : snapshot(tenantId);
         SiteMaintenanceState st = render(s, clock.instant(), locale.getLanguage());
         Window w = new Window(s.hold(), s.enabled(), s.enabled() ? s.startsAt() : null, s.enabled() ? s.endsAt() : null);
         return new PublicState(st.active(), st.title(), st.message(), st.active() && st.showEndsAt() ? st.endsAt() : null, w);

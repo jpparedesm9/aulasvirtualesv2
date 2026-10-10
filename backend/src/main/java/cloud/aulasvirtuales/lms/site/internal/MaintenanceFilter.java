@@ -43,8 +43,18 @@ public class MaintenanceFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String p = request.getRequestURI();
-        return p.startsWith("/api/public/") || p.startsWith("/api/auth/") || p.startsWith("/actuator")
+        if (p == null || isTrick(p)) return false;      // un prefijo exento nunca cubre una ruta con trucos: se evalúa el mantenimiento
+        return p.startsWith("/api/public/") || p.startsWith("/api/auth/") || p.equals("/actuator") || p.startsWith("/actuator/")
                 || p.startsWith("/.well-known/") || p.startsWith("/internal/") || p.startsWith("/api/webhooks/");
+    }
+
+    /** Segmentos de punto, parámetros de ruta ({@code ;}), codificación porcentual, barras dobles o invertidas: ninguna ruta exenta legítima las usa. */
+    private static boolean isTrick(String p) {
+        if (p.indexOf(';') >= 0 || p.indexOf('%') >= 0 || p.indexOf('\\') >= 0 || p.contains("//")) return true;
+        for (String segment : p.split("/", -1)) {
+            if (segment.equals(".") || segment.equals("..")) return true;
+        }
+        return false;
     }
 
     @Override
@@ -54,6 +64,10 @@ public class MaintenanceFilter extends OncePerRequestFilter {
         Optional<AuthenticatedPrincipal> principal = AuthenticatedPrincipal.find();
         if (tenant.isEmpty() || tenant.get().equals(TenantContext.PLATFORM) || principal.isEmpty()
                 || principal.get().kind() == AuthenticatedPrincipal.Kind.PLATFORM) {
+            chain.doFilter(request, response);
+            return;
+        }
+        if (!maintenance.isActive(tenant.get())) {      // camino caliente: sin textos ni idiomas ni permisos
             chain.doFilter(request, response);
             return;
         }

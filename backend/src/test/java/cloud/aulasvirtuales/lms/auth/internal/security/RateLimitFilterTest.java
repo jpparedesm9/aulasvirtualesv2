@@ -15,7 +15,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class RateLimitFilterTest {
 
     private final Messages messages = mock(Messages.class);
-    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30), new TrustedProxyResolver(new ProxyProperties(1, "")));
+    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 300), new TrustedProxyResolver(new ProxyProperties(1, "")));
 
     private int post(String requestUri, String servletPath) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", requestUri);
@@ -124,5 +124,36 @@ class RateLimitFilterTest {
         assertThat(request("GET", "/api/tenant/courses/c1/material/video-uploads", ip)).isEqualTo(200);                // solo POST
         assertThat(request("POST", "/api/tenant/courses/c1/material/video-upload/renew", ip)).isEqualTo(200);         // otras rutas, sin límite
         assertThat(request("POST", "/api/tenant/courses/c1/x/material/video-uploads", ip)).isEqualTo(200);            // el id es un solo segmento
+    }
+
+    @Test
+    void publicSiteReadsAreLimitedToThreeHundredPerMinutePerIpAcrossItsEndpoints() throws Exception {
+        String ip = "203.0.113.30";
+        for (int i = 0; i < 150; i++) {
+            assertThat(request("GET", "/api/public/site/home", ip)).isEqualTo(200);
+            assertThat(request("GET", "/api/public/site/maintenance", ip)).isEqualTo(200);
+        }
+        // el cupo es por IP y compartido entre los dos endpoints públicos de la portada
+        assertThat(request("GET", "/api/public/site/home", ip)).isEqualTo(429);
+        assertThat(request("GET", "/api/public/site/maintenance", ip)).isEqualTo(429);
+        assertThat(request("GET", "/api/public/site/home", "203.0.113.31")).isEqualTo(200);   // otra IP
+        assertThat(request("GET", "/api/public/tenant", ip)).isEqualTo(200);                  // otras rutas públicas, sin este límite
+        assertThat(request("GET", "/api/public/siteX/home", ip)).isEqualTo(200);              // el prefijo termina en barra
+    }
+
+    @Test
+    void publicSiteLimitAnswers429WithRetryAfter() throws Exception {
+        RateLimitFilter tight = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 2),
+                new TrustedProxyResolver(new ProxyProperties(1, "")));
+        MockHttpServletResponse last = null;
+        for (int i = 0; i < 3; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/public/site/home");
+            req.setServletPath("/api/public/site/home");
+            req.addHeader("X-Forwarded-For", "203.0.113.40");
+            last = new MockHttpServletResponse();
+            tight.doFilter(req, last, (rq, rs) -> { });
+        }
+        assertThat(last.getStatus()).isEqualTo(429);
+        assertThat(last.getHeader("Retry-After")).isEqualTo("60");
     }
 }

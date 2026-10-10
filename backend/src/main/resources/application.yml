@@ -81,6 +81,8 @@ app:
     password-reset-per-minute: 5
     # Cada POST .../material/video-uploads crea un objeto en Bunny: por IP y minuto
     video-uploads-per-minute: 30
+    # Lecturas GET de /api/public/site/* (portada y mantenimiento) por IP y minuto; generoso porque el BFF/Worker comparte IP
+    public-site-per-minute: 300
   platform:
     # false en la app pública: /api/platform/**, el login de plataforma y los tokens kind=platform quedan desactivados (los sirve platform-app).
     admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}

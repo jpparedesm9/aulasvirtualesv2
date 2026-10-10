@@ -16,6 +16,7 @@ app:
     registrations-per-minute: 1000
     password-reset-per-minute: 5
     video-uploads-per-minute: 1000
+    public-site-per-minute: 100000
   scheduling:
     enabled: false
   backup:
