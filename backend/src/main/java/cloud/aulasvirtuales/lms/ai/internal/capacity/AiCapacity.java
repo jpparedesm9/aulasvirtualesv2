@@ -69,7 +69,11 @@ public class AiCapacity {
         this.leaseTtl = leaseTtl;
     }
 
-    /** @return permiso, o null si no hubo cupo dentro de {@code maxWait} (ZERO = un intento inmediato). */
+    /**
+     * No llamar dentro de una transacción abierta: el lease usa su propia conexión y el llamador retendría dos del pool.
+     *
+     * @return permiso, o null si no hubo cupo dentro de {@code maxWait} (ZERO = un intento inmediato).
+     */
     public Permit acquire(String modelKey, int modelCap, Duration maxWait) throws InterruptedException {
         return acquire(modelKey, modelCap, maxWait, leaseTtl);
     }

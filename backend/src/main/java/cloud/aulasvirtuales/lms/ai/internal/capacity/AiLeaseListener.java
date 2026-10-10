@@ -33,7 +33,7 @@ public class AiLeaseListener implements SmartLifecycle {
     private final boolean enabled;
     /** Monitor por modelo; {@code generation} y {@code waiters} se leen y escriben siempre bajo su monitor. */
     private static final class Gate {
-        long generation;
+        volatile long generation;
         int waiters;
     }
 

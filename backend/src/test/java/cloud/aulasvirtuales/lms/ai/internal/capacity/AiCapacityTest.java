@@ -187,19 +187,31 @@ class AiCapacityTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void leaseOperationsAreIndependentOfTheCallersTransaction() throws Exception {
-        TransactionTemplate outer = new TransactionTemplate(txManager);
+    void leaseOperationsNeverTouchTheCallersConnection() throws Exception {
+        String markerKey = "MARKER:" + UUID.randomUUID();
+        TransactionTemplate outer = new TransactionTemplate(txManager);   // la de la app (JPA): enlaza su conexión al hilo
         outer.executeWithoutResult(status -> {
-            jdbc.queryForObject("SELECT 1", Integer.class);   // la transacción externa ya tiene su conexión
+            Integer callerPid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+            Long callerTx = jdbc.queryForObject("SELECT txid_current()", Long.class);
+            // Trabajo del llamador aún sin confirmar: no debe confirmarse como efecto lateral de las operaciones de lease.
+            jdbc.update("INSERT INTO ai_lease (id, model_key, expires_at) VALUES (?, ?, now() + interval '1 minute')",
+                    UUID.randomUUID(), markerKey);
+
+            assertThat(leases.backendPidForTests()).as("el lease corre en otra conexión del pool").isNotEqualTo(callerPid);
             UUID id = leases.tryAcquire(key, 1, Duration.ofMinutes(1));
             assertThat(id).isNotNull();
-            // Otra conexión (otro hilo, sin transacción enlazada) ya ve el lease: se confirmó sin esperar al commit externo.
+            assertThat(jdbc.queryForObject("SELECT txid_current()", Long.class)).as("la transacción del llamador sigue siendo la misma").isEqualTo(callerTx);
+            // Otra conexión ya ve el lease (confirmado) y NO ve el trabajo pendiente del llamador.
             assertThat(inOtherThread(() -> leases.live(key))).isEqualTo(1);
+            assertThat(inOtherThread(() -> leases.live(markerKey))).isZero();
             leases.release(id, key);
             assertThat(inOtherThread(() -> leases.live(key))).isZero();
+            assertThat(jdbc.queryForObject("SELECT txid_current()", Long.class)).isEqualTo(callerTx);
+            assertThat(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class)).isEqualTo(callerPid);
             status.setRollbackOnly();
         });
-        // El rollback externo no deshace la liberación.
+        // El rollback del llamador deshace lo suyo (el marcador) y no la liberación.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_lease WHERE model_key = ?", Integer.class, markerKey)).isZero();
         assertThat(leases.live(key)).isZero();
     }
 
