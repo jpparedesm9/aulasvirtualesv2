@@ -49,4 +49,15 @@ class AiCircuitBreakerTest {
         for (int i = 0; i < 4; i++) breaker.record("y", false);
         assertThat(breaker.allows("y")).isTrue();             // menos de 5 muestras: sin juicio
     }
+
+    @Test
+    void unrecordedProbeExpiresAndGrantsAFreshProbe() {
+        for (int i = 0; i < 20; i++) breaker.record("z", false);
+        now.set(now.get().plus(Duration.ofSeconds(31)));
+        assertThat(breaker.allows("z")).isTrue();             // la prueba se concede...
+        assertThat(breaker.allows("z")).isFalse();            // ...y la segunda espera
+        now.set(now.get().plus(Duration.ofSeconds(31)));      // la prueba nunca se registró
+        assertThat(breaker.allows("z")).isTrue();             // se concede una prueba nueva
+        assertThat(breaker.allows("z")).isFalse();
+    }
 }

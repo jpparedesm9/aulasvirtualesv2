@@ -8,7 +8,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-/** Breaker por réplica y modelo: ventana deslizante de 20 llamadas, abre al 50 % de fallos, 30 s abierto, una prueba al cerrar. */
+/**
+ * Breaker por réplica y modelo: ventana deslizante de 20 llamadas, abre al 50 % de fallos, 30 s abierto, una prueba al cerrar.
+ * La prueba concedida caduca a los 30 s: si nunca se registra su resultado (excepción, interrupción), se concede una nueva
+ * en lugar de dejar el modelo bloqueado para siempre.
+ */
 @Component
 public class AiCircuitBreaker {
 
@@ -22,19 +26,19 @@ public class AiCircuitBreaker {
         int next;
         int count;
         Instant openUntil;
-        boolean probing;
+        Instant probeUntil;   // no null mientras hay una prueba concedida sin resultado
 
         synchronized boolean allows(Instant now) {
             if (openUntil == null) return true;
             if (now.isBefore(openUntil)) return false;
-            if (probing) return false;
-            probing = true;
+            if (probeUntil != null && now.isBefore(probeUntil)) return false;
+            probeUntil = now.plus(OPEN);
             return true;
         }
 
         synchronized void record(boolean ok, Instant now) {
-            if (probing) {
-                probing = false;
+            if (probeUntil != null) {
+                probeUntil = null;
                 if (ok) { openUntil = null; count = 0; next = 0; return; }
                 openUntil = now.plus(OPEN);
                 return;
