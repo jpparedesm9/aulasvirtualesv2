@@ -138,3 +138,9 @@ app:
       poll-min-age: 3m
       poll-delay: ${MEDIA_BUNNY_POLL_DELAY:PT2M}
       deletion-delay: ${MEDIA_BUNNY_DELETION_DELAY:PT1M}
+  ai:
+    # Solo tests: endpoint alternativo de Bedrock. Las credenciales y modelos son ajustes del portal, no variables.
+    bedrock-endpoint: ${AI_BEDROCK_ENDPOINT:}
+    # Oyente LISTEN/NOTIFY del cupo global (una conexión propia por proceso). false si Postgres va tras un pooler en modo transacción.
+    listener-enabled: ${AI_LISTENER_ENABLED:true}
+    max-permits-cap: 1000
