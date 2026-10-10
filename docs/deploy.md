@@ -292,7 +292,12 @@ ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales && expor
 ```
 
 ```bash
-ssh root@94.130.223.29 'pct exec 103 -- bash -c "until ! pgrep -f \"docker compose\" >/dev/null; do sleep 5; done; tail -n 15 /root/deploy.log; docker ps --format \"{{.Names}} {{.Status}}\""'
+ssh root@94.130.223.29 'pct exec 103 -- bash -c "until ! pgrep -f \"[c]ompose.*up -d\" >/dev/null; do sleep 5; done; tail -n 15 /root/deploy.log; docker ps --format \"{{.Names}} {{.Status}}\""'
+```
+
+(El patrón `[c]ompose` evita que `pgrep` se encuentre a sí mismo: dentro de `bash -c` la propia línea de comandos contiene el texto buscado y el bucle no terminaría nunca.)
+
+```bash
 ```
 
 Esperado: `infra-app-1`, `infra-app-2`, `infra-platform-app-1`, `infra-postgres-1`, `infra-caddy-1` sanos. Flyway (`V8`) lo aplica `app`. Si `platform-app` queda `unhealthy`: `docker logs infra-platform-app-1 | tail -50`.
@@ -777,7 +782,7 @@ pero sin `bypass` puede dejarse fuera al activar el mantenimiento (la pantalla l
 ## 12. Inteligencia artificial (módulo `ai`, V16)
 
 Decisiones: `memory/decisions/0032-gateway-ia-un-solo-punto-de-entrada.md`, `0033-cupo-global-de-concurrencia-en-postgres.md` y `0034-cache-de-ia-en-postgres.md`.
-Spec: `docs/superpowers/specs/2026-10-10-modulo-ia-proveedores-y-gateway-diseno.md`. No se despliega desde la sesión de desarrollo: lo decide el usuario.
+Spec: `docs/superpowers/specs/2026-10-10-modulo-ia-proveedores-y-gateway-diseno.md`. **Desplegado en producción el 2026-10-10** (CT 103, Flyway 15 → 16; respaldo previo `/root/backups/pre-v16-2026-10-10-2020.dump`; V16 probada antes sobre una copia de la base; Workers `admin` y `frontend` redesplegados; `smoke-admin.sh` y `smoke-ai.sh` OK).
 
 Sin variables nuevas obligatorias: credenciales y parámetros se configuran en el portal (`/console/settings/ai`), cifrados con `SETTINGS_MASTER_KEY`.
 

@@ -261,6 +261,11 @@ Volver a [[00-index]] · [[estado-actual]]
 - **Publicar una sección no publica sus ítems** (estado independiente; el estudiante ve un ítem solo si sección e ítem están publicados). El aviso decía «ya lo ven los estudiantes»; ahora avisa cuántos ítems siguen en borrador (`toastSectionPublishedDrafts`).
 - Navegador integrado del panel: no controla el selector de archivos nativo; la subida de PDF/MP4 hay que hacerla a mano. Datos de la prueba en `testing`: usuarios `qa.profesor`, `qa.est1`, `qa.est2`, `QA-Cohorte`, `QA-Categoría`, `QA101`.
 
+## 2026-10-10 (despliegue de V16)
+- El bucle de espera del runbook (`until ! pgrep -f "docker compose"`) se encuentra a sí mismo cuando corre dentro de `bash -c` por SSH (su propia línea de comandos contiene el patrón) y no termina nunca; usar un patrón que no se autoempareje: `pgrep -f "[c]ompose.*up -d"`. Mientras tanto, `docker ps` ya mostraba los contenedores recreados y sanos.
+- Consultas SQL con comillas simples a través de `ssh … pct exec … bash -c "docker exec psql -c …"` se rompen con el escapado anidado; pasar el SQL por `stdin` a un archivo (`cat > /root/x.sql`) y ejecutarlo con `psql < archivo` evita el problema.
+- Probar una migración sobre una copia de producción es barato: `pg_dump -Fc` (148 KB) → `CREATE DATABASE … OWNER aulas` → `pg_restore` → aplicar el SQL con `ON_ERROR_STOP` → comprobar `has_table_privilege` para `aulas_app` y `pg_class.relforcerowsecurity` → `DROP DATABASE`.
+
 ## 2026-10-10 — Módulo de IA ([[0032-gateway-ia-un-solo-punto-de-entrada]], [[0033-cupo-global-de-concurrencia-en-postgres]], [[0034-cache-de-ia-en-postgres]])
 - **DeepInfra limita concurrencia, no req/s:** ~200 llamadas simultáneas por modelo y cuenta; por encima responde 429. El cupo se mide en vuelo, no por segundo (recomendado 180).
 - **Con `FORCE ROW LEVEL SECURITY` un barrido global no ve filas:** el barrido de `ai_chat_cache` va institución por institución, y los tests deben leer `ai_chat_cache` como tenant (no como superusuario de la prueba).
