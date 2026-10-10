@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { useLeaveGuard } from './use-leave-guard';
+import { shouldGuardLeave, useLeaveGuard } from './use-leave-guard';
 
 function link(href: string, attrs: Record<string, string> = {}) {
   const a = document.createElement('a');
@@ -54,5 +54,23 @@ describe('useLeaveGuard', () => {
     inside.href = '/login';
     block.append(inside);
     expect(click(inside)).toBe(false);
+  });
+});
+
+describe('shouldGuardLeave', () => {
+  it('no protege si el contenido coincide con lo guardado aunque el documento no sea válido', () => {
+    expect(shouldGuardLeave(false, 'saved')).toBe(false);
+  });
+  it('protege un documento inválido con cambios sin guardar (también con un guardado en vuelo)', () => {
+    for (const status of ['invalid', 'pending', 'saving'] as const) expect(shouldGuardLeave(false, status), status).toBe(true);
+  });
+  it('protege los estados que no se pueden asegurar, sea o no válido', () => {
+    for (const status of ['error', 'offline', 'conflict'] as const) {
+      expect(shouldGuardLeave(true, status), status).toBe(true);
+      expect(shouldGuardLeave(false, status), status).toBe(true);
+    }
+  });
+  it('no protege un documento válido que se está guardando solo', () => {
+    for (const status of ['saved', 'saving', 'pending'] as const) expect(shouldGuardLeave(true, status), status).toBe(false);
   });
 });

@@ -24,13 +24,17 @@ export interface PublishBarProps {
   settle: () => Promise<void>;
   /** Vuelve a permitir el autoguardado si descartar falla tras `settle`. */
   resume: () => void;
+  /** Versión del borrador que conoce el servidor, leída al enviar (`expectedVersion`). */
+  getVersion: () => number;
+  /** El servidor rechazó la acción por `VERSION_CONFLICT`: el editor pasa al estado de conflicto. */
+  onConflict: () => void;
   onPublished: (view: SiteHomeAdmin, published: SiteContent) => void;
   onDiscarded: (view: SiteHomeAdmin) => void;
   onShowToSignedInChange: (value: boolean) => void;
 }
 
 /** Publicar, descartar, estado de publicación y «mostrar a quien ya ingresó». */
-export function PublishBar({ dirty, valid, status, publishedAt, showToSignedIn, flush, settle, resume, onPublished, onDiscarded, onShowToSignedInChange }: PublishBarProps) {
+export function PublishBar({ dirty, valid, status, publishedAt, showToSignedIn, flush, settle, resume, getVersion, onConflict, onPublished, onDiscarded, onShowToSignedInChange }: PublishBarProps) {
   const t = useTranslations('admin.site.publish');
   const locale = useLocale();
   const { toast } = useToast();
@@ -46,12 +50,13 @@ export function PublishBar({ dirty, valid, status, publishedAt, showToSignedIn, 
   const publish = async (note: string) => {
     const actions = await import('./publish-actions');
     try {
-      const { view, published } = await actions.runPublish(flush, note);
+      const { view, published } = await actions.runPublish(flush, note, getVersion);
       onPublished(view, published);
       focusLine.current = true;
       setDialog(null);
       toast({ title: t('published'), tone: 'success' });
     } catch (e) {
+      if (e instanceof actions.PublishFailure && e.kind === 'conflict') { setDialog(null); onConflict(); return; }
       if (e instanceof actions.PublishFailure) throw new Error(e.kind === 'needsSave' ? t('needsSave') : e.kind === 'server' ? e.message : t('error'));
       throw e;
     }
@@ -59,7 +64,15 @@ export function PublishBar({ dirty, valid, status, publishedAt, showToSignedIn, 
 
   const discard = async () => {
     let view: SiteHomeAdmin;
-    try { view = await (await import('./publish-actions')).runDiscard(settle); } catch (e) { resume(); throw e; }
+    const actions = await import('./publish-actions');
+    try { view = await actions.runDiscard(settle, getVersion); } catch (e) {
+      const conflict = e instanceof actions.PublishFailure && e.kind === 'conflict';
+      // El conflicto se marca ANTES de reanudar: `resume` no debe arrancar un guardado con la versión vieja.
+      if (conflict) onConflict();
+      resume();
+      if (conflict) { setDialog(null); return; }
+      throw e;
+    }
     onDiscarded(view);
     setDialog(null);
     toast({ title: t('discard.done'), tone: 'success' });

@@ -41,7 +41,9 @@ export function Canvas({ content, selectedId, locale, defaultLocale, assets, cou
         aria-current={selected ? 'true' : undefined} aria-label={t(block.hidden ? 'selectHidden' : 'select', { title: title(block) })} onClick={select} onKeyDown={onKeyDown}
         className={cn('relative block cursor-pointer rounded-lg outline-none transition-shadow duration-150 motion-reduce:transition-none',
           // Anillos interiores: el marco y los bloques recortan (`overflow-hidden`), un anillo exterior se perdería en los bordes.
-          'hover:ring-2 hover:ring-inset hover:ring-border-strong focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent', selected && 'ring-2 ring-inset ring-accent hover:ring-accent', block.hidden && 'opacity-50')}>
+          // El marco se reduce con `scale()` y arrastra el grosor: `--canvas-scale` lo compensa para que el anillo mida ~2 px en pantalla.
+          'hover:ring-[length:calc(0.125rem/var(--canvas-scale,1))] hover:ring-inset hover:ring-border-strong focus-visible:ring-[length:calc(0.125rem/var(--canvas-scale,1))] focus-visible:ring-inset focus-visible:ring-accent',
+          selected && 'ring-[length:calc(0.125rem/var(--canvas-scale,1))] ring-inset ring-accent hover:ring-accent', block.hidden && 'opacity-50')}>
         {block.hidden ? <Badge size="sm" className="absolute left-3 top-3 z-10 bg-bg-inverse text-fg-on-strong">{t('hidden')}</Badge> : null}
         <div inert className="pointer-events-none select-none">
           {node ?? <p className="rounded-lg border border-dashed border-border-default p-6 text-center text-xs text-fg-muted">{t('noPreview')}</p>}

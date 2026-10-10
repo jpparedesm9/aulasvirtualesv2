@@ -104,4 +104,26 @@ describe('safeAssetUrl', () => {
     'http://evil.example/x.png', 'http://localhost.evil.com/a', 'http://user@localhost/a', 'http://localhost:99999/a', 'http://localhost:/a',
     'http://127.0.0.2/a', 'http://localhost\\@evil.example/a', 'http:///a', 'javascript:alert(1)', 'data:image/png;base64,AAAA', '//evil.example/a', '', null, undefined,
   ])('rejects %s', (url) => expect(safeAssetUrl(url)).toBeNull());
+
+  it.each([
+    'http://localhost:0/a', 'http://localhost:65536/a', 'http://localhost:8x/a', 'http://[::1]:0/a', 'http://[::1]:99999/a',
+    'http://[::1/a', 'http://[::1]x/a', 'http://[::1]:/a', 'http://[::2]/a', 'http://[::1]@evil.example/a',
+    'http://user:pw@localhost/a', 'http://localhost@evil.example/a', 'http://evil.example#@localhost/a', 'http://evil.example?x@localhost/a',
+    'http://localhost/a b', 'http://localhost /a', 'http://local host/a', ' http://localhost/a', 'http://localhost/a\tb', 'http://localhost/a\nb',
+    'http://localhost/a\u0000b', 'http://localhost/a\u007fb', 'http://localhost/a\u0085b', 'http://localhost/a\u200bb', 'http://localhost/a\u2028b',
+    'http://localhost/a\\b', 'http:\\\\localhost/a', 'http:/localhost/a', 'http:localhost/a', 'http:////localhost/a',
+    'ｈttp://localhost/a', 'http://ⅼocalhost/a', 'http://locаlhost/a', 'http://localhost\u3002evil.example/a', 'http://tenant..localhost/a',
+    'http://-a.localhost/a', 'http://.localhost/a', 'https:///a', 'HTTPS://', 'ftp://localhost/a', 'ws://localhost/a', 'httpſ://localhost/a',
+    'http://localhost.', 'http://a_b.localhost/a',
+  ])('rechaza la forma hostil %j', (url) => expect(safeAssetUrl(url)).toBeNull());
+
+  it('acepta mayúsculas en el esquema y en el host de desarrollo, con puerto 1 y 65535', () => {
+    for (const url of ['HTTP://LOCALHOST:1/a', 'Http://Tenant.LocalHost:65535/a', 'http://[::1]:65535/a', 'http://localhost?x=1', 'http://localhost#y'])
+      expect(safeAssetUrl(url), url).toBe(url);
+  });
+
+  it('comparte la política de https con isSafeUrl (misma decisión para cualquier https)', () => {
+    for (const url of ['https://a.org', 'https://user@a.org', 'https://a.org:0', 'HTTPS://A.ORG/x', 'https://a..b', 'https:// a.org', 'https://a.org/x y'])
+      expect(safeAssetUrl(url) !== null, url).toBe(isSafeUrl(url));
+  });
 });

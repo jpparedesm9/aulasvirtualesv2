@@ -164,7 +164,9 @@ function SiteEditorView({ initial, defaultLocale, locales, tenantName, onReload 
 
   return (
     // El div solo delega el teclado del editor (Ctrl/Cmd+Z); no es un control.
-    <div ref={rootRef} onKeyDown={onKeyDown} onPointerOver={preloadBlockPanel} onFocus={preloadBlockPanel} className="grid items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">
+    <div ref={rootRef} onKeyDown={onKeyDown} onPointerOver={preloadBlockPanel} onFocus={preloadBlockPanel}
+      data-bottom-sheet={!isDesktop && selected !== null ? 'open' : undefined}
+      className="grid items-start gap-6 data-[bottom-sheet=open]:pb-[75dvh] lg:grid-cols-[17rem_minmax(0,1fr)_18rem]">
       <div className="grid gap-7 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:pr-1">
         {validity.documentError ? <FormMessage tone="error" role="status">{t(`documentError.${validity.documentError}`)}</FormMessage> : null}
         <Palette count={blocks.length} onAdd={add} />

@@ -290,7 +290,7 @@ describe('SiteEditor — publicar', () => {
     await u.click(within(dialog).getByRole('button', { name: 'Publicar' }));
     await waitFor(() => expect(count(PUBLISH)).toBe(1));
     expect(calls.filter((c) => [DRAFT, PUBLISH, REVALIDATE].includes(`${c.method} ${c.path}`)).map((c) => `${c.method} ${c.path}`)).toEqual([DRAFT, PUBLISH, REVALIDATE]);
-    expect(bodyOf(PUBLISH)).toEqual({ note: 'Primera versión' });
+    expect(bodyOf(PUBLISH)).toEqual({ note: 'Primera versión', expectedVersion: 2 }); // la versión que devolvió el guardado previo
     expect(await screen.findByText('Portada publicada')).toBeInTheDocument();
     await waitFor(() => expect(publishButton()).toBeDisabled());
     expect(screen.getByText(/^Publicado el /)).toBeInTheDocument();
@@ -305,8 +305,25 @@ describe('SiteEditor — publicar', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Publicar portada' });
     await u.click(within(dialog).getByRole('button', { name: 'Publicar' }));
     await waitFor(() => expect(count(PUBLISH)).toBe(1));
-    expect(bodyOf(PUBLISH)).toEqual({});
+    expect(bodyOf(PUBLISH)).toEqual({ expectedVersion: 1 });
     expect(count(DRAFT)).toBe(0);
+  });
+
+  it('a VERSION_CONFLICT on publish opens the conflict dialog, keeps the local work and stops autosaving', async () => {
+    routes[PUBLISH] = () => problem(409, 'VERSION_CONFLICT', 'stale');
+    const u = user();
+    await renderEditor();
+    await edit(u, '!');
+    await u.click(publishButton());
+    const dialog = await screen.findByRole('dialog', { name: 'Publicar portada' });
+    await u.click(within(dialog).getByRole('button', { name: 'Publicar' }));
+    expect(await screen.findByRole('dialog', { name: 'Otra sesión guardó cambios en esta portada.' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Publicar portada' })).toBeNull();
+    expect(statusLine()).toHaveTextContent('Conflicto');
+    expect(document.querySelector('[data-canvas-block="b1"]')).toHaveTextContent('Hola!'); // el contenido local sigue ahí
+    expect(count(REVALIDATE)).toBe(0);
+    await advance(20000);
+    expect(count(DRAFT)).toBe(1);
   });
 
   it('shows the server detail when publishing is rejected and keeps the dialog open', async () => {
@@ -375,6 +392,23 @@ describe('SiteEditor — descartar', () => {
     await renderEditor(view({ dirty: true }));
     await u.click(discardButton());
     await axeReal(await screen.findByRole('alertdialog', { name: '¿Descartar los cambios?' }));
+  });
+
+  it('sends the known draft version and a VERSION_CONFLICT opens the conflict dialog without losing the local work', async () => {
+    routes[DISCARD] = () => problem(409, 'VERSION_CONFLICT', 'stale');
+    const u = user();
+    await renderEditor(view({ dirty: true }));
+    await edit(u, '!');
+    await u.click(discardButton());
+    const dialog = await screen.findByRole('alertdialog', { name: '¿Descartar los cambios?' });
+    await u.click(within(dialog).getByRole('button', { name: 'Descartar' }));
+    expect(await screen.findByRole('dialog', { name: 'Otra sesión guardó cambios en esta portada.' })).toBeInTheDocument();
+    expect(bodyOf(DISCARD)).toEqual({ expectedVersion: 1 });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(statusLine()).toHaveTextContent('Conflicto');
+    expect(document.querySelector('[data-canvas-block="b1"]')).toHaveTextContent('Hola!');
+    await advance(5000);
+    expect(count(DRAFT)).toBe(0); // `settle` retuvo el guardado y el conflicto impide reanudarlo con la versión vieja
   });
 
   it('keeps the dialog open and reports a failure', async () => {

@@ -62,4 +62,27 @@ describe('ListEditor focus and announcements', () => {
     const added = screen.getByRole('group', { name: 'pregunta 2' });
     expect(within(added).getAllByRole('textbox')[0]).toHaveFocus();
   });
+
+  const equalFeats = (): SiteBlock => ({ id: 'f', type: 'features', props: { columns: [col(1), col(1), col(3)] } }) as SiteBlock;
+
+  it('moving an item past an identical one is not announced', async () => {
+    render(<Harness block={equalFeats()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Bajar columna 1' }));
+    expect(screen.queryByText(/movida a la posición/)).not.toBeInTheDocument();
+  });
+
+  it('a no-effect move does not leave a stale focus request that steals focus on the next edit', async () => {
+    render(<Harness block={equalFeats()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Bajar columna 1' }));
+    const title = screen.getAllByRole('textbox', { name: /^Título/ })[2]!;
+    await userEvent.click(title);
+    await userEvent.type(title, 'x');
+    expect(title).toHaveFocus();
+  });
+
+  it('a real move still announces and moves focus (regression)', async () => {
+    render(<Harness block={feats(3)} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Bajar columna 2' }));
+    expect(screen.getByText('Columna 2 movida a la posición 3 de 3.')).toBeInTheDocument();
+  });
 });

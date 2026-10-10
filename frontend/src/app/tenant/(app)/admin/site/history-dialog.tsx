@@ -9,6 +9,7 @@ import { isApiError } from '@/lib/api/problem';
 import type { PickerCourse } from '@/lib/site/client';
 import type { SiteContent, SiteCourse, SiteHomeAdmin } from '@/lib/site/types';
 import type { AutosaveStatus } from './use-autosave';
+import { isVersionConflict } from './home-api';
 
 export interface Revision { id: string; version: number; note: string | null; createdAt: string; createdBy: string | null }
 
@@ -25,6 +26,10 @@ export interface HistoryDialogProps {
   hasUnsaved: () => boolean;
   /** Guarda lo pendiente (rechaza si no se puede). */
   flush: () => Promise<SiteContent>;
+  /** Versión del borrador que conoce el servidor, leída al enviar (`expectedVersion`). */
+  getVersion: () => number;
+  /** El servidor rechazó la restauración por `VERSION_CONFLICT`: el editor pasa al estado de conflicto. */
+  onConflict: () => void;
   /** El servidor ya restauró: el editor adopta la vista devuelta. */
   onRestored: (view: SiteHomeAdmin, version: number) => void;
   onClose: () => void;
@@ -35,7 +40,7 @@ const fail = (e: unknown, t: (k: string) => string, fallback: string) =>
   isApiError(e) && e.status === 403 ? t('errors.forbidden') : isApiError(e) && e.status === 404 ? t('errors.notFound') : t(fallback);
 
 /** Historial: revisiones publicadas, vista previa de solo lectura y «Restaurar al borrador» (solo el borrador; lo publicado no cambia). */
-export function HistoryDialog({ locale, defaultLocale, assets, courses, status, valid, hasUnsaved, flush, onRestored, onClose, onCloseFocus }: HistoryDialogProps) {
+export function HistoryDialog({ locale, defaultLocale, assets, courses, status, valid, hasUnsaved, flush, getVersion, onConflict, onRestored, onClose, onCloseFocus }: HistoryDialogProps) {
   const t = useTranslations('admin.site.history');
   const tc = useTranslations('common');
   const formatLocale = useLocale();
@@ -79,9 +84,10 @@ export function HistoryDialog({ locale, defaultLocale, assets, courses, status, 
       if (hasUnsaved()) {
         try { await flush(); } catch { setError(t('errors.needsSave')); return; }
       }
-      const view = await api.post<SiteHomeAdmin>(`tenant/site/home/revisions/${selected.id}/restore`);
+      const view = await api.post<SiteHomeAdmin>(`tenant/site/home/revisions/${selected.id}/restore`, { expectedVersion: getVersion() });
       onRestored(view, selected.version);
     } catch (e) {
+      if (isVersionConflict(e)) { onConflict(); onClose(); return; }
       setError(fail(e, t, 'errors.restore'));
     } finally {
       setBusy(false);

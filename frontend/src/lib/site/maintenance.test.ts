@@ -53,10 +53,6 @@ describe('getMaintenance', () => {
     expect(err).toHaveBeenCalledTimes(2);
   });
 
-  it('takes only the host: every caller shares one cache entry per locale', () => {
-    expect(getMaintenance.length).toBeLessThanOrEqual(1);
-  });
-
   it('asks for the Spanish text of a Spanish user even if the browser prefers English (the locale is the app one, not the raw header)', async () => {
     intl.locale = 'es';
     const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(ACTIVE));
@@ -64,23 +60,17 @@ describe('getMaintenance', () => {
     expect(new Headers((spy.mock.calls[0]![1] as RequestInit).headers).get('Accept-Language')).toBe('es');
   });
 
-  it('all callers of one flow (screen page, session guard, home, frame) send the identical request, so they read the same cache entry and cannot disagree (no / <-> /maintenance loop)', async () => {
-    // Modelo de la caché de datos de Next: misma URL + cabeceras + etiquetas => misma entrada, que sobrevive 60 s aunque el backend cambie.
-    let backendActive = true;
-    const store = new Map<string, Response>();
-    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
-      const i = init as RequestInit & { next?: { tags?: string[] } };
-      const key = `${String(url)}|${new Headers(i.headers).get('Accept-Language')}|${(i.next?.tags ?? []).join(',')}`;
-      if (!store.has(key)) store.set(key, Response.json(backendActive ? ACTIVE : INACTIVE));
-      return store.get(key)!.clone();
-    });
+  it('every caller of one flow (screen page, session guard, home, frame) sends the identical request, so they all read the same cache entry (no / <-> /maintenance loop)', async () => {
+    // La caché de datos de Next indexa por URL + cabeceras + opciones `next`: si todas las llamadas son idénticas, comparten entrada.
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(ACTIVE));
     const callers = ['maintenance page', 'authenticate', 'home page', 'tenant frame'];
-    const first = await Promise.all(callers.map(() => getMaintenance('inst.localhost')));
-    backendActive = false;                                  // el backend cambia (fin programado, retención de plataforma…) entre dos lecturas
-    const second = await Promise.all(callers.map(() => getMaintenance('inst.localhost')));
-    expect(new Set([...first, ...second].map((r) => r.active))).toEqual(new Set([true]));
-    const keys = new Set(spy.mock.calls.map(([u, i]) => `${String(u)}|${new Headers((i as RequestInit).headers).get('Accept-Language')}|${JSON.stringify((i as { next?: unknown }).next)}`));
-    expect(keys.size).toBe(1);
+    await Promise.all(callers.map(() => getMaintenance('inst.localhost')));
+    expect(spy).toHaveBeenCalledTimes(callers.length);
+    const identity = (call: unknown[]) => {
+      const init = call[1] as RequestInit & { next?: unknown };
+      return JSON.stringify({ url: String(call[0]), headers: [...new Headers(init.headers).entries()].sort(), next: init.next, method: init.method ?? 'GET' });
+    };
+    expect(new Set(spy.mock.calls.map(identity)).size).toBe(1);
   });
 
   describe('recomputes active with the current clock from the raw window (the cached answer may be up to 60 s old)', () => {

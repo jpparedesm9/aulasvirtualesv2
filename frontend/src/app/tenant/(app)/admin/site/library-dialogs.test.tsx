@@ -250,6 +250,7 @@ describe('SiteEditor — historial', () => {
     expect(count(restorePath('r2'))).toBe(0);
     await u.click(within(dialog).getByRole('button', { name: 'Restaurar' }));
     await waitFor(() => expect(count(restorePath('r2'))).toBe(1));
+    expect(bodyOf(restorePath('r2'))).toEqual({ expectedVersion: 1 });
     expect(await screen.findByText('Versión 2 restaurada en el borrador')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(canvasHeading('Lema antiguo')).toBeInTheDocument();
@@ -279,12 +280,27 @@ describe('SiteEditor — historial', () => {
     expect(dialog).toHaveTextContent('Tienes cambios sin guardar: se sustituirán también.');
     await u.click(within(dialog).getByRole('button', { name: 'Restaurar' }));
     await waitFor(() => expect(count(restorePath('r2'))).toBe(1));
+    expect(bodyOf(restorePath('r2'))).toEqual({ expectedVersion: 2 }); // la versión que devolvió el guardado previo
     expect(count(DRAFT)).toBe(1); // flush antes de restaurar
     expect(calls.findIndex((c) => c.method === 'PUT')).toBeLessThan(calls.findIndex((c) => c.method === 'POST'));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await advance(5000);
     expect(count(DRAFT)).toBe(1);
     expect(canvasHeading('Lema antiguo')).toBeInTheDocument();
+  });
+
+  it('a VERSION_CONFLICT on restore closes the history and opens the conflict dialog, keeping the local draft', async () => {
+    routes[restorePath('r2')] = () => problem(409, 'VERSION_CONFLICT', 'stale');
+    const u = user();
+    await renderEditor();
+    const dialog = await open(u);
+    await pick(u, dialog, 2);
+    await within(dialog).findByRole('region', { name: 'Vista previa de la versión 2' });
+    await u.click(within(dialog).getByRole('button', { name: 'Restaurar al borrador' }));
+    await u.click(within(dialog).getByRole('button', { name: 'Restaurar' }));
+    expect(await screen.findByRole('dialog', { name: 'Otra sesión guardó cambios en esta portada.' })).toBeInTheDocument();
+    expect(statusLine()).toHaveTextContent('Conflicto');
+    expect(document.querySelector('[data-canvas-block="b1"]')).toHaveTextContent('Hola'); // el borrador local no cambió
   });
 
   it('shows a failure in the dialog, keeps it open and can retry', async () => {

@@ -262,6 +262,10 @@ describe('SiteEditor — paleta y lienzo', () => {
       expect(screen.queryByRole('region', { name: 'Propiedades del bloque' })).toBeNull();
       await userEvent.click(row('Texto: Texto uno'));
       const dialog = await screen.findByRole('dialog', { name: 'Bloque seleccionado' });
+      // La hoja inferior (75dvh) tapa el final de la página: el editor reserva ese espacio para poder desplazar los últimos bloques por encima.
+      const reserved = document.querySelector('[data-bottom-sheet="open"]');
+      expect(reserved).not.toBeNull();
+      expect(reserved!.className).toContain('data-[bottom-sheet=open]:pb-[75dvh]');
       expect(row('Texto: Texto uno')).toBeInTheDocument(); // la lista sigue en el árbol de accesibilidad (sin aria-hidden)
       await userEvent.click(within(dialog).getByRole('button', { name: 'Duplicar' }));
       expect(types()).toEqual(['hero', 'richText', 'richText', 'footer']);
@@ -272,9 +276,19 @@ describe('SiteEditor — paleta y lienzo', () => {
       await waitFor(() => expect(copy).toHaveFocus());
       await userEvent.keyboard('{Escape}');
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(document.querySelector('[data-bottom-sheet="open"]')).toBeNull();
     } finally {
       window.matchMedia = original;
     }
+  });
+
+  it('the canvas focus/selection ring compensates the frame scale so it stays ~2 px on screen', async () => {
+    renderEditor();
+    await userEvent.click(row('Héroe: Hola'));
+    const wrapper = document.querySelector<HTMLElement>('[data-canvas-block][aria-current="true"]')!;
+    expect(wrapper.className).toContain('ring-[length:calc(0.125rem/var(--canvas-scale,1))]');
+    expect(wrapper.className).toContain('focus-visible:ring-[length:calc(0.125rem/var(--canvas-scale,1))]');
+    expect(wrapper.className).not.toMatch(/(^|\s)ring-2(\s|$)/);
   });
 
   it('has no axe violations (empty selection, selected block, hidden block, mobile frame)', async () => {

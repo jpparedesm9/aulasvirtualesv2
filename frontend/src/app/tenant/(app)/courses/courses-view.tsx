@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/app/page-header';
 import { Button, CourseCard, EmptyState, Input, Pagination, Select } from '@/components/ui';
 import { useApiQuery } from '@/lib/api/hooks';
 import type { CategoryDto, CourseDto, MyCourse, PageResponse } from '@/lib/api/types';
-import { coverFor } from './cover';
+import { coverFor } from '@/lib/courses/cover';
 import { LazyCreateCourseDialog } from './lazy';
 
 const SIZE = 24;

@@ -130,4 +130,11 @@ describe('localized', () => {
     expect(localized(undefined, 'en', 'es')).toBe('');
     expect(localized({ es: '', en: 'hi' }, 'es', 'en')).toBe('hi');
   });
+
+  it('solo lee claves propias (nunca el prototipo)', () => {
+    expect(localized({ es: 'hola' }, 'constructor', 'es')).toBe('hola');
+    expect(localized({ es: 'hola' }, '__proto__', 'es')).toBe('hola');
+    expect(localized({ es: 'hola' }, 'toString', 'es')).toBe('hola');
+    expect(localized({}, 'constructor', 'hasOwnProperty')).toBe('');
+  });
 });

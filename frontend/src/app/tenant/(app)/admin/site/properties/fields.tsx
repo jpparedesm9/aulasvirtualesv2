@@ -251,6 +251,8 @@ export function ListEditor<T>({ legend, items, min, max, itemName, addLabel, new
   const [announcement, setAnnouncement] = useState({ text: '', seq: 0 });
 
   // El foco se coloca tras el render que aplica el cambio: nunca queda en un botón que acaba de desaparecer.
+  // Sin lista de dependencias: la petición se consume en el primer render que sigue a la acción, haya cambiado `items` o no
+  // (un cambio sin efecto no debe dejar un foco pendiente que se robe la siguiente pulsación).
   useEffect(() => {
     const p = pending.current;
     pending.current = null;
@@ -267,12 +269,14 @@ export function ListEditor<T>({ legend, items, min, max, itemName, addLabel, new
       const other = row?.querySelector<HTMLButtonElement>(`[data-list-action="${p.direction === 'up' ? 'down' : 'up'}"]`);
       (wanted && !wanted.disabled ? wanted : other)?.focus();
     }
-  }, [items]);
+  });
 
   const move = (from: number, to: number) => {
     const next = [...items];
     const [item] = next.splice(from, 1);
     next.splice(to, 0, item as T);
+    // Intercambiar elementos iguales no cambia nada: ni se anuncia ni se pide foco.
+    if (from === to || JSON.stringify(next) === JSON.stringify(items)) return;
     const nextIds = [...ids];
     const [id] = nextIds.splice(from, 1);
     nextIds.splice(to, 0, id as string);

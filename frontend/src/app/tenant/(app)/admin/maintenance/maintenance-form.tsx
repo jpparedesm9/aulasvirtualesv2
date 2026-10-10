@@ -58,7 +58,7 @@ function FormBody({ initial, defaultLocale, locales: given, canBypass }: Mainten
   const edit = (patch: Partial<FormState>) => { setState((s) => ({ ...s, ...patch, ...(patch.endsAt === '' ? { showEndsAt: false } : {}) })); setServerErrors({}); setGeneral(false); setConfirmed(false); };
   const editText = (field: 'title' | 'message', value: string) => edit({ [field]: { ...state[field], [locale]: value } });
 
-  const clientErrors = validate(state, defaultLocale, locales, attempted);
+  const clientErrors = validate(state, defaultLocale, locales, attempted, saved);
   const errors: Errors = { ...serverErrors, ...clientErrors };
   const message = (key: string): string | undefined => {
     const code = errors[key];
@@ -66,13 +66,13 @@ function FormBody({ initial, defaultLocale, locales: given, canBypass }: Mainten
     return t(`errors.${code}`, { max: key.startsWith('title') ? MAX_TITLE : MAX_MESSAGE });
   };
   const dirty = isDirty(state, fromView(saved), locales);
-  const status = statusOf(state, saved.platformHold, now);
+  const status = statusOf(state, saved.platformHold, now, saved);
   const statusLabel = status.kind === 'scheduled'
     ? t('status.scheduled', { date: f.dateTime(status.at, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: zone, timeZoneName: 'short' }) })
     : t(`status.${status.kind}`);
-  const lockout = !canBypass && statusOf(state, false, now).kind === 'active';
+  const lockout = !canBypass && statusOf(state, false, now, saved).kind === 'active';
   const needsConfirm = lockout && !confirmed;
-  const hasErrors = Object.keys(validate(state, defaultLocale, locales, true)).length > 0;
+  const hasErrors = Object.keys(validate(state, defaultLocale, locales, true, saved)).length > 0;
 
   const submit = async () => {
     setAttempted(true);

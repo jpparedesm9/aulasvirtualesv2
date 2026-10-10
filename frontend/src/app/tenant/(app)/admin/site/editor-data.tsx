@@ -48,14 +48,14 @@ export function useCourseLookup(ids: readonly string[], enabled: boolean, extra:
   const { courses, registerCourses } = useEditorData();
   const unknown = ids.filter((id) => !(id in extra) && !(id in courses)).slice(0, MAX_FEATURED_COURSES);
   const lookup = useSiteCoursesById(unknown, enabled);
-  const fetched = useMemo(() => Object.values(lookup.data ?? {}).flatMap((c) => (c ? [toPickerCourse(c)] : [])), [lookup.data]);
+  const fetched = useMemo(() => Object.values(lookup.data).flatMap((c) => (c ? [toPickerCourse(c)] : [])), [lookup.data]);
   useEffect(() => { if (fetched.length > 0) registerCourses(fetched); }, [fetched, registerCourses]);
   // Los recién pedidos se usan ya (sin esperar a que `registerCourses` los publique, que no existe fuera del editor).
   const byId = useMemo(() => ({ ...courses, ...Object.fromEntries(fetched.map((c) => [c.id, c])), ...extra }), [courses, extra, fetched]);
   const state = (id: string): CourseState => {
     if (id in byId) return 'loaded';
-    if (lookup.data && id in lookup.data) return 'missing';
-    return lookup.isError ? 'failed' : 'loading';
+    if (id in lookup.data) return 'missing';
+    return lookup.failedIds.includes(id) ? 'failed' : 'loading';
   };
   return { byId, state };
 }

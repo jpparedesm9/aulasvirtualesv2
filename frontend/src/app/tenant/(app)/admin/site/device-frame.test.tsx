@@ -41,6 +41,15 @@ describe('DeviceFrame', () => {
     expect(scaleOf(frame)).toBe(1); // 384px caben en 560px
   });
 
+  it('publishes the scale as --canvas-scale so inner rings can keep a visible width', async () => {
+    render(<DeviceFrame><p>x</p></DeviceFrame>);
+    const { viewport, frame } = parts();
+    await emit(viewport, 600, 0);
+    expect(Number(frame.style.getPropertyValue('--canvas-scale'))).toBeCloseTo(0.5, 3);
+    await userEvent.click(screen.getByRole('radio', { name: 'Móvil' }));
+    expect(Number(frame.style.getPropertyValue('--canvas-scale'))).toBe(1);
+  });
+
   it('does not upscale when the device fits', async () => {
     render(<DeviceFrame><p>x</p></DeviceFrame>);
     await emit(parts().viewport, 2000, 0);

@@ -45,7 +45,6 @@ export function mockSiteUploads({ ticketStatus = 201, detail = 'Formato no permi
       return Response.json({ assetId: NEW_ASSET, uploadUrl: 'https://s3.test/put', headers: { 'Content-Type': 'image/png' }, expiresAt: 'x' }, { status: 201 });
     }
     if (url.endsWith(`/${NEW_ASSET}/complete`)) { await gate; return Response.json({ id: NEW_ASSET, url: NEW_URL, status: 'READY' }); }
-    if (false) return Response.json({ id: NEW_ASSET, url: NEW_URL, status: 'READY' });
     return Response.json({ content: [], totalElements: 0, page: 0, size: 100 });
   });
   return mock;

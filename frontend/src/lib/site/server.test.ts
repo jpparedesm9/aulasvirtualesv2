@@ -1,8 +1,13 @@
 // @vitest-environment node
 import { __resetEnvForTests } from '@/lib/env';
+import { createSiteContentSchema } from './schema';
 import { getSiteHome } from './server';
 
 vi.mock('server-only', () => ({}));
+vi.mock('./schema', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./schema')>();
+  return { ...actual, createSiteContentSchema: vi.fn(actual.createSiteContentSchema) };
+});
 
 const hero = { schemaVersion: 1, blocks: [{ id: 'h1', type: 'hero', props: { title: { es: 'Hola' }, subtitle: { es: 'Mundo' } } }] };
 const body = (content: unknown) => ({ content, version: 3, showToSignedIn: true, assets: {}, courses: [] });
@@ -10,7 +15,7 @@ const tenant = { defaultLocale: 'es', supportedLocales: ['es', 'en'] };
 const mockBackend = (res: Response) => vi.spyOn(globalThis, 'fetch').mockResolvedValue(res);
 
 beforeEach(() => { process.env.API_BASE_URL = 'http://api.test'; __resetEnvForTests(); });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.mocked(createSiteContentSchema).mockClear(); });
 
 describe('getSiteHome', () => {
   it('requests the public endpoint with host header, 60 s revalidate and a per-host tag', async () => {
@@ -59,5 +64,29 @@ describe('getSiteHome', () => {
     const c = { schemaVersion: 1, blocks: [{ id: 'h1', type: 'hero', props: { title: { pt: 'Oi' }, subtitle: { pt: 'Mundo' } } }] };
     mockBackend(Response.json(body(c)));
     expect((await getSiteHome('inst.localhost', tenant)).content).toEqual(c);
+  });
+
+  it('analiza el documento una sola vez cuando falla por algo que no depende del idioma', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const bad = { schemaVersion: 1, blocks: [{ id: 'x', type: 'hero', props: { title: { es: 'a' }, subtitle: { es: 'b' }, primaryButton: { label: { es: 'x' }, href: 'javascript:alert(1)' } } }] };
+    mockBackend(Response.json(body(bad)));
+    expect((await getSiteHome('inst.localhost', tenant)).content).toBeNull();
+    expect(createSiteContentSchema).toHaveBeenCalledTimes(1);
+  });
+
+  it('sigue probando idiomas por defecto cuando el fallo es de idioma', async () => {
+    mockBackend(Response.json(body({ schemaVersion: 1, blocks: [{ id: 'h1', type: 'hero', props: { title: { en: 'Hi' }, subtitle: { en: 'World' } } }] })));
+    expect((await getSiteHome('inst.localhost', tenant)).content).not.toBeNull();
+    expect(vi.mocked(createSiteContentSchema).mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it('un documento con anidación extrema se trata como «sin portada» sin lanzar', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let deep: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i < 50_000; i++) deep = { n: deep };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => body({ schemaVersion: 1, blocks: [], extra: deep }) } as Response);
+    const home = await getSiteHome('inst.localhost', tenant);
+    expect(home.content).toBeNull();
+    expect(err).toHaveBeenCalled();
   });
 });

@@ -16,32 +16,56 @@ function isControlOrSpace(c: string): boolean {
 
 export function isSafeUrl(url: string | null | undefined): boolean {
   if (url == null || url.length === 0 || url.length > MAX_URL_LENGTH) return false;
+  if (hasForbiddenChar(url)) return false;
+  if (url[0] === '/') return url.length === 1 || url[1] !== '/';
+  const authority = authorityAfter(url, HTTPS);
+  return authority !== null && validHostname(authority.host) && validPort(authority.port);
+}
+
+/** Algún carácter de control, espacio (Unicode incluido) o barra invertida: nunca válidos en una URL de la portada. */
+function hasForbiddenChar(url: string): boolean {
   for (let i = 0; i < url.length; i++) {
     const c = url[i]!;
-    if (isControlOrSpace(c) || c === '\\') return false;
+    if (isControlOrSpace(c) || c === '\\') return true;
   }
-  if (url[0] === '/') return url.length === 1 || url[1] !== '/';
-  if (url.length <= HTTPS.length || url.slice(0, HTTPS.length).toLowerCase() !== HTTPS) return false;
-  const rest = url.slice(HTTPS.length);
+  return false;
+}
+
+/**
+ * Si `url` empieza por `scheme` (`https://`/`http://`, sin distinguir mayúsculas ASCII) y trae algo detrás, devuelve el `host` y el `port` de
+ * la autoridad (hasta `/`, `?` o `#`); `null` si no. El host de una IPv6 conserva sus corchetes; sin puerto, `port` es `null`.
+ * Una autoridad con credenciales (`@`) o con `[` sin cerrar queda con un host que ninguna validación posterior admite.
+ */
+function authorityAfter(url: string, scheme: string): { host: string; port: string | null } | null {
+  if (url.length <= scheme.length || url.slice(0, scheme.length).toLowerCase() !== scheme) return null;
+  const rest = url.slice(scheme.length);
   let end = rest.length;
   for (const sep of ['/', '?', '#']) {
     const idx = rest.indexOf(sep);
     if (idx >= 0 && idx < end) end = idx;
   }
-  return validAuthority(rest.slice(0, end));
+  const authority = rest.slice(0, end);
+  if (authority.startsWith('[')) {
+    const close = authority.indexOf(']');
+    if (close < 0) return { host: authority, port: null };
+    const tail = authority.slice(close + 1);
+    if (tail.length === 0) return { host: authority, port: null };
+    return tail[0] === ':' ? { host: authority.slice(0, close + 1), port: tail.slice(1) } : { host: authority, port: null };
+  }
+  const colon = authority.indexOf(':');
+  return colon < 0 ? { host: authority, port: null } : { host: authority.slice(0, colon), port: authority.slice(colon + 1) };
 }
 
-/** `host[:puerto]`: etiquetas alfanuméricas con guiones internos separadas por puntos (sin vacías) y puerto 1-65535. */
-function validAuthority(authority: string): boolean {
-  let host = authority;
-  const colon = authority.indexOf(':');
-  if (colon >= 0) {
-    host = authority.slice(0, colon);
-    const port = authority.slice(colon + 1);
-    if (port.length === 0 || port.length > 5 || !/^[0-9]+$/.test(port)) return false;
-    const n = Number(port);
-    if (n < 1 || n > 65535) return false;
-  }
+/** Sin puerto (`null`) vale; con puerto, 1-65535 solo con dígitos. */
+function validPort(port: string | null): boolean {
+  if (port === null) return true;
+  if (port.length === 0 || port.length > 5 || !/^[0-9]+$/.test(port)) return false;
+  const n = Number(port);
+  return n >= 1 && n <= 65535;
+}
+
+/** Etiquetas alfanuméricas con guiones internos separadas por puntos (sin vacías, máx. 63) y 253 caracteres como mucho. */
+function validHostname(host: string): boolean {
   if (host.length === 0 || host.length > 253) return false;
   let labelStart = 0;
   for (let i = 0; i <= host.length; i++) {
@@ -57,26 +81,22 @@ function validAuthority(authority: string): boolean {
 }
 
 const LOOPBACK_HTTP = 'http://';
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**
  * URL de un activo (imagen) para mostrar: lo que admite `isSafeUrl` y, además, `http://` SOLO hacia el propio equipo (localhost, 127.0.0.1,
  * [::1] y `*.localhost`, con o sin puerto, sin credenciales). Es el almacenamiento de desarrollo (MinIO/moto); cualquier otro http se rechaza.
+ * Comparte con `isSafeUrl` la lectura de la autoridad, el puerto y los caracteres prohibidos.
  */
 export function safeAssetUrl(url: string | null | undefined): string | null {
   if (url == null) return null;
   if (isSafeUrl(url)) return url;
-  if (url.length > MAX_URL_LENGTH || url.slice(0, LOOPBACK_HTTP.length).toLowerCase() !== LOOPBACK_HTTP) return null;
-  for (let i = 0; i < url.length; i++) if (isControlOrSpace(url[i]!) || url[i] === '\\') return null;
-  const rest = url.slice(LOOPBACK_HTTP.length);
-  let end = rest.length;
-  for (const sep of ['/', '?', '#']) {
-    const idx = rest.indexOf(sep);
-    if (idx >= 0 && idx < end) end = idx;
-  }
-  const match = /^(localhost|127\.0\.0\.1|\[::1\]|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.localhost)(?::([0-9]{1,5}))?$/i.exec(rest.slice(0, end));
-  if (!match) return null;
-  if (match[2] !== undefined && (Number(match[2]) < 1 || Number(match[2]) > 65535)) return null;
-  return url;
+  if (url.length > MAX_URL_LENGTH || hasForbiddenChar(url)) return null;
+  const authority = authorityAfter(url, LOOPBACK_HTTP);
+  if (authority === null || !validPort(authority.port)) return null;
+  const host = authority.host.toLowerCase();
+  const loopback = LOOPBACK_HOSTS.has(host) || (host.endsWith('.localhost') && validHostname(host));
+  return loopback ? url : null;
 }
 
 /** URL segura para un `href` (botones, enlaces del pie...) o `null`: el llamador muestra entonces solo el texto. */

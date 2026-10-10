@@ -1,7 +1,10 @@
 import { api, apiFetch } from '@/lib/api/client';
+import { isApiError } from '@/lib/api/problem';
 import type { SiteContent, SiteHomeAdmin } from '@/lib/site/types';
 
 /** Llamadas del editor de la portada que hacen falta desde el principio (cargar y guardar el borrador). Las de publicar viven en `publish-actions`. */
+/** Otra sesión cambió el borrador desde la versión que conocemos (guardar, publicar, descartar y restaurar usan el mismo código). */
+export const isVersionConflict = (e: unknown): boolean => isApiError(e) && e.status === 409 && e.code === 'VERSION_CONFLICT';
 export const fetchHome = () => api.get<SiteHomeAdmin>('tenant/site/home');
 export const saveDraft = (content: SiteContent, expectedVersion: number) => api.put<{ draftVersion: number }>('tenant/site/home/draft', { expectedVersion, content });
 

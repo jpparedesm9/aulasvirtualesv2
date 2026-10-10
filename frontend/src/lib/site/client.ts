@@ -1,7 +1,6 @@
 'use client';
-import { api } from '@/lib/api/client';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch } from '@/lib/api/client';
+import { api, apiFetch } from '@/lib/api/client';
+import { useQueries } from '@tanstack/react-query';
 import { useApiQuery } from '@/lib/api/hooks';
 import { isApiError } from '@/lib/api/problem';
 import { putWithProgress } from '@/lib/material/upload';
@@ -67,25 +66,40 @@ export function useSiteCourses({ enabled, query = '' }: { enabled: boolean; quer
 }
 
 /**
- * Cursos por id (`tenant/courses/{id}`): `null` si no existe o no es accesible (404/403); cualquier otro fallo hace fallar la consulta.
- * Cada curso se guarda en caché por separado (`['site-course', id]`).
+ * Cursos por id (`tenant/courses/{id}`): una consulta por id (`['site-course', id]`, en caché por separado). `data[id]` es el curso, o `null`
+ * si no existe o no es accesible (404/403); un id que falla de otra forma queda en `failedIds` sin afectar a los demás. Cada petición
+ * recibe el `AbortSignal` de su consulta.
  */
 export function useSiteCoursesById(ids: readonly string[], enabled: boolean) {
-  const client = useQueryClient();
-  return useQuery<Record<string, CourseDto | null>>({
-    queryKey: ['site-courses-by-id', ...ids],
-    enabled: enabled && ids.length > 0,
-    queryFn: async () => {
-      const entries = await Promise.all(ids.map(async (id) => {
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ['site-course', id],
+      enabled,
+      staleTime: 60_000,
+      retry: false,
+      queryFn: async ({ signal }: { signal: AbortSignal }): Promise<CourseDto | null> => {
         try {
-          const course = await client.fetchQuery({ queryKey: ['site-course', id], queryFn: () => apiFetch<CourseDto>(`tenant/courses/${encodeURIComponent(id)}`), staleTime: 60_000, retry: false });
-          return [id, course] as const;
+          return await apiFetch<CourseDto>(`tenant/courses/${encodeURIComponent(id)}`, { signal });
         } catch (e) {
-          if (isApiError(e) && (e.status === 404 || e.status === 403)) return [id, null] as const;
+          if (isApiError(e) && (e.status === 404 || e.status === 403)) return null;
           throw e;
         }
-      }));
-      return Object.fromEntries(entries);
+      },
+    })),
+    combine: (results) => {
+      const data: Record<string, CourseDto | null> = {};
+      const failedIds: string[] = [];
+      results.forEach((r, i) => {
+        const id = ids[i]!;
+        if (r.data !== undefined) data[id] = r.data;
+        else if (r.isError) failedIds.push(id);
+      });
+      return {
+        data,
+        failedIds,
+        isError: failedIds.length > 0,
+        isPending: enabled && ids.length > 0 && results.some((r) => r.isPending && !r.isError),
+      };
     },
   });
 }

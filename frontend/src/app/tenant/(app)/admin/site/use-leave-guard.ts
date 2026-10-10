@@ -1,5 +1,17 @@
 'use client';
 import { useEffect, useState } from 'react';
+import type { AutosaveStatus } from './use-autosave';
+
+/** Estados con cambios que ni el autoguardado ni el envío al desmontar pueden asegurar. */
+const UNSAVEABLE: readonly AutosaveStatus[] = ['error', 'offline', 'conflict'];
+
+/**
+ * ¿Salir de la página pide confirmación? Sí si hay cambios que no se pueden asegurar o el documento es inválido CON cambios sin guardar
+ * (estado distinto de `saved`: si el contenido coincide con lo guardado no hay nada que perder aunque `!valid`).
+ */
+export function shouldGuardLeave(valid: boolean, status: AutosaveStatus): boolean {
+  return UNSAVEABLE.includes(status) || (!valid && status !== 'saved');
+}
 
 /**
  * Mientras `active` (cambios que no se pueden guardar), un clic normal en un enlace interno no navega: `target` guarda el destino para

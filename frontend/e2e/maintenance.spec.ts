@@ -189,12 +189,16 @@ test.describe('platform hold', () => {
       await expectAccessible(page);
       expect((await probe(page, 'tenant/me/courses')).status).toBe(200);
       // Aunque lo intentara por la API, la retención sigue: los visitantes siguen en /maintenance.
-      await page.evaluate(async () => (await fetch('/bff/tenant/site/maintenance', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: false, title: { es: 'x' }, message: { es: 'y' }, showEndsAt: false }) })).status);
+      const putStatus = await page.evaluate(async () => (await fetch('/bff/tenant/site/maintenance', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ enabled: false, title: { es: 'x' }, message: { es: 'y' }, showEndsAt: false }) })).status);
+      // El servidor puede aceptarla (la retención manda) o rechazarla (4xx), pero nunca fallar.
+      expect(putStatus).toBeLessThan(500);
       await expect(await call(page, 'GET', 'tenant/site/maintenance')).toMatchObject({ platformHold: true, active: true });
       await revalidate(page);
       // La retención fija el motivo: los visitantes siguen viendo el mensaje de la plataforma, no el texto que acaba de mandar la institución.
       await expectHeld();
       await expect(guest.getByText('y', { exact: true })).toHaveCount(0);
+      await expect(guest.getByText('x', { exact: true })).toHaveCount(0);
+      await expect(guest.getByText(platformMessage)).toBeVisible();
 
       // La plataforma lo levanta y todo vuelve.
       await holdSwitch.click();

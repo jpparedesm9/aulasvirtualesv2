@@ -68,7 +68,7 @@ export function DeviceFrame({ children, actions }: { children: ReactNode; action
         <div data-testid="device-stage" className="mx-auto overflow-hidden rounded-xl" style={{ width: nominal * scale, height: contentHeight ? contentHeight * scale : undefined }}>
           <div ref={frameRef} data-testid="device-frame" data-device={device}
             className="overflow-hidden rounded-xl border border-border-default bg-bg-app shadow-sm motion-reduce:transition-none"
-            style={{ width: `${NOMINAL_REM[device]}rem`, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
+            style={{ width: `${NOMINAL_REM[device]}rem`, transform: `scale(${scale})`, transformOrigin: 'top left', ['--canvas-scale' as string]: scale }}>
             {children}
           </div>
         </div>

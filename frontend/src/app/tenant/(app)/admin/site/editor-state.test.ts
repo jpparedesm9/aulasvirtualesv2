@@ -400,3 +400,83 @@ describe('update coalescing (undo por ráfagas)', () => {
     expect(ids(s)).toEqual(['h', 's']);
   });
 });
+
+describe('endurecimiento del reductor (deudas menores)', () => {
+  const heroBlock = (): SiteBlock => ({ id: 'h', type: 'hero', props: { title: { es: 'T' }, subtitle: { es: 'S' } } });
+  const base = () => deepFreeze<EditorState>({ content: { schemaVersion: 1, blocks: [heroBlock()] }, selectedId: null, undo: [], lastEdit: null, locale: 'es' });
+  const hostile = (json: string) => JSON.parse(json) as Record<string, unknown>;
+
+  it('un parche con __proto__ propio no contamina el prototipo ni el bloque', () => {
+    const n = editorReducer(base(), { type: 'update', id: 'h', patch: hostile('{"__proto__":{"polluted":true},"align":"left"}') });
+    const props = n.content.blocks[0]!.props as Record<string, unknown>;
+    expect(Object.getPrototypeOf(props)).toBe(Object.prototype);
+    expect(props.polluted).toBeUndefined();
+    expect(props.align).toBe('left');
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('constructor y prototype se descartan, también anidados', () => {
+    const n = editorReducer(base(), {
+      type: 'update', id: 'h',
+      patch: hostile('{"constructor":{"x":1},"prototype":{"y":2},"title":{"en":"Hi","__proto__":{"z":3},"constructor":"c"}}'),
+    });
+    const props = n.content.blocks[0]!.props as Record<string, any>;
+    expect(Object.hasOwn(props, 'constructor')).toBe(false);
+    expect(Object.hasOwn(props, 'prototype')).toBe(false);
+    expect(props.title).toEqual({ es: 'T', en: 'Hi' });
+    expect(Object.getPrototypeOf(props.title)).toBe(Object.prototype);
+  });
+
+  it('add limpia las claves peligrosas del bloque', () => {
+    const block = JSON.parse('{"id":"x","type":"spacer","props":{"size":"M","__proto__":{"p":1},"constructor":{"c":1}}}') as SiteBlock;
+    const n = editorReducer(state(['a']), { type: 'add', block });
+    const props = n.content.blocks[1]!.props as Record<string, unknown>;
+    expect(Object.getPrototypeOf(props)).toBe(Object.prototype);
+    expect(Object.keys(props)).toEqual(['size']);
+  });
+
+  it('move con toIndex NaN es un no-op', () => {
+    const s = state(['a', 'b', 'c']);
+    expect(editorReducer(s, { type: 'move', id: 'a', toIndex: Number.NaN })).toBe(s);
+  });
+
+  it('add con atIndex NaN se comporta como sin índice (al final)', () => {
+    const n = editorReducer(state(['a', 'b']), { type: 'add', block: spacer('x'), atIndex: Number.NaN });
+    expect(ids(n)).toEqual(['a', 'b', 'x']);
+  });
+
+  it('replace con más de MAX_BLOCKS es un no-op; con exactamente MAX_BLOCKS se aplica', () => {
+    const s = state(['a']);
+    const many = (n: number): SiteContent => ({ schemaVersion: 1, blocks: Array.from({ length: n }, (_, i) => spacer(`z${i}`)) });
+    expect(editorReducer(s, { type: 'replace', content: many(MAX_BLOCKS + 1) })).toBe(s);
+    expect(editorReducer(s, { type: 'replace', content: many(MAX_BLOCKS) }).content.blocks).toHaveLength(MAX_BLOCKS);
+  });
+
+  it('newBlock rechaza una semilla de tipo equivocado', () => {
+    expect(() => newBlock('image', ctx, { assetId: 42 } as never)).toThrow(/image/);
+    expect(() => newBlock('featuredCourses', ctx, { courseIds: 'abc' } as never)).toThrow(/featuredCourses/);
+    expect(() => newBlock('featuredCourses', ctx, { courseIds: [1] } as never)).toThrow(/featuredCourses/);
+    expect(() => newBlock('video', ctx, { youtubeId: null } as never)).toThrow(/video/);
+  });
+
+  it('newBlock no deja textos en blanco aunque ctx.text devuelva vacío', () => {
+    const blank = { defaultLocale: 'es', text: () => '   ' };
+    for (const t of ALL_TYPES) {
+      const b = newBlock(t, blank, seedFor(t), idFactory);
+      const r = schema.safeParse({ schemaVersion: 1, blocks: [b] });
+      expect(r.success, `${t}: ${JSON.stringify(r.error?.issues)}`).toBe(true);
+    }
+  });
+
+  it('update con `at` ausente o NaN no agrupa ráfagas (cada edición es su paso)', () => {
+    let s: EditorState = base();
+    const patch = (en: string) => ({ title: { en } });
+    s = editorReducer(s, { type: 'update', id: 'h', patch: patch('a'), coalesce: 'k', at: Number.NaN });
+    expect(s.lastEdit).toBeNull();
+    s = editorReducer(s, { type: 'update', id: 'h', patch: patch('ab'), coalesce: 'k', at: Number.NaN });
+    expect(s.undo).toHaveLength(2);
+    s = editorReducer(s, { type: 'update', id: 'h', patch: patch('abc'), coalesce: 'k' });
+    expect(s.lastEdit).toBeNull();
+    expect(s.undo).toHaveLength(3);
+  });
+});

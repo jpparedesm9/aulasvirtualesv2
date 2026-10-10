@@ -47,12 +47,18 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** Copia profunda sin claves null/undefined (en arrays se descartan esos elementos). */
+/** Claves que nunca se copian de un parche o bloque: asignarlas cambiaría el prototipo del objeto resultante. */
+const FORBIDDEN_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** Copia profunda sin claves null/undefined (en arrays se descartan esos elementos) ni claves prohibidas. */
 function clean(v: unknown): unknown {
   if (Array.isArray(v)) return v.filter((x) => x !== null && x !== undefined).map(clean);
   if (isPlainObject(v)) {
     const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) if (x !== null && x !== undefined) out[k] = clean(x);
+    for (const [k, x] of Object.entries(v)) {
+      if (FORBIDDEN_KEYS.has(k)) continue;
+      if (x !== null && x !== undefined) out[k] = clean(x);
+    }
     return out;
   }
   return v;
@@ -61,6 +67,7 @@ function clean(v: unknown): unknown {
 function mergePatch(target: Record<string, unknown>, patch: DeepPatch): Record<string, unknown> {
   const out: Record<string, unknown> = { ...target };
   for (const [k, v] of Object.entries(patch)) {
+    if (FORBIDDEN_KEYS.has(k)) continue;
     if (v === undefined || v === null) delete out[k];
     else if (isPlainObject(v) && isPlainObject(out[k])) out[k] = mergePatch(out[k] as Record<string, unknown>, v);
     else out[k] = clean(v);
@@ -107,13 +114,14 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
   switch (action.type) {
     case 'add': {
       if (blocks.length >= MAX_BLOCKS || indexOf(action.block.id) >= 0) return state;
-      const at = Math.max(0, Math.min(action.atIndex ?? blocks.length, blocks.length));
+      const requested = Number.isNaN(action.atIndex) ? undefined : action.atIndex;
+      const at = Math.max(0, Math.min(requested ?? blocks.length, blocks.length));
       const next = [...blocks.slice(0, at), clean(action.block) as SiteBlock, ...blocks.slice(at)];
       return withContent(state, next, action.block.id);
     }
     case 'move': {
       const from = indexOf(action.id);
-      if (from < 0) return state;
+      if (from < 0 || Number.isNaN(action.toIndex)) return state;
       const to = Math.max(0, Math.min(action.toIndex, blocks.length - 1));
       if (to === from) return state;
       const next = [...blocks];
@@ -150,7 +158,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       const next = blocks.map((x, j) => (j === i ? updated : x));
       const key = action.coalesce;
       const at = action.at;
-      const edit = key !== undefined && at !== undefined ? { key, at } : null;
+      const edit = key !== undefined && at !== undefined && Number.isFinite(at) ? { key, at } : null;
       const last = state.lastEdit;
       if (edit && last && last.key === edit.key && edit.at >= last.at && edit.at - last.at < COALESCE_WINDOW_MS) {
         // Misma ráfaga: el paso de deshacer que queda arriba es el de antes de empezar a escribir.
@@ -172,6 +180,7 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
       return { ...state, content, undo: state.undo.slice(0, -1), selectedId, lastEdit: null };
     }
     case 'replace': {
+      if (action.content.blocks.length > MAX_BLOCKS) return state;
       const undo = [...state.undo, state.content].slice(-MAX_UNDO);
       return { ...state, content: action.content, undo, selectedId: fixSelection(state.selectedId, action.content), lastEdit: null };
     }
@@ -212,12 +221,19 @@ export function newBlock(
   seed?: NewBlockSeed,
   idFactory: () => string = randomBlockId,
 ): SiteBlock {
-  const t = (key: DefaultTextKey): LocalizedText => ({ [ctx.defaultLocale]: ctx.text(key) });
+  // El idioma por defecto no admite texto en blanco (esquema): si la traducción llega vacía, se usa la propia clave.
+  const t = (key: DefaultTextKey): LocalizedText => {
+    const text = ctx.text(key);
+    return { [ctx.defaultLocale]: typeof text === 'string' && text.trim() !== '' ? text : key };
+  };
   const id = idFactory();
-  const need = <K extends string>(key: K): Record<string, unknown> => {
-    if (!seed || !(key in seed)) throw new Error(`newBlock('${type}') requires a seed with '${key}'`);
+  const need = <K extends string>(key: K, valid: (v: unknown) => boolean): Record<string, unknown> => {
+    const value = seed ? (seed as Record<string, unknown>)[key] : undefined;
+    if (!seed || !(key in seed) || !valid(value)) throw new Error(`newBlock('${type}') requires a seed with a valid '${key}'`);
     return seed as Record<string, unknown>;
   };
+  const isString = (v: unknown) => typeof v === 'string' && v !== '';
+  const isStringArray = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === 'string');
 
   switch (type) {
     case 'hero':
@@ -225,7 +241,7 @@ export function newBlock(
     case 'richText':
       return { id, type, props: { markdown: t('richText.markdown') } };
     case 'image': {
-      const s = need('assetId') as { assetId: string; alt?: LocalizedText };
+      const s = need('assetId', isString) as { assetId: string; alt?: LocalizedText };
       const image = s.alt ? { assetId: s.assetId, alt: clean(s.alt) as LocalizedText } : { assetId: s.assetId, decorative: true };
       return { id, type, props: { image, width: 'content' } };
     }
@@ -241,7 +257,7 @@ export function newBlock(
         },
       };
     case 'featuredCourses': {
-      const s = need('courseIds') as { courseIds: string[] };
+      const s = need('courseIds', isStringArray) as { courseIds: string[] };
       return { id, type, props: { courseIds: [...s.courseIds] } };
     }
     case 'announcement':
@@ -251,7 +267,7 @@ export function newBlock(
     case 'cta':
       return { id, type, props: { title: t('cta.title'), text: t('cta.text'), button: { label: t('cta.button'), href: '/login' } } };
     case 'video': {
-      const s = need('youtubeId') as { youtubeId: string };
+      const s = need('youtubeId', isString) as { youtubeId: string };
       return { id, type, props: { youtubeId: s.youtubeId, title: t('video.title') } };
     }
     case 'loginCard':

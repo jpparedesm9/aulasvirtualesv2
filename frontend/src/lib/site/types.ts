@@ -67,10 +67,11 @@ export type SiteHomeResponse = {
 /** Texto en el idioma pedido; si falta (o está en blanco), en el idioma de reserva; si no, cadena vacía. */
 export function localized(value: LocalizedText | undefined | null, locale: string, fallbackLocale: string): string {
   if (!value) return '';
-  const own = value[locale];
-  if (own && own.trim() !== '') return own;
-  const fallback = value[fallbackLocale];
-  return fallback && fallback.trim() !== '' ? fallback : '';
+  const read = (key: string): string => {
+    const text = Object.hasOwn(value, key) ? value[key] : undefined;
+    return typeof text === 'string' && text.trim() !== '' ? text : '';
+  };
+  return read(locale) || read(fallbackLocale);
 }
 
 /** Respuesta de `GET /api/tenant/site/home` (editor de la portada, `tenant:site:manage`). */

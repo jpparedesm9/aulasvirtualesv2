@@ -39,6 +39,10 @@ export interface Autosave {
   flush: () => Promise<SiteContent>;
   /** Espera a que acabe el guardado en vuelo sin iniciar otro (antes de descartar o recargar). */
   settle: () => Promise<void>;
+  /** Última versión del borrador que conoce el servidor (se lee al enviar, no en el render): es el `expectedVersion` de publicar, descartar y restaurar. */
+  currentVersion: () => number;
+  /** Otra sesión cambió el borrador (un 409 `VERSION_CONFLICT` de publicar, descartar o restaurar): pasa al mismo estado de conflicto que un guardado rechazado. */
+  markConflict: () => void;
   /** Tras `settle`, si la acción siguiente falla: vuelve a permitir el autoguardado. */
   resume: () => void;
   /** Hay contenido local que el servidor no tiene (se consulta al pulsar, no en el render). */
@@ -161,6 +165,8 @@ export function useAutosave({ content, initialVersion, valid, save, verify, save
       async settle() { st.hold = true; clearTimer(); if (st.inflight) await st.inflight; },
       resume() { st.hold = false; attempt(); },
       hasUnsaved: () => st.content !== st.saved,
+      currentVersion: () => st.version,
+      markConflict() { st.conflict = true; clearTimer(); setStatus('conflict'); },
       abandon(on = true) { st.left = on; },
       /**
        * Al desmontar: último intento de no perder lo escrito (no hay nada que esperar ni reintentar). Con un guardado en vuelo no se envía
@@ -204,12 +210,16 @@ export function useAutosave({ content, initialVersion, valid, save, verify, save
   // Los valores vigentes viajan por la referencia: los temporizadores y `flush` nunca leen un render viejo.
   useEffect(() => { Object.assign(core.current, { content, valid, save, verify, saveOnExit }); });
 
+  const lastContent = useRef(content);
   useEffect(() => {
     const st = core.current;
+    // Solo una edición real anula el abandono: un cambio de validez con el mismo contenido no lo hace.
+    const edited = lastContent.current !== content;
+    lastContent.current = content;
     if (st.conflict) return;
     if (content === st.saved) { controls.clearTimer(); if (!st.inflight) controls.setStatus('saved'); return; }
     st.retries = 0;
-    st.left = false; // se editó de nuevo: lo que se eligió descartar ya no es lo que hay
+    if (edited) st.left = false; // se editó de nuevo: lo que se eligió descartar ya no es lo que hay
     if (!valid) { controls.clearTimer(); if (!st.inflight) controls.setStatus('invalid'); return; }
     if (!st.inflight) controls.setStatus('pending');
     controls.schedule(AUTOSAVE_DELAY_MS);
@@ -227,5 +237,5 @@ export function useAutosave({ content, initialVersion, valid, save, verify, save
     return () => { window.removeEventListener('online', onOnline); window.removeEventListener('beforeunload', warn); };
   }, [controls, unsaved]);
 
-  return { status, version, message, flush: controls.flush, settle: controls.settle, resume: controls.resume, hasUnsaved: controls.hasUnsaved, abandon: controls.abandon, retry: controls.retry, reset: controls.reset, resolveConflict: controls.resolveConflict };
+  return { status, version, message, currentVersion: controls.currentVersion, markConflict: controls.markConflict, flush: controls.flush, settle: controls.settle, resume: controls.resume, hasUnsaved: controls.hasUnsaved, abandon: controls.abandon, retry: controls.retry, reset: controls.reset, resolveConflict: controls.resolveConflict };
 }

@@ -314,6 +314,26 @@ describe('useAutosave', () => {
       abandoned.unmount();
       expect(saveOnExit).not.toHaveBeenCalled();
     });
+    it('abandon survives a change of validity alone (only a real edit cancels it)', async () => {
+      const saveOnExit = vi.fn();
+      const { rerender, result, unmount } = setup(vi.fn(), {}, { saveOnExit });
+      const B = doc('B');
+      rerender({ content: B, valid: true });
+      act(() => result.current.abandon());
+      rerender({ content: B, valid: false });
+      rerender({ content: B, valid: true });
+      unmount();
+      expect(saveOnExit).not.toHaveBeenCalled();
+    });
+    it('a real edit after abandon() cancels it', async () => {
+      const saveOnExit = vi.fn();
+      const { rerender, result, unmount } = setup(vi.fn(), {}, { saveOnExit });
+      rerender({ content: doc('B'), valid: true });
+      act(() => result.current.abandon());
+      rerender({ content: doc('BC'), valid: true });
+      unmount();
+      expect(saveOnExit).toHaveBeenCalledWith(doc('BC'), 1);
+    });
     it('hasUnsaved tells whether the local content differs from the saved one', () => {
       const { result, rerender } = setup(vi.fn());
       expect(result.current.hasUnsaved()).toBe(false);

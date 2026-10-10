@@ -10,7 +10,7 @@ import { lazyPiece } from './lazy-piece';
 import { PublishBar } from './publish-bar';
 import { SaveStatus } from './save-status';
 import { canonicalJson, type Autosave } from './use-autosave';
-import { useLeaveGuard } from './use-leave-guard';
+import { shouldGuardLeave, useLeaveGuard } from './use-leave-guard';
 
 // Los diálogos se descargan al abrirlos. La barra (estado, botones, interruptor) NO es diferida: se monta al cargar, forma parte de la ruta usable y cuenta en el presupuesto.
 const ConflictDialog = lazyPiece(() => import('./conflict-dialog').then((m) => m.ConflictDialog));
@@ -41,9 +41,6 @@ export interface SaveToolbarProps {
 /** Lo que el servidor dice de la publicación; `baseline` es el contenido con el que coincide lo publicado (para saber si hay cambios sin publicar). */
 interface HomeState { publishedAt: string | null; showToSignedIn: boolean; serverDirty: boolean; baseline: SiteContent }
 
-/** Estados con cambios que ni el autoguardado ni el envío al desmontar pueden asegurar: salir de la página pide confirmación (también si el documento es inválido aunque haya un guardado en vuelo). */
-const UNSAVEABLE = ['error', 'offline', 'conflict'];
-
 /**
  * Estado del guardado + publicación + diálogos de conflicto y de salida. Cancelar el de conflicto deja seguir editando (autoguardado
  * en pausa) y el estado ofrece reabrirlo.
@@ -60,7 +57,7 @@ export function SaveToolbar({ initial, content, valid, autosave, detail, onRepla
   const [dismissed, setDismissed] = useState(false);
   const conflict = autosave.status === 'conflict';
   if (!conflict && dismissed) setDismissed(false);
-  const guard = useLeaveGuard(!valid || UNSAVEABLE.includes(autosave.status));
+  const guard = useLeaveGuard(shouldGuardLeave(valid, autosave.status));
   // Estructural: escribir de vuelta el texto original deja el borrador limpio. La forma canónica de lo publicado se calcula una vez y la del
   // contenido solo si hace falta (si el servidor ya dice que hay cambios no se compara nada).
   const baselineKey = useMemo(() => canonicalJson(home.baseline), [home.baseline]);
@@ -92,7 +89,7 @@ export function SaveToolbar({ initial, content, valid, autosave, detail, onRepla
     <>
       <SaveStatus status={autosave.status} detail={detail} onRetry={autosave.retry} onResolve={() => setDismissed(false)} />
       <PublishBar dirty={dirty} valid={valid} status={autosave.status} publishedAt={home.publishedAt} showToSignedIn={home.showToSignedIn}
-        flush={autosave.flush} settle={autosave.settle} resume={autosave.resume}
+        flush={autosave.flush} settle={autosave.settle} resume={autosave.resume} getVersion={autosave.currentVersion} onConflict={autosave.markConflict}
         onPublished={(view, published) => adopt(view, published, false)}
         onDiscarded={(view) => { adopt(view, view.draft, true); onReplace(view.draft); }}
         onShowToSignedInChange={(showToSignedIn) => setHome((h) => ({ ...h, showToSignedIn }))} />
@@ -106,7 +103,7 @@ export function SaveToolbar({ initial, content, valid, autosave, detail, onRepla
       ) : null}
       {library === 'history' ? (
         <HistoryDialog locale={locale} defaultLocale={defaultLocale} assets={assets} courses={courses} status={autosave.status} valid={valid}
-          hasUnsaved={autosave.hasUnsaved} flush={autosave.flush} onClose={() => setLibrary(null)} onCloseFocus={refocus('history')}
+          hasUnsaved={autosave.hasUnsaved} flush={autosave.flush} getVersion={autosave.currentVersion} onConflict={autosave.markConflict} onClose={() => setLibrary(null)} onCloseFocus={refocus('history')}
           onRestored={(view, version) => {
             // Como al descartar: el borrador del servidor cambió, el autoguardado parte de su versión y no se vuelve a guardar lo restaurado.
             // La base de «sin publicar» solo es el borrador si coincide con lo publicado; si no, sigue siendo la de antes.

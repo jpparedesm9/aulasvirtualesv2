@@ -1,4 +1,7 @@
-import { MAX_SITE_IMAGE_BYTES, SiteImageError, uploadSiteImage } from './client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderHook, waitFor } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { MAX_SITE_IMAGE_BYTES, SiteImageError, uploadSiteImage, useSiteCoursesById } from './client';
 
 class FakeXhr {
   static last: FakeXhr | null = null;
@@ -75,5 +78,58 @@ describe('uploadSiteImage', () => {
     FakeXhr.afterLoad = () => controller.abort();
     expect(await reason(uploadSiteImage(file(), undefined, controller.signal))).toBe('aborted');
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useSiteCoursesById', () => {
+  const dto = (id: string) => ({ id, fullName: `Curso ${id}`, shortName: id, summary: null, visible: true });
+  const problem = (status: number) => Response.json({ status, code: status === 404 ? 'NOT_FOUND' : 'INTERNAL', detail: 'x' }, { status, headers: { 'content-type': 'application/problem+json' } });
+  const wrapper = () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const Wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children);
+    return Wrapper;
+  };
+  const idOf = (input: unknown) => decodeURIComponent(String(input).split('/').pop()!);
+  afterEach(() => vi.restoreAllMocks());
+
+  it('un 404 y un 500 de ids sueltos no hunden a los demás', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const id = idOf(input);
+      return id === 'gone' ? problem(404) : id === 'boom' ? problem(500) : Response.json(dto(id));
+    });
+    const { result } = renderHook(() => useSiteCoursesById(['ok', 'gone', 'boom'], true), { wrapper: wrapper() });
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    expect(result.current.data.ok).toMatchObject({ id: 'ok' });
+    expect(result.current.data.gone).toBeNull();
+    expect('boom' in result.current.data).toBe(false);
+    expect(result.current.failedIds).toEqual(['boom']);
+    expect(result.current.isError).toBe(true);
+  });
+
+  it('añadir un id no vuelve a pedir ni hace parpadear los ya resueltos', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => Response.json(dto(idOf(input))));
+    const { result, rerender } = renderHook(({ ids }: { ids: string[] }) => useSiteCoursesById(ids, true), { wrapper: wrapper(), initialProps: { ids: ['a'] } });
+    await waitFor(() => expect(result.current.data.a).toBeDefined());
+    rerender({ ids: ['a', 'b'] });
+    expect(result.current.data.a).toBeDefined();
+    await waitFor(() => expect(result.current.data.b).toBeDefined());
+    expect(spy.mock.calls.filter(([u]) => idOf(u) === 'a')).toHaveLength(1);
+  });
+
+  it('pasa un AbortSignal a cada petición', async () => {
+    const signals: unknown[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => { signals.push(init?.signal); return Response.json(dto(idOf(input))); });
+    const { result } = renderHook(() => useSiteCoursesById(['a', 'b'], true), { wrapper: wrapper() });
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    expect(signals).toHaveLength(2);
+    for (const sig of signals) expect(sig).toBeInstanceOf(AbortSignal);
+  });
+
+  it('no consulta nada si está deshabilitado o sin ids', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch');
+    renderHook(() => useSiteCoursesById(['a'], false), { wrapper: wrapper() });
+    renderHook(() => useSiteCoursesById([], true), { wrapper: wrapper() });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(spy).not.toHaveBeenCalled();
   });
 });

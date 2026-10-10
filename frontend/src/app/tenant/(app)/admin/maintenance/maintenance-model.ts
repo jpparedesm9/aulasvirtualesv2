@@ -64,12 +64,24 @@ export const isDirty = (a: FormState, b: FormState, locales: readonly string[]):
   JSON.stringify([a.enabled, clean(a.title, locales), clean(a.message, locales), a.startsAt, a.endsAt, a.showEndsAt])
   !== JSON.stringify([b.enabled, clean(b.title, locales), clean(b.message, locales), b.startsAt, b.endsAt, b.showEndsAt]);
 
+/** Instantes ISO ya guardados: conservan los segundos que `datetime-local` (a precisión de minuto) no muestra. */
+export type SavedWindow = { startsAt: string | null; endsAt: string | null };
+
+/**
+ * Milisegundos de un valor `datetime-local`; si no cambió respecto al instante guardado, el del instante guardado (con sus segundos).
+ * `null` si el campo está vacío; `NaN` si no es una fecha.
+ */
+function instantMs(local: string, original: string | null | undefined): number | null {
+  if (!local) return null;
+  return Date.parse(toInstant(local, original ?? null) ?? local);
+}
+
 export type ErrorCode = 'titleRequired' | 'messageRequired' | 'titleTooLong' | 'messageTooLong' | 'unsafe' | 'endBeforeStart' | 'invalidDate' | 'unsupportedLocale';
 /** Claves: `title.<idioma>`, `message.<idioma>`, `startsAt`, `endsAt`. */
 export type Errors = Record<string, ErrorCode>;
 
 /** Espejo de `MaintenanceService.update`. Los «obligatorio» solo se piden al guardar (`required`), para no gritar al activar el interruptor. */
-export function validate(s: FormState, defaultLocale: string, locales: readonly string[], required: boolean): Errors {
+export function validate(s: FormState, defaultLocale: string, locales: readonly string[], required: boolean, saved?: SavedWindow): Errors {
   const e: Errors = {};
   for (const l of locales) {
     const title = (s.title[l] ?? '').trim();
@@ -82,8 +94,8 @@ export function validate(s: FormState, defaultLocale: string, locales: readonly 
     if (!(s.title[defaultLocale] ?? '').trim()) e[`title.${defaultLocale}`] = 'titleRequired';
     if (!(s.message[defaultLocale] ?? '').trim()) e[`message.${defaultLocale}`] = 'messageRequired';
   }
-  const a = s.startsAt ? Date.parse(s.startsAt) : null;
-  const b = s.endsAt ? Date.parse(s.endsAt) : null;
+  const a = instantMs(s.startsAt, saved?.startsAt);
+  const b = instantMs(s.endsAt, saved?.endsAt);
   if (a !== null && Number.isNaN(a)) e['startsAt'] = 'invalidDate';
   if (b !== null && Number.isNaN(b)) e['endsAt'] = 'invalidDate';
   if (a !== null && b !== null && !Number.isNaN(a) && !Number.isNaN(b) && b <= a) e['endsAt'] = 'endBeforeStart';
@@ -93,11 +105,11 @@ export function validate(s: FormState, defaultLocale: string, locales: readonly 
 export type Status = { kind: 'inactive' | 'active' | 'expired' | 'platform' } | { kind: 'scheduled'; at: Date };
 
 /** Misma regla que el backend: retención de plataforma, o activo y `now ∈ [inicio, fin)` con límites abiertos si faltan. */
-export function statusOf(s: FormState, platformHold: boolean, now: number): Status {
+export function statusOf(s: FormState, platformHold: boolean, now: number, saved?: SavedWindow): Status {
   if (platformHold) return { kind: 'platform' };
   if (!s.enabled) return { kind: 'inactive' };
-  const start = s.startsAt ? Date.parse(s.startsAt) : NaN;
-  const end = s.endsAt ? Date.parse(s.endsAt) : NaN;
+  const start = instantMs(s.startsAt, saved?.startsAt) ?? NaN;
+  const end = instantMs(s.endsAt, saved?.endsAt) ?? NaN;
   if (!Number.isNaN(end) && now >= end) return { kind: 'expired' };
   if (!Number.isNaN(start) && now < start) return { kind: 'scheduled', at: new Date(start) };
   return { kind: 'active' };

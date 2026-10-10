@@ -16,5 +16,7 @@ export default getRequestConfig(async () => {
     if (tenant) { tenantDefault = tenant.defaultLocale; supported = tenant.supportedLocales; }
   }
   const locale = resolveLocale({ cookie: store.get(COOKIE.locale)?.value, userLocale: null, tenantDefault, supported });
-  return { locale, messages: (await import(`../../messages/${locale}.json`)).default };
+  // Zona explícita: next-intl usaría la del proceso del servidor y la del navegador en el cliente, y el HTML renderizado en uno y otro
+  // no coincidiría (desajuste de hidratación en las fechas). Es la misma que fija `NextIntlClientProvider` en components/app/providers.tsx.
+  return { locale, timeZone: 'UTC', messages: (await import(`../../messages/${locale}.json`)).default };
 });
