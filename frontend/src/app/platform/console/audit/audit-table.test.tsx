@@ -20,6 +20,14 @@ describe('AuditTable', () => {
     expect(screen.getByText('keys=storage.r2.bucket')).toBeInTheDocument();
   });
 
+  it('translates the AI actions', () => {
+    const actions = ['ai.test', 'ai.model_create', 'ai.model_update', 'ai.model_delete', 'ai.model_test', 'ai.assignment_update'];
+    render(<AuditTable entries={actions.map((action, i) => entry({ id: String(i), action }))} />);
+    for (const label of ['Prueba de proveedor de IA', 'Modelo de IA creado', 'Modelo de IA actualizado', 'Modelo de IA borrado', 'Prueba de modelo de IA', 'Sección de IA actualizada']) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+  });
+
   it('shows an empty state', () => {
     render(<AuditTable entries={[]} />);
     expect(screen.getByText('Aún no hay actividad')).toBeInTheDocument();
