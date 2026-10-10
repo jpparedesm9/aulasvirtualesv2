@@ -33,6 +33,10 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -94,7 +98,7 @@ class AiGatewayServiceTest extends AbstractIntegrationTest {
 
     static ModelInput model(AiProvider p, AiModelSpec.Kind kind, String id, int cap) {
         return new ModelInput(p, kind, id, id, new BigDecimal("1.00"), new BigDecimal("2.00"), new BigDecimal("0.10"), cap, true,
-                kind == AiModelSpec.Kind.EMBEDDING ? 1024 : null, Map.of(), true, 1, null);
+                kind == AiModelSpec.Kind.EMBEDDING ? 64 : null, Map.of(), true, 1, null);
     }
 
     ChatResponse chat(AiSlot slot, boolean cacheable) {
@@ -239,10 +243,11 @@ class AiGatewayServiceTest extends AbstractIntegrationTest {
 
     @Test
     void embeddingsUseCacheAndBatchesKeepingOrder() {
+        FakeDeepInfra.get().embeddingSize(64);   // = dimensions del modelo del catálogo
         EmbeddingResponse first = TenantContext.runAs(tenant, () -> gateway.embed(new EmbeddingRequest(List.of("uno", "dos"), null)));
         assertThat(first.vectors()).hasSize(2);
         assertThat(first.fromCache()).isZero();
-        assertThat(first.dimensions()).isEqualTo(8);
+        assertThat(first.dimensions()).isEqualTo(64);
         EmbeddingResponse second = TenantContext.runAs(tenant, () -> gateway.embed(new EmbeddingRequest(List.of("dos", "tres", "uno"), null)));
         assertThat(second.fromCache()).isEqualTo(2);
         assertThat(second.vectors().get(0)).containsExactly(first.vectors().get(1));
@@ -264,5 +269,92 @@ class AiGatewayServiceTest extends AbstractIntegrationTest {
         recorder.flush();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_call WHERE slot = 'EMBEDDING'", Integer.class)).isPositive();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_call WHERE was_fallback", Integer.class)).isZero();
+    }
+
+    @Test
+    void vectorOfOtherLengthThanCatalogIsInvalidAndNeverCached() {
+        // Catálogo: 64 dimensiones; el proveedor devuelve 8 (p. ej. modelo reconfigurado en el proveedor).
+        assertThatThrownBy(() -> TenantContext.runAs(tenant, () -> gateway.embed(new EmbeddingRequest(List.of("uno", "dos"), null))))
+                .isInstanceOf(DomainException.class).extracting("code").isEqualTo(ErrorCode.AI_PROVIDER_ERROR);
+        assertThat(calls("INVALID")).isPositive();
+        assertThat(calls("OK")).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_embedding_cache", Integer.class)).isZero();
+    }
+
+    long leaseTtlMsDuring(String modelKey, Supplier<?> call) throws Exception {
+        try (ExecutorService ex = Executors.newSingleThreadExecutor()) {
+            Future<?> f = ex.submit(call::get);
+            Long ttl = null;
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (ttl == null && System.nanoTime() < deadline) {
+                List<Long> rows = jdbc.queryForList(
+                        "SELECT (extract(epoch FROM (expires_at - acquired_at)) * 1000)::bigint FROM ai_lease WHERE model_key = ?", Long.class, modelKey);
+                if (rows.isEmpty()) Thread.sleep(20); else ttl = rows.get(0);
+            }
+            f.get(30, TimeUnit.SECONDS);
+            assertThat(ttl).as("lease visible mientras el proveedor responde").isNotNull();
+            return ttl;
+        }
+    }
+
+    @Test
+    void leaseTtlCoversProviderTimeoutRetryAndBackoff() throws Exception {
+        settings.update(root, Map.of(SettingKeys.AI_PROVIDER_TIMEOUT_MS, "60000"));
+        FakeDeepInfra.get().delayMs(1500);
+        long ttl = leaseTtlMsDuring("DEEPINFRA:test/di-chat", () -> chat(AiSlot.STUDENT, false));
+        assertThat(ttl).isGreaterThanOrEqualTo(125_000L).isEqualTo(60_000L * 2 + 10_000 + 5_000);
+    }
+
+    @Test
+    void leaseTtlOfASequentialBedrockEmbeddingBatchScalesWithItsSize() throws Exception {
+        settings.update(root, Map.of(SettingKeys.AI_PROVIDER_TIMEOUT_MS, "60000"));
+        UUID titan = catalog.create(new ModelInput(AiProvider.BEDROCK, AiModelSpec.Kind.EMBEDDING, "test/br-titan", "test/br-titan", new BigDecimal("1.00"),
+                new BigDecimal("2.00"), new BigDecimal("0.10"), 2, true, null, Map.of(), true, 1, null));
+        catalog.assign(AiSlot.EMBEDDING, titan, null, 0.0, null);
+        breaker.reset("BEDROCK:test/br-titan");
+        capacity.reset("BEDROCK:test/br-titan");
+        FakeBedrock.get().delayNextBy(Duration.ofMillis(1500));
+        long ttl = leaseTtlMsDuring("BEDROCK:test/br-titan",
+                () -> TenantContext.runAs(tenant, () -> gateway.embed(new EmbeddingRequest(List.of("uno", "dos"), null))));
+        // Titan: un InvokeModel por texto, en serie → plazo por intento = 2 × 60 s; con reintento: 2 × 120 s + fastFail + 5 s
+        assertThat(ttl).isEqualTo(2 * 120_000L + 10_000 + 5_000);
+    }
+
+    @Test
+    void refusesToRunInsideAnOpenTransaction() {
+        assertThatThrownBy(() -> new TransactionTemplate(txm).executeWithoutResult(status -> chat(AiSlot.STUDENT, false)))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("transacción");
+        assertThatThrownBy(() -> new TransactionTemplate(txm).executeWithoutResult(status ->
+                TenantContext.runAs(tenant, () -> gateway.embed(new EmbeddingRequest(List.of("uno"), null)))))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(FakeDeepInfra.get().requests()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_lease", Integer.class)).isZero();
+    }
+
+    @Test
+    void clientErrorsDoNotOpenTheBreaker() {
+        FakeDeepInfra.get().failAllWith(400);
+        for (int i = 0; i < 20; i++) assertThat(chat(AiSlot.STUDENT, false).wasFallback()).isTrue();
+        assertThat(breaker.isOpen("DEEPINFRA:test/di-chat")).as("un 400 es problema de la petición, no caída del modelo").isFalse();
+        assertThat(FakeDeepInfra.get().requests()).hasSize(20);
+        assertThat(calls("ERROR")).isEqualTo(20);
+    }
+
+    @Test
+    void authErrorsStillFeedTheBreaker() {
+        FakeDeepInfra.get().failAllWith(401);
+        for (int i = 0; i < 5; i++) chat(AiSlot.STUDENT, false);
+        assertThat(breaker.isOpen("DEEPINFRA:test/di-chat")).isTrue();
+    }
+
+    @Test
+    void retryIsSkippedWhenTheFirstFailureOpensTheBreaker() {
+        for (int i = 0; i < 4; i++) breaker.record("DEEPINFRA:test/di-chat", false);   // uno más y abre (mín. 5 muestras, 50 %)
+        FakeDeepInfra.get().failAllWith(429);
+        ChatResponse r = chat(AiSlot.STUDENT, false);
+        assertThat(r.wasFallback()).isTrue();
+        assertThat(breaker.isOpen("DEEPINFRA:test/di-chat")).isTrue();
+        assertThat(FakeDeepInfra.get().requests()).as("sin reintento contra un breaker abierto").hasSize(1);
+        assertThat(calls("RATE_LIMITED")).isEqualTo(1);
     }
 }

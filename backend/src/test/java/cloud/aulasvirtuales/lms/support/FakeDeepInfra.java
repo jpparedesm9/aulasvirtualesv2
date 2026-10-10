@@ -33,6 +33,7 @@ public final class FakeDeepInfra {
     private final AtomicLong delayMs = new AtomicLong(0);
     private final AtomicLong stallBodyMs = new AtomicLong(0);
     private final AtomicReference<String> content = new AtomicReference<>("OK");
+    private final AtomicInteger embeddingSize = new AtomicInteger(8);
 
     private FakeDeepInfra() {
         try {
@@ -49,7 +50,7 @@ public final class FakeDeepInfra {
 
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
 
-    public void reset() { requests.clear(); failNext.set(0); failAll.set(0); delayMs.set(0); stallBodyMs.set(0); content.set("OK"); }
+    public void reset() { requests.clear(); failNext.set(0); failAll.set(0); delayMs.set(0); stallBodyMs.set(0); content.set("OK"); embeddingSize.set(8); }
 
     public List<Request> requests() { return new ArrayList<>(requests); }
 
@@ -63,6 +64,9 @@ public final class FakeDeepInfra {
     public void stallBodyMs(long ms) { stallBodyMs.set(ms); }
 
     public void respondWith(String text) { content.set(text); }
+
+    /** Longitud de cada vector que devuelve /embeddings (8 por defecto). */
+    public void embeddingSize(int n) { embeddingSize.set(n); }
 
     private void handle(HttpExchange ex) {
         try {
@@ -84,6 +88,7 @@ public final class FakeDeepInfra {
         int fail = failNext.getAndSet(0);
         if (fail == 0) fail = failAll.get();
         String reply = content.get();
+        int dims = embeddingSize.get();
         long stall = stallBodyMs.get();
         long d = delayMs.get();
         if (d > 0) {
@@ -101,7 +106,7 @@ public final class FakeDeepInfra {
                 int n = body.path("input").size();
                 for (int i = 0; i < n; i++) {
                     List<Float> v = new ArrayList<>();
-                    for (int j = 0; j < 8; j++) v.add((float) i);
+                    for (int j = 0; j < dims; j++) v.add((float) i);
                     data.add(Map.of("index", i, "embedding", v));
                 }
                 reply(ex, 200, json.writeValueAsString(Map.of("data", data, "usage", Map.of("prompt_tokens", n * 3))));

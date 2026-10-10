@@ -193,7 +193,7 @@
     "deepInfraApiKey": "Clave API de DeepInfra",
     "deepInfraBaseUrl": "URL base de la API",
     "deepInfraBaseUrlHelp": "Normalmente https://api.deepinfra.com/v1/openai.",
-    "testUrlNeedsKey": "Si cambias la URL base, escribe también la clave API para probarla.",
+    "testUrlNeedsKey": "Si cambias la URL base, escribe también la clave API para probarla y para guardarla.",
     "paramsTitle": "Cola y caché",
     "paramsBody": "El exceso sobre el cupo de un modelo espera en cola; si la espera supera el máximo pasa al respaldo. Las respuestas deterministas y los embeddings se reutilizan durante el tiempo indicado (0 = sin caché).",
     "queueMaxWaitMs": "Espera máxima en cola (ms)",

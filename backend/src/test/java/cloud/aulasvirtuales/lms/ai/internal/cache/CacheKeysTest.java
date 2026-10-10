@@ -30,8 +30,20 @@ class CacheKeysTest {
 
     @Test
     void embeddingKeyNormalizesWhitespaceOnly() {
-        assertThat(CacheKeys.embedding("m", "a  b\n c")).isEqualTo(CacheKeys.embedding("m", "a b c"));
-        assertThat(CacheKeys.embedding("m", "a b c")).isNotEqualTo(CacheKeys.embedding("m", "A b c"));
+        assertThat(CacheKeys.embedding("m", 1024, Map.of(), "a  b\n c")).isEqualTo(CacheKeys.embedding("m", 1024, Map.of(), "a b c"));
+        assertThat(CacheKeys.embedding("m", 1024, Map.of(), "a b c")).isNotEqualTo(CacheKeys.embedding("m", 1024, Map.of(), "A b c"));
         assertThat(CacheKeys.normalize("  x \t y  ")).isEqualTo("x y");
+    }
+
+    @Test
+    void embeddingKeyDependsOnDimensionsAndExtraParams() {
+        byte[] d1024 = CacheKeys.embedding("BEDROCK:amazon.titan-embed-text-v2:0", 1024, Map.of(), "hola");
+        byte[] d512 = CacheKeys.embedding("BEDROCK:amazon.titan-embed-text-v2:0", 512, Map.of(), "hola");
+        assertThat(d1024).hasSize(32).isNotEqualTo(d512);
+        assertThat(CacheKeys.embedding("m", null, Map.of(), "hola")).isNotEqualTo(CacheKeys.embedding("m", 1024, Map.of(), "hola"));
+        assertThat(CacheKeys.embedding("m", 1024, Map.of("normalize", true), "hola")).isNotEqualTo(CacheKeys.embedding("m", 1024, Map.of(), "hola"));
+        assertThat(CacheKeys.embedding("m", 1024, Map.of("a", 1, "b", 2), "hola"))
+                .isEqualTo(CacheKeys.embedding("m", 1024, new java.util.LinkedHashMap<>(Map.of("b", 2, "a", 1)), "hola"));
+        assertThat(CacheKeys.embedding("m", 1024, null, "a  b")).isEqualTo(CacheKeys.embedding("m", 1024, Map.of(), "a b"));
     }
 }

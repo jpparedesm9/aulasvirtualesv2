@@ -8,6 +8,8 @@ import cloud.aulasvirtuales.lms.ai.internal.web.AiDtos.AiSettingsView;
 import cloud.aulasvirtuales.lms.ai.internal.web.AiDtos.TestResult;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import jakarta.validation.Valid;
 import java.net.URI;
@@ -45,11 +47,21 @@ public class PlatformAiSettingsController {
         return new AiSettingsView(settings.view(SettingKeys.AI), c.isConfigured(AiProvider.BEDROCK), c.isConfigured(AiProvider.DEEPINFRA));
     }
 
+    /**
+     * Misma regla que la prueba: guardar otra URL base de DeepInfra exige la clave en la misma petición, o la clave guardada
+     * (solo escritura) viajaría en la siguiente llamada a un host elegido por quien edita. El cambio de URL queda auditado con el host.
+     */
     @PutMapping
     public AiSettingsView update(@Valid @RequestBody AiSettingsUpdate body) {
         var values = body.toValues();
         values.forEach(settings::validate);
+        AiConfig current = config.current();
+        boolean urlChanged = urlChanged(body, current);
+        if (urlChanged && !hasKey(body)) {
+            throw new DomainException(ErrorCode.VALIDATION, "deepInfraBaseUrl: para cambiar la URL base indica también la clave API");
+        }
         settings.update(actor(), values);
+        if (urlChanged) settings.recordAudit(actor(), "ai.settings.update", null, "host=" + hostOf(body.deepInfraBaseUrl()));
         return get();
     }
 
@@ -69,10 +81,18 @@ public class PlatformAiSettingsController {
     /** Evita que la clave guardada (solo escritura) viaje a un host propuesto: otra URL exige proponer también la clave. */
     private static boolean needsKeyForOtherUrl(AiProvider provider, AiSettingsUpdate body, AiConfig current) {
         if (provider != AiProvider.DEEPINFRA || body == null) return false;
+        return urlChanged(body, current) && !hasKey(body);
+    }
+
+    /** URL base propuesta no vacía y distinta de la vigente (sin espacios ni barras finales). */
+    private static boolean urlChanged(AiSettingsUpdate body, AiConfig current) {
         String url = body.deepInfraBaseUrl();
         if (url == null || url.isBlank()) return false;
-        boolean hasKey = body.deepInfraApiKey() != null && !body.deepInfraApiKey().isBlank();
-        return !hasKey && !normalize(url).equals(normalize(current.deepInfraBaseUrl()));
+        return !normalize(url).equals(normalize(current.deepInfraBaseUrl()));
+    }
+
+    private static boolean hasKey(AiSettingsUpdate body) {
+        return body.deepInfraApiKey() != null && !body.deepInfraApiKey().isBlank();
     }
 
     private static String normalize(String url) {

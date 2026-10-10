@@ -46,7 +46,7 @@ class PlatformAiSettingsControllerTest extends AbstractIntegrationTest {
     void login() throws Exception {
         FakeDeepInfra.get().reset();
         FakeBedrock.get().reset();
-        jdbc.update("DELETE FROM platform_audit WHERE action = 'ai.test'");
+        jdbc.update("DELETE FROM platform_audit WHERE action IN ('ai.test', 'ai.settings.update')");
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(),
                 "$.accessToken");
@@ -140,6 +140,32 @@ class PlatformAiSettingsControllerTest extends AbstractIntegrationTest {
                 .formatted(AiTestSettings.DEEPINFRA_KEY, FakeDeepInfra.get().baseUrl()));
         assertThat(both).hasStatusOk().bodyJson().extractingPath("$.step").isNotEqualTo("config");
         assertThat(FakeDeepInfra.get().requests()).isNotEmpty();
+    }
+
+    @Test
+    void savingAnotherUrlRequiresTheKeyToo() throws Exception {
+        assertThat(send("PUT", BASE, all())).hasStatusOk();
+        String stored = jdbc.queryForObject("SELECT value_plain FROM platform_setting WHERE key = 'ai.deepinfra.base_url'", String.class);
+        jdbc.update("DELETE FROM platform_audit WHERE action = 'ai.settings.update'");
+
+        var r = send("PUT", BASE, "{\"deepInfraBaseUrl\":\"https://attacker.example\",\"queueMaxWaitMs\":\"25000\"}");
+        assertThat(r).hasStatus(422);
+        assertThat(r).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        assertThat(jdbc.queryForObject("SELECT value_plain FROM platform_setting WHERE key = 'ai.deepinfra.base_url'", String.class)).isEqualTo(stored);
+        assertThat(jdbc.queryForObject("SELECT value_plain FROM platform_setting WHERE key = 'ai.queue.max_wait_ms'", String.class))
+                .as("nada se guarda").isEqualTo("20000");
+
+        // la misma URL (con barra final) sin clave sigue permitida y no deja auditoría de host
+        assertThat(send("PUT", BASE, "{\"deepInfraBaseUrl\":\"%s/\"}".formatted(FakeDeepInfra.get().baseUrl()))).hasStatusOk();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM platform_audit WHERE action = 'ai.settings.update'", Integer.class)).isZero();
+
+        // URL + clave: se guarda y la auditoría registra el host destino, nunca la clave
+        var both = send("PUT", BASE, "{\"deepInfraApiKey\":\"%s\",\"deepInfraBaseUrl\":\"https://other.example/v1/openai\"}"
+                .formatted(AiTestSettings.DEEPINFRA_KEY));
+        assertThat(both).hasStatusOk();
+        List<String> details = jdbc.queryForList("SELECT detail FROM platform_audit WHERE action = 'ai.settings.update'", String.class);
+        assertThat(details).anyMatch(d -> d.contains("host=other.example"));
+        assertThat(details).noneMatch(d -> d.contains(AiTestSettings.DEEPINFRA_KEY));
     }
 
     @Test

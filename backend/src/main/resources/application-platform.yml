@@ -15,3 +15,6 @@ app:
   proxy:
     # Token distinto al de la app pública: comprometer el Worker público no autoriza hosts de plataforma.
     token: ${ADMIN_PROXY_TOKEN:}
+  ai:
+    # El portal no llama al gateway de IA (solo prueba proveedores y modelos): sin oyente LISTEN ni su conexión extra.
+    listener-enabled: false

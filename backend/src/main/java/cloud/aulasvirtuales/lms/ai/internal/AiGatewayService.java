@@ -40,6 +40,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Orquestación (spec §6): plan → caché → intento en el primario (breaker, cupo, llamada, un reintento si el fallo fue transitorio y
@@ -56,6 +57,8 @@ public class AiGatewayService implements AiGateway {
     static final int EMBED_BATCH = 96;
     static final int RETRY_AFTER_SECONDS = 5;
     static final long RETRY_BACKOFF_MS = 300;
+    static final long RETRY_JITTER_MS = 500;
+    static final Duration LEASE_MARGIN = Duration.ofSeconds(5);
 
     /** Resultado de un intento sobre un modelo. transientFailure = merecía reintento (429, 5xx, red, respuesta inválida). */
     private record Attempt(ProviderChat chat, List<float[]> vectors, Outcome failure, boolean transientFailure) {
@@ -91,6 +94,7 @@ public class AiGatewayService implements AiGateway {
 
     @Override
     public ChatResponse chat(ChatRequest req) {
+        requireNoTransaction();
         UUID tenant = TenantContext.require();
         validate(req);
         AiConfig cfg = config.current();
@@ -131,7 +135,7 @@ public class AiGatewayService implements AiGateway {
 
     private Attempt attemptChat(AiConfig cfg, AiModelSpec model, ChatRequest req, ChatParams params, UUID tenant, Duration maxWait,
                                 boolean allowRetry, long[] waited, long[] latency) {
-        return attempt(cfg, model, req.slot(), tenant, maxWait, allowRetry, waited, latency, () -> {
+        return attempt(cfg, model, req.slot(), tenant, maxWait, allowRetry, cfg.providerTimeout(), waited, latency, () -> {
             ProviderChat c = providers.chat(model.provider()).chat(cfg, model, req.messages(), params);
             if (c.content() == null || c.content().isBlank()) throw new InvalidResponse();
             return Attempt.ok(c);
@@ -146,6 +150,7 @@ public class AiGatewayService implements AiGateway {
      */
     @Override
     public EmbeddingResponse embed(EmbeddingRequest req) {
+        requireNoTransaction();
         UUID tenant = TenantContext.require();
         if (req.texts().size() > MAX_TEXTS) throw new DomainException(ErrorCode.AI_INPUT_TOO_LARGE);
         for (String t : req.texts()) if (t == null || t.length() > MAX_TEXT_CHARS) throw new DomainException(ErrorCode.AI_INPUT_TOO_LARGE);
@@ -154,7 +159,8 @@ public class AiGatewayService implements AiGateway {
         requireCredentials(cfg, plan.primary());
 
         List<byte[]> keys = new ArrayList<>();
-        for (String t : req.texts()) keys.add(CacheKeys.embedding(plan.primary().key(), t));
+        AiModelSpec model = plan.primary();
+        for (String t : req.texts()) keys.add(CacheKeys.embedding(model.key(), model.dimensions(), model.extraParams(), t));
         Map<Integer, float[]> hits = cfg.embeddingTtl().isZero() ? Map.of() : embeddingLookup(plan.primary().key(), keys);
         float[][] out = new float[req.texts().size()][];
         hits.forEach((i, v) -> out[i] = v);
@@ -180,11 +186,32 @@ public class AiGatewayService implements AiGateway {
 
     private Attempt attemptEmbed(AiConfig cfg, AiModelSpec model, List<String> texts, UUID tenant, Duration maxWait, boolean allowRetry,
                                  long[] waited, long[] latency) {
-        return attempt(cfg, model, AiSlot.EMBEDDING, tenant, maxWait, allowRetry, waited, latency, () -> {
+        return attempt(cfg, model, AiSlot.EMBEDDING, tenant, maxWait, allowRetry, embedCallTimeout(cfg, model, texts.size()), waited, latency, () -> {
             List<float[]> v = providers.embedding(model.provider()).embed(cfg, model, texts);
             if (v.size() != texts.size()) throw new InvalidResponse();
+            // Un vector de otra longitud que la del catálogo corrompería el índice: respuesta inválida, nunca se cachea.
+            if (model.dimensions() != null) for (float[] f : v) if (f == null || f.length != model.dimensions()) throw new InvalidResponse();
             return Attempt.ok(v);
         });
+    }
+
+    /**
+     * Plazo máximo de UNA llamada de embeddings sobre un lote. Bedrock Titan hace un InvokeModel por texto, en serie, cada uno
+     * acotado por el plazo del proveedor: el lote puede durar plazo × tamaño. DeepInfra y Bedrock Cohere hacen una sola llamada.
+     */
+    static Duration embedCallTimeout(AiConfig cfg, AiModelSpec model, int batchSize) {
+        boolean sequential = model.provider() == AiProvider.BEDROCK && !model.modelId().startsWith("cohere.");
+        return sequential ? cfg.providerTimeout().multipliedBy(Math.max(1, batchSize)) : cfg.providerTimeout();
+    }
+
+    /**
+     * TTL del lease (spec §6.1/§14): debe cubrir todo lo que el permiso puede durar, o el lease caducaría con la llamada en
+     * vuelo y otra réplica superaría el cupo. Primario (puede reintentar): llamada + backoff + reintento ≤ 2 × plazo + fastFail
+     * (el primer intento solo reintenta si duró menos de fastFail; el backoff ≤ 0,8 s cabe en el margen) + 5 s. Respaldo:
+     * plazo + 5 s.
+     */
+    static Duration leaseTtl(AiConfig cfg, Duration callTimeout, boolean allowRetry) {
+        return allowRetry ? callTimeout.multipliedBy(2).plus(cfg.fastFail()).plus(LEASE_MARGIN) : callTimeout.plus(LEASE_MARGIN);
     }
 
     // ---------------------------------------------------------------- un intento (cupo, breaker, llamada, reintento)
@@ -197,7 +224,7 @@ public class AiGatewayService implements AiGateway {
      * `fallback = !allowRetry` es exactamente «esta llamada es del respaldo» y así queda en ai_call.was_fallback.
      */
     private Attempt attempt(AiConfig cfg, AiModelSpec model, AiSlot slot, UUID tenant, Duration maxWait, boolean allowRetry,
-                            long[] waited, long[] latency, java.util.function.Supplier<Attempt> call) {
+                            Duration callTimeout, long[] waited, long[] latency, java.util.function.Supplier<Attempt> call) {
         boolean fallback = !allowRetry;
         String key = model.key();
         if (!breaker.allows(key)) {
@@ -206,7 +233,7 @@ public class AiGatewayService implements AiGateway {
         }
         AiCapacity.Permit permit;
         try {
-            permit = capacity.acquire(key, model.maxConcurrency(), maxWait);
+            permit = capacity.acquire(key, model.maxConcurrency(), maxWait, leaseTtl(cfg, callTimeout, allowRetry));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return Attempt.failed(Outcome.BUSY, true);
@@ -220,12 +247,16 @@ public class AiGatewayService implements AiGateway {
             waited[0] += permit.waitedMs();
             Attempt a = once(cfg, model, slot, tenant, fallback, permit.waitedMs(), latency, call);
             if (a.succeeded() || !allowRetry || !a.transientFailure() || latency[0] >= cfg.fastFail().toMillis()) return a;
-            sleep(RETRY_BACKOFF_MS + ThreadLocalRandom.current().nextLong(500));
+            if (!breaker.allows(key)) return a;   // el fallo abrió el breaker: no insistir contra un modelo caído
+            sleep(RETRY_BACKOFF_MS + ThreadLocalRandom.current().nextLong(RETRY_JITTER_MS));
             return once(cfg, model, slot, tenant, fallback, 0, latency, call);
         }
     }
 
-    /** Una llamada HTTP: registra la fila de ai_call (con was_fallback) y alimenta el breaker. */
+    /**
+     * Una llamada HTTP: registra la fila de ai_call (con was_fallback) y alimenta el breaker. Un 4xx distinto de 401/403/429 es un
+     * problema de la petición, no del modelo: queda en ai_call como ERROR pero no cuenta para el breaker.
+     */
     private Attempt once(AiConfig cfg, AiModelSpec model, AiSlot slot, UUID tenant, boolean fallback, long queueWaitMs, long[] latency,
                          java.util.function.Supplier<Attempt> call) {
         long t0 = System.nanoTime();
@@ -246,7 +277,7 @@ public class AiGatewayService implements AiGateway {
             return Attempt.failed(Outcome.INVALID, true);
         } catch (ProviderException e) {
             latency[0] = ms(t0);
-            breaker.record(model.key(), false);
+            if (!requestProblem(e.status())) breaker.record(model.key(), false);
             Outcome o = e.rateLimited() ? Outcome.RATE_LIMITED : e.timeout() ? Outcome.TIMEOUT : Outcome.ERROR;
             log.warn("IA {} {}: {} (HTTP {})", model.provider(), model.modelId(), o, e.status());
             record(tenant, slot, model, fallback, false, 0, 0, 0, latency[0], queueWaitMs, o, BigDecimal.ZERO);
@@ -257,6 +288,16 @@ public class AiGatewayService implements AiGateway {
             log.warn("IA {} {}: {}", model.provider(), model.modelId(), e.getClass().getSimpleName());
             record(tenant, slot, model, fallback, false, 0, 0, 0, latency[0], queueWaitMs, Outcome.ERROR, BigDecimal.ZERO);
             return Attempt.failed(Outcome.ERROR, false);
+        }
+    }
+
+    static boolean requestProblem(int status) {
+        return status >= 400 && status <= 499 && status != 401 && status != 403 && status != 429;
+    }
+
+    private static void requireNoTransaction() {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("AiGateway no debe llamarse dentro de una transacción abierta");
         }
     }
 

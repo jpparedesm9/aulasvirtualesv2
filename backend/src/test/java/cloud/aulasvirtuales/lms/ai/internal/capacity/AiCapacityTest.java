@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.ai.internal.capacity;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.ai.internal.provider.AiProperties;
@@ -14,9 +15,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -29,6 +32,7 @@ class AiCapacityTest extends AbstractIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired AiProperties props;
     @Autowired PlatformTransactionManager txManager;
+    @Autowired DataSource dataSource;
 
     String key;
 
@@ -136,6 +140,34 @@ class AiCapacityTest extends AbstractIntegrationTest {
         b.close();
         try (AiCapacity.Permit c = capacity.acquire(key, 1, Duration.ZERO)) { assertThat(c).isNotNull(); }
         assertThat(capacity.inFlightLocal(key)).isZero();
+    }
+
+    @Test
+    void raisedCapReachesTheLocalSemaphoreWithoutReset() throws Exception {
+        // En la app pública nadie llama a reset(): el semáforo local debe rehacerse solo cuando el cupo cambia.
+        try (AiCapacity.Permit p = capacity.acquire(key, 1, Duration.ZERO)) { assertThat(p).isNotNull(); }
+        AiCapacity.Permit a = capacity.acquire(key, 2, Duration.ZERO);
+        AiCapacity.Permit b = capacity.acquire(key, 2, Duration.ZERO);
+        try {
+            assertThat(a).isNotNull();
+            assertThat(b).as("el cupo subió a 2 sin reset()").isNotNull();
+        } finally {
+            if (a != null) a.close();
+            if (b != null) b.close();
+        }
+    }
+
+    @Test
+    void releaseFailureDoesNotEscapeCloseAndFreesTheLocalPermit() throws Exception {
+        AiLeases failingRelease = new AiLeases(dataSource) {
+            @Override
+            public void release(UUID id, String modelKey) { throw new DataAccessResourceFailureException("BD caída"); }
+        };
+        AiCapacity replica = new AiCapacity(failingRelease, listener, props, Duration.ofSeconds(65));
+        AiCapacity.Permit p = replica.acquire(key, 1, Duration.ZERO);
+        assertThat(p).isNotNull();
+        assertThatCode(p::close).as("una llamada pagada ya hecha no se convierte en 500").doesNotThrowAnyException();
+        assertThat(replica.inFlightLocal(key)).isZero();
     }
 
     @Test

@@ -193,7 +193,7 @@
     "deepInfraApiKey": "DeepInfra API key",
     "deepInfraBaseUrl": "API base URL",
     "deepInfraBaseUrlHelp": "Usually https://api.deepinfra.com/v1/openai.",
-    "testUrlNeedsKey": "If you change the base URL, also type the API key to test it.",
+    "testUrlNeedsKey": "If you change the base URL, also type the API key to test it and to save it.",
     "paramsTitle": "Queue and cache",
     "paramsBody": "Calls above a model's quota wait in a queue; if the wait exceeds the maximum they move to the fallback. Deterministic answers and embeddings are reused for the time given (0 = no cache).",
     "queueMaxWaitMs": "Maximum queue wait (ms)",

@@ -67,7 +67,7 @@ class AiCacheTest extends AbstractIntegrationTest {
 
     @Test
     void embeddingCacheMixesHitsAndMissesKeepingOrder() {
-        List<byte[]> keys = List.of(CacheKeys.embedding("E", "uno"), CacheKeys.embedding("E", "dos"), CacheKeys.embedding("E", "tres"));
+        List<byte[]> keys = List.of(CacheKeys.embedding("E", 1024, Map.of(), "uno"), CacheKeys.embedding("E", 1024, Map.of(), "dos"), CacheKeys.embedding("E", 1024, Map.of(), "tres"));
         embeddings.put("E", List.of(keys.get(0), keys.get(2)), List.of(new float[] {1f, 1f}, new float[] {3f, 3f}), Duration.ofDays(1));
         Map<Integer, float[]> hits = embeddings.get("E", keys);
         assertThat(hits).containsOnlyKeys(0, 2);

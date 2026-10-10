@@ -33,7 +33,7 @@ describe('AiProvidersForm', () => {
     expect(key).toHaveValue('');
     expect(screen.getByLabelText(/^Espera máxima en cola/)).toHaveAttribute('placeholder', '30000');
     expect(screen.getByLabelText(/^Caché de chat/)).toHaveValue('12');
-    expect(screen.getByText(/Si cambias la URL base, escribe también la clave API para probarla\./)).toBeInTheDocument();
+    expect(screen.getByText(/Si cambias la URL base, escribe también la clave API para probarla y para guardarla\./)).toBeInTheDocument();
     await expectNoA11yViolations(container);
   });
 

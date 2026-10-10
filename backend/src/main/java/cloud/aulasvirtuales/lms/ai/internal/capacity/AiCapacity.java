@@ -8,6 +8,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -19,6 +21,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class AiCapacity {
 
+    private static final Logger log = LoggerFactory.getLogger(AiCapacity.class);
     static final long SAFETY_POLL_MS = 1000;
 
     public final class Permit implements AutoCloseable {
@@ -37,11 +40,17 @@ public class AiCapacity {
 
         public long waitedMs() { return waitedMs; }
 
+        /**
+         * Nunca lanza: la llamada al proveedor ya se hizo (y se pagó). Si la BD falla al liberar, el lease caduca por su TTL; el
+         * permiso local se devuelve siempre.
+         */
         @Override
         public void close() {
             if (!released.compareAndSet(false, true)) return;
             try {
                 leases.release(leaseId, modelKey);
+            } catch (RuntimeException e) {
+                log.warn("IA no se pudo liberar el lease de {} ({}); caducará por TTL", modelKey, e.getClass().getSimpleName());
             } finally {
                 local.release();
                 listener.wake(modelKey);
@@ -71,6 +80,7 @@ public class AiCapacity {
 
     /**
      * No llamar dentro de una transacción abierta: el lease usa su propia conexión y el llamador retendría dos del pool.
+     * Lease con el TTL por defecto (65 s); el gateway usa la variante con {@code ttl} derivado del plazo del proveedor.
      *
      * @return permiso, o null si no hubo cupo dentro de {@code maxWait} (ZERO = un intento inmediato).
      */
@@ -80,7 +90,9 @@ public class AiCapacity {
 
     public Permit acquire(String modelKey, int modelCap, Duration maxWait, Duration ttl) throws InterruptedException {
         int n = Math.max(1, Math.min(modelCap, cap));
-        Local local = locals.computeIfAbsent(modelKey, k -> new Local(new Semaphore(n, true), n));
+        // Se rehace si el cupo cambió: en la app pública nadie llama a reset() (lo hace el portal, otro proceso). Los permisos
+        // tomados del semáforo viejo siguen liberándose sobre él.
+        Local local = locals.compute(modelKey, (k, l) -> l == null || l.size() != n ? new Local(new Semaphore(n, true), n) : l);
         long t0 = System.nanoTime();
         long deadline = t0 + maxWait.toNanos();
         if (!local.sem().tryAcquire(Math.max(0, maxWait.toMillis()), TimeUnit.MILLISECONDS)) return null;

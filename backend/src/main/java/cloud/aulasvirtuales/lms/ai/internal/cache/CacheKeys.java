@@ -15,9 +15,7 @@ public final class CacheKeys {
     public static byte[] chat(String modelKey, List<ChatMessage> messages, Integer maxTokens, boolean json, Map<String, Object> extraParams) {
         StringBuilder sb = new StringBuilder("chat\u0000").append(modelKey).append('\u0000')
                 .append(maxTokens == null ? "" : maxTokens).append('\u0000').append(json ? 1 : 0).append('\u0000');
-        for (Map.Entry<String, Object> e : new TreeMap<>(extraParams == null ? Map.of() : extraParams).entrySet()) {
-            sb.append(e.getKey()).append('=').append(e.getValue()).append('\u0001');
-        }
+        appendExtras(sb, extraParams);
         sb.append('\u0000');
         for (ChatMessage m : messages) {
             sb.append(m.role().name()).append('\u0001').append(m.content().length()).append('\u0001').append(m.content()).append('\u0002');
@@ -25,8 +23,21 @@ public final class CacheKeys {
         return sha256(sb.toString());
     }
 
-    public static byte[] embedding(String modelKey, String text) {
-        return sha256("emb\u0000" + modelKey + "\u0000" + normalize(text));
+    /**
+     * Incluye dimensiones y extraParams ordenados: el mismo modelo reconfigurado (p. ej. Titan de 1024 a 512) no debe servir
+     * vectores cacheados con la forma anterior.
+     */
+    public static byte[] embedding(String modelKey, Integer dimensions, Map<String, Object> extraParams, String text) {
+        StringBuilder sb = new StringBuilder("emb\u0000").append(modelKey).append('\u0000')
+                .append(dimensions == null ? "" : dimensions).append('\u0000');
+        appendExtras(sb, extraParams);
+        return sha256(sb.append('\u0000').append(normalize(text)).toString());
+    }
+
+    private static void appendExtras(StringBuilder sb, Map<String, Object> extraParams) {
+        for (Map.Entry<String, Object> e : new TreeMap<>(extraParams == null ? Map.of() : extraParams).entrySet()) {
+            sb.append(e.getKey()).append('=').append(e.getValue()).append('\u0001');
+        }
     }
 
     /** Colapsa espacios en blanco (incluidos saltos de línea) y recorta; no cambia mayúsculas ni acentos. */
