@@ -23,7 +23,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
             "tenant_auth_method", "scope_node", "role", "role_capability", "role_assignment", "asset", "tenant_theme",
             "course_category", "course", "cohort", "cohort_member", "enrol_method", "enrollment", "backup_job", "backup_policy",
             "media_video", "course_section", "course_item", "tenant_quota", "media_collection",
-            "site_home", "site_home_revision", "site_maintenance"));
+            "site_home", "site_home_revision", "site_maintenance", "ai_chat_cache"));
 
     @Autowired Environment env;
 
@@ -38,7 +38,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
                 SELECT DISTINCT c.table_name FROM information_schema.columns c
                 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
                 WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id' AND t.table_type = 'BASE TABLE'
-                  AND c.table_name <> 'tenant_domain'
+                  AND c.table_name NOT IN ('tenant_domain', 'ai_call')  -- ai_call: métrica global sin texto, la lee el portal (spec IA §3)
                 ORDER BY c.table_name""", String.class);
     }
 
