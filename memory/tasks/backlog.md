@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-10-09
+actualizado: 2026-10-10
 tags: [tarea, backlog]
 ---
 
@@ -130,5 +130,20 @@ Contexto: [[0030-portada-por-bloques-json-validado]], [[0031-modo-mantenimiento-
 - **Verificación:** E2E Playwright de mantenimiento/portada sin ejecutar tras estos cambios (necesita backend con credenciales de plataforma).
 - ~~V9 backfill~~: diagnosticado en producción (0/0, una institución); sin migración correctiva.
 
+
+
+## Módulo de IA — siguientes fases (2026-10-10, [[0032-gateway-ia-un-solo-punto-de-entrada]])
+- Streaming de respuestas del gateway.
+- pgvector + pipeline RAG sobre `AiGateway.embed` (y qué pasa con el índice al cambiar de modelo de embeddings).
+- Override de asignaciones por institución (hoy `ai_assignment` es global, sin `tenant_id`).
+- Presupuestos y topes de consumo por institución.
+- Pantallas de Profesores y Estudiantes que consuman el gateway.
+- Redis si se superan ~5 instancias (hoy el cupo vive en Postgres: [[0033-cupo-global-de-concurrencia-en-postgres]]).
+- Confirmar los precios de Bedrock (la semilla los marca «por confirmar»).
+- Tablero de uso por institución con nombre (hoy muestra `tenantId`).
+- Facturar los tokens de embeddings (hoy se registran en 0).
+- Fusionar turnos consecutivos del mismo rol en Converse de Bedrock.
+- Liveness del oyente `LISTEN` (detectar y reabrir una conexión muerta).
+- Pruebas con modelos reales de Bedrock y DeepInfra antes de activar en producción (`infra/smoke-ai.sh` solo comprueba el portal).
 
 Volver a [[00-index]] · [[estado-actual]]

@@ -1,6 +1,6 @@
 # Módulo de IA: proveedores, gateway, cola y caché — diseño
 
-Fecha: 2026-10-10 · Estado: diseño aprobado en conversación; spec pendiente de revisión · ADR previstos: [[0032-gateway-ia-un-solo-punto-de-entrada]], [[0033-cupo-global-de-concurrencia-en-postgres]], [[0034-cache-de-ia-en-postgres]] · Migración `V16__ai.sql` · Plan: `docs/superpowers/plans/2026-10-10-modulo-ia.md` (por escribir)
+Fecha: 2026-10-10 · Estado: implementado en `feature/modulo-ia` (pendiente de merge y despliegue) · ADR previstos: [[0032-gateway-ia-un-solo-punto-de-entrada]], [[0033-cupo-global-de-concurrencia-en-postgres]], [[0034-cache-de-ia-en-postgres]] · Migración `V16__ai.sql` · Plan: `docs/superpowers/plans/2026-10-10-modulo-ia.md`
 
 Base de código: `main` en `230f496` (última migración: V15). Referencia de diseño: el gateway de modelos de TblHome (`ec.edu.ammi.tblhome.ai.gateway`, ADR-0097/0111/0112/0113 de ese proyecto): se reutilizan las ideas, no el código.
 
@@ -310,7 +310,7 @@ Todo con `next-intl` (`platformAi.*` en `es.json`/`en.json`), `lazy-*-form.tsx` 
 
 ## 12. Despliegue
 
-Sin variables nuevas obligatorias. `docs/deploy.md` §8 (nuevo): el superadmin configura credenciales en `/console/settings/ai`; cupo recomendado para DeepInfra 180 por modelo; Bedrock requiere un usuario IAM con `bedrock:InvokeModel` y `bedrock:ListFoundationModels` y acceso al modelo habilitado en la región. La conexión `LISTEN` es una más por proceso (sumar 1 al dimensionado de `max_connections`). `smoke-ai.sh`: `GET /api/platform/ai/assignments` responde 200 con tres secciones.
+Sin variables nuevas obligatorias. `docs/deploy.md` §12 (nuevo): el superadmin configura credenciales en `/console/settings/ai`; cupo recomendado para DeepInfra 180 por modelo; Bedrock requiere un usuario IAM con `bedrock:InvokeModel` y `bedrock:ListFoundationModels` y acceso al modelo habilitado en la región. La conexión `LISTEN` es una más por proceso (sumar 1 al dimensionado de `max_connections`). `smoke-ai.sh`: `GET /api/platform/ai/assignments` responde 200 con tres secciones.
 
 ## 13. Riesgos y puntos abiertos
 
@@ -322,4 +322,18 @@ Sin variables nuevas obligatorias. `docs/deploy.md` §8 (nuevo): el superadmin c
 
 ## 14. Enmiendas durante la ejecución
 
-(Se rellena durante el plan.)
+- `ai_assignment` sin `tenant_id` en esta fase: una columna `tenant_id` obligaría a RLS (`RlsInvariantTest`) y ocultaría las filas globales. El override por institución llegará con su migración.
+- `ai_call` excluido explícitamente de `RlsInvariantTest` (métrica global sin texto).
+- Catálogo y asignaciones se refrescan por TTL de 30 s en cada proceso (no por la versión de `platform_setting`): no hace falta tocar el módulo `settings`.
+- `Retry-After` se emite desde `ProblemAdvice` cuando la `DomainException` trae la propiedad `retryAfterSeconds` (genérico, no solo IA).
+- Las dependencias AWS añadidas son `bedrockruntime` y `bedrock` (esta última solo para «Probar conexión»).
+- **La sección Embeddings no tiene respaldo**: un índice RAG admite un solo modelo; `AiRouter` ignora cualquier respaldo para EMBEDDING, `AiCatalog.assign` lo rechaza (422), `embed()` nunca cae a otro modelo y el portal no muestra el selector. Sustituye lo que esta spec dice en §1, §2 y §9 sobre «respaldo» para Embeddings.
+- **Probar otra URL de DeepInfra exige proponer la clave**: `POST /settings/ai/test/DEEPINFRA` con una `base_url` distinta de la guardada y sin clave devuelve `step=config`, y el audit `ai.test` registra `host=` / `region=` del destino (evita que la clave guardada viaje a un host elegido por el admin).
+- **Un modelo asignado no cambia de identidad**: el portal rechaza (409 `error.ai.model-in-use`) cambiar `kind` de un modelo asignado y, si es de Embeddings, cambiar proveedor, id o dimensiones.
+- **`ai_call` y `ai_chat_cache` quedan fuera del respaldo por institución** (`BackupFlowTest`): métrica global y caché re-derivable.
+- **`AiLeases` usa una conexión JDBC propia** (fuera de Hikari/`DataSourceUtils`) con commit manual: con `JpaTransactionManager`, un `DataSourceTransactionManager` en `REQUIRES_NEW` reutiliza la conexión del llamador. Regla: nunca llamar a `AiCapacity.acquire` dentro de una transacción abierta.
+- **El cupo despierta de uno en uno con contador de generación** (no `notifyAll`) para no vaciar el pool al liberar; `expires_at` se calcula con el reloj de la BD.
+- **Clientes de proveedor**: el cuerpo de la respuesta se lee acotado (4 MiB) y con plazo total `providerTimeout` también sobre la lectura; Bedrock sin reintentos del SDK (`doNotRetry`); `BedrockClient` publica clave y cliente en un solo holder y no imprime credenciales.
+- **El registro de uso cuenta como descartadas las filas de un lote cuya inserción falla** (no reencola; el log es veraz y se limita a uno por minuto).
+- **El breaker caduca la prueba en media apertura** (`probeUntil`) si nadie registra su resultado.
+- **`ModelUpsert.supportsJson` y `active` son obligatorios** (`@NotNull Boolean`): omitirlos ya no activa ni desactiva un modelo por accidente.

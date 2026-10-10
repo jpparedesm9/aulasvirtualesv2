@@ -1,7 +1,7 @@
 ---
 tipo: index
 proyecto: "Aulas Virtuales v2"
-actualizado: 2026-10-09
+actualizado: 2026-10-10
 tags: [memoria, indice]
 ---
 
@@ -27,6 +27,7 @@ tags: [memoria, indice]
 - Vídeo en S3 por defecto, Bunny solo con permiso (V13): spec `docs/superpowers/specs/2026-10-08-video-s3-por-defecto-diseno.md` · plan `docs/superpowers/plans/2026-10-08-material-video-s3-por-defecto.md` · ADR [[0028-video-s3-por-defecto-bunny-con-permiso]] · despliegue: `docs/deploy.md` §10 · implementado en la rama `claude/sharp-clarke-e8vh63` (pendiente de fusión y despliegue)
 - Rendimiento de navegación (sin `loading.tsx`, feedback con retraso y datos en paralelo con `/me`): ADR [[0029-feedback-de-navegacion-sin-loading-tsx]]
 - Portada editable y modo mantenimiento (V14, V15): spec `docs/superpowers/specs/2026-10-09-portada-editable-y-mantenimiento-diseno.md` · plan `docs/superpowers/plans/2026-10-09-portada-y-mantenimiento.md` · ADR [[0030-portada-por-bloques-json-validado]] [[0031-modo-mantenimiento-por-institucion]] · despliegue: `docs/deploy.md` §11 · implementado en la rama `claude/sharp-clarke-e8vh63` (pendiente de fusión y despliegue) · **pendiente de cierre en local:** [[0001-cierre-portada-y-mantenimiento]]
+- Módulo de IA (V16): spec `docs/superpowers/specs/2026-10-10-modulo-ia-proveedores-y-gateway-diseno.md` · plan `docs/superpowers/plans/2026-10-10-modulo-ia.md` · ADR [[0032-gateway-ia-un-solo-punto-de-entrada]] [[0033-cupo-global-de-concurrencia-en-postgres]] [[0034-cache-de-ia-en-postgres]] · despliegue: `docs/deploy.md` §12 · humo: `infra/smoke-ai.sh` · implementado en la rama `feature/modulo-ia` (pendiente de fusión y despliegue)
 - [[moodle-00-mapa]] — conocimiento de Moodle 5 (96 notas: lectura, pase profundo, validación en vivo, fuentes oficiales y fixtures) · [[moodle-requisitos-verificados-y-cobertura]] · [[moodle-sintesis-nueva-plataforma]]
 
 ## Stack

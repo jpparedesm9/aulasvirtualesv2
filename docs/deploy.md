@@ -773,3 +773,18 @@ pero sin `bypass` puede dejarse fuera al activar el mantenimiento (la pantalla l
   página renderizada en el servidor lleva a `/maintenance` (no a la página de error). Los **cambios manuales** (activar o apagar, cambiar la ventana,
   la retención, los textos) y los cursos ocultos tardan hasta 5 s (caché del backend) más 60 s (caché del BFF) en notarse, salvo cuando el propio
   administrador de la institución guarda (revalida la etiqueta `site:<host>`).
+
+## 12. Inteligencia artificial (módulo `ai`, V16)
+
+Decisiones: `memory/decisions/0032-gateway-ia-un-solo-punto-de-entrada.md`, `0033-cupo-global-de-concurrencia-en-postgres.md` y `0034-cache-de-ia-en-postgres.md`.
+Spec: `docs/superpowers/specs/2026-10-10-modulo-ia-proveedores-y-gateway-diseno.md`. No se despliega desde la sesión de desarrollo: lo decide el usuario.
+
+Sin variables nuevas obligatorias: credenciales y parámetros se configuran en el portal (`/console/settings/ai`), cifrados con `SETTINGS_MASTER_KEY`.
+
+- **Migración `V16__ai.sql`** (aditiva): `ai_model`, `ai_assignment`, `ai_lease`, `ai_call`, `ai_embedding_cache` y `ai_chat_cache` (esta última con RLS forzada por institución). Volver atrás = redesplegar la versión anterior; las tablas se conservan y la aplicación anterior las ignora.
+- **DeepInfra**: clave API de la cuenta. Cupo recomendado por modelo: **180** (el proveedor admite ~200 llamadas simultáneas por modelo y cuenta; por encima responde 429). Probar otra URL base exige proponer también la clave en el formulario (la clave guardada nunca viaja a un host elegido por el admin).
+- **Amazon Bedrock**: usuario IAM con `bedrock:InvokeModel` y `bedrock:ListFoundationModels`, con acceso a los modelos habilitado en la región. Algunos ids exigen el prefijo del perfil de inferencia (`us.`, `eu.`): «Probar» en el catálogo lo revela.
+- **Conexiones a Postgres**: cada proceso `app` abre **una conexión más** (oyente `LISTEN ai_lease`, fuera del pool) y el cupo toma otra conexión propia, también fuera del pool, durante la adquisición. Sumar 1 por réplica a `max_connections`. Tras un pooler en modo transacción, `AI_LISTENER_ENABLED=false` (la cola sigue con sondeo de 1 s).
+- **Secuencia de puesta en marcha**: Proveedores → Probar conexión → Catálogo → Probar modelo → Activar → Inteligencia artificial → asignar primario y respaldo por sección (Embeddings no tiene respaldo) → Probar.
+- **Comprobación**: `API=https://api.<dominio> ADMIN_API=https://admin-api.<dominio> ./infra/smoke-ai.sh` (con `PLATFORM_TOKEN` además prueba `assignments` y `usage` contra el portal).
+- **Pendiente antes de activar en producción**: probar con modelos reales de Bedrock y DeepInfra y confirmar los precios de Bedrock (la semilla los marca «por confirmar»).

@@ -260,3 +260,14 @@ Volver a [[00-index]] · [[estado-actual]]
 - **Diálogos perezosos (`next/dynamic`) con `loading: () => null` parecen botones muertos:** la gente vuelve a pulsar y el segundo clic cierra el diálogo. Ahora usan `DialogLoading` (overlay + spinner).
 - **Publicar una sección no publica sus ítems** (estado independiente; el estudiante ve un ítem solo si sección e ítem están publicados). El aviso decía «ya lo ven los estudiantes»; ahora avisa cuántos ítems siguen en borrador (`toastSectionPublishedDrafts`).
 - Navegador integrado del panel: no controla el selector de archivos nativo; la subida de PDF/MP4 hay que hacerla a mano. Datos de la prueba en `testing`: usuarios `qa.profesor`, `qa.est1`, `qa.est2`, `QA-Cohorte`, `QA-Categoría`, `QA101`.
+
+## 2026-10-10 — Módulo de IA ([[0032-gateway-ia-un-solo-punto-de-entrada]], [[0033-cupo-global-de-concurrencia-en-postgres]], [[0034-cache-de-ia-en-postgres]])
+- **DeepInfra limita concurrencia, no req/s:** ~200 llamadas simultáneas por modelo y cuenta; por encima responde 429. El cupo se mide en vuelo, no por segundo (recomendado 180).
+- **Con `FORCE ROW LEVEL SECURITY` un barrido global no ve filas:** el barrido de `ai_chat_cache` va institución por institución, y los tests deben leer `ai_chat_cache` como tenant (no como superusuario de la prueba).
+- **`LISTEN` necesita una conexión fuera del pool:** una conexión de Hikari devuelta al pool pierde la escucha; el oyente abre la suya. Tras un pooler en modo transacción no funciona (`AI_LISTENER_ENABLED=false`, sondeo de 1 s).
+- **`DataSourceTransactionManager` en `REQUIRES_NEW` no aísla de `JpaTransactionManager`:** reutiliza la conexión del llamador (mismo `DataSource`). Para un lease realmente independiente hay que usar una conexión JDBC propia con commit manual. Regla: nunca llamar a `AiCapacity.acquire` dentro de una transacción abierta.
+- **`HttpRequest.timeout` no cubre la lectura del cuerpo con `ofInputStream`:** hace falta un plazo total sobre la lectura y un tope de tamaño (4 MiB).
+- **`pg_advisory_xact_lock` devuelve `void`:** se ejecuta con `queryForRowSet`/`execute`, no con `queryForObject(Long)`.
+- **`Document` y `CachePoint` existen en la BOM del SDK de AWS 2.55.11** (Bedrock Converse con prompt caching).
+- **`notifyAll` al liberar un cupo vacía el pool:** despertar de uno en uno con un contador de generación; `expires_at` con el reloj de la BD, no el de la JVM.
+- **Un modelo asignado no puede cambiar de identidad** (kind, y en Embeddings proveedor/id/dimensiones): invalidaría el índice o las asignaciones en silencio.
