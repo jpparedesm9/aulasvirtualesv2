@@ -166,10 +166,13 @@ public class AiCatalog {
         return assignments().values().stream().anyMatch(a -> id.equals(a.primaryId()) || id.equals(a.fallbackId()));
     }
 
-    /** Valida tipo (CHAT para TEACHER/STUDENT, EMBEDDING para EMBEDDING), modelo activo y primario ≠ respaldo. */
+    /** Valida tipo (CHAT para TEACHER/STUDENT, EMBEDDING para EMBEDDING), modelo activo, primario ≠ respaldo y que Embeddings no lleve respaldo. */
     public void assign(AiSlot slot, UUID primaryId, UUID fallbackId, double temperature, Integer maxTokens) {
         AiModelSpec.Kind kind = slot.isChat() ? AiModelSpec.Kind.CHAT : AiModelSpec.Kind.EMBEDDING;
         invalidate();
+        if (slot == AiSlot.EMBEDDING && fallbackId != null) {
+            throw new DomainException(ErrorCode.VALIDATION, "fallbackModelId: la sección Embeddings no admite respaldo (un índice usa un solo modelo)");
+        }
         if (primaryId != null) requireUsable(primaryId, kind, "primaryModelId");
         if (fallbackId != null) requireUsable(fallbackId, kind, "fallbackModelId");
         if (primaryId != null && primaryId.equals(fallbackId)) {

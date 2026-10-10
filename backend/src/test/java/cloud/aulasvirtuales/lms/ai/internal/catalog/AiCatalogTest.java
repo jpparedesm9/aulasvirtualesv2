@@ -99,6 +99,19 @@ class AiCatalogTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void embeddingSlotHasNoFallback() {
+        UUID emb = catalog.create(input("test/e1", AiModelSpec.Kind.EMBEDDING, true));
+        UUID other = catalog.create(input("test/e2", AiModelSpec.Kind.EMBEDDING, true));
+        assertThatThrownBy(() -> catalog.assign(AiSlot.EMBEDDING, emb, other, 0.0, null)).isInstanceOf(DomainException.class)
+                .extracting("code").isEqualTo(ErrorCode.VALIDATION);
+        // defensa: aunque la fila traiga un respaldo (SQL directo), el plan de Embeddings no lo expone
+        catalog.assign(AiSlot.EMBEDDING, emb, null, 0.0, null);
+        jdbc.update("UPDATE ai_assignment SET fallback_model_id = ? WHERE slot = 'EMBEDDING'", other);
+        catalog.invalidate();
+        assertThat(router.resolve(AiSlot.EMBEDDING).hasFallback()).isFalse();
+    }
+
+    @Test
     void inactivePrimaryIsNotConfiguredAndInactiveFallbackIsIgnored() {
         UUID p = catalog.create(input("test/p2", AiModelSpec.Kind.CHAT, true));
         UUID f = catalog.create(input("test/f2", AiModelSpec.Kind.CHAT, true));

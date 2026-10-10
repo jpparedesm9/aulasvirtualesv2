@@ -140,6 +140,10 @@ public class AiGatewayService implements AiGateway {
 
     // ---------------------------------------------------------------- embeddings
 
+    /**
+     * Embeddings no tiene respaldo (un índice usa un solo modelo; mezclar vectores de dos modelos lo corrompe): todos los vectores de la
+     * respuesta, de caché o recién calculados, son del primario, y un lote que falla corta la petición con AI_BUSY / AI_PROVIDER_ERROR.
+     */
     @Override
     public EmbeddingResponse embed(EmbeddingRequest req) {
         UUID tenant = TenantContext.require();
@@ -158,27 +162,20 @@ public class AiGatewayService implements AiGateway {
         for (int i = 0; i < out.length; i++) if (out[i] == null) missing.add(i);
 
         Duration maxWait = req.maxWait() != null ? req.maxWait() : cfg.maxWait();
-        AiModelSpec used = plan.primary();
         for (int from = 0; from < missing.size(); from += EMBED_BATCH) {
             List<Integer> batch = missing.subList(from, Math.min(missing.size(), from + EMBED_BATCH));
             List<String> texts = batch.stream().map(i -> CacheKeys.normalize(req.texts().get(i))).toList();
             long[] waited = new long[1];
             long[] latency = new long[1];
             Attempt a = attemptEmbed(cfg, plan.primary(), texts, tenant, maxWait, true, waited, latency);
-            boolean fallback = false;
-            if (!a.succeeded() && plan.hasFallback() && cfg.isConfigured(plan.fallback().provider())) {
-                fallback = true;
-                a = attemptEmbed(cfg, plan.fallback(), texts, tenant, cfg.fallbackWait(), false, waited, latency);
-            }
             if (!a.succeeded()) throw failure(a);
-            used = fallback ? plan.fallback() : plan.primary();
             for (int j = 0; j < batch.size(); j++) out[batch.get(j)] = a.vectors().get(j);
-            if (!fallback && !cfg.embeddingTtl().isZero()) {
+            if (!cfg.embeddingTtl().isZero()) {
                 embeddingStore(plan.primary().key(), batch.stream().map(keys::get).toList(), a.vectors(), cfg.embeddingTtl());
             }
         }
         int dims = out.length == 0 ? 0 : out[0].length;
-        return new EmbeddingResponse(List.of(out), used.modelId(), dims, hits.size());
+        return new EmbeddingResponse(List.of(out), plan.primary().modelId(), dims, hits.size());
     }
 
     private Attempt attemptEmbed(AiConfig cfg, AiModelSpec model, List<String> texts, UUID tenant, Duration maxWait, boolean allowRetry,

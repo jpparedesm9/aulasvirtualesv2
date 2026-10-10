@@ -251,4 +251,18 @@ class AiGatewayServiceTest extends AbstractIntegrationTest {
         assertThat(FakeDeepInfra.get().requests().get(1).body().path("input").size()).isEqualTo(1);
         assertThat(calls("OK")).isEqualTo(2);
     }
+
+    @Test
+    void embeddingsNeverFallBack() {
+        UUID bedrockEmb = catalog.create(model(AiProvider.BEDROCK, AiModelSpec.Kind.EMBEDDING, "test/br-emb", 2));
+        jdbc.update("UPDATE ai_assignment SET fallback_model_id = ? WHERE slot = 'EMBEDDING'", bedrockEmb);   // SQL directo: assign() lo rechaza
+        catalog.invalidate();
+        FakeDeepInfra.get().failAllWith(500);
+        assertThatThrownBy(() -> TenantContext.runAs(tenant, () -> gateway.embed(new EmbeddingRequest(List.of("uno"), null))))
+                .isInstanceOf(DomainException.class).extracting("code").isEqualTo(ErrorCode.AI_PROVIDER_ERROR);
+        assertThat(FakeBedrock.get().requests()).isEmpty();
+        recorder.flush();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_call WHERE slot = 'EMBEDDING'", Integer.class)).isPositive();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_call WHERE was_fallback", Integer.class)).isZero();
+    }
 }
