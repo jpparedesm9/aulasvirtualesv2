@@ -12,6 +12,8 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +27,7 @@ class AiCatalogTest extends AbstractIntegrationTest {
 
     @AfterEach
     void reset() {
+        catalog.afterQueryHook = null;
         jdbc.update("UPDATE ai_assignment SET primary_model_id = NULL, fallback_model_id = NULL, temperature = 0.30, max_tokens = NULL");
         jdbc.update("DELETE FROM ai_model WHERE model_id LIKE 'test/%'");
         jdbc.update("UPDATE ai_model SET active = false");
@@ -106,5 +109,41 @@ class AiCatalogTest extends AbstractIntegrationTest {
         jdbc.update("UPDATE ai_model SET active = false WHERE id = ?", p);
         catalog.invalidate();
         assertThatThrownBy(() -> router.resolve(AiSlot.STUDENT)).extracting("code").isEqualTo(ErrorCode.AI_NOT_CONFIGURED);
+    }
+
+    @Test
+    void invalidateDuringLoadIsNotOverwrittenByStaleSnapshot() {
+        UUID id = catalog.create(input("test/gen", AiModelSpec.Kind.CHAT, true));
+        catalog.afterQueryHook = () -> {
+            catalog.afterQueryHook = null;
+            // otra "réplica/hilo" confirma una mutación y invalida justo después de que la carga leyó las filas
+            jdbc.update("UPDATE ai_model SET label = 'cambiado' WHERE id = ?", id);
+            catalog.invalidate();
+        };
+        assertThat(catalog.models()).anyMatch(m -> m.id().equals(id) && m.label().equals("Test test/gen"));   // la carga en curso devuelve lo leído
+        assertThat(catalog.byId(id).orElseThrow().label()).isEqualTo("cambiado");                           // pero no lo cacheó
+    }
+
+    @Test
+    void concurrentReadersAfterExpiryReloadOnlyOnce() throws Exception {
+        catalog.invalidate();
+        AtomicInteger loads = new AtomicInteger();
+        catalog.afterQueryHook = () -> {
+            loads.incrementAndGet();
+            try { Thread.sleep(150); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        };
+        int n = 8;
+        CountDownLatch go = new CountDownLatch(1);
+        Thread[] ts = new Thread[n];
+        for (int i = 0; i < n; i++) {
+            ts[i] = new Thread(() -> {
+                try { go.await(); } catch (InterruptedException e) { return; }
+                catalog.models();
+            });
+            ts[i].start();
+        }
+        go.countDown();
+        for (Thread t : ts) t.join();
+        assertThat(loads.get()).isEqualTo(1);
     }
 }

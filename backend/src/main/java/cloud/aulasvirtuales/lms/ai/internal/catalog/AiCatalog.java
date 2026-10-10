@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -38,7 +39,7 @@ public class AiCatalog {
                              BigDecimal priceCached, int maxConcurrency, boolean supportsJson, Integer dimensions, Map<String, Object> extraParams,
                              boolean active, int sortOrder, String notes) { }
 
-    private record State(List<AiModelSpec> models, Map<AiSlot, Assignment> assignments, Instant loadedAt) { }
+    private record State(List<AiModelSpec> models, Map<AiSlot, Assignment> assignments, Instant loadedAt, long generation) { }
 
     static final Duration TTL = Duration.ofSeconds(30);
     private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() { };
@@ -46,7 +47,11 @@ public class AiCatalog {
     private final JdbcClient jdbc;
     private final ObjectMapper json;
     private final Clock clock;
+    private final AtomicLong generation = new AtomicLong();
+    private final Object loadLock = new Object();
     private volatile State state;
+    /** Solo para pruebas: se ejecuta tras leer las filas y antes de publicar el estado cacheado. */
+    volatile Runnable afterQueryHook;
 
     @Autowired
     public AiCatalog(DataSource dataSource, ObjectMapper json) { this(dataSource, json, Clock.systemUTC()); }
@@ -63,15 +68,35 @@ public class AiCatalog {
 
     public Map<AiSlot, Assignment> assignments() { return current().assignments(); }
 
-    public void invalidate() { state = null; }
+    /** Descarta la caché: el contador de generación invalida cualquier carga en curso que haya leído antes de este punto. */
+    public void invalidate() {
+        generation.incrementAndGet();
+        state = null;
+    }
+
+    private boolean fresh(State s) {
+        return s != null && s.generation() == generation.get() && Duration.between(s.loadedAt(), clock.instant()).compareTo(TTL) < 0;
+    }
 
     private State current() {
         State s = state;
-        if (s != null && Duration.between(s.loadedAt(), clock.instant()).compareTo(TTL) < 0) return s;
-        return load();
+        return fresh(s) ? s : load();
     }
 
-    private synchronized State load() {
+    private State load() {
+        synchronized (loadLock) {
+            State cached = state;
+            if (fresh(cached)) return cached;   // otro hilo ya refrescó mientras esperábamos el candado
+            long gen = generation.get();
+            State loaded = query(gen);
+            Runnable hook = afterQueryHook;
+            if (hook != null) hook.run();
+            if (generation.get() == gen) state = loaded;   // si hubo invalidate durante la lectura, no se cachea
+            return loaded;
+        }
+    }
+
+    private State query(long gen) {
         List<AiModelSpec> models = jdbc.sql("""
                 SELECT id, provider, kind, model_id, label, price_in, price_out, price_cached, max_concurrency, supports_json, dimensions,
                        extra_params::text, active, sort_order, notes, last_test_ok, last_test_at, last_test_ms
@@ -81,9 +106,7 @@ public class AiCatalog {
                 .query((rs, i) -> new Assignment(AiSlot.valueOf(rs.getString(1)), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class),
                         rs.getBigDecimal(4).doubleValue(), rs.getObject(5, Integer.class)))
                 .list().forEach(a -> assignments.put(a.slot(), a));
-        State s = new State(List.copyOf(models), Map.copyOf(assignments), clock.instant());
-        state = s;
-        return s;
+        return new State(List.copyOf(models), Map.copyOf(assignments), clock.instant(), gen);
     }
 
     private AiModelSpec model(ResultSet rs, int i) throws SQLException {
