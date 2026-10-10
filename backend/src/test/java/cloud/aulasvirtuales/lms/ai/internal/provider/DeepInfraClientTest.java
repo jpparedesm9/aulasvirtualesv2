@@ -93,4 +93,14 @@ class DeepInfraClientTest {
         assertThat(fake.requests().get(0).body().path("input").size()).isEqualTo(3);
         assertThat(client.listModels(cfg(Duration.ofSeconds(2)))).contains("deepseek-ai/DeepSeek-V3.2");
     }
+
+    @Test
+    void oversizedBodyIsRejectedAsNonTransient() {
+        fake.respondWith("x".repeat(5 * 1024 * 1024));
+        assertThatThrownBy(() -> client.chat(cfg(Duration.ofSeconds(10)), model("m", AiModelSpec.Kind.CHAT, false, Map.of()), List.of(ChatMessage.user("x")), new ChatParams(8, 0.3, false)))
+                .isInstanceOf(ProviderException.class).hasMessageContaining("demasiado grande").satisfies(e -> {
+                    assertThat(((ProviderException) e).status()).isEqualTo(200);
+                    assertThat(((ProviderException) e).transientFailure()).isFalse();
+                });
+    }
 }

@@ -60,23 +60,35 @@ public final class FakeDeepInfra {
 
     public void respondWith(String text) { content.set(text); }
 
-    private void handle(HttpExchange ex) throws IOException {
+    private void handle(HttpExchange ex) {
+        try {
+            serve(ex);
+        } catch (IOException e) {
+            // el cliente ya cerró (p. ej. por timeout): no hay a quién responder
+        } finally {
+            ex.close();
+        }
+    }
+
+    private void serve(HttpExchange ex) throws IOException {
         String path = ex.getRequestURI().getPath();
         String auth = ex.getRequestHeaders().getFirst("Authorization");
         byte[] raw = ex.getRequestBody().readAllBytes();
         JsonNode body = raw.length == 0 ? json.nullNode() : json.readTree(raw);
         requests.add(new Request(path, auth, body));
+        // Instantánea ANTES de la espera: un manejador rezagado no debe leer el estado del test siguiente tras reset().
+        int fail = failNext.getAndSet(0);
+        if (fail == 0) fail = failAll.get();
+        String reply = content.get();
         long d = delayMs.get();
         if (d > 0) {
             try { Thread.sleep(d); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
         }
-        int fail = failNext.getAndSet(0);
-        if (fail == 0) fail = failAll.get();
         if (fail != 0) { reply(ex, fail, "{\"error\":{\"message\":\"simulated\"}}"); return; }
         if (!("Bearer " + API_KEY).equals(auth)) { reply(ex, 401, "{\"error\":{\"message\":\"unauthorized\"}}"); return; }
         switch (path) {
             case "/chat/completions" -> reply(ex, 200, json.writeValueAsString(Map.of(
-                    "choices", List.of(Map.of("message", Map.of("role", "assistant", "content", content.get()))),
+                    "choices", List.of(Map.of("message", Map.of("role", "assistant", "content", reply))),
                     "usage", Map.of("prompt_tokens", 12, "completion_tokens", 3, "prompt_tokens_details", Map.of("cached_tokens", 4)))));
             case "/embeddings" -> {
                 List<Map<String, Object>> data = new ArrayList<>();

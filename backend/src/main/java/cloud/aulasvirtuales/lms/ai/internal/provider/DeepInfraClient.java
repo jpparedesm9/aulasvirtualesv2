@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.ai.ChatMessage;
 import cloud.aulasvirtuales.lms.ai.internal.catalog.AiModelSpec;
 import cloud.aulasvirtuales.lms.ai.internal.config.AiConfig;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -85,9 +86,9 @@ public class DeepInfraClient implements ChatProvider, EmbeddingProvider {
 
     private JsonNode send(AiConfig cfg, HttpRequest.Builder b, Duration timeout) {
         HttpRequest req = b.header("Authorization", "Bearer " + cfg.deepInfraApiKey()).header("Accept", "application/json").timeout(timeout).build();
-        HttpResponse<byte[]> res;
+        HttpResponse<InputStream> res;
         try {
-            res = http.send(req, HttpResponse.BodyHandlers.ofByteArray());
+            res = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
         } catch (HttpTimeoutException e) {
             throw new ProviderException(0, true, "timeout");
         } catch (IOException e) {
@@ -97,13 +98,27 @@ public class DeepInfraClient implements ChatProvider, EmbeddingProvider {
             throw new ProviderException(0, true, "interrumpido");
         }
         int s = res.statusCode();
-        if (s < 200 || s >= 300) throw new ProviderException(s, s == 429 || s >= 500, "DeepInfra HTTP " + s);
-        if (res.body().length > MAX_BODY) throw new ProviderException(s, false, "respuesta demasiado grande");
+        if (s < 200 || s >= 300) {
+            closeQuietly(res.body());
+            throw new ProviderException(s, s == 429 || s >= 500, "DeepInfra HTTP " + s);
+        }
+        // Se lee como máximo MAX_BODY + 1 bytes: el tope acota la memoria y no solo el parseo.
+        byte[] body;
+        try (InputStream in = res.body()) {
+            body = in.readNBytes(MAX_BODY + 1);
+        } catch (IOException e) {
+            throw new ProviderException(0, true, e.getClass().getSimpleName());
+        }
+        if (body.length > MAX_BODY) throw new ProviderException(s, false, "respuesta demasiado grande");
         try {
-            return json.readTree(res.body());
+            return json.readTree(body);
         } catch (RuntimeException e) {
             throw new ProviderException(s, false, "respuesta ilegible");
         }
+    }
+
+    private static void closeQuietly(InputStream in) {
+        try { in.close(); } catch (IOException ignored) { }
     }
 
     private static URI uri(AiConfig cfg, String path) {
