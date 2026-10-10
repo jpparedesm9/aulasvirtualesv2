@@ -21,6 +21,10 @@ final class SettingRegistry {
     /** Host DNS sin esquema, puerto ni ruta y con al menos un punto y que no sea una IPv4 literal (p. ej. vz-1234abcd-567.b-cdn.net). */
     private static final Pattern HOSTNAME = Pattern.compile("^(?=.{1,253}$)(?!\\d{1,3}(?:\\.\\d{1,3}){3}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$");
 
+    private static final Pattern AWS_REGION = Pattern.compile("^[a-z]{2}-[a-z]+-\\d$");
+    private static final Pattern AWS_KEY = Pattern.compile("^\\S{16,128}$");
+    private static final Pattern API_KEY = Pattern.compile("^\\S{16,256}$");
+
     private static final long MAX_BYTES = 1L << 50;   // 1 PiB: límite de cordura para cuotas
 
     private static final Map<String, Definition> DEFINITIONS = Map.ofEntries(
@@ -38,7 +42,18 @@ final class SettingRegistry {
             def(SettingKeys.BUNNY_API_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "clave API no válida"),
             def(SettingKeys.BUNNY_TOKEN_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "clave de token no válida"),
             def(SettingKeys.BUNNY_READONLY_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "clave de solo lectura no válida"),
-            def(SettingKeys.BUNNY_CDN_HOST, false, v -> HOSTNAME.matcher(v).matches() ? null : "host del CDN no válido (sin https:// ni ruta)"));
+            def(SettingKeys.BUNNY_CDN_HOST, false, v -> HOSTNAME.matcher(v).matches() ? null : "host del CDN no válido (sin https:// ni ruta)"),
+            def(SettingKeys.AI_BEDROCK_REGION, false, v -> AWS_REGION.matcher(v).matches() ? null : "región de AWS no válida (p. ej. us-east-1)"),
+            def(SettingKeys.AI_BEDROCK_ACCESS_KEY, true, v -> AWS_KEY.matcher(v).matches() ? null : "access key no válida"),
+            def(SettingKeys.AI_BEDROCK_SECRET_KEY, true, v -> AWS_KEY.matcher(v).matches() ? null : "secret key no válida"),
+            def(SettingKeys.AI_DEEPINFRA_API_KEY, true, v -> API_KEY.matcher(v).matches() ? null : "clave API no válida"),
+            def(SettingKeys.AI_DEEPINFRA_BASE_URL, false, SettingRegistry::apiBaseUrl),
+            def(SettingKeys.AI_QUEUE_MAX_WAIT_MS, false, range(1_000, 90_000)),
+            def(SettingKeys.AI_QUEUE_FALLBACK_WAIT_MS, false, range(0, 30_000)),
+            def(SettingKeys.AI_CACHE_CHAT_TTL_HOURS, false, range(0, 720)),
+            def(SettingKeys.AI_CACHE_EMBEDDING_TTL_DAYS, false, range(0, 365)),
+            def(SettingKeys.AI_PROVIDER_TIMEOUT_MS, false, range(5_000, 120_000)),
+            def(SettingKeys.AI_RETRY_FAST_FAIL_MS, false, range(0, 30_000)));
 
     private static Map.Entry<String, Definition> def(String key, boolean secret, Function<String, String> validator) {
         return Map.entry(key, new Definition(key, secret, validator));
@@ -69,6 +84,30 @@ final class SettingRegistry {
         boolean ok = "https".equals(u.getScheme()) || ("http".equals(u.getScheme()) && loopback);
         if (!ok) return "debe ser https (http solo para localhost)";
         if (u.getRawPath() != null && !u.getRawPath().isEmpty() && !"/".equals(u.getRawPath())) return "no debe incluir ruta";
+        if (u.getRawQuery() != null) return "no debe incluir parámetros";
+        return null;
+    }
+
+    /** Entero dentro de [min, max]. */
+    private static Function<String, String> range(long min, long max) {
+        return v -> {
+            try {
+                long n = Long.parseLong(v.trim());
+                return n >= min && n <= max ? null : "debe estar entre " + min + " y " + max;
+            } catch (NumberFormatException e) {
+                return "debe ser un número entero";
+            }
+        };
+    }
+
+    /** Base de una API: https (http solo en loopback), sin credenciales ni parámetros; la ruta sí se admite (p. ej. /v1/openai). */
+    private static String apiBaseUrl(String v) {
+        URI u = parse(v);
+        if (u == null || u.getHost() == null) return "URL no válida";
+        if (u.getUserInfo() != null) return "no debe incluir credenciales";
+        boolean loopback = "localhost".equalsIgnoreCase(u.getHost()) || "127.0.0.1".equals(u.getHost());
+        boolean ok = "https".equals(u.getScheme()) || ("http".equals(u.getScheme()) && loopback);
+        if (!ok) return "debe ser https (http solo para localhost)";
         if (u.getRawQuery() != null) return "no debe incluir parámetros";
         return null;
     }

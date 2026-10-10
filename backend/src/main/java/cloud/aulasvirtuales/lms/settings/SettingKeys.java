@@ -31,5 +31,22 @@ public final class SettingKeys {
 
     public static final List<String> BUNNY = List.of(BUNNY_LIBRARY_ID, BUNNY_API_KEY, BUNNY_TOKEN_KEY, BUNNY_READONLY_KEY, BUNNY_CDN_HOST);
 
+    // Módulo de IA (spec 2026-10-10 §4): credenciales por proveedor y parámetros de cola/caché.
+    public static final String AI_BEDROCK_REGION = "ai.bedrock.region";
+    public static final String AI_BEDROCK_ACCESS_KEY = "ai.bedrock.access_key";
+    public static final String AI_BEDROCK_SECRET_KEY = "ai.bedrock.secret_key";
+    public static final String AI_DEEPINFRA_API_KEY = "ai.deepinfra.api_key";
+    public static final String AI_DEEPINFRA_BASE_URL = "ai.deepinfra.base_url";
+    public static final String AI_QUEUE_MAX_WAIT_MS = "ai.queue.max_wait_ms";
+    public static final String AI_QUEUE_FALLBACK_WAIT_MS = "ai.queue.fallback_wait_ms";
+    public static final String AI_CACHE_CHAT_TTL_HOURS = "ai.cache.chat_ttl_hours";
+    public static final String AI_CACHE_EMBEDDING_TTL_DAYS = "ai.cache.embedding_ttl_days";
+    public static final String AI_PROVIDER_TIMEOUT_MS = "ai.provider.timeout_ms";
+    public static final String AI_RETRY_FAST_FAIL_MS = "ai.retry.fast_fail_ms";
+
+    public static final List<String> AI = List.of(AI_BEDROCK_REGION, AI_BEDROCK_ACCESS_KEY, AI_BEDROCK_SECRET_KEY, AI_DEEPINFRA_API_KEY,
+            AI_DEEPINFRA_BASE_URL, AI_QUEUE_MAX_WAIT_MS, AI_QUEUE_FALLBACK_WAIT_MS, AI_CACHE_CHAT_TTL_HOURS, AI_CACHE_EMBEDDING_TTL_DAYS,
+            AI_PROVIDER_TIMEOUT_MS, AI_RETRY_FAST_FAIL_MS);
+
     private SettingKeys() { }
 }
