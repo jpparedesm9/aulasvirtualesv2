@@ -83,4 +83,39 @@ describe('AiAssignmentsForm', () => {
     expect(await within(student).findByText(/Haiku: Respondió «OK»/)).toBeInTheDocument();
     expect(urls).toEqual(expect.arrayContaining([expect.stringContaining('/models/c1/test'), expect.stringContaining('/models/c2/test')]));
   });
+
+  it('shows a failed last test instead of Listo', () => {
+    const failing: AiAssignment[] = [{ ...assignments[1]!, primary: { ...models[0]!, lastTestOk: false } }];
+    render(<AiAssignmentsForm assignments={failing} models={models} settings={settings} />);
+    const student = screen.getByRole('region', { name: 'Estudiantes' });
+    expect(within(student).getByText('La última prueba falló')).toBeInTheDocument();
+    expect(within(student).queryByText('Listo')).not.toBeInTheDocument();
+  });
+
+  it('resets the fallback when the chosen primary equals it and saves no fallback', async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (u, init) => { calls.push({ url: String(u), body: JSON.parse(String(init?.body)) }); return Response.json(assignments[1]); });
+    render(<AiAssignmentsForm assignments={assignments} models={models} settings={settings} />);
+    const student = screen.getByRole('region', { name: 'Estudiantes' });
+    expect(within(student).getByRole('combobox', { name: /^Modelo de respaldo/ })).toHaveTextContent(/Haiku/);
+    await userEvent.click(within(student).getByRole('combobox', { name: /^Modelo primario/ }));
+    await userEvent.click(await screen.findByRole('option', { name: /Haiku/ }));
+    expect(within(student).getByRole('combobox', { name: /^Modelo de respaldo/ })).toHaveTextContent('Sin respaldo');
+    await userEvent.click(within(student).getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]!.body).toMatchObject({ primaryModelId: 'c2', fallbackModelId: null });
+  });
+
+  it('still shows the primary result when the fallback test request fails', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (u) => {
+      if (String(u).includes('/models/c2/test')) throw new Error('Sin conexión con Haiku');
+      return Response.json({ ok: true, message: 'Respondió «OK»', elapsedMs: 50, promptTokens: 1, completionTokens: 1, jsonHonored: null });
+    });
+    render(<AiAssignmentsForm assignments={assignments} models={models} settings={settings} />);
+    const student = screen.getByRole('region', { name: 'Estudiantes' });
+    await userEvent.click(within(student).getByRole('button', { name: 'Probar' }));
+    expect(await within(student).findByText(/DeepSeek: Respondió «OK»/)).toBeInTheDocument();
+    expect(await within(student).findByText(/Haiku: /)).toBeInTheDocument();
+    expect(within(student).getAllByRole('alert').some((x) => /Haiku/.test(x.textContent ?? ''))).toBe(true);
+  });
 });

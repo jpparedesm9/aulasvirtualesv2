@@ -31,20 +31,26 @@ function SectionCard({ a, models, settings }: { a: AiAssignment; models: AiModel
     setPending(true); setError(null);
     const temp = Number(temperature);
     if (!Number.isFinite(temp) || temp < 0 || temp > 2) { setError(t('temperature') + ': 0–2'); setPending(false); return; }
+    if (primary !== NONE && primary === fallback) { setError(`${t('fallback')}: ${t('fallbackSameAsPrimary')}`); setPending(false); return; }
     const body: AiAssignmentUpdate = { primaryModelId: primary === NONE ? null : primary, fallbackModelId: a.slot === 'EMBEDDING' || fallback === NONE ? null : fallback, temperature: temp, maxTokens: maxTokens ? Number(maxTokens) : null };
     try { await api.put(`platform/ai/assignments/${a.slot}`, body); toast({ title: t('assignmentSaved'), tone: 'success' }); router.refresh(); }
     catch (e) { setError(isApiError(e) && e.message ? e.message : te('generic')); } finally { setPending(false); }
   };
+  const changePrimary = (v: string) => { setPrimary(v); if (v !== NONE && v === fallback) setFallback(NONE); };
   const test = async () => {
     setTesting(true); setResults([]);
     const targets = [a.primary, a.fallback].filter((m): m is AiModel => m != null);
-    try {
-      const out = await Promise.all(targets.map(async (m) => ({ label: m.label, r: await api.post<AiModelTestResult>(`platform/ai/models/${m.id}/test`) })));
-      setResults(out); router.refresh();
-    } catch (e) { toast({ title: e instanceof Error && e.message ? e.message : te('generic'), tone: 'danger' }); } finally { setTesting(false); }
+    const out = await Promise.allSettled(targets.map((m) => api.post<AiModelTestResult>(`platform/ai/models/${m.id}/test`)));
+    setResults(out.map((o, i) => ({
+      label: targets[i]!.label,
+      r: o.status === 'fulfilled' ? o.value
+        : { ok: false, message: o.reason instanceof Error && o.reason.message ? o.reason.message : te('generic'), elapsedMs: 0, promptTokens: 0, completionTokens: 0, jsonHonored: null },
+    })));
+    router.refresh(); setTesting(false);
   };
   const status = !a.primary ? ['neutral', 'statusNoModel'] as const : !a.ready ? ['warning', 'statusNoCredentials'] as const
-    : a.primary.lastTestOk == null ? ['warning', 'statusUntested'] as const : ['success', 'statusReady'] as const;
+    : a.primary.lastTestOk === false ? ['danger', 'statusTestFailed'] as const
+      : a.primary.lastTestOk == null ? ['warning', 'statusUntested'] as const : ['success', 'statusReady'] as const;
 
   return (
     <section aria-labelledby={titleId}>
@@ -59,7 +65,7 @@ function SectionCard({ a, models, settings }: { a: AiAssignment; models: AiModel
           {error ? <Alert tone="danger">{error}</Alert> : null}
           {options.length === 0 ? <Alert tone="warning">{t('noActiveModels')}</Alert> : null}
           <Field htmlFor={`${a.slot}-primary`} label={t('primary')}>
-            <Select id={`${a.slot}-primary`} value={primary} onValueChange={setPrimary} options={[{ value: NONE, label: t('statusNoModel') }, ...options]} />
+            <Select id={`${a.slot}-primary`} value={primary} onValueChange={changePrimary} options={[{ value: NONE, label: t('statusNoModel') }, ...options]} />
           </Field>
           {a.slot === 'EMBEDDING' ? <p className="text-sm text-fg-muted">{t('slotNoFallbackEMBEDDING')}</p> : (
             <Field htmlFor={`${a.slot}-fallback`} label={t('fallback')} help={t('fallbackHelp')}>

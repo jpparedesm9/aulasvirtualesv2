@@ -278,6 +278,8 @@
     "statusNoModel": "Sin modelo",
     "statusNoCredentials": "Faltan credenciales del proveedor",
     "statusUntested": "Sin probar",
+    "statusTestFailed": "La última prueba falló",
+    "fallbackSameAsPrimary": "El respaldo debe ser distinto del primario",
     "noActiveModels": "No hay modelos activos de este tipo: pruébalos y actívalos en el catálogo.",
     "assignmentSaved": "Sección guardada",
     "testSection": "Probar",

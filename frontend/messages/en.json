@@ -278,6 +278,8 @@
     "statusNoModel": "No model",
     "statusNoCredentials": "Provider credentials missing",
     "statusUntested": "Not tested",
+    "statusTestFailed": "The last test failed",
+    "fallbackSameAsPrimary": "The fallback must differ from the primary",
     "noActiveModels": "There are no active models of this type: test and activate them in the catalog.",
     "assignmentSaved": "Section saved",
     "testSection": "Test",
