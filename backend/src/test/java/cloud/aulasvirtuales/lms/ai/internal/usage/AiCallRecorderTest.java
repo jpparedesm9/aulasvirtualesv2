@@ -63,4 +63,37 @@ class AiCallRecorderTest extends AbstractIntegrationTest {
         assertThat(inserted + (recorder.dropped() - droppedBefore)).isEqualTo(20_000);
         assertThat(inserted).isLessThanOrEqualTo(20_000);
     }
+
+    @Test
+    void failedInsertCountsRowsAsDroppedAndDoesNotThrow() {
+        long droppedBefore = recorder.dropped();
+        // cost_usd numeric(12,6) no admite 10^10: la base de datos rechaza el lote.
+        var poison = new AiCallRecord(UUID.randomUUID(), AiSlot.STUDENT, AiProvider.DEEPINFRA, "m", false, false, 1, 1, 0, 1, 1,
+                Outcome.OK, new BigDecimal("10000000000"));
+        recorder.record(poison);
+        recorder.record(poison);
+        recorder.flush();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_call", Integer.class)).isZero();
+        assertThat(recorder.dropped() - droppedBefore).isEqualTo(2);
+
+        // Una fila inservible en el cliente (slot nulo) tampoco escapa de flush() ni se pierde sin contarse.
+        recorder.record(new AiCallRecord(UUID.randomUUID(), null, AiProvider.DEEPINFRA, "m", false, false, 1, 1, 0, 1, 1,
+                Outcome.OK, BigDecimal.ZERO));
+        recorder.flush();
+        assertThat(recorder.dropped() - droppedBefore).isEqualTo(3);
+
+        // La cola sigue sana: el siguiente lote se guarda.
+        recorder.record(rec(UUID.randomUUID(), "m", Outcome.OK, false, 1));
+        recorder.flush();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_call", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void recordNullIsANoOp() {
+        long droppedBefore = recorder.dropped();
+        recorder.record(null);
+        recorder.flush();
+        assertThat(recorder.dropped()).isEqualTo(droppedBefore);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_call", Integer.class)).isZero();
+    }
 }
