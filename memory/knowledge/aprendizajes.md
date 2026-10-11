@@ -98,7 +98,7 @@ Volver a [[00-index]] · [[estado-actual]]
 - Un `Bearer` obsoleto rompe endpoints `permitAll` (incl. `/refresh`) → `BearerTokenResolver` que ignora la cabecera en login/refresh/reset/public.
 - **Objetos S3**: prefijos `pub/`/`prv/` con política anónima solo en `t/*/pub/*`; `contentLength` firmado en el PUT y `If-None-Match: *` contra sobrescritura ([[0017-almacenamiento-s3]]).
 - **Theming**: `fontFamily` por allowlist y `CustomCssPolicy` (rechaza `<`, `@import`, `\`, etc.); el frontend debe aplicar CSP ([[0016-temas-tokens]]).
-- **Operación** (corrección 2026-10-11: `LoggingEmailSender` ya no existe; ahora es el proveedor `log` del módulo `mail`, ver [[0035-correo-proveedor-intercambiable]]): prod arranca con `LoggingEmailSender` (solo destinatario/asunto) hasta que exista un proveedor real; `/internal/*` solo accesible por Caddy vía listener interno con `X-Internal-Token`.
+- **Operación**: prod arranca con el proveedor `log` del módulo `mail` (solo destinatario/asunto; antes `LoggingEmailSender`, retirado el 2026-10-11, ver [[0035-correo-proveedor-intercambiable]]) hasta que se configure un proveedor real en el portal; `/internal/*` solo accesible por Caddy vía listener interno con `X-Internal-Token`.
 - **Lecciones Moodle aplicadas**: orden de `authenticate_user_login` (usuario → suspendido → bloqueado → contraseña), ventana deslizante de bloqueo, re-hash transparente, `PROHIBIT` absoluto en la cadena de nodos, rol implícito AUTHENTICATED ([[moodle-autenticacion-sesiones]], [[moodle-profundo-diseno-equivalente-spring-postgresql]]).
 
 ## 2026-10 — Frontend base
