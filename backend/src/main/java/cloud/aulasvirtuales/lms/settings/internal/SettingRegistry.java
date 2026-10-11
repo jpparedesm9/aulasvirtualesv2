@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.net.URI;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -24,6 +25,11 @@ final class SettingRegistry {
     private static final Pattern AWS_REGION = Pattern.compile("^[a-z]{2}-[a-z]+-\\d$");
     private static final Pattern AWS_KEY = Pattern.compile("^\\S{16,128}$");
     private static final Pattern API_KEY = Pattern.compile("^\\S{16,256}$");
+
+    /** Dirección simple (local@dominio.tld): sin nombre, ángulos, espacios ni saltos de línea, para evitar inyección de cabeceras. */
+    private static final Pattern EMAIL = Pattern.compile("^(?=.{1,254}$)[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.[A-Za-z]{2,}$");
+    private static final Set<String> MAIL_PROVIDERS = Set.of("log", "brevo");
+    private static final int MAX_DISPLAY_NAME = 100;
 
     private static final long MAX_BYTES = 1L << 50;   // 1 PiB: límite de cordura para cuotas
 
@@ -53,7 +59,12 @@ final class SettingRegistry {
             def(SettingKeys.AI_CACHE_CHAT_TTL_HOURS, false, range(0, 720)),
             def(SettingKeys.AI_CACHE_EMBEDDING_TTL_DAYS, false, range(0, 365)),
             def(SettingKeys.AI_PROVIDER_TIMEOUT_MS, false, range(5_000, 120_000)),
-            def(SettingKeys.AI_RETRY_FAST_FAIL_MS, false, range(0, 30_000)));
+            def(SettingKeys.AI_RETRY_FAST_FAIL_MS, false, range(0, 30_000)),
+            def(SettingKeys.MAIL_PROVIDER, false, v -> MAIL_PROVIDERS.contains(v) ? null : "proveedor no válido (log o brevo)"),
+            def(SettingKeys.MAIL_FROM_ADDRESS, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
+            def(SettingKeys.MAIL_FROM_NAME, false, SettingRegistry::displayName),
+            def(SettingKeys.MAIL_REPLY_TO, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
+            def(SettingKeys.MAIL_BREVO_API_KEY, true, v -> API_KEY.matcher(v).matches() ? null : "clave API no válida"));
 
     private static Map.Entry<String, Definition> def(String key, boolean secret, Function<String, String> validator) {
         return Map.entry(key, new Definition(key, secret, validator));
@@ -85,6 +96,13 @@ final class SettingRegistry {
         if (!ok) return "debe ser https (http solo para localhost)";
         if (u.getRawPath() != null && !u.getRawPath().isEmpty() && !"/".equals(u.getRawPath())) return "no debe incluir ruta";
         if (u.getRawQuery() != null) return "no debe incluir parámetros";
+        return null;
+    }
+
+    /** Nombre visible del remitente: hasta 100 caracteres y sin caracteres de control (evita inyección de cabeceras). */
+    private static String displayName(String v) {
+        if (v.length() > MAX_DISPLAY_NAME) return "debe tener como máximo " + MAX_DISPLAY_NAME + " caracteres";
+        if (v.chars().anyMatch(Character::isISOControl)) return "no debe contener caracteres de control";
         return null;
     }
 
