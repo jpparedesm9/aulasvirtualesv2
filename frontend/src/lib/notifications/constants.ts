@@ -6,3 +6,5 @@ export const PANEL_SIZE = 20;
 export const COUNT_CAP = 100;
 /** Mismo tamaño de página en la lista completa (el backend admite hasta 50). */
 export const LIST_SIZE = 20;
+/** Evento de `window` que avisa a la campana de que cambió algún aviso (lo emite la lista completa) para que recuente al instante. */
+export const NOTIFICATIONS_CHANGED = 'notifications:changed';

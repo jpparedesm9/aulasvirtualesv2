@@ -3,7 +3,7 @@ import en from '../../../../../../messages/en.json';
 import es from '../../../../../../messages/es.json';
 import type { NotificationMode } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { act, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 
 const initial = {
   types: [
@@ -68,6 +68,43 @@ describe('PreferencesForm', () => {
     await pick('Anuncios del curso', 'Nada');
     expect(await screen.findByText('No se pudo guardar el cambio.')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Anuncios del curso' })).toHaveTextContent('Campana y correo');
+  });
+
+  describe('overlapping changes on the same row', () => {
+    type Gate = { resolve: () => void; reject: () => void };
+    let gates: Gate[];
+    beforeEach(() => {
+      gates = [];
+      vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => new Promise<Response>((resolve) => {
+        calls.push({ url: String(input), method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        gates.push({
+          resolve: () => resolve(new Response(null, { status: 204 })),
+          reject: () => resolve(new Response(JSON.stringify({ code: 'X', title: 'x', status: 500 }), { status: 500, headers: { 'content-type': 'application/problem+json' } })),
+        });
+      }));
+    });
+    const type = () => screen.getByRole('combobox', { name: 'Anuncios del curso' });
+
+    it('disables the row while its request is pending, so changes cannot overlap', async () => {
+      render(<PreferencesForm initial={initial} courses={courses} canSendTest={false} />);
+      await pick('Anuncios del curso', 'Nada');
+      await waitFor(() => expect(gates).toHaveLength(1));
+      expect(type()).toBeDisabled();
+      expect(screen.getByRole('combobox', { name: 'Calificaciones' })).toBeEnabled();
+      await act(async () => { gates[0]!.resolve(); });
+      expect(type()).toBeEnabled();
+      expect(type()).toHaveTextContent('Nada');
+    });
+
+    it('a failure reverts the row and enables it again', async () => {
+      render(<PreferencesForm initial={initial} courses={courses} canSendTest={false} />);
+      await pick('Anuncios del curso', 'Nada');
+      await waitFor(() => expect(gates).toHaveLength(1));
+      await act(async () => { gates[0]!.reject(); });
+      expect(await screen.findByText('No se pudo guardar el cambio.')).toBeInTheDocument();
+      expect(type()).toBeEnabled();
+      expect(type()).toHaveTextContent('Campana y correo');
+    });
   });
 
   it('lists the courses by name; those without an exception inherit', async () => {

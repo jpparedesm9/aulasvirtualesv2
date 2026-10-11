@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api/client';
 import type { UnreadCount } from '@/lib/api/types';
-import { POLL_MS } from './constants';
+import { NOTIFICATIONS_CHANGED, POLL_MS } from './constants';
 
 const visible = () => document.visibilityState !== 'hidden';
 
@@ -24,7 +24,8 @@ export function useUnreadCount(): { count: number; refresh: () => void } {
     const timer = setInterval(wake, POLL_MS);
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('focus', wake);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', wake); window.removeEventListener('focus', wake); };
+    window.addEventListener(NOTIFICATIONS_CHANGED, ask);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', wake); window.removeEventListener('focus', wake); window.removeEventListener(NOTIFICATIONS_CHANGED, ask); };
   }, [ask]);
   return { count, refresh: ask };
 }

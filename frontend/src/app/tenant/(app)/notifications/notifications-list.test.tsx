@@ -1,6 +1,7 @@
 import { useRouter } from 'next/navigation';
 import { NotificationsList } from './notifications-list';
 import type { NotificationItem, NotificationPage } from '@/lib/api/types';
+import { NOTIFICATIONS_CHANGED } from '@/lib/notifications/constants';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 
@@ -66,6 +67,18 @@ describe('NotificationsList', () => {
     await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/notifications/read-all', method: 'POST' }));
     await waitFor(() => expect(screen.queryByText('Sin leer:')).toBeNull());
     expect(screen.getByRole('button', { name: 'Marcar todas como leídas' })).toBeDisabled();
+  });
+
+  it.each([
+    ['marking one', async () => { await userEvent.click(await screen.findByRole('button', { name: /Aviso n1/ })); }],
+    ['marking all', async () => { await screen.findByText('Aviso n1'); await userEvent.click(screen.getByRole('button', { name: 'Marcar todas como leídas' })); }],
+  ])('tells the bell to refresh its count after %s', async (_name, act) => {
+    const changed = vi.fn();
+    window.addEventListener(NOTIFICATIONS_CHANGED, changed);
+    render(<NotificationsList />);
+    await act();
+    await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    window.removeEventListener(NOTIFICATIONS_CHANGED, changed);
   });
 
   it('shows the empty state', async () => {

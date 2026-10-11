@@ -8,6 +8,7 @@ import type { NotificationItem, NotificationPage } from '@/lib/api/types';
 import { useNavigate } from '@/lib/nav/use-navigate';
 import { LIST_SIZE } from '@/lib/notifications/constants';
 import { isInternalPath } from '@/lib/notifications/internal-path';
+import { notifyChanged } from '@/lib/notifications/notify-changed';
 
 const KEY = ['notifications', 'list'];
 type Pages = InfiniteData<NotificationPage, string | null>;
@@ -35,13 +36,14 @@ export function NotificationsList() {
   const activate = (item: NotificationItem) => {
     if (!item.read) {
       patch((i) => (i.id === item.id ? { ...i, read: true } : i));
-      api.post(`tenant/notifications/${item.id}/read`).catch(() => undefined);
+      api.post(`tenant/notifications/${item.id}/read`).then(notifyChanged, () => undefined);
     }
     if (isInternalPath(item.link)) navigate.push(item.link);
   };
   const markAll = async () => {
     try { await api.post('tenant/notifications/read-all'); } catch { toast({ title: te('generic'), tone: 'danger' }); return; }
     patch((i) => ({ ...i, read: true }));
+    notifyChanged();
   };
 
   if (query.isPending) return <div className="flex flex-col gap-4" role="status" aria-label={tc('loading')}><Skeleton variant="text" /><Skeleton variant="text" /><Skeleton variant="text" /></div>;

@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { POLL_MS } from './constants';
+import { notifyChanged } from './notify-changed';
 import { useUnreadCount } from './use-unread-count';
 
 const URL = '/bff/tenant/notifications/unread-count';
@@ -24,6 +25,20 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 
 describe('useUnreadCount', () => {
+  it('asks again when notifyChanged() is called and stops listening on unmount', async () => {
+    const { result, unmount } = renderHook(() => useUnreadCount());
+    await flush();
+    count = 1;
+    act(() => notifyChanged());
+    await flush();
+    expect(asked()).toBe(2);
+    expect(result.current.count).toBe(1);
+    unmount();
+    act(() => notifyChanged());
+    await flush();
+    expect(asked()).toBe(2);
+  });
+
   it('asks on mount and exposes the count', async () => {
     const { result } = renderHook(() => useUnreadCount());
     expect(result.current.count).toBe(0);
