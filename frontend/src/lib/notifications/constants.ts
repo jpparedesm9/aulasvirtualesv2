@@ -4,3 +4,5 @@ export const POLL_MS = 60_000;
 export const PANEL_SIZE = 20;
 /** El backend limita el contador a 100: ese valor significa «100 o más». */
 export const COUNT_CAP = 100;
+/** Mismo tamaño de página en la lista completa (el backend admite hasta 50). */
+export const LIST_SIZE = 20;

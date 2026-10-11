@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { PageHeader } from '@/components/app/page-header';
 import { Alert } from '@/components/ui/alert';
 import { Card } from '@/components/ui/card';
+import { Link } from '@/components/ui/link';
 import { KeyValue } from '@/components/ui/key-value';
 import { Widget } from '@/components/ui/widget';
 import { hasCapability, requireSession, serverApi } from '@/lib/auth/server';
@@ -17,6 +18,7 @@ interface UserDetail { user: { timezone: string | null } }
 export default async function ProfilePage() {
   const t = await getTranslations('profile');
   const ta = await getTranslations('auth');
+  const tn = await getTranslations('notifications');
   const tc = await getTranslations('common');
   const locale = await getLocale();
   const { me, access } = await requireSession('/profile');
@@ -47,6 +49,7 @@ export default async function ProfilePage() {
         ) : (
           <Alert tone="info">{t('readOnly')}</Alert>
         )}
+        <Link href="/profile/notifications">{tn('preferencesLink')}</Link>
         <Widget title={ta('changePassword')}>
           <ChangePasswordForm />
         </Widget>

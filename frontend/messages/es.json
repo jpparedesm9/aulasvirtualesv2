@@ -1422,6 +1422,24 @@
     "preferences": "Preferencias",
     "empty": "No tienes avisos",
     "emptyHint": "Aquí verás las novedades de tus cursos.",
-    "loadError": "No se pudieron cargar los avisos."
+    "loadError": "No se pudieron cargar los avisos.",
+    "loadMore": "Cargar más",
+    "listTitle": "Avisos",
+    "listDescription": "Las novedades de tus cursos y de tu cuenta.",
+    "preferencesLink": "Preferencias de avisos",
+    "prefsTitle": "Preferencias de avisos",
+    "prefsDescription": "Elige cómo quieres recibir cada tipo de aviso. Los cambios se guardan al instante.",
+    "prefsTypes": "Tipos de aviso",
+    "prefsCourses": "Cursos",
+    "prefsCoursesHint": "Silencia o ajusta los avisos de un curso concreto; tiene prioridad sobre el tipo.",
+    "modeAll": "Campana y correo",
+    "modeInApp": "Solo campana",
+    "modeNone": "Nada",
+    "modeDefault": "Valor por defecto",
+    "modeInherit": "Heredar",
+    "modeAlways": "Siempre",
+    "saveError": "No se pudo guardar el cambio.",
+    "sendTest": "Enviar aviso de prueba",
+    "testSent": "Aviso de prueba enviado"
   }
 }

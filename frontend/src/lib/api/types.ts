@@ -172,4 +172,7 @@ export interface PlatformHoldDto { hold: boolean; message: string | null }
 export type NotificationMode = 'ALL' | 'IN_APP' | 'NONE';
 export interface NotificationItem { id: string; type: string; title: string; body: string; link: string | null; courseId: string | null; createdAt: string; read: boolean }
 export interface NotificationPage { items: NotificationItem[]; nextCursor: string | null }
+/** Preferencias (`/api/tenant/notifications/preferences`): `mode` es la excepción del usuario o, sin ella, el valor por defecto. */
+export interface NotificationPrefType { code: string; label: string; description: string; mandatory: boolean; defaultMode: NotificationMode; mode: NotificationMode }
+export interface NotificationPrefs { types: NotificationPrefType[]; courses: { courseId: string; mode: NotificationMode }[] }
 export interface UnreadCount { count: number }

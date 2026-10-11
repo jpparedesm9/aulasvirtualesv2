@@ -87,6 +87,16 @@ describe('NotificationBell', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  it('never navigates to a link that is not an internal path, but marks it read', async () => {
+    items = [item({ id: 'n3', title: 'Enlace externo', link: '//evil.test/x' })];
+    render(<NotificationBell />);
+    await open();
+    await userEvent.click(await screen.findByRole('button', { name: /Enlace externo/ }));
+    await waitFor(() => expect(calls).toContainEqual({ url: '/bff/tenant/notifications/n3/read', method: 'POST' }));
+    expect(useRouter().push).not.toHaveBeenCalledWith('//evil.test/x');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
   it('mark all as read posts read-all and leaves the count at 0', async () => {
     render(<NotificationBell />);
     await open();

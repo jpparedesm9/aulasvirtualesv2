@@ -6,6 +6,7 @@ import { api } from '@/lib/api/client';
 import type { NotificationItem, NotificationPage } from '@/lib/api/types';
 import { useNavigate } from '@/lib/nav/use-navigate';
 import { PANEL_SIZE } from '@/lib/notifications/constants';
+import { isInternalPath } from '@/lib/notifications/internal-path';
 import { NotificationRow } from './notification-row';
 
 const KEY = ['notifications', 'panel'];
@@ -28,7 +29,7 @@ export default function NotificationPanel({ onClose, onChanged }: { onClose: () 
       // No bloquea la navegación: si falla, el contador se corrige en la siguiente consulta.
       api.post(`tenant/notifications/${item.id}/read`).then(onChanged, () => undefined);
     }
-    if (item.link) { navigate.push(item.link); onClose(); }
+    if (isInternalPath(item.link)) { navigate.push(item.link); onClose(); }
   };
   const markAll = async () => {
     try { await api.post('tenant/notifications/read-all'); } catch { toast({ title: te('generic'), tone: 'danger' }); return; }
