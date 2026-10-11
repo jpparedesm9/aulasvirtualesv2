@@ -23,7 +23,8 @@ class RlsInvariantTest extends AbstractIntegrationTest {
             "tenant_auth_method", "scope_node", "role", "role_capability", "role_assignment", "asset", "tenant_theme",
             "course_category", "course", "cohort", "cohort_member", "enrol_method", "enrollment", "backup_job", "backup_policy",
             "media_video", "course_section", "course_item", "tenant_quota", "media_collection",
-            "site_home", "site_home_revision", "site_maintenance", "ai_chat_cache"));
+            "site_home", "site_home_revision", "site_maintenance", "ai_chat_cache",
+            "notification", "notification_preference"));
 
     @Autowired Environment env;
 

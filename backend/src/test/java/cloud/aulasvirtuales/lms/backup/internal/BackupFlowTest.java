@@ -450,7 +450,8 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "site_home_revision",                      // historial de publicaciones: no se respalda
                 "site_maintenance",                        // el mantenimiento no se restaura
                 "ai_call",                                 // métrica global de uso de IA sin texto; no se restaura por institución (spec IA §3)
-                "ai_chat_cache");                          // caché re-derivable: se vuelve a llenar sola (spec IA §3)
+                "ai_chat_cache",                           // caché re-derivable: se vuelve a llenar sola (spec IA §3)
+                "notification", "notification_preference"); // efímeras / ajustes de usuario: no se respaldan
         List<String> tablesWithTenantId = jdbc.queryForList("""
                 SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t
                   ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE'
