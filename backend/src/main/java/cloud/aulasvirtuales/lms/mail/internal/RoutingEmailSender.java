@@ -1,0 +1,67 @@
+package cloud.aulasvirtuales.lms.mail.internal;
+
+import cloud.aulasvirtuales.lms.mail.internal.MailDispatcher.Delivery;
+import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
+import cloud.aulasvirtuales.lms.shared.mail.EmailSender;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.stereotype.Component;
+
+/**
+ * {@link EmailSender} de la aplicación: elige el proveedor según los ajustes vigentes en cada envío y entrega el correo al
+ * {@link MailDispatcher}, volviendo de inmediato. Sin ajustes usa el proveedor {@code log} (así el perfil {@code prod}
+ * arranca); un proveedor elegido pero incompleto o desconocido falla en el acto y nunca cae al log.
+ */
+@Component
+public class RoutingEmailSender implements EmailSender, ApplicationRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(RoutingEmailSender.class);
+
+    private final MailConfigProvider config;
+    private final Map<String, EmailProvider> providers = new LinkedHashMap<>();
+    private final MailDispatcher dispatcher;
+
+    public RoutingEmailSender(MailConfigProvider config, List<EmailProvider> providers, MailDispatcher dispatcher) {
+        this.config = config;
+        providers.forEach(p -> this.providers.put(p.id(), p));
+        this.dispatcher = dispatcher;
+    }
+
+    /** Avisa al arrancar de lo que se hará con el correo: solo registrarlo, no poder enviarlo o por dónde saldrá. */
+    @Override
+    public void run(ApplicationArguments args) {
+        MailConfig c = config.current();
+        if (MailConfig.LOG.equals(c.effectiveProvider())) {
+            log.warn("No hay proveedor de correo real configurado: los correos solo se registran en el log");
+            return;
+        }
+        try {
+            provider(c);
+            log.info("Correo: enviando por {} desde {}", c.effectiveProvider(), c.fromAddress());
+        } catch (MailException e) {
+            log.warn("{}: los envíos de correo fallarán hasta corregirlo", e.getMessage());
+        }
+    }
+
+    @Override
+    public void send(EmailMessage message) {
+        if (message.to() == null || message.to().isBlank()) throw new MailException(0, "Correo sin destinatario");
+        // los ajustes se leen una sola vez: un cambio posterior no afecta a un correo ya encolado
+        MailConfig c = config.current();
+        dispatcher.submit(new Delivery(provider(c), c, message));
+    }
+
+    /** Proveedor elegido en {@code c}, si existe y tiene todo lo necesario; si no, {@link MailException}. */
+    EmailProvider provider(MailConfig c) {
+        EmailProvider provider = providers.get(c.effectiveProvider());
+        if (provider == null) throw new MailException(0, "Proveedor de correo desconocido: " + c.effectiveProvider());
+        List<String> missing = c.missing();
+        if (!missing.isEmpty()) throw new MailException(0, "Correo sin configurar: falta " + String.join(", ", missing));
+        return provider;
+    }
+}
