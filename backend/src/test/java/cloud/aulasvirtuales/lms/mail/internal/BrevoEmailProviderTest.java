@@ -16,8 +16,10 @@ class BrevoEmailProviderTest {
     private final FakeBrevo fake = FakeBrevo.get();
     private final BrevoEmailProvider provider = providerAt(fake.baseUrl());
 
-    private static BrevoEmailProvider providerAt(String baseUrl) {
-        MailProperties props = new MailProperties(true, new MailProperties.Brevo(baseUrl, Duration.ofSeconds(2), Duration.ofSeconds(5)),
+    private static BrevoEmailProvider providerAt(String baseUrl) { return providerAt(baseUrl, Duration.ofSeconds(5)); }
+
+    private static BrevoEmailProvider providerAt(String baseUrl, Duration requestTimeout) {
+        MailProperties props = new MailProperties(true, new MailProperties.Brevo(baseUrl, Duration.ofSeconds(2), requestTimeout),
                 new MailProperties.Send(2, 10, Duration.ofSeconds(1)));
         return new BrevoEmailProvider(props, JsonMapper.builder().build());
     }
@@ -124,5 +126,18 @@ class BrevoEmailProviderTest {
             assertThat(s.subject()).isEqualTo(subject);
             assertThat(s.text()).isEqualTo(body);
         });
+    }
+
+    @Test
+    void unaRespuestaLentaAgotaElTiempoComoFalloTransitorioSinEstado() {
+        BrevoEmailProvider slow = providerAt(fake.baseUrl(), Duration.ofMillis(200));
+        fake.delayNextResponses(Duration.ofSeconds(2));
+
+        assertThatThrownBy(() -> slow.send(config(), new EmailMessage("a@aulas.test", "s", "b")))
+                .isInstanceOfSatisfying(MailException.class, e -> {
+                    assertThat(e.status()).isZero();
+                    assertThat(e.transientFailure()).isTrue();
+                    assertThat(e.getMessage()).contains("Tiempo de espera agotado").doesNotContain(FakeBrevo.API_KEY);
+                });
     }
 }

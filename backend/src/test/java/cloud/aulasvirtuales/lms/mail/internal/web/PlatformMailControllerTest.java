@@ -149,4 +149,44 @@ class PlatformMailControllerTest extends AbstractIntegrationTest {
         var r = send("POST", BASE + "/test", "{\"settings\":{\"provider\":\"brevo\"}}");
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.step").isEqualTo("config");
     }
+
+    /** Regla PUT: un secreto en blanco conserva el vigente. */
+    @Test
+    void putWithABlankApiKeyKeepsTheSavedKey() {
+        send("PUT", BASE, brevo());
+
+        var r = send("PUT", BASE, "{\"fromName\":\"Otro nombre\",\"brevoApiKey\":\"\"}");
+
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.fields[?(@.key=='mail.brevo.api_key')].last4").isEqualTo(List.of("0000"));
+        assertThat(settings.fresh().values().get(SettingKeys.MAIL_FROM_NAME)).isEqualTo("Otro nombre");
+        assertThat(settings.fresh().values().get(SettingKeys.MAIL_BREVO_API_KEY)).isEqualTo(FakeBrevo.API_KEY);
+    }
+
+    /** Regla PUT: un no secreto en blanco lo borra; si el proveedor elegido lo exige, 422 y no se cambia nada. */
+    @Test
+    void putBlankingARequiredFieldIsRejectedAndChangesNothing() {
+        send("PUT", BASE, brevo());
+
+        var r = send("PUT", BASE, "{\"fromAddress\":\"\",\"fromName\":\"No debe guardarse\"}");
+
+        assertThat(r).hasStatus(422);
+        assertThat(r).bodyJson().extractingPath("$.missing").isEqualTo(List.of("mail.from_address"));
+        assertThat(settings.fresh().values().get(SettingKeys.MAIL_FROM_ADDRESS)).isEqualTo("no-reply@aulasvirtuales.cloud");
+        assertThat(settings.fresh().values().get(SettingKeys.MAIL_FROM_NAME)).isEqualTo("Aulas Virtuales");
+        assertThat(get()).bodyJson().extractingPath("$.configured").isEqualTo(true);
+    }
+
+    /** POST /test sin cuerpo (body == null): usa lo guardado, no envía nada y no cambia nada. */
+    @Test
+    void testWithNoBodyAtAllVerifiesTheSavedConfig() {
+        send("PUT", BASE, brevo());
+        var before = settings.fresh().values();
+
+        var r = mvc.post().uri(BASE + "/test").header("Host", HOST).header("Authorization", "Bearer " + root).exchange();
+
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
+        assertThat(FakeBrevo.get().sent()).isEmpty();
+        assertThat(settings.fresh().values()).isEqualTo(before);
+    }
 }

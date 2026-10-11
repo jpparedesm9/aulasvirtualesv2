@@ -57,7 +57,7 @@ public class PlatformMailController {
     public MailView update(@Valid @RequestBody MailUpdate body) {
         Map<String, String> values = body.toValues();
         values.forEach(settings::validate);
-        List<String> missing = body.mergeInto(config.current()).missing();
+        List<String> missing = body.mergeInto(config.fresh()).missing();
         if (!missing.isEmpty()) {
             throw new DomainException(ErrorCode.VALIDATION, missing.stream().map(k -> k + ": obligatorio para este proveedor")
                     .collect(Collectors.joining("; "))).withProperty("missing", missing);

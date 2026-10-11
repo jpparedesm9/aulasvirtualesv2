@@ -44,4 +44,22 @@ class MailPropertiesTest {
         assertThatThrownBy(() -> new MailProperties.Send(0, 10, Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new MailProperties.Send(1, 0, Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void brevoTimeoutsMustBePositiveWithAClearStartupMessage() {
+        String url = "https://api.brevo.com/v3";
+        assertThatThrownBy(() -> new MailProperties.Brevo(url, Duration.ZERO, Duration.ofSeconds(1)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("app.mail.brevo.connect-timeout");
+        assertThatThrownBy(() -> new MailProperties.Brevo(url, Duration.ofSeconds(1), Duration.ofSeconds(-1)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("app.mail.brevo.request-timeout");
+        assertThatThrownBy(() -> new MailProperties.Brevo(url, Duration.ofSeconds(1), Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("app.mail.brevo.request-timeout");
+    }
+
+    @Test
+    void shutdownWaitCannotBeNegativeButZeroIsAllowed() {
+        assertThatThrownBy(() -> new MailProperties.Send(1, 1, Duration.ofSeconds(-1)))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("app.mail.send.shutdown-wait");
+        assertThat(new MailProperties.Send(1, 1, Duration.ZERO).shutdownWait()).isEqualTo(Duration.ZERO);
+    }
 }

@@ -12,6 +12,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Component;
 
 /**
@@ -19,8 +20,10 @@ import org.springframework.stereotype.Component;
  * {@code app.mail.send.workers} trabajadores fijos sobre hilos virtuales. Con la cola llena, o al apagar, el correo se descarta
  * con un aviso. Cada fallo se registra una vez (tipo de fallo y destinatario enmascarado, nunca el cuerpo), sin reintento.
  * Sin durabilidad: al apagar solo terminan los envíos que acaben dentro de {@code app.mail.send.shutdown-wait}.
+ * {@code @DependsOn} fija el orden de apagado: este bean se destruye antes que el proveedor Brevo, que los envíos en vuelo aún usan.
  */
 @Component
+@DependsOn("brevoEmailProvider")
 public class MailDispatcher {
 
     private static final Logger log = LoggerFactory.getLogger(MailDispatcher.class);

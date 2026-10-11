@@ -20,10 +20,15 @@ public class MailConfigProvider {
         this.settings = settings;
     }
 
-    public MailConfig current() {
+    public MailConfig current() { return read(false); }
+
+    /** Como {@link #current()} pero sin la caché: para decidir una escritura (el PUT) con los valores vigentes en la BD. */
+    public MailConfig fresh() { return read(true); }
+
+    private MailConfig read(boolean fresh) {
         Map<String, String> v;
         try {
-            v = settings.snapshot().values();
+            v = (fresh ? settings.fresh() : settings.snapshot()).values();
         } catch (DataAccessException e) {
             // BD de ajustes no disponible: «sin configurar» (proveedor log), nunca un 500. Solo la clase: el mensaje podría llevar datos de conexión
             log.warn("No se pudieron leer los ajustes de correo ({}); se usa el proveedor log", e.getClass().getSimpleName());

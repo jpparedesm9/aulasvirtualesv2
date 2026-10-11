@@ -56,4 +56,27 @@ class MailConfigProviderTest {
             logger.detachAppender(appender);
         }
     }
+
+    @Test
+    void freshReadsTheUncachedValuesAndNeverTheCachedSnapshot() {
+        PlatformSettings settings = mock(PlatformSettings.class);
+        when(settings.snapshot()).thenReturn(new PlatformSettings.Snapshot(1, Map.of(SettingKeys.MAIL_PROVIDER, "log")));
+        when(settings.fresh()).thenReturn(new PlatformSettings.Snapshot(2, Map.of(
+                SettingKeys.MAIL_PROVIDER, "brevo", SettingKeys.MAIL_FROM_ADDRESS, "no-reply@aulasvirtuales.cloud",
+                SettingKeys.MAIL_BREVO_API_KEY, "xkeysib-clave-secreta-1234567890")));
+
+        MailConfig c = new MailConfigProvider(settings).fresh();
+
+        assertThat(c.provider()).isEqualTo("brevo");
+        assertThat(c.fromAddress()).isEqualTo("no-reply@aulasvirtuales.cloud");
+        assertThat(c.isConfigured()).isTrue();
+    }
+
+    @Test
+    void freshAlsoFallsBackToLogOnDatabaseFailures() {
+        PlatformSettings settings = mock(PlatformSettings.class);
+        when(settings.fresh()).thenThrow(new DataAccessResourceFailureException("jdbc:postgresql://secreto/clave"));
+
+        assertThat(new MailConfigProvider(settings).fresh().effectiveProvider()).isEqualTo("log");
+    }
 }

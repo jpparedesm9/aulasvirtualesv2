@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
@@ -32,6 +33,7 @@ public final class FakeBrevo {
     private final List<Sent> sent = new CopyOnWriteArrayList<>();
     private volatile int failStatus;
     private volatile String sendReply = DEFAULT_SEND_REPLY;
+    private volatile Duration delay = Duration.ZERO;
 
     private FakeBrevo() {
         try {
@@ -49,7 +51,7 @@ public final class FakeBrevo {
     /** Termina en {@code /v3}, como la URL real de Brevo. */
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort() + "/v3"; }
 
-    public void reset() { sent.clear(); failStatus = 0; sendReply = DEFAULT_SEND_REPLY; }
+    public void reset() { sent.clear(); failStatus = 0; sendReply = DEFAULT_SEND_REPLY; delay = Duration.ZERO; }
 
     public List<Sent> sent() { return List.copyOf(sent); }
 
@@ -59,8 +61,17 @@ public final class FakeBrevo {
     /** Cuerpo con el que responde 201 al envío (por defecto un {@code messageId}); puede ser vacío o no JSON. */
     public void replyToSendWith(String body) { sendReply = body; }
 
+    /** Espera {@code d} y entonces cierra sin responder ni registrar nada, para toda petición (para probar el tiempo agotado); {@link #reset()} lo quita. */
+    public void delayNextResponses(Duration d) { delay = d; }
+
     private void handle(HttpExchange ex) throws IOException {
         try {
+            if (!delay.isZero()) {
+                // el cliente ya se rindió: se descarta sin registrar nada, para no contaminar a otros tests con un envío tardío
+                Thread.sleep(delay.toMillis());
+                ex.close();
+                return;
+            }
             String method = ex.getRequestMethod();
             String path = ex.getRequestURI().getPath();
             byte[] body = ex.getRequestBody().readAllBytes();
@@ -79,6 +90,9 @@ public final class FakeBrevo {
             } else {
                 reply(ex, 404, "{\"code\":\"not_found\",\"message\":\"Not found\"}");
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            ex.close();
         } catch (RuntimeException e) {
             reply(ex, 400, "{\"code\":\"invalid_parameter\",\"message\":\"cuerpo no válido\"}");
         }

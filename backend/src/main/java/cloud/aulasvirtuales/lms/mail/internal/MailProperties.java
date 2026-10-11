@@ -20,6 +20,8 @@ public record MailProperties(@DefaultValue("true") boolean logBody, @DefaultValu
 
         /** La clave API viaja en cada petición: https obligatorio salvo para un servidor local (tests y desarrollo). */
         public Brevo {
+            if (connectTimeout.compareTo(Duration.ZERO) <= 0) throw new IllegalArgumentException("app.mail.brevo.connect-timeout debe ser mayor que cero");
+            if (requestTimeout.compareTo(Duration.ZERO) <= 0) throw new IllegalArgumentException("app.mail.brevo.request-timeout debe ser mayor que cero");
             URI uri;
             try {
                 uri = URI.create(apiBaseUrl);
@@ -41,6 +43,7 @@ public record MailProperties(@DefaultValue("true") boolean logBody, @DefaultValu
         public Send {
             if (workers < 1) throw new IllegalArgumentException("app.mail.send.workers debe ser al menos 1");
             if (queueCapacity < 1) throw new IllegalArgumentException("app.mail.send.queue-capacity debe ser al menos 1");
+            if (shutdownWait.isNegative()) throw new IllegalArgumentException("app.mail.send.shutdown-wait no puede ser negativo");
         }
     }
 }
