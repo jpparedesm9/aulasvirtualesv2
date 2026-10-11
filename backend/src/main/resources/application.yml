@@ -55,8 +55,14 @@ app:
     token: ${PROXY_TOKEN:}
   internal-token: ${INTERNAL_TOKEN:}
   mail:
-    # LoggingEmailSender (el EmailSender por defecto) registra siempre to/subject; el cuerpo solo si es true.
+    # El proveedor (log | brevo) y sus credenciales son ajustes del portal (Ajustes → Correo), no variables.
+    # El proveedor «log» (el de por defecto) registra siempre to/subject; el cuerpo solo si es true.
     log-body: ${MAIL_LOG_BODY:true}
+    brevo:
+      # API transaccional de Brevo (los tests la apuntan a un servidor local).
+      api-base-url: ${MAIL_BREVO_API_BASE_URL:https://api.brevo.com/v3}
+      connect-timeout: 5s
+      request-timeout: 10s
   tenancy:
     base-domain: ${APP_BASE_DOMAIN:aulasvirtuales.cloud}
     platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}

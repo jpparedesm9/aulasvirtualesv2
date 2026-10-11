@@ -1,8 +1,7 @@
-package cloud.aulasvirtuales.lms.platform.internal;
+package cloud.aulasvirtuales.lms.mail.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -13,12 +12,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
-class LoggingEmailSenderTest {
+class LogEmailProviderTest {
 
     private static final EmailMessage MAIL =
             new EmailMessage("ana@example.test", "Restablecer contraseña", "https://x.test/reset?token=SECRET-TOKEN");
+    private static final MailConfig LOG_ONLY = new MailConfig(null, null, null, null, null);
 
-    private final Logger logger = (Logger) LoggerFactory.getLogger(LoggingEmailSender.class);
+    private final Logger logger = (Logger) LoggerFactory.getLogger(LogEmailProvider.class);
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
 
     @BeforeEach
@@ -36,9 +36,14 @@ class LoggingEmailSenderTest {
         return appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
     }
 
+    private static LogEmailProvider provider(boolean logBody) {
+        return new LogEmailProvider(new MailProperties(logBody, new MailProperties.Brevo("https://api.brevo.com/v3",
+                java.time.Duration.ofSeconds(5), java.time.Duration.ofSeconds(10))));
+    }
+
     @Test
     void bodyIsNotLoggedWhenLogBodyIsFalse() {
-        new LoggingEmailSender(false).send(MAIL);
+        provider(false).send(LOG_ONLY, MAIL);
 
         assertThat(logged()).singleElement().satisfies(m -> {
             assertThat(m).contains("ana@example.test").contains("Restablecer contraseña");
@@ -50,18 +55,8 @@ class LoggingEmailSenderTest {
 
     @Test
     void bodyIsLoggedWhenLogBodyIsTrue() {
-        new LoggingEmailSender(true).send(MAIL);
+        provider(true).send(LOG_ONLY, MAIL);
 
         assertThat(logged()).singleElement().satisfies(m -> assertThat(m).contains("SECRET-TOKEN"));
-    }
-
-    @Test
-    void startupWarnsThatMailIsLogOnly() throws Exception {
-        new LoggingEmailSender(false).run(null);
-
-        assertThat(appender.list).singleElement().satisfies(e -> {
-            assertThat(e.getLevel()).isEqualTo(Level.WARN);
-            assertThat(e.getFormattedMessage()).contains("No hay proveedor de correo real configurado");
-        });
     }
 }

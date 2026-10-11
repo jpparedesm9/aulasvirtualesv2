@@ -1,0 +1,139 @@
+package cloud.aulasvirtuales.lms.mail.internal.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.mail.internal.RoutingEmailSender;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
+import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakeBrevo;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import cloud.aulasvirtuales.lms.support.TestFixtures;
+import com.jayway.jsonpath.JsonPath;
+import java.util.List;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+class PlatformMailControllerTest extends AbstractIntegrationTest {
+
+    static final String BASE = "/api/platform/settings/mail";
+    static final String HOST = "aulasvirtuales.cloud";
+
+    @Autowired MockMvcTester mvc;
+    @Autowired PlatformSettings settings;
+    @Autowired DataSource dataSource;
+    @Autowired TestFixtures fixtures;
+    @Autowired RoutingEmailSender router;
+
+    String root;
+    UUID rootId;
+
+    @BeforeEach
+    void login() throws Exception {
+        FakeBrevo.get().reset();
+        root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(),
+                "$.accessToken");
+        rootId = BunnyTestSettings.rootId(dataSource);
+    }
+
+    @AfterEach
+    void clear() {
+        for (String k : SettingKeys.MAIL) settings.clear(rootId, k);
+    }
+
+    MvcTestResult get() { return mvc.get().uri(BASE).header("Host", HOST).header("Authorization", "Bearer " + root).exchange(); }
+
+    MvcTestResult send(String method, String uri, String json) {
+        var req = method.equals("PUT") ? mvc.put().uri(uri) : mvc.post().uri(uri);
+        return req.header("Host", HOST).header("Authorization", "Bearer " + root).contentType(MediaType.APPLICATION_JSON).content(json).exchange();
+    }
+
+    static String brevo() {
+        return "{\"provider\":\"brevo\",\"fromAddress\":\"no-reply@aulasvirtuales.cloud\",\"fromName\":\"Aulas Virtuales\",\"replyTo\":\"\",\"brevoApiKey\":\"%s\"}"
+                .formatted(FakeBrevo.API_KEY);
+    }
+
+    @Test
+    void onlyPlatformAdmins() {
+        assertThat(mvc.get().uri(BASE).header("Host", HOST)).hasStatus(401);
+        TestFixtures.ProvisionedTenant t = fixtures.provision("mail");
+        TenantApi api = new TenantApi(mvc, t.host());
+        String admin = api.login(t.adminEmail(), t.adminPassword());
+        assertThat(api.get(admin, BASE)).hasStatus(403);
+    }
+
+    @Test
+    void startsInLogOnlyMode() {
+        var r = get();
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.provider").isEqualTo("log");
+        assertThat(r).bodyJson().extractingPath("$.configured").isEqualTo(false);
+        assertThat(r).bodyJson().extractingPath("$.fields.length()").isEqualTo(5);
+    }
+
+    @Test
+    void savesBrevoWithTheKeyEncryptedAndThenSendsThroughIt() throws Exception {
+        var r = send("PUT", BASE, brevo());
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.provider").isEqualTo("brevo");
+        assertThat(r).bodyJson().extractingPath("$.fields[?(@.key=='mail.brevo.api_key')].last4").isEqualTo(List.of("0000"));
+        assertThat(r.getResponse().getContentAsString()).doesNotContain(FakeBrevo.API_KEY);
+
+        router.send(new EmailMessage("ana@example.test", "Hola", "Cuerpo"));
+        assertThat(FakeBrevo.get().sent()).singleElement().satisfies(s -> {
+            assertThat(s.to()).isEqualTo("ana@example.test");
+            assertThat(s.from()).isEqualTo("no-reply@aulasvirtuales.cloud");
+            assertThat(s.fromName()).isEqualTo("Aulas Virtuales");
+        });
+    }
+
+    @Test
+    void rejectsInvalidValuesAndAnIncompleteProvider() throws Exception {
+        assertThat(send("PUT", BASE, "{\"provider\":\"smtp\"}")).hasStatus(422);
+        assertThat(send("PUT", BASE, "{\"fromAddress\":\"Aulas <no-reply@x.test>\"}")).hasStatus(422);
+        assertThat(send("PUT", BASE, "{\"fromName\":\"Aulas\\r\\nBcc: x@y.test\"}")).hasStatus(422);
+        var incomplete = send("PUT", BASE, "{\"provider\":\"brevo\"}");
+        assertThat(incomplete).hasStatus(422);
+        assertThat(incomplete).bodyJson().extractingPath("$.missing").isEqualTo(List.of("mail.from_address", "mail.brevo.api_key"));
+        assertThat(get()).bodyJson().extractingPath("$.provider").isEqualTo("log");
+    }
+
+    @Test
+    void testVerifiesTheProposedKeyWithoutSavingOrSending() throws Exception {
+        var ok = send("POST", BASE + "/test", "{\"settings\":" + brevo() + "}");
+        assertThat(ok).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
+        assertThat(FakeBrevo.get().sent()).isEmpty();
+        assertThat(get()).bodyJson().extractingPath("$.provider").isEqualTo("log");
+
+        var bad = send("POST", BASE + "/test", "{\"settings\":" + brevo().replace(FakeBrevo.API_KEY, "xkeysib-equivocada-1234567") + "}");
+        assertThat(bad).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(false);
+        assertThat(bad).bodyJson().extractingPath("$.step").isEqualTo("verify");
+        assertThat(bad.getResponse().getContentAsString()).doesNotContain("xkeysib-equivocada");
+        assertThat(settings.recentAudit(10)).anyMatch(e -> "mail.test".equals(e.action()) && e.detail().contains("ok=false"));
+        assertThat(settings.recentAudit(10)).noneMatch(e -> e.detail() != null && e.detail().contains("xkeysib"));
+    }
+
+    @Test
+    void testCanSendARealTestMessage() {
+        send("PUT", BASE, brevo());
+        var r = send("POST", BASE + "/test", "{\"sendTo\":\"ops@example.test\"}");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
+        assertThat(FakeBrevo.get().sent()).singleElement().satisfies(s -> assertThat(s.to()).isEqualTo("ops@example.test"));
+        assertThat(send("POST", BASE + "/test", "{\"sendTo\":\"no-es-correo\"}")).hasStatus(422);
+    }
+
+    @Test
+    void testReportsWhatIsMissing() {
+        var r = send("POST", BASE + "/test", "{\"settings\":{\"provider\":\"brevo\"}}");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.step").isEqualTo("config");
+    }
+}

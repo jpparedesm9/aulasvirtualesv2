@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms;
 
 import cloud.aulasvirtuales.lms.support.FakeBedrock;
+import cloud.aulasvirtuales.lms.support.FakeBrevo;
 import cloud.aulasvirtuales.lms.support.FakeBunny;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -45,6 +46,7 @@ public abstract class AbstractIntegrationTest {
     static void containerProps(DynamicPropertyRegistry r) {
         r.add("app.media.bunny.api-base-url", () -> FakeBunny.get().baseUrl());   // nunca la API real de Bunny
         r.add("app.ai.bedrock-endpoint", () -> FakeBedrock.get().baseUrl());     // nunca AWS real
+        r.add("app.mail.brevo.api-base-url", () -> FakeBrevo.get().baseUrl());   // nunca correo real
         if (EXTERNAL_DB != null) {
             r.add("spring.datasource.url", () -> EXTERNAL_DB);
             r.add("spring.datasource.username", () -> "aulas_app");

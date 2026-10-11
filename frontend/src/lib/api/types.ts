@@ -127,6 +127,12 @@ export interface VideoProviderDto { tenantId: string; bunnyEnabled: boolean; bun
 export interface BunnySettings { fields: SettingView[]; configured: boolean; webhookUrl: string; cdnOrigin: string; playbackReady: boolean; webhookReady: boolean }
 export type BunnyTestResult = StorageTestResult
 
+// ---- correo saliente (backend: mail)
+export type MailProvider = 'log' | 'brevo';
+/** `provider` = el efectivo («log» si no hay ninguno); `configured` = envía de verdad y no le falta nada. */
+export interface MailSettings { fields: SettingView[]; provider: MailProvider; configured: boolean; missing: string[] }
+export type MailTestResult = StorageTestResult
+
 // ---- inteligencia artificial (backend: ai)
 export type AiProvider = 'BEDROCK' | 'DEEPINFRA';
 export type AiSlot = 'TEACHER' | 'STUDENT' | 'EMBEDDING';
