@@ -59,8 +59,11 @@ public class MailDispatcher {
         try {
             d.provider().send(d.config(), d.message());
         } catch (MailException e) {
-            log.warn("No se pudo enviar el correo a {} con {} (HTTP {}, {}): {}", MaskedAddress.of(d.message().to()),
-                    d.provider().id(), e.status(), e.transientFailure() ? "transitorio" : "permanente", e.getMessage());
+            // solo el tipo de fallo: el texto del proveedor (p. ej. el motivo de un 400 de Brevo) puede repetir la dirección
+            // completa o traer saltos de línea; ese texto se muestra al administrador al probar desde el portal
+            log.warn("No se pudo enviar el correo a {} con {} ({}, {})", MaskedAddress.of(d.message().to()), d.provider().id(),
+                    e.status() == 0 ? "sin respuesta del proveedor" : "HTTP " + e.status(),
+                    e.transientFailure() ? "transitorio" : "permanente");
         } catch (RuntimeException e) {
             // el mensaje de un fallo inesperado podría llevar datos del correo: solo el tipo
             log.warn("No se pudo enviar el correo a {} con {}: fallo inesperado {}", MaskedAddress.of(d.message().to()),

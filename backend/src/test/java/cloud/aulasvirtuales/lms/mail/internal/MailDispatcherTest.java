@@ -196,6 +196,28 @@ class MailDispatcherTest {
     }
 
     @Test
+    void theProviderReasonTextNeverReachesTheLog() {
+        FakeProvider provider = new FakeProvider(m -> {
+            if (m.to().startsWith("fallo")) {
+                throw new MailException(400, "Brevo rechazó el mensaje: invalid email fallo@example.test\nINFO forged");
+            }
+            throw new MailException(0, "Tiempo de espera agotado con Brevo");
+        });
+        MailDispatcher d = dispatcher(1, 10, Duration.ofSeconds(10));
+
+        d.submit(delivery(provider, "fallo@example.test"));
+        d.submit(delivery(provider, "lento@example.test"));
+        d.close();
+
+        List<String> logged = warnings().stream().map(ILoggingEvent::getFormattedMessage).toList();
+        assertThat(logged).hasSize(2);
+        assertThat(logged.get(0)).contains("f***@example.test").contains("400").contains("permanente")
+                .doesNotContain("fallo@example.test").doesNotContain("\n").doesNotContain("\r").doesNotContain("forged");
+        assertThat(logged.get(1)).contains("l***@example.test").contains("sin respuesta del proveedor").contains("transitorio")
+                .doesNotContain("HTTP 0").doesNotContain("Tiempo de espera");
+    }
+
+    @Test
     void submitAfterCloseDoesNotThrowAndWarns() {
         FakeProvider provider = new FakeProvider(m -> { });
         MailDispatcher d = dispatcher(1, 10, Duration.ofSeconds(10));
