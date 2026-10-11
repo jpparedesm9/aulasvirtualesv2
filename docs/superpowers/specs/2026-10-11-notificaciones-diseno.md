@@ -78,7 +78,7 @@ Dentro de la transacción del llamador (si no hay ninguna abierta, abre la suya 
 2. **Filtra destinatarios:** quita al propio actor y los duplicados, y consulta `UserAccounts.findAllById` para descartar los que no estén `ACTIVE`; de ahí salen el correo y el idioma de cada uno.
 3. **Resuelve el modo** de cada uno con **una sola consulta** de preferencias (los del usuario para ese tipo y ese curso).
 4. **Inserta en lote** una fila por destinatario cuyo modo no sea `NONE`. Marca `email_requested_at` solo a los de modo `ALL` que caben en el tope `app.notifications.max-email-per-publish` (1500), en el orden recibido. Los que sobran tienen campana sin correo, y se deja un `WARN` con las cifras.
-5. **Después del commit** (`afterCommit`), para cada fila con `email_requested_at`: compone asunto y cuerpo con las claves del tipo en el idioma del destinatario, añade el enlace absoluto `https://<host principal de su institución><link>` y el pie con el enlace a las preferencias, y lo entrega a `EmailSender` (envío asíncrono del módulo `mail`). Cada entrega captura su propia excepción y se registra con el destinatario enmascarado (`MaskedAddress`); un fallo no afecta a los demás ni al productor.
+5. **Después del commit** (`afterCommit`), para cada fila con `email_requested_at`: compone asunto y cuerpo con las claves del tipo en el idioma del destinatario, añade el enlace absoluto `https://<host principal de su institución><link>` y el pie con el enlace a las preferencias, y lo entrega a `EmailSender` (envío asíncrono del módulo `mail`). Cada entrega captura su propia excepción y se registra con el destinatario enmascarado (`MaskedAddress`) (ver §13 a); un fallo no afecta a los demás ni al productor.
 
 El host de la institución sale de la misma API de tenancy que usa `PasswordResetService`. Los correos son texto plano.
 
@@ -109,7 +109,7 @@ Para cualquier usuario autenticado de una institución (las cuentas de plataform
 - RLS forzada en ambas tablas; consultas siempre por `user_id` de la sesión; sin parámetros de usuario; `404` ante un `id` ajeno.
 - `link` validado en la aplicación y por `CHECK`; `params` como texto plano con tope; la interfaz los escapa (React); el correo es texto plano.
 - Los correos usan el host de la propia institución del destinatario.
-- Registros de fallo con destinatario enmascarado; nunca cuerpos ni parámetros.
+- Registros de fallo con destinatario enmascarado (ver §13 a); nunca cuerpos ni parámetros.
 - Borrado en cascada al borrar usuario o curso. Ambas tablas se añaden a la lista de **excluidas** de `BackupFlowTest` (su test de cobertura falla si una tabla con `tenant_id` no está registrada ni excluida).
 - `POST /test` solo para administradores: no es un canal para enviar correo arbitrario (siempre va al propio usuario).
 
@@ -125,7 +125,7 @@ Propiedades `app.notifications.*`: `retention` (90 días), `max-email-per-publis
 
 ## 10. Pruebas
 
-- **Unitarias:** precedencia de preferencias (incluidos obligatorios y curso sobre tipo), validación de enlace y parámetros, filtrado de actor, duplicados e inactivos, enmascarado, registro de tipos (duplicado = fallo de arranque), completitud de claves `es`/`en`.
+- **Unitarias:** precedencia de preferencias (incluidos obligatorios y curso sobre tipo), validación de enlace y parámetros, filtrado de actor, duplicados e inactivos, enmascarado (ver §13 a), registro de tipos (duplicado = fallo de arranque), completitud de claves `es`/`en`.
 - **Integración (Testcontainers; tipos de prueba aportados por un `NotificationTypes` de test):** las filas se revierten con el productor; correo solo a quien corresponde, en su idioma y con enlace absoluto; desborde del tope (campana sin correo, `email_requested_at` vacío); aislamiento entre instituciones; `404` ante un aviso ajeno; paginación estable con empates de `created_at`; contador con tope; marcar leído; preferencias (obligatorio `422`, curso inexistente `404`, `null` borra la excepción, `system.*` no listado); retención por institución; `RlsInvariantTest`, `BackupFlowTest` y `ModularityTest`; flujos de contraseña y registro siguen en verde.
 - **Frontend (Vitest):** campana (contador «99+», etiqueta accesible, abrir, marcar y navegar), pausa del sondeo con temporizadores simulados, lista con «Cargar más», preferencias (selectores, obligatorios fijos, vuelta atrás si falla, botón de prueba solo para administradores), accesibilidad, paridad `es`/`en`.
 - **Antes de dar por terminado:** typecheck, lint, suites completas, control de bundle y revisión de código.
