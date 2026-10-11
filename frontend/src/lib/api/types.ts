@@ -167,3 +167,9 @@ export interface MaintenanceView {
 }
 /** Retención de plataforma de una institución (`GET|PUT /api/platform/tenants/{id}/maintenance`). */
 export interface PlatformHoldDto { hold: boolean; message: string | null }
+
+/** Avisos (`/api/tenant/notifications`): espejo de los DTO del backend. */
+export type NotificationMode = 'ALL' | 'IN_APP' | 'NONE';
+export interface NotificationItem { id: string; type: string; title: string; body: string; link: string | null; courseId: string | null; createdAt: string; read: boolean }
+export interface NotificationPage { items: NotificationItem[]; nextCursor: string | null }
+export interface UnreadCount { count: number }

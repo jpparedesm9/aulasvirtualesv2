@@ -1,0 +1,6 @@
+/** Intervalo de consulta del contador de avisos sin leer. */
+export const POLL_MS = 60_000;
+/** Avisos que carga el panel de la campana (la lista completa vive en /notifications). */
+export const PANEL_SIZE = 20;
+/** El backend limita el contador a 100: ese valor significa «100 o más». */
+export const COUNT_CAP = 100;

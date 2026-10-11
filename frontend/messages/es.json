@@ -1408,5 +1408,20 @@
       "title": "Accede a tu aula",
       "signIn": "Ingresar"
     }
+  },
+  "notifications": {
+    "label": "Avisos",
+    "labelUnread": "Avisos, {count} sin leer",
+    "labelMore": "Avisos, más de 99 sin leer",
+    "badgeMore": "99+",
+    "panelTitle": "Avisos",
+    "list": "Últimos avisos",
+    "unread": "Sin leer",
+    "markAll": "Marcar todas como leídas",
+    "viewAll": "Ver todos",
+    "preferences": "Preferencias",
+    "empty": "No tienes avisos",
+    "emptyHint": "Aquí verás las novedades de tus cursos.",
+    "loadError": "No se pudieron cargar los avisos."
   }
 }

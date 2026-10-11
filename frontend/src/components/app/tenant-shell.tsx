@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { NavigateProvider, useNavigate } from '@/lib/nav/use-navigate';
+import { NotificationBell } from '@/components/notifications/notification-bell';
 import { AppShell } from './app-shell';
 import { useLocaleSeed } from './use-locale-seed';
 import type { NavSection } from './nav-config';
@@ -71,7 +72,7 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
     }
     : undefined;
   return (
-    <AppShell nav={nav} user={{ name: me.displayName, email: me.email }} brand={brand} navStyle={navStyle} currentPath={pathname} banner={banner} onLogout={logout} supportedLocales={supportedLocales} onLocaleChange={onLocaleChange}>
+    <AppShell nav={nav} user={{ name: me.displayName, email: me.email }} brand={brand} navStyle={navStyle} currentPath={pathname} banner={banner} notifications={<NotificationBell />} onLogout={logout} supportedLocales={supportedLocales} onLocaleChange={onLocaleChange}>
       {children}
     </AppShell>
   );

@@ -1,0 +1,30 @@
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api } from '@/lib/api/client';
+import type { UnreadCount } from '@/lib/api/types';
+import { POLL_MS } from './constants';
+
+const visible = () => document.visibilityState !== 'hidden';
+
+/**
+ * Contador de avisos sin leer: pide al montar y cada `POLL_MS`, en pausa con la pestaña oculta, y una vez al volver a verla o al enfocar la ventana.
+ * Un fallo de red se ignora (se conserva el último valor). `refresh` pide en el acto (tras abrir el panel o marcar avisos).
+ */
+export function useUnreadCount(): { count: number; refresh: () => void } {
+  const [count, setCount] = useState(0);
+  const inFlight = useRef(false);
+  const ask = useCallback(() => {
+    inFlight.current = true;
+    api.get<UnreadCount>('tenant/notifications/unread-count').then((r) => { if (typeof r?.count === 'number') setCount(r.count); }, () => undefined).finally(() => { inFlight.current = false; });
+  }, []);
+  useEffect(() => {
+    ask();
+    // Volver a la pestaña dispara visibilitychange y focus a la vez: una sola petición.
+    const wake = () => { if (visible() && !inFlight.current) ask(); };
+    const timer = setInterval(wake, POLL_MS);
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', wake); window.removeEventListener('focus', wake); };
+  }, [ask]);
+  return { count, refresh: ask };
+}
