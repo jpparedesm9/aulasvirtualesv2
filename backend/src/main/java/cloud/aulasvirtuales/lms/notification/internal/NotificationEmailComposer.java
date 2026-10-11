@@ -37,6 +37,8 @@ class NotificationEmailComposer {
             body.append("\n\n").append(origin).append(link);
         }
         body.append("\n\n").append(messages.get(locale, "notification.email.footer", origin + PREFERENCES_PATH));
-        return new Composed(messages.get(locale, prefix + "subject", params.toArray()), body.toString());
+        // El asunto es una cabecera: sin caracteres de control (CR/LF) para impedir inyección de cabeceras.
+        String subject = messages.get(locale, prefix + "subject", params.toArray()).replaceAll("\\p{Cntrl}+", " ").strip();
+        return new Composed(subject, body.toString());
     }
 }

@@ -34,7 +34,7 @@ public class NotificationTestController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void send() {
         UUID userId = AuthenticatedPrincipal.current().userId();
-        String name = accounts.findById(userId).orElseThrow().displayName();
+        String name = NotificationRequest.clampParam(accounts.findById(userId).orElseThrow().displayName());
         notifications.publish(new NotificationRequest("system.test", List.of(userId), null, null, List.of(name), LINK));
     }
 }

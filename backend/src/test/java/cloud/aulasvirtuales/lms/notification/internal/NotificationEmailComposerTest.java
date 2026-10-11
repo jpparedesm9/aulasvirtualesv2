@@ -13,6 +13,7 @@ import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.ResourceBundleMessageSource;
+import org.springframework.context.support.StaticMessageSource;
 
 /** Usa los ficheros {@code messages*.properties} reales, configurados como en {@code I18nConfig}. */
 class NotificationEmailComposerTest {
@@ -73,5 +74,21 @@ class NotificationEmailComposerTest {
 
         assertThat(composed.body()).contains(hostile).contains(LINK).contains(PREFS);
         assertThat(composed.body().replace(hostile, "Ana")).isEqualTo(baseline.body());
+    }
+
+    @Test
+    void elAsuntoNoLlevaCaracteresDeControlPeroElCuerpoConservaLosSaltos() {
+        StaticMessageSource ms = new StaticMessageSource();
+        ms.addMessage("notification.system.test.email.subject", Locale.forLanguageTag("es"), "Hola {0}");
+        ms.addMessage("notification.system.test.email.body", Locale.forLanguageTag("es"), "Cuerpo {0}");
+        ms.addMessage("notification.email.footer", Locale.forLanguageTag("es"), "Pie {0}");
+        var staticComposer = new NotificationEmailComposer(new Messages(ms));
+        String hostile = "Ana\r\nBcc: x@y.test";
+
+        var composed = staticComposer.compose(TEST_TYPE, List.of(hostile), null, user("es"), tenant);
+
+        assertThat(composed.subject()).isEqualTo("Hola Ana Bcc: x@y.test");
+        assertThat(composed.subject()).doesNotContainPattern("\\p{Cntrl}");
+        assertThat(composed.body()).contains(hostile);
     }
 }

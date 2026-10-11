@@ -17,7 +17,8 @@ import java.util.UUID;
 public record NotificationRequest(String type, Collection<UUID> recipients, UUID actorId, UUID courseId, List<String> params, String link) {
 
     static final int MAX_PARAMS = 5;
-    static final int MAX_PARAM_LENGTH = 200;
+    /** Longitud máxima, en caracteres, de cada parámetro. */
+    public static final int MAX_PARAM_LENGTH = 200;
     static final int MAX_LINK_LENGTH = 512;
 
     public NotificationRequest {
@@ -32,6 +33,18 @@ public record NotificationRequest(String type, Collection<UUID> recipients, UUID
         }
         params = List.copyOf(params);
         if (link != null) requireInternalPath(link);
+    }
+
+    /**
+     * Ajusta un texto de origen externo (p. ej. un nombre) para usarlo como parámetro: {@code null} pasa a vacío y se
+     * recorta a {@value #MAX_PARAM_LENGTH} caracteres sin partir un par suplente por la mitad.
+     */
+    public static String clampParam(String value) {
+        if (value == null) return "";
+        if (value.length() <= MAX_PARAM_LENGTH) return value;
+        int end = MAX_PARAM_LENGTH;
+        if (Character.isHighSurrogate(value.charAt(end - 1))) end--;
+        return value.substring(0, end);
     }
 
     /**

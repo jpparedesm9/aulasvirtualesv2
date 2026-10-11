@@ -203,4 +203,17 @@ class NotificationPreferencesControllerTest extends AbstractIntegrationTest {
         assertThat(mail.sent().getFirst().subject()).isEqualTo("Aviso de prueba");
         assertThat(api.get(admin, BASE)).bodyJson().extractingPath("$.items[0].title").isEqualTo("Aviso de prueba");
     }
+
+    @Test
+    void testNoticeWithAVeryLongDisplayNameClampsTheNameInsteadOfFailing() {
+        String longName = "N".repeat(300);
+        TenantContext.runAs(t.tenantId(), () -> accounts.update(t.adminUserId(), longName, null, null, null));
+
+        assertThat(api.post(admin, BASE + "/test", "")).hasStatus(204);
+
+        assertThat(api.get(admin, BASE)).bodyJson().extractingPath("$.items[0].type").isEqualTo("system.test");
+        assertThat(mail.sent()).hasSize(1);
+        String body = mail.sent().getFirst().body();
+        assertThat(body).contains("N".repeat(200)).doesNotContain("N".repeat(201));
+    }
 }

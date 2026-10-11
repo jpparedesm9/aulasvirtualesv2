@@ -79,4 +79,22 @@ class NotificationRequestTest {
         Set<UUID> set = new HashSet<>(List.of(id));
         assertThat(new NotificationRequest("forum.reply", set, null, null, List.of(), null).recipients()).containsExactly(id);
     }
+
+    @Test
+    void clampParamIsNullSafeAndTruncatesToTheMaximum() {
+        assertThat(NotificationRequest.clampParam(null)).isEmpty();
+        assertThat(NotificationRequest.clampParam("Ana")).isEqualTo("Ana");
+        assertThat(NotificationRequest.clampParam("a".repeat(200))).hasSize(200);
+        assertThat(NotificationRequest.clampParam("a".repeat(201))).isEqualTo("a".repeat(200));
+        assertThat(NotificationRequest.clampParam("a".repeat(300))).hasSize(NotificationRequest.MAX_PARAM_LENGTH);
+    }
+
+    @Test
+    void clampParamDoesNotSplitASurrogatePair() {
+        String emoji = "\uD83D\uDE00";
+        String clamped = NotificationRequest.clampParam("a".repeat(199) + emoji + "zzz");
+        assertThat(clamped).isEqualTo("a".repeat(199));
+        assertThat(NotificationRequest.clampParam("a".repeat(198) + emoji + "zzz")).hasSize(200).endsWith(emoji);
+        assertThat(withParams(List.of(clamped)).params()).hasSize(1);
+    }
 }
