@@ -1,5 +1,5 @@
 'use client';
-import { Building2, Clapperboard, Gauge, HardDrive, Mail, Palette, ScrollText, Shapes, Sparkles } from 'lucide-react';
+import { Building2, Clapperboard, Gauge, HardDrive, Palette, ScrollText, Shapes, Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -41,7 +41,6 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
       { href: '/console/settings/storage', label: t('storage'), icon: HardDrive },
       { href: '/console/settings/bunny', label: t('bunny'), icon: Clapperboard },
       { href: '/console/settings/material', label: t('materialQuotas'), icon: Gauge },
-      { href: '/console/settings/mail', label: t('mail'), icon: Mail },
       { href: '/console/ai', label: t('ai'), icon: Sparkles },
       { href: '/console/audit', label: t('audit'), icon: ScrollText },
     ],

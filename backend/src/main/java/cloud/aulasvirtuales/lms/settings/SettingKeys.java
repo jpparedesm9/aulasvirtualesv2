@@ -48,14 +48,5 @@ public final class SettingKeys {
             AI_DEEPINFRA_BASE_URL, AI_QUEUE_MAX_WAIT_MS, AI_QUEUE_FALLBACK_WAIT_MS, AI_CACHE_CHAT_TTL_HOURS, AI_CACHE_EMBEDDING_TTL_DAYS,
             AI_PROVIDER_TIMEOUT_MS, AI_RETRY_FAST_FAIL_MS);
 
-    // Correo saliente (spec 2026-10-11 correo): proveedor intercambiable; hoy «log» (solo registro) o «brevo».
-    public static final String MAIL_PROVIDER = "mail.provider";
-    public static final String MAIL_FROM_ADDRESS = "mail.from_address";
-    public static final String MAIL_FROM_NAME = "mail.from_name";
-    public static final String MAIL_REPLY_TO = "mail.reply_to";
-    public static final String MAIL_BREVO_API_KEY = "mail.brevo.api_key";
-
-    public static final List<String> MAIL = List.of(MAIL_PROVIDER, MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_REPLY_TO, MAIL_BREVO_API_KEY);
-
     private SettingKeys() { }
 }
