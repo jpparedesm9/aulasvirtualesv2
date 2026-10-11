@@ -3,12 +3,14 @@ tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
 actualizado: 2026-10-11
-tags: [contexto, estado, portal-superadmin, matricula, respaldos, material, correo]
+tags: [contexto, estado, portal-superadmin, matricula, respaldos, material, correo, notificaciones]
 ---
 
 # Estado actual
 
 Proyecto en **construcción**: la base backend multi-tenant está implementada (225+ tests de integración con Testcontainers Postgres 17 + MinIO). Antes, en fase de idea, solo se definió el stack base (Spring Boot, PostgreSQL, Next.js desplegable en Cloudflare Pages) y el propósito: un entorno de educación virtual.
+
+- **Notificaciones: campana y correo inmediato (2026-10-11, rama `feature/notificaciones`, pendiente de fusión y despliegue):** módulo `notification` (migración V17, `Notifications.publish` con aviso persistido en la transacción del productor y correo derivado tras el commit, registro de tipos, modos ALL/IN_APP/NONE con preferencias por tipo y curso, tope de 1500 correos por publicación, retención de 90 días por institución) y frontend (campana en la cabecera con sondeo de 60 s, `/notifications`, `/profile/notifications` con «Enviar aviso de prueba» para administradores). Sin productores hasta el foro: la campana está vacía salvo por el aviso de prueba. Spec `docs/superpowers/specs/2026-10-11-notificaciones-diseno.md` (enmiendas en §13) · plan `docs/superpowers/plans/2026-10-11-notificaciones.md` · ADR [[0037-aviso-persistido-correo-derivado]] y [[0038-sondeo-en-lugar-de-tiempo-real]] · despliegue `docs/deploy.md` §14 · humo `infra/smoke-notifications.sh`. Pruebas: backend suite completa 1249 tests en verde (`7a4ae77`), Vitest 2067 (`e5f8c49`) más los de la última corrección, `tsc` y `eslint` limpios, presupuesto de bundle OK (máx. 297 KB, margen 3 KB); cifras por re-medir tras la ejecución final. **Pendiente del usuario:** desplegar y probar el aviso de prueba (requiere Brevo configurado). **Siguiente fase:** foro.
 
 - **Correo saliente con proveedor intercambiable (2026-10-11, rama `feature/correo-brevo`, fusionada en `main` por avance rápido en `4ed2912`; pendiente de despliegue):** módulo `mail` con proveedores `log` (por defecto) y `brevo` (API), elegidos por el ajuste `mail.provider` y editables en el portal en `/console/settings/mail` (API `/api/platform/settings/mail` y `/test`); envío asíncrono con cola en memoria acotada (8 trabajadores, capacidad 2000), sin durabilidad ni reintentos. `LoggingEmailSender` retirado. Sin migración. Pruebas: backend 1117 tests en verde (commit `4ed2912`), Vitest 2011 en verde, `tsc` y `eslint` limpios, presupuesto de bundle OK (máx. 291 KB). Despliegue: `docs/deploy.md` §13 · humo: `infra/smoke-mail.sh` · ADR [[0035-correo-proveedor-intercambiable]] y [[0036-envio-asincrono-acotado-sin-cola-duradera]]. **Pendiente del usuario:** configurar Brevo (dominio, remitente, clave, IP autorizada) y el proveedor en el portal. **Siguiente fase:** foro.
 

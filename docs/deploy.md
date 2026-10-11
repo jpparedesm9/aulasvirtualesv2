@@ -839,3 +839,46 @@ Las propiedades sin variable propia se pueden fijar con el enlace relajado de Sp
 - **Sin durabilidad:** la cola está en memoria. Al apagar el proceso se pierden los correos pendientes salvo los que terminen dentro de `shutdown-wait`. Si la cola supera `queue-capacity`, el correo se descarta con un aviso en el log.
 - **Varias instancias:** cada instancia de `app` tiene su propia cola y sus trabajadores; con 2 instancias el paralelismo hacia Brevo es el doble.
 - Fuera de alcance por ahora: reintentos, cola duradera, webhook de rebotes y remitente por institución (ver la spec §1 y §11).
+
+## 14. Notificaciones (módulo `notification`, V17)
+
+Decisiones: `memory/decisions/0037-aviso-persistido-correo-derivado.md` y `0038-sondeo-en-lugar-de-tiempo-real.md`.
+Spec: `docs/superpowers/specs/2026-10-11-notificaciones-diseno.md`. Plan: `docs/superpowers/plans/2026-10-11-notificaciones.md`.
+
+**Qué hace:** los módulos publican avisos con `Notifications.publish`; cada destinatario recibe una fila en la campana de la cabecera (`/notifications` muestra la lista completa) y, según sus preferencias, un correo inmediato por el módulo `mail`. Cada usuario elige en `/profile/notifications` el modo por tipo (todo, solo campana o nada) y puede silenciar cursos.
+
+**Migración aditiva:** `V17__notifications.sql` crea `notification` y `notification_preference` (RLS forzada, sin cambios en tablas existentes); una versión anterior de la aplicación simplemente las ignora. No hay variables obligatorias nuevas.
+
+### 14.1 Propiedades de arranque (`app.notifications`)
+
+No son editables en el portal.
+
+| Propiedad | Variable (enlace relajado de Spring) | Por defecto |
+|---|---|---|
+| `app.notifications.retention` | `APP_NOTIFICATIONS_RETENTION` | `90d` |
+| `app.notifications.max-email-per-publish` | `APP_NOTIFICATIONS_MAX_EMAIL_PER_PUBLISH` | `1500` |
+| `app.notifications.default-page-size` | `APP_NOTIFICATIONS_DEFAULT_PAGE_SIZE` | `20` |
+| `app.notifications.max-page-size` | `APP_NOTIFICATIONS_MAX_PAGE_SIZE` | `50` |
+| `app.notifications.unread-cap` | `APP_NOTIFICATIONS_UNREAD_CAP` | `100` (el contador de la campana se muestra como «N+» al superarlo) |
+| `app.notifications.cleanup-delay` | `APP_NOTIFICATIONS_CLEANUP_DELAY` | `PT24H` |
+| `app.notifications.cleanup-initial-delay` | `APP_NOTIFICATIONS_CLEANUP_INITIAL_DELAY` | `PT10M` |
+
+Un valor no positivo, o un `default-page-size` mayor que `max-page-size`, impide arrancar.
+
+### 14.2 Probar de punta a punta
+
+Con el módulo de correo ya configurado con Brevo (§13): inicia sesión como administrador de la institución, abre `/profile/notifications` y pulsa **«Enviar aviso de prueba»** (solo lo ven los administradores; el aviso va siempre al propio usuario). Debe aparecer un aviso en la campana (hasta 60 s después, ver 14.4) y llegar un correo a la dirección del administrador. Si el proveedor de correo sigue en `log`, solo se registra en el log y la campana funciona igual.
+
+### 14.3 Comprobación
+
+`API=https://api.<dominio> ./infra/smoke-notifications.sh`: sin sesión, `GET /api/tenant/notifications/unread-count` y `/preferences` deben responder 401. Con `USER_TOKEN=<token de acceso de un usuario de institución>` además exige que `unread-count` devuelva `"count"` y `preferences` devuelva `"types"`; el script nunca imprime el token.
+
+### 14.4 Límites y consecuencias conocidas
+
+- **Tope de correos por publicación:** un `publish` pide como máximo `max-email-per-publish` (1500) correos inmediatos; el resto de destinatarios recibe solo el aviso en la campana y se registra un aviso en el log. La cola de correo tiene 2000 plazas (`app.mail.send.queue-capacity`, §13.4): el tope deja 500 de margen para otros correos (recuperación de contraseña, altas). Si ese margen se queda corto, baja el tope o sube la capacidad de la cola.
+- **Correo derivado y sin reintentos:** el correo sale tras el commit del productor y es de mejor esfuerzo; un fallo se registra con el id de usuario, el código del tipo y la clase de la excepción (no la dirección) y no se reintenta. Hereda las limitaciones de §13.5.
+- **Retención:** una tarea diaria (primera ejecución 10 min tras arrancar) borra, institución por institución, los avisos de más de 90 días. `app.scheduling.enabled=false` la apaga.
+- **Fuera del respaldo:** `notification` y `notification_preference` no forman parte del respaldo de la institución; al restaurar, los usuarios recuperan las preferencias por defecto y no hay avisos previos.
+- **Sin productores hasta el foro:** la campana está vacía salvo por el aviso de prueba. Es lo esperado.
+- **Sondeo cada 60 s:** el contador se pide cada 60 s (en pausa con la pestaña oculta; también al volver a ella, al abrir el panel y al marcar avisos), así que un aviso nuevo puede tardar hasta un minuto en aparecer.
+- **Idioma:** los textos de cada aviso se generan al leerlos en el idioma de la sesión (claim del token; si falta, `Accept-Language`), por lo que un cambio de idioma se ve en el siguiente refresco del token o inicio de sesión. El correo usa el idioma guardado del destinatario.

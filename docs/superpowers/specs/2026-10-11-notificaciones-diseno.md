@@ -145,3 +145,16 @@ Propiedades `app.notifications.*`: `retention` (90 días), `max-email-per-publis
 - **Renombrar o retirar un tipo** deja filas con un código desconocido hasta que las limpia la retención; se muestran con un texto genérico.
 - **Instancias múltiples:** nada de lo diseñado depende de estado en memoria (el sondeo y la retención son idempotentes), salvo la cola de correo, que ya es por instancia.
 - **Dependencia de otras decisiones:** el agrupamiento de avisos parecidos (p. ej. diez respuestas en un hilo) y el modo resumen son del proyecto de la comunidad; este modelo los admite sin migrar.
+
+## 13. Enmiendas durante la ejecución
+
+Desviaciones decididas al implementar; donde difieren, mandan estas.
+
+- **(a) Registros de fallo del correo:** llevan el id de usuario, el código del tipo y la clase de la excepción, **no** la dirección enmascarada (evita importar `mail.internal` y es más estricto con la privacidad). Enmienda el paso 5 de §5.
+- **(b) `NotificationRequest.link`:** la aplicación rechaza además la barra invertida y los caracteres de control; el `CHECK` de la base queda como en §3.
+- **(c) Inserción y cursor:** `NotificationStore.insertAll` usa un lote JDBC (`JdbcTemplate.batchUpdate`) y `Cursor` solo acepta años de 1 a 9999.
+- **(d) `system.test`:** sus textos toman un único parámetro `{0}` (nombre visible) solo en `body` y `email.body`.
+- **(e) Guard de clase:** `@PreAuthorize("hasRole('USER')")` excluye las cuentas de plataforma de `/api/tenant/notifications/**`; `POST /test` lo combina con la capacidad (`hasRole('USER') and @perm.has('tenant:settings:manage')`).
+- **(f) Preferencias:** las filas de tipos y de cursos se deshabilitan mientras su petición está pendiente (sin carrera de actualización optimista).
+- **(g) Lista y campana:** comparten estado mediante el evento del navegador `NOTIFICATIONS_CHANGED`.
+- **(h) Bundle:** la campana subió la peor ruta de 291 KB a 297 KB (límite 300 KB); queda un margen de 3 KB, por lo que el shell no puede crecer más sin replantear el presupuesto.
