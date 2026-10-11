@@ -807,7 +807,7 @@ Spec: `docs/superpowers/specs/2026-10-11-correo-brevo-diseno.md`. Plan: `docs/su
 1. **Autenticar el dominio remitente** (Senders, Domains & Dedicated IPs → Domains): Brevo muestra los registros DNS que debes crear en Cloudflare (zona del dominio): el **código de Brevo** (TXT), la clave o claves **DKIM** (CNAME o TXT, según indique Brevo) y **DMARC** (TXT en `_dmarc`, p. ej. `v=DMARC1; p=none; rua=mailto:…`). Copia los valores tal como los muestra Brevo y, en Cloudflare, deja los CNAME en «solo DNS» (nube gris). Espera a que Brevo marque el dominio como autenticado.
 2. **Crear el remitente** (Senders) con una dirección del dominio autenticado; esa será `mail.from_address`.
 3. **Generar la clave API** (SMTP & API → API Keys). Se muestra una sola vez.
-4. **IP autorizada, si procede:** si en Security → Authorized IPs hay restricción activa, añade la **IP pública del servidor** desde la que sale el tráfico. Con IPs autorizadas activas y una IP no listada, Brevo responde **401 aunque la clave sea correcta**; el portal lo indica como «clave rechazada o IP del servidor no autorizada».
+4. **IP autorizada, si procede:** si en Security → Authorized IPs hay restricción activa, añade la **IP pública del servidor** desde la que sale el tráfico. Con IPs autorizadas activas y una IP no listada, Brevo responde **401 aunque la clave sea correcta**; el portal lo indica con el texto «Brevo rechazó la clave API, o la IP del servidor no está autorizada en Brevo (Authorized IPs)».
 
 ### 13.2 En el portal superadmin
 
@@ -815,7 +815,7 @@ Spec: `docs/superpowers/specs/2026-10-11-correo-brevo-diseno.md`. Plan: `docs/su
 
 ### 13.3 Comprobación
 
-`API=https://api.<dominio> ADMIN_API=https://admin-api.<dominio> ./infra/smoke-mail.sh`: comprueba que `/api/platform/settings/mail` está cerrado en la app pública (401 o 404). Con `PLATFORM_TOKEN` además lee la configuración del portal (debe incluir `"provider"`) y, **solo si se da `TEST_SEND_TO=<correo>`**, ejecuta `POST /test` con ese destinatario y exige `"ok":true` (envía un correo real).
+`API=https://api.<dominio> ADMIN_API=https://admin-api.<dominio> ./infra/smoke-mail.sh`: comprueba que `/api/platform/settings/mail` está cerrado en la app pública (401 o 404). Con `ADMIN_API` y `PLATFORM_TOKEN` además lee la configuración del portal (debe incluir `"provider"`) y hace un `POST /test` con cuerpo `{}` que verifica la configuración guardada y exige `"ok":true` (no envía ningún correo). **Solo si se da `TEST_SEND_TO=<correo>`** hace además un `POST /test` con ese destinatario y exige `"ok":true` (envía un correo real); el valor se rechaza si contiene comillas, barras invertidas o caracteres de control.
 
 ### 13.4 Propiedades de arranque (`app.mail`)
 

@@ -283,7 +283,7 @@ Volver a [[00-index]] · [[estado-actual]]
 ## 2026-10 — Correo saliente (módulo `mail`)
 Decisiones: [[0035-correo-proveedor-intercambiable]], [[0036-envio-asincrono-acotado-sin-cola-duradera]].
 
-- **Brevo devuelve 401 con una clave correcta si hay Authorized IPs activas y la IP del servidor no está en la lista:** el mensaje al administrador debe decir «clave rechazada o IP no autorizada», no solo «clave incorrecta».
+- **Brevo devuelve 401 con una clave correcta si hay Authorized IPs activas y la IP del servidor no está en la lista:** el mensaje al administrador debe decir «Brevo rechazó la clave API, o la IP del servidor no está autorizada en Brevo (Authorized IPs)», no solo «clave incorrecta».
 - **Un envío síncrono tras el commit filtra por tiempo si una cuenta existe:** en «olvidé mi contraseña» solo se envía si la cuenta existe y está activa, así que la respuesta tardaría distinto; por eso `send` encola y vuelve de inmediato.
 - **`@DefaultValue` en un `record` de `@ConfigurationProperties` solo actúa a través del `Binder`:** construir el record a mano en un test (`new MailProperties(...)`) no aplica los valores por defecto.
 - **El manejador global oculta el detalle de un 422** (`DomainException(VALIDATION, …)` no lleva el texto al cliente): una propiedad estructurada, como `missing` con las claves que faltan, es el canal utilizable para la interfaz.
