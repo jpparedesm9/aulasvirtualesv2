@@ -30,6 +30,13 @@ class CursorTest {
     }
 
     @Test
+    void theBoundsOfTheAcceptedWindowRoundTrip() {
+        for (Instant at : new Instant[] {Instant.parse("0001-01-01T00:00:00Z"), Instant.parse("9999-12-31T23:59:59.999999Z")}) {
+            assertThat(Cursor.decode(new Cursor(at, UUID.randomUUID()).encode()).createdAt()).isEqualTo(at);
+        }
+    }
+
+    @Test
     void encodingIsOpaqueUrlSafeText() {
         String s = new Cursor(Instant.now().truncatedTo(ChronoUnit.MICROS), UUID.randomUUID()).encode();
         assertThat(s).matches("[A-Za-z0-9_-]+");
@@ -38,7 +45,8 @@ class CursorTest {
     @Test
     void anyMalformedInputIsAValidationError() {
         for (String bad : new String[] {null, "", "  ", "basura", "%%%", b64("sin-barra"), b64("abc|" + UUID.randomUUID()),
-                b64("123|no-es-uuid"), b64("|" + UUID.randomUUID()), b64("123|"), b64("1|2|3"), b64("99999999999999999999|" + UUID.randomUUID())}) {
+                b64("123|no-es-uuid"), b64("|" + UUID.randomUUID()), b64("123|"), b64(Long.MIN_VALUE + "|" + UUID.randomUUID()), b64(Long.MAX_VALUE + "|" + UUID.randomUUID()),
+                b64("-62135596800000001|" + UUID.randomUUID()), b64("253402300800000000|" + UUID.randomUUID()), b64("1|2|3"), b64("99999999999999999999|" + UUID.randomUUID())}) {
             assertThatThrownBy(() -> Cursor.decode(bad)).as("entrada %s", bad)
                     .isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION));
         }

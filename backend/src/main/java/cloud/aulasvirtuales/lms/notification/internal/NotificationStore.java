@@ -8,6 +8,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,27 +29,34 @@ public class NotificationStore {
 
     private static final TypeReference<List<String>> STRINGS = new TypeReference<>() { };
 
+    private final JdbcTemplate template;
     private final JdbcClient jdbc;
     private final ObjectMapper json;
 
-    public NotificationStore(JdbcClient jdbc, ObjectMapper json) {
-        this.jdbc = jdbc;
+    public NotificationStore(JdbcTemplate template, ObjectMapper json) {
+        this.template = template;
+        this.jdbc = JdbcClient.create(template);
         this.json = json;
     }
 
-    /** Inserta todos los avisos en una transacción (comparten created_at). */
+    /** Inserta todos los avisos en lote y en una transacción (comparten created_at). */
     @Transactional
     public void insertAll(List<NewRow> rows) {
-        UUID tenantId = rows.isEmpty() ? null : TenantContext.require();
-        for (NewRow r : rows) {
-            jdbc.sql("""
-                    INSERT INTO notification (id, tenant_id, user_id, type, course_id, actor_id, params, link, email_requested_at)
-                    VALUES (:id, :tenant, :user, :type, :course, :actor, CAST(:params AS jsonb), :link,
-                            CASE WHEN :email THEN now() END)""")
-                    .param("id", r.id()).param("tenant", tenantId).param("user", r.userId()).param("type", r.type())
-                    .param("course", r.courseId()).param("actor", r.actorId()).param("params", json.writeValueAsString(r.params()))
-                    .param("link", r.link()).param("email", r.emailRequested()).update();
-        }
+        if (rows.isEmpty()) return;
+        UUID tenantId = TenantContext.require();
+        template.batchUpdate("""
+                INSERT INTO notification (id, tenant_id, user_id, type, course_id, actor_id, params, link, email_requested_at)
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS jsonb), ?, CASE WHEN ? THEN now() END)""", rows, rows.size(), (ps, r) -> {
+            ps.setObject(1, r.id());
+            ps.setObject(2, tenantId);
+            ps.setObject(3, r.userId());
+            ps.setString(4, r.type());
+            ps.setObject(5, r.courseId());
+            ps.setObject(6, r.actorId());
+            ps.setString(7, json.writeValueAsString(r.params()));
+            ps.setString(8, r.link());
+            ps.setBoolean(9, r.emailRequested());
+        });
     }
 
     /** Del más nuevo al más antiguo; {@code after} excluye hasta ese aviso (keyset estricto sobre {@code (created_at, id)}). */

@@ -15,8 +15,12 @@ import java.util.UUID;
  */
 record Cursor(Instant createdAt, UUID id) {
 
+    /** Ventana aceptada (años 1 a 9999): lo que Postgres admite en timestamptz es más ancho, pero un cursor real nunca sale de aquí. */
+    private static final long MIN_MICROS = micros(Instant.parse("0001-01-01T00:00:00Z"));
+    private static final long MAX_MICROS = micros(Instant.parse("9999-12-31T23:59:59.999999Z"));
+
     String encode() {
-        long micros = ChronoUnit.MICROS.between(Instant.EPOCH, createdAt);
+        long micros = micros(createdAt);
         return Base64.getUrlEncoder().withoutPadding().encodeToString((micros + "|" + id).getBytes(StandardCharsets.UTF_8));
     }
 
@@ -25,9 +29,13 @@ record Cursor(Instant createdAt, UUID id) {
         try {
             String[] parts = new String(Base64.getUrlDecoder().decode(raw), StandardCharsets.UTF_8).split("\\|", -1);
             if (parts.length != 2) throw new IllegalArgumentException();
-            return new Cursor(Instant.EPOCH.plus(Long.parseLong(parts[0]), ChronoUnit.MICROS), UUID.fromString(parts[1]));
-        } catch (RuntimeException e) {  // null, base64 inválido, número o uuid mal formados, instante fuera de rango
+            long micros = Long.parseLong(parts[0]);
+            if (micros < MIN_MICROS || micros > MAX_MICROS) throw new IllegalArgumentException();
+            return new Cursor(Instant.EPOCH.plus(micros, ChronoUnit.MICROS), UUID.fromString(parts[1]));
+        } catch (RuntimeException e) {  // null, base64 inválido, número o uuid mal formados, instante fuera de la ventana
             throw new DomainException(ErrorCode.VALIDATION);
         }
     }
+
+    private static long micros(Instant at) { return ChronoUnit.MICROS.between(Instant.EPOCH, at); }
 }

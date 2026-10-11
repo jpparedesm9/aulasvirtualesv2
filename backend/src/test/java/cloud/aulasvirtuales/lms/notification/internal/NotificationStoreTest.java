@@ -75,6 +75,19 @@ class NotificationStoreTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void insertsThreeThousandRowsInOneCall() {
+        List<NewRow> rows = new ArrayList<>();
+        for (int i = 0; i < 3000; i++) rows.add(new NewRow(UUID.randomUUID(), ana, "T.BULK", i == 0 ? course : null, null, List.of("n" + i), "/x/" + i, i % 2 == 0));
+        inTenant(tenant, () -> store.insertAll(rows));
+        assertThat(inTenant(tenant, () -> store.unreadCount(ana, 10_000))).isEqualTo(3000);
+        assertThat(sql(() -> jdbc.queryForObject("SELECT count(*) FROM notification WHERE user_id = ? AND email_requested_at IS NOT NULL", Integer.class, ana))).isEqualTo(1500);
+        Row sample = listAll(ana, 5000, null, false).stream().filter(r -> r.id().equals(rows.get(7).id())).findFirst().orElseThrow();
+        assertThat(sample.params()).containsExactly("n7");
+        assertThat(sample.link()).isEqualTo("/x/7");
+        assertThat(sample.courseId()).isNull();
+    }
+
+    @Test
     void emptyBatchIsANoOp() {
         inTenant(tenant, () -> store.insertAll(List.of()));
         assertThat(listAll(ana, 10, null, false)).isEmpty();
