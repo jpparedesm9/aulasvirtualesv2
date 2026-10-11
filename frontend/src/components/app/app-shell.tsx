@@ -21,6 +21,8 @@ export interface AppShellProps {
   /** Franja a todo el ancho sobre el shell (p. ej. aviso de mantenimiento): en flujo, se desplaza con la página. */
   banner?: ReactNode;
   commands?: CommandItem[];
+  /** Hueco de la cabecera para la campana de avisos (solo el shell de institución); va antes del selector de idioma. */
+  notifications?: ReactNode;
   onLogout?: () => void;
   profileHref?: string | null;
   supportedLocales?: readonly string[];
@@ -29,7 +31,7 @@ export interface AppShellProps {
   children: ReactNode;
 }
 
-export function AppShell({ nav, user, brand, navStyle, currentPath, rail, banner, commands, onLogout, profileHref, supportedLocales, onLocaleChange, children }: AppShellProps) {
+export function AppShell({ nav, user, brand, navStyle, currentPath, rail, banner, commands, notifications, onLogout, profileHref, supportedLocales, onLocaleChange, children }: AppShellProps) {
   const t = useTranslations('common');
   const [menuOpen, setMenuOpen] = useState(false);
   // El menú móvil se cierra al navegar (la ruta cambia pero AppShell sigue montado): se ajusta el estado durante el render.
@@ -37,7 +39,7 @@ export function AppShell({ nav, user, brand, navStyle, currentPath, rail, banner
   if (seenPath !== currentPath) { setSeenPath(currentPath); setMenuOpen(false); }
   const palette = useCommandPalette();
   const items: CommandItem[] = commands ?? nav.flatMap((s) => s.items.map((i) => ({ id: i.href, label: i.label, href: i.href, group: s.label })));
-  const trailing = <><LocaleSwitcher supported={supportedLocales} onChange={onLocaleChange} /><UserMenu user={user} onLogout={onLogout} profileHref={profileHref} /></>;
+  const trailing = <>{notifications}<LocaleSwitcher supported={supportedLocales} onChange={onLocaleChange} /><UserMenu user={user} onLogout={onLogout} profileHref={profileHref} /></>;
 
   const skipLink = (
     <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-6 focus:top-6 focus:z-50 focus:rounded-md focus:bg-bg-surface focus:px-6 focus:py-4 focus:text-sm focus:focus-ring">{t('skipToContent')}</a>

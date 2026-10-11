@@ -1,0 +1,25 @@
+package cloud.aulasvirtuales.lms.notification;
+
+import java.util.regex.Pattern;
+
+/**
+ * Tipo de aviso que un módulo productor registra mediante {@link NotificationTypes}.
+ *
+ * @param code        identificador estable en minúsculas, p. ej. {@code forum.reply}; también prefija las claves de texto
+ * @param defaultMode modo cuando el destinatario no tiene preferencias
+ * @param mandatory   si es obligatorio, las preferencias no lo pueden silenciar
+ */
+public record NotificationType(String code, NotificationMode defaultMode, boolean mandatory) {
+
+    private static final Pattern CODE = Pattern.compile("^[a-z][a-z0-9_.-]{0,63}$");
+
+    public NotificationType {
+        if (code == null || !CODE.matcher(code).matches()) {
+            throw new IllegalArgumentException("Código de tipo de aviso no válido: " + code);
+        }
+        if (defaultMode == null) throw new IllegalArgumentException("El modo por defecto es obligatorio");
+        if (mandatory && defaultMode == NotificationMode.NONE) {
+            throw new IllegalArgumentException("Un tipo obligatorio no puede tener el modo NONE por defecto: " + code);
+        }
+    }
+}

@@ -288,3 +288,13 @@ Decisiones: [[0035-correo-proveedor-intercambiable]], [[0036-envio-asincrono-aco
 - **`@DefaultValue` en un `record` de `@ConfigurationProperties` solo actúa a través del `Binder`:** construir el record a mano en un test (`new MailProperties(...)`) no aplica los valores por defecto.
 - **El manejador global oculta el detalle de un 422** (`DomainException(VALIDATION, …)` no lleva el texto al cliente): una propiedad estructurada, como `missing` con las claves que faltan, es el canal utilizable para la interfaz.
 - **El envío del portal («Probar») debe ser síncrono y no pasar por la cola:** el administrador necesita el resultado real de Brevo en la misma petición.
+
+## 2026-10 — Notificaciones (módulo `notification`)
+Decisiones: [[0037-aviso-persistido-correo-derivado]], [[0038-sondeo-en-lugar-de-tiempo-real]].
+
+- **`JdbcClient` no tiene API de lotes:** para inserciones masivas (`NotificationStore.insertAll`) se usa `JdbcTemplate.batchUpdate`.
+- **Un `@PreAuthorize` de método reemplaza al de clase:** no se suman. `POST /test` repite `hasRole('USER')` y añade la capacidad.
+- **`SecurityConfig` solo restringe `/api/platform/**`:** los endpoints de institución deben excluir los tokens de plataforma explícitamente (`hasRole('USER')` en la clase).
+- **Un cursor de paginación por clave debe acotarse al rango que admite `timestamptz` de Postgres** (años 1 a 9999); si no, un cursor manipulado provoca un 500.
+- **El margen del bundle del shell es de 3 KB:** un `Popover` de Radix nuevo en la cabecera costó +6 KB en la peor ruta (de 291 a 297 KB, límite 300 KB).
+- **`Messages` devuelve la clave cuando falta el texto:** una prueba de completitud de textos debe leer los archivos de propiedades, no llamar a `Messages`.

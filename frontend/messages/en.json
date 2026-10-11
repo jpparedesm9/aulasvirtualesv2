@@ -1408,5 +1408,38 @@
       "title": "Access your classroom",
       "signIn": "Sign in"
     }
+  },
+  "notifications": {
+    "label": "Notifications",
+    "labelUnread": "Notifications, {count} unread",
+    "labelMore": "Notifications, more than 99 unread",
+    "badgeMore": "99+",
+    "panelTitle": "Notifications",
+    "list": "Latest notifications",
+    "unread": "Unread",
+    "markAll": "Mark all as read",
+    "viewAll": "View all",
+    "preferences": "Preferences",
+    "empty": "You have no notifications",
+    "emptyHint": "Updates from your courses will show up here.",
+    "loadError": "Notifications could not be loaded.",
+    "loadMore": "Load more",
+    "listTitle": "Notifications",
+    "listDescription": "Updates from your courses and your account.",
+    "preferencesLink": "Notification preferences",
+    "prefsTitle": "Notification preferences",
+    "prefsDescription": "Choose how you want to receive each type of notification. Changes are saved instantly.",
+    "prefsTypes": "Notification types",
+    "prefsCourses": "Courses",
+    "prefsCoursesHint": "Mute or adjust the notifications of a specific course; it takes priority over the type.",
+    "modeAll": "Bell and email",
+    "modeInApp": "Bell only",
+    "modeNone": "Nothing",
+    "modeDefault": "Default",
+    "modeInherit": "Inherit",
+    "modeAlways": "Always",
+    "saveError": "The change could not be saved.",
+    "sendTest": "Send test notification",
+    "testSent": "Test notification sent"
   }
 }

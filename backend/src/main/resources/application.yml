@@ -67,6 +67,15 @@ app:
       workers: 8
       queue-capacity: 2000
       shutdown-wait: 10s
+  notifications:
+    # Avisos: retención, tope de correos inmediatos por publicación, paginación, tope del contador y limpieza periódica.
+    retention: 90d
+    max-email-per-publish: 1500
+    default-page-size: 20
+    max-page-size: 50
+    unread-cap: 100
+    cleanup-delay: PT24H
+    cleanup-initial-delay: PT10M
   tenancy:
     base-domain: ${APP_BASE_DOMAIN:aulasvirtuales.cloud}
     platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}
