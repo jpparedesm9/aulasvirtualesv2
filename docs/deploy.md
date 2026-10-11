@@ -11,13 +11,12 @@
 2. **`INTERNAL_TOKEN` es OBLIGATORIO.** `GET /internal/tls/allow` queda abierto si el token está en blanco y
    `application-prod.yml` no puede forzarlo. El compose falla al interpolar si falta. Además `/internal/*` **no se publica**:
    la plantilla `routes` del `Caddyfile` responde 404 y solo Caddy llama al endpoint (ver §1, "Dominios propios").
-3. **Correo: solo registro en el log hasta que aportes un `EmailSender` real.** `LoggingEmailSender` es el `EmailSender` por defecto y
-   siempre está activo: el perfil `prod` arranca, pero **no envía correo**; solo registra `to` y `subject` en el log y emite un WARN al
+3. **Correo: por defecto solo registro en el log; el envío real se configura en el portal.** El proveedor por defecto es `log`
+   (`mail.provider` vacío): el perfil `prod` arranca, pero **no envía correo**; solo registra `to` y `subject` en el log y emite un WARN al
    iniciar ("No hay proveedor de correo real configurado..."). En `prod` el cuerpo (que incluye los enlaces de restablecimiento de
    contraseña) **no** se escribe en el log (`app.mail.log-body=false`, variable `MAIL_LOG_BODY`; ponla en `true` solo para depurar).
-   Mientras tanto no funcionan los flujos que dependen del correo (restablecer contraseña, avisos). Para enviar correo real, añade un
-   `@Component` que implemente `cloud.aulasvirtuales.lms.shared.mail.EmailSender` (SMTP con `spring-boot-starter-mail`, o la API de tu
-   proveedor) anotado `@Primary`: al haber otro bean marcado `@Primary`, es el que se inyecta y `LoggingEmailSender` queda como respaldo inerte.
+   Mientras no se configure un proveedor no funcionan los flujos que dependen del correo (restablecer contraseña, avisos). Para enviar correo
+   real basta elegir **Brevo** en el portal superadmin (`/console/settings/mail`), sin escribir código ni redesplegar: ver §13.
 4. **El puerto de la app no se publica y la IP del cliente solo se confía tras proxies conocidos.**
    `server.forward-headers-strategy=none`: Spring no interpreta `X-Forwarded-*`; solo lo hace la propia app, en `TrustedProxyResolver`,
    y únicamente con `PROXY_TOKEN` válido (BFF) o según `PROXY_TRUSTED_HOPS` (Caddy/Load Balancer). Caddy conserva el `Host` original
@@ -795,3 +794,48 @@ Sin variables nuevas obligatorias: credenciales y parámetros se configuran en e
 - **Secuencia de puesta en marcha**: Proveedores → Probar conexión → Catálogo → Probar modelo → Activar → Inteligencia artificial → asignar primario y respaldo por sección (Embeddings no tiene respaldo) → Probar.
 - **Comprobación**: `API=https://api.<dominio> ADMIN_API=https://admin-api.<dominio> ./infra/smoke-ai.sh` (con `PLATFORM_TOKEN` además prueba `assignments` y `usage` contra el portal).
 - **Pendiente antes de activar en producción**: probar con modelos reales de Bedrock y DeepInfra y confirmar los precios de Bedrock (la semilla los marca «por confirmar»).
+
+## 13. Correo saliente (módulo `mail`)
+
+Decisiones: `memory/decisions/0035-correo-proveedor-intercambiable.md` y `0036-envio-asincrono-acotado-sin-cola-duradera.md`.
+Spec: `docs/superpowers/specs/2026-10-11-correo-brevo-diseno.md`. Plan: `docs/superpowers/plans/2026-10-11-correo-brevo.md`.
+
+**Sin migración y sin cambio de comportamiento hasta configurar Brevo:** el proveedor por defecto es `log` (el comportamiento anterior: solo registra `to` y `subject`). Desplegar esta pieza no envía nada; el correo real empieza cuando se guarda `mail.provider = brevo` en el portal. Credenciales y remitente se guardan cifrados con `SETTINGS_MASTER_KEY`; no hay variables obligatorias nuevas.
+
+### 13.1 En Brevo
+
+1. **Autenticar el dominio remitente** (Senders, Domains & Dedicated IPs → Domains): Brevo muestra los registros DNS que debes crear en Cloudflare (zona del dominio): el **código de Brevo** (TXT), la clave o claves **DKIM** (CNAME o TXT, según indique Brevo) y **DMARC** (TXT en `_dmarc`, p. ej. `v=DMARC1; p=none; rua=mailto:…`). Copia los valores tal como los muestra Brevo y, en Cloudflare, deja los CNAME en «solo DNS» (nube gris). Espera a que Brevo marque el dominio como autenticado.
+2. **Crear el remitente** (Senders) con una dirección del dominio autenticado; esa será `mail.from_address`.
+3. **Generar la clave API** (SMTP & API → API Keys). Se muestra una sola vez.
+4. **IP autorizada, si procede:** si en Security → Authorized IPs hay restricción activa, añade la **IP pública del servidor** desde la que sale el tráfico. Con IPs autorizadas activas y una IP no listada, Brevo responde **401 aunque la clave sea correcta**; el portal lo indica como «clave rechazada o IP del servidor no autorizada».
+
+### 13.2 En el portal superadmin
+
+`/console/settings/mail`: elige proveedor **Brevo**, rellena dirección y nombre del remitente (y `reply_to` si lo quieres) y pega la clave API (solo escritura: después solo se ve que está definida y sus 4 últimos caracteres). **Probar conexión** verifica la clave contra Brevo (`GET /account`) sin enviar nada; con una dirección en «Enviar correo de prueba» envía además un correo real. La prueba no guarda nada; **Guardar** sí. Un guardado que dejara incompleto el proveedor elegido se rechaza (422) y no guarda nada. Si eliges Brevo y falta algún dato, los envíos fallan con un mensaje claro (nunca caen al log).
+
+### 13.3 Comprobación
+
+`API=https://api.<dominio> ADMIN_API=https://admin-api.<dominio> ./infra/smoke-mail.sh`: comprueba que `/api/platform/settings/mail` está cerrado en la app pública (401 o 404). Con `PLATFORM_TOKEN` además lee la configuración del portal (debe incluir `"provider"`) y, **solo si se da `TEST_SEND_TO=<correo>`**, ejecuta `POST /test` con ese destinatario y exige `"ok":true` (envía un correo real).
+
+### 13.4 Propiedades de arranque (`app.mail`)
+
+No son editables en el portal.
+
+| Propiedad | Variable | Por defecto |
+|---|---|---|
+| `app.mail.log-body` | `MAIL_LOG_BODY` | `true` (en `prod`: `false`) |
+| `app.mail.brevo.api-base-url` | `MAIL_BREVO_API_BASE_URL` | `https://api.brevo.com/v3` (https obligatorio salvo `localhost`/`127.0.0.1`; se valida al arrancar porque la clave viaja en cada petición) |
+| `app.mail.brevo.connect-timeout` / `request-timeout` | — | `5s` / `10s` |
+| `app.mail.send.workers` | — | `8` |
+| `app.mail.send.queue-capacity` | — | `2000` |
+| `app.mail.send.shutdown-wait` | — | `10s` |
+
+Las propiedades sin variable propia se pueden fijar con el enlace relajado de Spring (p. ej. `APP_MAIL_SEND_WORKERS=4`).
+
+### 13.5 Ajuste fino y límites conocidos
+
+- **Si Brevo responde 429** (límite de tasa según el plan): baja `app.mail.send.workers`. Con 8 trabajadores y ~200 ms por llamada son del orden de 40 correos por segundo (estimación, no garantía).
+- **Envío asíncrono:** `send` encola y vuelve de inmediato; así la respuesta de «olvidé mi contraseña» no tarda distinto según la cuenta exista o no. Un fallo de Brevo (4xx, 5xx, 429, tiempo agotado) se registra una vez en el log con el destinatario enmascarado (`a***@dominio`) y **no se reintenta**. «Probar conexión» y «Enviar correo de prueba» sí son síncronos.
+- **Sin durabilidad:** la cola está en memoria. Al apagar el proceso se pierden los correos pendientes salvo los que terminen dentro de `shutdown-wait`. Si la cola supera `queue-capacity`, el correo se descarta con un aviso en el log.
+- **Varias instancias:** cada instancia de `app` tiene su propia cola y sus trabajadores; con 2 instancias el paralelismo hacia Brevo es el doble.
+- Fuera de alcance por ahora: reintentos, cola duradera, webhook de rebotes y remitente por institución (ver la spec §1 y §11).

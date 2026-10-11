@@ -2,8 +2,8 @@
 #
 # REQUISITOS que este perfil no puede forzar por sí solo (ver docs/deploy.md):
 #  - INTERNAL_TOKEN obligatorio: protege /internal/tls/allow (con el valor en blanco el endpoint queda abierto).
-#  - Correo: LoggingEmailSender (siempre activo) solo REGISTRA los correos en el log, sin enviarlos, y avisa con un WARN al
-#    arrancar. Para enviar correo real aporta un bean EmailSender @Primary (SMTP/API); ver docs/deploy.md.
+#  - Correo: el proveedor por defecto es "log" (solo REGISTRA los correos en el log, sin enviarlos, y avisa con un WARN al
+#    arrancar). El envío real (Brevo) se configura en el portal, Correo, sin código; ver docs/deploy.md §13.
 #    Aquí app.mail.log-body=false: el cuerpo (con enlaces de restablecimiento) no se escribe en el log.
 #  - La aplicación debe conectarse con un rol NOSUPERUSER/NOBYPASSRLS (RlsRoleGuard); no desactivar APP_RLS_GUARD.
 #  - El puerto de la app no debe publicarse: TrustedProxyResolver solo confía en X-Forwarded-* con PROXY_TOKEN válido o según PROXY_TRUSTED_HOPS.

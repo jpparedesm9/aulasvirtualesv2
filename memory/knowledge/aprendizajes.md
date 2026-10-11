@@ -98,7 +98,7 @@ Volver a [[00-index]] · [[estado-actual]]
 - Un `Bearer` obsoleto rompe endpoints `permitAll` (incl. `/refresh`) → `BearerTokenResolver` que ignora la cabecera en login/refresh/reset/public.
 - **Objetos S3**: prefijos `pub/`/`prv/` con política anónima solo en `t/*/pub/*`; `contentLength` firmado en el PUT y `If-None-Match: *` contra sobrescritura ([[0017-almacenamiento-s3]]).
 - **Theming**: `fontFamily` por allowlist y `CustomCssPolicy` (rechaza `<`, `@import`, `\`, etc.); el frontend debe aplicar CSP ([[0016-temas-tokens]]).
-- **Operación**: prod arranca con `LoggingEmailSender` (solo destinatario/asunto) hasta que exista un proveedor real; `/internal/*` solo accesible por Caddy vía listener interno con `X-Internal-Token`.
+- **Operación** (corrección 2026-10-11: `LoggingEmailSender` ya no existe; ahora es el proveedor `log` del módulo `mail`, ver [[0035-correo-proveedor-intercambiable]]): prod arranca con `LoggingEmailSender` (solo destinatario/asunto) hasta que exista un proveedor real; `/internal/*` solo accesible por Caddy vía listener interno con `X-Internal-Token`.
 - **Lecciones Moodle aplicadas**: orden de `authenticate_user_login` (usuario → suspendido → bloqueado → contraseña), ventana deslizante de bloqueo, re-hash transparente, `PROHIBIT` absoluto en la cadena de nodos, rol implícito AUTHENTICATED ([[moodle-autenticacion-sesiones]], [[moodle-profundo-diseno-equivalente-spring-postgresql]]).
 
 ## 2026-10 — Frontend base
@@ -280,3 +280,11 @@ Volver a [[00-index]] · [[estado-actual]]
 - **El TTL de un lease debe cubrir todo lo que el permiso abarca** (llamada + backoff + reintento, o un lote secuencial de Titan), no solo una llamada: si caduca en vuelo, otra réplica supera el cupo.
 - **`DomainException(VALIDATION, "…")` no lleva el texto al cliente:** `ProblemAdvice` usa el mensaje genérico de `error.validation` (los argumentos no se interpolan); la explicación para el usuario va en la ayuda del campo.
 
+## 2026-10 — Correo saliente (módulo `mail`)
+Decisiones: [[0035-correo-proveedor-intercambiable]], [[0036-envio-asincrono-acotado-sin-cola-duradera]].
+
+- **Brevo devuelve 401 con una clave correcta si hay Authorized IPs activas y la IP del servidor no está en la lista:** el mensaje al administrador debe decir «clave rechazada o IP no autorizada», no solo «clave incorrecta».
+- **Un envío síncrono tras el commit filtra por tiempo si una cuenta existe:** en «olvidé mi contraseña» solo se envía si la cuenta existe y está activa, así que la respuesta tardaría distinto; por eso `send` encola y vuelve de inmediato.
+- **`@DefaultValue` en un `record` de `@ConfigurationProperties` solo actúa a través del `Binder`:** construir el record a mano en un test (`new MailProperties(...)`) no aplica los valores por defecto.
+- **El manejador global oculta el detalle de un 422** (`DomainException(VALIDATION, …)` no lleva el texto al cliente): una propiedad estructurada, como `missing` con las claves que faltan, es el canal utilizable para la interfaz.
+- **El envío del portal («Probar») debe ser síncrono y no pasar por la cola:** el administrador necesita el resultado real de Brevo en la misma petición.
