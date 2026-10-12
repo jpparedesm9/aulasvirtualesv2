@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Alert, Button, Skeleton, useToast } from '@/components/ui';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { useEditPost } from '@/lib/community/hooks';
+import { BODY_PROBLEM_KEY, bodyProblem } from '@/lib/community/validate';
 
 const Editor = dynamic(() => import('../editor').then((m) => m.Editor), { loading: () => <Skeleton className="h-40" /> });
 const BODY_MAX = 10_000;
@@ -23,7 +24,9 @@ export function PostEditor({ courseId, topicId, postId, initial, onClose }: { co
     e.preventDefault();
     if (edit.isPending) return;
     const clean = body.trim();
-    const problem = !clean ? t('form.bodyRequired') : clean.length > BODY_MAX ? t('form.bodyTooLong', { max: BODY_MAX }) : null;
+    const unsupported = bodyProblem(clean);
+    const problem = !clean ? t('form.bodyRequired') : clean.length > BODY_MAX ? t('form.bodyTooLong', { max: BODY_MAX })
+      : unsupported ? t(BODY_PROBLEM_KEY[unsupported]) : null;
     setError(problem);
     setFormError(null);
     if (problem) return;

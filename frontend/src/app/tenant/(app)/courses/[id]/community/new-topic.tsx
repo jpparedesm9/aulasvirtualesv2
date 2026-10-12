@@ -9,6 +9,7 @@ import { COMMUNITY_CATEGORIES } from '@/lib/community/constants';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { useCreateTopic } from '@/lib/community/hooks';
 import type { ForumCategory, SpaceInfo } from '@/lib/community/types';
+import { BODY_PROBLEM_KEY, bodyProblem } from '@/lib/community/validate';
 import { AttachmentsPicker, type PickedAttachment } from './attachments-picker';
 
 /** El editor (barra, vista previa y renderizado) va en su propio chunk: el muro no lo descarga hasta abrir «Nuevo tema». */
@@ -44,9 +45,11 @@ export function NewTopic({ courseId, space, onClose }: { courseId: string; space
     if (locked.current) return;
     const cleanTitle = title.trim();
     const cleanBody = body.trim();
+    const unsupported = bodyProblem(cleanBody);
     const next = {
       title: !cleanTitle ? t('form.titleRequired') : cleanTitle.length > TITLE_MAX ? t('form.titleTooLong', { max: TITLE_MAX }) : undefined,
-      body: !cleanBody ? t('form.bodyRequired') : cleanBody.length > BODY_MAX ? t('form.bodyTooLong', { max: BODY_MAX }) : undefined,
+      body: !cleanBody ? t('form.bodyRequired') : cleanBody.length > BODY_MAX ? t('form.bodyTooLong', { max: BODY_MAX })
+        : unsupported ? t(BODY_PROBLEM_KEY[unsupported]) : undefined,
     };
     setErrors(next);
     setFormError(null);

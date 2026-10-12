@@ -172,6 +172,17 @@ describe('TopicView', () => {
     await waitFor(() => expect(calls.find((c) => c.url.endsWith('/posts/r1/report'))?.body).toEqual({ reason: 'spam' }));
   });
 
+  it.each([
+    ['a read-only space', { writable: false }],
+    ['a user without the post capability', { canPost: false }],
+  ])('offers no Reportar in %s (the server would refuse it)', async (_, over) => {
+    current = space(over);
+    data = topicView([root(), reply('r1')]);
+    renderView();
+    await screen.findByText('Respuesta r1');
+    expect(screen.queryByRole('button', { name: 'Reportar' })).not.toBeInTheDocument();
+  });
+
   it('deletedAuthorLabel', async () => {
     data = topicView([root({ author: null }), reply('r1')]);
     renderView();
@@ -204,6 +215,27 @@ describe('TopicView', () => {
     expect(link).toHaveAttribute('href', 'https://cdn.example/informe.pdf');
     expect(link).toHaveTextContent('2.0 MB');
     expect(screen.queryByRole('img', { name: 'informe.pdf' })).not.toBeInTheDocument();
+  });
+
+  it('renders an attachment with an unsafe url as plain text, without link or image', async () => {
+    data = topicView([root({ attachments: [
+      { assetId: 'a1', filename: 'foto.png', contentType: 'image/png', sizeBytes: 10, url: 'javascript:alert(1)' },
+      { assetId: 'a2', filename: 'informe.pdf', contentType: 'application/pdf', sizeBytes: 10, url: '//evil.example/x.pdf' },
+    ] })]);
+    renderView();
+    expect(await screen.findByText('foto.png')).toBeInTheDocument();
+    expect(screen.getByText('informe.pdf')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'foto.png' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /foto\.png|informe\.pdf/ })).not.toBeInTheDocument();
+    expect(document.querySelector('[href^="javascript"], [src^="javascript"], [href^="//"]')).toBeNull();
+  });
+
+  it('still shows attachments served by the local development storage (http://localhost)', async () => {
+    data = topicView([root({ attachments: [
+      { assetId: 'a1', filename: 'foto.png', contentType: 'image/png', sizeBytes: 10, url: 'http://localhost:9000/bucket/foto.png' },
+    ] })]);
+    renderView();
+    expect(await screen.findByRole('img', { name: 'foto.png' })).toHaveAttribute('src', 'http://localhost:9000/bucket/foto.png');
   });
 
   it('loadMoreRepliesFetchesNextPage', async () => {

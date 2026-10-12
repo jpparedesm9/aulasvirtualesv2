@@ -99,6 +99,13 @@ describe('Wall', () => {
     expect(await screen.findByRole('link', { name: /Tema oculto/ })).toBeInTheDocument();
   });
 
+  it('a topic without title that is not hidden uses the untitled wording, like the topic view', async () => {
+    pages['ALL'] = { items: [topic({ id: 'd', title: null, excerpt: null, hidden: false })], nextCursor: null };
+    render(<Wall courseId="c1" initialSpace={space()} />);
+    expect(await screen.findByRole('link', { name: 'Tema sin título visible' })).toBeInTheDocument();
+    expect(screen.queryByText('Tema oculto')).not.toBeInTheDocument();
+  });
+
   it('wallLinksToSearchForEveryoneAndModerationOnlyForModerators', async () => {
     const { unmount } = render(<Wall courseId="c1" initialSpace={space()} />);
     expect(await screen.findByRole('link', { name: 'Buscar' })).toHaveAttribute('href', '/courses/c1/community/search');

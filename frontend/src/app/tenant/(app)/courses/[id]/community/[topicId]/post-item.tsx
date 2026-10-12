@@ -8,6 +8,7 @@ import { communityErrorMessage } from '@/lib/community/errors';
 import { ForumMarkdown } from '@/lib/community/forum-markdown';
 import { useDeletePost, useHidePost } from '@/lib/community/hooks';
 import type { AttachmentView, PostView } from '@/lib/community/types';
+import { safeAssetUrl } from '@/lib/site/safe-url';
 import { formatBytes, relativeTime } from '@/lib/utils/datetime';
 import { ReactionBar } from './reaction-bar';
 
@@ -29,9 +30,15 @@ function Attachments({ items }: { items: AttachmentView[] }) {
   if (items.length === 0) return null;
   return (
     <ul aria-label={t('attachments')} className="flex flex-wrap items-start gap-4">
-      {items.map((a) => (
+      {items.map((a) => ({ ...a, url: safeAssetUrl(a.url) })).map((a) => (
         <li key={a.assetId} className="max-w-full">
-          {a.contentType.startsWith('image/') ? (
+          {a.url === null ? (
+            // isSafeUrl (https o ruta interna) más el http a localhost del almacenamiento de desarrollo; otra URL no se enlaza ni carga.
+            <span className="inline-flex max-w-full items-center gap-3 px-4 py-3 text-sm text-fg-muted">
+              <Paperclip className="size-icon shrink-0" aria-hidden strokeWidth={1.75} />
+              <span className="min-w-0 break-all">{a.filename}</span>
+            </span>
+          ) : a.contentType.startsWith('image/') ? (
             <a href={a.url} target="_blank" rel="noopener noreferrer" className="block rounded-md focus-visible:focus-ring">
               <img src={a.url} alt={a.filename} loading="lazy" decoding="async" className="max-h-64 max-w-full rounded-md border border-border-subtle object-contain" />
             </a>
@@ -108,7 +115,7 @@ export function PostItem({ courseId, topicId, post, caps, root = false, onRootDe
               {canReplyHere ? <Button size="sm" variant="ghost" aria-expanded={replying} aria-label={t('form.replyTo', { name: authorName })} onClick={() => setReplying((v) => !v)}>{t('form.reply')}</Button> : null}
               {post.canEdit ? <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>{t('form.edit')}</Button> : null}
               {post.canDelete ? <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>{t('form.delete')}</Button> : null}
-              {!post.canEdit ? <Button size="sm" variant="ghost" onClick={() => { setReportMounted(true); setReportOpen(true); }}>{t('report.action')}</Button> : null}
+              {caps.canReact && !post.canEdit ? <Button size="sm" variant="ghost" onClick={() => { setReportMounted(true); setReportOpen(true); }}>{t('report.action')}</Button> : null}
               {caps.canModerate ? <Button size="sm" variant="ghost" loading={hide.isPending} onClick={toggleHidden}>{t(post.hidden ? 'moderation.unhide' : 'moderation.hide')}</Button> : null}
             </div>
           ) : null}

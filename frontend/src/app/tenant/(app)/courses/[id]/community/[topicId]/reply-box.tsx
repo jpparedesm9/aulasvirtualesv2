@@ -6,6 +6,7 @@ import { Alert, Button, Skeleton, Textarea, useToast } from '@/components/ui';
 import { uploadForumAttachment } from '@/lib/community/attachments';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { useReply } from '@/lib/community/hooks';
+import { BODY_PROBLEM_KEY, bodyProblem } from '@/lib/community/validate';
 import { AttachmentsPicker, type PickedAttachment } from '../attachments-picker';
 
 /** El editor se descarga solo cuando hay una respuesta que escribir. */
@@ -50,7 +51,9 @@ export function ReplyBox({ courseId, topicId, parentId, disabledReason, onDone, 
     e.preventDefault();
     if (locked.current) return;
     const clean = body.trim();
-    const problem = !clean ? t('form.bodyRequired') : clean.length > BODY_MAX ? t('form.bodyTooLong', { max: BODY_MAX }) : null;
+    const unsupported = bodyProblem(clean);
+    const problem = !clean ? t('form.bodyRequired') : clean.length > BODY_MAX ? t('form.bodyTooLong', { max: BODY_MAX })
+      : unsupported ? t(BODY_PROBLEM_KEY[unsupported]) : null;
     setError(problem);
     setFormError(null);
     if (problem) return;

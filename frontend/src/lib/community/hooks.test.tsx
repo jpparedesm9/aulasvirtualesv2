@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider, type InfiniteData } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { spaceKey, topicKey, useCreateTopic, useDeletePost, useEditPost, useHidePost, useReact, useReopen, useSetClosed, useSetPinned, useSpace, useTopic, useTopicThread, useTopics } from './hooks';
-import type { PostView, TopicPage, TopicView } from './types';
+import { reportsKey, spaceKey, threadKey, topicKey, useCreateTopic, useDeletePost, useEditPost, useHidePost, useReact, useReopen, useResolveReport, useSetClosed, useSetPinned, useSpace, useTopicThread, useTopics } from './hooks';
+import type { PostView, ReportPage, TopicPage, TopicView } from './types';
 
 const post = (over: Partial<PostView> = {}): PostView => ({ id: 'p1', parentId: null, depth: 0, author: { id: 'u1', name: 'Ana' }, body: 'hola', hidden: false, deleted: false,
   editedAt: null, createdAt: '2026-10-12T10:00:00Z', attachments: [], reactions: { counts: { LIKE: 1, HELPED: 0, CELEBRATE: 0 }, mine: null }, canEdit: false, canDelete: false, ...over });
@@ -67,13 +67,6 @@ describe('community hooks', () => {
     expect(result.current.hasNextPage).toBe(false);
     expect(urls[0]).toBe('/bff/tenant/courses/c1/forum/topics?category=QUESTIONS');
     expect(urls[1]).toBe('/bff/tenant/courses/c1/forum/topics?category=QUESTIONS&cursor=C1');
-  });
-
-  it('useTopic fetches the topic', async () => {
-    const { wrapper } = setup();
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(topicView()));
-    const { result } = renderHook(() => useTopic('c1', 't1'), { wrapper });
-    await waitFor(() => expect(result.current.data?.topic.id).toBe('t1'));
   });
 });
 
@@ -223,5 +216,34 @@ describe('community hooks — topic page', () => {
     await act(async () => { await result.current.mutateAsync({ postId: 'p1', root: true }); });
     expect(qc.getQueryData(topicKey('c1', 't1'))).toBeUndefined();
     expect(qc.getQueryState(wallKey)!.isInvalidated).toBe(true);
+  });
+});
+
+describe('community hooks — moderation queue', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const queue = (): InfiniteData<ReportPage, string | null> => ({ pageParams: [null], pages: [{ nextCursor: null, items: [
+    { id: 'r1', reason: 'spam', createdAt: '2026-10-12T10:00:00Z', reporter: null, topic: { id: 't1', title: 'T' },
+      post: { id: 'p1', author: null, body: 'x', hidden: false, deleted: false, createdAt: '2026-10-12T10:00:00Z' } },
+    { id: 'r2', reason: 'spam', createdAt: '2026-10-12T10:00:00Z', reporter: null, topic: { id: 't2', title: 'U' },
+      post: { id: 'p2', author: null, body: 'y', hidden: false, deleted: false, createdAt: '2026-10-12T10:00:00Z' } },
+  ] }] });
+
+  it('resolving as HIDDEN refreshes the reported topic (first page and thread); dismissing does not', async () => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(reportsKey('c1'), queue());
+    qc.setQueryData(topicKey('c1', 't1'), topicView());
+    qc.setQueryData(threadKey('c1', 't1'), { pageParams: [null], pages: [topicView()] });
+    qc.setQueryData(threadKey('c1', 't2'), { pageParams: [null], pages: [topicView()] });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 204 }));
+    const { result } = renderHook(() => useResolveReport('c1'), { wrapper });
+
+    await act(async () => { await result.current.mutateAsync({ reportId: 'r2', resolution: 'DISMISSED' }); });
+    expect(qc.getQueryState(threadKey('c1', 't2'))!.isInvalidated).toBe(false);
+
+    await act(async () => { await result.current.mutateAsync({ reportId: 'r1', resolution: 'HIDDEN' }); });
+    expect(qc.getQueryState(topicKey('c1', 't1'))!.isInvalidated).toBe(true);
+    expect(qc.getQueryState(threadKey('c1', 't1'))!.isInvalidated).toBe(true);
+    expect(qc.getQueryState(threadKey('c1', 't2'))!.isInvalidated).toBe(false);
   });
 });

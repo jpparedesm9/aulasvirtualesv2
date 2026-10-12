@@ -55,6 +55,21 @@ describe('NewTopic', () => {
     expect(created).toHaveLength(0);
   });
 
+  it.each([
+    ['List<String>', 'El mensaje no admite «<» seguido de una letra; deja un espacio después de «<».'],
+    ['Mira ![captura](/a.png)', 'Las imágenes van como adjuntos, no dentro del texto.'],
+    ['Ver [aquí](javascript:alert(1))', 'Solo se admiten enlaces https:// o rutas internas, sin enlaces de referencia.'],
+  ])('explains a body the server would reject (%s) without sending it', async (body, message) => {
+    render(<NewTopic courseId="c1" space={space()} onClose={() => {}} />);
+    await userEvent.type(screen.getByLabelText(/^Título/), 'Mi duda');
+    await userEvent.click(await screen.findByRole('textbox', { name: 'Mensaje' }));
+    await userEvent.paste(body);
+    await userEvent.click(screen.getByRole('button', { name: 'Publicar' }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(created).toHaveLength(0);
+    expect(useRouter().push).not.toHaveBeenCalled();
+  });
+
   it('uploads attachments before creating the topic and sends their ids', async () => {
     vi.spyOn(forumApi, 'requestAttachment').mockResolvedValue({ assetId: 'as1', uploadUrl: 'https://s3/x', headers: {}, expiresAt: 'x' });
     vi.spyOn(forumApi, 'completeAttachment').mockResolvedValue({ assetId: 'as1', filename: 'a.png', contentType: 'image/png', sizeBytes: 1 });

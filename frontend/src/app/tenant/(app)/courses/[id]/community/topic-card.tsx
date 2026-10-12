@@ -10,8 +10,9 @@ import { relativeTime } from '@/lib/utils/datetime';
 export function TopicCard({ courseId, topic }: { courseId: string; topic: TopicSummary }) {
   const t = useTranslations('community');
   const locale = useLocale();
-  const placeholder = topic.title === null && topic.hidden;
-  const title = topic.title ?? t('moderation.hiddenTitle');
+  const placeholder = topic.title === null;
+  // Como en la vista del tema: «oculto» si lo retiró la moderación; si no (raíz eliminada), «sin título visible».
+  const title = topic.title ?? t(topic.hidden ? 'moderation.hiddenTitle' : 'topic.untitled');
   const excerpt = topic.excerpt ?? (topic.hidden ? t('wall.moderatedExcerpt') : null);
   const reactions = topic.reactions.LIKE + topic.reactions.HELPED + topic.reactions.CELEBRATE;
   return (

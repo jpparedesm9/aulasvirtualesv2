@@ -36,11 +36,6 @@ export function useTopics(courseId: string, category: ForumCategory | null) {
   });
 }
 
-/** Un tema con la primera página de mensajes. */
-export function useTopic(courseId: string, topicId: string) {
-  return useQuery<TopicView>({ queryKey: topicKey(courseId, topicId), queryFn: () => forumApi.topic(courseId, topicId) });
-}
-
 export function useCreateTopic(courseId: string) {
   const qc = useQueryClient();
   return useMutation<TopicView, Error, CreateTopicInput>({
@@ -69,7 +64,7 @@ function withReaction(post: PostView, kind: ReactionKind): PostView {
   return { ...post, reactions: { counts: next, mine: mine === kind ? null : kind } };
 }
 
-/** Datos en caché de un tema: la primera página (`useTopic`) o todas (`useTopicThread`). */
+/** Datos en caché de un tema: una sola página o todas (`useTopicThread`). */
 type TopicCache = TopicView | InfiniteData<TopicView, string | null>;
 const mapPosts = (data: TopicCache, fn: (p: PostView) => PostView): TopicCache =>
   'pages' in data ? { ...data, pages: data.pages.map((pg) => ({ ...pg, posts: pg.posts.map(fn) })) } : { ...data, posts: data.posts.map(fn) };
@@ -199,20 +194,27 @@ export function useReports(courseId: string) {
 
 /**
  * Resolver un reporte: el reporte sale de la cola al instante y vuelve si el servidor falla. Un CONFLICT (409: ya resuelto por otra persona)
- * no es un fallo: el reporte ya no está pendiente, así que se queda fuera y la cola se refresca.
+ * no es un fallo: el reporte ya no está pendiente, así que se queda fuera y la cola se refresca. Ocultar (HIDDEN) cambia el mensaje: el tema
+ * reportado (y su hilo, bajo la misma clave) y el muro se refrescan también.
  */
 export function useResolveReport(courseId: string) {
   const qc = useQueryClient();
   const key = reportsKey(courseId);
   const mutationKey = ['forum', courseId, 'resolve-report'] as const;
-  return useMutation<unknown, Error, { reportId: string; resolution: ReportResolution }, { previous: InfiniteData<ReportPage, string | null> | undefined }>({
+  return useMutation<unknown, Error, { reportId: string; resolution: ReportResolution }, { previous: InfiniteData<ReportPage, string | null> | undefined; topicId?: string }>({
     mutationKey,
     mutationFn: ({ reportId, resolution }) => forumApi.resolveReport(courseId, reportId, resolution),
     onMutate: async ({ reportId }) => {
       await qc.cancelQueries({ queryKey: key });
       const previous = qc.getQueryData<InfiniteData<ReportPage, string | null>>(key);
+      const topicId = previous?.pages.flatMap((pg) => pg.items).find((r) => r.id === reportId)?.topic.id;
       qc.setQueryData<InfiniteData<ReportPage, string | null>>(key, (data) => data && { ...data, pages: data.pages.map((pg) => ({ ...pg, items: pg.items.filter((r) => r.id !== reportId) })) });
-      return { previous };
+      return { previous, topicId };
+    },
+    onSuccess: (_v, { resolution }, ctx) => {
+      if (resolution !== 'HIDDEN' || !ctx?.topicId) return;
+      // topicKey es prefijo de threadKey: refresca la primera página y el hilo completo.
+      return refreshTopic(qc, courseId, ctx.topicId);
     },
     onError: (e, { reportId }, ctx) => {
       if (isApiError(e) && e.code === 'CONFLICT') return;
