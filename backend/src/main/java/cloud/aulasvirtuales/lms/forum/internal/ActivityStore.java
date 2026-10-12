@@ -106,17 +106,20 @@ class ActivityStore {
     }
 
     /**
-     * Actualiza la actividad. Como al insertar, una fecha ya alcanzada en {@code now} pone su marca si no la tenía (no se avisa de
-     * un plazo o un cierre que se fija en el pasado); una fecha futura deja la marca como estaba: reabrir una actividad ya
-     * avisada no repite el aviso (como mucho uno de cada tipo por actividad).
+     * Actualiza la actividad. Una fecha que CAMBIA a un instante ya alcanzado en {@code now} pone su marca si no la tenía (no se
+     * avisa de un plazo o un cierre que se fija en el pasado); una fecha sin cambios deja la marca como estaba (el diálogo reenvía
+     * siempre las fechas: guardar después de un cierre natural, antes de la pasada, no se come el aviso); una fecha futura tampoco
+     * la toca: reabrir una actividad ya avisada no repite el aviso (como mucho uno de cada tipo por actividad).
      */
     @Transactional
     void update(UUID spaceId, String prompt, Policy policy, boolean acceptAnswers, Instant dueAt, Instant closeAt, Instant now) {
         jdbc.sql("""
                 UPDATE forum_activity SET prompt = :prompt, policy = :policy, accept_answers = :accept, due_at = :due, close_at = :close,
                        reminder_sent_at = CASE WHEN CAST(:due AS timestamptz) <= :now
+                                                    AND due_at IS DISTINCT FROM CAST(:due AS timestamptz)
                                                THEN coalesce(reminder_sent_at, CAST(:now AS timestamptz)) ELSE reminder_sent_at END,
                        closed_notified_at = CASE WHEN CAST(:close AS timestamptz) <= :now
+                                                      AND close_at IS DISTINCT FROM CAST(:close AS timestamptz)
                                                  THEN coalesce(closed_notified_at, CAST(:now AS timestamptz)) ELSE closed_notified_at END
                  WHERE space_id = :space""")
                 .param("prompt", prompt).param("policy", policy.name()).param("accept", acceptAnswers).param("due", odt(dueAt))

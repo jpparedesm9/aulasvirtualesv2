@@ -258,6 +258,27 @@ class ActivityJobsTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void savingUnchangedDatesAfterANaturalCloseStillSendsTheClosedNotice() {
+        var act = activity("Cierre natural");
+        Instant due = now.minus(Duration.ofHours(2)).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        Instant close = now.minus(Duration.ofMinutes(5)).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        // el cierre llegó solo (el tiempo pasó): sin marca y aún sin pasada del trabajo
+        sql(j -> j.update("UPDATE forum_activity SET due_at = ?::timestamptz, close_at = ?::timestamptz WHERE space_id = ?",
+                due.toString(), close.toString(), act.spaceId()));
+        assertThat(stamp(act.spaceId(), "closed_notified_at")).isFalse();
+
+        // la docente guarda otra cosa (el diálogo reenvía las mismas fechas) ANTES de la pasada
+        assertThat(api.put(teacher, "/api/tenant/courses/" + courseId + "/forum/activities/" + act.spaceId(),
+                "{\"title\":\"Cierre natural 2\",\"acceptAnswers\":true,\"dueAt\":\"%s\",\"closeAt\":\"%s\"}".formatted(due, close)))
+                .hasStatusOk();
+        assertThat(stamp(act.spaceId(), "closed_notified_at")).as("misma fecha: el aviso sigue pendiente").isFalse();
+
+        tick(now);
+        String link = "/courses/" + courseId + "/community/activities/" + act.itemId();
+        for (String token : studentTokens) assertThat(notices(token, CLOSED)).containsExactly(link);
+    }
+
+    @Test
     void editingDatesIntoThePastStampsAndMovingThemBackKeepsTheStamp() {
         var act = activity("Editada");
         dates(act.spaceId(), now.plus(Duration.ofDays(3)), now.plus(Duration.ofDays(4)));
