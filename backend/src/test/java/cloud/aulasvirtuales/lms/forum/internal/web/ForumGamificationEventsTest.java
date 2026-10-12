@@ -12,6 +12,7 @@ import java.sql.Statement;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
@@ -31,8 +32,11 @@ class ForumGamificationEventsTest extends ForumFlowSupport {
     @Autowired ApplicationEvents events;
     @Autowired Environment env;
 
+    @BeforeEach
     @AfterEach
-    void dropTrigger() { superuser("DROP TRIGGER IF EXISTS test_due ON forum_post"); }
+    void dropTrigger() {   // también antes: si una ejecución anterior murió, se autorrepara
+        superuser("DROP TRIGGER IF EXISTS forum_gamif_events_due ON forum_post", "DROP FUNCTION IF EXISTS forum_gamif_events_due()");
+    }
 
     private String space(String spaceId) { return forum() + "/spaces/" + spaceId; }
 
@@ -78,14 +82,13 @@ class ForumGamificationEventsTest extends ForumFlowSupport {
     /** Tras cada INSERT en forum_post, {@code due_at} de su actividad pasa a {@code created_at + micros µs}. */
     private void dueAtCreatedAtPlus(long micros) {
         superuser("""
-                CREATE OR REPLACE FUNCTION test_due() RETURNS trigger LANGUAGE plpgsql AS $f$
+                CREATE FUNCTION forum_gamif_events_due() RETURNS trigger LANGUAGE plpgsql AS $f$
                 BEGIN
                   UPDATE forum_activity SET due_at = NEW.created_at + interval '1 microsecond' * %d
                    WHERE space_id = (SELECT space_id FROM forum_topic WHERE id = NEW.topic_id);
                   RETURN NEW;
                 END $f$""".formatted(micros),
-                "DROP TRIGGER IF EXISTS test_due ON forum_post",
-                "CREATE TRIGGER test_due AFTER INSERT ON forum_post FOR EACH ROW EXECUTE FUNCTION test_due()");
+                "CREATE TRIGGER forum_gamif_events_due AFTER INSERT ON forum_post FOR EACH ROW EXECUTE FUNCTION forum_gamif_events_due()");
     }
 
     private void superuser(String... statements) {
@@ -146,17 +149,26 @@ class ForumGamificationEventsTest extends ForumFlowSupport {
         assertThat(posted()).isEmpty();
     }
 
+    /** Crea (tema) o responde con el disparador fijado en {@code micros} y devuelve el {@code onTime} publicado. */
+    private boolean onTimeAt(long micros, boolean viaReply) {
+        String sp = activityWith(inAMonth(), false, "OPEN");
+        String topic = TenantApi.json(topicIn(student2, sp, "Base"), "$.topic.id");
+        String root = rootOf(sp, topic);
+        dueAtCreatedAtPlus(micros);
+        events.clear();
+        if (viaReply) assertThat(replyIn(student, sp, topic, root)).hasStatus(201);
+        else assertThat(topicIn(student, sp, "Prueba")).hasStatus(201);
+        dropTrigger();
+        return posted().stream().reduce((a, b) -> b).orElseThrow().onTime();
+    }
+
     @Test
     void onTimeIsTrueUntilDueAtInclusive() {
-        String sp = activityWith(inAMonth(), false, "OPEN");
-        dueAtCreatedAtPlus(0);                                   // created_at == due_at
-        assertThat(topicIn(student, sp, "Justo en el límite")).hasStatus(201);
-        assertThat(posted()).singleElement().extracting(ActivityPostPublished::onTime).isEqualTo(true);
-
-        dueAtCreatedAtPlus(-1);                                  // created_at = due_at + 1 µs
-        assertThat(topicIn(student2, sp, "Un microsegundo tarde")).hasStatus(201);
-        assertThat(posted()).hasSize(2);
-        assertThat(posted().getLast().onTime()).isFalse();
+        for (boolean viaReply : new boolean[] {false, true}) {
+            assertThat(onTimeAt(0, viaReply)).as("created_at == due_at (reply=%s)", viaReply).isTrue();
+            assertThat(onTimeAt(1, viaReply)).as("created_at = due_at - 1µs (reply=%s)", viaReply).isTrue();
+            assertThat(onTimeAt(-1, viaReply)).as("created_at = due_at + 1µs (reply=%s)", viaReply).isFalse();
+        }
     }
 
     @Test

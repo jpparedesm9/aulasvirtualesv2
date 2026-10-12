@@ -1,9 +1,9 @@
 package cloud.aulasvirtuales.lms.forum.internal;
 
+import cloud.aulasvirtuales.lms.forum.ActivityPostPublished;
 import cloud.aulasvirtuales.lms.forum.internal.ForumViews.PostView;
 import cloud.aulasvirtuales.lms.forum.internal.ForumViews.TopicPage;
 import cloud.aulasvirtuales.lms.forum.internal.ForumViews.TopicView;
-import cloud.aulasvirtuales.lms.forum.ActivityPostPublished;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -100,14 +100,14 @@ public class ForumTopicService {
         if (ANNOUNCEMENTS.equals(cat) && !ctx.canAnnounce()) throw new DomainException(ErrorCode.FORBIDDEN);
         String cleanTitle = ForumMarkdownValidator.requireTitle(title);
         String cleanBody = ForumMarkdownValidator.requireBody(body);
-        var activity = checkPolicy(ctx);
+        checkPolicy(ctx);
 
         UUID topicId = UUID.randomUUID();
         UUID rootId = UUID.randomUUID();
         topics.insert(topicId, ctx.space().id(), cat, cleanTitle, ctx.userId());
         posts.insert(rootId, topicId, null, 0, ctx.userId(), cleanBody);
         attachments.attach(rootId, attachmentIds, ctx.userId());
-        publishParticipation(ctx, activity, rootId);
+        publishParticipation(ctx, rootId);
         if (ANNOUNCEMENTS.equals(cat)) {
             notifier.announcement(ctx.course(), ctx.space(), ctx.userId(), actorName(ctx), topicId, cleanTitle);
         }
@@ -121,7 +121,7 @@ public class ForumTopicService {
      * bloqueo por {@code (espacio, autor)} ANTES de contar, así la cuenta y la inserción (misma transacción) son atómicas frente
      * a otra petición del mismo autor.
      */
-    private Optional<ActivityStore.Row> checkPolicy(ForumAccess.Ctx ctx) {
+    private void checkPolicy(ForumAccess.Ctx ctx) {
         var activity = policies.activityOf(ctx.space().id());
         long own = 0;
         if (activity.isPresent() && !ctx.canModerate()) {
@@ -129,7 +129,6 @@ public class ForumTopicService {
             own = topics.countOwnNonSeed(ctx.space().id(), ctx.userId());
         }
         SpacePolicies.of(activity).checkCreateTopic(ctx, activity.orElse(null), own);
-        return activity;
     }
 
     /**
@@ -137,8 +136,11 @@ public class ForumTopicService {
      * el {@code created_at} con el que quedó guardado el mensaje contra {@code due_at} (el límite exacto cuenta; sin {@code due_at},
      * no). El muro y quien modera no publican nada.
      */
-    private void publishParticipation(ForumAccess.Ctx ctx, Optional<ActivityStore.Row> activity, UUID postId) {
-        if (ctx.space().kind() != SpaceView.Kind.ACTIVITY || ctx.canModerate() || activity.isEmpty()) return;
+    private void publishParticipation(ForumAccess.Ctx ctx, UUID postId) {
+        if (ctx.space().kind() != SpaceView.Kind.ACTIVITY || ctx.canModerate()) return;
+        // se consulta DESPUÉS de insertar el mensaje: la fecha de entrega se lee en el mismo estado en que se lee su created_at
+        Optional<ActivityStore.Row> activity = policies.activityOf(ctx.space().id());
+        if (activity.isEmpty()) return;
         Instant due = activity.get().dueAt();
         boolean onTime = due != null && !ActivityDeadlines.isLate(posts.createdAt(postId), due);
         events.publishEvent(new ActivityPostPublished(ctx.userId(), ctx.course().id(), ctx.space().id(), postId, onTime));
@@ -190,7 +192,7 @@ public class ForumTopicService {
         UUID postId = UUID.randomUUID();
         posts.insert(postId, topicId, parentId, parent.depth() + 1, ctx.userId(), cleanBody);
         attachments.attach(postId, attachmentIds, ctx.userId());
-        publishParticipation(ctx, policies.activityOf(ctx.space().id()), postId);
+        publishParticipation(ctx, postId);
         topics.touchReply(topicId, ctx.userId());
         // R8: con la raíz oculta o eliminada el título ya no se muestra; no se reenvía en un aviso (ni por correo).
         if (!topic.rootHidden() && !topic.rootDeleted()) {
