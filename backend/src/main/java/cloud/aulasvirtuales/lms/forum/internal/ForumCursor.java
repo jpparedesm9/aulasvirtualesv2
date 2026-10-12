@@ -73,6 +73,31 @@ final class ForumCursor {
     }
 
     /**
+     * Posición en el informe de participación, ordenado por {@code (nombre normalizado, id)} ascendente. El nombre viaja en
+     * base64url (puede contener cualquier carácter, también la barra vertical del separador) y acotado en longitud.
+     */
+    record Participation(String nameKey, UUID id) {
+
+        static final int MAX_NAME_KEY = 1000;
+
+        String encode() {
+            return ForumCursor.encode("U|" + Base64.getUrlEncoder().withoutPadding().encodeToString(nameKey.getBytes(StandardCharsets.UTF_8))
+                    + "|" + id);
+        }
+
+        static Participation decode(String raw) {
+            try {
+                String[] p = parts(raw, "U", 3);
+                String key = new String(Base64.getUrlDecoder().decode(p[1]), StandardCharsets.UTF_8);
+                if (key.length() > MAX_NAME_KEY) throw new IllegalArgumentException();
+                return new Participation(key, UUID.fromString(p[2]));
+            } catch (RuntimeException e) {
+                throw invalid();
+            }
+        }
+    }
+
+    /**
      * Posición en los resultados de búsqueda, ordenados por {@code rank DESC, id DESC}. El rango ({@code real} de Postgres) viaja
      * como los bits IEEE-754 del {@code float} en hexadecimal: se recupera exacto (sin redondeos de texto) y los empates se
      * deshacen por id. Un rango no finito o negativo no lo emite nunca {@code ts_rank} ⇒ 422.

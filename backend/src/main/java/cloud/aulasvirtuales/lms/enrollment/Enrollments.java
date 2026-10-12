@@ -11,4 +11,6 @@ public interface Enrollments {
     List<UUID> courseIdsOf(UUID userId);
     /** Usuarios con una matrícula vigente en el curso (sin repetidos). */
     List<UUID> enrolledUserIds(UUID courseId);
+    /** Usuarios con una matrícula vigente en el curso con un rol de arquetipo estudiante (sin repetidos). */
+    List<UUID> enrolledStudentIds(UUID courseId);
 }
