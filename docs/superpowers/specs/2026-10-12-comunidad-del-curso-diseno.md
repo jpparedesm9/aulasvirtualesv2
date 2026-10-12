@@ -31,7 +31,7 @@ Hoy el curso es un repositorio de material: no hay dónde preguntar, presentarse
 Todas las tablas con `tenant_id` y RLS forzada (`tenant_isolation`, sin GRANT: privilegios por defecto), `ON DELETE CASCADE` desde `course`/`tenant`.
 
 - **`forum_space`** `(id, tenant_id, course_id UNIQUE → course, kind text CHECK ('WALL'), reopened_at timestamptz NULL, created_at)`. Se crea al primer acceso (`INSERT … ON CONFLICT DO NOTHING`).
-- **`forum_topic`** `(id, tenant_id, space_id, category text CHECK (4 valores), author_id → app_user ON DELETE SET NULL, title text CHECK (length 1..200), pinned_at, closed_at, closed_by, last_activity_at, reply_count int, created_at)`. El cuerpo del tema es su `forum_post` raíz.
+- **`forum_topic`** `(id, tenant_id, space_id, category text CHECK (4 valores), author_id → app_user ON DELETE SET NULL, title text CHECK (length 1..200), pinned_at, closed_at, closed_by, last_activity_at, last_activity_by → app_user ON DELETE SET NULL, reply_count int, created_at)`. El cuerpo del tema es su `forum_post` raíz.
 - **`forum_post`** `(id, tenant_id, topic_id → forum_topic, parent_id → forum_post, depth smallint CHECK (0..2), author_id → app_user ON DELETE SET NULL, body text CHECK (length 1..10000), body_search tsvector GENERATED (to_tsvector('spanish', body)), edited_at, deleted_at, hidden_at, hidden_by, created_at)`. `depth` 0 = raíz del tema; 1 = respuesta al tema; 2 = respuesta a una respuesta (sin más niveles; una restricción lo impide: `depth = 0 ⇔ parent_id IS NULL`). El título del tema participa en la búsqueda mediante `forum_topic.title_search tsvector GENERATED`.
 - **`forum_reaction`** `(post_id, user_id, kind text CHECK ('LIKE','HELPED','CELEBRATE'), tenant_id, created_at)`, PK `(post_id, user_id)`.
 - **`forum_read`** `(topic_id, user_id, tenant_id, last_read_at)`, PK `(topic_id, user_id)`. Un tema está sin leer para un usuario si no hay fila o `last_activity_at > last_read_at`; el autor de la última actividad no cuenta como no leído.
@@ -74,10 +74,10 @@ Todas con `@PreAuthorize("hasRole('USER')")` a nivel de clase y comprobación de
 | `PUT /topics/{id}/pin` · `/close` (y `DELETE`) | Fijar / cerrar; cerrar avisa `forum.moderated` |
 | `GET /reports` · `POST /reports/{id}/resolve` | Cola de reportes (`forum:moderate`) |
 | `GET /search?q=&cursor=` | Texto completo (`websearch_to_tsquery('spanish', …)`) solo en mensajes visibles; `q` de 2..100 caracteres |
-| `POST /attachments` | Pide el ticket de subida (propósito `FORUM_ATTACHMENT`) y devuelve `assetId`; el tope de bytes sale de los límites de assets y cuotas existentes |
+| `POST /attachments` · `POST /attachments/{assetId}/complete` | Pide el ticket de subida (propósito `FORUM_ATTACHMENT`, privado) y, tras el `PUT` a S3, lo completa (solo su dueño); el tope de bytes es `app.forum.max-attachment-bytes` (10 MiB) y el tipo se limita a imágenes, PDF y texto; ningún vídeo |
 | `PUT/DELETE /api/tenant/courses/{courseId}/forum/reopen` | Reactivar / volver a cerrar (`forum:reopen`) |
 
-**Reglas de contenido.** Cuerpo 1..10 000 caracteres; título 1..200; hasta 5 adjuntos por mensaje (asset `READY`, del autor, propósito correcto, sin reutilizar entre mensajes); Markdown validado por un `ForumMarkdownValidator` fail-closed (sin HTML, sin esquemas peligrosos, enlaces `http(s)` y rutas internas, imágenes solo como adjuntos propios del mismo mensaje, vídeo solo `youtube.com/watch?v=…`/`youtu.be/…`). Un mensaje oculto o eliminado devuelve a los no moderadores solo el marcador (sin cuerpo ni adjuntos ni reacciones del autor); los moderadores y el propio autor ven el contenido de un oculto. Límite de tasa por usuario en escrituras (reutiliza el filtro existente).
+**Reglas de contenido.** Cuerpo 1..10 000 caracteres; título 1..200; hasta 5 adjuntos por mensaje (asset `READY`, del autor, propósito correcto, sin reutilizar entre mensajes); Markdown validado por un `ForumMarkdownValidator` fail-closed (sin HTML, sin esquemas peligrosos, enlaces `http(s)` y rutas internas, sin imágenes en el Markdown (los adjuntos se muestran bajo el mensaje), vídeo solo `youtube.com/watch?v=…`/`youtu.be/…`). Un mensaje oculto o eliminado devuelve a los no moderadores solo el marcador (sin cuerpo ni adjuntos ni reacciones del autor); los moderadores y el propio autor ven el contenido de un oculto. Límite de tasa por usuario en escrituras (reutiliza el filtro existente).
 
 ## 7. Avisos (SPI `NotificationTypes` del módulo `forum`)
 
@@ -93,7 +93,7 @@ Se publican con `Notifications.publish(NotificationRequest(type, recipients, act
 
 Rutas: `/community` (muro con pestañas por categoría y «Nuevo tema»), `/community/[topicId]` (tema, respuestas en 2 niveles, reacciones, formulario), `/community/search`, `/community/moderation` (solo `forum:moderate`). Entrada «Comunidad» en la navegación del curso; aviso «Solo lectura» y botón «Reactivar» para `forum:reopen`.
 
-Editor: `<textarea>` con barra mínima (negrita, cursiva, lista, enlace, cita), vista previa con el renderizador de `lib/site/markdown.tsx` ampliado (imagen en línea desde adjuntos, YouTube), selector de adjuntos con el flujo `requestUpload → PUT S3 → complete` existente. Datos con TanStack Query, «Cargar más», reacción optimista con reversión. Todo con teclado y ARIA (`aria-pressed` en reacciones), tokens de tema, `prefers-reduced-motion`, es/en, axe. Editor y renderizado se cargan de forma diferida (`next/dynamic`); la entrada de navegación no suma peso; **gate de 300 KB por ruta** comprobado en cada tarea de frontend (margen actual ≈ 3 KB en la ruta más pesada, que no es esta).
+Editor: `<textarea>` con barra mínima (negrita, cursiva, lista, enlace, cita), vista previa con un renderizador propio del muro (`lib/community/forum-markdown.tsx`, que reutiliza el inline de `lib/site/markdown.tsx`) con citas y YouTube; las imágenes adjuntas se ven bajo el mensaje, selector de adjuntos con el flujo `requestUpload → PUT S3 → complete` existente. Datos con TanStack Query, «Cargar más», reacción optimista con reversión. Todo con teclado y ARIA (`aria-pressed` en reacciones), tokens de tema, `prefers-reduced-motion`, es/en, axe. Editor y renderizado se cargan de forma diferida (`next/dynamic`); la entrada de navegación no suma peso; **gate de 300 KB por ruta** comprobado en cada tarea de frontend (margen actual ≈ 3 KB en la ruta más pesada, que no es esta).
 
 ## 9. Retención, borrado y límites
 
@@ -120,3 +120,11 @@ Backend (Testcontainers, Postgres 17): permisos por rol y no matriculado; profun
 - **Anuncios masivos:** un curso muy grande dispara hasta 1500 correos inmediatos por anuncio (tope del módulo de avisos); el resto recibe solo la campana.
 - **Borrado de assets** por cascada de curso: confirmar en el plan.
 - **Respaldo:** la comunidad queda fuera hasta decidir qué debe restaurarse.
+
+## 14. Enmiendas al planificar (2026-10-12)
+
+- **a.** `forum_topic.last_activity_by` (quién hizo la última actividad) para que el autor no vea su propio tema como no leído.
+- **b.** Las imágenes no van en el Markdown: se muestran como adjuntos bajo el mensaje. La portada solo admite párrafos, negrita, cursiva, listas y enlaces; el muro añade citas y YouTube en un renderizador propio.
+- **c.** La política de URLs fail-closed (`SiteUrlPolicy`) se mueve sin cambios a `shared.markdown.SafeUrlPolicy` para que `forum` pueda usarla (un módulo no importa el `internal` de otro).
+- **d.** `Enrollments.enrolledUserIds(courseId)` nueva en la API pública de `enrollment`, para los destinatarios del anuncio.
+- **e.** El acceso se evalúa con la capability en el nodo del curso más matrícula vigente (o `forum:moderate`); un curso oculto responde 404.
