@@ -70,7 +70,7 @@ class ForumRetentionTest extends AbstractIntegrationTest {
         String admin = api.login(t.adminEmail(), t.adminPassword());
         UUID courseId = UUID.fromString(TenantApi.json(api.post(admin, "/api/tenant/courses",
                 "{\"shortName\":\"RT1\",\"fullName\":\"Retención\"}"), "$.id"));
-        SpaceView space = TenantContext.runAs(t.tenantId(), () -> spaces.ensure(courseId, null, Instant.now()));
+        SpaceView space = TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, Instant.now()));
         UUID topicId = UUID.randomUUID();
         List<UUID> ids = new java.util.ArrayList<>();
         TenantContext.runAs(t.tenantId(), () -> {

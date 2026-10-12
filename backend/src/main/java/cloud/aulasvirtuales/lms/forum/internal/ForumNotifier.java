@@ -35,13 +35,8 @@ class ForumNotifier {
         this.readFilter = readFilter;
     }
 
-    /** Anuncio: a todos los matriculados vigentes salvo quien lo publica. */
-    void announcement(CourseView course, UUID actorId, String actorName, UUID topicId, String title) {
-        announcement(course, null, actorId, actorName, topicId, title);
-    }
-
     /**
-     * Como {@link #announcement(CourseView, UUID, String, UUID, String)}; el enlace apunta al espacio dado ({@code null} = muro).
+     * Anuncio: a todos los matriculados vigentes salvo quien lo publica; el enlace apunta al espacio dado ({@code null} = muro).
      * En {@code RESPOND_FIRST} el anuncio es un tema de otro: solo lo reciben quienes pueden verlo ({@link RespondFirstFilter}).
      */
     void announcement(CourseView course, SpaceView space, UUID actorId, String actorName, UUID topicId, String title) {
@@ -50,14 +45,9 @@ class ForumNotifier {
         publish(ForumNotificationTypes.ANNOUNCEMENT, course, space, actorId, topicId, recipients, List.of(clampParam(actorName), clampParam(title)));
     }
 
-    /** Respuesta a un mensaje o tema: al autor del mensaje respondido. */
-    void reply(CourseView course, UUID actorId, String actorName, UUID topicId, UUID recipientId, String title) {
-        reply(course, null, actorId, actorName, topicId, recipientId, title);
-    }
-
     /**
-     * En {@code RESPOND_FIRST} la respuesta es un mensaje de otro: si el destinatario no puede verla (no participa ni modera) no
-     * se le avisa, así el aviso no revela que existe.
+     * Respuesta a un mensaje o tema: al autor del mensaje respondido. En {@code RESPOND_FIRST} la respuesta es un mensaje de
+     * otro: si el destinatario no puede verla (no participa ni modera) no se le avisa, así el aviso no revela que existe.
      */
     void reply(CourseView course, SpaceView space, UUID actorId, String actorName, UUID topicId, UUID recipientId, String title) {
         publish(ForumNotificationTypes.REPLY, course, space, actorId, topicId,
@@ -65,10 +55,6 @@ class ForumNotifier {
     }
 
     /** Moderación (ocultar, borrar...) de un contenido: a su autor. */
-    void moderated(CourseView course, UUID actorId, UUID topicId, UUID recipientId, String what) {
-        moderated(course, null, actorId, topicId, recipientId, what);
-    }
-
     void moderated(CourseView course, SpaceView space, UUID actorId, UUID topicId, UUID recipientId, String what) {
         publish(ForumNotificationTypes.MODERATED, course, space, actorId, topicId, single(recipientId, actorId), List.of(clampParam(what)));
     }

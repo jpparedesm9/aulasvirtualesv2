@@ -73,12 +73,6 @@ public class SpaceStore {
         return row.view(courseEndAt, now);
     }
 
-    /** Alias de {@link #ensureWall} (nombre anterior). */
-    @Transactional(readOnly = true)
-    public SpaceView ensure(UUID courseId, Instant courseEndAt, Instant now) {
-        return ensureWall(courseId, courseEndAt, now);
-    }
-
     /**
      * Un espacio por id, de cualquier tipo y curso de la institución actual (la RLS oculta los de otras); vacío si no existe. Quien
      * llama comprueba que es del curso de la ruta ({@link ForumAccess}).
@@ -101,13 +95,6 @@ public class SpaceStore {
         jdbc.sql("INSERT INTO forum_space (id, tenant_id, course_id, kind) VALUES (:id, :tenant, :course, 'ACTIVITY')")
                 .param("id", id).param("tenant", TenantContext.require()).param("course", courseId).update();
         return id;
-    }
-
-    /** Reabre (o vuelve a cerrar) el muro de un curso terminado; reabrir de nuevo conserva la fecha original. */
-    @Transactional
-    public void setReopened(UUID courseId, boolean reopened) {
-        jdbc.sql("UPDATE forum_space SET reopened_at = CASE WHEN :reopened THEN coalesce(reopened_at, now()) END WHERE course_id = :course AND kind = 'WALL'")
-                .param("reopened", reopened).param("course", courseId).update();
     }
 
     /** Reabre (o vuelve a cerrar) un espacio concreto; reabrir de nuevo conserva la fecha original. */

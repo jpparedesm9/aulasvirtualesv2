@@ -73,7 +73,7 @@ class ForumCourseDeletionTest extends AbstractIntegrationTest {
 
     /** Espacio + tema + dos mensajes del curso; el segundo lleva el asset adjunto. */
     void forumWith(TestFixtures.ProvisionedTenant t, UUID courseId, UUID assetId) {
-        SpaceView space = TenantContext.runAs(t.tenantId(), () -> spaces.ensure(courseId, null, Instant.now()));
+        SpaceView space = TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, Instant.now()));
         UUID topicId = UUID.randomUUID();
         UUID root = UUID.randomUUID();
         UUID reply = UUID.randomUUID();

@@ -42,7 +42,7 @@ class TopicStoreTest extends AbstractIntegrationTest {
         UUID courseId = UUID.fromString(TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"TS1\",\"fullName\":\"TS\"}"), "$.id"));
         author = t.adminUserId();
         reader = UUID.fromString(api.createUser(admin, "lectora"));
-        spaceId = TenantContext.runAs(t.tenantId(), () -> spaces.ensure(courseId, null, Instant.now())).id();
+        spaceId = TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, Instant.now())).id();
         topicId = UUID.randomUUID();
         TenantContext.runAs(t.tenantId(), () -> {
             topics.insert(topicId, spaceId, "GENERAL", "Tema", author);
