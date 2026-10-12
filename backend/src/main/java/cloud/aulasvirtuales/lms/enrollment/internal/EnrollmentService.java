@@ -436,6 +436,12 @@ public class EnrollmentService implements Enrollments {
         return enrollments.findByUserIdAndEffectiveTrue(userId).stream().map(Enrollment::getCourseId).distinct().toList();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> enrolledUserIds(UUID courseId) {
+        return enrollments.findEffectiveUserIdsByCourseId(courseId);
+    }
+
     // ================================================================== cohortes (sincronización)
 
     /** Matricula a los miembros que faltan y retira a quienes dejaron la cohorte; no reactiva matrículas suspendidas. */
