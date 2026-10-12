@@ -224,4 +224,31 @@ Contexto: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-prime
 **Decisiones de producto (llevar al usuario):** calificación y finalización de la actividad (cuando existan el libro de calificaciones y la finalización); aviso al publicar una actividad; grupos; si las actividades deben entrar en el respaldo de la institución (hoy el respaldo trae el ítem `FORUM` pero no `forum_activity`/`forum_space`: tras restaurar el ítem queda huérfano, `by-item` da 404 y no se puede recrear la actividad sobre él; la salida es borrar el ítem y crear otra; ver `docs/deploy.md` §16.6); las ya listadas para la comunidad siguen vigentes.
 - **Bundle:** `/tenant/admin/site` sigue a 298 KB (margen 2 KB, anterior a esta rama).
 
+## Gamificación: pendientes y menores diferidos (2026-10-12)
+
+Rama `feature/gamificacion` ([[0046-insignias-por-eventos-del-foro]], guion [[0005-despliegue-gamificacion]]). Menores que las revisiones por tarea dejaron diferidos a propósito.
+
+**Decisiones abiertas / mejoras**
+- **Reconciliación periódica:** un trabajo que recalcule insignias desde el foro, porque un evento perdido (cola de 1000 llena, apagado con tareas pendientes, concesión que falla) no se recupera.
+- **Umbral de «A tiempo» configurable:** hoy es la constante `BadgeAwarding.ON_TIME_TARGET = 5` (y su gemela `BadgeService.ON_TIME_TARGET`).
+- **Insignias manuales del docente:** hoy el catálogo es fijo (3) y solo se concede por eventos.
+- **Vista del docente con más de 5 000 estudiantes:** el tope trunca en silencio; decidir paginación o un aviso.
+- **Insignias en el respaldo:** hoy `badge_award`/`activity_mark` están excluidas y no se restauran (decisión de producto, igual que las tablas del foro).
+- **Interfaz pública `Badges`:** se creará cuando otro módulo necesite leer insignias.
+- Docentes no ven el avance de un estudiante concreto, solo qué insignias tiene.
+
+**Backend**
+- Menores de la Tarea 1: la prueba de inserción entre instituciones solo afirma `DataAccessException` (afirmar «row-level security»); falta una prueba explícita de escritura con el rol de la aplicación; el borrado en cascada de la institución no se prueba directamente.
+- Menores de la Tarea 2: la prueba usa el disparador de BD `forum_gamif_events_due` (se repara solo en `@BeforeEach`).
+- Un aviso que falla revierte también la marca de actividad: el progreso de «A tiempo» de esa actividad se pierde hasta que la persona participe de nuevo (decisión registrada en el ADR; valorar guardar la marca fuera de la transacción del aviso).
+- El nombre de la insignia queda fijado en el idioma del destinatario al conceder; `first_post_at` es la hora de concesión, no la del mensaje; la constante `BADGE_EARNED` está duplicada en el soporte de pruebas; una prueba importa `notification.internal`.
+- `BadgeDispatcher`: `shutdownNow` no decrementa `pending` (solo afecta a `awaitIdle` de las pruebas); captura `RuntimeException` redundante en `run`.
+- Otras clases de prueba que publican estos eventos no esperan a la cola: una concesión tardía podría hacer inestable una prueba que cuente filas globales.
+
+**Frontend**
+- Un código de insignia desconocido pinta la clave i18n cruda: proteger con `t.has` en el perfil y definir la política de códigos desconocidos (comentario en la vista).
+- `Skeleton` con `aria-hidden` como propiedad muerta en `lazy-forms`; sin prueba del estado de carga de «Mis insignias»; sin prueba de `ON_TIME_5` bloqueada con `progress` nulo.
+- Informe de participación: el «—» lleva `aria-label` en un `span` (preferir texto solo para lector de pantalla); la propiedad `badges` es un arreglo nuevo por fila; comentario de la política de códigos desconocidos.
+- **Bundle:** `/tenant/admin/site` sigue a 298 KB (margen 2 KB, anterior a esta rama).
+
 Volver a [[00-index]] · [[estado-actual]]

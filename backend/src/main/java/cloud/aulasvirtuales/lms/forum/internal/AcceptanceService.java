@@ -1,9 +1,11 @@
 package cloud.aulasvirtuales.lms.forum.internal;
 
+import cloud.aulasvirtuales.lms.forum.AnswerAccepted;
 import cloud.aulasvirtuales.lms.forum.internal.ForumViews.PostView;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,9 +26,10 @@ public class AcceptanceService {
     private final SpacePolicies policies;
     private final RespondFirstFilter readFilter;
     private final ForumNotifier notifier;
+    private final ApplicationEventPublisher events;
 
     AcceptanceService(ForumAccess access, TopicStore topics, PostStore posts, ForumViews views, SpacePolicies policies,
-                      RespondFirstFilter readFilter, ForumNotifier notifier) {
+                      RespondFirstFilter readFilter, ForumNotifier notifier, ApplicationEventPublisher events) {
         this.access = access;
         this.topics = topics;
         this.posts = posts;
@@ -34,6 +37,7 @@ public class AcceptanceService {
         this.policies = policies;
         this.readFilter = readFilter;
         this.notifier = notifier;
+        this.events = events;
     }
 
     /** Marca {@code postId} como la respuesta aceptada del tema, reemplazando la anterior; devuelve el mensaje aceptado. */
@@ -51,6 +55,10 @@ public class AcceptanceService {
             posts.markAccepted(postId, ctx.userId());
             // en la misma transacción; no se avisa a quien se acepta a sí mismo (autor borrado ⇒ sin destinatario)
             notifier.answerAccepted(ctx.course(), ctx.space(), ctx.userId(), topicId, post.authorId(), topic.title());
+            // sin autor (cuenta borrada) no hay a quién acreditar; quien modera nunca recibe el evento (como al publicar)
+            if (post.authorId() != null && !access.canModerate(post.authorId(), ctx.course())) {
+                events.publishEvent(new AnswerAccepted(post.authorId(), ctx.userId(), ctx.course().id(), ctx.space().id(), postId));
+            }
         }
         return views.post(ctx, posts.find(topicId, postId, scope).orElseThrow(), scope);
     }

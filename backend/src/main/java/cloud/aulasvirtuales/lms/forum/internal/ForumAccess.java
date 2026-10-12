@@ -121,6 +121,14 @@ public class ForumAccess {
         return ctx;
     }
 
+    /**
+     * Si OTRA persona (no quien llama) puede moderar el foro del curso: misma capacidad y nodo que {@link Ctx#canModerate()}. Lo usa
+     * la respuesta aceptada para no acreditar a quien modera (spec de gamificación §5).
+     */
+    public boolean canModerate(UUID userId, CourseView course) {
+        return permissions.has(userId, Capabilities.FORUM_MODERATE, course.nodeId());
+    }
+
     /** Reabrir el espacio de un curso terminado: {@code forum:reopen} (403). */
     public Ctx requireReopen(SpaceRef ref) {
         Ctx ctx = requireView(ref);

@@ -1,13 +1,14 @@
 'use client';
 import { ArrowLeft, Download } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { Alert, Badge, Button, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, buttonVariants } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { participationCsvUrl } from '@/lib/community/api';
 import { useParticipation } from '@/lib/community/participation';
 import type { ActivityDto, ParticipationRow } from '@/lib/community/types';
+import { useCourseBadges } from '@/lib/gamification/students';
 import { cn } from '@/lib/utils/cn';
 import { activityBase } from '../activity-view';
 import { sortRows, type SortKey } from './participation';
@@ -23,7 +24,12 @@ const SORT_LABEL = { name: 'sortName', participation: 'sortParticipation', late:
 export function ParticipationView({ courseId, activity }: { courseId: string; activity: ActivityDto }) {
   const t = useTranslations('community.participation');
   const format = useFormatter();
+  const tBadge = useTranslations('gamification');
   const report = useParticipation(courseId, activity.spaceId);
+  // Una sola petición por pantalla para todo el curso; si falla o carga, la tabla sale igual (celdas «—»).
+  const courseBadges = useCourseBadges(courseId);
+  const badgesByUser = useMemo(() => new Map((courseBadges.data?.items ?? []).map((s) => [s.userId, s.badges])), [courseBadges.data]);
+  const badgeName = (code: string) => (tBadge.has(`badges.${code}.name`) ? tBadge(`badges.${code}.name`) : code);
   const [sort, setSort] = useState<SortKey>('name');
   const back = (
     <Link href={activityBase(courseId, activity.itemId)} className="inline-flex items-center gap-3 text-sm text-fg-link hover:underline focus-visible:focus-ring">
@@ -71,6 +77,7 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
         ))}
         <span className="text-xs text-fg-muted">{t('loaded', { count: rows.length })}</span>
       </div>
+      {courseBadges.isError && !courseBadges.data ? <p role="status" className="text-xs text-fg-muted">{t('badgesUnavailable')}</p> : null}
       {sort !== 'name' && report.hasNextPage ? <p className="text-xs text-fg-muted">{t('sortNote')}</p> : null}
 
       {rows.length === 0 ? <p className="text-sm text-fg-muted">{t('empty')}</p> : (
@@ -85,10 +92,11 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
               <TableHead>{t('lastAt')}</TableHead>
               <TableHead>{t('late')}</TableHead>
               <TableHead>{t('accepted')}</TableHead>
+              <TableHead>{t('badges')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {sorted.map((r) => <Row key={r.userId} row={r} dateCell={dateCell} lateLabel={t('lateCount', { count: r.late })} />)}
+            {sorted.map((r) => <Row key={r.userId} row={r} noBadges={t('noBadges')} badges={(badgesByUser.get(r.userId) ?? []).map(badgeName)} dateCell={dateCell} lateLabel={t('lateCount', { count: r.late })} />)}
           </TableBody>
         </Table>
       )}
@@ -101,7 +109,7 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
   );
 }
 
-function Row({ row, dateCell, lateLabel }: { row: ParticipationRow; dateCell: (iso: string | null) => React.ReactNode; lateLabel: string }) {
+function Row({ row, badges, noBadges, dateCell, lateLabel }: { row: ParticipationRow; badges: string[]; noBadges: string; dateCell: (iso: string | null) => React.ReactNode; lateLabel: string }) {
   return (
     <TableRow>
       <th scope="row" className="px-6 py-5 text-left align-middle font-medium text-fg-primary">
@@ -115,6 +123,8 @@ function Row({ row, dateCell, lateLabel }: { row: ParticipationRow; dateCell: (i
       {/* «Tarde» va con texto, no solo con color. */}
       <TableCell>{row.late > 0 ? <Badge tone="warning" size="sm">{lateLabel}</Badge> : 0}</TableCell>
       <TableCell>{row.acceptedAnswers}</TableCell>
+      {/* Insignias como texto (nombre localizado), nunca solo iconos. */}
+      <TableCell>{badges.length === 0 ? <span aria-label={noBadges}>—</span> : <ul className="flex flex-wrap gap-2">{badges.map((b) => <li key={b}><Badge tone="info" size="sm">{b}</Badge></li>)}</ul>}</TableCell>
     </TableRow>
   );
 }

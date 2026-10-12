@@ -1447,6 +1447,23 @@
     "sendTest": "Enviar aviso de prueba",
     "testSent": "Aviso de prueba enviado"
   },
+  "gamification": {
+    "title": "Mis insignias",
+    "earned": "Ganada",
+    "locked": "Bloqueada",
+    "earnedOn": "Ganada el",
+    "progressText": "{current, number} de {target, number}",
+    "progressLabel": "Progreso de {name}",
+    "loading": "Cargando insignias",
+    "refetchError": "No pudimos actualizar tus insignias; mostramos los últimos datos.",
+    "error": "No pudimos cargar tus insignias.",
+    "retry": "Reintentar",
+    "badges": {
+      "FIRST_PARTICIPATION": { "name": "Primera participación", "hint": "Publica tu primer mensaje en una actividad del foro" },
+      "ON_TIME_5": { "name": "A tiempo", "hint": "Participa a tiempo en 5 actividades" },
+      "ACCEPTED_ANSWER": { "name": "Respuesta aceptada", "hint": "Que otra persona acepte una de tus respuestas" }
+    }
+  },
   "community": {
     "title": "Comunidad del curso",
     "description": "Conversa con tus compañeros y docentes.",
@@ -1712,6 +1729,9 @@
       "lastAt": "Última participación",
       "late": "Tardíos",
       "accepted": "Aceptadas",
+      "badges": "Insignias",
+      "noBadges": "Sin insignias",
+      "badgesUnavailable": "Las insignias no están disponibles ahora; el resto del informe se muestra con normalidad.",
       "lateCount": "{count, plural, one {# mensaje tarde} other {# mensajes tarde}}",
       "sortLabel": "Ordenar filas",
       "sortName": "Nombre",

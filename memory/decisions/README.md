@@ -37,5 +37,6 @@ tags: [decision]
 - [[0043-responde-primero-filtro-de-lectura]] — «responde primero» con un único predicado de lectura solo en SQL (aceptada, 2026-10-12)
 - [[0044-informe-de-participacion-y-csv]] — informe de participación sin filtro, acceso por `requireView` y CSV endurecido (aceptada, 2026-10-12)
 - [[0045-invariantes-del-ciclo-de-vida-de-la-actividad]] — consigna no borrable, fechas pasadas ya avisadas, respuesta aceptada condicionada a la opción y estado `CLOSED` sin escritura (aceptada, 2026-10-12)
+- [[0046-insignias-por-eventos-del-foro]] — insignias privadas del foro por eventos públicos, concedidas en una cola acotada tras el commit, sin ciclo `forum`↔`gamification` (aceptada, 2026-10-12)
 
 Volver a [[00-index]].

@@ -76,6 +76,12 @@ class PostStore {
                 .param("depth", depth).param("author", authorId).param("body", body).update();
     }
 
+    /** El {@code created_at} con el que quedó guardado el mensaje (lo fija la base de datos al insertar). */
+    Instant createdAt(UUID postId) {
+        return jdbc.sql("SELECT created_at FROM forum_post WHERE id = :id").param("id", postId)
+                .query((rs, n) -> instant(rs, "created_at")).single();
+    }
+
     /** El mensaje si pertenece al tema dado y {@code scope} lo ve. */
     @Transactional(readOnly = true)
     Optional<Row> find(UUID topicId, UUID postId, RespondFirstFilter.Scope scope) {

@@ -1019,3 +1019,45 @@ Prueba manual (crea datos; en un curso de prueba): como docente, en «Contenido�
 - **`PUT` de la actividad reemplaza las fechas:** un cuerpo sin ellas las borra (la interfaz siempre las envía).
 - **`RESPOND_FIRST`:** residuos aceptados documentados en `0043` (una consulta de permisos por estudiante al anunciar; un docente sin `forum:moderate` se trata como estudiante).
 - **Heredados de §15.6:** sin cuota de subida, rechazo de `<letra`, `]:` y `][`, borrado de la raíz por su autor.
+
+## 17. Gamificación: insignias del foro (módulo `gamification`, V20)
+
+Decisión: `memory/decisions/0046-insignias-por-eventos-del-foro.md`. Spec: `docs/superpowers/specs/2026-10-12-gamificacion-diseno.md` (enmiendas en §13). Plan: `docs/superpowers/plans/2026-10-12-gamificacion.md`. Rama `feature/gamificacion` (base `main` en `a08b850`). Requiere la comunidad (§15, V18) y el foro académico (§16, V19) ya desplegados.
+
+**Qué hace:** tres insignias fijas y privadas (`FIRST_PARTICIPATION`, `ON_TIME_5`, `ACCEPTED_ANSWER`), concedidas por eventos del foro académico. El estudiante las ve en «Mis insignias» del perfil y recibe un aviso `gamification.badge-earned` (en la campana por defecto; el estudiante puede optar por correo en sus preferencias); el docente ve cuáles tiene cada estudiante en la columna «Insignias» del informe de participación. Sin ajustes ni propiedades de arranque nuevas, sin capabilities nuevas ni script de humo nuevo.
+
+**Migración aditiva:** `V20__gamification.sql` crea `badge_award` y `activity_mark` (RLS forzada, sin `GRANT`: privilegios por defecto). No toca tablas existentes, no hay *backfill* ni FK a `forum`/material. **No hay migración inversa**: deshacer = restaurar el `pg_dump` del paso 1 con el backend anterior (el backend anterior ignora las tablas nuevas).
+
+### 17.1 Antes de desplegar
+
+1. Respaldo: `pg_dump` en el CT 103 (`/root/backups/pre-v20-<fecha>.dump`), como antes de V16 a V19.
+2. Desplegar antes V18 y V19. Probar **V20 sobre una copia de la base** (V19 → V20) y comprobar:
+
+   ```sql
+   SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname IN ('badge_award', 'activity_mark');
+   SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname IN ('aulas', 'aulas_app');
+   ```
+   Ambas tablas con RLS activa y forzada; `aulas_app` ni superusuario ni `bypassrls`, con lectura y escritura sobre las dos tablas por los privilegios por defecto.
+
+### 17.2 Orden de despliegue
+
+1. Reconstruir y arrancar el backend (`app` ×2 y `platform-app`): Flyway aplica V20 (19 → 20). Con dos instancias, Flyway serializa la migración; arrancar una y esperar el readiness.
+2. Reconstruir y redesplegar los **dos Workers** del frontend (`aulasvirtuales-frontend` y `aulasvirtuales-admin`) con `pnpm build` + `pnpm cf:build` (§3), con `CLOUDFLARE_ACCOUNT_ID` si wrangler ve varias cuentas.
+3. Comprobación (17.4).
+
+### 17.3 Presupuesto de bundle (300 KB gzip por ruta)
+
+Medido por `pnpm build` en el árbol final de la rama: **pasa**. La ruta más pesada sigue siendo `/tenant/admin/site` con **298 KB (222 inicial + 76 diferido), margen de 2 KB**, anterior a esta funcionalidad y que no la toca. `/tenant/profile` (con «Mis insignias») mide **280 KB** (223 inicial + 57 diferido; margen 20 KB). La ruta de participación mide **244 KB** (cifra del informe de la Tarea 6; el gate solo imprime las 10 más pesadas). Si el shell o `/tenant/courses/[id]` (290 KB) crecen, el margen de 2 KB de `/tenant/admin/site` es el primero en romperse.
+
+### 17.4 Comprobación
+
+No hay script de humo: la API de insignias exige sesión y datos de un curso. Prueba manual (crea datos; en un curso de prueba con una actividad de foro): como estudiante, publicar en la actividad y comprobar el aviso «insignia» en la campana (tras el sondeo de 60 s) y «Mis insignias» en el perfil; como docente, la columna «Insignias» del informe de participación muestra la insignia del estudiante, y el docente no gana ninguna al publicar. En el registro de la aplicación no debe aparecer el descarte de concesiones (`BadgeDispatcher`) en uso normal.
+
+### 17.5 Límites y consecuencias conocidas
+
+- **Evento perdido sin reconciliación:** la concesión corre en una cola en memoria (2 trabajadores, capacidad 1000). Con la cola llena, al apagar con tareas pendientes o si la concesión falla, el evento se descarta (se registra el tipo y el id del mensaje) y no se recupera: quien lo merecía no recibe la insignia. Reconciliación en `memory/tasks/backlog.md`.
+- **Aviso fallido = progreso perdido:** el aviso y la insignia van en una transacción; si el aviso falla se revierte también la marca «a tiempo» de esa actividad, hasta que la persona vuelva a participar en ella.
+- **Vista del docente:** `forum:moderate` o `course:update` en el curso (sin exigir estar matriculado, a diferencia del informe de participación); máximo 5 000 estudiantes, truncado en silencio.
+- **Las insignias no se respaldan:** `badge_award` y `activity_mark` están excluidas del respaldo de la institución; una restauración no las devuelve (coherente con las tablas del foro).
+- **Por persona e institución, nunca revocadas:** borrar la actividad o el curso no quita la insignia; el nombre en el aviso queda en el idioma del destinatario al conceder; `first_post_at` es la hora de la concesión.
+- **Docentes y moderadores no ganan insignias.** El umbral de «A tiempo» (5) es una constante de código.

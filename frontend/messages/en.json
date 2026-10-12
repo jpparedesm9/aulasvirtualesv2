@@ -1447,6 +1447,23 @@
     "sendTest": "Send test notification",
     "testSent": "Test notification sent"
   },
+  "gamification": {
+    "title": "My badges",
+    "earned": "Earned",
+    "locked": "Locked",
+    "earnedOn": "Earned on",
+    "progressText": "{current, number} of {target, number}",
+    "progressLabel": "Progress of {name}",
+    "loading": "Loading badges",
+    "refetchError": "We couldn't refresh your badges; showing the latest data.",
+    "error": "We couldn't load your badges.",
+    "retry": "Retry",
+    "badges": {
+      "FIRST_PARTICIPATION": { "name": "First participation", "hint": "Post your first message in a forum activity" },
+      "ON_TIME_5": { "name": "On time", "hint": "Participate on time in 5 activities" },
+      "ACCEPTED_ANSWER": { "name": "Accepted answer", "hint": "Have someone else accept one of your replies" }
+    }
+  },
   "community": {
     "title": "Course community",
     "description": "Talk with your classmates and instructors.",
@@ -1712,6 +1729,9 @@
       "lastAt": "Last participation",
       "late": "Late",
       "accepted": "Accepted",
+      "badges": "Badges",
+      "noBadges": "No badges",
+      "badgesUnavailable": "Badges are unavailable right now; the rest of the report is shown as usual.",
       "lateCount": "{count, plural, one {# late message} other {# late messages}}",
       "sortLabel": "Sort rows",
       "sortName": "Name",
