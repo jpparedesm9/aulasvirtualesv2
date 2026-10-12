@@ -951,3 +951,68 @@ Prueba manual: como docente, abrir un curso → «Comunidad» → «Nuevo tema»
 - **Avisos y raíz oculta:** con la raíz oculta o eliminada, `forum.reply` no se envía y `forum.moderated` no cita el título (cita el extracto del propio mensaje del destinatario), así el título no llega por la campana ni por correo a quien ya no lo ve.
 - **Sin tiempo real:** el muro se refresca al volver a la pestaña (campana: sondeo de 60 s, §14.4).
 - **Anuncios masivos:** hereda el tope de 1500 correos inmediatos por publicación (§14.4); el resto recibe solo la campana.
+
+## 16. Foro académico (actividad del curso, V19)
+
+Decisiones: `memory/decisions/0042-motor-del-foro-por-espacio-y-actividad.md`, `0043-responde-primero-filtro-de-lectura.md` y `0044-informe-de-participacion-y-csv.md`.
+Spec: `docs/superpowers/specs/2026-10-12-foro-academico-diseno.md` (enmiendas en §14). Plan: `docs/superpowers/plans/2026-10-12-foro-academico.md`. Rama `feature/foro-academico` (base `main` en `d8ce499`). Requiere la comunidad (§15, V18) ya desplegada.
+
+**Qué hace:** un ítem `FORUM` en las secciones del material: una actividad con consigna, política de participación (`OPEN`, `SINGLE_DEBATE`, `ONE_PER_STUDENT`, `RESPOND_FIRST`), fecha límite blanda (`due_at`, solo marca «tarde») y de cierre (`close_at`, solo lectura), respuesta aceptada, informe de participación con exportación CSV y avisos (`forum.due-reminder`, `forum.activity-closed`, `forum.answer-accepted`). Páginas `/courses/{id}/community/activities/{itemId}` (y `/{topicId}`, `/participation`).
+
+**Migración aditiva y que toca tablas existentes:** `V19__forum_activity.sql` crea `forum_activity` (RLS forzada, sin `GRANT`), amplía `forum_space.kind` a `WALL`/`ACTIVITY`, **sustituye `UNIQUE(course_id)` por el índice único parcial `forum_space_wall_uq`** (`WHERE kind = 'WALL'`), añade `forum_post.accepted_at/accepted_by` (con índice único parcial por tema) y `forum_topic.seed`, y hace **`DROP`/`ADD` de `course_item_kind_check` y de `course_item_kind_ck`** para admitir `FORUM`. No hay *backfill* ni capabilities nuevas (se usan `forum:*` y `course:update`). **No hay migración inversa**: deshacer = restaurar el `pg_dump` del paso 1 con el backend anterior. Una versión anterior de la aplicación no entiende los ítems `FORUM`: no mezclar versiones tras crear una actividad.
+
+### 16.1 Antes de desplegar
+
+1. Respaldo: `pg_dump` en el CT 103 (`/root/backups/pre-v19-<fecha>.dump`), como antes de V16, V17 y V18.
+2. Probar **V19 sobre una copia de la base de producción** (V18 → V19) antes de tocar producción. Como `course_item` ya tiene filas, comprobar que el `ADD CONSTRAINT course_item_kind_ck` valida contra todas las filas existentes (si fallara, Flyway se detiene sin aplicar nada) y que el índice parcial funciona:
+
+   ```sql
+   SELECT conname FROM pg_constraint WHERE conrelid = 'course_item'::regclass AND conname LIKE 'course\_item\_kind%';
+   SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'forum_space';
+   SELECT kind, count(*) FROM forum_space GROUP BY kind;   -- solo WALL antes de crear actividades
+   SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'forum_activity';
+   ```
+3. Confirmar que `aulas_app` sigue sin ser superusuario ni saltarse la RLS (`SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname IN ('aulas', 'aulas_app');`) y que puede leer y escribir `forum_activity` por los privilegios por defecto.
+
+### 16.2 Orden de despliegue
+
+1. Reconstruir y arrancar el backend (`app` ×2 y `platform-app`): Flyway aplica V19 (18 → 19). Con dos instancias, Flyway serializa la migración; arrancar una y esperar el readiness.
+2. Reconstruir y redesplegar los **dos Workers** del frontend (`aulasvirtuales-frontend` y `aulasvirtuales-admin`) con `pnpm build` + `pnpm cf:build` (§3), con `CLOUDFLARE_ACCOUNT_ID` si wrangler ve varias cuentas.
+3. Humo (16.5).
+
+### 16.3 Propiedades de arranque
+
+Se suman a las de §15.3 (`app.forum.*`); no son editables en el portal.
+
+| Propiedad | Variable | Por defecto |
+|---|---|---|
+| `app.forum.activity-tick` | `APP_FORUM_ACTIVITY_TICK` | `PT15M` (cadencia del trabajo de recordatorio y cierre; recorre las instituciones) |
+| `app.forum.activity-initial-delay` | `APP_FORUM_ACTIVITY_INITIAL_DELAY` | `PT1M` |
+| `app.forum.reminder-lead` | `APP_FORUM_REMINDER_LEAD` | `PT24H` (antelación del recordatorio respecto a `due_at`) |
+
+Un `activity-tick` no positivo impide arrancar. Los avisos se reclaman con un `UPDATE` atómico (`reminder_sent_at`, `closed_notified_at`), así que dos instancias no duplican; no hay ShedLock. La precisión de un recordatorio o cierre es la del tick (hasta 15 min de retraso). `app.scheduling.enabled=false` apaga el trabajo, y `platform-app` ya lo tiene apagado. Subir el tick reduce la carga pero retrasa los avisos.
+
+### 16.4 Presupuesto de bundle (300 KB gzip por ruta)
+
+Medido por `pnpm build` en el árbol final (`15adbc3`): **pasa**. La ruta más pesada sigue siendo `/tenant/admin/site` con **298 KB (222 inicial + 76 diferido), margen de 2 KB**, anterior a esta funcionalidad y que no la toca. La ruta del curso `/tenant/courses/[id]` pasó de 283 a **290 KB** (246 inicial + 44 diferido; margen 10 KB) por los cambios de material de esta rama (ítem `FORUM`). Rutas nuevas: tema de la actividad 248 KB, participación 244 KB, actividad 242 KB (el tema del muro también 242 KB); muro y moderación 239 KB y búsqueda 236 KB. El gate comprueba todas las rutas pero solo imprime las 10 más pesadas; los pesos de las rutas de la comunidad salen de una copia del script que filtra por `community`. Si `/tenant/courses/[id]` o el shell crecen, el margen de `/tenant/admin/site` (2 KB) es el primero en romperse.
+
+### 16.5 Comprobación
+
+`API=https://api.<dominio> [USER_TOKEN=<token de acceso> COURSE_ID=<uuid de un curso donde sea miembro> ITEM_ID=<uuid de un ítem FORUM publicado de ese curso>] ./infra/smoke-forum.sh`. Solo hace `GET`; no escribe nada.
+
+- Sin sesión: además de `forum/space` y `forum/topics`, `forum/activities/by-item/<uuid>` y `forum/spaces/<uuid>/space` deben responder 401.
+- Con `USER_TOKEN` y `COURSE_ID`: lo de §15.5. Con además `ITEM_ID`: `forum/activities/by-item/$ITEM_ID` devuelve `"spaceId"` y `"policy"`, y `forum/spaces/{spaceId}/space` devuelve `"writable"` y el tipo `ACTIVITY`. El script nunca imprime el token.
+- Si da 404 sin sesión, puede faltar la cabecera `X-Forwarded-Host`, como en `smoke-notifications.sh`.
+
+Prueba manual (crea datos; en un curso de prueba): como docente, en «Contenido» añadir «Foro» con política `RESPOND_FIRST` y una fecha límite próxima; publicarlo. Como alumno sin participar, abrir la actividad: solo ve la consigna; responder en el tema semilla y comprobar que aparecen las demás respuestas. Como docente, «Participación» y «Descargar CSV» (abrir en Excel: acentos bien, sin fórmulas); como autor del tema o moderador, «Marcar como aceptada» y ver el aviso al autor de la respuesta; tras el cierre, comprobar el solo lectura (409) y el aviso de cierre en la campana (hasta 15 min + 60 s de sondeo).
+
+### 16.6 Límites y consecuencias conocidas
+
+- **Sin calificación, finalización ni grupos:** la participación por estudiante queda lista para engancharlos; hoy es solo un informe.
+- **Fuera del respaldo de la institución:** `forum_activity` y los ítems `FORUM` no se restauran con la comunidad (las tablas `forum_*` están en `BackupFlowTest.excluded`).
+- **Avisos con precisión de 15 min** (`activity-tick`); un cierre ocurrido con la actividad sin publicar se reclama en silencio (no avisa al publicarla después); editar `due_at` no reinicia el recordatorio ya enviado.
+- **`reopened_at` no anula `close_at`:** reactivar el curso (§15) no reabre una actividad cerrada por su fecha; hay que mover o quitar `close_at` editando la actividad.
+- **El informe cuenta ocultos y no eliminados** y está limitado a 20 000 filas en el CSV (422 `FORUM_REPORT_TOO_LARGE`); la paginación del informe ordena todo el roster (O(matrícula)).
+- **`PUT` de la actividad reemplaza las fechas:** un cuerpo sin ellas las borra (la interfaz siempre las envía).
+- **`RESPOND_FIRST`:** residuos aceptados documentados en `0043` (una consulta de permisos por estudiante al anunciar; un docente sin `forum:moderate` se trata como estudiante).
+- **Heredados de §15.6:** sin cuota de subida, rechazo de `<letra`, `]:` y `][`, borrado de la raíz por su autor.

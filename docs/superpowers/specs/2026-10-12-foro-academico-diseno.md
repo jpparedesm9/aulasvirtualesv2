@@ -103,3 +103,21 @@ Borrar el ítem o el curso borra la actividad en cascada (adjuntos incluidos); l
 - **`course_item` y el editor de contenido:** añadir un `kind` toca el visor, el esquema y los tipos del frontend de material; confirmar en el plan todos los `switch` sobre `ItemKind`.
 - **Cierre/recordatorios:** dependen del reloj del servidor y de un trabajo diario/horario; en el plan se fija la cadencia (cada 15 min) y se prueba con el reloj inyectado.
 - **Informe:** estudiantes con matrícula suspendida o expirada no cuentan como matriculados.
+
+## 14. Enmiendas durante la ejecución
+
+Cambios respecto a esta spec decididos durante la ejecución del plan (libro mayor `.superpowers/sdd/2026-10-12-foro-academico/progress.md`):
+
+- **R1 — niveles de modelo por tarea:** sonnet para la mayoría, opus para T3, T5, T8, T10 y sus revisiones, haiku para repasos acotados; proceso, no producto.
+- **R2 — el ayudante de pruebas que crea espacios `ACTIVITY` (T3/T4) inserta una actividad completa** (ítem `FORUM` publicado + `forum_activity`), porque T5 hace invisible un espacio `ACTIVITY` sin ítem visible (§4).
+- **R3 — `adjuntosOfActivityCleanedWithSpace` pasa de T4 a T5**, donde existe la limpieza por `ItemDeleted`.
+- **R4 — el informe de participación y el CSV no se filtran por `RESPOND_FIRST`** (§6 lo listaba entre las superficies filtradas): es una superficie solo para docentes.
+- **R5 — el aviso `forum.answer-accepted` lo registra y publica T11**, no T9.
+- **R6 — los llamadores del foro usan primero `materials.canView(courseId)` (falso ⇒ 404) y luego `activityItem(...)`**; ausente o no visible ⇒ 404 para quien no edita; nunca se captura la `DomainException` (§4).
+- **R7 — el enlace de los avisos de un tema de actividad es `/courses/{courseId}/community/activities/{itemId}/{topicId}`** (el notificador solo conocía la URL del muro); `SpaceInfo` gana `spaceId` y `kind`.
+- **R8 — `SpaceRef.of` y las sobrecargas por espacio rechazan un `spaceId` nulo** (el muro solo se pide con `wall()`), en lugar de tratarlo como el muro; cada mutación por id documenta que el llamador debe haber validado el id con una búsqueda por espacio.
+- **R9 — T5 garantiza que no queda espacio `ACTIVITY` huérfano** (borrado por `ItemDeleted` con limpieza de adjuntos por espacio) y `ForumNotifier` degrada (aviso en el log, sin aviso) si falta la fila de actividad.
+- **R10 — el informe pasa primero por `requireView`:** un usuario con solo `course:update`, sin matrícula ni `forum:moderate`, recibe 404 (§5 decía «`forum:moderate` o `course:update`»); los roles docentes por defecto tienen `forum:moderate`.
+- **R11 — el aviso de cierre se reclama en silencio si al llegar `close_at` la actividad no está visible**, para que publicarla después no avise de un cierre ya pasado (§7).
+- **R12 — la interfaz muestra «Participación» a quien modera o puede editar el curso, y «Editar» solo a quien puede editar el curso**, igual que las reglas del servidor (§8).
+- **Además (no numeradas):** `late` es un recuento entero; la respuesta aceptada son solo marcas (no se reordena el hilo); `DELETE …/accepted` también exige `accept_answers`; `reopened_at` no anula `close_at`; `Enrollments.enrolledStudentIds` pasa a ser API pública; el BFF reenvía `Content-Disposition`.
