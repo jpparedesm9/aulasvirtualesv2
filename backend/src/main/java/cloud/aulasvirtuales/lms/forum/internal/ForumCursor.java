@@ -72,6 +72,30 @@ final class ForumCursor {
         }
     }
 
+    /**
+     * Posición en los resultados de búsqueda, ordenados por {@code rank DESC, id DESC}. El rango ({@code real} de Postgres) viaja
+     * como los bits IEEE-754 del {@code float} en hexadecimal: se recupera exacto (sin redondeos de texto) y los empates se
+     * deshacen por id. Un rango no finito o negativo no lo emite nunca {@code ts_rank} ⇒ 422.
+     */
+    record Search(float rank, UUID id) {
+
+        String encode() { return ForumCursor.encode("S|" + Integer.toHexString(Float.floatToIntBits(rank)) + "|" + id); }
+
+        static Search decode(String raw) {
+            try {
+                String[] p = parts(raw, "S", 3);
+                if (p[1].isEmpty() || p[1].length() > 8 || !p[1].chars().allMatch(c -> Character.digit(c, 16) >= 0)) {
+                    throw new IllegalArgumentException();
+                }
+                float rank = Float.intBitsToFloat(Integer.parseUnsignedInt(p[1], 16));
+                if (!Float.isFinite(rank) || rank < 0f) throw new IllegalArgumentException();
+                return new Search(rank, UUID.fromString(p[2]));
+            } catch (RuntimeException e) {
+                throw invalid();
+            }
+        }
+    }
+
     private static String encode(String plain) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(plain.getBytes(StandardCharsets.UTF_8));
     }

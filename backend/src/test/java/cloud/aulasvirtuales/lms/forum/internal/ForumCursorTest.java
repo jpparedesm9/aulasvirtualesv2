@@ -92,6 +92,29 @@ class ForumCursorTest {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }
 
+    @Test
+    void searchRoundTripKeepsTheExactFloat() {
+        for (float rank : new float[] {0f, 0.0607927f, 0.09910322f, Float.MIN_VALUE, Math.nextUp(0.1f), 1e-30f, Float.MAX_VALUE}) {
+            var cursor = new ForumCursor.Search(rank, ID);
+            ForumCursor.Search back = ForumCursor.Search.decode(cursor.encode());
+            assertThat(Float.floatToIntBits(back.rank())).isEqualTo(Float.floatToIntBits(rank));
+            assertThat(back.id()).isEqualTo(ID);
+        }
+    }
+
+    @Test
+    void searchRejectsTamperedOrForeignCursors() {
+        String b64 = "S|%s|" + ID;
+        for (String plain : new String[] {b64.formatted("7fc00000"), b64.formatted("7f800000"), b64.formatted("bf800000"),
+                b64.formatted("123456789"), b64.formatted(""), b64.formatted("+1"), b64.formatted("zz"), "S|3f800000",
+                "S|3f800000|x", "P|1|" + ID}) {
+            String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(plain.getBytes(StandardCharsets.UTF_8));
+            assertInvalid(() -> ForumCursor.Search.decode(raw));
+        }
+        assertInvalid(() -> ForumCursor.Search.decode("***"));
+        assertInvalid(() -> ForumCursor.Post.decode(new ForumCursor.Search(0.5f, ID).encode()));
+    }
+
     private static void assertInvalid(ThrowingCallable call) {
         assertThatThrownBy(call).isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION));
     }
