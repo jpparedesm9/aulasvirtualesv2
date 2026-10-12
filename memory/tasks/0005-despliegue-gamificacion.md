@@ -7,7 +7,7 @@ tags: [tarea, despliegue, gamificacion, insignias, produccion]
 
 # Desplegar y verificar las insignias del foro (pendiente)
 
-La rama `feature/gamificacion` (base `main` en `a08b850`; spec `bfb8a44`, plan `1436d92`, implementación `8cd7d85..07be572`) tiene el backend y el frontend completos. **Sin fusionar en `main` ni desplegar.** Esta nota es el guion. Contexto: [[0046-insignias-por-eventos-del-foro]] · [[estado-actual]] · [[foro-hoja-de-ruta]] · [[infra-produccion]] · guion anterior [[0004-despliegue-foro-academico]].
+La rama `feature/gamificacion` (base `main` en `a08b850`; spec `bfb8a44`, plan `1436d92`, implementación `8cd7d85..07be572`) tiene el backend y el frontend completos. **Fusionada en `main` (merge `c443589`, 2026-10-12); sin desplegar.** Esta nota es el guion. Contexto: [[0046-insignias-por-eventos-del-foro]] · [[estado-actual]] · [[foro-hoja-de-ruta]] · [[infra-produccion]] · guion anterior [[0004-despliegue-foro-academico]].
 
 - [ ] Desplegar antes la comunidad ([[0003-despliegue-comunidad]], V18) y el foro académico ([[0004-despliegue-foro-academico]], V19): V20 y el frontend de las insignias dependen de ellos.
 - [ ] Revisión final de la rama y fusión en `main` (finishing-a-development-branch). Revisar los menores de [[backlog]] → «Gamificación: pendientes y menores diferidos».
