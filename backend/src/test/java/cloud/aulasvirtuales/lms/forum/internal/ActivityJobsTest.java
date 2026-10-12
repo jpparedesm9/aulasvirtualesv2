@@ -91,7 +91,7 @@ class ActivityJobsTest extends AbstractIntegrationTest {
     void dates(UUID spaceId, Instant due, Instant close) {
         TenantContext.runAs(t.tenantId(), () -> {
             ActivityStore.Row r = activities.findBySpace(spaceId).orElseThrow();
-            activities.update(spaceId, r.prompt(), r.policy(), r.acceptAnswers(), due, close);
+            activities.update(spaceId, r.prompt(), r.policy(), r.acceptAnswers(), due, close, now);
         });
     }
 
@@ -229,6 +229,59 @@ class ActivityJobsTest extends AbstractIntegrationTest {
         tick(now.plusSeconds(900));
         tick(now.plusSeconds(1800));
         for (String token : studentTokens) assertThat(notices(token, CLOSED)).isEmpty();
+    }
+
+    /** ¿Está puesta la marca {@code column} ({@code reminder_sent_at} / {@code closed_notified_at}) de la actividad? */
+    boolean stamp(UUID spaceId, String column) {
+        return sql(j -> j.queryForObject("SELECT " + column + " IS NOT NULL FROM forum_activity WHERE space_id = ?", Boolean.class, spaceId));
+    }
+
+    @Test
+    void activityCreatedWithPastDatesAndPublishedBeforeTickOwesNoNotice() {
+        var section = api.post(teacher, "/api/tenant/courses/" + courseId + "/sections", "{\"title\":\"Pasada\"}");
+        String sectionId = TenantApi.json(section, "$.id");
+        assertThat(api.put(teacher, "/api/tenant/sections/" + sectionId + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+        var created = api.post(teacher, "/api/tenant/courses/" + courseId + "/forum/activities", """
+                {"sectionId":"%s","title":"Ya cerrada","prompt":"Consigna","policy":"OPEN","dueAt":"%s","closeAt":"%s"}"""
+                .formatted(sectionId, now.minus(Duration.ofHours(2)), now.minus(Duration.ofHours(1))));
+        assertThat(created).hasStatus(201);
+        UUID spaceId = UUID.fromString(TenantApi.json(created, "$.spaceId"));
+        String itemId = TenantApi.json(created, "$.itemId");
+        // fechas ya pasadas al crear: ningún aviso queda pendiente de ellas
+        assertThat(stamp(spaceId, "closed_notified_at")).isTrue();
+        assertThat(stamp(spaceId, "reminder_sent_at")).isTrue();
+
+        // se publica ANTES de la siguiente pasada: no avisa «Actividad cerrada» a quienes nunca la vieron abierta
+        assertThat(api.put(teacher, "/api/tenant/items/" + itemId + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+        tick(now.plusSeconds(60));
+        for (String token : studentTokens) assertThat(notices(token, CLOSED)).isEmpty();
+    }
+
+    @Test
+    void editingDatesIntoThePastStampsAndMovingThemBackKeepsTheStamp() {
+        var act = activity("Editada");
+        dates(act.spaceId(), now.plus(Duration.ofDays(3)), now.plus(Duration.ofDays(4)));
+        assertThat(stamp(act.spaceId(), "closed_notified_at")).isFalse();
+        assertThat(stamp(act.spaceId(), "reminder_sent_at")).isFalse();
+
+        // la docente la cierra editando la fecha (por la API): se marca, no se avisa en la siguiente pasada
+        assertThat(api.put(teacher, "/api/tenant/courses/" + courseId + "/forum/activities/" + act.spaceId(),
+                "{\"dueAt\":\"%s\",\"closeAt\":\"%s\"}".formatted(now.minus(Duration.ofHours(2)), now.minus(Duration.ofHours(1)))))
+                .hasStatusOk();
+        assertThat(stamp(act.spaceId(), "closed_notified_at")).isTrue();
+        assertThat(stamp(act.spaceId(), "reminder_sent_at")).isTrue();
+        tick(now.plusSeconds(60));
+        for (String token : studentTokens) assertThat(notices(token, CLOSED)).isEmpty();
+
+        // Regla: al editar solo se MARCA (fecha <= ahora); una fecha nueva futura no borra la marca existente, así que reabrirla
+        // no vuelve a avisar del cierre ni recuerda el plazo (nunca hay dos avisos del mismo tipo por actividad).
+        dates(act.spaceId(), now.plus(Duration.ofHours(5)), now.plus(Duration.ofHours(6)));
+        assertThat(stamp(act.spaceId(), "closed_notified_at")).isTrue();
+        tick(now.plus(Duration.ofHours(6)));
+        for (String token : studentTokens) {
+            assertThat(notices(token, CLOSED)).isEmpty();
+            assertThat(notices(token, REMINDER)).isEmpty();
+        }
     }
 
     @Test

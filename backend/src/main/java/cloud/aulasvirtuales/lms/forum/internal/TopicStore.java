@@ -24,7 +24,8 @@ class TopicStore {
     /**
      * Tema tal como lo lee un usuario. {@code unread} ya aplica la regla: sin fila de lectura o actividad posterior a ella, y la
      * última actividad no es suya. {@code root*} describe el mensaje raíz; {@code rootBodyHead} son sus primeros caracteres.
-     * {@code resolved}: tiene una respuesta aceptada que quien lee ve (visible para su {@code scope}, ni oculta ni eliminada).
+     * {@code resolved}: tiene una respuesta aceptada que quien lee ve (visible para su {@code scope}, ni oculta ni eliminada) y
+     * la actividad tiene la opción encendida ({@link ActivityStore#acceptAnswersOn}).
      */
     record Row(UUID id, String category, String title, UUID authorId, Instant pinnedAt, Instant closedAt, Instant lastActivityAt,
                UUID lastActivityBy, int replyCount, Instant createdAt, boolean unread, UUID rootId, UUID rootAuthorId,
@@ -45,13 +46,14 @@ class TopicStore {
                          AND %2$s IS DISTINCT FROM :user) AS unread,
                        p.id AS root_id, p.author_id AS root_author_id, p.hidden_at IS NOT NULL AS root_hidden,
                        p.deleted_at IS NOT NULL AS root_deleted, left(p.body, %4$d) AS root_body_head,
-                       EXISTS (SELECT 1 FROM forum_post acc WHERE acc.topic_id = t.id AND acc.accepted_at IS NOT NULL
-                                  AND acc.hidden_at IS NULL AND acc.deleted_at IS NULL%7$s) AS resolved
+                       (%8$s AND EXISTS (SELECT 1 FROM forum_post acc WHERE acc.topic_id = t.id AND acc.accepted_at IS NOT NULL
+                                  AND acc.hidden_at IS NULL AND acc.deleted_at IS NULL%7$s)) AS resolved
                   FROM forum_topic t
                   JOIN forum_post p ON p.topic_id = t.id AND p.depth = 0
                   LEFT JOIN forum_read r ON r.topic_id = t.id AND r.user_id = :user%5$s
                  WHERE t.space_id = :space%6$s""".formatted(scope.topicLastActivity(), scope.topicLastActivityBy(),
-                scope.topicReplyCount(), BODY_HEAD, scope.topicJoin(), scope.andPostVisible("p"), scope.andPostVisible("acc"));
+                scope.topicReplyCount(), BODY_HEAD, scope.topicJoin(), scope.andPostVisible("p"), scope.andPostVisible("acc"),
+                ActivityStore.acceptAnswersOn("t.space_id"));
     }
 
     private final JdbcClient jdbc;

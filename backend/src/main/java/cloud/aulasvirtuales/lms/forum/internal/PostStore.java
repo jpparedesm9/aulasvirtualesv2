@@ -44,14 +44,16 @@ class PostStore {
     /**
      * Columnas de un mensaje leídas con el criterio de {@link RespondFirstFilter.Scope}: con restricción, {@code parent_id} sale
      * nulo si el padre no es visible. {@code has_replies} cuenta cualquier respuesta: solo decide permisos sobre el mensaje propio.
+     * {@code accepted_at} sale nulo si la actividad no admite respuestas aceptadas ({@link ActivityStore#acceptAnswersOn}).
      */
     private static String columns(RespondFirstFilter.Scope scope) {
         return """
                 SELECT p.id, p.topic_id, %s AS parent_id, p.depth, p.author_id, p.body, p.edited_at, p.deleted_at, p.hidden_at, p.created_at,
                        EXISTS (SELECT 1 FROM forum_post c WHERE c.parent_id = p.id) AS has_replies,
-                       p.accepted_at,
+                       CASE WHEN %s THEN p.accepted_at END AS accepted_at,
                        EXISTS (SELECT 1 FROM forum_topic st WHERE st.id = p.topic_id AND st.seed) AS topic_seed
-                  FROM forum_post p""".formatted(scope.parentId("p"));
+                  FROM forum_post p""".formatted(scope.parentId("p"),
+                ActivityStore.acceptAnswersOn("(SELECT aa_t.space_id FROM forum_topic aa_t WHERE aa_t.id = p.topic_id)"));
     }
 
     private static String select(RespondFirstFilter.Scope scope) {

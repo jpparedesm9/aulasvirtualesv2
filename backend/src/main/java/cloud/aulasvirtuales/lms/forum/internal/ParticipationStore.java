@@ -23,7 +23,7 @@ class ParticipationStore {
     /**
      * Participación de un autor. {@code late}: mensajes con {@code created_at > due_at} (estricto; ver
      * {@link ActivityDeadlines#isLate}, que fija el límite exacto como NO tardío). {@code acceptedAnswers}: respuestas aceptadas
-     * ni ocultas ni eliminadas.
+     * ni ocultas ni eliminadas; cero si la actividad tiene la opción apagada (como las vistas, {@link ActivityStore#acceptAnswersOn}).
      */
     record Stats(int topics, int replies, Instant firstAt, Instant lastAt, int late, int acceptedAnswers) {
         static final Stats NONE = new Stats(0, 0, null, null, 0, 0);
@@ -46,7 +46,7 @@ class ParticipationStore {
                        min(p.created_at) AS first_at,
                        max(p.created_at) AS last_at,
                        count(*) FILTER (WHERE a.due_at IS NOT NULL AND p.created_at > a.due_at)::int AS late,
-                       count(*) FILTER (WHERE p.accepted_at IS NOT NULL AND p.hidden_at IS NULL)::int AS accepted
+                       count(*) FILTER (WHERE p.accepted_at IS NOT NULL AND p.hidden_at IS NULL AND a.accept_answers)::int AS accepted
                   FROM forum_post p
                   JOIN forum_topic t ON t.id = p.topic_id
                   LEFT JOIN forum_activity a ON a.space_id = t.space_id

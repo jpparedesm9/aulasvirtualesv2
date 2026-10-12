@@ -56,18 +56,36 @@ class ActivityStore {
             SELECT a.space_id, a.item_id, s.course_id, a.prompt, a.policy, a.accept_answers, a.due_at, a.close_at
               FROM forum_activity a JOIN forum_space s ON s.id = a.space_id""";
 
+    /**
+     * Predicado SQL: el espacio {@code spaceIdExpr} es una actividad con la opción de respuesta aceptada encendida. Las vistas
+     * (mensaje {@code accepted}, tema {@code resolved}, informe {@code acceptedAnswers}) muestran una marca solo si se cumple:
+     * apagar la opción oculta las marcas sin borrarlas y volver a encenderla las muestra de nuevo.
+     */
+    static String acceptAnswersOn(String spaceIdExpr) {
+        return "EXISTS (SELECT 1 FROM forum_activity aa WHERE aa.space_id = " + spaceIdExpr + " AND aa.accept_answers)";
+    }
+
     private final JdbcClient jdbc;
 
     ActivityStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
 
+    /**
+     * Inserta la actividad. Una fecha ya alcanzada en {@code now} nace con su marca puesta ({@code reminder_sent_at} si
+     * {@code due_at <= now}, {@code closed_notified_at} si {@code close_at <= now}): no queda ningún aviso pendiente de ella, así
+     * que publicarla antes de la siguiente pasada no avisa «Actividad cerrada» de un cierre que nadie vio abierto.
+     */
     @Transactional
-    void insert(UUID spaceId, UUID itemId, String prompt, Policy policy, boolean acceptAnswers, Instant dueAt, Instant closeAt) {
+    void insert(UUID spaceId, UUID itemId, String prompt, Policy policy, boolean acceptAnswers, Instant dueAt, Instant closeAt,
+                Instant now) {
         jdbc.sql("""
-                INSERT INTO forum_activity (space_id, tenant_id, item_id, prompt, policy, accept_answers, due_at, close_at)
-                VALUES (:space, :tenant, :item, :prompt, :policy, :accept, :due, :close)""")
+                INSERT INTO forum_activity (space_id, tenant_id, item_id, prompt, policy, accept_answers, due_at, close_at,
+                                            reminder_sent_at, closed_notified_at)
+                VALUES (:space, :tenant, :item, :prompt, :policy, :accept, :due, :close,
+                        CASE WHEN CAST(:due AS timestamptz) <= :now THEN CAST(:now AS timestamptz) END,
+                        CASE WHEN CAST(:close AS timestamptz) <= :now THEN CAST(:now AS timestamptz) END)""")
                 .param("space", spaceId).param("tenant", TenantContext.require()).param("item", itemId).param("prompt", prompt)
                 .param("policy", policy.name()).param("accept", acceptAnswers).param("due", odt(dueAt)).param("close", odt(closeAt))
-                .update();
+                .param("now", odt(now)).update();
     }
 
     @Transactional(readOnly = true)
@@ -87,13 +105,22 @@ class ActivityStore {
         return jdbc.sql(SELECT + " WHERE a.item_id = :item").param("item", itemId).query(ActivityStore::map).optional();
     }
 
+    /**
+     * Actualiza la actividad. Como al insertar, una fecha ya alcanzada en {@code now} pone su marca si no la tenía (no se avisa de
+     * un plazo o un cierre que se fija en el pasado); una fecha futura deja la marca como estaba: reabrir una actividad ya
+     * avisada no repite el aviso (como mucho uno de cada tipo por actividad).
+     */
     @Transactional
-    void update(UUID spaceId, String prompt, Policy policy, boolean acceptAnswers, Instant dueAt, Instant closeAt) {
+    void update(UUID spaceId, String prompt, Policy policy, boolean acceptAnswers, Instant dueAt, Instant closeAt, Instant now) {
         jdbc.sql("""
-                UPDATE forum_activity SET prompt = :prompt, policy = :policy, accept_answers = :accept, due_at = :due, close_at = :close
+                UPDATE forum_activity SET prompt = :prompt, policy = :policy, accept_answers = :accept, due_at = :due, close_at = :close,
+                       reminder_sent_at = CASE WHEN CAST(:due AS timestamptz) <= :now
+                                               THEN coalesce(reminder_sent_at, CAST(:now AS timestamptz)) ELSE reminder_sent_at END,
+                       closed_notified_at = CASE WHEN CAST(:close AS timestamptz) <= :now
+                                                 THEN coalesce(closed_notified_at, CAST(:now AS timestamptz)) ELSE closed_notified_at END
                  WHERE space_id = :space""")
                 .param("prompt", prompt).param("policy", policy.name()).param("accept", acceptAnswers).param("due", odt(dueAt))
-                .param("close", odt(closeAt)).param("space", spaceId).update();
+                .param("close", odt(closeAt)).param("now", odt(now)).param("space", spaceId).update();
     }
 
     /**

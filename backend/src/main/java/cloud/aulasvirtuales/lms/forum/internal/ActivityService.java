@@ -38,9 +38,10 @@ public class ActivityService {
     private final AttachmentStore attachments;
     private final Assets assets;
     private final ActivityViews views;
+    private final ForumClock clock;
 
     ActivityService(ForumAccess access, Courses courses, Materials materials, SpaceStore spaces, ActivityStore activities, TopicStore topics,
-                    PostStore posts, AttachmentStore attachments, Assets assets, ActivityViews views) {
+                    PostStore posts, AttachmentStore attachments, Assets assets, ActivityViews views, ForumClock clock) {
         this.access = access;
         this.courses = courses;
         this.materials = materials;
@@ -51,6 +52,7 @@ public class ActivityService {
         this.attachments = attachments;
         this.assets = assets;
         this.views = views;
+        this.clock = clock;
     }
 
     /**
@@ -71,7 +73,7 @@ public class ActivityService {
 
         UUID itemId = materials.createActivityItem(courseId, sectionId, cleanTitle);
         UUID spaceId = spaces.createActivity(courseId);
-        activities.insert(spaceId, itemId, cleanPrompt, p, Boolean.TRUE.equals(acceptAnswers), dueAt, closeAt);
+        activities.insert(spaceId, itemId, cleanPrompt, p, Boolean.TRUE.equals(acceptAnswers), dueAt, closeAt, clock.now());
         if (p.seeded()) createSeed(spaceId, cleanTitle, cleanPrompt, me);
         return view(access.requireView(courseId, spaceId), activities.findBySpace(spaceId).orElseThrow());
     }
@@ -116,7 +118,8 @@ public class ActivityService {
                 if (cleanPrompt != null) posts.updateBody(seed.rootPostId(), cleanPrompt);
             });
         }
-        activities.update(row.spaceId(), newPrompt, newPolicy, acceptAnswers == null ? row.acceptAnswers() : acceptAnswers, dueAt, closeAt);
+        activities.update(row.spaceId(), newPrompt, newPolicy, acceptAnswers == null ? row.acceptAnswers() : acceptAnswers, dueAt, closeAt,
+                clock.now());
         return view(ctx, activities.findBySpace(row.spaceId()).orElseThrow());
     }
 

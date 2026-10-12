@@ -258,6 +258,54 @@ class ForumAcceptanceFlowTest extends ForumFlowSupport {
         assertThat(acceptedInDb(topic)).isZero();
     }
 
+    private Object acceptedAnswersInReport(String sp, String username) {
+        List<Object> v = TenantApi.json(api.get(teacher, forum() + "/activities/" + sp + "/participation?limit=50"),
+                "$.items[?(@.username=='" + username + "')].acceptedAnswers");
+        return v.isEmpty() ? null : v.get(0);
+    }
+
+    @Test
+    void disablingAcceptAnswersHidesMarksWithoutErasingThem() {
+        String sp = activityWith("OPEN", true);
+        String topic = topicIn(student, sp, "Duda");
+        String reply = replyIn(student2, sp, topic, "Respuesta");
+        assertThat(accept(student, sp, topic, reply)).hasStatusOk();
+        assertThat(acceptedAnswersInReport(sp, "alumno2")).isEqualTo(1);
+
+        // la docente apaga la opción: la marca deja de mostrarse (tema, mensaje e informe) pero sigue guardada
+        assertThat(api.put(teacher, forum() + "/activities/" + sp, "{\"acceptAnswers\":false}")).hasStatusOk();
+        assertThat(acceptedPosts(student2, sp, topic)).isEmpty();
+        assertThat(resolvedOpen(student2, sp, topic)).isFalse();
+        assertThat(resolvedInList(teacher, sp, topic)).isFalse();
+        assertThat(acceptedAnswersInReport(sp, "alumno2")).isEqualTo(0);
+        assertThat(acceptedInDb(topic)).isEqualTo(1);
+        // quitarla sigue exigiendo la opción
+        assertCode(unaccept(student, sp, topic), 409, "FORUM_POLICY");
+
+        // al volver a encenderla, la marca reaparece
+        assertThat(api.put(teacher, forum() + "/activities/" + sp, "{\"acceptAnswers\":true}")).hasStatusOk();
+        assertThat(acceptedPosts(student2, sp, topic)).containsExactly(reply);
+        assertThat(resolvedInList(student, sp, topic)).isTrue();
+        assertThat(acceptedAnswersInReport(sp, "alumno2")).isEqualTo(1);
+    }
+
+    @Test
+    void tombstoningAcceptedPostClearsTheMarkColumns() {
+        String sp = activityWith("OPEN", true);
+        String topic = topicIn(student, sp, "Duda");
+        String reply = replyIn(student2, sp, topic, "Respuesta");
+        assertThat(api.post(teacher, space(sp) + "/topics/" + topic + "/posts",
+                "{\"parentId\":\"%s\",\"body\":\"Hija\",\"attachmentIds\":[]}".formatted(reply))).hasStatus(201);
+        assertThat(accept(student, sp, topic, reply)).hasStatusOk();
+
+        assertThat(api.delete(student2, space(sp) + "/posts/" + reply)).hasStatus(204);   // con respuesta: lápida
+
+        tenantSql(j -> assertThat(j.queryForObject(
+                "SELECT deleted_at IS NOT NULL AND accepted_at IS NULL AND accepted_by IS NULL FROM forum_post WHERE id = ?::uuid",
+                Boolean.class, reply)).isTrue());
+        assertThat(acceptedInDb(topic)).isZero();
+    }
+
     @Test
     void wallTopicsHaveNoAcceptedAnswer() {
         String wallTopic = topic(student, "QUESTIONS", "Muro");
