@@ -357,6 +357,6 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Un bloqueo asesor de Postgres por usuario** (`pg_advisory_xact_lock(hashtextextended('badge:' || user, 0))`) serializa los contadores de una misma persona (marcas «a tiempo») sin bloquear a las demás.
 - **Eventos públicos del módulo origen evitan el ciclo de Modulith:** `forum` publica registros en su paquete raíz y `gamification` los escucha; `forum` no conoce a `gamification`. Cualquier dato extra (la columna del informe) se pide aparte desde el frontend.
 - **Un aviso y su efecto en la misma transacción se confirman o se revierten juntos:** un aviso que falla deshace la insignia y la marca de actividad; es simple y sin duplicados (`ON CONFLICT DO NOTHING` y aviso solo con fila nueva), pero el progreso de esa actividad se pierde.
-- **Verificar la pertenencia a la institución antes de escribir con una FK que no aplica la RLS:** `app_user` no pasa por la RLS, así que el oyente comprueba que la cuenta es del contexto antes de insertar.
+- **Verificar la pertenencia a la institución antes de escribir con una FK que no aplica la RLS:** la comprobación de la FK no aplica la RLS; por eso se verifica la pertenencia a la institución antes de insertar (`BadgeAwarding.member()`).
 - **Las pruebas con trabajo asíncrono necesitan una espera sin dormir** (`awaitIdle` sobre el contador de pendientes) y las clases que publican eventos sin vaciar la cola pueden dejar concesiones tardías.
 

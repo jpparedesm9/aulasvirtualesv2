@@ -17,7 +17,7 @@ El foro académico ya mide la participación (mensajes, puntualidad respecto de 
 | G1 | Meta: más participación en el foro (no retención general ni diferenciación) | usuario |
 | G2 | Solo ve las insignias su dueño; el docente las ve por estudiante en el informe de participación; los compañeros no | usuario |
 | G3 | Catálogo fijo de 3 insignias: `FIRST_PARTICIPATION`, `ON_TIME_5`, `ACCEPTED_ANSWER` | usuario |
-| G4 | Al ganar: aviso solo en la campana (`IN_APP`, no obligatorio) y aparece en el perfil; sin correo | usuario |
+| G4 | Al ganar: aviso en la campana por defecto (`IN_APP`, no obligatorio: el estudiante puede optar por correo en sus preferencias) y aparece en el perfil | usuario |
 | G5 | Se otorgan por eventos del foro, tras el commit y en transacción propia (enfoque 1) | usuario |
 | G6 | Módulo nuevo `gamification`, sin dependencia desde `forum` (los eventos son el único acoplamiento) | diseño |
 | G7 | Las insignias son por persona dentro de la institución (no por curso) y no se revocan | diseño |
@@ -52,7 +52,7 @@ El foro académico ya mide la participación (mensajes, puntualidad respecto de 
 ## 6. API HTTP (BFF `/bff/tenant/…`, sesión del usuario)
 
 - `GET /gamification/me/badges` → `{items:[{code, earned, awardedAt|null, progress:{current, target}|null}]}` en el orden fijo del catálogo; `progress` solo para `ON_TIME_5` (`current` = marcas a tiempo, tope visual `target`=5). Cualquier usuario autenticado de la institución ve **solo las suyas**.
-- `GET /gamification/courses/{courseId}/students` → por cada estudiante matriculado con matrícula efectiva (`Enrollments.enrolledStudentIds`): `{userId, badges:[codes]}`. Exige `forum:moderate` o `course:update` en el curso (404 si el curso no existe o es de otra institución). Devuelve como máximo 5 000 estudiantes (cursos mayores no se contemplan en la primera versión; se anota en el ADR) y no incluye correos.
+- `GET /courses/{courseId}/gamification/students` → por cada estudiante matriculado con matrícula efectiva (`Enrollments.enrolledStudentIds`): `{userId, badges:[codes]}`. Exige `forum:moderate` o `course:update` en el curso (404 si el curso no existe o es de otra institución). Devuelve como máximo 5 000 estudiantes (cursos mayores no se contemplan en la primera versión; se anota en el ADR) y no incluye correos.
 - Los textos de la API son códigos; los nombres y las pistas de las insignias son i18n del frontend.
 
 ## 7. Avisos
@@ -62,7 +62,7 @@ Tipo nuevo `gamification.badge-earned`: modo `IN_APP`, no obligatorio. Lo regist
 ## 8. Interfaz
 
 - `/tenant/profile`: sección «Mis insignias» (diferida con `next/dynamic`, componente propio) con las 3 insignias: ganada (nombre, fecha) o bloqueada (nombre, pista de cómo ganarla y, en «A tiempo», el progreso «n de 5» con texto y `aria-valuenow`, no solo color). Si la lista falla se muestra el error sin ocultar el resto del perfil (patrón `isError` + datos de TanStack v5). Ancla `#badges`.
-- Página de participación del docente: nueva columna «Insignias» (iconos con texto alternativo y nombre) que pide `GET /gamification/courses/{courseId}/students`; si esa petición falla, la tabla sigue mostrándose sin la columna y con un aviso discreto.
+- Página de participación del docente: nueva columna «Insignias» (iconos con texto alternativo y nombre) que pide `GET /courses/{courseId}/gamification/students`; si esa petición falla, la tabla sigue mostrándose sin la columna y con un aviso discreto.
 - Paridad es/en completa; axe en las dos superficies; presupuesto de bundle: el perfil hoy 275 KB, la página de participación 244 KB; ninguna ruta puede acercarse a 300 KB (la más pesada, `/tenant/admin/site`, 298 KB, no se toca).
 
 ## 9. Seguridad
@@ -97,6 +97,8 @@ Cambios respecto al texto anterior, decididos durante la ejecución del plan (AD
 
 - **R2 — cola acotada (§4, §5).** El otorgamiento no corre en la hebra de la petición dentro de `afterCommit`: la revisión de la Tarea 3 mostró que retenía una segunda conexión mientras la del foro seguía tomada (con el pool de 8, una ráfaga podía parar la instancia ~30 s). `afterCommit` solo encola en `BadgeDispatcher` (2 trabajadores, cola de 1000, `AbortPolicy`: con la cola llena o al apagar descarta y registra); un trabajador concede en una transacción nueva con la institución restablecida. Sin sincronización activa se concede de inmediato. Un evento descartado no se recupera (§12).
 - **`AcceptanceService` omite `AnswerAccepted` si el autor de la respuesta puede moderar** (`ForumAccess.canModerate`), además de cuando no tiene cuenta; así quien modera nunca gana, igual que al publicar (§5).
+- **Aviso (§7, G4).** `gamification.badge-earned` está registrado `IN_APP` y no obligatorio: llega a la campana por defecto y el estudiante puede optar por correo en sus preferencias (el frontend ofrece `ALL`).
+- **Ruta (§6, §8).** La ruta real es `/courses/{courseId}/gamification/students` (`GamificationController`); `/gamification/me/badges` no cambia.
 - **Respaldos (§11).** `BackupFlowTest` excluye `badge_award` y `activity_mark`: las insignias no se restauran con un respaldo (coherente con las tablas del foro).
 - **Vista del docente (§6, §9).** `GET /courses/{id}/gamification/students` exige `forum:moderate` o `course:update` en el nodo del curso y **no** pasa por `ForumAccess.requireView`, a diferencia del informe de participación; máximo 5 000 estudiantes, ordenados por el texto del id, con truncado silencioso.
 - **`Badges` no se creó (§4).** La interfaz pública quedó fuera (YAGNI): ningún otro módulo lee insignias.
