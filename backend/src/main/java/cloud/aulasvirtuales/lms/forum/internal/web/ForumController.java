@@ -22,27 +22,27 @@ public class ForumController {
 
     public ForumController(ForumTopicService topics) { this.topics = topics; }
 
-    @GetMapping("/topics")
-    public TopicPage list(@PathVariable UUID courseId, @RequestParam(required = false) String category,
+    @GetMapping({"/topics", ForumRoutes.SPACE + "/topics"})
+    public TopicPage list(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @RequestParam(required = false) String category,
                           @RequestParam(required = false) String cursor, @RequestParam(required = false) Integer limit) {
-        return topics.list(courseId, category, cursor, limit);
+        return topics.list(ForumRoutes.ref(courseId, spaceId), category, cursor, limit);
     }
 
-    @PostMapping("/topics")
+    @PostMapping({"/topics", ForumRoutes.SPACE + "/topics"})
     @ResponseStatus(HttpStatus.CREATED)
-    public TopicView create(@PathVariable UUID courseId, @RequestBody ForumRequests.CreateTopic body) {
-        return topics.create(courseId, body.category(), body.title(), body.body(), body.attachmentIds());
+    public TopicView create(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @RequestBody ForumRequests.CreateTopic body) {
+        return topics.create(ForumRoutes.ref(courseId, spaceId), body.category(), body.title(), body.body(), body.attachmentIds());
     }
 
-    @GetMapping("/topics/{topicId}")
-    public TopicView open(@PathVariable UUID courseId, @PathVariable UUID topicId, @RequestParam(required = false) String cursor,
+    @GetMapping({"/topics/{topicId}", ForumRoutes.SPACE + "/topics/{topicId}"})
+    public TopicView open(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID topicId, @RequestParam(required = false) String cursor,
                           @RequestParam(required = false) Integer limit) {
-        return topics.open(courseId, topicId, cursor, limit);
+        return topics.open(ForumRoutes.ref(courseId, spaceId), topicId, cursor, limit);
     }
 
-    @PostMapping("/topics/{topicId}/posts")
+    @PostMapping({"/topics/{topicId}/posts", ForumRoutes.SPACE + "/topics/{topicId}/posts"})
     @ResponseStatus(HttpStatus.CREATED)
-    public PostView reply(@PathVariable UUID courseId, @PathVariable UUID topicId, @RequestBody ForumRequests.Reply body) {
-        return topics.reply(courseId, topicId, body.parentId(), body.body(), body.attachmentIds());
+    public PostView reply(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID topicId, @RequestBody ForumRequests.Reply body) {
+        return topics.reply(ForumRoutes.ref(courseId, spaceId), topicId, body.parentId(), body.body(), body.attachmentIds());
     }
 }

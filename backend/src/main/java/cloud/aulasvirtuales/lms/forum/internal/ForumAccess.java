@@ -67,7 +67,7 @@ public class ForumAccess {
 
     public Ctx requireReopen(UUID courseId) { return requireReopen(SpaceRef.wall(courseId)); }
 
-    // ---- un espacio concreto del curso ({@code spaceId} nulo = muro)
+    // ---- un espacio concreto del curso ({@code spaceId} nulo se rechaza)
 
     public Ctx requireView(UUID courseId, UUID spaceId) { return requireView(SpaceRef.of(courseId, spaceId)); }
 

@@ -77,7 +77,7 @@ class ReportStore {
                 .optional();
     }
 
-    /** Resuelve el reporte si sigue pendiente; {@code false} si otro moderador ya lo resolvió. */
+    /** Resuelve el reporte si sigue pendiente; {@code false} si otro moderador ya lo resolvió. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     boolean resolve(UUID reportId, UUID moderatorId, String resolution) {
         return jdbc.sql("UPDATE forum_report SET resolved_at = now(), resolved_by = :by, resolution = :resolution WHERE id = :id AND resolved_at IS NULL")

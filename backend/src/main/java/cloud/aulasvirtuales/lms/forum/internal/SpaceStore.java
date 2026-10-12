@@ -73,8 +73,14 @@ public class SpaceStore {
      * llama comprueba que es del curso de la ruta ({@link ForumAccess}).
      */
     @Transactional(readOnly = true)
-    public Optional<Row> find(UUID spaceId) {
+    Optional<Row> find(UUID spaceId) {
         return jdbc.sql(SELECT + "WHERE id = :id").param("id", spaceId).query(SpaceStore::row).optional();
+    }
+
+    /** El ítem de material (FORUM) al que pertenece un espacio de actividad; vacío si no es de actividad. */
+    @Transactional(readOnly = true)
+    public Optional<UUID> activityItemId(UUID spaceId) {
+        return jdbc.sql("SELECT item_id FROM forum_activity WHERE space_id = :id").param("id", spaceId).query(UUID.class).optional();
     }
 
     /** Reabre (o vuelve a cerrar) el muro de un curso terminado; reabrir de nuevo conserva la fecha original. */

@@ -139,7 +139,7 @@ public class ModerationService {
         } else if (topics.close(topicId, ctx.userId())) {
             // R8: con la raíz oculta o eliminada el aviso cita el extracto de la raíz (texto de quien lo recibe), no el título.
             String what = topic.rootHidden() || topic.rootDeleted() ? ForumViews.excerpt(topic.rootBodyHead()) : topic.title();
-            notifier.moderated(ctx.course(), ctx.userId(), topicId, topic.authorId(), what);
+            notifier.moderated(ctx.course(), ctx.space(), ctx.userId(), topicId, topic.authorId(), what);
         }
         return summary(ctx, topicId);
     }
@@ -207,7 +207,7 @@ public class ModerationService {
         if (posts.hide(post.id(), ctx.userId())) {
             // La raíz se cita por el título; una respuesta, por su propio texto: el título de una raíz oculta no viaja (R8).
             String what = post.depth() == 0 ? topic.title() : ForumViews.excerpt(post.body());
-            notifier.moderated(ctx.course(), ctx.userId(), topic.id(), post.authorId(), what);
+            notifier.moderated(ctx.course(), ctx.space(), ctx.userId(), topic.id(), post.authorId(), what);
         }
         reports.resolvePendingOfPost(post.id(), ctx.userId(), HIDDEN);
     }

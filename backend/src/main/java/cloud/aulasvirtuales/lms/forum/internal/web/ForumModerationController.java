@@ -24,39 +24,39 @@ public class ForumModerationController {
     public ForumModerationController(ModerationService moderation) { this.moderation = moderation; }
 
     /** 200 también si ya lo había reportado (idempotente). */
-    @PostMapping("/posts/{id}/report")
-    public void report(@PathVariable UUID courseId, @PathVariable UUID id, @RequestBody ForumRequests.Report body) {
-        moderation.report(courseId, id, body.reason());
+    @PostMapping({"/posts/{id}/report", ForumRoutes.SPACE + "/posts/{id}/report"})
+    public void report(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID id, @RequestBody ForumRequests.Report body) {
+        moderation.report(ForumRoutes.ref(courseId, spaceId), id, body.reason());
     }
 
-    @PostMapping("/posts/{id}/hide")
-    public PostView hide(@PathVariable UUID courseId, @PathVariable UUID id) { return moderation.hide(courseId, id); }
+    @PostMapping({"/posts/{id}/hide", ForumRoutes.SPACE + "/posts/{id}/hide"})
+    public PostView hide(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID id) { return moderation.hide(ForumRoutes.ref(courseId, spaceId), id); }
 
-    @PostMapping("/posts/{id}/unhide")
-    public PostView unhide(@PathVariable UUID courseId, @PathVariable UUID id) { return moderation.unhide(courseId, id); }
+    @PostMapping({"/posts/{id}/unhide", ForumRoutes.SPACE + "/posts/{id}/unhide"})
+    public PostView unhide(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID id) { return moderation.unhide(ForumRoutes.ref(courseId, spaceId), id); }
 
-    @PutMapping("/topics/{id}/pin")
-    public TopicSummary pin(@PathVariable UUID courseId, @PathVariable UUID id) { return moderation.pin(courseId, id, true); }
+    @PutMapping({"/topics/{id}/pin", ForumRoutes.SPACE + "/topics/{id}/pin"})
+    public TopicSummary pin(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID id) { return moderation.pin(ForumRoutes.ref(courseId, spaceId), id, true); }
 
-    @DeleteMapping("/topics/{id}/pin")
-    public TopicSummary unpin(@PathVariable UUID courseId, @PathVariable UUID id) { return moderation.pin(courseId, id, false); }
+    @DeleteMapping({"/topics/{id}/pin", ForumRoutes.SPACE + "/topics/{id}/pin"})
+    public TopicSummary unpin(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID id) { return moderation.pin(ForumRoutes.ref(courseId, spaceId), id, false); }
 
-    @PutMapping("/topics/{id}/close")
-    public TopicSummary close(@PathVariable UUID courseId, @PathVariable UUID id) { return moderation.close(courseId, id, true); }
+    @PutMapping({"/topics/{id}/close", ForumRoutes.SPACE + "/topics/{id}/close"})
+    public TopicSummary close(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID id) { return moderation.close(ForumRoutes.ref(courseId, spaceId), id, true); }
 
-    @DeleteMapping("/topics/{id}/close")
-    public TopicSummary reopenTopic(@PathVariable UUID courseId, @PathVariable UUID id) { return moderation.close(courseId, id, false); }
+    @DeleteMapping({"/topics/{id}/close", ForumRoutes.SPACE + "/topics/{id}/close"})
+    public TopicSummary reopenTopic(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID id) { return moderation.close(ForumRoutes.ref(courseId, spaceId), id, false); }
 
-    @GetMapping("/reports")
-    public ReportPage reports(@PathVariable UUID courseId, @RequestParam(required = false) String cursor,
+    @GetMapping({"/reports", ForumRoutes.SPACE + "/reports"})
+    public ReportPage reports(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @RequestParam(required = false) String cursor,
                               @RequestParam(required = false) Integer limit) {
-        return moderation.reports(courseId, cursor, limit);
+        return moderation.reports(ForumRoutes.ref(courseId, spaceId), cursor, limit);
     }
 
-    @PostMapping("/reports/{id}/resolve")
+    @PostMapping({"/reports/{id}/resolve", ForumRoutes.SPACE + "/reports/{id}/resolve"})
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void resolve(@PathVariable UUID courseId, @PathVariable UUID id, @RequestBody ForumRequests.ResolveReport body) {
-        moderation.resolve(courseId, id, body.resolution());
+    public void resolve(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID id, @RequestBody ForumRequests.ResolveReport body) {
+        moderation.resolve(ForumRoutes.ref(courseId, spaceId), id, body.resolution());
     }
 
     @PutMapping("/reopen")

@@ -23,9 +23,9 @@ public class ForumSearchController {
 
     public ForumSearchController(ForumSearchService search) { this.search = search; }
 
-    @GetMapping("/search")
-    public SearchPage search(@PathVariable UUID courseId, @RequestParam(required = false) String q,
+    @GetMapping({"/search", ForumRoutes.SPACE + "/search"})
+    public SearchPage search(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @RequestParam(required = false) String q,
                              @RequestParam(required = false) String cursor, @RequestParam(required = false) Integer limit) {
-        return search.search(courseId, q, cursor, limit);
+        return search.search(ForumRoutes.ref(courseId, spaceId), q, cursor, limit);
     }
 }

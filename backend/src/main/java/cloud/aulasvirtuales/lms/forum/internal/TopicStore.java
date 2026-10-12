@@ -121,27 +121,27 @@ class TopicStore {
         jdbc.sql("UPDATE forum_topic SET reply_count = GREATEST(reply_count - 1, 0) WHERE id = :id").param("id", topicId).update();
     }
 
-    /** Fija (conservando la fecha de un fijado anterior) o desfija el tema. */
+    /** Fija (conservando la fecha de un fijado anterior) o desfija el tema. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     void setPinned(UUID topicId, boolean pinned) {
         jdbc.sql("UPDATE forum_topic SET pinned_at = CASE WHEN :pinned THEN coalesce(pinned_at, now()) END WHERE id = :id")
                 .param("pinned", pinned).param("id", topicId).update();
     }
 
-    /** Cierra el tema si estaba abierto; {@code true} solo si este cambio lo cerró (avisa una sola vez). */
+    /** Cierra el tema si estaba abierto; {@code true} solo si este cambio lo cerró (avisa una sola vez). Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     boolean close(UUID topicId, UUID moderatorId) {
         return jdbc.sql("UPDATE forum_topic SET closed_at = now(), closed_by = :by WHERE id = :id AND closed_at IS NULL")
                 .param("by", moderatorId).param("id", topicId).update() == 1;
     }
 
-    /** Vuelve a abrir el tema a las respuestas; sin efecto si no estaba cerrado. */
+    /** Vuelve a abrir el tema a las respuestas; sin efecto si no estaba cerrado. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     void open(UUID topicId) {
         jdbc.sql("UPDATE forum_topic SET closed_at = NULL, closed_by = NULL WHERE id = :id").param("id", topicId).update();
     }
 
-    /** Borra el tema; sus mensajes, reacciones, reportes, adjuntos y marcas de lectura caen en cascada. */
+    /** Borra el tema; sus mensajes, reacciones, reportes, adjuntos y marcas de lectura caen en cascada. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     void delete(UUID topicId) {
         jdbc.sql("DELETE FROM forum_topic WHERE id = :id").param("id", topicId).update();

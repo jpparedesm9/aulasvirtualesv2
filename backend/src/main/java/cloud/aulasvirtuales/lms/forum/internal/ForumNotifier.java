@@ -20,36 +20,59 @@ class ForumNotifier {
 
     private final Notifications notifications;
     private final Enrollments enrollments;
+    private final SpaceStore spaces;
 
-    ForumNotifier(Notifications notifications, Enrollments enrollments) {
+    ForumNotifier(Notifications notifications, Enrollments enrollments, SpaceStore spaces) {
         this.notifications = notifications;
         this.enrollments = enrollments;
+        this.spaces = spaces;
     }
 
     /** Anuncio: a todos los matriculados vigentes salvo quien lo publica. */
     void announcement(CourseView course, UUID actorId, String actorName, UUID topicId, String title) {
+        announcement(course, null, actorId, actorName, topicId, title);
+    }
+
+    /** Como {@link #announcement(CourseView, UUID, String, UUID, String)}; el enlace apunta al espacio dado ({@code null} = muro). */
+    void announcement(CourseView course, SpaceView space, UUID actorId, String actorName, UUID topicId, String title) {
         List<UUID> recipients = enrollments.enrolledUserIds(course.id()).stream()
                 .filter(id -> !Objects.equals(id, actorId)).toList();
-        publish(ForumNotificationTypes.ANNOUNCEMENT, course, actorId, topicId, recipients, List.of(clampParam(actorName), clampParam(title)));
+        publish(ForumNotificationTypes.ANNOUNCEMENT, course, space, actorId, topicId, recipients, List.of(clampParam(actorName), clampParam(title)));
     }
 
     /** Respuesta a un mensaje o tema: al autor del mensaje respondido. */
     void reply(CourseView course, UUID actorId, String actorName, UUID topicId, UUID recipientId, String title) {
-        publish(ForumNotificationTypes.REPLY, course, actorId, topicId, single(recipientId, actorId), List.of(clampParam(actorName), clampParam(title)));
+        reply(course, null, actorId, actorName, topicId, recipientId, title);
+    }
+
+    void reply(CourseView course, SpaceView space, UUID actorId, String actorName, UUID topicId, UUID recipientId, String title) {
+        publish(ForumNotificationTypes.REPLY, course, space, actorId, topicId, single(recipientId, actorId), List.of(clampParam(actorName), clampParam(title)));
     }
 
     /** Moderación (ocultar, borrar...) de un contenido: a su autor. */
     void moderated(CourseView course, UUID actorId, UUID topicId, UUID recipientId, String what) {
-        publish(ForumNotificationTypes.MODERATED, course, actorId, topicId, single(recipientId, actorId), List.of(clampParam(what)));
+        moderated(course, null, actorId, topicId, recipientId, what);
+    }
+
+    void moderated(CourseView course, SpaceView space, UUID actorId, UUID topicId, UUID recipientId, String what) {
+        publish(ForumNotificationTypes.MODERATED, course, space, actorId, topicId, single(recipientId, actorId), List.of(clampParam(what)));
     }
 
     private static List<UUID> single(UUID recipientId, UUID actorId) {
         return recipientId == null || recipientId.equals(actorId) ? List.of() : List.of(recipientId);
     }
 
-    private void publish(String type, CourseView course, UUID actorId, UUID topicId, List<UUID> recipients, List<String> params) {
+    private void publish(String type, CourseView course, SpaceView space, UUID actorId, UUID topicId, List<UUID> recipients,
+                         List<String> params) {
         if (recipients.isEmpty()) return;
-        notifications.publish(new NotificationRequest(type, recipients, actorId, course.id(), params,
-                "/courses/" + course.id() + "/community/" + topicId));
+        notifications.publish(new NotificationRequest(type, recipients, actorId, course.id(), params, link(course, space, topicId)));
+    }
+
+    /** Ruta de la interfaz del tema: el muro, o la actividad (por el ítem de material de su espacio). */
+    private String link(CourseView course, SpaceView space, UUID topicId) {
+        String base = "/courses/" + course.id() + "/community/";
+        if (space == null || space.kind() == SpaceView.Kind.WALL) return base + topicId;
+        UUID itemId = spaces.activityItemId(space.id()).orElseThrow(() -> new IllegalStateException("espacio de actividad sin forum_activity"));
+        return base + "activities/" + itemId + "/" + topicId;
     }
 }

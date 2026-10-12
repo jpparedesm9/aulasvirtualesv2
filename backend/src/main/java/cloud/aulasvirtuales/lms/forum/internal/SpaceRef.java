@@ -16,8 +16,10 @@ public record SpaceRef(UUID courseId, UUID spaceId) {
     /** El muro del curso. */
     public static SpaceRef wall(UUID courseId) { return new SpaceRef(courseId, null); }
 
-    /** Un espacio concreto del curso; {@code spaceId} nulo equivale a {@link #wall}. */
-    public static SpaceRef of(UUID courseId, UUID spaceId) { return new SpaceRef(courseId, spaceId); }
+    /** Un espacio concreto del curso; {@code spaceId} nulo se rechaza (el muro se pide solo con {@link #wall}). */
+    public static SpaceRef of(UUID courseId, UUID spaceId) {
+        return new SpaceRef(courseId, Objects.requireNonNull(spaceId, "spaceId"));
+    }
 
     public boolean isWall() { return spaceId == null; }
 }

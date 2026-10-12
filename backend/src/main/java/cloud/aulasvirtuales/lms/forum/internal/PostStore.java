@@ -71,7 +71,7 @@ class PostStore {
                 .param("space", spaceId).param("id", postId).query(PostStore::map).optional();
     }
 
-    /** Nuevo cuerpo del mensaje, marcado como editado. */
+    /** Nuevo cuerpo del mensaje, marcado como editado. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     void updateBody(UUID postId, String body) {
         jdbc.sql("UPDATE forum_post SET body = :body, edited_at = now() WHERE id = :id").param("body", body).param("id", postId).update();
@@ -85,7 +85,7 @@ class PostStore {
         jdbc.sql("DELETE FROM forum_reaction WHERE post_id = :id").param("id", postId).update();
     }
 
-    /** Oculta el mensaje (no eliminado) si aún no lo estaba; {@code true} solo si este cambio lo ocultó (avisa una sola vez). */
+    /** Oculta el mensaje (no eliminado) si aún no lo estaba; {@code true} solo si este cambio lo ocultó (avisa una sola vez). Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     boolean hide(UUID postId, UUID moderatorId) {
         return jdbc.sql("UPDATE forum_post SET hidden_at = now(), hidden_by = :by WHERE id = :id AND hidden_at IS NULL AND deleted_at IS NULL")
@@ -99,13 +99,13 @@ class PostStore {
                 .param("topic", topicId).query(Boolean.class).single());
     }
 
-    /** Vuelve a mostrar el mensaje; sin efecto si no estaba oculto. */
+    /** Vuelve a mostrar el mensaje; sin efecto si no estaba oculto. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     void unhide(UUID postId) {
         jdbc.sql("UPDATE forum_post SET hidden_at = NULL, hidden_by = NULL WHERE id = :id").param("id", postId).update();
     }
 
-    /** Borrado físico de un mensaje sin respuestas; reacciones, reportes y adjuntos caen en cascada. */
+    /** Borrado físico de un mensaje sin respuestas; reacciones, reportes y adjuntos caen en cascada. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     void delete(UUID postId) {
         jdbc.sql("DELETE FROM forum_post WHERE id = :id").param("id", postId).update();

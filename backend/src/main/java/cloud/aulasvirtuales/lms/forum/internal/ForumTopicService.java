@@ -95,7 +95,7 @@ public class ForumTopicService {
         posts.insert(rootId, topicId, null, 0, ctx.userId(), cleanBody);
         attachments.attach(rootId, attachmentIds, ctx.userId());
         if (ANNOUNCEMENTS.equals(cat)) {
-            notifier.announcement(ctx.course(), ctx.userId(), actorName(ctx), topicId, cleanTitle);
+            notifier.announcement(ctx.course(), ctx.space(), ctx.userId(), actorName(ctx), topicId, cleanTitle);
         }
         TopicStore.Row topic = topics.find(ctx.space().id(), topicId, ctx.userId()).orElseThrow();
         return new TopicView(views.summary(ctx, topic), views.posts(ctx, posts.page(topicId, null, 1)), null);
@@ -147,7 +147,7 @@ public class ForumTopicService {
         topics.touchReply(topicId, ctx.userId());
         // R8: con la raíz oculta o eliminada el título ya no se muestra; no se reenvía en un aviso (ni por correo).
         if (!topic.rootHidden() && !topic.rootDeleted()) {
-            notifier.reply(ctx.course(), ctx.userId(), actorName(ctx), topicId, parent.authorId(), topic.title());
+            notifier.reply(ctx.course(), ctx.space(), ctx.userId(), actorName(ctx), topicId, parent.authorId(), topic.title());
         }
         return views.post(ctx, posts.find(topicId, postId).orElseThrow());
     }
