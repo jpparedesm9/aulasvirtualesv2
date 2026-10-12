@@ -33,7 +33,7 @@ CREATE TABLE forum_topic (
   id               uuid PRIMARY KEY,
   tenant_id        uuid NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
   space_id         uuid NOT NULL REFERENCES forum_space(id) ON DELETE CASCADE,
-  category         text NOT NULL CHECK (category IN ('ANNOUNCEMENTS','QUESTIONS','GENERAL','RESOURCES')),
+  category         text NOT NULL CHECK (category IN ('ANNOUNCEMENTS','QUESTIONS','INTRODUCTIONS','GENERAL')),
   author_id        uuid REFERENCES app_user(id) ON DELETE SET NULL,
   title            text NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
   title_search     tsvector GENERATED ALWAYS AS (to_tsvector('spanish', title)) STORED,

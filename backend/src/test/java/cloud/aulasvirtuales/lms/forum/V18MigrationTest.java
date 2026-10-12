@@ -104,8 +104,9 @@ class V18MigrationTest extends AbstractIntegrationTest {
 
     @Test
     void topicCategoryRejectsUnknown() {
-        for (String ok : List.of("ANNOUNCEMENTS", "QUESTIONS", "GENERAL", "RESOURCES")) newTopic(ok, "T " + ok, user);
+        for (String ok : List.of("ANNOUNCEMENTS", "QUESTIONS", "INTRODUCTIONS", "GENERAL")) newTopic(ok, "T " + ok, user);
         assertThatThrownBy(() -> newTopic("MISC", "x", user)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> newTopic("RESOURCES", "x", user)).isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> newTopic("GENERAL", "", user)).isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> newTopic("GENERAL", "x".repeat(201), user)).isInstanceOf(DataIntegrityViolationException.class);
     }
