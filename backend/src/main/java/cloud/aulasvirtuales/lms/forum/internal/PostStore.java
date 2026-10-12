@@ -1,0 +1,99 @@
+package cloud.aulasvirtuales.lms.forum.internal;
+
+import static cloud.aulasvirtuales.lms.forum.internal.TopicStore.instant;
+import static cloud.aulasvirtuales.lms.forum.internal.TopicStore.odt;
+
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Mensajes de los temas (forum_post) y sus reacciones agregadas (forum_reaction), RLS forzada. Cada método es transaccional:
+ * la transacción JPA lleva app.tenant_id a la conexión ({@link TenantContext}).
+ */
+@Component
+class PostStore {
+
+    /** Mensaje tal cual está guardado; {@code hasReplies}: alguien le respondió (decide si aún se puede editar). */
+    record Row(UUID id, UUID topicId, UUID parentId, int depth, UUID authorId, String body, Instant editedAt, Instant deletedAt,
+               Instant hiddenAt, Instant createdAt, boolean hasReplies) {
+        boolean hidden() { return hiddenAt != null; }
+        boolean deleted() { return deletedAt != null; }
+    }
+
+    private static final String SELECT = """
+            SELECT p.id, p.topic_id, p.parent_id, p.depth, p.author_id, p.body, p.edited_at, p.deleted_at, p.hidden_at, p.created_at,
+                   EXISTS (SELECT 1 FROM forum_post c WHERE c.topic_id = p.topic_id AND c.parent_id = p.id) AS has_replies
+              FROM forum_post p
+             WHERE p.topic_id = :topic""";
+
+    private final JdbcClient jdbc;
+
+    PostStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
+
+    @Transactional
+    void insert(UUID id, UUID topicId, UUID parentId, int depth, UUID authorId, String body) {
+        jdbc.sql("""
+                INSERT INTO forum_post (id, tenant_id, topic_id, parent_id, depth, author_id, body)
+                VALUES (:id, :tenant, :topic, :parent, :depth, :author, :body)""")
+                .param("id", id).param("tenant", TenantContext.require()).param("topic", topicId).param("parent", parentId)
+                .param("depth", depth).param("author", authorId).param("body", body).update();
+    }
+
+    /** El mensaje si pertenece al tema dado. */
+    @Transactional(readOnly = true)
+    Optional<Row> find(UUID topicId, UUID postId) {
+        return jdbc.sql(SELECT + " AND p.id = :id").param("topic", topicId).param("id", postId).query(PostStore::map).optional();
+    }
+
+    /** Página de mensajes en orden {@code (created_at, id)} ascendente; {@code after} excluye hasta ese mensaje. */
+    @Transactional(readOnly = true)
+    List<Row> page(UUID topicId, ForumCursor.Post after, int limit) {
+        String sql = SELECT + (after == null ? "" : " AND (p.created_at, p.id) > (:createdAt, :cursorId)")
+                + " ORDER BY p.created_at, p.id LIMIT :limit";
+        JdbcClient.StatementSpec spec = jdbc.sql(sql).param("topic", topicId).param("limit", limit);
+        if (after != null) spec = spec.param("createdAt", odt(after.createdAt())).param("cursorId", after.id());
+        return spec.query(PostStore::map).list();
+    }
+
+    /** Recuento de reacciones por mensaje y tipo ({@code LIKE}, {@code HELPED}, {@code CELEBRATE}); sin entrada si no tiene. */
+    @Transactional(readOnly = true)
+    Map<UUID, Map<String, Integer>> reactionCounts(Collection<UUID> postIds) {
+        Map<UUID, Map<String, Integer>> out = new HashMap<>();
+        if (postIds.isEmpty()) return out;
+        jdbc.sql("SELECT post_id, kind, count(*) AS n FROM forum_reaction WHERE post_id IN (:ids) GROUP BY post_id, kind")
+                .param("ids", postIds)
+                .query(rs -> {
+                    out.computeIfAbsent(rs.getObject("post_id", UUID.class), k -> new HashMap<>()).put(rs.getString("kind"), rs.getInt("n"));
+                });
+        return out;
+    }
+
+    /** La reacción del usuario en cada mensaje que la tenga. */
+    @Transactional(readOnly = true)
+    Map<UUID, String> myReactions(Collection<UUID> postIds, UUID userId) {
+        Map<UUID, String> out = new HashMap<>();
+        if (postIds.isEmpty()) return out;
+        jdbc.sql("SELECT post_id, kind FROM forum_reaction WHERE post_id IN (:ids) AND user_id = :user")
+                .param("ids", postIds).param("user", userId)
+                .query(rs -> { out.put(rs.getObject("post_id", UUID.class), rs.getString("kind")); });
+        return out;
+    }
+
+    private static Row map(ResultSet rs, int n) throws SQLException {
+        return new Row(rs.getObject("id", UUID.class), rs.getObject("topic_id", UUID.class), rs.getObject("parent_id", UUID.class),
+                rs.getInt("depth"), rs.getObject("author_id", UUID.class), rs.getString("body"), instant(rs, "edited_at"),
+                instant(rs, "deleted_at"), instant(rs, "hidden_at"), instant(rs, "created_at"), rs.getBoolean("has_replies"));
+    }
+}

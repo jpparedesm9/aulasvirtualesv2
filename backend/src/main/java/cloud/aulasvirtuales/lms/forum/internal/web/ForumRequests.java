@@ -1,0 +1,16 @@
+package cloud.aulasvirtuales.lms.forum.internal.web;
+
+import java.util.List;
+import java.util.UUID;
+
+/** Cuerpos de las peticiones del foro. La validación (categoría, título, Markdown, adjuntos) vive en el servicio: 422. */
+public final class ForumRequests {
+
+    private ForumRequests() { }
+
+    /** {@code category}: ANNOUNCEMENTS, QUESTIONS, INTRODUCTIONS o GENERAL; {@code attachmentIds} opcional (hasta 5). */
+    public record CreateTopic(String category, String title, String body, List<UUID> attachmentIds) { }
+
+    /** {@code parentId}: el mensaje raíz del tema o una respuesta de nivel 1 del mismo tema. */
+    public record Reply(UUID parentId, String body, List<UUID> attachmentIds) { }
+}
