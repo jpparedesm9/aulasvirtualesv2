@@ -1,0 +1,120 @@
+import { useRouter } from 'next/navigation';
+import type { TopicSummary } from '@/lib/community/types';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { space, topic } from './fixtures';
+import { Wall } from './wall';
+
+let pages: Record<string, { items: TopicSummary[]; nextCursor: string | null }>;
+let current = space();
+let calls: { url: string; method: string }[];
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  calls = [];
+  current = space();
+  pages = { ALL: { items: [topic({ id: 'p', title: 'Normas del curso', pinned: true }), topic({ id: 'u', title: 'Duda sin leer', unread: true }), topic({ id: 'r', title: 'Tema leído' })], nextCursor: null } };
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input); const method = init?.method ?? 'GET';
+    calls.push({ url, method });
+    if (method === 'PUT' && url.endsWith('/reopen')) return new Response(null, { status: 204 });
+    if (url.includes('/forum/topics')) {
+      const cat = new URL(url, 'http://x').searchParams.get('category') ?? 'ALL';
+      const cursor = new URL(url, 'http://x').searchParams.get('cursor');
+      return Response.json(cursor ? pages['MORE']! : pages[cat] ?? { items: [], nextCursor: null });
+    }
+    return Response.json(current);
+  });
+});
+
+describe('Wall', () => {
+  it('wallShowsUnreadTopicsInBoldAndPinnedFirst', async () => {
+    render(<Wall courseId="c1" initialSpace={space()} />);
+    const items = await screen.findAllByRole('listitem');
+    expect(within(items[0]!).getByText('Normas del curso')).toBeInTheDocument();
+    expect(within(items[0]!).getByText('Fijado')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Duda sin leer/ })).toHaveClass('font-bold');
+    expect(within(items[1]!).getByText('Sin leer')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Tema leído/ })).not.toHaveClass('font-bold');
+    expect(screen.getByRole('link', { name: /Tema leído/ })).toHaveAttribute('href', '/courses/c1/community/r');
+  });
+
+  it('categoryTabsFilterByCategory', async () => {
+    pages['QUESTIONS'] = { items: [topic({ id: 'q', title: 'Pregunta del examen', category: 'QUESTIONS' })], nextCursor: null };
+    render(<Wall courseId="c1" initialSpace={space()} />);
+    await screen.findByText('Normas del curso');
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Todos', 'Anuncios', 'Preguntas', 'Presentaciones', 'General']);
+    await userEvent.click(screen.getByRole('tab', { name: 'Preguntas' }));
+    expect(await screen.findByText('Pregunta del examen')).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes('category=QUESTIONS'))).toBe(true);
+    expect(screen.queryByText('Normas del curso')).not.toBeInTheDocument();
+  });
+
+  it('loads more topics with the cursor', async () => {
+    pages['ALL']!.nextCursor = 'abc';
+    pages['MORE'] = { items: [topic({ id: 'm', title: 'Tema antiguo' })], nextCursor: null };
+    render(<Wall courseId="c1" initialSpace={space()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver más temas' }));
+    expect(await screen.findByText('Tema antiguo')).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes('cursor=abc'))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Ver más temas' })).not.toBeInTheDocument();
+  });
+
+  it('readOnlyBannerHidesComposer', async () => {
+    current = space({ writable: false });
+    render(<Wall courseId="c1" initialSpace={current} />);
+    expect(await screen.findByText(/solo lectura/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nuevo tema' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reabrir comunidad' })).not.toBeInTheDocument();
+  });
+
+  it('shows the composer button when the user can post in a writable space', async () => {
+    render(<Wall courseId="c1" initialSpace={space()} />);
+    expect(await screen.findByRole('button', { name: 'Nuevo tema' })).toBeInTheDocument();
+  });
+
+  it('hides the composer button without the post capability', async () => {
+    current = space({ canPost: false });
+    render(<Wall courseId="c1" initialSpace={current} />);
+    await screen.findByText('Normas del curso');
+    expect(screen.queryByRole('button', { name: 'Nuevo tema' })).not.toBeInTheDocument();
+  });
+
+  it('reopens the community from the read-only banner when canReopen', async () => {
+    current = space({ writable: false, canReopen: true });
+    render(<Wall courseId="c1" initialSpace={current} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Reabrir comunidad' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.url.endsWith('/forum/reopen'))).toBe(true));
+  });
+
+  it('authorNullShowsDeletedUserLabel', async () => {
+    pages['ALL'] = { items: [topic({ id: 'a', title: 'Huérfano', author: null })], nextCursor: null };
+    render(<Wall courseId="c1" initialSpace={space()} />);
+    expect(await screen.findByText(/Usuario eliminado/)).toBeInTheDocument();
+  });
+
+  it('hiddenRootTopicShowsPlaceholderTitle', async () => {
+    pages['ALL'] = { items: [topic({ id: 'h', title: null, excerpt: null, hidden: true })], nextCursor: null };
+    render(<Wall courseId="c1" initialSpace={space()} />);
+    expect(await screen.findByRole('link', { name: /Tema oculto/ })).toBeInTheDocument();
+  });
+
+  it('shows an empty state', async () => {
+    pages['ALL'] = { items: [], nextCursor: null };
+    render(<Wall courseId="c1" initialSpace={space()} />);
+    expect(await screen.findByText('Todavía no hay temas aquí')).toBeInTheDocument();
+  });
+
+  it('navigates nowhere on its own (router untouched)', async () => {
+    render(<Wall courseId="c1" initialSpace={space()} />);
+    await screen.findByText('Normas del curso');
+    expect(useRouter().push).not.toHaveBeenCalled();
+  });
+
+  it('wallHasNoAxeViolations', async () => {
+    current = space({ canReopen: true, writable: false });
+    const { container } = render(<Wall courseId="c1" initialSpace={current} />);
+    await screen.findByText('Normas del curso');
+    await expectNoA11yViolations(container);
+  });
+});

@@ -1457,7 +1457,11 @@
       "lastActivity": "Last activity {when}",
       "by": "by {name}",
       "newTopic": "New topic",
-      "filterLabel": "Filter by category"
+      "filterLabel": "Filter by category",
+      "reactionsTotal": "{count, plural, one {# reaction} other {# reactions}}",
+      "loadError": "Could not load the community.",
+      "retry": "Try again",
+      "moderatedExcerpt": "This message is hidden by moderation."
     },
     "categories": {
       "all": "All",
@@ -1489,7 +1493,20 @@
       "edited": "edited",
       "delete": "Delete",
       "deleteConfirm": "Delete this message? This cannot be undone.",
-      "deleted": "Message deleted"
+      "deleted": "Message deleted",
+      "titleRequired": "Write a title.",
+      "titleTooLong": "The title cannot exceed {max} characters.",
+      "bodyRequired": "Write a message.",
+      "bodyTooLong": "The message cannot exceed {max} characters.",
+      "attachmentsHelp": "Up to {max} files of 10 MB: images, PDF or text. Video is not supported.",
+      "attachmentTooMany": "You can attach only {max} files.",
+      "attachmentType": "“{name}”: unsupported type (images, PDF and text only).",
+      "attachmentSize": "“{name}” is empty or larger than 10 MB.",
+      "attachmentUploading": "Uploading",
+      "attachmentUploaded": "Done",
+      "attachmentFailed": "Upload failed",
+      "uploadFailed": "Could not upload “{name}”. Remove it or post again to retry; your draft is kept.",
+      "attachmentProgress": "Uploading {name}"
     },
     "editor": {
       "toolbar": "Message formatting",

@@ -1457,7 +1457,11 @@
       "lastActivity": "Última actividad {when}",
       "by": "por {name}",
       "newTopic": "Nuevo tema",
-      "filterLabel": "Filtrar por categoría"
+      "filterLabel": "Filtrar por categoría",
+      "reactionsTotal": "{count, plural, one {# reacción} other {# reacciones}}",
+      "loadError": "No se pudo cargar la comunidad.",
+      "retry": "Reintentar",
+      "moderatedExcerpt": "Este mensaje está oculto por moderación."
     },
     "categories": {
       "all": "Todos",
@@ -1489,7 +1493,20 @@
       "edited": "editado",
       "delete": "Eliminar",
       "deleteConfirm": "¿Eliminar este mensaje? No se puede deshacer.",
-      "deleted": "Mensaje eliminado"
+      "deleted": "Mensaje eliminado",
+      "titleRequired": "Escribe un título.",
+      "titleTooLong": "El título no puede superar {max} caracteres.",
+      "bodyRequired": "Escribe un mensaje.",
+      "bodyTooLong": "El mensaje no puede superar {max} caracteres.",
+      "attachmentsHelp": "Hasta {max} archivos de 10 MB: imágenes, PDF o texto. No se admite vídeo.",
+      "attachmentTooMany": "Solo puedes adjuntar {max} archivos.",
+      "attachmentType": "«{name}»: tipo no admitido (solo imágenes, PDF y texto).",
+      "attachmentSize": "«{name}» está vacío o supera los 10 MB.",
+      "attachmentUploading": "Subiendo",
+      "attachmentUploaded": "Listo",
+      "attachmentFailed": "No se pudo subir",
+      "uploadFailed": "No se pudo subir «{name}». Quítalo o vuelve a publicar para reintentar; tu borrador se conserva.",
+      "attachmentProgress": "Subiendo {name}"
     },
     "editor": {
       "toolbar": "Formato del mensaje",
