@@ -11,6 +11,7 @@ import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -34,21 +35,26 @@ public class ForumAccess {
     private final Enrollments enrollments;
     private final SpaceStore spaces;
     private final SpaceVisibility visibility;
-    private final Clock clock;
+    private final Supplier<Instant> clock;
 
     @Autowired
     public ForumAccess(Courses courses, Permissions permissions, Enrollments enrollments, SpaceStore spaces,
-                       SpaceVisibility visibility) {
-        this(courses, permissions, enrollments, spaces, visibility, Clock.systemUTC());
+                       SpaceVisibility visibility, ForumClock clock) {
+        this(courses, permissions, enrollments, spaces, visibility, clock::now);
     }
 
     /** Para pruebas del muro con reloj fijo: todo espacio visible ({@link SpaceVisibility#ALWAYS}). */
     ForumAccess(Courses courses, Permissions permissions, Enrollments enrollments, SpaceStore spaces, Clock clock) {
-        this(courses, permissions, enrollments, spaces, SpaceVisibility.ALWAYS, clock);
+        this(courses, permissions, enrollments, spaces, SpaceVisibility.ALWAYS, clock::instant);
     }
 
     ForumAccess(Courses courses, Permissions permissions, Enrollments enrollments, SpaceStore spaces, SpaceVisibility visibility,
                 Clock clock) {
+        this(courses, permissions, enrollments, spaces, visibility, clock::instant);
+    }
+
+    private ForumAccess(Courses courses, Permissions permissions, Enrollments enrollments, SpaceStore spaces, SpaceVisibility visibility,
+                        Supplier<Instant> clock) {
         this.courses = courses;
         this.permissions = permissions;
         this.enrollments = enrollments;
@@ -123,7 +129,7 @@ public class ForumAccess {
     }
 
     private SpaceView space(SpaceRef ref, CourseView course) {
-        Instant now = clock.instant();
+        Instant now = clock.get();
         if (ref.isWall()) return spaces.ensureWall(course.id(), course.endAt(), now);
         return spaces.find(ref.spaceId())
                 .filter(row -> row.courseId().equals(course.id()))

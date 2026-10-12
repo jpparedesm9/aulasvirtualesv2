@@ -23,18 +23,29 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class SpaceStore {
 
-    /** Fila de un espacio; {@link #view} aplica la regla de solo lectura con el fin del curso. */
-    record Row(UUID id, UUID courseId, SpaceView.Kind kind, Timestamp reopenedAt) {
+    /**
+     * Fila de un espacio; {@link #view} es el ÚNICO sitio que decide si es escribible (spec §4 y §6). {@code closeAt}: fecha de
+     * cierre de la actividad ({@code forum_activity.close_at}); nula en el muro y en actividades sin cierre.
+     */
+    record Row(UUID id, UUID courseId, SpaceView.Kind kind, Timestamp reopenedAt, Instant closeAt) {
 
-        /** Escribible: {@code courseEndAt == null || now < courseEndAt || reopened_at != null}. */
+        /**
+         * Regla del curso: {@code courseEndAt == null || now < courseEndAt || reopened_at != null}. Un espacio {@code ACTIVITY}
+         * además exige {@code closeAt == null || now < closeAt} (justo en {@code closeAt} ya es solo lectura). {@code reopened_at}
+         * solo reabre el fin del curso: NO anula {@code closeAt}. El muro no se ve afectado. {@code due_at} nunca interviene.
+         */
         SpaceView view(Instant courseEndAt, Instant now) {
             boolean reopened = reopenedAt != null;
-            boolean writable = courseEndAt == null || now.isBefore(courseEndAt) || reopened;
-            return new SpaceView(id, courseId, kind, writable, reopened);
+            boolean courseWritable = courseEndAt == null || now.isBefore(courseEndAt) || reopened;
+            boolean open = kind != SpaceView.Kind.ACTIVITY || closeAt == null || now.isBefore(closeAt);
+            return new SpaceView(id, courseId, kind, courseWritable && open, reopened);
         }
     }
 
-    private static final String SELECT = "SELECT id, course_id, kind, reopened_at FROM forum_space ";
+    private static final String SELECT = """
+            SELECT s.id, s.course_id, s.kind, s.reopened_at, a.close_at
+              FROM forum_space s LEFT JOIN forum_activity a ON a.space_id = s.id
+            """;
 
     private final JdbcClient jdbc;
     private final TransactionTemplate requiresNew;
@@ -74,7 +85,7 @@ public class SpaceStore {
      */
     @Transactional(readOnly = true)
     Optional<Row> find(UUID spaceId) {
-        return jdbc.sql(SELECT + "WHERE id = :id").param("id", spaceId).query(SpaceStore::row).optional();
+        return jdbc.sql(SELECT + "WHERE s.id = :id").param("id", spaceId).query(SpaceStore::row).optional();
     }
 
     /** El ítem de material (FORUM) al que pertenece un espacio de actividad; vacío si no es de actividad. */
@@ -107,12 +118,14 @@ public class SpaceStore {
     }
 
     private Optional<Row> findWall(UUID courseId) {
-        return jdbc.sql(SELECT + "WHERE course_id = :course AND kind = 'WALL'").param("course", courseId)
+        return jdbc.sql(SELECT + "WHERE s.course_id = :course AND s.kind = 'WALL'").param("course", courseId)
                 .query(SpaceStore::row).optional();
     }
 
     private static Row row(ResultSet rs, int n) throws SQLException {
+        Timestamp closeAt = rs.getTimestamp("close_at");
         return new Row(rs.getObject("id", UUID.class), rs.getObject("course_id", UUID.class),
-                SpaceView.Kind.valueOf(rs.getString("kind")), rs.getTimestamp("reopened_at"));
+                SpaceView.Kind.valueOf(rs.getString("kind")), rs.getTimestamp("reopened_at"),
+                closeAt == null ? null : closeAt.toInstant());
     }
 }

@@ -53,9 +53,13 @@ public class ForumViews {
     /** {@code counts}: tipo → número (vacío si el mensaje no es visible para quien pregunta). */
     public record PostReactions(Map<String, Integer> counts, String mine) { }
 
+    /**
+     * {@code late}: solo en espacios de actividad, el mensaje se creó después de {@code due_at} ({@link ActivityDeadlines#isLate});
+     * falso en el muro y si la actividad no tiene {@code due_at}.
+     */
     public record PostView(UUID id, UUID parentId, int depth, AuthorView author, String body, boolean hidden, boolean deleted,
                            Instant editedAt, Instant createdAt, List<AttachmentView> attachments, PostReactions reactions,
-                           boolean canEdit, boolean canDelete) { }
+                           boolean canEdit, boolean canDelete, boolean late) { }
 
     /** Un tema abierto: su resumen, una página de mensajes y el cursor de la siguiente (nulo en la última). */
     public record TopicView(TopicSummary topic, List<PostView> posts, String nextCursor) { }
@@ -68,13 +72,16 @@ public class ForumViews {
     private final PostStore posts;
     private final AttachmentStore attachments;
     private final ForumProperties props;
+    private final ActivityStore activities;
 
-    ForumViews(UserAccounts accounts, Assets assets, PostStore posts, AttachmentStore attachments, ForumProperties props) {
+    ForumViews(UserAccounts accounts, Assets assets, PostStore posts, AttachmentStore attachments, ForumProperties props,
+               ActivityStore activities) {
         this.accounts = accounts;
         this.assets = assets;
         this.posts = posts;
         this.attachments = attachments;
         this.props = props;
+        this.activities = activities;
     }
 
     /** ¿Puede {@code ctx} ver el contenido de un mensaje? Sí si es visible, o si modera, o si es su autor. */
@@ -131,13 +138,15 @@ public class ForumViews {
         Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visible);
         Map<UUID, String> mine = posts.myReactions(visible, ctx.userId());
         Instant now = Instant.now();
+        Instant dueAt = ctx.space().kind() == SpaceView.Kind.ACTIVITY
+                ? activities.findBySpace(ctx.space().id()).map(ActivityStore.Row::dueAt).orElse(null) : null;
         return rows.stream().map(r -> {
             boolean show = visible.contains(r.id());
             PostReactions reactions = show ? new PostReactions(fullCounts(counts.get(r.id())), mine.get(r.id()))
                     : new PostReactions(Map.of(), null);
             return new PostView(r.id(), r.parentId(), r.depth(), authors.get(r.authorId()), show && !r.deleted() ? r.body() : null, r.hidden(),
                     r.deleted(), r.editedAt(), r.createdAt(), show ? files.getOrDefault(r.id(), List.of()) : List.of(), reactions,
-                    canEdit(ctx, r, now), canDelete(ctx, r));
+                    canEdit(ctx, r, now), canDelete(ctx, r), ActivityDeadlines.isLate(r.createdAt(), dueAt));
         }).toList();
     }
 
