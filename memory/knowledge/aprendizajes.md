@@ -360,3 +360,9 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Verificar la pertenencia a la institución antes de escribir con una FK que no aplica la RLS:** la comprobación de la FK no aplica la RLS; por eso se verifica la pertenencia a la institución antes de insertar (`BadgeAwarding.member()`).
 - **Las pruebas con trabajo asíncrono necesitan una espera sin dormir** (`awaitIdle` sobre el contador de pendientes) y las clases que publican eventos sin vaciar la cola pueden dejar concesiones tardías.
 
+## 2026-10-12 — Despliegue de V17–V19 a producción
+- **`tar | ssh` solo añade archivos, no borra:** `LoggingEmailSender.java` (retirado del repo el 2026-10-11) seguía en `/opt/aulasvirtuales/backend/src` y el jar tenía dos beans `EmailSender`: `app` no arrancó (502 unos 3 min) tras migrar. Regla: antes de reconstruir, vaciar `backend/src` en el CT y re-subirlo completo, y comparar el recuento de archivos con el local (742). Idealmente actualizar `docs/deploy.md` con este paso.
+- **Una migración aplicada no se repite al reintentar:** el primer arranque fallido ya dejó Flyway en 19; el despliegue corregido solo validó. Por eso el fallo de arranque no exigía restaurar el respaldo.
+- **Frontend:** `pnpm build` exige Node ≥ 24 (`nvm` tiene v24.14.0; el shell traía v18) y `wrangler` necesita `CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83` porque ve tres cuentas.
+- **El humo sin sesión contra `api.` da 404:** falta el host del tenant (necesita el token de proxy). Verificar a través del BFF del tenant (`https://<slug>.aulasvirtuales.cloud/bff/tenant/...`), que da 401.
+
