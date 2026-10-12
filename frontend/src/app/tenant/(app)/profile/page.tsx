@@ -10,7 +10,7 @@ import { hasCapability, requireSession, serverApi } from '@/lib/auth/server';
 import { isLocale, LOCALE_NAMES, SUPPORTED_LOCALES } from '@/lib/i18n/locale';
 import { tenantRequest } from '@/lib/tenant/request';
 import { getTenant } from '@/lib/tenant/server';
-import { ChangePasswordForm, ProfileForm } from './lazy-forms';
+import { BadgesSection, ChangePasswordForm, ProfileForm } from './lazy-forms';
 
 /** `GET /api/tenant/users/{id}` (UserWithRoles): `/auth/me` no incluye la zona horaria. */
 interface UserDetail { user: { timezone: string | null } }
@@ -49,6 +49,7 @@ export default async function ProfilePage() {
         ) : (
           <Alert tone="info">{t('readOnly')}</Alert>
         )}
+        <div id="badges" className="scroll-mt-24"><BadgesSection /></div>
         <Link href="/profile/notifications">{tn('preferencesLink')}</Link>
         <Widget title={ta('changePassword')}>
           <ChangePasswordForm />
