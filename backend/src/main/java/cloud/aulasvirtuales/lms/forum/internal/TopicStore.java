@@ -64,6 +64,25 @@ class TopicStore {
                 .param("author", authorId).param("title", title).param("seed", seed).update();
     }
 
+    /**
+     * Bloqueo asesor de la transacción por {@code (espacio, autor)}: serializa «contar mis temas + insertar uno» para que dos
+     * peticiones simultáneas del mismo autor no se salten el tope. Se libera al terminar la transacción.
+     */
+    @Transactional
+    void lockAuthor(UUID spaceId, UUID authorId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('forum-topic:' || :space || ':' || :author, 0))")
+                .param("space", spaceId.toString()).param("author", authorId.toString()).query().singleRow();
+    }
+
+    /** Temas vivos del autor en el espacio, sin contar el tema semilla (la consigna no es un tema del estudiante). */
+    @Transactional(readOnly = true)
+    long countOwnNonSeed(UUID spaceId, UUID authorId) {
+        return jdbc.sql("""
+                SELECT count(*) FROM forum_topic t JOIN forum_post p ON p.topic_id = t.id AND p.depth = 0
+                 WHERE t.space_id = :space AND t.author_id = :author AND NOT t.seed AND p.deleted_at IS NULL""")
+                .param("space", spaceId).param("author", authorId).query(Long.class).single();
+    }
+
     /** Cambia el título del tema. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     void rename(UUID topicId, String title) {

@@ -33,9 +33,11 @@ public class ForumTopicService {
     private final ForumNotifier notifier;
     private final ForumProperties props;
     private final UserAccounts accounts;
+    private final SpacePolicies policies;
 
     ForumTopicService(ForumAccess access, TopicStore topics, PostStore posts, AttachmentStore attachments, ForumViews views,
-                      ForumNotifier notifier, ForumProperties props, UserAccounts accounts) {
+                      ForumNotifier notifier, ForumProperties props, UserAccounts accounts,
+                      SpacePolicies policies) {
         this.access = access;
         this.topics = topics;
         this.posts = posts;
@@ -44,6 +46,7 @@ public class ForumTopicService {
         this.notifier = notifier;
         this.props = props;
         this.accounts = accounts;
+        this.policies = policies;
     }
 
     /**
@@ -88,6 +91,7 @@ public class ForumTopicService {
         if (ANNOUNCEMENTS.equals(cat) && !ctx.canAnnounce()) throw new DomainException(ErrorCode.FORBIDDEN);
         String cleanTitle = ForumMarkdownValidator.requireTitle(title);
         String cleanBody = ForumMarkdownValidator.requireBody(body);
+        checkPolicy(ctx);
 
         UUID topicId = UUID.randomUUID();
         UUID rootId = UUID.randomUUID();
@@ -99,6 +103,21 @@ public class ForumTopicService {
         }
         TopicStore.Row topic = topics.find(ctx.space().id(), topicId, ctx.userId()).orElseThrow();
         return new TopicView(views.summary(ctx, topic), views.posts(ctx, posts.page(topicId, null, 1)), null);
+    }
+
+    /**
+     * Política de la actividad del espacio (el muro no tiene ⇒ sin restricción). Para quien no modera en una actividad toma el
+     * bloqueo por {@code (espacio, autor)} ANTES de contar, así la cuenta y la inserción (misma transacción) son atómicas frente
+     * a otra petición del mismo autor.
+     */
+    private void checkPolicy(ForumAccess.Ctx ctx) {
+        var activity = policies.activityOf(ctx.space().id());
+        long own = 0;
+        if (activity.isPresent() && !ctx.canModerate()) {
+            topics.lockAuthor(ctx.space().id(), ctx.userId());
+            own = topics.countOwnNonSeed(ctx.space().id(), ctx.userId());
+        }
+        SpacePolicies.of(activity).checkCreateTopic(ctx, activity.orElse(null), own);
     }
 
     /** Abre un tema: una página de sus mensajes por {@code (created_at, id)}; marca el tema como leído por quien lo abre. */
