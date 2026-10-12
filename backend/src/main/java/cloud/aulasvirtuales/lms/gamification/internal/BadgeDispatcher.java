@@ -11,6 +11,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Component;
 
 /**
@@ -25,8 +26,12 @@ import org.springframework.stereotype.Component;
  *
  * <p>Con la cola llena, o al apagar, el otorgamiento se descarta con un aviso (tipo de evento e id del mensaje, sin datos
  * personales); igual que un evento perdido por reinicio, no se recupera (spec §12). Nunca lanza.
+ *
+ * <p>{@code @DependsOn("dataSource")} fija el orden de apagado, como en {@code MailDispatcher}: este bean se destruye antes que el
+ * pool Hikari, que los otorgamientos en vuelo aún usan.
  */
 @Component
+@DependsOn("dataSource")
 class BadgeDispatcher {
 
     private static final Logger log = LoggerFactory.getLogger(BadgeDispatcher.class);
