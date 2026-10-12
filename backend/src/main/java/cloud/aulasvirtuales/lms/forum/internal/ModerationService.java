@@ -47,9 +47,10 @@ public class ModerationService {
     private final ForumViews views;
     private final ForumNotifier notifier;
     private final ForumProperties props;
+    private final RespondFirstFilter readFilter;
 
     ModerationService(ForumAccess access, SpaceStore spaces, TopicStore topics, PostStore posts, ReportStore reports, ForumViews views,
-                      ForumNotifier notifier, ForumProperties props) {
+                      ForumNotifier notifier, ForumProperties props, RespondFirstFilter readFilter) {
         this.access = access;
         this.spaces = spaces;
         this.topics = topics;
@@ -58,6 +59,7 @@ public class ModerationService {
         this.views = views;
         this.notifier = notifier;
         this.props = props;
+        this.readFilter = readFilter;
     }
 
     /**
@@ -73,7 +75,9 @@ public class ModerationService {
     public void report(SpaceRef space, UUID postId, String reason) {
         ForumAccess.Ctx ctx = access.requireWrite(space);
         // KEY SHARE como reaccionar: un borrado físico simultáneo espera o ya se ve (404), nunca una violación de FK (500).
-        PostStore.Row post = posts.findInSpace(ctx.space().id(), postId, true).orElseThrow(ModerationService::notFound);
+        // Un mensaje que RESPOND_FIRST oculta a quien reporta tampoco existe para él (404).
+        PostStore.Row post = posts.findInSpace(ctx.space().id(), postId, true, readFilter.visibleTo(ctx))
+                .orElseThrow(ModerationService::notFound);
         if (post.deleted() || !ForumViews.canSeeContent(ctx, post.authorId(), post.hidden(), false)) throw notFound();
         String clean = reason == null ? "" : reason.strip();
         if (clean.isEmpty() || clean.codePointCount(0, clean.length()) > MAX_REASON) throw new DomainException(ErrorCode.VALIDATION);
@@ -92,7 +96,7 @@ public class ModerationService {
         PostStore.Row post = moderatable(ctx, postId);
         TopicStore.Row topic = lockTopic(ctx, post.topicId());
         hidePost(ctx, topic, post);
-        return views.post(ctx, reload(ctx, postId));
+        return views.post(ctx, reload(ctx, postId), scope(ctx));
     }
 
     /** Vuelve a mostrar un mensaje oculto (idempotente, sin aviso). */
@@ -107,7 +111,7 @@ public class ModerationService {
         PostStore.Row post = moderatable(ctx, postId);
         lockTopic(ctx, post.topicId());
         posts.unhide(postId);
-        return views.post(ctx, reload(ctx, postId));
+        return views.post(ctx, reload(ctx, postId), scope(ctx));
     }
 
     /** Fija o desfija un tema; exige espacio escribible. */
@@ -185,7 +189,7 @@ public class ModerationService {
         TopicStore.Row topic = lockTopic(ctx, target.topicId());
         if (!reports.resolve(reportId, ctx.userId(), resolution)) throw new DomainException(ErrorCode.CONFLICT);
         if (HIDDEN.equals(resolution)) {
-            PostStore.Row post = posts.findInSpace(ctx.space().id(), target.postId(), false).orElseThrow(ModerationService::notFound);
+            PostStore.Row post = posts.findInSpace(ctx.space().id(), target.postId(), false, scope(ctx)).orElseThrow(ModerationService::notFound);
             hidePost(ctx, topic, post);
         }
     }
@@ -220,22 +224,26 @@ public class ModerationService {
 
     /** Un mensaje del espacio que se puede moderar: existe y no está eliminado (si no, 404). */
     private PostStore.Row moderatable(ForumAccess.Ctx ctx, UUID postId) {
-        PostStore.Row post = posts.findInSpace(ctx.space().id(), postId, false).orElseThrow(ModerationService::notFound);
+        PostStore.Row post = posts.findInSpace(ctx.space().id(), postId, false, scope(ctx)).orElseThrow(ModerationService::notFound);
         if (post.deleted()) throw notFound();
         return post;
     }
 
     private TopicStore.Row lockTopic(ForumAccess.Ctx ctx, UUID topicId) {
-        return topics.findForUpdate(ctx.space().id(), topicId, ctx.userId()).orElseThrow(ModerationService::notFound);
+        return topics.findForUpdate(ctx.space().id(), topicId, scope(ctx)).orElseThrow(ModerationService::notFound);
     }
 
     private PostStore.Row reload(ForumAccess.Ctx ctx, UUID postId) {
-        return posts.findInSpace(ctx.space().id(), postId, false).orElseThrow(ModerationService::notFound);
+        return posts.findInSpace(ctx.space().id(), postId, false, scope(ctx)).orElseThrow(ModerationService::notFound);
     }
 
     private TopicSummary summary(ForumAccess.Ctx ctx, UUID topicId) {
-        return views.summary(ctx, topics.find(ctx.space().id(), topicId, ctx.userId()).orElseThrow(ModerationService::notFound));
+        RespondFirstFilter.Scope scope = scope(ctx);
+        return views.summary(ctx, topics.find(ctx.space().id(), topicId, scope).orElseThrow(ModerationService::notFound), scope);
     }
+
+    /** Criterio de lectura de quien modera: sin restricción (lo decide {@link RespondFirstFilter}, como en cualquier lectura). */
+    private RespondFirstFilter.Scope scope(ForumAccess.Ctx ctx) { return readFilter.visibleTo(ctx); }
 
     private static DomainException notFound() { return new DomainException(ErrorCode.NOT_FOUND); }
 }

@@ -6,7 +6,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 /**
  * Política de participación de una actividad (spec §6) en lo que toca a abrir temas. {@code ownTopics} son los temas vivos no
  * semilla de quien intenta crear uno en el espacio (solo se calcula para quien no modera). {@code RESPOND_FIRST} solo restringe
- * aquí la creación de temas; su filtro de lectura es de otra parte.
+ * aquí la creación de temas; su filtro de lectura es {@link RespondFirstFilter}.
  */
 interface SpacePolicy {
 

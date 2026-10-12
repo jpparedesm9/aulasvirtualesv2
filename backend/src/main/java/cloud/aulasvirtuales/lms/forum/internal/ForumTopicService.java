@@ -34,10 +34,11 @@ public class ForumTopicService {
     private final ForumProperties props;
     private final UserAccounts accounts;
     private final SpacePolicies policies;
+    private final RespondFirstFilter readFilter;
 
     ForumTopicService(ForumAccess access, TopicStore topics, PostStore posts, AttachmentStore attachments, ForumViews views,
                       ForumNotifier notifier, ForumProperties props, UserAccounts accounts,
-                      SpacePolicies policies) {
+                      SpacePolicies policies, RespondFirstFilter readFilter) {
         this.access = access;
         this.topics = topics;
         this.posts = posts;
@@ -47,6 +48,7 @@ public class ForumTopicService {
         this.props = props;
         this.accounts = accounts;
         this.policies = policies;
+        this.readFilter = readFilter;
     }
 
     /**
@@ -68,14 +70,15 @@ public class ForumTopicService {
         String cat = category == null || category.isBlank() ? null : requireCategory(category);
         ForumCursor.Topic after = cursor == null ? null : ForumCursor.Topic.decode(cursor);
         int size = pageSize(limit);
-        List<TopicStore.Row> rows = topics.page(ctx.space().id(), ctx.userId(), cat, after, size + 1);  // la fila extra indica que hay más
+        RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
+        List<TopicStore.Row> rows = topics.page(ctx.space().id(), scope, cat, after, size + 1);  // la fila extra indica que hay más
         List<TopicStore.Row> page = rows.subList(0, Math.min(size, rows.size()));
         String next = null;
         if (rows.size() > size) {
             TopicStore.Row last = page.getLast();
             next = new ForumCursor.Topic(last.pinnedAt(), last.lastActivityAt(), last.id()).encode();
         }
-        return new TopicPage(views.summaries(ctx, page), next);
+        return new TopicPage(views.summaries(ctx, page, scope), next);
     }
 
     /** Tema nuevo con su mensaje raíz y adjuntos; un anuncio exige {@code forum:announce} (403) y avisa a los matriculados. */
@@ -101,8 +104,9 @@ public class ForumTopicService {
         if (ANNOUNCEMENTS.equals(cat)) {
             notifier.announcement(ctx.course(), ctx.space(), ctx.userId(), actorName(ctx), topicId, cleanTitle);
         }
-        TopicStore.Row topic = topics.find(ctx.space().id(), topicId, ctx.userId()).orElseThrow();
-        return new TopicView(views.summary(ctx, topic), views.posts(ctx, posts.page(topicId, null, 1)), null);
+        RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
+        TopicStore.Row topic = topics.find(ctx.space().id(), topicId, scope).orElseThrow();
+        return new TopicView(views.summary(ctx, topic, scope), views.posts(ctx, posts.page(topicId, scope, null, 1), scope), null);
     }
 
     /**
@@ -131,13 +135,14 @@ public class ForumTopicService {
         ForumAccess.Ctx ctx = access.requireView(space);
         ForumCursor.Post after = cursor == null ? null : ForumCursor.Post.decode(cursor);
         int size = pageSize(limit);
-        TopicStore.Row topic = topics.find(ctx.space().id(), topicId, ctx.userId())
+        RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
+        TopicStore.Row topic = topics.find(ctx.space().id(), topicId, scope)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        List<PostStore.Row> rows = posts.page(topicId, after, size + 1);
+        List<PostStore.Row> rows = posts.page(topicId, scope, after, size + 1);
         List<PostStore.Row> page = rows.subList(0, Math.min(size, rows.size()));
         String next = rows.size() > size ? new ForumCursor.Post(page.getLast().createdAt(), page.getLast().id()).encode() : null;
-        topics.markRead(topicId, ctx.userId(), topic.lastActivityAt());
-        return new TopicView(views.summary(ctx, topic).asRead(), views.posts(ctx, page), next);
+        topics.markRead(topicId, ctx.userId(), topic.lastActivityAt());   // la última actividad VISIBLE: lo oculto sigue sin leer
+        return new TopicView(views.summary(ctx, topic, scope).asRead(), views.posts(ctx, page, scope), next);
     }
 
     /**
@@ -152,11 +157,13 @@ public class ForumTopicService {
     @Transactional
     public PostView reply(SpaceRef space, UUID topicId, UUID parentId, String body, List<UUID> attachmentIds) {
         ForumAccess.Ctx ctx = access.requireWrite(space);
-        TopicStore.Row topic = topics.findForUpdate(ctx.space().id(), topicId, ctx.userId())
+        RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
+        TopicStore.Row topic = topics.findForUpdate(ctx.space().id(), topicId, scope)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (topic.closedAt() != null) throw new DomainException(ErrorCode.CONFLICT);
         if (parentId == null) throw new DomainException(ErrorCode.VALIDATION);
-        PostStore.Row parent = posts.find(topicId, parentId).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION));
+        // Un padre que quien responde no ve (RESPOND_FIRST) es como uno inexistente: 422, sin revelar que existe.
+        PostStore.Row parent = posts.find(topicId, parentId, scope).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION));
         if (parent.depth() > 1) throw new DomainException(ErrorCode.VALIDATION);
         String cleanBody = ForumMarkdownValidator.requireBody(body);
 
@@ -168,7 +175,7 @@ public class ForumTopicService {
         if (!topic.rootHidden() && !topic.rootDeleted()) {
             notifier.reply(ctx.course(), ctx.space(), ctx.userId(), actorName(ctx), topicId, parent.authorId(), topic.title());
         }
-        return views.post(ctx, posts.find(topicId, postId).orElseThrow());
+        return views.post(ctx, posts.find(topicId, postId, scope).orElseThrow(), scope);
     }
 
     private int pageSize(Integer limit) {

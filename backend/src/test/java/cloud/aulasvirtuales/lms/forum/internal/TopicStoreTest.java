@@ -71,12 +71,12 @@ class TopicStoreTest extends AbstractIntegrationTest {
         assertThat(lastRead()).isEqualTo(seen);
         // una respuesta que confirma después de lo visto deja el tema sin leer
         TenantContext.runAs(t.tenantId(), () -> topics.touchReply(topicId, author));
-        assertThat(TenantContext.runAs(t.tenantId(), () -> topics.find(spaceId, topicId, reader)).orElseThrow().unread()).isTrue();
+        assertThat(TenantContext.runAs(t.tenantId(), () -> topics.find(spaceId, topicId, RespondFirstFilter.Scope.unrestricted(reader))).orElseThrow().unread()).isTrue();
         // una lectura con un valor anterior no retrocede la marca
         TenantContext.runAs(t.tenantId(), () -> topics.markRead(topicId, reader, seen.minusSeconds(60)));
         assertThat(lastRead()).isEqualTo(seen);
         TenantContext.runAs(t.tenantId(), () -> topics.markRead(topicId, reader, lastActivity()));
-        assertThat(TenantContext.runAs(t.tenantId(), () -> topics.find(spaceId, topicId, reader)).orElseThrow().unread()).isFalse();
+        assertThat(TenantContext.runAs(t.tenantId(), () -> topics.find(spaceId, topicId, RespondFirstFilter.Scope.unrestricted(reader))).orElseThrow().unread()).isFalse();
     }
 
     private Instant lastActivity() { return query("SELECT last_activity_at FROM forum_topic WHERE id = ?"); }

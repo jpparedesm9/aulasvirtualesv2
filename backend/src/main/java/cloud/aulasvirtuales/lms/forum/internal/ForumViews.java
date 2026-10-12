@@ -110,12 +110,16 @@ public class ForumViews {
         return isAuthor(ctx, r) && !r.deleted() && ctx.canPost() && ctx.space().writable();
     }
 
-    List<TopicSummary> summaries(ForumAccess.Ctx ctx, List<TopicStore.Row> rows) {
+    /**
+     * Resúmenes de temas ya leídos con {@code scope} ({@link RespondFirstFilter}): las reacciones de la raíz se cuentan con el
+     * mismo criterio.
+     */
+    List<TopicSummary> summaries(ForumAccess.Ctx ctx, List<TopicStore.Row> rows, RespondFirstFilter.Scope scope) {
         Map<UUID, AuthorView> authors = authors(rows.stream().map(TopicStore.Row::authorId).toList());
         Set<UUID> visibleRoots = rows.stream()
                 .filter(r -> canSeeContent(ctx, r.rootAuthorId(), r.rootHidden(), r.rootDeleted())).map(TopicStore.Row::rootId)
                 .collect(Collectors.toSet());
-        Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visibleRoots);
+        Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visibleRoots, scope);
         Map<UUID, String> mine = posts.myReactions(visibleRoots, ctx.userId());
         return rows.stream().map(r -> {
             boolean visible = visibleRoots.contains(r.rootId());
@@ -128,14 +132,17 @@ public class ForumViews {
         }).toList();
     }
 
-    TopicSummary summary(ForumAccess.Ctx ctx, TopicStore.Row row) { return summaries(ctx, List.of(row)).getFirst(); }
+    TopicSummary summary(ForumAccess.Ctx ctx, TopicStore.Row row, RespondFirstFilter.Scope scope) {
+        return summaries(ctx, List.of(row), scope).getFirst();
+    }
 
-    List<PostView> posts(ForumAccess.Ctx ctx, List<PostStore.Row> rows) {
+    /** Vistas de mensajes ya leídos con {@code scope}; sus reacciones se cuentan con el mismo criterio. */
+    List<PostView> posts(ForumAccess.Ctx ctx, List<PostStore.Row> rows, RespondFirstFilter.Scope scope) {
         Map<UUID, AuthorView> authors = authors(rows.stream().map(PostStore.Row::authorId).toList());
         Set<UUID> visible = rows.stream().filter(r -> canSeeContent(ctx, r.authorId(), r.hidden(), r.deleted()))
                 .map(PostStore.Row::id).collect(Collectors.toSet());
         Map<UUID, List<AttachmentView>> files = attachmentViews(visible);
-        Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visible);
+        Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visible, scope);
         Map<UUID, String> mine = posts.myReactions(visible, ctx.userId());
         Instant now = Instant.now();
         Instant dueAt = ctx.space().kind() == SpaceView.Kind.ACTIVITY
@@ -150,7 +157,7 @@ public class ForumViews {
         }).toList();
     }
 
-    PostView post(ForumAccess.Ctx ctx, PostStore.Row row) { return posts(ctx, List.of(row)).getFirst(); }
+    PostView post(ForumAccess.Ctx ctx, PostStore.Row row, RespondFirstFilter.Scope scope) { return posts(ctx, List.of(row), scope).getFirst(); }
 
     /** Nombres de los autores en una consulta; las cuentas borradas (o ids nulos) no tienen entrada. */
     Map<UUID, AuthorView> authors(Collection<UUID> ids) {

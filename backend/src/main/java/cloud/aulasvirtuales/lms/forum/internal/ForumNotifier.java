@@ -26,11 +26,13 @@ class ForumNotifier {
     private final Notifications notifications;
     private final Enrollments enrollments;
     private final SpaceStore spaces;
+    private final RespondFirstFilter readFilter;
 
-    ForumNotifier(Notifications notifications, Enrollments enrollments, SpaceStore spaces) {
+    ForumNotifier(Notifications notifications, Enrollments enrollments, SpaceStore spaces, RespondFirstFilter readFilter) {
         this.notifications = notifications;
         this.enrollments = enrollments;
         this.spaces = spaces;
+        this.readFilter = readFilter;
     }
 
     /** Anuncio: a todos los matriculados vigentes salvo quien lo publica. */
@@ -38,10 +40,13 @@ class ForumNotifier {
         announcement(course, null, actorId, actorName, topicId, title);
     }
 
-    /** Como {@link #announcement(CourseView, UUID, String, UUID, String)}; el enlace apunta al espacio dado ({@code null} = muro). */
+    /**
+     * Como {@link #announcement(CourseView, UUID, String, UUID, String)}; el enlace apunta al espacio dado ({@code null} = muro).
+     * En {@code RESPOND_FIRST} el anuncio es un tema de otro: solo lo reciben quienes pueden verlo ({@link RespondFirstFilter}).
+     */
     void announcement(CourseView course, SpaceView space, UUID actorId, String actorName, UUID topicId, String title) {
-        List<UUID> recipients = enrollments.enrolledUserIds(course.id()).stream()
-                .filter(id -> !Objects.equals(id, actorId)).toList();
+        List<UUID> recipients = readFilter.seeingOthers(course, space, enrollments.enrolledUserIds(course.id()).stream()
+                .filter(id -> !Objects.equals(id, actorId)).toList());
         publish(ForumNotificationTypes.ANNOUNCEMENT, course, space, actorId, topicId, recipients, List.of(clampParam(actorName), clampParam(title)));
     }
 
@@ -50,8 +55,13 @@ class ForumNotifier {
         reply(course, null, actorId, actorName, topicId, recipientId, title);
     }
 
+    /**
+     * En {@code RESPOND_FIRST} la respuesta es un mensaje de otro: si el destinatario no puede verla (no participa ni modera) no
+     * se le avisa, así el aviso no revela que existe.
+     */
     void reply(CourseView course, SpaceView space, UUID actorId, String actorName, UUID topicId, UUID recipientId, String title) {
-        publish(ForumNotificationTypes.REPLY, course, space, actorId, topicId, single(recipientId, actorId), List.of(clampParam(actorName), clampParam(title)));
+        publish(ForumNotificationTypes.REPLY, course, space, actorId, topicId,
+                readFilter.seeingOthers(course, space, single(recipientId, actorId)), List.of(clampParam(actorName), clampParam(title)));
     }
 
     /** Moderación (ocultar, borrar...) de un contenido: a su autor. */

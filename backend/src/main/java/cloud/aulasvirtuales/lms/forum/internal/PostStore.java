@@ -32,11 +32,20 @@ class PostStore {
         boolean deleted() { return deletedAt != null; }
     }
 
-    private static final String COLUMNS = """
-            SELECT p.id, p.topic_id, p.parent_id, p.depth, p.author_id, p.body, p.edited_at, p.deleted_at, p.hidden_at, p.created_at,
-                   EXISTS (SELECT 1 FROM forum_post c WHERE c.parent_id = p.id) AS has_replies
-              FROM forum_post p""";
-    private static final String SELECT = COLUMNS + " WHERE p.topic_id = :topic";
+    /**
+     * Columnas de un mensaje leídas con el criterio de {@link RespondFirstFilter.Scope}: con restricción, {@code parent_id} sale
+     * nulo si el padre no es visible. {@code has_replies} cuenta cualquier respuesta: solo decide permisos sobre el mensaje propio.
+     */
+    private static String columns(RespondFirstFilter.Scope scope) {
+        return """
+                SELECT p.id, p.topic_id, %s AS parent_id, p.depth, p.author_id, p.body, p.edited_at, p.deleted_at, p.hidden_at, p.created_at,
+                       EXISTS (SELECT 1 FROM forum_post c WHERE c.parent_id = p.id) AS has_replies
+                  FROM forum_post p""".formatted(scope.parentId("p"));
+    }
+
+    private static String select(RespondFirstFilter.Scope scope) {
+        return columns(scope) + " WHERE p.topic_id = :topic" + scope.andPostVisible("p");
+    }
 
     /** Cuerpo que queda en un mensaje eliminado que conserva respuestas (la vista lo entrega como nulo). */
     static final String TOMBSTONE_BODY = "[mensaje eliminado]";
@@ -54,21 +63,22 @@ class PostStore {
                 .param("depth", depth).param("author", authorId).param("body", body).update();
     }
 
-    /** El mensaje si pertenece al tema dado. */
+    /** El mensaje si pertenece al tema dado y {@code scope} lo ve. */
     @Transactional(readOnly = true)
-    Optional<Row> find(UUID topicId, UUID postId) {
-        return jdbc.sql(SELECT + " AND p.id = :id").param("topic", topicId).param("id", postId).query(PostStore::map).optional();
+    Optional<Row> find(UUID topicId, UUID postId, RespondFirstFilter.Scope scope) {
+        return scope.bind(jdbc.sql(select(scope) + " AND p.id = :id").param("topic", topicId).param("id", postId))
+                .query(PostStore::map).optional();
     }
 
     /**
-     * El mensaje si su tema pertenece al espacio dado (un id de otro curso no se encuentra). {@code keyShare}: lo protege de un
-     * borrado físico concurrente hasta el final de la transacción (reaccionar frente a borrar).
+     * El mensaje si su tema pertenece al espacio dado y {@code scope} lo ve (un id de otro curso, u oculto, no se encuentra).
+     * {@code keyShare}: lo protege de un borrado físico concurrente hasta el final de la transacción (reaccionar frente a borrar).
      */
     @Transactional
-    Optional<Row> findInSpace(UUID spaceId, UUID postId, boolean keyShare) {
-        return jdbc.sql(COLUMNS + " JOIN forum_topic t ON t.id = p.topic_id WHERE t.space_id = :space AND p.id = :id"
-                        + (keyShare ? " FOR KEY SHARE OF p" : ""))
-                .param("space", spaceId).param("id", postId).query(PostStore::map).optional();
+    Optional<Row> findInSpace(UUID spaceId, UUID postId, boolean keyShare, RespondFirstFilter.Scope scope) {
+        return scope.bind(jdbc.sql(columns(scope) + " JOIN forum_topic t ON t.id = p.topic_id WHERE t.space_id = :space AND p.id = :id"
+                        + scope.andPostVisible("p") + (keyShare ? " FOR KEY SHARE OF p" : ""))
+                .param("space", spaceId).param("id", postId)).query(PostStore::map).optional();
     }
 
     /** Nuevo cuerpo del mensaje, marcado como editado. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
@@ -111,23 +121,27 @@ class PostStore {
         jdbc.sql("DELETE FROM forum_post WHERE id = :id").param("id", postId).update();
     }
 
-    /** Página de mensajes en orden {@code (created_at, id)} ascendente; {@code after} excluye hasta ese mensaje. */
+    /** Página de los mensajes que {@code scope} ve, en orden {@code (created_at, id)} ascendente; {@code after} excluye hasta ese mensaje. */
     @Transactional(readOnly = true)
-    List<Row> page(UUID topicId, ForumCursor.Post after, int limit) {
-        String sql = SELECT + (after == null ? "" : " AND (p.created_at, p.id) > (:createdAt, :cursorId)")
+    List<Row> page(UUID topicId, RespondFirstFilter.Scope scope, ForumCursor.Post after, int limit) {
+        String sql = select(scope) + (after == null ? "" : " AND (p.created_at, p.id) > (:createdAt, :cursorId)")
                 + " ORDER BY p.created_at, p.id LIMIT :limit";
-        JdbcClient.StatementSpec spec = jdbc.sql(sql).param("topic", topicId).param("limit", limit);
+        JdbcClient.StatementSpec spec = scope.bind(jdbc.sql(sql).param("topic", topicId).param("limit", limit));
         if (after != null) spec = spec.param("createdAt", odt(after.createdAt())).param("cursorId", after.id());
         return spec.query(PostStore::map).list();
     }
 
-    /** Recuento de reacciones por mensaje y tipo ({@code LIKE}, {@code HELPED}, {@code CELEBRATE}); sin entrada si no tiene. */
+    /**
+     * Recuento de reacciones por mensaje y tipo ({@code LIKE}, {@code HELPED}, {@code CELEBRATE}) que {@code scope} ve (con
+     * restricción, solo las propias); sin entrada si no tiene.
+     */
     @Transactional(readOnly = true)
-    Map<UUID, Map<String, Integer>> reactionCounts(Collection<UUID> postIds) {
+    Map<UUID, Map<String, Integer>> reactionCounts(Collection<UUID> postIds, RespondFirstFilter.Scope scope) {
         Map<UUID, Map<String, Integer>> out = new HashMap<>();
         if (postIds.isEmpty()) return out;
-        jdbc.sql("SELECT post_id, kind, count(*) AS n FROM forum_reaction WHERE post_id IN (:ids) GROUP BY post_id, kind")
-                .param("ids", postIds)
+        scope.bind(jdbc.sql("SELECT r.post_id, r.kind, count(*) AS n FROM forum_reaction r WHERE r.post_id IN (:ids)"
+                        + scope.andReactionVisible("r") + " GROUP BY r.post_id, r.kind")
+                .param("ids", postIds))
                 .query(rs -> {
                     out.computeIfAbsent(rs.getObject("post_id", UUID.class), k -> new HashMap<>()).put(rs.getString("kind"), rs.getInt("n"));
                 });

@@ -26,9 +26,10 @@ public class ForumPostService {
     private final ReactionStore reactions;
     private final ForumViews views;
     private final Assets assets;
+    private final RespondFirstFilter readFilter;
 
     ForumPostService(ForumAccess access, TopicStore topics, PostStore posts, AttachmentStore attachments, ReactionStore reactions,
-                     ForumViews views, Assets assets) {
+                     ForumViews views, Assets assets, RespondFirstFilter readFilter) {
         this.access = access;
         this.topics = topics;
         this.posts = posts;
@@ -36,6 +37,7 @@ public class ForumPostService {
         this.reactions = reactions;
         this.views = views;
         this.assets = assets;
+        this.readFilter = readFilter;
     }
 
     /** Edita el cuerpo (solo su autor); fuera de la ventana solo mientras no tenga respuestas. Vuelve a validar el Markdown. */
@@ -47,14 +49,15 @@ public class ForumPostService {
     @Transactional
     public PostView edit(SpaceRef space, UUID postId, String body) {
         ForumAccess.Ctx ctx = access.requireWrite(space);
-        PostStore.Row post = visible(ctx, postId, false);
+        RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
+        PostStore.Row post = visible(ctx, scope, postId, false);
         if (post.deleted()) throw notFound();
         if (!ForumViews.isAuthor(ctx, post)) throw new DomainException(ErrorCode.FORBIDDEN);
         String clean = ForumMarkdownValidator.requireBody(body);
-        post = lockTopicAndReload(ctx, post);   // una respuesta simultánea o un borrado no se cuelan entre la regla y el cambio
+        post = lockTopicAndReload(ctx, scope, post);   // una respuesta simultánea o un borrado no se cuelan entre la regla y el cambio
         if (!views.canEdit(ctx, post, Instant.now())) throw new DomainException(ErrorCode.FORBIDDEN);
         posts.updateBody(postId, clean);
-        return views.post(ctx, posts.find(post.topicId(), postId).orElseThrow());
+        return views.post(ctx, posts.find(post.topicId(), postId, scope).orElseThrow(), scope);
     }
 
     /**
@@ -69,13 +72,14 @@ public class ForumPostService {
     @Transactional
     public void delete(SpaceRef space, UUID postId) {
         ForumAccess.Ctx ctx = access.requireView(space);
-        PostStore.Row post = visible(ctx, postId, false);
+        RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
+        PostStore.Row post = visible(ctx, scope, postId, false);
         if (post.deleted()) throw notFound();
         if (!ctx.canModerate()) {   // el autor necesita poder escribir (y no borra lo oculto: es la evidencia); cualquier otro, nada
             if (!ForumViews.isAuthor(ctx, post) || !ctx.canPost() || post.hidden()) throw new DomainException(ErrorCode.FORBIDDEN);
             if (!ctx.space().writable()) throw new DomainException(ErrorCode.FORUM_READ_ONLY);
         }
-        post = lockTopicAndReload(ctx, post);   // ocultar también bloquea el tema: no se cuela entre la regla y el borrado
+        post = lockTopicAndReload(ctx, scope, post);   // ocultar también bloquea el tema: no se cuela entre la regla y el borrado
         // canDelete: el autor tampoco borra la raíz de un tema con algún mensaje oculto (la cascada borraría la evidencia)
         if (!views.canDelete(ctx, post)) throw new DomainException(ErrorCode.FORBIDDEN);
         List<UUID> assetIds;
@@ -102,11 +106,12 @@ public class ForumPostService {
     @Transactional
     public PostView react(SpaceRef space, UUID postId, String kind) {
         ForumAccess.Ctx ctx = access.requireWrite(space);
-        PostStore.Row post = visible(ctx, postId, true);
+        RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
+        PostStore.Row post = visible(ctx, scope, postId, true);
         if (post.deleted()) throw notFound();
         if (kind == null || !ForumViews.REACTION_KINDS.contains(kind)) throw new DomainException(ErrorCode.VALIDATION);
         reactions.upsert(postId, ctx.userId(), kind);
-        return views.post(ctx, post);
+        return views.post(ctx, post, scope);
     }
 
     /** Quita la reacción de quien pregunta; idempotente. */
@@ -118,20 +123,21 @@ public class ForumPostService {
     @Transactional
     public void unreact(SpaceRef space, UUID postId) {
         ForumAccess.Ctx ctx = access.requireWrite(space);
-        PostStore.Row post = visible(ctx, postId, true);
+        PostStore.Row post = visible(ctx, readFilter.visibleTo(ctx), postId, true);
         reactions.delete(post.id(), ctx.userId());
     }
 
-    private PostStore.Row visible(ForumAccess.Ctx ctx, UUID postId, boolean keyShare) {
-        PostStore.Row post = posts.findInSpace(ctx.space().id(), postId, keyShare).orElseThrow(ForumPostService::notFound);
+    /** El mensaje del espacio si {@code scope} lo ve y su contenido no está vetado a quien pregunta; si no, 404 (como uno inexistente). */
+    private PostStore.Row visible(ForumAccess.Ctx ctx, RespondFirstFilter.Scope scope, UUID postId, boolean keyShare) {
+        PostStore.Row post = posts.findInSpace(ctx.space().id(), postId, keyShare, scope).orElseThrow(ForumPostService::notFound);
         if (!ForumViews.canSeeContent(ctx, post.authorId(), post.hidden(), post.deleted())) throw notFound();
         return post;
     }
 
     /** Bloquea el tema (como responder y cerrar) y vuelve a leer el mensaje con el tema ya quieto; desaparecido ⇒ 404. */
-    private PostStore.Row lockTopicAndReload(ForumAccess.Ctx ctx, PostStore.Row post) {
-        topics.findForUpdate(ctx.space().id(), post.topicId(), ctx.userId()).orElseThrow(ForumPostService::notFound);
-        PostStore.Row fresh = posts.findInSpace(ctx.space().id(), post.id(), false).orElseThrow(ForumPostService::notFound);
+    private PostStore.Row lockTopicAndReload(ForumAccess.Ctx ctx, RespondFirstFilter.Scope scope, PostStore.Row post) {
+        topics.findForUpdate(ctx.space().id(), post.topicId(), scope).orElseThrow(ForumPostService::notFound);
+        PostStore.Row fresh = posts.findInSpace(ctx.space().id(), post.id(), false, scope).orElseThrow(ForumPostService::notFound);
         if (fresh.deleted()) throw notFound();
         return fresh;
     }

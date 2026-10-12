@@ -35,12 +35,14 @@ public class ForumSearchService {
     private final SearchStore store;
     private final ForumViews views;
     private final ForumProperties props;
+    private final RespondFirstFilter readFilter;
 
-    ForumSearchService(ForumAccess access, SearchStore store, ForumViews views, ForumProperties props) {
+    ForumSearchService(ForumAccess access, SearchStore store, ForumViews views, ForumProperties props, RespondFirstFilter readFilter) {
         this.access = access;
         this.store = store;
         this.views = views;
         this.props = props;
+        this.readFilter = readFilter;
     }
 
     /**
@@ -61,7 +63,7 @@ public class ForumSearchService {
         ForumCursor.Search after = cursor == null ? null : ForumCursor.Search.decode(cursor);
         int size = limit == null ? props.defaultPageSize() : Math.clamp(limit, 1, props.maxPageSize());
 
-        List<SearchStore.Hit> rows = store.page(ctx.space().id(), query, ctx.userId(), ctx.canModerate(), after, size + 1);
+        List<SearchStore.Hit> rows = store.page(ctx.space().id(), query, readFilter.visibleTo(ctx), ctx.canModerate(), after, size + 1);
         List<SearchStore.Hit> page = rows.subList(0, Math.min(size, rows.size()));
         String next = rows.size() > size ? new ForumCursor.Search(page.getLast().rank(), page.getLast().id()).encode() : null;
 
