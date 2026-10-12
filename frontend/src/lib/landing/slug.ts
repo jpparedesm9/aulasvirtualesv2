@@ -19,3 +19,18 @@ export function initials(name: string): string {
   const out = words.slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join('');
   return out || (name.trim().charAt(0).toUpperCase() || 'A');
 }
+
+/** Lo que escribe quien busca su aula: «colegio-x» o «colegio-x.aulasvirtuales.cloud» → slug válido, o null. Nunca una URL libre. */
+export function parseInstitutionInput(raw: string, baseDomain: string): string | null {
+  let v = raw.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/?#].*$/, '');
+  const suffix = `.${baseDomain.toLowerCase()}`;
+  if (v.endsWith(suffix)) v = v.slice(0, -suffix.length);
+  return SLUG_RE.test(v) ? v : null;
+}
+
+/** Entrada al aula de una institución: https en producción; http con el puerto actual cuando el dominio base es localhost. */
+export function institutionUrl(slug: string, baseDomain: string, current: { port: string }): string {
+  const local = baseDomain.toLowerCase() === 'localhost';
+  const port = local && current.port ? `:${current.port}` : '';
+  return `${local ? 'http' : 'https'}://${slug}.${baseDomain}${port}/login`;
+}

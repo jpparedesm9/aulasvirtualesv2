@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { initials, slugify, SLUG_RE } from './slug';
+import { initials, institutionUrl, parseInstitutionInput, slugify, SLUG_RE } from './slug';
 
 describe('slugify', () => {
   it('quita acentos, pasa a minúsculas y une con guiones', () => {
@@ -30,5 +30,24 @@ describe('initials', () => {
   it('cae a la primera letra o a A', () => {
     expect(initials('IE')).toBe('I');
     expect(initials('   ')).toBe('A');
+  });
+});
+
+describe('parseInstitutionInput', () => {
+  it('acepta el slug o el host completo', () => {
+    expect(parseInstitutionInput('santa-lucia', 'aulasvirtuales.cloud')).toBe('santa-lucia');
+    expect(parseInstitutionInput(' https://Santa-Lucia.aulasvirtuales.cloud/login ', 'aulasvirtuales.cloud')).toBe('santa-lucia');
+  });
+  it('rechaza lo que no es un slug (otros dominios, rutas, símbolos)', () => {
+    expect(parseInstitutionInput('evil.example.com', 'aulasvirtuales.cloud')).toBeNull();
+    expect(parseInstitutionInput('a b', 'aulasvirtuales.cloud')).toBeNull();
+    expect(parseInstitutionInput('', 'aulasvirtuales.cloud')).toBeNull();
+  });
+});
+
+describe('institutionUrl', () => {
+  it('usa https en producción y http con puerto en local', () => {
+    expect(institutionUrl('santa-lucia', 'aulasvirtuales.cloud', { port: '' })).toBe('https://santa-lucia.aulasvirtuales.cloud/login');
+    expect(institutionUrl('demo', 'localhost', { port: '3000' })).toBe('http://demo.localhost:3000/login');
   });
 });

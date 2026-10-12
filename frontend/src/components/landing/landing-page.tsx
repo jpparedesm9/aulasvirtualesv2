@@ -1,10 +1,13 @@
+import { Archive, BookOpen, ChevronDown, FolderTree, Palette, ShieldCheck, UsersRound, type LucideIcon } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
+import type { ReactNode } from 'react';
 import { Link } from '@/components/ui/link';
 import type { DirectoryItem } from '@/lib/landing/directory';
 import { initials } from '@/lib/landing/slug';
 import { AudienceTabs } from './audience-tabs';
 import { DirectorySection } from './directory-section';
-import { Launcher } from './launcher';
+import { HeroStudio } from './hero-studio';
+import { InstitutionFinder } from './institution-finder';
 
 interface Props {
   baseDomain: string;
@@ -17,6 +20,29 @@ interface Props {
 const WRAP = 'mx-auto w-full max-w-7xl px-6 sm:px-9 lg:px-10';
 const H2 = 'font-display text-3xl font-semibold tracking-tighter text-fg-primary sm:text-4xl lg:text-5xl lg:leading-[1.05]';
 const CHIP = 'rounded-full bg-bg-surface px-6 py-3 text-sm font-medium text-fg-default';
+
+type Tone = 'soft' | 'dark' | 'brand' | 'plain';
+const TILE_TONE: Record<Tone, { box: string; body: string; icon: string }> = {
+  soft: { box: 'bg-accent-soft text-fg-primary', body: 'text-fg-default', icon: 'text-accent' },
+  dark: { box: 'bg-bg-inverse text-fg-on-strong', body: 'opacity-80', icon: 'text-fg-on-strong' },
+  brand: { box: 'bg-accent text-fg-on-brand', body: 'opacity-90', icon: 'text-fg-on-brand' },
+  plain: { box: 'border border-border-subtle bg-bg-surface text-fg-primary', body: 'text-fg-muted', icon: 'text-accent' },
+};
+
+/** Celda del bento: icono, título, descripción y, opcionalmente, etiquetas al pie. */
+function Tile({ icon: Icon, title, body, tone, className, children }: { icon: LucideIcon; title: string; body: string; tone: Tone; className: string; children?: ReactNode }) {
+  const c = TILE_TONE[tone];
+  return (
+    <article className={`flex flex-col gap-7 rounded-2xl p-8 transition-transform duration-200 ease-out hover:-translate-y-1 sm:p-10 ${c.box} ${className}`}>
+      <Icon aria-hidden className={`size-9 ${c.icon}`} strokeWidth={1.5} />
+      <div className="grid gap-4">
+        <h3 className="font-display text-2xl font-semibold leading-[1.1] tracking-tighter sm:text-3xl">{title}</h3>
+        <p className={`max-w-[46ch] text-base leading-relaxed ${c.body}`}>{body}</p>
+      </div>
+      {children ? <div className="mt-auto">{children}</div> : null}
+    </article>
+  );
+}
 
 /** Landing del apex (aulasvirtuales.cloud): punto de entrada para crear una institución. Mobile-first; solo tokens del sistema de diseño. */
 export async function LandingPage({ baseDomain, directoryEnabled, directory, accessHref }: Props) {
@@ -38,30 +64,29 @@ export async function LandingPage({ baseDomain, directoryEnabled, directory, acc
             <a className="rounded-sm text-fg-default transition-colors hover:text-accent focus-visible:focus-ring" href="#producto">{t('navProduct')}</a>
             {hasDirectory ? <a className="rounded-sm text-fg-default transition-colors hover:text-accent focus-visible:focus-ring" href="#instituciones">{t('navInstitutions')}</a> : null}
           </nav>
-          <Link variant="button" size="md" href="/register" className="active:scale-[0.97]">{t('cta')}</Link>
+          <div className="flex items-center gap-7">
+            <a href="#entrar" className="hidden rounded-sm text-sm font-medium text-fg-default transition-colors hover:text-accent focus-visible:focus-ring sm:inline">{t('navEnter')}</a>
+            <Link variant="button" size="md" href="#crear" className="active:scale-[0.97]">{t('cta')}</Link>
+          </div>
         </div>
       </header>
 
       <main id="top">
         {/* HERO */}
         <section className="pb-12 pt-8 sm:pt-10 lg:pb-13">
-          <div className={`${WRAP} grid items-center gap-11 lg:grid-cols-[minmax(0,1fr)_minmax(0,34rem)] lg:gap-12`}>
-            <div className="grid gap-8">
-              <h1 className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both font-display text-4xl font-semibold leading-[1.04] tracking-tighter text-fg-primary duration-500 sm:text-5xl lg:text-6xl">
-                {t('heroTitleA')} <span className="text-accent">{t('heroTitleB')}</span>
-              </h1>
-              <p className="max-w-[46ch] animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both text-lg leading-relaxed text-fg-muted delay-100 duration-500 sm:text-xl">{t('heroSub')}</p>
-              <div className="flex animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both flex-col gap-5 delay-150 duration-500 sm:flex-row">
-                <Link variant="button" size="lg" href="#crear" className="active:scale-[0.97]">{t('cta')}</Link>
-                {hasDirectory ? <Link variant="button" buttonVariant="secondary" size="lg" href="#instituciones" className="active:scale-[0.97]">{t('ctaDirectory')}</Link> : null}
-              </div>
-            </div>
-
-            <div id="crear" className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both scroll-mt-9 rounded-2xl bg-accent p-4 delay-200 duration-500 sm:p-5">
-              <div className="rounded-xl bg-bg-surface p-7 shadow-xl sm:p-8">
-                <Launcher baseDomain={baseDomain} directoryEnabled={directoryEnabled} />
-              </div>
-            </div>
+          <div className={WRAP}>
+            <HeroStudio
+              baseDomain={baseDomain}
+              directoryEnabled={directoryEnabled}
+              intro={(
+                <div className="grid gap-7">
+                  <h1 className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both font-display text-4xl font-semibold leading-[1.04] tracking-tighter text-fg-primary duration-500 sm:text-5xl lg:text-6xl">
+                    {t('heroTitleA')} {t('heroTitleB')}
+                  </h1>
+                  <p className="max-w-[46ch] animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both text-lg leading-relaxed text-fg-muted delay-100 duration-500 sm:text-xl">{t('heroSub')}</p>
+                </div>
+              )}
+            />
           </div>
         </section>
 
@@ -105,46 +130,20 @@ export async function LandingPage({ baseDomain, directoryEnabled, directory, acc
           <div className={`${WRAP} grid gap-10`}>
             <h2 className={`${H2} max-w-[18ch]`}>{t('productTitle')}</h2>
             <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-              {/* A: material */}
-              <article className="flex min-h-72 flex-col justify-between gap-9 rounded-2xl bg-accent-soft p-8 transition-transform duration-200 ease-out hover:-translate-y-1 sm:p-10 md:col-span-7 md:min-h-80 av-dots">
-                <h3 className="max-w-[14ch] font-display text-3xl font-semibold leading-[1.05] tracking-tighter text-fg-primary sm:text-4xl">{t('p1Title')}</h3>
-                <div className="grid gap-6">
-                  <p className="max-w-[44ch] text-base leading-relaxed text-fg-default">{t('p1Body')}</p>
-                  <ul className="flex flex-wrap gap-4">
-                    {(['p1a', 'p1b', 'p1c'] as const).map((k) => <li key={k} className={CHIP}>{t(k)}</li>)}
-                  </ul>
-                </div>
-              </article>
-              {/* B: marca */}
-              <article className="flex min-h-72 flex-col justify-between gap-9 rounded-2xl bg-bg-inverse p-8 text-fg-on-strong transition-transform duration-200 ease-out hover:-translate-y-1 sm:p-10 md:col-span-5 md:min-h-80">
-                <h3 className="font-display text-3xl font-semibold leading-[1.05] tracking-tighter sm:text-4xl">{t('p2Title')}</h3>
-                <p className="max-w-[34ch] text-base leading-relaxed opacity-80">{t('p2Body')}</p>
-              </article>
-              {/* C: matrícula */}
-              <article className="flex min-h-72 flex-col justify-between gap-9 rounded-2xl border border-border-subtle bg-bg-surface p-8 transition-transform duration-200 ease-out hover:-translate-y-1 sm:p-10 md:col-span-5">
-                <h3 className="font-display text-2xl font-semibold leading-[1.1] tracking-tighter text-fg-primary sm:text-3xl">{t('p3Title')}</h3>
-                <p className="text-base leading-relaxed text-fg-muted">{t('p3Body')}</p>
-              </article>
-              {/* D: respaldos */}
-              <article className="flex min-h-72 flex-col justify-between gap-9 rounded-2xl bg-accent p-8 text-fg-on-brand transition-transform duration-200 ease-out hover:-translate-y-1 sm:p-10 md:col-span-3">
-                <h3 className="font-display text-2xl font-semibold leading-[1.1] tracking-tighter sm:text-3xl">{t('p4Title')}</h3>
-                <p className="text-base leading-relaxed">{t('p4Body')}</p>
-              </article>
-              {/* E: permisos */}
-              <article className="flex min-h-72 flex-col justify-between gap-9 rounded-2xl bg-accent-soft p-8 transition-transform duration-200 ease-out hover:-translate-y-1 sm:p-10 md:col-span-4 av-stripes">
-                <h3 className="font-display text-2xl font-semibold leading-[1.1] tracking-tighter text-fg-primary sm:text-3xl">{t('p5Title')}</h3>
-                <p className="text-base leading-relaxed text-fg-default">{t('p5Body')}</p>
-              </article>
-              {/* F: catálogo */}
-              <article className="flex flex-col gap-8 rounded-2xl border border-border-subtle bg-bg-surface p-8 transition-transform duration-200 ease-out hover:-translate-y-1 sm:p-10 md:col-span-12 md:flex-row md:items-center md:justify-between md:gap-12">
-                <div className="grid gap-4 md:max-w-[52ch]">
-                  <h3 className="font-display text-2xl font-semibold leading-[1.1] tracking-tighter text-fg-primary sm:text-3xl">{t('p6Title')}</h3>
-                  <p className="text-base leading-relaxed text-fg-muted">{t('p6Body')}</p>
-                </div>
+              <Tile icon={BookOpen} tone="soft" className="md:col-span-7" title={t('p1Title')} body={t('p1Body')}>
+                <ul className="flex flex-wrap gap-4">
+                  {(['p1a', 'p1b', 'p1c'] as const).map((k) => <li key={k} className={CHIP}>{t(k)}</li>)}
+                </ul>
+              </Tile>
+              <Tile icon={Palette} tone="dark" className="md:col-span-5" title={t('p2Title')} body={t('p2Body')} />
+              <Tile icon={UsersRound} tone="plain" className="md:col-span-5" title={t('p3Title')} body={t('p3Body')} />
+              <Tile icon={Archive} tone="brand" className="md:col-span-3" title={t('p4Title')} body={t('p4Body')} />
+              <Tile icon={ShieldCheck} tone="soft" className="md:col-span-4" title={t('p5Title')} body={t('p5Body')} />
+              <Tile icon={FolderTree} tone="plain" className="md:col-span-12" title={t('p6Title')} body={t('p6Body')}>
                 <ul className="flex flex-wrap gap-4">
                   {(['p6a', 'p6b', 'p6c', 'p6d'] as const).map((k) => <li key={k} className="rounded-full bg-bg-sunken px-6 py-4 text-sm font-medium text-fg-default">{t(k)}</li>)}
                 </ul>
-              </article>
+              </Tile>
             </div>
           </div>
         </section>
@@ -159,7 +158,6 @@ export async function LandingPage({ baseDomain, directoryEnabled, directory, acc
           <section id="instituciones" className="scroll-mt-9 py-12 lg:py-13">
             <div className={`${WRAP} grid gap-10`}>
               <div className="grid gap-5">
-                <span className="ds-overline text-accent">{t('dirOverline')}</span>
                 <h2 className={`${H2} max-w-[18ch]`}>{t('dirTitle')}</h2>
                 <p className="max-w-[56ch] text-base leading-relaxed text-fg-muted sm:text-lg">{t('dirBody')}</p>
               </div>
@@ -171,6 +169,37 @@ export async function LandingPage({ baseDomain, directoryEnabled, directory, acc
             </div>
           </section>
         ) : null}
+
+        {/* ENTRAR A MI AULA */}
+        <section id="entrar" className="scroll-mt-9 py-12 lg:py-13">
+          <div className={WRAP}>
+            <div className="grid gap-9 rounded-2xl border border-border-subtle bg-bg-surface p-8 sm:p-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-center lg:gap-12">
+              <div className="grid gap-4">
+                <h2 className="font-display text-3xl font-semibold tracking-tighter text-fg-primary sm:text-4xl">{t('findTitle')}</h2>
+                <p className="max-w-[40ch] text-base leading-relaxed text-fg-muted sm:text-lg">{t('findBody')}</p>
+              </div>
+              <InstitutionFinder baseDomain={baseDomain} />
+            </div>
+          </div>
+        </section>
+
+        {/* PREGUNTAS FRECUENTES */}
+        <section id="faq" className="scroll-mt-9 py-12 lg:py-13">
+          <div className={`${WRAP} grid gap-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-12`}>
+            <h2 className={H2}>{t('faqTitle')}</h2>
+            <div className="border-t border-border-subtle">
+              {(['1', '2', '3', '4', '5'] as const).map((n) => (
+                <details key={n} className="group border-b border-border-subtle py-6">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-6 rounded-sm text-lg font-semibold text-fg-primary focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
+                    {t(`q${n}`)}
+                    <ChevronDown aria-hidden className="size-icon-lg shrink-0 text-fg-muted transition-transform duration-200 ease-out group-open:rotate-180" />
+                  </summary>
+                  <p className="mt-5 max-w-[60ch] text-base leading-relaxed text-fg-muted">{t(`a${n}`)}</p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </section>
 
         {/* CTA FINAL */}
         <section className="pb-12 pt-6 lg:pb-13">
@@ -202,6 +231,7 @@ export async function LandingPage({ baseDomain, directoryEnabled, directory, acc
               <div className="grid content-start gap-1">
                 <span className="py-3 font-semibold text-fg-primary">{t('footerCommunity')}</span>
                 {hasDirectory ? <a className="py-3 text-fg-muted hover:text-accent" href="#instituciones">{t('navInstitutions')}</a> : null}
+                <a className="py-3 text-fg-muted hover:text-accent" href="#entrar">{t('navEnter')}</a>
                 <a className="py-3 text-fg-muted hover:text-accent" href="/register">{t('cta')}</a>
                 {accessHref ? <a className="py-3 text-fg-muted hover:text-accent" href={accessHref}>{tp('platformAccess')}</a> : null}
               </div>
