@@ -7,7 +7,7 @@ tags: [tarea, despliegue, foro, actividad, produccion]
 
 # Desplegar y verificar el foro académico (pendiente)
 
-La rama `feature/foro-academico` (base `main` en `d8ce499`, 17 commits de implementación hasta `15adbc3`) tiene el backend y el frontend completos, **sin fusionar ni desplegar**. Esta nota es el guion. Contexto: [[0042-motor-del-foro-por-espacio-y-actividad]] · [[0043-responde-primero-filtro-de-lectura]] · [[0044-informe-de-participacion-y-csv]] · [[estado-actual]] · [[foro-hoja-de-ruta]] · [[infra-produccion]] · guion anterior [[0003-despliegue-comunidad]].
+La rama `feature/foro-academico` (base `main` en `d8ce499`, 17 commits de implementación hasta `15adbc3`) tiene el backend y el frontend completos, **fusionada en `main` (merge `19c382d`, 2026-10-12), sin desplegar**. Esta nota es el guion. Contexto: [[0042-motor-del-foro-por-espacio-y-actividad]] · [[0043-responde-primero-filtro-de-lectura]] · [[0044-informe-de-participacion-y-csv]] · [[estado-actual]] · [[foro-hoja-de-ruta]] · [[infra-produccion]] · guion anterior [[0003-despliegue-comunidad]].
 
 - [ ] Desplegar antes la comunidad ([[0003-despliegue-comunidad]], V18): V19 depende de ella. Si la rama de la comunidad ya está en `main`, comprobar que `main` incluye V18.
 - [ ] Revisión final de la rama y fusión en `main` (finishing-a-development-branch). Revisar los menores de [[backlog]] → «Foro académico: pendientes y menores diferidos» y decidir cuáles cerrar antes (recomendado: el `PUT` que borra fechas si faltan y `liveForStudents`).
