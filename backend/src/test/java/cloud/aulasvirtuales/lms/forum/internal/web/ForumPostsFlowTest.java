@@ -226,6 +226,25 @@ class ForumPostsFlowTest extends ForumFlowSupport {
     }
 
     @Test
+    void topicAuthorCannotDeleteRootWhileTopicHasHiddenPost() {
+        String topicId = topic(student, "GENERAL", "Tema");
+        String root = rootPost(student, topicId);
+        String child = replyOk(student2, topicId, root, "Ofensivo");
+        assertThat(api.post(student, post(child) + "/report", "{\"reason\":\"insulta\"}")).hasStatusOk();
+        assertThat(api.post(teacher, post(child) + "/hide", "{}")).hasStatusOk();
+        assertThat(count("SELECT count(*) FROM forum_report WHERE post_id = ?::uuid", child)).isEqualTo(1);
+
+        assertThat(TenantApi.<Boolean>json(openTopic(student, topicId), "$.posts[0].canDelete")).isFalse();
+        assertThat(api.delete(student, post(root))).hasStatus(403);       // borrar la raíz se llevaría el oculto y su reporte
+        assertThat(count("SELECT count(*) FROM forum_post WHERE id = ?::uuid", child)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM forum_report WHERE post_id = ?::uuid", child)).isEqualTo(1);
+
+        assertThat(TenantApi.<Boolean>json(openTopic(teacher, topicId), "$.posts[0].canDelete")).isTrue();
+        assertThat(api.delete(teacher, post(root))).hasStatus(204);
+        assertThat(openTopic(student, topicId)).hasStatus(404);
+    }
+
+    @Test
     void moderatorCanDeleteInReadOnlyCourse() {
         String topicId = topic(student, "GENERAL", "Tema");
         String child = replyOk(student2, topicId, rootPost(student, topicId), "Respuesta");

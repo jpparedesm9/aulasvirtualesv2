@@ -30,8 +30,20 @@ public class ForumViews {
     /** Reacciones del mensaje raíz de un tema en el muro; {@code mine} es la del usuario o nulo. */
     public record TopicReactions(int LIKE, int HELPED, int CELEBRATE, String mine) { }
 
+    /**
+     * {@code hidden}: el mensaje raíz está oculto; entonces, a quien no modera ni es su autor, {@code title} y {@code excerpt}
+     * llegan nulos (regla R8: el título forma parte del contenido oculto).
+     */
     public record TopicSummary(UUID id, String category, String title, AuthorView author, boolean pinned, boolean closed, boolean unread,
-                               int replyCount, Instant lastActivityAt, Instant createdAt, String excerpt, TopicReactions reactions) { }
+                               int replyCount, Instant lastActivityAt, Instant createdAt, String excerpt, TopicReactions reactions,
+                               boolean hidden) {
+
+        /** El mismo resumen ya leído por quien pregunta. */
+        public TopicSummary asRead() {
+            return new TopicSummary(id, category, title, author, pinned, closed, false, replyCount, lastActivityAt, createdAt, excerpt,
+                    reactions, hidden);
+        }
+    }
 
     public record TopicPage(List<TopicSummary> items, String nextCursor) { }
 
@@ -76,11 +88,13 @@ public class ForumViews {
     }
 
     /**
-     * Borra el autor (si puede escribir y el mensaje no está oculto: borrarlo se llevaría en cascada la evidencia de sus
-     * reportes) o un moderador, mientras el mensaje no esté ya eliminado.
+     * Borra un moderador, o el autor si puede escribir, mientras el mensaje no esté ya eliminado. El autor no borra lo que se
+     * llevaría en cascada la evidencia de una moderación: ni su mensaje oculto ni la raíz de un tema con algún mensaje oculto.
      */
     boolean canDelete(ForumAccess.Ctx ctx, PostStore.Row r) {
-        return !r.deleted() && ((authorCanWrite(ctx, r) && !r.hidden()) || ctx.canModerate());
+        if (r.deleted()) return false;
+        if (ctx.canModerate()) return true;
+        return authorCanWrite(ctx, r) && !r.hidden() && (r.depth() != 0 || !posts.anyHiddenInTopic(r.topicId()));
     }
 
     static boolean isAuthor(ForumAccess.Ctx ctx, PostStore.Row r) { return r.authorId() != null && r.authorId().equals(ctx.userId()); }
@@ -101,9 +115,9 @@ public class ForumViews {
             Map<String, Integer> c = counts.getOrDefault(r.rootId(), Map.of());
             TopicReactions reactions = new TopicReactions(c.getOrDefault("LIKE", 0), c.getOrDefault("HELPED", 0),
                     c.getOrDefault("CELEBRATE", 0), mine.get(r.rootId()));
-            return new TopicSummary(r.id(), r.category(), r.title(), authors.get(r.authorId()), r.pinnedAt() != null,
+            return new TopicSummary(r.id(), r.category(), visible ? r.title() : null, authors.get(r.authorId()), r.pinnedAt() != null,
                     r.closedAt() != null, r.unread(), r.replyCount(), r.lastActivityAt(), r.createdAt(),
-                    visible ? excerpt(r.rootBodyHead()) : null, reactions);
+                    visible ? excerpt(r.rootBodyHead()) : null, reactions, r.rootHidden());
         }).toList();
     }
 

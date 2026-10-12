@@ -92,6 +92,13 @@ class PostStore {
                 .param("by", moderatorId).param("id", postId).update() == 1;
     }
 
+    /** ¿Hay algún mensaje oculto en el tema? Entonces su autor no puede borrar la raíz (se llevaría la evidencia en cascada). */
+    @Transactional(readOnly = true)
+    boolean anyHiddenInTopic(UUID topicId) {
+        return Boolean.TRUE.equals(jdbc.sql("SELECT EXISTS (SELECT 1 FROM forum_post WHERE topic_id = :topic AND hidden_at IS NOT NULL)")
+                .param("topic", topicId).query(Boolean.class).single());
+    }
+
     /** Vuelve a mostrar el mensaje; sin efecto si no estaba oculto. */
     @Transactional
     void unhide(UUID postId) {

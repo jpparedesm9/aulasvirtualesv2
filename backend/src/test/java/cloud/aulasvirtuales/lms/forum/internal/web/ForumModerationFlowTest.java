@@ -122,6 +122,23 @@ class ForumModerationFlowTest extends ForumFlowSupport {
         assertThat(wallField(teacher, topicId, "excerpt")).isEqualTo("Cuerpo de Tema");
         assertThat(wallField(teacher, topicId, "reactions.LIKE")).isEqualTo(1);
         assertThat(wallField(student, topicId, "excerpt")).isEqualTo("Cuerpo de Tema");                   // su autora
+
+        // R8: el título tampoco viaja a quien no ve la raíz oculta, ni en el muro ni al abrir el tema
+        assertThat(wallField(student2, topicId, "title")).isNull();
+        assertThat(wallField(student2, topicId, "hidden")).isEqualTo(true);
+        var detail = openTopic(student2, topicId);
+        assertThat(TenantApi.<Object>json(detail, "$.topic.title")).isNull();
+        assertThat(TenantApi.<Boolean>json(detail, "$.topic.hidden")).isTrue();
+        assertThat(TenantApi.body(detail)).doesNotContain("Tema\"").doesNotContain("Cuerpo de Tema");
+        assertThat(wallField(teacher, topicId, "title")).isEqualTo("Tema");
+        assertThat(wallField(teacher, topicId, "hidden")).isEqualTo(true);
+        assertThat(wallField(student, topicId, "title")).isEqualTo("Tema");                                // su autora
+        assertThat(TenantApi.<String>json(openTopic(teacher, topicId), "$.topic.title")).isEqualTo("Tema");
+        assertThat(TenantApi.<String>json(openTopic(student, topicId), "$.topic.title")).isEqualTo("Tema");
+
+        assertThat(unhide(teacher, root)).hasStatusOk();
+        assertThat(wallField(student2, topicId, "title")).isEqualTo("Tema");
+        assertThat(wallField(student2, topicId, "hidden")).isEqualTo(false);
         // La búsqueda (Task 9) aplica la misma regla de visibilidad; aquí no existe aún el endpoint.
     }
 

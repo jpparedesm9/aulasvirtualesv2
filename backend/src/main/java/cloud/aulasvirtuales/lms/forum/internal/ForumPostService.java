@@ -65,6 +65,7 @@ public class ForumPostService {
             if (!ctx.space().writable()) throw new DomainException(ErrorCode.FORUM_READ_ONLY);
         }
         post = lockTopicAndReload(ctx, post);   // ocultar también bloquea el tema: no se cuela entre la regla y el borrado
+        // canDelete: el autor tampoco borra la raíz de un tema con algún mensaje oculto (la cascada borraría la evidencia)
         if (!views.canDelete(ctx, post)) throw new DomainException(ErrorCode.FORBIDDEN);
         List<UUID> assetIds;
         if (post.depth() == 0) {
