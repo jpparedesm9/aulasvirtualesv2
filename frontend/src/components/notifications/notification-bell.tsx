@@ -32,7 +32,7 @@ export function NotificationBell() {
         </IconButton>
       </PopoverTrigger>
       <PopoverContent align="end" aria-label={t('panelTitle')} className="w-[min(24rem,calc(100vw-2rem))] p-0">
-        <NotificationPanel onClose={() => setOpen(false)} onChanged={refresh} />
+        <NotificationPanel onClose={() => setOpen(false)} onChanged={refresh} unread={count} />
       </PopoverContent>
     </Popover>
   );

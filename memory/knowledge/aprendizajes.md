@@ -298,3 +298,5 @@ Decisiones: [[0037-aviso-persistido-correo-derivado]], [[0038-sondeo-en-lugar-de
 - **Un cursor de paginación por clave debe acotarse al rango que admite `timestamptz` de Postgres** (años 1 a 9999); si no, un cursor manipulado provoca un 500.
 - **El margen del bundle del shell es de 3 KB:** un `Popover` de Radix nuevo en la cabecera costó +6 KB en la peor ruta (de 291 a 297 KB, límite 300 KB).
 - **`Messages` devuelve la clave cuando falta el texto:** una prueba de completitud de textos debe leer los archivos de propiedades, no llamar a `Messages`.
+- **Un sondeo con peticiones superpuestas necesita «gana la última»:** una respuesta lenta del contador no debe pisar la de una petición posterior (p. ej. tras «marcar todas»); `useUnreadCount` numera las peticiones y descarta las antiguas.
+- **Una acción masiva no puede depender solo de lo cargado:** «Marcar todas» se habilitaba mirando la primera página; con avisos sin leer en páginas posteriores quedaba deshabilitado. Usar el contador del servidor.

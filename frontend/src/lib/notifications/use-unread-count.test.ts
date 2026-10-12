@@ -93,6 +93,18 @@ describe('useUnreadCount', () => {
     expect(result.current.count).toBe(0);
   });
 
+  it('ignores a slow older response that arrives after a newer one', async () => {
+    let release!: (r: Response) => void;
+    const slow = new Promise<Response>((res) => { release = res; });
+    vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => slow).mockImplementation(async () => Response.json({ count: 0 }));
+    const { result } = renderHook(() => useUnreadCount());
+    act(() => result.current.refresh());
+    await flush();
+    expect(result.current.count).toBe(0);
+    await act(async () => { release(Response.json({ count: 7 })); await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.count).toBe(0);
+  });
+
   it('cleans timers and listeners on unmount', async () => {
     const { unmount } = renderHook(() => useUnreadCount());
     await flush();

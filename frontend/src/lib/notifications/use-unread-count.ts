@@ -8,14 +8,17 @@ const visible = () => document.visibilityState !== 'hidden';
 
 /**
  * Contador de avisos sin leer: pide al montar y cada `POLL_MS`, en pausa con la pestaña oculta, y una vez al volver a verla o al enfocar la ventana.
- * Un fallo de red se ignora (se conserva el último valor). `refresh` pide en el acto (tras abrir el panel o marcar avisos).
+ * Un fallo de red se ignora (se conserva el último valor); si hay varias peticiones en vuelo solo cuenta la última. `refresh` pide en el acto (tras abrir el panel o marcar avisos).
  */
 export function useUnreadCount(): { count: number; refresh: () => void } {
   const [count, setCount] = useState(0);
   const inFlight = useRef(false);
+  const latest = useRef(0);
   const ask = useCallback(() => {
+    // Gana la última petición emitida: una respuesta lenta anterior no pisa el valor ya corregido.
+    const mine = ++latest.current;
     inFlight.current = true;
-    api.get<UnreadCount>('tenant/notifications/unread-count').then((r) => { if (typeof r?.count === 'number') setCount(r.count); }, () => undefined).finally(() => { inFlight.current = false; });
+    api.get<UnreadCount>('tenant/notifications/unread-count').then((r) => { if (mine === latest.current && typeof r?.count === 'number') setCount(r.count); }, () => undefined).finally(() => { if (mine === latest.current) inFlight.current = false; });
   }, []);
   useEffect(() => {
     ask();

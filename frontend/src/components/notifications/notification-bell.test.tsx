@@ -31,6 +31,14 @@ beforeEach(() => {
 const open = async () => { await userEvent.click(await screen.findByRole('button', { name: /^Avisos/ })); return screen.findByRole('dialog'); };
 
 describe('NotificationBell', () => {
+  it('keeps "Marcar todas" enabled while the counter says there are unread notices the panel did not load', async () => {
+    items = [item({ read: true })]; unread = 4;
+    render(<NotificationBell />);
+    await open();
+    await screen.findByText('Nueva tarea');
+    expect(screen.getByRole('button', { name: 'Marcar todas como leídas' })).toBeEnabled();
+  });
+
   it('names the trigger with the unread count', async () => {
     render(<NotificationBell />);
     expect(await screen.findByRole('button', { name: 'Avisos, 3 sin leer' })).toBeInTheDocument();

@@ -11,15 +11,18 @@ const item = (id: string, over: Partial<NotificationItem> = {}): NotificationIte
 });
 
 let pages: Record<string, NotificationPage>;
+let unread: number;
 let calls: { url: string; method: string }[];
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  calls = [];
+  calls = []; unread = 1;
   pages = { first: { items: [item('n1'), item('n2', { read: true, link: null })], nextCursor: 'c2' }, c2: { items: [item('n2', { read: true, link: null }), item('n3')], nextCursor: null } };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input); const method = init?.method ?? 'GET';
+    if (url.endsWith('/unread-count')) return Response.json({ count: unread });
     calls.push({ url, method });
+    if (url.endsWith('/read-all')) unread = 0;
     if (method === 'POST') return new Response(null, { status: 204 });
     return Response.json(pages[new URL(url, 'http://x').searchParams.get('cursor') ?? 'first']);
   });
