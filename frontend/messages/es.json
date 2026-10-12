@@ -1441,5 +1441,159 @@
     "saveError": "No se pudo guardar el cambio.",
     "sendTest": "Enviar aviso de prueba",
     "testSent": "Aviso de prueba enviado"
+  },
+  "community": {
+    "title": "Comunidad del curso",
+    "description": "Conversa con tus compañeros y docentes.",
+    "wall": {
+      "empty": "Todavía no hay temas aquí",
+      "emptyBody": "Sé la primera persona en abrir una conversación.",
+      "loadMore": "Ver más temas",
+      "loading": "Cargando temas",
+      "pinned": "Fijado",
+      "closed": "Cerrado",
+      "unread": "Sin leer",
+      "replies": "{count, plural, =0 {Sin respuestas} one {# respuesta} other {# respuestas}}",
+      "lastActivity": "Última actividad {when}",
+      "by": "por {name}",
+      "newTopic": "Nuevo tema",
+      "filterLabel": "Filtrar por categoría"
+    },
+    "categories": {
+      "all": "Todos",
+      "ANNOUNCEMENTS": "Anuncios",
+      "QUESTIONS": "Preguntas",
+      "INTRODUCTIONS": "Presentaciones",
+      "GENERAL": "General"
+    },
+    "form": {
+      "title": "Nuevo tema",
+      "category": "Categoría",
+      "topicTitle": "Título",
+      "topicTitleHelp": "Resume el tema en una frase.",
+      "body": "Mensaje",
+      "attachments": "Adjuntos",
+      "attachFile": "Adjuntar archivo",
+      "removeAttachment": "Quitar adjunto",
+      "publish": "Publicar",
+      "publishing": "Publicando",
+      "cancel": "Cancelar",
+      "published": "Tema publicado",
+      "replyPlaceholder": "Escribe una respuesta",
+      "replyTo": "Responder a {name}",
+      "reply": "Responder",
+      "sendReply": "Enviar respuesta",
+      "replySent": "Respuesta enviada",
+      "edit": "Editar",
+      "save": "Guardar cambios",
+      "edited": "editado",
+      "delete": "Eliminar",
+      "deleteConfirm": "¿Eliminar este mensaje? No se puede deshacer.",
+      "deleted": "Mensaje eliminado"
+    },
+    "editor": {
+      "toolbar": "Formato del mensaje",
+      "bold": "Negrita",
+      "italic": "Cursiva",
+      "list": "Lista",
+      "quote": "Cita",
+      "link": "Enlace",
+      "video": "Vídeo de YouTube",
+      "preview": "Vista previa",
+      "write": "Escribir",
+      "help": "Admite negrita, cursiva, listas, citas, enlaces y vídeos de YouTube. No admite HTML.",
+      "linkUrl": "Dirección del enlace",
+      "videoUrl": "Dirección del vídeo de YouTube"
+    },
+    "reactions": {
+      "label": "Reacciones",
+      "LIKE": "Me gusta",
+      "HELPED": "Me ayudó",
+      "CELEBRATE": "Felicitaciones",
+      "count": "{kind}: {count}",
+      "react": "Reaccionar con {kind}",
+      "remove": "Quitar {kind}"
+    },
+    "replies": {
+      "title": "Respuestas",
+      "empty": "Todavía no hay respuestas.",
+      "loadMore": "Ver más respuestas",
+      "back": "Volver a la comunidad"
+    },
+    "moderation": {
+      "menu": "Moderar",
+      "hide": "Ocultar",
+      "unhide": "Mostrar de nuevo",
+      "hidden": "Mensaje oculto por moderación",
+      "hiddenTitle": "Tema oculto",
+      "hiddenForAuthor": "Solo tú y los moderadores ven este mensaje.",
+      "hiddenDone": "Mensaje oculto",
+      "unhiddenDone": "Mensaje visible de nuevo",
+      "pin": "Fijar",
+      "unpin": "Desfijar",
+      "close": "Cerrar tema",
+      "reopenTopic": "Reabrir tema",
+      "pinnedDone": "Tema fijado",
+      "unpinnedDone": "Tema desfijado",
+      "closedDone": "Tema cerrado",
+      "reopenedTopicDone": "Tema reabierto",
+      "closedNotice": "Este tema está cerrado: no admite más respuestas.",
+      "queue": "Reportes",
+      "queueEmpty": "No hay reportes pendientes.",
+      "reportedBy": "Reportado por {name}",
+      "reason": "Motivo",
+      "dismiss": "Descartar",
+      "resolveHide": "Ocultar mensaje",
+      "resolved": "Reporte resuelto",
+      "openTopic": "Abrir tema"
+    },
+    "report": {
+      "action": "Reportar",
+      "title": "Reportar mensaje",
+      "reason": "Motivo",
+      "reasonHelp": "Cuéntanos qué ocurre (máximo {max} caracteres).",
+      "reasonRequired": "Escribe un motivo.",
+      "reasonTooLong": "El motivo no puede superar {max} caracteres.",
+      "send": "Enviar reporte",
+      "sent": "Reporte enviado. Gracias por avisar."
+    },
+    "search": {
+      "label": "Buscar en la comunidad",
+      "placeholder": "Buscar temas y mensajes",
+      "submit": "Buscar",
+      "results": "Resultados",
+      "empty": "No encontramos nada para esa búsqueda.",
+      "hiddenResult": "Tema con contenido oculto",
+      "untitled": "Tema sin título visible",
+      "inCategory": "en {category}",
+      "loadMore": "Ver más resultados",
+      "tooShort": "Escribe al menos 2 caracteres."
+    },
+    "readOnly": {
+      "banner": "La comunidad está en modo solo lectura porque el curso terminó.",
+      "bannerStaff": "La comunidad está en modo solo lectura porque el curso terminó. Puedes reabrirla.",
+      "reopen": "Reabrir comunidad",
+      "reopened": "Comunidad reabierta",
+      "closeSpace": "Volver a solo lectura",
+      "closedSpace": "Comunidad en solo lectura"
+    },
+    "author": {
+      "deleted": "Usuario eliminado"
+    },
+    "deleted": {
+      "post": "Mensaje eliminado"
+    },
+    "markdown": {
+      "videoTitle": "Vídeo de YouTube"
+    },
+    "errors": {
+      "generic": "No se pudo completar la acción. Inténtalo de nuevo.",
+      "FORUM_READ_ONLY": "La comunidad está en solo lectura: el curso terminó y no admite cambios.",
+      "FORBIDDEN": "No tienes permiso para hacer esto en la comunidad.",
+      "NOT_FOUND": "Este contenido ya no existe.",
+      "CONFLICT": "El contenido cambió mientras lo editabas. Recarga e inténtalo de nuevo.",
+      "VALIDATION": "Revisa los datos del mensaje.",
+      "load": "No se pudo cargar la comunidad."
+    }
   }
 }

@@ -101,6 +101,9 @@ function inline(s: string, allowLink: boolean): ReactNode[] {
   return out;
 }
 
+/** Renderizado en línea (negrita, cursiva y enlaces seguros) para otros renderizadores restringidos, como el del foro. */
+export const renderInline = inline;
+
 type Block = { kind: 'p'; text: string } | { kind: 'ul'; items: string[] };
 
 function blocks(source: string): Block[] {
