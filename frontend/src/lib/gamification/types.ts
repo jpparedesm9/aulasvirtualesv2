@@ -7,3 +7,8 @@ export interface BadgeProgress { current: number; target: number }
 export interface BadgeDto { code: BadgeCode; earned: boolean; awardedAt: string | null; progress: BadgeProgress | null }
 
 export interface MyBadges { items: BadgeDto[] }
+
+/** Insignias de un estudiante del curso; `badges` son códigos (pueden venir códigos que este cliente aún no conoce). */
+export interface StudentBadges { userId: string; badges: string[] }
+
+export interface CourseBadges { items: StudentBadges[] }
