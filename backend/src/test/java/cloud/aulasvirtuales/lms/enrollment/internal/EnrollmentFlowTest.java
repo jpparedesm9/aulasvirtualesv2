@@ -18,6 +18,7 @@ class EnrollmentFlowTest extends AbstractIntegrationTest {
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
     @Autowired EnrollmentJobs jobs;
+    @Autowired cloud.aulasvirtuales.lms.enrollment.Enrollments enrollmentsApi;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -370,5 +371,22 @@ class EnrollmentFlowTest extends AbstractIntegrationTest {
         assertThat(api.post(admin, "/api/tenant/courses/" + courseId + "/enrollments",
                 "{\"userIds\":[\"%s\"]}".formatted(java.util.UUID.randomUUID()))).hasStatus(404);
         assertThat(api.get(admin, "/api/tenant/course-roles")).hasStatusOk().bodyJson().extractingPath("$.length()").isEqualTo(3);
+    }
+
+    @Test
+    void enrolledUserIdsReturnsOnlyEffectiveEnrolments() {
+        String vigente = user("vigente");
+        String suspendida = user("suspendida");
+        String vencida = user("vencida");
+        enrol(vigente, "student");
+        String suspendedEnrollment = enrol(suspendida, "student");
+        String expiredEnrollment = enrol(vencida, "student");
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId + "/enrollments/" + suspendedEnrollment, "{\"suspended\":true}")).hasStatusOk();
+        String past = Instant.now().minus(1, ChronoUnit.DAYS).toString();
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId + "/enrollments/" + expiredEnrollment, "{\"endsAt\":\"%s\"}".formatted(past)))
+                .hasStatusOk().bodyJson().extractingPath("$.effective").isEqualTo(false);
+
+        var ids = TenantContext.runAs(t.tenantId(), () -> enrollmentsApi.enrolledUserIds(java.util.UUID.fromString(courseId)));
+        assertThat(ids).containsExactly(java.util.UUID.fromString(vigente));
     }
 }

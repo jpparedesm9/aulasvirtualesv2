@@ -9,4 +9,6 @@ public interface Enrollments {
     boolean isEnrolled(UUID userId, UUID courseId);
     /** Cursos en los que el usuario tiene una matrícula vigente. */
     List<UUID> courseIdsOf(UUID userId);
+    /** Usuarios con una matrícula vigente en el curso (sin repetidos). */
+    List<UUID> enrolledUserIds(UUID courseId);
 }

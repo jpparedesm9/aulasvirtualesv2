@@ -39,14 +39,17 @@ public class AssetService implements Assets {
     private final ObjectStorage storage;
     private final StorageConfigProvider config;
     private final MaterialUploadProperties material;
+    private final ForumUploadProperties forum;
     private final TransactionTemplate tx;
 
     public AssetService(AssetRepository assets, ObjectStorage storage, StorageConfigProvider config, MaterialUploadProperties material,
+                        ForumUploadProperties forum,
                         PlatformTransactionManager txManager) {
         this.assets = assets;
         this.storage = storage;
         this.config = config;
         this.material = material;
+        this.forum = forum;
         this.tx = new TransactionTemplate(txManager);
     }
 
@@ -75,6 +78,7 @@ public class AssetService implements Assets {
         return switch (purpose) {
             case BRANDING -> props.maxUploadBytes();
             case SITE_IMAGE -> Math.min(AssetTypePolicy.SITE_IMAGE_MAX_BYTES, material.maxUploadBytes());
+            case FORUM_ATTACHMENT -> Math.min(forum.maxAttachmentBytes(), material.maxUploadBytes());
             default -> material.maxUploadBytes();
         };
     }

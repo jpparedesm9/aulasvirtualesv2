@@ -1,0 +1,78 @@
+'use client';
+import { ArrowLeft, Search } from 'lucide-react';
+import Link from 'next/link';
+import { useLocale, useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { Alert, Badge, Button, EmptyState, Input, Skeleton } from '@/components/ui';
+import { useSearch } from '@/lib/community/hooks';
+import type { SearchHit } from '@/lib/community/types';
+import { relativeTime } from '@/lib/utils/datetime';
+import { useDebounced } from '../../use-debounced';
+
+const MIN = 2;
+const MAX = 100;
+
+function Hit({ courseId, hit }: { courseId: string; hit: SearchHit }) {
+  const t = useTranslations('community');
+  const locale = useLocale();
+  // Un acierto solo de título (`postId` nulo) y uno con mensaje apuntan al mismo tema.
+  const href = `/courses/${encodeURIComponent(courseId)}/community/${encodeURIComponent(hit.topicId)}`;
+  return (
+    <li className="grid gap-3 rounded-xl border border-border-subtle bg-bg-surface p-6 transition-colors duration-150 hover:border-border-default motion-reduce:transition-none">
+      <Link href={href} className={`break-words text-base font-medium hover:underline focus-visible:focus-ring ${hit.topicTitle ? 'text-fg-primary' : 'italic text-fg-muted'}`}>
+        {hit.topicTitle ?? t('search.untitled')}
+      </Link>
+      {/* El fragmento es texto plano del servidor: se pinta como texto de React, nunca como HTML. */}
+      {hit.snippet ? <p className="line-clamp-3 break-words text-sm text-fg-muted">{hit.snippet}</p> : null}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-fg-muted">
+        <Badge size="sm">{t(`categories.${hit.category}`)}</Badge>
+        <span>{t('wall.by', { name: hit.author?.name ?? t('author.deleted') })}</span>
+        <span>{relativeTime(hit.createdAt, locale)}</span>
+      </div>
+    </li>
+  );
+}
+
+function Results({ courseId, q }: { courseId: string; q: string }) {
+  const t = useTranslations('community');
+  const search = useSearch(courseId, q);
+  const items = search.data?.pages.flatMap((p) => p.items) ?? [];
+  if (search.isPending) return <div className="grid gap-4" role="status" aria-label={t('search.loading')}><Skeleton className="h-20" /><Skeleton className="h-20" /></div>;
+  if (search.isError && !search.data) return <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void search.refetch()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert>;
+  if (items.length === 0) return <EmptyState illustration="search" title={t('search.empty')} />;
+  return (
+    <div className="grid gap-5">
+      <ul className="grid gap-4" aria-label={t('search.results')}>{items.map((hit, i) => <Hit key={`${hit.topicId}:${hit.postId ?? 'title'}:${i}`} courseId={courseId} hit={hit} />)}</ul>
+      {search.isFetchNextPageError ? <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void search.fetchNextPage()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert> : null}
+      {search.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={search.isFetchingNextPage} onClick={() => void search.fetchNextPage()}>{t('search.loadMore')}</Button></div> : null}
+    </div>
+  );
+}
+
+/** Búsqueda en la comunidad: caja con retardo (2 a 100 caracteres) y resultados paginados por cursor. */
+export function SearchView({ courseId }: { courseId: string }) {
+  const t = useTranslations('community');
+  const [text, setText] = useState('');
+  const q = useDebounced(text.trim());
+  const typed = text.trim();
+  const ready = q.length >= MIN && typed.length >= MIN;
+  return (
+    <div className="grid gap-7">
+      <header className="grid gap-4">
+        <Link href={`/courses/${encodeURIComponent(courseId)}/community`} className="inline-flex items-center gap-3 text-sm text-fg-link hover:underline focus-visible:focus-ring">
+          <ArrowLeft className="size-icon" aria-hidden strokeWidth={1.75} />{t('replies.back')}
+        </Link>
+        <h1 className="text-2xl font-semibold tracking-tight text-fg-primary">{t('search.title')}</h1>
+        <p className="text-sm text-fg-muted">{t('search.description')}</p>
+      </header>
+      <div className="grid gap-3">
+        <label htmlFor="community-search" className="sr-only">{t('search.label')}</label>
+        <Input id="community-search" type="search" value={text} maxLength={MAX} autoComplete="off" placeholder={t('search.placeholder')}
+          leadingIcon={<Search strokeWidth={1.75} />} aria-describedby={typed.length < MIN ? 'community-search-hint' : undefined}
+          onChange={(e) => setText(e.target.value)} />
+        {typed.length < MIN ? <p id="community-search-hint" className="text-sm text-fg-muted">{t('search.tooShort')}</p> : null}
+      </div>
+      {ready ? <Results key={q} courseId={courseId} q={q} /> : null}
+    </div>
+  );
+}

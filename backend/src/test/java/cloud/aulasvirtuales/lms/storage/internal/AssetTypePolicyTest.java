@@ -51,4 +51,15 @@ class AssetTypePolicyTest {
         assertThat(AssetTypePolicy.isInlineSafe("video/mp4")).isTrue();
         assertThat(AssetTypePolicy.isInlineSafe("video/webm")).isTrue();
     }
+
+    @Test
+    void forumAttachmentAcceptsOnlySafeImagesPdfAndPlainText() {
+        for (String ok : List.of("image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf", "text/plain; charset=utf-8")) {
+            assertThat(AssetTypePolicy.allows(AssetPurpose.FORUM_ATTACHMENT, ok)).as(ok).isTrue();
+        }
+        for (String no : List.of("video/mp4", "image/svg+xml", "text/html", "application/zip", DOCX, "audio/mpeg", "")) {
+            assertThat(AssetTypePolicy.allows(AssetPurpose.FORUM_ATTACHMENT, no)).as(no).isFalse();
+        }
+        assertThat(AssetTypePolicy.allows(AssetPurpose.COURSE_MATERIAL, "image/png")).isTrue();   // los demás propósitos no cambian
+    }
 }

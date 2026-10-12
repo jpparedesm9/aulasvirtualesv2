@@ -1,0 +1,144 @@
+package cloud.aulasvirtuales.lms.forum.internal;
+
+import cloud.aulasvirtuales.lms.forum.internal.ForumViews.PostView;
+import cloud.aulasvirtuales.lms.forum.internal.ForumViews.TopicPage;
+import cloud.aulasvirtuales.lms.forum.internal.ForumViews.TopicView;
+import cloud.aulasvirtuales.lms.identity.UserAccount;
+import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Temas del muro: listar, crear, abrir (marca de lectura) y responder (spec §6). Cada operación corre en una sola transacción
+ * que incluye la autorización ({@link ForumAccess}) y la publicación del aviso ({@link ForumNotifier}).
+ */
+@Service
+public class ForumTopicService {
+
+    static final String ANNOUNCEMENTS = "ANNOUNCEMENTS";
+    static final Set<String> CATEGORIES = Set.of(ANNOUNCEMENTS, "QUESTIONS", "INTRODUCTIONS", "GENERAL");
+
+    private final ForumAccess access;
+    private final TopicStore topics;
+    private final PostStore posts;
+    private final AttachmentStore attachments;
+    private final ForumViews views;
+    private final ForumNotifier notifier;
+    private final ForumProperties props;
+    private final UserAccounts accounts;
+
+    ForumTopicService(ForumAccess access, TopicStore topics, PostStore posts, AttachmentStore attachments, ForumViews views,
+                      ForumNotifier notifier, ForumProperties props, UserAccounts accounts) {
+        this.access = access;
+        this.topics = topics;
+        this.posts = posts;
+        this.attachments = attachments;
+        this.views = views;
+        this.notifier = notifier;
+        this.props = props;
+        this.accounts = accounts;
+    }
+
+    /**
+     * El muro del curso, fijados primero y luego por última actividad.
+     *
+     * @param category nula = todas; desconocida ⇒ 422
+     * @param cursor   {@code nextCursor} de la página anterior, o nulo; manipulado ⇒ 422
+     * @param limit    nulo = tamaño por defecto; se acota a {@code [1, max-page-size]}
+     */
+    @Transactional(readOnly = true)
+    public TopicPage list(UUID courseId, String category, String cursor, Integer limit) {
+        ForumAccess.Ctx ctx = access.requireView(courseId);
+        String cat = category == null || category.isBlank() ? null : requireCategory(category);
+        ForumCursor.Topic after = cursor == null ? null : ForumCursor.Topic.decode(cursor);
+        int size = pageSize(limit);
+        List<TopicStore.Row> rows = topics.page(ctx.space().id(), ctx.userId(), cat, after, size + 1);  // la fila extra indica que hay más
+        List<TopicStore.Row> page = rows.subList(0, Math.min(size, rows.size()));
+        String next = null;
+        if (rows.size() > size) {
+            TopicStore.Row last = page.getLast();
+            next = new ForumCursor.Topic(last.pinnedAt(), last.lastActivityAt(), last.id()).encode();
+        }
+        return new TopicPage(views.summaries(ctx, page), next);
+    }
+
+    /** Tema nuevo con su mensaje raíz y adjuntos; un anuncio exige {@code forum:announce} (403) y avisa a los matriculados. */
+    @Transactional
+    public TopicView create(UUID courseId, String category, String title, String body, List<UUID> attachmentIds) {
+        ForumAccess.Ctx ctx = access.requireWrite(courseId);
+        String cat = requireCategory(category);
+        if (ANNOUNCEMENTS.equals(cat) && !ctx.canAnnounce()) throw new DomainException(ErrorCode.FORBIDDEN);
+        String cleanTitle = ForumMarkdownValidator.requireTitle(title);
+        String cleanBody = ForumMarkdownValidator.requireBody(body);
+
+        UUID topicId = UUID.randomUUID();
+        UUID rootId = UUID.randomUUID();
+        topics.insert(topicId, ctx.space().id(), cat, cleanTitle, ctx.userId());
+        posts.insert(rootId, topicId, null, 0, ctx.userId(), cleanBody);
+        attachments.attach(rootId, attachmentIds, ctx.userId());
+        if (ANNOUNCEMENTS.equals(cat)) {
+            notifier.announcement(ctx.course(), ctx.userId(), actorName(ctx), topicId, cleanTitle);
+        }
+        TopicStore.Row topic = topics.find(ctx.space().id(), topicId, ctx.userId()).orElseThrow();
+        return new TopicView(views.summary(ctx, topic), views.posts(ctx, posts.page(topicId, null, 1)), null);
+    }
+
+    /** Abre un tema: una página de sus mensajes por {@code (created_at, id)}; marca el tema como leído por quien lo abre. */
+    @Transactional
+    public TopicView open(UUID courseId, UUID topicId, String cursor, Integer limit) {
+        ForumAccess.Ctx ctx = access.requireView(courseId);
+        ForumCursor.Post after = cursor == null ? null : ForumCursor.Post.decode(cursor);
+        int size = pageSize(limit);
+        TopicStore.Row topic = topics.find(ctx.space().id(), topicId, ctx.userId())
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        List<PostStore.Row> rows = posts.page(topicId, after, size + 1);
+        List<PostStore.Row> page = rows.subList(0, Math.min(size, rows.size()));
+        String next = rows.size() > size ? new ForumCursor.Post(page.getLast().createdAt(), page.getLast().id()).encode() : null;
+        topics.markRead(topicId, ctx.userId(), topic.lastActivityAt());
+        return new TopicView(views.summary(ctx, topic).asRead(), views.posts(ctx, page), next);
+    }
+
+    /**
+     * Responde al mensaje raíz (nivel 1) o a una respuesta de nivel 1 (nivel 2) del mismo tema; cualquier otro padre ⇒ 422. Tema
+     * cerrado ⇒ 409. Suma la respuesta al tema y avisa al autor del mensaje respondido.
+     */
+    @Transactional
+    public PostView reply(UUID courseId, UUID topicId, UUID parentId, String body, List<UUID> attachmentIds) {
+        ForumAccess.Ctx ctx = access.requireWrite(courseId);
+        TopicStore.Row topic = topics.findForUpdate(ctx.space().id(), topicId, ctx.userId())
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (topic.closedAt() != null) throw new DomainException(ErrorCode.CONFLICT);
+        if (parentId == null) throw new DomainException(ErrorCode.VALIDATION);
+        PostStore.Row parent = posts.find(topicId, parentId).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION));
+        if (parent.depth() > 1) throw new DomainException(ErrorCode.VALIDATION);
+        String cleanBody = ForumMarkdownValidator.requireBody(body);
+
+        UUID postId = UUID.randomUUID();
+        posts.insert(postId, topicId, parentId, parent.depth() + 1, ctx.userId(), cleanBody);
+        attachments.attach(postId, attachmentIds, ctx.userId());
+        topics.touchReply(topicId, ctx.userId());
+        // R8: con la raíz oculta o eliminada el título ya no se muestra; no se reenvía en un aviso (ni por correo).
+        if (!topic.rootHidden() && !topic.rootDeleted()) {
+            notifier.reply(ctx.course(), ctx.userId(), actorName(ctx), topicId, parent.authorId(), topic.title());
+        }
+        return views.post(ctx, posts.find(topicId, postId).orElseThrow());
+    }
+
+    private int pageSize(Integer limit) {
+        return limit == null ? props.defaultPageSize() : Math.clamp(limit, 1, props.maxPageSize());
+    }
+
+    private static String requireCategory(String category) {
+        if (category == null || !CATEGORIES.contains(category)) throw new DomainException(ErrorCode.VALIDATION);
+        return category;
+    }
+
+    private String actorName(ForumAccess.Ctx ctx) {
+        return accounts.findById(ctx.userId()).map(UserAccount::displayName).orElse("");
+    }
+}

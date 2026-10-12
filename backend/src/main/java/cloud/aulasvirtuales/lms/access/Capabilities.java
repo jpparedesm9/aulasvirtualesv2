@@ -33,9 +33,17 @@ public final class Capabilities {
     public static final String TENANT_MAINTENANCE_MANAGE = "tenant:maintenance:manage";
     public static final String TENANT_MAINTENANCE_BYPASS = "tenant:maintenance:bypass";
 
+    // comunidad del curso
+    public static final String FORUM_VIEW = "forum:view";
+    public static final String FORUM_POST = "forum:post";
+    public static final String FORUM_ANNOUNCE = "forum:announce";
+    public static final String FORUM_MODERATE = "forum:moderate";
+    public static final String FORUM_REOPEN = "forum:reopen";
+
     public static final List<String> ALL = List.of(TENANT_SETTINGS_MANAGE, TENANT_DOMAINS_MANAGE, TENANT_THEME_MANAGE,
             USERS_VIEW, USERS_MANAGE, ROLES_MANAGE, ASSETS_UPLOAD,
             COURSE_BROWSE, COURSE_VIEW, COURSE_VIEW_HIDDEN, COURSE_CREATE, COURSE_UPDATE, COURSE_DELETE, CATEGORY_MANAGE,
             ENROL_VIEW, ENROL_MANAGE, ENROL_CONFIG, ENROL_SELF, COHORT_VIEW, COHORT_MANAGE, BACKUP_MANAGE,
-            TENANT_SITE_MANAGE, TENANT_MAINTENANCE_MANAGE, TENANT_MAINTENANCE_BYPASS);
+            TENANT_SITE_MANAGE, TENANT_MAINTENANCE_MANAGE, TENANT_MAINTENANCE_BYPASS,
+            FORUM_VIEW, FORUM_POST, FORUM_ANNOUNCE, FORUM_MODERATE, FORUM_REOPEN);
 }

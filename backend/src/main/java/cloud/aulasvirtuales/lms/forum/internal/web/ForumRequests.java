@@ -1,0 +1,36 @@
+package cloud.aulasvirtuales.lms.forum.internal.web;
+
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import java.util.List;
+import java.util.UUID;
+
+/** Cuerpos de las peticiones del foro. La validación (categoría, título, Markdown, adjuntos) vive en el servicio: 422. */
+public final class ForumRequests {
+
+    private ForumRequests() { }
+
+    /** {@code category}: ANNOUNCEMENTS, QUESTIONS, INTRODUCTIONS o GENERAL; {@code attachmentIds} opcional (hasta 5). */
+    public record CreateTopic(String category, String title, String body, List<UUID> attachmentIds) { }
+
+    /** {@code parentId}: el mensaje raíz del tema o una respuesta de nivel 1 del mismo tema. */
+    public record Reply(UUID parentId, String body, List<UUID> attachmentIds) { }
+
+    /** Nuevo cuerpo Markdown del mensaje. */
+    public record EditPost(String body) { }
+
+    /** {@code kind}: LIKE, HELPED o CELEBRATE. */
+    public record SetReaction(String kind) { }
+
+    /** Motivo del reporte: obligatorio, hasta 500 caracteres. */
+    public record Report(String reason) { }
+
+    /** {@code resolution}: DISMISSED (se conserva el mensaje) o HIDDEN (se oculta). */
+    public record ResolveReport(String resolution) { }
+
+    /** Ticket de subida de un adjunto; tipos y tope los valida el módulo de almacenamiento. */
+    public record RequestAttachmentUpload(@NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
+                                          @NotBlank(message = "{validation.required}") @Size(max = 255) String contentType,
+                                          @Min(1) long sizeBytes) { }
+}

@@ -3,10 +3,10 @@ package cloud.aulasvirtuales.lms.site.internal;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.i18n.Messages;
+import cloud.aulasvirtuales.lms.shared.markdown.SafeUrlPolicy;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.site.SiteMaintenance;
 import cloud.aulasvirtuales.lms.site.SiteMaintenanceState;
-import cloud.aulasvirtuales.lms.site.internal.content.SiteUrlPolicy;
 import cloud.aulasvirtuales.lms.site.internal.domain.SiteMaintenanceEntity;
 import cloud.aulasvirtuales.lms.site.internal.repo.SiteMaintenanceRepository;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
@@ -267,7 +267,7 @@ public class MaintenanceService implements SiteMaintenance {
     }
 
     private static void checkMarkdown(String path, String text) {
-        List<String> bad = SiteUrlPolicy.unsafeMarkdownLinks(text);
+        List<String> bad = SafeUrlPolicy.unsafeMarkdownLinks(text);
         if (!bad.isEmpty()) throw invalid(path + ": unsafe link or markup");
     }
 

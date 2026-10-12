@@ -29,6 +29,10 @@ final class AssetTypePolicy {
     static final Set<String> SITE_IMAGE = Set.of("image/jpeg", "image/png", "image/webp", "image/avif");
     static final long SITE_IMAGE_MAX_BYTES = 5L * 1024 * 1024;
 
+    /** Adjuntos de la comunidad del curso: imágenes raster, PDF y texto plano; sin SVG, HTML ni vídeo. */
+    static final Set<String> FORUM_ATTACHMENT = Set.of("image/png", "image/jpeg", "image/webp", "image/gif",
+            "application/pdf", "text/plain");
+
     /** Tipos que el navegador puede mostrar sin ejecutar nada. SVG y HTML quedan fuera: siempre `attachment`. */
     static final Set<String> INLINE_SAFE = Set.of("application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp",
             "text/plain", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav", "audio/webm", "video/mp4", "video/webm");
@@ -48,6 +52,7 @@ final class AssetTypePolicy {
             case COURSE_MATERIAL -> COURSE_MATERIAL;
             case COURSE_VIDEO -> COURSE_VIDEO;
             case SITE_IMAGE -> SITE_IMAGE;
+            case FORUM_ATTACHMENT -> FORUM_ATTACHMENT;
         };
         return !t.isEmpty() && allowed.contains(t);
     }

@@ -1,4 +1,4 @@
-package cloud.aulasvirtuales.lms.site.internal.content;
+package cloud.aulasvirtuales.lms.shared.markdown;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Política de URLs de la portada y de los textos con enlaces (también para el mensaje de mantenimiento): solo {@code https://host...}
+ * Política de URLs compartida por la portada, el mensaje de mantenimiento y el foro de los cursos: solo {@code https://host...}
  * o una ruta relativa interna que empiece por una única {@code /}, de hasta {@value #MAX_URL_LENGTH} caracteres.
  *
  * <p>El esquema {@code https} se acepta sin distinguir mayúsculas (RFC 3986: los esquemas no distinguen caso); cualquier otro
@@ -17,7 +17,7 @@ import java.util.Set;
  * {@code &} o {@code \} (entidades o escapes que un renderizador puede decodificar a otra cosa, p. ej. {@code /&#47;evil.example})
  * se considera inseguro, como uno sin terminar o demasiado largo.
  */
-public final class SiteUrlPolicy {
+public final class SafeUrlPolicy {
 
     public static final int MAX_URL_LENGTH = 2048;
     private static final String HTTPS = "https://";
@@ -26,7 +26,7 @@ public final class SiteUrlPolicy {
     public static final String UNSUPPORTED_REFERENCE_LINK = "][ (reference-style links are not supported)";
     public static final String UNSUPPORTED_RAW_HTML = "< (raw HTML is not supported)";
 
-    private SiteUrlPolicy() {}
+    private SafeUrlPolicy() {}
 
     public static boolean isSafeUrl(String url) {
         if (url == null || url.isEmpty() || url.length() > MAX_URL_LENGTH) return false;

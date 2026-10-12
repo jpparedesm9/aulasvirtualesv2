@@ -1,0 +1,181 @@
+package cloud.aulasvirtuales.lms.forum.internal;
+
+import cloud.aulasvirtuales.lms.identity.UserAccount;
+import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.storage.AssetView;
+import cloud.aulasvirtuales.lms.storage.Assets;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import org.springframework.stereotype.Component;
+
+/**
+ * Vistas de salida del foro y su construcción por lotes (autores, reacciones y adjuntos de una página en pocas consultas).
+ * Regla de lo oculto (spec §6): un mensaje oculto o eliminado se entrega sin cuerpo, adjuntos ni reacciones a quien no es
+ * moderador ni su autor; el extracto y las reacciones del muro siguen la misma regla con el mensaje raíz del tema.
+ */
+@Component
+public class ForumViews {
+
+    /** Autor visible; nulo en las vistas si la cuenta se borró. */
+    public record AuthorView(UUID id, String name) { }
+
+    /** Reacciones del mensaje raíz de un tema en el muro; {@code mine} es la del usuario o nulo. */
+    public record TopicReactions(int LIKE, int HELPED, int CELEBRATE, String mine) { }
+
+    /**
+     * {@code hidden}: el mensaje raíz está oculto; entonces, a quien no modera ni es su autor, {@code title} y {@code excerpt}
+     * llegan nulos (regla R8: el título forma parte del contenido oculto).
+     */
+    public record TopicSummary(UUID id, String category, String title, AuthorView author, boolean pinned, boolean closed, boolean unread,
+                               int replyCount, Instant lastActivityAt, Instant createdAt, String excerpt, TopicReactions reactions,
+                               boolean hidden) {
+
+        /** El mismo resumen ya leído por quien pregunta. */
+        public TopicSummary asRead() {
+            return new TopicSummary(id, category, title, author, pinned, closed, false, replyCount, lastActivityAt, createdAt, excerpt,
+                    reactions, hidden);
+        }
+    }
+
+    public record TopicPage(List<TopicSummary> items, String nextCursor) { }
+
+    /** {@code url}: GET prefirmado (10 min), en línea solo para imágenes. */
+    public record AttachmentView(UUID assetId, String filename, String contentType, long sizeBytes, String url) { }
+
+    /** {@code counts}: tipo → número (vacío si el mensaje no es visible para quien pregunta). */
+    public record PostReactions(Map<String, Integer> counts, String mine) { }
+
+    public record PostView(UUID id, UUID parentId, int depth, AuthorView author, String body, boolean hidden, boolean deleted,
+                           Instant editedAt, Instant createdAt, List<AttachmentView> attachments, PostReactions reactions,
+                           boolean canEdit, boolean canDelete) { }
+
+    /** Un tema abierto: su resumen, una página de mensajes y el cursor de la siguiente (nulo en la última). */
+    public record TopicView(TopicSummary topic, List<PostView> posts, String nextCursor) { }
+
+    static final List<String> REACTION_KINDS = List.of("LIKE", "HELPED", "CELEBRATE");
+    static final int EXCERPT_LENGTH = 200;
+
+    private final UserAccounts accounts;
+    private final Assets assets;
+    private final PostStore posts;
+    private final AttachmentStore attachments;
+    private final ForumProperties props;
+
+    ForumViews(UserAccounts accounts, Assets assets, PostStore posts, AttachmentStore attachments, ForumProperties props) {
+        this.accounts = accounts;
+        this.assets = assets;
+        this.posts = posts;
+        this.attachments = attachments;
+        this.props = props;
+    }
+
+    /** ¿Puede {@code ctx} ver el contenido de un mensaje? Sí si es visible, o si modera, o si es su autor. */
+    static boolean canSeeContent(ForumAccess.Ctx ctx, UUID authorId, boolean hidden, boolean deleted) {
+        return (!hidden && !deleted) || ctx.canModerate() || (authorId != null && authorId.equals(ctx.userId()));
+    }
+
+    /** El autor (con permiso de publicar en un espacio escribible) edita su mensaje no eliminado ni oculto, en la ventana o sin respuestas. */
+    boolean canEdit(ForumAccess.Ctx ctx, PostStore.Row r, Instant now) {
+        return authorCanWrite(ctx, r) && !r.hidden() && (now.isBefore(r.createdAt().plus(props.editWindow())) || !r.hasReplies());
+    }
+
+    /**
+     * Borra un moderador, o el autor si puede escribir, mientras el mensaje no esté ya eliminado. El autor no borra lo que se
+     * llevaría en cascada la evidencia de una moderación: ni su mensaje oculto ni la raíz de un tema con algún mensaje oculto.
+     */
+    boolean canDelete(ForumAccess.Ctx ctx, PostStore.Row r) {
+        if (r.deleted()) return false;
+        if (ctx.canModerate()) return true;
+        return authorCanWrite(ctx, r) && !r.hidden() && (r.depth() != 0 || !posts.anyHiddenInTopic(r.topicId()));
+    }
+
+    static boolean isAuthor(ForumAccess.Ctx ctx, PostStore.Row r) { return r.authorId() != null && r.authorId().equals(ctx.userId()); }
+
+    private static boolean authorCanWrite(ForumAccess.Ctx ctx, PostStore.Row r) {
+        return isAuthor(ctx, r) && !r.deleted() && ctx.canPost() && ctx.space().writable();
+    }
+
+    List<TopicSummary> summaries(ForumAccess.Ctx ctx, List<TopicStore.Row> rows) {
+        Map<UUID, AuthorView> authors = authors(rows.stream().map(TopicStore.Row::authorId).toList());
+        Set<UUID> visibleRoots = rows.stream()
+                .filter(r -> canSeeContent(ctx, r.rootAuthorId(), r.rootHidden(), r.rootDeleted())).map(TopicStore.Row::rootId)
+                .collect(Collectors.toSet());
+        Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visibleRoots);
+        Map<UUID, String> mine = posts.myReactions(visibleRoots, ctx.userId());
+        return rows.stream().map(r -> {
+            boolean visible = visibleRoots.contains(r.rootId());
+            Map<String, Integer> c = counts.getOrDefault(r.rootId(), Map.of());
+            TopicReactions reactions = new TopicReactions(c.getOrDefault("LIKE", 0), c.getOrDefault("HELPED", 0),
+                    c.getOrDefault("CELEBRATE", 0), mine.get(r.rootId()));
+            return new TopicSummary(r.id(), r.category(), visible ? r.title() : null, authors.get(r.authorId()), r.pinnedAt() != null,
+                    r.closedAt() != null, r.unread(), r.replyCount(), r.lastActivityAt(), r.createdAt(),
+                    visible ? excerpt(r.rootBodyHead()) : null, reactions, r.rootHidden());
+        }).toList();
+    }
+
+    TopicSummary summary(ForumAccess.Ctx ctx, TopicStore.Row row) { return summaries(ctx, List.of(row)).getFirst(); }
+
+    List<PostView> posts(ForumAccess.Ctx ctx, List<PostStore.Row> rows) {
+        Map<UUID, AuthorView> authors = authors(rows.stream().map(PostStore.Row::authorId).toList());
+        Set<UUID> visible = rows.stream().filter(r -> canSeeContent(ctx, r.authorId(), r.hidden(), r.deleted()))
+                .map(PostStore.Row::id).collect(Collectors.toSet());
+        Map<UUID, List<AttachmentView>> files = attachmentViews(visible);
+        Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visible);
+        Map<UUID, String> mine = posts.myReactions(visible, ctx.userId());
+        Instant now = Instant.now();
+        return rows.stream().map(r -> {
+            boolean show = visible.contains(r.id());
+            PostReactions reactions = show ? new PostReactions(fullCounts(counts.get(r.id())), mine.get(r.id()))
+                    : new PostReactions(Map.of(), null);
+            return new PostView(r.id(), r.parentId(), r.depth(), authors.get(r.authorId()), show && !r.deleted() ? r.body() : null, r.hidden(),
+                    r.deleted(), r.editedAt(), r.createdAt(), show ? files.getOrDefault(r.id(), List.of()) : List.of(), reactions,
+                    canEdit(ctx, r, now), canDelete(ctx, r));
+        }).toList();
+    }
+
+    PostView post(ForumAccess.Ctx ctx, PostStore.Row row) { return posts(ctx, List.of(row)).getFirst(); }
+
+    /** Nombres de los autores en una consulta; las cuentas borradas (o ids nulos) no tienen entrada. */
+    Map<UUID, AuthorView> authors(Collection<UUID> ids) {
+        List<UUID> distinct = ids.stream().filter(Objects::nonNull).distinct().toList();
+        Map<UUID, AuthorView> out = new HashMap<>();
+        if (distinct.isEmpty()) return out;
+        for (UserAccount a : accounts.findAllById(distinct)) out.put(a.id(), new AuthorView(a.id(), a.displayName()));
+        return out;
+    }
+
+    private Map<UUID, List<AttachmentView>> attachmentViews(Collection<UUID> postIds) {
+        Map<UUID, List<UUID>> byPost = attachments.byPosts(postIds);
+        Map<UUID, AssetView> found = assets.findAll(byPost.values().stream().flatMap(List::stream).toList());
+        Map<UUID, List<AttachmentView>> out = new HashMap<>();
+        byPost.forEach((postId, assetIds) -> out.put(postId, assetIds.stream().map(found::get)
+                .filter(a -> a != null && "READY".equals(a.status()))
+                .map(a -> new AttachmentView(a.id(), a.originalFilename(), a.contentType(), a.sizeBytes(),
+                        assets.downloadUrl(a.id(), a.contentType() != null && a.contentType().startsWith("image/"))))
+                .toList()));
+        return out;
+    }
+
+    private static Map<String, Integer> fullCounts(Map<String, Integer> counts) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        for (String kind : REACTION_KINDS) out.put(kind, counts == null ? 0 : counts.getOrDefault(kind, 0));
+        return out;
+    }
+
+    /** Primeros {@value #EXCERPT_LENGTH} caracteres del cuerpo con los espacios colapsados (sin partir un par sustituto). */
+    static String excerpt(String body) {
+        if (body == null) return null;
+        String flat = body.replaceAll("\\s+", " ").strip();
+        if (flat.length() <= EXCERPT_LENGTH) return flat;
+        int end = Character.isHighSurrogate(flat.charAt(EXCERPT_LENGTH - 1)) ? EXCERPT_LENGTH - 1 : EXCERPT_LENGTH;
+        return flat.substring(0, end).stripTrailing() + "…";
+    }
+}

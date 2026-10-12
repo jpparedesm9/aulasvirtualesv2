@@ -1,4 +1,4 @@
-// Política de URLs de la portada. Espejo de SiteUrlPolicy (backend): cualquier cambio aquí debe reflejarse allí.
+// Política de URLs compartida por la portada y el foro. Espejo de SafeUrlPolicy (backend): cualquier cambio aquí debe reflejarse allí.
 // Solo `https://host...` (esquema sin distinguir mayúsculas) o una ruta interna que empieza por una única `/`.
 
 export const MAX_URL_LENGTH = 2048;
@@ -123,7 +123,7 @@ const isLinkSpace = (c: string): boolean => c === ' ' || c === '\t' || c === '\n
 
 /**
  * Destinos de los enlaces Markdown que no son seguros y marcas no admitidas (referencias, HTML crudo, autoenlaces).
- * Escáner lineal, sin expresiones regulares sobre el texto del usuario. Espejo de SiteUrlPolicy.unsafeMarkdownLinks.
+ * Escáner lineal, sin expresiones regulares sobre el texto del usuario. Espejo de SafeUrlPolicy.unsafeMarkdownLinks.
  */
 export function unsafeMarkdownLinks(markdown: string | null | undefined): string[] {
   if (!markdown) return [];

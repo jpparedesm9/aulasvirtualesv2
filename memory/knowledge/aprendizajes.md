@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-09
+actualizado: 2026-10-12
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -300,3 +300,23 @@ Decisiones: [[0037-aviso-persistido-correo-derivado]], [[0038-sondeo-en-lugar-de
 - **`Messages` devuelve la clave cuando falta el texto:** una prueba de completitud de textos debe leer los archivos de propiedades, no llamar a `Messages`.
 - **Un sondeo con peticiones superpuestas necesita «gana la última»:** una respuesta lenta del contador no debe pisar la de una petición posterior (p. ej. tras «marcar todas»); `useUnreadCount` numera las peticiones y descarta las antiguas.
 - **Una acción masiva no puede depender solo de lo cargado:** «Marcar todas» se habilitaba mirando la primera página; con avisos sin leer en páginas posteriores quedaba deshabilitado. Usar el contador del servidor.
+
+## 2026-10 — Comunidad del curso (módulo `forum`)
+Decisiones: [[0039-foro-motor-con-espacios]], [[0040-lectura-por-marca-de-agua]], [[0041-moderacion-posterior]].
+
+- **Un plan puede olvidar el endpoint que expone los permisos a la interfaz:** el muro no tenía cómo saber `canPost`/`canModerate`/`writable`; se descubrió al escribir la primera pantalla y costó un endpoint extra (`GET …/forum/space`). Al planificar un módulo con permisos, listar qué endpoint le dice a la UI lo que el usuario puede hacer.
+- **`REQUIRES_NEW` para crear algo de forma perezosa puede esperarse a sí mismo:** si la transacción exterior creó o bloquea la fila del padre (el curso), la interna espera el `KEY SHARE` de la FK sobre esa fila. No llamarlo desde transacciones que tocan el padre; dejarlo escrito en el Javadoc.
+- **Un cursor por clave sobre un rango de tipo `real` se codifica con los bits IEEE-754 en hexadecimal:** el texto redondea y repite o salta filas; con empates exactos se desempata por id y se rechaza NaN, infinito y negativos al decodificar.
+- **«Marca de agua = lo que vio el lector» y no `now()`:** `now()` en Postgres es el inicio de la transacción, así que una respuesta concurrente quedaba marcada como leída. Guardar el `last_activity_at` visto y hacer monótono el de la actividad (`GREATEST`).
+- **TanStack Query v5: `isError` puede ser verdadero con `data` presente** (falla un refresco o `fetchNextPage`). Comprobar `data` antes que `isError`, o un fallo de fondo vacía la pantalla y pierde borradores.
+- **Doble envío: bloqueo síncrono con un `ref`, no solo el estado `disabled`:** dos Enter en el mismo tick pasan antes de que React repinte. Liberar el bloqueo al fallar para permitir el reintento.
+- **`AbortController` por envío, no por montaje:** abortar al desmontar evita publicar tras salir de la pantalla, pero un controlador por montaje se queda abortado tras el primer envío.
+- **Un evento publicado antes de la cascada permite limpiar recursos externos:** `CourseDeleted` se emite antes de borrar el curso en la misma transacción, así que los adjuntos todavía se pueden leer y borrar en S3; si se emitiera después, la cascada ya los habría perdido.
+- **`ts_headline` devuelve texto plano si se vacían `StartSel`/`StopSel`:** así el extracto no lleva marcas HTML; igualmente se renderiza como texto, nunca como HTML.
+- **Ocultar un mensaje no basta si el título del tema lo sigue mostrando:** al revisar la moderación apareció que el título del tema con la raíz oculta se filtraba por el muro, el tema y la búsqueda; y que los avisos que llevan el título como parámetro son otra vía de fuga. Revisar cada superficie que repite un dato oculto.
+- **Un borrado físico en cascada puede esquivar una regla de conservación de pruebas:** el autor no podía borrar su mensaje oculto, pero sí la raíz del tema, que lo arrastraba con su reporte. Las reglas de borrado deben mirar también lo que se lleva la cascada.
+- **El gate de bundle comprueba todas las rutas pero solo imprime las 10 más pesadas:** para ver el peso de las rutas nuevas hay que medir con una copia del script. El margen de la ruta más pesada es de 2 KB.
+- **Una migración con superusuario como dueño no está sujeta a RLS:** todo `INSERT … SELECT` de *backfill* debe filtrar por `tenant_id` a mano.
+- **Un barrido de huérfanos necesita el mismo bloqueo que quien adopta el recurso:** en READ COMMITTED el barrido no ve un `forum_attachment` aún sin confirmar y su `DELETE` del asset espera al `KEY SHARE` de la FK; al confirmarse, la cascada borra en silencio el adjunto recién publicado. Bloqueo asesor por asset compartido (`AttachmentStore.lockAsset`, en orden ascendente) y volver a comprobar tras tomarlo. Se prueba esperando en `pg_stat_activity` a que el barrido quede en `wait_event_type = 'Lock'` antes de confirmar.
+- **Un aviso puede repetir un dato que la vista ya oculta:** con la raíz oculta, `forum.reply`/`forum.moderated` seguían citando el título (y el modo ALL lo manda por correo). Citar el texto propio del destinatario o no avisar.
+- **`isSafeUrl` rechaza el almacenamiento de desarrollo:** las URL prefirmadas de MinIO son `http://localhost:9000`; para `src`/`href` de un activo, `safeAssetUrl` (https, ruta interna o http solo a localhost).

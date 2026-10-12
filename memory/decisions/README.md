@@ -1,6 +1,6 @@
 ---
 tipo: guia
-actualizado: 2026-10-09
+actualizado: 2026-10-12
 tags: [decision, guia]
 ---
 
@@ -30,5 +30,8 @@ tags: [decision]
 - [[0029-feedback-de-navegacion-sin-loading-tsx]] — navegación sin `loading.tsx` y datos en paralelo con `/me` (aceptada, 2026-10-09)
 - [[0030-portada-por-bloques-json-validado]] — portada editable como bloques de JSON validado, sin HTML/CSS de usuario (aceptada, 2026-10-09)
 - [[0031-modo-mantenimiento-por-institucion]] — mantenimiento por institución con bypass por permiso, 503 en la API y retención de plataforma (aceptada, 2026-10-09)
+- [[0039-foro-motor-con-espacios]] — módulo `forum` con espacios (`forum_space`), no un módulo solo de comunidad ni un motor genérico (aceptada, 2026-10-12)
+- [[0040-lectura-por-marca-de-agua]] — «no leído» con una marca de agua por tema (`forum_read`) y `last_activity_by` (aceptada, 2026-10-12)
+- [[0041-moderacion-posterior]] — moderación posterior con lápidas; el autor no borra mientras haya contenido oculto; título oculto con la raíz (aceptada, 2026-10-12)
 
 Volver a [[00-index]].

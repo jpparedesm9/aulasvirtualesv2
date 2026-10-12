@@ -76,6 +76,15 @@ app:
     unread-cap: 100
     cleanup-delay: PT24H
     cleanup-initial-delay: PT10M
+  forum:
+    # Comunidad del curso: ventana de edición, retención de reportes, limpieza periódica y paginación.
+    # El tope de bytes de los adjuntos está en app.storage.forum.max-attachment-bytes.
+    edit-window: PT15M
+    report-retention: P90D
+    cleanup-delay: PT24H
+    cleanup-initial-delay: PT10M
+    default-page-size: 20
+    max-page-size: 50
   tenancy:
     base-domain: ${APP_BASE_DOMAIN:aulasvirtuales.cloud}
     platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}
@@ -136,6 +145,9 @@ app:
     material:
       # Tope técnico de un PUT de material de curso (los límites de negocio son las cuotas del módulo material).
       max-upload-bytes: ${S3_MATERIAL_MAX_UPLOAD_BYTES:1073741824}
+    forum:
+      # Tope de un adjunto de la comunidad del curso; el efectivo nunca supera el tope técnico de un PUT (material.max-upload-bytes).
+      max-attachment-bytes: ${S3_FORUM_MAX_ATTACHMENT_BYTES:10485760}
     conditional-put: ${S3_CONDITIONAL_PUT:true}
   media:
     youtube:

@@ -2,16 +2,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import type { NotificationItem } from '@/lib/api/types';
 import { cn } from '@/lib/utils/cn';
-
-const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [['day', 86_400], ['hour', 3_600], ['minute', 60]];
-
-/** «hace 5 minutos» / «ahora» en el idioma activo, sin dependencias. */
-function relativeTime(iso: string, locale: string): string {
-  const seconds = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-  for (const [unit, size] of UNITS) if (Math.abs(seconds) >= size) return rtf.format(Math.trunc(seconds / size), unit);
-  return rtf.format(0, 'second');
-}
+import { relativeTime } from '@/lib/utils/datetime';
 
 /** Fila de un aviso (título, texto, hora relativa e indicador de «sin leer» que no depende solo del color). Reutilizada por la lista completa. */
 export function NotificationRow({ item, onActivate }: { item: NotificationItem; onActivate: (item: NotificationItem) => void }) {

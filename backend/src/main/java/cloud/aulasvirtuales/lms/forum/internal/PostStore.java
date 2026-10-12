@@ -1,0 +1,153 @@
+package cloud.aulasvirtuales.lms.forum.internal;
+
+import static cloud.aulasvirtuales.lms.forum.internal.TopicStore.instant;
+import static cloud.aulasvirtuales.lms.forum.internal.TopicStore.odt;
+
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Mensajes de los temas (forum_post) y sus reacciones agregadas (forum_reaction), RLS forzada. Cada método es transaccional:
+ * la transacción JPA lleva app.tenant_id a la conexión ({@link TenantContext}).
+ */
+@Component
+class PostStore {
+
+    /** Mensaje tal cual está guardado; {@code hasReplies}: alguien le respondió (decide si aún se puede editar). */
+    record Row(UUID id, UUID topicId, UUID parentId, int depth, UUID authorId, String body, Instant editedAt, Instant deletedAt,
+               Instant hiddenAt, Instant createdAt, boolean hasReplies) {
+        boolean hidden() { return hiddenAt != null; }
+        boolean deleted() { return deletedAt != null; }
+    }
+
+    private static final String COLUMNS = """
+            SELECT p.id, p.topic_id, p.parent_id, p.depth, p.author_id, p.body, p.edited_at, p.deleted_at, p.hidden_at, p.created_at,
+                   EXISTS (SELECT 1 FROM forum_post c WHERE c.parent_id = p.id) AS has_replies
+              FROM forum_post p""";
+    private static final String SELECT = COLUMNS + " WHERE p.topic_id = :topic";
+
+    /** Cuerpo que queda en un mensaje eliminado que conserva respuestas (la vista lo entrega como nulo). */
+    static final String TOMBSTONE_BODY = "[mensaje eliminado]";
+
+    private final JdbcClient jdbc;
+
+    PostStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
+
+    @Transactional
+    void insert(UUID id, UUID topicId, UUID parentId, int depth, UUID authorId, String body) {
+        jdbc.sql("""
+                INSERT INTO forum_post (id, tenant_id, topic_id, parent_id, depth, author_id, body)
+                VALUES (:id, :tenant, :topic, :parent, :depth, :author, :body)""")
+                .param("id", id).param("tenant", TenantContext.require()).param("topic", topicId).param("parent", parentId)
+                .param("depth", depth).param("author", authorId).param("body", body).update();
+    }
+
+    /** El mensaje si pertenece al tema dado. */
+    @Transactional(readOnly = true)
+    Optional<Row> find(UUID topicId, UUID postId) {
+        return jdbc.sql(SELECT + " AND p.id = :id").param("topic", topicId).param("id", postId).query(PostStore::map).optional();
+    }
+
+    /**
+     * El mensaje si su tema pertenece al espacio dado (un id de otro curso no se encuentra). {@code keyShare}: lo protege de un
+     * borrado físico concurrente hasta el final de la transacción (reaccionar frente a borrar).
+     */
+    @Transactional
+    Optional<Row> findInSpace(UUID spaceId, UUID postId, boolean keyShare) {
+        return jdbc.sql(COLUMNS + " JOIN forum_topic t ON t.id = p.topic_id WHERE t.space_id = :space AND p.id = :id"
+                        + (keyShare ? " FOR KEY SHARE OF p" : ""))
+                .param("space", spaceId).param("id", postId).query(PostStore::map).optional();
+    }
+
+    /** Nuevo cuerpo del mensaje, marcado como editado. */
+    @Transactional
+    void updateBody(UUID postId, String body) {
+        jdbc.sql("UPDATE forum_post SET body = :body, edited_at = now() WHERE id = :id").param("body", body).param("id", postId).update();
+    }
+
+    /** Lápida: el mensaje queda eliminado, con cuerpo de relleno (el CHECK exige uno no vacío) y sin reacciones. */
+    @Transactional
+    void tombstone(UUID postId) {
+        jdbc.sql("UPDATE forum_post SET deleted_at = now(), body = :body WHERE id = :id").param("body", TOMBSTONE_BODY)
+                .param("id", postId).update();
+        jdbc.sql("DELETE FROM forum_reaction WHERE post_id = :id").param("id", postId).update();
+    }
+
+    /** Oculta el mensaje (no eliminado) si aún no lo estaba; {@code true} solo si este cambio lo ocultó (avisa una sola vez). */
+    @Transactional
+    boolean hide(UUID postId, UUID moderatorId) {
+        return jdbc.sql("UPDATE forum_post SET hidden_at = now(), hidden_by = :by WHERE id = :id AND hidden_at IS NULL AND deleted_at IS NULL")
+                .param("by", moderatorId).param("id", postId).update() == 1;
+    }
+
+    /** ¿Hay algún mensaje oculto en el tema? Entonces su autor no puede borrar la raíz (se llevaría la evidencia en cascada). */
+    @Transactional(readOnly = true)
+    boolean anyHiddenInTopic(UUID topicId) {
+        return Boolean.TRUE.equals(jdbc.sql("SELECT EXISTS (SELECT 1 FROM forum_post WHERE topic_id = :topic AND hidden_at IS NOT NULL)")
+                .param("topic", topicId).query(Boolean.class).single());
+    }
+
+    /** Vuelve a mostrar el mensaje; sin efecto si no estaba oculto. */
+    @Transactional
+    void unhide(UUID postId) {
+        jdbc.sql("UPDATE forum_post SET hidden_at = NULL, hidden_by = NULL WHERE id = :id").param("id", postId).update();
+    }
+
+    /** Borrado físico de un mensaje sin respuestas; reacciones, reportes y adjuntos caen en cascada. */
+    @Transactional
+    void delete(UUID postId) {
+        jdbc.sql("DELETE FROM forum_post WHERE id = :id").param("id", postId).update();
+    }
+
+    /** Página de mensajes en orden {@code (created_at, id)} ascendente; {@code after} excluye hasta ese mensaje. */
+    @Transactional(readOnly = true)
+    List<Row> page(UUID topicId, ForumCursor.Post after, int limit) {
+        String sql = SELECT + (after == null ? "" : " AND (p.created_at, p.id) > (:createdAt, :cursorId)")
+                + " ORDER BY p.created_at, p.id LIMIT :limit";
+        JdbcClient.StatementSpec spec = jdbc.sql(sql).param("topic", topicId).param("limit", limit);
+        if (after != null) spec = spec.param("createdAt", odt(after.createdAt())).param("cursorId", after.id());
+        return spec.query(PostStore::map).list();
+    }
+
+    /** Recuento de reacciones por mensaje y tipo ({@code LIKE}, {@code HELPED}, {@code CELEBRATE}); sin entrada si no tiene. */
+    @Transactional(readOnly = true)
+    Map<UUID, Map<String, Integer>> reactionCounts(Collection<UUID> postIds) {
+        Map<UUID, Map<String, Integer>> out = new HashMap<>();
+        if (postIds.isEmpty()) return out;
+        jdbc.sql("SELECT post_id, kind, count(*) AS n FROM forum_reaction WHERE post_id IN (:ids) GROUP BY post_id, kind")
+                .param("ids", postIds)
+                .query(rs -> {
+                    out.computeIfAbsent(rs.getObject("post_id", UUID.class), k -> new HashMap<>()).put(rs.getString("kind"), rs.getInt("n"));
+                });
+        return out;
+    }
+
+    /** La reacción del usuario en cada mensaje que la tenga. */
+    @Transactional(readOnly = true)
+    Map<UUID, String> myReactions(Collection<UUID> postIds, UUID userId) {
+        Map<UUID, String> out = new HashMap<>();
+        if (postIds.isEmpty()) return out;
+        jdbc.sql("SELECT post_id, kind FROM forum_reaction WHERE post_id IN (:ids) AND user_id = :user")
+                .param("ids", postIds).param("user", userId)
+                .query(rs -> { out.put(rs.getObject("post_id", UUID.class), rs.getString("kind")); });
+        return out;
+    }
+
+    private static Row map(ResultSet rs, int n) throws SQLException {
+        return new Row(rs.getObject("id", UUID.class), rs.getObject("topic_id", UUID.class), rs.getObject("parent_id", UUID.class),
+                rs.getInt("depth"), rs.getObject("author_id", UUID.class), rs.getString("body"), instant(rs, "edited_at"),
+                instant(rs, "deleted_at"), instant(rs, "hidden_at"), instant(rs, "created_at"), rs.getBoolean("has_replies"));
+    }
+}
