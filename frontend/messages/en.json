@@ -1368,6 +1368,7 @@
   "kindFILE": "File",
   "kindLINK": "Link",
   "kindVIDEO": "Video",
+  "kindFORUM": "Forum",
   "search": "Search the content",
   "searchEmpty": "Nothing matches “{query}”",
   "itemCount": "{count, plural, =0 {No items} one {# item} other {# items}}",

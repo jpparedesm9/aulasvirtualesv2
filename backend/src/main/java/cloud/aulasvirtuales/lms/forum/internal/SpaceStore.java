@@ -41,7 +41,7 @@ public class SpaceStore {
         Row row = find(courseId).orElseGet(() -> requiresNew.execute(s -> {
             jdbc.sql("""
                     INSERT INTO forum_space (id, tenant_id, course_id, kind) VALUES (:id, :tenant, :course, 'WALL')
-                    ON CONFLICT (course_id) DO NOTHING""")
+                    ON CONFLICT (course_id) WHERE kind = 'WALL' DO NOTHING""")
                     .param("id", UUID.randomUUID()).param("tenant", TenantContext.require()).param("course", courseId).update();
             return find(courseId).orElseThrow();
         }));
@@ -53,12 +53,12 @@ public class SpaceStore {
     /** Reabre (o vuelve a cerrar) el espacio de un curso terminado; reabrir de nuevo conserva la fecha original. */
     @Transactional
     public void setReopened(UUID courseId, boolean reopened) {
-        jdbc.sql("UPDATE forum_space SET reopened_at = CASE WHEN :reopened THEN coalesce(reopened_at, now()) END WHERE course_id = :course")
+        jdbc.sql("UPDATE forum_space SET reopened_at = CASE WHEN :reopened THEN coalesce(reopened_at, now()) END WHERE course_id = :course AND kind = 'WALL'")
                 .param("reopened", reopened).param("course", courseId).update();
     }
 
     private Optional<Row> find(UUID courseId) {
-        return jdbc.sql("SELECT id, reopened_at FROM forum_space WHERE course_id = :course").param("course", courseId)
+        return jdbc.sql("SELECT id, reopened_at FROM forum_space WHERE course_id = :course AND kind = 'WALL'").param("course", courseId)
                 .query((rs, n) -> new Row(rs.getObject("id", UUID.class), rs.getTimestamp("reopened_at"))).optional();
     }
 }

@@ -46,6 +46,7 @@ public enum ErrorCode {
     AI_PROVIDER_ERROR(HttpStatus.BAD_GATEWAY, "error.ai.provider"),
     AI_INPUT_TOO_LARGE(HttpStatus.UNPROCESSABLE_CONTENT, "error.ai.input-too-large"),
     FORUM_READ_ONLY(HttpStatus.CONFLICT, "error.forum.read-only"),
+    FORUM_POLICY(HttpStatus.CONFLICT, "error.forum.policy"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;
