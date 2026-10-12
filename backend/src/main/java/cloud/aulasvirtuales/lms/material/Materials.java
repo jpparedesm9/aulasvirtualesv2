@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.material;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,7 +25,7 @@ public interface Materials {
      * programados con su fecha alcanzada); vacío si no existe, no es de actividad o aún no es visible. Para trabajos programados:
      * no depende del usuario actual ni exige permisos ({@code visibleToCurrentUser} es siempre cierto).
      */
-    Optional<ActivityItemView> liveActivityItem(UUID courseId, UUID itemId, java.time.Instant at);
+    Optional<ActivityItemView> liveActivityItem(UUID courseId, UUID itemId, Instant at);
     /** Renombra un ítem FORUM ({@code course:update}); 404 si no lo es. */
     void renameActivityItem(UUID courseId, UUID itemId, String title);
 }

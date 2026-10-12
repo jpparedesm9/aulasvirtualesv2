@@ -59,11 +59,11 @@ class ActivityJobs {
 
     private void remind(ActivityStore.Row row, Instant now) {
         tx.executeWithoutResult(st ->
-                process(row, now, () -> activities.claimReminder(row.spaceId(), now, props.reminderLead()), notifier::dueReminder));
+                process(row, now, () -> activities.claimReminder(row.spaceId(), now, props.reminderLead()), notifier::dueReminder, false));
     }
 
     private void close(ActivityStore.Row row, Instant now) {
-        tx.executeWithoutResult(st -> process(row, now, () -> activities.claimClosedNotice(row.spaceId(), now), notifier::activityClosed));
+        tx.executeWithoutResult(st -> process(row, now, () -> activities.claimClosedNotice(row.spaceId(), now), notifier::activityClosed, true));
     }
 
     /** Un fallo no detiene el resto; solo se registra la clase de la excepción (nunca el mensaje ni datos de personas). */
@@ -79,13 +79,19 @@ class ActivityJobs {
     private interface Notice { void send(CourseView course, UUID itemId, List<UUID> recipients, String title); }
 
     /**
-     * Dentro de la transacción de la actividad: sin publicar (visible para los estudiantes en {@code now}) no se avisa ni se marca;
+     * Dentro de la transacción de la actividad: sin publicar (visible para los estudiantes en {@code now}) no se avisa y el recordatorio
+     * no se marca, mientras que el cierre sí se marca en silencio ({@code claimSilentlyIfNotLive});
      * si no, se reclama la marca (bloquea la fila: dos pasadas simultáneas no avisan dos veces) y se avisa a los estudiantes
      * matriculados vigentes sin ningún mensaje vivo en el espacio. Si algo falla después, la transacción deshace también la marca.
      */
-    private void process(ActivityStore.Row row, Instant now, BooleanSupplier claim, Notice notice) {
+    private void process(ActivityStore.Row row, Instant now, BooleanSupplier claim, Notice notice,
+                         boolean claimSilentlyIfNotLive) {
         Optional<ActivityItemView> item = materials.liveActivityItem(row.courseId(), row.itemId(), now);
         Optional<CourseView> course = courses.find(row.courseId());
+        if (item.isEmpty() && claimSilentlyIfNotLive) {
+            claim.getAsBoolean();   // cerrada sin estar visible: se marca sin avisar, para que publicarla después no avise de un cierre que nadie vio
+            return;
+        }
         if (item.isEmpty() || course.isEmpty() || !claim.getAsBoolean()) return;
         Set<UUID> participants = activities.participants(row.spaceId());
         List<UUID> recipients = enrollments.enrolledStudentIds(row.courseId()).stream().filter(id -> !participants.contains(id)).toList();

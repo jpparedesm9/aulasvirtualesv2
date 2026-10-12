@@ -47,6 +47,7 @@ class ActivityJobsTest extends AbstractIntegrationTest {
     @Autowired ActivityStore activities;
     @Autowired ActivityJobs jobs;
     @Autowired RecordingEmailSender mail;
+    @Autowired cloud.aulasvirtuales.lms.identity.UserAccounts accounts;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -209,6 +210,25 @@ class ActivityJobsTest extends AbstractIntegrationTest {
         tick(now);
 
         assertThat(notices(studentTokens.get(0), CLOSED)).isEmpty();
+        assertThat(this.<Boolean>sql(j -> j.queryForObject("SELECT closed_notified_at IS NOT NULL FROM forum_activity WHERE space_id = ?",
+                Boolean.class, draft.spaceId()))).as("cerrada sin publicar: se marca en silencio").isTrue();
+
+        // publicarla después ya no avisa de un cierre que nadie vio
+        assertThat(api.put(teacher, "/api/tenant/items/" + draft.itemId() + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+        tick(now.plusSeconds(900));
+        assertThat(notices(studentTokens.get(0), CLOSED)).isEmpty();
+    }
+
+    @Test
+    void activityPublishedAfterCloseNeverSendsClosedNotice() {
+        var act = activity("Publicada tarde");
+        dates(act.spaceId(), null, now.minusSeconds(5));
+        assertThat(api.put(teacher, "/api/tenant/items/" + act.itemId() + "/publication", "{\"status\":\"DRAFT\"}")).hasStatusOk();
+        tick(now);
+        assertThat(api.put(teacher, "/api/tenant/items/" + act.itemId() + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+        tick(now.plusSeconds(900));
+        tick(now.plusSeconds(1800));
+        for (String token : studentTokens) assertThat(notices(token, CLOSED)).isEmpty();
     }
 
     @Test
@@ -225,7 +245,8 @@ class ActivityJobsTest extends AbstractIntegrationTest {
         assertThat(notices(studentTokens.get(1), REMINDER)).isEmpty();
         assertThat(notices(studentTokens.get(2), REMINDER)).hasSize(1);
         List<String> to = mail.sent().stream().map(EmailMessage::to).toList();
-        assertThat(to).as("solo ana tiene correo").hasSize(1);
+        String anaEmail = TenantContext.runAs(t.tenantId(), () -> accounts.findById(studentIds.get(0)).orElseThrow().email());
+        assertThat(to).as("solo ana tiene correo").containsExactly(anaEmail);
     }
 
     @Test
