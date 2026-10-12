@@ -11,17 +11,19 @@ vi.mock('@/lib/auth/server', () => ({
   requireSession: async () => ({ access: 'tok' }),
   serverApiOrNull: (...a: unknown[]) => m.serverApiOrNull(...a),
 }));
-vi.mock('./lazy', () => ({ LazyActivity: ({ initialActivity }: { initialActivity: ActivityDto }) => <p>vista:{initialActivity.title}</p> }));
+vi.mock('./lazy', () => ({ LazyActivity: ({ initialActivity, canEdit }: { initialActivity: ActivityDto; canEdit: boolean }) => <p>vista:{initialActivity.title}:{String(canEdit)}</p> }));
 vi.mock('./[topicId]/lazy', () => ({ LazyActivityTopic: ({ topicId, initialActivity }: { topicId: string; initialActivity: ActivityDto }) => <p>tema:{topicId}:{initialActivity.spaceId}</p> }));
 
 beforeEach(() => { m.serverApiOrNull.mockReset(); });
 
 describe('activity pages', () => {
   it('resolves the item to its activity on the server', async () => {
-    m.serverApiOrNull.mockResolvedValue(activity());
+    m.serverApiOrNull.mockImplementation(async (url: string) => (url.endsWith('/access') ? { canUpdate: true } : activity()));
     render(await ActivityPage({ params: Promise.resolve({ id: 'c1', itemId: 'i1' }) }));
     expect(m.serverApiOrNull).toHaveBeenCalledWith('/api/tenant/courses/c1/forum/activities/by-item/i1', 'tok');
-    expect(screen.getByText('vista:Debate del tema 1')).toBeInTheDocument();
+    expect(m.serverApiOrNull).toHaveBeenCalledWith('/api/tenant/courses/c1/access', 'tok');
+    // «Editar» sigue a course:update (el acceso del curso), no a moderar el foro.
+    expect(screen.getByText('vista:Debate del tema 1:true')).toBeInTheDocument();
   });
 
   it('unpublishedActivityIs404PageForStudent', async () => {

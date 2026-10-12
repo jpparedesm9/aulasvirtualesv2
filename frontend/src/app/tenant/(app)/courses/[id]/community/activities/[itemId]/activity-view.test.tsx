@@ -24,7 +24,7 @@ beforeEach(() => {
   });
 });
 
-const renderView = () => render(<ActivityView courseId="c1" itemId="i1" initialActivity={current} />);
+const renderView = (canEdit = false) => render(<ActivityView courseId="c1" itemId="i1" initialActivity={current} canEdit={canEdit} />);
 
 describe('ActivityView', () => {
   it('activityPageShowsPromptDatesAndState', async () => {
@@ -156,23 +156,23 @@ describe('ActivityView', () => {
     expect(within(container).getByRole('heading', { level: 1 })).toBeInTheDocument();
   });
 
-  it('teachersGetParticipationLinkAndEditButton; students get neither', async () => {
-    current = activity({}, { canModerate: true });
-    const { unmount } = renderView();
-    expect(screen.getByRole('link', { name: 'Participación' })).toHaveAttribute('href', '/courses/c1/community/activities/i1/participation');
-    expect(screen.getByRole('button', { name: 'Editar' })).toBeInTheDocument();
+  it.each([
+    ['moderate only (a TA)', true, false, true, false],
+    ['course edit only', false, true, true, true],
+    ['both', true, true, true, true],
+    ['neither (a student)', false, false, false, false],
+  ])('toolsFollowServerPermissions: %s', async (_name, canModerate, canEdit, participation, edit) => {
+    current = activity({}, { canModerate });
+    renderView(canEdit);
     await screen.findByText('Mi aporte');
-    unmount();
-    current = activity();
-    renderView();
-    await screen.findByText('Mi aporte');
-    expect(screen.queryByRole('link', { name: 'Participación' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+    expect(!!screen.queryByRole('link', { name: 'Participación' })).toBe(participation);
+    expect(!!screen.queryByRole('button', { name: 'Editar' })).toBe(edit);
+    if (participation) expect(screen.getByRole('link', { name: 'Participación' })).toHaveAttribute('href', '/courses/c1/community/activities/i1/participation');
   });
 
   it('editActivitySavesWithExplicitDatesAndRefreshesHeader', async () => {
     current = activity({ dueAt: '2026-11-01T15:00:00Z', closeAt: null, acceptAnswers: false }, { canModerate: true });
-    renderView();
+    renderView(true);
     await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
     const dialog = await screen.findByRole('dialog', { name: 'Editar foro' });
     const title = within(dialog).getByRole('textbox', { name: /Título/ });

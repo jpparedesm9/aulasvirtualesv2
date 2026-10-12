@@ -18,7 +18,7 @@ const NewTopic = dynamic(() => import('../../new-topic').then((m) => m.NewTopic)
 /** Los enlaces de la actividad no salen de su ruta. */
 export const activityBase = (courseId: string, itemId: string) => `/courses/${encodeURIComponent(courseId)}/community/activities/${encodeURIComponent(itemId)}`;
 
-function Body({ courseId, activity }: { courseId: string; activity: ActivityDto }) {
+function Body({ courseId, activity, canEdit }: { courseId: string; activity: ActivityDto; canEdit: boolean }) {
   const t = useTranslations('community');
   // El espacio se refresca aparte (cambiar fechas o política altera `writable`): manda sobre el que viene dentro de la actividad.
   const space = useSpace(courseId, { spaceId: activity.spaceId, initialData: activity.space }).data ?? activity.space;
@@ -29,7 +29,7 @@ function Body({ courseId, activity }: { courseId: string; activity: ActivityDto 
 
   return (
     <div className="grid gap-7">
-      <ActivityHeader activity={activity} space={space} />
+      <ActivityHeader activity={activity} space={space} canEdit={canEdit} />
       <ReadOnlyBanner courseId={courseId} info={space} activity />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h2 className="text-lg font-semibold text-fg-primary">{t('activity.topicsHeading')}</h2>
@@ -42,7 +42,7 @@ function Body({ courseId, activity }: { courseId: string; activity: ActivityDto 
 }
 
 /** Página de una actividad: encabezado (consigna, estado, política, lo que falta) y la lista de temas del espacio. */
-export function ActivityView({ courseId, itemId, initialActivity }: { courseId: string; itemId: string; initialActivity?: ActivityDto }) {
+export function ActivityView({ courseId, itemId, initialActivity, canEdit = false }: { courseId: string; itemId: string; initialActivity?: ActivityDto; /** Edita el curso (`course:update`): lo resuelve la página en el servidor. */ canEdit?: boolean }) {
   const t = useTranslations('community');
   const activity = useActivityByItem(courseId, itemId, initialActivity);
   // `isError` puede convivir con datos (un refresco fallido): solo sin datos se sustituye la página por el error.
@@ -50,5 +50,5 @@ export function ActivityView({ courseId, itemId, initialActivity }: { courseId: 
     if (!activity.isError) return <div className="grid gap-5" role="status" aria-label={t('topic.loading')}><Skeleton className="h-10 w-64" /><Skeleton className="h-32" /><Skeleton className="h-24" /></div>;
     return <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void activity.refetch()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert>;
   }
-  return <Body courseId={courseId} activity={activity.data} />;
+  return <Body courseId={courseId} activity={activity.data} canEdit={canEdit} />;
 }

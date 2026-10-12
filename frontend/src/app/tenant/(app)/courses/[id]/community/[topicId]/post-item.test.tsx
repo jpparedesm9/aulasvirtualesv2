@@ -44,7 +44,7 @@ describe('PostItem — accepted answer', () => {
     await waitFor(() => expect(calls[0]).toMatchObject({ method: 'PUT', url: '/bff/tenant/courses/c1/forum/spaces/s9/topics/t1/accepted', body: { postId: 'r1' } }));
   });
 
-  it('acceptedAnswerShownFirstWithBadge: the badge is text, the card is highlighted and anchored, and the author can remove it', async () => {
+  it('acceptedAnswerHighlightedWithBadgeAndAnchor: the badge is text, the card is highlighted and anchored, and the author can remove it', async () => {
     renderPost(reply({ accepted: true }), caps({ canAccept: true }));
     const card = screen.getByText('Una respuesta').closest('article') as HTMLElement;
     expect(card).toHaveAttribute('id', 'post-r1');

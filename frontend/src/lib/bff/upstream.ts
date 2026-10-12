@@ -1,6 +1,6 @@
 const ALLOWED = ['public/', 'auth/', 'tenant/', 'platform/'];
 const FORWARD_REQUEST_HEADERS = ['content-type', 'accept', 'accept-language', 'if-none-match', 'if-match', 'user-agent', 'content-length'];
-export const FORWARD_RESPONSE_HEADERS = ['content-type', 'etag', 'cache-control', 'location', 'retry-after', 'vary'];
+export const FORWARD_RESPONSE_HEADERS = ['content-type', 'etag', 'cache-control', 'location', 'retry-after', 'vary', 'content-disposition'];
 
 export function isAllowedPath(path: string): boolean {
   if (path.includes('..') || path.startsWith('/')) return false;

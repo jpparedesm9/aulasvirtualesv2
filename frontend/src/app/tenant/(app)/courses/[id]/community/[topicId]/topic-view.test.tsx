@@ -339,7 +339,7 @@ describe('TopicView', () => {
       expect(screen.queryByRole('button', { name: 'Marcar como aceptada' })).not.toBeInTheDocument();
     });
 
-    it('acceptedAnswerShownFirstWithBadge: a summary at the top links to the accepted reply, which carries the badge', async () => {
+    it('acceptedAnswerHighlightedWithBadgeAndAnchor: a header link points to the accepted reply, which carries the badge', async () => {
       data = topicView([root(), reply('r1'), reply('r2', { accepted: true })], { topic: topic({ resolved: true }) });
       renderActivity();
       const link = await screen.findByRole('link', { name: /Ir a la respuesta aceptada/ });
