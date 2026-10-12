@@ -203,6 +203,16 @@ class ForumGamificationEventsTest extends ForumFlowSupport {
     }
 
     @Test
+    void acceptingAModeratorsAnswerPublishesNothing() {
+        String sp = activityWith("null", true, "OPEN");
+        String topic = TenantApi.json(topicIn(student, sp, "Duda"), "$.topic.id");
+        String teacherReply = TenantApi.json(replyIn(teacher, sp, topic, rootOf(sp, topic)), "$.id");
+
+        assertThat(accept(student, sp, topic, teacherReply)).hasStatusOk();
+        assertThat(accepted()).isEmpty();
+    }
+
+    @Test
     void acceptedPostWithDeletedAuthorPublishesNothing() {
         String sp = activityWith("null", true, "OPEN");
         String topic = TenantApi.json(topicIn(student, sp, "Duda"), "$.topic.id");

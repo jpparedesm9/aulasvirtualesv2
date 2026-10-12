@@ -55,7 +55,8 @@ public class AcceptanceService {
             posts.markAccepted(postId, ctx.userId());
             // en la misma transacción; no se avisa a quien se acepta a sí mismo (autor borrado ⇒ sin destinatario)
             notifier.answerAccepted(ctx.course(), ctx.space(), ctx.userId(), topicId, post.authorId(), topic.title());
-            if (post.authorId() != null) {   // sin autor (cuenta borrada) no hay a quién acreditar
+            // sin autor (cuenta borrada) no hay a quién acreditar; quien modera nunca recibe el evento (como al publicar)
+            if (post.authorId() != null && !access.canModerate(post.authorId(), ctx.course())) {
                 events.publishEvent(new AnswerAccepted(post.authorId(), ctx.userId(), ctx.course().id(), ctx.space().id(), postId));
             }
         }
