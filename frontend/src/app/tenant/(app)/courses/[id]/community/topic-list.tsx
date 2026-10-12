@@ -17,7 +17,7 @@ export function TopicList({ courseId, category, spaceId, basePath, emptyBody }: 
   return (
     <div className="grid gap-5">
       {topics.isError ? <Alert tone="danger" action={retry}>{t('topic.refreshError')}</Alert> : null}
-      <ul className="grid gap-4">{items.map((topic) => <TopicCard key={topic.id} courseId={courseId} topic={topic} basePath={basePath} />)}</ul>
+      <ul className="grid gap-4">{items.map((topic) => <TopicCard key={topic.id} courseId={courseId} topic={topic} basePath={basePath} hideCategory={!!spaceId} />)}</ul>
       {topics.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={topics.isFetchingNextPage} onClick={() => void topics.fetchNextPage()}>{t('wall.loadMore')}</Button></div> : null}
     </div>
   );

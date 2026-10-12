@@ -3,7 +3,6 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteD
 import { isApiError } from '@/lib/api/problem';
 import { forumApi } from './api';
 import { activityRootKey, scopeKey, spaceKey } from './keys';
-
 import type { CreateTopicInput, ForumCategory, PostView, ReactionKind, ReplyInput, ReportPage, ReportResolution, SearchPage, SpaceInfo, TopicPage, TopicView } from './types';
 
 export { activityRootKey, scopeKey, spaceKey };

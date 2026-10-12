@@ -62,8 +62,26 @@ describe('ActivityTopic', () => {
   it('closedActivityShowsReadOnlyBanner', async () => {
     current = activity({ policy: 'OPEN', state: 'CLOSED' }, { writable: false });
     renderTopic();
-    expect(await screen.findByText(/solo lectura/)).toBeInTheDocument();
-    expect(await screen.findByText('Consigna del debate')).toBeInTheDocument();
+    // Esperar al hilo: el aviso del encabezado y la razón de la caja de respuesta salen de la actividad, no del muro.
+    await screen.findByText('Consigna del debate');
+    const texts = await screen.findAllByText('Este foro está en modo solo lectura porque se cerró.');
+    expect(texts.length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText(/el curso terminó/)).not.toBeInTheDocument();
+  });
+
+  it('closedRespondFirstShowsClosedNoticeInsteadOfEmptyReplies', async () => {
+    current = activity({ policy: 'RESPOND_FIRST', state: 'CLOSED', myReplies: 0 }, { writable: false });
+    renderTopic();
+    await screen.findByText('Consigna del debate');
+    expect(screen.getByText(/Este foro se cerró y no publicaste una respuesta/)).toBeInTheDocument();
+    expect(screen.queryByText('Todavía no hay respuestas.')).not.toBeInTheDocument();
+    expect(document.querySelector('#replies-heading')!.parentElement!.querySelector('ul')).toBeNull();
+  });
+
+  it('hides the category badge inside an activity', async () => {
+    renderTopic();
+    await screen.findByText('Consigna del debate');
+    expect(screen.queryByText('General')).not.toBeInTheDocument();
   });
 
   it('has no accessibility violations', async () => {

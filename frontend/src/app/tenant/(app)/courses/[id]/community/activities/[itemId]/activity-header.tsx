@@ -1,6 +1,6 @@
 'use client';
 import { CalendarClock, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { Alert, Badge } from '@/components/ui';
 import { activityRules } from '@/lib/community/activity-rules';
@@ -14,10 +14,13 @@ const TONE: Record<ActivityState, 'neutral' | 'success' | 'warning' | 'danger'> 
 export function ActivityHeader({ activity, space }: { activity: ActivityDto; space: SpaceInfo }) {
   const t = useTranslations('community.activity');
   const format = useFormatter();
-  const [now] = useState(() => Date.now());
+  // El reloj se lee tras montar: en el servidor no hay insignia y el cliente no difiere en la hidratación.
+  const [now, setNow] = useState<number | null>(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- leer el reloj del navegador tras hidratar
+  useEffect(() => setNow(Date.now()), []);
   const when = (iso: string) => <time dateTime={iso}>{format.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' })}</time>;
   const { missing, respondFirstLocked } = activityRules(activity, space);
-  const dueSoon = activity.state === 'OPEN' && !!activity.dueAt && new Date(activity.dueAt).getTime() - now <= DUE_SOON_MS;
+  const dueSoon = activity.state === 'OPEN' && !!activity.dueAt && now !== null && new Date(activity.dueAt).getTime() - now <= DUE_SOON_MS;
 
   return (
     <header className="grid gap-5">
@@ -42,7 +45,7 @@ export function ActivityHeader({ activity, space }: { activity: ActivityDto; spa
       {missing || respondFirstLocked ? (
         <section aria-label={t('participation')} className="grid gap-3">
           {missing ? <p className="text-sm font-medium text-fg-primary">{t(`missing.${missing}`)}</p> : null}
-          {respondFirstLocked ? <Alert tone="info">{t('respondFirstNotice')}</Alert> : null}
+          {respondFirstLocked ? <Alert tone="info">{t(space.writable ? 'respondFirstNotice' : 'respondFirstClosedNotice')}</Alert> : null}
         </section>
       ) : null}
     </header>

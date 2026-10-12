@@ -27,5 +27,5 @@ export function activityRules(a: ActivityDto, space: SpaceInfo): ActivityRules {
     if (topicsByStaffOnly && space.writable && a.myReplies === 0) missing = 'respond';
     else if (onePerStudent) missing = a.myTopics >= 1 ? 'topicUsed' : space.writable ? 'openTopic' : null;
   }
-  return { canCompose, missing, respondFirstLocked: policy === 'RESPOND_FIRST' && student && space.writable && a.myReplies === 0 };
+  return { canCompose, missing, respondFirstLocked: policy === 'RESPOND_FIRST' && student && a.myReplies === 0 };
 }

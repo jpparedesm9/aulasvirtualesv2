@@ -1677,6 +1677,7 @@
       "emptyBody": "Todavía no hay temas en este foro.",
       "missing": {"respond": "Aún no has publicado tu respuesta.", "openTopic": "Aún no has abierto tu tema.", "topicUsed": "Ya usaste tu tema. Puedes responder a los de tus compañeros."},
       "respondFirstNotice": "Publica tu respuesta para ver las de tus compañeros. Aparecerán en cuanto la envíes.",
+      "respondFirstClosedNotice": "Este foro se cerró y no publicaste una respuesta, así que las de tus compañeros siguen ocultas.",
       "states": {
         "UPCOMING": "Próximamente",
         "OPEN": "Abierto",

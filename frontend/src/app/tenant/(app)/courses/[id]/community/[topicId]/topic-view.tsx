@@ -29,8 +29,8 @@ function BackLink({ href, label }: { href: string; label: string }) {
  * En una actividad se pasan `spaceId` (el motor del espacio), `basePath` (a dónde vuelve y dónde navega), `backLabel` y un `notice`
  * opcional sobre la conversación (p. ej. «publica tu respuesta para ver las de tus compañeros»).
  */
-export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath = communityBase(courseId), backLabel, notice }: {
-  courseId: string; topicId: string; initialSpace?: SpaceInfo; spaceId?: string; basePath?: string; backLabel?: string; notice?: ReactNode;
+export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath = communityBase(courseId), backLabel, notice, readOnlyReason }: {
+  courseId: string; topicId: string; initialSpace?: SpaceInfo; spaceId?: string; basePath?: string; backLabel?: string; notice?: ReactNode; /** Texto de solo lectura de la caja de respuesta (el muro: «el curso terminó»; una actividad, el suyo). */ readOnlyReason?: string;
 }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
@@ -65,7 +65,7 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
   const canPost = !!space?.canPost;
   const canModerate = !!space?.canModerate;
   const caps: PostCaps = { canReact: writable && canPost, canReply: writable && canPost && !topic.closed, canModerate };
-  const replyReason = !writable ? t('readOnly.banner') : topic.closed ? t('moderation.closedNotice') : !canPost ? t('reply.noPermission') : undefined;
+  const replyReason = !writable ? (readOnlyReason ?? t('readOnly.banner')) : topic.closed ? t('moderation.closedNotice') : !canPost ? t('reply.noPermission') : undefined;
   const title = topic.title ?? t(topic.hidden ? 'moderation.hiddenTitle' : 'topic.untitled');
   const goToWall = () => router.push(basePath);
   const done = (key: string) => () => toast({ title: t(key), tone: 'success' });
@@ -77,7 +77,7 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
       <header className="grid gap-4">
         <h1 className={cn('break-words text-2xl font-semibold tracking-tight text-fg-primary', topic.title === null && 'italic text-fg-muted')}>{title}</h1>
         <div className="flex flex-wrap items-center gap-3 text-xs">
-          <Badge size="sm">{t(`categories.${topic.category}`)}</Badge>
+          {spaceId ? null : <Badge size="sm">{t(`categories.${topic.category}`)}</Badge>}
           {topic.pinned ? <Badge size="sm" tone="accent"><Pin className="size-4" aria-hidden strokeWidth={1.75} />{t('wall.pinned')}</Badge> : null}
           {topic.closed ? <Badge size="sm" tone="warning">{t('wall.closed')}</Badge> : null}
         </div>
@@ -96,7 +96,7 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
       <section aria-labelledby="replies-heading" className="grid gap-5">
         <h2 id="replies-heading" className="text-lg font-semibold text-fg-primary">{t('replies.title')}</h2>
         {notice}
-        {level1.length === 0 && !notice ? <p className="text-sm text-fg-muted">{t('replies.empty')}</p> : (
+        {level1.length === 0 ? (notice ? null : <p className="text-sm text-fg-muted">{t('replies.empty')}</p>) : (
           <ul className="grid gap-5">
             {level1.map((reply) => {
               const nested = childrenOf(reply.id);

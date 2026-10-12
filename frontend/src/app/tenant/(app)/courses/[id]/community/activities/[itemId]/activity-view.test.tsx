@@ -49,10 +49,10 @@ describe('ActivityView', () => {
     }
   });
 
-  it('flags an open activity that is about to be due with text', () => {
+  it('flags an open activity that is about to be due with text (after mount, not on first render)', async () => {
     current = activity({ dueAt: new Date(Date.now() + 3_600_000).toISOString() });
     renderView();
-    expect(screen.getByText('Vence pronto')).toBeInTheDocument();
+    expect(await screen.findByText('Vence pronto')).toBeInTheDocument();
   });
 
   it('singleDebateHidesTopicComposerForStudents', async () => {
@@ -112,6 +112,20 @@ describe('ActivityView', () => {
     expect(screen.queryByRole('button', { name: /Reabrir/ })).not.toBeInTheDocument();
     await screen.findByText('Mi aporte');
     expect(screen.queryByRole('button', { name: 'Nuevo tema' })).not.toBeInTheDocument();
+  });
+
+  it('closedRespondFirstShowsClosedNoticeForStudentWithoutReply', async () => {
+    current = activity({ policy: 'RESPOND_FIRST', state: 'CLOSED', myReplies: 0 }, { writable: false });
+    renderView();
+    expect(screen.getByText(/Este foro se cerró y no publicaste una respuesta/)).toBeInTheDocument();
+    expect(screen.queryByText(/Publica tu respuesta para ver/)).not.toBeInTheDocument();
+    await screen.findByText('Mi aporte');
+  });
+
+  it('activity topic cards hide the wall category badge', async () => {
+    renderView();
+    const link = await screen.findByRole('link', { name: /Mi aporte/ });
+    expect(within(link.closest('li') as HTMLElement).queryByText('General')).not.toBeInTheDocument();
   });
 
   it('linksStayInsideActivityPath', async () => {

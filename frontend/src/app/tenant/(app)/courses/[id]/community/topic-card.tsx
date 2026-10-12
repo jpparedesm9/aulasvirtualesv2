@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils/cn';
 import { relativeTime } from '@/lib/utils/datetime';
 
 /** `basePath`: dónde viven los temas (el muro por defecto; una actividad pasa la suya para que los enlaces no salgan de ella). */
-export function TopicCard({ courseId, topic, basePath = communityBase(courseId) }: { courseId: string; topic: TopicSummary; basePath?: string }) {
+export function TopicCard({ courseId, topic, basePath = communityBase(courseId), hideCategory = false }: { courseId: string; topic: TopicSummary; basePath?: string; hideCategory?: boolean }) {
   const t = useTranslations('community');
   const locale = useLocale();
   const placeholder = topic.title === null;
@@ -29,7 +29,7 @@ export function TopicCard({ courseId, topic, basePath = communityBase(courseId) 
       </div>
       {excerpt ? <p className="line-clamp-2 break-words text-sm text-fg-muted">{excerpt}</p> : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-fg-muted">
-        <Badge size="sm">{t(`categories.${topic.category}`)}</Badge>
+        {hideCategory ? null : <Badge size="sm">{t(`categories.${topic.category}`)}</Badge>}
         {topic.closed ? <Badge size="sm" tone="warning">{t('wall.closed')}</Badge> : null}
         <span>{t('wall.by', { name: topic.author?.name ?? t('author.deleted') })}</span>
         <span className="inline-flex items-center gap-2"><MessageSquare className="size-4" aria-hidden strokeWidth={1.75} />{t('wall.replies', { count: topic.replyCount })}</span>

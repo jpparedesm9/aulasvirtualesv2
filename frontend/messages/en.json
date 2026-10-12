@@ -1677,6 +1677,7 @@
       "emptyBody": "There are no topics in this forum yet.",
       "missing": {"respond": "You haven't posted your reply yet.", "openTopic": "You haven't opened your topic yet.", "topicUsed": "You've used your topic. You can reply to your classmates'."},
       "respondFirstNotice": "Post your reply to see your classmates'. They will appear as soon as you send it.",
+      "respondFirstClosedNotice": "This forum has closed and you did not post a reply, so your classmates' replies stay hidden.",
       "states": {
         "UPCOMING": "Upcoming",
         "OPEN": "Open",

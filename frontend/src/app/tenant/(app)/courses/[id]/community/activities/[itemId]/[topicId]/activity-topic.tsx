@@ -22,13 +22,15 @@ export function ActivityTopic({ courseId, itemId, topicId, initialActivity }: { 
 
 function Body({ courseId, topicId, activity, backLabel }: { courseId: string; topicId: string; activity: ActivityDto; backLabel: string }) {
   const t = useTranslations('community.activity');
+  const tRead = useTranslations('community.readOnly');
   const space = useSpace(courseId, { spaceId: activity.spaceId, initialData: activity.space }).data ?? activity.space;
   const { respondFirstLocked } = activityRules(activity, space);
   return (
     <div className="grid gap-7">
       <ReadOnlyBanner courseId={courseId} info={space} activity />
       <TopicView courseId={courseId} topicId={topicId} initialSpace={activity.space} spaceId={activity.spaceId} basePath={activityBase(courseId, activity.itemId)} backLabel={backLabel}
-        notice={respondFirstLocked ? <Alert tone="info">{t('respondFirstNotice')}</Alert> : undefined} />
+        readOnlyReason={tRead('activityBanner')}
+        notice={respondFirstLocked ? <Alert tone="info">{t(space.writable ? 'respondFirstNotice' : 'respondFirstClosedNotice')}</Alert> : undefined} />
     </div>
   );
 }
