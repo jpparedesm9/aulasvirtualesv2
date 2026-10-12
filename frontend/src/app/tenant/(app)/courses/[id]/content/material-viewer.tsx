@@ -33,7 +33,7 @@ export function MaterialViewer({ courseId }: { courseId: string }) {
   if (index >= 0) {
     const go = (i: number) => { lastOpened.current = flat[i]!.item.id; setCurrentId(flat[i]!.item.id); };
     return (
-      <ItemViewer entry={flat[index]!} position={index + 1} total={flat.length} onBack={() => setCurrentId(null)}
+      <ItemViewer courseId={courseId} entry={flat[index]!} position={index + 1} total={flat.length} onBack={() => setCurrentId(null)}
         onPrevious={index > 0 ? () => go(index - 1) : undefined} onNext={index < flat.length - 1 ? () => go(index + 1) : undefined} />
     );
   }

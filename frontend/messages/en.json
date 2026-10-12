@@ -1261,6 +1261,9 @@
   "addMenuLabel": "Add to “{section}”",
   "addFile": "File",
   "addLink": "Link or YouTube video",
+  "addForum": "Forum",
+  "openForum": "Open forum “{title}”",
+  "goToForum": "Go to forum",
   "rename": "Rename “{title}”",
   "titleLabel": "Title",
   "saving": "Saving…",
@@ -1636,9 +1639,45 @@
     "markdown": {
       "videoTitle": "YouTube video"
     },
+    "activity": {
+      "dialogTitle": "New forum",
+      "dialogBody": "A discussion inside the course material, with a prompt, participation rules and deadlines.",
+      "titleLabel": "Title",
+      "titleRequired": "Enter a title.",
+      "titleTooLong": "The title cannot exceed {max} characters.",
+      "prompt": "Prompt",
+      "promptHelp": "What students should discuss. Markdown is supported.",
+      "promptRequired": "Enter the prompt.",
+      "promptTooLong": "The prompt cannot exceed {max} characters.",
+      "policy": "Participation rules",
+      "policies": {
+        "OPEN": { "label": "Open", "description": "Like the course wall: anyone can start topics and reply." },
+        "SINGLE_DEBATE": { "label": "Single debate", "description": "The prompt is the only topic; students can only reply, not start topics." },
+        "ONE_PER_STUDENT": { "label": "One topic per student", "description": "Each student starts exactly one topic; they can start another if they delete theirs." },
+        "RESPOND_FIRST": { "label": "Respond first", "description": "A single debate where each student sees other people's replies only after posting their own." }
+      },
+      "acceptAnswers": "Allow accepting answers",
+      "acceptAnswersHelp": "Teachers can mark one reply per topic as accepted, and the topic shows as resolved.",
+      "dueAt": "Due date",
+      "dueAtHelp": "Optional. It does not block posting: later messages are flagged as late.",
+      "closeAt": "Closes",
+      "closeAtHelp": "Optional. From then on the forum becomes read-only.",
+      "closeBeforeDue": "The closing date cannot be earlier than the due date.",
+      "invalidDate": "Invalid date.",
+      "create": "Create forum",
+      "created": "Forum created",
+      "states": {
+        "UPCOMING": "Upcoming",
+        "OPEN": "Open",
+        "OVERDUE": "Overdue",
+        "CLOSED": "Closed"
+      }
+    },
     "errors": {
       "generic": "The action could not be completed. Try again.",
       "FORUM_READ_ONLY": "The community is read-only: the course has ended and accepts no changes.",
+      "FORUM_POLICY": "This forum's rules do not allow that action (for example, you already started your topic, or the policy cannot change once there are messages).",
+      "FORUM_REPORT_TOO_LARGE": "The report is too large to export.",
       "FORBIDDEN": "You do not have permission to do this in the community.",
       "NOT_FOUND": "This content no longer exists.",
       "CONFLICT": "The content changed while you were editing. Reload and try again.",

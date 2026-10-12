@@ -1,13 +1,13 @@
 import { QueryClient, QueryClientProvider, type InfiniteData } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { reportsKey, spaceKey, threadKey, topicKey, useCreateTopic, useDeletePost, useEditPost, useHidePost, useReact, useReopen, useResolveReport, useSetClosed, useSetPinned, useSpace, useTopicThread, useTopics } from './hooks';
+import { reportsKey, searchKey, spaceKey, threadKey, topicKey, topicsKey, useCreateTopic, useDeletePost, useEditPost, useHidePost, useReact, useReopen, useResolveReport, useSetClosed, useSetPinned, useSpace, useTopicThread, useTopics } from './hooks';
 import type { PostView, ReportPage, TopicPage, TopicView } from './types';
 
 const post = (over: Partial<PostView> = {}): PostView => ({ id: 'p1', parentId: null, depth: 0, author: { id: 'u1', name: 'Ana' }, body: 'hola', hidden: false, deleted: false,
-  editedAt: null, createdAt: '2026-10-12T10:00:00Z', attachments: [], reactions: { counts: { LIKE: 1, HELPED: 0, CELEBRATE: 0 }, mine: null }, canEdit: false, canDelete: false, ...over });
+  editedAt: null, createdAt: '2026-10-12T10:00:00Z', attachments: [], reactions: { counts: { LIKE: 1, HELPED: 0, CELEBRATE: 0 }, mine: null }, canEdit: false, canDelete: false, late: false, accepted: false, ...over });
 const topicView = (): TopicView => ({ topic: { id: 't1', category: 'GENERAL', title: 'T', author: null, pinned: false, closed: false, unread: false, replyCount: 0,
-  lastActivityAt: '2026-10-12T10:00:00Z', createdAt: '2026-10-12T10:00:00Z', excerpt: 'x', reactions: { LIKE: 1, HELPED: 0, CELEBRATE: 0, mine: null }, hidden: false },
+  lastActivityAt: '2026-10-12T10:00:00Z', createdAt: '2026-10-12T10:00:00Z', excerpt: 'x', reactions: { LIKE: 1, HELPED: 0, CELEBRATE: 0, mine: null }, hidden: false, resolved: false },
   posts: [post()], nextCursor: null });
 
 function setup() {
@@ -72,7 +72,7 @@ describe('community hooks', () => {
 
 describe('community hooks — space and wall', () => {
   afterEach(() => vi.restoreAllMocks());
-  const info = { courseId: 'c1', writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: false, canReopen: true };
+  const info = { courseId: 'c1', spaceId: 'w1', kind: 'WALL' as const, writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: false, canReopen: true };
 
   it('useSpace loads the space with a key scoped to the course', async () => {
     const { qc, wrapper } = setup();
@@ -245,5 +245,54 @@ describe('community hooks — moderation queue', () => {
     expect(qc.getQueryState(topicKey('c1', 't1'))!.isInvalidated).toBe(true);
     expect(qc.getQueryState(threadKey('c1', 't1'))!.isInvalidated).toBe(true);
     expect(qc.getQueryState(threadKey('c1', 't2'))!.isInvalidated).toBe(false);
+  });
+});
+
+describe('community hooks — wall vs space routes', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const page: TopicPage = { items: [], nextCursor: null };
+
+  it('wallHooksStillUseWallRoutes', async () => {
+    const { wrapper } = setup();
+    const urls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => { urls.push(String(url)); return Response.json(String(url).endsWith('/space') ? {} : page); });
+    renderHook(() => useTopics('c1', null), { wrapper });
+    renderHook(() => useSpace('c1'), { wrapper });
+    await waitFor(() => expect(urls).toHaveLength(2));
+    expect(urls).toContain('/bff/tenant/courses/c1/forum/topics');
+    expect(urls).toContain('/bff/tenant/courses/c1/forum/space');
+  });
+
+  it('spaceHooksUseSpaceRoutes', async () => {
+    const { wrapper } = setup();
+    const calls: Array<[string, string]> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      calls.push([String(init?.method ?? 'GET'), String(url)]);
+      return String(url).endsWith('/topics') && init?.method === 'POST' ? Response.json(topicView(), { status: 201 }) : Response.json(String(url).endsWith('/space') ? {} : page);
+    });
+    renderHook(() => useTopics('c1', 'QUESTIONS', 's9'), { wrapper });
+    renderHook(() => useSpace('c1', undefined, 's9'), { wrapper });
+    const create = renderHook(() => useCreateTopic('c1', 's9'), { wrapper });
+    await act(async () => { await create.result.current.mutateAsync({ category: 'GENERAL', title: 'T', body: 'b' }); });
+    await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(3));
+    expect(calls).toContainEqual(['GET', '/bff/tenant/courses/c1/forum/spaces/s9/topics?category=QUESTIONS']);
+    expect(calls).toContainEqual(['GET', '/bff/tenant/courses/c1/forum/spaces/s9/space']);
+    expect(calls).toContainEqual(['POST', '/bff/tenant/courses/c1/forum/spaces/s9/topics']);
+  });
+
+  it('queryKeysDoNotCollideBetweenWallAndActivity', async () => {
+    const { qc } = setup();
+    expect(topicsKey('c1', null)).not.toEqual(topicsKey('c1', null, 's9'));
+    expect(topicKey('c1', 't1')).not.toEqual(topicKey('c1', 't1', 's9'));
+    expect(threadKey('c1', 't1')).not.toEqual(threadKey('c1', 't1', 's9'));
+    expect(spaceKey('c1')).not.toEqual(spaceKey('c1', 's9'));
+    expect(searchKey('c1', 'ab')).not.toEqual(searchKey('c1', 'ab', 's9'));
+    expect(reportsKey('c1')).not.toEqual(reportsKey('c1', 's9'));
+    // Invalidar el muro no toca las consultas de la actividad (y al revés).
+    qc.setQueryData(topicsKey('c1', null), 1);
+    qc.setQueryData(topicsKey('c1', null, 's9'), 2);
+    await qc.invalidateQueries({ queryKey: ['forum', 'c1', 'topics'] });
+    expect(qc.getQueryState(topicsKey('c1', null))!.isInvalidated).toBe(true);
+    expect(qc.getQueryState(topicsKey('c1', null, 's9'))!.isInvalidated).toBe(false);
   });
 });

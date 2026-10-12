@@ -1261,6 +1261,9 @@
   "addMenuLabel": "Agregar a «{section}»",
   "addFile": "Archivo",
   "addLink": "Enlace o vídeo de YouTube",
+  "addForum": "Foro",
+  "openForum": "Abrir el foro «{title}»",
+  "goToForum": "Ir al foro",
   "rename": "Renombrar «{title}»",
   "titleLabel": "Título",
   "saving": "Guardando…",
@@ -1636,9 +1639,45 @@
     "markdown": {
       "videoTitle": "Vídeo de YouTube"
     },
+    "activity": {
+      "dialogTitle": "Nuevo foro",
+      "dialogBody": "Un debate dentro del material del curso: con consigna, reglas de participación y plazos.",
+      "titleLabel": "Título",
+      "titleRequired": "Escribe un título.",
+      "titleTooLong": "El título no puede superar {max} caracteres.",
+      "prompt": "Consigna",
+      "promptHelp": "Qué deben debatir los estudiantes. Admite Markdown.",
+      "promptRequired": "Escribe la consigna.",
+      "promptTooLong": "La consigna no puede superar {max} caracteres.",
+      "policy": "Reglas de participación",
+      "policies": {
+        "OPEN": { "label": "Abierto", "description": "Como el muro del curso: cualquiera abre temas y responde." },
+        "SINGLE_DEBATE": { "label": "Un solo debate", "description": "La consigna es el único tema; los estudiantes solo responden, no abren temas." },
+        "ONE_PER_STUDENT": { "label": "Un tema por estudiante", "description": "Cada estudiante abre exactamente un tema; puede crear otro si borra el suyo." },
+        "RESPOND_FIRST": { "label": "Responde primero", "description": "Un solo debate en el que cada estudiante ve las respuestas de los demás solo después de publicar la suya." }
+      },
+      "acceptAnswers": "Permitir aceptar respuestas",
+      "acceptAnswersHelp": "El docente podrá marcar una respuesta como aceptada en cada tema, que se muestra como resuelto.",
+      "dueAt": "Fecha límite",
+      "dueAtHelp": "Opcional. No bloquea: los mensajes posteriores se marcan como tardíos.",
+      "closeAt": "Cierre",
+      "closeAtHelp": "Opcional. Desde ese momento el foro queda en solo lectura.",
+      "closeBeforeDue": "El cierre no puede ser anterior a la fecha límite.",
+      "invalidDate": "Fecha no válida.",
+      "create": "Crear foro",
+      "created": "Foro creado",
+      "states": {
+        "UPCOMING": "Próximamente",
+        "OPEN": "Abierto",
+        "OVERDUE": "Vencido",
+        "CLOSED": "Cerrado"
+      }
+    },
     "errors": {
       "generic": "No se pudo completar la acción. Inténtalo de nuevo.",
       "FORUM_READ_ONLY": "La comunidad está en solo lectura: el curso terminó y no admite cambios.",
+      "FORUM_POLICY": "Las reglas de este foro no permiten esa acción (por ejemplo, ya abriste tu tema o la política no puede cambiar con mensajes publicados).",
+      "FORUM_REPORT_TOO_LARGE": "El informe es demasiado grande para exportarlo.",
       "FORBIDDEN": "No tienes permiso para hacer esto en la comunidad.",
       "NOT_FOUND": "Este contenido ya no existe.",
       "CONFLICT": "El contenido cambió mientras lo editabas. Recarga e inténtalo de nuevo.",

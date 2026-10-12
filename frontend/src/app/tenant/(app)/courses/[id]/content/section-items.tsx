@@ -7,6 +7,7 @@ import { ItemRow } from './item-row';
 import { useSortLabels } from './sort-labels';
 
 export interface SectionItemsProps {
+  courseId: string;
   section: MaterialSectionDto;
   sections: MaterialSectionDto[];
   actions: MaterialActions;
@@ -15,7 +16,7 @@ export interface SectionItemsProps {
 }
 
 /** Ítems de una sección: lista reordenable; se pueden arrastrar a otra sección (grupo `items`). */
-export function SectionItems({ section, sections, actions, onError, readOnly }: SectionItemsProps) {
+export function SectionItems({ courseId, section, sections, actions, onError, readOnly }: SectionItemsProps) {
   const t = useTranslations('material');
   const labels = useSortLabels();
   // El identificador del arrastre puede venir de otra pestaña o de una página ajena: solo se aceptan ítems y secciones de este curso.
@@ -29,6 +30,6 @@ export function SectionItems({ section, sections, actions, onError, readOnly }: 
       empty={readOnly
         ? <p className="text-sm text-fg-muted">{t('itemCount', { count: 0 })}</p>
         : <p className="rounded-lg border border-dashed border-border-default px-5 py-5 text-sm text-fg-muted">{t('sectionEmpty')}</p>}
-      renderItem={(item, handle, moveButtons) => <ItemRow item={item} sections={sections} handle={handle} moveButtons={moveButtons} actions={actions} onError={onError} readOnly={readOnly} />} />
+      renderItem={(item, handle, moveButtons) => <ItemRow courseId={courseId} item={item} sections={sections} handle={handle} moveButtons={moveButtons} actions={actions} onError={onError} readOnly={readOnly} />} />
   );
 }

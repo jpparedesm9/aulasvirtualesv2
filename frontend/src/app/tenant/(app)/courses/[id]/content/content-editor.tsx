@@ -49,7 +49,7 @@ export function ContentEditor({ courseId }: { courseId: string }) {
         renderItem={(section, handle, moveButtons) => (
           <SectionPanel section={section} handle={handle} moveButtons={moveButtons} actions={actions} onError={onError} readOnly={!canEdit}
             headerExtra={canEdit ? <AddMenu courseId={courseId} section={section} actions={actions} /> : undefined}>
-            <SectionItems section={section} sections={data.sections} actions={actions} onError={onError} readOnly={!canEdit} />
+            <SectionItems courseId={courseId} section={section} sections={data.sections} actions={actions} onError={onError} readOnly={!canEdit} />
           </SectionPanel>
         )} />
       {add ? <div>{add}</div> : null}
