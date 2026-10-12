@@ -34,9 +34,10 @@ export function TopicView({ courseId, topicId, initialSpace }: { courseId: strin
   const pin = useSetPinned(courseId, topicId);
   const close = useSetClosed(courseId, topicId);
 
-  if (thread.isPending) return <div className="grid gap-5" role="status" aria-label={t('topic.loading')}><Skeleton className="h-10 w-64" /><Skeleton className="h-32" /><Skeleton className="h-24" /></div>;
-  if (thread.isError) {
-    const gone = isApiError(thread.error) && thread.error.code === 'NOT_FOUND';
+  const gone = thread.isError && isApiError(thread.error) && thread.error.code === 'NOT_FOUND';
+  // Un fallo con datos ya cargados (refresco o «Ver más») no desmonta el hilo: se pierden respuestas y borradores. Solo «no existe» lo sustituye.
+  if (!thread.data || gone) {
+    if (!thread.isError) return <div className="grid gap-5" role="status" aria-label={t('topic.loading')}><Skeleton className="h-10 w-64" /><Skeleton className="h-32" /><Skeleton className="h-24" /></div>;
     return (
       <div className="grid gap-5">
         <BackLink courseId={courseId} />
@@ -103,6 +104,9 @@ export function TopicView({ courseId, topicId, initialSpace }: { courseId: strin
             })}
           </ul>
         )}
+        {thread.isError ? (
+          <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void (thread.hasNextPage ? thread.fetchNextPage() : thread.refetch())}>{t('wall.retry')}</Button>}>{t('topic.refreshError')}</Alert>
+        ) : null}
         {thread.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={thread.isFetchingNextPage} onClick={() => void thread.fetchNextPage()}>{t('replies.loadMore')}</Button></div> : null}
       </section>
 

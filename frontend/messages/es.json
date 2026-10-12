@@ -1608,6 +1608,7 @@
     "topic": {
       "untitled": "Tema sin título visible",
       "loading": "Cargando tema",
+      "refreshError": "No se pudo actualizar la conversación. Lo que ya cargaste se conserva.",
       "notFound": "Este tema ya no existe o no tienes acceso."
     },
     "author": {

@@ -225,6 +225,37 @@ describe('TopicView', () => {
     expect(screen.getByRole('link', { name: 'Volver a la comunidad' })).toHaveAttribute('href', '/courses/c1/community');
   });
 
+  it('keeps the thread, drafts and loaded replies when loading more fails', async () => {
+    data = topicView([root(), reply('r1')], { nextCursor: 'C1' });
+    renderView();
+    await userEvent.click(await screen.findByRole('button', { name: /^Responder a Luis Gómez/ }));
+    const draft = (await screen.findAllByRole('textbox', { name: 'Responder' }))[0]!;
+    await userEvent.type(draft, 'borrador a medias');
+    const base = (globalThis.fetch as ReturnType<typeof vi.fn>).getMockImplementation() as typeof fetch;
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).includes('cursor=C1') ? new Response(JSON.stringify({ type: 'about:blank', title: 'x', status: 500, code: 'INTERNAL' }), { status: 500, headers: { 'content-type': 'application/problem+json' } }) : base(input, init));
+    await userEvent.click(screen.getByRole('button', { name: 'Ver más respuestas' }));
+    expect(await screen.findByText(/No se pudo actualizar la conversación/)).toBeInTheDocument();
+    expect(screen.getByText('Respuesta r1')).toBeInTheDocument();
+    expect(screen.getAllByRole('textbox', { name: 'Responder' })[0]).toHaveValue('borrador a medias');
+  });
+
+  it('keeps the thread when the refetch after a reaction fails', async () => {
+    data = topicView([root(), reply('r1')]);
+    renderView();
+    await screen.findByText('Respuesta r1');
+    let gets = 0;
+    const base = (globalThis.fetch as ReturnType<typeof vi.fn>).getMockImplementation() as typeof fetch;
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'GET' && /\/forum\/topics\/t1(\?|$)/.test(String(input))) { gets += 1; return new Response(JSON.stringify({ type: 'about:blank', title: 'x', status: 500, code: 'INTERNAL' }), { status: 500, headers: { 'content-type': 'application/problem+json' } }); }
+      return base(input, init);
+    });
+    await userEvent.click(within(article('Respuesta r1')).getByRole('button', { name: /Me gusta/ }));
+    expect(await screen.findByText(/No se pudo actualizar la conversación/)).toBeInTheDocument();
+    expect(gets).toBeGreaterThan(0);
+    expect(screen.getByText('Respuesta r1')).toBeInTheDocument();
+  });
+
   it('topicViewHasNoAxeViolations', async () => {
     current = space({ canModerate: true });
     data = topicView([root({ attachments: [{ assetId: 'a1', filename: 'foto.png', contentType: 'image/png', sizeBytes: 10, url: 'https://cdn.example/foto.png' }] }),

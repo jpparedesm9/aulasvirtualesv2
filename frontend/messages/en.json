@@ -1608,6 +1608,7 @@
     "topic": {
       "untitled": "Topic with no visible title",
       "loading": "Loading topic",
+      "refreshError": "Couldn't update the conversation. What you already loaded is kept.",
       "notFound": "This topic no longer exists or you don't have access."
     },
     "author": {
