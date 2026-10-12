@@ -99,9 +99,10 @@ public class ForumViews {
     /**
      * Borra un moderador, o el autor si puede escribir, mientras el mensaje no esté ya eliminado. El autor no borra lo que se
      * llevaría en cascada la evidencia de una moderación: ni su mensaje oculto ni la raíz de un tema con algún mensaje oculto.
+     * Nadie borra la consigna de una actividad ({@link PostStore.Row#seedRoot}): se quita borrando el ítem del curso.
      */
     boolean canDelete(ForumAccess.Ctx ctx, PostStore.Row r) {
-        if (r.deleted()) return false;
+        if (r.deleted() || r.seedRoot()) return false;
         if (ctx.canModerate()) return true;
         return authorCanWrite(ctx, r) && !r.hidden() && (r.depth() != 0 || !posts.anyHiddenInTopic(r.topicId()));
     }

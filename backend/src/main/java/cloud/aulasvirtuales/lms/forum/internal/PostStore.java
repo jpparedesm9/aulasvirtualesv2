@@ -25,11 +25,17 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 class PostStore {
 
-    /** Mensaje tal cual está guardado; {@code hasReplies}: alguien le respondió (decide si aún se puede editar). */
+    /**
+     * Mensaje tal cual está guardado; {@code hasReplies}: alguien le respondió (decide si aún se puede editar). {@code topicSeed}:
+     * su tema es el tema semilla de una actividad.
+     */
     record Row(UUID id, UUID topicId, UUID parentId, int depth, UUID authorId, String body, Instant editedAt, Instant deletedAt,
-               Instant hiddenAt, Instant createdAt, boolean hasReplies, Instant acceptedAt) {
+               Instant hiddenAt, Instant createdAt, boolean hasReplies, Instant acceptedAt, boolean topicSeed) {
         boolean hidden() { return hiddenAt != null; }
         boolean deleted() { return deletedAt != null; }
+
+        /** Es la consigna de una actividad (la raíz del tema semilla): no se borra (sin ella la política queda inservible). */
+        boolean seedRoot() { return topicSeed && depth == 0; }
 
         /** Es la respuesta aceptada de su tema; lo oculto o eliminado no cuenta como aceptado (no se revela a nadie). */
         boolean accepted() { return acceptedAt != null && !hidden() && !deleted(); }
@@ -43,7 +49,8 @@ class PostStore {
         return """
                 SELECT p.id, p.topic_id, %s AS parent_id, p.depth, p.author_id, p.body, p.edited_at, p.deleted_at, p.hidden_at, p.created_at,
                        EXISTS (SELECT 1 FROM forum_post c WHERE c.parent_id = p.id) AS has_replies,
-                       p.accepted_at
+                       p.accepted_at,
+                       EXISTS (SELECT 1 FROM forum_topic st WHERE st.id = p.topic_id AND st.seed) AS topic_seed
                   FROM forum_post p""".formatted(scope.parentId("p"));
     }
 
@@ -179,6 +186,7 @@ class PostStore {
     private static Row map(ResultSet rs, int n) throws SQLException {
         return new Row(rs.getObject("id", UUID.class), rs.getObject("topic_id", UUID.class), rs.getObject("parent_id", UUID.class),
                 rs.getInt("depth"), rs.getObject("author_id", UUID.class), rs.getString("body"), instant(rs, "edited_at"),
-                instant(rs, "deleted_at"), instant(rs, "hidden_at"), instant(rs, "created_at"), rs.getBoolean("has_replies"), instant(rs, "accepted_at"));
+                instant(rs, "deleted_at"), instant(rs, "hidden_at"), instant(rs, "created_at"), rs.getBoolean("has_replies"), instant(rs, "accepted_at"),
+                rs.getBoolean("topic_seed"));
     }
 }

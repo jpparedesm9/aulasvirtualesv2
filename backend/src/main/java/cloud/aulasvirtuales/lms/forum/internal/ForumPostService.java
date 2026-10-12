@@ -63,6 +63,7 @@ public class ForumPostService {
     /**
      * Borra el mensaje (su autor o un moderador). Con respuestas queda una lápida; sin ellas desaparece y baja el recuento del
      * tema; el mensaje raíz se lleva el tema entero. Los assets de los adjuntos retirados se borran en la misma transacción.
+     * La consigna de una actividad (raíz del tema semilla) no se borra: 409 {@code FORUM_POLICY} (se quita borrando el ítem).
      */
     @Transactional
     public void delete(UUID courseId, UUID postId) {
@@ -80,6 +81,7 @@ public class ForumPostService {
             if (!ctx.space().writable()) throw new DomainException(ErrorCode.FORUM_READ_ONLY);
         }
         post = lockTopicAndReload(ctx, scope, post);   // ocultar también bloquea el tema: no se cuela entre la regla y el borrado
+        if (post.seedRoot()) throw new DomainException(ErrorCode.FORUM_POLICY);
         // canDelete: el autor tampoco borra la raíz de un tema con algún mensaje oculto (la cascada borraría la evidencia)
         if (!views.canDelete(ctx, post)) throw new DomainException(ErrorCode.FORBIDDEN);
         List<UUID> assetIds;

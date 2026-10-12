@@ -333,6 +333,28 @@ class ForumActivitiesFlowTest extends ForumFlowSupport {
         assertThat(count("SELECT count(*) FROM forum_topic WHERE space_id = ?::uuid", sp)).isZero();
     }
 
+    @Test
+    void seedRootCannotBeDeleted() {
+        for (String policy : List.of("SINGLE_DEBATE", "RESPOND_FIRST")) {
+            var debate = createOk("Debate " + policy, policy);
+            String sp = TenantApi.json(debate, "$.spaceId");
+            publishItem(TenantApi.json(debate, "$.itemId"));
+            String seed = TenantApi.json(api.get(teacher, space(sp) + "/topics"), "$.items[0].id");
+            var opened = api.get(teacher, space(sp) + "/topics/" + seed);
+            String root = TenantApi.json(opened, "$.posts[0].id");
+            // la vista no ofrece borrar la consigna (ni a quien modera, ni a su autora)
+            assertThat(TenantApi.<Boolean>json(opened, "$.posts[0].canDelete")).isFalse();
+
+            assertThat(api.delete(teacher, space(sp) + "/posts/" + root)).hasStatus(409).bodyJson().extractingPath("$.code")
+                    .isEqualTo("FORUM_POLICY");
+            assertThat(count("SELECT count(*) FROM forum_topic WHERE id = ?::uuid AND seed", seed)).isEqualTo(1);
+            // una respuesta a la consigna sí se borra
+            String reply = replyOn(sp, student, seed);
+            assertThat(TenantApi.<Boolean>json(api.get(teacher, space(sp) + "/topics/" + seed), "$.posts[1].canDelete")).isTrue();
+            assertThat(api.delete(teacher, space(sp) + "/posts/" + reply)).hasStatus(204);
+        }
+    }
+
     // ---------------------------------------------------------------- borrar con el ítem
 
     @Test
