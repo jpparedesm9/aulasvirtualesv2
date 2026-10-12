@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider, type InfiniteData } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { spaceKey, topicKey, useCreateTopic, useReact, useReopen, useSpace, useTopic, useTopics } from './hooks';
+import { spaceKey, topicKey, useCreateTopic, useDeletePost, useEditPost, useHidePost, useReact, useReopen, useSetClosed, useSetPinned, useSpace, useTopic, useTopicThread, useTopics } from './hooks';
 import type { PostView, TopicPage, TopicView } from './types';
 
 const post = (over: Partial<PostView> = {}): PostView => ({ id: 'p1', parentId: null, depth: 0, author: { id: 'u1', name: 'Ana' }, body: 'hola', hidden: false, deleted: false,
@@ -27,7 +27,7 @@ describe('community hooks', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => gate.promise);
     const { result } = renderHook(() => useReact('c1', 't1'), { wrapper });
     let pending!: Promise<unknown>;
-    act(() => { pending = result.current.mutateAsync({ postId: 'p1', kind: 'HELPED' }).catch(() => undefined); });
+    act(() => { pending = result.current.mutateAsync({ postId: 'p1', kind: 'HELPED', mine: null }).catch(() => undefined); });
     await waitFor(() => expect(qc.getQueryData<TopicView>(topicKey('c1', 't1'))!.posts[0]!.reactions).toEqual({ counts: { LIKE: 1, HELPED: 1, CELEBRATE: 0 }, mine: 'HELPED' }));
     gate.resolve(new Response(JSON.stringify({ type: 'about:blank', title: 'x', status: 500, code: 'INTERNAL' }), { status: 500, headers: { 'content-type': 'application/problem+json' } }));
     await act(async () => { await pending; });
@@ -42,7 +42,7 @@ describe('community hooks', () => {
     const calls: Array<[string, string | undefined]> = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => { calls.push([String(init?.method), String(url)]); return new Response(JSON.stringify(post()), { status: 200 }); });
     const { result } = renderHook(() => useReact('c1', 't1'), { wrapper });
-    await act(async () => { await result.current.mutateAsync({ postId: 'p1', kind: 'LIKE' }); });
+    await act(async () => { await result.current.mutateAsync({ postId: 'p1', kind: 'LIKE', mine: 'LIKE' }); });
     expect(calls[0]).toEqual(['DELETE', '/bff/tenant/courses/c1/forum/posts/p1/reaction']);
   });
 
@@ -114,5 +114,114 @@ describe('community hooks — space and wall', () => {
     expect(spy.mock.calls[0]![1]).toMatchObject({ method: 'PUT' });
     expect(String(spy.mock.calls[0]![0])).toContain('forum/reopen');
     expect(qc.getQueryState(spaceKey('c1'))!.isInvalidated).toBe(true);
+  });
+});
+
+describe('community hooks — topic page', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const wallKey = ['forum', 'c1', 'topics', 'ALL'];
+  const wall = { pages: [{ items: [], nextCursor: null }], pageParams: [null] };
+
+  it('twoRapidTapsOnSameReactionSendConsistentRequests', async () => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(topicKey('c1', 't1'), topicView());
+    const gate = deferred<Response>();
+    const calls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
+      calls.push(String(init?.method));
+      return calls.length === 1 ? gate.promise : Promise.resolve(new Response(null, { status: 204 }));
+    });
+    const { result } = renderHook(() => useReact('c1', 't1', 'p1'), { wrapper });
+    const reactions = () => qc.getQueryData<TopicView>(topicKey('c1', 't1'))!.posts[0]!.reactions;
+    act(() => { void result.current.mutateAsync({ postId: 'p1', kind: 'LIKE', mine: null }).catch(() => undefined); });
+    await waitFor(() => expect(reactions().mine).toBe('LIKE'));
+    // Segundo toque con la vista optimista (mine = LIKE): quitar.
+    act(() => { void result.current.mutateAsync({ postId: 'p1', kind: 'LIKE', mine: 'LIKE' }).catch(() => undefined); });
+    await waitFor(() => expect(reactions().mine).toBeNull());
+    expect(calls).toEqual(['PUT']); // el segundo espera al primero: llegan en orden
+    gate.resolve(Response.json(post()));
+    await waitFor(() => expect(calls).toEqual(['PUT', 'DELETE']));
+    await waitFor(() => expect(result.current.isPending).toBe(false));
+    expect(reactions()).toEqual({ counts: { LIKE: 1, HELPED: 0, CELEBRATE: 0 }, mine: null });
+  });
+
+  it('a settled reaction also invalidates the wall summaries', async () => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(topicKey('c1', 't1'), topicView());
+    qc.setQueryData(wallKey, wall);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 204 }));
+    const { result } = renderHook(() => useReact('c1', 't1'), { wrapper });
+    await act(async () => { await result.current.mutateAsync({ postId: 'p1', kind: 'LIKE', mine: null }); });
+    expect(qc.getQueryState(wallKey)!.isInvalidated).toBe(true);
+  });
+
+  it('loadMoreRepliesFetchesNextPage', async () => {
+    const { wrapper } = setup();
+    const urls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      urls.push(String(url));
+      const second = new URL(String(url), 'http://x').searchParams.get('cursor') === 'C1';
+      return Response.json({ ...topicView(), posts: [post({ id: second ? 'p2' : 'p1' })], nextCursor: second ? null : 'C1' });
+    });
+    const { result } = renderHook(() => useTopicThread('c1', 't1'), { wrapper });
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    expect(result.current.hasNextPage).toBe(true);
+    await act(async () => { await result.current.fetchNextPage(); });
+    await waitFor(() => expect(result.current.data!.pages.flatMap((pg) => pg.posts.map((x) => x.id))).toEqual(['p1', 'p2']));
+    expect(result.current.hasNextPage).toBe(false);
+    expect(urls).toEqual(['/bff/tenant/courses/c1/forum/topics/t1', '/bff/tenant/courses/c1/forum/topics/t1?cursor=C1']);
+  });
+
+  it('openingTopicRefreshesWallUnreadState', async () => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(wallKey, wall);
+    qc.setQueryData(['forum', 'c2', 'topics', 'ALL'], wall);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(topicView()));
+    const { result } = renderHook(() => useTopicThread('c1', 't1'), { wrapper });
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    expect(qc.getQueryState(wallKey)!.isInvalidated).toBe(true);
+    expect(qc.getQueryState(['forum', 'c2', 'topics', 'ALL'])!.isInvalidated).toBe(false);
+  });
+
+  it('reacts on the thread cache (infinite pages) too', async () => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(['forum', 'c1', 'topic', 't1', 'thread'], { pages: [topicView()], pageParams: [null] });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => undefined));
+    const { result } = renderHook(() => useReact('c1', 't1'), { wrapper });
+    act(() => { void result.current.mutate({ postId: 'p1', kind: 'HELPED', mine: null }); });
+    await waitFor(() => expect((qc.getQueryData(['forum', 'c1', 'topic', 't1', 'thread']) as InfiniteData<TopicView>).pages[0]!.posts[0]!.reactions.mine).toBe('HELPED'));
+  });
+
+  it('edit, hide, pin and close call their endpoints and refresh topic and wall', async () => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(topicKey('c1', 't1'), topicView());
+    qc.setQueryData(wallKey, wall);
+    const calls: Array<[string, string]> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => { calls.push([String(init?.method), String(url)]); return Response.json(post()); });
+    const edit = renderHook(() => useEditPost('c1', 't1'), { wrapper });
+    await act(async () => { await edit.result.current.mutateAsync({ postId: 'p1', body: 'nuevo' }); });
+    const hide = renderHook(() => useHidePost('c1', 't1'), { wrapper });
+    await act(async () => { await hide.result.current.mutateAsync({ postId: 'p1', hidden: true }); await hide.result.current.mutateAsync({ postId: 'p1', hidden: false }); });
+    const pin = renderHook(() => useSetPinned('c1', 't1'), { wrapper });
+    await act(async () => { await pin.result.current.mutateAsync(true); await pin.result.current.mutateAsync(false); });
+    const close = renderHook(() => useSetClosed('c1', 't1'), { wrapper });
+    await act(async () => { await close.result.current.mutateAsync(true); await close.result.current.mutateAsync(false); });
+    expect(calls.map(([m, u]) => `${m} ${u.replace('/bff/tenant/courses/c1/forum/', '')}`)).toEqual([
+      'PUT posts/p1', 'POST posts/p1/hide', 'POST posts/p1/unhide', 'PUT topics/t1/pin', 'DELETE topics/t1/pin', 'PUT topics/t1/close', 'DELETE topics/t1/close',
+    ]);
+    expect(qc.getQueryState(wallKey)!.isInvalidated).toBe(true);
+  });
+
+  it('deleting a reply refreshes the topic; deleting the root drops it and refreshes the wall', async () => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(topicKey('c1', 't1'), topicView());
+    qc.setQueryData(wallKey, wall);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 204 }));
+    const { result } = renderHook(() => useDeletePost('c1', 't1'), { wrapper });
+    await act(async () => { await result.current.mutateAsync({ postId: 'p2' }); });
+    expect(qc.getQueryState(topicKey('c1', 't1'))!.isInvalidated).toBe(true);
+    await act(async () => { await result.current.mutateAsync({ postId: 'p1', root: true }); });
+    expect(qc.getQueryData(topicKey('c1', 't1'))).toBeUndefined();
+    expect(qc.getQueryState(wallKey)!.isInvalidated).toBe(true);
   });
 });
