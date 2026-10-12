@@ -99,6 +99,16 @@ describe('Wall', () => {
     expect(await screen.findByRole('link', { name: /Tema oculto/ })).toBeInTheDocument();
   });
 
+  it('wallLinksToSearchForEveryoneAndModerationOnlyForModerators', async () => {
+    const { unmount } = render(<Wall courseId="c1" initialSpace={space()} />);
+    expect(await screen.findByRole('link', { name: 'Buscar' })).toHaveAttribute('href', '/courses/c1/community/search');
+    expect(screen.queryByRole('link', { name: 'Moderación' })).not.toBeInTheDocument();
+    unmount();
+    current = space({ canModerate: true });
+    render(<Wall courseId="c1" initialSpace={current} />);
+    expect(await screen.findByRole('link', { name: 'Moderación' })).toHaveAttribute('href', '/courses/c1/community/moderation');
+  });
+
   it('shows an empty state', async () => {
     pages['ALL'] = { items: [], nextCursor: null };
     render(<Wall courseId="c1" initialSpace={space()} />);

@@ -1,7 +1,7 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { PageHeader } from '@/components/app/page-header';
-import { Badge, Breadcrumbs, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
+import { Badge, Breadcrumbs, Link, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
 import type { CategoryDto, CourseAccess, CourseDto, SelfOption } from '@/lib/api/types';
 import { useApiQuery } from '@/lib/api/hooks';
 import { ContentTab } from './content/content-tab';
@@ -22,7 +22,8 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
       <PageHeader
         breadcrumbs={<Breadcrumbs items={[{ label: tn('courses'), href: '/courses' }, { label: course.shortName }]} ariaLabel={tc('breadcrumbs')} />}
         title={<span className="inline-flex flex-wrap items-center gap-4">{course.fullName}{course.visible ? null : <Badge tone="warning">{t('hidden')}</Badge>}</span>}
-        description={course.shortName} />
+        description={course.shortName}
+        actions={showContent ? <Link variant="button" buttonVariant="secondary" href={`/courses/${encodeURIComponent(course.id)}/community`}>{t('tabCommunity')}</Link> : undefined} />
       <Tabs defaultValue={showContent ? 'content' : 'overview'}>
         <TabsList aria-label={t('tabsLabel')}>
           {showContent ? <TabsTrigger value="content">{t('tabContent')}</TabsTrigger> : null}

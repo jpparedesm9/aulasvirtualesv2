@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Alert, Button, EmptyState, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, useToast } from '@/components/ui';
+import { Alert, Button, EmptyState, Link, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger, useToast } from '@/components/ui';
 import { COMMUNITY_CATEGORIES } from '@/lib/community/constants';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { useReopen, useSpace, useTopics } from '@/lib/community/hooks';
@@ -49,7 +49,11 @@ export function Wall({ courseId, initialSpace }: { courseId: string; initialSpac
           <h1 className="text-2xl font-semibold tracking-tight text-fg-primary">{t('title')}</h1>
           <p className="text-sm text-fg-muted">{t('description')}</p>
         </div>
-        {canCompose && !composing ? <Button leading={<Plus className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => setComposing(true)}>{t('wall.newTopic')}</Button> : null}
+        <div className="flex flex-wrap items-center gap-4">
+          <Link variant="button" buttonVariant="secondary" href={`/courses/${encodeURIComponent(courseId)}/community/search`}>{t('wall.searchLink')}</Link>
+          {info?.canModerate ? <Link variant="button" buttonVariant="secondary" href={`/courses/${encodeURIComponent(courseId)}/community/moderation`}>{t('wall.moderationLink')}</Link> : null}
+          {canCompose && !composing ? <Button leading={<Plus className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => setComposing(true)}>{t('wall.newTopic')}</Button> : null}
+        </div>
       </header>
       {info && !info.writable ? (
         <Alert tone="info" action={info.canReopen

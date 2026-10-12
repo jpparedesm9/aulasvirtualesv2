@@ -1008,6 +1008,7 @@
     "tabParticipants": "Participants",
     "tabMethods": "Enrolment methods",
     "tabSettings": "Settings",
+    "tabCommunity": "Community",
     "tabsLabel": "Course sections",
     "dangerZone": "Danger zone",
     "delete": "Delete course",
@@ -1461,7 +1462,9 @@
       "reactionsTotal": "{count, plural, one {# reaction} other {# reactions}}",
       "loadError": "Could not load the community.",
       "retry": "Try again",
-      "moderatedExcerpt": "This message is hidden by moderation."
+      "moderatedExcerpt": "This message is hidden by moderation.",
+      "searchLink": "Search",
+      "moderationLink": "Moderation"
     },
     "categories": {
       "all": "All",
@@ -1563,7 +1566,12 @@
       "dismiss": "Dismiss",
       "resolveHide": "Hide message",
       "resolved": "Report resolved",
-      "openTopic": "Open topic"
+      "openTopic": "Open topic",
+      "title": "Moderation",
+      "description": "Review the reported messages and decide what to do.",
+      "denied": "You do not have permission to moderate this community.",
+      "contentUnavailable": "The content of this message is not available.",
+      "loading": "Loading reports"
     },
     "report": {
       "action": "Report",
@@ -1585,7 +1593,10 @@
       "untitled": "Topic without a visible title",
       "inCategory": "in {category}",
       "loadMore": "Show more results",
-      "tooShort": "Enter at least 2 characters."
+      "tooShort": "Enter at least 2 characters.",
+      "title": "Search the community",
+      "description": "Search by title or by message text.",
+      "loading": "Searching"
     },
     "readOnly": {
       "banner": "The community is read-only because the course has ended.",

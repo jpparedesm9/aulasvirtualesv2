@@ -1,7 +1,8 @@
 'use client';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query';
+import { isApiError } from '@/lib/api/problem';
 import { forumApi } from './api';
-import type { CreateTopicInput, ForumCategory, PostView, ReactionKind, ReplyInput, SpaceInfo, TopicPage, TopicView } from './types';
+import type { CreateTopicInput, ForumCategory, PostView, ReactionKind, ReplyInput, ReportPage, ReportResolution, SearchPage, SpaceInfo, TopicPage, TopicView } from './types';
 
 export const topicsKey = (courseId: string, category: ForumCategory | null) => ['forum', courseId, 'topics', category ?? 'ALL'] as const;
 export const topicKey = (courseId: string, topicId: string) => ['forum', courseId, 'topic', topicId] as const;
@@ -168,5 +169,59 @@ export function useSetClosed(courseId: string, topicId: string) {
 export function useReport(courseId: string) {
   return useMutation<void, Error, { postId: string; reason: string }>({
     mutationFn: ({ postId, reason }) => forumApi.report(courseId, postId, reason.trim()),
+  });
+}
+
+export const searchKey = (courseId: string, q: string) => ['forum', courseId, 'search', q] as const;
+
+/** Búsqueda en la comunidad (`q` ya recortado; solo consulta con 2 o más caracteres), una página por cursor. */
+export function useSearch(courseId: string, q: string) {
+  return useInfiniteQuery<SearchPage, Error, InfiniteData<SearchPage, string | null>, ReturnType<typeof searchKey>, string | null>({
+    queryKey: searchKey(courseId, q),
+    queryFn: ({ pageParam }) => forumApi.search(courseId, q, pageParam),
+    enabled: q.length >= 2,
+    initialPageParam: null,
+    getNextPageParam: (last) => last.nextCursor,
+  });
+}
+
+export const reportsKey = (courseId: string) => ['forum', courseId, 'reports'] as const;
+
+/** Cola de reportes pendientes (solo moderadores), una página por cursor. */
+export function useReports(courseId: string) {
+  return useInfiniteQuery<ReportPage, Error, InfiniteData<ReportPage, string | null>, ReturnType<typeof reportsKey>, string | null>({
+    queryKey: reportsKey(courseId),
+    queryFn: ({ pageParam }) => forumApi.reports(courseId, pageParam),
+    initialPageParam: null,
+    getNextPageParam: (last) => last.nextCursor,
+  });
+}
+
+/**
+ * Resolver un reporte: el reporte sale de la cola al instante y vuelve si el servidor falla. Un CONFLICT (409: ya resuelto por otra persona)
+ * no es un fallo: el reporte ya no está pendiente, así que se queda fuera y la cola se refresca.
+ */
+export function useResolveReport(courseId: string) {
+  const qc = useQueryClient();
+  const key = reportsKey(courseId);
+  const mutationKey = ['forum', courseId, 'resolve-report'] as const;
+  return useMutation<unknown, Error, { reportId: string; resolution: ReportResolution }, { previous: InfiniteData<ReportPage, string | null> | undefined }>({
+    mutationKey,
+    mutationFn: ({ reportId, resolution }) => forumApi.resolveReport(courseId, reportId, resolution),
+    onMutate: async ({ reportId }) => {
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<InfiniteData<ReportPage, string | null>>(key);
+      qc.setQueryData<InfiniteData<ReportPage, string | null>>(key, (data) => data && { ...data, pages: data.pages.map((pg) => ({ ...pg, items: pg.items.filter((r) => r.id !== reportId) })) });
+      return { previous };
+    },
+    onError: (e, { reportId }, ctx) => {
+      if (isApiError(e) && e.code === 'CONFLICT') return;
+      // Se devuelve solo ese reporte (no toda la caché previa) para no pisar la salida optimista de otro en vuelo.
+      const original = ctx?.previous?.pages.flatMap((pg) => pg.items).find((r) => r.id === reportId);
+      if (!original) return;
+      qc.setQueryData<InfiniteData<ReportPage, string | null>>(key, (data) => data && (data.pages.some((pg) => pg.items.some((r) => r.id === reportId))
+        ? data : { ...data, pages: data.pages.map((pg, i) => (i === 0 ? { ...pg, items: [original, ...pg.items] } : pg)) }));
+    },
+    onSettled: () => (qc.isMutating({ mutationKey }) > 1 ? undefined : qc.invalidateQueries({ queryKey: key })),
   });
 }

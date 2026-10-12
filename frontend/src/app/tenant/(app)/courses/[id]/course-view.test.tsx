@@ -27,4 +27,19 @@ describe('CourseView tabs', () => {
     expect(screen.queryByRole('tab', { name: 'Contenido' })).toBeNull();
     expect(screen.getByRole('tab', { name: 'Resumen' })).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('courseViewShowsCommunityEntryForEnrolled', () => {
+    show(caps({}), ['student']);
+    expect(screen.getByRole('link', { name: 'Comunidad' })).toHaveAttribute('href', '/courses/c1/community');
+  });
+
+  it('shows the Comunidad entry to editors without enrolment', () => {
+    show(caps({ canUpdate: true }), []);
+    expect(screen.getByRole('link', { name: 'Comunidad' })).toHaveAttribute('href', '/courses/c1/community');
+  });
+
+  it('courseViewHidesCommunityEntryForOutsider', () => {
+    show(caps({}), []);
+    expect(screen.queryByRole('link', { name: 'Comunidad' })).toBeNull();
+  });
 });

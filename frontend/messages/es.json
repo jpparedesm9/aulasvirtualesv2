@@ -1008,6 +1008,7 @@
     "tabParticipants": "Participantes",
     "tabMethods": "Métodos de matrícula",
     "tabSettings": "Ajustes",
+    "tabCommunity": "Comunidad",
     "tabsLabel": "Secciones del curso",
     "dangerZone": "Zona de peligro",
     "delete": "Eliminar curso",
@@ -1461,7 +1462,9 @@
       "reactionsTotal": "{count, plural, one {# reacción} other {# reacciones}}",
       "loadError": "No se pudo cargar la comunidad.",
       "retry": "Reintentar",
-      "moderatedExcerpt": "Este mensaje está oculto por moderación."
+      "moderatedExcerpt": "Este mensaje está oculto por moderación.",
+      "searchLink": "Buscar",
+      "moderationLink": "Moderación"
     },
     "categories": {
       "all": "Todos",
@@ -1563,7 +1566,12 @@
       "dismiss": "Descartar",
       "resolveHide": "Ocultar mensaje",
       "resolved": "Reporte resuelto",
-      "openTopic": "Abrir tema"
+      "openTopic": "Abrir tema",
+      "title": "Moderación",
+      "description": "Revisa los mensajes reportados y decide qué hacer.",
+      "denied": "No tienes permiso para moderar esta comunidad.",
+      "contentUnavailable": "El contenido de este mensaje no está disponible.",
+      "loading": "Cargando reportes"
     },
     "report": {
       "action": "Reportar",
@@ -1585,7 +1593,10 @@
       "untitled": "Tema sin título visible",
       "inCategory": "en {category}",
       "loadMore": "Ver más resultados",
-      "tooShort": "Escribe al menos 2 caracteres."
+      "tooShort": "Escribe al menos 2 caracteres.",
+      "title": "Buscar en la comunidad",
+      "description": "Busca por título o por el texto de los mensajes.",
+      "loading": "Buscando"
     },
     "readOnly": {
       "banner": "La comunidad está en modo solo lectura porque el curso terminó.",
