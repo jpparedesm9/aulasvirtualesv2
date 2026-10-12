@@ -38,11 +38,12 @@ function Results({ courseId, q }: { courseId: string; q: string }) {
   const search = useSearch(courseId, q);
   const items = search.data?.pages.flatMap((p) => p.items) ?? [];
   if (search.isPending) return <div className="grid gap-4" role="status" aria-label={t('search.loading')}><Skeleton className="h-20" /><Skeleton className="h-20" /></div>;
-  if (search.isError) return <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void search.refetch()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert>;
+  if (search.isError && !search.data) return <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void search.refetch()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert>;
   if (items.length === 0) return <EmptyState illustration="search" title={t('search.empty')} />;
   return (
     <div className="grid gap-5">
       <ul className="grid gap-4" aria-label={t('search.results')}>{items.map((hit, i) => <Hit key={`${hit.topicId}:${hit.postId ?? 'title'}:${i}`} courseId={courseId} hit={hit} />)}</ul>
+      {search.isFetchNextPageError ? <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void search.fetchNextPage()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert> : null}
       {search.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={search.isFetchingNextPage} onClick={() => void search.fetchNextPage()}>{t('search.loadMore')}</Button></div> : null}
     </div>
   );

@@ -10,16 +10,17 @@ const hit = (over: Partial<SearchHit> = {}): SearchHit => ({
 
 let pages: Record<string, { items: SearchHit[]; nextCursor: string | null }>;
 let failing: boolean;
+let failNext = false;
 let calls: string[];
 beforeEach(() => {
   vi.restoreAllMocks();
-  calls = []; failing = false;
+  calls = []; failing = false; failNext = false;
   pages = { first: { items: [hit()], nextCursor: null } };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input);
     calls.push(url);
     if (!url.includes('/forum/search')) return Response.json({});
-    if (failing) return new Response(JSON.stringify({ type: 'about:blank', title: 'x', status: 500, code: 'BOOM' }), { status: 500, headers: { 'content-type': 'application/problem+json' } });
+    if (failing || (failNext && url.includes('cursor='))) return new Response(JSON.stringify({ type: 'about:blank', title: 'x', status: 500, code: 'BOOM' }), { status: 500, headers: { 'content-type': 'application/problem+json' } });
     return Response.json(new URL(url, 'http://x').searchParams.get('cursor') ? pages['more']! : pages['first']!);
   });
 });
@@ -90,6 +91,17 @@ describe('SearchView', () => {
     expect(await screen.findByRole('link', { name: 'Otro tema' })).toBeInTheDocument();
     await waitFor(() => expect(searches().some((u) => u.includes('cursor=abc'))).toBe(true));
     expect(screen.queryByRole('button', { name: 'Ver más resultados' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the loaded results and shows an inline retry when the next page fails', async () => {
+    pages['first']!.nextCursor = 'abc';
+    render(<SearchView courseId="c1" />);
+    await type('examen');
+    failNext = true;
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver más resultados' }));
+    expect(await screen.findByText('No se pudo cargar la comunidad.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Examen final' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
   });
 
   it('has no accessibility violations', async () => {

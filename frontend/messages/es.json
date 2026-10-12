@@ -1566,6 +1566,7 @@
       "dismiss": "Descartar",
       "resolveHide": "Ocultar mensaje",
       "resolved": "Reporte resuelto",
+      "alreadyResolved": "Otra persona ya resolvió este reporte.",
       "openTopic": "Abrir tema",
       "title": "Moderación",
       "description": "Revisa los mensajes reportados y decide qué hacer.",

@@ -2,6 +2,7 @@
 import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
+import { isApiError } from '@/lib/api/problem';
 import { Alert, Button, EmptyState, Skeleton, useToast } from '@/components/ui';
 import { ForumMarkdown } from '@/lib/community/forum-markdown';
 import { communityErrorMessage } from '@/lib/community/errors';
@@ -54,14 +55,18 @@ function Queue({ courseId }: { courseId: string }) {
   const onResolve = (r: ReportView, resolution: ReportResolution) =>
     resolve.mutate({ reportId: r.id, resolution }, {
       onSuccess: () => toast({ title: t('moderation.resolved'), tone: 'success' }),
-      onError: (e) => toast({ title: communityErrorMessage(e, tErr), tone: 'danger' }),
+      // Otra persona ya lo resolvió: el reporte ya no está pendiente, no es un fallo (el hook lo deja fuera de la cola).
+      onError: (e) => (isApiError(e) && e.code === 'CONFLICT'
+        ? toast({ title: t('moderation.alreadyResolved'), tone: 'info' })
+        : toast({ title: communityErrorMessage(e, tErr), tone: 'danger' })),
     });
   if (reports.isPending) return <div className="grid gap-4" role="status" aria-label={t('moderation.loading')}><Skeleton className="h-32" /><Skeleton className="h-32" /></div>;
-  if (reports.isError) return <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void reports.refetch()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert>;
+  if (reports.isError && !reports.data) return <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void reports.refetch()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert>;
   if (items.length === 0) return <EmptyState illustration="success" title={t('moderation.queueEmpty')} />;
   return (
     <div className="grid gap-5">
       <ul className="grid gap-4" aria-label={t('moderation.queue')}>{items.map((r) => <Report key={r.id} courseId={courseId} report={r} onResolve={onResolve} />)}</ul>
+      {reports.isFetchNextPageError ? <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void reports.fetchNextPage()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert> : null}
       {reports.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={reports.isFetchingNextPage} onClick={() => void reports.fetchNextPage()}>{t('wall.loadMore')}</Button></div> : null}
     </div>
   );

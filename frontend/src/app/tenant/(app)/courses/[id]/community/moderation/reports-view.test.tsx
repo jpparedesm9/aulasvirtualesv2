@@ -11,12 +11,15 @@ const report = (id: string, over: Partial<ReportView> = {}): ReportView => ({
 });
 
 let queue: ReportView[];
+let reportFetches: number;
+let nextFails: boolean;
 let spaceNow = space({ canModerate: true });
 let resolveStatus: number;
 let resolveCode: string;
 let posts: { url: string; body: unknown }[];
 beforeEach(() => {
   vi.restoreAllMocks();
+  reportFetches = 0; nextFails = false;
   queue = [report('r1'), report('r2')]; spaceNow = space({ canModerate: true });
   resolveStatus = 204; resolveCode = 'CONFLICT'; posts = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -27,7 +30,11 @@ beforeEach(() => {
       if (resolveStatus === 409) queue = queue.filter((r) => !url.includes(`/${r.id}/`));
       return new Response(JSON.stringify({ type: 'about:blank', title: 'x', status: resolveStatus, code: resolveCode }), { status: resolveStatus, headers: { 'content-type': 'application/problem+json' } });
     }
-    if (url.includes('/forum/reports')) return Response.json({ items: queue, nextCursor: null });
+    if (url.includes('/forum/reports')) {
+      reportFetches++;
+      if (url.includes('cursor=')) return new Response(JSON.stringify({ type: 'about:blank', title: 'x', status: 500, code: 'BOOM' }), { status: 500, headers: { 'content-type': 'application/problem+json' } });
+      return Response.json({ items: queue, nextCursor: nextFails ? 'c2' : null });
+    }
     if (url.endsWith('/forum/space')) return Response.json(spaceNow);
     return Response.json({});
   });
@@ -68,6 +75,21 @@ describe('ReportsView', () => {
     await waitFor(() => expect(screen.queryByText('Motivo r1')).not.toBeInTheDocument());
     expect(screen.getByText('Motivo r2')).toBeInTheDocument();
     expect(screen.queryByText(/No se pudo completar/)).not.toBeInTheDocument();
+    expect(await screen.findByText('Otra persona ya resolvió este reporte.')).toBeInTheDocument();
+    expect(screen.queryByText(/El contenido cambió/)).not.toBeInTheDocument();
+    expect(document.querySelector('[data-tone="danger"]')).toBeNull();
+    await waitFor(() => expect(reportFetches).toBeGreaterThanOrEqual(2));
+    expect(screen.queryByText('Motivo r1')).not.toBeInTheDocument();
+  });
+
+  it('keeps the loaded reports and shows an inline retry when the next page fails', async () => {
+    nextFails = true;
+    render(<ReportsView courseId="c1" initialSpace={space({ canModerate: true })} />);
+    await screen.findByText('Motivo r1');
+    await userEvent.click(screen.getByRole('button', { name: 'Ver más temas' }));
+    expect(await screen.findByText('No se pudo cargar la comunidad.')).toBeInTheDocument();
+    expect(screen.getByText('Motivo r1')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
   });
 
   it('shows a placeholder when the post content is not available', async () => {
