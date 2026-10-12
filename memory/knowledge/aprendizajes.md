@@ -350,3 +350,13 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Una marca de «ya avisado» debe nacer puesta cuando la fecha ya pasó:** si no, el siguiente tick del trabajo periódico avisa de algo que nadie vio; y con una sola marca por tipo, reabrir no vuelve a avisar (decisión explícita).
 - **Un estado derivado debe coincidir con el permiso que lo explica:** `state` decía `OPEN` mientras `writable` era falso por fin de curso; derivar `CLOSED` de `!writable` deja una sola fuente de verdad.
 - **Comprobar la documentación de respaldo contra el contribuidor real:** el material respalda `course_item` de todos los tipos, así que un ítem `FORUM` vuelve sin su actividad (excluida); la doc decía que ninguno de los dos volvía.
+
+## 2026-10 — Gamificación: insignias del foro ([[0046-insignias-por-eventos-del-foro]])
+- **No usar `@TransactionalEventListener` aquí:** la tabla `event_publication` de Spring Modulith no existe y el commit del foro fallaría; el patrón es `@EventListener` + sincronización `afterCommit` (como `MaterialService.onVideoStatusChanged`).
+- **`afterCommit` en la hebra de la petición retiene una segunda conexión:** la transacción del foro aún tiene su conexión y la concesión (`REQUIRES_NEW`) pide otra; con el pool de 8 una ráfaga puede parar la instancia ~30 s. Solución: `afterCommit` solo encola en una cola acotada (`BadgeDispatcher`, 2 trabajadores, 1000, `AbortPolicy`) y el trabajador restablece la institución. Coste: se pierde el evento si la cola se llena o se apaga.
+- **Un bloqueo asesor de Postgres por usuario** (`pg_advisory_xact_lock(hashtextextended('badge:' || user, 0))`) serializa los contadores de una misma persona (marcas «a tiempo») sin bloquear a las demás.
+- **Eventos públicos del módulo origen evitan el ciclo de Modulith:** `forum` publica registros en su paquete raíz y `gamification` los escucha; `forum` no conoce a `gamification`. Cualquier dato extra (la columna del informe) se pide aparte desde el frontend.
+- **Un aviso y su efecto en la misma transacción se confirman o se revierten juntos:** un aviso que falla deshace la insignia y la marca de actividad; es simple y sin duplicados (`ON CONFLICT DO NOTHING` y aviso solo con fila nueva), pero el progreso de esa actividad se pierde.
+- **Verificar la pertenencia a la institución antes de escribir con una FK que no aplica la RLS:** `app_user` no pasa por la RLS, así que el oyente comprueba que la cuenta es del contexto antes de insertar.
+- **Las pruebas con trabajo asíncrono necesitan una espera sin dormir** (`awaitIdle` sobre el contador de pendientes) y las clases que publican eventos sin vaciar la cola pueden dejar concesiones tardías.
+

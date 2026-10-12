@@ -90,3 +90,14 @@ Frontend: sección «Mis insignias» (ganada/bloqueada/progreso, error que no oc
 - **Umbral de «A tiempo» (5)** es una constante de código, no un ajuste; ajustable en una versión posterior.
 - **Docentes no ven el avance de un estudiante concreto**, solo qué insignias tiene; suficiente para el objetivo.
 - **El bundle del perfil** es el único margen a vigilar (275 KB).
+
+## 13. Enmiendas durante la ejecución
+
+Cambios respecto al texto anterior, decididos durante la ejecución del plan (ADR `memory/decisions/0046-insignias-por-eventos-del-foro.md`):
+
+- **R2 — cola acotada (§4, §5).** El otorgamiento no corre en la hebra de la petición dentro de `afterCommit`: la revisión de la Tarea 3 mostró que retenía una segunda conexión mientras la del foro seguía tomada (con el pool de 8, una ráfaga podía parar la instancia ~30 s). `afterCommit` solo encola en `BadgeDispatcher` (2 trabajadores, cola de 1000, `AbortPolicy`: con la cola llena o al apagar descarta y registra); un trabajador concede en una transacción nueva con la institución restablecida. Sin sincronización activa se concede de inmediato. Un evento descartado no se recupera (§12).
+- **`AcceptanceService` omite `AnswerAccepted` si el autor de la respuesta puede moderar** (`ForumAccess.canModerate`), además de cuando no tiene cuenta; así quien modera nunca gana, igual que al publicar (§5).
+- **Respaldos (§11).** `BackupFlowTest` excluye `badge_award` y `activity_mark`: las insignias no se restauran con un respaldo (coherente con las tablas del foro).
+- **Vista del docente (§6, §9).** `GET /courses/{id}/gamification/students` exige `forum:moderate` o `course:update` en el nodo del curso y **no** pasa por `ForumAccess.requireView`, a diferencia del informe de participación; máximo 5 000 estudiantes, ordenados por el texto del id, con truncado silencioso.
+- **`Badges` no se creó (§4).** La interfaz pública quedó fuera (YAGNI): ningún otro módulo lee insignias.
+- **Detalles de §5/§7 fijados al implementar:** un aviso que falla revierte también la marca de actividad; el nombre de la insignia queda fijado en el idioma del destinatario al conceder; `first_post_at` es la hora de la concesión.
