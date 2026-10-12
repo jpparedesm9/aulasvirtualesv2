@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.*;
 
 /** Editar, borrar y reaccionar a mensajes del foro (spec §6); controlador delgado como {@link ForumController}. */
 @RestController
-@RequestMapping("/api/tenant/courses/{courseId}/forum/posts/{id}")
+@RequestMapping("/api/tenant/courses/{courseId}/forum")
 @PreAuthorize("hasRole('USER')")
 public class ForumPostsController {
 
@@ -17,21 +17,21 @@ public class ForumPostsController {
 
     public ForumPostsController(ForumPostService posts) { this.posts = posts; }
 
-    @PutMapping
-    public PostView edit(@PathVariable UUID courseId, @PathVariable UUID id, @RequestBody ForumRequests.EditPost body) {
-        return posts.edit(courseId, id, body.body());
+    @PutMapping({"/posts/{id}", ForumRoutes.SPACE + "/posts/{id}"})
+    public PostView edit(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID id, @RequestBody ForumRequests.EditPost body) {
+        return posts.edit(ForumRoutes.ref(courseId, spaceId), id, body.body());
     }
 
-    @DeleteMapping
+    @DeleteMapping({"/posts/{id}", ForumRoutes.SPACE + "/posts/{id}"})
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable UUID courseId, @PathVariable UUID id) { posts.delete(courseId, id); }
+    public void delete(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID id) { posts.delete(ForumRoutes.ref(courseId, spaceId), id); }
 
-    @PutMapping("/reaction")
-    public PostView react(@PathVariable UUID courseId, @PathVariable UUID id, @RequestBody ForumRequests.SetReaction body) {
-        return posts.react(courseId, id, body.kind());
+    @PutMapping({"/posts/{id}/reaction", ForumRoutes.SPACE + "/posts/{id}/reaction"})
+    public PostView react(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID id, @RequestBody ForumRequests.SetReaction body) {
+        return posts.react(ForumRoutes.ref(courseId, spaceId), id, body.kind());
     }
 
-    @DeleteMapping("/reaction")
+    @DeleteMapping({"/posts/{id}/reaction", ForumRoutes.SPACE + "/posts/{id}/reaction"})
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void unreact(@PathVariable UUID courseId, @PathVariable UUID id) { posts.unreact(courseId, id); }
+    public void unreact(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID id) { posts.unreact(ForumRoutes.ref(courseId, spaceId), id); }
 }

@@ -9,9 +9,10 @@ const video: MaterialItemDto = { ...base, id: 'v1', sectionId: 's1', kind: 'VIDE
 const pdf: MaterialItemDto = { ...base, id: 'f1', sectionId: 's1', kind: 'FILE', title: 'Guía', position: 1,
   file: { assetId: 'a1', filename: 'guia.pdf', contentType: 'application/pdf', sizeBytes: 2048 } };
 const link: MaterialItemDto = { ...base, id: 'l1', sectionId: 's2', kind: 'LINK', title: 'Álgebra en línea', position: 0, link: { url: 'https://example.org/algebra' } };
+const forumItem: MaterialItemDto = { ...base, id: 'fo1', sectionId: 's2', kind: 'FORUM', title: 'Debate semanal', position: 1 };
 const material: CourseMaterialDto = { courseId: 'c1', canEdit: false, sections: [
   { id: 's1', title: 'Unidad 1', summary: 'Lo esencial.', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [video, pdf] },
-  { id: 's2', title: 'Unidad 2', summary: '', position: 1, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [link] },
+  { id: 's2', title: 'Unidad 2', summary: '', position: 1, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [link, forumItem] },
 ] };
 
 function mockApi(calls: string[]) {
@@ -27,6 +28,19 @@ function mockApi(calls: string[]) {
 
 describe('MaterialViewer', () => {
   beforeEach(() => vi.restoreAllMocks());
+
+  it('studentSeesForumItemOnlyWhenPublished', async () => {
+    // El servidor solo entrega al estudiante lo publicado: el foro en borrador no llega en la respuesta.
+    const draftForum: MaterialItemDto = { ...forumItem, id: 'fo2', title: 'Foro en borrador', status: 'DRAFT', visibleToStudents: false };
+    const published = material;
+    const withoutDrafts = { ...published, sections: published.sections.map((s) => ({ ...s, items: s.items.filter((i) => i.id !== draftForum.id) })) };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => Response.json(String(input).includes('/material?view=student') ? withoutDrafts : {}));
+    const { container } = render(<MaterialViewer courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: /Debate semanal/ }));
+    expect(screen.queryByRole('button', { name: /Foro en borrador/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /Ir al foro/ })).toHaveAttribute('href', '/courses/c1/community/activities/fo1');
+    await expectNoA11yViolations(container);
+  });
 
   it('lists published sections and filters by title ignoring accents', async () => {
     const calls: string[] = [];
@@ -54,7 +68,7 @@ describe('MaterialViewer', () => {
     expect(article.className).toContain('animate-in');
     expect(article.className).toContain('motion-reduce:animate-none');
     expect(screen.getByTitle('Vídeo: Clase grabada')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
-    expect(screen.getByText('1 de 3')).toBeInTheDocument();
+    expect(screen.getByText('1 de 4')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Anterior' })).toBeDisabled();
     await expectNoA11yViolations(container, { iframes: false });
 
@@ -68,10 +82,12 @@ describe('MaterialViewer', () => {
     const open = screen.getByRole('link', { name: /Abrir enlace/ });
     expect(open).toHaveAttribute('href', 'https://example.org/algebra');
     expect(open).toHaveAttribute('rel', 'noopener noreferrer');
+    await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(screen.getByRole('link', { name: 'Ir al foro' })).toHaveAttribute('href', '/courses/c1/community/activities/fo1');
     expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
 
     await userEvent.click(screen.getByRole('button', { name: 'Volver al contenido' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: /Álgebra en línea/ })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: /Debate semanal/ })).toHaveFocus());
   });
 
   it('shows a friendly empty state', async () => {

@@ -13,3 +13,10 @@ describe('communityErrorMessage', () => {
     expect(communityErrorMessage(new Error('x'), t)).toBe('t:generic');
   });
 });
+
+describe('communityErrorMessage — actividades', () => {
+  it('translates FORUM_POLICY (409) and FORUM_REPORT_TOO_LARGE (422)', () => {
+    expect(communityErrorMessage(new ApiError(409, 'FORUM_POLICY', 'x'), t)).toBe('t:FORUM_POLICY');
+    expect(communityErrorMessage(new ApiError(422, 'FORUM_REPORT_TOO_LARGE', 'x'), t)).toBe('t:FORUM_REPORT_TOO_LARGE');
+  });
+});

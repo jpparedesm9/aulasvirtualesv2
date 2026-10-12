@@ -1,5 +1,7 @@
 package cloud.aulasvirtuales.lms.material;
 
+import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Consultas del material para otros módulos. */
@@ -10,4 +12,20 @@ public interface Materials {
     boolean canView(UUID courseId);
     /** Cuota efectiva y uso de archivos de la institución actual. */
     QuotaView quota();
+    /**
+     * Crea un ítem FORUM en borrador al final de la sección. Exige {@code course:update} (403); 404 si la sección no es del curso.
+     * Publicar, programar, ordenar y borrar el ítem usan las rutas normales del material.
+     * La fila queda escrita (flush) en la transacción en curso: quien llama puede referenciarla por SQL en la misma transacción.
+     */
+    UUID createActivityItem(UUID courseId, UUID sectionId, String title);
+    /** El ítem FORUM del curso; vacío si no existe o no es de actividad. Exige poder ver el curso. */
+    Optional<ActivityItemView> activityItem(UUID courseId, UUID itemId);
+    /**
+     * El ítem FORUM del curso solo si está visible para los estudiantes en el instante {@code at} (ítem y sección publicados, o
+     * programados con su fecha alcanzada); vacío si no existe, no es de actividad o aún no es visible. Para trabajos programados:
+     * no depende del usuario actual ni exige permisos ({@code visibleToCurrentUser} es siempre cierto).
+     */
+    Optional<ActivityItemView> liveActivityItem(UUID courseId, UUID itemId, Instant at);
+    /** Renombra un ítem FORUM ({@code course:update}); 404 si no lo es. */
+    void renameActivityItem(UUID courseId, UUID itemId, String title);
 }

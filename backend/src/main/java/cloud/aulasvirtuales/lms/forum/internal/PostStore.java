@@ -25,18 +25,40 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 class PostStore {
 
-    /** Mensaje tal cual está guardado; {@code hasReplies}: alguien le respondió (decide si aún se puede editar). */
+    /**
+     * Mensaje tal cual está guardado; {@code hasReplies}: alguien le respondió (decide si aún se puede editar). {@code topicSeed}:
+     * su tema es el tema semilla de una actividad.
+     */
     record Row(UUID id, UUID topicId, UUID parentId, int depth, UUID authorId, String body, Instant editedAt, Instant deletedAt,
-               Instant hiddenAt, Instant createdAt, boolean hasReplies) {
+               Instant hiddenAt, Instant createdAt, boolean hasReplies, Instant acceptedAt, boolean topicSeed) {
         boolean hidden() { return hiddenAt != null; }
         boolean deleted() { return deletedAt != null; }
+
+        /** Es la consigna de una actividad (la raíz del tema semilla): no se borra (sin ella la política queda inservible). */
+        boolean seedRoot() { return topicSeed && depth == 0; }
+
+        /** Es la respuesta aceptada de su tema; lo oculto o eliminado no cuenta como aceptado (no se revela a nadie). */
+        boolean accepted() { return acceptedAt != null && !hidden() && !deleted(); }
     }
 
-    private static final String COLUMNS = """
-            SELECT p.id, p.topic_id, p.parent_id, p.depth, p.author_id, p.body, p.edited_at, p.deleted_at, p.hidden_at, p.created_at,
-                   EXISTS (SELECT 1 FROM forum_post c WHERE c.parent_id = p.id) AS has_replies
-              FROM forum_post p""";
-    private static final String SELECT = COLUMNS + " WHERE p.topic_id = :topic";
+    /**
+     * Columnas de un mensaje leídas con el criterio de {@link RespondFirstFilter.Scope}: con restricción, {@code parent_id} sale
+     * nulo si el padre no es visible. {@code has_replies} cuenta cualquier respuesta: solo decide permisos sobre el mensaje propio.
+     * {@code accepted_at} sale nulo si la actividad no admite respuestas aceptadas ({@link ActivityStore#acceptAnswersOn}).
+     */
+    private static String columns(RespondFirstFilter.Scope scope) {
+        return """
+                SELECT p.id, p.topic_id, %s AS parent_id, p.depth, p.author_id, p.body, p.edited_at, p.deleted_at, p.hidden_at, p.created_at,
+                       EXISTS (SELECT 1 FROM forum_post c WHERE c.parent_id = p.id) AS has_replies,
+                       CASE WHEN %s THEN p.accepted_at END AS accepted_at,
+                       EXISTS (SELECT 1 FROM forum_topic st WHERE st.id = p.topic_id AND st.seed) AS topic_seed
+                  FROM forum_post p""".formatted(scope.parentId("p"),
+                ActivityStore.acceptAnswersOn("(SELECT aa_t.space_id FROM forum_topic aa_t WHERE aa_t.id = p.topic_id)"));
+    }
+
+    private static String select(RespondFirstFilter.Scope scope) {
+        return columns(scope) + " WHERE p.topic_id = :topic" + scope.andPostVisible("p");
+    }
 
     /** Cuerpo que queda en un mensaje eliminado que conserva respuestas (la vista lo entrega como nulo). */
     static final String TOMBSTONE_BODY = "[mensaje eliminado]";
@@ -54,24 +76,25 @@ class PostStore {
                 .param("depth", depth).param("author", authorId).param("body", body).update();
     }
 
-    /** El mensaje si pertenece al tema dado. */
+    /** El mensaje si pertenece al tema dado y {@code scope} lo ve. */
     @Transactional(readOnly = true)
-    Optional<Row> find(UUID topicId, UUID postId) {
-        return jdbc.sql(SELECT + " AND p.id = :id").param("topic", topicId).param("id", postId).query(PostStore::map).optional();
+    Optional<Row> find(UUID topicId, UUID postId, RespondFirstFilter.Scope scope) {
+        return scope.bind(jdbc.sql(select(scope) + " AND p.id = :id").param("topic", topicId).param("id", postId))
+                .query(PostStore::map).optional();
     }
 
     /**
-     * El mensaje si su tema pertenece al espacio dado (un id de otro curso no se encuentra). {@code keyShare}: lo protege de un
-     * borrado físico concurrente hasta el final de la transacción (reaccionar frente a borrar).
+     * El mensaje si su tema pertenece al espacio dado y {@code scope} lo ve (un id de otro curso, u oculto, no se encuentra).
+     * {@code keyShare}: lo protege de un borrado físico concurrente hasta el final de la transacción (reaccionar frente a borrar).
      */
     @Transactional
-    Optional<Row> findInSpace(UUID spaceId, UUID postId, boolean keyShare) {
-        return jdbc.sql(COLUMNS + " JOIN forum_topic t ON t.id = p.topic_id WHERE t.space_id = :space AND p.id = :id"
-                        + (keyShare ? " FOR KEY SHARE OF p" : ""))
-                .param("space", spaceId).param("id", postId).query(PostStore::map).optional();
+    Optional<Row> findInSpace(UUID spaceId, UUID postId, boolean keyShare, RespondFirstFilter.Scope scope) {
+        return scope.bind(jdbc.sql(columns(scope) + " JOIN forum_topic t ON t.id = p.topic_id WHERE t.space_id = :space AND p.id = :id"
+                        + scope.andPostVisible("p") + (keyShare ? " FOR KEY SHARE OF p" : ""))
+                .param("space", spaceId).param("id", postId)).query(PostStore::map).optional();
     }
 
-    /** Nuevo cuerpo del mensaje, marcado como editado. */
+    /** Nuevo cuerpo del mensaje, marcado como editado. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     void updateBody(UUID postId, String body) {
         jdbc.sql("UPDATE forum_post SET body = :body, edited_at = now() WHERE id = :id").param("body", body).param("id", postId).update();
@@ -80,12 +103,25 @@ class PostStore {
     /** Lápida: el mensaje queda eliminado, con cuerpo de relleno (el CHECK exige uno no vacío) y sin reacciones. */
     @Transactional
     void tombstone(UUID postId) {
-        jdbc.sql("UPDATE forum_post SET deleted_at = now(), body = :body WHERE id = :id").param("body", TOMBSTONE_BODY)
+        jdbc.sql("UPDATE forum_post SET deleted_at = now(), body = :body, accepted_at = NULL, accepted_by = NULL WHERE id = :id").param("body", TOMBSTONE_BODY)
                 .param("id", postId).update();
         jdbc.sql("DELETE FROM forum_reaction WHERE post_id = :id").param("id", postId).update();
     }
 
-    /** Oculta el mensaje (no eliminado) si aún no lo estaba; {@code true} solo si este cambio lo ocultó (avisa una sola vez). */
+    /** Quita la respuesta aceptada del tema (si la hay); {@code true} si había una. Quien llama tiene el bloqueo de la fila del tema. */
+    @Transactional
+    boolean clearAccepted(UUID topicId) {
+        return jdbc.sql("UPDATE forum_post SET accepted_at = NULL, accepted_by = NULL WHERE topic_id = :topic AND accepted_at IS NOT NULL")
+                .param("topic", topicId).update() > 0;
+    }
+
+    /** Marca el mensaje como la respuesta aceptada de su tema (quien llama ya quitó la anterior, con el tema bloqueado). */
+    @Transactional
+    void markAccepted(UUID postId, UUID userId) {
+        jdbc.sql("UPDATE forum_post SET accepted_at = now(), accepted_by = :by WHERE id = :id").param("by", userId).param("id", postId).update();
+    }
+
+    /** Oculta el mensaje (no eliminado) si aún no lo estaba; {@code true} solo si este cambio lo ocultó (avisa una sola vez). Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     boolean hide(UUID postId, UUID moderatorId) {
         return jdbc.sql("UPDATE forum_post SET hidden_at = now(), hidden_by = :by WHERE id = :id AND hidden_at IS NULL AND deleted_at IS NULL")
@@ -99,35 +135,39 @@ class PostStore {
                 .param("topic", topicId).query(Boolean.class).single());
     }
 
-    /** Vuelve a mostrar el mensaje; sin efecto si no estaba oculto. */
+    /** Vuelve a mostrar el mensaje; sin efecto si no estaba oculto. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     void unhide(UUID postId) {
         jdbc.sql("UPDATE forum_post SET hidden_at = NULL, hidden_by = NULL WHERE id = :id").param("id", postId).update();
     }
 
-    /** Borrado físico de un mensaje sin respuestas; reacciones, reportes y adjuntos caen en cascada. */
+    /** Borrado físico de un mensaje sin respuestas; reacciones, reportes y adjuntos caen en cascada. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
     @Transactional
     void delete(UUID postId) {
         jdbc.sql("DELETE FROM forum_post WHERE id = :id").param("id", postId).update();
     }
 
-    /** Página de mensajes en orden {@code (created_at, id)} ascendente; {@code after} excluye hasta ese mensaje. */
+    /** Página de los mensajes que {@code scope} ve, en orden {@code (created_at, id)} ascendente; {@code after} excluye hasta ese mensaje. */
     @Transactional(readOnly = true)
-    List<Row> page(UUID topicId, ForumCursor.Post after, int limit) {
-        String sql = SELECT + (after == null ? "" : " AND (p.created_at, p.id) > (:createdAt, :cursorId)")
+    List<Row> page(UUID topicId, RespondFirstFilter.Scope scope, ForumCursor.Post after, int limit) {
+        String sql = select(scope) + (after == null ? "" : " AND (p.created_at, p.id) > (:createdAt, :cursorId)")
                 + " ORDER BY p.created_at, p.id LIMIT :limit";
-        JdbcClient.StatementSpec spec = jdbc.sql(sql).param("topic", topicId).param("limit", limit);
+        JdbcClient.StatementSpec spec = scope.bind(jdbc.sql(sql).param("topic", topicId).param("limit", limit));
         if (after != null) spec = spec.param("createdAt", odt(after.createdAt())).param("cursorId", after.id());
         return spec.query(PostStore::map).list();
     }
 
-    /** Recuento de reacciones por mensaje y tipo ({@code LIKE}, {@code HELPED}, {@code CELEBRATE}); sin entrada si no tiene. */
+    /**
+     * Recuento de reacciones por mensaje y tipo ({@code LIKE}, {@code HELPED}, {@code CELEBRATE}) que {@code scope} ve (con
+     * restricción, solo las propias); sin entrada si no tiene.
+     */
     @Transactional(readOnly = true)
-    Map<UUID, Map<String, Integer>> reactionCounts(Collection<UUID> postIds) {
+    Map<UUID, Map<String, Integer>> reactionCounts(Collection<UUID> postIds, RespondFirstFilter.Scope scope) {
         Map<UUID, Map<String, Integer>> out = new HashMap<>();
         if (postIds.isEmpty()) return out;
-        jdbc.sql("SELECT post_id, kind, count(*) AS n FROM forum_reaction WHERE post_id IN (:ids) GROUP BY post_id, kind")
-                .param("ids", postIds)
+        scope.bind(jdbc.sql("SELECT r.post_id, r.kind, count(*) AS n FROM forum_reaction r WHERE r.post_id IN (:ids)"
+                        + scope.andReactionVisible("r") + " GROUP BY r.post_id, r.kind")
+                .param("ids", postIds))
                 .query(rs -> {
                     out.computeIfAbsent(rs.getObject("post_id", UUID.class), k -> new HashMap<>()).put(rs.getString("kind"), rs.getInt("n"));
                 });
@@ -148,6 +188,7 @@ class PostStore {
     private static Row map(ResultSet rs, int n) throws SQLException {
         return new Row(rs.getObject("id", UUID.class), rs.getObject("topic_id", UUID.class), rs.getObject("parent_id", UUID.class),
                 rs.getInt("depth"), rs.getObject("author_id", UUID.class), rs.getString("body"), instant(rs, "edited_at"),
-                instant(rs, "deleted_at"), instant(rs, "hidden_at"), instant(rs, "created_at"), rs.getBoolean("has_replies"));
+                instant(rs, "deleted_at"), instant(rs, "hidden_at"), instant(rs, "created_at"), rs.getBoolean("has_replies"), instant(rs, "accepted_at"),
+                rs.getBoolean("topic_seed"));
     }
 }

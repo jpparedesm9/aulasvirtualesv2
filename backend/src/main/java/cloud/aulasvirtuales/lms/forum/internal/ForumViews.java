@@ -32,16 +32,17 @@ public class ForumViews {
 
     /**
      * {@code hidden}: el mensaje raíz está oculto; entonces, a quien no modera ni es su autor, {@code title} y {@code excerpt}
-     * llegan nulos (regla R8: el título forma parte del contenido oculto).
+     * llegan nulos (regla R8: el título forma parte del contenido oculto). {@code resolved}: tiene una respuesta aceptada visible
+     * para quien pregunta (bajo {@code RESPOND_FIRST} se calcula solo con los mensajes que ve).
      */
     public record TopicSummary(UUID id, String category, String title, AuthorView author, boolean pinned, boolean closed, boolean unread,
                                int replyCount, Instant lastActivityAt, Instant createdAt, String excerpt, TopicReactions reactions,
-                               boolean hidden) {
+                               boolean hidden, boolean resolved) {
 
         /** El mismo resumen ya leído por quien pregunta. */
         public TopicSummary asRead() {
             return new TopicSummary(id, category, title, author, pinned, closed, false, replyCount, lastActivityAt, createdAt, excerpt,
-                    reactions, hidden);
+                    reactions, hidden, resolved);
         }
     }
 
@@ -53,9 +54,14 @@ public class ForumViews {
     /** {@code counts}: tipo → número (vacío si el mensaje no es visible para quien pregunta). */
     public record PostReactions(Map<String, Integer> counts, String mine) { }
 
+    /**
+     * {@code late}: solo en espacios de actividad, el mensaje se creó después de {@code due_at} ({@link ActivityDeadlines#isLate});
+     * falso en el muro y si la actividad no tiene {@code due_at}. {@code accepted}: es la respuesta aceptada del tema; falso si el
+     * mensaje está oculto o eliminado (no se revela a nadie que lo estuvo).
+     */
     public record PostView(UUID id, UUID parentId, int depth, AuthorView author, String body, boolean hidden, boolean deleted,
                            Instant editedAt, Instant createdAt, List<AttachmentView> attachments, PostReactions reactions,
-                           boolean canEdit, boolean canDelete) { }
+                           boolean canEdit, boolean canDelete, boolean late, boolean accepted) { }
 
     /** Un tema abierto: su resumen, una página de mensajes y el cursor de la siguiente (nulo en la última). */
     public record TopicView(TopicSummary topic, List<PostView> posts, String nextCursor) { }
@@ -68,13 +74,16 @@ public class ForumViews {
     private final PostStore posts;
     private final AttachmentStore attachments;
     private final ForumProperties props;
+    private final ActivityStore activities;
 
-    ForumViews(UserAccounts accounts, Assets assets, PostStore posts, AttachmentStore attachments, ForumProperties props) {
+    ForumViews(UserAccounts accounts, Assets assets, PostStore posts, AttachmentStore attachments, ForumProperties props,
+               ActivityStore activities) {
         this.accounts = accounts;
         this.assets = assets;
         this.posts = posts;
         this.attachments = attachments;
         this.props = props;
+        this.activities = activities;
     }
 
     /** ¿Puede {@code ctx} ver el contenido de un mensaje? Sí si es visible, o si modera, o si es su autor. */
@@ -90,9 +99,10 @@ public class ForumViews {
     /**
      * Borra un moderador, o el autor si puede escribir, mientras el mensaje no esté ya eliminado. El autor no borra lo que se
      * llevaría en cascada la evidencia de una moderación: ni su mensaje oculto ni la raíz de un tema con algún mensaje oculto.
+     * Nadie borra la consigna de una actividad ({@link PostStore.Row#seedRoot}): se quita borrando el ítem del curso.
      */
     boolean canDelete(ForumAccess.Ctx ctx, PostStore.Row r) {
-        if (r.deleted()) return false;
+        if (r.deleted() || r.seedRoot()) return false;
         if (ctx.canModerate()) return true;
         return authorCanWrite(ctx, r) && !r.hidden() && (r.depth() != 0 || !posts.anyHiddenInTopic(r.topicId()));
     }
@@ -103,12 +113,16 @@ public class ForumViews {
         return isAuthor(ctx, r) && !r.deleted() && ctx.canPost() && ctx.space().writable();
     }
 
-    List<TopicSummary> summaries(ForumAccess.Ctx ctx, List<TopicStore.Row> rows) {
+    /**
+     * Resúmenes de temas ya leídos con {@code scope} ({@link RespondFirstFilter}): las reacciones de la raíz se cuentan con el
+     * mismo criterio.
+     */
+    List<TopicSummary> summaries(ForumAccess.Ctx ctx, List<TopicStore.Row> rows, RespondFirstFilter.Scope scope) {
         Map<UUID, AuthorView> authors = authors(rows.stream().map(TopicStore.Row::authorId).toList());
         Set<UUID> visibleRoots = rows.stream()
                 .filter(r -> canSeeContent(ctx, r.rootAuthorId(), r.rootHidden(), r.rootDeleted())).map(TopicStore.Row::rootId)
                 .collect(Collectors.toSet());
-        Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visibleRoots);
+        Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visibleRoots, scope);
         Map<UUID, String> mine = posts.myReactions(visibleRoots, ctx.userId());
         return rows.stream().map(r -> {
             boolean visible = visibleRoots.contains(r.rootId());
@@ -117,31 +131,36 @@ public class ForumViews {
                     c.getOrDefault("CELEBRATE", 0), mine.get(r.rootId()));
             return new TopicSummary(r.id(), r.category(), visible ? r.title() : null, authors.get(r.authorId()), r.pinnedAt() != null,
                     r.closedAt() != null, r.unread(), r.replyCount(), r.lastActivityAt(), r.createdAt(),
-                    visible ? excerpt(r.rootBodyHead()) : null, reactions, r.rootHidden());
+                    visible ? excerpt(r.rootBodyHead()) : null, reactions, r.rootHidden(), r.resolved());
         }).toList();
     }
 
-    TopicSummary summary(ForumAccess.Ctx ctx, TopicStore.Row row) { return summaries(ctx, List.of(row)).getFirst(); }
+    TopicSummary summary(ForumAccess.Ctx ctx, TopicStore.Row row, RespondFirstFilter.Scope scope) {
+        return summaries(ctx, List.of(row), scope).getFirst();
+    }
 
-    List<PostView> posts(ForumAccess.Ctx ctx, List<PostStore.Row> rows) {
+    /** Vistas de mensajes ya leídos con {@code scope}; sus reacciones se cuentan con el mismo criterio. */
+    List<PostView> posts(ForumAccess.Ctx ctx, List<PostStore.Row> rows, RespondFirstFilter.Scope scope) {
         Map<UUID, AuthorView> authors = authors(rows.stream().map(PostStore.Row::authorId).toList());
         Set<UUID> visible = rows.stream().filter(r -> canSeeContent(ctx, r.authorId(), r.hidden(), r.deleted()))
                 .map(PostStore.Row::id).collect(Collectors.toSet());
         Map<UUID, List<AttachmentView>> files = attachmentViews(visible);
-        Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visible);
+        Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visible, scope);
         Map<UUID, String> mine = posts.myReactions(visible, ctx.userId());
         Instant now = Instant.now();
+        Instant dueAt = ctx.space().kind() == SpaceView.Kind.ACTIVITY
+                ? activities.findBySpace(ctx.space().id()).map(ActivityStore.Row::dueAt).orElse(null) : null;
         return rows.stream().map(r -> {
             boolean show = visible.contains(r.id());
             PostReactions reactions = show ? new PostReactions(fullCounts(counts.get(r.id())), mine.get(r.id()))
                     : new PostReactions(Map.of(), null);
             return new PostView(r.id(), r.parentId(), r.depth(), authors.get(r.authorId()), show && !r.deleted() ? r.body() : null, r.hidden(),
                     r.deleted(), r.editedAt(), r.createdAt(), show ? files.getOrDefault(r.id(), List.of()) : List.of(), reactions,
-                    canEdit(ctx, r, now), canDelete(ctx, r));
+                    canEdit(ctx, r, now), canDelete(ctx, r), ActivityDeadlines.isLate(r.createdAt(), dueAt), r.accepted());
         }).toList();
     }
 
-    PostView post(ForumAccess.Ctx ctx, PostStore.Row row) { return posts(ctx, List.of(row)).getFirst(); }
+    PostView post(ForumAccess.Ctx ctx, PostStore.Row row, RespondFirstFilter.Scope scope) { return posts(ctx, List.of(row), scope).getFirst(); }
 
     /** Nombres de los autores en una consulta; las cuentas borradas (o ids nulos) no tienen entrada. */
     Map<UUID, AuthorView> authors(Collection<UUID> ids) {

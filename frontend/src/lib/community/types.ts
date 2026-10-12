@@ -24,6 +24,8 @@ export interface TopicSummary {
   reactions: TopicReactions;
   /** El mensaje raíz está oculto. */
   hidden: boolean;
+  /** Tiene una respuesta aceptada (solo en actividades con «aceptar respuestas»). */
+  resolved: boolean;
 }
 
 export interface TopicPage { items: TopicSummary[]; nextCursor: string | null }
@@ -48,6 +50,10 @@ export interface PostView {
   reactions: PostReactions;
   canEdit: boolean;
   canDelete: boolean;
+  /** Solo en actividades: se creó después de la fecha límite. Falso en el muro. */
+  late: boolean;
+  /** Es la respuesta aceptada del tema; falso si el mensaje está oculto o eliminado. */
+  accepted: boolean;
 }
 
 export interface TopicView { topic: TopicSummary; posts: PostView[]; nextCursor: string | null }
@@ -75,7 +81,44 @@ export interface CreateTopicInput { category: ForumCategory; title: string; body
 export interface ReplyInput { topicId: string; parentId: string; body: string; attachmentIds?: string[] }
 
 /** Estado del espacio y permisos del llamante. `canPost` es solo la capability: se compone con `writable`. */
-export interface SpaceInfo { courseId: string; writable: boolean; reopened: boolean; canPost: boolean; canAnnounce: boolean; canModerate: boolean; canReopen: boolean }
+export interface SpaceInfo { courseId: string; spaceId: string; kind: SpaceKind; writable: boolean; reopened: boolean; canPost: boolean; canAnnounce: boolean; canModerate: boolean; canReopen: boolean }
 
 export interface AttachmentTicket { assetId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
 export interface CompletedAttachment { assetId: string; filename: string; contentType: string; sizeBytes: number }
+
+export type SpaceKind = 'WALL' | 'ACTIVITY';
+
+/** Política de participación de una actividad (spec §6). */
+export type SpacePolicyCode = 'OPEN' | 'SINGLE_DEBATE' | 'ONE_PER_STUDENT' | 'RESPOND_FIRST';
+/** `UPCOMING`: el ítem aún no es visible para los estudiantes; `CLOSED`: pasó el cierre (solo lectura). */
+export type ActivityState = 'UPCOMING' | 'OPEN' | 'OVERDUE' | 'CLOSED';
+
+/** Actividad tal como la ve quien pregunta; `myTopics`/`myReplies` son su participación (temas no semilla y respuestas vivas). */
+export interface ActivityDto {
+  spaceId: string;
+  itemId: string;
+  courseId: string;
+  title: string;
+  prompt: string;
+  policy: SpacePolicyCode;
+  acceptAnswers: boolean;
+  dueAt: string | null;
+  closeAt: string | null;
+  state: ActivityState;
+  myTopics: number;
+  myReplies: number;
+  space: SpaceInfo;
+}
+
+/** Alta de una actividad: las fechas viajan siempre (nulas si no hay). */
+export interface CreateActivityInput { sectionId: string; title: string; prompt: string; policy: SpacePolicyCode; acceptAnswers: boolean; dueAt: string | null; closeAt: string | null }
+
+/**
+ * Edición. `title`, `prompt`, `acceptAnswers` y `policy` omitidos no cambian, pero `dueAt` y `closeAt` son OBLIGATORIOS: en el backend las
+ * fechas se reemplazan siempre y una fecha ausente equivale a «sin fecha» (null). El tipo obliga a decidirlas en cada edición.
+ */
+export interface UpdateActivityInput { title?: string; prompt?: string; acceptAnswers?: boolean; policy?: SpacePolicyCode; dueAt: string | null; closeAt: string | null }
+
+/** `late` es el NÚMERO de mensajes del estudiante creados después de la fecha límite. */
+export interface ParticipationRow { userId: string; name: string; username: string | null; topics: number; replies: number; firstAt: string | null; lastAt: string | null; late: number; acceptedAnswers: number }
+export interface ParticipationPage { items: ParticipationRow[]; nextCursor: string | null }

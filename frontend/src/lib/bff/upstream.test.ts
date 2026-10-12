@@ -59,4 +59,8 @@ describe('passthroughResponse', () => {
     expect(res.headers.get('x-internal')).toBeNull();
     expect(res.headers.get('server')).toBeNull();
   });
+  it('forwards Content-Disposition so a download keeps the backend filename (CSV export)', () => {
+    const res = passthroughResponse(new Response('a,b', { headers: { 'content-type': 'text/csv;charset=UTF-8', 'content-disposition': 'attachment; filename="participacion-debate.csv"' } }));
+    expect(res.headers.get('content-disposition')).toBe('attachment; filename="participacion-debate.csv"');
+  });
 });

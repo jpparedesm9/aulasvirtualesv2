@@ -1,12 +1,12 @@
 'use client';
-import { CirclePlay, FolderInput, Timer, TimerOff, Trash2 } from 'lucide-react';
+import { CirclePlay, FolderInput, MessagesSquare, Timer, TimerOff, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRef, useState, type ReactNode } from 'react';
-import { AlertDialog, AlertDialogContent, Badge, DropdownMenuItem, InlineEditableText, useToast } from '@/components/ui';
+import { AlertDialog, AlertDialogContent, Badge, DropdownMenuItem, InlineEditableText, Link, useToast } from '@/components/ui';
 import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
 import type { MaterialActions } from '@/lib/material/hooks';
 import { useItemUpload } from '@/lib/material/video-uploads';
-import { itemMeta, KindIcon } from './item-meta';
+import { forumHref, itemMeta, KindIcon } from './item-meta';
 import { PublicationMenu } from './publication-menu';
 import { StatusBadge } from './status-badge';
 import { VideoPreviewDialog } from './video-preview-dialog';
@@ -15,6 +15,7 @@ import { ItemUpload, VideoStatusBadge } from './video-status';
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 
 export interface ItemRowProps {
+  courseId: string;
   item: MaterialItemDto;
   sections: MaterialSectionDto[];
   /** Asa de arrastre y botones Subir/Bajar de `SortableList` (`null` si no se puede reordenar). */
@@ -26,7 +27,7 @@ export interface ItemRowProps {
   readOnly?: boolean;
 }
 
-export function ItemRow({ item, sections, handle, moveButtons, actions, onError, readOnly }: ItemRowProps) {
+export function ItemRow({ courseId, item, sections, handle, moveButtons, actions, onError, readOnly }: ItemRowProps) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const { toast } = useToast();
@@ -79,7 +80,9 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
         {readOnly ? null : handle}
         <KindIcon kind={item.kind} />
         <div className="grid min-w-0 flex-1 gap-1">
-          {readOnly ? <span className="truncate text-sm font-medium">{item.title}</span> : (
+          {readOnly ? (item.kind === 'FORUM'
+            ? <Link href={forumHref(courseId, item.id)} className="truncate text-sm">{item.title}</Link>
+            : <span className="truncate text-sm font-medium">{item.title}</span>) : (
             <InlineEditableText value={item.title} editLabel={t('rename', { title: item.title })} inputLabel={t('titleLabel')} savingLabel={t('saving')} errorLabel={t('renameFailed')} textClassName="text-sm font-medium"
               onSave={async (title) => { try { await actions.renameItem(item.id, title); } catch (e) { onError(e); throw e; } }} />
           )}
@@ -87,6 +90,9 @@ export function ItemRow({ item, sections, handle, moveButtons, actions, onError,
         </div>
         {readOnly ? null : (
           <>
+            {item.kind === 'FORUM' ? (
+              <Link href={forumHref(courseId, item.id)} aria-label={t('openForum', { title: item.title })} variant="button" buttonVariant="ghost" size="sm"><MessagesSquare {...ICON} />{t('goToForum')}</Link>
+            ) : null}
             {interrupted ? <Badge tone="warning">{t('videoInterrupted')}</Badge> : hosted && !upload ? <VideoStatusBadge status={hosted.status} /> : null}
             {item.publishWhenReady && hosted?.status !== 'FAILED' ? <Badge tone="accent">{t('publishWhenReadyBadge')}</Badge> : null}
             <StatusBadge status={item.status} publishAt={item.publishAt} />

@@ -18,8 +18,8 @@ public class ForumSpaceController {
 
     public ForumSpaceController(ForumAccess access) { this.access = access; }
 
-    @GetMapping("/space")
-    public ResponseEntity<SpaceInfo> space(@PathVariable UUID courseId) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(SpaceInfo.of(access.requireView(courseId)));
+    @GetMapping({"/space", ForumRoutes.SPACE + "/space"})
+    public ResponseEntity<SpaceInfo> space(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(SpaceInfo.of(access.requireView(ForumRoutes.ref(courseId, spaceId))));
     }
 }

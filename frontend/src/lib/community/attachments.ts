@@ -13,16 +13,16 @@ export function checkAttachment(file: Pick<File, 'name' | 'type' | 'size'>): 'ty
   return null;
 }
 
-export interface ForumUploadOptions { onProgress?: (percent: number) => void; signal?: AbortSignal; put?: typeof putWithProgress }
+export interface ForumUploadOptions { onProgress?: (percent: number) => void; signal?: AbortSignal; /** Espacio de una actividad; sin él, el muro. */ spaceId?: string; put?: typeof putWithProgress }
 
 /** Ticket (permiso) → PUT a S3 con progreso → cerrar la subida (el backend hace HEAD). Devuelve el adjunto listo para enviarse con el mensaje. */
-export async function uploadForumAttachment(courseId: string, file: File, { onProgress, signal, put = putWithProgress }: ForumUploadOptions = {}): Promise<CompletedAttachment> {
+export async function uploadForumAttachment(courseId: string, file: File, { onProgress, signal, spaceId, put = putWithProgress }: ForumUploadOptions = {}): Promise<CompletedAttachment> {
   const invalid = checkAttachment(file);
   if (invalid) throw new Error(`attachment rejected: ${invalid}`);
-  const ticket = await forumApi.requestAttachment(courseId, { filename: file.name, contentType: contentTypeOf(file), sizeBytes: file.size });
+  const ticket = await forumApi.requestAttachment(courseId, { filename: file.name, contentType: contentTypeOf(file), sizeBytes: file.size }, spaceId);
   onProgress?.(0);
   await put(ticket.uploadUrl, ticket.headers, file, (p) => onProgress?.(Math.min(99, p)), signal);
-  const done = await forumApi.completeAttachment(courseId, ticket.assetId);
+  const done = await forumApi.completeAttachment(courseId, ticket.assetId, spaceId);
   onProgress?.(100);
   return done;
 }

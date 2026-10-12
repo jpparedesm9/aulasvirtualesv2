@@ -135,8 +135,8 @@ class ForumAccessTest extends AbstractIntegrationTest {
             pool.shutdownNow();
         }
         assertThat(spaceRows()).isEqualTo(1);
-        assertThat(TenantContext.runAs(t.tenantId(), () -> spaces.ensure(courseId, null, Instant.now())).id())
-                .isEqualTo(TenantContext.runAs(t.tenantId(), () -> spaces.ensure(courseId, null, Instant.now())).id());
+        assertThat(TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, Instant.now())).id())
+                .isEqualTo(TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, Instant.now())).id());
         assertThat(spaceRows()).isEqualTo(1);
     }
 
@@ -163,14 +163,16 @@ class ForumAccessTest extends AbstractIntegrationTest {
     void reopenedSpaceAcceptsWritesAfterEnd() {
         Instant end = setCourseEnd(Instant.now().minus(1, ChronoUnit.DAYS));
         ForumAccess after = accessAt(end.plus(1, ChronoUnit.HOURS));
-        assertThat(as(t.adminUserId(), () -> after.requireReopen(courseId)).space().writable()).isFalse();
-        TenantContext.runAs(t.tenantId(), () -> spaces.setReopened(courseId, true));
+        ForumAccess.Ctx admin = as(t.adminUserId(), () -> after.requireReopen(courseId));
+        assertThat(admin.space().writable()).isFalse();
+        UUID wallId = admin.space().id();
+        TenantContext.runAs(t.tenantId(), () -> spaces.setSpaceReopened(wallId, true));
 
         ForumAccess.Ctx ctx = as(studentId, () -> after.requireWrite(courseId));
         assertThat(ctx.space().writable()).isTrue();
         assertThat(ctx.space().reopened()).isTrue();
 
-        TenantContext.runAs(t.tenantId(), () -> spaces.setReopened(courseId, false));
+        TenantContext.runAs(t.tenantId(), () -> spaces.setSpaceReopened(wallId, false));
         assertCode(() -> as(studentId, () -> after.requireWrite(courseId)), ErrorCode.FORUM_READ_ONLY);
     }
 
@@ -232,7 +234,7 @@ class ForumAccessTest extends AbstractIntegrationTest {
     private Callable<SpaceView> ensureAfter(CyclicBarrier barrier) {
         return () -> {
             barrier.await();
-            return TenantContext.runAs(t.tenantId(), () -> spaces.ensure(courseId, null, Instant.now()));
+            return TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, Instant.now()));
         };
     }
 

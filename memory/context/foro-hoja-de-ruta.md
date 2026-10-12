@@ -19,13 +19,13 @@ El usuario pidió un estudio de factibilidad y creatividad (sin implementar): re
 | 0 | Correo con proveedor intercambiable (Brevo; SES u otro a futuro) — [[0035-correo-proveedor-intercambiable]], [[0036-envio-asincrono-acotado-sin-cola-duradera]] | **hecho**, en `main` |
 | 1 | Notificaciones (campana + correo inmediato + silenciar) — [[0037-aviso-persistido-correo-derivado]], [[0038-sondeo-en-lugar-de-tiempo-real]] | **hecho**, en `main` (`85f831c`) |
 | 2 | Comunidad del curso (publicaciones, comentarios, reacciones) — [[0039-foro-motor-con-espacios]], [[0040-lectura-por-marca-de-agua]], [[0041-moderacion-posterior]] | **hecho** en la rama `feature/foro-comunidad` (spec, plan, V18, backend y frontend); pendiente de revisión final, fusión y despliegue ([[0003-despliegue-comunidad]]) |
-| 3 | Foro académico (hilos, respuestas aceptadas, moderación) | **siguiente**: nuevo tipo de espacio en el módulo `forum` (`forum_space.kind`); falta brainstorming → spec → plan |
-| 4 | IA y diferenciación (apoyada en [[0032-gateway-ia-un-solo-punto-de-entrada]]) | pendiente |
+| 3 | Foro académico (actividad del curso: políticas, plazos, respuesta aceptada, informe y CSV, avisos) — [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-primero-filtro-de-lectura]], [[0044-informe-de-participacion-y-csv]] | **hecho** en la rama `feature/foro-academico` (spec, plan, V19, backend y frontend); pendiente de revisión final, fusión y despliegue ([[0004-despliegue-foro-academico]]) |
+| 4 | IA y diferenciación (apoyada en [[0032-gateway-ia-un-solo-punto-de-entrada]]) | **siguiente**: falta brainstorming → spec → plan |
 
 ## Qué queda para los subproyectos 3 y 4 (tras la comunidad del curso)
-- **3 · Foro académico:** reutilizar el motor con otro `kind` de `forum_space` (el `CHECK` hoy solo admite `WALL`: ampliarlo en una migración). Respuestas aceptadas, plazos, finalización y calificación; políticas propias de moderación. Dejado fuera a propósito en la comunidad: menciones con `@`, seguir temas, digest por correo, bandeja del docente, editar con historial, comunidad a nivel de institución y entrada en el respaldo. Decisiones de producto abiertas en [[backlog]] → «Comunidad del curso: pendientes y decisiones».
+- **3 · Foro académico:** hecho en rama (ver la tabla). Quedó fuera a propósito y sigue abierto: calificación y finalización (la participación por estudiante está lista para engancharlas), grupos, aviso al publicar una actividad, actividades en el respaldo, menciones con `@`, seguir temas, digest, bandeja del docente, editar con historial. Menores y decisiones en [[backlog]] → «Foro académico: pendientes y menores diferidos».
 - **4 · IA y diferenciación:** búsqueda semántica sobre `AiGateway.embed` (pgvector; hoy la búsqueda es `tsvector` en español), gamificación y comentarios anclados a un minuto del vídeo.
-- Antes de ellos: revisión final, fusión y despliegue de la rama ([[0003-despliegue-comunidad]]); margen de bundle de **2 KB** en la ruta más pesada (`/tenant/admin/site`, 298 KB).
+- Antes de ellos: revisión final, fusión y despliegue de las ramas de comunidad y foro académico ([[0003-despliegue-comunidad]], [[0004-despliegue-foro-academico]]); margen de bundle de **2 KB** en la ruta más pesada (`/tenant/admin/site`, 298 KB).
 
 ## Decisiones del usuario (no reabrir sin pedirlo)
 - **Correo:** Brevo vía API, con interfaz de proveedor para cambiar a SES. Si un correo falla **simplemente no se envía** (sin cola duradera ni reintentos).

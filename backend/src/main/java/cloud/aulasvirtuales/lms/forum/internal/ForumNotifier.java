@@ -8,7 +8,10 @@ import cloud.aulasvirtuales.lms.notification.NotificationRequest;
 import cloud.aulasvirtuales.lms.notification.Notifications;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -18,38 +21,92 @@ import org.springframework.stereotype.Component;
 @Component
 class ForumNotifier {
 
+    private static final Logger log = LoggerFactory.getLogger(ForumNotifier.class);
+
     private final Notifications notifications;
     private final Enrollments enrollments;
+    private final SpaceStore spaces;
+    private final RespondFirstFilter readFilter;
 
-    ForumNotifier(Notifications notifications, Enrollments enrollments) {
+    ForumNotifier(Notifications notifications, Enrollments enrollments, SpaceStore spaces, RespondFirstFilter readFilter) {
         this.notifications = notifications;
         this.enrollments = enrollments;
+        this.spaces = spaces;
+        this.readFilter = readFilter;
     }
 
-    /** Anuncio: a todos los matriculados vigentes salvo quien lo publica. */
-    void announcement(CourseView course, UUID actorId, String actorName, UUID topicId, String title) {
-        List<UUID> recipients = enrollments.enrolledUserIds(course.id()).stream()
-                .filter(id -> !Objects.equals(id, actorId)).toList();
-        publish(ForumNotificationTypes.ANNOUNCEMENT, course, actorId, topicId, recipients, List.of(clampParam(actorName), clampParam(title)));
+    /**
+     * Anuncio: a todos los matriculados vigentes salvo quien lo publica; el enlace apunta al espacio dado ({@code null} = muro).
+     * En {@code RESPOND_FIRST} el anuncio es un tema de otro: solo lo reciben quienes pueden verlo ({@link RespondFirstFilter}).
+     */
+    void announcement(CourseView course, SpaceView space, UUID actorId, String actorName, UUID topicId, String title) {
+        List<UUID> recipients = readFilter.seeingOthers(course, space, enrollments.enrolledUserIds(course.id()).stream()
+                .filter(id -> !Objects.equals(id, actorId)).toList());
+        publish(ForumNotificationTypes.ANNOUNCEMENT, course, space, actorId, topicId, recipients, List.of(clampParam(actorName), clampParam(title)));
     }
 
-    /** Respuesta a un mensaje o tema: al autor del mensaje respondido. */
-    void reply(CourseView course, UUID actorId, String actorName, UUID topicId, UUID recipientId, String title) {
-        publish(ForumNotificationTypes.REPLY, course, actorId, topicId, single(recipientId, actorId), List.of(clampParam(actorName), clampParam(title)));
+    /**
+     * Respuesta a un mensaje o tema: al autor del mensaje respondido. En {@code RESPOND_FIRST} la respuesta es un mensaje de
+     * otro: si el destinatario no puede verla (no participa ni modera) no se le avisa, así el aviso no revela que existe.
+     */
+    void reply(CourseView course, SpaceView space, UUID actorId, String actorName, UUID topicId, UUID recipientId, String title) {
+        publish(ForumNotificationTypes.REPLY, course, space, actorId, topicId,
+                readFilter.seeingOthers(course, space, single(recipientId, actorId)), List.of(clampParam(actorName), clampParam(title)));
     }
 
     /** Moderación (ocultar, borrar...) de un contenido: a su autor. */
-    void moderated(CourseView course, UUID actorId, UUID topicId, UUID recipientId, String what) {
-        publish(ForumNotificationTypes.MODERATED, course, actorId, topicId, single(recipientId, actorId), List.of(clampParam(what)));
+    void moderated(CourseView course, SpaceView space, UUID actorId, UUID topicId, UUID recipientId, String what) {
+        publish(ForumNotificationTypes.MODERATED, course, space, actorId, topicId, single(recipientId, actorId), List.of(clampParam(what)));
+    }
+
+    /** Respuesta aceptada: al autor del mensaje aceptado, salvo que sea quien lo acepta. */
+    void answerAccepted(CourseView course, SpaceView space, UUID actorId, UUID topicId, UUID recipientId, String title) {
+        publish(ForumNotificationTypes.ANSWER_ACCEPTED, course, space, actorId, topicId, single(recipientId, actorId),
+                List.of(clampParam(title)));
+    }
+
+    /** Recordatorio de plazo de una actividad a los estudiantes dados (el sistema lo emite: sin autor). */
+    void dueReminder(CourseView course, UUID itemId, List<UUID> recipients, String title) {
+        activityNotice(ForumNotificationTypes.DUE_REMINDER, course, itemId, recipients, title);
+    }
+
+    /** Aviso de cierre de una actividad a los estudiantes dados que no participaron. */
+    void activityClosed(CourseView course, UUID itemId, List<UUID> recipients, String title) {
+        activityNotice(ForumNotificationTypes.ACTIVITY_CLOSED, course, itemId, recipients, title);
+    }
+
+    private void activityNotice(String type, CourseView course, UUID itemId, List<UUID> recipients, String title) {
+        if (recipients.isEmpty()) return;
+        notifications.publish(new NotificationRequest(type, recipients, null, course.id(), List.of(clampParam(title)),
+                "/courses/" + course.id() + "/community/activities/" + itemId));
     }
 
     private static List<UUID> single(UUID recipientId, UUID actorId) {
         return recipientId == null || recipientId.equals(actorId) ? List.of() : List.of(recipientId);
     }
 
-    private void publish(String type, CourseView course, UUID actorId, UUID topicId, List<UUID> recipients, List<String> params) {
+    private void publish(String type, CourseView course, SpaceView space, UUID actorId, UUID topicId, List<UUID> recipients,
+                         List<String> params) {
         if (recipients.isEmpty()) return;
-        notifications.publish(new NotificationRequest(type, recipients, actorId, course.id(), params,
-                "/courses/" + course.id() + "/community/" + topicId));
+        Optional<String> link = link(course, space, topicId);
+        if (link.isEmpty()) return;
+        notifications.publish(new NotificationRequest(type, recipients, actorId, course.id(), params, link.get()));
+    }
+
+    /**
+     * Ruta de la interfaz del tema: el muro, o la actividad (por el ítem de material de su espacio). Un espacio de actividad sin
+     * fila forum_activity no debería existir (regla R9); si aparece, se registra (solo ids) y se omite el aviso en vez de romper
+     * la escritura que lo provoca.
+     */
+    private Optional<String> link(CourseView course, SpaceView space, UUID topicId) {
+        String base = "/courses/" + course.id() + "/community/";
+        if (space == null || space.kind() == SpaceView.Kind.WALL) return Optional.of(base + topicId);
+        Optional<UUID> itemId = spaces.activityItemId(space.id());
+        if (itemId.isEmpty()) {
+            log.warn("Aviso del foro omitido: espacio de actividad sin forum_activity (curso {}, espacio {}, tema {})",
+                    course.id(), space.id(), topicId);
+            return Optional.empty();
+        }
+        return Optional.of(base + "activities/" + itemId.get() + "/" + topicId);
     }
 }

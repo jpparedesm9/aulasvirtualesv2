@@ -83,6 +83,10 @@ app:
     report-retention: P90D
     cleanup-delay: PT24H
     cleanup-initial-delay: PT10M
+    # Avisos de las actividades (recordatorio previo a due_at y cierre en close_at): cadencia y antelación del recordatorio.
+    activity-tick: PT15M
+    activity-initial-delay: PT1M
+    reminder-lead: PT24H
     default-page-size: 20
     max-page-size: 50
   tenancy:

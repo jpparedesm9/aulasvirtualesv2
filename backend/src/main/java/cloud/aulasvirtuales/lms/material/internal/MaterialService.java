@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 
 import cloud.aulasvirtuales.lms.catalog.CourseDeleted;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
+import cloud.aulasvirtuales.lms.material.ActivityItemView;
 import cloud.aulasvirtuales.lms.material.ItemDeleted;
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.ItemPublished;
@@ -40,6 +41,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -115,6 +117,43 @@ public class MaterialService implements Materials {
     @Override
     @Transactional(readOnly = true)
     public QuotaView quota() { return quotas.current(); }
+
+    @Override
+    public UUID createActivityItem(UUID courseId, UUID sectionId, String title) {
+        access.requireEdit(courseId);
+        lockCourse(courseId);
+        CourseSection s = sections.findById(sectionId).filter(x -> x.getCourseId().equals(courseId))
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        // saveAndFlush: la fila existe ya en la transacción, así el módulo que la crea puede referenciarla (FK) por SQL
+        return items.saveAndFlush(CourseItem.activity(UUID.randomUUID(), courseId, s.getId(), requireTitle(title), nextItemPosition(s.getId()), userId())).getId();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ActivityItemView> activityItem(UUID courseId, UUID itemId) {
+        CourseView c = access.requireView(courseId);
+        return items.findById(itemId).filter(i -> i.getKind() == ItemKind.FORUM && i.getCourseId().equals(courseId)).map(i -> {
+            Instant now = Instant.now();
+            boolean visible = access.canEdit(c) || (section(i.getSectionId()).liveAt(now) && i.liveAt(now));   // misma regla que el material del estudiante
+            return new ActivityItemView(i.getId(), i.getSectionId(), i.getTitle(), i.getStatus(), i.getPublishAt(), visible);
+        });
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ActivityItemView> liveActivityItem(UUID courseId, UUID itemId, Instant at) {
+        return items.findById(itemId).filter(i -> i.getKind() == ItemKind.FORUM && i.getCourseId().equals(courseId))
+                .filter(i -> section(i.getSectionId()).liveAt(at) && i.liveAt(at))
+                .map(i -> new ActivityItemView(i.getId(), i.getSectionId(), i.getTitle(), i.getStatus(), i.getPublishAt(), true));
+    }
+
+    @Override
+    public void renameActivityItem(UUID courseId, UUID itemId, String title) {
+        access.requireEdit(courseId);
+        lockCourse(courseId);
+        items.findById(itemId).filter(i -> i.getKind() == ItemKind.FORUM && i.getCourseId().equals(courseId))
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)).setTitle(requireTitle(title));
+    }
 
     // ------------------------------------------------------------------ lectura
 

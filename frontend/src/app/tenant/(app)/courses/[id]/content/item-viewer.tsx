@@ -2,14 +2,14 @@
 import { ChevronLeft, ChevronRight, Download, ExternalLink } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, buttonVariants, Card, CardContent, Skeleton, useToast, VideoFrame } from '@/components/ui';
+import { Alert, Button, buttonVariants, Card, CardContent, Link, Skeleton, useToast, VideoFrame } from '@/components/ui';
 import { useApiQuery } from '@/lib/api/hooks';
 import type { MaterialFileInfo, MaterialItemDto } from '@/lib/api/types';
 import { canShowInline } from '@/lib/material/files';
 import { fetchFileUrl } from '@/lib/material/hooks';
 import type { FlatItem } from '@/lib/material/outline';
 import { VideoPlayer } from './video-player';
-import { itemMeta } from './item-meta';
+import { forumHref, itemMeta } from './item-meta';
 
 const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
 function isYouTubeEmbed(url: string | null | undefined): boolean {
@@ -25,9 +25,9 @@ const REFETCH_GUARD_MS = 30_000;
 
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 
-export interface ItemViewerProps { entry: FlatItem; position: number; total: number; onPrevious?: () => void; onNext?: () => void; onBack: () => void }
+export interface ItemViewerProps { courseId: string; entry: FlatItem; position: number; total: number; onPrevious?: () => void; onNext?: () => void; onBack: () => void }
 
-export function ItemViewer({ entry, position, total, onPrevious, onNext, onBack }: ItemViewerProps) {
+export function ItemViewer({ courseId, entry, position, total, onPrevious, onNext, onBack }: ItemViewerProps) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const { item, section } = entry;
@@ -44,7 +44,7 @@ export function ItemViewer({ entry, position, total, onPrevious, onNext, onBack 
         <p className="ds-overline">{section.title}</p>
         <h3 id={titleId} ref={heading} tabIndex={-1} className="text-xl font-semibold tracking-tight text-fg-primary focus:outline-none">{item.title}</h3>
       </header>
-      <ItemBody item={item} />
+      <ItemBody courseId={courseId} item={item} />
       <nav aria-label={t('viewerNav')} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-6">
         <Button variant="secondary" onClick={onPrevious} disabled={!onPrevious} leading={<ChevronLeft {...ICON} />}>{tc('previous')}</Button>
         <Button variant="secondary" onClick={onNext} disabled={!onNext} trailing={<ChevronRight {...ICON} />}>{tc('next')}</Button>
@@ -53,8 +53,9 @@ export function ItemViewer({ entry, position, total, onPrevious, onNext, onBack 
   );
 }
 
-function ItemBody({ item }: { item: MaterialItemDto }) {
+function ItemBody({ courseId, item }: { courseId: string; item: MaterialItemDto }) {
   const t = useTranslations('material');
+  if (item.kind === 'FORUM') return <div><Link href={forumHref(courseId, item.id)} variant="button" buttonVariant="primary">{t('goToForum')}</Link></div>;
   if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer itemId={item.id} title={item.title} status={item.video.status} />;
   if (item.video) {
     // Solo se incrusta el origen de YouTube sin cookies; cualquier otra URL del DTO no se renderiza.

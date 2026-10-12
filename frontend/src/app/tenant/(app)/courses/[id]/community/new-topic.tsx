@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Alert, Button, Field, Input, Select, Skeleton } from '@/components/ui';
 import { uploadForumAttachment } from '@/lib/community/attachments';
-import { COMMUNITY_CATEGORIES } from '@/lib/community/constants';
+import { COMMUNITY_CATEGORIES, communityBase } from '@/lib/community/constants';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { useCreateTopic } from '@/lib/community/hooks';
 import type { ForumCategory, SpaceInfo } from '@/lib/community/types';
@@ -18,11 +18,12 @@ const Editor = dynamic(() => import('./editor').then((m) => m.Editor), { loading
 const TITLE_MAX = 200;
 const BODY_MAX = 10_000;
 
-export function NewTopic({ courseId, space, onClose }: { courseId: string; space: SpaceInfo; onClose: () => void }) {
+/** `spaceId`/`basePath`: en una actividad el tema se crea en su espacio y la navegación posterior se queda en ella (sin categorías: siempre «General»). */
+export function NewTopic({ courseId, space, onClose, spaceId, basePath = communityBase(courseId) }: { courseId: string; space: SpaceInfo; onClose: () => void; spaceId?: string; basePath?: string }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
   const router = useRouter();
-  const create = useCreateTopic(courseId);
+  const create = useCreateTopic(courseId, spaceId);
   const [category, setCategory] = useState<ForumCategory>('GENERAL');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -67,7 +68,7 @@ export function NewTopic({ courseId, space, onClose }: { courseId: string; space
         if (it.assetId) { ids.push(it.assetId); continue; }
         patch(it.key, { state: 'uploading', progress: 0 });
         try {
-          const done = await uploadForumAttachment(courseId, it.file, { onProgress: (progress) => patch(it.key, { progress }), signal });
+          const done = await uploadForumAttachment(courseId, it.file, { onProgress: (progress) => patch(it.key, { progress }), signal, spaceId });
           patch(it.key, { state: 'done', progress: 100, assetId: done.assetId });
           ids.push(done.assetId);
         } catch {
@@ -80,7 +81,7 @@ export function NewTopic({ courseId, space, onClose }: { courseId: string; space
       if (signal.aborted) return;
       const created = await create.mutateAsync({ category, title: cleanTitle, body: cleanBody, attachmentIds: ids });
       if (signal.aborted) return;
-      router.push(`/courses/${encodeURIComponent(courseId)}/community/${encodeURIComponent(created.topic.id)}`);
+      router.push(`${basePath}/${encodeURIComponent(created.topic.id)}`);
       navigated = true;
     } catch (err) {
       if (!signal.aborted) setFormError(communityErrorMessage(err, tErr));
@@ -94,9 +95,11 @@ export function NewTopic({ courseId, space, onClose }: { courseId: string; space
     <form onSubmit={submit} noValidate aria-labelledby="new-topic-title" className="grid gap-6 rounded-xl border border-border-subtle bg-bg-surface p-7">
       <h2 id="new-topic-title" className="text-lg font-semibold text-fg-primary">{t('form.title')}</h2>
       {formError ? <Alert tone="danger">{formError}</Alert> : null}
-      <Field htmlFor="topic-category" label={t('form.category')}>
-        <Select id="topic-category" value={category} onValueChange={(v) => setCategory(v as ForumCategory)} options={options} disabled={busy} />
-      </Field>
+      {space.kind === 'ACTIVITY' ? null : (
+        <Field htmlFor="topic-category" label={t('form.category')}>
+          <Select id="topic-category" value={category} onValueChange={(v) => setCategory(v as ForumCategory)} options={options} disabled={busy} />
+        </Field>
+      )}
       <Field htmlFor="topic-title" label={t('form.topicTitle')} help={t('form.topicTitleHelp')} error={errors.title} required>
         <Input id="topic-title" value={title} maxLength={TITLE_MAX} onChange={(e) => setTitle(e.target.value)} disabled={busy} />
       </Field>

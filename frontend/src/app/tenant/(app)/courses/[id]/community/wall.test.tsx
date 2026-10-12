@@ -134,4 +134,16 @@ describe('Wall', () => {
     await screen.findByText('Normas del curso');
     await expectNoA11yViolations(container);
   });
+
+  it('wallPageUnchanged', async () => {
+    current = space({ canModerate: true });
+    render(<Wall courseId="c1" initialSpace={current} />);
+    await screen.findByText('Normas del curso');
+    // Mismas rutas del muro (sin /spaces/…), mismos enlaces y mismas pestañas; nada de actividad.
+    expect(calls.filter((c) => c.url.includes('/forum/')).every((c) => !c.url.includes('/spaces/') && !c.url.includes('/activities'))).toBe(true);
+    expect(screen.getByRole('link', { name: 'Normas del curso' })).toHaveAttribute('href', '/courses/c1/community/p');
+    expect(screen.getByRole('link', { name: 'Buscar' })).toHaveAttribute('href', '/courses/c1/community/search');
+    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(screen.queryByText(/Fecha límite/)).not.toBeInTheDocument();
+  });
 });

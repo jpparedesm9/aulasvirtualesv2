@@ -8,6 +8,7 @@ import { TopicView } from './topic-view';
 let current: SpaceInfo;
 let data: TopicViewData;
 let more: TopicViewData;
+let me = 'u1';
 let calls: { url: string; method: string; body?: unknown }[];
 
 const root = (over: Partial<PostView> = {}) => post({ id: 'p0', body: 'Cuerpo de la raíz', ...over });
@@ -16,12 +17,13 @@ const nested = (id: string, parentId: string, over: Partial<PostView> = {}) => p
 
 beforeEach(() => {
   vi.restoreAllMocks();
-  calls = []; current = space(); data = topicView([root()]); more = topicView([]);
+  me = 'u1'; calls = []; current = space(); data = topicView([root()]); more = topicView([]);
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input); const method = init?.method ?? 'GET';
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    if (method === 'GET' && /\/forum\/topics\/t1(\?|$)/.test(url)) return Response.json(url.includes('cursor=') ? more : data);
-    if (method === 'GET' && url.endsWith('/forum/space')) return Response.json(current);
+    if (method === 'GET' && /\/forum\/(spaces\/s9\/)?topics\/t1(\?|$)/.test(url)) return Response.json(url.includes('cursor=') ? more : data);
+    if (method === 'GET' && /\/forum\/(spaces\/s9\/)?space$/.test(url)) return Response.json(current);
+    if (method === 'GET' && url.endsWith('/auth/me')) return Response.json({ id: me, kind: 'USER', email: 'a@b.c', displayName: 'Yo', locale: 'es', roles: [], capabilities: [] });
     if (method === 'PUT' && url.endsWith('/posts/e1')) return Response.json(post());
     if (method === 'DELETE' || url.endsWith('/report') || url.endsWith('/reaction')) return new Response(null, { status: 204 });
     return Response.json(topic());
@@ -296,5 +298,63 @@ describe('TopicView', () => {
     await screen.findByText('Anidada n1');
     await screen.findByRole('textbox', { name: 'Responder' });
     await expectNoA11yViolations(container);
+  });
+
+  describe('accepted answer', () => {
+    const renderActivity = (acceptAnswers = true) => render(<TopicView courseId="c1" topicId="t1" spaceId="s9" initialSpace={current} acceptAnswers={acceptAnswers} />);
+    beforeEach(() => {
+      current = space({ spaceId: 's9', kind: 'ACTIVITY' });
+      data = topicView([root(), reply('r1'), reply('r2')]);
+    });
+    const fetchUrl = (re: RegExp) => (fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.some(([u]) => re.test(String(u)));
+
+    it('acceptButtonOnlyForTopicAuthorOrModerator: the topic author sees it', async () => {
+      me = 'u1'; // autor de la raíz (Ana Pérez, u1)
+      renderActivity();
+      expect(await screen.findAllByRole('button', { name: 'Marcar como aceptada' })).toHaveLength(2);
+    });
+
+    it('acceptButtonOnlyForTopicAuthorOrModerator: another student does not, and /auth/me is not even requested without the option', async () => {
+      me = 'u7';
+      const { unmount } = renderActivity();
+      await screen.findByText('Respuesta r1');
+      await waitFor(() => expect(fetchUrl(/\/auth\/me$/)).toBe(true));
+      expect(screen.queryByRole('button', { name: 'Marcar como aceptada' })).not.toBeInTheDocument();
+      unmount();
+      vi.mocked(fetch).mockClear();
+      renderActivity(false);
+      await screen.findByText('Respuesta r1');
+      expect(fetchUrl(/\/auth\/me$/)).toBe(false);
+    });
+
+    it('acceptButtonOnlyForTopicAuthorOrModerator: a moderator sees it; a read-only space hides it', async () => {
+      me = 'u7';
+      current = space({ spaceId: 's9', kind: 'ACTIVITY', canModerate: true });
+      const { unmount } = renderActivity();
+      expect(await screen.findAllByRole('button', { name: 'Marcar como aceptada' })).toHaveLength(2);
+      unmount();
+      current = space({ spaceId: 's9', kind: 'ACTIVITY', canModerate: true, writable: false });
+      renderActivity();
+      await screen.findAllByText('Respuesta r1');
+      expect(screen.queryByRole('button', { name: 'Marcar como aceptada' })).not.toBeInTheDocument();
+    });
+
+    it('acceptedAnswerHighlightedWithBadgeAndAnchor: a header link points to the accepted reply, which carries the badge', async () => {
+      data = topicView([root(), reply('r1'), reply('r2', { accepted: true })], { topic: topic({ resolved: true }) });
+      renderActivity();
+      const link = await screen.findByRole('link', { name: /Ir a la respuesta aceptada/ });
+      expect(link).toHaveAttribute('href', '#post-r2');
+      expect(screen.getByText('Resuelto')).toBeInTheDocument();
+      expect(article('Respuesta r2')).toHaveTextContent('Respuesta aceptada');
+      expect(article('Respuesta r1')).not.toHaveTextContent('Respuesta aceptada');
+    });
+
+    it('does not link to an accepted reply that is not loaded yet, but still says the topic is resolved', async () => {
+      data = topicView([root(), reply('r1')], { topic: topic({ resolved: true }), nextCursor: 'C' });
+      renderActivity();
+      await screen.findByText('Respuesta r1');
+      expect(screen.getByText('Resuelto')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Ir a la respuesta aceptada/ })).not.toBeInTheDocument();
+    });
   });
 });

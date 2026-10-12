@@ -52,26 +52,33 @@ class SearchStore {
                   JOIN forum_post p ON p.topic_id = t.id
                   JOIN forum_post r ON r.topic_id = t.id AND r.depth = 0
                  WHERE t.space_id = :space AND p.hidden_at IS NULL AND p.deleted_at IS NULL
-                   AND (p.body_search @@ query.tsq OR (p.depth = 0 AND t.title_search @@ query.tsq))
+                   AND (p.body_search @@ query.tsq OR (p.depth = 0 AND t.title_search @@ query.tsq)){POST_VISIBLE}
                 UNION ALL
                 SELECT t.id, t.id, NULL::uuid, t.category, t.title, t.author_id, t.created_at,
                        r.author_id, r.hidden_at IS NOT NULL, r.deleted_at IS NOT NULL, ts_rank(t.title_search, query.tsq)
                   FROM query, forum_topic t
                   JOIN forum_post r ON r.topic_id = t.id AND r.depth = 0
                  WHERE t.space_id = :space AND (r.hidden_at IS NOT NULL OR r.deleted_at IS NOT NULL)
-                   AND t.title_search @@ query.tsq AND (:moderator OR r.author_id = :user)
+                   AND t.title_search @@ query.tsq AND (:moderator OR r.author_id = :user){ROOT_VISIBLE}
             ),
             page AS (
-                SELECT * FROM hits h WHERE %s ORDER BY h.rank DESC, h.id DESC LIMIT :limit
+                SELECT * FROM hits h WHERE {PAGE} ORDER BY h.rank DESC, h.id DESC LIMIT :limit
             )
             SELECT page.*, CASE WHEN page.post_id IS NULL THEN NULL
-                                ELSE ts_headline('spanish', b.body, query.tsq, '%s') END AS snippet
+                                ELSE ts_headline('spanish', b.body, query.tsq, '{HEADLINE}') END AS snippet
               FROM page CROSS JOIN query
               LEFT JOIN forum_post b ON b.id = page.post_id
              ORDER BY page.rank DESC, page.id DESC""";
 
-    private static final String FIRST_PAGE = SQL.formatted("TRUE", HEADLINE_OPTIONS);
-    private static final String NEXT_PAGE = SQL.formatted("(h.rank, h.id) < (CAST(:rank AS real), :cursorId)", HEADLINE_OPTIONS);
+    /**
+     * La consulta con el criterio de lectura de {@code scope} ({@link RespondFirstFilter}) en los dos tipos de acierto: con
+     * restricción solo cuentan (y solo dan extracto) los mensajes visibles; el rango de cada acierto no depende de los demás.
+     */
+    private static String sql(RespondFirstFilter.Scope scope, boolean next) {
+        return SQL.replace("{POST_VISIBLE}", scope.andPostVisible("p")).replace("{ROOT_VISIBLE}", scope.andPostVisible("r"))
+                .replace("{PAGE}", next ? "(h.rank, h.id) < (CAST(:rank AS real), :cursorId)" : "TRUE")
+                .replace("{HEADLINE}", HEADLINE_OPTIONS);
+    }
 
     private final JdbcClient jdbc;
 
@@ -79,12 +86,12 @@ class SearchStore {
 
     /**
      * Una página de aciertos del espacio; {@code after} excluye hasta esa posición (keyset estricto sobre {@code (rank, id)}).
-     * {@code moderator}/{@code userId} solo deciden los aciertos de título oculto.
+     * {@code moderator} y el viewer de {@code scope} deciden los aciertos de título oculto; {@code scope}, lo que se ve.
      */
     @Transactional(readOnly = true)
-    List<Hit> page(UUID spaceId, String q, UUID userId, boolean moderator, ForumCursor.Search after, int limit) {
-        JdbcClient.StatementSpec spec = jdbc.sql(after == null ? FIRST_PAGE : NEXT_PAGE)
-                .param("q", q).param("space", spaceId).param("moderator", moderator).param("user", userId).param("limit", limit);
+    List<Hit> page(UUID spaceId, String q, RespondFirstFilter.Scope scope, boolean moderator, ForumCursor.Search after, int limit) {
+        JdbcClient.StatementSpec spec = scope.bind(jdbc.sql(sql(scope, after != null))
+                .param("q", q).param("space", spaceId).param("moderator", moderator).param("user", scope.viewerId()).param("limit", limit));
         if (after != null) spec = spec.param("rank", after.rank()).param("cursorId", after.id());
         return spec.query(SearchStore::map).list();
     }

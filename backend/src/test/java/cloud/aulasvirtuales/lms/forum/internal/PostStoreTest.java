@@ -45,7 +45,7 @@ class PostStoreTest extends AbstractIntegrationTest {
         String admin = api.login(t.adminEmail(), t.adminPassword());
         UUID courseId = UUID.fromString(TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"PS1\",\"fullName\":\"PS\"}"), "$.id"));
         author = t.adminUserId();
-        SpaceView space = TenantContext.runAs(t.tenantId(), () -> spaces.ensure(courseId, null, Instant.now()));
+        SpaceView space = TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, Instant.now()));
         topicId = UUID.randomUUID();
         inTx(() -> topics.insert(topicId, space.id(), "GENERAL", "Tema", author));
     }
@@ -71,14 +71,14 @@ class PostStoreTest extends AbstractIntegrationTest {
         expected.addAll(sameInstant.stream().sorted(Comparator.comparing(UUID::toString)).toList());
         expected.add(later);
 
-        assertThat(TenantContext.runAs(t.tenantId(), () -> posts.page(topicId, null, 50)).stream().map(PostStore.Row::id))
+        assertThat(TenantContext.runAs(t.tenantId(), () -> posts.page(topicId, RespondFirstFilter.Scope.unrestricted(author), null, 50)).stream().map(PostStore.Row::id))
                 .containsExactlyElementsOf(expected);
 
         List<UUID> walked = new ArrayList<>();
         ForumCursor.Post cursor = null;
         for (int i = 0; i < 10; i++) {
             ForumCursor.Post after = cursor;
-            List<PostStore.Row> page = TenantContext.runAs(t.tenantId(), () -> posts.page(topicId, after, 2));
+            List<PostStore.Row> page = TenantContext.runAs(t.tenantId(), () -> posts.page(topicId, RespondFirstFilter.Scope.unrestricted(author), after, 2));
             page.forEach(r -> walked.add(r.id()));
             if (page.size() < 2) break;
             PostStore.Row last = page.getLast();

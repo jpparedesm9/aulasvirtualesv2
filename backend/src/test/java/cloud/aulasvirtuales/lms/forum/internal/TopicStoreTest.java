@@ -42,7 +42,7 @@ class TopicStoreTest extends AbstractIntegrationTest {
         UUID courseId = UUID.fromString(TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"TS1\",\"fullName\":\"TS\"}"), "$.id"));
         author = t.adminUserId();
         reader = UUID.fromString(api.createUser(admin, "lectora"));
-        spaceId = TenantContext.runAs(t.tenantId(), () -> spaces.ensure(courseId, null, Instant.now())).id();
+        spaceId = TenantContext.runAs(t.tenantId(), () -> spaces.ensureWall(courseId, null, Instant.now())).id();
         topicId = UUID.randomUUID();
         TenantContext.runAs(t.tenantId(), () -> {
             topics.insert(topicId, spaceId, "GENERAL", "Tema", author);
@@ -71,12 +71,12 @@ class TopicStoreTest extends AbstractIntegrationTest {
         assertThat(lastRead()).isEqualTo(seen);
         // una respuesta que confirma después de lo visto deja el tema sin leer
         TenantContext.runAs(t.tenantId(), () -> topics.touchReply(topicId, author));
-        assertThat(TenantContext.runAs(t.tenantId(), () -> topics.find(spaceId, topicId, reader)).orElseThrow().unread()).isTrue();
+        assertThat(TenantContext.runAs(t.tenantId(), () -> topics.find(spaceId, topicId, RespondFirstFilter.Scope.unrestricted(reader))).orElseThrow().unread()).isTrue();
         // una lectura con un valor anterior no retrocede la marca
         TenantContext.runAs(t.tenantId(), () -> topics.markRead(topicId, reader, seen.minusSeconds(60)));
         assertThat(lastRead()).isEqualTo(seen);
         TenantContext.runAs(t.tenantId(), () -> topics.markRead(topicId, reader, lastActivity()));
-        assertThat(TenantContext.runAs(t.tenantId(), () -> topics.find(spaceId, topicId, reader)).orElseThrow().unread()).isFalse();
+        assertThat(TenantContext.runAs(t.tenantId(), () -> topics.find(spaceId, topicId, RespondFirstFilter.Scope.unrestricted(reader))).orElseThrow().unread()).isFalse();
     }
 
     private Instant lastActivity() { return query("SELECT last_activity_at FROM forum_topic WHERE id = ?"); }

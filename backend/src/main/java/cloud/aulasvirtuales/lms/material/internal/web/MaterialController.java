@@ -75,6 +75,7 @@ public class MaterialController {
             case VIDEO -> material.createYouTube(sectionId, b.title(), b.url());
             case FILE -> material.createFile(sectionId, b.title(), b.assetId());
             case PAGE -> throw new DomainException(ErrorCode.VALIDATION);     // las páginas llegan en la fase 3
+            case FORUM -> throw new DomainException(ErrorCode.VALIDATION);    // las actividades de foro se crean desde el módulo forum
         };
     }
 

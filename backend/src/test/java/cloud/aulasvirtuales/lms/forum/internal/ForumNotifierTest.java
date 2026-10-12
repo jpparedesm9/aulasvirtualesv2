@@ -56,7 +56,7 @@ class ForumNotifierTest extends AbstractIntegrationTest {
 
     @Test
     void announcementGoesToAllEnrolledExceptAuthor() {
-        TenantContext.runAs(t.tenantId(), () -> notifier.announcement(course, teacherId, "Profe", topicId, "Examen"));
+        TenantContext.runAs(t.tenantId(), () -> notifier.announcement(course, null, teacherId, "Profe", topicId, "Examen"));
 
         assertThat(rows(teacherId)).isEmpty();
         List<NotificationStore.Row> student = rows(studentId);
@@ -71,7 +71,7 @@ class ForumNotifierTest extends AbstractIntegrationTest {
 
     @Test
     void announcementReachesTeacherWhenStudentAuthors() {
-        TenantContext.runAs(t.tenantId(), () -> notifier.announcement(course, studentId, "Alumna", topicId, "Duda"));
+        TenantContext.runAs(t.tenantId(), () -> notifier.announcement(course, null, studentId, "Alumna", topicId, "Duda"));
 
         assertThat(rows(teacherId)).hasSize(1);
         assertThat(rows(studentId)).isEmpty();
@@ -80,8 +80,8 @@ class ForumNotifierTest extends AbstractIntegrationTest {
     @Test
     void replyNotifiesRecipientButNotSelf() {
         TenantContext.runAs(t.tenantId(), () -> {
-            notifier.reply(course, studentId, "Alumna", topicId, teacherId, "Duda");
-            notifier.reply(course, studentId, "Alumna", topicId, studentId, "Duda");
+            notifier.reply(course, null, studentId, "Alumna", topicId, teacherId, "Duda");
+            notifier.reply(course, null, studentId, "Alumna", topicId, studentId, "Duda");
         });
 
         assertThat(rows(teacherId)).singleElement().satisfies(r -> {
@@ -94,13 +94,13 @@ class ForumNotifierTest extends AbstractIntegrationTest {
 
     @Test
     void replyDoesNotNotifySelf() {
-        TenantContext.runAs(t.tenantId(), () -> notifier.reply(course, studentId, "Alumna", topicId, studentId, "Duda"));
+        TenantContext.runAs(t.tenantId(), () -> notifier.reply(course, null, studentId, "Alumna", topicId, studentId, "Duda"));
         assertThat(rows(studentId)).isEmpty();
     }
 
     @Test
     void replyToDeletedAuthorIsSkipped() {
-        TenantContext.runAs(t.tenantId(), () -> notifier.reply(course, studentId, "Alumna", topicId, null, "Duda"));
+        TenantContext.runAs(t.tenantId(), () -> notifier.reply(course, null, studentId, "Alumna", topicId, null, "Duda"));
         assertThat(rows(teacherId)).isEmpty();
         assertThat(rows(studentId)).isEmpty();
     }
@@ -108,9 +108,9 @@ class ForumNotifierTest extends AbstractIntegrationTest {
     @Test
     void moderatedNotifiesAuthorWithWhat() {
         TenantContext.runAs(t.tenantId(), () -> {
-            notifier.moderated(course, teacherId, topicId, studentId, "Duda");
-            notifier.moderated(course, teacherId, topicId, null, "Duda");
-            notifier.moderated(course, teacherId, topicId, teacherId, "Duda");
+            notifier.moderated(course, null, teacherId, topicId, studentId, "Duda");
+            notifier.moderated(course, null, teacherId, topicId, null, "Duda");
+            notifier.moderated(course, null, teacherId, topicId, teacherId, "Duda");
         });
 
         assertThat(rows(studentId)).singleElement().satisfies(r -> {
@@ -124,9 +124,22 @@ class ForumNotifierTest extends AbstractIntegrationTest {
     void paramsAreClamped() {
         String longTitle = "T".repeat(300);
         String longName = "N".repeat(300);
-        TenantContext.runAs(t.tenantId(), () -> notifier.announcement(course, teacherId, longName, topicId, longTitle));
+        TenantContext.runAs(t.tenantId(), () -> notifier.announcement(course, null, teacherId, longName, topicId, longTitle));
 
         assertThat(rows(studentId)).singleElement().satisfies(r ->
                 assertThat(r.params()).containsExactly("N".repeat(NotificationRequest.MAX_PARAM_LENGTH), "T".repeat(NotificationRequest.MAX_PARAM_LENGTH)));
+    }
+
+    @Test
+    void orphanRowMissingDoesNotBreakNotices() {
+        // espacio ACTIVITY sin fila forum_activity (no debería existir): se registra y se omite el aviso, sin romper la escritura
+        SpaceView orphan = new SpaceView(UUID.randomUUID(), course.id(), SpaceView.Kind.ACTIVITY, true, false);
+        TenantContext.runAs(t.tenantId(), () -> {
+            notifier.reply(course, orphan, studentId, "Alumna", topicId, teacherId, "Duda");
+            notifier.announcement(course, orphan, teacherId, "Profe", topicId, "Examen");
+            notifier.moderated(course, orphan, teacherId, topicId, studentId, "Duda");
+        });
+        assertThat(rows(teacherId)).isEmpty();
+        assertThat(rows(studentId)).isEmpty();
     }
 }

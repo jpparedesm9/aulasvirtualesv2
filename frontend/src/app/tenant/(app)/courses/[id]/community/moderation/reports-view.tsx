@@ -75,7 +75,7 @@ function Queue({ courseId }: { courseId: string }) {
 /** Cola de reportes pendientes: solo para quien modera; el resto ve el estado «sin permiso» y no se pide la cola. */
 export function ReportsView({ courseId, initialSpace }: { courseId: string; initialSpace?: SpaceInfo }) {
   const t = useTranslations('community');
-  const space = useSpace(courseId, initialSpace);
+  const space = useSpace(courseId, { initialData: initialSpace });
   return (
     <div className="grid gap-7">
       <header className="grid gap-4">

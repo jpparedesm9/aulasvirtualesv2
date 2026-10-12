@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** Subida de adjuntos del foro (spec §6): el navegador hace el PUT a S3 con el ticket y después cierra la subida. */
 @RestController
-@RequestMapping("/api/tenant/courses/{courseId}/forum/attachments")
+@RequestMapping("/api/tenant/courses/{courseId}/forum")
 @PreAuthorize("hasRole('USER')")
 public class ForumAttachmentsController {
 
@@ -27,14 +27,14 @@ public class ForumAttachmentsController {
     public ForumAttachmentsController(ForumAttachmentService attachments) { this.attachments = attachments; }
 
     /** Lleva una URL firmada: nunca se cachea. */
-    @PostMapping
-    public ResponseEntity<UploadTicket> requestUpload(@PathVariable UUID courseId, @Valid @RequestBody RequestAttachmentUpload b) {
+    @PostMapping({"/attachments", ForumRoutes.SPACE + "/attachments"})
+    public ResponseEntity<UploadTicket> requestUpload(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @Valid @RequestBody RequestAttachmentUpload b) {
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
-                .body(attachments.requestUpload(courseId, b.filename(), b.contentType(), b.sizeBytes()));
+                .body(attachments.requestUpload(ForumRoutes.ref(courseId, spaceId), b.filename(), b.contentType(), b.sizeBytes()));
     }
 
-    @PostMapping("/{assetId}/complete")
-    public Completed complete(@PathVariable UUID courseId, @PathVariable UUID assetId) {
-        return attachments.complete(courseId, assetId);
+    @PostMapping({"/attachments/{assetId}/complete", ForumRoutes.SPACE + "/attachments/{assetId}/complete"})
+    public Completed complete(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @PathVariable UUID assetId) {
+        return attachments.complete(ForumRoutes.ref(courseId, spaceId), assetId);
     }
 }

@@ -1,13 +1,13 @@
 import { QueryClient, QueryClientProvider, type InfiniteData } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { reportsKey, spaceKey, threadKey, topicKey, useCreateTopic, useDeletePost, useEditPost, useHidePost, useReact, useReopen, useResolveReport, useSetClosed, useSetPinned, useSpace, useTopicThread, useTopics } from './hooks';
+import { reportsKey, searchKey, spaceKey, threadKey, topicKey, topicsKey, useCreateTopic, useAcceptAnswer, useDeletePost, useEditPost, useHidePost, useReact, useReopen, useResolveReport, useSetClosed, useSetPinned, useSpace, useTopicThread, useTopics } from './hooks';
 import type { PostView, ReportPage, TopicPage, TopicView } from './types';
 
 const post = (over: Partial<PostView> = {}): PostView => ({ id: 'p1', parentId: null, depth: 0, author: { id: 'u1', name: 'Ana' }, body: 'hola', hidden: false, deleted: false,
-  editedAt: null, createdAt: '2026-10-12T10:00:00Z', attachments: [], reactions: { counts: { LIKE: 1, HELPED: 0, CELEBRATE: 0 }, mine: null }, canEdit: false, canDelete: false, ...over });
+  editedAt: null, createdAt: '2026-10-12T10:00:00Z', attachments: [], reactions: { counts: { LIKE: 1, HELPED: 0, CELEBRATE: 0 }, mine: null }, canEdit: false, canDelete: false, late: false, accepted: false, ...over });
 const topicView = (): TopicView => ({ topic: { id: 't1', category: 'GENERAL', title: 'T', author: null, pinned: false, closed: false, unread: false, replyCount: 0,
-  lastActivityAt: '2026-10-12T10:00:00Z', createdAt: '2026-10-12T10:00:00Z', excerpt: 'x', reactions: { LIKE: 1, HELPED: 0, CELEBRATE: 0, mine: null }, hidden: false },
+  lastActivityAt: '2026-10-12T10:00:00Z', createdAt: '2026-10-12T10:00:00Z', excerpt: 'x', reactions: { LIKE: 1, HELPED: 0, CELEBRATE: 0, mine: null }, hidden: false, resolved: false },
   posts: [post()], nextCursor: null });
 
 function setup() {
@@ -72,7 +72,7 @@ describe('community hooks', () => {
 
 describe('community hooks — space and wall', () => {
   afterEach(() => vi.restoreAllMocks());
-  const info = { courseId: 'c1', writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: false, canReopen: true };
+  const info = { courseId: 'c1', spaceId: 'w1', kind: 'WALL' as const, writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: false, canReopen: true };
 
   it('useSpace loads the space with a key scoped to the course', async () => {
     const { qc, wrapper } = setup();
@@ -245,5 +245,141 @@ describe('community hooks — moderation queue', () => {
     expect(qc.getQueryState(topicKey('c1', 't1'))!.isInvalidated).toBe(true);
     expect(qc.getQueryState(threadKey('c1', 't1'))!.isInvalidated).toBe(true);
     expect(qc.getQueryState(threadKey('c1', 't2'))!.isInvalidated).toBe(false);
+  });
+});
+
+describe('community hooks — wall vs space routes', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const page: TopicPage = { items: [], nextCursor: null };
+
+  it('wallHooksStillUseWallRoutes', async () => {
+    const { wrapper } = setup();
+    const urls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => { urls.push(String(url)); return Response.json(String(url).endsWith('/space') ? {} : page); });
+    renderHook(() => useTopics('c1', null), { wrapper });
+    renderHook(() => useSpace('c1'), { wrapper });
+    await waitFor(() => expect(urls).toHaveLength(2));
+    expect(urls).toContain('/bff/tenant/courses/c1/forum/topics');
+    expect(urls).toContain('/bff/tenant/courses/c1/forum/space');
+  });
+
+  it('spaceHooksUseSpaceRoutes', async () => {
+    const { wrapper } = setup();
+    const calls: Array<[string, string]> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      calls.push([String(init?.method ?? 'GET'), String(url)]);
+      return String(url).endsWith('/topics') && init?.method === 'POST' ? Response.json(topicView(), { status: 201 }) : Response.json(String(url).endsWith('/space') ? {} : page);
+    });
+    renderHook(() => useTopics('c1', 'QUESTIONS', 's9'), { wrapper });
+    renderHook(() => useSpace('c1', { spaceId: 's9' }), { wrapper });
+    const create = renderHook(() => useCreateTopic('c1', 's9'), { wrapper });
+    await act(async () => { await create.result.current.mutateAsync({ category: 'GENERAL', title: 'T', body: 'b' }); });
+    await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(3));
+    expect(calls).toContainEqual(['GET', '/bff/tenant/courses/c1/forum/spaces/s9/topics?category=QUESTIONS']);
+    expect(calls).toContainEqual(['GET', '/bff/tenant/courses/c1/forum/spaces/s9/space']);
+    expect(calls).toContainEqual(['POST', '/bff/tenant/courses/c1/forum/spaces/s9/topics']);
+  });
+
+  it('queryKeysDoNotCollideBetweenWallAndActivity', async () => {
+    const { qc } = setup();
+    expect(topicsKey('c1', null)).not.toEqual(topicsKey('c1', null, 's9'));
+    expect(topicKey('c1', 't1')).not.toEqual(topicKey('c1', 't1', 's9'));
+    expect(threadKey('c1', 't1')).not.toEqual(threadKey('c1', 't1', 's9'));
+    expect(spaceKey('c1')).not.toEqual(spaceKey('c1', 's9'));
+    expect(searchKey('c1', 'ab')).not.toEqual(searchKey('c1', 'ab', 's9'));
+    expect(reportsKey('c1')).not.toEqual(reportsKey('c1', 's9'));
+    // Invalidar el muro no toca las consultas de la actividad (y al revés).
+    qc.setQueryData(topicsKey('c1', null), 1);
+    qc.setQueryData(topicsKey('c1', null, 's9'), 2);
+    await qc.invalidateQueries({ queryKey: ['forum', 'c1', 'topics'] });
+    expect(qc.getQueryState(topicsKey('c1', null))!.isInvalidated).toBe(true);
+    expect(qc.getQueryState(topicsKey('c1', null, 's9'))!.isInvalidated).toBe(false);
+  });
+
+  it('participationRefreshesOnlyForActivities', async () => {
+    const { qc, wrapper } = setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(topicView(), { status: 201 }));
+    qc.setQueryData(['forum', 'c1', 'activity', 'i1'], { myTopics: 0 });
+    const wall = renderHook(() => useCreateTopic('c1'), { wrapper });
+    await act(async () => { await wall.result.current.mutateAsync({ category: 'GENERAL', title: 'T', body: 'b' }); });
+    expect(qc.getQueryState(['forum', 'c1', 'activity', 'i1'])!.isInvalidated).toBe(false);
+    const inActivity = renderHook(() => useCreateTopic('c1', 's9'), { wrapper });
+    await act(async () => { await inActivity.result.current.mutateAsync({ category: 'GENERAL', title: 'T', body: 'b' }); });
+    expect(qc.getQueryState(['forum', 'c1', 'activity', 'i1'])!.isInvalidated).toBe(true);
+  });
+});
+
+describe('community hooks — accepted answer', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const key = topicKey('c1', 't1', 's9');
+  const seed = (qc: QueryClient) => {
+    const view = topicView();
+    view.posts = [post(), post({ id: 'a', parentId: 'p1', depth: 1, accepted: true }), post({ id: 'b', parentId: 'p1', depth: 1 })];
+    view.topic = { ...view.topic, resolved: true };
+    qc.setQueryData(key, view);
+    qc.setQueryData(topicsKey('c1', null, 's9'), { pages: [{ items: [view.topic], nextCursor: null }], pageParams: [null] });
+  };
+  const flags = (qc: QueryClient) => qc.getQueryData<TopicView>(key)!.posts.map((p) => p.accepted);
+
+  it('acceptReplacesPreviousOptimistically', async () => {
+    const { qc, wrapper } = setup();
+    seed(qc);
+    const gate = deferred<Response>();
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => gate.promise);
+    const { result } = renderHook(() => useAcceptAnswer('c1', 't1', 's9'), { wrapper });
+    let pending!: Promise<unknown>;
+    act(() => { pending = result.current.mutateAsync('b').catch(() => undefined); });
+    // Solo una aceptada por tema: la nueva sustituye a la anterior antes de que responda el servidor.
+    await waitFor(() => expect(flags(qc)).toEqual([false, false, true]));
+    expect(qc.getQueryData<TopicView>(key)!.topic.resolved).toBe(true);
+    gate.resolve(Response.json(post({ id: 'b', accepted: true })));
+    await act(async () => { await pending; });
+    expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/courses/c1/forum/spaces/s9/topics/t1/accepted');
+    expect(spy.mock.calls[0]![1]).toMatchObject({ method: 'PUT', body: JSON.stringify({ postId: 'b' }) });
+  });
+
+  it('removing clears the flag and the resolved mark, with DELETE', async () => {
+    const { qc, wrapper } = setup();
+    seed(qc);
+    const gate = deferred<Response>();
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => gate.promise);
+    const { result } = renderHook(() => useAcceptAnswer('c1', 't1', 's9'), { wrapper });
+    let pending!: Promise<unknown>;
+    act(() => { pending = result.current.mutateAsync(null).catch(() => undefined); });
+    await waitFor(() => expect(flags(qc)).toEqual([false, false, false]));
+    expect(qc.getQueryData<TopicView>(key)!.topic.resolved).toBe(false);
+    expect(qc.getQueryData<InfiniteData<TopicPage>>(topicsKey('c1', null, 's9'))!.pages[0]!.items[0]!.resolved).toBe(false);
+    gate.resolve(new Response(null, { status: 204 }));
+    await act(async () => { await pending; });
+    expect(spy.mock.calls[0]![1]).toMatchObject({ method: 'DELETE' });
+  });
+
+  it('acceptRevertsOnFailure', async () => {
+    const { qc, wrapper } = setup();
+    seed(qc);
+    const gate = deferred<Response>();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => gate.promise);
+    const { result } = renderHook(() => useAcceptAnswer('c1', 't1', 's9'), { wrapper });
+    let pending!: Promise<unknown>;
+    act(() => { pending = result.current.mutateAsync('b').catch(() => undefined); });
+    await waitFor(() => expect(flags(qc)).toEqual([false, false, true]));
+    gate.resolve(new Response(JSON.stringify({ type: 'about:blank', title: 'x', status: 409, code: 'FORUM_POLICY' }), { status: 409, headers: { 'content-type': 'application/problem+json' } }));
+    await act(async () => { await pending; });
+    await waitFor(() => expect(flags(qc)).toEqual([false, true, false]));
+    expect(result.current.error).toMatchObject({ code: 'FORUM_POLICY' });
+  });
+
+  it('refreshes the topic, the topic lists (resolved) and the activity queries once settled', async () => {
+    const { qc, wrapper } = setup();
+    seed(qc);
+    qc.setQueryData(['forum', 'c1', 'activity', 'i1'], { spaceId: 's9' });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(post({ id: 'b', accepted: true })));
+    const inv = vi.spyOn(qc, 'invalidateQueries');
+    const { result } = renderHook(() => useAcceptAnswer('c1', 't1', 's9'), { wrapper });
+    await act(async () => { await result.current.mutateAsync('b'); });
+    const keys = inv.mock.calls.map(([f]) => f?.queryKey);
+    expect(keys).toContainEqual(key);
+    expect(keys).toContainEqual(['forum', 'c1', 'in', 's9', 'topics']);
+    expect(keys).toContainEqual(['forum', 'c1', 'activity']);
   });
 });

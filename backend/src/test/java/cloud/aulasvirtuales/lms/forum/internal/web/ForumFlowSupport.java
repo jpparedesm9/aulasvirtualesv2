@@ -3,6 +3,8 @@ package cloud.aulasvirtuales.lms.forum.internal.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.forum.ForumActivityFixture;
+import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.Assets;
@@ -46,6 +48,7 @@ abstract class ForumFlowSupport extends AbstractIntegrationTest {
     @Autowired InMemoryObjectStorage storage;
     @Autowired Assets assets;
     @Autowired DataSource dataSource;
+    @Autowired Materials materials;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -85,6 +88,17 @@ abstract class ForumFlowSupport extends AbstractIntegrationTest {
     }
 
     String forum() { return "/api/tenant/courses/" + courseId + "/forum"; }
+
+    /**
+     * Actividad de foro COMPLETA en el curso de prueba, creada por la docente (sección e ítem FORUM publicados, espacio
+     * {@code ACTIVITY} y fila {@code forum_activity} con política OPEN); ver {@link ForumActivityFixture}. Devuelve su espacio.
+     */
+    ForumActivityFixture.Activity activity(String title) {
+        return new ForumActivityFixture(api, materials, dataSource, t.tenantId()).create(UUID.fromString(courseId), teacherId, teacher, title);
+    }
+
+    /** Atajo de {@link #activity}: solo el id del espacio. */
+    UUID activitySpace(String title) { return activity(title).spaceId(); }
 
     MvcTestResult createTopic(String token, String category, String title, String body, List<UUID> attachmentIds) {
         return api.post(token, forum() + "/topics", "{\"category\":\"%s\",\"title\":\"%s\",\"body\":\"%s\",\"attachmentIds\":%s}"

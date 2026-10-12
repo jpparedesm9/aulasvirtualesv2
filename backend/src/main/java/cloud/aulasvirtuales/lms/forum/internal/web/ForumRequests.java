@@ -23,6 +23,9 @@ public final class ForumRequests {
     /** {@code kind}: LIKE, HELPED o CELEBRATE. */
     public record SetReaction(String kind) { }
 
+    /** El mensaje (respuesta del tema) que se acepta. */
+    public record AcceptAnswer(UUID postId) { }
+
     /** Motivo del reporte: obligatorio, hasta 500 caracteres. */
     public record Report(String reason) { }
 

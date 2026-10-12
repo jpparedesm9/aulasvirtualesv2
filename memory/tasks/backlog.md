@@ -193,4 +193,35 @@ Contexto: [[0039-foro-motor-con-espacios]], [[0040-lectura-por-marca-de-agua]], 
 
 **Pruebas que faltan:** límite 55→50 de `limit` en el muro, 409 de solo lectura al crear/responder, 403 sin `forum:post`, 404 entre cursos para ocultar/fijar/resolver, límite exacto de la ventana de edición, reaccionar sobre una lápida, `viewerWithoutPostCapabilityGets403`, subida por encima del tope no por defecto, retry tras fallo de envío en el formulario, aserciones vacuas en `ForumSearchFlowTest` (cursor del muro con 2 temas) y en `reports-view.test`. El extractor del bloque `DO $$` de `V18MigrationTest` busca por texto (frágil si V18 añade otro).
 
+## Foro académico: pendientes y menores diferidos (2026-10-12)
+Contexto: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-primero-filtro-de-lectura]], [[0044-informe-de-participacion-y-csv]], [[foro-hoja-de-ruta]]. Despliegue: [[0004-despliegue-foro-academico]]. Rama `feature/foro-academico`. Lista tomada del libro mayor de la ejecución; ninguno bloquea la fusión.
+
+**Backend**
+- `ActivityViews` (estado `UPCOMING`) reimplementa parte de la visibilidad de material (ignora la sección; usa `ForumClock` frente a `Instant.now()` en `MaterialService.activityItem`): añadir `liveForStudents` a `ActivityItemView` calculado por `material`.
+- Consulta de limpieza de espacios huérfanos con un brazo muerto `a.item_id = :item` (la FK en cascada de V19 lo cubre); alternativa: FK `NO ACTION DEFERRABLE INITIALLY DEFERRED` para que el oyente resuelva el espacio exacto.
+- `PUT /forum/activities/{spaceId}` mezcla campos parciales con fechas reemplazadas (`{"prompt":"x"}` borra ambas fechas): exigir fechas o hacerlo un parche real.
+- Crear una actividad con un rol personalizado con `course:update` y sin permisos de foro puede fallar tarde con 404; el título del tema semilla queda desfasado tras renombrar el ítem por las rutas de material.
+- `ActivityViews.state` duplica la comparación de cierre; consulta extra de `forum_activity` en `ForumViews.posts`; `Instant.now()` en la ventana de edición frente a `ForumClock`; firma `isLate(Instant, Instant)`.
+- `SingleDebate` y `RespondFirst` tienen cuerpos idénticos; se pasa un `ActivityRow` nulo a `checkCreateTopic` en el muro (frágil); la prueba de concurrencia de `ONE_PER_STUDENT` es probabilística.
+- `AttachmentStore.assetIdsOfCourse` une por curso sin filtro de tipo (incluye adjuntos de actividades; correcto para purgar un curso).
+- Mutaciones por id del almacén sin guarda de espacio (invariante: el servicio valida por espacio antes); `SpaceStore.find` público devuelve un `Row` de paquete; `MaterialController.createItem` duplica la rama PAGE para FORUM; `error.forum.policy` cubre dos situaciones (separar claves si la interfaz lo pide).
+- `activityItem` hace `findById` y búsqueda de sección por llamada (camino caliente si se llama por petición).
+- Rendimiento de `RespondFirstFilter.seeingOthers`: una consulta de permisos por estudiante en un anuncio (agrupar). Informe: orden por columna O(roster); rama muerta «Usuario eliminado»; el flag `effective` depende del reconciliador; un salto de línea inicial no se prefija en el CSV.
+- Aceptar frente a borrar a la vez por el autor: carrera cosmética enmascarada en las vistas.
+- Avisos: editar `due_at` no reinicia `reminder_sent_at` (decisión registrada en [[0042-motor-del-foro-por-espacio-y-actividad]]); la prueba del correo solo comprueba el tamaño, no la dirección.
+- La raíz del tema semilla (la consigna) se puede **editar** como mensaje por su autor (el docente): el cuerpo diverge de `forum_activity.prompt`, que es lo que muestra el encabezado y lo que compara el `PUT` de la actividad. Decidir si se bloquea (`canEdit` falso como `canDelete`) o si editarla actualiza la actividad. Ocultarla sigue permitido (el encabezado muestra la consigna de `forum_activity`).
+- (Hecho en la ola de invariantes, [[0045-invariantes-del-ciclo-de-vida-de-la-actividad]]: consigna no borrable, marcas de aviso para fechas pasadas, respuestas aceptadas condicionadas a la opción, estado `CLOSED` sin escritura, sobrecargas de `ForumNotifier` y `SpaceStore.ensure`/`setReopened(courseId)` retiradas, pruebas de lápida aceptada y de tema oculto en `ONE_PER_STUDENT`.)
+- `canEdit`/`canDelete` cuentan respuestas ocultas (solo un ex moderador degradado lo ve); `myReplies` cuenta respuestas propias en temas luego ocultos; un viewer restringido que pierde la participación no puede quitar su reacción.
+
+**Pruebas que faltan**
+- La cláusula `materials.canEdit` del informe con un rol personalizado; aserción del rol del forastero en `MaterialActivityItemTest` (fijar `ErrorCode.FORBIDDEN`); `spaceInfoCarriesKindAndSpaceId` solo comprueba el id del muro; `spaceId` no UUID (400), resolver un reporte de otro espacio y aviso de anuncio en una actividad; `studentCannotCreate` acepta 403 o 404; tautología `studentSeesForumItemOnlyWhenPublished`; BFF sin prueba para `.csv`.
+- Renombrar `acceptedAppearsFirstInTopicView` y `acceptedAnswerShownFirstWithBadge` (la aceptada no se reordena: solo lleva insignia); línea larga en `PostStore:97`; parámetros sin uso en `ForumActivityFixture`.
+
+**Frontend**
+- Diálogo de actividad: sin foco en el primer campo inválido, el rótulo «Consigna» sin `htmlFor`, Esc cierra con la petición pendiente; `useSpace(courseId, initialData?, spaceId?)` con firma torpe; `toLocalInput` descarta segundos; la política no se bloquea cuando ya hay mensajes (el servidor devuelve 409 y se muestra); línea en blanco suelta en `hooks.ts`; `wallPageUnchanged` es superficial.
+- Si la descarga del CSV falla (403/422) se guarda JSON como `.csv` (mitigado).
+
+**Decisiones de producto (llevar al usuario):** calificación y finalización de la actividad (cuando existan el libro de calificaciones y la finalización); aviso al publicar una actividad; grupos; si las actividades deben entrar en el respaldo de la institución (hoy el respaldo trae el ítem `FORUM` pero no `forum_activity`/`forum_space`: tras restaurar el ítem queda huérfano, `by-item` da 404 y no se puede recrear la actividad sobre él; la salida es borrar el ítem y crear otra; ver `docs/deploy.md` §16.6); las ya listadas para la comunidad siguen vigentes.
+- **Bundle:** `/tenant/admin/site` sigue a 298 KB (margen 2 KB, anterior a esta rama).
+
 Volver a [[00-index]] · [[estado-actual]]

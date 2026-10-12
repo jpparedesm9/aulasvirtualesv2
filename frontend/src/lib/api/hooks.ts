@@ -9,7 +9,8 @@ export function useApiQuery<T>(key: readonly unknown[], path: string, options: {
     ...(refetchInterval === undefined ? {} : { refetchInterval: typeof refetchInterval === 'function' ? (q) => refetchInterval(q.state.data) : refetchInterval }) });
 }
 
-export function useMe() { return useApiQuery<MeResponse>(['me'], 'auth/me'); }
+/** `enabled: false` evita la petición donde solo hace falta saber quién es el usuario en algunos casos. */
+export function useMe({ enabled = true }: { enabled?: boolean } = {}) { return useApiQuery<MeResponse>(['me'], 'auth/me', { enabled }); }
 
 export function useApiMutation<TOut, TIn = void>(fn: (input: TIn) => Promise<TOut>, invalidate: readonly (readonly unknown[])[] = [], options: Omit<UseMutationOptions<TOut, Error, TIn>, 'mutationFn'> = {}) {
   const qc = useQueryClient();

@@ -1,11 +1,11 @@
 'use client';
-import { BookOpen, CirclePlay, FileText, Link2 } from 'lucide-react';
+import { BookOpen, CirclePlay, FileText, Link2, MessagesSquare } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ItemKind, MaterialItemDto } from '@/lib/api/types';
 import { extensionOf, hostOf } from '@/lib/material/files';
 import { formatBytes } from '@/lib/utils/datetime';
 
-const ICONS = { PAGE: BookOpen, FILE: FileText, LINK: Link2, VIDEO: CirclePlay } as const;
+const ICONS = { PAGE: BookOpen, FILE: FileText, LINK: Link2, VIDEO: CirclePlay, FORUM: MessagesSquare } as const;
 
 export function KindIcon({ kind }: { kind: ItemKind }) {
   const t = useTranslations('material');
@@ -17,6 +17,9 @@ export function KindIcon({ kind }: { kind: ItemKind }) {
     </span>
   );
 }
+
+/** Página de la actividad de un ítem FORUM (la resuelve el servidor a su espacio). */
+export const forumHref = (courseId: string, itemId: string) => `/courses/${encodeURIComponent(courseId)}/community/activities/${encodeURIComponent(itemId)}`;
 
 /** 75 → "1:15"; 3725 → "1:02:05". */
 export function formatDuration(seconds: number): string {

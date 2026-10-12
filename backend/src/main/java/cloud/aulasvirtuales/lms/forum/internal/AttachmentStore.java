@@ -109,7 +109,10 @@ class AttachmentStore {
                 .param("id", topicId).query(UUID.class).list();
     }
 
-    /** Assets adjuntos a cualquier mensaje de cualquier tema del curso (a través de su espacio). */
+    /**
+     * Assets adjuntos a cualquier mensaje de cualquier tema del curso, en TODOS sus espacios (muro y actividades): sin filtro de
+     * {@code kind} a propósito, porque el borrado del curso se lleva en cascada todos sus espacios ({@link ForumCourseCleanup}).
+     */
     @Transactional(readOnly = true)
     List<UUID> assetIdsOfCourse(UUID courseId) {
         return jdbc.sql("""
@@ -119,6 +122,17 @@ class AttachmentStore {
                   JOIN forum_topic t ON t.id = p.topic_id
                   JOIN forum_space s ON s.id = t.space_id
                  WHERE s.course_id = :course""").param("course", courseId).query(UUID.class).list();
+    }
+
+    /** Assets adjuntos a cualquier mensaje de cualquier tema de UN espacio (al borrar una actividad, {@link ActivityItemCleanup}). */
+    @Transactional(readOnly = true)
+    List<UUID> assetIdsOfSpace(UUID spaceId) {
+        return jdbc.sql("""
+                SELECT DISTINCT a.asset_id
+                  FROM forum_attachment a
+                  JOIN forum_post p ON p.id = a.post_id
+                  JOIN forum_topic t ON t.id = p.topic_id
+                 WHERE t.space_id = :space""").param("space", spaceId).query(UUID.class).list();
     }
 
     /** De los assets dados, los que ya están adjuntos a algún mensaje. */
