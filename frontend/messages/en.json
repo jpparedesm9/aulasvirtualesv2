@@ -1660,7 +1660,7 @@
         "RESPOND_FIRST": { "label": "Respond first", "description": "A single debate where each student sees other people's replies only after posting their own." }
       },
       "acceptAnswers": "Allow accepting answers",
-      "acceptAnswersHelp": "Teachers can mark one reply per topic as accepted, and the topic shows as resolved.",
+      "acceptAnswersHelp": "The topic author or a teacher can mark one reply per topic as accepted, and the topic shows as resolved.",
       "dueAt": "Due date",
       "dueAtHelp": "Optional. It does not block posting: later messages are flagged as late.",
       "closeAt": "Closes",

@@ -1660,7 +1660,7 @@
         "RESPOND_FIRST": { "label": "Responde primero", "description": "Un solo debate en el que cada estudiante ve las respuestas de los demás solo después de publicar la suya." }
       },
       "acceptAnswers": "Permitir aceptar respuestas",
-      "acceptAnswersHelp": "El docente podrá marcar una respuesta como aceptada en cada tema, que se muestra como resuelto.",
+      "acceptAnswersHelp": "Quien abrió el tema o el docente podrán marcar una respuesta como aceptada en cada tema, que se muestra como resuelto.",
       "dueAt": "Fecha límite",
       "dueAtHelp": "Opcional. No bloquea: los mensajes posteriores se marcan como tardíos.",
       "closeAt": "Cierre",

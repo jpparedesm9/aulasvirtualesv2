@@ -108,6 +108,24 @@ class ForumPoliciesFlowTest extends ForumFlowSupport {
     }
 
     @Test
+    void hiddenOwnTopicStillCountsButDeletingItFreesTheSlot() {
+        String sp = activityWith("ONE_PER_STUDENT");
+        String topic = createOk(student, sp, "Primero");
+        String root = TenantApi.json(api.get(student, space(sp) + "/topics/" + topic), "$.posts[0].id");
+        // ocultado por quien modera: sigue siendo su tema (no se libera el cupo ocultando)
+        assertThat(api.post(teacher, space(sp) + "/posts/" + root + "/hide", "{}")).hasStatusOk();
+        assertPolicyError(create(student, sp, "Segundo"));
+        assertThat(api.delete(student, space(sp) + "/posts/" + root)).hasStatus(403);   // lo oculto es evidencia: el autor no lo borra
+        assertPolicyError(create(student, sp, "Segundo"));
+
+        // vuelto a mostrar, el autor lo borra y el cupo queda libre
+        assertThat(api.post(teacher, space(sp) + "/posts/" + root + "/unhide", "{}")).hasStatusOk();
+        assertThat(api.delete(student, space(sp) + "/posts/" + root)).hasStatus(204);
+        createOk(student, sp, "Segundo");
+        assertThat(topicCount(sp, studentId.toString())).isEqualTo(1);
+    }
+
+    @Test
     void twoSimultaneousTopicsLeaveOne() throws Exception {
         String sp = activityWith("ONE_PER_STUDENT");
         CountDownLatch go = new CountDownLatch(1);

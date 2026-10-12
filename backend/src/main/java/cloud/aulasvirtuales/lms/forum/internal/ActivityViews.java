@@ -13,7 +13,8 @@ public class ActivityViews {
     /**
      * {@code UPCOMING}: el ítem aún no es visible para los estudiantes (solo llega a editores: a los demás la actividad les da 404);
      * {@code OPEN}: visible y dentro de plazo; {@code OVERDUE}: pasó {@code dueAt} y aún no {@code closeAt}; {@code CLOSED}: pasó
-     * {@code closeAt}.
+     * {@code closeAt}, o el espacio es de solo lectura por otra causa (el curso terminó y no se reabrió): el estado coincide
+     * siempre con {@code space.writable}.
      */
     public enum State { UPCOMING, OPEN, OVERDUE, CLOSED }
 
@@ -31,18 +32,19 @@ public class ActivityViews {
 
     ActivityView of(ForumAccess.Ctx ctx, ActivityStore.Row row, ActivityItemView item, ActivityStore.Participation mine) {
         return new ActivityView(row.spaceId(), row.itemId(), row.courseId(), item.title(), row.prompt(), row.policy().name(),
-                row.acceptAnswers(), row.dueAt(), row.closeAt(), state(item, row, clock.now()), mine.topics(), mine.replies(),
-                SpaceInfo.of(ctx));
+                row.acceptAnswers(), row.dueAt(), row.closeAt(), state(item, row, ctx.space().writable(), clock.now()), mine.topics(),
+                mine.replies(), SpaceInfo.of(ctx));
     }
 
     /**
-     * Estado al instante {@code now}. «Visible para los estudiantes» se evalúa con la publicación del ítem (publicado, o programado
-     * con {@code publishAt} ya alcanzado); la sección no se considera aquí (para un estudiante la regla completa ya la aplicó
-     * {@link ForumAccess}: si no la cumple, no llega a esta vista).
+     * Estado al instante {@code now}; {@code writable} es el del espacio ({@link SpaceView#writable}, evaluado al mismo instante):
+     * sin escritura es {@code CLOSED}. «Visible para los estudiantes» se evalúa con la publicación del ítem (publicado, o
+     * programado con {@code publishAt} ya alcanzado); la sección no se considera aquí (para un estudiante la regla completa ya la
+     * aplicó {@link ForumAccess}: si no la cumple, no llega a esta vista).
      */
-    static State state(ActivityItemView item, ActivityStore.Row row, Instant now) {
+    static State state(ActivityItemView item, ActivityStore.Row row, boolean writable, Instant now) {
         if (!liveForStudents(item, now)) return State.UPCOMING;
-        if (row.closeAt() != null && !now.isBefore(row.closeAt())) return State.CLOSED;
+        if (!writable || (row.closeAt() != null && !now.isBefore(row.closeAt()))) return State.CLOSED;
         if (row.dueAt() != null && now.isAfter(row.dueAt())) return State.OVERDUE;
         return State.OPEN;
     }

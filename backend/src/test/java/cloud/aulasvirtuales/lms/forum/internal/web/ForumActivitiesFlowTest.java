@@ -425,4 +425,19 @@ class ForumActivitiesFlowTest extends ForumFlowSupport {
         doReturn(t0.plus(Duration.ofDays(2))).when(clock).now();
         assertThat(TenantApi.<String>json(byItem(student, itemId), "$.state")).isEqualTo("CLOSED");
     }
+
+    @Test
+    void courseEndedActivityIsClosed() {
+        var created = createOk("Debate", "OPEN");
+        String itemId = TenantApi.json(created, "$.itemId");
+        publishItem(itemId);
+        assertThat(TenantApi.<String>json(byItem(student, itemId), "$.state")).isEqualTo("OPEN");
+
+        // curso terminado (sin closeAt en la actividad): el espacio es de solo lectura y el estado lo dice
+        Instant end = Instant.now().minus(Duration.ofDays(1)).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"endAt\":\"%s\"}".formatted(end))).hasStatusOk();
+        var r = byItem(student, itemId);
+        assertThat(TenantApi.<Boolean>json(r, "$.space.writable")).isFalse();
+        assertThat(TenantApi.<String>json(r, "$.state")).isEqualTo("CLOSED");
+    }
 }

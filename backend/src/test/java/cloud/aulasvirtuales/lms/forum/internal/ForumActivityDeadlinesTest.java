@@ -163,8 +163,8 @@ class ForumActivityDeadlinesTest extends AbstractIntegrationTest {
         endCourse(T0.minus(Duration.ofHours(1)));
         assertThat(info(student, space, "writable")).isEqualTo(false);
         assertThat(topic(student, space, "Curso terminado")).hasStatus(409);
-        // el estado de la actividad sigue siendo el del plazo (OPEN), el solo lectura viene del curso
-        assertThat(TenantApi.<String>json(byItem(student, space), "$.state")).isEqualTo("OPEN");
+        // el estado coincide con el solo lectura (R13/M3): CLOSED aunque su plazo siga abierto
+        assertThat(TenantApi.<String>json(byItem(student, space), "$.state")).isEqualTo("CLOSED");
     }
 
     @Test
@@ -179,6 +179,7 @@ class ForumActivityDeadlinesTest extends AbstractIntegrationTest {
         // reabierto y antes del cierre: el curso terminado deja de bloquear
         assertThat(info(student, space, "writable")).isEqualTo(true);
         assertThat(topic(student, space, "Reabierta")).hasStatus(201);
+        assertThat(TenantApi.<String>json(byItem(student, space), "$.state")).isEqualTo("OPEN");
         // pasado el cierre, reabrir no lo salva: close_at manda
         doReturn(close).when(clock).now();
         assertThat(info(student, space, "reopened")).isEqualTo(true);

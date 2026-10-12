@@ -24,8 +24,9 @@ function Body({ courseId, activity, canEdit }: { courseId: string; activity: Act
   const space = useSpace(courseId, { spaceId: activity.spaceId, initialData: activity.space }).data ?? activity.space;
   const [composing, setComposing] = useState(false);
   const { canCompose } = activityRules(activity, space);
-  // Al crear el tema la actividad se refresca (`myTopics`): si ya no puede componer, el formulario se cierra.
-  if (!canCompose && composing) setComposing(false);
+  // Derivado, sin tocar el estado al renderizar: al crear el tema la actividad se refresca (`myTopics`) y, si ya no puede
+  // componer, el formulario deja de mostrarse.
+  const showComposer = composing && canCompose;
 
   return (
     <div className="grid gap-7">
@@ -33,9 +34,9 @@ function Body({ courseId, activity, canEdit }: { courseId: string; activity: Act
       <ReadOnlyBanner courseId={courseId} info={space} activity />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h2 className="text-lg font-semibold text-fg-primary">{t('activity.topicsHeading')}</h2>
-        {canCompose && !composing ? <Button leading={<Plus className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => setComposing(true)}>{t('wall.newTopic')}</Button> : null}
+        {canCompose && !showComposer ? <Button leading={<Plus className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => setComposing(true)}>{t('wall.newTopic')}</Button> : null}
       </div>
-      {composing && canCompose ? <NewTopic courseId={courseId} space={space} spaceId={activity.spaceId} basePath={activityBase(courseId, activity.itemId)} onClose={() => setComposing(false)} /> : null}
+      {showComposer ? <NewTopic courseId={courseId} space={space} spaceId={activity.spaceId} basePath={activityBase(courseId, activity.itemId)} onClose={() => setComposing(false)} /> : null}
       <TopicList courseId={courseId} category={null} spaceId={activity.spaceId} basePath={activityBase(courseId, activity.itemId)} emptyBody={t('activity.emptyBody')} />
     </div>
   );
