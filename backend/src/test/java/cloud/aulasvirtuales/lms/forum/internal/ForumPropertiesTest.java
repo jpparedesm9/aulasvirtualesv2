@@ -32,6 +32,9 @@ class ForumPropertiesTest {
         assertThat(p.reportRetention()).isEqualTo(Duration.ofDays(90));
         assertThat(p.cleanupDelay()).isEqualTo(Duration.ofHours(24));
         assertThat(p.cleanupInitialDelay()).isEqualTo(Duration.ofMinutes(10));
+        assertThat(p.activityTick()).isEqualTo(Duration.ofMinutes(15));
+        assertThat(p.activityInitialDelay()).isEqualTo(Duration.ofMinutes(1));
+        assertThat(p.reminderLead()).isEqualTo(Duration.ofHours(24));
         assertThat(p.defaultPageSize()).isEqualTo(20);
         assertThat(p.maxPageSize()).isEqualTo(50);
     }
@@ -45,6 +48,8 @@ class ForumPropertiesTest {
                     ForumProperties p = ctx.getBean(ForumProperties.class);
                     assertThat(p.editWindow()).isEqualTo(Duration.ofMinutes(15));
                     assertThat(p.reportRetention()).isEqualTo(Duration.ofDays(90));
+                    assertThat(p.activityTick()).isEqualTo(Duration.ofMinutes(15));
+                    assertThat(p.reminderLead()).isEqualTo(Duration.ofHours(24));
                     assertThat(p.defaultPageSize()).isEqualTo(20);
                     assertThat(p.maxPageSize()).isEqualTo(50);
                     assertThat(ctx.getEnvironment().containsProperty("app.forum.edit-window")).isTrue();
@@ -57,6 +62,8 @@ class ForumPropertiesTest {
         assertThatThrownBy(() -> bind(Map.of("app.forum.report-retention", "0s"))).hasRootCauseMessage("app.forum.report-retention debe ser mayor que cero");
         assertThatThrownBy(() -> bind(Map.of("app.forum.cleanup-delay", "-1s"))).hasRootCauseMessage("app.forum.cleanup-delay debe ser mayor que cero");
         assertThatThrownBy(() -> bind(Map.of("app.forum.cleanup-initial-delay", "0s"))).hasRootCauseMessage("app.forum.cleanup-initial-delay debe ser mayor que cero");
+        assertThatThrownBy(() -> bind(Map.of("app.forum.activity-tick", "0s"))).hasRootCauseMessage("app.forum.activity-tick debe ser mayor que cero");
+        assertThatThrownBy(() -> bind(Map.of("app.forum.reminder-lead", "-1h"))).hasRootCauseMessage("app.forum.reminder-lead debe ser mayor que cero");
         assertThatThrownBy(() -> bind(Map.of("app.forum.default-page-size", "0"))).hasRootCauseMessage("app.forum.default-page-size debe ser al menos 1");
         assertThatThrownBy(() -> bind(Map.of("app.forum.max-page-size", "-1"))).hasRootCauseMessage("app.forum.max-page-size debe ser al menos 1");
     }

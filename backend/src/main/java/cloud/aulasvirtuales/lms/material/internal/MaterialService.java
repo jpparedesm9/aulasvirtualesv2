@@ -140,6 +140,14 @@ public class MaterialService implements Materials {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Optional<ActivityItemView> liveActivityItem(UUID courseId, UUID itemId, Instant at) {
+        return items.findById(itemId).filter(i -> i.getKind() == ItemKind.FORUM && i.getCourseId().equals(courseId))
+                .filter(i -> section(i.getSectionId()).liveAt(at) && i.liveAt(at))
+                .map(i -> new ActivityItemView(i.getId(), i.getSectionId(), i.getTitle(), i.getStatus(), i.getPublishAt(), true));
+    }
+
+    @Override
     public void renameActivityItem(UUID courseId, UUID itemId, String title) {
         access.requireEdit(courseId);
         lockCourse(courseId);

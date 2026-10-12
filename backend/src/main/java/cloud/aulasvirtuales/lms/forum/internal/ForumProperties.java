@@ -11,6 +11,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param reportRetention     antigüedad a partir de la cual se borran los reportes resueltos
  * @param cleanupDelay        intervalo entre limpiezas periódicas
  * @param cleanupInitialDelay espera antes de la primera limpieza tras el arranque
+ * @param activityTick        intervalo entre pasadas de los avisos de plazo y cierre de las actividades
+ * @param activityInitialDelay espera antes de la primera pasada de avisos tras el arranque
+ * @param reminderLead        antelación a {@code due_at} con la que se avisa a quien aún no participó
  * @param defaultPageSize     tamaño de página por defecto
  * @param maxPageSize         tamaño de página máximo
  */
@@ -19,6 +22,9 @@ public record ForumProperties(@DefaultValue("PT15M") Duration editWindow,
                               @DefaultValue("P90D") Duration reportRetention,
                               @DefaultValue("PT24H") Duration cleanupDelay,
                               @DefaultValue("PT10M") Duration cleanupInitialDelay,
+                              @DefaultValue("PT15M") Duration activityTick,
+                              @DefaultValue("PT1M") Duration activityInitialDelay,
+                              @DefaultValue("PT24H") Duration reminderLead,
                               @DefaultValue("20") int defaultPageSize,
                               @DefaultValue("50") int maxPageSize) {
 
@@ -27,6 +33,9 @@ public record ForumProperties(@DefaultValue("PT15M") Duration editWindow,
         requirePositive("report-retention", reportRetention);
         requirePositive("cleanup-delay", cleanupDelay);
         requirePositive("cleanup-initial-delay", cleanupInitialDelay);
+        requirePositive("activity-tick", activityTick);
+        requirePositive("activity-initial-delay", activityInitialDelay);
+        requirePositive("reminder-lead", reminderLead);
         requireAtLeastOne("default-page-size", defaultPageSize);
         requireAtLeastOne("max-page-size", maxPageSize);
         if (defaultPageSize > maxPageSize) {

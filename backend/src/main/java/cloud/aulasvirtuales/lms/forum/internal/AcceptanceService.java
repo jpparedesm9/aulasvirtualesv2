@@ -23,15 +23,17 @@ public class AcceptanceService {
     private final ForumViews views;
     private final SpacePolicies policies;
     private final RespondFirstFilter readFilter;
+    private final ForumNotifier notifier;
 
     AcceptanceService(ForumAccess access, TopicStore topics, PostStore posts, ForumViews views, SpacePolicies policies,
-                      RespondFirstFilter readFilter) {
+                      RespondFirstFilter readFilter, ForumNotifier notifier) {
         this.access = access;
         this.topics = topics;
         this.posts = posts;
         this.views = views;
         this.policies = policies;
         this.readFilter = readFilter;
+        this.notifier = notifier;
     }
 
     /** Marca {@code postId} como la respuesta aceptada del tema, reemplazando la anterior; devuelve el mensaje aceptado. */
@@ -40,14 +42,15 @@ public class AcceptanceService {
         if (postId == null) throw new DomainException(ErrorCode.VALIDATION);
         ForumAccess.Ctx ctx = access.requireWrite(space);
         RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
-        lockAuthorized(ctx, scope, topicId);
+        TopicStore.Row topic = lockAuthorized(ctx, scope, topicId);
         PostStore.Row post = posts.find(topicId, postId, scope).orElseThrow(AcceptanceService::notFound);
         if (post.hidden() || post.deleted()) throw notFound();
         if (post.depth() == 0) throw new DomainException(ErrorCode.VALIDATION);   // la raíz es la pregunta, no una respuesta
         if (!post.accepted()) {
             posts.clearAccepted(topicId);
             posts.markAccepted(postId, ctx.userId());
-            // Task 11 (R5): aquí se avisa al autor del mensaje aceptado: notifier.answerAccepted(ctx.course(), ctx.space(), ...).
+            // en la misma transacción; no se avisa a quien se acepta a sí mismo (autor borrado ⇒ sin destinatario)
+            notifier.answerAccepted(ctx.course(), ctx.space(), ctx.userId(), topicId, post.authorId(), topic.title());
         }
         return views.post(ctx, posts.find(topicId, postId, scope).orElseThrow(), scope);
     }
@@ -62,13 +65,14 @@ public class AcceptanceService {
 
     /**
      * Bloquea la fila del tema (404 si no es de este espacio o {@code scope} no lo ve), exige que quien llama sea su autor o
-     * modere (403) y que la actividad admita respuestas aceptadas (409 {@code FORUM_POLICY}).
+     * modere (403) y que la actividad admita respuestas aceptadas (409 {@code FORUM_POLICY}); devuelve el tema.
      */
-    private void lockAuthorized(ForumAccess.Ctx ctx, RespondFirstFilter.Scope scope, UUID topicId) {
+    private TopicStore.Row lockAuthorized(ForumAccess.Ctx ctx, RespondFirstFilter.Scope scope, UUID topicId) {
         TopicStore.Row topic = topics.findForUpdate(ctx.space().id(), topicId, scope).orElseThrow(AcceptanceService::notFound);
         if (!ctx.canModerate() && !ctx.userId().equals(topic.authorId())) throw new DomainException(ErrorCode.FORBIDDEN);
         boolean enabled = policies.activityOf(ctx.space().id()).map(ActivityStore.Row::acceptAnswers).orElse(false);
         if (!enabled) throw new DomainException(ErrorCode.FORUM_POLICY);
+        return topic;
     }
 
     private static DomainException notFound() { return new DomainException(ErrorCode.NOT_FOUND); }

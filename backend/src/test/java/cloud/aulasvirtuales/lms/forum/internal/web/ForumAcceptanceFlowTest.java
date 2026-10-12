@@ -293,6 +293,28 @@ class ForumAcceptanceFlowTest extends ForumFlowSupport {
         assertThat(resolvedInList(student, sp, seed)).isTrue();
     }
 
+    private List<String> acceptedNotices(String token) {
+        return TenantApi.json(api.get(token, "/api/tenant/notifications"), "$.items[?(@.type=='forum.answer-accepted')].link");
+    }
+
+    @Test
+    void answerAcceptedNotifiesAuthorNotSelf() {
+        String sp = activityWith("OPEN", true);
+        String topic = topicIn(student, sp, "Duda");
+        String reply = replyIn(student2, sp, topic, "Respuesta");
+        String own = replyIn(student, sp, topic, "Mi propia respuesta");
+
+        assertThat(accept(student, sp, topic, reply)).hasStatusOk();
+        assertThat(accept(student, sp, topic, reply)).hasStatusOk();   // idempotente: no vuelve a avisar
+        assertThat(acceptedNotices(student2)).hasSize(1);
+        assertThat(acceptedNotices(student2).get(0)).startsWith("/courses/" + courseId + "/community/activities/").endsWith("/" + topic);
+
+        // quien acepta su propia respuesta no se avisa a sí mismo
+        assertThat(accept(student, sp, topic, own)).hasStatusOk();
+        assertThat(acceptedNotices(student)).isEmpty();
+        assertThat(acceptedNotices(student2)).hasSize(1);
+    }
+
     @Test
     void replacementAmongParticipantsUnderRespondFirst() {
         String sp = activityWith("RESPOND_FIRST", true);

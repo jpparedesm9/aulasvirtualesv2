@@ -73,6 +73,28 @@ class ForumNotifier {
         publish(ForumNotificationTypes.MODERATED, course, space, actorId, topicId, single(recipientId, actorId), List.of(clampParam(what)));
     }
 
+    /** Respuesta aceptada: al autor del mensaje aceptado, salvo que sea quien lo acepta. */
+    void answerAccepted(CourseView course, SpaceView space, UUID actorId, UUID topicId, UUID recipientId, String title) {
+        publish(ForumNotificationTypes.ANSWER_ACCEPTED, course, space, actorId, topicId, single(recipientId, actorId),
+                List.of(clampParam(title)));
+    }
+
+    /** Recordatorio de plazo de una actividad a los estudiantes dados (el sistema lo emite: sin autor). */
+    void dueReminder(CourseView course, UUID itemId, List<UUID> recipients, String title) {
+        activityNotice(ForumNotificationTypes.DUE_REMINDER, course, itemId, recipients, title);
+    }
+
+    /** Aviso de cierre de una actividad a los estudiantes dados que no participaron. */
+    void activityClosed(CourseView course, UUID itemId, List<UUID> recipients, String title) {
+        activityNotice(ForumNotificationTypes.ACTIVITY_CLOSED, course, itemId, recipients, title);
+    }
+
+    private void activityNotice(String type, CourseView course, UUID itemId, List<UUID> recipients, String title) {
+        if (recipients.isEmpty()) return;
+        notifications.publish(new NotificationRequest(type, recipients, null, course.id(), List.of(clampParam(title)),
+                "/courses/" + course.id() + "/community/activities/" + itemId));
+    }
+
     private static List<UUID> single(UUID recipientId, UUID actorId) {
         return recipientId == null || recipientId.equals(actorId) ? List.of() : List.of(recipientId);
     }

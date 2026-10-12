@@ -16,16 +16,20 @@ class ForumNotificationTypesTest extends AbstractIntegrationTest {
     @Autowired ForumNotificationTypes types;
 
     @Test
-    void declaresTheThreeTypesWithExactModeAndMandatoryFlag() {
+    void typesRegisteredWithExactModes() {
         assertThat(types.types()).containsExactly(
                 new NotificationType("forum.announcement", NotificationMode.ALL, true),
                 new NotificationType("forum.reply", NotificationMode.IN_APP, false),
-                new NotificationType("forum.moderated", NotificationMode.ALL, true));
+                new NotificationType("forum.moderated", NotificationMode.ALL, true),
+                new NotificationType("forum.due-reminder", NotificationMode.ALL, false),
+                new NotificationType("forum.activity-closed", NotificationMode.IN_APP, false),
+                new NotificationType("forum.answer-accepted", NotificationMode.IN_APP, false));
     }
 
     @Test
     void areRegisteredWithoutCodeCollisions() {
         List<String> codes = registry.all().stream().map(NotificationType::code).toList();
-        assertThat(codes).contains("forum.announcement", "forum.reply", "forum.moderated").doesNotHaveDuplicates();
+        assertThat(codes).contains("forum.announcement", "forum.reply", "forum.moderated", "forum.due-reminder", "forum.activity-closed",
+                "forum.answer-accepted").doesNotHaveDuplicates();
     }
 }

@@ -5,11 +5,14 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -131,6 +134,54 @@ class ActivityStore {
                          WHERE t.space_id = :space AND p.depth > 0 AND p.author_id = :user AND p.deleted_at IS NULL) AS replies""")
                 .param("space", spaceId).param("user", userId)
                 .query((rs, n) -> new Participation(rs.getInt("topics"), rs.getInt("replies"))).single();
+    }
+
+    /** Actividades cuyo recordatorio está pendiente en {@code now}: {@code due_at - lead <= now < due_at} y sin enviar. */
+    @Transactional(readOnly = true)
+    List<Row> reminderCandidates(Instant now, Duration lead) {
+        return jdbc.sql(SELECT + " " + """
+                 WHERE a.reminder_sent_at IS NULL AND a.due_at IS NOT NULL AND a.due_at > :now AND a.due_at <= :limit""")
+                .param("now", odt(now)).param("limit", odt(now.plus(lead))).query(ActivityStore::map).list();
+    }
+
+    /** Actividades con cierre alcanzado en {@code now} y aún sin avisar. */
+    @Transactional(readOnly = true)
+    List<Row> closedCandidates(Instant now) {
+        return jdbc.sql(SELECT + " WHERE a.closed_notified_at IS NULL AND a.close_at IS NOT NULL AND a.close_at <= :now")
+                .param("now", odt(now)).query(ActivityStore::map).list();
+    }
+
+    /**
+     * Marca el recordatorio como enviado si sigue pendiente y dentro de la ventana; devuelve si esta llamada lo marcó (la fila
+     * queda bloqueada hasta el final de la transacción, así dos pasadas simultáneas no avisan dos veces).
+     */
+    @Transactional
+    boolean claimReminder(UUID spaceId, Instant now, Duration lead) {
+        return jdbc.sql("""
+                UPDATE forum_activity SET reminder_sent_at = :now
+                 WHERE space_id = :space AND reminder_sent_at IS NULL AND due_at IS NOT NULL AND due_at > :now AND due_at <= :limit""")
+                .param("now", odt(now)).param("limit", odt(now.plus(lead))).param("space", spaceId).update() == 1;
+    }
+
+    /** Como {@link #claimReminder} para el aviso de cierre. */
+    @Transactional
+    boolean claimClosedNotice(UUID spaceId, Instant now) {
+        return jdbc.sql("""
+                UPDATE forum_activity SET closed_notified_at = :now
+                 WHERE space_id = :space AND closed_notified_at IS NULL AND close_at IS NOT NULL AND close_at <= :now""")
+                .param("now", odt(now)).param("space", spaceId).update() == 1;
+    }
+
+    /**
+     * Autores con algún mensaje vivo (no eliminado) en el espacio; uno oculto sigue siendo participación, como en el informe.
+     * La consigna (raíz del tema semilla) no cuenta.
+     */
+    @Transactional(readOnly = true)
+    Set<UUID> participants(UUID spaceId) {
+        return new HashSet<>(jdbc.sql("""
+                SELECT DISTINCT p.author_id FROM forum_post p JOIN forum_topic t ON t.id = p.topic_id
+                 WHERE t.space_id = :space AND p.deleted_at IS NULL AND p.author_id IS NOT NULL AND NOT (t.seed AND p.depth = 0)""")
+                .param("space", spaceId).query(UUID.class).list());
     }
 
     /**
