@@ -882,3 +882,72 @@ Con el módulo de correo ya configurado con Brevo (§13): inicia sesión como ad
 - **Sin productores hasta el foro:** la campana está vacía salvo por el aviso de prueba. Es lo esperado.
 - **Sondeo cada 60 s:** el contador se pide cada 60 s (en pausa con la pestaña oculta; también al volver a ella, al abrir el panel y al marcar avisos), así que un aviso nuevo puede tardar hasta un minuto en aparecer.
 - **Idioma:** los textos de cada aviso se generan al leerlos en el idioma de la sesión (claim del token; si falta, `Accept-Language`), por lo que un cambio de idioma se ve en el siguiente refresco del token o inicio de sesión. El correo usa el idioma guardado del destinatario.
+
+## 15. Comunidad del curso (módulo `forum`, V18)
+
+Decisiones: `memory/decisions/0039-foro-motor-con-espacios.md`, `0040-lectura-por-marca-de-agua.md` y `0041-moderacion-posterior.md`.
+Spec: `docs/superpowers/specs/2026-10-12-comunidad-del-curso-diseno.md` (enmiendas en §14). Plan: `docs/superpowers/plans/2026-10-12-comunidad-del-curso.md`. Rama `feature/foro-comunidad`.
+
+**Qué hace:** un muro de conversación por curso (`/courses/{id}/community`): cuatro categorías fijas, temas, respuestas en 2 niveles, reacciones, no leídos, adjuntos en S3, búsqueda de texto completo y moderación posterior. Publica avisos por el módulo `notification` (§14): `forum.announcement`, `forum.reply` y `forum.moderated`. Al terminar el curso queda en solo lectura y un administrador puede reactivarlo.
+
+**Migración aditiva:** `V18__forum.sql` crea `forum_space`, `forum_topic`, `forum_post`, `forum_reaction`, `forum_read`, `forum_report` y `forum_attachment` (RLS forzada, sin `GRANT`), amplía el propósito de `asset` con `FORUM_ATTACHMENT` y da las capabilities `forum:*` a los roles existentes. Una versión anterior de la aplicación ignora las tablas nuevas. **No hay migración inversa**: deshacer = restaurar el `pg_dump` del paso 1 con el backend anterior.
+
+### 15.1 Antes de desplegar
+
+1. Respaldo: `pg_dump` en el CT 103 (`/root/backups/pre-v18-<fecha>.dump`), como antes de V16 y V17.
+2. Probar **V18 sobre una copia de la base de producción** (V17 → V18) antes de tocar producción. Comprobar que el *backfill* dio capabilities `forum:*` a los roles existentes **por arquetipo**: `STUDENT` recibe `forum:view` y `forum:post`; `TEACHER` y `EDITING_TEACHER`, además `forum:announce` y `forum:moderate`; `MANAGER`, todas (incluida `forum:reopen`). El *backfill* filtra siempre por `tenant_id` porque el dueño de la migración (`aulas`) es superusuario y no está sujeto a RLS: verifica que cada institución solo recibió filas propias y que el recuento por rol coincide con lo esperado.
+3. Confirmar que `aulas_app` sigue sin ser superusuario ni saltarse la RLS y que puede leer y escribir las tablas nuevas por los privilegios por defecto:
+
+   ```sql
+   SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname IN ('aulas', 'aulas_app');
+   SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname LIKE 'forum\_%' AND relkind = 'r' ORDER BY 1;
+   ```
+
+### 15.2 Orden de despliegue
+
+1. Reconstruir y arrancar el backend (`app` ×2 y `platform-app`): Flyway aplica V18 (17 → 18).
+2. Reconstruir y redesplegar los **dos Workers** del frontend (`aulasvirtuales-frontend` y `aulasvirtuales-admin`) con `pnpm build` + `pnpm cf:build` (§3): las rutas nuevas están bajo `/tenant/courses/[id]/community`.
+3. Humo (15.5).
+
+### 15.3 Propiedades de arranque
+
+No son editables en el portal. Las variables salen del enlace relajado de Spring, salvo la del tope de adjuntos, que tiene variable propia.
+
+| Propiedad | Variable | Por defecto |
+|---|---|---|
+| `app.forum.edit-window` | `APP_FORUM_EDIT_WINDOW` | `PT15M` (el autor edita o borra hasta 15 min después, o mientras el mensaje no tenga respuestas) |
+| `app.forum.report-retention` | `APP_FORUM_REPORT_RETENTION` | `P90D` (se borran los reportes **resueltos**; los pendientes no se borran nunca) |
+| `app.forum.cleanup-delay` | `APP_FORUM_CLEANUP_DELAY` | `PT24H` |
+| `app.forum.cleanup-initial-delay` | `APP_FORUM_CLEANUP_INITIAL_DELAY` | `PT10M` |
+| `app.forum.default-page-size` | `APP_FORUM_DEFAULT_PAGE_SIZE` | `20` |
+| `app.forum.max-page-size` | `APP_FORUM_MAX_PAGE_SIZE` | `50` |
+| `app.storage.forum.max-attachment-bytes` | `S3_FORUM_MAX_ATTACHMENT_BYTES` | `10485760` (10 MiB; el efectivo nunca supera `app.storage.material.max-upload-bytes`) |
+
+Un valor no positivo, o un `default-page-size` mayor que `max-page-size`, impide arrancar. La limpieza periódica (reportes resueltos de más de 90 días y adjuntos huérfanos `READY` de más de 24 h que ningún mensaje referencia) corre por institución; `app.scheduling.enabled=false` la apaga. Los adjuntos `PENDING` abandonados los barre el trabajo de assets ya existente. Borrar un curso borra su comunidad en cascada y el módulo limpia los assets de los adjuntos al recibir `CourseDeleted`.
+
+Tipos de adjunto: png, jpeg, webp, gif, pdf y texto plano; ningún vídeo ni SVG (422 `ASSET_INVALID`). Los vídeos de la comunidad son enlaces de YouTube.
+
+### 15.4 Presupuesto de bundle (300 KB gzip por ruta)
+
+Medido por `pnpm build` en el árbol final (Task 15, sin cambios posteriores de frontend): **pasa**. La ruta más pesada sigue siendo `/tenant/admin/site` con **298 KB (222 inicial + 76 diferido), margen de 2 KB**; es anterior a esta funcionalidad (297 KB antes) y no la toca. Rutas nuevas de la comunidad: tema 241 KB, moderación 238 KB, muro 238 KB y búsqueda 235 KB. `/tenant/courses/[id]` pasó de 282 a 283 KB (solo el enlace «Comunidad»). El gate comprueba todas las rutas y falla con la peor, pero solo imprime las 10 más pesadas; los pesos de la comunidad salen de una copia del script que imprime las rutas nuevas. El margen de 2 KB deja poco hueco para cualquier cambio del shell o de `/tenant/admin/site`.
+
+### 15.5 Comprobación
+
+`API=https://api.<dominio> [USER_TOKEN=<token de acceso de un usuario de institución> COURSE_ID=<uuid de un curso donde sea miembro>] ./infra/smoke-forum.sh`. Solo hace `GET`; no escribe nada.
+
+- Sin sesión: `GET /api/tenant/courses/<uuid>/forum/space` y `/forum/topics` deben responder 401.
+- Con `USER_TOKEN` y `COURSE_ID`: `forum/space` devuelve `"writable"` y `"canPost"`, y `forum/topics` devuelve `"items"`. El script nunca imprime el token.
+- Si da 404 sin sesión, puede faltar la cabecera `X-Forwarded-Host` (resolución del tenant por host), como en `smoke-notifications.sh`.
+
+Prueba manual: como docente, abrir un curso → «Comunidad» → «Nuevo tema» en «Anuncios»; el alumno matriculado debe recibir el aviso en la campana (hasta 60 s, §14.4) y el correo si Brevo está configurado (§13). Como alumno, publicar con un adjunto, reaccionar, reportar; como docente, ocultar y comprobar que el alumno ve el marcador. Comprobar también las capabilities en roles existentes (`forum:view`, `forum:post`, `forum:announce`, `forum:moderate`, `forum:reopen`) con una consulta como `aulas` filtrando por `tenant_id`.
+
+### 15.6 Límites y consecuencias conocidas
+
+- **Sin cuota ni límite de subida por usuario o institución:** `QuotaService` solo cuenta `COURSE_MATERIAL`. Quien tiene `forum:post` puede pedir tickets de subida repetidamente (10 MiB cada uno). Las subidas abandonadas o sin mensaje las barre la limpieza (arriba), pero no hay tope mientras existan. Pendiente de decisión de producto (`memory/tasks/backlog.md`).
+- **Fuera del respaldo de la institución:** las tablas `forum_*` están en `BackupFlowTest.excluded`; al restaurar, la comunidad no vuelve.
+- **La política de URLs puede rechazar contenido legítimo:** `SafeUrlPolicy` (heredada de la portada) rechaza cualquier `<` seguido de letra y las secuencias `]:` y `][`. Un mensaje con `List<String>`, `if x<y` o un enlace de referencia es rechazado con 422. Afecta sobre todo a cursos de programación; es una decisión de producto pendiente.
+- **Borrar un tema (mensaje raíz) lo hace el autor y se lleva las respuestas ajenas:** al borrar el mensaje raíz de su tema (si ningún mensaje del tema está oculto), desaparecen también las respuestas, reacciones y adjuntos de otros usuarios, y los avisos de respuesta ya enviados enlazan a un 404. Es lo que mandan la spec y el plan; revisar con producto.
+- **Mientras el contenido está oculto, su autor no puede borrarlo** (así no se pierde la evidencia de un reporte); tampoco puede borrar la raíz de un tema que contenga algún mensaje oculto. Un moderador sí.
+- **Avisos con el título del tema:** `forum.reply` y `forum.moderated` llevan el título aunque la raíz esté oculta; podrían mostrarlo a destinatarios que no son moderadores ni el autor de la raíz.
+- **Sin tiempo real:** el muro se refresca al volver a la pestaña (campana: sondeo de 60 s, §14.4).
+- **Anuncios masivos:** hereda el tope de 1500 correos inmediatos por publicación (§14.4); el resto recibe solo la campana.
