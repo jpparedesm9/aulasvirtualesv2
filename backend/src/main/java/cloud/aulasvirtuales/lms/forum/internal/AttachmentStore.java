@@ -109,7 +109,10 @@ class AttachmentStore {
                 .param("id", topicId).query(UUID.class).list();
     }
 
-    /** Assets adjuntos a cualquier mensaje de cualquier tema del curso (a través de su espacio). */
+    /**
+     * Assets adjuntos a cualquier mensaje de cualquier tema del curso, en TODOS sus espacios (muro y actividades): sin filtro de
+     * {@code kind} a propósito, porque el borrado del curso se lleva en cascada todos sus espacios ({@link ForumCourseCleanup}).
+     */
     @Transactional(readOnly = true)
     List<UUID> assetIdsOfCourse(UUID courseId) {
         return jdbc.sql("""

@@ -2,5 +2,12 @@ package cloud.aulasvirtuales.lms.forum.internal;
 
 import java.util.UUID;
 
-/** Espacio (muro) del foro de un curso. {@code writable} ya aplica la regla de solo lectura (spec §4) al instante evaluado. */
-public record SpaceView(UUID id, UUID courseId, boolean writable, boolean reopened) { }
+/**
+ * Espacio del foro de un curso: su muro ({@link Kind#WALL}, uno por curso) o el de una actividad ({@link Kind#ACTIVITY}, varios).
+ * {@code writable} ya aplica la regla de solo lectura (spec §4) al instante evaluado.
+ */
+public record SpaceView(UUID id, UUID courseId, Kind kind, boolean writable, boolean reopened) {
+
+    /** Valores de {@code forum_space.kind}. */
+    public enum Kind { WALL, ACTIVITY }
+}

@@ -14,8 +14,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Temas del muro: listar, crear, abrir (marca de lectura) y responder (spec §6). Cada operación corre en una sola transacción
- * que incluye la autorización ({@link ForumAccess}) y la publicación del aviso ({@link ForumNotifier}).
+ * Temas de un espacio del foro: listar, crear, abrir (marca de lectura) y responder (spec §6). Cada operación corre en una sola
+ * transacción que incluye la autorización ({@link ForumAccess}) y la publicación del aviso ({@link ForumNotifier}). Las variantes
+ * con {@code courseId} trabajan en el muro del curso; las de {@link SpaceRef}, en el espacio pedido (validado por
+ * {@link ForumAccess}). Todo se busca dentro de {@code ctx.space()}: un tema de otro espacio es 404.
  */
 @Service
 public class ForumTopicService {
@@ -53,7 +55,13 @@ public class ForumTopicService {
      */
     @Transactional(readOnly = true)
     public TopicPage list(UUID courseId, String category, String cursor, Integer limit) {
-        ForumAccess.Ctx ctx = access.requireView(courseId);
+        return list(SpaceRef.wall(courseId), category, cursor, limit);
+    }
+
+    /** Como {@link #list(UUID, String, String, Integer)}, en el espacio dado. */
+    @Transactional(readOnly = true)
+    public TopicPage list(SpaceRef space, String category, String cursor, Integer limit) {
+        ForumAccess.Ctx ctx = access.requireView(space);
         String cat = category == null || category.isBlank() ? null : requireCategory(category);
         ForumCursor.Topic after = cursor == null ? null : ForumCursor.Topic.decode(cursor);
         int size = pageSize(limit);
@@ -70,7 +78,12 @@ public class ForumTopicService {
     /** Tema nuevo con su mensaje raíz y adjuntos; un anuncio exige {@code forum:announce} (403) y avisa a los matriculados. */
     @Transactional
     public TopicView create(UUID courseId, String category, String title, String body, List<UUID> attachmentIds) {
-        ForumAccess.Ctx ctx = access.requireWrite(courseId);
+        return create(SpaceRef.wall(courseId), category, title, body, attachmentIds);
+    }
+
+    @Transactional
+    public TopicView create(SpaceRef space, String category, String title, String body, List<UUID> attachmentIds) {
+        ForumAccess.Ctx ctx = access.requireWrite(space);
         String cat = requireCategory(category);
         if (ANNOUNCEMENTS.equals(cat) && !ctx.canAnnounce()) throw new DomainException(ErrorCode.FORBIDDEN);
         String cleanTitle = ForumMarkdownValidator.requireTitle(title);
@@ -91,7 +104,12 @@ public class ForumTopicService {
     /** Abre un tema: una página de sus mensajes por {@code (created_at, id)}; marca el tema como leído por quien lo abre. */
     @Transactional
     public TopicView open(UUID courseId, UUID topicId, String cursor, Integer limit) {
-        ForumAccess.Ctx ctx = access.requireView(courseId);
+        return open(SpaceRef.wall(courseId), topicId, cursor, limit);
+    }
+
+    @Transactional
+    public TopicView open(SpaceRef space, UUID topicId, String cursor, Integer limit) {
+        ForumAccess.Ctx ctx = access.requireView(space);
         ForumCursor.Post after = cursor == null ? null : ForumCursor.Post.decode(cursor);
         int size = pageSize(limit);
         TopicStore.Row topic = topics.find(ctx.space().id(), topicId, ctx.userId())
@@ -109,7 +127,12 @@ public class ForumTopicService {
      */
     @Transactional
     public PostView reply(UUID courseId, UUID topicId, UUID parentId, String body, List<UUID> attachmentIds) {
-        ForumAccess.Ctx ctx = access.requireWrite(courseId);
+        return reply(SpaceRef.wall(courseId), topicId, parentId, body, attachmentIds);
+    }
+
+    @Transactional
+    public PostView reply(SpaceRef space, UUID topicId, UUID parentId, String body, List<UUID> attachmentIds) {
+        ForumAccess.Ctx ctx = access.requireWrite(space);
         TopicStore.Row topic = topics.findForUpdate(ctx.space().id(), topicId, ctx.userId())
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (topic.closedAt() != null) throw new DomainException(ErrorCode.CONFLICT);

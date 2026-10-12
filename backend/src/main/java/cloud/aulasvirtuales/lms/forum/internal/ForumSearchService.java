@@ -51,7 +51,12 @@ public class ForumSearchService {
      */
     @Transactional(readOnly = true)
     public SearchPage search(UUID courseId, String q, String cursor, Integer limit) {
-        ForumAccess.Ctx ctx = access.requireView(courseId);
+        return search(SpaceRef.wall(courseId), q, cursor, limit);
+    }
+
+    @Transactional(readOnly = true)
+    public SearchPage search(SpaceRef space, String q, String cursor, Integer limit) {
+        ForumAccess.Ctx ctx = access.requireView(space);
         String query = requireQuery(q);
         ForumCursor.Search after = cursor == null ? null : ForumCursor.Search.decode(cursor);
         int size = limit == null ? props.defaultPageSize() : Math.clamp(limit, 1, props.maxPageSize());

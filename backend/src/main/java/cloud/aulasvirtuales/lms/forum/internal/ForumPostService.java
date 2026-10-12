@@ -12,7 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Editar, borrar y reaccionar a mensajes (spec §6). Cada operación corre en una sola transacción que incluye la autorización
- * ({@link ForumAccess}); el mensaje se busca en el espacio del curso de la URL, así que uno de otro curso es 404. Un mensaje
+ * ({@link ForumAccess}); el mensaje se busca en el espacio resuelto (el muro con {@code courseId}, o el {@link SpaceRef} pedido),
+ * así que uno de otro curso o de otro espacio es 404. Un mensaje
  * que quien pregunta no puede ver (oculto o eliminado, y no es moderador ni autor) tampoco se revela: 404.
  */
 @Service
@@ -40,7 +41,12 @@ public class ForumPostService {
     /** Edita el cuerpo (solo su autor); fuera de la ventana solo mientras no tenga respuestas. Vuelve a validar el Markdown. */
     @Transactional
     public PostView edit(UUID courseId, UUID postId, String body) {
-        ForumAccess.Ctx ctx = access.requireWrite(courseId);
+        return edit(SpaceRef.wall(courseId), postId, body);
+    }
+
+    @Transactional
+    public PostView edit(SpaceRef space, UUID postId, String body) {
+        ForumAccess.Ctx ctx = access.requireWrite(space);
         PostStore.Row post = visible(ctx, postId, false);
         if (post.deleted()) throw notFound();
         if (!ForumViews.isAuthor(ctx, post)) throw new DomainException(ErrorCode.FORBIDDEN);
@@ -57,7 +63,12 @@ public class ForumPostService {
      */
     @Transactional
     public void delete(UUID courseId, UUID postId) {
-        ForumAccess.Ctx ctx = access.requireView(courseId);
+        delete(SpaceRef.wall(courseId), postId);
+    }
+
+    @Transactional
+    public void delete(SpaceRef space, UUID postId) {
+        ForumAccess.Ctx ctx = access.requireView(space);
         PostStore.Row post = visible(ctx, postId, false);
         if (post.deleted()) throw notFound();
         if (!ctx.canModerate()) {   // el autor necesita poder escribir (y no borra lo oculto: es la evidencia); cualquier otro, nada
@@ -85,7 +96,12 @@ public class ForumPostService {
     /** Pone (o cambia) la reacción de quien pregunta; tipo desconocido ⇒ 422. Devuelve el mensaje con los recuentos nuevos. */
     @Transactional
     public PostView react(UUID courseId, UUID postId, String kind) {
-        ForumAccess.Ctx ctx = access.requireWrite(courseId);
+        return react(SpaceRef.wall(courseId), postId, kind);
+    }
+
+    @Transactional
+    public PostView react(SpaceRef space, UUID postId, String kind) {
+        ForumAccess.Ctx ctx = access.requireWrite(space);
         PostStore.Row post = visible(ctx, postId, true);
         if (post.deleted()) throw notFound();
         if (kind == null || !ForumViews.REACTION_KINDS.contains(kind)) throw new DomainException(ErrorCode.VALIDATION);
@@ -96,7 +112,12 @@ public class ForumPostService {
     /** Quita la reacción de quien pregunta; idempotente. */
     @Transactional
     public void unreact(UUID courseId, UUID postId) {
-        ForumAccess.Ctx ctx = access.requireWrite(courseId);
+        unreact(SpaceRef.wall(courseId), postId);
+    }
+
+    @Transactional
+    public void unreact(SpaceRef space, UUID postId) {
+        ForumAccess.Ctx ctx = access.requireWrite(space);
         PostStore.Row post = visible(ctx, postId, true);
         reactions.delete(post.id(), ctx.userId());
     }

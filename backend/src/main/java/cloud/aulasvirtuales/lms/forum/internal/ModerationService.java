@@ -18,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
  * Moderación de la comunidad (spec §4, §6): reportar, ocultar, fijar, cerrar, la cola de reportes y la reactivación del
  * espacio. Cada operación corre en una sola transacción que incluye la autorización ({@link ForumAccess}) y el aviso
  * ({@link ForumNotifier}). Ocultar y resolver son mantenimiento y se permiten en un espacio de solo lectura; fijar y cerrar no.
+ * Las variantes con {@code courseId} trabajan en el muro; las de {@link SpaceRef}, en el espacio pedido. Todo (temas, mensajes,
+ * reportes) se busca dentro de {@code ctx.space()}: lo de otro espacio es 404.
  * Toda modificación bloquea antes el tema (como responder y borrar), así el orden de bloqueo es siempre tema → mensaje → reporte.
  */
 @Service
@@ -64,7 +66,12 @@ public class ModerationService {
      */
     @Transactional
     public void report(UUID courseId, UUID postId, String reason) {
-        ForumAccess.Ctx ctx = access.requireWrite(courseId);
+        report(SpaceRef.wall(courseId), postId, reason);
+    }
+
+    @Transactional
+    public void report(SpaceRef space, UUID postId, String reason) {
+        ForumAccess.Ctx ctx = access.requireWrite(space);
         // KEY SHARE como reaccionar: un borrado físico simultáneo espera o ya se ve (404), nunca una violación de FK (500).
         PostStore.Row post = posts.findInSpace(ctx.space().id(), postId, true).orElseThrow(ModerationService::notFound);
         if (post.deleted() || !ForumViews.canSeeContent(ctx, post.authorId(), post.hidden(), false)) throw notFound();
@@ -76,7 +83,12 @@ public class ModerationService {
     /** Oculta un mensaje (idempotente); la primera vez avisa a su autor y cierra sus reportes pendientes. */
     @Transactional
     public PostView hide(UUID courseId, UUID postId) {
-        ForumAccess.Ctx ctx = access.requireModerate(courseId);
+        return hide(SpaceRef.wall(courseId), postId);
+    }
+
+    @Transactional
+    public PostView hide(SpaceRef space, UUID postId) {
+        ForumAccess.Ctx ctx = access.requireModerate(space);
         PostStore.Row post = moderatable(ctx, postId);
         TopicStore.Row topic = lockTopic(ctx, post.topicId());
         hidePost(ctx, topic, post);
@@ -86,7 +98,12 @@ public class ModerationService {
     /** Vuelve a mostrar un mensaje oculto (idempotente, sin aviso). */
     @Transactional
     public PostView unhide(UUID courseId, UUID postId) {
-        ForumAccess.Ctx ctx = access.requireModerate(courseId);
+        return unhide(SpaceRef.wall(courseId), postId);
+    }
+
+    @Transactional
+    public PostView unhide(SpaceRef space, UUID postId) {
+        ForumAccess.Ctx ctx = access.requireModerate(space);
         PostStore.Row post = moderatable(ctx, postId);
         lockTopic(ctx, post.topicId());
         posts.unhide(postId);
@@ -96,7 +113,12 @@ public class ModerationService {
     /** Fija o desfija un tema; exige espacio escribible. */
     @Transactional
     public TopicSummary pin(UUID courseId, UUID topicId, boolean pinned) {
-        ForumAccess.Ctx ctx = requireModerateWritable(courseId);
+        return pin(SpaceRef.wall(courseId), topicId, pinned);
+    }
+
+    @Transactional
+    public TopicSummary pin(SpaceRef space, UUID topicId, boolean pinned) {
+        ForumAccess.Ctx ctx = requireModerateWritable(space);
         lockTopic(ctx, topicId);
         topics.setPinned(topicId, pinned);
         return summary(ctx, topicId);
@@ -105,7 +127,12 @@ public class ModerationService {
     /** Cierra (avisa a su autor la primera vez) o reabre un tema a las respuestas; exige espacio escribible. */
     @Transactional
     public TopicSummary close(UUID courseId, UUID topicId, boolean closed) {
-        ForumAccess.Ctx ctx = requireModerateWritable(courseId);
+        return close(SpaceRef.wall(courseId), topicId, closed);
+    }
+
+    @Transactional
+    public TopicSummary close(SpaceRef space, UUID topicId, boolean closed) {
+        ForumAccess.Ctx ctx = requireModerateWritable(space);
         TopicStore.Row topic = lockTopic(ctx, topicId);
         if (!closed) {
             topics.open(topicId);
@@ -117,10 +144,15 @@ public class ModerationService {
         return summary(ctx, topicId);
     }
 
-    /** Cola de reportes pendientes del curso, los más antiguos primero; cursor manipulado ⇒ 422. */
+    /** Cola de reportes pendientes del espacio, los más antiguos primero; cursor manipulado ⇒ 422. */
     @Transactional(readOnly = true)
     public ReportPage reports(UUID courseId, String cursor, Integer limit) {
-        ForumAccess.Ctx ctx = access.requireModerate(courseId);
+        return reports(SpaceRef.wall(courseId), cursor, limit);
+    }
+
+    @Transactional(readOnly = true)
+    public ReportPage reports(SpaceRef space, String cursor, Integer limit) {
+        ForumAccess.Ctx ctx = access.requireModerate(space);
         ForumCursor.Report after = cursor == null ? null : ForumCursor.Report.decode(cursor);
         int size = limit == null ? props.defaultPageSize() : Math.clamp(limit, 1, props.maxPageSize());
         List<ReportStore.Pending> rows = reports.pending(ctx.space().id(), after, size + 1);
@@ -141,7 +173,12 @@ public class ModerationService {
      */
     @Transactional
     public void resolve(UUID courseId, UUID reportId, String resolution) {
-        ForumAccess.Ctx ctx = access.requireModerate(courseId);
+        resolve(SpaceRef.wall(courseId), reportId, resolution);
+    }
+
+    @Transactional
+    public void resolve(SpaceRef space, UUID reportId, String resolution) {
+        ForumAccess.Ctx ctx = access.requireModerate(space);
         if (resolution == null || !RESOLUTIONS.contains(resolution)) throw new DomainException(ErrorCode.VALIDATION);
         ReportStore.Target target = reports.find(ctx.space().id(), reportId).orElseThrow(ModerationService::notFound);
         if (target.resolved()) throw new DomainException(ErrorCode.CONFLICT);
@@ -153,11 +190,17 @@ public class ModerationService {
         }
     }
 
-    /** Reabre (o vuelve a cerrar) el espacio de un curso terminado: {@code forum:reopen}, que no tiene el profesorado. */
+    /** Reabre (o vuelve a cerrar) el muro de un curso terminado: {@code forum:reopen}, que no tiene el profesorado. */
     @Transactional
     public void setReopened(UUID courseId, boolean reopened) {
-        access.requireReopen(courseId);
-        spaces.setReopened(courseId, reopened);
+        setReopened(SpaceRef.wall(courseId), reopened);
+    }
+
+    /** Reabre (o vuelve a cerrar) el espacio pedido de un curso terminado: {@code forum:reopen}. */
+    @Transactional
+    public void setReopened(SpaceRef space, boolean reopened) {
+        ForumAccess.Ctx ctx = access.requireReopen(space);
+        spaces.setSpaceReopened(ctx.space().id(), reopened);
     }
 
     private void hidePost(ForumAccess.Ctx ctx, TopicStore.Row topic, PostStore.Row post) {
@@ -169,8 +212,8 @@ public class ModerationService {
         reports.resolvePendingOfPost(post.id(), ctx.userId(), HIDDEN);
     }
 
-    private ForumAccess.Ctx requireModerateWritable(UUID courseId) {
-        ForumAccess.Ctx ctx = access.requireModerate(courseId);
+    private ForumAccess.Ctx requireModerateWritable(SpaceRef space) {
+        ForumAccess.Ctx ctx = access.requireModerate(space);
         if (!ctx.space().writable()) throw new DomainException(ErrorCode.FORUM_READ_ONLY);
         return ctx;
     }
