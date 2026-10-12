@@ -6,11 +6,11 @@ import { REPORT_REASON_MAX } from '@/lib/community/constants';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { useReport } from '@/lib/community/hooks';
 
-function ReportForm({ courseId, postId, onClose }: { courseId: string; postId: string; onClose: () => void }) {
+function ReportForm({ courseId, postId, onClose, spaceId }: { courseId: string; postId: string; onClose: () => void; spaceId?: string }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
   const { toast } = useToast();
-  const report = useReport(courseId);
+  const report = useReport(courseId, spaceId);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -44,13 +44,13 @@ function ReportForm({ courseId, postId, onClose }: { courseId: string; postId: s
 }
 
 /** Reportar un mensaje: motivo obligatorio de 1 a 500 caracteres; confirma con un aviso. El formulario se monta al abrir (empieza vacío cada vez). */
-export function ReportDialog({ courseId, postId, open, onOpenChange }: { courseId: string; postId: string; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function ReportDialog({ courseId, postId, open, onOpenChange, spaceId }: { courseId: string; postId: string; open: boolean; onOpenChange: (open: boolean) => void; spaceId?: string }) {
   const t = useTranslations('community.report');
   const tCommon = useTranslations('common');
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title={t('title')} closeLabel={tCommon('close')} size="md">
-        <ReportForm courseId={courseId} postId={postId} onClose={() => onOpenChange(false)} />
+        <ReportForm courseId={courseId} postId={postId} spaceId={spaceId} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );

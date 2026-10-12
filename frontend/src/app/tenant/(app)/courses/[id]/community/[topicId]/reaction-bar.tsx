@@ -8,11 +8,11 @@ import type { PostView } from '@/lib/community/types';
 import { cn } from '@/lib/utils/cn';
 
 /** Tres botones de alternancia (`aria-pressed`): tocar la propia la quita, tocar otra la cambia. Optimista con reversión exacta si falla. */
-export function ReactionBar({ courseId, topicId, post, disabled }: { courseId: string; topicId: string; post: PostView; disabled?: boolean }) {
+export function ReactionBar({ courseId, topicId, post, disabled, spaceId }: { courseId: string; topicId: string; post: PostView; disabled?: boolean; spaceId?: string }) {
   const t = useTranslations('community.reactions');
   const tErr = useTranslations('community.errors');
   const { toast } = useToast();
-  const react = useReact(courseId, topicId, post.id);
+  const react = useReact(courseId, topicId, post.id, spaceId);
   const { counts, mine } = post.reactions;
   return (
     <div role="group" aria-label={t('label')} className="flex flex-wrap items-center gap-3">

@@ -2,22 +2,18 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query';
 import { isApiError } from '@/lib/api/problem';
 import { forumApi } from './api';
+import { activityRootKey, scopeKey, spaceKey } from './keys';
+
 import type { CreateTopicInput, ForumCategory, PostView, ReactionKind, ReplyInput, ReportPage, ReportResolution, SearchPage, SpaceInfo, TopicPage, TopicView } from './types';
 
-/**
- * Raíz de las claves de un espacio: el muro conserva `['forum', courseId, …]`; una actividad cuelga de `['forum', courseId, 'in', spaceId, …]`.
- * Así invalidar el muro (`['forum', courseId, 'topics']`) no toca las consultas de ninguna actividad ni al revés.
- */
-export const scopeKey = (courseId: string, spaceId?: string) => (spaceId ? (['forum', courseId, 'in', spaceId] as const) : (['forum', courseId] as const));
+export { activityRootKey, scopeKey, spaceKey };
 
 export const topicsKey = (courseId: string, category: ForumCategory | null, spaceId?: string) => [...scopeKey(courseId, spaceId), 'topics', category ?? 'ALL'] as const;
 export const topicKey = (courseId: string, topicId: string, spaceId?: string) => [...scopeKey(courseId, spaceId), 'topic', topicId] as const;
 const allTopicsKey = (courseId: string, spaceId?: string) => [...scopeKey(courseId, spaceId), 'topics'] as const;
 
-export const spaceKey = (courseId: string, spaceId?: string) => [...scopeKey(courseId, spaceId), 'space'] as const;
-
-/** Estado del espacio (solo lectura) y permisos del llamante; sin `spaceId`, el del muro. */
-export function useSpace(courseId: string, initialData?: SpaceInfo, spaceId?: string) {
+/** Estado del espacio (solo lectura) y permisos del llamante; sin `spaceId`, el del muro. `initialData` es lo que el servidor ya resolvió. */
+export function useSpace(courseId: string, { spaceId, initialData }: { spaceId?: string; initialData?: SpaceInfo } = {}) {
   return useQuery<SpaceInfo>({ queryKey: spaceKey(courseId, spaceId), queryFn: () => forumApi.space(courseId, spaceId), initialData });
 }
 
@@ -43,11 +39,14 @@ export function useTopics(courseId: string, category: ForumCategory | null, spac
   });
 }
 
+/** En una actividad, publicar o borrar cambia `myTopics`/`myReplies` (y con ellos qué ve el estudiante y qué le falta). El muro no tiene participación. */
+const refreshParticipation = (qc: QueryClient, courseId: string, spaceId?: string) => (spaceId ? qc.invalidateQueries({ queryKey: activityRootKey(courseId) }) : Promise.resolve());
+
 export function useCreateTopic(courseId: string, spaceId?: string) {
   const qc = useQueryClient();
   return useMutation<TopicView, Error, CreateTopicInput>({
     mutationFn: (input) => forumApi.createTopic(courseId, input, spaceId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: allTopicsKey(courseId, spaceId) }),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: allTopicsKey(courseId, spaceId) }), refreshParticipation(qc, courseId, spaceId)]),
   });
 }
 
@@ -58,6 +57,7 @@ export function useReply(courseId: string, spaceId?: string) {
     onSuccess: (_post, { topicId }) => Promise.all([
       qc.invalidateQueries({ queryKey: topicKey(courseId, topicId, spaceId) }),
       qc.invalidateQueries({ queryKey: allTopicsKey(courseId, spaceId) }),
+      refreshParticipation(qc, courseId, spaceId),
     ]),
   });
 }
@@ -142,9 +142,9 @@ export function useDeletePost(courseId: string, topicId: string, spaceId?: strin
     onSuccess: (_v, { root }) => {
       if (root) {
         qc.removeQueries({ queryKey: topicKey(courseId, topicId, spaceId) });
-        return qc.invalidateQueries({ queryKey: allTopicsKey(courseId, spaceId) });
+        return Promise.all([qc.invalidateQueries({ queryKey: allTopicsKey(courseId, spaceId) }), refreshParticipation(qc, courseId, spaceId)]);
       }
-      return refreshTopic(qc, courseId, topicId, spaceId);
+      return Promise.all([refreshTopic(qc, courseId, topicId, spaceId), refreshParticipation(qc, courseId, spaceId)]);
     },
   });
 }

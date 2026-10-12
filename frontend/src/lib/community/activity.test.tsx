@@ -52,6 +52,15 @@ describe('activity hooks', () => {
     expect(qc.getQueryData(activityByItemKey('c1', 'i1'))).toMatchObject({ prompt: 'Nueva' });
   });
 
+  it('useUpdateActivity refreshes the activity space (writable can change with the dates)', async () => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(['forum', 'c1', 'in', 's9', 'space'], activity().space);
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(activity()));
+    const { result } = renderHook(() => useUpdateActivity('c1', 's9'), { wrapper });
+    await act(async () => { await result.current.mutateAsync({ dueAt: null, closeAt: '2026-01-01T00:00:00Z' }); });
+    expect(qc.getQueryState(['forum', 'c1', 'in', 's9', 'space'])!.isInvalidated).toBe(true);
+  });
+
   it('useUpdateActivity keeps real dates', async () => {
     const { wrapper } = setup();
     const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(activity()));

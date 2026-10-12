@@ -1,0 +1,50 @@
+'use client';
+import { CalendarClock, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import { useFormatter, useTranslations } from 'next-intl';
+import { Alert, Badge } from '@/components/ui';
+import { activityRules } from '@/lib/community/activity-rules';
+import { ForumMarkdown } from '@/lib/community/forum-markdown';
+import type { ActivityDto, ActivityState, SpaceInfo } from '@/lib/community/types';
+
+const DUE_SOON_MS = 48 * 3_600_000;
+const TONE: Record<ActivityState, 'neutral' | 'success' | 'warning' | 'danger'> = { UPCOMING: 'neutral', OPEN: 'success', OVERDUE: 'warning', CLOSED: 'danger' };
+
+/** Consigna, estado (siempre con texto), fechas, política con su explicación y lo que le falta al estudiante. */
+export function ActivityHeader({ activity, space }: { activity: ActivityDto; space: SpaceInfo }) {
+  const t = useTranslations('community.activity');
+  const format = useFormatter();
+  const [now] = useState(() => Date.now());
+  const when = (iso: string) => <time dateTime={iso}>{format.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' })}</time>;
+  const { missing, respondFirstLocked } = activityRules(activity, space);
+  const dueSoon = activity.state === 'OPEN' && !!activity.dueAt && new Date(activity.dueAt).getTime() - now <= DUE_SOON_MS;
+
+  return (
+    <header className="grid gap-5">
+      <div className="grid gap-3">
+        <h1 className="break-words text-2xl font-semibold tracking-tight text-fg-primary">{activity.title}</h1>
+        <div role="group" aria-label={t('statusLabel')} className="flex flex-wrap items-center gap-3">
+          <Badge tone={TONE[activity.state]}>{t(`states.${activity.state}`)}</Badge>
+          {dueSoon ? <Badge tone="warning">{t('dueSoon')}</Badge> : null}
+        </div>
+      </div>
+      <div className="break-words rounded-xl border border-border-subtle bg-bg-surface p-6 text-sm text-fg-default"><ForumMarkdown source={activity.prompt} /></div>
+      {activity.dueAt || activity.closeAt ? (
+        <dl aria-label={t('datesLabel')} className="flex flex-wrap items-center gap-x-8 gap-y-2 text-sm text-fg-muted">
+          {activity.dueAt ? <div className="inline-flex items-center gap-3"><CalendarClock className="size-icon" aria-hidden strokeWidth={1.75} /><dt>{t('dueAt')}</dt><dd className="text-fg-default">{when(activity.dueAt)}</dd></div> : null}
+          {activity.closeAt ? <div className="inline-flex items-center gap-3"><CalendarClock className="size-icon" aria-hidden strokeWidth={1.75} /><dt>{t('closeAt')}</dt><dd className="text-fg-default">{when(activity.closeAt)}</dd></div> : null}
+        </dl>
+      ) : null}
+      <div className="flex items-start gap-3 text-sm text-fg-muted">
+        <ShieldCheck className="mt-1 size-icon shrink-0" aria-hidden strokeWidth={1.75} />
+        <p><span className="font-medium text-fg-default">{t(`policies.${activity.policy}.label`)}.</span> {t(`policies.${activity.policy}.description`)}</p>
+      </div>
+      {missing || respondFirstLocked ? (
+        <section aria-label={t('participation')} className="grid gap-3">
+          {missing ? <p className="text-sm font-medium text-fg-primary">{t(`missing.${missing}`)}</p> : null}
+          {respondFirstLocked ? <Alert tone="info">{t('respondFirstNotice')}</Alert> : null}
+        </section>
+      ) : null}
+    </header>
+  );
+}

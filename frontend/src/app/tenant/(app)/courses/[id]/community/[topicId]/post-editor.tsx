@@ -11,11 +11,11 @@ const Editor = dynamic(() => import('../editor').then((m) => m.Editor), { loadin
 const BODY_MAX = 10_000;
 
 /** Edición del cuerpo de un mensaje propio. */
-export function PostEditor({ courseId, topicId, postId, initial, onClose }: { courseId: string; topicId: string; postId: string; initial: string; onClose: () => void }) {
+export function PostEditor({ courseId, topicId, postId, initial, onClose, spaceId }: { courseId: string; topicId: string; postId: string; initial: string; onClose: () => void; spaceId?: string }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
   const { toast } = useToast();
-  const edit = useEditPost(courseId, topicId);
+  const edit = useEditPost(courseId, topicId, spaceId);
   const [body, setBody] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);

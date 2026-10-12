@@ -1,9 +1,10 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { forumApi } from './api';
+import { activityRootKey, spaceKey } from './keys';
 import type { ActivityDto, CreateActivityInput, UpdateActivityInput } from './types';
 
-export const activityByItemKey = (courseId: string, itemId: string) => ['forum', courseId, 'activity', itemId] as const;
+export const activityByItemKey = (courseId: string, itemId: string) => [...activityRootKey(courseId), itemId] as const;
 
 /** Resuelve un ítem FORUM del material a su actividad (espacio, consigna, política, fechas, estado, participación y permisos). */
 export function useActivityByItem(courseId: string, itemId: string, initialData?: ActivityDto) {
@@ -29,7 +30,8 @@ export function useUpdateActivity(courseId: string, spaceId: string) {
     mutationFn: (input) => forumApi.updateActivity(courseId, spaceId, input),
     onSuccess: (activity) => {
       qc.setQueryData(activityByItemKey(courseId, activity.itemId), activity);
-      return qc.invalidateQueries({ queryKey: ['material', courseId] });
+      // Las fechas o la política cambian `writable`/permisos: el espacio de la actividad se vuelve a pedir.
+      return Promise.all([qc.invalidateQueries({ queryKey: ['material', courseId] }), qc.invalidateQueries({ queryKey: spaceKey(courseId, activity.spaceId) })]);
     },
   });
 }

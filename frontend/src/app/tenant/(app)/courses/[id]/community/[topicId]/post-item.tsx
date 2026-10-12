@@ -57,15 +57,15 @@ function Attachments({ items }: { items: AttachmentView[] }) {
 }
 
 /** Un mensaje del tema. `root`: es la raíz (borrarla borra el tema y lleva de vuelta al muro). */
-export function PostItem({ courseId, topicId, post, caps, root = false, onRootDeleted }: {
-  courseId: string; topicId: string; post: PostView; caps: PostCaps; root?: boolean; onRootDeleted?: () => void;
+export function PostItem({ courseId, topicId, post, caps, root = false, onRootDeleted, spaceId }: {
+  courseId: string; topicId: string; post: PostView; caps: PostCaps; root?: boolean; onRootDeleted?: () => void; spaceId?: string;
 }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
   const locale = useLocale();
   const { toast } = useToast();
-  const del = useDeletePost(courseId, topicId);
-  const hide = useHidePost(courseId, topicId);
+  const del = useDeletePost(courseId, topicId, spaceId);
+  const hide = useHidePost(courseId, topicId, spaceId);
   const [editing, setEditing] = useState(false);
   const [replying, setReplying] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -106,10 +106,10 @@ export function PostItem({ courseId, topicId, post, caps, root = false, onRootDe
         <>
           {post.hidden && !caps.canModerate ? <p className="text-xs text-fg-muted">{t('moderation.hiddenForAuthor')}</p> : null}
           {editing
-            ? <PostEditor courseId={courseId} topicId={topicId} postId={post.id} initial={post.body ?? ''} onClose={() => setEditing(false)} />
+            ? <PostEditor courseId={courseId} topicId={topicId} spaceId={spaceId} postId={post.id} initial={post.body ?? ''} onClose={() => setEditing(false)} />
             : <div className="text-sm text-fg-default"><ForumMarkdown source={post.body ?? ''} /></div>}
           <Attachments items={post.attachments} />
-          <ReactionBar courseId={courseId} topicId={topicId} post={post} disabled={!caps.canReact} />
+          <ReactionBar courseId={courseId} topicId={topicId} spaceId={spaceId} post={post} disabled={!caps.canReact} />
           {!editing ? (
             <div className="flex flex-wrap items-center gap-2">
               {canReplyHere ? <Button size="sm" variant="ghost" aria-expanded={replying} aria-label={t('form.replyTo', { name: authorName })} onClick={() => setReplying((v) => !v)}>{t('form.reply')}</Button> : null}
@@ -119,7 +119,7 @@ export function PostItem({ courseId, topicId, post, caps, root = false, onRootDe
               {caps.canModerate ? <Button size="sm" variant="ghost" loading={hide.isPending} onClick={toggleHidden}>{t(post.hidden ? 'moderation.unhide' : 'moderation.hide')}</Button> : null}
             </div>
           ) : null}
-          {replying && canReplyHere ? <ReplyBox courseId={courseId} topicId={topicId} parentId={post.id} id={`reply-${post.id}`} onDone={() => setReplying(false)} onCancel={() => setReplying(false)} /> : null}
+          {replying && canReplyHere ? <ReplyBox courseId={courseId} topicId={topicId} spaceId={spaceId} parentId={post.id} id={`reply-${post.id}`} onDone={() => setReplying(false)} onCancel={() => setReplying(false)} /> : null}
         </>
       ) : null}
 
@@ -127,7 +127,7 @@ export function PostItem({ courseId, topicId, post, caps, root = false, onRootDe
         <AlertDialogContent title={t('post.deleteTitle')} description={t('form.deleteConfirm')} confirmLabel={t('form.delete')} cancelLabel={t('form.cancel')} tone="danger"
           onConfirm={confirmDelete} onError={(e) => toast({ title: communityErrorMessage(e, tErr), tone: 'danger' })} />
       </AlertDialog>
-      {reportMounted ? <ReportDialog courseId={courseId} postId={post.id} open={reportOpen} onOpenChange={setReportOpen} /> : null}
+      {reportMounted ? <ReportDialog courseId={courseId} spaceId={spaceId} postId={post.id} open={reportOpen} onOpenChange={setReportOpen} /> : null}
     </article>
   );
 }

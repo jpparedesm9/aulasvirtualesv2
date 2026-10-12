@@ -1,4 +1,4 @@
-import type { PostView, SpaceInfo, TopicSummary, TopicView } from '@/lib/community/types';
+import type { ActivityDto, PostView, SpaceInfo, TopicSummary, TopicView } from '@/lib/community/types';
 
 export const space = (over: Partial<SpaceInfo> = {}): SpaceInfo => ({ courseId: 'c1', spaceId: 'w1', kind: 'WALL', writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: false, canReopen: false, ...over });
 
@@ -14,3 +14,9 @@ export const post = (over: Partial<PostView> = {}): PostView => ({
 });
 
 export const topicView = (posts: PostView[] = [post()], over: Partial<TopicView> = {}): TopicView => ({ topic: topic(), posts, nextCursor: null, ...over });
+
+export const activity = (over: Partial<ActivityDto> = {}, spaceOver: Partial<SpaceInfo> = {}): ActivityDto => ({
+  spaceId: 's9', itemId: 'i1', courseId: 'c1', title: 'Debate del tema 1', prompt: 'Comenten **el caso** de estudio', policy: 'OPEN', acceptAnswers: false,
+  dueAt: null, closeAt: null, state: 'OPEN', myTopics: 0, myReplies: 0,
+  space: space({ spaceId: 's9', kind: 'ACTIVITY', ...spaceOver }), ...over,
+});

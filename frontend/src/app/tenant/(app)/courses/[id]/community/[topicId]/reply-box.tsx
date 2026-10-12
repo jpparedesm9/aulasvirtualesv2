@@ -18,13 +18,13 @@ const BODY_MAX = 10_000;
  * Respuesta a un mensaje de nivel 0 o 1 (`parentId`). Con `disabledReason` (tema cerrado, espacio de solo lectura, sin permiso)
  * queda inerte y explica por qué, sin cargar el editor.
  */
-export function ReplyBox({ courseId, topicId, parentId, disabledReason, onDone, onCancel, id = 'reply' }: {
-  courseId: string; topicId: string; parentId: string; disabledReason?: string; onDone?: () => void; onCancel?: () => void; id?: string;
+export function ReplyBox({ courseId, topicId, parentId, disabledReason, onDone, onCancel, id = 'reply', spaceId }: {
+  courseId: string; topicId: string; parentId: string; disabledReason?: string; onDone?: () => void; onCancel?: () => void; id?: string; spaceId?: string;
 }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
   const { toast } = useToast();
-  const reply = useReply(courseId);
+  const reply = useReply(courseId, spaceId);
   const [body, setBody] = useState('');
   const [items, setItems] = useState<PickedAttachment[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export function ReplyBox({ courseId, topicId, parentId, disabledReason, onDone, 
         if (it.assetId) { ids.push(it.assetId); continue; }
         patch(it.key, { state: 'uploading', progress: 0 });
         try {
-          const done = await uploadForumAttachment(courseId, it.file, { onProgress: (progress) => patch(it.key, { progress }), signal });
+          const done = await uploadForumAttachment(courseId, it.file, { onProgress: (progress) => patch(it.key, { progress }), signal, spaceId });
           patch(it.key, { state: 'done', progress: 100, assetId: done.assetId });
           ids.push(done.assetId);
         } catch {

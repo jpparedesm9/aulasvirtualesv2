@@ -271,7 +271,7 @@ describe('community hooks — wall vs space routes', () => {
       return String(url).endsWith('/topics') && init?.method === 'POST' ? Response.json(topicView(), { status: 201 }) : Response.json(String(url).endsWith('/space') ? {} : page);
     });
     renderHook(() => useTopics('c1', 'QUESTIONS', 's9'), { wrapper });
-    renderHook(() => useSpace('c1', undefined, 's9'), { wrapper });
+    renderHook(() => useSpace('c1', { spaceId: 's9' }), { wrapper });
     const create = renderHook(() => useCreateTopic('c1', 's9'), { wrapper });
     await act(async () => { await create.result.current.mutateAsync({ category: 'GENERAL', title: 'T', body: 'b' }); });
     await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(3));
@@ -294,5 +294,17 @@ describe('community hooks — wall vs space routes', () => {
     await qc.invalidateQueries({ queryKey: ['forum', 'c1', 'topics'] });
     expect(qc.getQueryState(topicsKey('c1', null))!.isInvalidated).toBe(true);
     expect(qc.getQueryState(topicsKey('c1', null, 's9'))!.isInvalidated).toBe(false);
+  });
+
+  it('participationRefreshesOnlyForActivities', async () => {
+    const { qc, wrapper } = setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(topicView(), { status: 201 }));
+    qc.setQueryData(['forum', 'c1', 'activity', 'i1'], { myTopics: 0 });
+    const wall = renderHook(() => useCreateTopic('c1'), { wrapper });
+    await act(async () => { await wall.result.current.mutateAsync({ category: 'GENERAL', title: 'T', body: 'b' }); });
+    expect(qc.getQueryState(['forum', 'c1', 'activity', 'i1'])!.isInvalidated).toBe(false);
+    const inActivity = renderHook(() => useCreateTopic('c1', 's9'), { wrapper });
+    await act(async () => { await inActivity.result.current.mutateAsync({ category: 'GENERAL', title: 'T', body: 'b' }); });
+    expect(qc.getQueryState(['forum', 'c1', 'activity', 'i1'])!.isInvalidated).toBe(true);
   });
 });

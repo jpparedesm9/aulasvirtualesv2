@@ -1612,7 +1612,8 @@
       "reopen": "Reopen community",
       "reopened": "Community reopened",
       "closeSpace": "Back to read-only",
-      "closedSpace": "Community is read-only"
+      "closedSpace": "Community is read-only",
+      "activityBanner": "This forum is read-only because it has closed."
     },
     "post": {
       "removed": "Message removed by moderation",
@@ -1666,6 +1667,16 @@
       "invalidDate": "Invalid date.",
       "create": "Create forum",
       "created": "Forum created",
+      "dueSoon": "Due soon",
+      "statusLabel": "Status",
+      "datesLabel": "Dates",
+      "policyLabel": "Participation rules",
+      "back": "Back to the forum",
+      "participation": "Your participation",
+      "topicsHeading": "Forum topics",
+      "emptyBody": "There are no topics in this forum yet.",
+      "missing": {"respond": "You haven't posted your reply yet.", "openTopic": "You haven't opened your topic yet.", "topicUsed": "You've used your topic. You can reply to your classmates'."},
+      "respondFirstNotice": "Post your reply to see your classmates'. They will appear as soon as you send it.",
       "states": {
         "UPCOMING": "Upcoming",
         "OPEN": "Open",

@@ -3,11 +3,13 @@ import { MessageSquare, Pin } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { Badge } from '@/components/ui';
+import { communityBase } from '@/lib/community/constants';
 import type { TopicSummary } from '@/lib/community/types';
 import { cn } from '@/lib/utils/cn';
 import { relativeTime } from '@/lib/utils/datetime';
 
-export function TopicCard({ courseId, topic }: { courseId: string; topic: TopicSummary }) {
+/** `basePath`: dónde viven los temas (el muro por defecto; una actividad pasa la suya para que los enlaces no salgan de ella). */
+export function TopicCard({ courseId, topic, basePath = communityBase(courseId) }: { courseId: string; topic: TopicSummary; basePath?: string }) {
   const t = useTranslations('community');
   const locale = useLocale();
   const placeholder = topic.title === null;
@@ -19,7 +21,7 @@ export function TopicCard({ courseId, topic }: { courseId: string; topic: TopicS
     <li className={cn('grid gap-3 rounded-xl border border-border-subtle bg-bg-surface p-6 transition-colors duration-150 hover:border-border-default', topic.unread && 'border-s-4 border-s-accent')}>
       <div className="flex items-start gap-4">
         {topic.pinned ? <><Pin className="mt-1 size-icon shrink-0 text-fg-link" aria-hidden strokeWidth={1.75} /><span className="sr-only">{t('wall.pinned')}</span></> : null}
-        <Link href={`/courses/${encodeURIComponent(courseId)}/community/${encodeURIComponent(topic.id)}`}
+        <Link href={`${basePath}/${encodeURIComponent(topic.id)}`}
           className={cn('min-w-0 flex-1 break-words text-base text-fg-primary hover:underline focus-visible:focus-ring', topic.unread ? 'font-bold' : 'font-medium', placeholder && 'italic text-fg-muted')}>
           {title}
         </Link>

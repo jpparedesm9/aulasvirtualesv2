@@ -1,0 +1,54 @@
+'use client';
+import { Plus } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { Alert, Button, Skeleton } from '@/components/ui';
+import { useActivityByItem } from '@/lib/community/activity';
+import { activityRules } from '@/lib/community/activity-rules';
+import { useSpace } from '@/lib/community/hooks';
+import type { ActivityDto } from '@/lib/community/types';
+import { ReadOnlyBanner } from '../../read-only-banner';
+import { TopicList } from '../../topic-list';
+import { ActivityHeader } from './activity-header';
+
+/** El formulario de tema (con el editor) se descarga al pulsar «Nuevo tema». */
+const NewTopic = dynamic(() => import('../../new-topic').then((m) => m.NewTopic), { loading: () => <Skeleton className="h-64" /> });
+
+/** Los enlaces de la actividad no salen de su ruta. */
+export const activityBase = (courseId: string, itemId: string) => `/courses/${encodeURIComponent(courseId)}/community/activities/${encodeURIComponent(itemId)}`;
+
+function Body({ courseId, activity }: { courseId: string; activity: ActivityDto }) {
+  const t = useTranslations('community');
+  // El espacio se refresca aparte (cambiar fechas o política altera `writable`): manda sobre el que viene dentro de la actividad.
+  const space = useSpace(courseId, { spaceId: activity.spaceId, initialData: activity.space }).data ?? activity.space;
+  const [composing, setComposing] = useState(false);
+  const { canCompose } = activityRules(activity, space);
+  // Al crear el tema la actividad se refresca (`myTopics`): si ya no puede componer, el formulario se cierra.
+  if (!canCompose && composing) setComposing(false);
+
+  return (
+    <div className="grid gap-7">
+      <ActivityHeader activity={activity} space={space} />
+      <ReadOnlyBanner courseId={courseId} info={space} activity />
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h2 className="text-lg font-semibold text-fg-primary">{t('activity.topicsHeading')}</h2>
+        {canCompose && !composing ? <Button leading={<Plus className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => setComposing(true)}>{t('wall.newTopic')}</Button> : null}
+      </div>
+      {composing && canCompose ? <NewTopic courseId={courseId} space={space} spaceId={activity.spaceId} basePath={activityBase(courseId, activity.itemId)} onClose={() => setComposing(false)} /> : null}
+      <TopicList courseId={courseId} category={null} spaceId={activity.spaceId} basePath={activityBase(courseId, activity.itemId)} emptyBody={t('activity.emptyBody')} />
+    </div>
+  );
+}
+
+/** Página de una actividad: encabezado (consigna, estado, política, lo que falta) y la lista de temas del espacio. */
+export function ActivityView({ courseId, itemId, initialActivity }: { courseId: string; itemId: string; initialActivity?: ActivityDto }) {
+  const t = useTranslations('community');
+  const activity = useActivityByItem(courseId, itemId, initialActivity);
+  // `isError` puede convivir con datos (un refresco fallido): solo sin datos se sustituye la página por el error.
+  if (!activity.data) {
+    if (!activity.isError) return <div className="grid gap-5" role="status" aria-label={t('topic.loading')}><Skeleton className="h-10 w-64" /><Skeleton className="h-32" /><Skeleton className="h-24" /></div>;
+    return <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void activity.refetch()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert>;
+  }
+  return <Body courseId={courseId} activity={activity.data} />;
+}
