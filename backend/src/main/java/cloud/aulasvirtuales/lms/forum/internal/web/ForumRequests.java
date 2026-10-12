@@ -19,4 +19,10 @@ public final class ForumRequests {
 
     /** {@code kind}: LIKE, HELPED o CELEBRATE. */
     public record SetReaction(String kind) { }
+
+    /** Motivo del reporte: obligatorio, hasta 500 caracteres. */
+    public record Report(String reason) { }
+
+    /** {@code resolution}: DISMISSED (se conserva el mensaje) o HIDDEN (se oculta). */
+    public record ResolveReport(String resolution) { }
 }

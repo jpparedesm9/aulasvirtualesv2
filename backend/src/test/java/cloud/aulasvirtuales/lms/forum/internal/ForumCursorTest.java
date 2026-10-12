@@ -78,6 +78,16 @@ class ForumCursorTest {
         assertInvalid(() -> ForumCursor.Post.decode(topic));
     }
 
+    @Test
+    void reportRoundTripAndRejectsOtherKinds() {
+        var report = new ForumCursor.Report(Instant.parse("2026-10-12T09:30:00.000001Z"), ID);
+        assertThat(ForumCursor.Report.decode(report.encode())).isEqualTo(report);
+        String post = new ForumCursor.Post(Instant.parse("2026-10-12T00:00:00Z"), ID).encode();
+        assertInvalid(() -> ForumCursor.Report.decode(post));
+        assertInvalid(() -> ForumCursor.Post.decode(report.encode()));
+        assertInvalid(() -> ForumCursor.Report.decode(b64("R|" + Long.MAX_VALUE + "|" + ID)));
+    }
+
     private static String b64(String raw) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.getBytes(StandardCharsets.UTF_8));
     }

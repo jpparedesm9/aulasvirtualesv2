@@ -57,6 +57,21 @@ final class ForumCursor {
         }
     }
 
+    /** Posición en la cola de reportes pendientes, ordenada por {@code created_at, id} ascendente (los más antiguos primero). */
+    record Report(Instant createdAt, UUID id) {
+
+        String encode() { return ForumCursor.encode("R|" + micros(createdAt) + "|" + id); }
+
+        static Report decode(String raw) {
+            try {
+                String[] p = parts(raw, "R", 3);
+                return new Report(instant(p[1]), UUID.fromString(p[2]));
+            } catch (RuntimeException e) {
+                throw invalid();
+            }
+        }
+    }
+
     private static String encode(String plain) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(plain.getBytes(StandardCharsets.UTF_8));
     }

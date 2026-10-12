@@ -60,11 +60,11 @@ public class ForumPostService {
         ForumAccess.Ctx ctx = access.requireView(courseId);
         PostStore.Row post = visible(ctx, postId, false);
         if (post.deleted()) throw notFound();
-        if (!ctx.canModerate()) {   // el autor necesita poder escribir; cualquier otro, nada
-            if (!ForumViews.isAuthor(ctx, post) || !ctx.canPost()) throw new DomainException(ErrorCode.FORBIDDEN);
+        if (!ctx.canModerate()) {   // el autor necesita poder escribir (y no borra lo oculto: es la evidencia); cualquier otro, nada
+            if (!ForumViews.isAuthor(ctx, post) || !ctx.canPost() || post.hidden()) throw new DomainException(ErrorCode.FORBIDDEN);
             if (!ctx.space().writable()) throw new DomainException(ErrorCode.FORUM_READ_ONLY);
         }
-        post = lockTopicAndReload(ctx, post);
+        post = lockTopicAndReload(ctx, post);   // ocultar también bloquea el tema: no se cuela entre la regla y el borrado
         if (!views.canDelete(ctx, post)) throw new DomainException(ErrorCode.FORBIDDEN);
         List<UUID> assetIds;
         if (post.depth() == 0) {

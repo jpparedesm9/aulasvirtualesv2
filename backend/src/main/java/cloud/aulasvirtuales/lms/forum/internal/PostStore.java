@@ -85,6 +85,19 @@ class PostStore {
         jdbc.sql("DELETE FROM forum_reaction WHERE post_id = :id").param("id", postId).update();
     }
 
+    /** Oculta el mensaje (no eliminado) si aún no lo estaba; {@code true} solo si este cambio lo ocultó (avisa una sola vez). */
+    @Transactional
+    boolean hide(UUID postId, UUID moderatorId) {
+        return jdbc.sql("UPDATE forum_post SET hidden_at = now(), hidden_by = :by WHERE id = :id AND hidden_at IS NULL AND deleted_at IS NULL")
+                .param("by", moderatorId).param("id", postId).update() == 1;
+    }
+
+    /** Vuelve a mostrar el mensaje; sin efecto si no estaba oculto. */
+    @Transactional
+    void unhide(UUID postId) {
+        jdbc.sql("UPDATE forum_post SET hidden_at = NULL, hidden_by = NULL WHERE id = :id").param("id", postId).update();
+    }
+
     /** Borrado físico de un mensaje sin respuestas; reacciones, reportes y adjuntos caen en cascada. */
     @Transactional
     void delete(UUID postId) {

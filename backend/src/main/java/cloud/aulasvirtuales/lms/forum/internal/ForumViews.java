@@ -75,9 +75,12 @@ public class ForumViews {
         return authorCanWrite(ctx, r) && !r.hidden() && (now.isBefore(r.createdAt().plus(props.editWindow())) || !r.hasReplies());
     }
 
-    /** Borra el autor (si puede escribir) o un moderador, mientras el mensaje no esté ya eliminado. */
+    /**
+     * Borra el autor (si puede escribir y el mensaje no está oculto: borrarlo se llevaría en cascada la evidencia de sus
+     * reportes) o un moderador, mientras el mensaje no esté ya eliminado.
+     */
     boolean canDelete(ForumAccess.Ctx ctx, PostStore.Row r) {
-        return !r.deleted() && (authorCanWrite(ctx, r) || ctx.canModerate());
+        return !r.deleted() && ((authorCanWrite(ctx, r) && !r.hidden()) || ctx.canModerate());
     }
 
     static boolean isAuthor(ForumAccess.Ctx ctx, PostStore.Row r) { return r.authorId() != null && r.authorId().equals(ctx.userId()); }
@@ -127,7 +130,7 @@ public class ForumViews {
     PostView post(ForumAccess.Ctx ctx, PostStore.Row row) { return posts(ctx, List.of(row)).getFirst(); }
 
     /** Nombres de los autores en una consulta; las cuentas borradas (o ids nulos) no tienen entrada. */
-    private Map<UUID, AuthorView> authors(Collection<UUID> ids) {
+    Map<UUID, AuthorView> authors(Collection<UUID> ids) {
         List<UUID> distinct = ids.stream().filter(Objects::nonNull).distinct().toList();
         Map<UUID, AuthorView> out = new HashMap<>();
         if (distinct.isEmpty()) return out;

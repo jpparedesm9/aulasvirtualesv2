@@ -213,6 +213,19 @@ class ForumPostsFlowTest extends ForumFlowSupport {
     }
 
     @Test
+    void authorCannotDeleteHiddenPostButModeratorCan() {
+        String topicId = topic(student, "GENERAL", "Tema");
+        String child = replyOk(student2, topicId, rootPost(student, topicId), "Ofensivo");
+        assertThat(api.post(student2, post(child) + "/report", "{\"reason\":\"autodenuncia\"}")).hasStatusOk();
+        tenantSql(j -> j.update("UPDATE forum_post SET hidden_at = now(), hidden_by = ? WHERE id = ?::uuid", teacherId, child));
+        assertThat(TenantApi.<Boolean>json(openTopic(student2, topicId), "$.posts[1].canDelete")).isFalse();
+        assertThat(api.delete(student2, post(child))).hasStatus(403);       // no borra la evidencia del reporte
+        assertThat(count("SELECT count(*) FROM forum_report WHERE post_id = ?::uuid", child)).isEqualTo(1);
+        assertThat(TenantApi.<Boolean>json(openTopic(teacher, topicId), "$.posts[1].canDelete")).isTrue();
+        assertThat(api.delete(teacher, post(child))).hasStatus(204);
+    }
+
+    @Test
     void moderatorCanDeleteInReadOnlyCourse() {
         String topicId = topic(student, "GENERAL", "Tema");
         String child = replyOk(student2, topicId, rootPost(student, topicId), "Respuesta");
