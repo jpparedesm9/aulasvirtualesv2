@@ -5,6 +5,11 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -65,5 +70,41 @@ class BadgeStore {
     int countOnTimeMarks(UUID userId) {
         return jdbc.sql("SELECT count(*) FROM activity_mark WHERE user_id = :user AND on_time").param("user", userId)
                 .query(Integer.class).single();
+    }
+
+    /** Insignias de una persona y sus marcas a tiempo, en UNA consulta; sin insignias devuelve igualmente el contador. */
+    @Transactional(readOnly = true)
+    Own own(UUID userId) {
+        Map<BadgeCode, Instant> earned = new EnumMap<>(BadgeCode.class);
+        int[] onTime = {0};
+        jdbc.sql("""
+                SELECT (SELECT count(*) FROM activity_mark WHERE user_id = :user AND on_time)::int AS on_time,
+                       a.badge_code, a.awarded_at
+                  FROM (SELECT 1) one
+                  LEFT JOIN badge_award a ON a.user_id = :user""").param("user", userId)
+                .query((rs, n) -> {
+                    onTime[0] = rs.getInt("on_time");
+                    String code = rs.getString("badge_code");
+                    if (code != null) earned.put(BadgeCode.valueOf(code), rs.getObject("awarded_at", OffsetDateTime.class).toInstant());
+                    return n;
+                }).list();
+        return new Own(earned, onTime[0]);
+    }
+
+    /** Lo que ve una persona de sí misma: cuándo ganó cada insignia y cuántas actividades llevó a tiempo. */
+    record Own(Map<BadgeCode, Instant> earned, int onTimeMarks) { }
+
+    /** Códigos de insignia por usuario, solo para {@code userIds}, en UNA consulta; quien no tiene ninguna no aparece. */
+    @Transactional(readOnly = true)
+    Map<UUID, List<BadgeCode>> codesOf(Collection<UUID> userIds) {
+        Map<UUID, List<BadgeCode>> out = new HashMap<>();
+        if (userIds.isEmpty()) return out;
+        jdbc.sql("SELECT user_id, badge_code FROM badge_award WHERE user_id IN (:users)").param("users", userIds)
+                .query((rs, n) -> {
+                    out.computeIfAbsent(rs.getObject("user_id", UUID.class), k -> new java.util.ArrayList<>())
+                            .add(BadgeCode.valueOf(rs.getString("badge_code")));
+                    return n;
+                }).list();
+        return out;
     }
 }
