@@ -923,7 +923,7 @@ No son editables en el portal. Las variables salen del enlace relajado de Spring
 | `app.forum.max-page-size` | `APP_FORUM_MAX_PAGE_SIZE` | `50` |
 | `app.storage.forum.max-attachment-bytes` | `S3_FORUM_MAX_ATTACHMENT_BYTES` | `10485760` (10 MiB; el efectivo nunca supera `app.storage.material.max-upload-bytes`) |
 
-Un valor no positivo, o un `default-page-size` mayor que `max-page-size`, impide arrancar. La limpieza periódica (reportes resueltos de más de 90 días y adjuntos huérfanos `READY` de más de 24 h que ningún mensaje referencia) corre por institución; `app.scheduling.enabled=false` la apaga. Los adjuntos `PENDING` abandonados los barre el trabajo de assets ya existente. Borrar un curso borra su comunidad en cascada y el módulo limpia los assets de los adjuntos al recibir `CourseDeleted`.
+Un valor no positivo, o un `default-page-size` mayor que `max-page-size`, impide arrancar. La limpieza periódica (reportes resueltos de más de 90 días y adjuntos huérfanos `READY` de más de 24 h que ningún mensaje referencia, cada uno bajo el bloqueo asesor de adjuntar y tras volver a comprobarlo) corre por institución; `app.scheduling.enabled=false` la apaga. Los adjuntos `PENDING` abandonados los barre el trabajo de assets ya existente. Borrar un curso borra su comunidad en cascada y el módulo limpia los assets de los adjuntos al recibir `CourseDeleted`.
 
 Tipos de adjunto: png, jpeg, webp, gif, pdf y texto plano; ningún vídeo ni SVG (422 `ASSET_INVALID`). Los vídeos de la comunidad son enlaces de YouTube.
 
@@ -948,6 +948,6 @@ Prueba manual: como docente, abrir un curso → «Comunidad» → «Nuevo tema»
 - **La política de URLs puede rechazar contenido legítimo:** `SafeUrlPolicy` (heredada de la portada) rechaza cualquier `<` seguido de letra y las secuencias `]:` y `][`. Un mensaje con `List<String>`, `if x<y` o un enlace de referencia es rechazado con 422. Afecta sobre todo a cursos de programación; es una decisión de producto pendiente.
 - **Borrar un tema (mensaje raíz) lo hace el autor y se lleva las respuestas ajenas:** al borrar el mensaje raíz de su tema (si ningún mensaje del tema está oculto), desaparecen también las respuestas, reacciones y adjuntos de otros usuarios, y los avisos de respuesta ya enviados enlazan a un 404. Es lo que mandan la spec y el plan; revisar con producto.
 - **Mientras el contenido está oculto, su autor no puede borrarlo** (así no se pierde la evidencia de un reporte); tampoco puede borrar la raíz de un tema que contenga algún mensaje oculto. Un moderador sí.
-- **Avisos con el título del tema:** `forum.reply` y `forum.moderated` llevan el título aunque la raíz esté oculta; podrían mostrarlo a destinatarios que no son moderadores ni el autor de la raíz.
+- **Avisos y raíz oculta:** con la raíz oculta o eliminada, `forum.reply` no se envía y `forum.moderated` no cita el título (cita el extracto del propio mensaje del destinatario), así el título no llega por la campana ni por correo a quien ya no lo ve.
 - **Sin tiempo real:** el muro se refresca al volver a la pestaña (campana: sondeo de 60 s, §14.4).
 - **Anuncios masivos:** hereda el tope de 1500 correos inmediatos por publicación (§14.4); el resto recibe solo la campana.

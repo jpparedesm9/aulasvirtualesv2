@@ -166,15 +166,14 @@ Contexto: [[0039-foro-motor-con-espacios]], [[0040-lectura-por-marca-de-agua]], 
 - Cuota o límite de subida por usuario o institución para los adjuntos del foro (`QuotaService` solo cuenta `COURSE_MATERIAL`; con `forum:post` se pueden pedir tickets de 10 MiB sin tope; los huérfanos `READY` se barren a las 24 h).
 - Borrar la raíz de un tema: hoy su autor se lleva las respuestas, reacciones y adjuntos de otros, y los avisos de respuesta enlazan a un 404 (mandado por la spec). Decidir si el autor solo puede «retirar» el tema y solo un moderador borrarlo.
 - `SafeUrlPolicy` rechaza `<letra`, `]:` y `][` (p. ej. `List<String>`, `if x<y`): problema real en cursos de programación. Decidir si se relaja para bloques de código o se admite código con otra sintaxis. Las URL sueltas no se convierten en enlaces (el texto queda plano).
-- Los avisos `forum.reply`/`forum.moderated` llevan el título aunque la raíz esté oculta; usar un texto genérico en `ForumNotifier` cuando la raíz esté oculta.
 - La comunidad queda **fuera del respaldo** de la institución (`BackupFlowTest.excluded`): decidir qué debe restaurarse.
 
 **Fuera de alcance a propósito (futuro):** menciones con `@`, seguir temas, digest por correo, IA, bandeja del docente, editar con historial, tiempo real, comunidad a nivel de institución. Reabrir al empezar los proyectos 3 y 4.
 
 **Recomendado antes o poco después de fusionar:**
-- Bloqueo asesor por asset (`forum-attachment:<id>`) en el barrido de huérfanos de `ForumJobs`, como el de `AttachmentStore.attach`: hoy un barrido puede borrar un asset que se adjunta a la vez (la cascada quita el `forum_attachment` sin avisar). `ORPHAN_ASSET_AGE` (24 h) no es configurable.
-- Gating del botón «Reportar» en el propio mensaje y en solo lectura o sin `canPost` (hoy se muestra con `canEdit` falso); un reporte propio o de un mensaje oculto es ruido en la cola. Un reporte sobre un mensaje eliminado queda pendiente en la cola.
-- Reportar lee el mensaje sin `FOR KEY SHARE` (`findInSpace(..., true)`): una carrera con un borrado da 500 en vez de 404. Una reacción puede dejar una fila huérfana si compite con la lápida (filtrar por `NOT deleted` o bloquear el tema).
+- `ORPHAN_ASSET_AGE` (24 h) del barrido de huérfanos no es configurable. (Hecho: el barrido toma el bloqueo asesor `forum-attachment:<id>` de `AttachmentStore.lockAsset` y vuelve a comprobar antes de borrar.)
+- «Reportar» aún se ofrece en el propio mensaje cuando ya no se puede editar (`canEdit` falso); un reporte propio o de un mensaje oculto es ruido en la cola. (Hecho: ya no se ofrece en solo lectura ni sin `forum:post`.) Un reporte sobre un mensaje eliminado queda pendiente en la cola.
+- Una reacción puede dejar una fila huérfana si compite con la lápida (filtrar por `NOT deleted` o bloquear el tema).
 - Responder a un mensaje en lápida está permitido y avisa al autor borrado; la lápida aún expone al autor.
 
 **Endurecimiento de contenido:**
@@ -186,10 +185,10 @@ Contexto: [[0039-foro-motor-con-espacios]], [[0040-lectura-por-marca-de-agua]], 
 - Adjuntos ordenados por `asset_id` (sin columna de posición); un `cursor=` en blanco da 422 mientras una categoría en blanco se ignora.
 
 **Frontend (no bloqueante):**
-- Gestión del foco tras borrar, editar, responder y en «Nuevo tema»; la pestaña de categoría no está en la URL; `useReact` cancela con prefijo y puede cortar un `fetchNextPage` en vuelo; `href`/`src` de adjuntos sin `isSafeUrl` (son URLs prefirmadas https).
+- Gestión del foco tras borrar, editar, responder y en «Nuevo tema»; la pestaña de categoría no está en la URL; `useReact` cancela con prefijo y puede cortar un `fetchNextPage` en vuelo.
 - Borrar la raíz puede mostrar un instante el esqueleto y un 404 antes de redirigir (navegar primero o no usar `removeQueries` con prefijo); respuestas publicadas mientras hay páginas sin cargar no se ven; reintentar tras un error de refresco llama a `fetchNextPage` si hay página siguiente.
 - En búsqueda y moderación un fallo en segundo plano deja la lista desactualizada sin aviso; el estado de error del espacio muestra el mismo mensaje de «sin acceso»; un reporte revertido reaparece arriba.
-- Subidas: tras abandonar durante `completeAttachment` puede quedar un ticket más; si el usuario sale mientras se crea el tema (no cancelable), se crea igualmente. Los mensajes de validación del servidor llegan sin traducir.
+- Subidas: tras abandonar durante `completeAttachment` puede quedar un ticket más; si el usuario sale mientras se crea el tema (no cancelable), se crea igualmente. Los rechazos de validación del servidor llegan como «Revisa los datos del mensaje.»; el cliente ya explica antes de enviar el HTML crudo, las imágenes en el texto y los enlaces no admitidos (`lib/community/validate.ts`), el resto (p. ej. caracteres de control) no.
 - **Bundle:** `/tenant/admin/site` está a 298 KB (límite 300 KB, margen **2 KB**, anterior a esta rama). Cualquier cambio en esa ruta o en el shell exige aligerar antes.
 
 **Pruebas que faltan:** límite 55→50 de `limit` en el muro, 409 de solo lectura al crear/responder, 403 sin `forum:post`, 404 entre cursos para ocultar/fijar/resolver, límite exacto de la ventana de edición, reaccionar sobre una lápida, `viewerWithoutPostCapabilityGets403`, subida por encima del tope no por defecto, retry tras fallo de envío en el formulario, aserciones vacuas en `ForumSearchFlowTest` (cursor del muro con 2 temas) y en `reports-view.test`. El extractor del bloque `DO $$` de `V18MigrationTest` busca por texto (frágil si V18 añade otro).

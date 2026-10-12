@@ -19,7 +19,7 @@ Un muro de curso sin fricción pide publicar sin aprobación previa; un curso re
 - **Respuestas de los endpoints:** reportar 200 sin cuerpo; ocultar/desocultar devuelven el mensaje; fijar/cerrar devuelven el resumen del tema; resolver y reabrir 204; el motivo es obligatorio (1..500).
 
 ## Consecuencias
-- **Brecha conocida:** los avisos `forum.reply` y `forum.moderated` siguen llevando el título del tema como parámetro; un destinatario que no es moderador ni autor de la raíz podría ver el título de una raíz oculta. Candidato a texto genérico en `ForumNotifier` (ver [[backlog]]).
+- **Avisos y R8:** con la raíz oculta o eliminada los avisos no reenvían el título: `forum.reply` no se envía, `forum.moderated` de una respuesta cita el extracto de esa respuesta (texto de su autor, el destinatario) y el de cerrar el tema cita el extracto de la raíz (lo recibe su autor). Sin claves de i18n nuevas.
 - Sigue siendo posible que un autor borre la raíz de su tema (sin contenido oculto) y se lleve las respuestas, reacciones y adjuntos de otros; los avisos de esas respuestas enlazan a un 404. Es lo que mandaban la spec y el plan: decisión de producto abierta.
 - Reportes de un mensaje que luego se elimina quedan en la cola; los resueltos se limpian a los 90 días (`app.forum.report-retention`), los pendientes no.
 - El rechazo fail-closed de Markdown ([[0030-portada-por-bloques-json-validado]]) sobre-bloquea `<letra`, `]:` y `][`; afecta a cursos de programación.

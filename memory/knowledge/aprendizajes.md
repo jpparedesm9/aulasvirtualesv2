@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-09
+actualizado: 2026-10-12
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -317,3 +317,6 @@ Decisiones: [[0039-foro-motor-con-espacios]], [[0040-lectura-por-marca-de-agua]]
 - **Un borrado físico en cascada puede esquivar una regla de conservación de pruebas:** el autor no podía borrar su mensaje oculto, pero sí la raíz del tema, que lo arrastraba con su reporte. Las reglas de borrado deben mirar también lo que se lleva la cascada.
 - **El gate de bundle comprueba todas las rutas pero solo imprime las 10 más pesadas:** para ver el peso de las rutas nuevas hay que medir con una copia del script. El margen de la ruta más pesada es de 2 KB.
 - **Una migración con superusuario como dueño no está sujeta a RLS:** todo `INSERT … SELECT` de *backfill* debe filtrar por `tenant_id` a mano.
+- **Un barrido de huérfanos necesita el mismo bloqueo que quien adopta el recurso:** en READ COMMITTED el barrido no ve un `forum_attachment` aún sin confirmar y su `DELETE` del asset espera al `KEY SHARE` de la FK; al confirmarse, la cascada borra en silencio el adjunto recién publicado. Bloqueo asesor por asset compartido (`AttachmentStore.lockAsset`, en orden ascendente) y volver a comprobar tras tomarlo. Se prueba esperando en `pg_stat_activity` a que el barrido quede en `wait_event_type = 'Lock'` antes de confirmar.
+- **Un aviso puede repetir un dato que la vista ya oculta:** con la raíz oculta, `forum.reply`/`forum.moderated` seguían citando el título (y el modo ALL lo manda por correo). Citar el texto propio del destinatario o no avisar.
+- **`isSafeUrl` rechaza el almacenamiento de desarrollo:** las URL prefirmadas de MinIO son `http://localhost:9000`; para `src`/`href` de un activo, `safeAssetUrl` (https, ruta interna o http solo a localhost).
