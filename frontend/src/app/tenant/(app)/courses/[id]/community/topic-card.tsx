@@ -1,5 +1,5 @@
 'use client';
-import { MessageSquare, Pin } from 'lucide-react';
+import { CheckCircle2, MessageSquare, Pin } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { Badge } from '@/components/ui';
@@ -31,6 +31,7 @@ export function TopicCard({ courseId, topic, basePath = communityBase(courseId),
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-fg-muted">
         {hideCategory ? null : <Badge size="sm">{t(`categories.${topic.category}`)}</Badge>}
         {topic.closed ? <Badge size="sm" tone="warning">{t('wall.closed')}</Badge> : null}
+        {topic.resolved ? <Badge size="sm" tone="success"><CheckCircle2 className="size-4" aria-hidden strokeWidth={1.75} />{t('wall.resolved')}</Badge> : null}
         <span>{t('wall.by', { name: topic.author?.name ?? t('author.deleted') })}</span>
         <span className="inline-flex items-center gap-2"><MessageSquare className="size-4" aria-hidden strokeWidth={1.75} />{t('wall.replies', { count: topic.replyCount })}</span>
         {reactions > 0 ? <span>{t('wall.reactionsTotal', { count: reactions })}</span> : null}

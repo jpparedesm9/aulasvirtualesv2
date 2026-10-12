@@ -1,14 +1,41 @@
 'use client';
-import { CalendarClock, ShieldCheck } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { BarChart3, CalendarClock, Pencil, ShieldCheck } from 'lucide-react';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
-import { Alert, Badge } from '@/components/ui';
+import { Alert, Badge, Button, buttonVariants } from '@/components/ui';
 import { activityRules } from '@/lib/community/activity-rules';
 import { ForumMarkdown } from '@/lib/community/forum-markdown';
 import type { ActivityDto, ActivityState, SpaceInfo } from '@/lib/community/types';
+import { cn } from '@/lib/utils/cn';
+import { LazyAddForumDialog } from '../../../content/lazy';
 
 const DUE_SOON_MS = 48 * 3_600_000;
 const TONE: Record<ActivityState, 'neutral' | 'success' | 'warning' | 'danger'> = { UPCOMING: 'neutral', OPEN: 'success', OVERDUE: 'warning', CLOSED: 'danger' };
+
+/**
+ * Herramientas del docente (quien modera el espacio): informe de participación y edición. «Editar» reutiliza el diálogo de «Agregar → Foro»
+ * (se descarga y se monta al pulsarlo la primera vez); el servidor decide en firme quién edita (`course:update`).
+ */
+function TeacherTools({ activity }: { activity: ActivityDto }) {
+  const t = useTranslations('community.activity');
+  const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <div role="group" aria-label={t('tools')} className="flex flex-wrap items-center gap-3">
+      <Link href={`/courses/${encodeURIComponent(activity.courseId)}/community/activities/${encodeURIComponent(activity.itemId)}/participation`}
+        className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }))}>
+        <BarChart3 className="size-icon" aria-hidden strokeWidth={1.75} />{t('participationLink')}
+      </Link>
+      <Button ref={trigger} size="sm" variant="secondary" leading={<Pencil className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => { setMounted(true); setOpen(true); }}>{t('edit')}</Button>
+      {mounted ? (
+        <LazyAddForumDialog open={open} onOpenChange={setOpen} courseId={activity.courseId} activity={activity}
+          onCloseAutoFocus={(e) => { e.preventDefault(); trigger.current?.focus(); }} />
+      ) : null}
+    </div>
+  );
+}
 
 /** Consigna, estado (siempre con texto), fechas, política con su explicación y lo que le falta al estudiante. */
 export function ActivityHeader({ activity, space }: { activity: ActivityDto; space: SpaceInfo }) {
@@ -30,6 +57,7 @@ export function ActivityHeader({ activity, space }: { activity: ActivityDto; spa
           <Badge tone={TONE[activity.state]}>{t(`states.${activity.state}`)}</Badge>
           {dueSoon ? <Badge tone="warning">{t('dueSoon')}</Badge> : null}
         </div>
+        {space.canModerate ? <TeacherTools activity={activity} /> : null}
       </div>
       <div className="break-words rounded-xl border border-border-subtle bg-bg-surface p-6 text-sm text-fg-default"><ForumMarkdown source={activity.prompt} /></div>
       {activity.dueAt || activity.closeAt ? (

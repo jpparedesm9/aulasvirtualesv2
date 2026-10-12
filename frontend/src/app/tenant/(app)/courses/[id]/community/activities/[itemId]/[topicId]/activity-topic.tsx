@@ -28,7 +28,7 @@ function Body({ courseId, topicId, activity, backLabel }: { courseId: string; to
   return (
     <div className="grid gap-7">
       <ReadOnlyBanner courseId={courseId} info={space} activity />
-      <TopicView courseId={courseId} topicId={topicId} initialSpace={activity.space} spaceId={activity.spaceId} basePath={activityBase(courseId, activity.itemId)} backLabel={backLabel}
+      <TopicView courseId={courseId} topicId={topicId} initialSpace={activity.space} spaceId={activity.spaceId} basePath={activityBase(courseId, activity.itemId)} backLabel={backLabel} acceptAnswers={activity.acceptAnswers}
         readOnlyReason={tRead('activityBanner')}
         notice={respondFirstLocked ? <Alert tone="info">{t(space.writable ? 'respondFirstNotice' : 'respondFirstClosedNotice')}</Alert> : undefined} />
     </div>

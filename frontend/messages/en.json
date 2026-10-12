@@ -1468,7 +1468,8 @@
       "retry": "Try again",
       "moderatedExcerpt": "This message is hidden by moderation.",
       "searchLink": "Search",
-      "moderationLink": "Moderation"
+      "moderationLink": "Moderation",
+      "resolved": "Resolved"
     },
     "categories": {
       "all": "All",
@@ -1620,7 +1621,8 @@
       "removedBadge": "Removed",
       "deletedByAuthor": "Deleted by its author",
       "attachments": "Attachments",
-      "deleteTitle": "Delete message"
+      "deleteTitle": "Delete message",
+      "acceptedBadge": "Accepted answer"
     },
     "reply": {
       "noPermission": "You don't have permission to reply in this community."
@@ -1678,12 +1680,57 @@
       "missing": {"respond": "You haven't posted your reply yet.", "openTopic": "You haven't opened your topic yet.", "topicUsed": "You've used your topic. You can reply to your classmates'."},
       "respondFirstNotice": "Post your reply to see your classmates'. They will appear as soon as you send it.",
       "respondFirstClosedNotice": "This forum has closed and you did not post a reply, so your classmates' replies stay hidden.",
+      "participationLink": "Participation",
+      "edit": "Edit",
+      "editDialogTitle": "Edit forum",
+      "editDialogBody": "Change the prompt, the dates or the options. Participation rules can only change while there are no messages.",
+      "save": "Save changes",
+      "saved": "Forum updated",
+      "tools": "Teacher tools",
       "states": {
         "UPCOMING": "Upcoming",
         "OPEN": "Open",
         "OVERDUE": "Overdue",
         "CLOSED": "Closed"
       }
+    },
+    "accept": {
+      "jump": "Go to the accepted answer",
+      "mark": "Mark as accepted",
+      "remove": "Remove accepted answer",
+      "markedDone": "Answer marked as accepted",
+      "removedDone": "Accepted answer removed"
+    },
+    "participation": {
+      "title": "Participation",
+      "heading": "Participation in “{title}”",
+      "caption": "Student participation in “{title}”",
+      "name": "Student",
+      "topics": "Topics",
+      "replies": "Replies",
+      "firstAt": "First participation",
+      "lastAt": "Last participation",
+      "late": "Late",
+      "accepted": "Accepted",
+      "lateCount": "{count, plural, one {# late message} other {# late messages}}",
+      "sortLabel": "Sort rows",
+      "sortName": "Name",
+      "sortParticipation": "Participation",
+      "sortLate": "Late",
+      "sortNote": "Participation and late sort only the rows loaded so far; “Load more” brings in the rest. Name order is the server’s.",
+      "loaded": "{count, plural, one {# student loaded} other {# students loaded}}",
+      "loadMore": "Load more",
+      "loadMoreError": "Could not load more students.",
+      "retry": "Retry",
+      "loadError": "Could not load participation.",
+      "denied": "You do not have permission to view this activity’s participation.",
+      "notFound": "This activity no longer exists.",
+      "back": "Back to the activity",
+      "csv": "Download CSV",
+      "csvHelp": "Includes every student, not just the loaded ones. With more than 20,000 students the download is unavailable.",
+      "empty": "There are no enrolled students yet.",
+      "loading": "Loading participation",
+      "noDate": "—"
     },
     "errors": {
       "generic": "The action could not be completed. Try again.",

@@ -233,3 +233,40 @@ export function useResolveReport(courseId: string, spaceId?: string) {
     onSettled: () => (qc.isMutating({ mutationKey }) > 1 ? undefined : qc.invalidateQueries({ queryKey: key })),
   });
 }
+
+type Snapshot = Array<[readonly unknown[], unknown]>;
+const flagResolved = <T extends { resolved: boolean }>(t: T, resolved: boolean): T => (t.resolved === resolved ? t : { ...t, resolved });
+
+/**
+ * Aceptar (`postId`) o quitar (`null`) la respuesta aceptada de un tema, solo en actividades. Es optimista y se revierte si el servidor
+ * falla: aceptar REEMPLAZA a la anterior (una por tema), así que se apaga la marca de las demás y el tema pasa a «resuelto» (o deja de serlo)
+ * tanto en el hilo abierto como en las listas de temas. Las mutaciones del mismo tema se serializan para que lleguen en orden.
+ */
+export function useAcceptAnswer(courseId: string, topicId: string, spaceId: string) {
+  const qc = useQueryClient();
+  const threadKeys = topicKey(courseId, topicId, spaceId);
+  const listKeys = allTopicsKey(courseId, spaceId);
+  const mutationKey = [...scopeKey(courseId, spaceId), 'accept', topicId] as const;
+  return useMutation<unknown, Error, string | null, { previous: Snapshot }>({
+    mutationKey,
+    scope: { id: `forum-accept:${topicId}` },
+    mutationFn: (postId) => (postId === null ? forumApi.removeAcceptedAnswer(courseId, spaceId, topicId) : forumApi.acceptAnswer(courseId, spaceId, topicId, postId)),
+    onMutate: async (postId) => {
+      await Promise.all([qc.cancelQueries({ queryKey: threadKeys }), qc.cancelQueries({ queryKey: listKeys })]);
+      const previous: Snapshot = [...qc.getQueriesData({ queryKey: threadKeys }), ...qc.getQueriesData({ queryKey: listKeys })];
+      const resolved = postId !== null;
+      const flag = (p: PostView): PostView => (p.accepted === (p.id === postId) ? p : { ...p, accepted: p.id === postId });
+      const mapView = (v: TopicView): TopicView => ({ ...v, topic: flagResolved(v.topic, resolved), posts: v.posts.map(flag) });
+      qc.setQueriesData<TopicCache>({ queryKey: threadKeys }, (data) => (data ? ('pages' in data ? { ...data, pages: data.pages.map(mapView) } : mapView(data)) : data));
+      qc.setQueriesData<InfiniteData<TopicPage, string | null>>({ queryKey: listKeys }, (data) => data && 'pages' in data
+        ? { ...data, pages: data.pages.map((pg) => ({ ...pg, items: pg.items.map((t) => (t.id === topicId ? flagResolved(t, resolved) : t)) })) } : data);
+      return { previous };
+    },
+    onError: (_e, _v, ctx) => { for (const [k, data] of ctx?.previous ?? []) qc.setQueryData(k, data); },
+    // Con otra aceptación en vuelo no se refresca todavía (pisaría su vista optimista); refresca la última en terminar.
+    onSettled: () => {
+      if (qc.isMutating({ mutationKey }) > 1) return;
+      return Promise.all([qc.invalidateQueries({ queryKey: threadKeys }), qc.invalidateQueries({ queryKey: listKeys }), qc.invalidateQueries({ queryKey: activityRootKey(courseId) })]);
+    },
+  });
+}

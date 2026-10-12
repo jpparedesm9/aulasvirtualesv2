@@ -1,14 +1,15 @@
 'use client';
-import { Paperclip } from 'lucide-react';
+import { CheckCircle2, Paperclip } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { AlertDialog, AlertDialogContent, Badge, Button, Skeleton, useToast } from '@/components/ui';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { ForumMarkdown } from '@/lib/community/forum-markdown';
-import { useDeletePost, useHidePost } from '@/lib/community/hooks';
+import { useAcceptAnswer, useDeletePost, useHidePost } from '@/lib/community/hooks';
 import type { AttachmentView, PostView } from '@/lib/community/types';
 import { safeAssetUrl } from '@/lib/site/safe-url';
+import { cn } from '@/lib/utils/cn';
 import { formatBytes, relativeTime } from '@/lib/utils/datetime';
 import { ReactionBar } from './reaction-bar';
 
@@ -23,6 +24,8 @@ export interface PostCaps {
   /** Responder: además, el tema no está cerrado. */
   canReply: boolean;
   canModerate: boolean;
+  /** Aceptar o quitar la respuesta aceptada: la actividad lo permite, el espacio es escribible y quien mira es el autor del tema o modera. */
+  canAccept: boolean;
 }
 
 function Attachments({ items }: { items: AttachmentView[] }) {
@@ -53,6 +56,22 @@ function Attachments({ items }: { items: AttachmentView[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** «Marcar como aceptada» / «Quitar respuesta aceptada»: aceptar reemplaza a la anterior; el botón solo existe donde `caps.canAccept`. */
+function AcceptControl({ courseId, topicId, spaceId, post }: { courseId: string; topicId: string; spaceId: string; post: PostView }) {
+  const t = useTranslations('community');
+  const tErr = useTranslations('community.errors');
+  const { toast } = useToast();
+  const accept = useAcceptAnswer(courseId, topicId, spaceId);
+  const next = post.accepted ? null : post.id;
+  return (
+    <Button size="sm" variant="ghost" loading={accept.isPending}
+      onClick={() => accept.mutate(next, {
+        onSuccess: () => toast({ title: t(next ? 'accept.markedDone' : 'accept.removedDone'), tone: 'success' }),
+        onError: (e) => toast({ title: communityErrorMessage(e, tErr), tone: 'danger' }),
+      })}>{t(post.accepted ? 'accept.remove' : 'accept.mark')}</Button>
   );
 }
 
@@ -91,12 +110,14 @@ export function PostItem({ courseId, topicId, post, caps, root = false, onRootDe
   };
 
   return (
-    <article aria-labelledby={metaId} className="grid gap-5 rounded-xl border border-border-subtle bg-bg-surface p-6">
+    <article id={`post-${post.id}`} aria-labelledby={metaId} data-accepted={post.accepted ? 'true' : undefined}
+      className={cn('grid scroll-mt-24 gap-5 rounded-xl border bg-bg-surface p-6', post.accepted ? 'border-status-success ring-1 ring-status-success' : 'border-border-subtle')}>
       <header id={metaId} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         {visible ? <span className="font-medium text-fg-primary">{authorName}</span> : null}
         <time dateTime={post.createdAt} className="text-xs text-fg-muted">{relativeTime(post.createdAt, locale)}</time>
         {post.editedAt && visible ? <span className="text-xs text-fg-muted">({t('form.edited')})</span> : null}
         {post.hidden && visible ? <Badge tone="warning" size="sm">{t('post.removedBadge')}</Badge> : null}
+        {post.accepted && visible ? <Badge tone="success" size="sm"><CheckCircle2 className="size-4" aria-hidden strokeWidth={1.75} />{t('post.acceptedBadge')}</Badge> : null}
       </header>
 
       {post.deleted ? <p className="text-sm italic text-fg-muted">{t('post.deletedByAuthor')}</p> : null}
@@ -116,6 +137,7 @@ export function PostItem({ courseId, topicId, post, caps, root = false, onRootDe
               {post.canEdit ? <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>{t('form.edit')}</Button> : null}
               {post.canDelete ? <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>{t('form.delete')}</Button> : null}
               {caps.canReact && !post.canEdit ? <Button size="sm" variant="ghost" onClick={() => { setReportMounted(true); setReportOpen(true); }}>{t('report.action')}</Button> : null}
+              {caps.canAccept && spaceId && post.depth > 0 && !post.hidden ? <AcceptControl courseId={courseId} topicId={topicId} spaceId={spaceId} post={post} /> : null}
               {caps.canModerate ? <Button size="sm" variant="ghost" loading={hide.isPending} onClick={toggleHidden}>{t(post.hidden ? 'moderation.unhide' : 'moderation.hide')}</Button> : null}
             </div>
           ) : null}

@@ -3,11 +3,11 @@ import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { Alert, Button, Checkbox, Dialog, DialogContent, DialogFooter, Field, Input, RadioGroup, Skeleton, useToast } from '@/components/ui';
-import { useCreateActivity } from '@/lib/community/activity';
+import { useCreateActivity, useUpdateActivity } from '@/lib/community/activity';
 import { communityErrorMessage } from '@/lib/community/errors';
-import type { SpacePolicyCode } from '@/lib/community/types';
+import type { ActivityDto, SpacePolicyCode } from '@/lib/community/types';
 import { BODY_PROBLEM_KEY, bodyProblem } from '@/lib/community/validate';
-import { toIsoOrNull } from '@/lib/utils/datetime';
+import { toIsoOrNull, toLocalInput } from '@/lib/utils/datetime';
 
 /** El editor Markdown del muro va en su propio chunk: el diálogo no lo descarga hasta que se abre. */
 const Editor = dynamic(() => import('../community/editor').then((m) => m.Editor), { loading: () => <Skeleton className="h-40" /> });
@@ -17,16 +17,23 @@ const POLICIES: readonly SpacePolicyCode[] = ['OPEN', 'SINGLE_DEBATE', 'ONE_PER_
 const TITLE_MAX = 200;
 const PROMPT_MAX = 10_000;
 
-export interface AddForumDialogProps { open: boolean; onOpenChange: (open: boolean) => void; courseId: string; sectionId: string; onCloseAutoFocus?: (e: Event) => void }
+export interface AddForumDialogProps {
+  open: boolean; onOpenChange: (open: boolean) => void; courseId: string;
+  /** Alta: la sección donde se crea. */
+  sectionId?: string;
+  /** Edición: la actividad que se cambia (el formulario parte de sus valores). */
+  activity?: ActivityDto;
+  onCloseAutoFocus?: (e: Event) => void;
+}
 
-/** «Foro» del menú «Agregar»: crea el ítem de material + el espacio de la actividad (spec §8). */
-export function AddForumDialog({ open, onOpenChange, courseId, sectionId, onCloseAutoFocus }: AddForumDialogProps) {
+/** «Foro» del menú «Agregar»: crea el ítem de material + el espacio de la actividad (spec §8). Con `activity`, la edita. */
+export function AddForumDialog({ open, onOpenChange, courseId, sectionId, activity, onCloseAutoFocus }: AddForumDialogProps) {
   const t = useTranslations('community.activity');
   const tc = useTranslations('common');
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={t('dialogTitle')} description={t('dialogBody')} closeLabel={tc('close')} size="lg" onCloseAutoFocus={onCloseAutoFocus}>
-        <ForumForm courseId={courseId} sectionId={sectionId} onClose={() => onOpenChange(false)} />
+      <DialogContent title={t(activity ? 'editDialogTitle' : 'dialogTitle')} description={t(activity ? 'editDialogBody' : 'dialogBody')} closeLabel={tc('close')} size="lg" onCloseAutoFocus={onCloseAutoFocus}>
+        <ForumForm courseId={courseId} sectionId={sectionId} activity={activity} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -35,20 +42,21 @@ export function AddForumDialog({ open, onOpenChange, courseId, sectionId, onClos
 interface Errors { title?: string; prompt?: string; dueAt?: string; closeAt?: string }
 
 // El formulario se monta al abrir: su estado empieza siempre vacío.
-function ForumForm({ courseId, sectionId, onClose }: { courseId: string; sectionId: string; onClose: () => void }) {
+function ForumForm({ courseId, sectionId, activity, onClose }: { courseId: string; sectionId?: string; activity?: ActivityDto; onClose: () => void }) {
   const t = useTranslations('community.activity');
   const tCommunity = useTranslations('community');
   const tErr = useTranslations('community.errors');
   const tc = useTranslations('common');
   const { toast } = useToast();
   const create = useCreateActivity(courseId);
+  const update = useUpdateActivity(courseId, activity?.spaceId ?? '');
   const uid = useId();
-  const [title, setTitle] = useState('');
-  const [prompt, setPrompt] = useState('');
-  const [policy, setPolicy] = useState<SpacePolicyCode>('OPEN');
-  const [acceptAnswers, setAcceptAnswers] = useState(false);
-  const [dueAt, setDueAt] = useState('');
-  const [closeAt, setCloseAt] = useState('');
+  const [title, setTitle] = useState(activity?.title ?? '');
+  const [prompt, setPrompt] = useState(activity?.prompt ?? '');
+  const [policy, setPolicy] = useState<SpacePolicyCode>(activity?.policy ?? 'OPEN');
+  const [acceptAnswers, setAcceptAnswers] = useState(activity?.acceptAnswers ?? false);
+  const [dueAt, setDueAt] = useState(toLocalInput(activity?.dueAt));
+  const [closeAt, setCloseAt] = useState(toLocalInput(activity?.closeAt));
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -76,8 +84,13 @@ function ForumForm({ courseId, sectionId, onClose }: { courseId: string; section
     locked.current = true;
     setPending(true);
     try {
-      await create.mutateAsync({ sectionId, title: cleanTitle, prompt: cleanPrompt, policy, acceptAnswers, dueAt: due, closeAt: close });
-      toast({ title: t('created'), tone: 'success' });
+      if (activity) {
+        // Las fechas viajan siempre (`useUpdateActivity`); la política solo si cambió: con mensajes publicados el servidor rechaza cambiarla.
+        await update.mutateAsync({ title: cleanTitle, prompt: cleanPrompt, acceptAnswers, ...(policy === activity.policy ? {} : { policy }), dueAt: due, closeAt: close });
+      } else {
+        await create.mutateAsync({ sectionId: sectionId ?? '', title: cleanTitle, prompt: cleanPrompt, policy, acceptAnswers, dueAt: due, closeAt: close });
+      }
+      toast({ title: t(activity ? 'saved' : 'created'), tone: 'success' });
       onClose();
     } catch (err) {
       setFormError(communityErrorMessage(err, tErr));
@@ -117,7 +130,7 @@ function ForumForm({ courseId, sectionId, onClose }: { courseId: string; section
       </div>
       <DialogFooter className="mt-0">
         <Button variant="secondary" onClick={onClose} disabled={pending}>{tc('cancel')}</Button>
-        <Button type="submit" loading={pending}>{t('create')}</Button>
+        <Button type="submit" loading={pending}>{t(activity ? 'save' : 'create')}</Button>
       </DialogFooter>
     </form>
   );

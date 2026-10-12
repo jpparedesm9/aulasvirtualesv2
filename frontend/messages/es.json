@@ -1468,7 +1468,8 @@
       "retry": "Reintentar",
       "moderatedExcerpt": "Este mensaje está oculto por moderación.",
       "searchLink": "Buscar",
-      "moderationLink": "Moderación"
+      "moderationLink": "Moderación",
+      "resolved": "Resuelto"
     },
     "categories": {
       "all": "Todos",
@@ -1620,7 +1621,8 @@
       "removedBadge": "Retirado",
       "deletedByAuthor": "Eliminado por su autor",
       "attachments": "Adjuntos",
-      "deleteTitle": "Eliminar mensaje"
+      "deleteTitle": "Eliminar mensaje",
+      "acceptedBadge": "Respuesta aceptada"
     },
     "reply": {
       "noPermission": "No tienes permiso para responder en esta comunidad."
@@ -1678,12 +1680,57 @@
       "missing": {"respond": "Aún no has publicado tu respuesta.", "openTopic": "Aún no has abierto tu tema.", "topicUsed": "Ya usaste tu tema. Puedes responder a los de tus compañeros."},
       "respondFirstNotice": "Publica tu respuesta para ver las de tus compañeros. Aparecerán en cuanto la envíes.",
       "respondFirstClosedNotice": "Este foro se cerró y no publicaste una respuesta, así que las de tus compañeros siguen ocultas.",
+      "participationLink": "Participación",
+      "edit": "Editar",
+      "editDialogTitle": "Editar foro",
+      "editDialogBody": "Cambia la consigna, las fechas o las opciones. Las reglas de participación solo se pueden cambiar mientras no haya mensajes.",
+      "save": "Guardar cambios",
+      "saved": "Foro actualizado",
+      "tools": "Herramientas del docente",
       "states": {
         "UPCOMING": "Próximamente",
         "OPEN": "Abierto",
         "OVERDUE": "Vencido",
         "CLOSED": "Cerrado"
       }
+    },
+    "accept": {
+      "jump": "Ir a la respuesta aceptada",
+      "mark": "Marcar como aceptada",
+      "remove": "Quitar respuesta aceptada",
+      "markedDone": "Respuesta marcada como aceptada",
+      "removedDone": "Se quitó la respuesta aceptada"
+    },
+    "participation": {
+      "title": "Participación",
+      "heading": "Participación en «{title}»",
+      "caption": "Participación de los estudiantes en «{title}»",
+      "name": "Estudiante",
+      "topics": "Temas",
+      "replies": "Respuestas",
+      "firstAt": "Primera participación",
+      "lastAt": "Última participación",
+      "late": "Tardíos",
+      "accepted": "Aceptadas",
+      "lateCount": "{count, plural, one {# mensaje tarde} other {# mensajes tarde}}",
+      "sortLabel": "Ordenar filas",
+      "sortName": "Nombre",
+      "sortParticipation": "Participación",
+      "sortLate": "Tardíos",
+      "sortNote": "Participación y tardíos ordenan solo a las filas cargadas; con «Cargar más» se incorporan las demás. El orden por nombre es el del servidor.",
+      "loaded": "{count, plural, one {# estudiante cargado} other {# estudiantes cargados}}",
+      "loadMore": "Cargar más",
+      "loadMoreError": "No se pudieron cargar más estudiantes.",
+      "retry": "Reintentar",
+      "loadError": "No se pudo cargar la participación.",
+      "denied": "No tienes permiso para ver la participación de esta actividad.",
+      "notFound": "Esta actividad ya no existe.",
+      "back": "Volver a la actividad",
+      "csv": "Descargar CSV",
+      "csvHelp": "Incluye a todos los estudiantes, no solo a los cargados. Con más de 20 000 estudiantes la descarga no está disponible.",
+      "empty": "Todavía no hay estudiantes matriculados.",
+      "loading": "Cargando participación",
+      "noDate": "—"
     },
     "errors": {
       "generic": "No se pudo completar la acción. Inténtalo de nuevo.",

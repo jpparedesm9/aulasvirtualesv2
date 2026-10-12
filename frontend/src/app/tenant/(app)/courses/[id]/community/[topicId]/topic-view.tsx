@@ -1,11 +1,12 @@
 'use client';
-import { ArrowLeft, Pin } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Pin } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { Alert, Badge, Button, Skeleton, useToast } from '@/components/ui';
+import { useMe } from '@/lib/api/hooks';
 import { isApiError } from '@/lib/api/problem';
 import { communityBase } from '@/lib/community/constants';
 import { communityErrorMessage } from '@/lib/community/errors';
@@ -29,8 +30,8 @@ function BackLink({ href, label }: { href: string; label: string }) {
  * En una actividad se pasan `spaceId` (el motor del espacio), `basePath` (a dónde vuelve y dónde navega), `backLabel` y un `notice`
  * opcional sobre la conversación (p. ej. «publica tu respuesta para ver las de tus compañeros»).
  */
-export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath = communityBase(courseId), backLabel, notice, readOnlyReason }: {
-  courseId: string; topicId: string; initialSpace?: SpaceInfo; spaceId?: string; basePath?: string; backLabel?: string; notice?: ReactNode; /** Texto de solo lectura de la caja de respuesta (el muro: «el curso terminó»; una actividad, el suyo). */ readOnlyReason?: string;
+export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath = communityBase(courseId), backLabel, notice, readOnlyReason, acceptAnswers = false }: {
+  courseId: string; topicId: string; initialSpace?: SpaceInfo; spaceId?: string; basePath?: string; backLabel?: string; notice?: ReactNode; /** La actividad admite «aceptar respuestas» (solo existe en actividades). */ acceptAnswers?: boolean; /** Texto de solo lectura de la caja de respuesta (el muro: «el curso terminó»; una actividad, el suyo). */ readOnlyReason?: string;
 }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
@@ -40,6 +41,8 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
   const space = useSpace(courseId, { spaceId, initialData: initialSpace }).data;
   const pin = useSetPinned(courseId, topicId, spaceId);
   const close = useSetClosed(courseId, topicId, spaceId);
+  // Solo se pregunta quién es el usuario cuando la actividad admite respuestas aceptadas: el autor del tema también puede aceptar.
+  const meId = useMe({ enabled: acceptAnswers && !!spaceId }).data?.id;
 
   const back = backLabel ?? t('replies.back');
   const gone = thread.isError && isApiError(thread.error) && thread.error.code === 'NOT_FOUND';
@@ -64,7 +67,10 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
   const writable = !!space?.writable;
   const canPost = !!space?.canPost;
   const canModerate = !!space?.canModerate;
-  const caps: PostCaps = { canReact: writable && canPost, canReply: writable && canPost && !topic.closed, canModerate };
+  // El servidor decide en firme (autor del tema o moderador, actividad con la opción y espacio escribible); aquí solo se decide si se ofrece.
+  const canAccept = !!spaceId && acceptAnswers && writable && (canModerate || (!!meId && topic.author?.id === meId));
+  const accepted = posts.find((p) => p.accepted);
+  const caps: PostCaps = { canReact: writable && canPost, canReply: writable && canPost && !topic.closed, canModerate, canAccept };
   const replyReason = !writable ? (readOnlyReason ?? t('readOnly.banner')) : topic.closed ? t('moderation.closedNotice') : !canPost ? t('reply.noPermission') : undefined;
   const title = topic.title ?? t(topic.hidden ? 'moderation.hiddenTitle' : 'topic.untitled');
   const goToWall = () => router.push(basePath);
@@ -80,6 +86,9 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
           {spaceId ? null : <Badge size="sm">{t(`categories.${topic.category}`)}</Badge>}
           {topic.pinned ? <Badge size="sm" tone="accent"><Pin className="size-4" aria-hidden strokeWidth={1.75} />{t('wall.pinned')}</Badge> : null}
           {topic.closed ? <Badge size="sm" tone="warning">{t('wall.closed')}</Badge> : null}
+          {topic.resolved ? <Badge size="sm" tone="success"><CheckCircle2 className="size-4" aria-hidden strokeWidth={1.75} />{t('wall.resolved')}</Badge> : null}
+          {/* La respuesta aceptada se queda en su sitio del hilo (el orden es cronológico): arriba solo hay un enlace a ella. */}
+          {accepted ? <a href={`#post-${accepted.id}`} className="text-fg-link hover:underline focus-visible:focus-ring">{t('accept.jump')}</a> : null}
         </div>
         {canModerate ? (
           <div className="flex flex-wrap gap-3">

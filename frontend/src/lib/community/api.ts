@@ -1,5 +1,5 @@
 import { api } from '@/lib/api/client';
-import type { ActivityDto, AttachmentTicket, CreateActivityInput, UpdateActivityInput, CompletedAttachment, CreateTopicInput, ForumCategory, PostView, ReactionKind, ReplyInput, ReportPage, ReportResolution, SearchPage, SpaceInfo, TopicPage, TopicSummary, TopicView } from './types';
+import type { ActivityDto, ParticipationPage, AttachmentTicket, CreateActivityInput, UpdateActivityInput, CompletedAttachment, CreateTopicInput, ForumCategory, PostView, ReactionKind, ReplyInput, ReportPage, ReportResolution, SearchPage, SpaceInfo, TopicPage, TopicSummary, TopicView } from './types';
 
 const enc = encodeURIComponent;
 const course = (courseId: string) => `tenant/courses/${enc(courseId)}/forum`;
@@ -42,9 +42,18 @@ export const forumApi = {
   setReopened: (courseId: string, reopened: boolean) =>
     reopened ? api.put<void>(`${base(courseId)}/reopen`) : api.delete<void>(`${base(courseId)}/reopen`),
 
+  /** Aceptar (cuerpo `{postId}`; devuelve el mensaje aceptado y reemplaza al anterior) o quitar la respuesta aceptada de un tema. Solo existe en actividades. */
+  acceptAnswer: (courseId: string, spaceId: string, topicId: string, postId: string) => api.put<PostView>(`${base(courseId, spaceId)}/topics/${enc(topicId)}/accepted`, { postId }),
+  removeAcceptedAnswer: (courseId: string, spaceId: string, topicId: string) => api.delete<void>(`${base(courseId, spaceId)}/topics/${enc(topicId)}/accepted`),
+
   activityByItem: (courseId: string, itemId: string) => api.get<ActivityDto>(`${course(courseId)}/activities/by-item/${enc(itemId)}`),
   createActivity: (courseId: string, input: CreateActivityInput) => api.post<ActivityDto>(`${course(courseId)}/activities`, input),
   /** `dueAt` y `closeAt` viajan SIEMPRE: en el PUT del backend una fecha ausente equivale a null (sin fecha). */
   updateActivity: (courseId: string, spaceId: string, { dueAt, closeAt, ...rest }: UpdateActivityInput) =>
     api.put<ActivityDto>(`${course(courseId)}/activities/${enc(spaceId)}`, { ...rest, dueAt: dueAt ?? null, closeAt: closeAt ?? null }),
+  /** Informe de participación (solo docentes): una página por cursor; el orden lo fija el servidor (nombre, id). */
+  participation: (courseId: string, spaceId: string, cursor?: string | null) => api.get<ParticipationPage>(`${course(courseId)}/activities/${enc(spaceId)}/participation${query({ cursor })}`),
 };
+
+/** Enlace de descarga del CSV de participación (a través del BFF, con la sesión por cookie): el navegador lo baja sin pasar por memoria de la página. */
+export const participationCsvUrl = (courseId: string, spaceId: string) => `/bff/${course(courseId)}/activities/${enc(spaceId)}/participation.csv`;

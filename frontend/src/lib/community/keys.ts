@@ -10,3 +10,6 @@ export const scopeKey = (courseId: string, spaceId?: string) => (spaceId ? (['fo
 export const activityRootKey = (courseId: string) => ['forum', courseId, 'activity'] as const;
 
 export const spaceKey = (courseId: string, spaceId?: string) => [...scopeKey(courseId, spaceId), 'space'] as const;
+
+/** Informe de participación de una actividad: cuelga de la raíz de actividad para refrescarse junto con `myTopics`/`myReplies` y las respuestas aceptadas. */
+export const participationKey = (courseId: string, spaceId: string) => [...activityRootKey(courseId), 'participation', spaceId] as const;

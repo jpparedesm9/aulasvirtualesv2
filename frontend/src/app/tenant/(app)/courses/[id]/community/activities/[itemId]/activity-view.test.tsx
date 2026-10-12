@@ -16,6 +16,7 @@ beforeEach(() => {
     const url = String(input); const method = init?.method ?? 'GET';
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (method === 'POST' && url.endsWith('/spaces/s9/topics')) { current = { ...current, myTopics: current.myTopics + 1 }; return Response.json({ topic: topic({ id: 'new1' }), posts: [], nextCursor: null }, { status: 201 }); }
+    if (method === 'PUT' && url.endsWith('/forum/activities/s9')) { current = { ...current, ...(JSON.parse(String(init?.body)) as object) } as ActivityDto; return Response.json(current); }
     if (url.endsWith('/forum/activities/by-item/i1')) return Response.json(current);
     if (url.endsWith('/forum/spaces/s9/space')) return Response.json(current.space);
     if (url.includes('/forum/spaces/s9/topics')) return Response.json({ items, nextCursor: null });
@@ -153,5 +154,41 @@ describe('ActivityView', () => {
     await screen.findByText('Mi aporte');
     await expectNoA11yViolations(container);
     expect(within(container).getByRole('heading', { level: 1 })).toBeInTheDocument();
+  });
+
+  it('teachersGetParticipationLinkAndEditButton; students get neither', async () => {
+    current = activity({}, { canModerate: true });
+    const { unmount } = renderView();
+    expect(screen.getByRole('link', { name: 'Participación' })).toHaveAttribute('href', '/courses/c1/community/activities/i1/participation');
+    expect(screen.getByRole('button', { name: 'Editar' })).toBeInTheDocument();
+    await screen.findByText('Mi aporte');
+    unmount();
+    current = activity();
+    renderView();
+    await screen.findByText('Mi aporte');
+    expect(screen.queryByRole('link', { name: 'Participación' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+  });
+
+  it('editActivitySavesWithExplicitDatesAndRefreshesHeader', async () => {
+    current = activity({ dueAt: '2026-11-01T15:00:00Z', closeAt: null, acceptAnswers: false }, { canModerate: true });
+    renderView();
+    await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Editar foro' });
+    const title = within(dialog).getByRole('textbox', { name: /Título/ });
+    expect(title).toHaveValue('Debate del tema 1');
+    expect(await within(dialog).findByRole('textbox', { name: 'Consigna' })).toHaveValue('Comenten **el caso** de estudio');
+    expect(within(dialog).getByLabelText('Cierre')).toHaveValue('');
+    await userEvent.clear(title);
+    await userEvent.type(title, 'Debate renovado');
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Permitir aceptar respuestas/ }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')).toBeDefined());
+    const put = calls.find((c) => c.method === 'PUT')!;
+    expect(put.url).toBe('/bff/tenant/courses/c1/forum/activities/s9');
+    // Las fechas viajan siempre (la fecha límite intacta, el cierre explícitamente nulo); la política no cambió y no se envía.
+    expect(put.body).toEqual({ title: 'Debate renovado', prompt: 'Comenten **el caso** de estudio', acceptAnswers: true, dueAt: '2026-11-01T15:00:00.000Z', closeAt: null });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Debate renovado' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });
