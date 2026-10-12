@@ -8,7 +8,10 @@ import cloud.aulasvirtuales.lms.notification.NotificationRequest;
 import cloud.aulasvirtuales.lms.notification.Notifications;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,6 +20,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 class ForumNotifier {
+
+    private static final Logger log = LoggerFactory.getLogger(ForumNotifier.class);
 
     private final Notifications notifications;
     private final Enrollments enrollments;
@@ -65,14 +70,25 @@ class ForumNotifier {
     private void publish(String type, CourseView course, SpaceView space, UUID actorId, UUID topicId, List<UUID> recipients,
                          List<String> params) {
         if (recipients.isEmpty()) return;
-        notifications.publish(new NotificationRequest(type, recipients, actorId, course.id(), params, link(course, space, topicId)));
+        Optional<String> link = link(course, space, topicId);
+        if (link.isEmpty()) return;
+        notifications.publish(new NotificationRequest(type, recipients, actorId, course.id(), params, link.get()));
     }
 
-    /** Ruta de la interfaz del tema: el muro, o la actividad (por el ítem de material de su espacio). */
-    private String link(CourseView course, SpaceView space, UUID topicId) {
+    /**
+     * Ruta de la interfaz del tema: el muro, o la actividad (por el ítem de material de su espacio). Un espacio de actividad sin
+     * fila forum_activity no debería existir (regla R9); si aparece, se registra (solo ids) y se omite el aviso en vez de romper
+     * la escritura que lo provoca.
+     */
+    private Optional<String> link(CourseView course, SpaceView space, UUID topicId) {
         String base = "/courses/" + course.id() + "/community/";
-        if (space == null || space.kind() == SpaceView.Kind.WALL) return base + topicId;
-        UUID itemId = spaces.activityItemId(space.id()).orElseThrow(() -> new IllegalStateException("espacio de actividad sin forum_activity"));
-        return base + "activities/" + itemId + "/" + topicId;
+        if (space == null || space.kind() == SpaceView.Kind.WALL) return Optional.of(base + topicId);
+        Optional<UUID> itemId = spaces.activityItemId(space.id());
+        if (itemId.isEmpty()) {
+            log.warn("Aviso del foro omitido: espacio de actividad sin forum_activity (curso {}, espacio {}, tema {})",
+                    course.id(), space.id(), topicId);
+            return Optional.empty();
+        }
+        return Optional.of(base + "activities/" + itemId.get() + "/" + topicId);
     }
 }

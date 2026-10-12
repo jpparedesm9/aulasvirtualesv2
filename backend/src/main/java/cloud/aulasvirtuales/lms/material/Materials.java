@@ -14,6 +14,7 @@ public interface Materials {
     /**
      * Crea un ítem FORUM en borrador al final de la sección. Exige {@code course:update} (403); 404 si la sección no es del curso.
      * Publicar, programar, ordenar y borrar el ítem usan las rutas normales del material.
+     * La fila queda escrita (flush) en la transacción en curso: quien llama puede referenciarla por SQL en la misma transacción.
      */
     UUID createActivityItem(UUID courseId, UUID sectionId, String title);
     /** El ítem FORUM del curso; vacío si no existe o no es de actividad. Exige poder ver el curso. */

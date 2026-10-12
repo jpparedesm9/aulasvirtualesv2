@@ -83,6 +83,15 @@ public class SpaceStore {
         return jdbc.sql("SELECT item_id FROM forum_activity WHERE space_id = :id").param("id", spaceId).query(UUID.class).optional();
     }
 
+    /** Crea un espacio de actividad ({@code ACTIVITY}) del curso en la transacción en curso y devuelve su id. */
+    @Transactional
+    public UUID createActivity(UUID courseId) {
+        UUID id = UUID.randomUUID();
+        jdbc.sql("INSERT INTO forum_space (id, tenant_id, course_id, kind) VALUES (:id, :tenant, :course, 'ACTIVITY')")
+                .param("id", id).param("tenant", TenantContext.require()).param("course", courseId).update();
+        return id;
+    }
+
     /** Reabre (o vuelve a cerrar) el muro de un curso terminado; reabrir de nuevo conserva la fecha original. */
     @Transactional
     public void setReopened(UUID courseId, boolean reopened) {

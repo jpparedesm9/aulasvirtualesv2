@@ -124,7 +124,8 @@ public class MaterialService implements Materials {
         lockCourse(courseId);
         CourseSection s = sections.findById(sectionId).filter(x -> x.getCourseId().equals(courseId))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        return items.save(CourseItem.activity(UUID.randomUUID(), courseId, s.getId(), requireTitle(title), nextItemPosition(s.getId()), userId())).getId();
+        // saveAndFlush: la fila existe ya en la transacción, así el módulo que la crea puede referenciarla (FK) por SQL
+        return items.saveAndFlush(CourseItem.activity(UUID.randomUUID(), courseId, s.getId(), requireTitle(title), nextItemPosition(s.getId()), userId())).getId();
     }
 
     @Override

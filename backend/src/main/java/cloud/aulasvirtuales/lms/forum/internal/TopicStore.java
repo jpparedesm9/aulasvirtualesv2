@@ -51,11 +51,23 @@ class TopicStore {
     /** Tema nuevo; su autor es también quien hizo la última actividad (no lo ve como no leído). */
     @Transactional
     void insert(UUID id, UUID spaceId, String category, String title, UUID authorId) {
+        insert(id, spaceId, category, title, authorId, false);
+    }
+
+    /** Como {@link #insert(UUID, UUID, String, String, UUID)}; {@code seed} marca el tema sembrado por una actividad. */
+    @Transactional
+    void insert(UUID id, UUID spaceId, String category, String title, UUID authorId, boolean seed) {
         jdbc.sql("""
-                INSERT INTO forum_topic (id, tenant_id, space_id, category, author_id, title, last_activity_by)
-                VALUES (:id, :tenant, :space, :category, :author, :title, :author)""")
+                INSERT INTO forum_topic (id, tenant_id, space_id, category, author_id, title, last_activity_by, seed)
+                VALUES (:id, :tenant, :space, :category, :author, :title, :author, :seed)""")
                 .param("id", id).param("tenant", TenantContext.require()).param("space", spaceId).param("category", category)
-                .param("author", authorId).param("title", title).update();
+                .param("author", authorId).param("title", title).param("seed", seed).update();
+    }
+
+    /** Cambia el título del tema. Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
+    @Transactional
+    void rename(UUID topicId, String title) {
+        jdbc.sql("UPDATE forum_topic SET title = :title WHERE id = :id").param("title", title).param("id", topicId).update();
     }
 
     /**

@@ -129,4 +129,17 @@ class ForumNotifierTest extends AbstractIntegrationTest {
         assertThat(rows(studentId)).singleElement().satisfies(r ->
                 assertThat(r.params()).containsExactly("N".repeat(NotificationRequest.MAX_PARAM_LENGTH), "T".repeat(NotificationRequest.MAX_PARAM_LENGTH)));
     }
+
+    @Test
+    void orphanRowMissingDoesNotBreakNotices() {
+        // espacio ACTIVITY sin fila forum_activity (no debería existir): se registra y se omite el aviso, sin romper la escritura
+        SpaceView orphan = new SpaceView(UUID.randomUUID(), course.id(), SpaceView.Kind.ACTIVITY, true, false);
+        TenantContext.runAs(t.tenantId(), () -> {
+            notifier.reply(course, orphan, studentId, "Alumna", topicId, teacherId, "Duda");
+            notifier.announcement(course, orphan, teacherId, "Profe", topicId, "Examen");
+            notifier.moderated(course, orphan, teacherId, topicId, studentId, "Duda");
+        });
+        assertThat(rows(teacherId)).isEmpty();
+        assertThat(rows(studentId)).isEmpty();
+    }
 }
