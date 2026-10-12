@@ -1,7 +1,7 @@
 'use client';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Alert, Button, Field, Input, Select, Skeleton } from '@/components/ui';
 import { uploadForumAttachment } from '@/lib/community/attachments';
@@ -29,14 +29,19 @@ export function NewTopic({ courseId, space, onClose }: { courseId: string; space
   const [errors, setErrors] = useState<{ title?: string; body?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // `busy` se lee de la clausura (un segundo clic en el mismo render lo vería falso): el cerrojo síncrono evita publicar dos veces.
+  const locked = useRef(false);
+  const controller = useRef<AbortController | null>(null);
+  // Al salir de la página se aborta la subida en curso y el envío deja de crear el tema o navegar.
+  useEffect(() => () => controller.current?.abort(), []);
 
   // «Anuncios» solo con el permiso (el backend lo exige también); `canAnnounce` ya implica un espacio escribible al llegar aquí.
   const options = COMMUNITY_CATEGORIES.filter((c) => c !== 'ANNOUNCEMENTS' || (space.canAnnounce && space.writable)).map((c) => ({ value: c, label: t(`categories.${c}`) }));
-  const patch = (key: string, p: Partial<PickedAttachment>) => setItems((xs) => xs.map((x) => (x.key === key ? { ...x, ...p } : x)));
+  const patch = (key: string, p: Partial<PickedAttachment>) => !controller.current?.signal.aborted && setItems((xs) => xs.map((x) => (x.key === key ? { ...x, ...p } : x)));
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (locked.current) return;
     const cleanTitle = title.trim();
     const cleanBody = body.trim();
     const next = {
@@ -46,6 +51,11 @@ export function NewTopic({ courseId, space, onClose }: { courseId: string; space
     setErrors(next);
     setFormError(null);
     if (next.title || next.body) return;
+    locked.current = true;
+    const ac = new AbortController();
+    controller.current = ac;
+    const { signal } = ac;
+    let navigated = false;
     setBusy(true);
     try {
       // Los adjuntos ya subidos (de un intento anterior) no se vuelven a subir.
@@ -54,21 +64,26 @@ export function NewTopic({ courseId, space, onClose }: { courseId: string; space
         if (it.assetId) { ids.push(it.assetId); continue; }
         patch(it.key, { state: 'uploading', progress: 0 });
         try {
-          const done = await uploadForumAttachment(courseId, it.file, { onProgress: (progress) => patch(it.key, { progress }) });
+          const done = await uploadForumAttachment(courseId, it.file, { onProgress: (progress) => patch(it.key, { progress }), signal });
           patch(it.key, { state: 'done', progress: 100, assetId: done.assetId });
           ids.push(done.assetId);
         } catch {
+          if (signal.aborted) return;
           patch(it.key, { state: 'failed', progress: 0 });
           setFormError(t('form.uploadFailed', { name: it.file.name }));
           return;
         }
       }
+      if (signal.aborted) return;
       const created = await create.mutateAsync({ category, title: cleanTitle, body: cleanBody, attachmentIds: ids });
+      if (signal.aborted) return;
       router.push(`/courses/${encodeURIComponent(courseId)}/community/${encodeURIComponent(created.topic.id)}`);
+      navigated = true;
     } catch (err) {
-      setFormError(communityErrorMessage(err, tErr));
+      if (!signal.aborted) setFormError(communityErrorMessage(err, tErr));
     } finally {
-      setBusy(false);
+      // Tras publicar el formulario sigue bloqueado hasta que la navegación lo desmonte (evita un segundo tema); solo un fallo lo libera.
+      if (!navigated && !signal.aborted) { locked.current = false; setBusy(false); }
     }
   };
 

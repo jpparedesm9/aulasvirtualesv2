@@ -6,6 +6,7 @@ import { space } from './fixtures';
 import { NewTopic } from './new-topic';
 
 let created: unknown[];
+afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => {
   vi.restoreAllMocks();
   created = [];
@@ -64,7 +65,6 @@ describe('NewTopic', () => {
     await userEvent.upload(input(), new File(['x'], 'a.png', { type: 'image/png' }));
     await userEvent.click(screen.getByRole('button', { name: 'Publicar' }));
     await waitFor(() => expect(created).toEqual([{ category: 'GENERAL', title: 'Mi duda', body: 'Hola equipo', attachmentIds: ['as1'] }]));
-    vi.unstubAllGlobals();
   });
 
   it('uploadFailureShowsErrorAndKeepsDraft', async () => {
@@ -89,6 +89,47 @@ describe('NewTopic', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Publicar' }));
     expect(await screen.findByText(/solo lectura/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/^Título/)).toHaveValue('Mi duda');
+  });
+
+  it('creates exactly one topic on a double click and on a double Enter, and stays locked after navigating', async () => {
+    render(<NewTopic courseId="c1" space={space()} onClose={() => {}} />);
+    await fill();
+    const publish = screen.getByRole('button', { name: 'Publicar' });
+    await userEvent.dblClick(publish);
+    await waitFor(() => expect(useRouter().push).toHaveBeenCalledTimes(1));
+    await userEvent.type(screen.getByLabelText(/^Título/), '{Enter}{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: /Publicando|Publicar/ }));
+    expect(created).toHaveLength(1);
+    expect(useRouter().push).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText(/^Título/)).toBeDisabled();
+  });
+
+  it('unmounting during an in-flight upload aborts it: no topic, no navigation, no warnings', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let release!: () => void;
+    let signal: AbortSignal | undefined;
+    vi.spyOn(forumApi, 'requestAttachment').mockImplementation(async () => { await new Promise<void>((r) => { release = r; }); return { assetId: 'as1', uploadUrl: 'https://s3/x', headers: {}, expiresAt: 'x' }; });
+    vi.spyOn(forumApi, 'completeAttachment').mockResolvedValue({ assetId: 'as1', filename: 'a.png', contentType: 'image/png', sizeBytes: 1 });
+    vi.stubGlobal('XMLHttpRequest', function () {
+      const x = { open: vi.fn(), setRequestHeader: vi.fn(), upload: {}, status: 0, onload: undefined as undefined | (() => void), onabort: undefined as undefined | (() => void), onerror: undefined,
+        send() { /* subida eterna */ }, abort() { this.onabort?.(); } };
+      return x;
+    });
+    const orig = AbortController.prototype.abort;
+    vi.spyOn(AbortController.prototype, 'abort').mockImplementation(function (this: AbortController, ...a: []) { signal = this.signal; return orig.apply(this, a); });
+    const { unmount } = render(<NewTopic courseId="c1" space={space()} onClose={() => {}} />);
+    await fill();
+    await userEvent.upload(input(), new File(['x'], 'a.png', { type: 'image/png' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Publicar' }));
+    await waitFor(() => expect(forumApi.requestAttachment).toHaveBeenCalled());
+    unmount();
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(signal?.aborted).toBe(true);
+    expect(created).toHaveLength(0);
+    expect(forumApi.completeAttachment).not.toHaveBeenCalled();
+    expect(useRouter().push).not.toHaveBeenCalled();
+    expect(errors).not.toHaveBeenCalled();
   });
 
   it('cancel closes the composer', async () => {
