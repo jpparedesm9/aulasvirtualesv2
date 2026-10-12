@@ -23,8 +23,7 @@ export default async function PlatformLandingPage() {
   return (
     <LandingPage
       baseDomain={APP_BASE_DOMAIN}
-      directoryEnabled={directory.enabled}
-      directory={directory.items}
+      directory={directory}
       accessHref={platformAccessHref(APP_MODE, ADMIN_URL)}
     />
   );

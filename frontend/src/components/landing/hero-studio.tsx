@@ -1,38 +1,47 @@
 'use client';
-import { BookOpen, Lock } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Button, Field, FormMessage, Input, Switch } from '@/components/ui';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Button, Input, Switch } from '@/components/ui';
 import { apiFetch } from '@/lib/api/client';
 import type { Photo } from '@/lib/landing/media';
 import { initials, slugify, SLUG_RE } from '@/lib/landing/slug';
 import { useNavigate } from '@/lib/nav/use-navigate';
 import { cn } from '@/lib/utils/cn';
 
-const BRANDS = ['iris', 'sky', 'leaf', 'coral'] as const;
-type Brand = (typeof BRANDS)[number];
-const BAR = ['w-2/3', 'w-1/3', 'w-1/2'] as const;
+type Status = 'idle' | 'short' | 'checking' | 'available' | 'taken' | 'error';
 type Check = { slug: string; state: 'available' | 'taken' | 'unknown' };
 
+const STATUS_KEY = { idle: 'statusIdle', short: 'statusShort', checking: 'statusChecking', available: 'statusAvailable', taken: 'statusTaken', error: 'statusError' } as const;
+const DOT: Record<Status, string> = { idle: 'bg-neutral-300', short: 'bg-neutral-400', checking: 'bg-citrus-400', available: 'bg-status-success', taken: 'bg-status-danger', error: 'bg-status-warning' };
+const TEXT: Record<Status, string> = { idle: 'text-fg-muted', short: 'text-fg-muted', checking: 'text-fg-muted', available: 'text-status-success-fg', taken: 'text-status-danger-fg', error: 'text-status-warning-fg' };
+const BRANDS = [
+  { id: 'iris', label: 'colorIris' },
+  { id: 'leaf', label: 'colorGreen' },
+  { id: 'coral', label: 'colorCoral' },
+  { id: 'sky', label: 'colorBlue' },
+] as const;
+type Brand = (typeof BRANDS)[number]['id'];
+
 /**
- * Hero interactivo: a la izquierda el titular y el formulario de alta; a la derecha, un campus en miniatura que se arma con lo que se
- * escribe (dirección real, nombre) y con el color de marca elegido. Al enviar, lleva al asistente de registro con los datos cargados.
+ * Hero: titular y formulario de alta (nombre → dirección con disponibilidad real) junto a un retrato con un campus en miniatura
+ * que se arma con lo escrito y con el color de marca elegido. Al enviar, lleva al asistente de registro con los datos cargados.
  * El interruptor del directorio solo aparece si el backend expone el directorio (`directoryEnabled`).
  */
-export function HeroStudio({ baseDomain, directoryEnabled, intro, image }: { baseDomain: string; directoryEnabled: boolean; intro: ReactNode; image: Photo | null }) {
+export function HeroStudio({ baseDomain, directoryEnabled, image, intro }: { baseDomain: string; directoryEnabled: boolean; image: Photo | null; intro: ReactNode }) {
   const t = useTranslations('landing');
   const navigate = useNavigate();
+  const input = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [listed, setListed] = useState(true);
   const [brand, setBrand] = useState<Brand>('iris');
-  const [touched, setTouched] = useState(false);
   const [check, setCheck] = useState<Check | null>(null);
+  const [nonce, setNonce] = useState(0);
 
   const slug = slugify(name);
   const slugValid = SLUG_RE.test(slug);
-  const address = `${slugValid ? slug : t('launcherSlugFallback')}.${baseDomain}`;
+  const host = `${slug || t('findPlaceholder')}.${baseDomain}`;
 
-  // Disponibilidad con debounce de 400 ms: un resultado solo vale para el `slug` que lo originó.
+  // Disponibilidad con debounce de 400 ms: un resultado solo vale para el `slug` que lo originó. `nonce` fuerza el reintento.
   useEffect(() => {
     if (!slugValid) return;
     const ctl = new AbortController();
@@ -42,98 +51,88 @@ export function HeroStudio({ baseDomain, directoryEnabled, intro, image }: { bas
         .catch(() => { if (!ctl.signal.aborted) setCheck({ slug, state: 'unknown' }); });
     }, 400);
     return () => { clearTimeout(timer); ctl.abort(); };
-  }, [slug, slugValid]);
+  }, [slug, slugValid, nonce]);
 
   const current = check?.slug === slug ? check : null;
-  const status = !slugValid ? null : !current ? 'checking' : current.state;
-  const nameError = touched && !slugValid ? t('launcherNameRequired') : undefined;
+  const status: Status = !slug ? 'idle' : !slugValid ? 'short' : !current ? 'checking' : current.state === 'unknown' ? 'error' : current.state;
+  const statusText = t(STATUS_KEY[status], { suggestion: `${slug}-quito` });
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setTouched(true);
-    if (!slugValid || status === 'taken') return;
+    if (!slugValid || status === 'taken' || status === 'checking') { input.current?.focus(); return; }
     const q = new URLSearchParams({ name: name.trim(), slug });
     if (directoryEnabled && listed) q.set('listed', '1');
     navigate.push(`/register?${q.toString()}`);
   };
 
-  const courses = [t('previewCourse1'), t('previewCourse2'), t('previewCourse3')];
+  const courses = [
+    { title: t('miniCourse1'), label: t('miniPublished'), tone: 'bg-status-success-soft text-status-success-fg' },
+    { title: t('miniCourse2'), label: t('miniScheduled'), tone: 'bg-status-info-soft text-status-info-fg' },
+    { title: t('miniCourse3'), label: t('miniDraft'), tone: 'bg-fill-subtle text-fg-muted' },
+  ];
 
   return (
-    <div className="grid items-start gap-11 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-12">
-      <div id="crear" className="grid scroll-mt-9 gap-9 lg:sticky lg:top-10">
+    <div className="grid items-center gap-11 lg:grid-cols-2 lg:gap-12">
+      <div className="grid max-w-xl gap-7">
         {intro}
-        <form onSubmit={submit} noValidate className="grid gap-7">
-          <Field htmlFor="landing-name" label={t('launcherName')} error={nameError}>
-            <Input id="landing-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => setTouched(true)}
-              placeholder={t('launcherNamePlaceholder')} autoComplete="organization" maxLength={200} />
-          </Field>
-          <div aria-live="polite" className="-mt-4 min-h-5">
-            {status === 'checking' ? <FormMessage>{t('launcherChecking')}</FormMessage> : null}
-            {status === 'available' ? <FormMessage tone="success">{t('launcherAvailable', { address })}</FormMessage> : null}
-            {status === 'taken' ? <FormMessage tone="error">{t('launcherTaken')}</FormMessage> : null}
+        <form onSubmit={submit} noValidate className="grid gap-5 rounded-xl bg-bg-surface p-7 shadow-md ring-1 ring-inset ring-border-subtle">
+          <label htmlFor="landing-name" className="text-sm font-medium text-fg-primary">{t('formName')}</label>
+          <Input id="landing-name" ref={input} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('formNamePlaceholder')}
+            autoComplete="organization" maxLength={200} aria-describedby="slug-status" />
+          <div id="slug-status" aria-live="polite" className="flex min-h-10 items-start gap-5 text-sm">
+            <span aria-hidden className={cn('mt-3 size-4 shrink-0 rounded-full', DOT[status])} />
+            <span className="grid min-w-0 gap-1">
+              <span className="break-all font-mono text-fg-primary">{host}</span>
+              <span className={TEXT[status]}>{statusText}</span>
+            </span>
+            {status === 'error' ? (
+              <button type="button" onClick={() => setNonce((n) => n + 1)} className="ml-auto h-control-sm shrink-0 rounded-md bg-fill-subtle px-5 text-xs font-medium text-fg-primary hover:bg-fill-subtle-hover focus-visible:focus-ring">{t('retry')}</button>
+            ) : null}
           </div>
-          {directoryEnabled ? (
-            <div className="grid gap-3">
-              <Switch id="landing-listed" checked={listed} onCheckedChange={setListed} label={t('launcherListed')} />
-              <p className="text-sm text-fg-muted">{t('launcherListedHelp')}</p>
-            </div>
-          ) : null}
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
-            <Button type="submit" size="lg" className="active:scale-[0.97]">{t('launcherSubmit')}</Button>
-            <a href="#entrar" className="rounded-sm text-sm font-medium text-fg-link underline-offset-4 hover:text-fg-link-hover hover:underline focus-visible:focus-ring">{t('heroHaveClassroom')}</a>
+          {directoryEnabled ? <Switch id="landing-listed" checked={listed} onCheckedChange={setListed} label={t('listedLabel')} /> : null}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-5">
+            <Button type="submit" size="lg" className="active:scale-[0.97]">{t('submit')}</Button>
+            <a href="#entrar" className="rounded-sm text-sm font-medium text-fg-link underline-offset-4 hover:text-fg-link-hover hover:underline focus-visible:focus-ring">{t('haveClassroom')}</a>
           </div>
         </form>
+        <p className="text-sm text-fg-subtle">{t('heroNote')}</p>
       </div>
 
-      <div className="grid gap-7">
-        {image ? (
-          <img src={image.src} alt={image.alt} width={image.width} height={image.height} fetchPriority="high"
-            className="aspect-[4/5] w-full rounded-2xl object-cover object-[50%_25%] sm:aspect-[5/4] lg:aspect-square" />
-        ) : null}
-        <div data-brand={brand} role="img" aria-label={t('previewLabel')}
-          className={cn('relative overflow-hidden rounded-2xl bg-bg-surface shadow-xl ring-1 ring-border-default', image && 'lg:-mt-24 lg:ml-[-3rem]')}>
-          <div className="flex items-center gap-5 border-b border-border-subtle bg-bg-sunken px-6 py-5">
-            <Lock aria-hidden className="size-icon shrink-0 text-fg-muted" />
-            <p className="min-w-0 flex-1 truncate rounded-full bg-bg-surface px-6 py-3 font-mono text-xs text-fg-default ring-1 ring-inset ring-border-subtle">{address}</p>
+      <div className="relative mx-auto w-full max-w-xl lg:ml-auto lg:mr-0">
+        <div className="aspect-[4/5] overflow-hidden rounded-2xl bg-fill-subtle">
+          {image ? <img src={image.src} alt={t('heroImageAlt')} width={image.width} height={image.height} fetchPriority="high" className="size-full object-cover object-[50%_25%]" /> : null}
+        </div>
+        <div data-brand={brand} role="group" aria-label={t('previewLabel')} className="absolute inset-x-5 bottom-5 overflow-hidden rounded-xl bg-bg-surface shadow-xl sm:inset-x-7 sm:bottom-7">
+          <div className="flex items-center gap-5 bg-accent px-6 py-5 text-fg-on-brand transition-colors duration-200">
+            <span aria-hidden className="grid size-avatar-lg shrink-0 place-items-center rounded-md bg-white text-sm font-semibold text-accent transition-colors duration-200">{initials(name || t('previewFallbackName'))}</span>
+            <div className="grid min-w-0 gap-1">
+              <span className="truncate text-sm font-semibold">{name.trim() || t('previewFallbackName')}</span>
+              <span className="truncate font-mono text-2xs opacity-90">{host}</span>
+            </div>
           </div>
-          <div className="grid gap-9 p-7 sm:p-9">
-            <div className="flex items-center gap-6">
-              <span aria-hidden className="grid size-avatar-xl shrink-0 place-items-center rounded-lg bg-accent font-display text-lg font-semibold text-fg-on-brand transition-colors duration-200">{initials(name)}</span>
-              <div className="min-w-0">
-                <p className="truncate font-display text-xl font-semibold tracking-tight text-fg-primary">{name.trim() || t('launcherPreviewFallback')}</p>
-                <p className="text-sm text-fg-muted">{t('previewWelcome')}</p>
+          <div className="grid gap-5 p-6">
+            <ul className="grid gap-5">
+              {courses.map((c) => (
+                <li key={c.title} className="flex items-center gap-5">
+                  <span aria-hidden className="h-8 w-10 shrink-0 rounded-md bg-accent-soft ring-1 ring-inset ring-accent/20 transition-colors duration-200" />
+                  <span className="min-w-0 flex-1 truncate text-sm text-fg-primary">{c.title}</span>
+                  <span className={cn('shrink-0 rounded-full px-5 py-1 text-2xs font-medium', c.tone)}>{c.label}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex items-center gap-5 border-t border-border-subtle pt-5">
+              <span className="text-xs text-fg-muted">{t('brandColor')}</span>
+              <div role="radiogroup" aria-label={t('brandColor')} className="ml-auto flex">
+                {BRANDS.map((b) => (
+                  <button key={b.id} type="button" role="radio" aria-checked={brand === b.id} aria-label={t(b.label)} data-brand={b.id} onClick={() => setBrand(b.id)}
+                    className="grid size-control place-items-center rounded-full focus-visible:focus-ring">
+                    <span className={cn('size-icon-lg rounded-full bg-accent transition-shadow duration-150',
+                      brand === b.id ? 'ring-2 ring-accent ring-offset-2 ring-offset-bg-surface' : 'ring-1 ring-inset ring-black/10')} />
+                  </button>
+                ))}
               </div>
             </div>
-            <div className="grid gap-5">
-              <p className="text-sm font-semibold text-fg-primary">{t('previewMyCourses')}</p>
-              <ul className="grid gap-5 sm:grid-cols-3">
-                {courses.map((c, i) => (
-                  <li key={c} className="grid gap-5 rounded-lg border border-border-subtle p-5">
-                    <span aria-hidden className="grid h-avatar-xl place-items-center rounded-md bg-accent-soft text-accent transition-colors duration-200"><BookOpen className="size-icon-lg" /></span>
-                    <p className="text-sm font-semibold leading-snug text-fg-primary">{c}</p>
-                    <span aria-hidden className="block h-1 rounded-full bg-fill-subtle"><span className={cn('block h-full rounded-full bg-accent transition-colors duration-200', BAR[i % BAR.length])} /></span>
-                  </li>
-                ))}
-              </ul>
-            </div>
           </div>
-        </div>
-
-        <div className="grid gap-4">
-          <div className="flex flex-wrap items-center gap-5">
-            <span className="text-sm font-medium text-fg-primary">{t('brandLabel')}</span>
-            <div className="flex gap-4" role="group" aria-label={t('brandLabel')}>
-              {BRANDS.map((b) => (
-                <button key={b} type="button" data-brand={b} aria-pressed={brand === b} aria-label={t(`brand_${b}`)} onClick={() => setBrand(b)}
-                  className={cn('grid size-control place-items-center rounded-full transition-transform duration-150 ease-out focus-visible:focus-ring active:scale-[0.9]',
-                    brand === b ? 'ring-2 ring-fg-primary ring-offset-2 ring-offset-bg-app' : 'hover:scale-110')}>
-                  <span className="size-icon-lg rounded-full bg-accent" />
-                </button>
-              ))}
-            </div>
-          </div>
-          <p className="text-sm text-fg-muted">{t('previewCaption')}</p>
         </div>
       </div>
     </div>
