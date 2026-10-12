@@ -27,9 +27,12 @@ class PostStore {
 
     /** Mensaje tal cual está guardado; {@code hasReplies}: alguien le respondió (decide si aún se puede editar). */
     record Row(UUID id, UUID topicId, UUID parentId, int depth, UUID authorId, String body, Instant editedAt, Instant deletedAt,
-               Instant hiddenAt, Instant createdAt, boolean hasReplies) {
+               Instant hiddenAt, Instant createdAt, boolean hasReplies, Instant acceptedAt) {
         boolean hidden() { return hiddenAt != null; }
         boolean deleted() { return deletedAt != null; }
+
+        /** Es la respuesta aceptada de su tema; lo oculto o eliminado no cuenta como aceptado (no se revela a nadie). */
+        boolean accepted() { return acceptedAt != null && !hidden() && !deleted(); }
     }
 
     /**
@@ -39,7 +42,8 @@ class PostStore {
     private static String columns(RespondFirstFilter.Scope scope) {
         return """
                 SELECT p.id, p.topic_id, %s AS parent_id, p.depth, p.author_id, p.body, p.edited_at, p.deleted_at, p.hidden_at, p.created_at,
-                       EXISTS (SELECT 1 FROM forum_post c WHERE c.parent_id = p.id) AS has_replies
+                       EXISTS (SELECT 1 FROM forum_post c WHERE c.parent_id = p.id) AS has_replies,
+                       p.accepted_at
                   FROM forum_post p""".formatted(scope.parentId("p"));
     }
 
@@ -90,9 +94,22 @@ class PostStore {
     /** Lápida: el mensaje queda eliminado, con cuerpo de relleno (el CHECK exige uno no vacío) y sin reacciones. */
     @Transactional
     void tombstone(UUID postId) {
-        jdbc.sql("UPDATE forum_post SET deleted_at = now(), body = :body WHERE id = :id").param("body", TOMBSTONE_BODY)
+        jdbc.sql("UPDATE forum_post SET deleted_at = now(), body = :body, accepted_at = NULL, accepted_by = NULL WHERE id = :id").param("body", TOMBSTONE_BODY)
                 .param("id", postId).update();
         jdbc.sql("DELETE FROM forum_reaction WHERE post_id = :id").param("id", postId).update();
+    }
+
+    /** Quita la respuesta aceptada del tema (si la hay); {@code true} si había una. Quien llama tiene el bloqueo de la fila del tema. */
+    @Transactional
+    boolean clearAccepted(UUID topicId) {
+        return jdbc.sql("UPDATE forum_post SET accepted_at = NULL, accepted_by = NULL WHERE topic_id = :topic AND accepted_at IS NOT NULL")
+                .param("topic", topicId).update() > 0;
+    }
+
+    /** Marca el mensaje como la respuesta aceptada de su tema (quien llama ya quitó la anterior, con el tema bloqueado). */
+    @Transactional
+    void markAccepted(UUID postId, UUID userId) {
+        jdbc.sql("UPDATE forum_post SET accepted_at = now(), accepted_by = :by WHERE id = :id").param("by", userId).param("id", postId).update();
     }
 
     /** Oculta el mensaje (no eliminado) si aún no lo estaba; {@code true} solo si este cambio lo ocultó (avisa una sola vez). Por id: quien llama ya lo validó con una búsqueda acotada al espacio. */
@@ -162,6 +179,6 @@ class PostStore {
     private static Row map(ResultSet rs, int n) throws SQLException {
         return new Row(rs.getObject("id", UUID.class), rs.getObject("topic_id", UUID.class), rs.getObject("parent_id", UUID.class),
                 rs.getInt("depth"), rs.getObject("author_id", UUID.class), rs.getString("body"), instant(rs, "edited_at"),
-                instant(rs, "deleted_at"), instant(rs, "hidden_at"), instant(rs, "created_at"), rs.getBoolean("has_replies"));
+                instant(rs, "deleted_at"), instant(rs, "hidden_at"), instant(rs, "created_at"), rs.getBoolean("has_replies"), instant(rs, "accepted_at"));
     }
 }

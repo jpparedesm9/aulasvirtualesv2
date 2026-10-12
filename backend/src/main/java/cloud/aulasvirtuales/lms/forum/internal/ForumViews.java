@@ -32,16 +32,17 @@ public class ForumViews {
 
     /**
      * {@code hidden}: el mensaje raíz está oculto; entonces, a quien no modera ni es su autor, {@code title} y {@code excerpt}
-     * llegan nulos (regla R8: el título forma parte del contenido oculto).
+     * llegan nulos (regla R8: el título forma parte del contenido oculto). {@code resolved}: tiene una respuesta aceptada visible
+     * para quien pregunta (bajo {@code RESPOND_FIRST} se calcula solo con los mensajes que ve).
      */
     public record TopicSummary(UUID id, String category, String title, AuthorView author, boolean pinned, boolean closed, boolean unread,
                                int replyCount, Instant lastActivityAt, Instant createdAt, String excerpt, TopicReactions reactions,
-                               boolean hidden) {
+                               boolean hidden, boolean resolved) {
 
         /** El mismo resumen ya leído por quien pregunta. */
         public TopicSummary asRead() {
             return new TopicSummary(id, category, title, author, pinned, closed, false, replyCount, lastActivityAt, createdAt, excerpt,
-                    reactions, hidden);
+                    reactions, hidden, resolved);
         }
     }
 
@@ -55,11 +56,12 @@ public class ForumViews {
 
     /**
      * {@code late}: solo en espacios de actividad, el mensaje se creó después de {@code due_at} ({@link ActivityDeadlines#isLate});
-     * falso en el muro y si la actividad no tiene {@code due_at}.
+     * falso en el muro y si la actividad no tiene {@code due_at}. {@code accepted}: es la respuesta aceptada del tema; falso si el
+     * mensaje está oculto o eliminado (no se revela a nadie que lo estuvo).
      */
     public record PostView(UUID id, UUID parentId, int depth, AuthorView author, String body, boolean hidden, boolean deleted,
                            Instant editedAt, Instant createdAt, List<AttachmentView> attachments, PostReactions reactions,
-                           boolean canEdit, boolean canDelete, boolean late) { }
+                           boolean canEdit, boolean canDelete, boolean late, boolean accepted) { }
 
     /** Un tema abierto: su resumen, una página de mensajes y el cursor de la siguiente (nulo en la última). */
     public record TopicView(TopicSummary topic, List<PostView> posts, String nextCursor) { }
@@ -128,7 +130,7 @@ public class ForumViews {
                     c.getOrDefault("CELEBRATE", 0), mine.get(r.rootId()));
             return new TopicSummary(r.id(), r.category(), visible ? r.title() : null, authors.get(r.authorId()), r.pinnedAt() != null,
                     r.closedAt() != null, r.unread(), r.replyCount(), r.lastActivityAt(), r.createdAt(),
-                    visible ? excerpt(r.rootBodyHead()) : null, reactions, r.rootHidden());
+                    visible ? excerpt(r.rootBodyHead()) : null, reactions, r.rootHidden(), r.resolved());
         }).toList();
     }
 
@@ -153,7 +155,7 @@ public class ForumViews {
                     : new PostReactions(Map.of(), null);
             return new PostView(r.id(), r.parentId(), r.depth(), authors.get(r.authorId()), show && !r.deleted() ? r.body() : null, r.hidden(),
                     r.deleted(), r.editedAt(), r.createdAt(), show ? files.getOrDefault(r.id(), List.of()) : List.of(), reactions,
-                    canEdit(ctx, r, now), canDelete(ctx, r), ActivityDeadlines.isLate(r.createdAt(), dueAt));
+                    canEdit(ctx, r, now), canDelete(ctx, r), ActivityDeadlines.isLate(r.createdAt(), dueAt), r.accepted());
         }).toList();
     }
 
