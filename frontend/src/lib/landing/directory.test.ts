@@ -4,7 +4,7 @@ import { filterDirectory, parseDirectory, SAMPLE_DIRECTORY } from './directory';
 describe('parseDirectory', () => {
   it('acepta elementos válidos y normaliza los opcionales', () => {
     const out = parseDirectory({ items: [{ name: ' Colegio Río Verde ', hostname: 'rio-verde.aulasvirtuales.cloud', city: ' Riobamba ', kind: 'SCHOOL', courseCount: 18 }] });
-    expect(out).toEqual([{ name: 'Colegio Río Verde', hostname: 'rio-verde.aulasvirtuales.cloud', city: 'Riobamba', kind: 'SCHOOL', courseCount: 18 }]);
+    expect(out).toEqual([{ name: 'Colegio Río Verde', hostname: 'rio-verde.aulasvirtuales.cloud', city: 'Riobamba', kind: 'SCHOOL', courseCount: 18, coverUrl: null, logoUrl: null }]);
   });
   it('descarta elementos defectuosos sin romper la lista', () => {
     const out = parseDirectory({ items: [

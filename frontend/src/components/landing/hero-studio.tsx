@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Button, Field, FormMessage, Input, Switch } from '@/components/ui';
 import { apiFetch } from '@/lib/api/client';
+import type { Photo } from '@/lib/landing/media';
 import { initials, slugify, SLUG_RE } from '@/lib/landing/slug';
 import { useNavigate } from '@/lib/nav/use-navigate';
 import { cn } from '@/lib/utils/cn';
@@ -18,7 +19,7 @@ type Check = { slug: string; state: 'available' | 'taken' | 'unknown' };
  * escribe (dirección real, nombre) y con el color de marca elegido. Al enviar, lleva al asistente de registro con los datos cargados.
  * El interruptor del directorio solo aparece si el backend expone el directorio (`directoryEnabled`).
  */
-export function HeroStudio({ baseDomain, directoryEnabled, intro }: { baseDomain: string; directoryEnabled: boolean; intro: ReactNode }) {
+export function HeroStudio({ baseDomain, directoryEnabled, intro, image }: { baseDomain: string; directoryEnabled: boolean; intro: ReactNode; image: Photo | null }) {
   const t = useTranslations('landing');
   const navigate = useNavigate();
   const [name, setName] = useState('');
@@ -59,8 +60,8 @@ export function HeroStudio({ baseDomain, directoryEnabled, intro }: { baseDomain
   const courses = [t('previewCourse1'), t('previewCourse2'), t('previewCourse3')];
 
   return (
-    <div className="grid items-center gap-11 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-12">
-      <div id="crear" className="grid scroll-mt-9 gap-9">
+    <div className="grid items-start gap-11 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-12">
+      <div id="crear" className="grid scroll-mt-9 gap-9 lg:sticky lg:top-10">
         {intro}
         <form onSubmit={submit} noValidate className="grid gap-7">
           <Field htmlFor="landing-name" label={t('launcherName')} error={nameError}>
@@ -86,8 +87,12 @@ export function HeroStudio({ baseDomain, directoryEnabled, intro }: { baseDomain
       </div>
 
       <div className="grid gap-7">
+        {image ? (
+          <img src={image.src} alt={image.alt} width={image.width} height={image.height} fetchPriority="high"
+            className="aspect-[4/5] w-full rounded-2xl object-cover object-[50%_25%] sm:aspect-[5/4] lg:aspect-square" />
+        ) : null}
         <div data-brand={brand} role="img" aria-label={t('previewLabel')}
-          className="overflow-hidden rounded-2xl bg-bg-surface shadow-xl ring-1 ring-border-default">
+          className={cn('relative overflow-hidden rounded-2xl bg-bg-surface shadow-xl ring-1 ring-border-default', image && 'lg:-mt-24 lg:ml-[-3rem]')}>
           <div className="flex items-center gap-5 border-b border-border-subtle bg-bg-sunken px-6 py-5">
             <Lock aria-hidden className="size-icon shrink-0 text-fg-muted" />
             <p className="min-w-0 flex-1 truncate rounded-full bg-bg-surface px-6 py-3 font-mono text-xs text-fg-default ring-1 ring-inset ring-border-subtle">{address}</p>

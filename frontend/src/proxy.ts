@@ -18,7 +18,7 @@ import { hasRetryMark, stripMarks } from '@/lib/auth/retry-mark';
  *     `r=1` (ya volvimos de un refresh rechazado) sin av_at válido cierra la sesión por /bff/auth/logout en vez de refrescar.
  * No hace I/O: nunca llama al backend.
  */
-const PASSTHROUGH = [/^\/bff\//, /^\/api\//, /^\/_next\//, /^\/brand\//, /^\/favicon\.ico$/, /^\/theme\.css$/];
+const PASSTHROUGH = [/^\/bff\//, /^\/api\//, /^\/_next\//, /^\/brand\//, /^\/landing\//, /^\/favicon\.ico$/, /^\/theme\.css$/];
 const PROTECTED_TENANT = [/^\/admin(\/|$)/, /^\/profile(\/|$)/, /^\/design(\/|$)/];
 const PROTECTED_PLATFORM = [/^\/console(\/|$)/];
 
@@ -119,5 +119,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|brand/).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|brand/|landing/).*)'],
 };

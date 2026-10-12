@@ -58,7 +58,13 @@ export function DirectorySection({ items }: { items: DirectoryItem[] }) {
             <li key={i.hostname}>
               <a href={`https://${i.hostname}`} rel="noopener"
                 className="group flex h-full flex-col gap-7 rounded-xl border border-border-subtle bg-bg-surface p-8 transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 hover:shadow-md focus-visible:focus-ring active:scale-[0.98]">
-                <span aria-hidden className="grid size-avatar-xl place-items-center rounded-lg bg-accent-soft font-display text-lg font-semibold text-accent">{initials(i.name)}</span>
+                {i.coverUrl ? (
+                  <img src={i.coverUrl} alt="" loading="lazy" className="aspect-[16/9] w-full rounded-lg object-cover" />
+                ) : i.logoUrl ? (
+                  <img src={i.logoUrl} alt="" loading="lazy" className="size-avatar-xl rounded-lg object-contain" />
+                ) : (
+                  <span aria-hidden className="grid size-avatar-xl place-items-center rounded-lg bg-accent-soft font-display text-lg font-semibold text-accent">{initials(i.name)}</span>
+                )}
                 <span className="grid gap-3">
                   <span className="text-base font-semibold leading-snug text-fg-primary">{i.name}</span>
                   <span className="text-sm text-fg-muted">{t(`dirKind${i.kind}`)}{i.city ? ` · ${i.city}` : ''}</span>

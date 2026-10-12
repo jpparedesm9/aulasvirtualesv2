@@ -1,8 +1,8 @@
-import { Archive, BookOpen, ChevronDown, FolderTree, Palette, ShieldCheck, UsersRound, type LucideIcon } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
-import type { ReactNode } from 'react';
 import { Link } from '@/components/ui/link';
 import type { DirectoryItem } from '@/lib/landing/directory';
+import { HERO_IMAGE, PRODUCT_SHOT } from '@/lib/landing/media';
 import { initials } from '@/lib/landing/slug';
 import { AudienceTabs } from './audience-tabs';
 import { DirectorySection } from './directory-section';
@@ -19,30 +19,14 @@ interface Props {
 
 const WRAP = 'mx-auto w-full max-w-7xl px-6 sm:px-9 lg:px-10';
 const H2 = 'font-display text-3xl font-semibold tracking-tighter text-fg-primary sm:text-4xl lg:text-5xl lg:leading-[1.05]';
-const CHIP = 'rounded-full bg-bg-surface px-6 py-3 text-sm font-medium text-fg-default';
-
-type Tone = 'soft' | 'dark' | 'brand' | 'plain';
-const TILE_TONE: Record<Tone, { box: string; body: string; icon: string }> = {
-  soft: { box: 'bg-accent-soft text-fg-primary', body: 'text-fg-default', icon: 'text-accent' },
-  dark: { box: 'bg-bg-inverse text-fg-on-strong', body: 'opacity-80', icon: 'text-fg-on-strong' },
-  brand: { box: 'bg-accent text-fg-on-brand', body: 'opacity-90', icon: 'text-fg-on-brand' },
-  plain: { box: 'border border-border-subtle bg-bg-surface text-fg-primary', body: 'text-fg-muted', icon: 'text-accent' },
-};
-
-/** Celda del bento: icono, título, descripción y, opcionalmente, etiquetas al pie. */
-function Tile({ icon: Icon, title, body, tone, className, children }: { icon: LucideIcon; title: string; body: string; tone: Tone; className: string; children?: ReactNode }) {
-  const c = TILE_TONE[tone];
-  return (
-    <article className={`flex flex-col gap-7 rounded-2xl p-8 transition-transform duration-200 ease-out hover:-translate-y-1 sm:p-10 ${c.box} ${className}`}>
-      <Icon aria-hidden className={`size-9 ${c.icon}`} strokeWidth={1.5} />
-      <div className="grid gap-4">
-        <h3 className="font-display text-2xl font-semibold leading-[1.1] tracking-tighter sm:text-3xl">{title}</h3>
-        <p className={`max-w-[46ch] text-base leading-relaxed ${c.body}`}>{body}</p>
-      </div>
-      {children ? <div className="mt-auto">{children}</div> : null}
-    </article>
-  );
-}
+const FEATURES = [
+  { k: 'p1', tags: ['p1a', 'p1b', 'p1c'] },
+  { k: 'p2', tags: [] },
+  { k: 'p3', tags: [] },
+  { k: 'p4', tags: [] },
+  { k: 'p5', tags: [] },
+  { k: 'p6', tags: ['p6a', 'p6b', 'p6c', 'p6d'] },
+] as const;
 
 /** Landing del apex (aulasvirtuales.cloud): punto de entrada para crear una institución. Mobile-first; solo tokens del sistema de diseño. */
 export async function LandingPage({ baseDomain, directoryEnabled, directory, accessHref }: Props) {
@@ -78,6 +62,7 @@ export async function LandingPage({ baseDomain, directoryEnabled, directory, acc
             <HeroStudio
               baseDomain={baseDomain}
               directoryEnabled={directoryEnabled}
+              image={HERO_IMAGE}
               intro={(
                 <div className="grid gap-7">
                   <h1 className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both font-display text-4xl font-semibold leading-[1.04] tracking-tighter text-fg-primary duration-500 sm:text-5xl lg:text-6xl">
@@ -89,6 +74,17 @@ export async function LandingPage({ baseDomain, directoryEnabled, directory, acc
             />
           </div>
         </section>
+
+        {/* CAPTURA REAL DEL PRODUCTO: solo si hay imagen */}
+        {PRODUCT_SHOT ? (
+          <section aria-label={t('productShotLabel')} className="pb-12">
+            <div className={WRAP}>
+              <figure className="overflow-hidden rounded-2xl bg-bg-surface shadow-xl ring-1 ring-border-default">
+                <img src={PRODUCT_SHOT.src} alt={PRODUCT_SHOT.alt} width={PRODUCT_SHOT.width} height={PRODUCT_SHOT.height} className="h-auto w-full" />
+              </figure>
+            </div>
+          </section>
+        ) : null}
 
         {/* BANDA DE INSTITUCIONES: solo con directorio suficiente */}
         {band.length > 0 ? (
@@ -125,25 +121,20 @@ export async function LandingPage({ baseDomain, directoryEnabled, directory, acc
           </div>
         </section>
 
-        {/* PRODUCTO: BENTO */}
+        {/* PRODUCTO: lista editorial */}
         <section id="producto" className="scroll-mt-9 py-12 lg:py-13">
-          <div className={`${WRAP} grid gap-10`}>
-            <h2 className={`${H2} max-w-[18ch]`}>{t('productTitle')}</h2>
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-              <Tile icon={BookOpen} tone="soft" className="md:col-span-7" title={t('p1Title')} body={t('p1Body')}>
-                <ul className="flex flex-wrap gap-4">
-                  {(['p1a', 'p1b', 'p1c'] as const).map((k) => <li key={k} className={CHIP}>{t(k)}</li>)}
-                </ul>
-              </Tile>
-              <Tile icon={Palette} tone="dark" className="md:col-span-5" title={t('p2Title')} body={t('p2Body')} />
-              <Tile icon={UsersRound} tone="plain" className="md:col-span-5" title={t('p3Title')} body={t('p3Body')} />
-              <Tile icon={Archive} tone="brand" className="md:col-span-3" title={t('p4Title')} body={t('p4Body')} />
-              <Tile icon={ShieldCheck} tone="soft" className="md:col-span-4" title={t('p5Title')} body={t('p5Body')} />
-              <Tile icon={FolderTree} tone="plain" className="md:col-span-12" title={t('p6Title')} body={t('p6Body')}>
-                <ul className="flex flex-wrap gap-4">
-                  {(['p6a', 'p6b', 'p6c', 'p6d'] as const).map((k) => <li key={k} className="rounded-full bg-bg-sunken px-6 py-4 text-sm font-medium text-fg-default">{t(k)}</li>)}
-                </ul>
-              </Tile>
+          <div className={`${WRAP} grid gap-10 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-13`}>
+            <h2 className={`${H2} lg:sticky lg:top-9 lg:self-start`}>{t('productTitle')}</h2>
+            <div className="border-t border-fg-primary">
+              {FEATURES.map((f) => (
+                <article key={f.k} className="grid gap-4 border-b border-border-subtle py-9 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] md:gap-9">
+                  <h3 className="font-display text-2xl font-semibold tracking-tight text-fg-primary sm:text-3xl">{t(`${f.k}Title`)}</h3>
+                  <div className="grid content-start gap-5">
+                    <p className="max-w-[52ch] text-base leading-relaxed text-fg-muted sm:text-lg">{t(`${f.k}Body`)}</p>
+                    {f.tags.length > 0 ? <p className="text-sm font-medium text-fg-default">{f.tags.map((k) => t(k)).join(', ')}</p> : null}
+                  </div>
+                </article>
+              ))}
             </div>
           </div>
         </section>
