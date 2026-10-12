@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-10-10
+actualizado: 2026-10-12
 tags: [tarea, backlog]
 ---
 
@@ -148,5 +148,15 @@ Contexto: [[0030-portada-por-bloques-json-validado]], [[0031-modo-mantenimiento-
 - Breaker: pasar a una lista explícita de 4xx «de petición» (400/413/422); hoy la exclusión genérica también deja fuera 408/424/402/404 (fallos de modelo o cuenta) y el respaldo solo entra tras el plazo del cliente.
 - Un vector con dimensiones distintas al catálogo se trata como transitorio (un reintento pagado); tratarlo como no transitorio. El TTL del primario (`plazo × 2`) es holgado: una réplica caída puede dejar cupo ocupado hasta ~6 h con lotes Titan largos.
 - Despliegue del módulo de IA: V16 sobre copia de producción, reconstruir `app` ×2 y `platform-app`, Workers del portal, `infra/smoke-ai.sh`, y recién entonces credenciales + Probar en `/console/settings/ai`.
+
+## Notificaciones: pendientes antes del foro (2026-10-12)
+Contexto: [[0037-aviso-persistido-correo-derivado]], [[0038-sondeo-en-lugar-de-tiempo-real]], [[foro-hoja-de-ruta]]. Despliegue: [[0002-despliegue-correo-y-notificaciones]].
+- ✅ «Marcar todas» se habilita con el contador de no leídos (no solo con lo cargado) y `useUnreadCount` descarta respuestas antiguas (gana la última petición).
+- Índice `(tenant_id, created_at)` en `notification` (hoy `notification_created_idx` es solo `created_at`): crearlo en una migración cuando el foro produzca volumen; la retención corre por institución con RLS.
+- Preferencias por curso: la pantalla solo lista cursos con matrícula; una excepción de un curso ya no matriculado queda en BD sin mostrarse (inofensiva; limpiar al desmatricular o con la retención).
+- Preferencias y avisos **no entran en el respaldo** de la institución (`BackupFlowTest.excluded`): decidir si deben entrar al restaurar.
+- El idioma de los textos del aviso sigue al claim del token hasta el siguiente refresh (R8).
+- Digest (resumen) de correo: el modelo lo prevé; no implementado.
+- Correo: Brevo es el único proveedor real; añadir SES cuando se pida (SPI `EmailProvider`).
 
 Volver a [[00-index]] · [[estado-actual]]

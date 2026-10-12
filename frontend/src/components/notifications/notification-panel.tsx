@@ -12,7 +12,7 @@ import { NotificationRow } from './notification-row';
 const KEY = ['notifications', 'panel'];
 
 /** Contenido del panel de la campana. Se carga al abrir por primera vez y se monta en cada apertura: la lista se pide siempre al abrir (y así llega en el idioma activo). */
-export default function NotificationPanel({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
+export default function NotificationPanel({ onClose, onChanged, unread }: { onClose: () => void; onChanged: () => void; unread: number }) {
   const t = useTranslations('notifications');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
@@ -42,7 +42,7 @@ export default function NotificationPanel({ onClose, onChanged }: { onClose: () 
     <div className="flex max-h-[min(32rem,70dvh)] flex-col">
       <div className="flex items-center justify-between gap-4 border-b border-border-subtle px-6 py-4">
         <h2 className="text-sm font-semibold text-fg-primary">{t('panelTitle')}</h2>
-        <Button variant="ghost" size="sm" onClick={markAll} disabled={!items.some((i) => !i.read)}>{t('markAll')}</Button>
+        <Button variant="ghost" size="sm" onClick={markAll} disabled={unread === 0 && !items.some((i) => !i.read)}>{t('markAll')}</Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {query.isPending ? (

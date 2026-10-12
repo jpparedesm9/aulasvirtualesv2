@@ -9,6 +9,7 @@ import { useNavigate } from '@/lib/nav/use-navigate';
 import { LIST_SIZE } from '@/lib/notifications/constants';
 import { isInternalPath } from '@/lib/notifications/internal-path';
 import { notifyChanged } from '@/lib/notifications/notify-changed';
+import { useUnreadCount } from '@/lib/notifications/use-unread-count';
 
 const KEY = ['notifications', 'list'];
 type Pages = InfiniteData<NotificationPage, string | null>;
@@ -21,6 +22,7 @@ export function NotificationsList() {
   const { toast } = useToast();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { count: unread } = useUnreadCount();
   const query = useInfiniteQuery({
     queryKey: KEY, gcTime: 0, staleTime: 0, initialPageParam: null as string | null,
     queryFn: ({ pageParam }) => api.get<NotificationPage>(`tenant/notifications?limit=${LIST_SIZE}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ''}`),
@@ -54,7 +56,7 @@ export function NotificationsList() {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex justify-end">
-        <Button variant="ghost" size="sm" onClick={markAll} disabled={!items.some((i) => !i.read)}>{t('markAll')}</Button>
+        <Button variant="ghost" size="sm" onClick={markAll} disabled={unread === 0 && !items.some((i) => !i.read)}>{t('markAll')}</Button>
       </div>
       <ul aria-label={t('listTitle')} className="overflow-hidden rounded-lg border border-border-subtle bg-bg-elevated">
         {items.map((i) => <NotificationRow key={i.id} item={i} onActivate={activate} />)}
