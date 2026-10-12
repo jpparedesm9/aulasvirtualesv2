@@ -1,4 +1,4 @@
-// Política de URLs de la portada. Espejo de SafeUrlPolicy (backend): cualquier cambio aquí debe reflejarse allí.
+// Política de URLs compartida por la portada y el foro. Espejo de SafeUrlPolicy (backend): cualquier cambio aquí debe reflejarse allí.
 // Solo `https://host...` (esquema sin distinguir mayúsculas) o una ruta interna que empieza por una única `/`.
 
 export const MAX_URL_LENGTH = 2048;
