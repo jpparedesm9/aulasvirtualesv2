@@ -100,7 +100,7 @@ public class ForumTopicService {
         List<PostStore.Row> rows = posts.page(topicId, after, size + 1);
         List<PostStore.Row> page = rows.subList(0, Math.min(size, rows.size()));
         String next = rows.size() > size ? new ForumCursor.Post(page.getLast().createdAt(), page.getLast().id()).encode() : null;
-        topics.markRead(topicId, ctx.userId());
+        topics.markRead(topicId, ctx.userId(), topic.lastActivityAt());
         TopicSummary summary = views.summary(ctx, topic);
         TopicSummary read = new TopicSummary(summary.id(), summary.category(), summary.title(), summary.author(), summary.pinned(),
                 summary.closed(), false, summary.replyCount(), summary.lastActivityAt(), summary.createdAt(), summary.excerpt(),

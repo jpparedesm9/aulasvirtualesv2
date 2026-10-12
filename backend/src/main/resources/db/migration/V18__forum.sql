@@ -70,6 +70,7 @@ CREATE TABLE forum_post (
   CONSTRAINT forum_post_depth_parent_ck CHECK ((depth = 0) = (parent_id IS NULL))
 );
 CREATE INDEX forum_post_topic_idx ON forum_post(topic_id, created_at, id);
+CREATE INDEX forum_post_parent_idx ON forum_post(parent_id);
 CREATE INDEX forum_post_body_search_idx ON forum_post USING GIN (body_search);
 ALTER TABLE forum_post ENABLE ROW LEVEL SECURITY;
 ALTER TABLE forum_post FORCE ROW LEVEL SECURITY;

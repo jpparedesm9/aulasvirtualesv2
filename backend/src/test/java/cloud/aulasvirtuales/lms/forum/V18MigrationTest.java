@@ -94,6 +94,12 @@ class V18MigrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void postParentIndexExists() {
+        assertThat(j.queryForObject("SELECT indexdef FROM pg_indexes WHERE indexname = 'forum_post_parent_idx'", String.class))
+                .contains("forum_post").contains("(parent_id)");
+    }
+
+    @Test
     void postDepthRejectsThree() {
         UUID reply = newPost(topic, root, 1, "Respuesta", user);
         newPost(topic, reply, 2, "Respuesta a respuesta", user);

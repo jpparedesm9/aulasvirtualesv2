@@ -32,11 +32,14 @@ class PostStore {
         boolean deleted() { return deletedAt != null; }
     }
 
-    private static final String SELECT = """
+    private static final String COLUMNS = """
             SELECT p.id, p.topic_id, p.parent_id, p.depth, p.author_id, p.body, p.edited_at, p.deleted_at, p.hidden_at, p.created_at,
-                   EXISTS (SELECT 1 FROM forum_post c WHERE c.topic_id = p.topic_id AND c.parent_id = p.id) AS has_replies
-              FROM forum_post p
-             WHERE p.topic_id = :topic""";
+                   EXISTS (SELECT 1 FROM forum_post c WHERE c.parent_id = p.id) AS has_replies
+              FROM forum_post p""";
+    private static final String SELECT = COLUMNS + " WHERE p.topic_id = :topic";
+
+    /** Cuerpo que queda en un mensaje eliminado que conserva respuestas (la vista lo entrega como nulo). */
+    static final String TOMBSTONE_BODY = "[mensaje eliminado]";
 
     private final JdbcClient jdbc;
 
@@ -55,6 +58,37 @@ class PostStore {
     @Transactional(readOnly = true)
     Optional<Row> find(UUID topicId, UUID postId) {
         return jdbc.sql(SELECT + " AND p.id = :id").param("topic", topicId).param("id", postId).query(PostStore::map).optional();
+    }
+
+    /**
+     * El mensaje si su tema pertenece al espacio dado (un id de otro curso no se encuentra). {@code keyShare}: lo protege de un
+     * borrado físico concurrente hasta el final de la transacción (reaccionar frente a borrar).
+     */
+    @Transactional
+    Optional<Row> findInSpace(UUID spaceId, UUID postId, boolean keyShare) {
+        return jdbc.sql(COLUMNS + " JOIN forum_topic t ON t.id = p.topic_id WHERE t.space_id = :space AND p.id = :id"
+                        + (keyShare ? " FOR KEY SHARE OF p" : ""))
+                .param("space", spaceId).param("id", postId).query(PostStore::map).optional();
+    }
+
+    /** Nuevo cuerpo del mensaje, marcado como editado. */
+    @Transactional
+    void updateBody(UUID postId, String body) {
+        jdbc.sql("UPDATE forum_post SET body = :body, edited_at = now() WHERE id = :id").param("body", body).param("id", postId).update();
+    }
+
+    /** Lápida: el mensaje queda eliminado, con cuerpo de relleno (el CHECK exige uno no vacío) y sin reacciones. */
+    @Transactional
+    void tombstone(UUID postId) {
+        jdbc.sql("UPDATE forum_post SET deleted_at = now(), body = :body WHERE id = :id").param("body", TOMBSTONE_BODY)
+                .param("id", postId).update();
+        jdbc.sql("DELETE FROM forum_reaction WHERE post_id = :id").param("id", postId).update();
+    }
+
+    /** Borrado físico de un mensaje sin respuestas; reacciones, reportes y adjuntos caen en cascada. */
+    @Transactional
+    void delete(UUID postId) {
+        jdbc.sql("DELETE FROM forum_post WHERE id = :id").param("id", postId).update();
     }
 
     /** Página de mensajes en orden {@code (created_at, id)} ascendente; {@code after} excluye hasta ese mensaje. */

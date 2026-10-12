@@ -88,6 +88,19 @@ class AttachmentStore {
         return out;
     }
 
+    /** Quita las filas de adjuntos de un mensaje y devuelve sus assets (a quien llama le toca borrarlos). */
+    @Transactional
+    List<UUID> removeByPost(UUID postId) {
+        return jdbc.sql("DELETE FROM forum_attachment WHERE post_id = :id RETURNING asset_id").param("id", postId).query(UUID.class).list();
+    }
+
+    /** Assets adjuntos a cualquier mensaje del tema. */
+    @Transactional(readOnly = true)
+    List<UUID> assetIdsOfTopic(UUID topicId) {
+        return jdbc.sql("SELECT a.asset_id FROM forum_attachment a JOIN forum_post p ON p.id = a.post_id WHERE p.topic_id = :id")
+                .param("id", topicId).query(UUID.class).list();
+    }
+
     /** De los assets dados, los que ya están adjuntos a algún mensaje. */
     @Transactional(readOnly = true)
     Set<UUID> alreadyAttached(Collection<UUID> assetIds) {

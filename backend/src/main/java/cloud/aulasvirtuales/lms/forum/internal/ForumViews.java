@@ -70,6 +70,22 @@ public class ForumViews {
         return (!hidden && !deleted) || ctx.canModerate() || (authorId != null && authorId.equals(ctx.userId()));
     }
 
+    /** El autor (con permiso de publicar en un espacio escribible) edita su mensaje no eliminado ni oculto, en la ventana o sin respuestas. */
+    boolean canEdit(ForumAccess.Ctx ctx, PostStore.Row r, Instant now) {
+        return authorCanWrite(ctx, r) && !r.hidden() && (now.isBefore(r.createdAt().plus(props.editWindow())) || !r.hasReplies());
+    }
+
+    /** Borra el autor (si puede escribir) o un moderador, mientras el mensaje no esté ya eliminado. */
+    boolean canDelete(ForumAccess.Ctx ctx, PostStore.Row r) {
+        return !r.deleted() && (authorCanWrite(ctx, r) || ctx.canModerate());
+    }
+
+    static boolean isAuthor(ForumAccess.Ctx ctx, PostStore.Row r) { return r.authorId() != null && r.authorId().equals(ctx.userId()); }
+
+    private static boolean authorCanWrite(ForumAccess.Ctx ctx, PostStore.Row r) {
+        return isAuthor(ctx, r) && !r.deleted() && ctx.canPost() && ctx.space().writable();
+    }
+
     List<TopicSummary> summaries(ForumAccess.Ctx ctx, List<TopicStore.Row> rows) {
         Map<UUID, AuthorView> authors = authors(rows.stream().map(TopicStore.Row::authorId).toList());
         Set<UUID> visibleRoots = rows.stream()
@@ -100,16 +116,11 @@ public class ForumViews {
         Instant now = Instant.now();
         return rows.stream().map(r -> {
             boolean show = visible.contains(r.id());
-            boolean own = r.authorId() != null && r.authorId().equals(ctx.userId());
-            boolean authorCanWrite = own && !r.deleted() && ctx.canPost() && ctx.space().writable();
-            boolean canEdit = authorCanWrite && !r.hidden()
-                    && (now.isBefore(r.createdAt().plus(props.editWindow())) || !r.hasReplies());
-            boolean canDelete = !r.deleted() && (authorCanWrite || ctx.canModerate());
             PostReactions reactions = show ? new PostReactions(fullCounts(counts.get(r.id())), mine.get(r.id()))
                     : new PostReactions(Map.of(), null);
-            return new PostView(r.id(), r.parentId(), r.depth(), authors.get(r.authorId()), show ? r.body() : null, r.hidden(),
+            return new PostView(r.id(), r.parentId(), r.depth(), authors.get(r.authorId()), show && !r.deleted() ? r.body() : null, r.hidden(),
                     r.deleted(), r.editedAt(), r.createdAt(), show ? files.getOrDefault(r.id(), List.of()) : List.of(), reactions,
-                    canEdit, canDelete);
+                    canEdit(ctx, r, now), canDelete(ctx, r));
         }).toList();
     }
 

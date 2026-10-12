@@ -96,20 +96,35 @@ class TopicStore {
                 .query(TopicStore::map).optional();
     }
 
-    /** Una respuesta nueva: suma una respuesta y registra quién y cuándo hizo la última actividad. */
+    /** Una respuesta nueva: suma una respuesta y registra quién y cuándo hizo la última actividad (que nunca retrocede). */
     @Transactional
     void touchReply(UUID topicId, UUID userId) {
-        jdbc.sql("UPDATE forum_topic SET reply_count = reply_count + 1, last_activity_at = now(), last_activity_by = :user WHERE id = :id")
+        jdbc.sql("UPDATE forum_topic SET reply_count = reply_count + 1, last_activity_at = GREATEST(last_activity_at, clock_timestamp()), last_activity_by = :user WHERE id = :id")
                 .param("user", userId).param("id", topicId).update();
     }
 
-    /** UPSERT de la marca de lectura del usuario a {@code now()}. */
+    /**
+     * UPSERT de la marca de lectura del usuario a la última actividad que realmente vio ({@code seen}), nunca hacia atrás: una
+     * respuesta confirmada mientras abría el tema sigue sin leer.
+     */
     @Transactional
-    void markRead(UUID topicId, UUID userId) {
+    void markRead(UUID topicId, UUID userId, Instant seen) {
         jdbc.sql("""
-                INSERT INTO forum_read (topic_id, user_id, tenant_id, last_read_at) VALUES (:topic, :user, :tenant, now())
-                ON CONFLICT (topic_id, user_id) DO UPDATE SET last_read_at = EXCLUDED.last_read_at""")
-                .param("topic", topicId).param("user", userId).param("tenant", TenantContext.require()).update();
+                INSERT INTO forum_read (topic_id, user_id, tenant_id, last_read_at) VALUES (:topic, :user, :tenant, :seen)
+                ON CONFLICT (topic_id, user_id) DO UPDATE SET last_read_at = GREATEST(forum_read.last_read_at, EXCLUDED.last_read_at)""")
+                .param("topic", topicId).param("user", userId).param("tenant", TenantContext.require()).param("seen", odt(seen)).update();
+    }
+
+    /** Quita una respuesta física del recuento del tema (la última actividad se conserva: fue un hecho). */
+    @Transactional
+    void decrementReplyCount(UUID topicId) {
+        jdbc.sql("UPDATE forum_topic SET reply_count = GREATEST(reply_count - 1, 0) WHERE id = :id").param("id", topicId).update();
+    }
+
+    /** Borra el tema; sus mensajes, reacciones, reportes, adjuntos y marcas de lectura caen en cascada. */
+    @Transactional
+    void delete(UUID topicId) {
+        jdbc.sql("DELETE FROM forum_topic WHERE id = :id").param("id", topicId).update();
     }
 
     private static Row map(ResultSet rs, int n) throws SQLException {

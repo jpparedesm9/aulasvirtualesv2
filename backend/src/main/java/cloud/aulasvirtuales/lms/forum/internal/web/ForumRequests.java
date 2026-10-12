@@ -13,4 +13,10 @@ public final class ForumRequests {
 
     /** {@code parentId}: el mensaje raíz del tema o una respuesta de nivel 1 del mismo tema. */
     public record Reply(UUID parentId, String body, List<UUID> attachmentIds) { }
+
+    /** Nuevo cuerpo Markdown del mensaje. */
+    public record EditPost(String body) { }
+
+    /** {@code kind}: LIKE, HELPED o CELEBRATE. */
+    public record SetReaction(String kind) { }
 }
