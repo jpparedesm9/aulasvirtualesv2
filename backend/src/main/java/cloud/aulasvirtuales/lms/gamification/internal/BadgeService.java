@@ -24,6 +24,12 @@ import org.springframework.transaction.annotation.Transactional;
  * del docente exige, en el nodo del curso, {@code forum:moderate} (como el informe de participación) o {@code course:update}
  * ({@link Materials#canEdit}); el curso inexistente, de otra institución u oculto para quien pregunta es 404, y quien no tiene
  * permiso, 403. Sin correos ni nombres: solo ids y códigos.
+ * <p>
+ * Difiere del informe de participación del foro a propósito: aquél pasa por {@code ForumAccess.requireView} (exige matrícula o
+ * {@code forum:moderate} y 404 si no ve el foro); esta vista solo exige {@code forum:moderate} o {@code course:update} en el curso
+ * (spec §6), así que quien edita el curso sin estar matriculado entra (200) y quien no tiene ninguna capability recibe 403.
+ * <p>
+ * No hay interfaz pública {@code Badges}: ningún otro módulo lee insignias (YAGNI); se creará cuando alguno lo necesite.
  */
 @Service
 public class BadgeService {
@@ -57,6 +63,11 @@ public class BadgeService {
         this.enrollments = enrollments;
     }
 
+    /** Orden estable por el texto del id y tope {@link #MAX_STUDENTS}. */
+    static List<UUID> window(List<UUID> ids) {
+        return ids.stream().sorted(Comparator.comparing(UUID::toString)).limit(MAX_STUDENTS).toList();
+    }
+
     /** El catálogo completo, en su orden, con lo ganado por quien llama y el avance de {@code ON_TIME_5}. */
     @Transactional(readOnly = true)
     public Mine mine() {
@@ -69,7 +80,10 @@ public class BadgeService {
         return new Mine(items);
     }
 
-    /** Insignias de los estudiantes del curso, ordenados por id (máximo {@value #MAX_STUDENTS}). */
+    /**
+     * Insignias de los estudiantes del curso, ordenados por el texto del id (como el informe de participación). El tope de
+     * {@value #MAX_STUDENTS} trunca EN SILENCIO: los ids que sobran por orden no se devuelven ni se avisa.
+     */
     @Transactional(readOnly = true)
     public Students students(UUID courseId) {
         CourseView course = courses.require(courseId);
@@ -78,7 +92,7 @@ public class BadgeService {
         if (!permissions.has(me, Capabilities.FORUM_MODERATE, course.nodeId()) && !materials.canEdit(course.id())) {
             throw new DomainException(ErrorCode.FORBIDDEN);
         }
-        List<UUID> ids = enrollments.enrolledStudentIds(course.id()).stream().sorted().limit(MAX_STUDENTS).toList();
+        List<UUID> ids = window(enrollments.enrolledStudentIds(course.id()));
         Map<UUID, List<BadgeCode>> byUser = store.codesOf(ids);
         return new Students(ids.stream().map(id -> new StudentBadges(id,
                 byUser.getOrDefault(id, List.of()).stream().sorted(Comparator.naturalOrder()).toList())).toList());

@@ -206,6 +206,7 @@ class GamificationFlowTest extends GamificationTestSupport {
 
         String sp = activity(inAMonth(), false);
         topicOk(student, sp, "Desde A");
+        drain();   // la concesión corre en la cola, tras el commit: la lectura con superusuario debe esperarla
 
         assertThat(superuserList("SELECT tenant_id::text FROM badge_award WHERE user_id = ?", studentId))
                 .containsExactly(t.tenantId().toString());

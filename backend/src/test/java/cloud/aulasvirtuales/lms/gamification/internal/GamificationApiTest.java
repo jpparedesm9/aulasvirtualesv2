@@ -77,7 +77,9 @@ class GamificationApiTest extends GamificationTestSupport {
 
     @Test
     void studentsViewRequiresModerateOrCourseUpdate() {
-        assertThat(api.get(student, students())).hasStatus(403);
+        var denied = api.get(student, students());
+        assertThat(denied).hasStatus(403);
+        assertThat(TenantApi.body(denied)).doesNotContain("items").doesNotContain(studentId.toString()).doesNotContain(student2Id.toString());
         assertThat(api.get(teacher, students())).hasStatusOk();
         assertThat(api.get(admin, students())).hasStatusOk();
     }
@@ -119,8 +121,59 @@ class GamificationApiTest extends GamificationTestSupport {
         var first = TenantApi.<List<String>>json(api.get(teacher, students()), "$.items[*].userId");
         var second = TenantApi.<List<String>>json(api.get(teacher, students()), "$.items[*].userId");
         List<String> sorted = new ArrayList<>(first);
-        sorted.sort(Comparator.comparing(UUID::fromString));
+        sorted.sort(Comparator.naturalOrder());
         assertThat(first).isEqualTo(second).isEqualTo(sorted);
+    }
+
+    @Test
+    void teacherOrModeratorOfAnotherCourseGets403() {
+        topicOk(student, activity(inAMonth(), false), "Mío");
+        drain();
+        UUID otherTeacher = UUID.fromString(api.createUser(admin, "profe2"));
+        String otherCourse = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"GAM3\",\"fullName\":\"Ajeno\"}"), "$.id");
+        enrol(api, admin, otherCourse, otherTeacher, "teacher");
+        String otherToken = api.login("profe2", "ClaveUser123");
+
+        // es docente (con forum:moderate y course:update) SOLO en el otro curso
+        assertThat(api.get(otherToken, "/api/tenant/courses/" + otherCourse + "/gamification/students")).hasStatusOk();
+        var r = api.get(otherToken, students());
+        assertThat(r).hasStatus(403);
+        assertThat(TenantApi.body(r)).doesNotContain("items").doesNotContain(studentId.toString()).doesNotContain("FIRST_PARTICIPATION");
+    }
+
+    @Test
+    void nonEnrolledUserWithCourseUpdateOnlyIsAllowed() {
+        // rol con course:update (y SIN forum:moderate) asignado en el curso a quien no está matriculado
+        UUID editor = UUID.fromString(api.createUser(admin, "editor"));
+        UUID plain = UUID.fromString(api.createUser(admin, "sinpermiso"));
+        tenantSql(j -> {
+            UUID role = UUID.randomUUID();
+            j.update("INSERT INTO role (id, tenant_id, code, name) VALUES (?, ?, 'gamif_editor', 'Editor')", role, t.tenantId());
+            j.update("INSERT INTO role_capability (id, tenant_id, role_id, capability_code, node_id, permission) "
+                    + "SELECT gen_random_uuid(), ?, ?, 'course:update', node_id, 1 FROM course WHERE id = ?::uuid", t.tenantId(), role, courseId);
+            return j.update("INSERT INTO role_assignment (id, tenant_id, user_id, role_id, node_id) "
+                    + "SELECT gen_random_uuid(), ?, ?, ?, node_id FROM course WHERE id = ?::uuid", t.tenantId(), editor, role, courseId);
+        });
+        assertThat(this.<Long>tenantSql(j -> j.queryForObject("SELECT count(*) FROM enrollment WHERE user_id = ?", Long.class, editor))).isZero();
+
+        var ok = api.get(api.login("editor", "ClaveUser123"), students());
+        assertThat(ok).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(ok, "$.items[*].userId")).containsExactlyInAnyOrder(studentId.toString(), student2Id.toString());
+        // sin matrícula y sin ninguna de las dos capabilities: 403 (no 404)
+        var denied = api.get(api.login("sinpermiso", "ClaveUser123"), students());
+        assertThat(denied).hasStatus(403);
+        assertThat(TenantApi.body(denied)).doesNotContain("items");
+    }
+
+    @Test
+    void studentsWindowIsOrderedByIdTextAndTruncatedAtTheCap() {
+        List<UUID> ids = new ArrayList<>();
+        for (int i = 0; i < BadgeService.MAX_STUDENTS + 1; i++) ids.add(UUID.randomUUID());
+        List<UUID> window = BadgeService.window(ids);
+
+        List<String> expected = ids.stream().map(UUID::toString).sorted().toList();
+        assertThat(window).hasSize(BadgeService.MAX_STUDENTS);
+        assertThat(window.stream().map(UUID::toString).toList()).isEqualTo(expected.subList(0, BadgeService.MAX_STUDENTS));
     }
 
     // ---------------------------------------------------------------- autenticación

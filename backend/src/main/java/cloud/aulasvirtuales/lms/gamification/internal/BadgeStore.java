@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -101,7 +102,7 @@ class BadgeStore {
         if (userIds.isEmpty()) return out;
         jdbc.sql("SELECT user_id, badge_code FROM badge_award WHERE user_id IN (:users)").param("users", userIds)
                 .query((rs, n) -> {
-                    out.computeIfAbsent(rs.getObject("user_id", UUID.class), k -> new java.util.ArrayList<>())
+                    out.computeIfAbsent(rs.getObject("user_id", UUID.class), k -> new ArrayList<>())
                             .add(BadgeCode.valueOf(rs.getString("badge_code")));
                     return n;
                 }).list();
