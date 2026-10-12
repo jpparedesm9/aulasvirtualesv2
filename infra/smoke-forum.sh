@@ -22,9 +22,9 @@ done
 
 if [[ -n "${USER_TOKEN:-}" && -n "${COURSE_ID:-}" ]]; then
   body=$(curl -s -H "Authorization: Bearer $USER_TOKEN" "$API/api/tenant/courses/$COURSE/forum/space" || true)
-  [[ "$body" == *'"writable"'* && "$body" == *'"canPost"'* ]] || fail "forum/space no devuelve el estado del espacio: $body"
+  [[ "$body" == *'"writable"'* && "$body" == *'"canPost"'* ]] || fail "forum/space no devuelve el estado del espacio: ${body:0:200}"
   ok "forum/space devuelve el estado del espacio"
   body=$(curl -s -H "Authorization: Bearer $USER_TOKEN" "$API/api/tenant/courses/$COURSE/forum/topics?limit=1" || true)
-  [[ "$body" == *'"items"'* ]] || fail "forum/topics no devuelve la lista: $body"
+  [[ "$body" == *'"items"'* ]] || fail "forum/topics no devuelve la lista: ${body:0:200}"
   ok "forum/topics devuelve la lista"
 fi

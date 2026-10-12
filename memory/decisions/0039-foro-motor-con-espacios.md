@@ -14,7 +14,7 @@ La funcionalidad de foros se hace en 4 proyectos ([[foro-hoja-de-ruta]]): la com
 - Un único módulo Spring Modulith `forum` (API pública vacía; implementación en `internal`). Nadie depende de él; su única salida son los tipos de aviso que registra en el SPI de [[0037-aviso-persistido-correo-derivado]] y un oyente de `CourseDeleted`.
 - Toda conversación cuelga de un **espacio** (`forum_space`, `kind text CHECK ('WALL')`, único por curso, creado al primer acceso). Temas, mensajes, reacciones, lecturas, reportes y adjuntos se enlazan al espacio, no al curso. El proyecto 3 añade otros valores de `kind` sin migrar datos de la comunidad.
 - Se descarta un módulo «solo comunidad» (el foro académico obligaría a moverlo o duplicarlo) y un módulo de motor genérico separado (abstracción sin segundo consumidor real: se habría diseñado sin conocer el proyecto 3). El motor se generaliza **cuando exista el segundo tipo de espacio**, no antes.
-- El acceso se evalúa con la capability `forum:*` en el nodo del curso más matrícula vigente (o `forum:moderate`); un usuario sin acceso recibe 404. Estado de solo lectura del espacio: curso terminado sin reactivar, o `reopened_at` ausente ([[0041-moderacion-posterior]]).
+- El acceso se evalúa con la capability `forum:*` en el nodo del curso más matrícula vigente (o `forum:moderate`); un usuario sin acceso recibe 404. Solo lectura = curso terminado (`endAt` pasado) y `reopened_at` ausente; un curso sin fecha de fin, o con `reopened_at`, es escribible ([[0041-moderacion-posterior]]).
 - Los servicios se mantienen por debajo de ~400 líneas (`ForumTopicService`, `ForumPostService`, `ModerationService`, controladores por tema) para que el motor se pueda extender.
 
 ## Consecuencias
