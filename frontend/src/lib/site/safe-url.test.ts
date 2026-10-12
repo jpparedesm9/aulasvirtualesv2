@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isSafeUrl, safeAssetUrl, safeHref, safeMarkdownHref, unsafeMarkdownLinks } from './safe-url';
 
-// Casos portados de backend SiteUrlPolicyTest: ambas implementaciones deben coincidir.
+// Casos portados de backend SafeUrlPolicyTest: ambas implementaciones deben coincidir.
 const SAFE = ['/', '/courses', '/a/b?x=1#y', 'https://ejemplo.org', 'https://ejemplo.org/a?b=c', 'https://sub.ejemplo.org:8443/x',
   'HTTPS://EJEMPLO.ORG/a', 'Https://ejemplo.org', 'https://a.org:65535', 'https://xn--bcher-kva.example/x', 'https://1.2.3.4:80', 'https://a.b/c'];
 

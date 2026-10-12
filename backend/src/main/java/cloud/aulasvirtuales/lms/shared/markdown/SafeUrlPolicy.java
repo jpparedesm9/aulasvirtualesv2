@@ -1,4 +1,4 @@
-package cloud.aulasvirtuales.lms.site.internal.content;
+package cloud.aulasvirtuales.lms.shared.markdown;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -17,7 +17,7 @@ import java.util.Set;
  * {@code &} o {@code \} (entidades o escapes que un renderizador puede decodificar a otra cosa, p. ej. {@code /&#47;evil.example})
  * se considera inseguro, como uno sin terminar o demasiado largo.
  */
-public final class SiteUrlPolicy {
+public final class SafeUrlPolicy {
 
     public static final int MAX_URL_LENGTH = 2048;
     private static final String HTTPS = "https://";
@@ -26,7 +26,7 @@ public final class SiteUrlPolicy {
     public static final String UNSUPPORTED_REFERENCE_LINK = "][ (reference-style links are not supported)";
     public static final String UNSUPPORTED_RAW_HTML = "< (raw HTML is not supported)";
 
-    private SiteUrlPolicy() {}
+    private SafeUrlPolicy() {}
 
     public static boolean isSafeUrl(String url) {
         if (url == null || url.isEmpty() || url.length() > MAX_URL_LENGTH) return false;
