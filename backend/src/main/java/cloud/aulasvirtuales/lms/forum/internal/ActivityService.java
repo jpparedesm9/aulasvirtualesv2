@@ -89,7 +89,7 @@ public class ActivityService {
      * Edita la actividad. Nulos = sin cambio en {@code title}, {@code prompt}, {@code acceptAnswers} y {@code policy}; las fechas
      * se reemplazan siempre (nula = sin fecha). Cambiar la política con mensajes en el espacio (aparte de la consigna del tema
      * semilla) ⇒ 409 {@code FORUM_POLICY}; sin mensajes se permite y el tema semilla se crea o se borra según la política nueva.
-     * El título se aplica al ítem del material y al tema semilla; la consigna, a la raíz del tema semilla.
+     * El título se aplica al ítem del material y al tema semilla; la consigna, a la raíz del tema semilla solo si cambió.
      */
     @Transactional
     public ActivityView update(UUID courseId, UUID spaceId, String title, String prompt, Boolean acceptAnswers, Instant dueAt,
@@ -112,10 +112,13 @@ public class ActivityService {
 
         boolean seedCreated = false;
         if (newPolicy != row.policy()) seedCreated = changePolicy(ctx, newPolicy, itemTitle, newPrompt);
-        if (!seedCreated && (cleanTitle != null || cleanPrompt != null)) {
+        // El diálogo envía siempre título y consigna: la raíz semilla solo se reescribe (y queda «editada») si la consigna cambió.
+        // Renombrar no deja marca, así que el título se reaplica siempre (vuelve a alinear un ítem renombrado desde el material).
+        boolean promptChanged = cleanPrompt != null && !cleanPrompt.equals(row.prompt());
+        if (!seedCreated && (cleanTitle != null || promptChanged)) {
             activities.seedForUpdate(row.spaceId()).ifPresent(seed -> {
                 if (cleanTitle != null) topics.rename(seed.topicId(), seedTitle(itemTitle));
-                if (cleanPrompt != null) posts.updateBody(seed.rootPostId(), cleanPrompt);
+                if (promptChanged) posts.updateBody(seed.rootPostId(), cleanPrompt);
             });
         }
         activities.update(row.spaceId(), newPrompt, newPolicy, acceptAnswers == null ? row.acceptAnswers() : acceptAnswers, dueAt, closeAt,

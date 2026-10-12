@@ -289,6 +289,25 @@ class ForumActivitiesFlowTest extends ForumFlowSupport {
     }
 
     @Test
+    void savingAnUnchangedPromptDoesNotMarkTheSeedEdited() {
+        var created = createOk("Debate", "SINGLE_DEBATE");
+        String spaceId = TenantApi.json(created, "$.spaceId");
+        String seedEdited = "SELECT count(*) FROM forum_post p JOIN forum_topic t ON t.id = p.topic_id WHERE t.space_id = ?::uuid AND t.seed "
+                + "AND p.depth = 0 AND p.edited_at IS NOT NULL";
+
+        // el diálogo envía siempre título y consigna: sin cambios, la consigna no queda «(editado)»
+        assertThat(update(teacher, spaceId, "{\"title\":\"Debate\",\"prompt\":\"Consigna de Debate\",\"acceptAnswers\":true}")).hasStatusOk();
+        assertThat(count(seedEdited, spaceId)).isZero();
+        assertThat(update(teacher, spaceId, "{\"title\":\"Debate 2\",\"prompt\":\"Consigna de Debate\"}")).hasStatusOk();
+        assertThat(count(seedEdited, spaceId)).isZero();
+        assertThat(count("SELECT count(*) FROM forum_topic WHERE space_id = ?::uuid AND seed AND title = 'Debate 2'", spaceId)).isEqualTo(1);
+
+        // con una consigna distinta, sí
+        assertThat(update(teacher, spaceId, "{\"title\":\"Debate 2\",\"prompt\":\"Otra consigna\"}")).hasStatusOk();
+        assertThat(count(seedEdited, spaceId)).isEqualTo(1);
+    }
+
+    @Test
     void policyChangeWithPostsIs409() {
         String open = TenantApi.json(createOk("Abierto", "OPEN"), "$.spaceId");
         publishItem(itemOf(open));

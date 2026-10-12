@@ -61,6 +61,19 @@ describe('activity hooks', () => {
     expect(qc.getQueryState(['forum', 'c1', 'in', 's9', 'space'])!.isInvalidated).toBe(true);
   });
 
+  it('useUpdateActivity refreshes the topics and threads of the space (seed title/prompt, accepted marks) but not the wall', async () => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(['forum', 'c1', 'in', 's9', 'topics', 'ALL'], { pages: [] });
+    qc.setQueryData(['forum', 'c1', 'in', 's9', 'topic', 't1', 'thread'], { pages: [] });
+    qc.setQueryData(['forum', 'c1', 'topics', 'ALL'], { pages: [] });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(activity({ prompt: 'Nueva' })));
+    const { result } = renderHook(() => useUpdateActivity('c1', 's9'), { wrapper });
+    await act(async () => { await result.current.mutateAsync({ prompt: 'Nueva', dueAt: null, closeAt: null }); });
+    expect(qc.getQueryState(['forum', 'c1', 'in', 's9', 'topics', 'ALL'])!.isInvalidated).toBe(true);
+    expect(qc.getQueryState(['forum', 'c1', 'in', 's9', 'topic', 't1', 'thread'])!.isInvalidated).toBe(true);
+    expect(qc.getQueryState(['forum', 'c1', 'topics', 'ALL'])!.isInvalidated).toBe(false);
+  });
+
   it('useUpdateActivity keeps real dates', async () => {
     const { wrapper } = setup();
     const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(activity()));

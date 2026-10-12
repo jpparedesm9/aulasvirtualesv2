@@ -1,7 +1,7 @@
 'use client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { forumApi } from './api';
-import { activityRootKey, spaceKey } from './keys';
+import { activityRootKey, scopeKey } from './keys';
 import type { ActivityDto, CreateActivityInput, UpdateActivityInput } from './types';
 
 export const activityByItemKey = (courseId: string, itemId: string) => [...activityRootKey(courseId), itemId] as const;
@@ -30,8 +30,9 @@ export function useUpdateActivity(courseId: string, spaceId: string) {
     mutationFn: (input) => forumApi.updateActivity(courseId, spaceId, input),
     onSuccess: (activity) => {
       qc.setQueryData(activityByItemKey(courseId, activity.itemId), activity);
-      // Las fechas o la política cambian `writable`/permisos: el espacio de la actividad se vuelve a pedir.
-      return Promise.all([qc.invalidateQueries({ queryKey: ['material', courseId] }), qc.invalidateQueries({ queryKey: spaceKey(courseId, activity.spaceId) })]);
+      // Todo lo del espacio de la actividad se vuelve a pedir: las fechas o la política cambian `writable`/permisos, el título y la
+      // consigna son el tema semilla (lista e hilo) y `acceptAnswers` decide si se ven las respuestas aceptadas. El muro no se toca.
+      return Promise.all([qc.invalidateQueries({ queryKey: ['material', courseId] }), qc.invalidateQueries({ queryKey: scopeKey(courseId, activity.spaceId) })]);
     },
   });
 }
