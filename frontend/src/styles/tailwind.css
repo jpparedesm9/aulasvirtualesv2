@@ -147,3 +147,13 @@ body { background: var(--bg-app); color: var(--fg-default); font-family: var(--f
 button[role='checkbox'] ~ input[aria-hidden='true'],
 button[role='switch'] ~ input[aria-hidden='true'],
 button[role='combobox'] ~ select[aria-hidden='true'] { @apply sr-only; }
+
+/* Landing del apex: franja de instituciones. Un único marquee por página; se detiene con movimiento reducido. */
+@keyframes av-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.av-marquee { animation: av-marquee 70s linear infinite; }
+.av-marquee:hover { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .av-marquee { animation: none; } }
+
+/* Fondos decorativos de las celdas del bento de la landing (patrones a partir del acento del tema). */
+.av-dots { background-image: radial-gradient(circle, color-mix(in srgb, var(--accent) 34%, transparent) 1.3px, transparent 1.6px); background-size: 20px 20px; }
+.av-stripes { background-image: repeating-linear-gradient(135deg, transparent 0 14px, color-mix(in srgb, var(--accent) 14%, transparent) 14px 15px); }

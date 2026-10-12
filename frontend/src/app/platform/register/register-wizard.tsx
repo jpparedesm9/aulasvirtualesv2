@@ -52,14 +52,19 @@ function passwordScore(p: string): number {
 }
 const METER_TONE = ['coral', 'coral', 'xp', 'accent', 'success'] as const;
 
-export function RegisterWizard({ baseDomain }: { baseDomain: string }) {
+/** Valores iniciales (los precarga la landing). `listed` pide aparecer en el directorio público. */
+export interface RegisterInitial { institutionName?: string; slug?: string; listed?: boolean }
+
+export function RegisterWizard({ baseDomain, initial }: { baseDomain: string; initial?: RegisterInitial }) {
   const t = useTranslations('register');
   const ta = useTranslations('auth');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
   const locale = useLocale();
   const navigate = useNavigate();
-  const [step, setStep] = useState<Step>(1);
+  // Con nombre y subdominio válidos precargados (desde la landing) se empieza en «Acceso», donde se ve la disponibilidad.
+  const prefilled = (initial?.institutionName ?? '').trim().length >= 2 && SLUG_RE.test(initial?.slug ?? '');
+  const [step, setStep] = useState<Step>(prefilled ? 2 : 1);
   const [check, setCheck] = useState<Check | null>(null);
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -67,7 +72,7 @@ export function RegisterWizard({ baseDomain }: { baseDomain: string }) {
   const form = useForm<Values, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema) as unknown as Resolver<Values, unknown, z.output<typeof schema>>,
     mode: 'onBlur',
-    defaultValues: { institutionName: '', slug: '', useCustomDomain: false, customDomain: '', adminDisplayName: '', adminEmail: '', adminPassword: '', locale: locale === 'en' ? 'en' : 'es' },
+    defaultValues: { institutionName: initial?.institutionName ?? '', slug: initial?.slug ?? '', useCustomDomain: false, customDomain: '', adminDisplayName: '', adminEmail: '', adminPassword: '', locale: locale === 'en' ? 'en' : 'es' },
   });
   const { register, control, setValue, setError, trigger, formState: { errors } } = form;
   const [slug, useCustomDomain, password, localeValue] = useWatch({ control, name: ['slug', 'useCustomDomain', 'adminPassword', 'locale'] });
@@ -109,7 +114,7 @@ export function RegisterWizard({ baseDomain }: { baseDomain: string }) {
     try {
       const result = await apiFetch<TenantRegistrationResult>('public/registrations', {
         method: 'POST', retry: false,
-        body: { institutionName: v.institutionName.trim(), slug: v.slug, customDomain: v.useCustomDomain ? v.customDomain.trim() : null, adminEmail: v.adminEmail, adminPassword: v.adminPassword, adminDisplayName: v.adminDisplayName.trim(), locale: v.locale },
+        body: { institutionName: v.institutionName.trim(), slug: v.slug, customDomain: v.useCustomDomain ? v.customDomain.trim() : null, adminEmail: v.adminEmail, adminPassword: v.adminPassword, adminDisplayName: v.adminDisplayName.trim(), locale: v.locale, ...(initial?.listed ? { listed: true } : {}) },
       });
       try { sessionStorage.setItem('av_registration', JSON.stringify(result)); } catch { /* sin storage la página final no tiene datos: el usuario vuelve a /register */ }
       navigate.push('/register/done');
