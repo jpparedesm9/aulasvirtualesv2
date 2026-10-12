@@ -26,7 +26,7 @@ La comunidad ([[0039-foro-motor-con-espacios]]) es un muro libre. La educación 
 - Un rol personalizado con `course:update` y sin permisos de foro puede ver fallar tarde la creación con 404.
 - El título del tema semilla queda desfasado si se renombra el ítem por las rutas de material.
 - `ActivityViews` (estado `UPCOMING`) reimplementa parte de la regla de visibilidad de material; candidato a un campo `liveForStudents` calculado por `material`.
-- La actividad queda **fuera del respaldo** de la institución, como la comunidad.
+- **Respaldo parcial:** el ítem `FORUM` entra en el respaldo (el material respalda `course_item` de todos los tipos), pero `forum_activity` y `forum_space` no (como la comunidad). Tras restaurar, el ítem reaparece pero la actividad no: `by-item` da 404 y no se puede recrear sobre ese ítem; hay que borrar el ítem huérfano y crear una actividad nueva. Incluir la actividad en el respaldo queda como decisión de producto en [[backlog]]. Corregido en la ola final de invariantes ([[0045-invariantes-del-ciclo-de-vida-de-la-actividad]]).
 
 Spec: `docs/superpowers/specs/2026-10-12-foro-academico-diseno.md` (D1–D8, §3–§7, §14). Plan: `docs/superpowers/plans/2026-10-12-foro-academico.md`.
 Relacionado: [[0039-foro-motor-con-espacios]], [[0041-moderacion-posterior]], [[0026-modelo-material-curso]], [[0037-aviso-persistido-correo-derivado]], [[0043-responde-primero-filtro-de-lectura]], [[0044-informe-de-participacion-y-csv]]

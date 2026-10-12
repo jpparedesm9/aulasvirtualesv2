@@ -17,6 +17,6 @@ La rama `feature/foro-academico` (base `main` en `d8ce499`, 17 commits de implem
 - [ ] Ejecutar `infra/smoke-forum.sh` (solo lectura; con `USER_TOKEN`, `COURSE_ID` e `ITEM_ID` comprueba también la actividad). Nunca se ha corrido contra un despliegue real.
 - [ ] Prueba manual (§16.5): crear una actividad `RESPOND_FIRST` con fecha límite, probar el filtro como alumno que no participó, el informe y el CSV, la respuesta aceptada y el cierre en solo lectura con su aviso.
 - [ ] Vigilar el bundle tras desplegar: ruta más pesada 298 KB de 300 KB (margen 2 KB, `/tenant/admin/site`); la ruta del curso está en 290 KB.
-- [ ] Informar al usuario de los límites conocidos (`docs/deploy.md` §16.6): avisos con precisión de 15 min, `reopened_at` no anula `close_at`, fuera del respaldo, sin calificación.
+- [ ] Informar al usuario de los límites conocidos (`docs/deploy.md` §16.6): avisos con precisión de 15 min, `reopened_at` no anula `close_at`, respaldo parcial (el ítem `FORUM` vuelve sin su actividad: borrarlo y crear otra), la consigna no se borra, sin calificación.
 
 Volver a [[backlog]].
