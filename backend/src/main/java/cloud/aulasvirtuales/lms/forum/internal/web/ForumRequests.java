@@ -1,5 +1,8 @@
 package cloud.aulasvirtuales.lms.forum.internal.web;
 
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,4 +28,9 @@ public final class ForumRequests {
 
     /** {@code resolution}: DISMISSED (se conserva el mensaje) o HIDDEN (se oculta). */
     public record ResolveReport(String resolution) { }
+
+    /** Ticket de subida de un adjunto; tipos y tope los valida el módulo de almacenamiento. */
+    public record RequestAttachmentUpload(@NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
+                                          @NotBlank(message = "{validation.required}") @Size(max = 255) String contentType,
+                                          @Min(1) long sizeBytes) { }
 }
