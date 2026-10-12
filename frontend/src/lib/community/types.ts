@@ -73,3 +73,9 @@ export type ReportResolution = 'DISMISSED' | 'HIDDEN';
 
 export interface CreateTopicInput { category: ForumCategory; title: string; body: string; attachmentIds?: string[] }
 export interface ReplyInput { topicId: string; parentId: string; body: string; attachmentIds?: string[] }
+
+/** Estado del espacio y permisos del llamante. `canPost` es solo la capability: se compone con `writable`. */
+export interface SpaceInfo { courseId: string; writable: boolean; reopened: boolean; canPost: boolean; canAnnounce: boolean; canModerate: boolean; canReopen: boolean }
+
+export interface AttachmentTicket { assetId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
+export interface CompletedAttachment { assetId: string; filename: string; contentType: string; sizeBytes: number }

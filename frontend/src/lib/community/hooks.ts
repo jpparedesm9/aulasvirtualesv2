@@ -2,10 +2,29 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { forumApi } from './api';
-import type { CreateTopicInput, ForumCategory, PostView, ReactionKind, ReplyInput, TopicPage, TopicView } from './types';
+import type { CreateTopicInput, ForumCategory, PostView, ReactionKind, ReplyInput, SpaceInfo, TopicPage, TopicView } from './types';
 
 export const topicsKey = (courseId: string, category: ForumCategory | null) => ['forum', courseId, 'topics', category ?? 'ALL'] as const;
 export const topicKey = (courseId: string, topicId: string) => ['forum', courseId, 'topic', topicId] as const;
+
+export const spaceKey = (courseId: string) => ['forum', courseId, 'space'] as const;
+
+/** Estado del espacio (solo lectura) y permisos del llamante. */
+export function useSpace(courseId: string, initialData?: SpaceInfo) {
+  return useQuery<SpaceInfo>({ queryKey: spaceKey(courseId), queryFn: () => forumApi.space(courseId), initialData });
+}
+
+/** Reabrir (`true`) o devolver a solo lectura (`false`) el espacio; refresca el espacio y el muro. */
+export function useReopen(courseId: string) {
+  const qc = useQueryClient();
+  return useMutation<void, Error, boolean>({
+    mutationFn: (reopened) => forumApi.setReopened(courseId, reopened),
+    onSuccess: () => Promise.all([
+      qc.invalidateQueries({ queryKey: spaceKey(courseId) }),
+      qc.invalidateQueries({ queryKey: ['forum', courseId, 'topics'] }),
+    ]),
+  });
+}
 
 /** Muro: temas de una categoría (`null` = todas), una página por cursor. */
 export function useTopics(courseId: string, category: ForumCategory | null) {

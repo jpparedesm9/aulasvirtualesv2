@@ -10,7 +10,7 @@ export function communityErrorMessage(e: unknown, t: T): string {
     case 'FORBIDDEN': return t('FORBIDDEN');
     case 'NOT_FOUND': return t('NOT_FOUND');
     case 'CONFLICT': return t('CONFLICT');
-    case 'VALIDATION': return e.message || t('VALIDATION');
+    case 'VALIDATION': return t('VALIDATION');
     default: return t('generic');
   }
 }

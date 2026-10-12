@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider, type InfiniteData } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { topicKey, useReact, useTopic, useTopics } from './hooks';
+import { spaceKey, topicKey, useCreateTopic, useReact, useReopen, useSpace, useTopic, useTopics } from './hooks';
 import type { PostView, TopicPage, TopicView } from './types';
 
 const post = (over: Partial<PostView> = {}): PostView => ({ id: 'p1', parentId: null, depth: 0, author: { id: 'u1', name: 'Ana' }, body: 'hola', hidden: false, deleted: false,
@@ -74,5 +74,45 @@ describe('community hooks', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(topicView()));
     const { result } = renderHook(() => useTopic('c1', 't1'), { wrapper });
     await waitFor(() => expect(result.current.data?.topic.id).toBe('t1'));
+  });
+});
+
+describe('community hooks — space and wall', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const info = { courseId: 'c1', writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: false, canReopen: true };
+
+  it('useSpace loads the space with a key scoped to the course', async () => {
+    const { qc, wrapper } = setup();
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(info));
+    const { result } = renderHook(() => useSpace('c1'), { wrapper });
+    await waitFor(() => expect(result.current.data).toEqual(info));
+    expect(String(spy.mock.calls[0]![0])).toContain('tenant/courses/c1/forum/space');
+    expect(qc.getQueryData(spaceKey('c1'))).toEqual(info);
+    expect(spaceKey('c1')).not.toEqual(spaceKey('c2'));
+  });
+
+  it('createTopic invalidates every wall query of the course', async () => {
+    const { qc, wrapper } = setup();
+    const page: TopicPage = { items: [], nextCursor: null };
+    qc.setQueryData(['forum', 'c1', 'topics', 'ALL'], { pages: [page], pageParams: [null] } satisfies InfiniteData<TopicPage, string | null>);
+    qc.setQueryData(['forum', 'c1', 'topics', 'QUESTIONS'], { pages: [page], pageParams: [null] });
+    qc.setQueryData(['forum', 'c2', 'topics', 'ALL'], { pages: [page], pageParams: [null] });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(topicView(), { status: 201 }));
+    const { result } = renderHook(() => useCreateTopic('c1'), { wrapper });
+    await act(async () => { await result.current.mutateAsync({ category: 'GENERAL', title: 'T', body: 'b' }); });
+    expect(qc.getQueryState(['forum', 'c1', 'topics', 'ALL'])!.isInvalidated).toBe(true);
+    expect(qc.getQueryState(['forum', 'c1', 'topics', 'QUESTIONS'])!.isInvalidated).toBe(true);
+    expect(qc.getQueryState(['forum', 'c2', 'topics', 'ALL'])!.isInvalidated).toBe(false);
+  });
+
+  it('useReopen calls the reopen endpoint and refetches the space', async () => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(spaceKey('c1'), { ...info, writable: false });
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    const { result } = renderHook(() => useReopen('c1'), { wrapper });
+    await act(async () => { await result.current.mutateAsync(true); });
+    expect(spy.mock.calls[0]![1]).toMatchObject({ method: 'PUT' });
+    expect(String(spy.mock.calls[0]![0])).toContain('forum/reopen');
+    expect(qc.getQueryState(spaceKey('c1'))!.isInvalidated).toBe(true);
   });
 });

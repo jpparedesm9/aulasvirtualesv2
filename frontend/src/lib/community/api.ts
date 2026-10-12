@@ -1,5 +1,5 @@
 import { api } from '@/lib/api/client';
-import type { CreateTopicInput, ForumCategory, PostView, ReactionKind, ReplyInput, ReportPage, ReportResolution, SearchPage, TopicPage, TopicSummary, TopicView } from './types';
+import type { AttachmentTicket, CompletedAttachment, CreateTopicInput, ForumCategory, PostView, ReactionKind, ReplyInput, ReportPage, ReportResolution, SearchPage, SpaceInfo, TopicPage, TopicSummary, TopicView } from './types';
 
 const enc = encodeURIComponent;
 const base = (courseId: string) => `tenant/courses/${enc(courseId)}/forum`;
@@ -10,6 +10,10 @@ function query(params: Record<string, string | number | null | undefined>): stri
 }
 
 export const forumApi = {
+  space: (courseId: string) => api.get<SpaceInfo>(`${base(courseId)}/space`),
+  requestAttachment: (courseId: string, body: { filename: string; contentType: string; sizeBytes: number }) =>
+    api.post<AttachmentTicket>(`${base(courseId)}/attachments`, body),
+  completeAttachment: (courseId: string, assetId: string) => api.post<CompletedAttachment>(`${base(courseId)}/attachments/${enc(assetId)}/complete`),
   topics: (courseId: string, category: ForumCategory | null, cursor?: string | null) =>
     api.get<TopicPage>(`${base(courseId)}/topics${query({ category, cursor })}`),
   topic: (courseId: string, topicId: string, cursor?: string | null) =>
