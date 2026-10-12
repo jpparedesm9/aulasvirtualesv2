@@ -91,6 +91,13 @@ class ReportStore {
                 .param("by", moderatorId).param("resolution", resolution).param("post", postId).update();
     }
 
+    /** Borra los reportes resueltos antes de {@code before} (los pendientes nunca se borran); devuelve cuántos. */
+    @Transactional
+    int deleteResolvedBefore(Instant before) {
+        return jdbc.sql("DELETE FROM forum_report WHERE resolved_at IS NOT NULL AND resolved_at < :before")
+                .param("before", odt(before)).update();
+    }
+
     private static Pending map(ResultSet rs, int n) throws SQLException {
         return new Pending(rs.getObject("id", UUID.class), rs.getString("reason"), instant(rs, "created_at"),
                 rs.getObject("reporter_id", UUID.class), rs.getObject("post_id", UUID.class), rs.getObject("post_author_id", UUID.class),
