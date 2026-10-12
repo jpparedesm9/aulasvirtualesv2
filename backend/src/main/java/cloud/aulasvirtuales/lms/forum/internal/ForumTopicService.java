@@ -3,13 +3,17 @@ package cloud.aulasvirtuales.lms.forum.internal;
 import cloud.aulasvirtuales.lms.forum.internal.ForumViews.PostView;
 import cloud.aulasvirtuales.lms.forum.internal.ForumViews.TopicPage;
 import cloud.aulasvirtuales.lms.forum.internal.ForumViews.TopicView;
+import cloud.aulasvirtuales.lms.forum.ActivityPostPublished;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,10 +39,11 @@ public class ForumTopicService {
     private final UserAccounts accounts;
     private final SpacePolicies policies;
     private final RespondFirstFilter readFilter;
+    private final ApplicationEventPublisher events;
 
     ForumTopicService(ForumAccess access, TopicStore topics, PostStore posts, AttachmentStore attachments, ForumViews views,
                       ForumNotifier notifier, ForumProperties props, UserAccounts accounts,
-                      SpacePolicies policies, RespondFirstFilter readFilter) {
+                      SpacePolicies policies, RespondFirstFilter readFilter, ApplicationEventPublisher events) {
         this.access = access;
         this.topics = topics;
         this.posts = posts;
@@ -49,6 +54,7 @@ public class ForumTopicService {
         this.accounts = accounts;
         this.policies = policies;
         this.readFilter = readFilter;
+        this.events = events;
     }
 
     /**
@@ -94,13 +100,14 @@ public class ForumTopicService {
         if (ANNOUNCEMENTS.equals(cat) && !ctx.canAnnounce()) throw new DomainException(ErrorCode.FORBIDDEN);
         String cleanTitle = ForumMarkdownValidator.requireTitle(title);
         String cleanBody = ForumMarkdownValidator.requireBody(body);
-        checkPolicy(ctx);
+        var activity = checkPolicy(ctx);
 
         UUID topicId = UUID.randomUUID();
         UUID rootId = UUID.randomUUID();
         topics.insert(topicId, ctx.space().id(), cat, cleanTitle, ctx.userId());
         posts.insert(rootId, topicId, null, 0, ctx.userId(), cleanBody);
         attachments.attach(rootId, attachmentIds, ctx.userId());
+        publishParticipation(ctx, activity, rootId);
         if (ANNOUNCEMENTS.equals(cat)) {
             notifier.announcement(ctx.course(), ctx.space(), ctx.userId(), actorName(ctx), topicId, cleanTitle);
         }
@@ -114,7 +121,7 @@ public class ForumTopicService {
      * bloqueo por {@code (espacio, autor)} ANTES de contar, así la cuenta y la inserción (misma transacción) son atómicas frente
      * a otra petición del mismo autor.
      */
-    private void checkPolicy(ForumAccess.Ctx ctx) {
+    private Optional<ActivityStore.Row> checkPolicy(ForumAccess.Ctx ctx) {
         var activity = policies.activityOf(ctx.space().id());
         long own = 0;
         if (activity.isPresent() && !ctx.canModerate()) {
@@ -122,6 +129,19 @@ public class ForumTopicService {
             own = topics.countOwnNonSeed(ctx.space().id(), ctx.userId());
         }
         SpacePolicies.of(activity).checkCreateTopic(ctx, activity.orElse(null), own);
+        return activity;
+    }
+
+    /**
+     * Avisa (en la misma transacción) de la participación de quien no modera en el espacio de una actividad; {@code onTime} compara
+     * el {@code created_at} con el que quedó guardado el mensaje contra {@code due_at} (el límite exacto cuenta; sin {@code due_at},
+     * no). El muro y quien modera no publican nada.
+     */
+    private void publishParticipation(ForumAccess.Ctx ctx, Optional<ActivityStore.Row> activity, UUID postId) {
+        if (ctx.space().kind() != SpaceView.Kind.ACTIVITY || ctx.canModerate() || activity.isEmpty()) return;
+        Instant due = activity.get().dueAt();
+        boolean onTime = due != null && !ActivityDeadlines.isLate(posts.createdAt(postId), due);
+        events.publishEvent(new ActivityPostPublished(ctx.userId(), ctx.course().id(), ctx.space().id(), postId, onTime));
     }
 
     /** Abre un tema: una página de sus mensajes por {@code (created_at, id)}; marca el tema como leído por quien lo abre. */
@@ -170,6 +190,7 @@ public class ForumTopicService {
         UUID postId = UUID.randomUUID();
         posts.insert(postId, topicId, parentId, parent.depth() + 1, ctx.userId(), cleanBody);
         attachments.attach(postId, attachmentIds, ctx.userId());
+        publishParticipation(ctx, policies.activityOf(ctx.space().id()), postId);
         topics.touchReply(topicId, ctx.userId());
         // R8: con la raíz oculta o eliminada el título ya no se muestra; no se reenvía en un aviso (ni por correo).
         if (!topic.rootHidden() && !topic.rootDeleted()) {
