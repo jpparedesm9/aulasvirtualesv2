@@ -155,6 +155,27 @@ class ForumModerationFlowTest extends ForumFlowSupport {
     }
 
     @Test
+    void hidingAReplyNotifiesItsAuthorWithItsOwnTextNotTheHiddenRootTitle() {
+        String topicId = topic(student, "GENERAL", "Secreto");
+        String root = rootPost(student, topicId);
+        String child = replyOk(student2, topicId, root, "Mi respuesta");
+        assertThat(hide(teacher, root)).hasStatusOk();                      // R8: student2 ya no ve el título
+        assertThat(hide(teacher, child)).hasStatusOk();
+        assertThat(notificationParams(student2Id, "forum.moderated")).containsExactly("[\"Mi respuesta\"]");
+        assertThat(notificationParams(studentId, "forum.moderated")).containsExactly("[\"Secreto\"]");   // la raíz: su autora
+    }
+
+    @Test
+    void closingATopicWithHiddenRootDoesNotRepeatTheTitle() {
+        var created = createTopic(student, "GENERAL", "Secreto", "Texto propio", List.of());
+        assertThat(created).hasStatus(201);
+        String topicId = TenantApi.json(created, "$.topic.id");
+        assertThat(hide(teacher, rootPost(student, topicId))).hasStatusOk();
+        assertThat(api.put(teacher, topicPath(topicId) + "/close", "{}")).hasStatusOk();
+        assertThat(notificationParams(studentId, "forum.moderated")).containsExactly("[\"Secreto\"]", "[\"Texto propio\"]");
+    }
+
+    @Test
     void hideClosesPendingReportsOfThePost() {
         String[] t3 = topicWithReply("Ofensivo");
         assertThat(report(student, t3[2], "Insulta")).hasStatusOk();

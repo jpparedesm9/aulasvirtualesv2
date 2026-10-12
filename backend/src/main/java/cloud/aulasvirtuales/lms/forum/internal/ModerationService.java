@@ -65,7 +65,8 @@ public class ModerationService {
     @Transactional
     public void report(UUID courseId, UUID postId, String reason) {
         ForumAccess.Ctx ctx = access.requireWrite(courseId);
-        PostStore.Row post = posts.findInSpace(ctx.space().id(), postId, false).orElseThrow(ModerationService::notFound);
+        // KEY SHARE como reaccionar: un borrado físico simultáneo espera o ya se ve (404), nunca una violación de FK (500).
+        PostStore.Row post = posts.findInSpace(ctx.space().id(), postId, true).orElseThrow(ModerationService::notFound);
         if (post.deleted() || !ForumViews.canSeeContent(ctx, post.authorId(), post.hidden(), false)) throw notFound();
         String clean = reason == null ? "" : reason.strip();
         if (clean.isEmpty() || clean.codePointCount(0, clean.length()) > MAX_REASON) throw new DomainException(ErrorCode.VALIDATION);
@@ -109,7 +110,9 @@ public class ModerationService {
         if (!closed) {
             topics.open(topicId);
         } else if (topics.close(topicId, ctx.userId())) {
-            notifier.moderated(ctx.course(), ctx.userId(), topicId, topic.authorId(), topic.title());
+            // R8: con la raíz oculta o eliminada el aviso cita el extracto de la raíz (texto de quien lo recibe), no el título.
+            String what = topic.rootHidden() || topic.rootDeleted() ? ForumViews.excerpt(topic.rootBodyHead()) : topic.title();
+            notifier.moderated(ctx.course(), ctx.userId(), topicId, topic.authorId(), what);
         }
         return summary(ctx, topicId);
     }
@@ -159,7 +162,9 @@ public class ModerationService {
 
     private void hidePost(ForumAccess.Ctx ctx, TopicStore.Row topic, PostStore.Row post) {
         if (posts.hide(post.id(), ctx.userId())) {
-            notifier.moderated(ctx.course(), ctx.userId(), topic.id(), post.authorId(), topic.title());
+            // La raíz se cita por el título; una respuesta, por su propio texto: el título de una raíz oculta no viaja (R8).
+            String what = post.depth() == 0 ? topic.title() : ForumViews.excerpt(post.body());
+            notifier.moderated(ctx.course(), ctx.userId(), topic.id(), post.authorId(), what);
         }
         reports.resolvePendingOfPost(post.id(), ctx.userId(), HIDDEN);
     }

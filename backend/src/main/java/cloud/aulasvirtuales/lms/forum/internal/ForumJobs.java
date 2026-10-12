@@ -38,6 +38,8 @@ class ForumJobs {
      * Borra los reportes resueltos hace más de {@code reportRetention} (los pendientes se conservan) y los assets
      * {@code FORUM_ATTACHMENT} READY completados hace más de {@link #ORPHAN_ASSET_AGE} que ningún mensaje adjunta. Las subidas
      * PENDING abandonadas ya las barre la limpieza de material ({@code Assets.deleteStalePending} no distingue propósito).
+     * Cada huérfano se borra bajo el bloqueo asesor de {@link AttachmentStore#lockAsset} y tras volver a comprobar que nadie
+     * lo adjuntó mientras tanto: un mensaje que se publica a la vez no pierde su adjunto ni falla con 500.
      */
     Result cleanup() {
         Instant now = Instant.now();
@@ -46,8 +48,10 @@ class ForumJobs {
             List<UUID> candidates = assets.readyIdsCompletedBefore(AssetPurpose.FORUM_ATTACHMENT, now.minus(ORPHAN_ASSET_AGE));
             Set<UUID> attached = attachments.alreadyAttached(candidates);
             int orphans = 0;
-            for (UUID id : candidates) {
-                if (attached.contains(id)) continue;
+            for (UUID id : candidates.stream().filter(c -> !attached.contains(c)).sorted().toList()) {
+                // Mismo bloqueo y mismo orden que attach: un adjunto en curso termina antes y aquí se vuelve a comprobar.
+                attachments.lockAsset(id);
+                if (!attachments.alreadyAttached(List.of(id)).isEmpty()) continue;
                 assets.delete(id);
                 orphans++;
             }

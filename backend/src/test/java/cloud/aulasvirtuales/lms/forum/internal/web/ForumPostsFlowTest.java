@@ -42,6 +42,26 @@ class ForumPostsFlowTest extends ForumFlowSupport {
         assertThat(api.patch(admin, "/api/tenant/courses/" + courseId, "{\"endAt\":\"%s\"}".formatted(end))).hasStatusOk();
     }
 
+    // ---------------------------------------------------------------- responder
+
+    @Test
+    void replyUnderHiddenOrDeletedRootDoesNotNotifyWithTheTitle() {
+        String topicId = topic(student, "GENERAL", "Secreto");
+        String root = rootPost(student, topicId);
+        String level1 = replyOk(student2, topicId, root, "Primera");
+        assertThat(api.post(teacher, post(root) + "/hide", "{}")).hasStatusOk();
+        replyOk(teacher, topicId, level1, "Respuesta bajo raíz oculta");
+        assertThat(notificationParams(student2Id, "forum.reply")).isEmpty();
+
+        tenantSql(j -> j.update("UPDATE forum_post SET hidden_at = NULL, hidden_by = NULL, deleted_at = now() WHERE id = ?::uuid", root));
+        replyOk(teacher, topicId, level1, "Respuesta bajo raíz eliminada");
+        assertThat(notificationParams(student2Id, "forum.reply")).isEmpty();
+
+        tenantSql(j -> j.update("UPDATE forum_post SET deleted_at = NULL WHERE id = ?::uuid", root));
+        replyOk(teacher, topicId, level1, "Respuesta visible");
+        assertThat(notificationParams(student2Id, "forum.reply")).hasSize(1).first().asString().contains("Secreto");
+    }
+
     // ---------------------------------------------------------------- editar
 
     @Test

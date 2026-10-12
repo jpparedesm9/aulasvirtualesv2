@@ -122,7 +122,10 @@ public class ForumTopicService {
         posts.insert(postId, topicId, parentId, parent.depth() + 1, ctx.userId(), cleanBody);
         attachments.attach(postId, attachmentIds, ctx.userId());
         topics.touchReply(topicId, ctx.userId());
-        notifier.reply(ctx.course(), ctx.userId(), actorName(ctx), topicId, parent.authorId(), topic.title());
+        // R8: con la raíz oculta o eliminada el título ya no se muestra; no se reenvía en un aviso (ni por correo).
+        if (!topic.rootHidden() && !topic.rootDeleted()) {
+            notifier.reply(ctx.course(), ctx.userId(), actorName(ctx), topicId, parent.authorId(), topic.title());
+        }
         return views.post(ctx, posts.find(topicId, postId).orElseThrow());
     }
 

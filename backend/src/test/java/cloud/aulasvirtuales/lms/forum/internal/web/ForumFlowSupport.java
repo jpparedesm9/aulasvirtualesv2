@@ -148,6 +148,14 @@ abstract class ForumFlowSupport extends AbstractIntegrationTest {
     /** Tipos de los avisos de la campana del usuario. */
     List<Object> notificationTypes(String token) { return TenantApi.json(api.get(token, "/api/tenant/notifications"), "$.items[*].type"); }
 
+    /** Parámetros (JSON) de los avisos de un tipo que recibió el usuario, del más antiguo al más reciente. */
+    List<String> notificationParams(UUID userId, String type) {
+        List<String> out = new java.util.ArrayList<>();
+        tenantSql(j -> out.addAll(j.queryForList("SELECT params::text FROM notification WHERE user_id = ? AND type = ? ORDER BY created_at, id",
+                String.class, userId, type)));
+        return out;
+    }
+
     /** SQL directo con el rol de la aplicación y el tenant fijado (respeta la RLS). */
     void tenantSql(Consumer<JdbcTemplate> work) {
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);

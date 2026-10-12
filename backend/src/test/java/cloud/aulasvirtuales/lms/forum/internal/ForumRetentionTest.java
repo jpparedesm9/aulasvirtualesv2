@@ -20,6 +20,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -156,6 +160,40 @@ class ForumRetentionTest extends AbstractIntegrationTest {
         assertThat(assetExists(s, attached)).as("adjunto a un mensaje").isTrue();
         assertThat(assetExists(s, otherPurpose)).as("otro propósito: no es del foro").isTrue();
         assertThat(storage.count()).as("objeto del huérfano borrado tras el commit; quedan 2").isEqualTo(2);
+    }
+
+    /**
+     * Un adjunto que se confirma mientras corre el barrido no se pierde: el barrido toma el mismo bloqueo asesor por asset
+     * que {@code attach}, espera a que el adjunto se confirme y vuelve a comprobar antes de borrar.
+     */
+    @Test
+    void sweepDoesNotDeleteAnAssetBeingAttachedConcurrently() throws Exception {
+        Seed s = seed("ret-race", 1);
+        UUID asset = readyAsset(s, 48);
+        UUID tenant = s.t().tenantId();
+        JdbcTemplate monitor = new JdbcTemplate(dataSource);
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<ForumJobs.Result> sweep = TenantContext.runAs(tenant, () -> new TransactionTemplate(txManager).execute(st -> {
+                attachments.attach(s.postIds().get(0), List.of(asset), s.t().adminUserId());
+                Future<ForumJobs.Result> f = pool.submit(() -> TenantContext.runAs(tenant, () -> jobs.cleanup()));
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (monitor.queryForObject("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+                        + " AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'", Integer.class) == 0) {
+                    if (System.nanoTime() > deadline) throw new AssertionError("el barrido nunca esperó al adjunto en curso");
+                    Thread.onSpinWait();
+                }
+                return f;
+            }));
+            ForumJobs.Result result = sweep.get(10, TimeUnit.SECONDS);
+
+            assertThat(result.orphanAssets()).isZero();
+            assertThat(assetExists(s, asset)).as("el adjunto confirmado conserva su asset").isTrue();
+            Integer rows = sql(s.t(), j -> j.queryForObject("SELECT count(*) FROM forum_attachment WHERE asset_id = ?", Integer.class, asset));
+            assertThat(rows).as("la fila del adjunto sigue ahí").isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test

@@ -51,8 +51,7 @@ class AttachmentStore {
         if (ids.isEmpty()) return;
         if (ids.size() > MAX_PER_POST) throw invalid("max " + MAX_PER_POST);
         if (ids.stream().anyMatch(Objects::isNull) || new HashSet<>(ids).size() != ids.size()) throw invalid("duplicated");
-        ids.stream().sorted().forEach(id -> template.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",
-                (ResultSetExtractor<Void>) rs -> null, "forum-attachment:" + id));
+        ids.stream().sorted().forEach(this::lockAsset);
         Map<UUID, AssetView> found = assets.findAll(ids);
         for (UUID id : ids) {
             AssetView a = found.get(id);
@@ -62,6 +61,15 @@ class AttachmentStore {
         }
         if (!alreadyAttached(ids).isEmpty()) throw invalid("already attached");
         insertAll(postId, ids);
+    }
+
+    /**
+     * Bloqueo asesor del asset hasta el fin de la transacción en curso. Lo comparten {@link #attach} y el barrido de huérfanos
+     * ({@link ForumJobs#cleanup}); quien tome varios debe hacerlo en orden ascendente de id para no interbloquearse.
+     */
+    void lockAsset(UUID assetId) {
+        template.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", (ResultSetExtractor<Void>) rs -> null,
+                "forum-attachment:" + assetId);
     }
 
     /** Inserta las filas en lote (sin validar: para eso está {@link #attach}). */
