@@ -229,4 +229,36 @@ class AssetPurposeTest extends AbstractIntegrationTest {
         assertThat(as(() -> assets.downloadUrl(ticket.assetId(), true, java.time.Duration.ofHours(1))))
                 .isEqualTo("memory://get/" + key(ticket.assetId()) + "?disposition=" + enc);
     }
+
+    UploadRequest forum(String name, String type, long size) {
+        return new UploadRequest(name, type, size, UploadRequest.Visibility.PRIVATE, AssetPurpose.FORUM_ATTACHMENT);
+    }
+
+    @Test
+    void forumAttachmentIsPrivateLimitedTypesAndCappedAtTenMebibytes() {
+        long ten = 10L * 1024 * 1024;
+        assertThat(as(() -> assets.maxUploadBytes(AssetPurpose.FORUM_ATTACHMENT))).isEqualTo(ten);
+        UploadTicket ticket = as(() -> assets.requestUpload(forum("foto.png", "image/png", ten), t.adminUserId()));
+        storage.put(key(ticket.assetId()), "image/png", new byte[(int) ten]);
+        AssetView v = as(() -> assets.complete(ticket.assetId()));
+        assertThat(v.status()).isEqualTo("READY");
+        assertThat(v.purpose()).isEqualTo("FORUM_ATTACHMENT");
+        for (UploadRequest bad : List.of(forum("grande.png", "image/png", ten + 1), forum("c.mp4", "video/mp4", 3),
+                new UploadRequest("p.png", "image/png", 3, UploadRequest.Visibility.PUBLIC, AssetPurpose.FORUM_ATTACHMENT))) {
+            assertThatThrownBy(() -> as(() -> assets.requestUpload(bad, t.adminUserId())))
+                    .satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.ASSET_INVALID));
+        }
+    }
+
+    @Test
+    void theGenericEndpointsNeverSignOrCompleteForumAttachments() {
+        UploadTicket ticket = as(() -> assets.requestUpload(forum("f.png", "image/png", 3), t.adminUserId()));
+        storage.put(key(ticket.assetId()), "image/png", new byte[3]);
+        TenantApi api = new TenantApi(mvc, t.host());
+        String admin = api.login(t.adminEmail(), t.adminPassword());
+        assertThat(api.post(admin, "/api/tenant/assets/uploads",
+                "{\"filename\":\"f.png\",\"contentType\":\"image/png\",\"sizeBytes\":3,\"visibility\":\"PRIVATE\",\"purpose\":\"FORUM_ATTACHMENT\"}"))
+                .hasStatus(422);
+        assertThat(api.post(admin, "/api/tenant/assets/" + ticket.assetId() + "/complete", "")).hasStatus(422);
+    }
 }

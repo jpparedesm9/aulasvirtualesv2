@@ -14,6 +14,7 @@ class ApplicationYmlBindingTest {
 
     @Configuration
     @EnableConfigurationProperties({StorageProperties.class, MaterialUploadProperties.class,
+            ForumUploadProperties.class,
             cloud.aulasvirtuales.lms.media.internal.YouTubeProperties.class})
     static class Config { }
 
@@ -26,6 +27,7 @@ class ApplicationYmlBindingTest {
                     assertThat(ctx.getBean(StorageProperties.class).conditionalPut()).isTrue();
                     assertThat(ctx.getBean(StorageProperties.class).maxUploadBytes()).isEqualTo(10_485_760L);
                     assertThat(ctx.getBean(MaterialUploadProperties.class).maxUploadBytes()).isEqualTo(1_073_741_824L);
+                    assertThat(ctx.getBean(ForumUploadProperties.class).maxAttachmentBytes()).isEqualTo(10_485_760L);
                     var yt = ctx.getBean(cloud.aulasvirtuales.lms.media.internal.YouTubeProperties.class);
                     assertThat(yt.oembedEnabled()).isTrue();
                     assertThat(yt.timeout()).isEqualTo(Duration.ofSeconds(3));
