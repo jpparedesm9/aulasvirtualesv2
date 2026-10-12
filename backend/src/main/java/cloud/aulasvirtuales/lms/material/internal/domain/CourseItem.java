@@ -65,6 +65,11 @@ public class CourseItem {
         return i;
     }
 
+    /** Actividad (FORUM): sin página, archivo, enlace ni vídeo; su contenido vive en otro módulo. */
+    public static CourseItem activity(UUID id, UUID courseId, UUID sectionId, String title, int position, UUID createdBy) {
+        return new CourseItem(id, courseId, sectionId, ItemKind.FORUM, title, position, createdBy);
+    }
+
     public UUID getId() { return id; }
     public UUID getCourseId() { return courseId; }
     public UUID getSectionId() { return sectionId; }

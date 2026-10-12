@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.material;
 
+import java.util.Optional;
 import java.util.UUID;
 
 /** Consultas del material para otros módulos. */
@@ -10,4 +11,13 @@ public interface Materials {
     boolean canView(UUID courseId);
     /** Cuota efectiva y uso de archivos de la institución actual. */
     QuotaView quota();
+    /**
+     * Crea un ítem FORUM en borrador al final de la sección. Exige {@code course:update} (403); 404 si la sección no es del curso.
+     * Publicar, programar, ordenar y borrar el ítem usan las rutas normales del material.
+     */
+    UUID createActivityItem(UUID courseId, UUID sectionId, String title);
+    /** El ítem FORUM del curso; vacío si no existe o no es de actividad. Exige poder ver el curso. */
+    Optional<ActivityItemView> activityItem(UUID courseId, UUID itemId);
+    /** Renombra un ítem FORUM ({@code course:update}); 404 si no lo es. */
+    void renameActivityItem(UUID courseId, UUID itemId, String title);
 }
