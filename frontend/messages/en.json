@@ -1490,6 +1490,7 @@
       "replySent": "Reply sent",
       "edit": "Edit",
       "save": "Save changes",
+      "saved": "Changes saved",
       "edited": "edited",
       "delete": "Delete",
       "deleteConfirm": "Delete this message? This cannot be undone.",
@@ -1593,6 +1594,21 @@
       "reopened": "Community reopened",
       "closeSpace": "Back to read-only",
       "closedSpace": "Community is read-only"
+    },
+    "post": {
+      "removed": "Message removed by moderation",
+      "removedBadge": "Removed",
+      "deletedByAuthor": "Deleted by its author",
+      "attachments": "Attachments",
+      "deleteTitle": "Delete message"
+    },
+    "reply": {
+      "noPermission": "You don't have permission to reply in this community."
+    },
+    "topic": {
+      "untitled": "Topic with no visible title",
+      "loading": "Loading topic",
+      "notFound": "This topic no longer exists or you don't have access."
     },
     "author": {
       "deleted": "Deleted user"

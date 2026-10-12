@@ -1490,6 +1490,7 @@
       "replySent": "Respuesta enviada",
       "edit": "Editar",
       "save": "Guardar cambios",
+      "saved": "Cambios guardados",
       "edited": "editado",
       "delete": "Eliminar",
       "deleteConfirm": "¿Eliminar este mensaje? No se puede deshacer.",
@@ -1593,6 +1594,21 @@
       "reopened": "Comunidad reabierta",
       "closeSpace": "Volver a solo lectura",
       "closedSpace": "Comunidad en solo lectura"
+    },
+    "post": {
+      "removed": "Mensaje retirado por moderación",
+      "removedBadge": "Retirado",
+      "deletedByAuthor": "Eliminado por su autor",
+      "attachments": "Adjuntos",
+      "deleteTitle": "Eliminar mensaje"
+    },
+    "reply": {
+      "noPermission": "No tienes permiso para responder en esta comunidad."
+    },
+    "topic": {
+      "untitled": "Tema sin título visible",
+      "loading": "Cargando tema",
+      "notFound": "Este tema ya no existe o no tienes acceso."
     },
     "author": {
       "deleted": "Usuario eliminado"
