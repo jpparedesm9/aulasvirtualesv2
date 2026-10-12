@@ -4,14 +4,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * Flujo real: los endpoints del foro publican los eventos, el oyente concede tras el commit (en una transacción nueva) y avisa en
  * la campana. Spec §4, §5 y §7; Review Focus 1, 2, 4 y 5 del plan.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class GamificationFlowTest extends GamificationTestSupport {
 
     private static final String FIRST = "FIRST_PARTICIPATION";
@@ -210,5 +217,74 @@ class GamificationFlowTest extends GamificationTestSupport {
                 .containsExactly("0");
         // y desde B (RLS) no se ve nada de A
         assertThat(this.<Long>tenantSql(other.tenantId(), j -> j.queryForObject("SELECT count(*) FROM badge_award", Long.class))).isZero();
+    }
+
+    // ---------------------------------------------------------------- cola tras el commit (revisión I1)
+
+    /** Ocupa los {@value BadgeDispatcher#WORKERS} trabajadores hasta que se suelte {@code release}. */
+    private void blockWorkers(CountDownLatch release) throws InterruptedException {
+        CountDownLatch started = new CountDownLatch(BadgeDispatcher.WORKERS);
+        for (int i = 0; i < BadgeDispatcher.WORKERS; i++) {
+            dispatcher.submit("prueba", UUID.randomUUID(), () -> {
+                started.countDown();
+                try {
+                    release.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+        }
+        assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
+    }
+
+    /**
+     * La petición del foro vuelve sin haber empezado el otorgamiento: solo lo encola (la hebra de la petición nunca pide una
+     * segunda conexión mientras retiene la del foro). Al soltar a los trabajadores se concede.
+     */
+    @Test
+    void awardRunsOffTheRequestThread() throws Exception {
+        String sp = activity(inAMonth(), false);
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            blockWorkers(release);
+
+            assertThat(topicIn(student, sp, "Mi aporte")).hasStatus(201);
+
+            assertThat(dispatcher.pending()).isEqualTo(BadgeDispatcher.WORKERS + 1);   // los bloqueados y el otorgamiento, en cola
+            assertThat(rawBadges(studentId)).isEmpty();
+        } finally {
+            release.countDown();
+        }
+        assertThat(badges(studentId)).containsExactly(FIRST);
+        assertThat(badgeNotices(studentId)).hasSize(1);
+    }
+
+    /** Con la cola llena el otorgamiento se descarta con un aviso sin datos personales; el foro responde 201 igualmente. */
+    @Test
+    void queueOverflowDropsTheEventAndNeverFailsTheForumRequest(CapturedOutput output) throws Exception {
+        String sp = activity(inAMonth(), false);
+        CountDownLatch release = new CountDownLatch(1);
+        String topic;
+        try {
+            blockWorkers(release);
+            for (int i = 0; i < BadgeDispatcher.QUEUE_CAPACITY; i++) dispatcher.submit("relleno", UUID.randomUUID(), () -> { });
+
+            var r = topicIn(student, sp, "Sin sitio en la cola");
+
+            assertThat(r).hasStatus(201);
+            topic = TenantApi.json(r, "$.topic.id");
+        } finally {
+            release.countDown();
+        }
+        String root = rootOf(sp, topic);
+        assertThat(output.getOut()).contains("Insignia descartada (ActivityPostPublished del mensaje " + root + "): cola llena");
+        String warn = output.getOut().lines().filter(l -> l.contains("Insignia descartada (ActivityPostPublished")).findFirst().orElseThrow();
+        assertThat(warn).doesNotContain("alumna", "Usuario", studentId.toString(), t.slug());
+        assertThat(badges(studentId)).isEmpty();   // descartado: no se recupera
+        assertThat(api.get(student, space(sp) + "/topics/" + topic)).hasStatusOk();
+
+        replyOk(student, sp, topic);   // la siguiente participación sí lo concede
+        assertThat(badges(studentId)).containsExactly(FIRST);
+        assertThat(dispatcher.awaitIdle(Duration.ofSeconds(5))).isTrue();
     }
 }

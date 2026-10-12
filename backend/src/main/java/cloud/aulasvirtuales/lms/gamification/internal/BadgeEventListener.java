@@ -17,18 +17,19 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Escucha los eventos del foro (spec §4). El foro los publica dentro de su transacción; aquí se registra una sincronización
- * {@code afterCommit} y el otorgamiento corre en una transacción NUEVA ({@code REQUIRES_NEW}): dentro de {@code afterCommit} los
- * recursos de la transacción del foro siguen ligados al hilo, y sin {@code REQUIRES_NEW} se escribiría en una transacción ya
- * confirmada. Es el patrón de {@code MaterialService.onVideoStatusChanged}: no se usa {@code @TransactionalEventListener} porque
- * la tabla {@code event_publication} de Spring Modulith no existe y el commit del foro fallaría. Sin sincronización activa
- * (trabajos, pruebas) se concede ya, también en transacción nueva.
+ * {@code afterCommit} que solo ENCOLA el otorgamiento en {@link BadgeDispatcher}: la hebra de la petición no pide una segunda
+ * conexión mientras aún retiene la del foro (revisión I1). Un trabajador lo ejecuta después en una transacción nueva
+ * ({@code REQUIRES_NEW}, que también protege si algún día se llamara con una transacción ligada a la hebra). No se usa
+ * {@code @TransactionalEventListener} porque la tabla {@code event_publication} de Spring Modulith no existe y el commit del foro
+ * fallaría (ver {@code MaterialService.onVideoStatusChanged}). Sin sincronización activa (trabajos, llamadas directas) se concede
+ * ya, en la hebra del llamador y en transacción nueva.
  *
- * <p>La institución se toma del contexto al recibir el evento y se restablece explícitamente para la transacción nueva (de ella
+ * <p>La institución se toma del contexto al recibir el evento y se restablece explícitamente en la hebra que concede (de ella
  * sale el {@code app.tenant_id} de la conexión). Sin institución (o con la de plataforma) no se concede nada.
  *
  * <p>Nunca propaga un fallo: el mensaje del foro ya está confirmado (una excepción en {@code afterCommit} llegaría al cliente como
  * error de una escritura que sí ocurrió) y un fallo antes del commit lo revertiría. Se registra solo la clase de la excepción y
- * el id del mensaje del evento. El evento perdido no se reintenta (spec §5, §12).
+ * el id del mensaje del evento. El evento perdido (cola llena, apagado, fallo) no se reintenta (spec §5, §12).
  */
 @Component
 class BadgeEventListener {
@@ -36,10 +37,12 @@ class BadgeEventListener {
     private static final Logger log = LoggerFactory.getLogger(BadgeEventListener.class);
 
     private final BadgeAwarding awarding;
+    private final BadgeDispatcher dispatcher;
     private final TransactionTemplate newTx;
 
-    BadgeEventListener(BadgeAwarding awarding, PlatformTransactionManager txManager) {
+    BadgeEventListener(BadgeAwarding awarding, BadgeDispatcher dispatcher, PlatformTransactionManager txManager) {
         this.awarding = awarding;
+        this.dispatcher = dispatcher;
         this.newTx = new TransactionTemplate(txManager);
         this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -68,7 +71,7 @@ class BadgeEventListener {
             }
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
-                public void afterCommit() { task.run(); }
+                public void afterCommit() { dispatcher.submit(kind, eventId, task); }
             });
         } catch (RuntimeException e) {
             failed(kind, eventId, e);

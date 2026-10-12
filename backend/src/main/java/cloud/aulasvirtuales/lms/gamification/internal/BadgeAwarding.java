@@ -55,7 +55,7 @@ class BadgeAwarding {
         store.lockUser(e.userId());
         Optional<UserAccount> user = member(e.userId());
         if (user.isEmpty()) return;
-        store.insertMark(e.userId(), e.spaceId(), e.onTime(), Instant.now());
+        store.insertMark(e.userId(), e.spaceId(), e.onTime(), Instant.now());   // first_post_at = momento del otorgamiento
         award(user.get(), BadgeCode.FIRST_PARTICIPATION, e.courseId(), e.spaceId());
         if (store.countOnTimeMarks(e.userId()) >= ON_TIME_TARGET) {
             award(user.get(), BadgeCode.ON_TIME_5, e.courseId(), e.spaceId());

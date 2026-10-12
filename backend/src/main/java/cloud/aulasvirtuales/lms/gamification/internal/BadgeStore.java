@@ -45,7 +45,11 @@ class BadgeStore {
                 .param("course", courseId).param("space", spaceId).update() == 1;
     }
 
-    /** Registra la primera participación en la actividad; si ya había marca no cambia nada ({@code on_time} lo fija el primer mensaje). */
+    /**
+     * Registra la primera participación en la actividad; si ya había marca no cambia nada ({@code on_time} lo fija el primer
+     * mensaje). {@code at} es el momento del otorgamiento (el evento no trae el {@code created_at} del mensaje): con la cola puede
+     * ir unos instantes por detrás; es informativo y ninguna regla lo usa.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     void insertMark(UUID userId, UUID spaceId, boolean onTime, Instant at) {
         jdbc.sql("""

@@ -33,12 +33,13 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 abstract class GamificationTestSupport extends AbstractIntegrationTest {
 
-    static final String BADGE_EARNED = "gamification.badge-earned";
+    static final String BADGE_EARNED = BadgeAwarding.BADGE_EARNED;
 
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
     @Autowired DataSource dataSource;
     @Autowired Environment env;
+    @Autowired BadgeDispatcher dispatcher;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -74,6 +75,7 @@ abstract class GamificationTestSupport extends AbstractIntegrationTest {
 
     @AfterEach
     void cleanUp() {
+        drain();
         dropFailingTrigger();
         for (UUID id : tenants) superuser("DELETE FROM tenant WHERE id = '" + id + "'");
     }
@@ -147,19 +149,40 @@ abstract class GamificationTestSupport extends AbstractIntegrationTest {
         return api.put(token, space(sp) + "/topics/" + topic + "/accepted", "{\"postId\":\"%s\"}".formatted(postId));
     }
 
-    /** Códigos de insignia del usuario en la institución de prueba (RLS), ordenados. */
+    /**
+     * Espera a que la cola de otorgamientos quede vacía: tras el commit del foro la concesión corre en {@link BadgeDispatcher}, así
+     * que las lecturas de insignias, marcas y avisos esperan primero (sin dormir).
+     */
+    void drain() {
+        try {
+            assertThat(dispatcher.awaitIdle(Duration.ofSeconds(30))).as("cola de insignias vacía").isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Códigos de insignia del usuario en la institución de prueba (RLS), ordenados; espera antes a la cola. */
     List<String> badges(UUID userId) {
+        drain();
+        return rawBadges(userId);
+    }
+
+    /** Como {@link #badges} pero sin esperar a la cola. */
+    List<String> rawBadges(UUID userId) {
         return tenantSql(j -> j.queryForList("SELECT badge_code FROM badge_award WHERE user_id = ? ORDER BY badge_code", String.class, userId));
     }
 
     /** Marcas {@code space_id:on_time} del usuario (RLS). */
     List<String> marks(UUID userId) {
+        drain();
         return tenantSql(j -> j.queryForList("SELECT space_id::text || ':' || on_time FROM activity_mark WHERE user_id = ? ORDER BY space_id",
                 String.class, userId));
     }
 
     /** Parámetros (JSON) de los avisos de insignia del usuario, del más antiguo al más reciente (RLS). */
     List<String> badgeNotices(UUID userId) {
+        drain();
         return tenantSql(j -> j.queryForList("SELECT params::text FROM notification WHERE user_id = ? AND type = ? ORDER BY created_at, id",
                 String.class, userId, BADGE_EARNED));
     }
