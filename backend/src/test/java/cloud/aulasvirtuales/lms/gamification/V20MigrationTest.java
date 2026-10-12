@@ -88,8 +88,8 @@ class V20MigrationTest extends AbstractIntegrationTest {
         badge(tenant, user, "FIRST_PARTICIPATION");
         mark(tenant, user, UUID.randomUUID(), true);
         j.update("DELETE FROM app_user WHERE id = ?", user);
-        assertThat(j.queryForObject("SELECT count(*) FROM badge_award", Integer.class)).isZero();
-        assertThat(j.queryForObject("SELECT count(*) FROM activity_mark", Integer.class)).isZero();
+        assertThat(j.queryForObject("SELECT count(*) FROM badge_award WHERE user_id = ?", Integer.class, user)).isZero();
+        assertThat(j.queryForObject("SELECT count(*) FROM activity_mark WHERE user_id = ?", Integer.class, user)).isZero();
     }
 
     @Test
