@@ -26,6 +26,13 @@ describe('SectionPanel', () => {
     expect(screen.getByText(/2 en borrador/)).toBeInTheDocument();
   });
 
+  it('uses a named group so row buttons are not revealed by hovering the section', () => {
+    ui(true);
+    const header = screen.getByRole('button', { name: 'Mostrar u ocultar «Unidad 1»' }).parentElement as HTMLElement;
+    expect(header.className).toContain('group/section');
+    expect(header.contains(screen.getByRole('region', { name: 'Unidad 1' }))).toBe(false);
+  });
+
   it('exposes the toggle state and notifies changes', async () => {
     const onOpenChange = vi.fn();
     ui(true, onOpenChange);

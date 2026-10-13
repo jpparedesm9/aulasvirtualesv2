@@ -34,18 +34,19 @@ export function SectionPanel({ section, handle, moveButtons, actions, onError, r
   const { toast } = useToast();
   const [confirm, setConfirm] = useState(false);
   const panelId = useId();
+  const titleId = useId();
   // Publicar la sección no publica sus ítems: si quedan en borrador, el aviso lo dice en vez de prometer que ya se ven.
   const draftItems = section.items.filter((it) => it.status !== 'PUBLISHED').length;
   return (
-    <Card padding="none" className="group">
-      <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+    <Card padding="none">
+      <div className="group/section flex flex-wrap items-center gap-3 px-4 py-3">
         <button type="button" aria-expanded={open} aria-controls={panelId} aria-label={t('sectionToggle', { title: section.title })}
           onClick={() => onOpenChange(!open)}
           className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-fill-subtle focus-visible:focus-ring">
           <ChevronDown aria-hidden strokeWidth={1.75} className={cn('size-icon transition-transform duration-200 motion-reduce:transition-none', open ? 'rotate-0' : '-rotate-90')} />
         </button>
         {readOnly ? null : handle}
-        <h3 className="min-w-0 flex-1 text-base font-semibold tracking-tight">
+        <h3 id={titleId} className="min-w-0 flex-1 text-base font-semibold tracking-tight">
           {readOnly ? section.title : (
             <InlineEditableText value={section.title} editLabel={t('rename', { title: section.title })} inputLabel={t('titleLabel')} savingLabel={t('saving')} errorLabel={t('renameFailed')}
               onSave={async (title) => { try { await actions.renameSection(section.id, title); } catch (e) { onError(e); throw e; } }} />
@@ -53,7 +54,7 @@ export function SectionPanel({ section, handle, moveButtons, actions, onError, r
         </h3>
         {/* Sin ítems no se resume: «Sin elementos» ya lo dice la propia lista y se duplicaría. */}
         {section.items.length > 0 ? (
-          <span className="hidden shrink-0 text-xs text-fg-muted sm:inline">
+          <span className="min-w-0 max-w-full shrink truncate text-xs text-fg-muted">
             {t('sectionSummary', { items: section.items.length })}{draftItems > 0 ? ` · ${t('sectionDrafts', { count: draftItems })}` : ''}
           </span>
         ) : null}
@@ -61,7 +62,7 @@ export function SectionPanel({ section, handle, moveButtons, actions, onError, r
         {headerExtra}
         {readOnly ? null : (
           <>
-            {moveButtons ? <Reveal>{moveButtons}</Reveal> : null}
+            {moveButtons ? <Reveal scope="section">{moveButtons}</Reveal> : null}
             <PublicationMenu label={t('sectionActions', { title: section.title })} status={section.status} publishAt={section.publishAt}
               onChange={(status, at) => actions.setSectionPublication(section.id, status, at)} onError={onError}
               publishedMessage={draftItems > 0 ? t('toastSectionPublishedDrafts', { count: draftItems }) : undefined}>
@@ -70,7 +71,7 @@ export function SectionPanel({ section, handle, moveButtons, actions, onError, r
           </>
         )}
       </div>
-      <div id={panelId} role="region" aria-label={section.title} inert={!open}
+      <div id={panelId} role="region" aria-labelledby={titleId} inert={!open}
         className={cn('grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none', open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
         <div className="min-h-0 overflow-hidden"><div className="px-3 py-2">{children}</div></div>
       </div>

@@ -32,12 +32,12 @@ export function ContentEditor({ courseId, trailing }: { courseId: string; traili
     finally { setCreating(false); }
   };
 
-  const bar = (left?: ReactNode) => (
+  const bar = (left?: ReactNode) => (!left && !trailing ? null : (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-3">{left}</div>
       {trailing ? <div className="flex items-center gap-3">{trailing}</div> : null}
     </div>
-  );
+  ));
 
   if (isPending) {
     return (
