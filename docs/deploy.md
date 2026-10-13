@@ -1108,3 +1108,67 @@ Humo opcional con un ítem real: con la sesión de un matriculado (a través del
 - **Un comentario oculto conserva el minuto** (`videoSecond`) aunque el título se anule.
 - **Pendientes menores** (ticket de subida de adjuntos que aún acepta un espacio `VIDEO`, creación que no vuelve a comprobar S3/`READY`, mensaje genérico de 422 sobre la duración real, etc.): `memory/tasks/backlog.md` → «Comentarios en vídeo: pendientes y menores diferidos».
 - **Bundle:** el gate no ve los diferidos anidados; cifras reales en 18.3.
+
+## 19. Búsqueda semántica del foro (módulo `forum`, V22)
+
+Decisión: `memory/decisions/0048-busqueda-semantica-del-foro-sin-pgvector.md`. Spec: `docs/superpowers/specs/2026-10-13-busqueda-semantica-diseno.md` (enmiendas en §12). Plan: `docs/superpowers/plans/2026-10-13-busqueda-semantica.md`. Rama `feature/busqueda-semantica` (base `main` en `c131727`). Requiere la comunidad (§15, V18), el módulo de IA con la sección de embeddings (§12, V16) y, por orden de migraciones, V20 (§17) y V21 (§18).
+
+**Qué hace:** en la búsqueda de la comunidad del curso aparece el selector «Por palabras | Por significado». El modo «Por significado» busca mensajes por parecido de significado, con la misma visibilidad que la búsqueda por palabras. Un trabajo programado (cada 2 min, por institución) calcula los vectores de los mensajes visibles; no hay pantalla para actividades ni vídeos (el backend sí sirve sus rutas).
+
+**Migración aditiva:** `V22__forum_embedding.sql` crea la tabla `forum_post_embedding` (RLS forzada), la función `forum_dot(real[], real[])` y los índices (incluido `forum_post_visible_recent_idx`). No hay *backfill* en la migración: el reindexado lo hace el trabajo programado. **No hay migración inversa**: deshacer = restaurar el `pg_dump` del paso 1 con el backend anterior (que ignora la tabla nueva).
+
+### 19.1 Antes de desplegar
+
+1. Respaldo: `pg_dump` en el CT 103 (`/root/backups/pre-v22-<fecha>.dump`).
+2. **Orden de migraciones.** Flyway aplica en orden. **Comprobar el estado de V20 y V21 en producción** (`SELECT max(version::int) FROM flyway_schema_history WHERE success;` o `memory/context/estado-actual.md`); lo que falte se aplicará junto con V22 (seguir también §17 y §18).
+3. Probar **V22 sobre una copia de la base de producción** y comprobar:
+
+   ```sql
+   SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'forum_post_embedding';
+   SELECT proname FROM pg_proc WHERE proname = 'forum_dot';
+   SELECT indexname FROM pg_indexes WHERE indexname IN ('forum_post_embedding_space_idx', 'forum_post_visible_recent_idx');
+   SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname IN ('aulas', 'aulas_app');
+   ```
+   `forum_post_embedding` con RLS activa y forzada; `aulas_app` ni superusuario ni `bypassrls`, con lectura y escritura por los privilegios por defecto.
+
+### 19.2 Orden de despliegue
+
+1. Reconstruir y arrancar el backend (`app` ×2 y `platform-app`): Flyway aplica V22. Con dos instancias, Flyway serializa la migración; arrancar una y esperar el readiness.
+2. Reconstruir y redesplegar los **dos Workers** (`aulasvirtuales-frontend` y `aulasvirtuales-admin`) con `pnpm build` + `pnpm cf:build` (§3), con `CLOUDFLARE_ACCOUNT_ID` si wrangler ve varias cuentas.
+3. Comprobación (19.4).
+
+### 19.3 Consumo de IA, privacidad y ajustes
+
+**Advertencia: el consumo de IA empieza en el primer tick tras desplegar** (a los 2 min de arrancar). El reindexado inicial hace hasta un embed por mensaje visible y réplica en la primera tanda (con dos réplicas arrancando a la vez, la primera tanda puede costar el doble; para evitarlo, desactivar `app.forum.semantic.enabled=false` en una de ellas durante el reindexado), en lotes de 64, con un máximo de 256 por institución y tick; en comunidades grandes durará varios ticks. **El texto de los mensajes se envía al proveedor de IA configurado, y no hay opt-out por institución: una vez configurados los embeddings, se indexa el foro de todas las instituciones activas.** Los tokens de los embeddings se registran como 0, así que ese gasto no aparece en el uso de IA del portal.
+
+**Apagarlo:** `app.forum.semantic.enabled=false` (en las dos instancias de `app`; reiniciar). Con eso el trabajo no embebe nada y la búsqueda semántica responde `UNAVAILABLE`; la búsqueda por palabras no cambia. Si el módulo de IA no tiene embeddings activos, el trabajo no hace nada.
+
+Ajustes `app.forum.semantic.*` (todos con valor por defecto; documentados en `application.yml`):
+
+| Propiedad | Defecto | Rango |
+|---|---|---|
+| `enabled` | `true` | |
+| `tick` | `PT2M` | |
+| `initial-delay` | `PT2M` | |
+| `batch-size` | 64 | 1..256 |
+| `max-per-tenant-per-tick` | 256 | >= 1 |
+| `max-candidates` | 2000 | >= 1 |
+| `min-similarity` | 0,30 | 0..1 |
+| `limit` | 20 | 1..50 |
+| `max-searches-per-user-per-minute` | 20 | 1..600 |
+
+### 19.4 Comprobación
+
+Humo opcional con la sesión de un matriculado (a través del BFF del tenant): `GET /api/tenant/courses/{courseId}/forum/search/semantic?q=<texto>` responde 200 con `{items, status}`; `NOT_READY` mientras el espacio no tenga vectores, `OK` después, `UNAVAILABLE` si la IA está apagada o falla. Sin sesión, 401. Prueba manual: en la búsqueda de la comunidad, elegir «Por significado», buscar por una idea (no por palabras exactas) y comprobar que aparece el mensaje con su rótulo de parecido («Muy parecido» o «Parecido»), y que la dirección lleva `?mode=semantic`.
+
+### 19.5 Límites y consecuencias conocidas
+
+- **Retraso de minutos** entre publicar o editar y poder encontrar el mensaje por significado.
+- **Tope de candidatos:** `max-candidates` = 2000. En espacios con más de 2 000 mensajes con vector, los más antiguos no se encuentran por significado (la búsqueda por palabras sí). Rendimiento medido con 1 024 dimensiones: mediana de 0,27–0,30 s con el tope de 2 000 (p95 0,3–0,4 s); 5 000 candidatos 0,63 s de mediana y 0,78 s de p95. `forum_dot` queda sin uso en producción.
+- **Cupo por persona:** 20 búsquedas por minuto por réplica; pasado el cupo, `UNAVAILABLE`.
+- **Espera:** los 3 s de espera solo acotan el permiso de capacidad; el tiempo del proveedor (hasta 60 s, `ai.provider.timeout_ms`) no.
+- **Costes conocidos del trabajo:** en régimen estable el SQL calcula el hash de cada mensaje visible de la institución en cada pasada (≈25 ms por 5 000 mensajes); el aplazamiento de mensajes veneno es por réplica, en memoria (tope compartido de 10 000) y se pierde al reiniciar.
+- **Extracto** en texto plano; un texto como «a < b y c > d» pierde la parte entre los signos.
+- **Seguimiento fuera de la rama:** las peticiones de embed por lote de `BedrockClient` no llevan `"truncate":"END"`; textos largos podrían ser rechazados por el proveedor y quedar sin indexar.
+- **Pendientes menores:** `memory/tasks/backlog.md` → «Búsqueda semántica: pendientes y menores diferidos».
+- **Bundle:** búsqueda 236 KB, ruta del curso 289 KB, `/tenant/admin/site` 298 KB (gzip, límite 300).

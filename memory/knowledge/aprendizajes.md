@@ -382,3 +382,12 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Cargar bajo demanda lo que solo se usa tras un gesto:** el hilo (al expandir) y el editor con `ReplyBox` (al pulsar «Responder») salen del camino de carga del vídeo; ver también la medición de red de la entrada anterior.
 - **Un comentario oculto conserva su segundo:** al ocultar, el servidor anula el título pero no `videoSecond`; el cliente debe pintar el minuto desde `videoSecond` y tolerar un título nulo.
 - **Un 404 no debe dejar filas:** `ForumAccess.requireCourseView` aplica solo la regla del curso, sin resolver el espacio ni crear el muro de un curso al que la petición ni siquiera accede.
+
+## Búsqueda semántica del foro (2026-10-13)
+
+- **Una función SQL escalar con subconsulta no se inlinea:** `forum_dot` costó 3,3 s con 5 000 candidatos y la misma suma escrita en línea 0,63 s. Medir con un benchmark (SQL frente a cálculo en la aplicación, en frío y con concurrencia) antes de elegir dónde calcular. Ver [[0048-busqueda-semantica-del-foro-sin-pgvector]].
+- **Un endpoint que hace una llamada de pago necesita cupo por persona y `retry:false` en el cliente:** la consulta semántica paga un embed y la capacidad del modelo es global entre instituciones; sin cupo y con los reintentos de React Query, un fallo se multiplica en gasto.
+- **Un barrido por cursor que relee filas sin cambios en cada tick se arregla con un hash de la fuente comparado en SQL:** `text_hash` guarda el hash del texto fuente, no del texto limpio, y así la detección de cambios no saca filas a Java.
+- **Los elementos veneno en un trabajo por lotes necesitan aislarse y esperar:** reintentar cada texto solo, parar tras fallos seguidos (por si el proveedor está caído) y apartar el elemento un tiempo; sin eso, unos pocos mensajes siempre al principio bloquean el resto.
+- **`history.replaceState` frente a `router.replace` para el modo de búsqueda:** `router.replace` provoca una navegación (y relectura) por cambiar un parámetro de solo presentación; con `replaceState` el modo se deriva de `useSearchParams`. La integración con Next solo se probó contra un simulacro, no en un navegador real.
+- **Una clase `@Configuration` anidada en un `@SpringBootTest` sustituye a la configuración de la aplicación:** para un `ApplicationContextRunner` usar una clase simple con `@EnableConfigurationProperties`, sin `@Configuration`.

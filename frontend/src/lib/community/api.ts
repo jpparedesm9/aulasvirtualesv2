@@ -1,5 +1,5 @@
 import { api } from '@/lib/api/client';
-import type { ActivityDto, ParticipationPage, AttachmentTicket, CreateActivityInput, UpdateActivityInput, CompletedAttachment, CreateTopicInput, ForumCategory, PostView, ReactionKind, ReplyInput, ReportPage, ReportResolution, SearchPage, SpaceInfo, TopicPage, TopicSummary, TopicView } from './types';
+import type { ActivityDto, ParticipationPage, AttachmentTicket, CreateActivityInput, UpdateActivityInput, CompletedAttachment, CreateTopicInput, ForumCategory, PostView, ReactionKind, ReplyInput, ReportPage, ReportResolution, SearchPage, SemanticPage, SpaceInfo, TopicPage, TopicSummary, TopicView } from './types';
 
 const enc = encodeURIComponent;
 const course = (courseId: string) => `tenant/courses/${enc(courseId)}/forum`;
@@ -35,6 +35,7 @@ export const forumApi = {
   setClosed: (courseId: string, topicId: string, closed: boolean, spaceId?: string) =>
     closed ? api.put<TopicSummary>(`${base(courseId, spaceId)}/topics/${enc(topicId)}/close`) : api.delete<TopicSummary>(`${base(courseId, spaceId)}/topics/${enc(topicId)}/close`),
   search: (courseId: string, q: string, cursor?: string | null, spaceId?: string) => api.get<SearchPage>(`${base(courseId, spaceId)}/search${query({ q, cursor })}`),
+  semanticSearch: (courseId: string, q: string, spaceId?: string) => api.get<SemanticPage>(`${base(courseId, spaceId)}/search/semantic${query({ q })}`),
   reports: (courseId: string, cursor?: string | null, spaceId?: string) => api.get<ReportPage>(`${base(courseId, spaceId)}/reports${query({ cursor })}`),
   resolveReport: (courseId: string, reportId: string, resolution: ReportResolution, spaceId?: string) =>
     api.post<void>(`${base(courseId, spaceId)}/reports/${enc(reportId)}/resolve`, { resolution }),

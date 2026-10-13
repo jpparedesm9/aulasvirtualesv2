@@ -51,15 +51,15 @@ class SearchStore {
                   FROM query, forum_topic t
                   JOIN forum_post p ON p.topic_id = t.id
                   JOIN forum_post r ON r.topic_id = t.id AND r.depth = 0
-                 WHERE t.space_id = :space AND p.hidden_at IS NULL AND p.deleted_at IS NULL
-                   AND (p.body_search @@ query.tsq OR (p.depth = 0 AND t.title_search @@ query.tsq)){POST_VISIBLE}
+                 WHERE {POST_VISIBLE}
+                   AND (p.body_search @@ query.tsq OR (p.depth = 0 AND t.title_search @@ query.tsq))
                 UNION ALL
                 SELECT t.id, t.id, NULL::uuid, t.category, t.title, t.author_id, t.created_at,
                        r.author_id, r.hidden_at IS NOT NULL, r.deleted_at IS NOT NULL, ts_rank(t.title_search, query.tsq)
                   FROM query, forum_topic t
                   JOIN forum_post r ON r.topic_id = t.id AND r.depth = 0
-                 WHERE t.space_id = :space AND (r.hidden_at IS NOT NULL OR r.deleted_at IS NOT NULL)
-                   AND t.title_search @@ query.tsq AND (:moderator OR r.author_id = :user){ROOT_VISIBLE}
+                 WHERE {ROOT_TITLE_VISIBLE}
+                   AND t.title_search @@ query.tsq
             ),
             page AS (
                 SELECT * FROM hits h WHERE {PAGE} ORDER BY h.rank DESC, h.id DESC LIMIT :limit
@@ -71,11 +71,13 @@ class SearchStore {
              ORDER BY page.rank DESC, page.id DESC""";
 
     /**
-     * La consulta con el criterio de lectura de {@code scope} ({@link RespondFirstFilter}) en los dos tipos de acierto: con
-     * restricción solo cuentan (y solo dan extracto) los mensajes visibles; el rango de cada acierto no depende de los demás.
+     * La consulta con el predicado de visibilidad compartido con la búsqueda por significado ({@link SearchVisibility}) y el
+     * criterio de lectura de {@code scope} ({@link RespondFirstFilter}) en los dos tipos de acierto: con restricción solo cuentan
+     * (y solo dan extracto) los mensajes visibles; el rango de cada acierto no depende de los demás.
      */
     private static String sql(RespondFirstFilter.Scope scope, boolean next) {
-        return SQL.replace("{POST_VISIBLE}", scope.andPostVisible("p")).replace("{ROOT_VISIBLE}", scope.andPostVisible("r"))
+        return SQL.replace("{POST_VISIBLE}", SearchVisibility.post(scope, "p", "t"))
+                .replace("{ROOT_TITLE_VISIBLE}", SearchVisibility.hiddenRootTitle(scope, "r", "t"))
                 .replace("{PAGE}", next ? "(h.rank, h.id) < (CAST(:rank AS real), :cursorId)" : "TRUE")
                 .replace("{HEADLINE}", HEADLINE_OPTIONS);
     }

@@ -74,7 +74,8 @@ public class ForumSearchService {
         return new SearchPage(items, next);
     }
 
-    private static String requireQuery(String raw) {
+    /** {@code q} recortado, 2..100 caracteres y sin caracteres de control; si no, 422. También la usa {@link SemanticSearchService}. */
+    static String requireQuery(String raw) {
         String q = raw == null ? "" : raw.strip();
         if (q.length() < MIN_QUERY || q.length() > MAX_QUERY) throw new DomainException(ErrorCode.VALIDATION);
         for (int i = 0; i < q.length(); i++) {

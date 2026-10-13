@@ -72,6 +72,13 @@ export interface SearchHit {
 }
 export interface SearchPage { items: SearchHit[]; nextCursor: string | null }
 
+/** Búsqueda por significado: `NOT_READY` (aún se están preparando los mensajes) y `UNAVAILABLE` (servicio o cupo) llegan como 200 sin resultados. */
+export type SemanticStatus = 'OK' | 'NOT_READY' | 'UNAVAILABLE';
+/** `score`: parecido semántico de 0 a 1 (el servidor ya ordena de mayor a menor). */
+export type SemanticHit = SearchHit & { score: number };
+/** Sin cursor: una sola página con los mejores resultados. */
+export interface SemanticPage { items: SemanticHit[]; status: SemanticStatus }
+
 export interface ReportedPost { id: string; author: AuthorView | null; body: string | null; hidden: boolean; deleted: boolean; createdAt: string }
 export interface ReportedTopic { id: string; title: string | null }
 export interface ReportView { id: string; reason: string; createdAt: string; reporter: AuthorView | null; post: ReportedPost; topic: ReportedTopic }

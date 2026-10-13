@@ -448,7 +448,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "tenant_quota",                            // cuota fijada por la plataforma: restaurar un respaldo no debe cambiarla
                 "media_collection",                        // referencia a la biblioteca de Bunny de la plataforma; se recrea sola
                 "site_home_revision",                      // historial de publicaciones: no se respalda
-                "forum_space", "forum_topic", "forum_post", "forum_reaction", "forum_read", "forum_report", "forum_attachment", "forum_activity", "forum_video", // la comunidad queda fuera del respaldo en esta fase
+                "forum_space", "forum_topic", "forum_post", "forum_reaction", "forum_read", "forum_report", "forum_attachment", "forum_activity", "forum_video", "forum_post_embedding", // la comunidad queda fuera del respaldo en esta fase
                 "badge_award", "activity_mark",            // gamificación: deriva de la comunidad, que tampoco se respalda
                 "site_maintenance",                        // el mantenimiento no se restaura
                 "ai_call",                                 // métrica global de uso de IA sin texto; no se restaura por institución (spec IA §3)
