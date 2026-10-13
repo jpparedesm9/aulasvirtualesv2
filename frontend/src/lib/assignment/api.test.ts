@@ -21,7 +21,7 @@ describe('assignmentApi', () => {
   it('creates under the section and always sends the three dates on update', async () => {
     const calls = stub();
     await assignmentApi.create('c1', 's1', { title: 'T', instructions: 'x', acceptFiles: true, acceptText: false, acceptLink: false, maxPoints: 10 });
-    await assignmentApi.update('c1', 'i1', { title: 'N', dueAt: '2026-10-20T10:00:00Z' });
+    await assignmentApi.update('c1', 'i1', { title: 'N', openAt: null, dueAt: '2026-10-20T10:00:00Z', cutoffAt: null });
     expect(calls[0]).toMatchObject({ method: 'POST', url: '/bff/tenant/courses/c1/assignments/sections/s1' });
     expect(calls[1]).toMatchObject({ method: 'PATCH', url: '/bff/tenant/courses/c1/assignments/i1', body: { title: 'N', openAt: null, dueAt: '2026-10-20T10:00:00Z', cutoffAt: null } });
   });

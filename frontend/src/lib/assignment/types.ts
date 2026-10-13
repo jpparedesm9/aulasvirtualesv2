@@ -43,7 +43,8 @@ export interface CreateAssignmentInput {
 export interface UpdateAssignmentInput {
   title?: string; instructions?: string; acceptFiles?: boolean; acceptText?: boolean; acceptLink?: boolean;
   maxFiles?: number | null; maxFileBytes?: number | null; maxWords?: number | null;
-  openAt?: string | null; dueAt?: string | null; cutoffAt?: string | null; maxPoints?: number;
+  /** Obligatorias: el PATCH las reemplaza siempre, así que quien llama pasa los valores actuales (nulo = sin fecha). */
+  openAt: string | null; dueAt: string | null; cutoffAt: string | null; maxPoints?: number;
 }
 /** `AssignmentRequests.Submit`: texto, enlace https y/o los assets ya subidos (en orden). */
 export interface SubmitInput { text?: string | null; linkUrl?: string | null; assetIds: string[] }

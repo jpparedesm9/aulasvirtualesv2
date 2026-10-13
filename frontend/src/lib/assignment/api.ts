@@ -17,9 +17,9 @@ function query(params: Record<string, string | number | null | undefined>): stri
 export const assignmentApi = {
   get: (courseId: string, itemId: string) => api.get<AssignmentDto>(one(courseId, itemId)),
   create: (courseId: string, sectionId: string, input: CreateAssignmentInput) => api.post<AssignmentDto>(`${base(courseId)}/sections/${enc(sectionId)}`, input),
-  /** Las fechas viajan SIEMPRE: en el PATCH del backend una fecha ausente equivale a null (sin fecha). */
+  /** Las fechas viajan SIEMPRE (obligatorias en el tipo): en el PATCH del backend una fecha ausente equivale a null (sin fecha). */
   update: (courseId: string, itemId: string, { openAt, dueAt, cutoffAt, ...rest }: UpdateAssignmentInput) =>
-    api.patch<AssignmentDto>(one(courseId, itemId), { ...rest, openAt: openAt ?? null, dueAt: dueAt ?? null, cutoffAt: cutoffAt ?? null }),
+    api.patch<AssignmentDto>(one(courseId, itemId), { ...rest, openAt, dueAt, cutoffAt }),
   submit: (courseId: string, itemId: string, { text, linkUrl, assetIds }: SubmitInput) =>
     api.put<SubmissionDto>(`${one(courseId, itemId)}/submission`, { text: text ?? null, linkUrl: linkUrl ?? null, assetIds }),
   requestUpload: (courseId: string, itemId: string, body: AssignmentUploadRequest) => api.post<AssignmentUploadTicket>(`${one(courseId, itemId)}/attachments`, body),

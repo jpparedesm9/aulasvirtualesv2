@@ -1,6 +1,7 @@
 'use client';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
+import { isApiError } from '@/lib/api/problem';
 import { progressKey } from '@/lib/progress/api';
 import { assignmentApi } from './api';
 import { uploadSubmissionFile, type AssignmentUploadOptions } from './upload';
@@ -33,6 +34,8 @@ export function useSubmit(courseId: string, itemId: string) {
   return useMutation<SubmissionDto, Error, SubmitInput>({
     mutationFn: (input) => assignmentApi.submit(courseId, itemId, input),
     onSuccess: () => refreshAll(qc, courseId, itemId),
+    // La ventana o la calificación cambiaron desde que se cargó la tarea: se vuelve a leer para que la pantalla refleje el estado real.
+    onError: (e) => { if (isApiError(e) && (e.code === 'ASSIGNMENT_CLOSED' || e.code === 'ASSIGNMENT_LOCKED')) void qc.invalidateQueries({ queryKey: assignmentKey(courseId, itemId) }); },
   });
 }
 

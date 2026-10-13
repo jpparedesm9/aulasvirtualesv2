@@ -27,8 +27,21 @@ export function windowState(now: Date | number, dates: Dates): AssignmentWindow 
 export function canEditSubmission(dto: AssignmentDto, now: Date | number = Date.now()): boolean {
   if (dto.canGrade) return false;
   if (dto.submission?.gradedAt) return false;
-  const w = windowState(now, dto);
+  const w = effectiveWindow(dto, now);
   return w === 'OPEN' || w === 'LATE';
+}
+
+const ORDER: Record<AssignmentWindow, number> = { NOT_OPEN: 0, OPEN: 1, LATE: 2, CLOSED: 3 };
+
+/**
+ * La ventana evaluada por el servidor manda; el reloj local solo detecta una transición hacia delante (abre, vence, cierra) ocurrida
+ * después de cargar la tarea. Un reloj local atrasado nunca «reabre» lo que el servidor ya vio tardío o cerrado.
+ */
+function effectiveWindow(dto: AssignmentDto, now: Date | number): AssignmentWindow {
+  const local = windowState(now, dto);
+  const server = dto.window;
+  if (!server || !(server in ORDER)) return local;
+  return ORDER[local] > ORDER[server] ? local : server;
 }
 
 // Espacio en blanco como en `AssignmentRules.wordCount`: Character.isWhitespace (\t \n \v \f \r, U+001C–001F, espacio Unicode) o isSpaceChar (\p{Z}).
@@ -68,4 +81,18 @@ export function validateSubmission(dto: AssignmentDto, draft: SubmissionDraft): 
   if (dto.maxWords !== null && wordCount(text) > dto.maxWords) return 'tooManyWords';
   if (link !== '' && !isHttpsLink(link)) return 'linkNotHttps';
   return null;
+}
+
+/**
+ * Puntos tecleados → número para `GradeInput.points`: acepta coma o punto decimal, a lo más dos decimales, finito y ≥ 0; si no, `null`.
+ * (El tope `maxPoints` lo valida quien llama con la tarea.)
+ */
+export function normalizePoints(input: string | number): number | null {
+  if (typeof input === 'number') {
+    if (!Number.isFinite(input) || input < 0) return null;
+    return Math.abs(Math.round(input * 100) / 100 - input) < 1e-9 ? input : null;
+  }
+  const s = input.trim().replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  return Number(s);
 }

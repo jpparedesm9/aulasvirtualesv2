@@ -1828,6 +1828,7 @@
       "QUOTA_EXCEEDED": "No hay espacio disponible para subir este archivo.",
       "FORBIDDEN": "No tienes permiso para hacer esto en la tarea.",
       "NOT_FOUND": "Esta tarea ya no existe.",
+      "CONFLICT": "No se puede bajar el máximo de puntos por debajo de una nota ya puesta.",
       "VALIDATION": "Revisa los datos de la tarea."
     }
   },

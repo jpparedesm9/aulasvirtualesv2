@@ -16,6 +16,7 @@ export function assignmentErrorMessage(e: unknown, t: T): string {
     case 'QUOTA_EXCEEDED': return t('QUOTA_EXCEEDED');
     case 'FORBIDDEN': return t('FORBIDDEN');
     case 'NOT_FOUND': return t('NOT_FOUND');
+    case 'CONFLICT': return t('CONFLICT');
     case 'VALIDATION': return t('VALIDATION');
     default: return t('generic');
   }

@@ -1,4 +1,4 @@
-import { canEditSubmission, validateSubmission, windowState, wordCount, MAX_LINK_LENGTH } from './rules';
+import { canEditSubmission, normalizePoints, validateSubmission, windowState, wordCount, MAX_LINK_LENGTH } from './rules';
 import type { AssignmentDto, SubmissionDto } from './types';
 
 const T = Date.parse('2026-10-13T12:00:00Z');
@@ -37,8 +37,31 @@ describe('canEditSubmission', () => {
   it('falso si está calificada, cerrada, aún no abierta o quien mira edita el curso', () => {
     expect(canEditSubmission(dto({ submission: sub({ gradedAt: iso(T), points: 8 }) }), T)).toBe(false);
     expect(canEditSubmission(dto(), T + 60_001)).toBe(false);
-    expect(canEditSubmission(dto({ openAt: iso(T + 5) }), T)).toBe(false);
+    expect(canEditSubmission(dto({ openAt: iso(T + 5), window: 'NOT_OPEN' }), T)).toBe(false);
     expect(canEditSubmission(dto({ canGrade: true }), T)).toBe(false);
+  });
+});
+
+describe('canEditSubmission — reloj local vs. ventana del servidor', () => {
+  it('un reloj atrasado no reabre lo que el servidor ya vio cerrado', () => {
+    expect(canEditSubmission(dto({ window: 'CLOSED' }), T - 3_600_000)).toBe(false);
+  });
+  it('una transición posterior a la carga (abierta → cerrada) sí se detecta con el reloj local', () => {
+    expect(canEditSubmission(dto({ window: 'OPEN' }), T + 60_001)).toBe(false);
+    expect(canEditSubmission(dto({ window: 'NOT_OPEN', openAt: iso(T - 10) }), T)).toBe(true);
+  });
+});
+
+describe('normalizePoints', () => {
+  it('acepta coma o punto y hasta dos decimales', () => {
+    expect(normalizePoints('7,5')).toBe(7.5);
+    expect(normalizePoints(' 8.25 ')).toBe(8.25);
+    expect(normalizePoints('0')).toBe(0);
+    expect(normalizePoints(9)).toBe(9);
+    expect(normalizePoints(9.5)).toBe(9.5);
+  });
+  it('rechaza vacío, negativos, más de dos decimales, no finitos y texto', () => {
+    for (const v of ['', ' ', '-1', '1.234', '1,2,3', 'abc', '1e3', NaN, Infinity, -2, 1.234]) expect(normalizePoints(v)).toBeNull();
   });
 });
 

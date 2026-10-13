@@ -1828,6 +1828,7 @@
       "QUOTA_EXCEEDED": "There is not enough space available to upload this file.",
       "FORBIDDEN": "You do not have permission to do this in the assignment.",
       "NOT_FOUND": "This assignment no longer exists.",
+      "CONFLICT": "The maximum points cannot be lowered below a grade that was already given.",
       "VALIDATION": "Check the assignment details."
     }
   },

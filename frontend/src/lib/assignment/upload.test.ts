@@ -1,3 +1,4 @@
+import { UnsupportedFileTypeError } from '@/lib/material/errors';
 import { assignmentApi } from './api';
 import { uploadSubmissionFile } from './upload';
 
@@ -29,5 +30,26 @@ describe('uploadSubmissionFile', () => {
     const ticket = vi.spyOn(assignmentApi, 'requestUpload');
     await expect(uploadSubmissionFile('c1', 'i1', file('a.svg', 'image/svg+xml'))).rejects.toThrow();
     expect(ticket).not.toHaveBeenCalled();
+  });
+
+  it('throws the friendly UnsupportedFileTypeError for a rejected type', async () => {
+    await expect(uploadSubmissionFile('c1', 'i1', file('v.mp4', 'video/mp4'))).rejects.toBeInstanceOf(UnsupportedFileTypeError);
+  });
+
+  it('aborted before the ticket: no request at all', async () => {
+    const ticket = vi.spyOn(assignmentApi, 'requestUpload');
+    const ctl = new AbortController();
+    ctl.abort();
+    await expect(uploadSubmissionFile('c1', 'i1', file('a.pdf', 'application/pdf'), { signal: ctl.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(ticket).not.toHaveBeenCalled();
+  });
+
+  it('aborted right after the PUT: never completes', async () => {
+    vi.spyOn(assignmentApi, 'requestUpload').mockResolvedValue({ assetId: 'a1', uploadUrl: 'u', headers: {}, expiresAt: 'x' });
+    const complete = vi.spyOn(assignmentApi, 'completeUpload');
+    const ctl = new AbortController();
+    const put = async () => { ctl.abort(); };
+    await expect(uploadSubmissionFile('c1', 'i1', file('a.pdf', 'application/pdf'), { signal: ctl.signal, put })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(complete).not.toHaveBeenCalled();
   });
 });

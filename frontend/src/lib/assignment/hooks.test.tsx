@@ -2,7 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { progressKey } from '@/lib/progress/api';
-import { assignmentKey, submissionsKey, useAssignment, useGrade, useReturn, useSubmissions, useSubmit, useUpdateAssignment } from './hooks';
+import { ApiError } from '@/lib/api/problem';
+import { assignmentKey, submissionsKey, useAssignment, useCreateAssignment, useGrade, useSubmissionDetail, useReturn, useSubmissions, useSubmit, useUpdateAssignment } from './hooks';
 import type { SubmissionDto, SubmissionPageDto } from './types';
 
 function setup() {
@@ -43,9 +44,45 @@ describe('assignment hooks', () => {
     const inv = vi.spyOn(qc, 'invalidateQueries');
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({ itemId: 'i1' }));
     const { result } = renderHook(() => useUpdateAssignment('c1', 'i1'), { wrapper });
-    await act(async () => { await result.current.mutateAsync({ title: 'N' }); });
+    await act(async () => { await result.current.mutateAsync({ title: 'N', openAt: null, dueAt: null, cutoffAt: null }); });
     const keys = inv.mock.calls.map((c) => c[0]?.queryKey);
     expect(keys).toEqual(expect.arrayContaining([assignmentKey('c1', 'i1'), ['material', 'c1']]));
+  });
+
+  it('useSubmit re-reads the assignment when the server says it is closed or locked', async () => {
+    const { qc, wrapper } = setup();
+    qc.setQueryData(assignmentKey('c1', 'i1'), { itemId: 'i1' });
+    for (const code of ['ASSIGNMENT_CLOSED', 'ASSIGNMENT_LOCKED']) {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ status: 409, code }), { status: 409, headers: { 'content-type': 'application/problem+json' } }));
+      const { result } = renderHook(() => useSubmit('c1', 'i1'), { wrapper });
+      await act(async () => { await result.current.mutateAsync({ text: 'x', assetIds: [] }).catch((e: unknown) => { expect(e).toBeInstanceOf(ApiError); }); });
+      expect(qc.getQueryState(assignmentKey('c1', 'i1'))?.isInvalidated).toBe(true);
+      qc.setQueryData(assignmentKey('c1', 'i1'), { itemId: 'i1' });
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('useCreateAssignment posts under the section and refreshes the material and progress', async () => {
+    const { qc, wrapper } = setup();
+    const inv = vi.spyOn(qc, 'invalidateQueries');
+    const calls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => { calls.push(`${init?.method} ${String(url)}`); return json({ itemId: 'i9' }); });
+    const { result } = renderHook(() => useCreateAssignment('c1'), { wrapper });
+    await act(async () => { await result.current.mutateAsync({ sectionId: 's1', input: { title: 'T', instructions: 'x', acceptFiles: true, acceptText: false, acceptLink: false, maxPoints: 10 } }); });
+    expect(calls).toEqual(['POST /bff/tenant/courses/c1/assignments/sections/s1']);
+    const keys = inv.mock.calls.map((c) => c[0]?.queryKey);
+    expect(keys).toEqual(expect.arrayContaining([['assignment', 'c1'], ['material', 'c1'], progressKey('c1')]));
+  });
+
+  it('useSubmissionDetail fetches only with a user id', async () => {
+    const { wrapper } = setup();
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({ displayName: 'Ana', submission, files: [] }));
+    const off = renderHook(() => useSubmissionDetail('c1', 'i1', null), { wrapper });
+    expect(off.result.current.fetchStatus).toBe('idle');
+    expect(spy).not.toHaveBeenCalled();
+    const on = renderHook(() => useSubmissionDetail('c1', 'i1', 'u1'), { wrapper });
+    await waitFor(() => expect(on.result.current.data?.displayName).toBe('Ana'));
+    expect(String(spy.mock.calls[0]![0])).toBe('/bff/tenant/courses/c1/assignments/i1/submissions/u1');
   });
 
   it('useSubmissions follows the cursor and keys by status', async () => {
