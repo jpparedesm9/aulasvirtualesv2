@@ -113,3 +113,5 @@ Relacionado: [[00-index]] · [[objetivos]] · [[backlog]]
 - Prueba manual en `testing.aulasvirtuales.cloud` con el navegador del panel: usuarios → cohorte → categoría → curso → profesor + método Cohorte → contenido (enlace, YouTube) → vista de estudiante. Todo el flujo funcionó; la subida de archivo/MP4 queda para probar a mano.
 - Correcciones **sin fusionar ni desplegar** (frontend): nonce para el `<style>` del scroll-lock (CSP), diálogos con alto máximo y scroll, `DialogLoading` en los 14 diálogos perezosos, aviso al publicar una sección con ítems en borrador. Vitest dirigido 774 verdes, eslint y tsc limpios. Detalle en [[aprendizajes]].
 - Datos `QA-*` siguen en la institución `testing`.
+
+- **2026-10-13 · Despliegue foro estilo Skool (57828cb):** solo frontend, sin backend ni migraciones. `pnpm build` + `pnpm cf:build` con Node 24 (nvm v24.14.0) y `CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83`; Workers `aulasvirtuales-admin` (bbf24ae2) y `aulasvirtuales-frontend` (9d2ab19d) desplegados. Humo: api readiness 200, apex 200. Ver [[0049-foro-modal-de-tema-y-caja-de-comentario-estilo-skool]].
