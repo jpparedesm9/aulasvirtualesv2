@@ -53,7 +53,7 @@ public class AuthController {
     public AuthDtos.TokenResponse login(@Valid @RequestBody AuthDtos.LoginRequest body, HttpServletRequest req) {
         if (TenantContext.isPlatform()) {
             if (!adminApiEnabled) throw new DomainException(ErrorCode.NOT_FOUND);
-            PlatformAccount p = platformAccounts.authenticate(body.login(), body.password())
+            PlatformAccount p = platformAccounts.authenticate(body.login(), body.password(), proxy.clientIp(req))
                     .orElseThrow(() -> new DomainException(ErrorCode.INVALID_CREDENTIALS));
             return new AuthDtos.TokenResponse(tokens.issuePlatformToken(p.id()), null, "Bearer", props.platformTokenTtl().toSeconds());
         }

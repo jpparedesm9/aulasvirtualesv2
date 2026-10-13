@@ -24,7 +24,8 @@ class PlatformBootstrapPolicyTest {
         ms.setBasename("messages");
         ms.setDefaultEncoding("UTF-8");
         ms.setDefaultLocale(Locale.forLanguageTag("es"));
-        return new PlatformAccountService(repo, new PasswordHasher(), new PasswordPolicy(new Messages(ms)));
+        return new PlatformAccountService(repo, new PasswordHasher(), new PasswordPolicy(new Messages(ms)),
+                mock(PlatformLoginThrottle.class));
     }
 
     @Test
