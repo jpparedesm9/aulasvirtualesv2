@@ -3,7 +3,7 @@ import { CheckCircle2, Paperclip } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { AlertDialog, AlertDialogContent, Badge, Button, Skeleton, useToast } from '@/components/ui';
+import { AlertDialog, AlertDialogContent, Avatar, Badge, Button, Skeleton, useToast } from '@/components/ui';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { ForumMarkdown } from '@/lib/community/forum-markdown';
 import { useAcceptAnswer, useDeletePost, useHidePost } from '@/lib/community/hooks';
@@ -75,9 +75,12 @@ function AcceptControl({ courseId, topicId, spaceId, post }: { courseId: string;
   );
 }
 
-/** Un mensaje del tema. `root`: es la raíz (borrarla borra el tema y lleva de vuelta al muro). */
-export function PostItem({ courseId, topicId, post, caps, root = false, onRootDeleted, spaceId, noAttachments = false }: {
-  courseId: string; topicId: string; post: PostView; caps: PostCaps; root?: boolean; onRootDeleted?: () => void; spaceId?: string;
+/**
+ * Un mensaje del tema. `root`: es la raíz (borrarla borra el tema y lleva de vuelta al muro). `flat` es la presentación del diálogo
+ * del tema: sin tarjeta, con avatar, y con `heading` (el título) entre el autor y el texto.
+ */
+export function PostItem({ courseId, topicId, post, caps, root = false, onRootDeleted, spaceId, noAttachments = false, flat = false, heading }: {
+  courseId: string; topicId: string; post: PostView; caps: PostCaps; root?: boolean; onRootDeleted?: () => void; spaceId?: string; flat?: boolean; heading?: React.ReactNode;
   /** Sin adjuntos al responder (espacio de comentarios de un vídeo). */
   noAttachments?: boolean;
 }) {
@@ -113,14 +116,23 @@ export function PostItem({ courseId, topicId, post, caps, root = false, onRootDe
 
   return (
     <article id={`post-${post.id}`} aria-labelledby={metaId} data-accepted={post.accepted ? 'true' : undefined}
-      className={cn('grid scroll-mt-24 gap-5 rounded-xl border bg-bg-surface p-6', post.accepted ? 'border-status-success ring-1 ring-status-success' : 'border-border-subtle')}>
+      className={cn('grid scroll-mt-24 gap-5',
+        flat ? cn('gap-4', post.accepted && 'rounded-xl p-5 ring-1 ring-status-success') : cn('rounded-xl border bg-bg-surface p-6', post.accepted ? 'border-status-success ring-1 ring-status-success' : 'border-border-subtle'))}>
       <header id={metaId} className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-        {visible ? <span className="font-medium text-fg-primary">{authorName}</span> : null}
-        <time dateTime={post.createdAt} className="text-xs text-fg-muted">{relativeTime(post.createdAt, locale)}</time>
+        {flat && visible ? <Avatar name={authorName} size={root ? 'lg' : 'md'} /> : null}
+        {flat && visible ? (
+          <div className="grid">
+            <span className="font-semibold text-fg-primary">{authorName}</span>
+            <time dateTime={post.createdAt} className="text-xs text-fg-muted">{relativeTime(post.createdAt, locale)}</time>
+          </div>
+        ) : null}
+        {!flat && visible ? <span className="font-medium text-fg-primary">{authorName}</span> : null}
+        {flat && visible ? null : <time dateTime={post.createdAt} className="text-xs text-fg-muted">{relativeTime(post.createdAt, locale)}</time>}
         {post.editedAt && visible ? <span className="text-xs text-fg-muted">({t('form.edited')})</span> : null}
         {post.hidden && visible ? <Badge tone="warning" size="sm">{t('post.removedBadge')}</Badge> : null}
         {post.accepted && visible ? <Badge tone="success" size="sm"><CheckCircle2 className="size-4" aria-hidden strokeWidth={1.75} />{t('post.acceptedBadge')}</Badge> : null}
       </header>
+      {heading}
 
       {post.deleted ? <p className="text-sm italic text-fg-muted">{t('post.deletedByAuthor')}</p> : null}
       {!post.deleted && post.body === null ? <p className="text-sm italic text-fg-muted">{t('post.removed')}</p> : null}

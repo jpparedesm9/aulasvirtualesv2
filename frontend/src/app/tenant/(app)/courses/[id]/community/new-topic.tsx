@@ -1,24 +1,21 @@
 'use client';
-import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Alert, Button, Field, Input, Select, Skeleton } from '@/components/ui';
+import { Alert, Button, Dialog, DialogContent, Field, Input, Select } from '@/components/ui';
 import { uploadForumAttachment } from '@/lib/community/attachments';
 import { COMMUNITY_CATEGORIES, communityBase } from '@/lib/community/constants';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { useCreateTopic } from '@/lib/community/hooks';
 import type { ForumCategory, SpaceInfo } from '@/lib/community/types';
 import { BODY_PROBLEM_KEY, bodyProblem } from '@/lib/community/validate';
-import { AttachmentsPicker, type PickedAttachment } from './attachments-picker';
-
-/** El editor (barra, vista previa y renderizado) va en su propio chunk: el muro no lo descarga hasta abrir «Nuevo tema». */
-const Editor = dynamic(() => import('./editor').then((m) => m.Editor), { loading: () => <Skeleton className="h-40" /> });
+import type { PickedAttachment } from './attachments-picker';
+import { Composer } from './composer';
 
 const TITLE_MAX = 200;
 const BODY_MAX = 10_000;
 
-/** `spaceId`/`basePath`: en una actividad el tema se crea en su espacio y la navegación posterior se queda en ella (sin categorías: siempre «General»). */
+/** Se abre como un diálogo sobre el muro (como en Skool). `spaceId`/`basePath`: en una actividad el tema se crea en su espacio y la navegación posterior se queda en ella (sin categorías: siempre «General»). */
 export function NewTopic({ courseId, space, onClose, spaceId, basePath = communityBase(courseId) }: { courseId: string; space: SpaceInfo; onClose: () => void; spaceId?: string; basePath?: string }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
@@ -92,30 +89,30 @@ export function NewTopic({ courseId, space, onClose, spaceId, basePath = communi
   };
 
   return (
-    <form onSubmit={submit} noValidate aria-labelledby="new-topic-title" className="grid gap-6 rounded-xl border border-border-subtle bg-bg-surface p-7">
-      <h2 id="new-topic-title" className="text-lg font-semibold text-fg-primary">{t('form.title')}</h2>
-      {formError ? <Alert tone="danger">{formError}</Alert> : null}
-      {space.kind === 'ACTIVITY' ? null : (
-        <Field htmlFor="topic-category" label={t('form.category')}>
-          <Select id="topic-category" value={category} onValueChange={(v) => setCategory(v as ForumCategory)} options={options} disabled={busy} />
-        </Field>
-      )}
-      <Field htmlFor="topic-title" label={t('form.topicTitle')} help={t('form.topicTitleHelp')} error={errors.title} required>
-        <Input id="topic-title" value={title} maxLength={TITLE_MAX} onChange={(e) => setTitle(e.target.value)} disabled={busy} />
-      </Field>
-      <div className="grid gap-4">
-        <span className="text-sm font-medium text-fg-default">{t('form.body')}</span>
-        <Editor id="topic-body" label={t('form.body')} value={body} onChange={setBody} maxLength={BODY_MAX} invalid={!!errors.body} disabled={busy} describedBy={errors.body ? 'topic-body-error' : undefined} />
-        {errors.body ? <p id="topic-body-error" className="text-sm text-status-danger-fg">{errors.body}</p> : null}
-      </div>
-      <div className="grid gap-4">
-        <span className="text-sm font-medium text-fg-default">{t('form.attachments')}</span>
-        <AttachmentsPicker items={items} onChange={setItems} disabled={busy} />
-      </div>
-      <div className="flex justify-end gap-4">
-        <Button variant="ghost" onClick={onClose} disabled={busy}>{t('form.cancel')}</Button>
-        <Button type="submit" loading={busy}>{busy ? t('form.publishing') : t('form.publish')}</Button>
-      </div>
-    </form>
+    <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+      <DialogContent title={t('form.title')} size="lg" closeLabel={t('form.close')} onInteractOutside={(e) => { if (busy || body.trim()) e.preventDefault(); }}>
+        <form onSubmit={submit} noValidate className="grid gap-6">
+          {formError ? <Alert tone="danger">{formError}</Alert> : null}
+          {space.kind === 'ACTIVITY' ? null : (
+            <Field htmlFor="topic-category" label={t('form.category')}>
+              <Select id="topic-category" value={category} onValueChange={(v) => setCategory(v as ForumCategory)} options={options} disabled={busy} />
+            </Field>
+          )}
+          <Field htmlFor="topic-title" label={t('form.topicTitle')} error={errors.title} required>
+            <Input id="topic-title" value={title} maxLength={TITLE_MAX} placeholder={t('form.topicTitleHelp')} onChange={(e) => setTitle(e.target.value)} disabled={busy} />
+          </Field>
+          <div className="grid gap-3">
+            <label htmlFor="topic-body" className="text-sm font-medium text-fg-default">{t('form.body')}</label>
+            <Composer id="topic-body" label={t('form.body')} value={body} onChange={setBody} maxLength={BODY_MAX} invalid={!!errors.body} disabled={busy} minRows={5}
+              placeholder={t('form.bodyPlaceholder')} describedBy={errors.body ? 'topic-body-error' : undefined} attach={{ items, onChange: setItems }} />
+            {errors.body ? <p id="topic-body-error" className="px-2 text-sm text-status-danger-fg">{errors.body}</p> : null}
+          </div>
+          <div className="flex justify-end gap-4">
+            <Button variant="ghost" onClick={onClose} disabled={busy}>{t('form.cancel')}</Button>
+            <Button type="submit" loading={busy}>{busy ? t('form.publishing') : t('form.publish')}</Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

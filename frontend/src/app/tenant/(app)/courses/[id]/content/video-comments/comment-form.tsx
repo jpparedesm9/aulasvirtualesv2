@@ -8,8 +8,9 @@ import { useCreateTopic } from '@/lib/community/hooks';
 import { BODY_PROBLEM_KEY, bodyProblem } from '@/lib/community/validate';
 import { formatSecond } from '@/lib/video-comments/time';
 
-/** El mismo editor Markdown del foro (otro chunk, ya compartido con él): no se descarga hasta que alguien comenta. */
-const Editor = dynamic(() => import('../../community/editor').then((m) => m.Editor), { loading: () => <Skeleton className="h-40" /> });
+/** La caja de escritura del foro (otro chunk, compartido con él): no se descarga hasta que alguien comenta. */
+const Composer = dynamic(() => import('../../community/composer').then((m) => m.Composer), { loading: () => <Skeleton className="h-24" /> });
+
 
 const BODY_MAX = 10_000;
 
@@ -63,7 +64,7 @@ export function CommentForm({ courseId, spaceId, second, onCreated, onCancel }: 
     <form onSubmit={submit} noValidate aria-labelledby="video-comment-form-title" className="grid gap-5 rounded-xl border border-border-subtle bg-bg-surface p-6">
       <h5 id="video-comment-form-title" ref={heading} tabIndex={-1} className="text-base font-semibold text-fg-primary focus:outline-none">{t('formTitle', { time: formatSecond(second) })}</h5>
       {formError ? <Alert tone="danger">{formError}</Alert> : null}
-      <Editor id="video-comment-body" label={t('body')} value={body} onChange={setBody} maxLength={BODY_MAX} invalid={!!error} disabled={busy} describedBy={error ? 'video-comment-body-error' : undefined} />
+      <Composer id="video-comment-body" label={t('body')} value={body} onChange={setBody} maxLength={BODY_MAX} invalid={!!error} disabled={busy} minRows={2} describedBy={error ? 'video-comment-body-error' : undefined} />
       {error ? <p id="video-comment-body-error" className="text-sm text-status-danger-fg">{error}</p> : null}
       <div className="flex justify-end gap-4">
         <Button variant="ghost" onClick={onCancel} disabled={busy}>{t('cancel')}</Button>

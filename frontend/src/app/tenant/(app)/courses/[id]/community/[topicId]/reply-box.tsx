@@ -1,22 +1,22 @@
 'use client';
-import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Alert, Button, Skeleton, Textarea, useToast } from '@/components/ui';
+import { Alert, Avatar, Button, useToast } from '@/components/ui';
+import { useMe } from '@/lib/api/hooks';
 import { uploadForumAttachment } from '@/lib/community/attachments';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { useReply } from '@/lib/community/hooks';
 import { BODY_PROBLEM_KEY, bodyProblem } from '@/lib/community/validate';
-import { AttachmentsPicker, type PickedAttachment } from '../attachments-picker';
-
-/** El editor se descarga solo cuando hay una respuesta que escribir. */
-const Editor = dynamic(() => import('../editor').then((m) => m.Editor), { loading: () => <Skeleton className="h-40" /> });
+import type { PickedAttachment } from '../attachments-picker';
+import { Composer } from '../composer';
 
 const BODY_MAX = 10_000;
 
 /**
- * Respuesta a un mensaje de nivel 0 o 1 (`parentId`). Con `disabledReason` (tema cerrado, espacio de solo lectura, sin permiso)
- * queda inerte y explica por qué, sin cargar el editor.
+ * Caja de comentario al estilo de Skool: avatar, una píldora que crece al escribir (con adjuntar, enlace, vídeo y emoji dentro) y, mientras
+ * se escribe, «Cancelar» y «Comentar». Responde a un mensaje de nivel 0 o 1 (`parentId`). Con `disabledReason` (tema cerrado, espacio de
+ * solo lectura, sin permiso) queda inerte y explica por qué. Con `onCancel` (respuesta a un comentario) los botones se muestran siempre y
+ * la caja toma el foco al abrirse.
  */
 export function ReplyBox({ courseId, topicId, parentId, disabledReason, onDone, onCancel, id = 'reply', spaceId, noAttachments = false }: {
   courseId: string; topicId: string; parentId: string; disabledReason?: string; onDone?: () => void; onCancel?: () => void; id?: string; spaceId?: string;
@@ -27,6 +27,8 @@ export function ReplyBox({ courseId, topicId, parentId, disabledReason, onDone, 
   const tErr = useTranslations('community.errors');
   const { toast } = useToast();
   const reply = useReply(courseId, spaceId);
+  const me = useMe().data;
+  const [active, setActive] = useState(false);
   const [body, setBody] = useState('');
   const [items, setItems] = useState<PickedAttachment[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -39,10 +41,9 @@ export function ReplyBox({ courseId, topicId, parentId, disabledReason, onDone, 
 
   if (disabledReason) {
     return (
-      <div className="grid gap-4">
-        <Textarea aria-label={t('form.reply')} disabled rows={2} placeholder={t('form.replyPlaceholder')} aria-describedby={`${id}-reason`} />
-        <p id={`${id}-reason`} className="text-sm text-fg-muted">{disabledReason}</p>
-        <div className="flex justify-end"><Button disabled>{t('form.sendReply')}</Button></div>
+      <div className="grid gap-3">
+        <Composer id={`${id}-body`} label={t('form.reply')} value="" onChange={() => undefined} disabled placeholder={t('form.replyPlaceholder')} describedBy={`${id}-reason`} />
+        <p id={`${id}-reason`} className="px-2 text-sm text-fg-muted">{disabledReason}</p>
       </div>
     );
   }
@@ -85,6 +86,7 @@ export function ReplyBox({ courseId, topicId, parentId, disabledReason, onDone, 
       if (signal.aborted) return;
       setBody('');
       setItems([]);
+      setActive(false);
       toast({ title: t('form.replySent'), tone: 'success' });
       onDone?.();
     } catch (err) {
@@ -94,15 +96,27 @@ export function ReplyBox({ courseId, topicId, parentId, disabledReason, onDone, 
     }
   };
 
+  // Los botones salen mientras se escribe y se quedan si el foco pasa a ellos (el clic en «Comentar» no los desmonta).
+  const showActions = !!onCancel || active || body !== '' || items.length > 0 || busy;
+  const track = (e: React.FocusEvent<HTMLFormElement>) => setActive(e.currentTarget.contains(e.relatedTarget as Node | null) || e.type === 'focus');
+
   return (
-    <form onSubmit={submit} noValidate className="grid gap-5">
+    <form onSubmit={submit} noValidate onFocus={track} onBlur={track} className="grid gap-4">
       {formError ? <Alert tone="danger">{formError}</Alert> : null}
-      <Editor id={`${id}-body`} label={t('form.reply')} value={body} onChange={setBody} maxLength={BODY_MAX} invalid={!!error} disabled={busy} describedBy={error ? `${id}-error` : undefined} />
-      {error ? <p id={`${id}-error`} className="text-sm text-status-danger-fg">{error}</p> : null}
-      {noAttachments ? null : <AttachmentsPicker items={items} onChange={setItems} disabled={busy} />}
-      <div className="flex justify-end gap-4">
-        {onCancel ? <Button variant="ghost" onClick={onCancel} disabled={busy}>{t('form.cancel')}</Button> : null}
-        <Button type="submit" loading={busy}>{t('form.sendReply')}</Button>
+      <div className="flex items-start gap-4">
+        {me?.displayName ? <Avatar name={me.displayName} size="md" className="mt-1" /> : null}
+        <div className="grid min-w-0 flex-1 gap-3">
+          <Composer id={`${id}-body`} label={t('form.reply')} value={body} onChange={setBody} maxLength={BODY_MAX} invalid={!!error} disabled={busy} autoFocus={!!onCancel}
+            placeholder={t(onCancel ? 'form.replyPlaceholder' : 'form.commentPlaceholder')} describedBy={error ? `${id}-error` : undefined}
+            attach={noAttachments ? undefined : { items, onChange: setItems }} />
+          {error ? <p id={`${id}-error`} className="px-2 text-sm text-status-danger-fg">{error}</p> : null}
+          {showActions ? (
+            <div className="flex justify-end gap-3">
+              <Button variant="ghost" onClick={() => { setBody(''); setItems([]); setError(null); setActive(false); onCancel?.(); }} disabled={busy}>{t('form.cancel')}</Button>
+              <Button type="submit" loading={busy}>{t('form.sendReply')}</Button>
+            </div>
+          ) : null}
+        </div>
       </div>
     </form>
   );

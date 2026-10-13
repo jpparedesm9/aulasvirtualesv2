@@ -45,7 +45,7 @@ describe('ActivityTopic', () => {
   it('repliesAppearAfterPosting', async () => {
     renderTopic();
     await userEvent.type(await screen.findByRole('textbox', { name: 'Responder' }), 'Mi respuesta');
-    await userEvent.click(screen.getByRole('button', { name: 'Enviar respuesta' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Comentar' }));
     expect(await screen.findByText('Respuesta de Luis')).toBeInTheDocument();
     expect(calls.find((c) => c.method === 'POST')).toMatchObject({ url: '/bff/tenant/courses/c1/forum/spaces/s9/topics/t1/posts', body: { parentId: 'p0', body: 'Mi respuesta' } });
     // La participación se refresca: el aviso desaparece.
@@ -56,7 +56,7 @@ describe('ActivityTopic', () => {
     renderTopic();
     const back = await screen.findByRole('link', { name: 'Volver al foro' });
     expect(back).toHaveAttribute('href', '/courses/c1/community/activities/i1');
-    expect(calls.every((c) => c.url.includes('/spaces/s9/') || c.url.includes('/activities/'))).toBe(true);
+    expect(calls.filter((c) => !c.url.endsWith('/auth/me')).every((c) => c.url.includes('/spaces/s9/') || c.url.includes('/activities/'))).toBe(true);
   });
 
   it('closedActivityShowsReadOnlyBanner', async () => {
@@ -74,7 +74,7 @@ describe('ActivityTopic', () => {
     renderTopic();
     await screen.findByText('Consigna del debate');
     expect(screen.getByText(/Este foro se cerró y no publicaste una respuesta/)).toBeInTheDocument();
-    expect(screen.queryByText('Todavía no hay respuestas.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Todavía no hay comentarios.')).not.toBeInTheDocument();
     expect(document.querySelector('#replies-heading')!.parentElement!.querySelector('ul')).toBeNull();
   });
 

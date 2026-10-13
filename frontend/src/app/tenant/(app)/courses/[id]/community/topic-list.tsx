@@ -6,7 +6,7 @@ import type { ForumCategory } from '@/lib/community/types';
 import { TopicCard } from './topic-card';
 
 /** Lista paginada de temas del muro (`spaceId` ausente) o de una actividad. Un fallo con temas ya cargados no los oculta. */
-export function TopicList({ courseId, category, spaceId, basePath, emptyBody }: { courseId: string; category: ForumCategory | null; spaceId?: string; basePath?: string; emptyBody?: string }) {
+export function TopicList({ courseId, category, spaceId, basePath, emptyBody, onOpen }: { courseId: string; category: ForumCategory | null; spaceId?: string; basePath?: string; emptyBody?: string; /** Abre el tema en un diálogo en vez de navegar. */ onOpen?: (topicId: string) => void }) {
   const t = useTranslations('community');
   const topics = useTopics(courseId, category, spaceId);
   const items = topics.data?.pages.flatMap((p) => p.items) ?? [];
@@ -17,7 +17,7 @@ export function TopicList({ courseId, category, spaceId, basePath, emptyBody }: 
   return (
     <div className="grid gap-5">
       {topics.isError ? <Alert tone="danger" action={retry}>{t('topic.refreshError')}</Alert> : null}
-      <ul className="grid gap-4">{items.map((topic) => <TopicCard key={topic.id} courseId={courseId} topic={topic} basePath={basePath} hideCategory={!!spaceId} />)}</ul>
+      <ul className="grid gap-4">{items.map((topic) => <TopicCard key={topic.id} courseId={courseId} topic={topic} basePath={basePath} hideCategory={!!spaceId} onOpen={onOpen} />)}</ul>
       {topics.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={topics.isFetchingNextPage} onClick={() => void topics.fetchNextPage()}>{t('wall.loadMore')}</Button></div> : null}
     </div>
   );

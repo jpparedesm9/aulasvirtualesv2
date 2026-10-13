@@ -2,7 +2,7 @@ import { useRouter } from 'next/navigation';
 import type { ActivityDto, ActivityState, TopicSummary } from '@/lib/community/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
-import { activity, topic } from '../../fixtures';
+import { activity, post, topic, topicView } from '../../fixtures';
 import { ActivityView } from './activity-view';
 
 let current: ActivityDto;
@@ -19,6 +19,8 @@ beforeEach(() => {
     if (method === 'PUT' && url.endsWith('/forum/activities/s9')) { current = { ...current, ...(JSON.parse(String(init?.body)) as object) } as ActivityDto; return Response.json(current); }
     if (url.endsWith('/forum/activities/by-item/i1')) return Response.json(current);
     if (url.endsWith('/forum/spaces/s9/space')) return Response.json(current.space);
+    if (/\/forum\/spaces\/s9\/topics\/t1(\?|$)/.test(url)) return Response.json(topicView([post({ id: 'p0', body: 'Mi aporte completo' })], { topic: topic({ id: 't1', title: 'Mi aporte' }) }));
+    if (url.endsWith('/auth/me')) return Response.json({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities: [] });
     if (url.includes('/forum/spaces/s9/topics')) return Response.json({ items, nextCursor: null });
     return Response.json({});
   });
@@ -27,6 +29,19 @@ beforeEach(() => {
 const renderView = (canEdit = false) => render(<ActivityView courseId="c1" itemId="i1" initialActivity={current} canEdit={canEdit} />);
 
 describe('ActivityView', () => {
+  it('opens a topic of the activity in a dialog over the list', async () => {
+    window.history.replaceState(null, '', '/courses/c1/community/activities/i1');
+    renderView();
+    await userEvent.click(await screen.findByRole('link', { name: 'Mi aporte' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Mi aporte' });
+    expect(await within(dialog).findByText('Mi aporte completo')).toBeInTheDocument();
+    expect(window.location.search).toBe('?tema=t1');
+    // Los pedidos van al espacio de la actividad.
+    expect(calls.some((c) => /\/forum\/spaces\/s9\/topics\/t1/.test(c.url))).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Cerrar tema abierto' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('activityPageShowsPromptDatesAndState', async () => {
     current = activity({ dueAt: '2026-11-01T15:00:00Z', closeAt: '2026-11-20T15:00:00Z' });
     renderView();

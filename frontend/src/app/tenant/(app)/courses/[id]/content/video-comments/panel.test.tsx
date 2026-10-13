@@ -256,7 +256,7 @@ describe('VideoCommentsPanel', () => {
     // Responder al comentario va al tema del espacio.
     await userEvent.click(screen.getByRole('button', { name: 'Responder' }));
     await userEvent.type(await screen.findByRole('textbox', { name: 'Responder' }), 'Gracias');
-    await userEvent.click(screen.getByRole('button', { name: 'Enviar respuesta' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Comentar' }));
     await waitFor(() => expect(calls.find((x) => x.method === 'POST' && x.url.endsWith('/spaces/v1/topics/t1/posts'))?.body).toEqual({ parentId: 'p0', body: 'Gracias', attachmentIds: [] }));
   });
 
@@ -269,7 +269,7 @@ describe('VideoCommentsPanel', () => {
     const reply = await screen.findByRole('button', { name: 'Responder' });
     // Ni caja de respuesta ni editor hasta pulsar «Responder».
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Enviar respuesta' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Comentar' })).not.toBeInTheDocument();
     await userEvent.click(reply);
     const box = await screen.findByRole('textbox', { name: 'Responder' });
     await waitFor(() => expect(box).toHaveFocus());
@@ -287,7 +287,7 @@ describe('VideoCommentsPanel', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Ver comentario (comentario en 1:15)' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Responder' }));
     await userEvent.type(await screen.findByRole('textbox', { name: 'Responder' }), 'Hola');
-    await userEvent.click(screen.getByRole('button', { name: 'Enviar respuesta' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Comentar' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Responder' })).toHaveFocus());
   });
 

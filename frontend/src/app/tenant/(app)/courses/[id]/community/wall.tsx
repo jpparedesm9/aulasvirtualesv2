@@ -3,15 +3,19 @@ import { Plus } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Button, Link, Skeleton, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
+import { Button, Link, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
 import { COMMUNITY_CATEGORIES } from '@/lib/community/constants';
 import { useSpace } from '@/lib/community/hooks';
 import type { ForumCategory, SpaceInfo } from '@/lib/community/types';
 import { ReadOnlyBanner } from './read-only-banner';
+import { TopicDialog, TopicModalLoading } from './topic-dialog';
 import { TopicList } from './topic-list';
+import { useOpenTopic } from './use-open-topic';
 
-/** El formulario de tema (con el editor) se descarga al pulsar «Nuevo tema». */
-const NewTopic = dynamic(() => import('./new-topic').then((m) => m.NewTopic), { loading: () => <Skeleton className="h-64" /> });
+/** El formulario de tema (con su caja de escritura) se descarga al pulsar «Nuevo tema». */
+const NewTopic = dynamic(() => import('./new-topic').then((m) => m.NewTopic));
+/** El tema abierto (hilo, reacciones y caja de comentario) se descarga al abrir el primero. */
+const LazyTopic = dynamic(() => import('./topic-modal').then((m) => m.TopicModalBody), { loading: () => <TopicModalLoading /> });
 
 type Tab = 'ALL' | ForumCategory;
 const TABS: readonly Tab[] = ['ALL', ...COMMUNITY_CATEGORIES];
@@ -21,6 +25,7 @@ export function Wall({ courseId, initialSpace }: { courseId: string; initialSpac
   const space = useSpace(courseId, { initialData: initialSpace });
   const [tab, setTab] = useState<Tab>('ALL');
   const [composing, setComposing] = useState(false);
+  const topic = useOpenTopic();
   const info = space.data;
   const canCompose = !!info && info.canPost && info.writable;
 
@@ -43,8 +48,9 @@ export function Wall({ courseId, initialSpace }: { courseId: string; initialSpac
         <TabsList aria-label={t('wall.filterLabel')}>
           {TABS.map((c) => <TabsTrigger key={c} value={c}>{t(c === 'ALL' ? 'categories.all' : `categories.${c}`)}</TabsTrigger>)}
         </TabsList>
-        <TabsContent value={tab}><TopicList key={tab} courseId={courseId} category={tab === 'ALL' ? null : tab} /></TabsContent>
+        <TabsContent value={tab}><TopicList key={tab} courseId={courseId} category={tab === 'ALL' ? null : tab} onOpen={topic.open} /></TabsContent>
       </Tabs>
+      {topic.openId ? <TopicDialog onClose={topic.close}><LazyTopic courseId={courseId} topicId={topic.openId} initialSpace={info} onClose={topic.close} /></TopicDialog> : null}
     </div>
   );
 }
