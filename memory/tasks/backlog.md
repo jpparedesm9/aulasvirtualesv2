@@ -280,7 +280,7 @@ Rama `feature/comentarios-video` ([[0047-comentarios-de-video-sobre-el-motor-del
 
 Rama `feature/busqueda-semantica` ([[0048-busqueda-semantica-del-foro-sin-pgvector]], guion [[0007-despliegue-busqueda-semantica]]). Menores que las revisiones por tarea dejaron diferidos a propósito y decisiones que quedaron abiertas.
 
-- **Cohere sin `"truncate":"END"` (módulo `ai`):** las peticiones de embed de `BedrockClient` no lo llevan; textos largos podrían ser rechazados por el proveedor. El trabajo de indexado los aísla pero quedan sin indexar. Cambio en el módulo `ai`, fuera de la rama.
+- **Embeds por lote sin `"truncate":"END"` (módulo `ai`, `BedrockClient`):** las peticiones de embed de `BedrockClient` no lo llevan; textos largos podrían ser rechazados por el proveedor. El trabajo de indexado los aísla pero quedan sin indexar. Cambio en el módulo `ai`, fuera de la rama.
 - **Retirar `forum_dot`:** sin uso en producción (solo pruebas); reescribirla o quitarla en una migración posterior.
 - **Hash guardado en `forum_post`:** hoy el SQL calcula el hash de cada mensaje visible de la institución en cada pasada (≈25 ms por 5 000 mensajes).
 - **Mapa de apartados en memoria:** tope compartido de 10 000 entre instituciones; el aplazamiento es por réplica y se pierde al reiniciar; un fallo posterior a un éxito puede apartar 6 h a unos pocos mensajes; los strikes no se reinician para mensajes no intentados.

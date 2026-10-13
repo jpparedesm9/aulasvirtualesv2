@@ -1139,7 +1139,7 @@ Decisión: `memory/decisions/0048-busqueda-semantica-del-foro-sin-pgvector.md`. 
 
 ### 19.3 Consumo de IA, privacidad y ajustes
 
-**Advertencia: el consumo de IA empieza en el primer tick tras desplegar** (a los 2 min de arrancar). El reindexado inicial hace un embed por mensaje visible, en lotes de 64, con un máximo de 256 por institución y tick; en comunidades grandes durará varios ticks. **El texto de los mensajes se envía al proveedor de IA configurado.** Los tokens de los embeddings se registran como 0, así que ese gasto no aparece en el uso de IA del portal.
+**Advertencia: el consumo de IA empieza en el primer tick tras desplegar** (a los 2 min de arrancar). El reindexado inicial hace hasta un embed por mensaje visible y réplica en la primera tanda (con dos réplicas arrancando a la vez, la primera tanda puede costar el doble; para evitarlo, desactivar `app.forum.semantic.enabled=false` en una de ellas durante el reindexado), en lotes de 64, con un máximo de 256 por institución y tick; en comunidades grandes durará varios ticks. **El texto de los mensajes se envía al proveedor de IA configurado, y no hay opt-out por institución: una vez configurados los embeddings, se indexa el foro de todas las instituciones activas.** Los tokens de los embeddings se registran como 0, así que ese gasto no aparece en el uso de IA del portal.
 
 **Apagarlo:** `app.forum.semantic.enabled=false` (en las dos instancias de `app`; reiniciar). Con eso el trabajo no embebe nada y la búsqueda semántica responde `UNAVAILABLE`; la búsqueda por palabras no cambia. Si el módulo de IA no tiene embeddings activos, el trabajo no hace nada.
 
@@ -1159,7 +1159,7 @@ Ajustes `app.forum.semantic.*` (todos con valor por defecto; documentados en `ap
 
 ### 19.4 Comprobación
 
-Humo opcional con la sesión de un matriculado (a través del BFF del tenant): `GET /api/tenant/courses/{courseId}/forum/search/semantic?q=<texto>` responde 200 con `{items, status}`; `NOT_READY` mientras el espacio no tenga vectores, `OK` después, `UNAVAILABLE` si la IA está apagada o falla. Sin sesión, 401. Prueba manual: en la búsqueda de la comunidad, elegir «Por significado», buscar por una idea (no por palabras exactas) y comprobar que aparece el mensaje con su porcentaje de parecido, y que la dirección lleva `?mode=semantic`.
+Humo opcional con la sesión de un matriculado (a través del BFF del tenant): `GET /api/tenant/courses/{courseId}/forum/search/semantic?q=<texto>` responde 200 con `{items, status}`; `NOT_READY` mientras el espacio no tenga vectores, `OK` después, `UNAVAILABLE` si la IA está apagada o falla. Sin sesión, 401. Prueba manual: en la búsqueda de la comunidad, elegir «Por significado», buscar por una idea (no por palabras exactas) y comprobar que aparece el mensaje con su rótulo de parecido («Muy parecido» o «Parecido»), y que la dirección lleva `?mode=semantic`.
 
 ### 19.5 Límites y consecuencias conocidas
 
@@ -1169,6 +1169,6 @@ Humo opcional con la sesión de un matriculado (a través del BFF del tenant): `
 - **Espera:** los 3 s de espera solo acotan el permiso de capacidad; el tiempo del proveedor (hasta 60 s, `ai.provider.timeout_ms`) no.
 - **Costes conocidos del trabajo:** en régimen estable el SQL calcula el hash de cada mensaje visible de la institución en cada pasada (≈25 ms por 5 000 mensajes); el aplazamiento de mensajes veneno es por réplica, en memoria (tope compartido de 10 000) y se pierde al reiniciar.
 - **Extracto** en texto plano; un texto como «a < b y c > d» pierde la parte entre los signos.
-- **Seguimiento fuera de la rama:** las peticiones de embed de Cohere en `BedrockClient` no llevan `"truncate":"END"`; textos largos podrían ser rechazados por el proveedor y quedar sin indexar.
+- **Seguimiento fuera de la rama:** las peticiones de embed por lote de `BedrockClient` no llevan `"truncate":"END"`; textos largos podrían ser rechazados por el proveedor y quedar sin indexar.
 - **Pendientes menores:** `memory/tasks/backlog.md` → «Búsqueda semántica: pendientes y menores diferidos».
 - **Bundle:** búsqueda 236 KB, ruta del curso 289 KB, `/tenant/admin/site` 298 KB (gzip, límite 300).
