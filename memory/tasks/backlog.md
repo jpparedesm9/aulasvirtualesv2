@@ -322,7 +322,7 @@ Rama `feat/progreso-estudiante` ([[0050-progreso-del-estudiante-latido-y-servido
 - [ ] **Miniaturas reales para S3:** hoy los archivos y el vídeo propio muestran un marcador; generar o servir miniaturas ([[0051-aula-del-estudiante-ruta-propia]]).
 - [ ] **Pestañas Resumen/Comentarios** en el aula: diferidas, los comentarios viven dentro de `VideoPlayer`.
 - [ ] **E (editor del docente):** el siguiente subproyecto de la serie del aula.
-- [ ] **Claves i18n sin uso** del visor antiguo retirado: limpiar de los diccionarios.
+- [ ] **Clave i18n sin uso** del visor antiguo retirado: solo `material.backToList`; limpiarla de los diccionarios (`viewerNav`/`viewerPosition` los usa `ClassroomView`; `search`/`searchEmpty` los usa de nuevo `CourseHome`).
 - [ ] **Estados error/loading de `CourseHome` sin test.**
 - [ ] **Skeleton eterno del editor** si `router.replace` no completa.
 - [ ] **`viewport-fit=cover`** para respetar el safe-area en móviles con muesca.

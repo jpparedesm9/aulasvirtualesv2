@@ -14,10 +14,12 @@ export interface OutlinePanelProps {
   progress?: CourseProgress;
   currentId?: string | null;
   onSelect: (itemId: string) => void;
+  /** Todas las secciones abiertas (p. ej. mientras se busca por título). */
+  forceOpen?: boolean;
 }
 
 /** Índice del curso: secciones plegables (la del ítem actual abierta), filas con miniatura, duración y estado en texto. */
-export function OutlinePanel({ sections, progress, currentId, onSelect }: OutlinePanelProps) {
+export function OutlinePanel({ sections, progress, currentId, onSelect, forceOpen = false }: OutlinePanelProps) {
   const t = useTranslations('material');
   const base = useId();
   const [manual, setManual] = useState<Record<string, boolean>>({});
@@ -34,7 +36,7 @@ export function OutlinePanel({ sections, progress, currentId, onSelect }: Outlin
       });
     }
   }
-  const isOpen = (id: string) => manual[id] ?? id === defaultOpen;
+  const isOpen = (id: string) => forceOpen || (manual[id] ?? id === defaultOpen);
   return (
     <div className="grid gap-3">
       {sections.map((s) => {
@@ -61,7 +63,7 @@ export function OutlinePanel({ sections, progress, currentId, onSelect }: Outlin
                       className={cn('flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring', current && 'bg-fill-subtle')}>
                       <ItemThumb item={item} />
                       <span className="grid min-w-0 flex-1 gap-0.5">
-                        <span className="truncate text-sm font-medium text-fg-primary">{item.title}</span>
+                        <span className="truncate text-sm font-medium text-fg-primary">{item.title}<span className="sr-only">{`. ${t(`kind${item.kind}`)}`}</span></span>
                         <span className="truncate text-xs text-fg-muted">{itemMeta(item)}</span>
                       </span>
                       {progress?.tracked ? (

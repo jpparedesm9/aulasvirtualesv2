@@ -1,5 +1,6 @@
 import type { CourseMaterialDto, MaterialItemDto } from '@/lib/api/types';
-import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { ClassroomView } from './classroom-view';
 
 const nav = vi.hoisted(() => ({ query: '' }));
@@ -83,8 +84,65 @@ describe('ClassroomView', () => {
     const calls = mockApi({ progress: progress({ tracked: false, items: [] }) });
     render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
     expect(await screen.findByText(/Vista previa/)).toBeInTheDocument();
-    await waitFor(() => expect(calls.some((c) => c.includes('/material?view=student'))).toBe(true));
+    await screen.findByRole('heading', { name: 'Primero', level: 2 });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls.some((c) => c.includes('/material?view=student'))).toBe(true);
     expect(calls.filter((c) => c.startsWith('PUT') || c.includes('/complete'))).toEqual([]);
+  });
+
+  it('con ?preview=1 y progreso registrado (estudiante) no muestra el aviso de que no se registra', async () => {
+    nav.query = 'preview=1';
+    mockApi();
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    await screen.findByRole('heading', { name: 'Segundo', level: 2 });
+    expect(screen.queryByText(/Vista previa/)).toBeNull();
+  });
+
+  it('si el ítem mostrado desaparece del material, el aula pasa una vez al nuevo destino y no encadena finalizaciones', async () => {
+    let ids = ['a', 'b', 'c', 'd', 'e'];
+    const done = new Set<string>(['a']);
+    const completes: string[] = [];
+    const mat = (): CourseMaterialDto => ({ ...material, sections: [{ ...material.sections[0]!, items: ids.map((id, i) => link(id, id.toUpperCase(), i)) }] });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/material?view=student')) return Response.json(mat());
+      if (url.endsWith('/progress')) {
+        return Response.json({ tracked: true, course: { done: done.size, total: ids.length, percent: 0 }, sections: [],
+          items: [...done].map((itemId) => ({ itemId, completed: true, position: 0 })) });
+      }
+      const m = url.match(/items\/(\w+)\/progress\/complete/);
+      if (m && init?.method === 'POST') { done.add(m[1]!); completes.push(m[1]!); return Response.json({ itemId: m[1], completed: true, position: 0 }); }
+      return Response.json({});
+    });
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    expect(await screen.findByRole('heading', { name: 'B', level: 2 })).toBeInTheDocument();
+    await waitFor(() => expect(completes).toEqual(['b']));
+    await new Promise((r) => setTimeout(r, 100));
+    ids = ['a', 'c', 'd', 'e'];
+    await act(async () => { window.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
+    expect(await screen.findByRole('heading', { name: 'C', level: 2 })).toBeInTheDocument();
+    await waitFor(() => expect(completes).toEqual(['b', 'c']));
+    await new Promise((r) => setTimeout(r, 400));
+    expect(completes).toEqual(['b', 'c']);
+    expect(screen.getByRole('heading', { name: 'C', level: 2 })).toBeInTheDocument();
+  });
+
+  it('al elegir un ítem desde el índice móvil el foco queda en el título, no en el botón del índice', async () => {
+    mockApi();
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    await screen.findByRole('heading', { name: 'Segundo', level: 2 });
+    const [trigger] = screen.getAllByRole('button', { name: 'Contenido del curso' });
+    await userEvent.click(trigger!);
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Tercero/ }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Tercero', level: 2 })).toHaveFocus());
+  });
+
+  it('no tiene violaciones de accesibilidad con progreso y un ítem actual', async () => {
+    mockApi();
+    const { container } = render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    await screen.findByRole('heading', { name: 'Segundo', level: 2 });
+    await expectNoA11yViolations(container);
   });
 
   it('el progreso llega después del material: no se muestra el primer ítem antes del correcto', async () => {

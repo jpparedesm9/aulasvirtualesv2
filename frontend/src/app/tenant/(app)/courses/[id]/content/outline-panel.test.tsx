@@ -1,5 +1,6 @@
 import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
 import type { CourseProgress } from '@/lib/progress/types';
+import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, within } from '@/test/render';
 import { OutlinePanel } from './outline-panel';
 
@@ -62,6 +63,25 @@ describe('OutlinePanel', () => {
     // y se puede volver a plegar a mano
     await userEvent.click(screen.getByRole('button', { name: /Unidad 1/ }));
     expect(screen.getByRole('button', { name: /Unidad 1/ })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('anuncia el tipo de cada ítem (foro, página) en texto', () => {
+    const mixed: MaterialSectionDto[] = [{ ...sections[0]!, items: [
+      { ...link('f', 'Debate', 's1'), kind: 'FORUM', link: null }, { ...link('p', 'Apuntes', 's1'), kind: 'PAGE', link: null },
+    ] }];
+    render(<OutlinePanel sections={mixed} currentId="f" onSelect={() => {}} />);
+    expect(screen.getByRole('button', { name: /Debate.*Foro/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Apuntes.*Página/ })).toBeInTheDocument();
+  });
+
+  it('forceOpen abre todas las secciones', () => {
+    render(<OutlinePanel sections={sections} currentId="a" onSelect={() => {}} forceOpen />);
+    expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('no tiene violaciones de accesibilidad con ítem actual y progreso', async () => {
+    const { container } = render(<OutlinePanel sections={sections} progress={progress} currentId="b" onSelect={() => {}} />);
+    await expectNoA11yViolations(container);
   });
 
   it('sin progreso no muestra contadores ni estados', () => {

@@ -420,6 +420,6 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 ## Aula del estudiante (2026-10-13)
 - **Un ítem inicial derivado de «continuar» debe latchearse tras resolver el progreso:** los ítems que se completan al abrir (archivo, enlace) mueven el objetivo de «Continuar» y, sin latch, producen una cascada de autocompletado. Ver [[0051-aula-del-estudiante-ruta-propia]].
 - **`MEDIA_CDN_ORIGINS` está vacío en producción:** la CSP bloquea las miniaturas de Bunny y el componente cae al marcador. Para verlas hay que declarar el origen del CDN.
-- **`window.history.replaceState` + estado local** permite cambiar de ítem sin recarga del servidor; `useSearchParams` de Next no se entera, así que el estado local manda y el enlace solo se refleja al recargar.
+- **`window.history.replaceState` + estado local** permite cambiar de ítem sin recarga del servidor; en esta versión de Next `replaceState`/`pushState` nativos sí se sincronizan con `useSearchParams`; aun así el aula usa el estado local `chosen` para que el ítem cambie de inmediato (y se descarte `t`), y actualiza la URL con `replaceState` para que el enlace sea compartible y sobreviva a la recarga.
 - **Un error del query de progreso vuelve a `isPending` al montar nuevos observadores:** usar un latch `settled` para no reabrir la espera del ítem inicial.
 

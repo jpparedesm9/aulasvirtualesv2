@@ -1,4 +1,5 @@
 import type { CourseMaterialDto, MaterialItemDto } from '@/lib/api/types';
+import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent } from '@/test/render';
 import { CourseHome } from './course-home';
 
@@ -42,6 +43,57 @@ describe('CourseHome', () => {
     render(<CourseHome courseId="c1" />);
     await userEvent.click(await screen.findByRole('button', { name: /Primero/ }));
     expect(push).toHaveBeenCalledWith('/courses/c1/learn?item=a');
+  });
+
+  it('Continuar sin progreso resuelto abre el aula sin ítem y deja que ella decida', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/material?view=student')) return Response.json(material);
+      if (url.endsWith('/progress')) return new Promise<Response>(() => undefined);
+      return Response.json({});
+    });
+    render(<CourseHome courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Continuar' }));
+    expect(push).toHaveBeenCalledWith('/courses/c1/learn');
+  });
+
+  it('buscar filtra por título ignorando acentos y despliega las coincidencias', async () => {
+    const accented: CourseMaterialDto = { ...material, sections: [
+      { ...material.sections[0]!, items: [link('a', 'Introducción'), link('b', 'Segundo')] },
+      { id: 's2', title: 'Unidad 2', summary: '', position: 1, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [{ ...link('c', 'Álgebra lineal'), sectionId: 's2' }] },
+    ] };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/material?view=student')) return Response.json(accented);
+      return Response.json({ tracked: false, course: { done: 0, total: 3, percent: 0 }, sections: [], items: [] });
+    });
+    render(<CourseHome courseId="c1" />);
+    const box = await screen.findByRole('searchbox', { name: 'Buscar en el contenido' });
+    await userEvent.type(box, 'algebra');
+    expect(screen.getByRole('button', { name: /Álgebra lineal/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Segundo/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.clear(box);
+    expect(screen.getByRole('button', { name: /Introducción/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Unidad 1/ })).toBeInTheDocument();
+  });
+
+  it('una búsqueda sin coincidencias muestra el mensaje y al borrarla vuelve la lista', async () => {
+    mockApi();
+    render(<CourseHome courseId="c1" />);
+    const box = await screen.findByRole('searchbox', { name: 'Buscar en el contenido' });
+    await userEvent.type(box, 'zzz');
+    expect(screen.getByText('Nada coincide con «zzz»')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Primero/ })).toBeNull();
+    await userEvent.clear(box);
+    expect(screen.getByRole('button', { name: /Primero/ })).toBeInTheDocument();
+  });
+
+  it('no tiene violaciones de accesibilidad con progreso', async () => {
+    mockApi();
+    const { container } = render(<CourseHome courseId="c1" />);
+    await screen.findByRole('button', { name: 'Continuar' });
+    await expectNoA11yViolations(container);
   });
 
   it('en vista previa los enlaces conservan preview=1', async () => {

@@ -32,6 +32,7 @@ export function ClassroomView({ courseId, courseTitle }: { courseId: string; cou
   const [initial, setInitial] = useState<string | null>(null);
   const [indexOpen, setIndexOpen] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const pickedFromSheet = useRef(false);
   const shownBefore = useRef<string | null>(null);
 
   const has = (id: string | null): id is string => id !== null && flat.some((f) => f.item.id === id);
@@ -39,14 +40,16 @@ export function ClassroomView({ courseId, courseTitle }: { courseId: string; cou
   const [settledOnce, setSettledOnce] = useState(false);
   const settled = settledOnce || (!material.isPending && !progressQuery.isPending);
   if (settled && !settledOnce) setSettledOnce(true);
-  // El ítem inicial se fija una sola vez, cuando material y progreso ya resolvieron: el aula no salta sola al avanzar el progreso.
-  if (settled && initial === null && flat.length > 0) setInitial(has(linkedItem) ? linkedItem : (target?.item.id ?? flat[0]!.item.id));
+  // El ítem inicial se fija cuando material y progreso resolvieron y solo se vuelve a fijar si ni lo elegido ni él siguen en el material
+  // (p. ej. el docente lo oculta): así el aula no salta sola al avanzar el progreso ni encadena finalizaciones tras un refetch.
+  if (settled && flat.length > 0 && !has(chosen) && !has(initial)) setInitial(has(linkedItem) ? linkedItem : (target?.item.id ?? flat[0]!.item.id));
   const shownId = has(chosen) ? chosen : has(initial) ? initial : (target?.item.id ?? null);
   const index = flat.findIndex((f) => f.item.id === shownId);
   const entry = index >= 0 ? flat[index]! : undefined;
 
   const select = (id: string) => {
     setChosen(id);
+    pickedFromSheet.current = indexOpen;
     setIndexOpen(false);
     window.history.replaceState(null, '', learnHref(courseId, { item: id, preview }));
   };
@@ -72,7 +75,7 @@ export function ClassroomView({ courseId, courseTitle }: { courseId: string; cou
         {progress?.tracked ? <ProgressBar className="hidden w-48 sm:flex" value={progress.course.percent} label={t('classroomProgress')} showValue /> : null}
         {progress?.tracked && target && entry?.item.id !== target.item.id ? <Button size="sm" onClick={() => select(target.item.id)}>{t('classroomContinue')}</Button> : null}
       </header>
-      {preview ? <p role="status" className="bg-status-warning-soft px-4 py-2 text-sm text-fg-primary sm:px-6">{t('classroomPreview')}</p> : null}
+      {preview && !progress?.tracked ? <p role="status" className="bg-status-warning-soft px-4 py-2 text-sm text-fg-primary sm:px-6">{t('classroomPreview')}</p> : null}
       {flat.length === 0 || !entry ? (
         <div className="p-6"><EmptyState title={t('emptyStudentTitle')} description={t('emptyStudent')} /></div>
       ) : (
@@ -98,11 +101,18 @@ export function ClassroomView({ courseId, courseTitle }: { courseId: string; cou
               </nav>
             </article>
           </main>
-          <nav aria-label={t('classroomIndex')} className="hidden border-l border-border-subtle bg-bg-surface p-4 lg:block lg:max-h-[calc(100dvh-3.5rem)] lg:overflow-y-auto">{outline}</nav>
+          <nav aria-label={t('classroomIndex')} className="hidden border-l border-border-subtle bg-bg-surface p-4 lg:sticky lg:top-0 lg:block lg:max-h-[calc(100dvh-3.5rem)] lg:self-start lg:overflow-y-auto">{outline}</nav>
           <div className="fixed inset-x-0 bottom-0 border-t border-border-subtle bg-bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
             <Sheet open={indexOpen} onOpenChange={setIndexOpen}>
               <SheetTrigger asChild><Button variant="secondary" className="w-full" leading={<ListVideo {...ICON} />}>{t('classroomIndex')}</Button></SheetTrigger>
-              <SheetContent side="bottom" title={t('classroomIndex')} closeLabel={tc('close')}><div className="p-4">{outline}</div></SheetContent>
+              <SheetContent side="bottom" title={t('classroomIndex')} closeLabel={tc('close')}
+                onCloseAutoFocus={(e) => {
+                  // Al elegir un ítem el foco va al título; al cerrar sin elegir (Escape, cerrar) Radix lo devuelve al botón del índice.
+                  if (!pickedFromSheet.current) return;
+                  pickedFromSheet.current = false;
+                  e.preventDefault();
+                  heading.current?.focus();
+                }}><div className="p-4">{outline}</div></SheetContent>
             </Sheet>
           </div>
         </div>

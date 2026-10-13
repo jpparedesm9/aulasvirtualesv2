@@ -5,6 +5,15 @@ import { __resetRefreshForTests } from '@/lib/auth/client';
 import { hasActiveUploads, startVideoUpload } from '@/lib/material/video-uploads';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 
+const nav = vi.hoisted(() => ({ pathname: '/', router: { push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() } }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => nav.router,
+  usePathname: () => nav.pathname,
+  useSearchParams: () => new URLSearchParams(),
+  redirect: vi.fn(),
+  notFound: vi.fn(),
+}));
+
 const { fakeTask } = vi.hoisted(() => ({
   fakeTask: () => {
     const listeners = new Set<(x: unknown) => void>();
@@ -26,6 +35,8 @@ const linkNames = () => screen.getAllByRole('link').map((a) => a.textContent);
 
 let calls: { url: string; init?: RequestInit }[];
 beforeEach(() => {
+  nav.pathname = '/';
+  Object.values(nav.router).forEach((fn) => fn.mockClear());
   __resetRefreshForTests();
   vi.restoreAllMocks();
   sessionStorage.clear();
@@ -141,6 +152,22 @@ describe('TenantShell locale', () => {
     await waitFor(() => expect(calls.some((c) => c.url === '/bff/locale')).toBe(true));
     expect(calls.some((c) => c.url.startsWith('/bff/tenant/users'))).toBe(false);
   });
+  it.each(['/courses/x/learn', '/courses/x/learn/'])('renders children without the AppShell on %s', (path) => {
+    nav.pathname = path;
+    render(shell(me(['users:view'])));
+    expect(screen.getByText('Contenido')).toBeInTheDocument();
+    expect(screen.queryByRole('main')).toBeNull();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Inicio' })).toBeNull();
+  });
+
+  it('keeps the AppShell on a lookalike path (/courses/x/learnings)', () => {
+    nav.pathname = '/courses/x/learnings';
+    render(shell(me([])));
+    expect(screen.getByRole('main')).toHaveTextContent('Contenido');
+    expect(linkNames()).toContain('Inicio');
+  });
+
   it('forwards the banner slot to the shell and keeps rendering the page', () => {
     render(<TenantShell me={me([])} brand={brand} navStyle="sidebar" supportedLocales={['es', 'en']} banner={<div data-testid="banner">Aviso</div>}><p>Contenido</p></TenantShell>);
     expect(screen.getByTestId('banner')).toBeInTheDocument();
