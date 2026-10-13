@@ -328,11 +328,17 @@ Rama `feat/progreso-estudiante` ([[0050-progreso-del-estudiante-latido-y-servido
 ## Aula del estudiante: pendientes y menores diferidos (2026-10-13)
 - [ ] **Miniaturas reales para S3:** hoy los archivos y el vídeo propio muestran un marcador; generar o servir miniaturas ([[0053-aula-del-estudiante-ruta-propia]]).
 - [ ] **Pestañas Resumen/Comentarios** en el aula: diferidas, los comentarios viven dentro de `VideoPlayer`.
-- [ ] **E (editor del docente):** el siguiente subproyecto de la serie del aula.
+- [x] **E (editor del docente):** implementado en la rama `feat/editor-docente`, sin fusionar ([[0054-editor-docente-compacto]]).
 - [ ] **Clave i18n sin uso** del visor antiguo retirado: solo `material.backToList`; limpiarla de los diccionarios (`viewerNav`/`viewerPosition` los usa `ClassroomView`; `search`/`searchEmpty` los usa de nuevo `CourseHome`).
 - [ ] **Estados error/loading de `CourseHome` sin test.**
 - [ ] **Skeleton eterno del editor** si `router.replace` no completa.
 - [ ] **`viewport-fit=cover`** para respetar el safe-area en móviles con muesca.
 - [ ] **`preview` solo como banner:** la vista previa del docente no cambia más comportamiento que el aviso.
+
+## Editor del docente: pendientes (2026-10-13, [[0054-editor-docente-compacto]])
+- [ ] **Arrastrar un ítem a una sección plegada:** hoy no es posible; usar «Mover a…» o desplegar la sección.
+- [ ] **`QuotaBar` `statusText`:** con `hideStatus` se ignora; si ya nadie lo necesita, hacerlo opcional.
+- [x] **`KindIcon` de `item-meta.tsx`:** era código muerto; retirado.
+- [ ] **E2E del editor sin ejecutar:** `material-flows.spec.ts` se ajustó al resumen plegable de cuotas pero no se corrió Playwright.
 
 Volver a [[00-index]] · [[estado-actual]]
