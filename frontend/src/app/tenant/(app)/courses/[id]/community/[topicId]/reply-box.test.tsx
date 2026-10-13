@@ -18,7 +18,7 @@ describe('ReplyBox', () => {
     render(<ReplyBox courseId="c1" topicId="t1" parentId="p0" onDone={onDone} />);
     const box = await screen.findByRole('textbox', { name: 'Responder' });
     await userEvent.type(box, 'Gracias por la ayuda');
-    await userEvent.click(screen.getByRole('button', { name: 'Enviar respuesta' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Comentar' }));
     await waitFor(() => expect(posted).toEqual([{ parentId: 'p0', body: 'Gracias por la ayuda', attachmentIds: [] }]));
     await waitFor(() => expect(box).toHaveValue(''));
     expect(onDone).toHaveBeenCalled();
@@ -35,7 +35,10 @@ describe('ReplyBox', () => {
 
   it('does not send an empty reply', async () => {
     render(<ReplyBox courseId="c1" topicId="t1" parentId="p0" />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Enviar respuesta' }));
+    // Los botones aparecen al enfocar la caja (como en Skool).
+    expect(screen.queryByRole('button', { name: 'Comentar' })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('textbox', { name: 'Responder' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Comentar' }));
     expect(await screen.findByText('Escribe un mensaje.')).toBeInTheDocument();
     expect(posted).toEqual([]);
   });
@@ -44,7 +47,7 @@ describe('ReplyBox', () => {
     render(<ReplyBox courseId="c1" topicId="t1" parentId="p0" disabledReason="Este tema está cerrado." />);
     expect(screen.getByRole('textbox', { name: 'Responder' })).toBeDisabled();
     expect(screen.getByText('Este tema está cerrado.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Enviar respuesta' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Comentar' })).not.toBeInTheDocument();
   });
 
   it('has no axe violations', async () => {

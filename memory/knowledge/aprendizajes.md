@@ -398,3 +398,12 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - Comprobar siempre la **fecha** de los logs al verificar un despliegue: los de la pasada anterior parecen válidos (`Current version: 19`) y no lo son.
 - El `tar` de macOS imprime miles de avisos `LIBARCHIVE.xattr.com.apple.provenance` al extraer en Linux; son inofensivos (se evitan con `COPYFILE_DISABLE=1 tar …`).
 - La API `api.aulasvirtuales.cloud` responde 404 a peticiones directas sin cabeceras del BFF; el humo sin sesión se hace por `https://<tenant>.aulasvirtuales.cloud/bff/tenant/...` (401 esperado).
+
+## Foro estilo Skool (2026-10-13)
+- **Para un diálogo con deep link basta `history.pushState` más un estado local:** `useSearchParams` solo da el valor inicial y un `popstate` sincroniza «atrás»; en las pruebas de jsdom `useSearchParams` está simulado y vacío, así que el estado local (y `window.location`) es lo que se afirma. `user-event` v14 no conserva el modificador de `keyboard('{Control>}')` entre llamadas directas a `userEvent.click`: para un clic con Ctrl usar `fireEvent.click(el, { ctrlKey: true })`.
+- **Un hijo `dynamic` dentro de un diálogo necesita título accesible desde el primer fotograma:** el fallback de carga lleva un `Dialog.Title` sr-only y el contenido real otro (nunca los dos a la vez); el fallback debe vivir en un módulo que NO importe el contenido, o se pierde la división del bundle.
+- **`react-hooks/refs` rechaza helpers que se llaman en el render y cierran sobre refs:** convertirlos en componentes pequeños (`ToolButton`) en lugar de funciones locales que devuelven JSX.
+- **La regla `no-restricted-syntax` de px literales aplica también a `py-[5px]`:** usar la escala de Tailwind del proyecto.
+- **Comprobar a ojo sin backend real es barato:** un servidor Node de 40 líneas que simula `/api/public/tenant`, `/theme`, `/auth/me` y el foro, `next dev` con `API_BASE_URL` apuntando a él, `NO_PROXY=localhost,.localhost`, cookies `av_at` (JWT con `exp` futuro, sin firmar) y `av_kind=USER` en `demo.localhost`, y Playwright con `/opt/pw-browsers/chromium-*/chrome-linux/chrome`. `pkill -f` mata también el shell de la herramienta si el patrón coincide con su propia línea.
+- **El entorno de la nube trae Node 22 y `frontend/` exige ≥ 24:** `pnpm install --config.engine-strict=false` y `pnpm --config.engine-strict=false exec next build`; funciona.
+

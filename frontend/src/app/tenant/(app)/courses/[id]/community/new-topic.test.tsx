@@ -154,6 +154,14 @@ describe('NewTopic', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('the close button and Escape close the dialog too', async () => {
+    const onClose = vi.fn();
+    render(<NewTopic courseId="c1" space={space()} onClose={onClose} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Cerrar' }));
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
   it('has no axe violations', async () => {
     const { container } = render(<NewTopic courseId="c1" space={space()} onClose={() => {}} />);
     await screen.findByRole('textbox', { name: 'Mensaje' });

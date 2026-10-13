@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent } from '@/test/render';
-import { AttachmentsPicker, type PickedAttachment } from './attachments-picker';
+import type { PickedAttachment } from './attachments-picker';
+import { Composer } from './composer';
 
 const f = (name: string, type: string) => new File(['x'], name, { type });
 function Host({ initial = [] }: { initial?: PickedAttachment[] }) {
   const [items, setItems] = useState<PickedAttachment[]>(initial);
-  return <AttachmentsPicker items={items} onChange={setItems} />;
+  return <Composer id="c" label="Mensaje" value="" onChange={() => undefined} attach={{ items, onChange: setItems }} />;
 }
 const input = () => document.querySelector('input[type="file"]') as HTMLInputElement;
 
-describe('AttachmentsPicker', () => {
+describe('Attachments in the Composer', () => {
   it('attachmentPickerRejectsSixthFileAndVideo', async () => {
     render(<Host />);
     await userEvent.upload(input(), [1, 2, 3, 4, 5].map((n) => f(`a${n}.png`, 'image/png')));

@@ -1,13 +1,12 @@
 'use client';
-import dynamic from 'next/dynamic';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Alert, Button, Skeleton, useToast } from '@/components/ui';
+import { Alert, Button, useToast } from '@/components/ui';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { useEditPost } from '@/lib/community/hooks';
 import { BODY_PROBLEM_KEY, bodyProblem } from '@/lib/community/validate';
+import { Composer } from '../composer';
 
-const Editor = dynamic(() => import('../editor').then((m) => m.Editor), { loading: () => <Skeleton className="h-40" /> });
 const BODY_MAX = 10_000;
 
 /** Edición del cuerpo de un mensaje propio. */
@@ -39,7 +38,7 @@ export function PostEditor({ courseId, topicId, postId, initial, onClose, spaceI
   return (
     <form onSubmit={submit} noValidate className="grid gap-5">
       {formError ? <Alert tone="danger">{formError}</Alert> : null}
-      <Editor id={`edit-${postId}`} label={t('form.body')} value={body} onChange={setBody} maxLength={BODY_MAX} invalid={!!error} disabled={edit.isPending} describedBy={error ? `edit-${postId}-error` : undefined} />
+      <Composer id={`edit-${postId}`} label={t('form.body')} value={body} onChange={setBody} maxLength={BODY_MAX} invalid={!!error} disabled={edit.isPending} autoFocus minRows={2} describedBy={error ? `edit-${postId}-error` : undefined} />
       {error ? <p id={`edit-${postId}-error`} className="text-sm text-status-danger-fg">{error}</p> : null}
       <div className="flex justify-end gap-4">
         <Button variant="ghost" onClick={onClose} disabled={edit.isPending}>{t('form.cancel')}</Button>

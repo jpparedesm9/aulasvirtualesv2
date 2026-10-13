@@ -1475,8 +1475,7 @@
       "pinned": "Pinned",
       "closed": "Closed",
       "unread": "Unread",
-      "replies": "{count, plural, =0 {No replies} one {# reply} other {# replies}}",
-      "lastActivity": "Last activity {when}",
+      "replies": "{count, plural, =0 {No comments} one {# comment} other {# comments}}",
       "by": "by {name}",
       "newTopic": "New topic",
       "filterLabel": "Filter by category",
@@ -1511,7 +1510,10 @@
       "replyPlaceholder": "Write a reply",
       "replyTo": "Reply to {name}",
       "reply": "Reply",
-      "sendReply": "Send reply",
+      "sendReply": "Comment",
+      "close": "Close",
+      "commentPlaceholder": "Write a comment…",
+      "bodyPlaceholder": "Write something…",
       "replySent": "Reply sent",
       "edit": "Edit",
       "save": "Save changes",
@@ -1527,7 +1529,6 @@
       "bodyHtml": "Messages can't contain “<” followed by a letter; add a space after “<”.",
       "bodyImage": "Images go as attachments, not inside the text.",
       "bodyLink": "Only https:// links or internal paths are allowed, without reference-style links.",
-      "attachmentsHelp": "Up to {max} files of 10 MB: images, PDF or text. Video is not supported.",
       "attachmentTooMany": "You can attach only {max} files.",
       "attachmentType": "“{name}”: unsupported type (images, PDF and text only).",
       "attachmentSize": "“{name}” is empty or larger than 10 MB.",
@@ -1549,7 +1550,11 @@
       "write": "Write",
       "help": "Supports bold, italic, lists, quotes, links and YouTube videos. HTML is not supported.",
       "linkUrl": "Link address",
-      "videoUrl": "YouTube video address"
+      "videoUrl": "YouTube video address",
+      "emoji": "Emoji",
+      "insert": "Insert",
+      "linkInvalid": "Enter an address that starts with https://.",
+      "videoInvalid": "Enter the address of a YouTube video."
     },
     "reactions": {
       "label": "Reactions",
@@ -1561,9 +1566,9 @@
       "remove": "Remove {kind}"
     },
     "replies": {
-      "title": "Replies",
-      "empty": "There are no replies yet.",
-      "loadMore": "Show more replies",
+      "title": "Comments",
+      "empty": "There are no comments yet.",
+      "loadMore": "Show more comments",
       "back": "Back to the community"
     },
     "moderation": {
@@ -1657,7 +1662,8 @@
       "untitled": "Topic with no visible title",
       "loading": "Loading topic",
       "refreshError": "Couldn't update the conversation. What you already loaded is kept.",
-      "notFound": "This topic no longer exists or you don't have access."
+      "notFound": "This topic no longer exists or you don't have access.",
+      "close": "Close open topic"
     },
     "author": {
       "deleted": "Deleted user"

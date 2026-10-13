@@ -44,3 +44,4 @@ tags: [memoria, indice]
 - Archivos: **solo S3** (MinIO/R2/GCS interop); los vídeos irán a bunny.net ([[0025-archivos-solo-en-s3-videos-bunny]]). Respaldos nativos de cada institución en S3 ([[0024-respaldo-nativo-institucion]])
 - Frontend: Next.js 16 con BFF (Docker/Caddy, Cloud Run y Cloudflare Workers vía OpenNext), Tailwind v4, next-intl
 - Otras tecnologías: se añadirán durante el proyecto (registrar en [[aprendizajes]] y como ADR)
+- Foro estilo Skool (diálogo del tema + caja de comentario con íconos): ADR [[0049-foro-modal-de-tema-y-caja-de-comentario-estilo-skool]] · solo frontend, sin migración

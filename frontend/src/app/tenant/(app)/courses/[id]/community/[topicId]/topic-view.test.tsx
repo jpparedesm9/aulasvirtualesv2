@@ -52,7 +52,7 @@ describe('TopicView', () => {
     await userEvent.click(await screen.findByRole('button', { name: /^Responder a Luis Gómez/ }));
     const boxes = await screen.findAllByRole('textbox', { name: 'Responder' });
     await userEvent.type(boxes[0]!, 'Hola');
-    await userEvent.click(screen.getAllByRole('button', { name: 'Enviar respuesta' })[0]!);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Comentar' })[0]!);
     await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.url.endsWith('/topics/t1/posts'))?.body).toEqual({ parentId: 'r1', body: 'Hola', attachmentIds: [] }));
   });
 
@@ -246,10 +246,10 @@ describe('TopicView', () => {
     renderView();
     await screen.findByText('Respuesta r1');
     expect(screen.queryByText('Respuesta r2')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Ver más respuestas' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Ver más comentarios' }));
     expect(await screen.findByText('Respuesta r2')).toBeInTheDocument();
     expect(calls.some((c) => c.url.includes('cursor=C1'))).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Ver más respuestas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ver más comentarios' })).not.toBeInTheDocument();
   });
 
   it('shows a not-found message when the topic does not exist', async () => {
@@ -268,7 +268,7 @@ describe('TopicView', () => {
     const base = (globalThis.fetch as ReturnType<typeof vi.fn>).getMockImplementation() as typeof fetch;
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) =>
       String(input).includes('cursor=C1') ? new Response(JSON.stringify({ type: 'about:blank', title: 'x', status: 500, code: 'INTERNAL' }), { status: 500, headers: { 'content-type': 'application/problem+json' } }) : base(input, init));
-    await userEvent.click(screen.getByRole('button', { name: 'Ver más respuestas' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Ver más comentarios' }));
     expect(await screen.findByText(/No se pudo actualizar la conversación/)).toBeInTheDocument();
     expect(screen.getByText('Respuesta r1')).toBeInTheDocument();
     expect(screen.getAllByRole('textbox', { name: 'Responder' })[0]).toHaveValue('borrador a medias');
@@ -314,17 +314,17 @@ describe('TopicView', () => {
       expect(await screen.findAllByRole('button', { name: 'Marcar como aceptada' })).toHaveLength(2);
     });
 
-    it('acceptButtonOnlyForTopicAuthorOrModerator: another student does not, and /auth/me is not even requested without the option', async () => {
+    it('acceptButtonOnlyForTopicAuthorOrModerator: another student does not, and nobody does without the option', async () => {
       me = 'u7';
       const { unmount } = renderActivity();
       await screen.findByText('Respuesta r1');
       await waitFor(() => expect(fetchUrl(/\/auth\/me$/)).toBe(true));
       expect(screen.queryByRole('button', { name: 'Marcar como aceptada' })).not.toBeInTheDocument();
       unmount();
-      vi.mocked(fetch).mockClear();
+      me = 'u1';
       renderActivity(false);
       await screen.findByText('Respuesta r1');
-      expect(fetchUrl(/\/auth\/me$/)).toBe(false);
+      expect(screen.queryByRole('button', { name: 'Marcar como aceptada' })).not.toBeInTheDocument();
     });
 
     it('acceptButtonOnlyForTopicAuthorOrModerator: a moderator sees it; a read-only space hides it', async () => {
