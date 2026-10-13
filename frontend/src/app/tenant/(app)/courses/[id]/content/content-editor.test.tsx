@@ -189,3 +189,30 @@ describe('ContentEditor — secciones', () => {
     expect(screen.getByRole('button', { name: 'Nueva sección' })).toBeInTheDocument();
   });
 });
+
+describe('ContentEditor — plegado', () => {
+  beforeEach(() => { vi.restoreAllMocks(); window.localStorage.clear(); });
+
+  it('collapses all, expands all and remembers the fold', async () => {
+    mockApi({ courseId: 'c1', canEdit: true, sections: [section('s1', 'Unidad 1', 0), section('s2', 'Unidad 2', 1)] }, []);
+    const view = render(<ContentEditor courseId="c1" />);
+    expect(await screen.findByText('2 secciones · 0 elementos')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Plegar todo' }));
+    for (const name of ['Mostrar u ocultar «Unidad 1»', 'Mostrar u ocultar «Unidad 2»']) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-expanded', 'false');
+    }
+    view.unmount();
+    render(<ContentEditor courseId="c1" />);
+    expect(await screen.findByRole('button', { name: 'Mostrar u ocultar «Unidad 1»' })).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(screen.getByRole('button', { name: 'Desplegar todo' }));
+    expect(screen.getByRole('button', { name: 'Mostrar u ocultar «Unidad 1»' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('renders the trailing control in every state', async () => {
+    mockApi({ courseId: 'c1', canEdit: true, sections: [] }, []);
+    render(<ContentEditor courseId="c1" trailing={<span>extra</span>} />);
+    expect(await screen.findByText('extra')).toBeInTheDocument();
+    expect(await screen.findByText('Este curso aún no tiene contenido')).toBeInTheDocument();
+    expect(screen.getByText('extra')).toBeInTheDocument();
+  });
+});
