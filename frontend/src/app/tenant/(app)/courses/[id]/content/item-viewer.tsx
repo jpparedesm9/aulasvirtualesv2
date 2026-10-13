@@ -25,9 +25,11 @@ const REFETCH_GUARD_MS = 30_000;
 
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 
-export interface ItemViewerProps { courseId: string; entry: FlatItem; position: number; total: number; onPrevious?: () => void; onNext?: () => void; onBack: () => void }
+export interface ItemViewerProps { courseId: string; entry: FlatItem; position: number; total: number; onPrevious?: () => void; onNext?: () => void; onBack: () => void;
+  /** Segundo inicial del vídeo (enlace `?t=`), ya validado; solo aplica al <video> nativo. */
+  initialTime?: number }
 
-export function ItemViewer({ courseId, entry, position, total, onPrevious, onNext, onBack }: ItemViewerProps) {
+export function ItemViewer({ courseId, entry, position, total, onPrevious, onNext, onBack, initialTime }: ItemViewerProps) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const { item, section } = entry;
@@ -44,7 +46,7 @@ export function ItemViewer({ courseId, entry, position, total, onPrevious, onNex
         <p className="ds-overline">{section.title}</p>
         <h3 id={titleId} ref={heading} tabIndex={-1} className="text-xl font-semibold tracking-tight text-fg-primary focus:outline-none">{item.title}</h3>
       </header>
-      <ItemBody courseId={courseId} item={item} />
+      <ItemBody courseId={courseId} item={item} initialTime={initialTime} />
       <nav aria-label={t('viewerNav')} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-6">
         <Button variant="secondary" onClick={onPrevious} disabled={!onPrevious} leading={<ChevronLeft {...ICON} />}>{tc('previous')}</Button>
         <Button variant="secondary" onClick={onNext} disabled={!onNext} trailing={<ChevronRight {...ICON} />}>{tc('next')}</Button>
@@ -53,10 +55,10 @@ export function ItemViewer({ courseId, entry, position, total, onPrevious, onNex
   );
 }
 
-function ItemBody({ courseId, item }: { courseId: string; item: MaterialItemDto }) {
+function ItemBody({ courseId, item, initialTime }: { courseId: string; item: MaterialItemDto; initialTime?: number }) {
   const t = useTranslations('material');
   if (item.kind === 'FORUM') return <div><Link href={forumHref(courseId, item.id)} variant="button" buttonVariant="primary">{t('goToForum')}</Link></div>;
-  if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer itemId={item.id} title={item.title} status={item.video.status} />;
+  if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer itemId={item.id} title={item.title} status={item.video.status} initialTime={initialTime} />;
   if (item.video) {
     // Solo se incrusta el origen de YouTube sin cookies; cualquier otra URL del DTO no se renderiza.
     if (!isYouTubeEmbed(item.video.embedUrl)) return <p className="text-sm text-fg-muted">{t('noPreview')}</p>;

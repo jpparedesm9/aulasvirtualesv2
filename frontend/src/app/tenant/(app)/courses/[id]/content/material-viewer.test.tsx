@@ -3,6 +3,15 @@ import { expectNoA11yViolations } from '@/test/a11y';
 import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { MaterialViewer } from './material-viewer';
 
+const nav = vi.hoisted(() => ({ query: '' }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }),
+  usePathname: () => '/',
+  useSearchParams: () => new URLSearchParams(nav.query),
+  redirect: vi.fn(),
+  notFound: vi.fn(),
+}));
+
 const base = { status: 'PUBLISHED', publishAt: '2026-01-01T00:00:00Z', visibleToStudents: true, file: null, link: null, video: null } as const;
 const video: MaterialItemDto = { ...base, id: 'v1', sectionId: 's1', kind: 'VIDEO', title: 'Clase grabada', position: 0,
   video: { videoId: 'mv1', provider: 'YOUTUBE', externalId: 'dQw4w9WgXcQ', status: 'READY', durationSeconds: null, thumbnailUrl: null, embedUrl: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ' } };
@@ -25,6 +34,56 @@ function mockApi(calls: string[]) {
     return Response.json({});
   });
 }
+
+const s3video: MaterialItemDto = { ...video, id: 'v2', title: 'Clase S3', position: 2,
+  video: { videoId: 'mv2', provider: 'S3', externalId: 'k', status: 'READY', durationSeconds: 600, thumbnailUrl: null, embedUrl: null } };
+const withS3: CourseMaterialDto = { ...material, sections: [{ ...material.sections[0]!, items: [video, pdf, s3video] }, material.sections[1]!] };
+function mockWithS3() {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input);
+    if (url.includes('/material?view=student')) return Response.json(withS3);
+    if (url.includes('/items/v2/playback')) return Response.json({ type: 'file', url: 'https://s3.test/clase.mp4?sig', embedUrl: null, expiresAt: null });
+    return Response.json({});
+  });
+}
+
+describe('MaterialViewer — enlace al minuto', () => {
+  beforeEach(() => { vi.restoreAllMocks(); nav.query = ''; });
+  afterEach(() => { nav.query = ''; });
+
+  it('opensTheItemFromTheQuery', async () => {
+    nav.query = 'item=v2&t=222';
+    mockWithS3();
+    render(<MaterialViewer courseId="c1" />);
+    expect(await screen.findByRole('heading', { name: 'Clase S3' })).toBeInTheDocument();
+    const el = (await screen.findByLabelText('Vídeo: Clase S3')) as HTMLVideoElement;
+    expect(el.currentTime).toBe(0);
+    fireEvent.loadedMetadata(el);
+    expect(el.currentTime).toBe(222);
+    // Volver a la lista no reabre el ítem.
+    await userEvent.click(screen.getByRole('button', { name: /Volver/ }));
+    expect(await screen.findByRole('button', { name: 'Unidad 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Clase S3' })).toBeNull();
+  });
+
+  it('invalidTimeIsIgnored', async () => {
+    nav.query = 'item=v2&t=-5';
+    mockWithS3();
+    render(<MaterialViewer courseId="c1" />);
+    const el = (await screen.findByLabelText('Vídeo: Clase S3')) as HTMLVideoElement;
+    fireEvent.loadedMetadata(el);
+    expect(el.currentTime).toBe(0);
+  });
+
+  it('unknownItemIsIgnored', async () => {
+    nav.query = 'item=nope&t=30';
+    mockWithS3();
+    render(<MaterialViewer courseId="c1" />);
+    expect(await screen.findByRole('button', { name: 'Unidad 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('article')).toBeNull();
+  });
+});
 
 describe('MaterialViewer', () => {
   beforeEach(() => vi.restoreAllMocks());

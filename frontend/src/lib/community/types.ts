@@ -26,6 +26,8 @@ export interface TopicSummary {
   hidden: boolean;
   /** Tiene una respuesta aceptada (solo en actividades con «aceptar respuestas»). */
   resolved: boolean;
+  /** Solo en espacios de vídeo: segundo del comentario. Se muestra siempre desde aquí, nunca desde `title` (que un comentario oculto no trae). */
+  videoSecond?: number;
 }
 
 export interface TopicPage { items: TopicSummary[]; nextCursor: string | null }
@@ -77,7 +79,10 @@ export interface ReportPage { items: ReportView[]; nextCursor: string | null }
 
 export type ReportResolution = 'DISMISSED' | 'HIDDEN';
 
-export interface CreateTopicInput { category: ForumCategory; title: string; body: string; attachmentIds?: string[] }
+export interface WallTopicInput { category: ForumCategory; title: string; body: string; attachmentIds?: string[] }
+/** Comentario de un vídeo: sin título, categoría ni adjuntos; `videoSecond` es un entero 0..86399. */
+export interface VideoTopicInput { body: string; videoSecond: number }
+export type CreateTopicInput = WallTopicInput | VideoTopicInput;
 export interface ReplyInput { topicId: string; parentId: string; body: string; attachmentIds?: string[] }
 
 /** Estado del espacio y permisos del llamante. `canPost` es solo la capability: se compone con `writable`. */
