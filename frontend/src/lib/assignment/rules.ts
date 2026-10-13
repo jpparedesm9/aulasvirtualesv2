@@ -37,7 +37,7 @@ const ORDER: Record<AssignmentWindow, number> = { NOT_OPEN: 0, OPEN: 1, LATE: 2,
  * La ventana evaluada por el servidor manda; el reloj local solo detecta una transición hacia delante (abre, vence, cierra) ocurrida
  * después de cargar la tarea. Un reloj local atrasado nunca «reabre» lo que el servidor ya vio tardío o cerrado.
  */
-function effectiveWindow(dto: AssignmentDto, now: Date | number): AssignmentWindow {
+export function effectiveWindow(dto: AssignmentDto, now: Date | number): AssignmentWindow {
   const local = windowState(now, dto);
   const server = dto.window;
   if (!server || !(server in ORDER)) return local;

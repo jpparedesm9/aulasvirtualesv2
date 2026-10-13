@@ -10,6 +10,7 @@ import { fetchFileUrl } from '@/lib/material/hooks';
 import { useCompleteOnOpen, useCourseProgress, useProgressBeacon } from '@/lib/progress/hooks';
 import { youtubeEmbedUrl } from '@/lib/progress/iframe-protocols';
 import { IFRAME_ADAPTERS_ENABLED, useIframeProgress } from '@/lib/progress/use-iframe-progress';
+import { LazyAssignmentPanel } from './lazy';
 import { VideoPlayer } from './video-player';
 import { forumHref, itemMeta } from './item-meta';
 
@@ -35,6 +36,7 @@ export function ItemContent({ courseId, item, initialTime }: { courseId: string;
   const beacon = useProgressBeacon(courseId, item.id, tracked && youtube);
   const yt = useIframeProgress('youtube', item.video?.embedUrl ?? undefined, beacon, tracked && youtube);
   useCompleteOnOpen(courseId, item.id, tracked && (item.kind === 'FILE' || item.kind === 'LINK'));
+  if (item.kind === 'ASSIGNMENT') return <LazyAssignmentPanel courseId={courseId} item={item} />;
   if (item.kind === 'FORUM') return <div><Link href={forumHref(courseId, item.id)} variant="button" buttonVariant="primary">{t('goToForum')}</Link></div>;
   if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer courseId={courseId} itemId={item.id} title={item.title} status={item.video.status} initialTime={initialTime} durationSeconds={item.video.durationSeconds} />;
   if (item.video) {
