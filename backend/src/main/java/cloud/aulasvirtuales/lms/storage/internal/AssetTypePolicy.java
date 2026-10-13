@@ -33,6 +33,10 @@ final class AssetTypePolicy {
     static final Set<String> FORUM_ATTACHMENT = Set.of("image/png", "image/jpeg", "image/webp", "image/gif",
             "application/pdf", "text/plain");
 
+    /** Archivos de las entregas de tareas: los del material salvo SVG (imagen que ejecuta contenido); sin vídeo. */
+    static final Set<String> ASSIGNMENT_SUBMISSION = COURSE_MATERIAL.stream().filter(t -> !t.equals("image/svg+xml"))
+            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+
     /** Tipos que el navegador puede mostrar sin ejecutar nada. SVG y HTML quedan fuera: siempre `attachment`. */
     static final Set<String> INLINE_SAFE = Set.of("application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp",
             "text/plain", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav", "audio/webm", "video/mp4", "video/webm");
@@ -53,6 +57,7 @@ final class AssetTypePolicy {
             case COURSE_VIDEO -> COURSE_VIDEO;
             case SITE_IMAGE -> SITE_IMAGE;
             case FORUM_ATTACHMENT -> FORUM_ATTACHMENT;
+            case ASSIGNMENT_SUBMISSION -> ASSIGNMENT_SUBMISSION;
         };
         return !t.isEmpty() && allowed.contains(t);
     }

@@ -251,6 +251,23 @@ class AssetPurposeTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void assignmentSubmissionIsPrivateAndCappedAtTwentyFiveMebibytes() {
+        long cap = 25L * 1024 * 1024;
+        assertThat(as(() -> assets.maxUploadBytes(AssetPurpose.ASSIGNMENT_SUBMISSION))).isEqualTo(cap);
+        UploadTicket ticket = as(() -> assets.requestUpload(
+                new UploadRequest("t.pdf", "application/pdf", 3, UploadRequest.Visibility.PRIVATE, AssetPurpose.ASSIGNMENT_SUBMISSION), t.adminUserId()));
+        storage.put(key(ticket.assetId()), "application/pdf", new byte[3]);
+        assertThat(as(() -> assets.complete(ticket.assetId())).purpose()).isEqualTo("ASSIGNMENT_SUBMISSION");
+        for (UploadRequest bad : List.of(
+                new UploadRequest("g.pdf", "application/pdf", cap + 1, UploadRequest.Visibility.PRIVATE, AssetPurpose.ASSIGNMENT_SUBMISSION),
+                new UploadRequest("c.mp4", "video/mp4", 3, UploadRequest.Visibility.PRIVATE, AssetPurpose.ASSIGNMENT_SUBMISSION),
+                new UploadRequest("p.pdf", "application/pdf", 3, UploadRequest.Visibility.PUBLIC, AssetPurpose.ASSIGNMENT_SUBMISSION))) {
+            assertThatThrownBy(() -> as(() -> assets.requestUpload(bad, t.adminUserId())))
+                    .satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.ASSET_INVALID));
+        }
+    }
+
+    @Test
     void theGenericEndpointsNeverSignOrCompleteForumAttachments() {
         UploadTicket ticket = as(() -> assets.requestUpload(forum("f.png", "image/png", 3), t.adminUserId()));
         storage.put(key(ticket.assetId()), "image/png", new byte[3]);

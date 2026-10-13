@@ -121,19 +121,32 @@ public class MaterialService implements Materials {
 
     @Override
     public UUID createActivityItem(UUID courseId, UUID sectionId, String title) {
+        return createActivityItem(courseId, sectionId, title, ItemKind.FORUM);
+    }
+
+    @Override
+    public UUID createActivityItem(UUID courseId, UUID sectionId, String title, ItemKind kind) {
+        requireActivityKind(kind);
         access.requireEdit(courseId);
         lockCourse(courseId);
         CourseSection s = sections.findById(sectionId).filter(x -> x.getCourseId().equals(courseId))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         // saveAndFlush: la fila existe ya en la transacción, así el módulo que la crea puede referenciarla (FK) por SQL
-        return items.saveAndFlush(CourseItem.activity(UUID.randomUUID(), courseId, s.getId(), requireTitle(title), nextItemPosition(s.getId()), userId())).getId();
+        return items.saveAndFlush(CourseItem.activity(UUID.randomUUID(), courseId, s.getId(), kind, requireTitle(title), nextItemPosition(s.getId()), userId())).getId();
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<ActivityItemView> activityItem(UUID courseId, UUID itemId) {
+        return activityItem(courseId, itemId, ItemKind.FORUM);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ActivityItemView> activityItem(UUID courseId, UUID itemId, ItemKind kind) {
+        requireActivityKind(kind);
         CourseView c = access.requireView(courseId);
-        return items.findById(itemId).filter(i -> i.getKind() == ItemKind.FORUM && i.getCourseId().equals(courseId)).map(i -> {
+        return items.findById(itemId).filter(i -> i.getKind() == kind && i.getCourseId().equals(courseId)).map(i -> {
             return new ActivityItemView(i.getId(), i.getSectionId(), i.getTitle(), i.getStatus(), i.getPublishAt(), visibleToCurrentUser(c, i));
         });
     }
@@ -147,6 +160,10 @@ public class MaterialService implements Materials {
                         v.status(), v.durationSeconds(), visibleToCurrentUser(c, i))));
     }
 
+    private static void requireActivityKind(ItemKind kind) {
+        if (kind == null || !kind.isActivity()) throw new IllegalArgumentException("not an activity kind: " + kind);
+    }
+
     /** Edita el material del curso, o el ítem y su sección están vivos: misma regla que el material del estudiante. */
     private boolean visibleToCurrentUser(CourseView c, CourseItem i) {
         Instant now = Instant.now();
@@ -156,16 +173,29 @@ public class MaterialService implements Materials {
     @Override
     @Transactional(readOnly = true)
     public Optional<ActivityItemView> liveActivityItem(UUID courseId, UUID itemId, Instant at) {
-        return items.findById(itemId).filter(i -> i.getKind() == ItemKind.FORUM && i.getCourseId().equals(courseId))
+        return liveActivityItem(courseId, itemId, at, ItemKind.FORUM);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ActivityItemView> liveActivityItem(UUID courseId, UUID itemId, Instant at, ItemKind kind) {
+        requireActivityKind(kind);
+        return items.findById(itemId).filter(i -> i.getKind() == kind && i.getCourseId().equals(courseId))
                 .filter(i -> section(i.getSectionId()).liveAt(at) && i.liveAt(at))
                 .map(i -> new ActivityItemView(i.getId(), i.getSectionId(), i.getTitle(), i.getStatus(), i.getPublishAt(), true));
     }
 
     @Override
     public void renameActivityItem(UUID courseId, UUID itemId, String title) {
+        renameActivityItem(courseId, itemId, title, ItemKind.FORUM);
+    }
+
+    @Override
+    public void renameActivityItem(UUID courseId, UUID itemId, String title, ItemKind kind) {
+        requireActivityKind(kind);
         access.requireEdit(courseId);
         lockCourse(courseId);
-        items.findById(itemId).filter(i -> i.getKind() == ItemKind.FORUM && i.getCourseId().equals(courseId))
+        items.findById(itemId).filter(i -> i.getKind() == kind && i.getCourseId().equals(courseId))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)).setTitle(requireTitle(title));
     }
 
