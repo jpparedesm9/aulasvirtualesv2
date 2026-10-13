@@ -276,4 +276,20 @@ Rama `feature/comentarios-video` ([[0047-comentarios-de-video-sobre-el-motor-del
 - Tarea 6: el `MutationObserver` que espera al editor sigue hasta desmontar si el editor nunca aparece (inofensivo); parpadeo al borrar el comentario raíz de un hilo abierto; `aria-controls` en «Responder».
 - **Bundle:** el gate (289 KB en `/tenant/courses/[id]`) no cuenta los `next/dynamic` anidados; si se añade algo bajo el visor, medir con traza de red (peor flujo hoy 284,5 KB). Siguiente corte posible: el chunk del hilo (PostItem con reacciones y `ReportDialog`) o mover el panel a su propia ruta. `/tenant/admin/site` sigue a 298 KB (margen 2 KB).
 
+## Búsqueda semántica: pendientes y menores diferidos (2026-10-13)
+
+Rama `feature/busqueda-semantica` ([[0048-busqueda-semantica-del-foro-sin-pgvector]], guion [[0007-despliegue-busqueda-semantica]]). Menores que las revisiones por tarea dejaron diferidos a propósito y decisiones que quedaron abiertas.
+
+- **Cohere sin `"truncate":"END"` (módulo `ai`):** las peticiones de embed de `BedrockClient` no lo llevan; textos largos podrían ser rechazados por el proveedor. El trabajo de indexado los aísla pero quedan sin indexar. Cambio en el módulo `ai`, fuera de la rama.
+- **Retirar `forum_dot`:** sin uso en producción (solo pruebas); reescribirla o quitarla en una migración posterior.
+- **Hash guardado en `forum_post`:** hoy el SQL calcula el hash de cada mensaje visible de la institución en cada pasada (≈25 ms por 5 000 mensajes).
+- **Mapa de apartados en memoria:** tope compartido de 10 000 entre instituciones; el aplazamiento es por réplica y se pierde al reiniciar; un fallo posterior a un éxito puede apartar 6 h a unos pocos mensajes; los strikes no se reinician para mensajes no intentados.
+- **Cupo por persona:** ventana fija de un minuto por réplica.
+- **Alcance:** `max-candidates` = 2000; para espacios más grandes, `pgvector` o `STORAGE MAIN` con cálculo en Java.
+- **Facturación:** los tokens de embeddings se registran como 0.
+- **Extracto:** la expresión de etiquetas quita «a < b y c > d» a medias y es cuadrática en el peor caso (n <= 1000).
+- **`hasVectors` ignora la visibilidad; la espera de 3 s no acota al proveedor (hasta 60 s).**
+- **Pruebas:** la prueba del plan de `EXPLAIN` no cubre planes con *bitmap*; `forum_dot` sin prueba de elementos nulos ni como rol de la aplicación; las pruebas de CHECK solo comprueban `DataIntegrityViolationException`; la prueba del índice compara texto.
+- **Frontend:** `history.replaceState` frente a `useSearchParams` de Next no se verificó en un navegador real (solo con un simulacro). Sin pantalla de búsqueda semántica en actividades ni vídeos.
+
 Volver a [[00-index]] · [[estado-actual]]

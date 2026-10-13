@@ -39,5 +39,6 @@ tags: [decision]
 - [[0045-invariantes-del-ciclo-de-vida-de-la-actividad]] — consigna no borrable, fechas pasadas ya avisadas, respuesta aceptada condicionada a la opción y estado `CLOSED` sin escritura (aceptada, 2026-10-12)
 - [[0046-insignias-por-eventos-del-foro]] — insignias privadas del foro por eventos públicos, concedidas en una cola acotada tras el commit, sin ciclo `forum`↔`gamification` (aceptada, 2026-10-12)
 - [[0047-comentarios-de-video-sobre-el-motor-del-foro]] — comentarios anclados a un segundo del vídeo S3 sobre el motor del foro: espacio `VIDEO`, `forum_video` diferido, título `m:ss`, orden y cursor propios, enlace `?item=&t=` (aceptada, 2026-10-13)
+- [[0048-busqueda-semantica-del-foro-sin-pgvector]] — búsqueda por significado del foro con columna `real[]` y producto escalar en SQL en lugar de `pgvector`, indexado por trabajo programado, visibilidad compartida con la de palabras, estados `OK`/`NOT_READY`/`UNAVAILABLE` y cupo por persona (aceptada, 2026-10-13; rama pendiente de fusión)
 
 Volver a [[00-index]].
