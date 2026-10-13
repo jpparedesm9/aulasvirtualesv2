@@ -1,13 +1,14 @@
 'use client';
 import { AlertTriangle, Award, CheckCircle2, Clock, Lock, Paperclip, X } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Alert, Badge, Button, Field, FormMessage, IconButton, Input, Link, Skeleton, Textarea, UploadRow } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import type { MaterialItemDto } from '@/lib/api/types';
 import { assignmentErrorMessage } from '@/lib/assignment/errors';
-import { useAssignment, useAssignmentUpload, useSubmit } from '@/lib/assignment/hooks';
-import { canEditSubmission, effectiveWindow, SUBMISSION_CONTENT_TYPES, validateSubmission, wordCount } from '@/lib/assignment/rules';
+import { assignmentKey, useAssignment, useAssignmentUpload, useSubmit } from '@/lib/assignment/hooks';
+import { canEditSubmission, nextBoundary, SUBMISSION_CONTENT_TYPES, validateSubmission, wordCount } from '@/lib/assignment/rules';
 import type { AssignmentDto, SubmissionDto } from '@/lib/assignment/types';
 import { UnsupportedFileTypeError } from '@/lib/material/errors';
 import { contentTypeOf } from '@/lib/material/files';
@@ -19,14 +20,31 @@ const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortEr
 /** Un enlace solo se vuelve `<a>` si es https: nada de `javascript:` ni `data:` salido del DTO. */
 const safeLink = (url: string | null) => { try { return url !== null && new URL(url).protocol === 'https:' ? url : null; } catch { return null; } };
 
-/** Reloj de la pantalla: la ventana de entrega cambia con el tiempo aunque la tarea no se vuelva a pedir. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
+/** Tope del texto de una entrega (`SubmissionService.MAX_TEXT_LENGTH`). */
+const MAX_TEXT_LENGTH = 200_000;
+const MIN_REFETCH_MS = 5_000;
+const MAX_REFETCH_MS = 24 * 3_600_000;
+
+/**
+ * La ventana la decide el servidor: en vez de adelantarla con el reloj del dispositivo, se relee la tarea UNA vez poco después de la
+ * próxima frontera (apertura, entrega, cierre). Cada frontera se relee a lo sumo una vez, de modo que un reloj local adelantado no
+ * puede provocar un ciclo de lecturas.
+ */
+function useBoundaryRefetch(courseId: string, dto: AssignmentDto, fetchedAt: number) {
+  const qc = useQueryClient();
+  const handled = useRef(new Set<number>());
+  const boundary = nextBoundary(dto, fetchedAt);
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(id);
-  }, []);
-  return now;
+    if (boundary === null || handled.current.has(boundary)) return;
+    const wait = boundary - Date.now() + 2_000;
+    const delay = Math.min(MAX_REFETCH_MS, Math.max(MIN_REFETCH_MS, wait));
+    const timer = setTimeout(() => {
+      // Si el retraso se recortó a 24 h la frontera aún no llegó: la lectura reprograma (cambia `fetchedAt`) sin darla por atendida.
+      if (delay >= wait) handled.current.add(boundary);
+      void qc.invalidateQueries({ queryKey: assignmentKey(courseId, dto.itemId) });
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [boundary, fetchedAt, qc, courseId, dto.itemId]);
 }
 
 /** La tarea (ítem `ASSIGNMENT`) dentro del aula: enunciado, fechas, estado y entrega del estudiante; para quien califica, el acceso al panel de entregas. */
@@ -36,28 +54,28 @@ export function AssignmentPanel({ courseId, item }: { courseId: string; item: Ma
   const q = useAssignment(courseId, item.id);
   if (q.isPending) return <div className="grid gap-5" aria-busy="true"><Skeleton className="h-24" /><Skeleton className="h-16" /><Skeleton className="h-40" /></div>;
   if (!q.data) return <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void q.refetch()}>{tc('retry')}</Button>}>{t('loadError')}</Alert>;
-  return <AssignmentBody courseId={courseId} dto={q.data} />;
+  return <AssignmentBody courseId={courseId} dto={q.data} fetchedAt={q.dataUpdatedAt} />;
 }
 
-function AssignmentBody({ courseId, dto }: { courseId: string; dto: AssignmentDto }) {
+function AssignmentBody({ courseId, dto, fetchedAt }: { courseId: string; dto: AssignmentDto; fetchedAt: number }) {
   const t = useTranslations('assignment.panel');
   const tc = useTranslations('common');
   const f = useFormatter();
-  const now = useNow();
-  const win = effectiveWindow(dto, now);
+  const win = dto.window;
+  useBoundaryRefetch(courseId, dto, fetchedAt);
   const sub = dto.submission;
   const graded = Boolean(sub?.gradedAt);
-  const editable = canEditSubmission(dto, now);
+  const editable = canEditSubmission(dto);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const statusRef = useRef<HTMLDivElement>(null);
-  const focusAfterSubmit = useRef(false);
+  const [focusTick, setFocusTick] = useState(0);
   const date = (iso: string) => f.dateTime(new Date(iso), { dateStyle: 'long', timeStyle: 'short' });
 
-  // Tras entregar el foco va al resultado (estado «Entregada»), cuando ya llegó la entrega refrescada.
+  // Tras entregar el foco va al resultado (estado «Entregada»); la tarea ya se releyó antes de que `mutateAsync` resolviera.
   useEffect(() => {
-    if (focusAfterSubmit.current && sub) { focusAfterSubmit.current = false; statusRef.current?.focus(); }
-  }, [sub]);
+    if (focusTick > 0) statusRef.current?.focus();
+  }, [focusTick]);
 
   const showForm = !dto.canGrade && editable && (sub === null || editing);
   const dates: Array<[string, string]> = [];
@@ -128,7 +146,8 @@ function AssignmentBody({ courseId, dto }: { courseId: string; dto: AssignmentDt
 
       {showForm ? (
         <SubmissionForm key={sub?.id ?? 'new'} courseId={courseId} dto={dto} initial={sub} onCancel={sub ? () => setEditing(false) : undefined}
-          onSubmitted={() => { focusAfterSubmit.current = true; setEditing(false); setNotice(null); }} onConflict={setNotice} />
+          lateWarning={win === 'LATE' && sub !== null && !sub.late}
+          onSubmitted={() => { setEditing(false); setNotice(null); setFocusTick((n) => n + 1); }} onConflict={setNotice} />
       ) : null}
     </div>
   );
@@ -161,21 +180,22 @@ function SubmittedContent({ sub }: { sub: SubmissionDto }) {
   );
 }
 
-interface FileItem { key: string; name: string; contentType: string; sizeBytes: number; state: 'uploading' | 'done' | 'failed'; progress: number; assetId?: string; file?: File; error?: string }
+interface FileItem { key: string; sig: string; name: string; contentType: string; sizeBytes: number; state: 'uploading' | 'done' | 'failed'; progress: number; assetId?: string; file?: File; error?: string }
 type FieldName = 'text' | 'link' | 'files';
 
-function SubmissionForm({ courseId, dto, initial, onCancel, onSubmitted, onConflict }: {
-  courseId: string; dto: AssignmentDto; initial: SubmissionDto | null; onCancel?: () => void; onSubmitted: () => void; onConflict: (message: string) => void;
+function SubmissionForm({ courseId, dto, initial, lateWarning, onCancel, onSubmitted, onConflict }: {
+  courseId: string; dto: AssignmentDto; initial: SubmissionDto | null; lateWarning: boolean; onCancel?: () => void; onSubmitted: () => void; onConflict: (message: string) => void;
 }) {
   const t = useTranslations('assignment.panel');
   const te = useTranslations('assignment.errors');
   const tc = useTranslations('common');
+  const f = useFormatter();
   const uid = useId();
   const submit = useSubmit(courseId, dto.itemId);
   const upload = useAssignmentUpload(courseId, dto.itemId);
   const [text, setText] = useState(initial?.text ?? '');
   const [link, setLink] = useState(initial?.linkUrl ?? '');
-  const [files, setFiles] = useState<FileItem[]>(() => (initial?.files ?? []).map((x) => ({ key: x.assetId, name: x.filename, contentType: x.contentType, sizeBytes: x.sizeBytes, state: 'done', progress: 1, assetId: x.assetId })));
+  const [files, setFiles] = useState<FileItem[]>(() => (initial?.files ?? []).map((x) => ({ key: x.assetId, sig: x.assetId, name: x.filename, contentType: x.contentType, sizeBytes: x.sizeBytes, state: 'done', progress: 1, assetId: x.assetId })));
   const [pickError, setPickError] = useState<string | null>(null);
   const [server, setServer] = useState<{ field: FieldName; message: string } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -221,13 +241,17 @@ function SubmissionForm({ courseId, dto, initial, onCancel, onSubmitted, onConfl
     const problems: string[] = [];
     const accepted: FileItem[] = [];
     let count = files.length;
+    const seen = new Set(files.map((x) => x.sig));
     for (const file of Array.from(list)) {
+      const sig = `${file.name}|${file.size}|${file.lastModified}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
       const contentType = contentTypeOf(file);
       if (count >= dto.maxFiles) { problems.push(t('tooManyFiles', { max: dto.maxFiles })); break; }
       if (!SUBMISSION_CONTENT_TYPES.has(contentType)) { problems.push(t('typeNotAllowed', { name: file.name })); continue; }
       if (file.size <= 0 || file.size > dto.maxFileBytes) { problems.push(t('fileTooLarge', { name: file.name, max: formatBytes(dto.maxFileBytes) })); continue; }
       count += 1;
-      accepted.push({ key: `${uid}-${seq.current++}`, name: file.name, contentType, sizeBytes: file.size, state: 'uploading', progress: 0, file });
+      accepted.push({ key: `${uid}-${seq.current++}`, sig, name: file.name, contentType, sizeBytes: file.size, state: 'uploading', progress: 0, file });
     }
     setPickError(problems.length > 0 ? problems.join(' ') : null);
     setServer((s) => (s?.field === 'files' ? null : s));
@@ -239,12 +263,13 @@ function SubmissionForm({ courseId, dto, initial, onCancel, onSubmitted, onConfl
   // Validación local (el servidor repite las reglas): por campo para mostrar cada error junto a su control.
   const live = files.filter((x) => x.state !== 'failed');
   const overall = validateSubmission(dto, { text, linkUrl: link, files: live.map((x) => ({ contentType: x.contentType, sizeBytes: x.sizeBytes })) });
-  const textIssue = dto.acceptText && dto.maxWords !== null && wordCount(text) > dto.maxWords ? t('tooManyWords', { max: dto.maxWords }) : undefined;
+  const textIssue = !dto.acceptText ? undefined : dto.maxWords !== null && wordCount(text) > dto.maxWords ? t('tooManyWords', { max: dto.maxWords })
+    : text.trim().length > MAX_TEXT_LENGTH ? t('textTooLong', { max: f.number(MAX_TEXT_LENGTH) }) : undefined;
   const linkIssue = dto.acceptLink && link.trim() !== '' && validateSubmission(dto, { text: '', linkUrl: link, files: [] }) === 'linkNotHttps' ? t('linkNotHttps') : undefined;
   const filesIssue = dto.acceptFiles && live.length > dto.maxFiles ? t('tooManyFiles', { max: dto.maxFiles }) : undefined;
   const uploading = files.some((x) => x.state === 'uploading');
   const failed = files.some((x) => x.state === 'failed');
-  const blocked = overall !== null || uploading || failed || pending;
+  const blocked = overall !== null || Boolean(textIssue || linkIssue || filesIssue) || uploading || failed || pending;
   const hint = uploading ? t('waitUploads') : failed ? t('fixFailed') : overall === 'empty' ? t('needContent') : null;
   const textError = textIssue ?? (server?.field === 'text' ? server.message : undefined);
   const linkError = linkIssue ?? (server?.field === 'link' ? server.message : undefined);
@@ -283,18 +308,19 @@ function SubmissionForm({ courseId, dto, initial, onCancel, onSubmitted, onConfl
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-6 rounded-lg border border-border-subtle p-5" aria-labelledby={`${uid}-title`}>
       <h3 id={`${uid}-title`} ref={titleRef} tabIndex={-1} className="text-base font-semibold text-fg-primary outline-none focus-visible:focus-ring">{initial ? t('replaceTitle') : t('formTitle')}</h3>
+      {lateWarning ? <Alert tone="warning">{t('replaceLate')}</Alert> : null}
       {formError ? <Alert tone="danger">{formError}</Alert> : null}
 
       {dto.acceptText ? (
         <Field htmlFor={`${uid}-text`} label={t('textLabel')} error={textError}
           help={dto.maxWords !== null ? t('textCount', { count: wordCount(text), max: dto.maxWords }) : t('textCountNoMax', { count: wordCount(text) })}>
-          <Textarea id={`${uid}-text`} value={text} rows={8} disabled={pending} onChange={(e) => { setText(e.target.value); setServer((s) => (s?.field === 'text' ? null : s)); }} />
+          <Textarea id={`${uid}-text`} value={text} rows={8} readOnly={pending} onChange={(e) => { setText(e.target.value); setServer((s) => (s?.field === 'text' ? null : s)); }} />
         </Field>
       ) : null}
 
       {dto.acceptLink ? (
         <Field htmlFor={`${uid}-link`} label={t('linkLabel')} help={t('linkHelp')} error={linkError}>
-          <Input id={`${uid}-link`} type="url" inputMode="url" autoComplete="off" placeholder="https://" value={link} disabled={pending}
+          <Input id={`${uid}-link`} type="url" inputMode="url" autoComplete="off" placeholder="https://" value={link} readOnly={pending}
             onChange={(e) => { setLink(e.target.value); setServer((s) => (s?.field === 'link' ? null : s)); }} />
         </Field>
       ) : null}
@@ -315,7 +341,7 @@ function SubmissionForm({ courseId, dto, initial, onCancel, onSubmitted, onConfl
                     </div>
                   ) : (
                     <UploadRow className="min-w-0 flex-1" name={x.name} state={x.state === 'failed' ? 'failed' : 'uploading'} progress={x.progress} error={x.error}
-                      labels={{ state: x.state === 'failed' ? t('uploadFailed') : t('uploading'), progress: t('uploadProgress', { name: x.name }), pause: t('pause'), resume: t('resume'),
+                      labels={{ state: x.state === 'failed' ? t('uploadFailed') : t('uploading'), progress: t('uploadProgress', { name: x.name }), pause: '', resume: '', // sin pausar: la subida solo se cancela o reintenta
                         retry: t('retryUpload', { name: x.name }), cancel: t('cancelUpload', { name: x.name }) }}
                       onCancel={() => remove(x.key)} onRetry={x.file ? () => start(x.key, x.file!) : undefined} />
                   )}

@@ -1867,8 +1867,6 @@
       "uploaded": "Listo",
       "uploadFailed": "No se pudo subir",
       "uploadProgress": "Progreso de {name}",
-      "pause": "Pausar",
-      "resume": "Reanudar",
       "retryUpload": "Reintentar la subida de {name}",
       "cancelUpload": "Cancelar la subida de {name}",
       "tooManyWords": "El texto supera el máximo de {max} palabras.",
@@ -1876,6 +1874,8 @@
       "linkNotHttps": "El enlace debe empezar por https:// y ser una dirección válida.",
       "typeNotAllowed": "{name}: este tipo de archivo no se admite.",
       "fileTooLarge": "{name} supera el máximo de {max}.",
+      "replaceLate": "Si reemplazas ahora, tu entrega quedará marcada como tardía.",
+      "textTooLong": "El texto supera el máximo de {max} caracteres.",
       "viewSubmissions": "Ver entregas",
       "pendingToGrade": "{count, plural, =0 {No hay entregas por calificar} one {# entrega por calificar} other {# entregas por calificar}}"
     },

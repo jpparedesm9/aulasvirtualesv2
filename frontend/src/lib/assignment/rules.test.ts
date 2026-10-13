@@ -1,4 +1,4 @@
-import { canEditSubmission, normalizePoints, validateSubmission, windowState, wordCount, MAX_LINK_LENGTH } from './rules';
+import { canEditSubmission, nextBoundary, normalizePoints, validateSubmission, windowState, wordCount, MAX_LINK_LENGTH } from './rules';
 import type { AssignmentDto, SubmissionDto } from './types';
 
 const T = Date.parse('2026-10-13T12:00:00Z');
@@ -29,26 +29,30 @@ describe('windowState (mismas fronteras que el backend)', () => {
   });
 });
 
-describe('canEditSubmission', () => {
+describe('canEditSubmission (manda la ventana del servidor)', () => {
   it('permite editar con la ventana abierta o tardía y sin calificar', () => {
-    expect(canEditSubmission(dto(), T)).toBe(true);
-    expect(canEditSubmission(dto(), T + 1)).toBe(true);
+    expect(canEditSubmission(dto())).toBe(true);
+    expect(canEditSubmission(dto({ window: 'LATE' }))).toBe(true);
   });
   it('falso si está calificada, cerrada, aún no abierta o quien mira edita el curso', () => {
-    expect(canEditSubmission(dto({ submission: sub({ gradedAt: iso(T), points: 8 }) }), T)).toBe(false);
-    expect(canEditSubmission(dto(), T + 60_001)).toBe(false);
-    expect(canEditSubmission(dto({ openAt: iso(T + 5), window: 'NOT_OPEN' }), T)).toBe(false);
-    expect(canEditSubmission(dto({ canGrade: true }), T)).toBe(false);
+    expect(canEditSubmission(dto({ submission: sub({ gradedAt: iso(T), points: 8 }) }))).toBe(false);
+    expect(canEditSubmission(dto({ window: 'CLOSED' }))).toBe(false);
+    expect(canEditSubmission(dto({ openAt: iso(T + 5), window: 'NOT_OPEN' }))).toBe(false);
+    expect(canEditSubmission(dto({ canGrade: true }))).toBe(false);
+  });
+  it('no depende del reloj local: fechas ya pasadas con ventana OPEN siguen siendo editables', () => {
+    expect(canEditSubmission(dto({ window: 'OPEN', dueAt: iso(T - 10), cutoffAt: iso(T - 5) }))).toBe(true);
   });
 });
 
-describe('canEditSubmission — reloj local vs. ventana del servidor', () => {
-  it('un reloj atrasado no reabre lo que el servidor ya vio cerrado', () => {
-    expect(canEditSubmission(dto({ window: 'CLOSED' }), T - 3_600_000)).toBe(false);
-  });
-  it('una transición posterior a la carga (abierta → cerrada) sí se detecta con el reloj local', () => {
-    expect(canEditSubmission(dto({ window: 'OPEN' }), T + 60_001)).toBe(false);
-    expect(canEditSubmission(dto({ window: 'NOT_OPEN', openAt: iso(T - 10) }), T)).toBe(true);
+describe('nextBoundary', () => {
+  it('devuelve la primera frontera posterior o null', () => {
+    const d = dto({ openAt: iso(T - 100), dueAt: iso(T), cutoffAt: iso(T + 60_000) });
+    expect(nextBoundary(d, T - 200)).toBe(T - 100);
+    expect(nextBoundary(d, T - 100)).toBe(T);
+    expect(nextBoundary(d, T)).toBe(T + 60_000);
+    expect(nextBoundary(d, T + 60_000)).toBeNull();
+    expect(nextBoundary(dto({ openAt: null, dueAt: null, cutoffAt: null }), 0)).toBeNull();
   });
 });
 

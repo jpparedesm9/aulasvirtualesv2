@@ -13,6 +13,3 @@ const loading = () => <div className="grid gap-5" aria-hidden><Skeleton classNam
 /** Editor y portada en chunks propios: la ficha del curso no los descarga hasta abrir la pestaña (presupuesto de bundle). */
 export const LazyContentEditor = dynamic(() => import('./content-editor').then((m) => m.ContentEditor), { loading });
 export const LazyCourseHome = dynamic(() => import('./course-home').then((m) => m.CourseHome), { loading });
-
-/** El panel de la tarea (formulario, subidas, estados) se descarga solo al abrir un ítem ASSIGNMENT. */
-export const LazyAssignmentPanel = dynamic(() => import('./assignment-panel').then((m) => m.AssignmentPanel), { loading });

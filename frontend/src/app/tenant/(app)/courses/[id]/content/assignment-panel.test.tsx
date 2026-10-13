@@ -1,6 +1,6 @@
 import type { AssignmentDto, SubmissionDto } from '@/lib/assignment/types';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { act, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { AssignmentPanel } from './assignment-panel';
 
 vi.mock('next/navigation', () => ({
@@ -24,7 +24,7 @@ const base: AssignmentDto = {
 };
 const sub: SubmissionDto = { id: 's1', userId: 'u1', text: 'Mi ensayo', linkUrl: null, files: [], submittedAt: '2099-02-01T09:30:00Z', updatedAt: null, late: false, points: null, feedback: null, gradedAt: null };
 
-interface Mock { dto: AssignmentDto; calls: { method: string; url: string; body?: unknown }[]; putResponse?: () => Response }
+interface Mock { dto: AssignmentDto; calls: { method: string; url: string; body?: unknown }[]; putResponse?: () => Response; gate?: Promise<void> }
 function mockApi(dto: AssignmentDto): Mock {
   const m: Mock = { dto, calls: [] };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -32,6 +32,7 @@ function mockApi(dto: AssignmentDto): Mock {
     const method = init?.method ?? 'GET';
     m.calls.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (method === 'PUT' && url.endsWith('/submission')) {
+      if (m.gate) await m.gate;
       if (m.putResponse) return m.putResponse();
       const body = JSON.parse(String(init!.body)) as { text: string | null; linkUrl: string | null };
       const late = m.dto.window === 'LATE';
@@ -256,5 +257,116 @@ describe('AssignmentPanel', () => {
     expect(await screen.findByText(/virus\.exe: este tipo de archivo no se admite/)).toBeInTheDocument();
     expect(uploadMock).not.toHaveBeenCalled();
     expect(within(container).queryByRole('progressbar')).toBeNull();
+  });
+
+  it('reemplazar con la ventana tardía avisa que quedará marcada como tardía', async () => {
+    mockApi({ ...base, window: 'LATE', dueAt: PAST, cutoffAt: FAR, submission: { ...sub, late: false } });
+    render(<AssignmentPanel courseId="c1" item={item} />);
+    await screen.findByText('Entregada');
+    await userEvent.click(screen.getByRole('button', { name: 'Reemplazar entrega' }));
+    expect(screen.getByText(/quedará marcada como tardía/)).toBeInTheDocument();
+  });
+
+  it('si ya era tardía no repite el aviso al reemplazar', async () => {
+    mockApi({ ...base, window: 'LATE', dueAt: PAST, cutoffAt: FAR, submission: { ...sub, late: true } });
+    render(<AssignmentPanel courseId="c1" item={item} />);
+    await screen.findByText('Entregada');
+    await userEvent.click(screen.getByRole('button', { name: 'Reemplazar entrega' }));
+    expect(screen.queryByText(/Si reemplazas ahora/)).toBeNull();
+  });
+
+  it('el reloj del dispositivo no adelanta la ventana: con un reloj muy adelantado el formulario sigue si el servidor dice OPEN', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2100-01-01T00:00:00Z'));
+    mockApi(base);
+    render(<AssignmentPanel courseId="c1" item={item} />);
+    expect(await screen.findByLabelText('Texto')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Entregar' })).toBeInTheDocument();
+    expect(screen.getByText('Abierta')).toBeInTheDocument();
+  });
+
+  it('tras la frontera relee la tarea una sola vez y conserva lo escrito', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const now = Date.now();
+      const api = mockApi({ ...base, openAt: new Date(now - 60_000).toISOString(), dueAt: new Date(now + 60_000).toISOString(), cutoffAt: null });
+      render(<AssignmentPanel courseId="c1" item={item} />);
+      const area = await screen.findByLabelText('Texto');
+      fireEvent.change(area, { target: { value: 'borrador' } });
+      const gets = () => api.calls.filter((c) => c.method === 'GET' && c.url.endsWith('/assignments/i1')).length;
+      expect(gets()).toBe(1);
+      api.dto = { ...api.dto, window: 'LATE' };
+      await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+      await waitFor(() => expect(gets()).toBe(2));
+      await act(async () => { await vi.advanceTimersByTimeAsync(3 * 3_600_000); });
+      expect(gets()).toBe(2);
+      expect(screen.getByLabelText('Texto')).toHaveValue('borrador');
+      expect(screen.getByText('Entrega tardía')).toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('un doble clic en «Entregar» envía una sola petición', async () => {
+    const api = mockApi(base);
+    let release!: () => void;
+    api.gate = new Promise<void>((r) => { release = r; });
+    render(<AssignmentPanel courseId="c1" item={item} />);
+    await userEvent.type(await screen.findByLabelText('Texto'), 'hola');
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Entregar' }));
+    release();
+    await screen.findByText('Entregada');
+    expect(api.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('el mismo archivo elegido dos veces se sube una sola vez', async () => {
+    mockApi({ ...base, acceptText: false, acceptLink: false });
+    uploadMock.mockImplementation(() => new Promise(() => {}));
+    const { container } = render(<AssignmentPanel courseId="c1" item={item} />);
+    await screen.findByRole('button', { name: 'Elegir archivos' });
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(['%PDF'], 'informe.pdf', { type: 'application/pdf' });
+    await userEvent.upload(input, file);
+    await userEvent.upload(input, file);
+    expect(uploadMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('subidas', () => {
+    async function withUpload() {
+      const api = mockApi({ ...base, acceptText: false, acceptLink: false });
+      const view = render(<AssignmentPanel courseId="c1" item={item} />);
+      await screen.findByRole('button', { name: 'Elegir archivos' });
+      const input = view.container.querySelector('input[type="file"]') as HTMLInputElement;
+      return { api, input, pdf: new File(['%PDF'], 'informe.pdf', { type: 'application/pdf' }) };
+    }
+
+    it('una subida fallida bloquea «Entregar»; reintentar la completa', async () => {
+      const { input, pdf } = await withUpload();
+      uploadMock.mockRejectedValueOnce(new Error('red'));
+      await userEvent.upload(input, pdf);
+      expect(await screen.findByText('No se pudo subir')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Entregar' })).toBeDisabled();
+      expect(screen.getByText(/Quita o reintenta/)).toBeInTheDocument();
+      uploadMock.mockResolvedValueOnce({ assetId: 'as9', filename: 'informe.pdf', contentType: 'application/pdf', sizeBytes: 4 });
+      await userEvent.click(screen.getByRole('button', { name: 'Reintentar la subida de informe.pdf' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Entregar' })).toBeEnabled());
+      expect(uploadMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('quitar un archivo fallido o ya subido lo saca de la lista', async () => {
+      const { input, pdf } = await withUpload();
+      uploadMock.mockRejectedValueOnce(new Error('red'));
+      await userEvent.upload(input, pdf);
+      await userEvent.click(await screen.findByRole('button', { name: 'Quitar informe.pdf' }));
+      expect(screen.queryByText('informe.pdf')).toBeNull();
+      expect(screen.getByText(/Agrega un texto, un enlace o un archivo/)).toBeInTheDocument();
+    });
+
+    it('cancelar una subida en curso la aborta y la quita', async () => {
+      const { input, pdf } = await withUpload();
+      let signal: AbortSignal | undefined;
+      uploadMock.mockImplementation((_c: string, _i: string, _f: File, o: { signal: AbortSignal }) => { signal = o.signal; return new Promise(() => {}); });
+      await userEvent.upload(input, pdf);
+      await userEvent.click(await screen.findByRole('button', { name: 'Cancelar la subida de informe.pdf' }));
+      expect(signal?.aborted).toBe(true);
+      expect(screen.queryByText('informe.pdf')).toBeNull();
+    });
   });
 });

@@ -1867,8 +1867,6 @@
       "uploaded": "Done",
       "uploadFailed": "Upload failed",
       "uploadProgress": "Progress of {name}",
-      "pause": "Pause",
-      "resume": "Resume",
       "retryUpload": "Retry the upload of {name}",
       "cancelUpload": "Cancel the upload of {name}",
       "tooManyWords": "The text exceeds the maximum of {max} words.",
@@ -1876,6 +1874,8 @@
       "linkNotHttps": "The link must start with https:// and be a valid address.",
       "typeNotAllowed": "{name}: this file type is not supported.",
       "fileTooLarge": "{name} exceeds the maximum of {max}.",
+      "replaceLate": "If you replace it now, your submission will be marked as late.",
+      "textTooLong": "The text exceeds the maximum of {max} characters.",
       "viewSubmissions": "View submissions",
       "pendingToGrade": "{count, plural, =0 {No submissions to grade} one {# submission to grade} other {# submissions to grade}}"
     },

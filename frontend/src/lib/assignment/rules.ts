@@ -23,25 +23,21 @@ export function windowState(now: Date | number, dates: Dates): AssignmentWindow 
   return 'OPEN';
 }
 
-/** ¿Puede quien mira entregar o reemplazar su entrega ahora? No si edita el curso, si ya está calificada o si la ventana no admite entregas. */
-export function canEditSubmission(dto: AssignmentDto, now: Date | number = Date.now()): boolean {
+/**
+ * ¿Puede quien mira entregar o reemplazar su entrega? No si edita el curso, si ya está calificada o si la ventana no admite entregas.
+ * La ventana es la que evaluó el SERVIDOR (`dto.window`): el reloj del dispositivo no la adelanta (un reloj adelantado ocultaría un
+ * formulario que el servidor aún acepta). Los cambios de ventana llegan releyendo la tarea (ver `nextBoundary`).
+ */
+export function canEditSubmission(dto: AssignmentDto): boolean {
   if (dto.canGrade) return false;
   if (dto.submission?.gradedAt) return false;
-  const w = effectiveWindow(dto, now);
-  return w === 'OPEN' || w === 'LATE';
+  return dto.window === 'OPEN' || dto.window === 'LATE';
 }
 
-const ORDER: Record<AssignmentWindow, number> = { NOT_OPEN: 0, OPEN: 1, LATE: 2, CLOSED: 3 };
-
-/**
- * La ventana evaluada por el servidor manda; el reloj local solo detecta una transición hacia delante (abre, vence, cierra) ocurrida
- * después de cargar la tarea. Un reloj local atrasado nunca «reabre» lo que el servidor ya vio tardío o cerrado.
- */
-export function effectiveWindow(dto: AssignmentDto, now: Date | number): AssignmentWindow {
-  const local = windowState(now, dto);
-  const server = dto.window;
-  if (!server || !(server in ORDER)) return local;
-  return ORDER[local] > ORDER[server] ? local : server;
+/** Primera frontera de la ventana (apertura, fecha de entrega o cierre) posterior a `after` (ms), o `null` si ya pasaron todas. */
+export function nextBoundary(dates: Dates, after: number): number | null {
+  const next = [ms(dates.openAt), ms(dates.dueAt), ms(dates.cutoffAt)].filter((t): t is number => t !== null && Number.isFinite(t) && t > after);
+  return next.length === 0 ? null : Math.min(...next);
 }
 
 // Espacio en blanco como en `AssignmentRules.wordCount`: Character.isWhitespace (\t \n \v \f \r, U+001C–001F, espacio Unicode) o isSpaceChar (\p{Z}).
