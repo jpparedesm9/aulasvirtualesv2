@@ -100,6 +100,7 @@ app:
       max-candidates: 2000         # mensajes más recientes del espacio que compara la búsqueda (coste lineal: ~0,3 s con 1 024 dims)
       min-similarity: 0.30         # 0..1
       limit: 20                    # 1..50 resultados
+      max-searches-per-user-per-minute: 20  # 1..600; pasado el tope, UNAVAILABLE sin llamar a la IA
   tenancy:
     base-domain: ${APP_BASE_DOMAIN:aulasvirtuales.cloud}
     platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}

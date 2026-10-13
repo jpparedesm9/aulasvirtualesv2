@@ -19,6 +19,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *                            ({@code SemanticSearchPerformanceTest})
  * @param minSimilarity       parecido de coseno mínimo para devolver un mensaje (0..1)
  * @param limit               resultados de una búsqueda (1..50)
+ * @param maxSearchesPerUserPerMinute búsquedas por significado que llegan al proveedor por persona y minuto (1..600); pasado el
+ *                            tope, {@code UNAVAILABLE} sin llamar a la IA (el {@code embed} se paga y su cupo es global)
  */
 @ConfigurationProperties("app.forum.semantic")
 public record SemanticProperties(@DefaultValue("true") boolean enabled,
@@ -28,7 +30,8 @@ public record SemanticProperties(@DefaultValue("true") boolean enabled,
                                  @DefaultValue("256") int maxPerTenantPerTick,
                                  @DefaultValue("2000") int maxCandidates,
                                  @DefaultValue("0.30") double minSimilarity,
-                                 @DefaultValue("20") int limit) {
+                                 @DefaultValue("20") int limit,
+                                 @DefaultValue("20") int maxSearchesPerUserPerMinute) {
 
     private static final String PREFIX = "app.forum.semantic.";
 
@@ -42,6 +45,7 @@ public record SemanticProperties(@DefaultValue("true") boolean enabled,
             throw new IllegalArgumentException(PREFIX + "min-similarity debe estar entre 0 y 1");
         }
         requireRange("limit", limit, 1, 50);
+        requireRange("max-searches-per-user-per-minute", maxSearchesPerUserPerMinute, 1, 600);
     }
 
     private static void requirePositive(String name, Duration value) {

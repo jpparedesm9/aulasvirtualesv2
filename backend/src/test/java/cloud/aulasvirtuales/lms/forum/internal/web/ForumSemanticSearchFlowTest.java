@@ -232,6 +232,67 @@ class ForumSemanticSearchFlowTest extends ForumFlowSupport {
         assertThat(scores).containsExactly(1.0, 0.709, 0.579);
     }
 
+    @Test
+    void tiesAreBrokenByIdInCandidatesAndResults() {
+        String topic = createTopicOk(student, "Tema", "Raiz neutra");
+        String root = rootOf(student, forum(), topic);
+        for (int i = 0; i < 13; i++) replyIn(student2, forum(), topic, root, "respuesta " + i);
+        // mismo instante para las 13 respuestas (más recientes que la raíz); la de menor id (orden de Postgres) habla de música
+        tenantSql(j -> {
+            j.update("UPDATE forum_post SET created_at = now() + interval '1 hour', body = 'fotosintesis igual' "
+                    + "WHERE topic_id = ?::uuid AND depth = 1", topic);
+            j.update("UPDATE forum_post SET body = 'musica distinta' WHERE id = (SELECT min(id::text)::uuid FROM forum_post "
+                    + "WHERE topic_id = ?::uuid AND depth = 1)", topic);
+        });
+        List<String> expected = new ArrayList<>();
+        tenantSql(j -> expected.addAll(j.queryForList("SELECT id::text FROM forum_post WHERE topic_id = ?::uuid AND depth = 1 "
+                + "ORDER BY id DESC LIMIT 4", String.class, topic)));
+        index();
+
+        for (int run = 0; run < 3; run++) {
+            // max-candidates = 12 de 13 empatadas en created_at: queda fuera la de menor id
+            assertThat(postIds(semantic(student, "musica"))).isEmpty();
+            // parecidos idénticos: id descendente
+            var r = semantic(student, "fotosintesis");
+            assertThat(postIds(r)).containsExactlyElementsOf(expected);
+            assertThat(TenantApi.<List<Double>>json(r, "$.items[*].score")).containsOnly(1.0);
+        }
+    }
+
+    @Test
+    void snippetIsPlainText() {
+        // la API rechaza HTML crudo; se planta directamente (contenido heredado o que eludiera el validador): defensa en profundidad
+        String root = rootOf(student, forum(), createTopicOk(student, "Formato", "Provisional"));
+        tenantSql(j -> j.update("UPDATE forum_post SET body = ? WHERE id = ?::uuid",
+                "Texto con <b>negrita</b> y <script>x</script> sobre fotosintesis & cosas <img src=x onerror=y", root));
+        index();
+        var r = semantic(student2, "fotosintesis");
+        assertThat(postIds(r)).containsExactly(root);
+        String snippet = TenantApi.json(r, "$.items[0].snippet");
+        assertThat(snippet).contains("fotosintesis").contains("negrita")
+                .doesNotContain("<").doesNotContain(">").doesNotContain("&lt;").doesNotContain("&gt;").doesNotContain("onerror");
+    }
+
+    @Test
+    void perUserQuotaStopsCallingTheProvider() {
+        createTopicOk(student, "Tema", "fotosintesis");
+        index();
+        assertThat(semantic(student, "a")).hasStatus(422);                              // lo rechazado antes no gasta cupo
+        doReturn(new AiStatus(true, true, false)).when(ai).status();
+        assertStatus(semantic(student, "fotosintesis"), "UNAVAILABLE");                 // IA apagada: tampoco
+        doReturn(new AiStatus(false, false, true)).when(ai).status();
+        calls.clear();
+
+        for (int i = 0; i < 20; i++) assertThat(postIds(semantic(student, "fotosintesis"))).as("búsqueda " + (i + 1)).hasSize(1);
+        assertThat(calls).hasSize(20);
+        calls.clear();
+        assertStatus(semantic(student, "fotosintesis"), "UNAVAILABLE");                 // la 21.ª del minuto
+        assertThat(calls).as("sin llamada al proveedor pasado el cupo").isEmpty();
+
+        assertThat(postIds(semantic(student2, "fotosintesis"))).hasSize(1);             // otra persona: su propio cupo
+        assertThat(calls).hasSize(1);
+    }
+
     // ---------------------------------------------------------------- estados
 
     @Test

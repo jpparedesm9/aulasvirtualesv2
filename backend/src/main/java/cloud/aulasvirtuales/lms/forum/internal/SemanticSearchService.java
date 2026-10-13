@@ -5,11 +5,15 @@ import cloud.aulasvirtuales.lms.ai.EmbeddingRequest;
 import cloud.aulasvirtuales.lms.ai.EmbeddingResponse;
 import cloud.aulasvirtuales.lms.forum.internal.ForumViews.AuthorView;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -25,6 +29,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * lectura. El método público no es transaccional a propósito ({@link AiGateway#embed} lanza dentro de una). Cualquier fallo de la
  * IA (apagada, sin configurar, ocupada, error del proveedor o respuesta inservible) responde 200 con {@code UNAVAILABLE} y la lista
  * vacía, nunca un 5xx; la búsqueda por palabras sigue disponible. Los registros nunca llevan la consulta ni vectores.
+ *
+ * <p>Cupo por persona: como mucho {@code max-searches-per-user-per-minute} búsquedas por minuto (ventana fija desde la primera,
+ * por réplica) llegan al {@code embed}, que se paga y cuyo cupo de capacidad es global; pasado el tope, {@code UNAVAILABLE} sin
+ * llamar a la IA. Solo cuentan las búsquedas que llegarían al proveedor (no las rechazadas por acceso, validación o IA apagada).
  */
 @Service
 public class SemanticSearchService {
@@ -47,6 +55,9 @@ public class SemanticSearchService {
     /** {@code status}: {@link #OK}, {@link #NOT_READY} o {@link #UNAVAILABLE}. Sin cursor: un único tramo de resultados. */
     public record SemanticPage(List<SemanticHit> items, String status) { }
 
+    /** Etiquetas HTML del cuerpo: se quitan del extracto, como hace {@code ts_headline} en la búsqueda por palabras. */
+    private static final Pattern TAGS = Pattern.compile("<[^>]*(>|$)");   // también una etiqueta cortada por el final leído
+
     private record Query(String modelId, float[] vector, double norm) { }
 
     private record Authorized(ForumAccess.Ctx ctx, String q, RespondFirstFilter.Scope scope) { }
@@ -58,6 +69,9 @@ public class SemanticSearchService {
     private final SemanticProperties props;
     private final AiGateway ai;
     private final TransactionTemplate read;
+    /** Búsquedas de cada persona que llegaron (o iban a llegar) al proveedor en su minuto actual. */
+    private final Cache<UUID, AtomicInteger> perUser = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofMinutes(1)).maximumSize(100_000).build();
 
     SemanticSearchService(ForumAccess access, RespondFirstFilter readFilter, EmbeddingStore store, ForumViews views,
                           SemanticProperties props, AiGateway ai, PlatformTransactionManager txManager) {
@@ -78,7 +92,7 @@ public class SemanticSearchService {
             String query = ForumSearchService.requireQuery(q);
             return new Authorized(ctx, query, readFilter.visibleTo(ctx));
         });
-        Query query = embed(auth.q());
+        Query query = embed(auth.q(), auth.ctx().userId());
         if (query == null) return new SemanticPage(List.of(), UNAVAILABLE);
 
         return read.execute(st -> {
@@ -91,7 +105,7 @@ public class SemanticSearchService {
             Map<UUID, AuthorView> authors = views.authors(rows.stream().map(EmbeddingStore.Similar::authorId).toList());
             List<SemanticHit> items = rows.stream().map(h -> new SemanticHit(h.topicId(), h.postId(),
                     ForumViews.canSeeContent(auth.ctx(), h.rootAuthorId(), h.rootHidden(), h.rootDeleted()) ? h.title() : null,
-                    ForumViews.excerpt(h.bodyHead()), authors.get(h.authorId()), h.createdAt(), h.category(), round(h.score())))
+                    ForumViews.excerpt(plain(h.bodyHead())), authors.get(h.authorId()), h.createdAt(), h.category(), round(h.score())))
                     .toList();
             return new SemanticPage(items, OK);
         });
@@ -99,11 +113,16 @@ public class SemanticSearchService {
 
     /**
      * El vector de la consulta (una sola llamada a {@code embed}, fuera de transacción), o null si la IA de embeddings no está
-     * activa, falla o responde algo inservible (sin modelo, otro número de vectores, dimensiones o valores no válidos, norma cero).
+     * activa, la persona agotó su cupo del minuto, la IA falla o responde algo inservible (sin modelo, otro número de vectores,
+     * dimensiones o valores no válidos, norma cero).
      */
-    private Query embed(String q) {
+    private Query embed(String q, UUID userId) {
         try {
             if (!ai.status().embedding()) return null;
+            if (!withinQuota(userId)) {
+                log.debug("Búsqueda semántica: cupo por persona agotado");
+                return null;
+            }
             EmbeddingResponse r = ai.embed(new EmbeddingRequest(List.of(q), MAX_WAIT));
             if (r == null || r.modelId() == null || r.modelId().isBlank() || r.vectors() == null || r.vectors().size() != 1
                     || r.dimensions() <= 0) {
@@ -126,6 +145,14 @@ public class SemanticSearchService {
             return null;
         }
     }
+
+    /** Cuenta una búsqueda de la persona; false si ya superó el tope del minuto (no se llama al proveedor). */
+    private boolean withinQuota(UUID userId) {
+        return perUser.get(userId, k -> new AtomicInteger()).incrementAndGet() <= props.maxSearchesPerUserPerMinute();
+    }
+
+    /** Cuerpo sin etiquetas HTML (contenido heredado o que eludiera el validador): el extracto es siempre texto plano. */
+    static String plain(String body) { return body == null ? null : TAGS.matcher(body).replaceAll(" "); }
 
     /** Parecido redondeado a 3 decimales y acotado a [-1, 1] (el redondeo de {@code real} puede pasar de 1 por muy poco). */
     static double round(double score) {
