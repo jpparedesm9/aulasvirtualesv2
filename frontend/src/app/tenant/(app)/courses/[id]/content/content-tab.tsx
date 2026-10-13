@@ -28,15 +28,23 @@ export function ContentTab({ courseId, canEdit }: { courseId: string; canEdit: b
   // h1 (ficha) > h2 (pestaña) > h3 (secciones): sin saltos de nivel.
   const heading = <h2 className="sr-only">{tc('tabContent')}</h2>;
   if (!canEdit) return <div className="grid gap-5">{heading}<LazyCourseHome courseId={courseId} /></div>;
+  // El interruptor vive en la barra del editor (una sola instancia); en vista previa o mientras se resuelve el enlace, en su propia fila.
+  const previewSwitch = <Switch id="material-preview" checked={preview} onCheckedChange={setPreview} label={t('previewAsStudent')} />;
+  const switchRow = <div className="flex justify-end">{previewSwitch}</div>;
   return (
-    <div className="grid gap-7">
+    <div className="grid gap-5">
       {heading}
-      <div className="flex justify-end">
-        <Switch id="material-preview" checked={preview} onCheckedChange={setPreview} label={t('previewAsStudent')} />
-      </div>
-      {resolving
-        ? <div role="status" aria-label={tCommon('loading')} aria-busy="true" className="grid gap-5"><Skeleton className="h-16" /><Skeleton className="h-16" /></div>
-        : preview ? <LazyCourseHome courseId={courseId} preview /> : <LazyContentEditor courseId={courseId} />}
+      {resolving ? (
+        <>
+          {switchRow}
+          <div role="status" aria-label={tCommon('loading')} aria-busy="true" className="grid gap-5"><Skeleton className="h-16" /><Skeleton className="h-16" /></div>
+        </>
+      ) : preview ? (
+        <>
+          {switchRow}
+          <LazyCourseHome courseId={courseId} preview />
+        </>
+      ) : <LazyContentEditor courseId={courseId} trailing={previewSwitch} />}
     </div>
   );
 }

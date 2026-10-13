@@ -25,6 +25,13 @@ describe('QuotaSummary', () => {
     expect(screen.queryByRole('meter')).toBeNull();
   });
 
+  it('rounds the percentage down so 79.6 % never reads as the 80 % warning threshold', async () => {
+    quota({ fileBytesUsed: 796, fileBytesLimit: 1000, maxFileBytes: 50 });
+    render(<QuotaSummary courseId="c1" />);
+    expect(await screen.findByRole('button', { name: 'Espacio usado: archivos 79 %' })).toBeInTheDocument();
+    expect(screen.queryByText('Queda poco espacio para archivos.')).toBeNull();
+  });
+
   it('warns about video when only video is full', async () => {
     quota({ fileBytesUsed: 1, fileBytesLimit: 100, maxFileBytes: 50, videoBytesUsed: 100, videoBytesLimit: 100 });
     render(<QuotaSummary courseId="c1" />);

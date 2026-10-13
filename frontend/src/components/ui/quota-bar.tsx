@@ -7,7 +7,7 @@ export interface QuotaBarProps {
   label: string;
   /** Uso en texto legible («1,2 GB de 5 GB»); se anuncia como `aria-valuetext`. */
   valueText: string;
-  /** Texto de estado de advertencia/crítico («Casi lleno»); obligatorio para no depender solo del color (WCAG 1.4.1). Solo se muestra fuera del tono `ok`. */
+  /** Texto de estado de advertencia/crítico («Casi lleno»); obligatorio para no depender solo del color (WCAG 1.4.1). Solo se muestra fuera del tono `ok`; se ignora si `hideStatus` está activo (el aviso lo da quien lo oculta). */
   statusText: string;
   /** Fracción (0–1) a partir de la cual se avisa; 0,8 por defecto. */
   warningAt?: number;

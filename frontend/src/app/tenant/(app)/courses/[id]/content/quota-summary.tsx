@@ -7,7 +7,7 @@ import { useMaterialQuota } from '@/lib/material/hooks';
 import { cn } from '@/lib/utils/cn';
 import { formatBytes } from '@/lib/utils/datetime';
 
-const pct = (used: number, limit: number) => (limit > 0 ? Math.round((used / limit) * 100) : 100);
+const pct = (used: number, limit: number) => (limit > 0 ? Math.floor((used / limit) * 100) : 100);
 
 /**
  * Cuota de archivos y de vídeo (spec §6): una línea con el porcentaje y, si aplica, el aviso en texto (spec §7: 80 %/100 %);

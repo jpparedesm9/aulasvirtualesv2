@@ -1,4 +1,5 @@
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { within } from '@testing-library/react';
 import { ContentTab } from './content-tab';
 
 const nav = vi.hoisted(() => ({ query: '', push: vi.fn(), replace: vi.fn() }));
@@ -161,6 +162,49 @@ describe('ContentTab', () => {
     await userEvent.click(await screen.findByRole('switch', { name: 'Ver como estudiante' }));
     await userEvent.click(await screen.findByRole('button', { name: /Álgebra en línea/ }));
     expect(nav.push).toHaveBeenCalledWith('/courses/c1/learn?item=l1&preview=1');
+  });
+
+  const quota = { fileBytesUsed: 0, fileBytesLimit: 10, maxFileBytes: 5 };
+  const switchName = { name: 'Ver como estudiante' };
+
+  it('keeps a single preview switch, in the editor toolbar, for empty courses too', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/quota')) return Response.json(quota);
+      return Response.json(material);
+    });
+    render(<ContentTab courseId="c1" canEdit />);
+    expect(await screen.findByText('Este curso aún no tiene contenido')).toBeInTheDocument();
+    expect(screen.getAllByRole('switch', switchName)).toHaveLength(1);
+  });
+
+  it('puts the single switch in the editor toolbar next to the fold controls when the course has content', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/quota')) return Response.json(quota);
+      return Response.json({ ...studentMaterial, canEdit: true });
+    });
+    render(<ContentTab courseId="c1" canEdit />);
+    await screen.findByRole('button', { name: 'Plegar todo' });
+    const sw = screen.getByRole('switch', switchName);
+    expect(screen.getAllByRole('switch', switchName)).toHaveLength(1);
+    const bar = sw.closest('div.justify-between') as HTMLElement;
+    expect(within(bar).getByRole('button', { name: 'Plegar todo' })).toBeInTheDocument();
+  });
+
+  it('keeps the switch exactly once in preview mode, with the editor toolbar gone', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/quota')) return Response.json(quota);
+      return Response.json(url.includes('view=student') ? studentMaterial : { ...studentMaterial, canEdit: true });
+    });
+    render(<ContentTab courseId="c1" canEdit />);
+    await userEvent.click(await screen.findByRole('switch', switchName));
+    expect(await screen.findByRole('button', { name: /Álgebra en línea/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('switch', switchName)).toHaveLength(1);
+    expect(screen.getByRole('switch', switchName)).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Plegar todo' })).toBeNull();
+    await userEvent.click(screen.getByRole('switch', switchName));
+    expect(await screen.findByRole('button', { name: 'Plegar todo' })).toBeInTheDocument();
+    expect(screen.getAllByRole('switch', switchName)).toHaveLength(1);
   });
 
   it('puts an h2 above the h3 headings of the editor and course home', async () => {
