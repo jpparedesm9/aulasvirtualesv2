@@ -89,6 +89,17 @@ app:
     reminder-lead: PT24H
     default-page-size: 20
     max-page-size: 50
+    # Búsqueda semántica: un trabajo indexa por lotes los mensajes visibles (el texto viaja al proveedor de IA de Embeddings;
+    # consume IA desde el primer tick tras desplegar). enabled=false lo apaga; también respeta app.scheduling.enabled.
+    semantic:
+      enabled: true
+      tick: PT2M
+      initial-delay: PT2M
+      batch-size: 64               # 1..256 textos por llamada a embed
+      max-per-tenant-per-tick: 256 # mensajes embebidos como mucho por institución y pasada
+      max-candidates: 2000         # mensajes más recientes del espacio que compara la búsqueda
+      min-similarity: 0.30         # 0..1
+      limit: 20                    # 1..50 resultados
   tenancy:
     base-domain: ${APP_BASE_DOMAIN:aulasvirtuales.cloud}
     platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}

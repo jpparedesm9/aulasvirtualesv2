@@ -1,0 +1,43 @@
+package cloud.aulasvirtuales.lms.forum.internal;
+
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/**
+ * Lanza el indexado de la búsqueda semántica institución por institución cada {@code app.forum.semantic.tick} (apagado con
+ * app.scheduling.enabled=false o app.forum.semantic.enabled=false). El fallo de una institución no detiene a las demás y solo se
+ * registra la clase de la excepción. Varias réplicas pueden coincidir: el guardado de {@link SemanticIndexJobs} es idempotente.
+ */
+@Component
+@ConditionalOnProperty(name = "app.scheduling.enabled", havingValue = "true", matchIfMissing = true)
+class SemanticIndexScheduler {
+    private static final Logger log = LoggerFactory.getLogger(SemanticIndexScheduler.class);
+
+    private final TenantLookup tenants;
+    private final SemanticIndexJobs jobs;
+    private final SemanticProperties props;
+
+    SemanticIndexScheduler(TenantLookup tenants, SemanticIndexJobs jobs, SemanticProperties props) {
+        this.tenants = tenants;
+        this.jobs = jobs;
+        this.props = props;
+    }
+
+    @Scheduled(fixedDelayString = "${app.forum.semantic.tick:PT2M}", initialDelayString = "${app.forum.semantic.initial-delay:PT2M}")
+    void tick() {
+        if (!props.enabled()) return;
+        for (UUID tenantId : tenants.activeTenantIds()) {
+            try {
+                TenantContext.runAs(tenantId, jobs::tick);
+            } catch (RuntimeException e) {
+                log.warn("Indexado semántico del foro fallido para el tenant {}: {}", tenantId, e.getClass().getName());
+            }
+        }
+    }
+}
