@@ -318,4 +318,14 @@ Rama `feat/progreso-estudiante` ([[0050-progreso-del-estudiante-latido-y-servido
 - [ ] **Acoplamiento:** la escritura de progreso comparte la transacción del foro (un fallo del progreso revierte la publicación); valorar `AFTER_COMMIT` o aislarla.
 - [ ] **`ProgressService.percent` y similares:** unificar el cálculo de conteos entre el curso, las secciones y Participantes.
 
+## Aula del estudiante: pendientes y menores diferidos (2026-10-13)
+- [ ] **Miniaturas reales para S3:** hoy los archivos y el vídeo propio muestran un marcador; generar o servir miniaturas ([[0051-aula-del-estudiante-ruta-propia]]).
+- [ ] **Pestañas Resumen/Comentarios** en el aula: diferidas, los comentarios viven dentro de `VideoPlayer`.
+- [ ] **E (editor del docente):** el siguiente subproyecto de la serie del aula.
+- [ ] **Claves i18n sin uso** del visor antiguo retirado: limpiar de los diccionarios.
+- [ ] **Estados error/loading de `CourseHome` sin test.**
+- [ ] **Skeleton eterno del editor** si `router.replace` no completa.
+- [ ] **`viewport-fit=cover`** para respetar el safe-area en móviles con muesca.
+- [ ] **`preview` solo como banner:** la vista previa del docente no cambia más comportamiento que el aviso.
+
 Volver a [[00-index]] · [[estado-actual]]

@@ -42,5 +42,6 @@ tags: [decision]
 - [[0048-busqueda-semantica-del-foro-sin-pgvector]] — búsqueda por significado del foro con columna `real[]` y producto escalar en SQL en lugar de `pgvector`, indexado por trabajo programado, visibilidad compartida con la de palabras, estados `OK`/`NOT_READY`/`UNAVAILABLE` y cupo por persona (aceptada, 2026-10-13; rama pendiente de fusión)
 - [[0049-foro-modal-de-tema-y-caja-de-comentario-estilo-skool]] — el tema se abre en un diálogo sobre la lista (`?tema=`) y la caja de comentario es una píldora con íconos (`Composer`) en lugar del editor Markdown; backend sin cambios (aceptada, 2026-10-13)
 - [[0050-progreso-del-estudiante-latido-y-servidor]] — el cliente envía latidos y el servidor decide el completado al 90 % (`item_progress`, V23); puerto `ProgressRecorder` para evitar el ciclo `material` ↔ `forum`; porcentaje en Participantes (aceptada, 2026-10-13)
+- [[0051-aula-del-estudiante-ruta-propia]] — aula a pantalla completa en `/courses/{id}/learn` con modo foco, portada de Contenido, sin pestañas por ahora y visor antiguo retirado; ítem inicial latcheado (aceptada, 2026-10-13)
 
 Volver a [[00-index]].

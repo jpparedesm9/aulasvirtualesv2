@@ -417,3 +417,9 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Un mock de `fetch` con `url.includes('/participants')` captura también `progress/participants`:** al añadir un endpoint cuyo nombre contiene el de otro, colocar su rama antes en el simulacro.
 - **Una entrada nueva en `components/ui` exige su entrada en la galería de diseño** (`frontend/src/design/registry.tsx`); `registry.test.tsx` falla si falta.
 
+## Aula del estudiante (2026-10-13)
+- **Un ítem inicial derivado de «continuar» debe latchearse tras resolver el progreso:** los ítems que se completan al abrir (archivo, enlace) mueven el objetivo de «Continuar» y, sin latch, producen una cascada de autocompletado. Ver [[0051-aula-del-estudiante-ruta-propia]].
+- **`MEDIA_CDN_ORIGINS` está vacío en producción:** la CSP bloquea las miniaturas de Bunny y el componente cae al marcador. Para verlas hay que declarar el origen del CDN.
+- **`window.history.replaceState` + estado local** permite cambiar de ítem sin recarga del servidor; `useSearchParams` de Next no se entera, así que el estado local manda y el enlace solo se refleja al recargar.
+- **Un error del query de progreso vuelve a `isPending` al montar nuevos observadores:** usar un latch `settled` para no reabrir la espera del ítem inicial.
+
