@@ -21,11 +21,15 @@ export interface VideoPlayerProps {
   /** Solo con proveedor S3 (<video> nativo); con el iframe de Bunny no hay control y se ignora. */
   controlRef?: Ref<NativeVideoControl>;
   initialTime?: number;
+  /** Duración conocida (s), para no reanudar al final del vídeo. */
+  durationSeconds?: number | null;
   /** Con el curso, un vídeo S3 muestra bajo el reproductor el panel «Comentarios del vídeo» (si el servidor tiene espacio para él). Sin curso (p. ej. la vista previa del editor) no hay panel. */
   courseId?: string;
 }
 
-export function VideoPlayer({ itemId, title, status, controlRef, initialTime, courseId }: VideoPlayerProps) {
+const RESUME_END_MARGIN = 5;
+
+export function VideoPlayer({ itemId, title, status, controlRef, initialTime, durationSeconds, courseId }: VideoPlayerProps) {
   const t = useTranslations('material');
   // El control del <video> llega por ref; el panel (y quien pase `controlRef`) reciben un objeto estable que lo delega, sin depender de cuándo se monta cada uno.
   const inner = useRef<NativeVideoControl>(null);
@@ -41,8 +45,13 @@ export function VideoPlayer({ itemId, title, status, controlRef, initialTime, co
   const progress = useCourseProgress(courseId, !!courseId);
   const tracked = progress.data?.tracked === true;
   const beacon = useProgressBeacon(courseId, itemId, tracked);
-  const resumeAt = progress.data?.items?.find((i) => i.itemId === itemId)?.position;
-  const start = initialTime ?? (resumeAt && resumeAt > 5 ? resumeAt : undefined);
+  const mine = progress.data?.items?.find((i) => i.itemId === itemId);
+  // Reanudar solo si hay algo que reanudar: no al final (posición a menos de 5 s de la duración conocida) ni en un vídeo ya completado.
+  const resumeAt = mine?.position;
+  const nearEnd = mine?.completed === true || (!!durationSeconds && resumeAt !== undefined && resumeAt >= durationSeconds - RESUME_END_MARGIN);
+  const start = initialTime ?? (resumeAt && resumeAt > 5 && !nearEnd ? resumeAt : undefined);
+  // La posición inicial se aplica una sola vez (al primer `loadedmetadata`): con curso se espera a saber el progreso; un error no bloquea la reproducción.
+  const waitingProgress = !!courseId && progress.isPending;
   const embedUrl = data && data.type !== 'file' ? data.embedUrl : undefined;
   const frame = useIframeProgress('bunny', embedUrl ?? undefined, beacon, tracked);
   if (status === 'FAILED') return <Alert tone="danger">{t('videoFailedBody')}</Alert>;
@@ -56,6 +65,7 @@ export function VideoPlayer({ itemId, title, status, controlRef, initialTime, co
   if (data.type === 'file') {
     // S3 (ADR-0028): vídeo nativo con URL de 1 h; si caduca a mitad, se pide otra y se reanuda en el mismo segundo.
     if (!data.url || !isHttpUrl(data.url)) return <Alert tone="danger">{t('videoPlaybackError')}</Alert>;
+    if (waitingProgress) return <Skeleton variant="rect" className="aspect-video w-full rounded-xl" />;
     return (
       <div className="grid gap-8">
         <NativeVideo key={itemId} src={data.url} title={t('videoTitle', { title })} unsupportedLabel={t('videoCannotPlay')} failedLabel={t('videoPlaybackError')} onExpired={() => { void reload(); }} controlRef={inner} initialTime={start}

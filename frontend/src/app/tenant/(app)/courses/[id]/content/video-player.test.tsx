@@ -1,20 +1,23 @@
 import type { MaterialItemDto } from '@/lib/api/types';
-import { renderWithProviders as render, screen, waitFor } from '@/test/render';
+import { fireEvent, renderWithProviders as render, screen, waitFor } from '@/test/render';
 import { ItemViewer } from './item-viewer';
 import { VideoPlayer } from './video-player';
 
 let calls: string[];
 let space404: boolean;
 let playback: Record<string, unknown>;
+let progressResponse: () => Response | Promise<Response>;
 const problem = (status: number) => new Response(JSON.stringify({ type: 'about:blank', title: 'x', status, code: 'X' }), { status, headers: { 'content-type': 'application/problem+json' } });
 
 beforeEach(() => {
   vi.restoreAllMocks();
   calls = []; space404 = false;
+  progressResponse = () => Response.json({});
   playback = { type: 'file', url: 'https://s3.test/clase.mp4?sig', embedUrl: null, expiresAt: null };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input); calls.push(url);
     if (url.endsWith('/playback')) return Response.json(playback);
+    if (url.endsWith('/progress')) return progressResponse();
     if (url.includes('/forum/video/by-item/')) return space404 ? problem(404) : Response.json({ spaceId: 'v1', durationSeconds: 600, writable: true });
     if (url.endsWith('/forum/spaces/v1/space')) return Response.json({ courseId: 'c1', spaceId: 'v1', kind: 'VIDEO', writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: false, canReopen: false });
     if (url.includes('/forum/spaces/v1/topics')) return Response.json({ items: [], nextCursor: null });
@@ -62,5 +65,53 @@ describe('VideoPlayer — panel de comentarios', () => {
     render(<VideoPlayer itemId="i1" title="Clase" status="READY" />);
     expect(await screen.findByLabelText('Vídeo: Clase')).toBeInTheDocument();
     expect(byItem()).toHaveLength(0);
+  });
+});
+
+describe('VideoPlayer — reanudación', () => {
+  const progressWith = (items: Array<{ itemId: string; completed: boolean; position: number }>) => () =>
+    Response.json({ tracked: true, course: { done: 0, total: 1, percent: 0 }, sections: [], items });
+  const video = () => screen.findByLabelText('Vídeo: Clase') as Promise<HTMLVideoElement>;
+  /** El `loadedmetadata` del <video> fija la posición inicial una sola vez. */
+  const loaded = (el: HTMLVideoElement) => { fireEvent.loadedMetadata(el); return el.currentTime; };
+
+  it('esperaElProgresoAntesDeMontarElReproductorYReanudaEnLaPosicionGuardada', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    progressResponse = async () => { await gate; return progressWith([{ itemId: 'i1', completed: false, position: 300 }])(); };
+    render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" durationSeconds={600} />);
+    // Con el progreso pendiente, ni siquiera existe el <video> (el `start` llegaría tarde al primer loadedmetadata).
+    await waitFor(() => expect(calls.some((u) => u.endsWith('/playback'))).toBe(true));
+    expect(screen.queryByLabelText('Vídeo: Clase')).not.toBeInTheDocument();
+    release();
+    expect(loaded(await video())).toBe(300);
+  });
+
+  it('unProgresoFallidoNoBloqueaLaReproduccion', async () => {
+    progressResponse = () => problem(500);
+    render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" />);
+    expect(loaded(await video())).toBe(0);
+  });
+
+  it('sinCursoNoEsperaNingunProgreso', async () => {
+    render(<VideoPlayer itemId="i1" title="Clase" status="READY" />);
+    await video();
+    expect(calls.some((u) => u.endsWith('/progress'))).toBe(false);
+  });
+
+  it('noReanudaAlFinal: posicion a menos de 5 s de la duracion o ya completado', async () => {
+    progressResponse = progressWith([{ itemId: 'i1', completed: false, position: 596 }]);
+    const a = render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" durationSeconds={600} />);
+    expect(loaded(await video())).toBe(0);
+    a.unmount();
+    progressResponse = progressWith([{ itemId: 'i1', completed: true, position: 590 }]);
+    render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" />);
+    expect(loaded(await video())).toBe(0);
+  });
+
+  it('unInitialTimeExplicitoGanaSobreLaReanudacionAutomatica', async () => {
+    progressResponse = progressWith([{ itemId: 'i1', completed: true, position: 590 }]);
+    render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" initialTime={42} />);
+    expect(loaded(await video())).toBe(42);
   });
 });

@@ -8,17 +8,21 @@ final class ProgressPolicy {
 
     static final int MAX_BEAT_SECONDS = 30;
     static final int SLACK_SECONDS = 2;
+    static final int MAX_PLAYBACK_RATE = 2;
     static final double THRESHOLD = 0.9;
     static final int MAX_DURATION_SECONDS = 86_400;
 
     private ProgressPolicy() { }
 
-    /** Segundos que un latido puede sumar: nunca negativos, nunca más de 30 ni más que el tiempo real transcurrido + 2 s. */
+    /**
+     * Segundos que un latido puede sumar: nunca negativos, nunca más de 30 ni más que 2x el tiempo real transcurrido + 2 s
+     * (el reproductor admite hasta 2x de velocidad, así que a 2x se miden 2 s de medio por cada segundo real).
+     */
     static int effectiveDelta(int requested, Instant lastBeat, Instant now) {
         int cap = MAX_BEAT_SECONDS;
         if (lastBeat != null) {
             long elapsed = Math.max(0, Duration.between(lastBeat, now).getSeconds());
-            cap = (int) Math.min(MAX_BEAT_SECONDS, elapsed + SLACK_SECONDS);
+            cap = (int) Math.min(MAX_BEAT_SECONDS, MAX_PLAYBACK_RATE * elapsed + SLACK_SECONDS);
         }
         return Math.max(0, Math.min(requested, cap));
     }

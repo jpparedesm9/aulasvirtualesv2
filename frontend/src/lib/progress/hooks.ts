@@ -4,7 +4,13 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useApiQuery } from '@/lib/api/hooks';
 import { markComplete, progressKey, sendBeat } from './api';
 import { ProgressTracker } from './tracker';
-import type { CourseProgress } from './types';
+import type { CourseProgress, ItemProgress } from './types';
+
+/** Sustituye (o añade) el progreso de un ítem conservando el resto. */
+function patchItem(items: ItemProgress[] | undefined, next: ItemProgress): ItemProgress[] {
+  const list = items ?? [];
+  return list.some((i) => i.itemId === next.itemId) ? list.map((i) => (i.itemId === next.itemId ? { ...i, position: next.position, completed: next.completed } : i)) : [...list, next];
+}
 
 /** Mi progreso en el curso. `tracked=false` (quien edita o no está matriculado) significa que no se envían latidos. */
 export function useCourseProgress(courseId: string | undefined, enabled = true) {
@@ -27,6 +33,8 @@ export function useProgressBeacon(courseId: string | undefined, itemId: string, 
     const t = new ProgressTracker((beat) => {
       void sendBeat(courseId, itemId, beat, { keepalive })
         .then((r) => {
+          // La caché refleja lo último que el servidor guardó, para que reabrir el ítem reanude en la posición correcta sin esperar a un refetch.
+          qc.setQueryData<CourseProgress>(progressKey(courseId), (old) => (old ? { ...old, items: patchItem(old.items, r) } : old));
           // Solo en la transición a completado: después cada latido devolvería completed=true.
           if (r.completed && !wasCompleted) { wasCompleted = true; void qc.invalidateQueries({ queryKey: progressKey(courseId) }); }
         })

@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { progressKey } from './api';
 import { useCompleteOnOpen, useProgressBeacon } from './hooks';
+import type { CourseProgress } from './types';
 
 const { sendBeat, markComplete } = vi.hoisted(() => ({ sendBeat: vi.fn(), markComplete: vi.fn() }));
 vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), sendBeat, markComplete }));
@@ -80,6 +82,39 @@ describe('useProgressBeacon', () => {
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(sendBeat).toHaveBeenCalledTimes(2);
     expect(inv).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useProgressBeacon — caché del progreso', () => {
+  const cached = (): CourseProgress => ({ tracked: true, course: { done: 0, total: 2, percent: 0 }, sections: [],
+    items: [{ itemId: 'i1', completed: false, position: 10 }, { itemId: 'i2', completed: false, position: 7 }] });
+  const play = (r: { current: { onTick: (t: number, d?: number) => void; onStop: (t?: number) => void } }) => { r.current.onTick(0, 100); r.current.onTick(1, 100); r.current.onStop(1); };
+
+  it('actualiza la posición y completado del ítem en la caché con la respuesta', async () => {
+    qc.setQueryData(progressKey('c1'), cached());
+    sendBeat.mockResolvedValue({ itemId: 'i1', completed: false, position: 300 });
+    const { result } = renderHook(() => useProgressBeacon('c1', 'i1', true), { wrapper });
+    play(result);
+    await waitFor(() => expect(qc.getQueryData<CourseProgress>(progressKey('c1'))!.items[0]!.position).toBe(300));
+    const after = qc.getQueryData<CourseProgress>(progressKey('c1'))!;
+    expect(after.items[1]).toEqual({ itemId: 'i2', completed: false, position: 7 });
+    expect(after.tracked).toBe(true);
+  });
+
+  it('añade el ítem si la caché aún no lo tenía y no falla con la caché vacía', async () => {
+    qc.setQueryData(progressKey('c1'), { ...cached(), items: [] });
+    sendBeat.mockResolvedValue({ itemId: 'i1', completed: true, position: 50 });
+    const { result } = renderHook(() => useProgressBeacon('c1', 'i1', true), { wrapper });
+    play(result);
+    await waitFor(() => expect(qc.getQueryData<CourseProgress>(progressKey('c1'))!.items).toEqual([{ itemId: 'i1', completed: true, position: 50 }]));
+  });
+
+  it('con la caché vacía no la crea', async () => {
+    const { result } = renderHook(() => useProgressBeacon('c1', 'i1', true), { wrapper });
+    play(result);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(sendBeat).toHaveBeenCalledTimes(1);
+    expect(qc.getQueryData(progressKey('c1'))).toBeUndefined();
   });
 });
 

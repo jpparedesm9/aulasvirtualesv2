@@ -16,10 +16,20 @@ class ProgressPolicyTest {
     }
 
     @Test
-    void deltaCannotExceedRealElapsedTimePlusSlack() {
-        assertThat(ProgressPolicy.effectiveDelta(30, NOW.minusSeconds(1), NOW)).isEqualTo(3);
-        assertThat(ProgressPolicy.effectiveDelta(30, NOW.minusSeconds(20), NOW)).isEqualTo(22);
+    void deltaCannotExceedTwiceRealElapsedTimePlusSlack() {
+        assertThat(ProgressPolicy.effectiveDelta(30, NOW.minusSeconds(1), NOW)).isEqualTo(4);
+        assertThat(ProgressPolicy.effectiveDelta(30, NOW.minusSeconds(8), NOW)).isEqualTo(18);
+        assertThat(ProgressPolicy.effectiveDelta(30, NOW.minusSeconds(20), NOW)).isEqualTo(30);
         assertThat(ProgressPolicy.effectiveDelta(30, NOW.minusSeconds(3600), NOW)).isEqualTo(30);
+    }
+
+    @Test
+    void doubleSpeedPlaybackIsFullyCredited() {
+        // 15 s de medio a 2x tardan ~7.5 s reales: el latido de 15 s no se recorta.
+        assertThat(ProgressPolicy.effectiveDelta(15, NOW.minusSeconds(8), NOW)).isEqualTo(15);
+        assertThat(ProgressPolicy.effectiveDelta(15, NOW.minusSeconds(7), NOW)).isEqualTo(15);
+        // 1.5x: 15 s de medio en 10 s reales.
+        assertThat(ProgressPolicy.effectiveDelta(15, NOW.minusSeconds(10), NOW)).isEqualTo(15);
     }
 
     @Test
