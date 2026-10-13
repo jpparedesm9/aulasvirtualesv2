@@ -12,6 +12,7 @@ class IdentityBackupContributor implements BackupContributor {
 
     @Override
     public List<BackupTable> tables() {
-        return List.of(BackupTable.of("app_user", "t.created_at, t.id"), BackupTable.of("tenant_auth_method", "t.position, t.id"));
+        return List.of(BackupTable.of("app_user", "t.created_at, t.id").withCredentialHashColumns("password_hash"),
+                BackupTable.of("tenant_auth_method", "t.position, t.id"));
     }
 }

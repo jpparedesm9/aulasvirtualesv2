@@ -233,6 +233,99 @@ class EnrollmentFlowTest extends AbstractIntegrationTest {
         assertThat(api.post(t4, base, "{}")).hasStatusOk();                              // sin clave ya
     }
 
+    private String enableSelf(String body) {
+        String self = methodId("SELF");
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId + "/enrol-methods/" + self, body)).hasStatusOk();
+        return self;
+    }
+
+    /** Darse de baja no borra una suspensión: si no, volver a automatricularse la levantaría. */
+    @Test
+    void suspendedSelfEnrolmentCannotBeLiftedByLeavingAndRejoining() {
+        user("castigo");
+        String token = api.login("castigo", "ClaveUser123");
+        enableSelf("{\"enabled\":true}");
+        String base = "/api/tenant/courses/" + courseId + "/self-enrol";
+        String enrollmentId = TenantApi.json(api.post(token, base, "{}"), "$.id");
+        String row = "/api/tenant/courses/" + courseId + "/enrollments/" + enrollmentId;
+        assertThat(api.patch(admin, row, "{\"suspended\":true}")).hasStatusOk();
+
+        assertThat(api.delete(token, base)).hasStatus(403);
+        assertThat(api.post(token, base, "{}")).hasStatus(409);
+        assertThat(inMyCourses(token)).isFalse();
+        assertThat(api.get(admin, "/api/tenant/courses/" + courseId + "/participants?status=SUSPENDED")).hasStatusOk()
+                .bodyJson().extractingPath("$.content[0].enrollmentId").isEqualTo(enrollmentId);
+
+        // levantada por quien gestiona el curso, la baja voluntaria vuelve a funcionar
+        assertThat(api.patch(admin, row, "{\"suspended\":false}")).hasStatusOk();
+        assertThat(api.delete(token, base)).hasStatus(204);
+        assertThat(api.delete(token, base)).hasStatus(404);
+        assertThat(api.post(token, base, "{}")).hasStatusOk();
+    }
+
+    @Test
+    void suspensionUnderAnotherMethodBlocksSelfEnrolment() {
+        String id = user("manualsus");
+        String token = api.login("manualsus", "ClaveUser123");
+        enableSelf("{\"enabled\":true}");
+        String base = "/api/tenant/courses/" + courseId + "/self-enrol";
+        String manualEnrolment = enrol(id, "student");
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId + "/enrollments/" + manualEnrolment, "{\"suspended\":true}")).hasStatusOk();
+
+        assertThat(api.post(token, base, "{}")).hasStatus(409);
+        assertThat(inMyCourses(token)).isFalse();
+        assertThat(api.delete(token, base)).hasStatus(404);                              // no hay matrícula de autoservicio que dejar
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId + "/enrollments/" + manualEnrolment, "{\"suspended\":false}")).hasStatusOk();
+        assertThat(api.post(token, base, "{}")).hasStatusOk();
+    }
+
+    /** Una matrícula vencida de un método que suspende al vencer tampoco se borra; sí la de uno que desmatricula, y la vigente con fecha de fin. */
+    @Test
+    void expiredSelfEnrolmentIsOnlyRemovableWhenTheMethodUnenrolsOnExpiry() {
+        user("caduca");
+        String token = api.login("caduca", "ClaveUser123");
+        String self = enableSelf("{\"enabled\":true}");
+        String base = "/api/tenant/courses/" + courseId + "/self-enrol";
+        String row = "/api/tenant/courses/" + courseId + "/enrollments/" + TenantApi.json(api.post(token, base, "{}"), "$.id");
+
+        assertThat(api.patch(admin, row, "{\"endsAt\":\"%s\"}".formatted(Instant.now().minus(1, ChronoUnit.DAYS)))).hasStatusOk();
+        assertThat(api.delete(token, base)).hasStatus(403);
+        assertThat(api.post(token, base, "{}")).hasStatusOk().bodyJson().extractingPath("$.effective").isEqualTo(false);   // idempotente: sigue vencida
+
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId + "/enrol-methods/" + self, "{\"expiryAction\":\"UNENROL\"}")).hasStatusOk();
+        assertThat(api.delete(token, base)).hasStatus(204);
+
+        // vigente con fecha de fin: la baja voluntaria no se restringe
+        row = "/api/tenant/courses/" + courseId + "/enrollments/" + TenantApi.json(api.post(token, base, "{}"), "$.id");
+        assertThat(api.patch(admin, "/api/tenant/courses/" + courseId + "/enrol-methods/" + self, "{\"expiryAction\":\"SUSPEND\"}")).hasStatusOk();
+        assertThat(api.patch(admin, row, "{\"endsAt\":\"%s\"}".formatted(Instant.now().plus(1, ChronoUnit.DAYS)))).hasStatusOk();
+        assertThat(api.delete(token, base)).hasStatus(204);
+    }
+
+    /** Sin methodId solo se comprueba la clave contra los primeros métodos (una KDF cada uno); con methodId se llega a cualquiera. */
+    @Test
+    void selfEnrolmentChecksTheKeyAgainstABoundedNumberOfMethods() {
+        user("llave1");
+        user("llave2");
+        String t1 = api.login("llave1", "ClaveUser123");
+        String t2 = api.login("llave2", "ClaveUser123");
+        String base = "/api/tenant/courses/" + courseId + "/self-enrol";
+        int cap = EnrollmentService.MAX_KEY_CHECKS_PER_REQUEST;
+        String initial = enableSelf("{\"enabled\":true,\"key\":\"clave-0\"}");            // sort_order 10: queda detrás de los creados después
+        for (int i = 1; i <= cap; i++) {
+            assertThat(api.post(admin, "/api/tenant/courses/" + courseId + "/enrol-methods",
+                    "{\"type\":\"SELF\",\"name\":\"M%d\",\"key\":\"clave-%d\"}".formatted(i, i))).hasStatus(201);
+        }
+        // el último (cap + 1) queda fuera del tope: su clave no vale sin indicar el método...
+        assertThat(api.post(t1, base, "{\"key\":\"clave-0\"}")).hasStatus(403);
+        assertThat(inMyCourses(t1)).isFalse();
+        // ...pero sí indicándolo, y la del último dentro del tope vale sin indicarlo
+        assertThat(api.post(t1, base, "{\"methodId\":\"%s\",\"key\":\"clave-0\"}".formatted(initial))).hasStatusOk();
+        assertThat(api.post(t2, base, "{\"key\":\"clave-%d\"}".formatted(cap))).hasStatusOk();
+        assertThat(inMyCourses(t1)).isTrue();
+        assertThat(inMyCourses(t2)).isTrue();
+    }
+
     @Test
     void selfEnrolmentIsNotAvailableForHiddenCourses() {
         user("curioso");

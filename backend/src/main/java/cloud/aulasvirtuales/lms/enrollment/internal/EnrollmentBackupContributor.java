@@ -12,6 +12,7 @@ class EnrollmentBackupContributor implements BackupContributor {
     @Override
     public List<BackupTable> tables() {
         return List.of(BackupTable.of("cohort", "t.created_at, t.id"), BackupTable.of("cohort_member", "t.added_at, t.id"),
-                BackupTable.of("enrol_method", "t.created_at, t.id"), BackupTable.of("enrollment", "t.created_at, t.id"));
+                BackupTable.of("enrol_method", "t.created_at, t.id").withCredentialHashColumns("key_hash"),
+                BackupTable.of("enrollment", "t.created_at, t.id"));
     }
 }

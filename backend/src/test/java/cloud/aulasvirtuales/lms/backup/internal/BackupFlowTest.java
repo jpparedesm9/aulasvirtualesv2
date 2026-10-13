@@ -243,6 +243,97 @@ class BackupFlowTest extends AbstractIntegrationTest {
         assertThat(api.get(admin, "/api/tenant/courses/" + w.courseId())).hasStatusOk().bodyJson().extractingPath("$.fullName").isEqualTo("Física I");
     }
 
+    // ------------------------------------------------------------------ hashes y vídeos de un paquete manipulado
+
+    private String importPackage(byte[] bytes) {
+        var ticket = api.post(admin, "/api/tenant/backups/uploads", "{\"filename\":\"f.zip\",\"sizeBytes\":%d}".formatted(bytes.length));
+        String importId = TenantApi.json(ticket, "$.jobId");
+        storage.put("t/" + t.tenantId() + "/prv/backups/" + importId + ".zip", "application/zip", bytes);
+        assertThat(api.post(admin, "/api/tenant/backups/" + importId + "/complete", "{}")).hasStatus(202)
+                .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+        return importId;
+    }
+
+    private void assertRestoreRejected(byte[] forged, String reason) {
+        var job = api.get(admin, "/api/tenant/backups/" + restore(importPackage(forged)));
+        assertThat(job).hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("FAILED");
+        assertThat(job).bodyJson().extractingPath("$.error").asString().contains("backup-invalid").contains(reason);
+    }
+
+    /** El coste de la KDF viaja dentro del hash: un paquete con un hash de coste desmedido se rechaza entero. */
+    @Test
+    void restoreRejectsPasswordHashesWithOutOfBoundsCost() throws Exception {
+        World w = populate();
+        byte[] original = storage.bytes("t/" + t.tenantId() + "/prv/backups/" + backup(false) + ".zip");
+        String tail = "N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
+        String argon2 = "$argon2id$v=19$m=%s$c29tZXNhbHRzb21lc2FsdA$RdescudvJCsgt3ub+b+dWRWJTmaaJObG0000000000A";
+        for (String evil : List.of("{bcrypt}$2a$31$" + tail, "{argon2}" + argon2.formatted("4194304,t=2,p=1"),
+                argon2.formatted("16384,t=50,p=1"), "{noop}secreta", "")) {
+            byte[] forged = forgeTable(original, "app_user", row -> row.put("password_hash", evil));
+            assertRestoreRejected(forged, "unsupported credential hash in app_user");
+        }
+        // tampoco vale un valor que no sea texto
+        assertRestoreRejected(forgeTable(original, "app_user", row -> row.put("password_hash", 7)), "unsupported credential hash in app_user");
+        // nada cambió: la transacción se revirtió y las claves siguen siendo las de antes
+        assertThat(api.get(api.login(t.adminEmail(), t.adminPassword()), "/api/tenant/courses/" + w.courseId())).hasStatusOk();
+        assertThat(inMyCourses("profesor", w.courseId())).isTrue();
+
+        // un hash propio (aunque sea de otra clave) y un usuario sin clave se siguen restaurando
+        String ownHash = jdbcAsTenant("SELECT password_hash FROM app_user WHERE username = 'profesor'");
+        byte[] fine = forgeTable(original, "app_user", row -> {
+            if ("estudiante".equals(row.path("username").asString())) row.put("password_hash", ownHash); else if ("profesor".equals(row.path("username").asString())) row.putNull("password_hash");
+        });
+        assertThat(api.get(admin, "/api/tenant/backups/" + restore(importPackage(fine)))).hasStatusOk()
+                .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+        assertThat(inMyCourses("estudiante", w.courseId())).isTrue();
+    }
+
+    /** Igual con la clave de automatrícula; se rechaza en vez de anularla, porque un key_hash nulo abriría el curso. */
+    @Test
+    void restoreRejectsEnrolmentKeyHashesWithOutOfBoundsCost() throws Exception {
+        World w = populate();
+        String self = ((net.minidev.json.JSONArray) TenantApi.json(api.get(admin, "/api/tenant/courses/" + w.courseId() + "/enrol-methods"),
+                "$[?(@.type=='SELF')].id")).get(0).toString();
+        assertThat(api.patch(admin, "/api/tenant/courses/" + w.courseId() + "/enrol-methods/" + self, "{\"enabled\":true,\"key\":\"abre-sesamo\"}")).hasStatusOk();
+        byte[] original = storage.bytes("t/" + t.tenantId() + "/prv/backups/" + backup(false) + ".zip");
+        String evil = "{argon2}$argon2id$v=19$m=1048576,t=40,p=1$c29tZXNhbHRzb21lc2FsdA$RdescudvJCsgt3ub+b+dWRWJTmaaJObG0000000000A";
+        byte[] forged = forgeTable(original, "enrol_method", row -> { if (!row.path("key_hash").isNull()) row.put("key_hash", evil); });
+
+        assertRestoreRejected(forged, "unsupported credential hash in enrol_method");
+        assertThat(jdbcAsTenant("SELECT key_hash FROM enrol_method WHERE id = '" + self + "'")).startsWith("{argon2}").isNotEqualTo(evil);
+        // el paquete sin manipular (clave real y métodos sin clave) se restaura
+        assertThat(api.get(admin, "/api/tenant/backups/" + restore(importPackage(original)))).hasStatusOk()
+                .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+    }
+
+    /** El external_id de un vídeo de Bunny solo puede ser un GUID canónico en minúsculas. */
+    @Test
+    void restoreRejectsBunnyVideosWhoseExternalIdIsNotACanonicalGuid() throws Exception {
+        populate();
+        byte[] original = storage.bytes("t/" + t.tenantId() + "/prv/backups/" + backup(false) + ".zip");
+        String row = "{\"id\":\"%s\",\"tenant_id\":\"" + t.tenantId() + "\",\"provider\":\"%s\",\"external_id\":%s,\"title\":\"Clase 1\",\"status\":\"READY\"}";
+        String guid = UUID.randomUUID().toString();
+        for (String bad : List.of("\"" + guid.toUpperCase() + "\"", "\"" + guid + "/../../library\"", "\"" + guid + "\\n\"", "\"" + guid.replace("-", "") + "\"",
+                "\"{" + guid + "}\"", "\"\"", "12345")) {
+            byte[] forged = forgeTable(original, "media_video", r -> { }, row.formatted(UUID.randomUUID(), "BUNNY", bad));
+            assertRestoreRejected(forged, "invalid row in media_video");
+        }
+        // un GUID canónico pasa, y el formato de los otros proveedores no es asunto de esta regla
+        byte[] fine = forgeTable(original, "media_video", r -> { }, row.formatted(UUID.randomUUID(), "BUNNY", "\"" + guid + "\""),
+                row.formatted(UUID.randomUUID(), "YOUTUBE", "\"dQw4w9WgXcQ\""));
+        var job = api.get(admin, "/api/tenant/backups/" + restore(importPackage(fine)));
+        assertThat(job).hasStatusOk().bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+        assertThat(jdbcAsTenant("SELECT count(*)::text FROM media_video")).isEqualTo("2");
+    }
+
+    private String jdbcAsTenant(String sql) {
+        return new TransactionTemplate(new JdbcTransactionManager(dataSource)).execute(s -> {
+            JdbcTemplate raw = new JdbcTemplate(dataSource);
+            raw.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, t.tenantId().toString());
+            return raw.queryForObject(sql, String.class);
+        });
+    }
+
     @Test
     void restoringIntoAnotherInstitutionOfTheSameDatabaseFailsAtomically() {
         populate();
@@ -476,6 +567,49 @@ class BackupFlowTest extends AbstractIntegrationTest {
             zip.putNextEntry(new ZipEntry("manifest.json"));
             zip.write(manifest.getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
+        }
+        return out.toByteArray();
+    }
+
+    /**
+     * Reescribe las filas de {@code data/<tabla>.ndjson} (y añade las que se pidan) ajustando filas y sha256 en el manifest: el
+     * paquete resultante pasa la verificación de integridad, como el que subiría un administrador que lo edita a mano.
+     */
+    private static byte[] forgeTable(byte[] zipBytes, String table, java.util.function.Consumer<tools.jackson.databind.node.ObjectNode> eachRow,
+                                     String... extraRows) throws Exception {
+        tools.jackson.databind.ObjectMapper json = new tools.jackson.databind.ObjectMapper();
+        java.util.Map<String, byte[]> entries = new java.util.LinkedHashMap<>();
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
+            ZipEntry e;
+            while ((e = in.getNextEntry()) != null) entries.put(e.getName(), in.readAllBytes());
+        }
+        String name = "data/" + table + ".ndjson";
+        StringBuilder data = new StringBuilder();
+        long rows = 0;
+        for (String line : new String(entries.get(name), StandardCharsets.UTF_8).split("\n")) {
+            if (line.isBlank()) continue;
+            tools.jackson.databind.node.ObjectNode row = (tools.jackson.databind.node.ObjectNode) json.readTree(line);
+            eachRow.accept(row);
+            data.append(json.writeValueAsString(row)).append('\n');
+            rows++;
+        }
+        for (String extra : extraRows) { data.append(extra).append('\n'); rows++; }
+        byte[] bytes = data.toString().getBytes(StandardCharsets.UTF_8);
+        entries.put(name, bytes);
+        tools.jackson.databind.node.ObjectNode manifest = (tools.jackson.databind.node.ObjectNode) json.readTree(entries.get("manifest.json"));
+        for (tools.jackson.databind.JsonNode entry : manifest.get("tables")) {
+            if (!table.equals(entry.get("name").asString())) continue;
+            ((tools.jackson.databind.node.ObjectNode) entry).put("rows", rows);
+            ((tools.jackson.databind.node.ObjectNode) entry).put("sha256", BackupEngine.hex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)));
+        }
+        entries.put("manifest.json", json.writeValueAsBytes(manifest));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            for (var e : entries.entrySet()) {
+                zip.putNextEntry(new ZipEntry(e.getKey()));
+                zip.write(e.getValue());
+                zip.closeEntry();
+            }
         }
         return out.toByteArray();
     }

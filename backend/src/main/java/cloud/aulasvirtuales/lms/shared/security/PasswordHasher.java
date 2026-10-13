@@ -1,6 +1,8 @@
 package cloud.aulasvirtuales.lms.shared.security;
 
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
@@ -9,6 +11,20 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class PasswordHasher {
+
+    /** Topes de coste aceptados al verificar: los de Argon2 son los que escribe este codificador (un test falla si se desalinean). */
+    static final int MIN_BCRYPT_COST = 4;
+    static final int MAX_BCRYPT_COST = 12;
+    static final int MAX_ARGON2_MEMORY_KIB = 16384;
+    static final int MAX_ARGON2_ITERATIONS = 2;
+    static final int MAX_ARGON2_PARALLELISM = 1;
+    private static final int MIN_ARGON2_MEMORY_KIB = 8;
+    private static final int MAX_HASH_LENGTH = 256;
+
+    // Anclados (se usan con matches()), solo ASCII y con cuantificadores acotados: sin retroceso catastrófico.
+    private static final Pattern BCRYPT = Pattern.compile("\\{bcrypt\\}\\$2[aby]\\$([0-9]{2})\\$[./A-Za-z0-9]{53}");
+    private static final Pattern ARGON2 = Pattern.compile("(?:\\{argon2\\})?\\$argon2(?:id|i|d)\\$v=19"
+            + "\\$m=([0-9]{1,6}),t=([0-9]{1,2}),p=([0-9]{1,2})\\$[A-Za-z0-9+/]{11,86}\\$[A-Za-z0-9+/]{16,86}");
 
     private final PasswordEncoder encoder;
 
@@ -22,7 +38,27 @@ public class PasswordHasher {
 
     public String hash(String raw) { return encoder.encode(raw); }
 
-    public boolean matches(String raw, String hash) { return hash != null && encoder.matches(raw, hash); }
+    /** Nunca ejecuta una KDF con parámetros fuera de los topes: el hash puede venir de un respaldo subido por el tenant. */
+    public boolean matches(String raw, String hash) { return costWithinLimits(hash) && encoder.matches(raw, hash); }
+
+    /**
+     * true solo si el hash tiene una de las formas que esta aplicación escribe o admite ({@code {bcrypt}} con coste acotado, o
+     * Argon2 en formato PHC con o sin prefijo {@code {argon2}}) y sus parámetros de coste no superan los topes. El coste lo fija
+     * el propio texto del hash, así que cualquier otra cosa (otro algoritmo, parámetros mayores, formato dudoso) se rechaza.
+     */
+    public static boolean costWithinLimits(String hash) {
+        if (hash == null || hash.length() > MAX_HASH_LENGTH) return false;
+        Matcher bcrypt = BCRYPT.matcher(hash);
+        if (bcrypt.matches()) {
+            int cost = Integer.parseInt(bcrypt.group(1));
+            return cost >= MIN_BCRYPT_COST && cost <= MAX_BCRYPT_COST;
+        }
+        Matcher argon2 = ARGON2.matcher(hash);
+        if (!argon2.matches()) return false;
+        int m = Integer.parseInt(argon2.group(1)), t = Integer.parseInt(argon2.group(2)), p = Integer.parseInt(argon2.group(3));
+        return m >= MIN_ARGON2_MEMORY_KIB && m <= MAX_ARGON2_MEMORY_KIB && t >= 1 && t <= MAX_ARGON2_ITERATIONS
+                && p >= 1 && p <= MAX_ARGON2_PARALLELISM;
+    }
 
     /** true si el hash no usa el algoritmo por defecto y conviene re-hashear tras un login correcto. */
     public boolean needsRehash(String hash) { return hash == null || !hash.startsWith("{argon2}"); }
