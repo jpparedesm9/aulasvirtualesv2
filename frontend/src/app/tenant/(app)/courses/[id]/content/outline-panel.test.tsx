@@ -41,6 +41,27 @@ describe('OutlinePanel', () => {
     await userEvent.click(screen.getByRole('button', { name: /Unidad 2/ }));
     expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: /Práctica/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Unidad 2/ }));
+    expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: /Práctica/ })).toBeNull();
+  });
+
+  it('al mover el ítem actual a otra sección, esa sección se abre sin clic', () => {
+    const { rerender } = render(<OutlinePanel sections={sections} progress={progress} currentId="a" onSelect={() => {}} />);
+    expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'false');
+    rerender(<OutlinePanel sections={sections} progress={progress} currentId="c" onSelect={() => {}} />);
+    expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('una sección plegada a mano se reabre cuando el ítem actual pasa a ella', async () => {
+    const { rerender } = render(<OutlinePanel sections={sections} progress={progress} currentId="a" onSelect={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: /Unidad 1/ }));
+    expect(screen.getByRole('button', { name: /Unidad 1/ })).toHaveAttribute('aria-expanded', 'false');
+    rerender(<OutlinePanel sections={sections} progress={progress} currentId="b" onSelect={() => {}} />);
+    expect(screen.getByRole('button', { name: /Unidad 1/ })).toHaveAttribute('aria-expanded', 'true');
+    // y se puede volver a plegar a mano
+    await userEvent.click(screen.getByRole('button', { name: /Unidad 1/ }));
+    expect(screen.getByRole('button', { name: /Unidad 1/ })).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('sin progreso no muestra contadores ni estados', () => {

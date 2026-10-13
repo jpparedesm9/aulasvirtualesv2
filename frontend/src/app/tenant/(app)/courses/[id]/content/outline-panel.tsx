@@ -21,7 +21,19 @@ export function OutlinePanel({ sections, progress, currentId, onSelect }: Outlin
   const t = useTranslations('material');
   const base = useId();
   const [manual, setManual] = useState<Record<string, boolean>>({});
-  const defaultOpen = sections.find((s) => s.items.some((i) => i.id === currentId))?.id ?? sections[0]?.id;
+  const currentSectionId = sections.find((s) => s.items.some((i) => i.id === currentId))?.id;
+  const defaultOpen = currentSectionId ?? sections[0]?.id;
+  // Derivar de props (sin efecto): al cambiar el ítem actual, se descarta el pliegue manual de su sección para que se abra.
+  const [prevCurrentId, setPrevCurrentId] = useState(currentId);
+  if (prevCurrentId !== currentId) {
+    setPrevCurrentId(currentId);
+    if (currentSectionId) {
+      setManual((m) => {
+        const { [currentSectionId]: _dropped, ...rest } = m;
+        return rest;
+      });
+    }
+  }
   const isOpen = (id: string) => manual[id] ?? id === defaultOpen;
   return (
     <div className="grid gap-3">
