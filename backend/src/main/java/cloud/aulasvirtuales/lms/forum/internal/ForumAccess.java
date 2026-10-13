@@ -94,16 +94,33 @@ public class ForumAccess {
         CourseView course = courses.require(ref.courseId());
         UUID me = AuthenticatedPrincipal.current().userId();
         long node = course.nodeId();
-        boolean canModerate = permissions.has(me, Capabilities.FORUM_MODERATE, node);
-        boolean canView = permissions.has(me, Capabilities.FORUM_VIEW, node)
-                && !courses.isHiddenFor(course.id(), me)
-                && (canModerate || enrollments.isEnrolled(me, course.id()));
-        if (!canView) throw notFound();
+        boolean canModerate = requireCourseAccess(course, me);
         Ctx ctx = new Ctx(course, me, space(ref, course), permissions.has(me, Capabilities.FORUM_POST, node),
                 permissions.has(me, Capabilities.FORUM_ANNOUNCE, node), canModerate,
                 permissions.has(me, Capabilities.FORUM_REOPEN, node));
         if (!visibility.visible(ctx)) throw notFound();
         return ctx;
+    }
+
+    /**
+     * Solo la regla R-c del curso, sin resolver ningún espacio (no crea el muro ni toca el foro): 404 si el curso no existe o quien
+     * pregunta no puede ver su foro. Para operaciones que deben decidir antes de crear un espacio (p. ej. el de un vídeo).
+     */
+    public CourseView requireCourseView(UUID courseId) {
+        CourseView course = courses.require(courseId);
+        requireCourseAccess(course, AuthenticatedPrincipal.current().userId());
+        return course;
+    }
+
+    /** Aplica la regla R-c (404 si no puede ver) y devuelve si quien pregunta modera el foro del curso. */
+    private boolean requireCourseAccess(CourseView course, UUID me) {
+        long node = course.nodeId();
+        boolean canModerate = permissions.has(me, Capabilities.FORUM_MODERATE, node);
+        boolean canView = permissions.has(me, Capabilities.FORUM_VIEW, node)
+                && !courses.isHiddenFor(course.id(), me)
+                && (canModerate || enrollments.isEnrolled(me, course.id()));
+        if (!canView) throw notFound();
+        return canModerate;
     }
 
     /** Publicar: {@code forum:post} (403) en un espacio escribible (409 {@code FORUM_READ_ONLY}). */

@@ -88,6 +88,60 @@ public class SpaceStore {
         return jdbc.sql("SELECT item_id FROM forum_activity WHERE space_id = :id").param("id", spaceId).query(UUID.class).optional();
     }
 
+    /** El ítem de material (VIDEO) al que pertenece un espacio de vídeo; vacío si no es de vídeo (o su ítem ya no existe). */
+    @Transactional(readOnly = true)
+    public Optional<UUID> videoItemId(UUID spaceId) {
+        return jdbc.sql("SELECT item_id FROM forum_video WHERE space_id = :id").param("id", spaceId).query(UUID.class).optional();
+    }
+
+    /**
+     * El espacio de comentarios del ítem de vídeo, creándolo si no existe (espacio {@code VIDEO} y fila forum_video, 1:1 con el
+     * ítem). Como {@link #ensureWall}: lectura primero y, si falta, creación en su propia transacción (REQUIRES_NEW) con
+     * {@code ON CONFLICT DO NOTHING}; si otro acceso ganó la carrera, se descarta el espacio propio y se devuelve el suyo. QUIEN
+     * LLAMA debe haber comprobado ya que el ítem admite comentarios (S3, READY, visible): este método no decide nada. Si el ítem
+     * se borra mientras tanto (la FK falla), vacío.
+     */
+    @Transactional(readOnly = true)
+    public Optional<UUID> ensureVideo(UUID courseId, UUID itemId) {
+        Optional<UUID> existing = findVideoSpace(itemId);
+        if (existing.isPresent()) return existing;
+        try {
+            return Optional.of(requiresNew.execute(s -> {
+                UUID id = UUID.randomUUID();
+                UUID tenant = TenantContext.require();
+                jdbc.sql("INSERT INTO forum_space (id, tenant_id, course_id, kind) VALUES (:id, :tenant, :course, 'VIDEO')")
+                        .param("id", id).param("tenant", tenant).param("course", courseId).update();
+                int linked = jdbc.sql("INSERT INTO forum_video (space_id, tenant_id, item_id) VALUES (:id, :tenant, :item) "
+                        + "ON CONFLICT (item_id) DO NOTHING").param("id", id).param("tenant", tenant).param("item", itemId).update();
+                if (linked == 0) {   // otro acceso creó el espacio de este ítem: se descarta el propio (nadie lo referencia aún)
+                    jdbc.sql("DELETE FROM forum_space WHERE id = :id").param("id", id).update();
+                    return findVideoSpace(itemId).orElseThrow();
+                }
+                return id;
+            }));
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            return Optional.empty();   // el ítem desapareció entre la comprobación y el INSERT
+        }
+    }
+
+    private Optional<UUID> findVideoSpace(UUID itemId) {
+        return jdbc.sql("SELECT space_id FROM forum_video WHERE item_id = :item").param("item", itemId).query(UUID.class).optional();
+    }
+
+    /**
+     * Borra los espacios de vídeo de un ítem borrado (la cascada de forum_video ya pudo quitar su fila, así que se incluyen también
+     * los espacios VIDEO del curso sin fila forum_video). No hay adjuntos: un espacio de vídeo no los admite.
+     */
+    @Transactional
+    public int deleteVideoSpacesOfItem(UUID courseId, UUID itemId) {
+        return jdbc.sql("""
+                DELETE FROM forum_space s
+                 WHERE s.course_id = :course AND s.kind = 'VIDEO'
+                   AND (NOT EXISTS (SELECT 1 FROM forum_video v WHERE v.space_id = s.id)
+                        OR EXISTS (SELECT 1 FROM forum_video v WHERE v.space_id = s.id AND v.item_id = :item))""")
+                .param("course", courseId).param("item", itemId).update();
+    }
+
     /** Crea un espacio de actividad ({@code ACTIVITY}) del curso en la transacción en curso y devuelve su id. */
     @Transactional
     public UUID createActivity(UUID courseId) {
