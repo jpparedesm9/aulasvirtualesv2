@@ -50,8 +50,8 @@ Tabla `item_progress`:
 | `PUT /courses/{courseId}/items/{itemId}/progress` | `{deltaSeconds, position, duration?}` → `{completed, position}` | aprendiz matriculado |
 | `POST /courses/{courseId}/items/{itemId}/progress/complete` | marca completado (abrió, publicó, manual) | aprendiz matriculado |
 | `DELETE /courses/{courseId}/items/{itemId}/progress/complete` | desmarca (conserva posición) | aprendiz matriculado |
-| `GET /courses/{courseId}/progress` | por ítem `{itemId, completed, position}`; por curso y sección `{done, total, percent}` | aprendiz matriculado |
-| `GET /courses/{courseId}/progress/participants` | `[{userId, done, total, percent}]` paginado por cursor | `canViewEnrolments` |
+| `GET /courses/{courseId}/progress` | `{tracked, course, sections, items}`; `tracked=false` (200) si quien llama edita o no está matriculado | quien ve el curso |
+| `GET /courses/{courseId}/progress/participants?userIds=a,b` | `[{userId, done, total, percent}]` para los `userIds` pedidos (máx. 100) que estén matriculados | `canViewEnrolments` |
 
 Errores: 404 si el ítem no es del curso o no es visible para el estudiante (sin revelar existencia); 403 sin
 matrícula de aprendiz; 422 en cuerpo inválido (delta negativa, posición fuera de rango).
@@ -69,7 +69,7 @@ matrícula de aprendiz; 422 en cuerpo inválido (delta negativa, posición fuera
 
 ## Frontend (`src/lib/progress`)
 
-- `useProgressBeacon(item)`: S3 con `timeupdate` del `<video>`; YouTube con IFrame API; Bunny con player.js. Latido cada ~15 s de reproducción real, y al pausar, terminar u ocultar la pestaña (`navigator.sendBeacon` con respaldo `fetch keepalive`).
+- `useProgressBeacon(item)`: S3 con `timeupdate` del `<video>`; YouTube y Bunny por `postMessage` directo (sin cargar sus scripts). Latido cada ~15 s de reproducción real, y al pausar, terminar u ocultar la pestaña (`fetch` con `keepalive`, para conservar las cabeceras de sesión del BFF).
 - Reanudar: el reproductor abre en `position`; el `?t=` del enlace manda sobre él.
 - `useCourseProgress(courseId)`: TanStack Query sobre `GET …/progress`, invalidada por cada completado.
 - Un latido fallido se descarta en silencio y reintenta en el siguiente; el progreso **nunca** bloquea ni rompe la reproducción.
