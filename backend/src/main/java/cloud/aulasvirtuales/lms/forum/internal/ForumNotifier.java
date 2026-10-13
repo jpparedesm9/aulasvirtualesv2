@@ -65,8 +65,15 @@ class ForumNotifier {
      */
     private String replyTitle(CourseView course, SpaceView space, String title) {
         if (space == null || space.kind() != SpaceView.Kind.VIDEO) return title;
-        String itemTitle = spaces.videoItemId(space.id())
-                .flatMap(itemId -> materials.videoItem(course.id(), itemId)).map(VideoItemView::title).orElse(null);
+        String itemTitle;
+        try {
+            // el título es cosmético: sin course:view (videoItem lanzaría 403) o ante cualquier fallo queda solo el minuto, nunca se deshace la escritura
+            itemTitle = !materials.canView(course.id()) ? null : spaces.videoItemId(space.id())
+                    .flatMap(itemId -> materials.videoItem(course.id(), itemId)).map(VideoItemView::title).orElse(null);
+        } catch (RuntimeException e) {
+            log.debug("Aviso del foro: título del vídeo no disponible (curso {}, espacio {})", course.id(), space.id(), e);
+            itemTitle = null;
+        }
         if (itemTitle == null || itemTitle.isBlank()) return title;
         String suffix = " · " + title;
         // el recorte final de clampParam se llevaría el minuto: se acorta el título del vídeo, no el minuto

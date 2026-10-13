@@ -419,7 +419,7 @@ class ForumVideoCommentsFlowTest extends ForumFlowSupport {
         List<String> titles = new ArrayList<>();
         tenantSql(j -> titles.addAll(j.queryForList("SELECT title FROM course_item WHERE id = ?::uuid", String.class, item)));
         assertThat(titles).singleElement().asString().isNotBlank();
-        assertThat(notificationParams(studentId, "forum.reply")).singleElement().asString().contains(titles.get(0) + " · 3:42");
+        assertThat(notificationParams(studentId, "forum.reply")).singleElement().asString().contains("\"" + titles.get(0) + " · 3:42\"");
 
         // el muro y las actividades conservan su enlace
         String wall = topic(student, "GENERAL", "Muro");
@@ -428,6 +428,32 @@ class ForumVideoCommentsFlowTest extends ForumFlowSupport {
         tenantSql(j -> all.addAll(j.queryForList("SELECT link FROM notification WHERE user_id = ? AND type = 'forum.reply' ORDER BY created_at, id",
                 String.class, studentId)));
         assertThat(all).last().isEqualTo("/courses/" + courseId + "/community/" + wall);
+    }
+
+    @Test
+    void replyWithoutCourseViewIsTheUniform404AndWritesNothing() {
+        String item = visibleS3Video();
+        String sp = videoSpace(item);
+        String topicId = commentOk(student, sp, 222, "duda");
+        String root = TenantApi.json(api.get(student2, space(sp) + "/topics/" + topicId), "$.posts[0].id");
+        // matriculado con un rol propio con forum:view y forum:post pero SIN course:view: el espacio no es visible para él
+        UUID viewerId = UUID.fromString(api.createUser(admin, "soloforo"));
+        enrol(viewerId, "student");
+        tenantSql(j -> {
+            UUID role = UUID.randomUUID();
+            j.update("DELETE FROM role_assignment WHERE user_id = ?", viewerId);
+            j.update("INSERT INTO role (id, tenant_id, code, name) VALUES (?, ?, 'solo_foro', 'Solo foro')", role, t.tenantId());
+            for (String cap : List.of("forum:view", "forum:post")) {
+                j.update("INSERT INTO role_capability (id, tenant_id, role_id, capability_code, node_id, permission) "
+                        + "SELECT gen_random_uuid(), ?, ?, ?, node_id, 1 FROM course WHERE id = ?::uuid", t.tenantId(), role, cap, courseId);
+            }
+            j.update("INSERT INTO role_assignment (id, tenant_id, user_id, role_id, node_id) "
+                    + "SELECT gen_random_uuid(), ?, ?, ?, node_id FROM course WHERE id = ?::uuid", t.tenantId(), viewerId, role, courseId);
+        });
+        String viewer = api.login("soloforo", "ClaveUser123");
+        assertThat(api.post(viewer, space(sp) + "/topics/" + topicId + "/posts", "{\"parentId\":\"%s\",\"body\":\"sin permiso de curso\"}".formatted(root)))
+                .hasStatus(404);
+        assertThat(notificationParams(studentId, "forum.reply")).isEmpty();
     }
 
     @Test
