@@ -7,6 +7,7 @@ import cloud.aulasvirtuales.lms.forum.internal.ForumViews.TopicView;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.material.Materials;
+import cloud.aulasvirtuales.lms.material.ProgressRecorder;
 import cloud.aulasvirtuales.lms.material.VideoItemView;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -45,11 +46,13 @@ public class ForumTopicService {
     private final ApplicationEventPublisher events;
     private final SpaceStore spaces;
     private final Materials materials;
+    private final ProgressRecorder progressRecorder;
 
     ForumTopicService(ForumAccess access, TopicStore topics, PostStore posts, AttachmentStore attachments, ForumViews views,
                       ForumNotifier notifier, ForumProperties props, UserAccounts accounts,
                       SpacePolicies policies, RespondFirstFilter readFilter, ApplicationEventPublisher events, SpaceStore spaces,
-                      Materials materials) {
+                      Materials materials, ProgressRecorder progressRecorder) {
+        this.progressRecorder = progressRecorder;
         this.access = access;
         this.topics = topics;
         this.posts = posts;
@@ -211,6 +214,8 @@ public class ForumTopicService {
         Instant due = activity.get().dueAt();
         boolean onTime = due != null && !ActivityDeadlines.isLate(posts.createdAt(postId), due);
         events.publishEvent(new ActivityPostPublished(ctx.userId(), ctx.course().id(), ctx.space().id(), postId, onTime));
+        // participar en la actividad completa su ítem para quien publicó (progreso del estudiante)
+        progressRecorder.activityParticipated(ctx.userId(), ctx.course().id(), activity.get().itemId());
     }
 
     /** Abre un tema: la raíz y una página de sus comentarios, del más nuevo al más viejo, con sus respuestas; marca el tema como leído por quien lo abre. */
