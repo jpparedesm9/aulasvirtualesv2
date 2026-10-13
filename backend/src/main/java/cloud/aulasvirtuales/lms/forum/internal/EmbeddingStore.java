@@ -4,13 +4,14 @@ import cloud.aulasvirtuales.lms.forum.internal.SpaceView.Kind;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -41,7 +42,11 @@ class EmbeddingStore {
      * Mensajes visibles de la institución (índice {@code forum_post_visible_recent_idx}) que necesitan indexado: sin fila, con fila
      * de otro modelo u otras dimensiones, o cuyo texto fuente ya no tiene el hash guardado. La comparación del hash es SQL: en
      * régimen estable ninguna fila llega a Java. Una respuesta de menos de 3 caracteres sin espacios en los extremos nunca se
-     * indexa y se descarta aquí para no releerla en cada pasada (el filtro fino de {@link SemanticText#of} sigue en Java).
+     * indexa y se descarta aquí para no releerla en cada pasada (el filtro fino de {@link SemanticText#of} sigue en Java). Los
+     * mensajes apartados por el job (demasiado cortos para Java o en espera tras fallar) llegan como pares {@code (id, hash)}: se
+     * saltan mientras su texto fuente conserve ese hash, así que un cambio de texto los libera solo.
+     * Coste conocido y aceptado: en régimen estable la consulta aún calcula el hash de cada mensaje visible de la institución en
+     * cada pasada (~25 ms por 5 000 mensajes); guardar el hash en {@code forum_post} sería la mejora posterior.
      */
     private static final String SELECT = """
             SELECT p.id, p.created_at, t.space_id, s.kind, p.depth, t.title, p.body
@@ -51,8 +56,10 @@ class EmbeddingStore {
               LEFT JOIN forum_post_embedding e ON e.post_id = p.id
              WHERE p.tenant_id = :tenant AND p.hidden_at IS NULL AND p.deleted_at IS NULL
                AND (length(btrim(p.body, E' \\t\\n\\r\\f')) >= 3 OR (p.depth = 0 AND s.kind <> 'VIDEO'))
-               AND (e.post_id IS NULL OR e.model_id <> :model OR e.dimensions <> :dims OR e.text_hash <> %s)
-               AND NOT (p.id = ANY(CAST(:exclude AS uuid[])))%s
+               AND (e.post_id IS NULL OR e.model_id <> :model OR e.dimensions <> :dims OR e.text_hash <> %1$s)
+               AND NOT (p.id = ANY(CAST(:exclude AS uuid[])))
+               AND NOT EXISTS (SELECT 1 FROM unnest(CAST(:sid AS uuid[]), CAST(:shash AS text[])) h(id, hex)
+                                WHERE h.id = p.id AND decode(h.hex, 'hex') = %1$s)%2$s
              ORDER BY p.created_at DESC, p.id DESC
              LIMIT :page""";
 
@@ -83,20 +90,25 @@ class EmbeddingStore {
 
     /**
      * Hasta {@code limit} mensajes visibles que necesitan (re)indexado para el modelo {@code modelId} de {@code dimensions}
-     * dimensiones, los más recientes primero. Se saltan los de {@code exclude} (ya intentados en esta pasada), los de
-     * {@code backoff} cuyo texto fuente conserva el hash anotado (en espera tras fallar) y los de texto demasiado corto.
+     * dimensiones, los más recientes primero. Se saltan (en SQL) los de {@code exclude} (ya intentados en esta pasada) y los de
+     * {@code skip} cuyo texto fuente conserva el hash anotado. Los que Java descarta por demasiado cortos se notifican a
+     * {@code tooShort} (id y hash del texto fuente) para que quien llama los aparte.
      */
     @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
-    List<Pending> pending(int limit, String modelId, int dimensions, Collection<UUID> exclude, Map<UUID, byte[]> backoff) {
+    List<Pending> pending(int limit, String modelId, int dimensions, Collection<UUID> exclude, Map<UUID, byte[]> skip,
+                          BiConsumer<UUID, byte[]> tooShort) {
         List<Pending> out = new ArrayList<>();
         String excluded = exclude.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}"));
+        List<UUID> skipIds = new ArrayList<>(skip.keySet());
+        String sid = skipIds.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}"));
+        String shash = skipIds.stream().map(id -> HexFormat.of().formatHex(skip.get(id))).collect(Collectors.joining(",", "{", "}"));
         int page = limit;   // en régimen normal Java no descarta nada: cada fila leída es un pendiente
         UUID lastId = null;
         OffsetDateTime lastAt = null;
         while (out.size() < limit) {
             JdbcClient.StatementSpec spec = jdbc.sql(pendingSql(lastId != null))
                     .param("tenant", TenantContext.require()).param("model", modelId).param("dims", dimensions)
-                    .param("exclude", excluded).param("page", page);
+                    .param("exclude", excluded).param("sid", sid).param("shash", shash).param("page", page);
             if (lastId != null) spec = spec.param("afterAt", lastAt).param("afterId", lastId);
             List<Candidate> rows = spec.query((rs, n) -> {
                 UUID id = rs.getObject("id", UUID.class);
@@ -106,9 +118,8 @@ class EmbeddingStore {
                 boolean root = rs.getInt("depth") == 0;
                 Kind kind = Kind.valueOf(rs.getString("kind"));
                 byte[] hash = SemanticText.sourceHash(title, body, root, kind);
-                byte[] waiting = backoff.get(id);
-                Optional<Pending> p = waiting != null && Arrays.equals(waiting, hash) ? Optional.empty()
-                        : SemanticText.of(title, body, root, kind).map(t -> new Pending(id, space, t, hash));
+                Optional<Pending> p = SemanticText.of(title, body, root, kind).map(t -> new Pending(id, space, t, hash));
+                if (p.isEmpty()) tooShort.accept(id, hash);
                 return new Candidate(id, rs.getObject("created_at", OffsetDateTime.class), p);
             }).list();
             candidatesRead.addAndGet(rows.size());

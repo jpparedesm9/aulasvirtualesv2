@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -34,9 +35,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  *       se ocultó o borró entretanto; lo editado se guarda con el hash de lo embebido y la siguiente pasada lo reindexa).</li>
  * </ol>
  * Un fallo del gateway (en la sonda o en un lote) termina la pasada sin excepción y sin perder lo ya guardado; se reintenta en el
- * siguiente tick. Excepción: un {@code AI_PROVIDER_ERROR} de un lote se reintenta texto a texto, y un texto que falla solo o
- * cuyo vector se descarta queda en una espera en memoria ({@link #BACKOFF}, acotada, por réplica) mientras su texto fuente no cambie,
- * para que un mensaje «veneno» no bloquee el indexado de la institución. Un vector incoherente (dimensiones, valores no finitos, norma cero o que no cabe en {@code real}) se descarta. Los
+ * siguiente tick. Excepción: un {@code AI_PROVIDER_ERROR} de un lote se reintenta texto a texto ({@link #oneByOne}); un texto que falla solo,
+ * cuyo vector se descarta o que es demasiado corto se aparta en memoria ({@link #BACKOFF}, acotada, por réplica) mientras su texto
+ * fuente no cambie, para que un mensaje «veneno» no bloquee el indexado de la institución ni se relea en cada pasada. Un vector incoherente (dimensiones, valores no finitos, norma cero o que no cabe en {@code real}) se descarta. Los
  * avisos nunca llevan textos, vectores ni datos de personas: solo la clase de la excepción o recuentos. Dos réplicas a la vez solo
  * pagan un embedding repetido: el guardado es idempotente ({@code ON CONFLICT}).
  */
@@ -72,13 +73,23 @@ class SemanticIndexJobs {
 
     private record Probed(Model model, long atNanos) { }
 
-    private record Backoff(byte[] hash, Instant until) { }
+    /** Mensaje apartado mientras su texto fuente conserve {@code hash}: demasiado corto para indexar, o en espera tras fallar. */
+    private record Skip(byte[] hash, Instant until) { }
 
-    /** Espera de un mensaje cuyo texto falla solo o da un vector inválido: no se reintenta hasta entonces salvo si cambia. */
+    /** Fallos en solitario de un texto ({@code hash}) en pasadas consecutivas. */
+    private record Strike(byte[] hash, int count) { }
+
+    /** Cuánto se aparta un mensaje: no se relee ni se reintenta hasta entonces, salvo si su texto cambia. */
     static final Duration BACKOFF = Duration.ofHours(6);
 
-    /** Tope de entradas de la espera (memoria acotada); llena, no se anotan más hasta que caduquen. */
-    static final int MAX_BACKOFF = 10_000;
+    /** Tope de entradas de cada mapa en memoria; lleno, no se anotan más hasta que caduquen. */
+    static final int MAX_ENTRIES = 10_000;
+
+    /** Pasadas consecutivas fallando en solitario (sin ningún acierto alrededor) tras las que un texto se aparta igualmente. */
+    static final int MAX_STRIKES = 3;
+
+    /** Fallos consecutivos de textos sueltos tras los que se deja de probar: el proveedor está caído o saturado. */
+    static final int MAX_CONSECUTIVE_FAILURES = 2;
 
     /**
      * Última sonda: el modelo de Embeddings es de la plataforma (no de la institución), así que una sonda vale para todas las
@@ -86,7 +97,10 @@ class SemanticIndexJobs {
      */
     private volatile Probed probed;
 
-    private final Map<UUID, Backoff> backoff = new ConcurrentHashMap<>();
+    /** Apartados (cortos y en espera), por réplica; se pasan a la consulta de pendientes como pares (id, hash). */
+    private final Map<UUID, Skip> skip = new ConcurrentHashMap<>();
+
+    private final Map<UUID, Strike> strikes = new ConcurrentHashMap<>();
 
     /** Una pasada para la institución del contexto; idempotente. */
     void tick() {
@@ -95,19 +109,19 @@ class SemanticIndexJobs {
         if (model == null) return;
         Set<UUID> attempted = new HashSet<>();
         int remaining = props.maxPerTenantPerTick();
-        boolean[] anySuccess = {false};
         while (remaining > 0) {
             int size = Math.min(props.batchSize(), remaining);
-            Map<UUID, byte[]> waiting = waiting();
-            List<EmbeddingStore.Pending> batch = read.execute(st -> store.pending(size, model.id(), model.dimensions(), attempted, waiting));
+            Map<UUID, byte[]> skipped = skipped();
+            List<EmbeddingStore.Pending> batch = read.execute(st ->
+                    store.pending(size, model.id(), model.dimensions(), attempted, skipped, this::setAside));
             if (batch == null || batch.isEmpty()) return;
             batch.forEach(p -> {
                 attempted.add(p.postId());
-                backoff.remove(p.postId());   // vuelve a salir: caducó o su texto cambió
+                skip.remove(p.postId());   // vuelve a salir: caducó o su texto cambió
             });
             remaining -= batch.size();
 
-            Outcome outcome = embedBatch(batch, model, anySuccess);
+            Outcome outcome = embedBatch(batch, model);
             if (outcome == Outcome.STOP) return;
             if (batch.size() < size) return;
         }
@@ -117,53 +131,78 @@ class SemanticIndexJobs {
 
     /**
      * Embebe y guarda un lote. Un {@code AI_PROVIDER_ERROR} de un lote de varios textos puede deberse a uno solo (un texto que el
-     * proveedor rechaza siempre): se reintenta cada texto por separado y los que fallan solos quedan en espera, siempre que en la
-     * pasada algo haya funcionado (si nada funciona, el proveedor está caído y no se anota nada). Cualquier otro fallo termina la pasada.
+     * proveedor rechaza siempre): se reintenta cada texto por separado ({@link #oneByOne}). Cualquier otro fallo termina la pasada.
      */
-    private Outcome embedBatch(List<EmbeddingStore.Pending> batch, Model model, boolean[] anySuccess) {
+    private Outcome embedBatch(List<EmbeddingStore.Pending> batch, Model model) {
         EmbeddingResponse response;
         try {
             response = embed(batch);
         } catch (DomainException e) {
-            if (e.code() != ErrorCode.AI_PROVIDER_ERROR || batch.size() == 1) return stop(e);
-            return oneByOne(batch, model, anySuccess);
+            if (e.code() != ErrorCode.AI_PROVIDER_ERROR) return stop(e);
+            if (batch.size() > 1) return oneByOne(batch, model);
+            strike(batch.get(0));   // falló solo y sin ningún acierto alrededor
+            return stop(e);
         } catch (RuntimeException e) {
             return stop(e);
         }
         if (response == null) return Outcome.STOP;
-        anySuccess[0] = true;
-        saveAll(batch, response);
-        // el modelo cambió durante la pasada: lo guardado lleva su modelo real; la siguiente pasada vuelve a sondear
-        if (!model.id().equals(response.modelId()) || model.dimensions() != response.dimensions()) {
-            probed = null;
-            return Outcome.STOP;
-        }
-        return Outcome.CONTINUE;
+        return saved(batch, response, model);
     }
 
-    private Outcome oneByOne(List<EmbeddingStore.Pending> batch, Model model, boolean[] anySuccess) {
+    /**
+     * Reintenta cada texto del lote por separado. Tras {@link #MAX_CONSECUTIVE_FAILURES} fallos seguidos se para (proveedor caído o
+     * saturado: no se multiplican las llamadas). Un texto que falla se aparta en el acto solo si otro texto de esta misma tanda
+     * funcionó (antes o después): entonces el problema es el texto. Si no, suma un aviso y se aparta al {@link #MAX_STRIKES}.º
+     * en pasadas consecutivas, así dos mensajes «veneno» en cabeza tampoco bloquean la institución para siempre.
+     */
+    private Outcome oneByOne(List<EmbeddingStore.Pending> batch, Model model) {
         List<EmbeddingStore.Pending> failed = new ArrayList<>();
+        boolean anySuccess = false;
+        int consecutive = 0;
+        Outcome outcome = Outcome.CONTINUE;
         for (EmbeddingStore.Pending p : batch) {
             try {
                 EmbeddingResponse r = embed(List.of(p));
-                if (r == null) return Outcome.STOP;
-                anySuccess[0] = true;
-                saveAll(List.of(p), r);
-                if (!model.id().equals(r.modelId()) || model.dimensions() != r.dimensions()) {
-                    probed = null;
-                    return Outcome.STOP;
+                if (r == null) {
+                    outcome = Outcome.STOP;
+                    break;
+                }
+                anySuccess = true;
+                consecutive = 0;
+                if (saved(List.of(p), r, model) == Outcome.STOP) {
+                    outcome = Outcome.STOP;
+                    break;
                 }
             } catch (DomainException e) {
-                if (e.code() != ErrorCode.AI_PROVIDER_ERROR) return stop(e);
+                if (e.code() != ErrorCode.AI_PROVIDER_ERROR) {
+                    outcome = stop(e);
+                    break;
+                }
                 failed.add(p);
-                if (!anySuccess[0] && failed.size() >= 2) return stop(e);   // nada funciona: proveedor caído, no un texto
+                if (++consecutive >= MAX_CONSECUTIVE_FAILURES) {
+                    outcome = stop(e);
+                    break;
+                }
             } catch (RuntimeException e) {
-                return stop(e);
+                outcome = stop(e);
+                break;
             }
         }
-        if (!failed.isEmpty() && anySuccess[0]) {
-            failed.forEach(this::waitFor);
-            log.warn("Embeddings del foro: {} mensajes rechazados por el proveedor quedan en espera", failed.size());
+        if (anySuccess) {
+            failed.forEach(this::setAside);
+            if (!failed.isEmpty()) log.warn("Embeddings del foro: {} mensajes rechazados por el proveedor quedan en espera", failed.size());
+        } else {
+            failed.forEach(this::strike);
+        }
+        return outcome;
+    }
+
+    /** Guarda la respuesta; STOP si el modelo cambió durante la pasada (lo guardado lleva su modelo real; se vuelve a sondear). */
+    private Outcome saved(List<EmbeddingStore.Pending> batch, EmbeddingResponse response, Model model) {
+        saveAll(batch, response);
+        if (!model.id().equals(response.modelId()) || model.dimensions() != response.dimensions()) {
+            probed = null;
+            return Outcome.STOP;
         }
         return Outcome.CONTINUE;
     }
@@ -179,6 +218,7 @@ class SemanticIndexJobs {
             try {
                 write.executeWithoutResult(st -> store.save(v.pending().postId(), v.pending().spaceId(), response.modelId(),
                         response.dimensions(), v.vector(), v.norm(), v.pending().hash()));
+                strikes.remove(v.pending().postId());
             } catch (DataIntegrityViolationException e) {
                 log.info("Vector de un mensaje del foro no guardado: {}", e.getClass().getName());
             }
@@ -225,18 +265,30 @@ class SemanticIndexJobs {
         return r;
     }
 
-    /** Mensajes en espera vigentes (id → hash del texto fuente con el que fallaron); limpia los caducados. */
-    private Map<UUID, byte[]> waiting() {
+    /** Apartados vigentes (id → hash del texto fuente); limpia los caducados. */
+    private Map<UUID, byte[]> skipped() {
         Instant now = Instant.now();
-        backoff.values().removeIf(b -> !b.until().isAfter(now));
+        skip.values().removeIf(k -> !k.until().isAfter(now));
         Map<UUID, byte[]> out = new HashMap<>();
-        backoff.forEach((id, b) -> out.put(id, b.hash()));
+        skip.forEach((id, k) -> out.put(id, k.hash()));
         return out;
     }
 
-    private void waitFor(EmbeddingStore.Pending p) {
-        if (backoff.size() >= MAX_BACKOFF) return;
-        backoff.put(p.postId(), new Backoff(p.hash(), Instant.now().plus(BACKOFF)));
+    private void setAside(EmbeddingStore.Pending p) { setAside(p.postId(), p.hash()); }
+
+    /** Aparta el mensaje mientras su texto fuente conserve {@code hash} (tope {@link #MAX_ENTRIES}). */
+    private void setAside(UUID postId, byte[] hash) {
+        strikes.remove(postId);
+        if (skip.size() >= MAX_ENTRIES && !skip.containsKey(postId)) return;
+        skip.put(postId, new Skip(hash, Instant.now().plus(BACKOFF)));
+    }
+
+    /** Un fallo en solitario más del texto actual del mensaje; al {@link #MAX_STRIKES}.º se aparta. */
+    private void strike(EmbeddingStore.Pending p) {
+        if (strikes.size() >= MAX_ENTRIES && !strikes.containsKey(p.postId())) strikes.clear();   // acotado: se olvida lo viejo
+        Strike s = strikes.compute(p.postId(), (id, old) ->
+                new Strike(p.hash(), old != null && Arrays.equals(old.hash(), p.hash()) ? old.count() + 1 : 1));
+        if (s.count() >= MAX_STRIKES) setAside(p);
     }
 
     private record Valid(EmbeddingStore.Pending pending, float[] vector, double norm) { }
@@ -254,7 +306,7 @@ class SemanticIndexJobs {
             float[] v = usable(r.vectors().get(i), r.dimensions());
             if (v == null) {
                 discarded++;
-                waitFor(batch.get(i));
+                setAside(batch.get(i));
                 continue;
             }
             double sum = 0;

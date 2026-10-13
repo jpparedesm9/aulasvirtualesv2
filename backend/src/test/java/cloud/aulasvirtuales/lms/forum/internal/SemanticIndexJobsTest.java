@@ -663,11 +663,15 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
         reply(c, topic, "Respuesta que no cambia");
         Post edited = reply(c, topic, "Respuesta editada una vez");
         Post shortOne = reply(c, topic, "ok");
+        // pasan el prefiltro SQL (3+ caracteres) pero no tienen 3 letras o cifras: Java los aparta tras leerlos una vez
+        Post bang = reply(c, topic, "ok!");
+        Post thumbs = reply(c, topic, "👍👍👍");
+        Post symbols = root(c, "¿?", "👍");
         root(c, space(c.tenant(), c.course(), "VIDEO"), "0:10", "Comentario de vídeo estable");
         su.update("UPDATE forum_post SET edited_at = now() WHERE id = ?", edited.id());
         tick(c);
-        assertThat(embedded()).hasSize(4).doesNotContain("ok");
-        assertThat(row(shortOne)).isNull();
+        assertThat(embedded()).hasSize(4).doesNotContain("ok", "ok!", "👍👍👍");
+        for (Post p : List.of(shortOne, bang, thumbs, symbols)) assertThat(row(p)).isNull();
 
         clearCalls();
         long before = store.candidatesRead();
@@ -714,12 +718,20 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
             JdbcTemplate app = new JdbcTemplate(dataSource);
             app.execute("SELECT set_config('app.tenant_id', '" + c.tenant() + "', true)");
             return org.springframework.jdbc.core.simple.JdbcClient.create(app).sql("EXPLAIN (ANALYZE, BUFFERS) " + EmbeddingStore.pendingSql(false))
-                    .param("tenant", c.tenant()).param("model", "modelo-a").param("dims", 8).param("exclude", "{}").param("page", 64)
+                    .param("tenant", c.tenant()).param("model", "modelo-a").param("dims", 8).param("exclude", "{}").param("sid", "{}").param("shash", "{}")
+                    .param("page", 64)
                     .query(String.class).list();
         });
         String report = "tick en régimen estable sobre 5 000 mensajes: " + tickMs + " ms\n" + String.join("\n", plan) + "\n";
         java.nio.file.Files.writeString(java.nio.file.Path.of("target", "semantic-pending-explain.txt"), report);
         System.out.println("=== EXPLAIN pending (5 000 mensajes) ===\n" + report);
+        // Lo habitual es recorrer el índice parcial forum_post_visible_recent_idx (LIMIT + ORDER BY created_at DESC). Con otras
+        // estadísticas (p. ej. tras las demás pruebas del paquete) el planificador puede elegir legítimamente entrar por los temas del
+        // espacio (forum_topic_wall_idx + forum_post_topic_idx) y ordenar; lo que nunca debe aparecer es un recorrido secuencial de
+        // forum_post.
+        String text = String.join("\n", plan);
+        assertThat(text).doesNotContain("Seq Scan on forum_post p");
+        assertThat(text).containsAnyOf("forum_post_visible_recent_idx on forum_post p", "forum_post_topic_idx on forum_post p");
     }
 
     @Test
@@ -750,6 +762,49 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
         tick(c);
         assertThat(embedded()).containsExactly("Tema 3\n\nTexto ya aceptable");
         assertThat(row(poison)).isNotNull();
+    }
+
+    @Test
+    void twoPoisonPostsAtTheTopDoNotBlockTheTenant() {
+        Course c = institution("smj");
+        List<Post> healthy = posts(c, 3);
+        Post p1 = root(c, "V1", "VENENO uno");
+        Post p2 = root(c, "V2", "VENENO dos");
+        doAnswer(inv -> {
+            EmbeddingRequest req = inv.getArgument(0);
+            if (req.texts().stream().anyMatch(t -> t.contains("VENENO"))) {
+                calls.add(req.texts());
+                throw new DomainException(ErrorCode.AI_PROVIDER_ERROR);
+            }
+            return fake(req);
+        }).when(ai).embed(any());
+
+        for (int i = 0; i < 5 && healthy.stream().anyMatch(p -> row(p) == null); i++) tick(c);
+
+        assertThat(healthy).as("los sanos se indexan en pocas pasadas").allSatisfy(p -> assertThat(row(p)).isNotNull());
+        assertThat(row(p1)).isNull();
+        assertThat(row(p2)).isNull();
+        clearCalls();
+        tick(c);
+        assertThat(calls).as("apartados tras %d pasadas fallando solos", SemanticIndexJobs.MAX_STRIKES).isEmpty();
+    }
+
+    @Test
+    void midPassOutageParksNothingAndLimitsCalls() {
+        Course c = institution("smu");
+        List<Post> ps = posts(c, 6);
+        int[] n = {0};
+        during = texts -> {
+            if (++n[0] >= 2) throw new DomainException(ErrorCode.AI_PROVIDER_ERROR);   // 429: lote 1 bien, después todo falla
+        };
+        assertThatCode(() -> tick(c)).doesNotThrowAnyException();
+        assertThat(batchSizes()).as("lote 1, lote 2 y como mucho dos textos sueltos").containsExactly(3, 3, 1, 1);
+        assertThat(ps.stream().filter(p -> row(p) != null).count()).isEqualTo(3);
+
+        during = texts -> { };
+        clearCalls();
+        tick(c);
+        assertThat(ps).as("nada quedó apartado").allSatisfy(p -> assertThat(row(p)).isNotNull());
     }
 
     @Test
