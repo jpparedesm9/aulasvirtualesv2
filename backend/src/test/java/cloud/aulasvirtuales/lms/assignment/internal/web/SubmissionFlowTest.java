@@ -1,0 +1,255 @@
+package cloud.aulasvirtuales.lms.assignment.internal.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
+
+import cloud.aulasvirtuales.lms.assignment.AssignmentFlowSupport;
+import cloud.aulasvirtuales.lms.assignment.AssignmentSubmitted;
+import cloud.aulasvirtuales.lms.assignment.internal.AssignmentClock;
+import cloud.aulasvirtuales.lms.storage.AssetPurpose;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
+
+/** Entrega del estudiante: texto, enlace y archivos; ventana, bloqueo, visibilidad y limpieza de archivos reemplazados. */
+@RecordApplicationEvents
+class SubmissionFlowTest extends AssignmentFlowSupport {
+
+    @MockitoSpyBean AssignmentClock clock;
+    @Autowired ApplicationEvents events;
+
+    private static String iso(long minutesFromNow) {
+        return Instant.now().plus(minutesFromNow, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.SECONDS).toString();
+    }
+
+    private boolean completed(String token, String item) {
+        List<Boolean> done = TenantApi.json(api.get(token, "/api/tenant/courses/" + courseId + "/progress"),
+                "$.items[?(@.itemId=='" + item + "')].completed");
+        return !done.isEmpty() && done.get(0);
+    }
+
+    @Test
+    void textSubmissionCompletesTheItemAndReplaceKeepsSubmittedAt() throws Exception {
+        String item = published(cfg());
+        assertThat(completed(student, item)).isFalse();
+
+        var first = submitText(student, item, "  Mi primer ensayo  ");
+        assertThat(first).hasStatusOk();
+        assertThat(TenantApi.<Boolean>json(first, "$.late")).isFalse();
+        assertThat(TenantApi.<String>json(first, "$.text")).isEqualTo("Mi primer ensayo");
+        assertThat(TenantApi.<String>json(first, "$.userId")).isEqualTo(studentId.toString());
+        String submittedAt = TenantApi.json(first, "$.submittedAt");
+        assertThat(completed(student, item)).isTrue();
+        assertThat(events.stream(AssignmentSubmitted.class).count()).isEqualTo(1);
+        AssignmentSubmitted ev = events.stream(AssignmentSubmitted.class).findFirst().orElseThrow();
+        assertThat(ev.itemId().toString()).isEqualTo(item);
+        assertThat(ev.userId()).isEqualTo(studentId);
+        assertThat(ev.late()).isFalse();
+
+        Thread.sleep(20);
+        var second = submitText(student, item, "Versión corregida");
+        assertThat(second).hasStatusOk();
+        assertThat(TenantApi.<String>json(second, "$.submittedAt")).isEqualTo(submittedAt);
+        assertThat(Instant.parse(TenantApi.json(second, "$.updatedAt"))).isAfter(Instant.parse(submittedAt));
+        assertThat(TenantApi.<String>json(second, "$.text")).isEqualTo("Versión corregida");
+        assertThat(completed(student, item)).isTrue();
+
+        var mine = api.get(student, assignment(item));
+        assertThat(TenantApi.<String>json(mine, "$.submission.text")).isEqualTo("Versión corregida");
+        assertThat(api.get(student2, assignment(item))).hasStatusOk();
+        assertThat(AssignmentFlowSupport.<Object>field(api.get(student2, assignment(item)), "$.submission")).isNull();
+        assertThat(TenantApi.<Integer>json(api.get(teacher, assignment(item)), "$.pendingToGrade")).isEqualTo(1);
+    }
+
+    @Test
+    void contentRulesAreEnforced() {
+        Map<String, Object> body = cfg();
+        body.put("maxWords", 3);
+        body.put("acceptLink", true);
+        String item = published(body);
+        assertThat(submitText(student, item, "uno dos tres cuatro")).hasStatus(422);
+        assertThat(submitText(student, item, "uno dos tres")).hasStatusOk();
+        assertThat(submitText(student, item, "uno dos tres cuatro")).hasStatus(422);       // NBSP también separa
+        assertThat(submitText(student, item, "   ")).hasStatus(422);                                    // vacío
+        assertThat(submitText(student, item, "  ")).hasStatus(422);
+        assertThat(submit(student, item, null, null, List.of())).hasStatus(422);
+
+        var http = submit(student, item, null, "http://example.com/x", List.of());
+        assertThat(http).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("LINK_INVALID");
+        assertThat(submit(student, item, null, "https://u:p@example.com/x", List.of())).hasStatus(422);
+        var ok = submit(student, item, null, "https://example.com/x", List.of());
+        assertThat(ok).hasStatusOk();
+        assertThat(TenantApi.<String>json(ok, "$.linkUrl")).isEqualTo("https://example.com/x");
+    }
+
+    @Test
+    void typesNotEnabledAreRejected() {
+        Map<String, Object> body = cfg();
+        body.put("acceptLink", false);
+        body.put("acceptFiles", false);
+        String item = published(body);
+        assertThat(submit(student, item, null, "https://example.com", List.of()))
+                .hasStatus(422);
+        assertThat(submit(student, item, "texto", "https://example.com", List.of())).hasStatus(422);
+        assertThat(api.post(student, assignment(item) + "/attachments", "{\"filename\":\"a.pdf\",\"contentType\":\"application/pdf\",\"sizeBytes\":3}"))
+                .hasStatus(422);
+
+        Map<String, Object> noText = cfg();
+        noText.put("acceptText", false);
+        String item2 = published(noText);
+        assertThat(submitText(student, item2, "hola")).hasStatus(422);
+        assertThat(submit(student, item2, null, "https://example.com", List.of())).hasStatusOk();
+    }
+
+    @Test
+    void windowRules() {
+        Map<String, Object> notOpen = cfg();
+        notOpen.put("openAt", iso(60));
+        assertThat(submitText(student, published(notOpen), "hola")).hasStatus(409)
+                .bodyJson().extractingPath("$.code").isEqualTo("ASSIGNMENT_CLOSED");
+
+        Map<String, Object> late = cfg();
+        late.put("dueAt", iso(-60));
+        String lateItem = published(late);
+        var r = submitText(student, lateItem, "tarde");
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<Boolean>json(r, "$.late")).isTrue();
+        assertThat(completed(student, lateItem)).isTrue();
+
+        Map<String, Object> closed = cfg();
+        closed.put("dueAt", iso(-120));
+        closed.put("cutoffAt", iso(-60));
+        assertThat(submitText(student, published(closed), "tarde")).hasStatus(409)
+                .bodyJson().extractingPath("$.code").isEqualTo("ASSIGNMENT_CLOSED");
+    }
+
+    @Test
+    void lateStaysLateAndOnTimeBecomesLateWhenReplacedAfterDue() {
+        Instant due = Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS);
+        Map<String, Object> body = cfg();
+        body.put("dueAt", due.toString());
+        String item = published(body);
+        assertThat(TenantApi.<Boolean>json(submitText(student, item, "a tiempo"), "$.late")).isFalse();
+        doReturn(due.plusSeconds(1)).when(clock).now();
+        var r = submitText(student, item, "ya tarde");
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<Boolean>json(r, "$.late")).isTrue();
+        doReturn(due.minusSeconds(10)).when(clock).now();
+        assertThat(TenantApi.<Boolean>json(submitText(student, item, "otra vez"), "$.late")).isTrue();   // no se des-marca
+        doReturn(due).when(clock).now();
+        assertThat(TenantApi.<String>json(api.get(student, assignment(item)), "$.window")).isEqualTo("OPEN");   // el instante exacto no es tardío
+    }
+
+    @Test
+    void gradedSubmissionIsLocked() {
+        String item = published(cfg());
+        assertThat(submitText(student, item, "hola")).hasStatusOk();
+        tenantSql(j -> j.update("UPDATE assignment_submission SET points = 7, graded_at = now() WHERE item_id = ?::uuid", item));
+        assertThat(submitText(student, item, "cambio")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("ASSIGNMENT_LOCKED");
+        var mine = api.get(student, assignment(item));
+        assertThat(TenantApi.<Number>json(mine, "$.submission.points").doubleValue()).isEqualTo(7.0);
+        assertThat(AssignmentFlowSupport.<Object>field(mine, "$.submission.gradedAt")).isNotNull();
+        assertThat(TenantApi.<Integer>json(api.get(teacher, assignment(item)), "$.pendingToGrade")).isZero();
+    }
+
+    @Test
+    void filesAreReplacedAndOldOnesDeleted() {
+        Map<String, Object> body = cfg();
+        body.put("maxFiles", 2);
+        String item = published(body);
+        String a = uploadFile(student, item, "a.pdf");
+        String b = uploadFile(student, item, "b.pdf");
+        var first = submit(student, item, null, null, List.of(a, b));
+        assertThat(first).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(first, "$.files[*].assetId")).containsExactly(a, b);
+        assertThat(TenantApi.<List<String>>json(first, "$.files[*].filename")).containsExactly("a.pdf", "b.pdf");
+        assertThat(completed(student, item)).isTrue();
+
+        String c = uploadFile(student, item, "c.pdf");
+        var second = submit(student, item, null, null, List.of(c, a));
+        assertThat(second).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(second, "$.files[*].assetId")).containsExactly(c, a);
+        assertThat(assetExists(b)).isFalse();
+        assertThat(assetExists(a)).isTrue();
+        assertThat(assetExists(c)).isTrue();
+
+        var third = submitText(student, item, "ahora solo texto");
+        assertThat(third).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(third, "$.files[*]")).isEmpty();
+        assertThat(assetExists(a)).isFalse();
+        assertThat(assetExists(c)).isFalse();
+    }
+
+    @Test
+    void fileLimitsAndOwnership() {
+        Map<String, Object> body = cfg();
+        body.put("maxFiles", 1);
+        body.put("maxFileBytes", 20);
+        String item = published(body);
+        String a = uploadFile(student, item, "a.pdf", "12345".getBytes());
+        String b = uploadFile(student, item, "b.pdf", "12345".getBytes());
+        assertThat(submit(student, item, null, null, List.of(a, b))).hasStatus(422);          // más de maxFiles
+        assertThat(submit(student, item, null, null, List.of(a, a))).hasStatus(422);          // repetido
+
+        // el ticket ya rechaza lo que supera el tope de la tarea
+        assertThat(api.post(student, assignment(item) + "/attachments",
+                "{\"filename\":\"grande.pdf\",\"contentType\":\"application/pdf\",\"sizeBytes\":21}")).hasStatus(422);
+
+        // asset ajeno, de otro propósito, inexistente o sin completar
+        assertThat(submit(student2, item, null, null, List.of(a))).hasStatus(422);
+        UUID forum = directAsset(studentId, "foro.pdf", AssetPurpose.FORUM_ATTACHMENT);
+        assertThat(submit(student, item, null, null, List.of(forum.toString()))).hasStatus(422);
+        assertThat(submit(student, item, null, null, List.of(UUID.randomUUID().toString()))).hasStatus(422);
+        var pending = api.post(student, assignment(item) + "/attachments",
+                "{\"filename\":\"p.pdf\",\"contentType\":\"application/pdf\",\"sizeBytes\":5}");
+        assertThat(submit(student, item, null, null, List.of(TenantApi.<String>json(pending, "$.assetId")))).hasStatus(422);
+        assertThat(submit(student, item, null, null, List.of(a))).hasStatusOk();
+        // nada de lo anterior tocó la entrega ni el asset
+        assertThat(assetExists(a)).isTrue();
+    }
+
+    @Test
+    void anAssetCannotBeUsedByTwoSubmissions() {
+        String one = published(cfg());
+        String two = published(cfg());
+        String a = uploadFile(student, one, "a.pdf");
+        assertThat(submit(student, one, null, null, List.of(a))).hasStatusOk();
+        assertThat(submit(student, two, null, null, List.of(a))).hasStatus(422);
+    }
+
+    @Test
+    void completeRequiresOwnerAndPurpose() {
+        String item = published(cfg());
+        var r = api.post(student, assignment(item) + "/attachments",
+                "{\"filename\":\"a.pdf\",\"contentType\":\"application/pdf\",\"sizeBytes\":5}");
+        assertThat(r).hasStatus(201);
+        String assetId = TenantApi.json(r, "$.assetId");
+        assertThat(api.post(student2, assignment(item) + "/attachments/" + assetId + "/complete", "{}")).hasStatus(404);
+        UUID forum = directAsset(studentId, "foro.pdf", AssetPurpose.FORUM_ATTACHMENT);
+        assertThat(api.post(student, assignment(item) + "/attachments/" + forum + "/complete", "{}")).hasStatus(404);
+        assertThat(api.post(outsider, assignment(item) + "/attachments", "{\"filename\":\"a.pdf\",\"contentType\":\"application/pdf\",\"sizeBytes\":5}"))
+                .hasStatus(404);
+        assertThat(api.post(teacher, assignment(item) + "/attachments", "{\"filename\":\"a.pdf\",\"contentType\":\"application/pdf\",\"sizeBytes\":5}"))
+                .hasStatus(403);
+    }
+
+    @Test
+    void whoCanSubmit() {
+        String item = published(cfg());
+        assertThat(submitText(teacher, item, "soy docente")).hasStatus(403);
+        assertThat(submitText(admin, item, "soy admin")).hasStatus(403);
+        assertThat(submitText(outsider, item, "no matriculada").getResponse().getStatus()).isIn(403, 404);
+        assertThat(submitText(student, UUID.randomUUID().toString(), "x")).hasStatus(404);
+
+        String draft = createDraft(section("Otra", true), cfg());
+        assertThat(submitText(student, draft, "borrador")).hasStatus(404);
+    }
+}

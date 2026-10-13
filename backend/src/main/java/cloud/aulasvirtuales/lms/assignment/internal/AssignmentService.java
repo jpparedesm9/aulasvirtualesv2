@@ -1,0 +1,169 @@
+package cloud.aulasvirtuales.lms.assignment.internal;
+
+import cloud.aulasvirtuales.lms.assignment.internal.AssignmentStore.Config;
+import cloud.aulasvirtuales.lms.assignment.internal.AssignmentViews.AssignmentView;
+import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.material.ItemKind;
+import cloud.aulasvirtuales.lms.material.Materials;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.storage.AssetPurpose;
+import cloud.aulasvirtuales.lms.storage.Assets;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Configuración de las tareas: crear, leer y editar. Crear es UNA transacción (ítem {@code ASSIGNMENT} en borrador del material y
+ * su fila de configuración); cualquier fallo no deja nada. Leer y editar pasan por {@link AssignmentAccess} (si el ítem no es
+ * visible, 404 sin revelar la consigna); crear y editar exigen {@code course:update} (403).
+ */
+@Service
+public class AssignmentService {
+
+    /** Valores por defecto y topes de la configuración (los mismos CHECK de {@code assignment_activity}). */
+    static final int DEFAULT_MAX_FILES = 3;
+    static final int MAX_FILES = 10;
+    static final int MAX_WORDS = 100_000;
+    static final int MAX_INSTRUCTIONS = 10_000;
+    static final BigDecimal MAX_POINTS = new BigDecimal("1000");
+
+    /**
+     * Campos de creación o edición. En la edición, los nulos de los campos escalares no cambian; {@code maxWords} {@code 0} quita
+     * el límite de palabras; las fechas se reemplazan siempre (nula = sin fecha).
+     */
+    public record Spec(String title, String instructions, Boolean acceptFiles, Boolean acceptText, Boolean acceptLink,
+                       Integer maxFiles, Long maxFileBytes, Integer maxWords, Instant openAt, Instant dueAt, Instant cutoffAt,
+                       BigDecimal maxPoints) { }
+
+    private final AssignmentAccess access;
+    private final Courses courses;
+    private final Materials materials;
+    private final AssignmentStore store;
+    private final AssignmentViews views;
+    private final Assets assets;
+
+    AssignmentService(AssignmentAccess access, Courses courses, Materials materials, AssignmentStore store, AssignmentViews views,
+                      Assets assets) {
+        this.access = access;
+        this.courses = courses;
+        this.materials = materials;
+        this.store = store;
+        this.views = views;
+        this.assets = assets;
+    }
+
+    /**
+     * Crea la tarea. Curso inexistente ⇒ 404; sin {@code course:update} ⇒ 403; sección que no es del curso ⇒ 404; configuración
+     * inválida ⇒ 422. Todo se valida antes de escribir.
+     */
+    @Transactional
+    public AssignmentView create(UUID courseId, UUID sectionId, Spec spec) {
+        courses.require(courseId);
+        if (!materials.canEdit(courseId)) throw new DomainException(ErrorCode.FORBIDDEN);
+        if (sectionId == null || spec == null) throw new DomainException(ErrorCode.VALIDATION);
+        String instructions = requireInstructions(spec.instructions());
+        boolean files = Boolean.TRUE.equals(spec.acceptFiles());
+        boolean text = Boolean.TRUE.equals(spec.acceptText());
+        boolean link = Boolean.TRUE.equals(spec.acceptLink());
+        if (!files && !text && !link) throw new DomainException(ErrorCode.VALIDATION);
+        int maxFiles = spec.maxFiles() == null ? DEFAULT_MAX_FILES : requireMaxFiles(spec.maxFiles());
+        long maxBytes = spec.maxFileBytes() == null ? assets.maxUploadBytes(AssetPurpose.ASSIGNMENT_SUBMISSION)
+                : requireMaxBytes(spec.maxFileBytes());
+        Integer maxWords = spec.maxWords() == null || spec.maxWords() == 0 ? null : requireMaxWords(spec.maxWords());
+        Instant open = micros(spec.openAt()), due = micros(spec.dueAt()), cutoff = micros(spec.cutoffAt());
+        AssignmentRules.requireDates(open, due, cutoff);
+        BigDecimal points = requirePoints(spec.maxPoints());
+
+        UUID itemId = materials.createActivityItem(courseId, sectionId, spec.title(), ItemKind.ASSIGNMENT);
+        store.insert(new Config(itemId, courseId, instructions, files, text, link, maxFiles, maxBytes, maxWords, open, due, cutoff, points));
+        return view(courseId, itemId);
+    }
+
+    /** La tarea del ítem en este curso; 404 si no existe, es de otro curso o quien pregunta no la ve. */
+    @Transactional(readOnly = true)
+    public AssignmentView get(UUID courseId, UUID itemId) {
+        return view(courseId, itemId);
+    }
+
+    /**
+     * Edita la tarea (ver {@link Spec}). Bajar {@code maxPoints} por debajo de una calificación ya guardada ⇒ 409. El título se
+     * aplica al ítem del material.
+     */
+    @Transactional
+    public AssignmentView update(UUID courseId, UUID itemId, Spec spec) {
+        access.requireEdit(courseId, itemId);
+        if (spec == null) throw new DomainException(ErrorCode.VALIDATION);
+        String instructions = spec.instructions() == null ? null : requireInstructions(spec.instructions());
+        Integer maxFiles = spec.maxFiles() == null ? null : requireMaxFiles(spec.maxFiles());
+        Long maxBytes = spec.maxFileBytes() == null ? null : requireMaxBytes(spec.maxFileBytes());
+        Integer maxWords = spec.maxWords() == null ? null : (spec.maxWords() == 0 ? 0 : requireMaxWords(spec.maxWords()));
+        BigDecimal points = spec.maxPoints() == null ? null : requirePoints(spec.maxPoints());
+        Instant open = micros(spec.openAt()), due = micros(spec.dueAt()), cutoff = micros(spec.cutoffAt());
+
+        // Orden de bloqueos = el del borrado del ítem (material → configuración): renombrar toma el bloqueo del material ANTES de
+        // bloquear la fila de la tarea, así una edición y un borrado simultáneos no se interbloquean.
+        if (spec.title() != null) materials.renameActivityItem(courseId, itemId, spec.title(), ItemKind.ASSIGNMENT);
+        Config current = store.findByItemForUpdate(itemId).filter(c -> c.courseId().equals(courseId)).orElseThrow(AssignmentService::notFound);
+        boolean files = spec.acceptFiles() == null ? current.acceptFiles() : spec.acceptFiles();
+        boolean text = spec.acceptText() == null ? current.acceptText() : spec.acceptText();
+        boolean link = spec.acceptLink() == null ? current.acceptLink() : spec.acceptLink();
+        if (!files && !text && !link) throw new DomainException(ErrorCode.VALIDATION);
+        AssignmentRules.requireDates(open, due, cutoff);
+        BigDecimal newPoints = points == null ? current.maxPoints() : points;
+        BigDecimal graded = store.maxGrade(itemId);
+        if (graded != null && newPoints.compareTo(graded) < 0) throw new DomainException(ErrorCode.CONFLICT);
+
+        Integer newWords = maxWords == null ? current.maxWords() : (maxWords == 0 ? null : maxWords);
+        store.update(new Config(itemId, courseId, instructions == null ? current.instructions() : instructions, files, text, link,
+                maxFiles == null ? current.maxFiles() : maxFiles, maxBytes == null ? current.maxFileBytes() : maxBytes, newWords,
+                open, due, cutoff, newPoints));
+        return view(courseId, itemId);
+    }
+
+    private AssignmentView view(UUID courseId, UUID itemId) {
+        AssignmentAccess.Ctx ctx = access.requireView(courseId, itemId);
+        Config c = store.findByItem(itemId).filter(x -> x.courseId().equals(courseId)).orElseThrow(AssignmentService::notFound);
+        return views.of(ctx, c);
+    }
+
+    // ---- validación
+
+    private static String requireInstructions(String raw) {
+        String s = raw == null ? "" : raw.strip();
+        if (s.isEmpty() || s.length() > MAX_INSTRUCTIONS) throw new DomainException(ErrorCode.VALIDATION);
+        return s;
+    }
+
+    private static int requireMaxFiles(int v) {
+        if (v < 1 || v > MAX_FILES) throw new DomainException(ErrorCode.VALIDATION);
+        return v;
+    }
+
+    /** Positivo y no mayor que el tope efectivo del propósito (el mismo que impone el ticket de subida). */
+    private long requireMaxBytes(long v) {
+        if (v < 1 || v > assets.maxUploadBytes(AssetPurpose.ASSIGNMENT_SUBMISSION)) throw new DomainException(ErrorCode.VALIDATION);
+        return v;
+    }
+
+    private static int requireMaxWords(int v) {
+        if (v < 1 || v > MAX_WORDS) throw new DomainException(ErrorCode.VALIDATION);
+        return v;
+    }
+
+    /** (0, 1000] con a lo más dos decimales (la columna es numeric(6,2): no se redondea en silencio). */
+    private static BigDecimal requirePoints(BigDecimal v) {
+        if (v == null || v.signum() <= 0 || v.compareTo(MAX_POINTS) > 0 || v.stripTrailingZeros().scale() > 2) {
+            throw new DomainException(ErrorCode.VALIDATION);
+        }
+        return v;
+    }
+
+    /** Postgres guarda microsegundos: se recorta aquí para que lo que se devuelve y se compara sea lo guardado. */
+    static Instant micros(Instant i) { return i == null ? null : i.truncatedTo(ChronoUnit.MICROS); }
+
+    private static DomainException notFound() { return new DomainException(ErrorCode.NOT_FOUND); }
+}
