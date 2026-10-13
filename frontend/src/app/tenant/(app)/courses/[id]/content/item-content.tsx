@@ -1,4 +1,5 @@
 'use client';
+import dynamic from 'next/dynamic';
 import { Download, ExternalLink } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -12,6 +13,10 @@ import { youtubeEmbedUrl } from '@/lib/progress/iframe-protocols';
 import { IFRAME_ADAPTERS_ENABLED, useIframeProgress } from '@/lib/progress/use-iframe-progress';
 import { VideoPlayer } from './video-player';
 import { forumHref, itemMeta } from './item-meta';
+
+/** El panel de la tarea (formulario, subidas, estados) va en su propio chunk y se declara aquí, no en `lazy.tsx`: solo el aula lo conoce y la ficha del curso no lo cuenta en su presupuesto. */
+const LazyAssignmentPanel = dynamic(() => import('./assignment-panel').then((m) => m.AssignmentPanel),
+  { loading: () => <div className="grid gap-5" aria-hidden><Skeleton className="h-16" /><Skeleton className="h-16" /></div> });
 
 export const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
 export function isYouTubeEmbed(url: string | null | undefined): boolean {
@@ -35,6 +40,7 @@ export function ItemContent({ courseId, item, initialTime }: { courseId: string;
   const beacon = useProgressBeacon(courseId, item.id, tracked && youtube);
   const yt = useIframeProgress('youtube', item.video?.embedUrl ?? undefined, beacon, tracked && youtube);
   useCompleteOnOpen(courseId, item.id, tracked && (item.kind === 'FILE' || item.kind === 'LINK'));
+  if (item.kind === 'ASSIGNMENT') return <LazyAssignmentPanel courseId={courseId} item={item} />;
   if (item.kind === 'FORUM') return <div><Link href={forumHref(courseId, item.id)} variant="button" buttonVariant="primary">{t('goToForum')}</Link></div>;
   if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer courseId={courseId} itemId={item.id} title={item.title} status={item.video.status} initialTime={initialTime} durationSeconds={item.video.durationSeconds} />;
   if (item.video) {

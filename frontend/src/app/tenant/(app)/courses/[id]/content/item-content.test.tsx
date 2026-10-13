@@ -42,6 +42,21 @@ describe('ItemContent', () => {
   });
 });
 
+describe('ItemContent — tarea', () => {
+  beforeEach(() => { vi.restoreAllMocks(); });
+
+  it('un ítem ASSIGNMENT carga el panel de la tarea (diferido)', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => String(input).includes('/assignments/')
+      ? Response.json({ itemId: 'as1', sectionId: 's1', title: 'Ensayo', instructions: 'Redacta el ensayo', acceptFiles: false, acceptText: true, acceptLink: false, maxFiles: 1, maxFileBytes: 1024,
+        maxWords: null, openAt: null, dueAt: null, cutoffAt: null, maxPoints: 10, window: 'OPEN', canGrade: false, submission: null, pendingToGrade: null })
+      : Response.json({ tracked: false, course: { percent: 0 }, items: [] }));
+    const item: MaterialItemDto = { ...base, id: 'as1', kind: 'ASSIGNMENT', title: 'Ensayo', link: null };
+    render(<ItemContent courseId="c1" item={item} />);
+    expect(await screen.findByText('Redacta el ensayo')).toBeInTheDocument();
+    expect(screen.queryByText(/no se puede mostrar aquí/)).toBeNull();
+  });
+});
+
 describe('ItemContent — archivos y vídeo incrustado', () => {
   beforeEach(() => { vi.restoreAllMocks(); });
 

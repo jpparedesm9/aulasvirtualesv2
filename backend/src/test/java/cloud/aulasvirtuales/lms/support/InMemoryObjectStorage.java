@@ -24,6 +24,9 @@ public class InMemoryObjectStorage implements ObjectStorage {
     public byte[] bytes(String key) { return objects.get(key); }
     public boolean exists(String key) { return objects.containsKey(key); }
     public int count() { return objects.size(); }
+    /** Simula un S3 caído: {@code delete} lanza mientras esté activo (el objeto permanece). */
+    public void failDeletes(boolean fail) { this.failDeletes = fail; }
+    private volatile boolean failDeletes;
 
     @Override public String presignPut(String key, String contentType, long sizeBytes, Duration ttl) { return "memory://put/" + key; }
     @Override public Map<String, String> putHeaders(String contentType) { return Map.of("Content-Type", contentType); }
@@ -35,7 +38,11 @@ public class InMemoryObjectStorage implements ObjectStorage {
         byte[] b = objects.get(key);
         return b == null ? Optional.empty() : Optional.of(new ObjectMeta(b.length, types.get(key), "etag"));
     }
-    @Override public void delete(String key) { objects.remove(key); types.remove(key); }
+    @Override public void delete(String key) {
+        if (failDeletes) throw new IllegalStateException("S3 no disponible (simulado)");
+        objects.remove(key);
+        types.remove(key);
+    }
     @Override public void upload(String key, String contentType, Path file) {
         try {
             put(key, contentType, Files.readAllBytes(file));

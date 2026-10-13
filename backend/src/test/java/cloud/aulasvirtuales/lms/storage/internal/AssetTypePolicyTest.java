@@ -53,6 +53,17 @@ class AssetTypePolicyTest {
     }
 
     @Test
+    void assignmentSubmissionMirrorsCourseMaterialWithoutSvgOrVideo() {
+        for (String ok : List.of("application/pdf", DOCX, "image/png", "text/plain", "application/zip", "audio/mpeg")) {
+            assertThat(AssetTypePolicy.allows(AssetPurpose.ASSIGNMENT_SUBMISSION, ok)).as(ok).isTrue();
+        }
+        for (String no : List.of("image/svg+xml", "video/mp4", "video/webm", "text/html", "")) {
+            assertThat(AssetTypePolicy.allows(AssetPurpose.ASSIGNMENT_SUBMISSION, no)).as(no).isFalse();
+        }
+        assertThat(AssetTypePolicy.allows(AssetPurpose.COURSE_MATERIAL, "image/svg+xml")).isTrue();   // el material no cambia
+    }
+
+    @Test
     void forumAttachmentAcceptsOnlySafeImagesPdfAndPlainText() {
         for (String ok : List.of("image/png", "image/jpeg", "image/webp", "image/gif", "application/pdf", "text/plain; charset=utf-8")) {
             assertThat(AssetTypePolicy.allows(AssetPurpose.FORUM_ATTACHMENT, ok)).as(ok).isTrue();

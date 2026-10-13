@@ -124,7 +124,7 @@ public class MaterialViews {
                 VideoView v = refs.videos().get(i.getVideoId());
                 if (v != null) video = new VideoInfo(v.id(), v.provider(), v.externalId(), v.status(), v.durationSeconds(), v.thumbnailUrl(), v.embedUrl());
             }
-            case PAGE, FORUM -> { }
+            case PAGE, FORUM, ASSIGNMENT -> { }
         }
         return new ItemView(i.getId(), i.getSectionId(), i.getKind(), i.getTitle(), i.getPosition(), i.getStatus(), i.getPublishAt(),
                 visible, file, link, video, i.isPublishWhenReady());

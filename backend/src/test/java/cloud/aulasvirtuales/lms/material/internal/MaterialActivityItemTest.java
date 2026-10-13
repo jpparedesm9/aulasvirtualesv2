@@ -76,6 +76,42 @@ class MaterialActivityItemTest extends MaterialFlowSupport {
     }
 
     @Test
+    void assignmentKindIsCreatedViewedAndRenamedByItsOwnKindOnly() {
+        String s = section("Semana 1");
+        UUID id = as(teacherId, () -> materials.createActivityItem(course(), UUID.fromString(s), "Tarea 1", ItemKind.ASSIGNMENT));
+        assertThat(TenantApi.json(getMaterial(teacher, false), "$.sections[0].items[0].kind").toString()).isEqualTo("ASSIGNMENT");
+        assertThat(as(teacherId, () -> materials.activityItem(course(), id, ItemKind.ASSIGNMENT))).isPresent();
+        // el tipo FORUM (firma antigua) no ve una tarea, ni al revés
+        assertThat(as(teacherId, () -> materials.activityItem(course(), id))).isEmpty();
+        UUID forum = create(s, "Foro");
+        assertThat(as(teacherId, () -> materials.activityItem(course(), forum, ItemKind.ASSIGNMENT))).isEmpty();
+        assertCode(() -> as(teacherId, () -> {
+            materials.renameActivityItem(course(), id, "Otra");
+            return null;
+        }), ErrorCode.NOT_FOUND);
+        as(teacherId, () -> {
+            materials.renameActivityItem(course(), id, " Tarea renombrada ", ItemKind.ASSIGNMENT);
+            return null;
+        });
+        assertThat(as(teacherId, () -> materials.activityItem(course(), id, ItemKind.ASSIGNMENT)).orElseThrow().title()).isEqualTo("Tarea renombrada");
+        assertThat(as(teacherId, () -> materials.liveActivityItem(course(), id, Instant.now(), ItemKind.ASSIGNMENT))).isEmpty();   // borrador
+        publishSection(s);
+        publishItem(id.toString());
+        assertThat(as(teacherId, () -> materials.liveActivityItem(course(), id, Instant.now(), ItemKind.ASSIGNMENT))).isPresent();
+        assertThat(as(teacherId, () -> materials.liveActivityItem(course(), id, Instant.now()))).isEmpty();
+    }
+
+    @Test
+    void nonActivityKindIsRejected() {
+        String s = section("Semana 1");
+        assertThatThrownBy(() -> as(teacherId, () -> materials.createActivityItem(course(), UUID.fromString(s), "x", ItemKind.PAGE)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(ItemKind.FORUM.isActivity()).isTrue();
+        assertThat(ItemKind.ASSIGNMENT.isActivity()).isTrue();
+        assertThat(ItemKind.VIDEO.isActivity()).isFalse();
+    }
+
+    @Test
     void titleIsValidated() {
         String s = section("Semana 1");
         assertCode(() -> create(s, " "), ErrorCode.VALIDATION);

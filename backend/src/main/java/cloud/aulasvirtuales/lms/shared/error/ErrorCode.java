@@ -48,6 +48,8 @@ public enum ErrorCode {
     FORUM_READ_ONLY(HttpStatus.CONFLICT, "error.forum.read-only"),
     FORUM_POLICY(HttpStatus.CONFLICT, "error.forum.policy"),
     FORUM_REPORT_TOO_LARGE(HttpStatus.UNPROCESSABLE_CONTENT, "error.forum.report-too-large"),
+    ASSIGNMENT_CLOSED(HttpStatus.CONFLICT, "error.assignment.closed"),
+    ASSIGNMENT_LOCKED(HttpStatus.CONFLICT, "error.assignment.locked"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

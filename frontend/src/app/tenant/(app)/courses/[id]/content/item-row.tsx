@@ -1,12 +1,12 @@
 'use client';
-import { CirclePlay, FolderInput, MessagesSquare, Timer, TimerOff, Trash2 } from 'lucide-react';
+import { CirclePlay, ClipboardList, FolderInput, MessagesSquare, Timer, TimerOff, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRef, useState, type ReactNode } from 'react';
 import { AlertDialog, AlertDialogContent, Badge, DropdownMenuItem, InlineEditableText, Link, useToast } from '@/components/ui';
 import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
 import type { MaterialActions } from '@/lib/material/hooks';
 import { useItemUpload } from '@/lib/material/video-uploads';
-import { forumHref, itemMeta } from './item-meta';
+import { assignmentHref, forumHref, itemMeta } from './item-meta';
 import { ItemThumb } from './item-thumb';
 import { PublicationMenu } from './publication-menu';
 import { Reveal } from './reveal';
@@ -103,6 +103,9 @@ export function ItemRow({ courseId, item, sections, handle, moveButtons, actions
           <>
             {item.kind === 'FORUM' ? (
               <Link href={forumHref(courseId, item.id)} aria-label={t('openForum', { title: item.title })} variant="button" buttonVariant="ghost" size="sm"><MessagesSquare {...ICON} />{t('goToForum')}</Link>
+            ) : null}
+            {item.kind === 'ASSIGNMENT' ? (
+              <Link href={assignmentHref(courseId, item.id)} aria-label={t('viewSubmissionsOf', { title: item.title })} variant="button" buttonVariant="ghost" size="sm"><ClipboardList {...ICON} />{t('viewSubmissions')}</Link>
             ) : null}
             <StatusBadge status={item.status} publishAt={item.publishAt} />
             {moveButtons ? <Reveal scope="row">{moveButtons}</Reveal> : null}

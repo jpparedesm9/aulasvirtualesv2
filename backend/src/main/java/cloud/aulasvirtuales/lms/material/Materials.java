@@ -18,8 +18,12 @@ public interface Materials {
      * La fila queda escrita (flush) en la transacción en curso: quien llama puede referenciarla por SQL en la misma transacción.
      */
     UUID createActivityItem(UUID courseId, UUID sectionId, String title);
+    /** Como {@link #createActivityItem(UUID, UUID, String)} pero del tipo de actividad dado ({@link ItemKind#isActivity()}); otro tipo ⇒ {@link IllegalArgumentException}. */
+    UUID createActivityItem(UUID courseId, UUID sectionId, String title, ItemKind kind);
     /** El ítem FORUM del curso; vacío si no existe o no es de actividad. Exige poder ver el curso. */
     Optional<ActivityItemView> activityItem(UUID courseId, UUID itemId);
+    /** Como {@link #activityItem(UUID, UUID)} pero solo del tipo de actividad dado. */
+    Optional<ActivityItemView> activityItem(UUID courseId, UUID itemId, ItemKind kind);
     /**
      * El ítem VIDEO del curso con el proveedor, estado y duración declarada de su vídeo; vacío si no existe, no es de este curso o no es
      * de vídeo. Misma semántica que {@link #activityItem}: exige poder ver el curso (quien llama comprueba {@link #canView} antes) y
@@ -32,6 +36,10 @@ public interface Materials {
      * no depende del usuario actual ni exige permisos ({@code visibleToCurrentUser} es siempre cierto).
      */
     Optional<ActivityItemView> liveActivityItem(UUID courseId, UUID itemId, Instant at);
+    /** Como {@link #liveActivityItem(UUID, UUID, Instant)} pero solo del tipo de actividad dado. */
+    Optional<ActivityItemView> liveActivityItem(UUID courseId, UUID itemId, Instant at, ItemKind kind);
     /** Renombra un ítem FORUM ({@code course:update}); 404 si no lo es. */
     void renameActivityItem(UUID courseId, UUID itemId, String title);
+    /** Como {@link #renameActivityItem(UUID, UUID, String)} pero solo del tipo de actividad dado. */
+    void renameActivityItem(UUID courseId, UUID itemId, String title, ItemKind kind);
 }

@@ -111,7 +111,8 @@ class BackupEngine {
         zip.putNextEntry(new ZipEntry("data/" + t.name() + ".ndjson"));
         MessageDigest sha = sha256();
         long[] rows = {0};
-        String sql = "SELECT to_jsonb(t)::text FROM " + quote(t.name()) + " t ORDER BY " + t.orderBy();
+        String sql = "SELECT to_jsonb(t)::text FROM " + quote(t.name()) + " t"
+                + (t.rowFilter() == null ? "" : " WHERE " + t.rowFilter()) + " ORDER BY " + t.orderBy();
         jdbc.query(con -> {
             PreparedStatement ps = con.prepareStatement(sql);
             ps.setFetchSize(1000);
@@ -136,7 +137,10 @@ class BackupEngine {
      * BACKUP_INVALID, antes de descargar nada, en vez de generar un paquete que no se podría usar o que agotaría el disco.
      */
     private long dumpFiles(ZipOutputStream zip, Path workDir) throws IOException {
-        List<Map<String, Object>> assets = jdbc.queryForList("SELECT id, storage_key, size_bytes FROM asset WHERE status = 'READY' ORDER BY created_at, id");
+        String assetFilter = tables().stream().filter(t -> t.name().equals("asset") && t.rowFilter() != null)
+                .map(t -> " AND " + t.rowFilter()).findFirst().orElse("");     // mismas filas que el volcado de asset
+        List<Map<String, Object>> assets = jdbc.queryForList(
+                "SELECT t.id, t.storage_key, t.size_bytes FROM asset t WHERE t.status = 'READY'" + assetFilter + " ORDER BY t.created_at, t.id");
         long limit = props.maxArchiveBytes();
         long total = 0;
         for (Map<String, Object> a : assets) {
