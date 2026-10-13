@@ -15,6 +15,7 @@ import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
 import java.time.Duration;
 import java.util.List;
 import java.util.Queue;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
@@ -152,6 +153,42 @@ class RoutingEmailSenderTest {
 
         assertThat(brevo.configs).singleElement().satisfies(c -> assertThat(c.brevoApiKey()).isEqualTo("xkeysib-ORIGINAL"));
         assertThat(events()).filteredOn(e -> e.getLevel() == Level.WARN).isEmpty();
+    }
+
+    @Test
+    void bulkMailIsRoutedWithTheSameChecksAsTransactionalMail() {
+        UUID tenant = UUID.randomUUID();
+        current.set(BREVO);
+        sender.sendBulk(tenant, MAIL);
+        assertThatThrownBy(() -> sender.sendBulk(tenant, new EmailMessage(" ", "Asunto", "CUERPO"))).isInstanceOf(MailException.class);
+        assertThatThrownBy(() -> sender.sendBulk(null, MAIL)).isInstanceOf(NullPointerException.class);
+        current.set(new MailConfig("brevo", "", null, null, "", null, null));
+        assertThatThrownBy(() -> sender.sendBulk(tenant, MAIL)).isInstanceOf(MailException.class).hasMessageContaining("mail.brevo.api_key");
+        current.set(new MailConfig("ses", "no-reply@aulas.test", null, null, null, null, null));
+        assertThatThrownBy(() -> sender.sendBulk(tenant, MAIL)).isInstanceOf(MailException.class).hasMessageContaining("ses");
+        dispatcher.close();
+
+        assertThat(brevo.messages).containsExactly(MAIL);
+        assertThat(brevo.configs).containsExactly(BREVO);
+        assertThat(log.messages).isEmpty();
+    }
+
+    @Test
+    void aFloodOfBulkMailDoesNotDropTransactionalMail() {
+        EmailMessage notice = new EmailMessage("luis@example.test", "Aviso", "CUERPO");
+        current.set(BREVO);
+        brevo.gate = new CountDownLatch(1);
+        sender.send(MAIL); // en vuelo o el primero de la cola: el trabajador único queda retenido
+
+        for (int i = 0; i < 100; i++) sender.sendBulk(UUID.randomUUID(), notice);
+        for (int i = 0; i < 10; i++) sender.send(MAIL);
+        brevo.gate.countDown();
+        dispatcher.close();
+
+        List<EmailMessage> delivered = List.copyOf(brevo.messages);
+        assertThat(delivered).filteredOn(MAIL::equals).hasSize(11);
+        assertThat(delivered.subList(0, 11)).containsOnly(MAIL); // y salen antes que los avisos ya encolados
+        assertThat(delivered).filteredOn(notice::equals).hasSizeBetween(10, 11);
     }
 
     @Test
