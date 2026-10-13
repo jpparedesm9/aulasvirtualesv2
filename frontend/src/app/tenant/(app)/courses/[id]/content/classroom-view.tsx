@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, ListVideo } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Brand } from '@/components/app/brand';
 import { Alert, Button, EmptyState, Link, ProgressBar, Sheet, SheetContent, SheetTrigger, Skeleton } from '@/components/ui';
 import { continueTarget, learnHref } from '@/lib/material/classroom';
 import { useCourseMaterial } from '@/lib/material/hooks';
@@ -15,8 +16,11 @@ import { OutlinePanel } from './outline-panel';
 
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 
-/** Aula del estudiante: cabecera mínima, contenido a la izquierda e índice a la derecha (panel inferior en móvil). */
-export function ClassroomView({ courseId, courseTitle }: { courseId: string; courseTitle: string }) {
+/**
+ * Aula del estudiante: cabecera mínima, contenido a la izquierda e índice a la derecha (panel inferior en móvil). La cabecera lleva la
+ * marca de la institución (a la página principal, como en el resto de la plataforma) y «Volver al curso».
+ */
+export function ClassroomView({ courseId, courseTitle, brand }: { courseId: string; courseTitle: string; brand?: { name: string; logoUrl?: string | null } }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const params = useSearchParams();
@@ -68,6 +72,7 @@ export function ClassroomView({ courseId, courseTitle }: { courseId: string; cou
   return (
     <div className="flex min-h-dvh flex-col bg-bg-app">
       <header className="flex flex-wrap items-center gap-4 border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6">
+        {brand ? <><Brand name={brand.name} logoUrl={brand.logoUrl} size={24} href="/" title={tc('goHome')} compact /><span aria-hidden className="h-5 w-px bg-border-subtle" /></> : null}
         <Link href={`/courses/${encodeURIComponent(courseId)}`} className="inline-flex items-center gap-2 text-sm text-fg-link hover:underline focus-visible:focus-ring">
           <ChevronLeft {...ICON} className="size-icon" />{t('classroomBack')}
         </Link>

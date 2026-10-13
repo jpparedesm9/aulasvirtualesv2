@@ -30,6 +30,8 @@ test('platform console: cancelling the suspend dialog leaves the page interactiv
   await expect(page.getByRole('menuitem', { name: 'Suspender' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menuitem', { name: 'Suspender' })).toBeHidden();
+  // «Temas» vive en el agrupador plegable «Apariencia» del menú lateral.
+  await page.getByRole('button', { name: 'Apariencia' }).first().click();
   await page.getByRole('link', { name: 'Temas' }).first().click();
   await expect(page).toHaveURL(/\/console\/themes/);
 });

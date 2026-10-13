@@ -1,4 +1,4 @@
-import { renderWithProviders as render, screen } from '@/test/render';
+import { renderWithProviders as render, screen, within } from '@/test/render';
 import type { ActivityDto } from '@/lib/community/types';
 import { activity } from '../../fixtures';
 import ActivityPage from './page';
@@ -30,6 +30,35 @@ describe('activity pages', () => {
     m.serverApiOrNull.mockResolvedValue(null);
     await expect(ActivityPage({ params: Promise.resolve({ id: 'c1', itemId: 'i1' }) })).rejects.toThrow('NEXT_NOT_FOUND');
     await expect(ActivityTopicPage({ params: Promise.resolve({ id: 'c1', itemId: 'i1', topicId: 't1' }) })).rejects.toThrow('NEXT_NOT_FOUND');
+  });
+
+  const byUrl = (canUpdate: boolean) => async (url: string) => {
+    if (url.endsWith('/access')) return { canUpdate };
+    if (url === '/api/tenant/courses/c1') return { id: 'c1', shortName: 'MAT-1', fullName: 'Matemáticas' };
+    return activity();
+  };
+  const crumbs = () => screen.getByRole('navigation', { name: 'Ruta de navegación' });
+
+  it('a student gets a way back to the course and to the classroom at this item', async () => {
+    m.serverApiOrNull.mockImplementation(byUrl(false));
+    render(await ActivityPage({ params: Promise.resolve({ id: 'c1', itemId: 'i1' }) }));
+    expect(within(crumbs()).getByRole('link', { name: 'Cursos' })).toHaveAttribute('href', '/courses');
+    expect(within(crumbs()).getByRole('link', { name: 'MAT-1' })).toHaveAttribute('href', '/courses/c1');
+    expect(within(crumbs()).getByRole('link', { name: 'Aula' })).toHaveAttribute('href', '/courses/c1/learn?item=i1');
+    expect(within(crumbs()).getByText('Debate del tema 1')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('whoever edits the course goes back to its page (no classroom crumb)', async () => {
+    m.serverApiOrNull.mockImplementation(byUrl(true));
+    render(await ActivityPage({ params: Promise.resolve({ id: 'c1', itemId: 'i1' }) }));
+    expect(within(crumbs()).queryByRole('link', { name: 'Aula' })).toBeNull();
+    expect(within(crumbs()).getByRole('link', { name: 'MAT-1' })).toHaveAttribute('href', '/courses/c1');
+  });
+
+  it('a topic of the activity links back to the activity', async () => {
+    m.serverApiOrNull.mockImplementation(byUrl(false));
+    render(await ActivityTopicPage({ params: Promise.resolve({ id: 'c1', itemId: 'i1', topicId: 't1' }) }));
+    expect(within(crumbs()).getByRole('link', { name: 'Debate del tema 1' })).toHaveAttribute('href', '/courses/c1/community/activities/i1');
   });
 
   it('passes the activity to the topic page', async () => {

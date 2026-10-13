@@ -67,4 +67,14 @@ describe('AppShell', () => {
     expect(container.firstElementChild).toHaveClass('flex', 'min-h-dvh');
     expect(container.firstElementChild).not.toHaveClass('flex-col');
   });
+
+  it('topbar: a collapsible section is a dropdown that lists its groups', async () => {
+    const grouped = [...nav, { id: 'admin', label: 'Administración', collapsible: true, items: [
+      { id: 'admin.people', label: 'Personas', icon: Home, items: [{ href: '/admin/users', label: 'Usuarios', icon: Home }, { href: '/admin/roles', label: 'Roles', icon: Home }] },
+    ] }];
+    render(<AppShell nav={grouped} user={user} brand={brand} navStyle="topbar" currentPath="/admin/users"><p>C</p></AppShell>);
+    await userEvent.click(screen.getByRole('button', { name: 'Administración' }));
+    expect(await screen.findByText('Personas')).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Usuarios' })).toHaveAttribute('aria-current', 'page');
+  });
 });

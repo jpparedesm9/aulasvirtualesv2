@@ -1,5 +1,6 @@
 {
   "common": {
+    "goHome": "Ir a la página principal",
     "appName": "Aulas Virtuales",
     "save": "Guardar", "cancel": "Cancelar", "close": "Cerrar", "delete": "Eliminar", "edit": "Editar", "create": "Crear", "back": "Volver",
     "continue": "Continuar", "retry": "Reintentar", "search": "Buscar", "loading": "Cargando…", "actions": "Acciones", "yes": "Sí", "no": "No",
@@ -9,6 +10,7 @@
     "commandPlaceholder": "Buscar páginas y acciones…", "commandEmpty": "Sin resultados", "rail": "Panel lateral", "skipToContent": "Saltar al contenido", "pagination": "Paginación", "breadcrumbs": "Ruta de navegación"
   },
   "nav": {
+    "groupInstitution": "Institución", "groupPeople": "Personas", "groupAppearance": "Apariencia", "groupServices": "Servicios",
     "materialQuotas": "Cuotas de material",
     "categories": "Categorías",
     "courses": "Cursos", "cohorts": "Cohortes", "backups": "Respaldos",
@@ -1025,7 +1027,7 @@
     "tabParticipants": "Participantes",
     "tabMethods": "Métodos de matrícula",
     "tabSettings": "Ajustes",
-    "tabCommunity": "Comunidad",
+    "crumbClassroom": "Aula", "tabCommunity": "Comunidad",
     "tabsLabel": "Secciones del curso",
     "dangerZone": "Zona de peligro",
     "delete": "Eliminar curso",
@@ -1604,8 +1606,7 @@
     "replies": {
       "title": "Comentarios",
       "empty": "Todavía no hay comentarios.",
-      "loadMore": "Ver más comentarios",
-      "back": "Volver a la comunidad"
+      "loadMore": "Ver más comentarios"
     },
     "moderation": {
       "menu": "Moderar",
@@ -1741,7 +1742,6 @@
       "statusLabel": "Estado",
       "datesLabel": "Fechas",
       "policyLabel": "Reglas de participación",
-      "back": "Volver al foro",
       "participation": "Tu participación",
       "topicsHeading": "Temas del foro",
       "emptyBody": "Todavía no hay temas en este foro.",
@@ -1796,7 +1796,6 @@
       "loadError": "No se pudo cargar la participación.",
       "denied": "No tienes permiso para ver la participación de esta actividad.",
       "notFound": "Esta actividad ya no existe.",
-      "back": "Volver a la actividad",
       "csv": "Descargar CSV",
       "csvHelp": "Incluye a todos los estudiantes, no solo a los cargados. Con más de 20 000 estudiantes la descarga no está disponible.",
       "empty": "Todavía no hay estudiantes matriculados.",

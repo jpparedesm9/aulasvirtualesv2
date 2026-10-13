@@ -98,7 +98,6 @@ describe('ParticipationView', () => {
     expect(await screen.findByText('No tienes permiso para ver la participación de esta actividad.')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Descargar CSV' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Volver a la actividad' })).toHaveAttribute('href', '/courses/c1/community/activities/i1');
   });
 
   it('a failing next page keeps the rows already loaded and offers a retry', async () => {

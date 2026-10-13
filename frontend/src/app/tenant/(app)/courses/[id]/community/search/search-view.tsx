@@ -1,5 +1,5 @@
 'use client';
-import { ArrowLeft, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -98,9 +98,6 @@ export function SearchView({ courseId }: { courseId: string }) {
   return (
     <div className="grid gap-7">
       <header className="grid gap-4">
-        <Link href={`/courses/${encodeURIComponent(courseId)}/community`} className="inline-flex items-center gap-3 text-sm text-fg-link hover:underline focus-visible:focus-ring">
-          <ArrowLeft className="size-icon" aria-hidden strokeWidth={1.75} />{t('replies.back')}
-        </Link>
         <h1 className="text-2xl font-semibold tracking-tight text-fg-primary">{t('search.title')}</h1>
         <p className="text-sm text-fg-muted">{t('search.description')}</p>
       </header>
