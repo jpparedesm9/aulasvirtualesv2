@@ -186,6 +186,15 @@ class ForumVideoCommentsFlowTest extends ForumFlowSupport {
     }
 
     @Test
+    void uploadTicketsAreRejectedInVideoSpace() {
+        String sp = videoSpace(visibleS3Video());
+        assertThat(api.post(student, space(sp) + "/attachments", "{\"filename\":\"a.png\",\"contentType\":\"image/png\",\"sizeBytes\":3}"))
+                .hasStatus(422);
+        UUID asset = attachment(studentId, "captura.png");
+        assertThat(api.post(student, space(sp) + "/attachments/" + asset + "/complete", "{}")).hasStatus(422);
+    }
+
+    @Test
     void severalCommentsAtTheSameSecondAreValid() {
         String sp = videoSpace(visibleS3Video());
         String a = commentOk(student, sp, 10, "uno");

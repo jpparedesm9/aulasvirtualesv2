@@ -224,6 +224,28 @@ class ForumVideoSpaceFlowTest extends ForumFlowSupport {
     }
 
     @Test
+    void forumViewerWithoutCourseViewGetsTheSame404() {
+        String item = visibleVideo();
+        String expected = notFoundBody();
+        // matriculado, con un rol propio que da forum:view pero NO course:view (antes el ítem respondía 403 por el control de material)
+        UUID viewerId = UUID.fromString(api.createUser(admin, "soloforo"));
+        enrol(viewerId, "student");
+        tenantSql(j -> {
+            UUID role = UUID.randomUUID();
+            j.update("DELETE FROM role_assignment WHERE user_id = ?", viewerId);
+            j.update("INSERT INTO role (id, tenant_id, code, name) VALUES (?, ?, 'solo_foro', 'Solo foro')", role, t.tenantId());
+            j.update("INSERT INTO role_capability (id, tenant_id, role_id, capability_code, node_id, permission) "
+                    + "SELECT gen_random_uuid(), ?, ?, 'forum:view', node_id, 1 FROM course WHERE id = ?::uuid", t.tenantId(), role, courseId);
+            j.update("INSERT INTO role_assignment (id, tenant_id, user_id, role_id, node_id) "
+                    + "SELECT gen_random_uuid(), ?, ?, ?, node_id FROM course WHERE id = ?::uuid", t.tenantId(), viewerId, role, courseId);
+        });
+        String viewer = api.login("soloforo", "ClaveUser123");
+        assertThat(api.get(viewer, forum() + "/topics")).as("puede ver el foro").hasStatusOk();
+        assertIdentical404(byItem(viewer, item), item, expected);
+        assertThat(videoSpacesOfCourse()).as("el 404 no crea filas").isZero();
+    }
+
+    @Test
     void videoNotReadyIs404() {
         bunnyEnabled(false);
         String sec = section(true);

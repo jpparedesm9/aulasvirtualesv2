@@ -36,6 +36,8 @@ public class VideoSpaces {
     @Transactional(readOnly = true)
     public VideoSpace byItem(UUID courseId, UUID itemId) {
         CourseView course = access.requireCourseView(courseId);
+        // sin course:view el control de material respondería 403: aquí es el mismo 404 que «no existe» (como ActivitySpaceVisibility)
+        if (!materials.canView(course.id())) throw notFound();
         VideoItemView item = materials.videoItem(course.id(), itemId)
                 .filter(v -> v.provider() == MediaProvider.S3 && v.status() == VideoStatus.READY && v.visibleToCurrentUser())
                 .orElseThrow(VideoSpaces::notFound);
