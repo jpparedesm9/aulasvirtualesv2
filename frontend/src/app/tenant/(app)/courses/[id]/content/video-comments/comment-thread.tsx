@@ -1,6 +1,7 @@
 'use client';
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Skeleton } from '@/components/ui';
 import { useTopicThread } from '@/lib/community/hooks';
 import type { SpaceInfo } from '@/lib/community/types';
@@ -8,6 +9,35 @@ import { PostItem, type PostCaps } from '../../community/[topicId]/post-item';
 import { PostReplies } from '../../community/[topicId]/post-replies';
 
 const ReplyBox = dynamic(() => import('../../community/[topicId]/reply-box').then((m) => m.ReplyBox), { loading: () => <Skeleton className="h-40" /> });
+
+/**
+ * Caja de respuesta al comentario: el botón «Responder» la monta (y con ella el editor, que se descarga entonces). El foco entra en el editor al
+ * aparecer y vuelve al botón al cancelar o enviar.
+ */
+function ReplyToComment({ courseId, spaceId, topicId, parentId }: { courseId: string; spaceId: string; topicId: string; parentId: string }) {
+  const t = useTranslations('community');
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  const id = `reply-${topicId}`;
+  // El editor llega en otro chunk: se espera a que aparezca su textarea para llevarle el foco.
+  useEffect(() => {
+    const el = box.current;
+    if (!open || !el) return;
+    const focus = () => { const ta = el.querySelector('textarea'); if (ta) { ta.focus(); return true; } return false; };
+    if (focus()) return;
+    const observer = new MutationObserver(() => { if (focus()) observer.disconnect(); });
+    observer.observe(el, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [open]);
+  useEffect(() => {
+    if (!open && refocus.current) { refocus.current = false; button.current?.focus(); }
+  }, [open]);
+  const close = () => { refocus.current = true; setOpen(false); };
+  if (!open) return <div><Button ref={button} size="sm" variant="secondary" aria-expanded={false} onClick={() => setOpen(true)}>{t('form.reply')}</Button></div>;
+  return <div ref={box}><ReplyBox courseId={courseId} topicId={topicId} spaceId={spaceId} parentId={parentId} id={id} noAttachments onDone={close} onCancel={close} /></div>;
+}
 
 /**
  * El hilo de un comentario (mensaje raíz, respuestas y caja de respuesta) con los componentes del foro, parametrizados por el espacio del vídeo.
@@ -39,7 +69,7 @@ export function CommentThread({ courseId, spaceId, topicId, space, readOnly }: {
       <PostReplies courseId={courseId} topicId={topicId} spaceId={spaceId} posts={posts} caps={caps} noAttachments />
       {thread.isError ? <Alert tone="danger" action={retry}>{tc('topic.refreshError')}</Alert> : null}
       {thread.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={thread.isFetchingNextPage} onClick={() => void thread.fetchNextPage()}>{tc('replies.loadMore')}</Button></div> : null}
-      {rootPost ? <ReplyBox courseId={courseId} topicId={topicId} spaceId={spaceId} parentId={rootPost.id} id={`reply-${topicId}`} disabledReason={replyReason} noAttachments /> : null}
+      {rootPost ? (replyReason ? <p className="text-sm text-fg-muted">{replyReason}</p> : <ReplyToComment courseId={courseId} spaceId={spaceId} topicId={topicId} parentId={rootPost.id} />) : null}
     </div>
   );
 }

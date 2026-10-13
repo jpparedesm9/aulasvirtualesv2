@@ -210,7 +210,9 @@ describe('VideoCommentsPanel', () => {
     const reactions = screen.getByRole('group', { name: 'Reacciones' });
     for (const b of within(reactions).getAllByRole('button')) expect(b).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Reportar' })).not.toBeInTheDocument();
-    expect(await screen.findByRole('textbox', { name: 'Responder' })).toBeDisabled();
+    // Sin «Responder» ni editor: solo el aviso.
+    expect(screen.queryByRole('button', { name: 'Responder' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Responder' })).not.toBeInTheDocument();
     expect(screen.getByText(es.videoComments.readOnly, { selector: 'p' })).toBeInTheDocument();
   });
 
@@ -251,9 +253,41 @@ describe('VideoCommentsPanel', () => {
     expect(screen.queryByRole('button', { name: /Adjuntar archivo/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Fijar/ })).not.toBeInTheDocument();
     // Responder al comentario va al tema del espacio.
+    await userEvent.click(screen.getByRole('button', { name: 'Responder' }));
     await userEvent.type(await screen.findByRole('textbox', { name: 'Responder' }), 'Gracias');
     await userEvent.click(screen.getByRole('button', { name: 'Enviar respuesta' }));
     await waitFor(() => expect(calls.find((x) => x.method === 'POST' && x.url.endsWith('/spaces/v1/topics/t1/posts'))?.body).toEqual({ parentId: 'p0', body: 'Gracias', attachmentIds: [] }));
+  });
+
+  it('expandingAThreadDoesNotLoadTheEditor / replyBoxLoadsOnlyAfterClickingReply', async () => {
+    items = [comment('t1', 75)];
+    threads.t1 = topicView([post({ id: 'p0', body: 'Cuerpo' })], { topic: comment('t1', 75) });
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver comentario (comentario en 1:15)' }));
+    expect(await screen.findByText('Cuerpo')).toBeInTheDocument();
+    const reply = await screen.findByRole('button', { name: 'Responder' });
+    // Ni caja de respuesta ni editor hasta pulsar «Responder».
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Enviar respuesta' })).not.toBeInTheDocument();
+    await userEvent.click(reply);
+    const box = await screen.findByRole('textbox', { name: 'Responder' });
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(screen.queryByRole('button', { name: /Adjuntar archivo/ })).not.toBeInTheDocument();
+    // Cancelar devuelve el foco al botón.
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Responder' })).toHaveFocus());
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('afterSendingAReplyFocusReturnsToTheReplyButton', async () => {
+    items = [comment('t1', 75)];
+    threads.t1 = topicView([post({ id: 'p0', body: 'Cuerpo' })], { topic: comment('t1', 75) });
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver comentario (comentario en 1:15)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Responder' }));
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Responder' }), 'Hola');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar respuesta' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Responder' })).toHaveFocus());
   });
 
   it('moderatorsCanHideACommentFromTheThread', async () => {
