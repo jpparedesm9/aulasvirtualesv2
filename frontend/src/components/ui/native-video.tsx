@@ -45,6 +45,8 @@ export interface NativeVideoProps {
   controlRef?: Ref<NativeVideoControl>;
   /** Segundo en el que queda posicionado al cargar los metadatos, sin reproducir (enlace `?t=`). Se aplica una sola vez por montaje. */
   initialTime?: number;
+  /** Medición de reproducción para el progreso: avance (`tick`, solo si reproduce) y parada (pausa, fin o salto). */
+  onPlayback?: (e: { type: 'tick' | 'stop'; time: number; duration: number }) => void;
   className?: string;
 }
 
@@ -52,7 +54,7 @@ export interface NativeVideoProps {
  * Vídeo servido tal cual desde el almacenamiento (streaming progresivo con Range; ADR-0028). Sin autoplay; solo metadatos al cargar.
  * Un error justo después de una URL nueva no es caducidad (es el formato): se deja de reintentar y se explica qué hacer.
  */
-export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks, onExpired, controlRef, initialTime, className }: NativeVideoProps) {
+export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks, onExpired, controlRef, initialTime, onPlayback, className }: NativeVideoProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const resume = useRef<{ time: number; play: boolean } | null>(null);
   const lastRetry = useRef(Number.NEGATIVE_INFINITY);
@@ -107,9 +109,15 @@ export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks,
     el.currentTime = r.time;
     if (r.play) void el.play()?.catch(() => {});
   };
+  const emit = (type: 'tick' | 'stop') => {
+    const el = ref.current;
+    if (!el || !onPlayback) return;
+    onPlayback({ type, time: el.currentTime, duration: el.duration });
+  };
   return (
     <div className={cn('grid gap-4', className)}>
       <video ref={ref} src={src} controls preload="metadata" playsInline aria-label={title} onError={onError} onLoadedMetadata={onLoadedMetadata}
+        onTimeUpdate={() => { if (!ref.current?.paused) emit('tick'); }} onPause={() => emit('stop')} onEnded={() => emit('stop')} onSeeking={() => emit('stop')}
         className="aspect-video w-full rounded-xl bg-bg-sunken animate-in fade-in-0 duration-200 ease-out motion-reduce:animate-none">
         {tracks?.filter((tr) => isHttpUrl(tr.src)).map((tr) => <track key={`${tr.srcLang}-${tr.src}`} kind="subtitles" src={tr.src} srcLang={tr.srcLang} label={tr.label} default={tr.default} />)}
       </video>

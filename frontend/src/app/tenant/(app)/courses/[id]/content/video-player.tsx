@@ -8,6 +8,8 @@ import type { VideoStatus } from '@/lib/api/types';
 import { isApiError } from '@/lib/api/problem';
 import { materialErrorMessage } from '@/lib/material/errors';
 import { usePlayback } from '@/lib/material/playback';
+import { useCourseProgress, useProgressBeacon } from '@/lib/progress/hooks';
+import { useIframeProgress } from '@/lib/progress/use-iframe-progress';
 import { LazyVideoCommentsPanel } from './video-comments/lazy';
 
 /**
@@ -35,6 +37,14 @@ export function VideoPlayer({ itemId, title, status, controlRef, initialTime, co
   useImperativeHandle(controlRef, () => control, [control]);
   const ready = status === 'READY';
   const { data, error, isError, reload } = usePlayback(itemId, ready);
+  // Progreso del estudiante: solo se mide si el servidor lo indica (`tracked`); quien edita no genera ninguna petición extra.
+  const progress = useCourseProgress(courseId, !!courseId);
+  const tracked = progress.data?.tracked === true;
+  const beacon = useProgressBeacon(courseId, itemId, tracked);
+  const resumeAt = progress.data?.items?.find((i) => i.itemId === itemId)?.position;
+  const start = initialTime ?? (resumeAt && resumeAt > 5 ? resumeAt : undefined);
+  const embedUrl = data && data.type !== 'file' ? data.embedUrl : undefined;
+  const frame = useIframeProgress('bunny', embedUrl ?? undefined, beacon, tracked);
   if (status === 'FAILED') return <Alert tone="danger">{t('videoFailedBody')}</Alert>;
   if (!ready) return <Alert tone="info">{t('videoProcessing')}</Alert>;
   if (isError) {
@@ -48,11 +58,12 @@ export function VideoPlayer({ itemId, title, status, controlRef, initialTime, co
     if (!data.url || !isHttpUrl(data.url)) return <Alert tone="danger">{t('videoPlaybackError')}</Alert>;
     return (
       <div className="grid gap-8">
-        <NativeVideo key={itemId} src={data.url} title={t('videoTitle', { title })} unsupportedLabel={t('videoCannotPlay')} failedLabel={t('videoPlaybackError')} onExpired={() => { void reload(); }} controlRef={inner} initialTime={initialTime} />
+        <NativeVideo key={itemId} src={data.url} title={t('videoTitle', { title })} unsupportedLabel={t('videoCannotPlay')} failedLabel={t('videoPlaybackError')} onExpired={() => { void reload(); }} controlRef={inner} initialTime={start}
+          onPlayback={(e) => (e.type === 'tick' ? beacon.onTick(e.time, e.duration) : beacon.onStop(e.time))} />
         {courseId ? <LazyVideoCommentsPanel courseId={courseId} itemId={itemId} control={control} /> : null}
       </div>
     );
   }
   if (!data.embedUrl || !isHttpsUrl(data.embedUrl)) return <Alert tone="danger">{t('videoPlaybackError')}</Alert>;
-  return <VideoFrame src={data.embedUrl} title={t('videoTitle', { title })} />;
+  return <VideoFrame src={data.embedUrl} title={t('videoTitle', { title })} iframeRef={frame.iframeRef} onLoad={frame.onLoad} />;
 }

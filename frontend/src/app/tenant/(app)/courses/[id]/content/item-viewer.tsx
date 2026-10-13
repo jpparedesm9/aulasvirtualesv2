@@ -8,6 +8,9 @@ import type { MaterialFileInfo, MaterialItemDto } from '@/lib/api/types';
 import { canShowInline } from '@/lib/material/files';
 import { fetchFileUrl } from '@/lib/material/hooks';
 import type { FlatItem } from '@/lib/material/outline';
+import { useCompleteOnOpen, useCourseProgress, useProgressBeacon } from '@/lib/progress/hooks';
+import { youtubeEmbedUrl } from '@/lib/progress/iframe-protocols';
+import { IFRAME_ADAPTERS_ENABLED, useIframeProgress } from '@/lib/progress/use-iframe-progress';
 import { VideoPlayer } from './video-player';
 import { forumHref, itemMeta } from './item-meta';
 
@@ -57,12 +60,20 @@ export function ItemViewer({ courseId, entry, position, total, onPrevious, onNex
 
 function ItemBody({ courseId, item, initialTime }: { courseId: string; item: MaterialItemDto; initialTime?: number }) {
   const t = useTranslations('material');
+  // Progreso (hooks antes de cualquier return): con `tracked=false` (quien edita) no hacen nada y no hay más peticiones que el GET del progreso.
+  const tracked = useCourseProgress(courseId).data?.tracked === true;
+  const youtube = !!item.video && item.video.provider === 'YOUTUBE' && isYouTubeEmbed(item.video.embedUrl);
+  const beacon = useProgressBeacon(courseId, item.id, tracked && youtube);
+  const yt = useIframeProgress('youtube', item.video?.embedUrl ?? undefined, beacon, tracked && youtube);
+  useCompleteOnOpen(courseId, item.id, tracked && (item.kind === 'FILE' || item.kind === 'LINK'));
   if (item.kind === 'FORUM') return <div><Link href={forumHref(courseId, item.id)} variant="button" buttonVariant="primary">{t('goToForum')}</Link></div>;
   if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer courseId={courseId} itemId={item.id} title={item.title} status={item.video.status} initialTime={initialTime} />;
   if (item.video) {
     // Solo se incrusta el origen de YouTube sin cookies; cualquier otra URL del DTO no se renderiza.
     if (!isYouTubeEmbed(item.video.embedUrl)) return <p className="text-sm text-fg-muted">{t('noPreview')}</p>;
-    return <VideoFrame src={item.video.embedUrl!} title={t('videoTitle', { title: item.title })} />;
+    // `enablejsapi=1` solo cuando se mide: sin progreso el embed queda exactamente como antes.
+    const active = tracked && IFRAME_ADAPTERS_ENABLED;
+    return <VideoFrame src={active ? youtubeEmbedUrl(item.video.embedUrl!) : item.video.embedUrl!} title={t('videoTitle', { title: item.title })} iframeRef={yt.iframeRef} onLoad={yt.onLoad} />;
   }
   if (item.link) {
     // Solo http(s): un javascript: o data: en el DTO no debe llegar a un href.
