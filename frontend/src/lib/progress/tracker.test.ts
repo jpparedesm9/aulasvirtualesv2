@@ -29,6 +29,26 @@ describe('ProgressTracker', () => {
     expect(send).toHaveBeenCalledWith({ deltaSeconds: 2, position: 2, duration: undefined });
   });
 
+  it('sin reproducción previa, stop no envía nada (no pisa la posición guardada)', () => {
+    const send = vi.fn();
+    new ProgressTracker(send).stop();
+    new ProgressTracker(send).stop(0);
+    new ProgressTracker(send).stop(30);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('conserva el resto fraccionario entre envíos', () => {
+    const send = vi.fn();
+    const t = new ProgressTracker(send, 2);
+    // pasos de 0.9 s: 0.9, 1.8, 2.7 -> envía 3 (round) y deja -0.3; luego 3 pasos más suman 2.4 netos
+    for (let i = 0; i <= 3; i++) t.tick(i * 0.9);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]![0].deltaSeconds).toBe(3);
+    t.stop();
+    // pending = 2.7 - 3 = -0.3 -> no hay delta positivo ni cambio de posición distinto: solo la posición (2) ya enviada
+    expect(send.mock.calls.reduce((s, c) => s + c[0].deltaSeconds, 0)).toBe(3);
+  });
+
   it('ignora duraciones no finitas', () => {
     const send = vi.fn();
     const t = new ProgressTracker(send, 15);

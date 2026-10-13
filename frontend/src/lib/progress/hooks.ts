@@ -23,9 +23,13 @@ export function useProgressBeacon(courseId: string | undefined, itemId: string, 
   useEffect(() => {
     if (!enabled || !courseId) return;
     let keepalive = false;
+    let wasCompleted = false;
     const t = new ProgressTracker((beat) => {
       void sendBeat(courseId, itemId, beat, { keepalive })
-        .then((r) => { if (r.completed) void qc.invalidateQueries({ queryKey: progressKey(courseId) }); })
+        .then((r) => {
+          // Solo en la transición a completado: después cada latido devolvería completed=true.
+          if (r.completed && !wasCompleted) { wasCompleted = true; void qc.invalidateQueries({ queryKey: progressKey(courseId) }); }
+        })
         .catch(() => { /* se reintenta con el siguiente latido */ });
     });
     tracker.current = t;

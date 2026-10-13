@@ -13,6 +13,7 @@ export class ProgressTracker {
   private position = 0;
   private duration: number | undefined;
   private lastSentPosition = -1;
+  private ticked = false;
 
   constructor(private readonly send: (b: Beat) => void, private readonly flushAt = 15) {}
 
@@ -23,6 +24,7 @@ export class ProgressTracker {
       if (dt > 0 && dt <= MAX_STEP_SECONDS) this.pending += dt;
     }
     this.last = time;
+    this.ticked = true;
     this.position = Math.max(0, Math.floor(time));
     if (this.pending >= this.flushAt) this.flush();
   }
@@ -35,9 +37,11 @@ export class ProgressTracker {
 
   private flush(): void {
     const delta = Math.min(120, Math.round(this.pending));
+    // Sin ningún `tick` no hay reproducción que informar: enviar position 0 pisaría la posición guardada del estudiante.
+    if (!this.ticked) return;
     if (delta <= 0 && this.position === this.lastSentPosition) return;
     this.send({ deltaSeconds: delta, position: this.position, duration: this.duration });
-    this.pending = 0;
+    this.pending -= delta; // conserva el resto fraccionario
     this.lastSentPosition = this.position;
   }
 }
