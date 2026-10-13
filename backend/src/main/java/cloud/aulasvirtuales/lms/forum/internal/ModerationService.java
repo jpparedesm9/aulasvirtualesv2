@@ -114,7 +114,7 @@ public class ModerationService {
         return views.post(ctx, reload(ctx, postId), scope(ctx));
     }
 
-    /** Fija o desfija un tema; exige espacio escribible. */
+    /** Fija o desfija un tema; exige espacio escribible. En un espacio {@code VIDEO} no aplica (orden por segundo): 409 {@code FORUM_POLICY}. */
     @Transactional
     public TopicSummary pin(UUID courseId, UUID topicId, boolean pinned) {
         return pin(SpaceRef.wall(courseId), topicId, pinned);
@@ -123,6 +123,7 @@ public class ModerationService {
     @Transactional
     public TopicSummary pin(SpaceRef space, UUID topicId, boolean pinned) {
         ForumAccess.Ctx ctx = requireModerateWritable(space);
+        if (ctx.space().kind() == SpaceView.Kind.VIDEO) throw new DomainException(ErrorCode.FORUM_POLICY);
         lockTopic(ctx, topicId);
         topics.setPinned(topicId, pinned);
         return summary(ctx, topicId);

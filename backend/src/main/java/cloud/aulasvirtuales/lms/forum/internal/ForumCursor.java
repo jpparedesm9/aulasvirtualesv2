@@ -42,6 +42,27 @@ final class ForumCursor {
         }
     }
 
+    /**
+     * Posición en un espacio de vídeo, ordenado por {@code video_second, created_at, id} ascendente (prefijo {@code V}: un cursor
+     * del muro no vale aquí ni al revés). El segundo son solo dígitos dentro de {@code [0, VideoComments.MAX_SECOND]}.
+     */
+    record VideoTopic(int second, Instant createdAt, UUID id) {
+
+        String encode() { return ForumCursor.encode("V|" + second + "|" + micros(createdAt) + "|" + id); }
+
+        static VideoTopic decode(String raw) {
+            try {
+                String[] p = parts(raw, "V", 4);
+                if (!p[1].matches("\\d{1,5}")) throw new IllegalArgumentException();
+                int second = Integer.parseInt(p[1]);
+                if (second > VideoComments.MAX_SECOND) throw new IllegalArgumentException();
+                return new VideoTopic(second, instant(p[2]), UUID.fromString(p[3]));
+            } catch (RuntimeException e) {
+                throw invalid();
+            }
+        }
+    }
+
     /** Posición en los mensajes de un tema, ordenados por {@code created_at, id} ascendente. */
     record Post(Instant createdAt, UUID id) {
 

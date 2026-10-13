@@ -94,13 +94,23 @@ class ForumNotifier {
     }
 
     /**
-     * Ruta de la interfaz del tema: el muro, o la actividad (por el ítem de material de su espacio). Un espacio de actividad sin
-     * fila forum_activity no debería existir (regla R9); si aparece, se registra (solo ids) y se omite el aviso en vez de romper
-     * la escritura que lo provoca.
+     * Ruta de la interfaz del tema: el muro, la actividad (por el ítem de material de su espacio) o, en un espacio de vídeo, el
+     * visor del ítem en el segundo del comentario ({@code /courses/{curso}?item={ítem}&t={segundo}}). Un espacio de actividad sin
+     * fila forum_activity, o uno de vídeo sin forum_video o con un tema sin segundo, no debería existir (regla R9); si aparece, se
+     * registra (solo ids) y se omite el aviso en vez de romper la escritura que lo provoca.
      */
     private Optional<String> link(CourseView course, SpaceView space, UUID topicId) {
         String base = "/courses/" + course.id() + "/community/";
         if (space == null || space.kind() == SpaceView.Kind.WALL) return Optional.of(base + topicId);
+        if (space.kind() == SpaceView.Kind.VIDEO) {
+            Optional<SpaceStore.VideoAnchor> anchor = spaces.videoAnchor(space.id(), topicId);
+            if (anchor.isEmpty()) {
+                log.warn("Aviso del foro omitido: espacio de vídeo sin forum_video o tema sin segundo (curso {}, espacio {}, tema {})",
+                        course.id(), space.id(), topicId);
+                return Optional.empty();
+            }
+            return Optional.of("/courses/" + course.id() + "?item=" + anchor.get().itemId() + "&t=" + anchor.get().second());
+        }
         Optional<UUID> itemId = spaces.activityItemId(space.id());
         if (itemId.isEmpty()) {
             log.warn("Aviso del foro omitido: espacio de actividad sin forum_activity (curso {}, espacio {}, tema {})",

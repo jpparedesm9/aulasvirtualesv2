@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.forum.internal;
 
 import cloud.aulasvirtuales.lms.identity.UserAccount;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.storage.AssetView;
 import cloud.aulasvirtuales.lms.storage.Assets;
@@ -33,16 +34,18 @@ public class ForumViews {
     /**
      * {@code hidden}: el mensaje raíz está oculto; entonces, a quien no modera ni es su autor, {@code title} y {@code excerpt}
      * llegan nulos (regla R8: el título forma parte del contenido oculto). {@code resolved}: tiene una respuesta aceptada visible
-     * para quien pregunta (bajo {@code RESPOND_FIRST} se calcula solo con los mensajes que ve).
+     * para quien pregunta (bajo {@code RESPOND_FIRST} se calcula solo con los mensajes que ve). {@code videoSecond}: segundo del
+     * vídeo de un comentario de un espacio {@code VIDEO}; nulo (y ausente del JSON, así el muro y las actividades no cambian) en
+     * cualquier otro espacio.
      */
     public record TopicSummary(UUID id, String category, String title, AuthorView author, boolean pinned, boolean closed, boolean unread,
                                int replyCount, Instant lastActivityAt, Instant createdAt, String excerpt, TopicReactions reactions,
-                               boolean hidden, boolean resolved) {
+                               boolean hidden, boolean resolved, @JsonInclude(JsonInclude.Include.NON_NULL) Integer videoSecond) {
 
         /** El mismo resumen ya leído por quien pregunta. */
         public TopicSummary asRead() {
             return new TopicSummary(id, category, title, author, pinned, closed, false, replyCount, lastActivityAt, createdAt, excerpt,
-                    reactions, hidden, resolved);
+                    reactions, hidden, resolved, videoSecond);
         }
     }
 
@@ -124,6 +127,7 @@ public class ForumViews {
                 .collect(Collectors.toSet());
         Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visibleRoots, scope);
         Map<UUID, String> mine = posts.myReactions(visibleRoots, ctx.userId());
+        boolean video = ctx.space().kind() == SpaceView.Kind.VIDEO;
         return rows.stream().map(r -> {
             boolean visible = visibleRoots.contains(r.rootId());
             Map<String, Integer> c = counts.getOrDefault(r.rootId(), Map.of());
@@ -131,7 +135,7 @@ public class ForumViews {
                     c.getOrDefault("CELEBRATE", 0), mine.get(r.rootId()));
             return new TopicSummary(r.id(), r.category(), visible ? r.title() : null, authors.get(r.authorId()), r.pinnedAt() != null,
                     r.closedAt() != null, r.unread(), r.replyCount(), r.lastActivityAt(), r.createdAt(),
-                    visible ? excerpt(r.rootBodyHead()) : null, reactions, r.rootHidden(), r.resolved());
+                    visible ? excerpt(r.rootBodyHead()) : null, reactions, r.rootHidden(), r.resolved(), video ? r.videoSecond() : null);
         }).toList();
     }
 

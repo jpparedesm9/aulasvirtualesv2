@@ -115,6 +115,29 @@ class ForumCursorTest {
         assertInvalid(() -> ForumCursor.Post.decode(new ForumCursor.Search(0.5f, ID).encode()));
     }
 
+    @Test
+    void videoTopicRoundTripAndBoundaries() {
+        for (int second : new int[] {0, 1, 222, 86399}) {
+            var cursor = new ForumCursor.VideoTopic(second, Instant.parse("2026-10-12T09:30:00.000001Z"), ID);
+            assertThat(ForumCursor.VideoTopic.decode(cursor.encode())).isEqualTo(cursor);
+        }
+        String id = "|" + Instant.parse("2026-10-12T00:00:00Z").toEpochMilli() * 1000 + "|" + ID;
+        for (String plain : new String[] {"V|-1" + id, "V|86400" + id, "V|+5" + id, "V|" + id, "V|5.0" + id, "V| 5" + id,
+                "V|99999999999999999999" + id, "V|007" + id.replace("|" + ID, "|no-uuid"), "V|5|" + Long.MAX_VALUE + "|" + ID,
+                "V|5|1", "V|5|1|" + ID + "|x", "T||1|" + ID}) {
+            assertInvalid(() -> ForumCursor.VideoTopic.decode(b64(plain)));
+        }
+        assertInvalid(() -> ForumCursor.VideoTopic.decode(null));
+        assertInvalid(() -> ForumCursor.VideoTopic.decode("@@@"));
+        assertInvalid(() -> ForumCursor.VideoTopic.decode("A".repeat(20_000)));
+        // un cursor del muro no sirve en un espacio de vídeo ni al revés
+        String wall = new ForumCursor.Topic(null, Instant.parse("2026-10-12T00:00:00Z"), ID).encode();
+        String video = new ForumCursor.VideoTopic(5, Instant.parse("2026-10-12T00:00:00Z"), ID).encode();
+        assertInvalid(() -> ForumCursor.VideoTopic.decode(wall));
+        assertInvalid(() -> ForumCursor.Topic.decode(video));
+        assertInvalid(() -> ForumCursor.Post.decode(video));
+    }
+
     private static void assertInvalid(ThrowingCallable call) {
         assertThatThrownBy(call).isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.VALIDATION));
     }

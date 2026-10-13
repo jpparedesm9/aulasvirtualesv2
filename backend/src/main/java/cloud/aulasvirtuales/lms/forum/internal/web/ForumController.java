@@ -31,7 +31,8 @@ public class ForumController {
     @PostMapping({"/topics", ForumRoutes.SPACE + "/topics"})
     @ResponseStatus(HttpStatus.CREATED)
     public TopicView create(@PathVariable UUID courseId, @PathVariable(required = false) UUID spaceId, @RequestBody ForumRequests.CreateTopic body) {
-        return topics.create(ForumRoutes.ref(courseId, spaceId), body.category(), body.title(), body.body(), body.attachmentIds());
+        return topics.create(ForumRoutes.ref(courseId, spaceId), body.category(), body.title(), body.body(), body.attachmentIds(),
+                body.second());
     }
 
     @GetMapping({"/topics/{topicId}", ForumRoutes.SPACE + "/topics/{topicId}"})
