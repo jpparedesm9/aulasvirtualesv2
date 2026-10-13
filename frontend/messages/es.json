@@ -1622,7 +1622,16 @@
       "tooShort": "Escribe al menos 2 caracteres.",
       "title": "Buscar en la comunidad",
       "description": "Busca por título o por el texto de los mensajes.",
-      "loading": "Buscando"
+      "loading": "Buscando",
+      "modeLabel": "Tipo de búsqueda",
+      "modeWords": "Por palabras",
+      "modeMeaning": "Por significado",
+      "similarStrong": "Muy parecido",
+      "similarSome": "Parecido",
+      "notReady": "Todavía estamos preparando la búsqueda por significado para esta comunidad.",
+      "unavailable": "La búsqueda por significado no está disponible por ahora.",
+      "useWords": "Buscar por palabras",
+      "staleError": "No pudimos actualizar los resultados. Se muestran los últimos que tenemos."
     },
     "readOnly": {
       "banner": "La comunidad está en modo solo lectura porque el curso terminó.",

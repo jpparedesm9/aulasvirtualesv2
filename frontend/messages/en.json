@@ -1622,7 +1622,16 @@
       "tooShort": "Enter at least 2 characters.",
       "title": "Search the community",
       "description": "Search by title or by message text.",
-      "loading": "Searching"
+      "loading": "Searching",
+      "modeLabel": "Search type",
+      "modeWords": "By words",
+      "modeMeaning": "By meaning",
+      "similarStrong": "Very similar",
+      "similarSome": "Similar",
+      "notReady": "We are still getting meaning search ready for this community.",
+      "unavailable": "Meaning search is not available right now.",
+      "useWords": "Search by words",
+      "staleError": "We couldn't refresh the results. Showing the latest ones we have."
     },
     "readOnly": {
       "banner": "The community is read-only because the course has ended.",

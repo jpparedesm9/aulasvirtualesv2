@@ -1,10 +1,12 @@
 'use client';
 import { ArrowLeft, Search } from 'lucide-react';
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Alert, Badge, Button, EmptyState, Input, Skeleton } from '@/components/ui';
 import { useSearch } from '@/lib/community/hooks';
+import { similarityLevel, useSemanticSearch } from '@/lib/community/semantic';
 import type { SearchHit } from '@/lib/community/types';
 import { relativeTime } from '@/lib/utils/datetime';
 import { useDebounced } from '../../use-debounced';
@@ -12,7 +14,10 @@ import { useDebounced } from '../../use-debounced';
 const MIN = 2;
 const MAX = 100;
 
-function Hit({ courseId, hit }: { courseId: string; hit: SearchHit }) {
+type Mode = 'words' | 'semantic';
+
+/** `similarity`: rótulo de parecido (solo en la búsqueda por significado); en la de palabras no se pasa. */
+function Hit({ courseId, hit, similarity }: { courseId: string; hit: SearchHit; similarity?: string }) {
   const t = useTranslations('community');
   const locale = useLocale();
   // Un acierto solo de título (`postId` nulo) y uno con mensaje apuntan al mismo tema.
@@ -26,6 +31,7 @@ function Hit({ courseId, hit }: { courseId: string; hit: SearchHit }) {
       {hit.snippet ? <p className="line-clamp-3 break-words text-sm text-fg-muted">{hit.snippet}</p> : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-fg-muted">
         <Badge size="sm">{t(`categories.${hit.category}`)}</Badge>
+        {similarity ? <Badge size="sm" tone="info">{similarity}</Badge> : null}
         <span>{t('wall.by', { name: hit.author?.name ?? t('author.deleted') })}</span>
         <span>{relativeTime(hit.createdAt, locale)}</span>
       </div>
@@ -49,12 +55,40 @@ function Results({ courseId, q }: { courseId: string; q: string }) {
   );
 }
 
-/** Búsqueda en la comunidad: caja con retardo (2 a 100 caracteres) y resultados paginados por cursor. */
+function SemanticResults({ courseId, q, onUseWords }: { courseId: string; q: string; onUseWords: () => void }) {
+  const t = useTranslations('community');
+  const search = useSemanticSearch(courseId, q, undefined, true);
+  if (search.isPending) return <div className="grid gap-4" role="status" aria-label={t('search.loading')}><Skeleton className="h-20" /><Skeleton className="h-20" /></div>;
+  if (!search.data) return <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void search.refetch()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert>;
+  const { items, status } = search.data;
+  if (status !== 'OK') {
+    return <Alert tone="info" action={<Button size="sm" variant="secondary" onClick={onUseWords}>{t('search.useWords')}</Button>}>{t(status === 'NOT_READY' ? 'search.notReady' : 'search.unavailable')}</Alert>;
+  }
+  return (
+    <div className="grid gap-5">
+      {search.isError ? <Alert tone="warning" action={<Button size="sm" variant="secondary" onClick={() => void search.refetch()}>{t('wall.retry')}</Button>}>{t('search.staleError')}</Alert> : null}
+      {items.length === 0 ? <EmptyState illustration="search" title={t('search.empty')} /> : (
+        <ul className="grid gap-4" aria-label={t('search.results')}>
+          {items.map((hit, i) => <Hit key={`${hit.topicId}:${hit.postId ?? 'title'}:${i}`} courseId={courseId} hit={hit} similarity={t(similarityLevel(hit.score) === 'strong' ? 'search.similarStrong' : 'search.similarSome')} />)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Búsqueda en la comunidad: caja con retardo (2 a 100 caracteres), modo por palabras (paginado por cursor) o por significado (`?mode=semantic`). */
 export function SearchView({ courseId }: { courseId: string }) {
   const t = useTranslations('community');
+  const router = useRouter();
+  const pathname = usePathname();
+  const [mode, setMode] = useState<Mode>(useSearchParams().get('mode') === 'semantic' ? 'semantic' : 'words');
   const [text, setText] = useState('');
   const q = useDebounced(text.trim());
   const typed = text.trim();
+  const changeMode = (next: Mode) => {
+    setMode(next);
+    router.replace(next === 'semantic' ? `${pathname}?mode=semantic` : pathname, { scroll: false });
+  };
   const ready = q.length >= MIN && typed.length >= MIN;
   return (
     <div className="grid gap-7">
@@ -66,13 +100,20 @@ export function SearchView({ courseId }: { courseId: string }) {
         <p className="text-sm text-fg-muted">{t('search.description')}</p>
       </header>
       <div className="grid gap-3">
+        <div role="group" aria-label={t('search.modeLabel')} className="flex flex-wrap gap-3">
+          {(['words', 'semantic'] as const).map((m) => (
+            <Button key={m} size="sm" variant={mode === m ? 'primary' : 'secondary'} aria-pressed={mode === m} onClick={() => changeMode(m)}>
+              {t(m === 'words' ? 'search.modeWords' : 'search.modeMeaning')}
+            </Button>
+          ))}
+        </div>
         <label htmlFor="community-search" className="sr-only">{t('search.label')}</label>
         <Input id="community-search" type="search" value={text} maxLength={MAX} autoComplete="off" placeholder={t('search.placeholder')}
           leadingIcon={<Search strokeWidth={1.75} />} aria-describedby={typed.length < MIN ? 'community-search-hint' : undefined}
           onChange={(e) => setText(e.target.value)} />
         {typed.length < MIN ? <p id="community-search-hint" className="text-sm text-fg-muted">{t('search.tooShort')}</p> : null}
       </div>
-      {ready ? <Results key={q} courseId={courseId} q={q} /> : null}
+      {ready ? (mode === 'semantic' ? <SemanticResults key={q} courseId={courseId} q={q} onUseWords={() => changeMode('words')} /> : <Results key={q} courseId={courseId} q={q} />) : null}
     </div>
   );
 }
