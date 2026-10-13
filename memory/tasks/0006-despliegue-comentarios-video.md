@@ -7,7 +7,7 @@ tags: [tarea, despliegue, foro, video, comentarios, produccion]
 
 # Desplegar y verificar los comentarios en vídeo (pendiente)
 
-La rama `feature/comentarios-video` (base `main` en `3ecaee4`; spec `f75c505`, plan `0104055`, implementación `4423ebd..0ef705a`) tiene el backend y el frontend completos. **Sin fusionar en `main` ni desplegar.** Esta nota es el guion. Contexto: [[0047-comentarios-de-video-sobre-el-motor-del-foro]] · [[estado-actual]] · [[foro-hoja-de-ruta]] · [[infra-produccion]] · guion anterior [[0005-despliegue-gamificacion]].
+La rama `feature/comentarios-video` (base `main` en `3ecaee4`; spec `f75c505`, plan `0104055`, implementación `4423ebd..0ef705a`) tiene el backend y el frontend completos. **Fusionada en `main` (merge `4ae063e`, 2026-10-13); sin desplegar.** Esta nota es el guion. Contexto: [[0047-comentarios-de-video-sobre-el-motor-del-foro]] · [[estado-actual]] · [[foro-hoja-de-ruta]] · [[infra-produccion]] · guion anterior [[0005-despliegue-gamificacion]].
 
 - [ ] **Comprobar si V20 ya está en producción** (gamificación, [[0005-despliegue-gamificacion]]): V17 a V19 se desplegaron el 2026-10-12, V20 no está confirmado. Flyway aplica las migraciones en orden: si falta, V20 se aplicará junto con V21 y hay que seguir también `docs/deploy.md` §17.
 - [ ] Revisión final de la rama y fusión en `main` (finishing-a-development-branch). Revisar los menores de [[backlog]] → «Comentarios en vídeo: pendientes y menores diferidos».
