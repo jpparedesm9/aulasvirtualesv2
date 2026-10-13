@@ -1,0 +1,99 @@
+'use client';
+import { ChevronLeft, ChevronRight, ListVideo } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, EmptyState, Link, ProgressBar, Sheet, SheetContent, SheetTrigger, Skeleton } from '@/components/ui';
+import { continueTarget, learnHref } from '@/lib/material/classroom';
+import { useCourseMaterial } from '@/lib/material/hooks';
+import { flattenItems } from '@/lib/material/outline';
+import { useCourseProgress } from '@/lib/progress/hooks';
+import { parseSecond } from '@/lib/video-comments/time';
+import { ItemContent } from './item-content';
+import { itemMeta } from './item-meta';
+import { OutlinePanel } from './outline-panel';
+
+const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
+
+/** Aula del estudiante: cabecera mínima, contenido a la izquierda e índice a la derecha (panel inferior en móvil). */
+export function ClassroomView({ courseId, courseTitle }: { courseId: string; courseTitle: string }) {
+  const t = useTranslations('material');
+  const tc = useTranslations('common');
+  const params = useSearchParams();
+  const preview = params.get('preview') === '1';
+  const linkedItem = params.get('item');
+  const linkedTime = parseSecond(params.get('t')) ?? undefined;
+  const material = useCourseMaterial(courseId, 'student');
+  const progress = useCourseProgress(courseId).data;
+  const flat = useMemo(() => (material.data ? flattenItems(material.data.sections) : []), [material.data]);
+  const target = useMemo(() => continueTarget(flat, progress), [flat, progress]);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [indexOpen, setIndexOpen] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  const linkedValid = linkedItem !== null && flat.some((f) => f.item.id === linkedItem);
+  const shownId = chosen && flat.some((f) => f.item.id === chosen) ? chosen : linkedValid ? linkedItem : (target?.item.id ?? null);
+  const index = flat.findIndex((f) => f.item.id === shownId);
+  const entry = index >= 0 ? flat[index]! : undefined;
+
+  const select = (id: string) => {
+    setChosen(id);
+    setIndexOpen(false);
+    window.history.replaceState(null, '', learnHref(courseId, { item: id, preview }));
+  };
+  useEffect(() => { heading.current?.focus(); }, [entry?.item.id]);
+
+  if (material.isPending) return <div className="grid gap-5 p-6" aria-busy="true"><Skeleton className="h-control" /><Skeleton className="aspect-video w-full" /></div>;
+  if (!material.data) {
+    return <div className="p-6"><Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void material.refetch()}>{tc('retry')}</Button>}>{t('loadError')}</Alert></div>;
+  }
+
+  const outline = <OutlinePanel sections={material.data.sections} progress={progress} currentId={entry?.item.id ?? null} onSelect={select} />;
+  return (
+    <div className="flex min-h-dvh flex-col bg-bg-app">
+      <header className="flex flex-wrap items-center gap-4 border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6">
+        <Link href={`/courses/${encodeURIComponent(courseId)}`} className="inline-flex items-center gap-2 text-sm text-fg-link hover:underline focus-visible:focus-ring">
+          <ChevronLeft {...ICON} className="size-icon" />{t('classroomBack')}
+        </Link>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight text-fg-primary">{courseTitle}</h1>
+        {progress?.tracked ? <ProgressBar className="hidden w-48 sm:flex" value={progress.course.percent} label={t('classroomProgress')} showValue /> : null}
+        {target && entry?.item.id !== target.item.id ? <Button size="sm" onClick={() => select(target.item.id)}>{t('classroomContinue')}</Button> : null}
+      </header>
+      {preview ? <p role="status" className="bg-status-warning-soft px-4 py-2 text-sm text-fg-primary sm:px-6">{t('classroomPreview')}</p> : null}
+      {flat.length === 0 || !entry ? (
+        <div className="p-6"><EmptyState title={t('emptyStudentTitle')} description={t('emptyStudent')} /></div>
+      ) : (
+        <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+          <main id="main" tabIndex={-1} className="grid min-w-0 content-start gap-6 p-4 pb-24 outline-none sm:p-6 lg:pb-6">
+            <article key={entry.item.id} aria-labelledby="classroom-title" className="grid gap-6">
+              <header className="grid gap-1">
+                <p className="ds-overline">{entry.section.title}</p>
+                <h2 id="classroom-title" ref={heading} tabIndex={-1} className="text-xl font-semibold tracking-tight text-fg-primary focus:outline-none">{entry.item.title}</h2>
+                <p className="text-sm text-fg-muted">{itemMeta(entry.item)}</p>
+              </header>
+              <ItemContent courseId={courseId} item={entry.item} initialTime={entry.item.id === linkedItem ? linkedTime : undefined} />
+              {entry.section.summary ? (
+                <section aria-label={t('classroomSummary')} className="grid gap-1 border-t border-border-subtle pt-4">
+                  <h3 className="text-sm font-semibold text-fg-primary">{entry.section.title}</h3>
+                  <p className="whitespace-pre-line text-sm text-fg-muted">{entry.section.summary}</p>
+                </section>
+              ) : null}
+              <nav aria-label={t('viewerNav')} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-4">
+                <Button variant="secondary" onClick={() => select(flat[index - 1]!.item.id)} disabled={index <= 0} leading={<ChevronLeft {...ICON} />}>{tc('previous')}</Button>
+                <span className="text-sm tabular-nums text-fg-muted">{t('viewerPosition', { position: index + 1, total: flat.length })}</span>
+                <Button variant="secondary" onClick={() => select(flat[index + 1]!.item.id)} disabled={index >= flat.length - 1} trailing={<ChevronRight {...ICON} />}>{tc('next')}</Button>
+              </nav>
+            </article>
+          </main>
+          <nav aria-label={t('classroomIndex')} className="hidden border-l border-border-subtle bg-bg-surface p-4 lg:block lg:max-h-[calc(100dvh-3.5rem)] lg:overflow-y-auto">{outline}</nav>
+          <div className="fixed inset-x-0 bottom-0 border-t border-border-subtle bg-bg-surface p-3 lg:hidden">
+            <Sheet open={indexOpen} onOpenChange={setIndexOpen}>
+              <SheetTrigger asChild><Button variant="secondary" className="w-full" leading={<ListVideo {...ICON} />}>{t('classroomIndex')}</Button></SheetTrigger>
+              <SheetContent side="bottom" title={t('classroomIndex')} closeLabel={tc('close')}><div className="p-4">{outline}</div></SheetContent>
+            </Sheet>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

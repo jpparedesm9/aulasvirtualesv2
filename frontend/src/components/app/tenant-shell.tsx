@@ -44,6 +44,9 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
 
   useLocaleSeed(initialLocale, me.id);
 
+  // Aula del estudiante: pantalla completa, sin sidebar ni barra superior (conserva sesión, idioma y avisos).
+  if (/^\/courses\/[^/]+\/learn(\/|$)/.test(pathname)) return <>{children}</>;
+
   const admin: NavSection['items'] = [];
   if (can(me, 'tenant:settings:manage')) admin.push({ href: '/admin/settings', label: t('settings'), icon: Settings });
   if (can(me, 'tenant:domains:manage')) admin.push({ href: '/admin/domains', label: t('domains'), icon: Globe });
