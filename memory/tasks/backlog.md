@@ -341,4 +341,24 @@ Rama `feat/progreso-estudiante` ([[0050-progreso-del-estudiante-latido-y-servido
 - [x] **`KindIcon` de `item-meta.tsx`:** era código muerto; retirado.
 - [ ] **E2E del editor sin ejecutar:** `material-flows.spec.ts` se ajustó al resumen plegable de cuotas pero no se corrió Playwright.
 
+## Tareas: pendientes (2026-10-13, [[0055-tareas-actividad-assignment]])
+- [ ] **Intentos, reabrir y prórrogas:** v1 es un único intento reemplazable hasta calificar.
+- [ ] **Grupos:** entregas por equipo.
+- [ ] **Flujo de calificación y calificación ciega:** borrador/publicada, anonimato del estudiante al calificar.
+- [ ] **Rúbricas.**
+- [ ] **Descarga ZIP y exportación CSV** de las entregas.
+- [ ] **Penalización por tardía.**
+- [ ] **Libro de calificaciones:** sembrarlo desde `assignment_submission` (nota, `max_points`, `graded_at`).
+- [ ] **Capacidad `assignment:grade`:** hoy se califica con `course:update`.
+- [ ] **Publicar `assignment.submitted` a los docentes:** el aviso se quitó de los tipos registrados (nunca se publicaba) y los textos se borraron; al implementarlo, registrar tipo y mensajes de nuevo.
+- [ ] **Cuota o límite de entregas por institución** (hoy solo el tope por archivo).
+- [ ] **Barrido S3 de objetos sin fila:** los objetos de entregas de una restauración o de una subida abortada sin fila `asset` no los recoge ningún trabajo.
+- [ ] **Test del scheduler apagado** (`app.assignment.…enabled=false`).
+- [ ] **Chip «N por calificar»** en la fila del ítem del editor del docente.
+- [ ] **Descarga por el estudiante de sus propios archivos** (hoy solo el docente tiene URL de descarga).
+- [ ] **`POST progress/complete` manual** de ASSIGNMENT y FORUM (hoy el completado lo decide el servidor al entregar/publicar).
+- [ ] **Notificaciones con puntos formateados por locale** (hoy se formatean con el locale del texto del aviso).
+- [ ] **`FORUM_ATTACHMENT` en los respaldos:** las filas y objetos de adjuntos del foro se respaldan aunque sus tablas no; aplicar el mismo `BackupTable.withRowFilter` o respaldar las tablas del foro.
+- [ ] **Margen del bundle:** `/tenant/courses/[id]` está en 296/300 KB. Opción `React.lazy` para los diálogos (tarea, material); OJO: `check-bundle.mjs` no cuenta `React.lazy`, así que «ganaría» margen en el script sin bajar la carga real; decidir con [[0010-frontend-accesibilidad-presupuesto]] si se ajusta el script.
+
 Volver a [[00-index]] · [[estado-actual]]
