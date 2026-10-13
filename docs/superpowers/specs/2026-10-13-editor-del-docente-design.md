@@ -72,7 +72,7 @@ por su miniatura y ve el estado de publicación de un vistazo; pliega secciones 
 - `KindIcon` desaparece de la fila: la miniatura/marcador ya indica el tipo; su texto accesible se conserva
   como `sr-only` junto al título.
 - Subida en curso (`ItemUpload`) se muestra bajo la fila como hoy.
-- Foro: «Ir al foro» pasa de botón con texto a enlace en la línea de meta (sigue accesible con su `aria-label`).
+- Foro: el botón «Ir al foro» se conserva a la derecha (no engorda la fila).
 
 ### Subir/Bajar y asa
 
