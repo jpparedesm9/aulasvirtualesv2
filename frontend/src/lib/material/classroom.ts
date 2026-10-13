@@ -29,6 +29,11 @@ export function learnHref(courseId: string, opts: { item?: string | null; t?: st
   return `/courses/${encodeURIComponent(courseId)}/learn${qs ? `?${qs}` : ''}`;
 }
 
+/** Un parámetro de búsqueda repetido (`?item=a&item=b`) llega como lista: se toma el primero. */
+export function firstParam(v: string | string[] | undefined): string | undefined {
+  return Array.isArray(v) ? v[0] : v;
+}
+
 /** Enlaces antiguos `/courses/{id}?item=…` (p. ej. de una notificación): el estudiante va al aula; quien edita se queda donde estaba. */
 export function classroomRedirect(courseId: string, search: { item?: string; t?: string }, canEdit: boolean): string | null {
   if (canEdit || !search.item) return null;

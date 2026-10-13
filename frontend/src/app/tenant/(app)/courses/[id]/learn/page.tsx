@@ -1,17 +1,17 @@
 import { notFound, redirect } from 'next/navigation';
 import type { CourseAccess, CourseDto, MyCourse } from '@/lib/api/types';
 import { requireSession, serverApi, serverApiOrNull } from '@/lib/auth/server';
+import { firstParam } from '@/lib/material/classroom';
 import { ClassroomView } from '../content/classroom-view';
 
 type Query = Record<string, string | string[] | undefined>;
-const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
 export default async function LearnPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Query> }) {
   const { id } = await params;
   const sp = await searchParams;
   // Conserva ?item=&t=&preview= para que el enlace profundo sobreviva al inicio de sesión.
   const q = new URLSearchParams();
-  for (const k of ['item', 't', 'preview'] as const) { const v = first(sp[k]); if (v) q.set(k, v); }
+  for (const k of ['item', 't', 'preview'] as const) { const v = firstParam(sp[k]); if (v) q.set(k, v); }
   const qs = q.toString();
   const { access } = await requireSession(`/courses/${id}/learn${qs ? `?${qs}` : ''}`);
   const enc = encodeURIComponent(id);

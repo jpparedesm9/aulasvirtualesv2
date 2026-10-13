@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
 import type { CourseProgress } from '@/lib/progress/types';
 import { flattenItems } from './outline';
-import { classroomRedirect, continueTarget, itemState, learnHref } from './classroom';
+import { classroomRedirect, continueTarget, firstParam, itemState, learnHref } from './classroom';
 
 const item = (id: string): MaterialItemDto => ({ id, sectionId: 's1', kind: 'LINK', title: id, position: 0, status: 'PUBLISHED', publishAt: null,
   visibleToStudents: true, file: null, link: { url: 'https://example.org' }, video: null });
@@ -49,6 +49,15 @@ describe('learnHref', () => {
     expect(learnHref('c 1')).toBe('/courses/c%201/learn');
     expect(learnHref('c1', { item: 'i1', t: '90' })).toBe('/courses/c1/learn?item=i1&t=90');
     expect(learnHref('c1', { item: 'i1', preview: true })).toBe('/courses/c1/learn?item=i1&preview=1');
+  });
+});
+
+describe('firstParam', () => {
+  it('devuelve el valor, el primero de una lista o undefined', () => {
+    expect(firstParam('a')).toBe('a');
+    expect(firstParam(['a', 'b'])).toBe('a');
+    expect(firstParam([])).toBeUndefined();
+    expect(firstParam(undefined)).toBeUndefined();
   });
 });
 
