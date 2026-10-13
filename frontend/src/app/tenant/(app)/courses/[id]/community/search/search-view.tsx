@@ -1,7 +1,7 @@
 'use client';
 import { ArrowLeft, Search } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Alert, Badge, Button, EmptyState, Input, Skeleton } from '@/components/ui';
@@ -59,7 +59,7 @@ function SemanticResults({ courseId, q, onUseWords }: { courseId: string; q: str
   const t = useTranslations('community');
   const search = useSemanticSearch(courseId, q, undefined, true);
   if (search.isPending) return <div className="grid gap-4" role="status" aria-label={t('search.loading')}><Skeleton className="h-20" /><Skeleton className="h-20" /></div>;
-  if (!search.data) return <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void search.refetch()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert>;
+  if (!search.data) return <Alert tone="danger" action={<Button size="sm" variant="secondary" loading={search.isFetching} onClick={() => void search.refetch()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert>;
   const { items, status } = search.data;
   if (status !== 'OK') {
     return <Alert tone="info" action={<Button size="sm" variant="secondary" onClick={onUseWords}>{t('search.useWords')}</Button>}>{t(status === 'NOT_READY' ? 'search.notReady' : 'search.unavailable')}</Alert>;
@@ -79,15 +79,20 @@ function SemanticResults({ courseId, q, onUseWords }: { courseId: string; q: str
 /** Búsqueda en la comunidad: caja con retardo (2 a 100 caracteres), modo por palabras (paginado por cursor) o por significado (`?mode=semantic`). */
 export function SearchView({ courseId }: { courseId: string }) {
   const t = useTranslations('community');
-  const router = useRouter();
   const pathname = usePathname();
-  const [mode, setMode] = useState<Mode>(useSearchParams().get('mode') === 'semantic' ? 'semantic' : 'words');
+  const searchParams = useSearchParams();
+  const mode: Mode = searchParams.get('mode') === 'semantic' ? 'semantic' : 'words';
   const [text, setText] = useState('');
   const q = useDebounced(text.trim());
   const typed = text.trim();
   const changeMode = (next: Mode) => {
-    setMode(next);
-    router.replace(next === 'semantic' ? `${pathname}?mode=semantic` : pathname, { scroll: false });
+    // `history.replaceState` lo integra Next (`useSearchParams` se actualiza) sin pasar por el servidor: la página no vuelve a comprobar sesión y acceso.
+    window.history.replaceState(null, '', next === 'semantic' ? `${pathname}?mode=semantic` : pathname);
+  };
+  const useWords = () => {
+    changeMode('words');
+    // El botón «Buscar por palabras» desaparece al cambiar de modo: el foco pasa a la caja de búsqueda.
+    document.getElementById('community-search')?.focus();
   };
   const ready = q.length >= MIN && typed.length >= MIN;
   return (
@@ -113,7 +118,7 @@ export function SearchView({ courseId }: { courseId: string }) {
           onChange={(e) => setText(e.target.value)} />
         {typed.length < MIN ? <p id="community-search-hint" className="text-sm text-fg-muted">{t('search.tooShort')}</p> : null}
       </div>
-      {ready ? (mode === 'semantic' ? <SemanticResults key={q} courseId={courseId} q={q} onUseWords={() => changeMode('words')} /> : <Results key={q} courseId={courseId} q={q} />) : null}
+      {ready ? (mode === 'semantic' ? <SemanticResults key={q} courseId={courseId} q={q} onUseWords={useWords} /> : <Results key={q} courseId={courseId} q={q} />) : null}
     </div>
   );
 }

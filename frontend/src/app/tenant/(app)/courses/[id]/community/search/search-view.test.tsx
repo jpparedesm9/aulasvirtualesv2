@@ -1,16 +1,22 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { SearchHit, SemanticPage } from '@/lib/community/types';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { act, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { SearchView } from './search-view';
 
-const nav = vi.hoisted(() => ({ query: '', replace: vi.fn() }));
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: nav.replace, refresh: vi.fn(), back: vi.fn() }),
-  usePathname: () => '/courses/c1/community/search',
-  useSearchParams: () => new URLSearchParams(nav.query),
-  redirect: vi.fn(),
-  notFound: vi.fn(),
-}));
+const nav = vi.hoisted(() => ({ query: '', replace: vi.fn(), listeners: new Set<() => void>(), set(q: string) { nav.query = q; nav.listeners.forEach((l) => l()); } }));
+vi.mock('next/navigation', async () => {
+  const { useSyncExternalStore } = await import('react');
+  return {
+    useRouter: () => ({ push: vi.fn(), replace: nav.replace, refresh: vi.fn(), back: vi.fn() }),
+    usePathname: () => '/courses/c1/community/search',
+    // Como en Next: `history.replaceState` actualiza `useSearchParams` sin pasar por el router.
+    useSearchParams: () => new URLSearchParams(useSyncExternalStore((cb) => { nav.listeners.add(cb); return () => { nav.listeners.delete(cb); }; }, () => nav.query, () => nav.query)),
+    redirect: vi.fn(),
+    notFound: vi.fn(),
+  };
+});
+let replaceState: ReturnType<typeof vi.spyOn>;
 
 const hit = (over: Partial<SearchHit> = {}): SearchHit => ({
   topicId: 't1', postId: 'p1', topicTitle: 'Examen final', snippet: 'Cuándo es el <b>x</b> del examen', author: { id: 'u1', name: 'Ana Pérez' },
@@ -26,6 +32,7 @@ let semanticFailing: boolean;
 beforeEach(() => {
   vi.restoreAllMocks();
   nav.query = ''; nav.replace.mockClear();
+  replaceState = vi.spyOn(window.history, 'replaceState').mockImplementation((_d, _u, url) => { nav.set(String(url).split('?')[1] ?? ''); });
   calls = []; failing = false; failNext = false; semanticFailing = false;
   semantic = { items: [{ ...hit({ topicTitle: 'Fecha del examen' }), score: 0.82 }, { ...hit({ topicId: 't2', topicTitle: 'Otro tema' }), score: 0.41 }], status: 'OK' };
   pages = { first: { items: [hit()], nextCursor: null } };
@@ -142,11 +149,12 @@ describe('SearchView', () => {
       expect(screen.getByRole('searchbox')).toHaveValue('examen');
       expect(modeButton('Por significado')).toHaveAttribute('aria-pressed', 'true');
       expect(await screen.findByRole('link', { name: 'Fecha del examen' })).toBeInTheDocument();
-      expect(nav.replace).toHaveBeenLastCalledWith('/courses/c1/community/search?mode=semantic', { scroll: false });
+      expect(replaceState).toHaveBeenLastCalledWith(null, '', '/courses/c1/community/search?mode=semantic');
+      expect(nav.replace).not.toHaveBeenCalled();
       expect(semanticCalls()[0]).toContain('q=examen');
       await userEvent.click(modeButton('Por palabras'));
       expect(screen.getByRole('searchbox')).toHaveValue('examen');
-      expect(nav.replace).toHaveBeenLastCalledWith('/courses/c1/community/search', { scroll: false });
+      expect(replaceState).toHaveBeenLastCalledWith(null, '', '/courses/c1/community/search');
     });
 
     it('modeIsReadFromTheUrl', async () => {
@@ -156,6 +164,19 @@ describe('SearchView', () => {
       await type('examen');
       await screen.findByRole('link', { name: 'Fecha del examen' });
       expect(searches()).toEqual([]);
+    });
+
+    it('derivesTheModeFromTheUrlOnRerender', async () => {
+      const { rerender } = render(<SearchView courseId="c1" />);
+      await type('examen');
+      expect(modeButton('Por palabras')).toHaveAttribute('aria-pressed', 'true');
+      act(() => nav.set('mode=semantic'));
+      expect(modeButton('Por significado')).toHaveAttribute('aria-pressed', 'true');
+      rerender(<SearchView courseId="c1" />);
+      expect(screen.getByRole('searchbox')).toHaveValue('examen');
+      expect(await screen.findByRole('link', { name: 'Fecha del examen' })).toBeInTheDocument();
+      act(() => nav.set(''));
+      expect(modeButton('Por palabras')).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('semanticResultsShowSimilarityAsText', async () => {
@@ -170,7 +191,7 @@ describe('SearchView', () => {
       expect(screen.queryByRole('button', { name: 'Ver más resultados' })).not.toBeInTheDocument();
     });
 
-    it.each([['NOT_READY', 'Todavía estamos preparando la búsqueda por significado para esta comunidad.'], ['UNAVAILABLE', 'La búsqueda por significado no está disponible por ahora.']] as const)('%s shows the message and offers a lexical button', async (status, message) => {
+    it.each([['NOT_READY', 'Todavía estamos preparando la búsqueda por significado para esta comunidad. Vuelve en unos minutos.'], ['UNAVAILABLE', 'La búsqueda por significado no está disponible por ahora.']] as const)('%s shows the message and offers a lexical button', async (status, message) => {
       nav.query = 'mode=semantic';
       semantic = { items: [], status };
       render(<SearchView courseId="c1" />);
@@ -181,6 +202,25 @@ describe('SearchView', () => {
       expect(modeButton('Por palabras')).toHaveAttribute('aria-pressed', 'true');
       expect(await screen.findByRole('link', { name: 'Examen final' })).toBeInTheDocument();
       expect(screen.getByRole('searchbox')).toHaveValue('examen');
+      expect(screen.getByRole('searchbox')).toHaveFocus();
+    });
+
+    it('axe on the NOT_READY state', async () => {
+      nav.query = 'mode=semantic';
+      semantic = { items: [], status: 'NOT_READY' };
+      const { container } = render(<SearchView courseId="c1" />);
+      await type('examen');
+      await screen.findByText(/Vuelve en unos minutos/);
+      await expectNoA11yViolations(container);
+    });
+
+    it('axe on the error state', async () => {
+      nav.query = 'mode=semantic';
+      semanticFailing = true;
+      const { container } = render(<SearchView courseId="c1" />);
+      await type('examen');
+      await screen.findByText('No se pudo cargar la comunidad.');
+      await expectNoA11yViolations(container);
     });
 
     it('emptyState', async () => {
@@ -212,14 +252,13 @@ describe('SearchView', () => {
 
     it('errorWithDataKeepsTheResults', async () => {
       nav.query = 'mode=semantic';
-      render(<SearchView courseId="c1" />);
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      render(<QueryClientProvider client={qc}><SearchView courseId="c1" /></QueryClientProvider>);
       await type('examen');
       await screen.findByRole('link', { name: 'Fecha del examen' });
+      // Un refresco en segundo plano que falla (aquí, por invalidación) conserva los datos y avisa.
       semanticFailing = true;
-      // Mismo texto en el otro modo y de vuelta: la consulta cacheada se refresca en segundo plano y falla.
-      await userEvent.click(modeButton('Por palabras'));
-      await screen.findByRole('link', { name: 'Examen final' });
-      await userEvent.click(modeButton('Por significado'));
+      await act(async () => { await qc.invalidateQueries({ queryKey: ['forum', 'c1', 'search', 'semantic'] }); });
       expect(await screen.findByText('No pudimos actualizar los resultados. Se muestran los últimos que tenemos.')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Fecha del examen' })).toBeInTheDocument();
     });

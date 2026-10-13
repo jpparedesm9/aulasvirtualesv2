@@ -48,4 +48,15 @@ describe('useSemanticSearch', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(spy).not.toHaveBeenCalled();
   });
+
+  it.each([500, 422])('doesNotRetryOn%i', async (status) => {
+    // Cliente con los valores por defecto de la app (reintento global), no el de pruebas sin reintentos.
+    const qc = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ type: 'about:blank', title: 'x', status, code: 'BOOM' }), { status, headers: { 'content-type': 'application/problem+json' } }));
+    const { result } = renderHook(() => useSemanticSearch('c1', 'ab'), { wrapper });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
 });

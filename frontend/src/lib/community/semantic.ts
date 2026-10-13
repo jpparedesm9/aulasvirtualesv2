@@ -20,5 +20,9 @@ export function useSemanticSearch(courseId: string, q: string, spaceId?: string,
     queryKey: semanticSearchKey(courseId, q, spaceId),
     queryFn: () => forumApi.semanticSearch(courseId, q, spaceId),
     enabled: enabled && q.length >= SEMANTIC_MIN_QUERY,
+    // Endpoint de pago (cada consulta genera un embedding y gasta cupo): sin reintentos (tampoco ante 422), sin refresco al volver a la pestaña.
+    retry: false,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
   });
 }

@@ -1628,7 +1628,7 @@
       "modeMeaning": "By meaning",
       "similarStrong": "Very similar",
       "similarSome": "Similar",
-      "notReady": "We are still getting meaning search ready for this community.",
+      "notReady": "We are still getting meaning search ready for this community. Check back in a few minutes.",
       "unavailable": "Meaning search is not available right now.",
       "useWords": "Search by words",
       "staleError": "We couldn't refresh the results. Showing the latest ones we have."
