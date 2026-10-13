@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-12
+actualizado: 2026-10-13
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -366,3 +366,9 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Frontend:** `pnpm build` exige Node ≥ 24 (`nvm` tiene v24.14.0; el shell traía v18) y `wrangler` necesita `CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83` porque ve tres cuentas.
 - **El humo sin sesión contra `api.` da 404:** falta el host del tenant (necesita el token de proxy). Verificar a través del BFF del tenant (`https://<slug>.aulasvirtuales.cloud/bff/tenant/...`), que da 401.
 
+
+## 2026-10-13 — Comentarios en vídeo: panel del reproductor (frontend)
+- **El gate de bundle solo ve los `next/dynamic` que cuelgan de la página renderizada en SSR:** un `next/dynamic` anidado dentro de otro chunk diferido (el panel de comentarios bajo `VideoPlayer`, dentro de la pestaña de contenido) no aparece en el `react-loadable-manifest.json` de la ruta, así que no suma a los 300 KB aunque se descargue al abrir un vídeo S3. Se difiere solo lo que NO se monta al cargar la página (regla de `scripts/check-bundle.mjs`); medir el chunk aparte (~4 KB gzip el propio panel) para no engañarse con el número del gate.
+- **Reutilizar el foro sin copiarlo:** `PostItem`/`ReplyBox` ya recibían `spaceId`; solo faltaba `noAttachments` (un espacio de vídeo rechaza adjuntos) y extraer `PostReplies` (lista de respuestas a dos niveles) de `TopicView` para que el panel y el tema compartan una sola implementación.
+- **`useSpace(courseId)` sin `spaceId` pide el muro:** un componente que depende de un espacio aún desconocido debe montarse solo cuando ya hay `spaceId` (el panel se parte en una cáscara que espera a `useVideoSpace` y un cuerpo que ya lo tiene).
+- **Un `controlRef` externo no se muta en un hook (regla `react-hooks/immutability`):** `VideoPlayer` expone un control estable con `useImperativeHandle` que delega en el ref interno del `<video>`.

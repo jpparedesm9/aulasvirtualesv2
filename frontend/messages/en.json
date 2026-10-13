@@ -1764,6 +1764,30 @@
       "load": "The community could not be loaded."
     }
   },
+  "videoComments": {
+    "title": "Video comments",
+    "commentAt": "Comment at {time}",
+    "goToMinute": "Go to {time}",
+    "formTitle": "Comment at {time}",
+    "body": "Your comment",
+    "publish": "Post comment",
+    "publishing": "Posting",
+    "cancel": "Cancel",
+    "published": "Comment posted",
+    "empty": "No comments yet",
+    "emptyBody": "Pause the video wherever you like and leave the first one.",
+    "emptyReadOnly": "Nobody commented on this video.",
+    "loading": "Loading comments",
+    "loadError": "Comments could not be loaded.",
+    "refreshError": "The comment list could not be refreshed. What you already loaded is kept.",
+    "retry": "Retry",
+    "loadMore": "Show more comments",
+    "readOnly": "Comments are read-only because the course has ended.",
+    "replies": "{count, plural, =0 {Reply} one {# reply} other {# replies}}",
+    "ofComment": "(comment at {time})",
+    "list": "Comments by timestamp",
+    "threadLoading": "Loading replies"
+  },
   "landing": {
     "navLabel": "Main",
     "navHow": "How it works",

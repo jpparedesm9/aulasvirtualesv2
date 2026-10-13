@@ -76,8 +76,10 @@ function AcceptControl({ courseId, topicId, spaceId, post }: { courseId: string;
 }
 
 /** Un mensaje del tema. `root`: es la raíz (borrarla borra el tema y lleva de vuelta al muro). */
-export function PostItem({ courseId, topicId, post, caps, root = false, onRootDeleted, spaceId }: {
+export function PostItem({ courseId, topicId, post, caps, root = false, onRootDeleted, spaceId, noAttachments = false }: {
   courseId: string; topicId: string; post: PostView; caps: PostCaps; root?: boolean; onRootDeleted?: () => void; spaceId?: string;
+  /** Sin adjuntos al responder (espacio de comentarios de un vídeo). */
+  noAttachments?: boolean;
 }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
@@ -141,7 +143,7 @@ export function PostItem({ courseId, topicId, post, caps, root = false, onRootDe
               {caps.canModerate ? <Button size="sm" variant="ghost" loading={hide.isPending} onClick={toggleHidden}>{t(post.hidden ? 'moderation.unhide' : 'moderation.hide')}</Button> : null}
             </div>
           ) : null}
-          {replying && canReplyHere ? <ReplyBox courseId={courseId} topicId={topicId} spaceId={spaceId} parentId={post.id} id={`reply-${post.id}`} onDone={() => setReplying(false)} onCancel={() => setReplying(false)} /> : null}
+          {replying && canReplyHere ? <ReplyBox courseId={courseId} topicId={topicId} spaceId={spaceId} parentId={post.id} id={`reply-${post.id}`} noAttachments={noAttachments} onDone={() => setReplying(false)} onCancel={() => setReplying(false)} /> : null}
         </>
       ) : null}
 

@@ -58,7 +58,7 @@ export function ItemViewer({ courseId, entry, position, total, onPrevious, onNex
 function ItemBody({ courseId, item, initialTime }: { courseId: string; item: MaterialItemDto; initialTime?: number }) {
   const t = useTranslations('material');
   if (item.kind === 'FORUM') return <div><Link href={forumHref(courseId, item.id)} variant="button" buttonVariant="primary">{t('goToForum')}</Link></div>;
-  if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer itemId={item.id} title={item.title} status={item.video.status} initialTime={initialTime} />;
+  if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer courseId={courseId} itemId={item.id} title={item.title} status={item.video.status} initialTime={initialTime} />;
   if (item.video) {
     // Solo se incrusta el origen de YouTube sin cookies; cualquier otra URL del DTO no se renderiza.
     if (!isYouTubeEmbed(item.video.embedUrl)) return <p className="text-sm text-fg-muted">{t('noPreview')}</p>;

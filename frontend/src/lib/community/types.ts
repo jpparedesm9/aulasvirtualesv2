@@ -91,7 +91,7 @@ export interface SpaceInfo { courseId: string; spaceId: string; kind: SpaceKind;
 export interface AttachmentTicket { assetId: string; uploadUrl: string; headers: Record<string, string>; expiresAt: string }
 export interface CompletedAttachment { assetId: string; filename: string; contentType: string; sizeBytes: number }
 
-export type SpaceKind = 'WALL' | 'ACTIVITY';
+export type SpaceKind = 'WALL' | 'ACTIVITY' | 'VIDEO';
 
 /** Política de participación de una actividad (spec §6). */
 export type SpacePolicyCode = 'OPEN' | 'SINGLE_DEBATE' | 'ONE_PER_STUDENT' | 'RESPOND_FIRST';

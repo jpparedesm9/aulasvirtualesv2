@@ -363,6 +363,8 @@ describe('MaterialViewer — S3', () => {
       if (String(input).endsWith('/playback')) {
         return Response.json({ type: 'file', embedUrl: null, url: `https://s3.test/clase.mp4?v=${++serial}`, expiresAt: new Date(Date.now() + 3_600_000).toISOString() });
       }
+      // Este caso no trata de los comentarios: el ítem no tiene espacio (sin panel).
+      if (String(input).includes('/forum/video/by-item/')) return new Response(JSON.stringify({ status: 404, code: 'NOT_FOUND' }), { status: 404, headers: { 'content-type': 'application/problem+json' } });
       return Response.json(course);
     });
     const { container } = render(<MaterialViewer courseId="c1" />);
