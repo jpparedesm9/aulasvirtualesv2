@@ -74,7 +74,8 @@ describe('VideoCommentsPanel', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Comentar en este momento' }));
     expect(c.pause).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('heading', { name: 'Comentar en 3:42' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Comentar en/ })).not.toBeInTheDocument();
+    // Con el formulario abierto el botón de abrirlo desaparece.
+    expect(screen.queryByRole('button', { name: 'Comentar en este momento' })).not.toBeInTheDocument();
   });
 
   it('submitCreatesTheCommentAtThatSecond', async () => {
@@ -89,7 +90,7 @@ describe('VideoCommentsPanel', () => {
     expect(await screen.findByText('Qué buen punto')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ir al minuto 3:42' })).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Tu comentario' })).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Comentar en/ })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Comentar en este momento' })).toHaveFocus());
   });
 
   it('doubleSubmitIsBlocked', async () => {
@@ -132,7 +133,7 @@ describe('VideoCommentsPanel', () => {
     renderPanel();
     await userEvent.click(await screen.findByRole('button', { name: 'Comentar en este momento' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Comentar en/ })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Comentar en este momento' })).toHaveFocus());
   });
 
   it('clickingAMinuteSeeksAndPlays', async () => {
