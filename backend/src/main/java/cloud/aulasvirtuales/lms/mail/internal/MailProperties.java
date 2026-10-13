@@ -37,7 +37,8 @@ public record MailProperties(@DefaultValue("true") boolean logBody, @DefaultValu
     }
 
     /**
-     * Despachador de envíos: trabajadores fijos y cola acotada. Un envío que el proveedor rechaza por tasa (429) o por un fallo
+     * Despachador de envíos: trabajadores fijos y dos carriles acotados (transaccional y masivo), cada uno de
+     * {@code queueCapacity} correos. Un envío que el proveedor rechaza por tasa (429) o por un fallo
      * suyo (5xx) se reintenta hasta {@code maxAttempts} intentos en total, esperando {@code retryBackoff} y el doble cada vez
      * (con un 20 % de variación aleatoria y sin pasar de {@code maxRetryBackoff}), o lo que pida el proveedor en {@code Retry-After}.
      */

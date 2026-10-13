@@ -151,6 +151,13 @@ app:
     admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}
     bootstrap-admin-email: ${PLATFORM_ADMIN_EMAIL:}
     bootstrap-admin-password: ${PLATFORM_ADMIN_PASSWORD:}
+    login-throttle:
+      # Login de plataforma, en BD (común a todas las réplicas): desde direcciones no reconocidas para la cuenta, `threshold`
+      # intentos por `window`; después 429 sin evaluar la contraseña. Una dirección queda reconocida `remember` tras un login
+      # correcto y deja de serlo con `threshold` fallos seguidos. threshold: 0 lo desactiva.
+      threshold: 5
+      window: PT30M
+      remember: P90D
   scheduling:
     # Tareas periódicas: reconciliación de matrículas (ventanas de fechas, cohortes) y respaldos programados.
     enabled: ${APP_SCHEDULING_ENABLED:true}

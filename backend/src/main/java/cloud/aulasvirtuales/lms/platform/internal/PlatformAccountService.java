@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.shared.security.PasswordPolicy;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -18,23 +19,42 @@ public class PlatformAccountService implements PlatformAccounts {
     private final PlatformUserRepository users;
     private final PasswordHasher hasher;
     private final PasswordPolicy passwordPolicy;
+    private final PlatformLoginThrottle throttle;
+    /** Hash de una contraseña aleatoria: un correo desconocido o inactivo cuesta el mismo Argon2 que uno existente. */
+    private final String dummyHash;
 
-    public PlatformAccountService(PlatformUserRepository users, PasswordHasher hasher, PasswordPolicy passwordPolicy) {
+    public PlatformAccountService(PlatformUserRepository users, PasswordHasher hasher, PasswordPolicy passwordPolicy,
+                                  PlatformLoginThrottle throttle) {
         this.users = users;
         this.hasher = hasher;
         this.passwordPolicy = passwordPolicy;
+        this.throttle = throttle;
+        this.dummyHash = hasher.hash(UUID.randomUUID().toString());
     }
 
+    /**
+     * Sin transacción propia: la búsqueda y cada sentencia del freno usan una conexión solo el tiempo que duran, así no queda
+     * conexión ni bloqueo tomados mientras corre Argon2. El intento se cuenta antes de evaluar la contraseña.
+     */
     @Override
-    public Optional<PlatformAccount> authenticate(String email, String raw) {
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public Optional<PlatformAccount> authenticate(String email, String raw, String clientAddress) {
         if (email == null || raw == null) return Optional.empty();
-        return users.findByEmailIgnoreCase(email.trim())
-                .filter(PlatformUser::isActive)
-                .filter(u -> hasher.matches(raw, u.getPasswordHash()))
-                .map(u -> {
-                    if (hasher.needsRehash(u.getPasswordHash())) u.setPasswordHash(hasher.hash(raw));
-                    return new PlatformAccount(u.getId(), u.getEmail());
-                });
+        String login = email.trim();
+        PlatformUser u = users.findByEmailIgnoreCase(login).filter(PlatformUser::isActive).orElse(null);
+        // Sujeto por el correo guardado si la cuenta existe (todas las grafías que la encuentran comparten contador).
+        String subject = PlatformLoginThrottle.subject(u != null ? u.getEmail() : login);
+        String clientKey = PlatformLoginThrottle.clientKey(clientAddress);
+        PlatformLoginThrottle.Admission admission = throttle.admit(u != null ? u.getId() : null, subject, clientKey);
+
+        boolean matches = hasher.matches(raw, u != null ? u.getPasswordHash() : dummyHash);
+        if (u == null || !matches) {
+            throttle.failed(u != null ? u.getId() : null, subject, admission);
+            return Optional.empty();
+        }
+        throttle.succeeded(u.getId(), subject, clientKey, admission);
+        if (hasher.needsRehash(u.getPasswordHash())) users.updatePasswordHash(u.getId(), hasher.hash(raw));
+        return Optional.of(new PlatformAccount(u.getId(), u.getEmail()));
     }
 
     @Override

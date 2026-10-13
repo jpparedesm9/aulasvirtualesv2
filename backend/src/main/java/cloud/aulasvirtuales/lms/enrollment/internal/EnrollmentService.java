@@ -47,6 +47,8 @@ public class EnrollmentService implements Enrollments {
     static final String DEFAULT_ROLE = "student";
     private static final Logger log = LoggerFactory.getLogger(EnrollmentService.class);
     private static final int MAX_KEY_ATTEMPTS = 20;
+    /** Tope de verificaciones de clave (una KDF cada una) por petición de automatrícula. */
+    static final int MAX_KEY_CHECKS_PER_REQUEST = 5;
 
     public record MethodSpec(EnrolMethod.Type type, String name, String roleCode, Long periodSeconds, Instant availableFrom,
                              Instant availableTo, String key, Integer maxEnrolled, UUID cohortId, EnrolMethod.Action expiryAction,
@@ -316,7 +318,9 @@ public class EnrollmentService implements Enrollments {
         CourseView c = visibleCourse(courseId, me);
         if (!permissions.has(me, Capabilities.ENROL_SELF, c.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
         Instant now = Instant.now();
-        List<EnrolMethod> candidates = methods.findByCourseIdAndType(courseId, EnrolMethod.Type.SELF).stream()
+        // Orden de la interfaz (sort_order, created_at): determinista, para que el tope de verificaciones de clave también lo sea.
+        List<EnrolMethod> candidates = methods.findByCourseIdOrderBySortOrderAscCreatedAtAsc(courseId).stream()
+                .filter(m -> m.getType() == EnrolMethod.Type.SELF)
                 .filter(EnrolMethod::isEnabled).filter(m -> methodId == null || m.getId().equals(methodId)).toList();
         if (candidates.isEmpty()) throw new DomainException(ErrorCode.ENROLMENT_CLOSED);
         // Si ya está matriculado por algún método de autoservicio disponible, la operación es idempotente.
@@ -327,14 +331,22 @@ public class EnrollmentService implements Enrollments {
                 return existing.get();
             }
         }
+        // Una suspensión en el curso, por cualquier método, no se sortea con una matrícula nueva.
+        if (enrollments.findByCourseIdAndUserId(courseId, me).stream().anyMatch(e -> e.getStatus() == Enrollment.Status.SUSPENDED)) {
+            throw new DomainException(ErrorCode.ENROLMENT_CLOSED);
+        }
         List<EnrolMethod> open = candidates.stream().filter(m -> withinWindow(m, now)).toList();
         if (open.isEmpty()) throw new DomainException(ErrorCode.ENROLMENT_CLOSED);
         EnrolMethod chosen = null;
         boolean keyRejected = false;
+        int keyChecks = 0;
         for (EnrolMethod m : open) {
             if (m.getMaxEnrolled() != null && enrollments.countByMethodId(m.getId()) >= m.getMaxEnrolled()) continue;
             if (m.getKeyHash() == null) { chosen = m; break; }
             if (key != null && !key.isEmpty()) {
+                // Los métodos con clave por curso no tienen límite: pasado el tope, el resto cuenta como clave incorrecta, sin KDF.
+                if (keyChecks >= MAX_KEY_CHECKS_PER_REQUEST) { keyRejected = true; continue; }
+                keyChecks++;
                 throttleKey(me, m.getId());
                 if (hasher.matches(key, m.getKeyHash())) { chosen = m; break; }
                 keyRejected = true;
@@ -359,14 +371,22 @@ public class EnrollmentService implements Enrollments {
     public void selfUnenrol(UUID courseId) {
         UUID me = userId();
         CourseView c = courses.require(courseId);
+        Instant now = Instant.now();
         int removed = 0;
+        boolean refused = false;
         for (Enrollment e : enrollments.findByCourseIdAndUserId(courseId, me)) {
             EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
             if (m.getType() != EnrolMethod.Type.SELF) continue;
+            // Una suspensión (o un vencimiento que suspende) no se borra dándose de baja: selfEnrol crearía otra matrícula activa.
+            boolean expired = e.getEndsAt() != null && !e.getEndsAt().isAfter(now);
+            if (e.getStatus() != Enrollment.Status.ACTIVE || (expired && m.getExpiryAction() != EnrolMethod.Action.UNENROL)) {
+                refused = true;
+                continue;
+            }
             remove(e, c.nodeId());
             removed++;
         }
-        if (removed == 0) throw new DomainException(ErrorCode.NOT_FOUND);
+        if (removed == 0) throw new DomainException(refused ? ErrorCode.FORBIDDEN : ErrorCode.NOT_FOUND);
     }
 
     private void throttleKey(UUID userId, UUID methodId) {

@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.shared.backup.BackupContributor;
 import cloud.aulasvirtuales.lms.shared.backup.BackupTable;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.security.PasswordHasher;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.storage.ObjectStorage;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
@@ -272,6 +273,13 @@ class BackupEngine {
                     if (!key.startsWith(oldPrefix) || key.contains("..")) throw invalid("storage key outside the institution in " + t.name());
                     row.put(col, newPrefix + key.substring(oldPrefix.length()));
                 }
+                // El coste de la KDF va dentro del hash: uno desmedido tumbaría el login. Se rechaza (anularlo abriría el curso).
+                for (String col : t.credentialHashColumns()) {
+                    JsonNode v = row.get(col);
+                    if (v == null || v.isNull()) continue;
+                    if (!v.isString() || !PasswordHasher.costWithinLimits(v.asString())) throw invalid("unsupported credential hash in " + t.name());
+                }
+                if (t.rowValidator() != null && !t.rowValidator().accepts(col -> textOf(row, col))) throw invalid("invalid row in " + t.name());
                 List<String> cols = new ArrayList<>();
                 for (String name : row.propertyNames()) if (columns.contains(name)) cols.add(name);
                 Collections.sort(cols);
@@ -288,6 +296,11 @@ class BackupEngine {
         }
         verify(t.name(), decl, rows, hex(sha.digest()));
         return rows;
+    }
+
+    private static String textOf(ObjectNode row, String column) {
+        JsonNode v = row.get(column);
+        return v != null && v.isString() ? v.asString() : null;
     }
 
     /** Los ids de scope_node son identidad global: se insertan de nuevo y los paths se recomponen con los ids nuevos. */

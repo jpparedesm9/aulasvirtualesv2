@@ -230,6 +230,84 @@ class MediaBunnyServiceTest extends AbstractIntegrationTest {
         assertThat(as(t, () -> videos.signUpload(v.id())).videoId()).isEqualTo(guid);
     }
 
+    void setExternalId(UUID videoId, String externalId) {
+        tenantSql(t, jdbc -> assertThat(jdbc.update("UPDATE media_video SET external_id = ? WHERE id = ?", externalId, videoId)).isEqualTo(1));
+    }
+
+    int queuedDeletions() { return new JdbcTemplate(dataSource).queryForObject("SELECT count(*) FROM media_remote_deletion", Integer.class); }
+
+    /** F9: variantes del GUID de otro vídeo de la biblioteca compartida (sufijo, mayúsculas, sin guiones). */
+    static List<String> forgeries(String guid) { return List.of(guid + "1", guid.toUpperCase(), guid.replace("-", "")); }
+
+    /** El token concatena clave, vídeo y caducidad sin separador: GUID ajeno + "1" valdría para ese GUID con otra caducidad. */
+    @Test
+    void aBunnyRowWhoseExternalIdIsNotACanonicalGuidIsNeverPlayed() throws Exception {
+        RemoteVideo r = as(t, () -> videos.createRemote("Clase"));
+        VideoView v = as(t, () -> videos.registerBunny(r, "Clase", 10, t.adminUserId()));
+        setStatus(t, v.id(), "READY");
+        String guid = r.guid();
+        for (String forged : forgeries(guid)) {
+            setExternalId(v.id(), forged);
+            assertThatThrownBy(() -> as(t, () -> videos.playbackUrl(v.id()))).as(forged)
+                    .satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.NOT_FOUND));
+        }
+        setExternalId(v.id(), guid);
+        var url = as(t, () -> videos.playbackUrl(v.id()));
+        long expires = url.expiresAt().getEpochSecond();
+        assertThat(url.embedUrl()).endsWith("/" + FakeBunny.LIBRARY_ID + "/" + guid + "?token=" + sha256(FakeBunny.TOKEN_KEY + guid + expires) + "&expires=" + expires);
+    }
+
+    /** Una variante en mayúsculas pasa el índice único y el patrón del cliente HTTP: borraría el vídeo de otra institución. */
+    @Test
+    void aBunnyRowWhoseExternalIdIsNotACanonicalGuidNeverQueuesARemoteDeletion() {
+        String victim = as(fixtures.provision("mbs5"), () -> videos.createRemote("Ajeno")).guid();
+        int base = queuedDeletions();                                // la cola es de plataforma: otras pruebas dejan filas
+        for (String forged : forgeries(victim)) {
+            VideoView v = as(t, () -> videos.registerBunny(as(t, () -> videos.createRemote("Clase")), "Clase", 10, t.adminUserId()));
+            VideoView abandoned = as(t, () -> videos.registerBunny(as(t, () -> videos.createRemote("Clase")), "Clase", 10, t.adminUserId()));
+            setExternalId(v.id(), forged);
+            setExternalId(abandoned.id(), forged + "0");
+            as(t, () -> { videos.delete(v.id()); return null; });
+            assertThat(as(t, () -> videos.deleteAbandoned(abandoned.id()))).as(forged).isTrue();
+            assertThat(as(t, () -> videos.find(v.id()))).as(forged).isEmpty();          // la fila local sí se borra
+            assertThat(as(t, () -> videos.find(abandoned.id()))).as(forged).isEmpty();
+            assertThat(queuedDeletions()).as(forged).isEqualTo(base);
+        }
+        RemoteVideo r = as(t, () -> videos.createRemote("Clase"));
+        VideoView own = as(t, () -> videos.registerBunny(r, "Clase", 10, t.adminUserId()));
+        assertThat(as(t, () -> videos.deleteAbandoned(own.id()))).isTrue();
+        assertThat(queued(r.guid())).isTrue();
+        assertThat(queuedDeletions()).isEqualTo(base + 1);
+    }
+
+    /** Sin llamar a Bunny: la fila queda FAILED (bunny-not-found) como ante un 404, y así la limpieza la retira. */
+    @Test
+    void aBunnyRowWhoseExternalIdIsNotACanonicalGuidIsNeverReadFromBunny() {
+        RemoteVideo victim = as(fixtures.provision("mbs6"), () -> videos.createRemote("Ajeno"));
+        bunny.setStatus(victim.guid(), 4, 60, 1_000_000_000L);       // de leerse, sería READY y muy por encima de lo declarado
+        int base = queuedDeletions();
+        for (String forged : forgeries(victim.guid())) {
+            VideoView v = as(t, () -> videos.registerBunny(as(t, () -> videos.createRemote("Clase")), "Clase", 10, t.adminUserId()));
+            setExternalId(v.id(), forged);
+            long before = bunny.count("GET", "/videos");
+            assertThat(as(t, () -> videos.refreshFromProvider(v.id()))).as(forged)
+                    .hasValueSatisfying(x -> assertThat(x.status()).isEqualTo(VideoStatus.FAILED));
+            assertThat(as(t, () -> videos.confirmAbandoned(List.of(v.id())))).as(forged).containsExactly(v.id());
+            assertThat(bunny.count("GET", "/videos")).as(forged).isEqualTo(before);
+            tenantSql(t, jdbc -> assertThat(jdbc.queryForObject("SELECT error FROM media_video WHERE id = ?", String.class, v.id()))
+                    .isEqualTo(MediaService.NOT_FOUND_ERROR));
+        }
+        assertThat(queuedDeletions()).isEqualTo(base);
+        assertThat(bunny.video(victim.guid())).isPresent();
+
+        RemoteVideo r = as(t, () -> videos.createRemote("Clase"));
+        VideoView own = as(t, () -> videos.registerBunny(r, "Clase", 10, t.adminUserId()));
+        bunny.setStatus(r.guid(), 4, 60, 500);
+        long before = bunny.count("GET", "/videos");
+        assertThat(as(t, () -> videos.refreshFromProvider(own.id()))).hasValueSatisfying(x -> assertThat(x.status()).isEqualTo(VideoStatus.READY));
+        assertThat(bunny.count("GET", "/videos")).isEqualTo(before + 1);
+    }
+
     @Test
     void deletingWithoutBunnyConfiguredStillDeletesTheRecord() {
         RemoteVideo r = as(t, () -> videos.createRemote("Clase"));

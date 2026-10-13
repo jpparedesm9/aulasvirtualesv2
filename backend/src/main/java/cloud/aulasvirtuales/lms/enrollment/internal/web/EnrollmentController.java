@@ -10,9 +10,17 @@ import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.web.PageResponse;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +28,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -72,6 +82,8 @@ public class EnrollmentController {
     public record MyCourseDto(cloud.aulasvirtuales.lms.catalog.CourseView course, List<String> roles, Instant endsAt) { }
     public record ImportBody(@NotEmpty @Size(max = 5000) List<ImportRowBody> rows) { }
     public record ImportRowBody(String login, String role, Instant start, Instant end) { }
+
+    static final int MAX_CSV_CHARS = 2_000_000;
 
     private final EnrollmentService enrollment;
     private final Permissions permissions;
@@ -160,13 +172,40 @@ public class EnrollmentController {
 
     // ---- importación masiva (CSV o JSON); dryRun = vista previa sin escribir
 
+    /** El cuerpo se lee con tope ({@link #readCsv}): nunca se carga entero un CSV mayor que {@link #MAX_CSV_CHARS}. */
     @PostMapping(value = "/courses/{courseId}/enrollments/import", consumes = {"text/csv", MediaType.TEXT_PLAIN_VALUE})
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true, content = {
+            @Content(mediaType = "text/csv", schema = @Schema(type = "string")),
+            @Content(mediaType = MediaType.TEXT_PLAIN_VALUE, schema = @Schema(type = "string"))})
     public List<EnrollmentService.ImportResult> importCsv(@PathVariable UUID courseId, @RequestParam(defaultValue = "false") boolean dryRun,
-                                                          @RequestBody String csv) {
-        if (csv.length() > 2_000_000) throw new DomainException(ErrorCode.VALIDATION);
-        return enrollment.importRows(courseId, EnrolmentCsv.parse(csv), dryRun);
+                                                          HttpServletRequest request) {
+        return enrollment.importRows(courseId, EnrolmentCsv.parse(readCsv(request)), dryRun);
     }
 
+    /**
+     * Texto del cuerpo, decodificado por trozos con el charset del Content-Type (UTF-8 si no lo trae) y cortando en cuanto pasa
+     * de {@link #MAX_CSV_CHARS}: VALIDATION (422) sin leer el resto. Cuerpo vacío o fallo de lectura: 400, como hacía
+     * {@code @RequestBody}.
+     */
+    static String readCsv(HttpServletRequest request) {
+        ServletServerHttpRequest message = new ServletServerHttpRequest(request);
+        MediaType contentType = message.getHeaders().getContentType();
+        Charset charset = contentType != null && contentType.getCharset() != null ? contentType.getCharset() : StandardCharsets.UTF_8;
+        StringBuilder csv = new StringBuilder();
+        char[] chunk = new char[8192];
+        try (Reader in = new InputStreamReader(request.getInputStream(), charset)) {
+            for (int n; (n = in.read(chunk)) != -1; ) {
+                if (csv.length() + n > MAX_CSV_CHARS) throw new DomainException(ErrorCode.VALIDATION);
+                csv.append(chunk, 0, n);
+            }
+        } catch (IOException e) {
+            throw new HttpMessageNotReadableException("I/O error while reading input message", e, message);
+        }
+        if (csv.isEmpty()) throw new HttpMessageNotReadableException("Required request body is missing", message);
+        return csv.toString();
+    }
+
+    /** El tope de bytes del cuerpo lo aplica {@link ImportBodyLimitAdvice} antes de que Jackson construya las filas. */
     @PostMapping(value = "/courses/{courseId}/enrollments/import", consumes = MediaType.APPLICATION_JSON_VALUE)
     public List<EnrollmentService.ImportResult> importJson(@PathVariable UUID courseId, @RequestParam(defaultValue = "false") boolean dryRun,
                                                            @Valid @RequestBody ImportBody b) {

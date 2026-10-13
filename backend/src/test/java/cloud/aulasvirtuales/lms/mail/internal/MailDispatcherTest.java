@@ -13,6 +13,7 @@ import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
 import java.time.Duration;
 import java.util.List;
 import java.util.Queue;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -176,6 +177,191 @@ class MailDispatcherTest {
         release.countDown();
         d.close();
         assertThat(provider.sent).containsExactly("uno@example.test", "dos@example.test", "tres@example.test");
+    }
+
+    // ---- dos carriles: transaccional y masivo por tenant
+
+    private static final UUID TENANT_A = UUID.fromString("00000000-0000-0000-0000-00000000000a");
+    private static final UUID TENANT_B = UUID.fromString("00000000-0000-0000-0000-00000000000b");
+    private static final UUID TENANT_C = UUID.fromString("00000000-0000-0000-0000-00000000000c");
+
+    /** Proveedor cuyo primer envío («bloqueo@») retiene al trabajador hasta soltar {@code release}; el resto pasa de largo. */
+    private static FakeProvider blocking(CountDownLatch started, CountDownLatch release) {
+        return new FakeProvider(m -> {
+            if (!m.to().startsWith("bloqueo")) return;
+            started.countDown();
+            awaitUninterruptibly(release);
+        });
+    }
+
+    private List<String> discarded() {
+        return warnings().stream().map(ILoggingEvent::getFormattedMessage).filter(m -> m.contains("descartado")).toList();
+    }
+
+    @Test
+    void aBulkFloodNeverCausesATransactionalMailToBeDropped() {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        FakeProvider provider = blocking(started, release);
+        MailDispatcher d = dispatcher(1, 4, Duration.ofSeconds(10));
+        d.submit(delivery(provider, "bloqueo@example.test"));
+        await(started);
+
+        for (int i = 0; i < 50; i++) d.submitBulk(TENANT_A, delivery(provider, "aviso" + i + "@example.test"));
+        assertThat(discarded()).hasSize(46).allSatisfy(m -> assertThat(m).contains("cola de avisos llena").contains(TENANT_A.toString())
+                .contains("a***@example.test").doesNotContainPattern("aviso\\d").doesNotContain("CUERPO-SECRETO"));
+        for (int i = 0; i < 4; i++) d.submit(delivery(provider, "reset" + i + "@example.test"));
+        assertThat(discarded()).hasSize(46);
+
+        d.submit(delivery(provider, "sobra@example.test")); // el carril transaccional tiene su propio tope
+        assertThat(discarded()).hasSize(47).last().asString().contains("s***@example.test").contains("cola llena");
+        release.countDown();
+        d.close();
+        assertThat(provider.sent).containsExactly("bloqueo@example.test",
+                "reset0@example.test", "reset1@example.test", "reset2@example.test", "reset3@example.test",
+                "aviso0@example.test", "aviso1@example.test", "aviso2@example.test", "aviso3@example.test");
+    }
+
+    @Test
+    void transactionalMailIsServedBeforeBulkMailAlreadyQueued() {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        FakeProvider provider = blocking(started, release);
+        MailDispatcher d = dispatcher(1, 10, Duration.ofSeconds(10));
+        d.submit(delivery(provider, "bloqueo@example.test"));
+        await(started);
+
+        d.submitBulk(TENANT_A, delivery(provider, "aviso1@example.test"));
+        d.submitBulk(TENANT_B, delivery(provider, "aviso2@example.test"));
+        d.submit(delivery(provider, "reset@example.test"));
+        release.countDown();
+        d.close();
+
+        assertThat(provider.sent).containsExactly("bloqueo@example.test", "reset@example.test", "aviso1@example.test", "aviso2@example.test");
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    void bulkMailIsServedRoundRobinAcrossTenantsAndFifoWithinEach() {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        FakeProvider provider = blocking(started, release);
+        MailDispatcher d = dispatcher(1, 100, Duration.ofSeconds(10));
+        d.submit(delivery(provider, "bloqueo@example.test"));
+        await(started);
+
+        for (int i = 0; i < 4; i++) d.submitBulk(TENANT_A, delivery(provider, "a" + i + "@example.test"));
+        for (int i = 0; i < 2; i++) d.submitBulk(TENANT_B, delivery(provider, "b" + i + "@example.test"));
+        d.submitBulk(TENANT_C, delivery(provider, "c0@example.test"));
+        release.countDown();
+        d.close();
+
+        assertThat(provider.sent).containsExactly("bloqueo@example.test", "a0@example.test", "b0@example.test", "c0@example.test",
+                "a1@example.test", "b1@example.test", "a2@example.test", "a3@example.test");
+    }
+
+    @Test
+    void aTenantAloneCanQueueAFullCapacityBurstWithoutLoss() {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        FakeProvider provider = blocking(started, release);
+        MailDispatcher d = dispatcher(1, 2000, Duration.ofSeconds(20));
+        d.submit(delivery(provider, "bloqueo@example.test"));
+        await(started);
+
+        for (int i = 0; i < 2000; i++) d.submitBulk(TENANT_A, delivery(provider, "u" + i + "@example.test"));
+        assertThat(warnings()).isEmpty();
+        release.countDown();
+        d.close();
+
+        assertThat(provider.sent).hasSize(2001).doesNotHaveDuplicates();
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    void aFullBulkLaneDropsTheIncomingMailAndKeepsWhatItAlreadyAccepted() {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        FakeProvider provider = blocking(started, release);
+        MailDispatcher d = dispatcher(1, 8, Duration.ofSeconds(10));
+        d.submit(delivery(provider, "bloqueo@example.test"));
+        await(started);
+        for (int i = 0; i < 8; i++) d.submitBulk(TENANT_A, delivery(provider, "a" + i + "@example.test"));
+
+        assertThatCode(() -> d.submitBulk(TENANT_B, delivery(provider, "nuevo@example.test"))).doesNotThrowAnyException();
+
+        assertThat(discarded()).singleElement().asString().contains("n***@example.test").contains(TENANT_B.toString())
+                .contains("cola de avisos llena").doesNotContain("nuevo@example.test");
+        release.countDown();
+        d.close();
+        assertThat(provider.sent).hasSize(9).doesNotContain("nuevo@example.test")
+                .contains("a0@example.test", "a7@example.test");
+    }
+
+    @Test
+    void withOtherTenantsWaitingATenantOverItsShareLeavesTheLastStretchOfTheLaneToThem() {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        FakeProvider provider = blocking(started, release);
+        MailDispatcher d = dispatcher(1, 8, Duration.ofSeconds(10)); // cuota 2; por encima de ella solo hasta 6 en espera
+        d.submit(delivery(provider, "bloqueo@example.test"));
+        await(started);
+
+        d.submitBulk(TENANT_B, delivery(provider, "b0@example.test"));
+        for (int i = 0; i < 7; i++) d.submitBulk(TENANT_A, delivery(provider, "a" + i + "@example.test")); // entran a0..a4
+        assertThat(discarded()).hasSize(2).allSatisfy(m -> assertThat(m).contains("cupo del tenant").contains(TENANT_A.toString()));
+        d.submitBulk(TENANT_B, delivery(provider, "b1@example.test")); // bajo su cuota: entra (7 en espera)
+        d.submitBulk(TENANT_C, delivery(provider, "c0@example.test")); // bajo su cuota: entra (8 en espera)
+        assertThat(discarded()).hasSize(2);
+        d.submitBulk(TENANT_C, delivery(provider, "c1@example.test")); // carril lleno
+        assertThat(discarded()).hasSize(3).last().asString().contains("cola de avisos llena");
+
+        release.countDown();
+        d.close();
+        assertThat(provider.sent).containsExactly("bloqueo@example.test", "b0@example.test", "a0@example.test", "c0@example.test",
+                "b1@example.test", "a1@example.test", "a2@example.test", "a3@example.test", "a4@example.test");
+    }
+
+    @Test
+    void underConcurrencyEveryMailIsDeliveredOrDiscardedExactlyOnce() throws InterruptedException {
+        FakeProvider provider = new FakeProvider(m -> Thread.yield());
+        MailDispatcher d = dispatcher(4, 50, Duration.ofSeconds(20));
+        UUID[] tenants = {TENANT_A, TENANT_B, TENANT_C};
+        int threads = 8;
+        int each = 500;
+        CountDownLatch go = new CountDownLatch(1);
+        List<Thread> submitters = new java.util.ArrayList<>();
+        for (int t = 0; t < threads; t++) {
+            int n = t;
+            submitters.add(Thread.ofPlatform().start(() -> {
+                awaitUninterruptibly(go);
+                for (int i = 0; i < each; i++) {
+                    Delivery mail = delivery(provider, "t" + n + "-" + i + "@example.test");
+                    if (n % 4 == 0) d.submit(mail);
+                    else d.submitBulk(tenants[n % 3], mail);
+                }
+            }));
+        }
+        go.countDown();
+        for (Thread t : submitters) t.join();
+        d.close();
+
+        assertThat(provider.sent).doesNotHaveDuplicates();
+        assertThat(warnings()).allSatisfy(e -> assertThat(e.getFormattedMessage()).contains("descartado"));
+        assertThat(provider.sent.size() + discarded().size()).isEqualTo(threads * each);
+        assertThat(provider.sent).isNotEmpty();
+    }
+
+    @Test
+    void bulkMailAfterCloseIsDiscardedWithAWarning() {
+        FakeProvider provider = new FakeProvider(m -> { });
+        MailDispatcher d = dispatcher(1, 10, Duration.ofSeconds(10));
+        d.close();
+
+        assertThatCode(() -> d.submitBulk(TENANT_A, delivery(provider, "ana@example.test"))).doesNotThrowAnyException();
+
+        assertThat(provider.sent).isEmpty();
+        assertThat(discarded()).singleElement().asString().contains("a***@example.test").contains("apagando");
     }
 
     @Test

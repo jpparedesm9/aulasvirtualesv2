@@ -154,7 +154,7 @@ class NotificationService implements Notifications {
                 for (UserAccount user : recipients) {
                     try {
                         Composed composed = composer.compose(type, request.params(), request.link(), user, tenant);
-                        email.send(new EmailMessage(user.email(), composed.subject(), composed.body()));
+                        email.sendBulk(tenant.id(), new EmailMessage(user.email(), composed.subject(), composed.body()));
                     } catch (RuntimeException e) {
                         log.warn("No se pudo enviar el correo del aviso {} al usuario {}: {}", type.code(), user.id(), e.getClass().getName());
                     }
