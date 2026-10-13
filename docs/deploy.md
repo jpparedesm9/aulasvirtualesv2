@@ -855,6 +855,18 @@ Las propiedades sin variable propia se pueden fijar con el enlace relajado de Sp
 - **Varias instancias:** cada instancia de `app` tiene su propia cola y sus trabajadores; con 2 instancias el paralelismo hacia el proveedor es el doble.
 - Fuera de alcance por ahora: cola duradera, eventos de entrega de Cloudflare (Queues), correo HTML y remitente por institución.
 
+### 13.7 Correos que envía la plataforma
+
+| Correo | Cuándo | Contenido |
+|---|---|---|
+| Bienvenida al administrador | Al crear una institución (registro o portal) | URL de acceso y correo con el que entrar |
+| Bienvenida a una cuenta | Al crear un usuario desde Administración (casilla marcada por defecto) | Usuario, correo y enlace «crear contraseña» válido `app.auth.welcome-link-ttl` (7 días); nunca la contraseña temporal |
+| Recuperar contraseña | «¿Olvidaste tu contraseña?» en el acceso | Enlace válido 1 hora, un solo uso; silencioso si la cuenta no existe |
+| Contraseña cambiada | Tras recuperar o cambiar la contraseña | Aviso de seguridad con enlace a `/forgot-password` |
+| Notificaciones | Foro, insignias, aviso de prueba (§14) | Según las preferencias de cada persona |
+
+Prueba de extremo a extremo tras configurar el proveedor: crear un usuario de prueba con tu correo → abrir el enlace de bienvenida y elegir contraseña → entrar → comprobar el aviso de cambio → cerrar sesión y usar «¿Olvidaste tu contraseña?».
+
 ## 14. Notificaciones (módulo `notification`, V17)
 
 Decisiones: `memory/decisions/0037-aviso-persistido-correo-derivado.md` y `0038-sondeo-en-lugar-de-tiempo-real.md`.

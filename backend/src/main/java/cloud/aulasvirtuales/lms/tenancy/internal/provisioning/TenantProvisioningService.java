@@ -150,7 +150,7 @@ public class TenantProvisioningService implements TenantProvisioning {
         try {
             email.send(new EmailMessage(adminEmail,
                     messages.get(locale, "mail.welcome-admin.subject", institutionName),
-                    messages.get(locale, "mail.welcome-admin.body", adminDisplayName, loginUrl)));
+                    messages.get(locale, "mail.welcome-admin.body", adminDisplayName, loginUrl, adminEmail)));
         } catch (RuntimeException e) {
             // El tenant ya está activo: el correo de bienvenida es de mejor esfuerzo
             log.error("Welcome email for tenant {} to {} failed", slug, adminEmail, e);

@@ -63,5 +63,6 @@ public class PasswordController {
         if (!accounts.verifyPassword(p.userId(), body.currentPassword())) throw new DomainException(ErrorCode.INVALID_CREDENTIALS);
         accounts.changePassword(p.userId(), body.newPassword());
         tokens.revokeAllForUser(p.userId());
+        resets.notifyPasswordChanged(p.userId());
     }
 }

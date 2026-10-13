@@ -386,7 +386,7 @@
       "statusACTIVE": "Active", "statusPENDING": "Pending", "statusSUSPENDED": "Suspended", "locked": "Locked", "empty": "There are no users yet", "detail": "User details",
       "rolesSaved": "Roles updated", "lastAdmin": "You cannot remove the last administrator.",
       "saveRoles": "Save roles", "usernameHelp": "3 to 64 characters: lowercase letters, numbers, dot, hyphen and underscore.", "usernameInvalid": "Use 3 to 64 characters: lowercase letters, numbers, dot, hyphen or underscore",
-      "duplicate": "A user with that username or email already exists.", "createBody": "The user is created with a temporary password: share it with the person through a secure channel.",
+      "duplicate": "A user with that username or email already exists.", "createBody": "The user is created with a temporary password. The welcome email gives the person a link to choose their own password; if you do not send it, share the temporary one through a secure channel.", "sendWelcome": "Send welcome email", "sendWelcomeHelp": "Includes their username and a link, valid for 7 days, to choose their password.",
       "rolesFailed": "User created, but the roles could not be assigned.", "authMethod": "Sign-in method", "noRoles": "No roles", "rolesHelp": "A user's permissions are the sum of their roles.",
       "statusConflict": "You cannot suspend yourself or the last administrator.", "account": "Account", "profile": "Details", "pendingNote": "The account is pending activation." 
     },
