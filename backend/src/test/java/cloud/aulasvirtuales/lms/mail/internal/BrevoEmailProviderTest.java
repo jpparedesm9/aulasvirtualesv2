@@ -20,12 +20,13 @@ class BrevoEmailProviderTest {
 
     private static BrevoEmailProvider providerAt(String baseUrl, Duration requestTimeout) {
         MailProperties props = new MailProperties(true, new MailProperties.Brevo(baseUrl, Duration.ofSeconds(2), requestTimeout),
-                new MailProperties.Send(2, 10, Duration.ofSeconds(1)));
+                new MailProperties.Cloudflare("https://api.cloudflare.com/client/v4", Duration.ofSeconds(5), Duration.ofSeconds(15)),
+                new MailProperties.Send(2, 10, Duration.ofSeconds(1), 1, Duration.ZERO, Duration.ZERO));
         return new BrevoEmailProvider(props, JsonMapper.builder().build());
     }
 
     private static MailConfig config(String apiKey, String fromName, String replyTo) {
-        return new MailConfig("brevo", "no-reply@aulas.test", fromName, replyTo, apiKey);
+        return new MailConfig("brevo", "no-reply@aulas.test", fromName, replyTo, apiKey, null, null);
     }
 
     private static MailConfig config() { return config(FakeBrevo.API_KEY, "Aulas Virtuales", "soporte@aulas.test"); }

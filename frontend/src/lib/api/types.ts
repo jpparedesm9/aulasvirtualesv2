@@ -128,8 +128,8 @@ export interface BunnySettings { fields: SettingView[]; configured: boolean; web
 export type BunnyTestResult = StorageTestResult
 
 // ---- correo saliente (backend: mail)
-export type MailProvider = 'log' | 'brevo';
-/** `provider` = el efectivo («log» si no hay ninguno); `configured` = envía de verdad y no le falta nada. */
+export type MailProvider = 'cloudflare' | 'brevo' | 'log';
+/** `provider` = el efectivo (sin proveedor guardado: «cloudflare» si está completo, si no «log»); `configured` = envía de verdad y no le falta nada. */
 export interface MailSettings { fields: SettingView[]; provider: MailProvider; configured: boolean; missing: string[] }
 export type MailTestResult = StorageTestResult
 

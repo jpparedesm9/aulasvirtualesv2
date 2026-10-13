@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 
 class MailTesterTest {
 
-    private static final MailConfig BREVO = new MailConfig("brevo", "no-reply@aulas.test", null, null, "xkeysib-SECRET");
+    private static final MailConfig BREVO = new MailConfig("brevo", "no-reply@aulas.test", null, null, "xkeysib-SECRET", null, null);
 
     /** Proveedor falso: {@code verifyError}, si no es nulo, hace fallar la verificación; anota los envíos. */
     private static class FakeProvider implements EmailProvider {
@@ -47,7 +47,7 @@ class MailTesterTest {
     void anIncompleteConfigurationStopsAtTheConfigStep() {
         FakeProvider brevo = new FakeProvider("brevo", null);
 
-        TestResult r = testerOf(brevo).test(new MailConfig("brevo", "", null, null, ""), "ana@example.test");
+        TestResult r = testerOf(brevo).test(new MailConfig("brevo", "", null, null, "", null, null), "ana@example.test");
 
         assertThat(r.ok()).isFalse();
         assertThat(r.step()).isEqualTo("config");
@@ -111,7 +111,7 @@ class MailTesterTest {
     void withTheLogProviderTheMessageSaysItWasLogged() {
         FakeProvider log = new FakeProvider("log", null);
 
-        TestResult r = testerOf(log).test(new MailConfig(null, null, null, null, null), "ana@example.test");
+        TestResult r = testerOf(log).test(new MailConfig(null, null, null, null, null, null, null), "ana@example.test");
 
         assertThat(r.ok()).isTrue();
         assertThat(r.message()).contains("registrado en el log");
@@ -120,7 +120,7 @@ class MailTesterTest {
 
     @Test
     void anUnknownProviderStopsAtTheConfigStep() {
-        TestResult r = testerOf(new FakeProvider("log", null)).test(new MailConfig("ses", "a@b.co", null, null, null), null);
+        TestResult r = testerOf(new FakeProvider("log", null)).test(new MailConfig("ses", "a@b.co", null, null, null, null, null), null);
 
         assertThat(r.ok()).isFalse();
         assertThat(r.step()).isEqualTo("config");

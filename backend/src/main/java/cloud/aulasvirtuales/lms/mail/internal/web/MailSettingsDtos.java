@@ -17,7 +17,8 @@ public final class MailSettingsDtos {
 
     /** Ausente = sin cambio; en blanco = borrar (no secretos) o conservar (secretos), como el resto de ajustes del portal. */
     public record MailUpdate(@Size(max = 16) String provider, @Size(max = 254) String fromAddress, @Size(max = 100) String fromName,
-                             @Size(max = 254) String replyTo, @Size(max = 256) String brevoApiKey) {
+                             @Size(max = 254) String replyTo, @Size(max = 256) String brevoApiKey,
+                             @Size(max = 64) String cloudflareAccountId, @Size(max = 256) String cloudflareApiToken) {
 
         public Map<String, String> toValues() {
             Map<String, String> m = new LinkedHashMap<>();
@@ -26,18 +27,25 @@ public final class MailSettingsDtos {
             if (fromName != null) m.put(SettingKeys.MAIL_FROM_NAME, fromName);
             if (replyTo != null) m.put(SettingKeys.MAIL_REPLY_TO, replyTo);
             if (brevoApiKey != null) m.put(SettingKeys.MAIL_BREVO_API_KEY, brevoApiKey);
+            if (cloudflareAccountId != null) m.put(SettingKeys.MAIL_CLOUDFLARE_ACCOUNT_ID, cloudflareAccountId);
+            if (cloudflareApiToken != null) m.put(SettingKeys.MAIL_CLOUDFLARE_API_TOKEN, cloudflareApiToken);
             return m;
         }
 
         /** Lo que quedará guardado tras el PUT (mismas reglas de en blanco que {@link #toValues()}). */
         public MailConfig mergeInto(MailConfig c) {
             return new MailConfig(plain(provider, c.provider()), plain(fromAddress, c.fromAddress()), plain(fromName, c.fromName()),
-                    plain(replyTo, c.replyTo()), brevoApiKey == null || brevoApiKey.isBlank() ? c.brevoApiKey() : brevoApiKey.trim());
+                    plain(replyTo, c.replyTo()), secret(brevoApiKey, c.brevoApiKey()), plain(cloudflareAccountId, c.cloudflareAccountId()),
+                    secret(cloudflareApiToken, c.cloudflareApiToken()));
         }
 
         /** Para «Probar»: lo propuesto no vacío se superpone a lo guardado. */
         public MailConfig applyTo(MailConfig c) {
-            return c.withProposed(provider, fromAddress, fromName, replyTo, brevoApiKey);
+            return c.withProposed(provider, fromAddress, fromName, replyTo, brevoApiKey, cloudflareAccountId, cloudflareApiToken);
+        }
+
+        private static String secret(String proposed, String current) {
+            return proposed == null || proposed.isBlank() ? current : proposed.trim();
         }
 
         private static String plain(String proposed, String current) {
