@@ -69,7 +69,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Los datos se siembran con el superusuario (sin RLS) en instituciones propias de cada prueba; toda cuenta se acota a sus mensajes.
  */
 @ExtendWith(OutputCaptureExtension.class)
-@TestPropertySource(properties = {"app.forum.semantic.batch-size=3", "app.forum.semantic.max-per-tenant-per-tick=7"})
+// tick de 1 ms: la sonda memorizada (un tick) no oculta en estas pruebas los cambios de modelo entre pasadas seguidas
+@TestPropertySource(properties = {"app.forum.semantic.batch-size=3", "app.forum.semantic.max-per-tenant-per-tick=7",
+        "app.forum.semantic.tick=PT0.001S"})
 class SemanticIndexJobsTest extends AbstractIntegrationTest {
 
     static final String PROBE = "sonda";
@@ -153,7 +155,8 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
     // ---------------------------------------------------------------- siembra (superusuario)
     record Course(UUID tenant, UUID course, UUID wall) { }
 
-    record Post(UUID id, UUID topic, UUID space, String text) { }
+    /** {@code source}: hash del texto fuente que debe quedar en {@code text_hash}. */
+    record Post(UUID id, UUID topic, UUID space, String text, byte[] source) { }
 
     Course institution(String tag) {
         UUID tenant = UUID.randomUUID();
@@ -177,14 +180,16 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
         su.update("INSERT INTO forum_topic(id, tenant_id, space_id, category, title) VALUES (?, ?, ?, 'GENERAL', ?)", topic, c.tenant(), space, title);
         UUID id = insertPost(c.tenant(), topic, null, 0, body);
         boolean video = su.queryForObject("SELECT kind = 'VIDEO' FROM forum_space WHERE id = ?", Boolean.class, space);
-        return new Post(id, topic, space, SemanticText.of(title, body, true, video ? Kind.VIDEO : Kind.WALL).orElse(null));
+        Kind kind = video ? Kind.VIDEO : Kind.WALL;
+        return new Post(id, topic, space, SemanticText.of(title, body, true, kind).orElse(null), SemanticText.sourceHash(title, body, true, kind));
     }
 
     Post root(Course c, String title, String body) { return root(c, c.wall(), title, body); }
 
     Post reply(Course c, Post parent, String body) {
         UUID id = insertPost(c.tenant(), parent.topic(), parent.id(), 1, body);
-        return new Post(id, parent.topic(), parent.space(), SemanticText.of(null, body, false, Kind.WALL).orElse(null));
+        return new Post(id, parent.topic(), parent.space(), SemanticText.of(null, body, false, Kind.WALL).orElse(null),
+                SemanticText.sourceHash(null, body, false, Kind.WALL));
     }
 
     UUID insertPost(UUID tenant, UUID topic, UUID parent, int depth, String body) {
@@ -265,7 +270,7 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
             assertThat(r.get("space_id")).isEqualTo(p.space());
             assertThat(r.get("model_id")).isEqualTo("modelo-a");
             assertThat(r.get("dimensions")).isEqualTo(8);
-            assertThat((byte[]) r.get("text_hash")).isEqualTo(SemanticText.hash(p.text()));
+            assertThat((byte[]) r.get("text_hash")).isEqualTo(p.source());
             float[] v = vector(p.text(), 8);
             double sum = 0;
             for (float x : v) sum += (double) x * x;
@@ -306,9 +311,9 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
         String newAnswer = "El martes a medianoche.";
         String newRoot = "Plazo de entrega\n\n¿Cuándo vence la entrega?";
         assertThat(embedded()).containsExactlyInAnyOrder(newAnswer, newRoot);
-        assertThat((byte[]) row(answer).get("text_hash")).isEqualTo(SemanticText.hash(newAnswer));
-        assertThat((byte[]) row(topic).get("text_hash")).isEqualTo(SemanticText.hash(newRoot));
-        assertThat((byte[]) row(untouched).get("text_hash")).isEqualTo(SemanticText.hash(untouched.text()));
+        assertThat((byte[]) row(answer).get("text_hash")).isEqualTo(SemanticText.sourceHash(null, newAnswer, false, Kind.WALL));
+        assertThat((byte[]) row(topic).get("text_hash")).isEqualTo(SemanticText.sourceHash("Plazo de entrega", "¿Cuándo vence la entrega?", true, Kind.WALL));
+        assertThat((byte[]) row(untouched).get("text_hash")).isEqualTo(untouched.source());
 
         clearCalls();
         tick(c);
@@ -361,12 +366,12 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
         assertThat(row(toDelete)).as("borrado entre la lectura y el guardado").isNull();
         assertThat(row(topic)).isNotNull();
         assertThat((byte[]) row(toEdit).get("text_hash")).as("se guarda con el hash de lo embebido")
-                .isEqualTo(SemanticText.hash(toEdit.text()));
+                .isEqualTo(toEdit.source());
 
         clearCalls();
         tick(c);
         assertThat(embedded()).as("la siguiente pasada lo reindexa").containsExactly("Texto editado después");
-        assertThat((byte[]) row(toEdit).get("text_hash")).isEqualTo(SemanticText.hash("Texto editado después"));
+        assertThat((byte[]) row(toEdit).get("text_hash")).isEqualTo(SemanticText.sourceHash(null, "Texto editado después", false, Kind.WALL));
         assertThat(row(toHide)).isNull();
     }
 
@@ -586,7 +591,7 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
         assertThat(batchSizes()).as("ambas pasadas embebieron el lote").containsExactly(3, 3);
         String ids = "{" + String.join(",", ps.stream().map(p -> p.id().toString()).toList()) + "}";
         assertThat(su.queryForObject("SELECT count(*) FROM forum_post_embedding WHERE post_id = ANY(?::uuid[])", Long.class, ids)).isEqualTo(3L);
-        assertThat(ps).allSatisfy(p -> assertThat((byte[]) row(p).get("text_hash")).isEqualTo(SemanticText.hash(p.text())));
+        assertThat(ps).allSatisfy(p -> assertThat((byte[]) row(p).get("text_hash")).isEqualTo(p.source()));
     }
 
     @Test
@@ -633,6 +638,167 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
         SemanticIndexJobs idle = mock(SemanticIndexJobs.class);
         new SemanticIndexScheduler(lookup, idle, bind(Map.of("app.forum.semantic.enabled", "false"))).tick();
         verifyNoInteractions(lookup, idle);
+    }
+
+    // ---------------------------------------------------------------- ronda 1 de revisión: coste estable, veneno, borrado, sonda
+
+    @Test
+    void sourceHashInJavaMatchesTheSqlFormula() {
+        Course c = institution("smk");
+        UUID video = space(c.tenant(), c.course(), "VIDEO");
+        Post accented = root(c, "Título con ñ y 😀 ", "  Cuerpo con espacios y\r\nsaltos  ");
+        Post answer = reply(c, accented, "Respuesta «normal»");
+        Post minute = root(c, video, "3:42", "Comentario del minuto");
+        for (Post p : List.of(accented, answer, minute)) {
+            byte[] sql = su.queryForObject("SELECT " + EmbeddingStore.SOURCE_HASH + " FROM forum_post p JOIN forum_topic t ON t.id = p.topic_id "
+                    + "JOIN forum_space s ON s.id = t.space_id WHERE p.id = ?", byte[].class, p.id());
+            assertThat(sql).as(p.text()).isEqualTo(p.source());
+        }
+    }
+
+    @Test
+    void steadyStatePassReadsNoPostsIntoJava() {
+        Course c = institution("sms");
+        Post topic = root(c, "Estable", "Raíz del tema estable");
+        reply(c, topic, "Respuesta que no cambia");
+        Post edited = reply(c, topic, "Respuesta editada una vez");
+        Post shortOne = reply(c, topic, "ok");
+        root(c, space(c.tenant(), c.course(), "VIDEO"), "0:10", "Comentario de vídeo estable");
+        su.update("UPDATE forum_post SET edited_at = now() WHERE id = ?", edited.id());
+        tick(c);
+        assertThat(embedded()).hasSize(4).doesNotContain("ok");
+        assertThat(row(shortOne)).isNull();
+
+        clearCalls();
+        long before = store.candidatesRead();
+        tick(c);
+        assertThat(store.candidatesRead() - before).as("en régimen estable ninguna fila con título o cuerpo llega a Java").isZero();
+        assertThat(calls).isEmpty();
+    }
+
+    @Test
+    void pendingQueryPlanOn5000Posts() throws Exception {
+        Course c = institution("sm5");
+        su.update("INSERT INTO forum_topic(id, tenant_id, space_id, category, title) "
+                + "SELECT gen_random_uuid(), ?, ?, 'GENERAL', 'Tema ' || g FROM generate_series(1, 1000) g", c.tenant(), c.wall());
+        su.update("INSERT INTO forum_post(id, tenant_id, topic_id, parent_id, depth, body, created_at) "
+                + "SELECT gen_random_uuid(), t.tenant_id, t.id, NULL, 0, 'Cuerpo de la raíz del ' || t.title, now() - random() * interval '30 days' "
+                + "FROM forum_topic t WHERE t.space_id = ?", c.wall());
+        su.update("INSERT INTO forum_post(id, tenant_id, topic_id, parent_id, depth, body, created_at) "
+                + "SELECT gen_random_uuid(), r.tenant_id, r.topic_id, r.id, 1, 'Respuesta ' || g || ' sobre ' || r.body, r.created_at + g * interval '1 minute' "
+                + "FROM forum_post r JOIN forum_topic t ON t.id = r.topic_id, generate_series(1, 4) g WHERE t.space_id = ? AND r.depth = 0", c.wall());
+        su.update("INSERT INTO forum_post_embedding(post_id, tenant_id, space_id, model_id, dimensions, vector, norm, text_hash) "
+                + "SELECT p.id, p.tenant_id, t.space_id, 'modelo-a', 8, '{1,0,0,0,0,0,0,0}', 1, " + EmbeddingStore.SOURCE_HASH
+                + " FROM forum_post p JOIN forum_topic t ON t.id = p.topic_id JOIN forum_space s ON s.id = t.space_id WHERE t.space_id = ?", c.wall());
+        assertThat(su.queryForObject("SELECT count(*) FROM forum_post p JOIN forum_topic t ON t.id = p.topic_id WHERE t.space_id = ?",
+                Long.class, c.wall())).isEqualTo(5000L);
+        for (String table : List.of("forum_post", "forum_topic", "forum_space", "forum_post_embedding")) su.execute("ANALYZE " + table);
+
+        long before = store.candidatesRead();
+        long t0 = System.nanoTime();
+        tick(c);
+        long tickMs = (System.nanoTime() - t0) / 1_000_000;
+        assertThat(store.candidatesRead() - before).as("5 000 mensajes al día: nada llega a Java").isZero();
+        assertThat(calls).isEmpty();
+
+        // un mensaje editado: solo ese llega a Java
+        UUID one = su.queryForObject("SELECT p.id FROM forum_post p JOIN forum_topic t ON t.id = p.topic_id WHERE t.space_id = ? AND p.depth = 1 LIMIT 1",
+                UUID.class, c.wall());
+        su.update("UPDATE forum_post SET body = 'Respuesta editada para el plan', edited_at = now() WHERE id = ?", one);
+        before = store.candidatesRead();
+        tick(c);
+        assertThat(store.candidatesRead() - before).isEqualTo(1L);
+        assertThat(embedded()).containsExactly("Respuesta editada para el plan");
+
+        List<String> plan = new TransactionTemplate(new JdbcTransactionManager(dataSource)).execute(st -> {
+            JdbcTemplate app = new JdbcTemplate(dataSource);
+            app.execute("SELECT set_config('app.tenant_id', '" + c.tenant() + "', true)");
+            return org.springframework.jdbc.core.simple.JdbcClient.create(app).sql("EXPLAIN (ANALYZE, BUFFERS) " + EmbeddingStore.pendingSql(false))
+                    .param("tenant", c.tenant()).param("model", "modelo-a").param("dims", 8).param("exclude", "{}").param("page", 64)
+                    .query(String.class).list();
+        });
+        String report = "tick en régimen estable sobre 5 000 mensajes: " + tickMs + " ms\n" + String.join("\n", plan) + "\n";
+        java.nio.file.Files.writeString(java.nio.file.Path.of("target", "semantic-pending-explain.txt"), report);
+        System.out.println("=== EXPLAIN pending (5 000 mensajes) ===\n" + report);
+    }
+
+    @Test
+    void poisonTextIsRetriedAloneAndBackedOff() {
+        Course c = institution("smp2");
+        List<Post> ps = new ArrayList<>();
+        for (int i = 0; i < 5; i++) ps.add(root(c, "Tema " + i, i == 3 ? "VENENO que el proveedor rechaza" : "Cuerpo sano número " + i));
+        Post poison = ps.get(3);
+        doAnswer(inv -> {
+            EmbeddingRequest req = inv.getArgument(0);
+            if (req.texts().stream().anyMatch(t -> t.contains("VENENO"))) {
+                calls.add(req.texts());
+                throw new DomainException(ErrorCode.AI_PROVIDER_ERROR);
+            }
+            return fake(req);
+        }).when(ai).embed(any());
+
+        assertThatCode(() -> tick(c)).doesNotThrowAnyException();
+        assertThat(ps.stream().filter(p -> p != poison)).allSatisfy(p -> assertThat(row(p)).as(p.text()).isNotNull());
+        assertThat(row(poison)).isNull();
+
+        clearCalls();
+        tick(c);
+        assertThat(embedded()).as("la siguiente pasada no reintenta el mensaje en espera").isEmpty();
+
+        // si su texto cambia, sale de la espera
+        su.update("UPDATE forum_post SET body = 'Texto ya aceptable', edited_at = now() WHERE id = ?", poison.id());
+        tick(c);
+        assertThat(embedded()).containsExactly("Tema 3\n\nTexto ya aceptable");
+        assertThat(row(poison)).isNotNull();
+    }
+
+    @Test
+    void providerDownBacksOffNothing() {
+        Course c = institution("smw");
+        List<Post> ps = posts(c, 3);
+        during = texts -> { throw new DomainException(ErrorCode.AI_PROVIDER_ERROR); };
+        assertThatCode(() -> tick(c)).doesNotThrowAnyException();
+        assertThat(calls.size()).as("el lote y como mucho dos textos sueltos").isLessThanOrEqualTo(3);
+        assertThat(ps).allSatisfy(p -> assertThat(row(p)).isNull());
+
+        during = texts -> { };
+        clearCalls();
+        tick(c);
+        assertThat(ps).as("nada quedó en espera por una caída general").allSatisfy(p -> assertThat(row(p)).isNotNull());
+    }
+
+    @Test
+    void oneFailedSaveDoesNotRollBackTheBatch(@Autowired JdbcTemplate jdbcTemplate) {
+        Course c = institution("smg");
+        List<Post> ps = posts(c, 3);
+        UUID gone = ps.get(1).id();
+        EmbeddingStore failing = new EmbeddingStore(jdbcTemplate) {
+            @Override
+            boolean save(UUID postId, UUID spaceId, String modelId, int d, float[] vector, double norm, byte[] hash) {
+                if (postId.equals(gone)) throw new org.springframework.dao.DataIntegrityViolationException("borrado entretanto");
+                return super.save(postId, spaceId, modelId, d, vector, norm, hash);
+            }
+        };
+        assertThatCode(() -> TenantContext.runAs(c.tenant(), () -> new SemanticIndexJobs(failing, ai, props, txManager).tick()))
+                .doesNotThrowAnyException();
+        assertThat(row(ps.get(0))).isNotNull();
+        assertThat(row(ps.get(1))).isNull();
+        assertThat(row(ps.get(2))).isNotNull();
+    }
+
+    @Test
+    void probeIsMemoizedForATick() {
+        Course a = institution("sm1");
+        Course b = institution("sm2");
+        Post pa = root(a, "A", "Mensaje de la institución A");
+        Post pb = root(b, "B", "Mensaje de la institución B");
+        SemanticIndexJobs memo = new SemanticIndexJobs(store, ai, bind(Map.of("app.forum.semantic.tick", "PT1H")), txManager);
+        TenantContext.runAs(a.tenant(), memo::tick);
+        TenantContext.runAs(b.tenant(), memo::tick);
+        assertThat(allCalls.stream().filter(l -> l.equals(List.of(PROBE)))).as("una sola sonda para las dos instituciones").hasSize(1);
+        verify(ai, org.mockito.Mockito.times(2)).status();
+        assertThat(row(pa)).isNotNull();
+        assertThat(row(pb)).isNotNull();
     }
 
     // ---------------------------------------------------------------- propiedades

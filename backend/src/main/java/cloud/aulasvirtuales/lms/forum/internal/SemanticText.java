@@ -35,7 +35,19 @@ final class SemanticText {
         return useful < MIN_USEFUL ? Optional.empty() : Optional.of(text);
     }
 
-    /** SHA-256 del texto en UTF-8 (lo que se guarda en {@code forum_post_embedding.text_hash}). */
+    /**
+     * Hash del texto <b>fuente</b> que se guarda en {@code forum_post_embedding.text_hash}: SHA-256 en UTF-8 de
+     * {@code prefijo + "\n\n" + cuerpo}, con los campos crudos (sin recortar), donde el prefijo es el título en la raíz fuera de los
+     * vídeos y vacío en el resto. Es exactamente lo que calcula {@link EmbeddingStore} en SQL
+     * ({@code sha256(convert_to(CASE … END || E'\n\n' || p.body, 'UTF8'))}), para detectar allí qué mensajes cambiaron sin
+     * leer su texto. El texto indexado ({@link #of}) es función de esos mismos campos.
+     */
+    static byte[] sourceHash(String title, String body, boolean root, Kind kind) {
+        String prefix = root && kind != Kind.VIDEO && title != null ? title : "";
+        return hash(prefix + "\n\n" + (body == null ? "" : body));
+    }
+
+    /** SHA-256 del texto en UTF-8. */
     static byte[] hash(String text) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
