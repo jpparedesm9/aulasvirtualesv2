@@ -41,12 +41,13 @@ class ProgressFlowTest extends MaterialFlowSupport {
     }
 
     @Test
-    void beatsAccumulateButAreCappedByRealTime() {
-        beat(student, video, 30, 30, 100);                 // primer latido: hasta 30 s
-        String second = beat(student, video, 30, 60, 100); // inmediato: solo +2 s, nunca 30
+    void beatsAreCappedByRealTime() {
+        // duración 40 => umbral 36; sin tope, 30 + 30 = 60 completaría; con tope el segundo latido inmediato suma solo ~2 s
+        assertThat(beat(student, video, 30, 30, 40)).contains("\"completed\":false");
+        String second = beat(student, video, 30, 31, 40);
+        assertThat(second).contains("\"completed\":false").contains("\"position\":31");
         String mine = TenantApi.body(api.get(student, base() + "/progress"));
-        assertThat(ProgressFlowTest.<Integer>first(mine, "$.items[?(@.itemId=='" + video + "')].position")).isEqualTo(60);
-        assertThat(second).contains("\"completed\":false");
+        assertThat(ProgressFlowTest.<Boolean>first(mine, "$.items[?(@.itemId=='" + video + "')].completed")).isFalse();
     }
 
     @Test
@@ -81,7 +82,9 @@ class ProgressFlowTest extends MaterialFlowSupport {
     void editorsAndOutsidersAreNotTracked() {
         assertThat(api.put(teacher, base() + "/items/" + video + "/progress", "{\"deltaSeconds\":5,\"position\":5}")).hasStatus(403);
         assertThat(TenantApi.<Boolean>json(api.get(teacher, base() + "/progress"), "$.tracked")).isFalse();
-        assertThat(api.put(outsider, base() + "/items/" + video + "/progress", "{\"deltaSeconds\":5,\"position\":5}").getResponse().getStatus()).isIn(403, 404);
+        var out = api.put(outsider, base() + "/items/" + video + "/progress", "{\"deltaSeconds\":5,\"position\":5}");
+        assertThat(out).hasStatus(403);
+        assertThat(TenantApi.<String>json(out, "$.code")).isEqualTo("FORBIDDEN");
     }
 
     @Test
@@ -95,8 +98,59 @@ class ProgressFlowTest extends MaterialFlowSupport {
     @Test
     void itemOfAnotherCourseIs404() {
         String otherCourse = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"MAT2\",\"fullName\":\"Material 2\"}"), "$.id");
+        // matriculada en el otro curso: así se llega a la comprobación ítem/curso (si no, learner() daría 403 antes)
+        assertThat(api.post(admin, "/api/tenant/courses/" + otherCourse + "/enrollments",
+                "{\"userIds\":[\"%s\"],\"roleCode\":\"student\"}".formatted(studentId))).hasStatus(201);
         var r = api.put(student, "/api/tenant/courses/" + otherCourse + "/items/" + video + "/progress", "{\"deltaSeconds\":5,\"position\":5}");
-        assertThat(r.getResponse().getStatus()).isIn(403, 404);
+        assertThat(r).hasStatus(404);
+        assertThat(TenantApi.<String>json(r, "$.code")).isEqualTo("NOT_FOUND");
+        assertThat(api.post(student, "/api/tenant/courses/" + otherCourse + "/items/" + video + "/progress/complete", "{}")).hasStatus(404);
+    }
+
+    @Test
+    void invalidBeatBodiesAreRejectedWith422() {
+        for (String body : List.of("{\"deltaSeconds\":121,\"position\":0}", "{\"deltaSeconds\":0,\"position\":-1}",
+                "{\"deltaSeconds\":0,\"position\":0,\"duration\":0}", "{\"deltaSeconds\":0,\"position\":0,\"duration\":86401}")) {
+            var r = api.put(student, base() + "/items/" + video + "/progress", body);
+            assertThat(r).as(body).hasStatus(422);
+            assertThat(TenantApi.<String>json(r, "$.code")).as(body).isEqualTo("VALIDATION");
+        }
+    }
+
+    @Test
+    void participantsInputIsValidated() {
+        var bad = api.get(teacher, base() + "/progress/participants?userIds=" + studentId + ",no-es-uuid");
+        assertThat(bad).hasStatus(422);
+        assertThat(TenantApi.<String>json(bad, "$.code")).isEqualTo("VALIDATION");
+
+        String many = java.util.stream.IntStream.range(0, 101).mapToObj(i -> java.util.UUID.randomUUID().toString())
+                .collect(java.util.stream.Collectors.joining(","));
+        var tooMany = api.get(teacher, base() + "/progress/participants?userIds=" + many);
+        assertThat(tooMany).hasStatus(422);
+        assertThat(TenantApi.<String>json(tooMany, "$.code")).isEqualTo("VALIDATION");
+
+        var empty = api.get(teacher, base() + "/progress/participants?userIds=");
+        assertThat(empty).hasStatusOk();
+        assertThat(TenantApi.body(empty)).isEqualTo("[]");
+    }
+
+    @Test
+    void progressResponsesAreNoStore() {
+        var r = api.get(student, base() + "/progress");
+        assertThat(r).hasStatusOk();
+        assertThat(r.getResponse().getHeader("Cache-Control")).contains("no-store");
+    }
+
+    @Test
+    void pageItemsAreNotTrackedNorCounted() {
+        String page = java.util.UUID.randomUUID().toString();
+        tenantSql(jdbc -> jdbc.update("""
+                INSERT INTO course_item(id, tenant_id, course_id, section_id, kind, title, position, status, publish_at, page_html, page_doc)
+                VALUES (?::uuid, ?, ?::uuid, ?::uuid, 'PAGE', 'Página', 50, 'PUBLISHED', now() - interval '1 minute', '<p>x</p>', '{}'::jsonb)""",
+                page, t.tenantId(), courseId, sectionId));
+        assertThat(api.put(student, base() + "/items/" + page + "/progress", "{\"deltaSeconds\":5,\"position\":5}")).hasStatus(404);
+        assertThat(api.post(student, base() + "/items/" + page + "/progress/complete", "{}")).hasStatus(404);
+        assertThat(TenantApi.<Integer>json(api.get(student, base() + "/progress"), "$.course.total")).isEqualTo(2);
     }
 
     @Test
