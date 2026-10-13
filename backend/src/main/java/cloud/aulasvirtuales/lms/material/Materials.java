@@ -21,6 +21,12 @@ public interface Materials {
     /** El ítem FORUM del curso; vacío si no existe o no es de actividad. Exige poder ver el curso. */
     Optional<ActivityItemView> activityItem(UUID courseId, UUID itemId);
     /**
+     * El ítem VIDEO del curso con el proveedor, estado y duración declarada de su vídeo; vacío si no existe, no es de este curso o no es
+     * de vídeo. Misma semántica que {@link #activityItem}: exige poder ver el curso (quien llama comprueba {@link #canView} antes) y
+     * {@code visibleToCurrentUser} sigue la misma regla.
+     */
+    Optional<VideoItemView> videoItem(UUID courseId, UUID itemId);
+    /**
      * El ítem FORUM del curso solo si está visible para los estudiantes en el instante {@code at} (ítem y sección publicados, o
      * programados con su fecha alcanzada); vacío si no existe, no es de actividad o aún no es visible. Para trabajos programados:
      * no depende del usuario actual ni exige permisos ({@code visibleToCurrentUser} es siempre cierto).

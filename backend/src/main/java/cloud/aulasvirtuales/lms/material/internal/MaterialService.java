@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.material.ItemPublished;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.material.PublicationStatus;
 import cloud.aulasvirtuales.lms.material.QuotaView;
+import cloud.aulasvirtuales.lms.material.VideoItemView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.PlaybackView;
@@ -133,10 +134,23 @@ public class MaterialService implements Materials {
     public Optional<ActivityItemView> activityItem(UUID courseId, UUID itemId) {
         CourseView c = access.requireView(courseId);
         return items.findById(itemId).filter(i -> i.getKind() == ItemKind.FORUM && i.getCourseId().equals(courseId)).map(i -> {
-            Instant now = Instant.now();
-            boolean visible = access.canEdit(c) || (section(i.getSectionId()).liveAt(now) && i.liveAt(now));   // misma regla que el material del estudiante
-            return new ActivityItemView(i.getId(), i.getSectionId(), i.getTitle(), i.getStatus(), i.getPublishAt(), visible);
+            return new ActivityItemView(i.getId(), i.getSectionId(), i.getTitle(), i.getStatus(), i.getPublishAt(), visibleToCurrentUser(c, i));
         });
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<VideoItemView> videoItem(UUID courseId, UUID itemId) {
+        CourseView c = access.requireView(courseId);
+        return items.findById(itemId).filter(i -> i.getKind() == ItemKind.VIDEO && i.getCourseId().equals(courseId) && i.getVideoId() != null)
+                .flatMap(i -> videos.find(i.getVideoId()).map(v -> new VideoItemView(i.getId(), i.getSectionId(), i.getTitle(), v.provider(),
+                        v.status(), v.durationSeconds(), visibleToCurrentUser(c, i))));
+    }
+
+    /** Edita el material del curso, o el ítem y su sección están vivos: misma regla que el material del estudiante. */
+    private boolean visibleToCurrentUser(CourseView c, CourseItem i) {
+        Instant now = Instant.now();
+        return access.canEdit(c) || (section(i.getSectionId()).liveAt(now) && i.liveAt(now));
     }
 
     @Override
