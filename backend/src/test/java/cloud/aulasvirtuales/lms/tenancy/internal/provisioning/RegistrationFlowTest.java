@@ -10,7 +10,10 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.FailingTenantInitializer;
 import cloud.aulasvirtuales.lms.support.RecordingEmailSender;
 import cloud.aulasvirtuales.lms.tenancy.TenantStatus;
+import cloud.aulasvirtuales.lms.tenancy.internal.domain.TenantDomain;
+import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantDomainRepository;
 import cloud.aulasvirtuales.lms.tenancy.internal.repo.TenantRepository;
+import com.jayway.jsonpath.JsonPath;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -27,11 +30,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class RegistrationFlowTest extends AbstractIntegrationTest {
 
     @Autowired MockMvcTester mvc;
     @Autowired TenantRepository tenants;
+    @Autowired TenantDomainRepository domains;
+    @Autowired TransactionTemplate tx;
     @Autowired UserAccounts accounts;
     @Autowired Permissions permissions;
     @Autowired RecordingEmailSender mails;
@@ -185,13 +191,33 @@ class RegistrationFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void customDomainAlreadyRegisteredIs409() {
+    void unverifiedCustomDomainClaimDoesNotReserveTheHostname() throws Exception {
         String slug = "cd1-" + System.nanoTime() % 1_000_000;
+        String domain = "aulas." + slug + ".edu";
+        var first = mvc.post().uri("/api/public/registrations").header("Host", "aulasvirtuales.cloud")
+                .contentType(MediaType.APPLICATION_JSON).content(body(slug, domain)).exchange();
+        assertThat(first).hasStatus(201);
+        // el reclamo sin verificar de otra institución no bloquea a quien registra el mismo dominio: recibe su propio token
+        var second = mvc.post().uri("/api/public/registrations").header("Host", "aulasvirtuales.cloud")
+                .contentType(MediaType.APPLICATION_JSON).content(body("cd2-" + slug, domain)).exchange();
+        assertThat(second).hasStatus(201).bodyJson().extractingPath("$.customDomain.status").isEqualTo("PENDING");
+        String firstToken = JsonPath.read(first.getResponse().getContentAsString(), "$.customDomain.txtRecordValue");
+        String secondToken = JsonPath.read(second.getResponse().getContentAsString(), "$.customDomain.txtRecordValue");
+        assertThat(secondToken).startsWith("av-verify=").isNotEqualTo(firstToken);
+        assertThat(mvc.get().uri("/api/public/tenant").header("Host", domain)).hasStatus(404);
+    }
+
+    @Test
+    void customDomainVerifiedByAnotherInstitutionIs409() {
+        String slug = "cd3-" + System.nanoTime() % 1_000_000;
         String domain = "aulas." + slug + ".edu";
         assertThat(mvc.post().uri("/api/public/registrations").header("Host", "aulasvirtuales.cloud")
                 .contentType(MediaType.APPLICATION_JSON).content(body(slug, domain))).hasStatus(201);
+        UUID tenantId = tenants.findBySlug(slug).orElseThrow().getId();
+        tx.executeWithoutResult(s -> domains.findByTenantIdOrderByCreatedAt(tenantId).stream()
+                .filter(d -> d.getHostname().equals(domain)).forEach(TenantDomain::markVerified));
         assertThat(mvc.post().uri("/api/public/registrations").header("Host", "aulasvirtuales.cloud")
-                .contentType(MediaType.APPLICATION_JSON).content(body("cd2-" + slug, domain)))
+                .contentType(MediaType.APPLICATION_JSON).content(body("cd4-" + slug, domain)))
                 .hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("DOMAIN_TAKEN");
     }
 }

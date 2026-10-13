@@ -50,8 +50,7 @@ public class TenantResolver implements TenantLookup {
     @Transactional(readOnly = true)
     public Optional<UUID> resolveHost(String host) {
         if (host.isEmpty() || isPlatformHost(host)) return Optional.empty();
-        UUID id = hostCache.get(host, h -> domains.findByHostname(h)
-                .filter(TenantDomain::isVerified)
+        UUID id = hostCache.get(host, h -> domains.findVerifiedByHostname(h)
                 .filter(d -> d.getTenant().getStatus() == TenantStatus.ACTIVE)
                 .map(d -> d.getTenant().getId())
                 .orElse(TenantContext.PLATFORM));

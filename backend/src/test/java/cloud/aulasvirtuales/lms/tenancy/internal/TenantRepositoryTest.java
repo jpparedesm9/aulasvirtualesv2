@@ -39,7 +39,39 @@ class TenantRepositoryTest extends AbstractIntegrationTest {
         assertThat(((Map<?, ?>) loaded.getSettings().get("lockout")).get("threshold")).isEqualTo(3);
         assertThat(loaded.getSupportedLocales()).containsExactly("es", "en");
         assertThat(domains.findByTenantIdOrderByCreatedAt(t.getId())).hasSize(2);
-        assertThat(domains.findByHostname(slug + ".example.edu").orElseThrow().isVerified()).isFalse();
+        assertThat(domains.findByTenantIdOrderByCreatedAt(t.getId())).filteredOn(d -> d.getHostname().equals(slug + ".example.edu"))
+                .singleElement().matches(d -> !d.isVerified());
+    }
+
+    @Test
+    void hostnameIsExclusiveOnlyAmongVerifiedDomains() {
+        String slug = "claim-" + System.nanoTime() % 100000;
+        String host = slug + ".example.edu";
+        // dos tenants pueden reclamar el mismo hostname mientras ninguno lo haya verificado...
+        UUID[] claims = tx.execute(s -> {
+            Tenant a = tenants.save(new Tenant(slug + "-a", "Reclama A", "es"));
+            Tenant b = tenants.save(new Tenant(slug + "-b", "Reclama B", "es"));
+            TenantDomain da = domains.save(TenantDomain.custom(a, host, "tok-a"));
+            TenantDomain db = domains.save(TenantDomain.custom(b, host, "tok-b"));
+            return new UUID[] {da.getId(), db.getId(), a.getId()};
+        });
+        assertThat(domains.findVerifiedByHostname(host)).isEmpty();
+        // ...pero solo uno puede quedar VERIFIED
+        tx.executeWithoutResult(s -> domains.findById(claims[0]).orElseThrow().markVerified());
+        assertThat(domains.findVerifiedByHostname(host)).map(TenantDomain::getId).contains(claims[0]);
+        assertThatThrownBy(() -> tx.executeWithoutResult(s -> {
+            domains.findById(claims[1]).orElseThrow().markVerified();
+            domains.flush();
+        })).isInstanceOf(DataIntegrityViolationException.class)
+                .rootCause()
+                .hasMessageContaining("tenant_domain_verified_hostname_key");
+        // y un mismo tenant no repite el hostname
+        assertThatThrownBy(() -> tx.executeWithoutResult(s -> {
+            domains.save(TenantDomain.custom(tenants.findById(claims[2]).orElseThrow(), host, "tok-a2"));
+            domains.flush();
+        })).isInstanceOf(DataIntegrityViolationException.class)
+                .rootCause()
+                .hasMessageContaining("tenant_domain_hostname_tenant_key");
     }
 
     @Test

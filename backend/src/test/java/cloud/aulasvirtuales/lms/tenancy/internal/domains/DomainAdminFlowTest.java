@@ -83,6 +83,45 @@ class DomainAdminFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void unverifiedClaimOfAnotherTenantDoesNotReserveTheHostname() throws Exception {
+        String custom = "squat-" + a.slug() + ".edu";
+        String txtName = "_aulasvirtuales-verify." + custom;
+        // A reclama un dominio que no controla: nunca podrá publicar su TXT
+        String bodyA = addDomain(a, tokenA, custom).getResponse().getContentAsString();
+        String idA = JsonPath.read(bodyA, "$.id");
+        String txtA = JsonPath.read(bodyA, "$.txtRecordValue");
+
+        // B, que sí controla el DNS, puede reclamarlo igualmente y recibe su propio token
+        MvcTestResult createdB = addDomain(b, tokenB, custom);
+        assertThat(createdB).hasStatus(201).bodyJson().extractingPath("$.verificationStatus").isEqualTo("PENDING");
+        String idB = JsonPath.read(createdB.getResponse().getContentAsString(), "$.id");
+        String txtB = JsonPath.read(createdB.getResponse().getContentAsString(), "$.txtRecordValue");
+        assertThat(txtB).isNotEqualTo(txtA);
+        // un mismo tenant no repite su reclamo
+        assertThat(addDomain(a, tokenA, custom)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("DOMAIN_TAKEN");
+        // con dos reclamos pendientes el host ni resuelve ni obtiene TLS
+        assertThat(mvc.get().uri("/api/public/tenant").header("Host", custom)).hasStatus(404);
+        assertThat(mvc.get().uri("/internal/tls/allow?domain=" + custom).header("Host", "10.0.0.1")).hasStatus(403);
+
+        // B publica su TXT y verifica: el dominio es suyo
+        dns.records.put(txtName, List.of(txtB));
+        assertThat(post(b, tokenB, "/api/tenant/domains/" + idB + "/verify")).hasStatusOk()
+                .bodyJson().extractingPath("$.verificationStatus").isEqualTo("VERIFIED");
+        assertThat(mvc.get().uri("/internal/tls/allow?domain=" + custom).header("Host", "10.0.0.1")).hasStatusOk();
+        assertThat(mvc.get().uri("/api/public/tenant").header("Host", custom)).hasStatusOk()
+                .bodyJson().extractingPath("$.slug").isEqualTo(b.slug());
+
+        // el reclamo de A no prospera: sin su TXT falla la verificación, y con él el hostname ya está verificado por B
+        assertThat(post(a, tokenA, "/api/tenant/domains/" + idA + "/verify")).hasStatus(422)
+                .bodyJson().extractingPath("$.code").isEqualTo("DOMAIN_VERIFICATION_FAILED");
+        dns.records.put(txtName, List.of(txtB, txtA));
+        assertThat(post(a, tokenA, "/api/tenant/domains/" + idA + "/verify")).hasStatus(409)
+                .bodyJson().extractingPath("$.code").isEqualTo("DOMAIN_TAKEN");
+        assertThat(mvc.get().uri("/api/public/tenant").header("Host", custom)).hasStatusOk()
+                .bodyJson().extractingPath("$.slug").isEqualTo(b.slug());
+    }
+
+    @Test
     void wildcardSubdomainsAreAlwaysTlsAllowedAndUnknownAreNot() {
         assertThat(mvc.get().uri("/internal/tls/allow?domain=cualquiera.aulasvirtuales.cloud").header("Host", "10.0.0.1")).hasStatusOk();
         assertThat(mvc.get().uri("/internal/tls/allow?domain=aulasvirtuales.cloud").header("Host", "10.0.0.1")).hasStatusOk();

@@ -17,7 +17,7 @@ public class TenantDomain {
     @JoinColumn(name = "tenant_id")
     private Tenant tenant;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false)
     private String hostname;
 
     @Enumerated(EnumType.STRING)

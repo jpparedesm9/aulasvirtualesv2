@@ -14,7 +14,9 @@ public final class HostNormalizer {
         }
         int colon = h.indexOf(':');
         if (colon >= 0) h = h.substring(0, colon);
-        while (h.endsWith(".")) h = h.substring(0, h.length() - 1);
-        return h;
+        // Un solo recorrido y un solo substring: copiar la cadena por cada punto final sería cuadrático con entrada no acotada.
+        int end = h.length();
+        while (end > 0 && h.charAt(end - 1) == '.') end--;
+        return h.substring(0, end);
     }
 }

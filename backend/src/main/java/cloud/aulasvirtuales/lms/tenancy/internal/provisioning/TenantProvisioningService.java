@@ -104,7 +104,8 @@ public class TenantProvisioningService implements TenantProvisioning {
             created = tx.execute(s -> {
                 if (tenants.existsBySlug(slug)) throw new DomainException(ErrorCode.SLUG_TAKEN, slug);
                 if (domains.existsByHostname(subdomainHost)) throw new DomainException(ErrorCode.SLUG_TAKEN, slug);
-                if (custom != null && domains.existsByHostname(custom)) throw new DomainException(ErrorCode.DOMAIN_TAKEN, custom);
+                // Solo un dominio VERIFIED tiene dueño: el reclamo sin verificar de otro tenant no reserva el hostname
+                if (custom != null && domains.findVerifiedByHostname(custom).isPresent()) throw new DomainException(ErrorCode.DOMAIN_TAKEN, custom);
                 Tenant tenant = new Tenant(slug, institutionName, r.localeOrDefault());
                 tenant.setStatus(TenantStatus.PENDING);
                 tenants.save(tenant);

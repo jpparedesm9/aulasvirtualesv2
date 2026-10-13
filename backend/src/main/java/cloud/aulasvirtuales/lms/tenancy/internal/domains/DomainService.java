@@ -64,13 +64,18 @@ public class DomainService {
         if (!hostnames.isValid(hostname) || hostname.equals(base) || hostname.endsWith("." + base)) {
             throw new DomainException(ErrorCode.DOMAIN_INVALID, rawHostname == null ? "" : rawHostname.trim());
         }
-        if (domains.existsByHostname(hostname)) throw new DomainException(ErrorCode.DOMAIN_TAKEN, hostname);
-        Tenant tenant = tenants.findById(TenantContext.require()).orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED));
+        UUID tenantId = TenantContext.require();
+        // Solo un dominio VERIFIED tiene dueño: el reclamo sin verificar de otro tenant no reserva el hostname (cada uno
+        // recibe su token y lo verifica quien controla el DNS). Este tenant tampoco repite un reclamo que ya tiene.
+        if (domains.findVerifiedByHostname(hostname).isPresent() || domains.existsByTenantIdAndHostname(tenantId, hostname)) {
+            throw new DomainException(ErrorCode.DOMAIN_TAKEN, hostname);
+        }
+        Tenant tenant = tenants.findById(tenantId).orElseThrow(() -> new DomainException(ErrorCode.TENANT_REQUIRED));
         try {
             TenantDomain d = domains.saveAndFlush(TenantDomain.custom(tenant, hostname, provisioning.generateVerificationToken()));
             return DomainView.of(d);
         } catch (DataIntegrityViolationException e) {
-            throw new DomainException(ErrorCode.DOMAIN_TAKEN, hostname);   // carrera: otro tenant lo registró entre la comprobación y el insert
+            throw new DomainException(ErrorCode.DOMAIN_TAKEN, hostname);   // carrera: este tenant lo añadió entre la comprobación y el insert
         }
     }
 
@@ -96,12 +101,19 @@ public class DomainService {
             throw new DomainException(ErrorCode.DOMAIN_VERIFICATION_FAILED, name);   // fallo de DNS: sigue PENDING
         }
         if (!ok) throw new DomainException(ErrorCode.DOMAIN_VERIFICATION_FAILED, name);   // sigue PENDING
-        return writeTx.execute(st -> {
-            TenantDomain d = owned(id);
-            if (!d.isVerified()) d.markVerified();
-            resolver.evictAfterCommit(tenantId);
-            return DomainView.of(d);
-        });
+        try {
+            return writeTx.execute(st -> {
+                TenantDomain d = owned(id);
+                if (!d.isVerified()) {
+                    d.markVerified();
+                    domains.flush();              // el índice único parcial decide si otro tenant ya verificó este hostname
+                }
+                resolver.evictAfterCommit(tenantId);
+                return DomainView.of(d);
+            });
+        } catch (DataIntegrityViolationException e) {
+            throw new DomainException(ErrorCode.DOMAIN_TAKEN, p.hostname());   // el hostname ya está verificado por otro tenant
+        }
     }
 
     public DomainView setPrimary(UUID id) {
@@ -139,7 +151,7 @@ public class DomainService {
             String label = h.substring(0, h.length() - suffix.length());
             return !label.isEmpty() && label.indexOf('.') < 0;
         }
-        return domains.findByHostname(h).map(TenantDomain::isVerified).orElse(false);
+        return domains.findVerifiedByHostname(h).isPresent();
     }
 
     private TenantDomain owned(UUID id) {
