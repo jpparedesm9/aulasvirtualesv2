@@ -391,3 +391,10 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Los elementos veneno en un trabajo por lotes necesitan aislarse y esperar:** reintentar cada texto solo, parar tras fallos seguidos (por si el proveedor está caído) y apartar el elemento un tiempo; sin eso, unos pocos mensajes siempre al principio bloquean el resto.
 - **`history.replaceState` frente a `router.replace` para el modo de búsqueda:** `router.replace` provoca una navegación (y relectura) por cambiar un parámetro de solo presentación; con `replaceState` el modo se deriva de `useSearchParams`. La integración con Next solo se probó contra un simulacro, no en un navegador real.
 - **Una clase `@Configuration` anidada en un `@SpringBootTest` sustituye a la configuración de la aplicación:** para un `ApplicationContextRunner` usar una clase simple con `@EnableConfigurationProperties`, sin `@Configuration`.
+
+## 2026-10-13 — Despliegue de V20–V22
+- El shell de la Mac trae Node 18; `frontend/` exige Node ≥ 24 (`pnpm build` falla con `ERR_PNPM_UNSUPPORTED_ENGINE`). Anteponer `~/.nvm/versions/node/v24.14.0/bin` al `PATH`.
+- `wrangler deploy` con varias cuentas aborta sin `CLOUDFLARE_ACCOUNT_ID`; la de producción es `9f2195939eccc3a8be1a44f6f3427f83` (Jpparedesm@gmail.com).
+- Comprobar siempre la **fecha** de los logs al verificar un despliegue: los de la pasada anterior parecen válidos (`Current version: 19`) y no lo son.
+- El `tar` de macOS imprime miles de avisos `LIBARCHIVE.xattr.com.apple.provenance` al extraer en Linux; son inofensivos (se evitan con `COPYFILE_DISABLE=1 tar …`).
+- La API `api.aulasvirtuales.cloud` responde 404 a peticiones directas sin cabeceras del BFF; el humo sin sesión se hace por `https://<tenant>.aulasvirtuales.cloud/bff/tenant/...` (401 esperado).

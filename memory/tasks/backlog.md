@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-10-12
+actualizado: 2026-10-13
 tags: [tarea, backlog]
 ---
 
@@ -291,5 +291,16 @@ Rama `feature/busqueda-semantica` ([[0048-busqueda-semantica-del-foro-sin-pgvect
 - **`hasVectors` ignora la visibilidad; la espera de 3 s no acota al proveedor (hasta 60 s).**
 - **Pruebas:** la prueba del plan de `EXPLAIN` no cubre planes con *bitmap*; `forum_dot` sin prueba de elementos nulos ni como rol de la aplicación; las pruebas de CHECK solo comprueban `DataIntegrityViolationException`; la prueba del índice compara texto.
 - **Frontend:** `history.replaceState` frente a `useSearchParams` de Next no se verificó en un navegador real (solo con un simulacro). Sin pantalla de búsqueda semántica en actividades ni vídeos.
+
+## Despliegue de V20–V22 y tareas programadas: pendientes (2026-10-13)
+Contexto: [[estado-actual]] (despliegue a producción del 2026-10-13) · guiones [[0005-despliegue-gamificacion]], [[0006-despliegue-comentarios-video]] y [[0007-despliegue-busqueda-semantica]] · `docs/deploy.md` §17–§19.
+
+- [ ] **Pruebas manuales en producción con usuarios reales** (§17.4 insignias, §18.4 comentarios de vídeo, §19.4 búsqueda por significado). El humo sin sesión (401 por el BFF) ya pasó; falta el flujo con sesión.
+- [ ] **Embeddings activos:** comprobar en `/console/settings/ai` que hay un modelo de embeddings activo y asignado; sin él el indexado semántico no hace nada y la búsqueda responde `NOT_READY` o `UNAVAILABLE`. Tras configurarlo, vigilar el consumo del primer tick (los tokens de embeddings se registran como 0).
+- [ ] **Borrar la base de pruebas `aulas_v22test`** del CT 103 (`DROP DATABASE aulas_v22test`).
+- [ ] **Cerrar las listas de pasos** de [[0005-despliegue-gamificacion]], [[0006-despliegue-comentarios-video]] y [[0007-despliegue-busqueda-semantica]] (siguen sin marcar aunque el despliegue se hizo).
+- [ ] **Decidir el retraso del indexado semántico:** hoy el tick es de 2 min (`app.forum.semantic.tick`); el mensaje nuevo tarda entre 0 y ~2 min en ser buscable por significado. Medirlo en producción antes de bajarlo (p. ej. `PT30S`).
+- [ ] **Tareas programadas sin coordinación entre réplicas:** todas usan `@Scheduled` de Spring (`SchedulingConfig`), se ejecutan en cada réplica de `app` y no hay bloqueo distribuido, historial ni panel. Evaluar **ShedLock** (bloqueo en Postgres sobre los `@Scheduled` existentes) antes que Quartz o JobRunr, y decidir si hace falta programar por hora del día (hoy solo `fixedDelay`).
+- [ ] **Documentar el procedimiento de despliegue en `docs/deploy.md`:** Node 24 para `pnpm build`, `CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83` para `wrangler`, `COPYFILE_DISABLE=1` en el `tar` desde macOS y el humo por `https://<tenant>.aulasvirtuales.cloud/bff/tenant/...` (lecciones en [[aprendizajes]]).
 
 Volver a [[00-index]] · [[estado-actual]]
