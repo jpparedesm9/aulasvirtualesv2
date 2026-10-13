@@ -26,7 +26,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
             "site_home", "site_home_revision", "site_maintenance", "ai_chat_cache",
             "notification", "notification_preference",
             "forum_space", "forum_topic", "forum_post", "forum_reaction", "forum_read", "forum_report", "forum_attachment", "forum_activity", "forum_video", "forum_post_embedding",
-            "badge_award", "activity_mark"));
+            "badge_award", "activity_mark", "item_progress"));
 
     @Autowired Environment env;
 
