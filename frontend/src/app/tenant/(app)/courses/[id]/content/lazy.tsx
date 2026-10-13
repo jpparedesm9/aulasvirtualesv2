@@ -10,6 +10,6 @@ export const LazyAddForumDialog = dynamic(() => import('./add-forum-dialog').the
 
 const loading = () => <div className="grid gap-5" aria-hidden><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;
 
-/** Editor y visor en chunks propios: la ficha del curso no los descarga hasta abrir la pestaña (presupuesto de bundle). */
+/** Editor y portada en chunks propios: la ficha del curso no los descarga hasta abrir la pestaña (presupuesto de bundle). */
 export const LazyContentEditor = dynamic(() => import('./content-editor').then((m) => m.ContentEditor), { loading });
-export const LazyMaterialViewer = dynamic(() => import('./material-viewer').then((m) => m.MaterialViewer), { loading });
+export const LazyCourseHome = dynamic(() => import('./course-home').then((m) => m.CourseHome), { loading });

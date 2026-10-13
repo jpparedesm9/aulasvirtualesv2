@@ -1,5 +1,5 @@
 import type { CourseMaterialDto, MaterialItemDto } from '@/lib/api/types';
-import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { ClassroomView } from './classroom-view';
 
 const nav = vi.hoisted(() => ({ query: '' }));
@@ -126,3 +126,91 @@ describe('ClassroomView', () => {
     expect(screen.queryByRole('heading', { name: 'Tercero', level: 2 })).toBeNull();
   });
 });
+
+describe('ClassroomView — contenido real de cada tipo', () => {
+  beforeEach(() => { vi.restoreAllMocks(); nav.query = ''; });
+
+  const full = (id: string, over: Partial<MaterialItemDto>): MaterialItemDto => ({ ...base, id, kind: 'LINK', title: id, link: null, ...over } as MaterialItemDto);
+  const yt = full('v1', { kind: 'VIDEO', title: 'Clase grabada', position: 0,
+    video: { videoId: 'mv1', provider: 'YOUTUBE', externalId: 'abc', status: 'READY', durationSeconds: null, thumbnailUrl: null, embedUrl: 'https://www.youtube-nocookie.com/embed/abc' } });
+  const pdf = full('f1', { kind: 'FILE', title: 'Guía', position: 1, file: { assetId: 'a1', filename: 'guia.pdf', contentType: 'application/pdf', sizeBytes: 2048 } });
+  const lnk = full('l1', { kind: 'LINK', title: 'Álgebra en línea', position: 2, link: { url: 'https://example.org/algebra' } });
+  const forum = full('fo1', { kind: 'FORUM', title: 'Debate semanal', position: 3 });
+  const s3 = full('v2', { kind: 'VIDEO', title: 'Clase S3', position: 4,
+    video: { videoId: 'mv2', provider: 'S3', externalId: 'k', status: 'READY', durationSeconds: 600, thumbnailUrl: null, embedUrl: null } });
+  const mixed: CourseMaterialDto = { courseId: 'c1', canEdit: false, sections: [
+    { id: 's1', title: 'Unidad 1', summary: '', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [yt, pdf, lnk, forum, s3] },
+  ] };
+  const noProgress = { tracked: false, course: { done: 0, total: 5, percent: 0 }, sections: [], items: [] };
+
+  function mockMixed(calls: string[] = []) {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes('/material?view=student')) return Response.json(mixed);
+      if (url.endsWith('/progress')) return Response.json(noProgress);
+      if (url.includes('disposition=inline')) return Response.json({ url: 'https://s3.test/guia.pdf?inline' });
+      if (url.includes('disposition=attachment')) return Response.json({ url: 'https://s3.test/guia.pdf?attachment' });
+      if (url.endsWith('/items/v2/playback')) return Response.json({ type: 'file', url: 'https://s3.test/clase.mp4?sig', embedUrl: null, expiresAt: null });
+      if (url.includes('/forum/video/by-item/')) return new Response(JSON.stringify({ status: 404, code: 'NOT_FOUND' }), { status: 404, headers: { 'content-type': 'application/problem+json' } });
+      return Response.json({});
+    });
+  }
+
+  it('recorre YouTube, PDF en línea con descarga, enlace externo y foro con Siguiente', async () => {
+    const calls: string[] = [];
+    mockMixed(calls);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    expect(await screen.findByRole('heading', { name: 'Clase grabada', level: 2 })).toBeInTheDocument();
+    expect(screen.getByTitle('Vídeo: Clase grabada')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/abc');
+    expect(screen.getByText('1 de 5')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Anterior/ })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    expect(await screen.findByTitle('Documento: Guía')).toHaveAttribute('src', 'https://s3.test/guia.pdf?inline');
+    await userEvent.click(screen.getByRole('button', { name: 'Descargar' }));
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(calls.some((u) => u.endsWith('/bff/tenant/items/f1/file?disposition=attachment'))).toBe(true);
+
+    await userEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    const open = await screen.findByRole('link', { name: /Abrir enlace/ });
+    expect(open).toHaveAttribute('href', 'https://example.org/algebra');
+    expect(open).toHaveAttribute('rel', 'noopener noreferrer');
+
+    await userEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    expect(await screen.findByRole('link', { name: 'Ir al foro' })).toHaveAttribute('href', '/courses/c1/community/activities/fo1');
+  });
+
+  it('?item=&t= abre el vídeo S3 en el segundo indicado', async () => {
+    nav.query = 'item=v2&t=222';
+    mockMixed();
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    expect(await screen.findByRole('heading', { name: 'Clase S3', level: 2 })).toBeInTheDocument();
+    const el = (await screen.findByLabelText('Vídeo: Clase S3')) as HTMLVideoElement;
+    expect(el.currentTime).toBe(0);
+    fireEvent.loadedMetadata(el);
+    expect(el.currentTime).toBe(222);
+  });
+
+  it('un t no válido se ignora y el vídeo empieza en 0', async () => {
+    nav.query = 'item=v2&t=-5';
+    mockMixed();
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    const el = (await screen.findByLabelText('Vídeo: Clase S3')) as HTMLVideoElement;
+    fireEvent.loadedMetadata(el);
+    expect(el.currentTime).toBe(0);
+  });
+
+  it('el t solo aplica al ítem del enlace: otro ítem del aula no hereda el segundo', async () => {
+    nav.query = 'item=f1&t=222';
+    mockMixed();
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    expect(await screen.findByRole('heading', { name: 'Guía', level: 2 })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Clase S3/ }));
+    const el = (await screen.findByLabelText('Vídeo: Clase S3')) as HTMLVideoElement;
+    fireEvent.loadedMetadata(el);
+    expect(el.currentTime).toBe(0);
+  });
+});
+
