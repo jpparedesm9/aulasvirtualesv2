@@ -43,6 +43,19 @@ class AssignmentRulesTest {
         assertThat(AssignmentRules.wordCount(null)).isZero();
         assertThat(AssignmentRules.wordCount("   ")).isZero();
         assertThat(AssignmentRules.wordCount("  hola   mundo\nuno\t")).isEqualTo(3);
+        assertThat(AssignmentRules.wordCount("hola\u00A0mundo\u2003uno")).isEqualTo(3);        // NBSP y EM SPACE separan
+        assertThat(AssignmentRules.wordCount("\u00A0\u2003 \u2028\u3000")).isZero();          // solo separadores Unicode
+        assertThat(AssignmentRules.wordCount("\u00A0hola\u00A0")).isEqualTo(1);
+    }
+
+    @Test
+    void linkMustBeHttpsWithoutCredentials() {
+        assertThat(AssignmentRules.requireLink("  https://example.com/a?b=1 ")).isEqualTo("https://example.com/a?b=1");
+        for (String bad : new String[] {"http://example.com", "javascript:alert(1)", "https://user:pw@example.com", "https:///x", "ftp://x.com", "not a url", "",
+                "https://example.com/" + "a".repeat(2050)}) {
+            assertThatThrownBy(() -> AssignmentRules.requireLink(bad)).as(bad).isInstanceOf(DomainException.class)
+                    .extracting(e -> ((DomainException) e).code()).isEqualTo(cloud.aulasvirtuales.lms.shared.error.ErrorCode.LINK_INVALID);
+        }
     }
 
     @Test

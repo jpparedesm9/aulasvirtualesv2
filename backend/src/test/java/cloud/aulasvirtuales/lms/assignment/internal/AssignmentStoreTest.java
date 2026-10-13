@@ -72,6 +72,7 @@ class AssignmentStoreTest extends AbstractIntegrationTest {
             Config found = store.findByItem(item).orElseThrow();
             assertThat(found).isEqualTo(config(item, now.plusSeconds(600)));   // incluye courseId del ítem
             assertThat(store.findByItemForUpdate(item)).isPresent();
+            assertThat(store.findByItemForShare(item)).isPresent();
             assertThat(store.maxGrade(item)).isNull();
 
             Config edited = new Config(item, courseId, "Nueva", false, true, true, 5, 2048L, null, null, null, null, new BigDecimal("20"));
@@ -105,6 +106,25 @@ class AssignmentStoreTest extends AbstractIntegrationTest {
             assertThat(store.claimReminder(soon, now, lead)).isTrue();
             assertThat(store.claimReminder(soon, now, lead)).isFalse();
             assertThat(store.reminderCandidates(now, lead)).isEmpty();
+        });
+    }
+
+    @Test
+    void changingDueAtReArmsTheReminderButSameDueKeepsIt() {
+        UUID item = newItem();
+        Duration lead = Duration.ofHours(24);
+        Instant due = now.plus(Duration.ofHours(5));
+        TenantContext.runAs(t.tenantId(), () -> {
+            store.insert(config(item, due));
+            assertThat(store.claimReminder(item, now, lead)).isTrue();
+            // mismo plazo (aunque llegue con nanosegundos de más: Postgres guarda microsegundos): la marca se conserva
+            store.update(new Config(item, courseId, "Otra", true, true, false, 3, 1024L, 200, null, due.plusNanos(100), null, new BigDecimal("10")));
+            assertThat(store.reminderCandidates(now, lead)).isEmpty();
+            // plazo distinto: la marca vuelve a NULL y el recordatorio se puede reclamar otra vez
+            store.update(new Config(item, courseId, "Otra", true, true, false, 3, 1024L, 200, null, now.plus(Duration.ofHours(6)), null,
+                    new BigDecimal("10")));
+            assertThat(store.reminderCandidates(now, lead)).extracting(Config::itemId).containsExactly(item);
+            assertThat(store.claimReminder(item, now, lead)).isTrue();
         });
     }
 

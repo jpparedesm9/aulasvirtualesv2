@@ -63,11 +63,23 @@ class AssignmentStore {
         return jdbc.sql(SELECT + " WHERE a.item_id = :item FOR UPDATE OF a").param("item", itemId).query(AssignmentStore::map).optional();
     }
 
+    /** Como {@link #findByItem} con bloqueo compartido: frena una edición simultánea de la tarea sin serializar las entregas. */
+    @Transactional
+    Optional<Config> findByItemForShare(UUID itemId) {
+        return jdbc.sql(SELECT + " WHERE a.item_id = :item FOR SHARE OF a").param("item", itemId).query(AssignmentStore::map).optional();
+    }
+
+    /**
+     * Reemplaza la configuración. Si el plazo ({@code due_at}) CAMBIA, el recordatorio vuelve a armarse ({@code reminder_sent_at}
+     * a NULL); con el mismo plazo la marca se conserva (el diálogo reenvía siempre las fechas). La comparación la hace Postgres,
+     * así que un instante con nanosegundos de más (Postgres guarda microsegundos) no cuenta como cambio.
+     */
     @Transactional
     void update(Config c) {
         jdbc.sql("""
                 UPDATE assignment_activity SET instructions = :instructions, accept_files = :files, accept_text = :text,
                        accept_link = :link, max_files = :maxFiles, max_file_bytes = :maxBytes, max_words = :maxWords,
+                       reminder_sent_at = CASE WHEN due_at IS DISTINCT FROM CAST(:due AS timestamptz) THEN NULL ELSE reminder_sent_at END,
                        open_at = :open, due_at = :due, cutoff_at = :cutoff, max_points = :points, updated_at = now()
                  WHERE item_id = :item""")
                 .param("instructions", c.instructions()).param("files", c.acceptFiles()).param("text", c.acceptText())
