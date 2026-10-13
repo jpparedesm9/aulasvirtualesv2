@@ -342,6 +342,51 @@ class EnrollmentFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void importBodiesAreBoundedBeforeTheyAreParsed() {
+        user("tope1");
+        String uri = "/api/tenant/courses/" + courseId + "/enrollments/import?dryRun=true";
+        String header = "tope1,student,,\n";
+
+        // CSV: justo en el tope entra; un carácter más, 422; vacío, 400 (como con @RequestBody)
+        String atLimit = header + "\n".repeat(2_000_000 - header.length());
+        assertThat(api.postCsv(admin, uri, atLimit)).hasStatusOk().bodyJson().extractingPath("$[0].outcome").isEqualTo("CREATED");
+        assertThat(api.postCsv(admin, uri, atLimit + "\n")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        assertThat(api.postCsv(admin, uri, "")).hasStatus(400);
+        assertThat(mvc.post().uri(uri).header("Host", t.host()).header("Authorization", "Bearer " + admin)
+                .contentType("text/plain;charset=ISO-8859-1").content("tope1;student;;\n# año\n".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1))
+                .exchange()).hasStatusOk();
+
+        // JSON: cuerpo de más de 5 MB, 422 antes de construir las filas; uno normal sigue funcionando y validándose
+        String big = "{\"rows\":[{\"login\":\"tope1\"}]" + " ".repeat(5_000_000) + "}";
+        assertThat(api.post(admin, uri, big)).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        assertThat(api.post(admin, uri, "{\"rows\":[{\"login\":\"tope1\",\"role\":\"student\"}]}")).hasStatusOk()
+                .bodyJson().extractingPath("$[0].outcome").isEqualTo("CREATED");
+        assertThat(api.post(admin, uri, "{\"rows\":[]}")).hasStatus(422).bodyJson().extractingPath("$.errors[0].field").isEqualTo("rows");
+        assertThat(api.post(admin, uri, "")).hasStatus(400);
+    }
+
+    @Test
+    void theBodySizeCheckComesBeforeThePermissionCheck() {
+        user("sinpermiso");
+        String token = api.login("sinpermiso", "ClaveUser123");
+        String uri = "/api/tenant/courses/" + courseId + "/enrollments/import";
+
+        assertThat(api.postCsv(token, uri, "x".repeat(2_000_001))).hasStatus(422);
+        assertThat(api.postCsv(token, uri, "sinpermiso,student,,\n").getResponse().getStatus()).isIn(403, 404);
+    }
+
+    @Test
+    void apiDocsStillListEveryImportBodyFormat() {
+        var docs = mvc.get().uri("/v3/api-docs").header("Host", "aulasvirtuales.cloud").exchange();
+        String content = "$.paths['/api/tenant/courses/{courseId}/enrollments/import'].post.requestBody.content";
+
+        assertThat(docs).hasStatusOk().bodyJson().extractingPath(content + "['text/csv'].schema.type").isEqualTo("string");
+        assertThat(docs).bodyJson().extractingPath(content + "['text/plain'].schema.type").isEqualTo("string");
+        assertThat(docs).bodyJson().extractingPath(content + "['application/json'].schema").isNotNull();
+        assertThat(docs).bodyJson().extractingPath("$.paths['/api/tenant/courses/{courseId}/enrollments/import'].post.requestBody.required").isEqualTo(true);
+    }
+
+    @Test
     void deletingTheCourseRemovesEnrolmentsAndAccess() {
         String id = user("cae");
         String token = api.login("cae", "ClaveUser123");
