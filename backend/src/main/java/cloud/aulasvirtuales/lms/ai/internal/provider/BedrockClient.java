@@ -101,7 +101,9 @@ public class BedrockClient implements ChatProvider, EmbeddingProvider {
     public List<float[]> embed(AiConfig cfg, AiModelSpec model, List<String> texts) {
         boolean cohere = model.modelId().startsWith("cohere.");
         if (cohere) {
-            JsonNode n = invoke(cfg, model.modelId(), Map.of("texts", texts, "input_type", "search_document", "embedding_types", List.of("float")));
+            JsonNode n = invoke(cfg, model.modelId(), Map.of("texts", texts, "input_type", "search_document", "embedding_types", List.of("float"),
+                    // Sin esto, un texto por encima del límite de tokens hace fallar el lote entero.
+                    "truncate", "END"));
             JsonNode arr = n.path("embeddings").path("float");
             if (!arr.isArray()) arr = n.path("embeddings");
             if (arr.size() != texts.size()) throw new ProviderException(200, false, "embeddings incompletos");
