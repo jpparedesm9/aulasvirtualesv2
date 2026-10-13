@@ -50,4 +50,7 @@ public final class AssignmentRequests {
     public record RequestUpload(@NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
                                 @NotBlank(message = "{validation.required}") @Size(max = 255) String contentType,
                                 @Min(1) long sizeBytes) { }
+
+    /** Calificación: {@code 0 ≤ points ≤ maxPoints} con a lo más dos decimales y comentario opcional (el servicio valida: 422). */
+    public record Grade(@NotNull BigDecimal points, String feedback) { }
 }

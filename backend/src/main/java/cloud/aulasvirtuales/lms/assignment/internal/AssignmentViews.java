@@ -30,6 +30,18 @@ public class AssignmentViews {
                                  Instant openAt, Instant dueAt, Instant cutoffAt, BigDecimal maxPoints, String window,
                                  boolean canGrade, SubmissionView submission, Integer pendingToGrade) { }
 
+    /** Fila del panel de entregas. {@code status}: NOT_SUBMITTED, SUBMITTED, LATE o GRADED. */
+    public record SubmissionRow(UUID userId, String displayName, String status, Instant submittedAt, BigDecimal points) { }
+
+    /** Página del panel de entregas; {@code nextCursor} nulo en la última. */
+    public record SubmissionPage(List<SubmissionRow> items, String nextCursor) { }
+
+    /** Archivo de una entrega con su URL de descarga prefirmada (de corta vigencia). */
+    public record FileDownload(UUID assetId, String filename, long sizeBytes, String url) { }
+
+    /** Entrega vista por quien califica: la entrega, el nombre de la persona y sus archivos descargables. */
+    public record SubmissionDetail(SubmissionView submission, String displayName, List<FileDownload> files) { }
+
     private final AssignmentClock clock;
     private final SubmissionStore submissions;
     private final Assets assets;

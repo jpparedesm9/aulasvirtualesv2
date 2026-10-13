@@ -30,6 +30,9 @@ class SubmissionStore {
     record Row(UUID id, UUID itemId, UUID userId, String text, String linkUrl, Instant submittedAt, Instant updatedAt, boolean late,
                BigDecimal points, String feedback, Instant gradedAt) { }
 
+    /** Lo mínimo de una entrega para el listado del docente (sin texto ni archivos). */
+    record Summary(UUID userId, Instant submittedAt, boolean late, BigDecimal points, Instant gradedAt) { }
+
     private static final String SELECT = """
             SELECT id, item_id, user_id, body_text, link_url, submitted_at, updated_at, late, points, feedback, graded_at
               FROM assignment_submission""";
@@ -125,6 +128,30 @@ class SubmissionStore {
     int countPending(UUID itemId) {
         return jdbc.sql("SELECT count(*) FROM assignment_submission WHERE item_id = :item AND graded_at IS NULL")
                 .param("item", itemId).query(Integer.class).single();
+    }
+
+    /** Resumen de todas las entregas de la tarea (para el listado del docente). */
+    @Transactional(readOnly = true)
+    List<Summary> summaries(UUID itemId) {
+        return jdbc.sql("SELECT user_id, submitted_at, late, points, graded_at FROM assignment_submission WHERE item_id = :item")
+                .param("item", itemId).query((rs, n) -> new Summary(rs.getObject("user_id", UUID.class),
+                        instant(rs, "submitted_at"), rs.getBoolean("late"), rs.getBigDecimal("points"), instant(rs, "graded_at")))
+                .list();
+    }
+
+    /** Guarda la calificación de la entrega (las cuatro columnas a la vez: el CHECK exige nota y fecha juntas). */
+    @Transactional
+    void grade(UUID submissionId, BigDecimal points, String feedback, UUID graderId, Instant at) {
+        jdbc.sql("UPDATE assignment_submission SET points = :points, feedback = :feedback, graded_by = :grader, graded_at = :at WHERE id = :id")
+                .param("points", points).param("feedback", feedback).param("grader", graderId).param("at", odt(at))
+                .param("id", submissionId).update();
+    }
+
+    /** Quita la calificación: nota, comentario, calificador y fecha a NULL. */
+    @Transactional
+    void clearGrade(UUID submissionId) {
+        jdbc.sql("UPDATE assignment_submission SET points = NULL, feedback = NULL, graded_by = NULL, graded_at = NULL WHERE id = :id")
+                .param("id", submissionId).update();
     }
 
     private static Row map(ResultSet rs, int n) throws SQLException {
