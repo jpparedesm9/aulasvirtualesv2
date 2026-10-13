@@ -54,7 +54,7 @@ export function CommentForm({ courseId, spaceId, second, onCreated, onCancel }: 
     } catch (err) {
       if (!signal.aborted) setFormError(communityErrorMessage(err, tErr));
     } finally {
-      // Tras publicar el formulario se desmonta (lo cierra quien lo usa); solo un fallo lo libera.
+      // También tras publicar se libera (si no se desmontó): el cierre lo decide quien usa el formulario; el cerrojo solo protege el envío en vuelo.
       if (!signal.aborted) { locked.current = false; setBusy(false); }
     }
   };

@@ -39,6 +39,27 @@ describe('ContentTab — enlace al minuto', () => {
     expect(await screen.findByText('Este curso aún no tiene contenido')).toBeInTheDocument();
   });
 
+  it('editorWithAnS3VideoLinkShowsTheCommentsPanelInThePreview', async () => {
+    nav.query = 'item=v1&t=30';
+    const s3 = { ...base, id: 'v1', sectionId: 's1', kind: 'VIDEO', title: 'Clase S3', position: 0,
+      video: { videoId: 'm1', provider: 'S3', externalId: 'k', status: 'READY', durationSeconds: 600, thumbnailUrl: null, embedUrl: null } };
+    const withVideo = { courseId: 'c1', canEdit: false, sections: [{ ...studentMaterial.sections[0]!, items: [s3] }] };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/quota')) return Response.json({ fileBytesUsed: 0, fileBytesLimit: 10, maxFileBytes: 5 });
+      if (url.includes('view=student')) return Response.json(withVideo);
+      if (url.endsWith('/playback')) return Response.json({ type: 'file', url: 'https://s3.test/c.mp4?sig', embedUrl: null, expiresAt: null });
+      if (url.endsWith('/forum/video/by-item/v1')) return Response.json({ spaceId: 'sp1', durationSeconds: 600, writable: true });
+      if (url.endsWith('/forum/spaces/sp1/space')) return Response.json({ courseId: 'c1', spaceId: 'sp1', kind: 'VIDEO', writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: true, canReopen: false });
+      if (url.includes('/forum/spaces/sp1/topics')) return Response.json({ items: [], nextCursor: null });
+      return Response.json(material);
+    });
+    render(<ContentTab courseId="c1" canEdit />);
+    expect(await screen.findByRole('heading', { name: 'Comentarios del vídeo' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Ver como estudiante' })).toBeChecked();
+    expect(await screen.findByRole('button', { name: 'Comentar en este momento' })).toBeInTheDocument();
+  });
+
   it('editorWithUnknownItemKeepsTheEditor', async () => {
     nav.query = 'item=nope';
     mockLinked([]);

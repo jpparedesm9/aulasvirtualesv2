@@ -49,7 +49,7 @@ describe('CommentForm', () => {
 
   it('disablesTheFieldsWhileSending and has a visible time heading', async () => {
     setup();
-    expect(screen.getByRole('heading', { name: 'Comentario en 3:42' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Comentar en 3:42' })).toBeInTheDocument();
     await userEvent.type(await screen.findByRole('textbox', { name: 'Tu comentario' }), 'Hola');
     await userEvent.click(screen.getByRole('button', { name: 'Publicar comentario' }));
     expect(await screen.findByRole('textbox', { name: 'Tu comentario' })).toBeDisabled();

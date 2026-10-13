@@ -54,17 +54,32 @@ beforeEach(() => {
 const minutes = () => screen.getAllByRole('button', { name: /^Ir al minuto/ }).map((b) => b.getAttribute('aria-label') ?? b.textContent);
 
 describe('VideoCommentsPanel', () => {
+  it('hasAStaticButtonAndNoTimer: playback time never re-renders the panel', async () => {
+    items = [comment('a', 10)];
+    const { c } = renderPanel();
+    await screen.findByRole('button', { name: 'Comentar en este momento' });
+    await screen.findByRole('button', { name: 'Ir al minuto 0:10' });
+    vi.useFakeTimers();
+    try {
+      (c.currentTime as ReturnType<typeof vi.fn>).mockClear();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(c.currentTime).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('commentButtonTakesTheCurrentSecondAndPauses', async () => {
     const { c } = renderPanel();
-    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en 3:42' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en este momento' }));
     expect(c.pause).toHaveBeenCalledTimes(1);
-    expect(await screen.findByRole('heading', { name: 'Comentario en 3:42' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Comentar en 3:42' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Comentar en/ })).not.toBeInTheDocument();
   });
 
   it('submitCreatesTheCommentAtThatSecond', async () => {
     const { c } = renderPanel();
-    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en 3:42' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en este momento' }));
     // El instante queda fijado al abrir el formulario aunque el vídeo siga avanzando.
     (c.currentTime as ReturnType<typeof vi.fn>).mockReturnValue(300);
     await userEvent.type(await screen.findByRole('textbox', { name: 'Tu comentario' }), 'Qué buen punto');
@@ -81,7 +96,7 @@ describe('VideoCommentsPanel', () => {
     let release!: () => void;
     postGate = new Promise<void>((r) => { release = r; });
     renderPanel();
-    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en 3:42' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en este momento' }));
     await userEvent.type(await screen.findByRole('textbox', { name: 'Tu comentario' }), 'Una vez');
     const send = screen.getByRole('button', { name: 'Publicar comentario' });
     await userEvent.dblClick(send);
@@ -92,7 +107,7 @@ describe('VideoCommentsPanel', () => {
 
   it('validatesTheBodyBeforeSending', async () => {
     renderPanel();
-    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en 3:42' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en este momento' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Publicar comentario' }));
     expect(screen.getByText('Escribe un mensaje.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('textbox', { name: 'Tu comentario' }));
@@ -104,7 +119,7 @@ describe('VideoCommentsPanel', () => {
 
   it('showsTheServerErrorAndKeepsTheDraft', async () => {
     renderPanel();
-    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en 3:42' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en este momento' }));
     await userEvent.type(await screen.findByRole('textbox', { name: 'Tu comentario' }), 'Borrador');
     vi.mocked(globalThis.fetch).mockImplementation(async () => new Response(JSON.stringify({ type: 'about:blank', title: 'x', status: 409, code: 'FORUM_READ_ONLY' }), { status: 409, headers: { 'content-type': 'application/problem+json' } }));
     await userEvent.click(screen.getByRole('button', { name: 'Publicar comentario' }));
@@ -115,7 +130,7 @@ describe('VideoCommentsPanel', () => {
 
   it('cancelClosesTheFormAndReturnsFocus', async () => {
     renderPanel();
-    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en 3:42' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en este momento' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.getByRole('button', { name: /^Comentar en/ })).toHaveFocus());
   });
@@ -185,6 +200,20 @@ describe('VideoCommentsPanel', () => {
     expect(screen.queryByRole('button', { name: /^Comentar en/ })).not.toBeInTheDocument();
   });
 
+  it('aReadOnlyThreadKeepsReactionsAndRepliesOff and the toggle is neutral', async () => {
+    vs = { spaceId: 'v1', durationSeconds: 600, writable: false }; info = space({ spaceId: 'v1', writable: false });
+    items = [comment('t1', 75)];
+    threads.t1 = topicView([post({ id: 'p0', body: 'Cuerpo' })], { topic: comment('t1', 75) });
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver comentario (comentario en 1:15)' }));
+    expect(await screen.findByText('Cuerpo')).toBeInTheDocument();
+    const reactions = screen.getByRole('group', { name: 'Reacciones' });
+    for (const b of within(reactions).getAllByRole('button')) expect(b).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Reportar' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: 'Responder' })).toBeDisabled();
+    expect(screen.getByText(es.videoComments.readOnly, { selector: 'p' })).toBeInTheDocument();
+  });
+
   it('hidesTheCommentButtonWithoutPermissionToPost', async () => {
     info = space({ spaceId: 'v1', canPost: false });
     items = [comment('a', 10)];
@@ -232,7 +261,7 @@ describe('VideoCommentsPanel', () => {
     items = [comment('t1', 75)];
     threads.t1 = topicView([post({ id: 'p0', body: 'Cuerpo' })], { topic: comment('t1', 75) });
     renderPanel();
-    await userEvent.click(await screen.findByRole('button', { name: 'Responder (comentario en 1:15)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver comentario (comentario en 1:15)' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Ocultar' }));
     await waitFor(() => expect(calls.some((x) => x.method === 'POST' && x.url.endsWith('/spaces/v1/posts/p0/hide'))).toBe(true));
     expect(screen.queryByRole('button', { name: /Fijar/ })).not.toBeInTheDocument();
@@ -244,7 +273,7 @@ describe('VideoCommentsPanel', () => {
     const { container } = renderPanel();
     await userEvent.click(await screen.findByRole('button', { name: '1 respuesta (comentario en 1:15)' }));
     await screen.findByText('Resp');
-    await userEvent.click(screen.getByRole('button', { name: 'Comentar en 3:42' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Comentar en este momento' }));
     await screen.findByRole('textbox', { name: 'Tu comentario' });
     await expectNoA11yViolations(container);
   });

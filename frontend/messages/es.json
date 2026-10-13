@@ -1766,9 +1766,10 @@
   },
   "videoComments": {
     "title": "Comentarios del vídeo",
-    "commentAt": "Comentar en {time}",
+    "commentNow": "Comentar en este momento",
     "goToMinute": "Ir al minuto {time}",
-    "formTitle": "Comentario en {time}",
+    "formTitle": "Comentar en {time}",
+    "viewComment": "Ver comentario",
     "body": "Tu comentario",
     "publish": "Publicar comentario",
     "publishing": "Publicando",

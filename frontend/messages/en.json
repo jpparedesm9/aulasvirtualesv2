@@ -1766,9 +1766,10 @@
   },
   "videoComments": {
     "title": "Video comments",
-    "commentAt": "Comment at {time}",
+    "commentNow": "Comment at this moment",
     "goToMinute": "Go to {time}",
     "formTitle": "Comment at {time}",
+    "viewComment": "View comment",
     "body": "Your comment",
     "publish": "Post comment",
     "publishing": "Posting",
