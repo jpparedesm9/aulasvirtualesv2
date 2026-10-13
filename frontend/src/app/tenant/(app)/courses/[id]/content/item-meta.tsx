@@ -1,10 +1,10 @@
 'use client';
-import { BookOpen, CirclePlay, FileText, Link2, MessagesSquare } from 'lucide-react';
+import { BookOpen, CirclePlay, ClipboardCheck, FileText, Link2, MessagesSquare } from 'lucide-react';
 import type { MaterialItemDto } from '@/lib/api/types';
 import { extensionOf, hostOf } from '@/lib/material/files';
 import { formatBytes } from '@/lib/utils/datetime';
 
-export const KIND_ICONS = { PAGE: BookOpen, FILE: FileText, LINK: Link2, VIDEO: CirclePlay, FORUM: MessagesSquare } as const;
+export const KIND_ICONS = { PAGE: BookOpen, FILE: FileText, LINK: Link2, VIDEO: CirclePlay, FORUM: MessagesSquare, ASSIGNMENT: ClipboardCheck } as const;
 
 /** Página de la actividad de un ítem FORUM (la resuelve el servidor a su espacio). */
 export const forumHref = (courseId: string, itemId: string) => `/courses/${encodeURIComponent(courseId)}/community/activities/${encodeURIComponent(itemId)}`;

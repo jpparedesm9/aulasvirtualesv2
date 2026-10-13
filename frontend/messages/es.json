@@ -1408,6 +1408,7 @@
   "kindLINK": "Enlace",
   "kindVIDEO": "Vídeo",
   "kindFORUM": "Foro",
+  "kindASSIGNMENT": "Tarea",
   "search": "Buscar en el contenido",
   "searchEmpty": "Nada coincide con «{query}»",
   "itemCount": "{count, plural, =0 {Sin elementos} one {# elemento} other {# elementos}}",
@@ -1813,6 +1814,21 @@
       "CONFLICT": "El contenido cambió mientras lo editabas. Recarga e inténtalo de nuevo.",
       "VALIDATION": "Revisa los datos del mensaje.",
       "load": "No se pudo cargar la comunidad."
+    }
+  },
+  "assignment": {
+    "errors": {
+      "generic": "No se pudo completar la acción. Inténtalo de nuevo.",
+      "ASSIGNMENT_CLOSED": "La tarea no admite entregas en este momento: aún no abre o ya cerró.",
+      "ASSIGNMENT_LOCKED": "Tu entrega ya fue calificada y no se puede modificar. Pide a tu docente que la devuelva si necesitas cambiarla.",
+      "UPLOAD_TOO_LARGE": "El archivo supera el máximo permitido de {max}.",
+      "UPLOAD_TOO_LARGE_GENERIC": "El archivo supera el tamaño máximo permitido.",
+      "LINK_INVALID": "El enlace debe empezar por https:// y ser una dirección válida.",
+      "ASSET_INVALID": "No se pudo procesar el archivo. Revisa su tipo y tamaño e inténtalo de nuevo.",
+      "QUOTA_EXCEEDED": "No hay espacio disponible para subir este archivo.",
+      "FORBIDDEN": "No tienes permiso para hacer esto en la tarea.",
+      "NOT_FOUND": "Esta tarea ya no existe.",
+      "VALIDATION": "Revisa los datos de la tarea."
     }
   },
   "videoComments": {

@@ -1408,6 +1408,7 @@
   "kindLINK": "Link",
   "kindVIDEO": "Video",
   "kindFORUM": "Forum",
+  "kindASSIGNMENT": "Assignment",
   "search": "Search the content",
   "searchEmpty": "Nothing matches “{query}”",
   "itemCount": "{count, plural, =0 {No items} one {# item} other {# items}}",
@@ -1813,6 +1814,21 @@
       "CONFLICT": "The content changed while you were editing. Reload and try again.",
       "VALIDATION": "Check the message details.",
       "load": "The community could not be loaded."
+    }
+  },
+  "assignment": {
+    "errors": {
+      "generic": "The action could not be completed. Please try again.",
+      "ASSIGNMENT_CLOSED": "This assignment is not accepting submissions right now: it has not opened yet or it already closed.",
+      "ASSIGNMENT_LOCKED": "Your submission has already been graded and cannot be changed. Ask your teacher to return it if you need to edit it.",
+      "UPLOAD_TOO_LARGE": "The file exceeds the maximum allowed size of {max}.",
+      "UPLOAD_TOO_LARGE_GENERIC": "The file exceeds the maximum allowed size.",
+      "LINK_INVALID": "The link must start with https:// and be a valid address.",
+      "ASSET_INVALID": "The file could not be processed. Check its type and size and try again.",
+      "QUOTA_EXCEEDED": "There is not enough space available to upload this file.",
+      "FORBIDDEN": "You do not have permission to do this in the assignment.",
+      "NOT_FOUND": "This assignment no longer exists.",
+      "VALIDATION": "Check the assignment details."
     }
   },
   "videoComments": {
