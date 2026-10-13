@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeBrevo;
+import cloud.aulasvirtuales.lms.support.FakeCloudflare;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import com.jayway.jsonpath.JsonPath;
@@ -43,6 +44,7 @@ class PlatformMailControllerTest extends AbstractIntegrationTest {
     @BeforeEach
     void login() throws Exception {
         FakeBrevo.get().reset();
+        FakeCloudflare.get().reset();
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(),
                 "$.accessToken");
@@ -66,6 +68,12 @@ class PlatformMailControllerTest extends AbstractIntegrationTest {
                 .formatted(FakeBrevo.API_KEY);
     }
 
+    static String cloudflare(String provider) {
+        return ("{%s\"fromAddress\":\"noreply@aulasvirtuales.cloud\",\"fromName\":\"Aulas Virtuales\",\"replyTo\":\"\","
+                + "\"cloudflareAccountId\":\"%s\",\"cloudflareApiToken\":\"%s\"}")
+                .formatted(provider == null ? "" : "\"provider\":\"" + provider + "\",", FakeCloudflare.ACCOUNT_ID, FakeCloudflare.API_TOKEN);
+    }
+
     @Test
     void onlyPlatformAdmins() {
         assertThat(mvc.get().uri(BASE).header("Host", HOST)).hasStatus(401);
@@ -80,7 +88,7 @@ class PlatformMailControllerTest extends AbstractIntegrationTest {
         var r = get();
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.provider").isEqualTo("log");
         assertThat(r).bodyJson().extractingPath("$.configured").isEqualTo(false);
-        assertThat(r).bodyJson().extractingPath("$.fields.length()").isEqualTo(5);
+        assertThat(r).bodyJson().extractingPath("$.fields.length()").isEqualTo(7);
     }
 
     @Test
@@ -188,5 +196,52 @@ class PlatformMailControllerTest extends AbstractIntegrationTest {
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
         assertThat(FakeBrevo.get().sent()).isEmpty();
         assertThat(settings.fresh().values()).isEqualTo(before);
+    }
+
+    @Test
+    void savesCloudflareWithTheTokenEncryptedAndThenSendsThroughIt() throws Exception {
+        var r = send("PUT", BASE, cloudflare("cloudflare"));
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.provider").isEqualTo("cloudflare");
+        assertThat(r.getResponse().getContentAsString()).doesNotContain(FakeCloudflare.API_TOKEN);
+        assertThat(settings.fresh().values().get(SettingKeys.MAIL_CLOUDFLARE_API_TOKEN)).isEqualTo(FakeCloudflare.API_TOKEN);
+
+        router.send(new EmailMessage("ana@example.test", "Hola", "Cuerpo"));
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(FakeCloudflare.get().sent()).singleElement().satisfies(s -> {
+            assertThat(s.to()).isEqualTo("ana@example.test");
+            assertThat(s.from()).isEqualTo("noreply@aulasvirtuales.cloud");
+            assertThat(s.fromName()).isEqualTo("Aulas Virtuales");
+        }));
+        assertThat(FakeBrevo.get().sent()).isEmpty();
+    }
+
+    /** Sin proveedor guardado, Cloudflare completo es el proveedor por defecto. */
+    @Test
+    void cloudflareIsTheDefaultWhenNoProviderIsStored() {
+        var r = send("PUT", BASE, cloudflare(null));
+
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.provider").isEqualTo("cloudflare");
+        assertThat(r).bodyJson().extractingPath("$.configured").isEqualTo(true);
+    }
+
+    @Test
+    void rejectsAnInvalidCloudflareAccountIdAndReportsWhatIsMissing() {
+        assertThat(send("PUT", BASE, "{\"cloudflareAccountId\":\"../user\"}")).hasStatus(422);
+        var incomplete = send("PUT", BASE, "{\"provider\":\"cloudflare\"}");
+        assertThat(incomplete).hasStatus(422);
+        assertThat(incomplete).bodyJson().extractingPath("$.missing")
+                .isEqualTo(List.of("mail.from_address", "mail.cloudflare.account_id", "mail.cloudflare.api_token"));
+    }
+
+    @Test
+    void testVerifiesTheCloudflareTokenAndCanSendATestMessage() {
+        var ok = send("POST", BASE + "/test", "{\"settings\":" + cloudflare("cloudflare") + "}");
+        assertThat(ok).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
+        assertThat(FakeCloudflare.get().sent()).isEmpty();
+
+        send("PUT", BASE, cloudflare("cloudflare"));
+        var sent = send("POST", BASE + "/test", "{\"sendTo\":\"ops@example.test\"}");
+        assertThat(sent).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
+        assertThat(FakeCloudflare.get().sent()).singleElement().satisfies(s -> assertThat(s.to()).isEqualTo("ops@example.test"));
     }
 }

@@ -10,28 +10,42 @@ import { ApiError, isApiError } from '@/lib/api/problem';
 import type { MailProvider, MailSettings, MailTestResult, SettingView } from '@/lib/api/types';
 
 const schema = z.object({
-  provider: z.enum(['log', 'brevo']),
+  provider: z.enum(['cloudflare', 'brevo', 'log']),
   fromAddress: z.string().check(z.trim(), z.maxLength(254)),
   fromName: z.string().check(z.trim(), z.maxLength(100)),
   replyTo: z.string().check(z.trim(), z.maxLength(254)),
   brevoApiKey: z.string().check(z.trim(), z.maxLength(256)),
+  cloudflareAccountId: z.string().check(z.trim(), z.maxLength(64)),
+  cloudflareApiToken: z.string().check(z.trim(), z.maxLength(256)),
 });
 type Values = z.output<typeof schema>;
 
-/** Los no secretos se envían siempre (en blanco = borrar); la clave solo si se escribió (en blanco = conservar). */
+/** Remitente propuesto cuando aún no hay ninguno guardado. */
+const DEFAULT_FROM_ADDRESS = 'noreply@aulasvirtuales.cloud';
+
+/** Los no secretos se envían siempre (en blanco = borrar); las claves solo si se escribieron (en blanco = conservar). */
 function toBody(v: Values): Record<string, string> {
-  const body: Record<string, string> = { provider: v.provider, fromAddress: v.fromAddress, fromName: v.fromName, replyTo: v.replyTo };
+  const body: Record<string, string> = {
+    provider: v.provider, fromAddress: v.fromAddress, fromName: v.fromName, replyTo: v.replyTo, cloudflareAccountId: v.cloudflareAccountId,
+  };
   if (v.brevoApiKey) body.brevoApiKey = v.brevoApiKey;
+  if (v.cloudflareApiToken) body.cloudflareApiToken = v.cloudflareApiToken;
   return body;
 }
 
 const FIELD_OF_KEY: Record<string, keyof Values> = {
   'mail.provider': 'provider', 'mail.from_address': 'fromAddress', 'mail.from_name': 'fromName', 'mail.reply_to': 'replyTo', 'mail.brevo.api_key': 'brevoApiKey',
+  'mail.cloudflare.account_id': 'cloudflareAccountId', 'mail.cloudflare.api_token': 'cloudflareApiToken',
 };
+
+const PROVIDER_LABEL = { cloudflare: 'providerCloudflare', brevo: 'providerBrevo', log: 'providerLog' } as const;
 
 const field = (fields: SettingView[], key: string) => fields.find((f) => f.key === key);
 
-/** Pantalla «Correo» del portal: proveedor intercambiable (hoy «log» o Brevo), remitente, prueba de conexión y correo de prueba. */
+/**
+ * Pantalla «Correo» del portal: proveedor intercambiable (Cloudflare Email Sending por defecto, Brevo o solo registro), remitente,
+ * prueba de conexión y correo de prueba. Sin proveedor guardado se propone Cloudflare y el remitente noreply@aulasvirtuales.cloud.
+ */
 export function MailForm({ initial }: { initial: MailSettings }) {
   const t = useTranslations('platformMail');
   const te = useTranslations('errors');
@@ -45,11 +59,13 @@ export function MailForm({ initial }: { initial: MailSettings }) {
   const { form, onSubmit, formError, pending } = useApiForm({
     schema, fallbackError: te('network'),
     defaultValues: {
-      provider: initial.provider,
-      fromAddress: field(initial.fields, 'mail.from_address')?.value ?? '',
+      provider: field(initial.fields, 'mail.provider')?.set ? initial.provider : 'cloudflare',
+      fromAddress: field(initial.fields, 'mail.from_address')?.value ?? DEFAULT_FROM_ADDRESS,
       fromName: field(initial.fields, 'mail.from_name')?.value ?? '',
       replyTo: field(initial.fields, 'mail.reply_to')?.value ?? '',
       brevoApiKey: '',
+      cloudflareAccountId: field(initial.fields, 'mail.cloudflare.account_id')?.value ?? '',
+      cloudflareApiToken: '',
     },
     // Un 422 con `missing` (proveedor incompleto) se reparte por campo, como los errores de validación.
     mutate: (v) => api.put<MailSettings>('platform/settings/mail', toBody(v)).catch((e: unknown) => {
@@ -63,6 +79,7 @@ export function MailForm({ initial }: { initial: MailSettings }) {
     }),
     onSuccess: () => {
       form.resetField('brevoApiKey');
+      form.resetField('cloudflareApiToken');
       toast({ title: t('saved'), tone: 'success' });
       setResult(null);
       router.refresh();
@@ -93,6 +110,8 @@ export function MailForm({ initial }: { initial: MailSettings }) {
   };
 
   const keySaved = field(initial.fields, 'mail.brevo.api_key');
+  const tokenSaved = field(initial.fields, 'mail.cloudflare.api_token');
+  const guide = provider === 'brevo' ? 'brevoGuide' : 'cloudflareGuide';
   const missingLabels = initial.missing.map((k) => t(FIELD_OF_KEY[k] ?? 'provider'));
 
   return (
@@ -107,7 +126,7 @@ export function MailForm({ initial }: { initial: MailSettings }) {
             <li className="flex flex-wrap items-center gap-3">
               <Badge tone={initial.configured ? 'success' : 'neutral'}>{t(initial.configured ? 'statusOk' : 'statusPending')}</Badge>
               <span className="min-w-0 text-fg-primary">
-                {initial.provider === 'log' ? t('statusLogOnly') : t('statusSending', { provider: t('providerBrevo') })}
+                {initial.provider === 'log' ? t('statusLogOnly') : t('statusSending', { provider: t(PROVIDER_LABEL[initial.provider]) })}
               </span>
             </li>
           </ul>
@@ -121,8 +140,9 @@ export function MailForm({ initial }: { initial: MailSettings }) {
           <RadioGroup aria-labelledby="mail-provider-label" value={provider}
             onValueChange={(v) => form.setValue('provider', v as MailProvider, { shouldDirty: true })}
             options={[
-              { value: 'log', label: t('providerLog'), description: t('providerLogHelp') },
+              { value: 'cloudflare', label: t('providerCloudflare'), description: t('providerCloudflareHelp') },
               { value: 'brevo', label: t('providerBrevo'), description: t('providerBrevoHelp') },
+              { value: 'log', label: t('providerLog'), description: t('providerLogHelp') },
             ]} />
         </fieldset>
         <Field htmlFor="fromAddress" label={t('fromAddress')} help={t('fromAddressHelp')} error={errors.fromAddress?.message}>
@@ -134,6 +154,16 @@ export function MailForm({ initial }: { initial: MailSettings }) {
         <Field htmlFor="replyTo" label={t('replyTo')} help={t('replyToHelp')} error={errors.replyTo?.message}>
           <Input id="replyTo" type="email" autoComplete="off" {...register('replyTo')} />
         </Field>
+        {provider === 'cloudflare' ? (
+          <>
+            <Field htmlFor="cloudflareAccountId" label={t('cloudflareAccountId')} help={t('cloudflareAccountIdHelp')} error={errors.cloudflareAccountId?.message}>
+              <Input id="cloudflareAccountId" autoComplete="off" spellCheck={false} {...register('cloudflareAccountId')} />
+            </Field>
+            <Field htmlFor="cloudflareApiToken" label={t('cloudflareApiToken')} help={tokenSaved?.set ? t('secretKeep') : t('secretMissing')} error={errors.cloudflareApiToken?.message}>
+              <Input id="cloudflareApiToken" type="password" autoComplete="new-password" placeholder={tokenSaved?.set ? `••••${tokenSaved.last4 ?? ''}` : ''} {...register('cloudflareApiToken')} />
+            </Field>
+          </>
+        ) : null}
         {provider === 'brevo' ? (
           <Field htmlFor="brevoApiKey" label={t('brevoApiKey')} help={keySaved?.set ? t('secretKeep') : t('secretMissing')} error={errors.brevoApiKey?.message}>
             <Input id="brevoApiKey" type="password" autoComplete="new-password" placeholder={keySaved?.set ? `••••${keySaved.last4 ?? ''}` : ''} {...register('brevoApiKey')} />
@@ -160,10 +190,10 @@ export function MailForm({ initial }: { initial: MailSettings }) {
       </form>
 
       <Card>
-        <CardHeader><CardTitle>{t('guideTitle')}</CardTitle><CardDescription>{t('guideBody')}</CardDescription></CardHeader>
+        <CardHeader><CardTitle>{t(`${guide}.title`)}</CardTitle><CardDescription>{t(`${guide}.body`)}</CardDescription></CardHeader>
         <CardContent>
-          <ol aria-label={t('guideList')} className="grid list-decimal gap-3 pl-6 text-sm text-fg-primary">
-            {(['guide1', 'guide2', 'guide3', 'guide4', 'guide5'] as const).map((k) => <li key={k}>{t(k)}</li>)}
+          <ol aria-label={t(`${guide}.list`)} className="grid list-decimal gap-3 pl-6 text-sm text-fg-primary">
+            {(['step1', 'step2', 'step3', 'step4', 'step5'] as const).map((k) => <li key={k}>{t(`${guide}.${k}`)}</li>)}
           </ol>
         </CardContent>
       </Card>

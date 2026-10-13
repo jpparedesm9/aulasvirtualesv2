@@ -62,11 +62,20 @@ app:
       api-base-url: ${MAIL_BREVO_API_BASE_URL:https://api.brevo.com/v3}
       connect-timeout: 5s
       request-timeout: 10s
+    cloudflare:
+      # Cloudflare Email Sending (proveedor por defecto). https obligatorio salvo localhost/127.0.0.1 (el token viaja en cada petición).
+      api-base-url: ${MAIL_CLOUDFLARE_API_BASE_URL:https://api.cloudflare.com/client/v4}
+      connect-timeout: 5s
+      request-timeout: 15s
     send:
       # Despachador: trabajadores fijos y cola acotada; si la cola se llena, el correo se descarta con un aviso.
       workers: 8
       queue-capacity: 2000
       shutdown-wait: 10s
+      # 429 y 5xx del proveedor se reintentan con espera exponencial (2 s, 4 s… ±20 %, o Retry-After), hasta 3 intentos en total.
+      max-attempts: 3
+      retry-backoff: 2s
+      max-retry-backoff: 30s
   notifications:
     # Avisos: retención, tope de correos inmediatos por publicación, paginación, tope del contador y limpieza periódica.
     retention: 90d

@@ -43,3 +43,4 @@ tags: [decision]
 
 Volver a [[00-index]].
 - [[0049-foro-modal-de-tema-y-caja-de-comentario-estilo-skool]] — el tema se abre en un diálogo sobre la lista (`?tema=`) y la caja de comentario es una píldora con íconos (`Composer`) en lugar del editor Markdown; backend sin cambios (aceptada, 2026-10-13)
+- [[0050-cloudflare-email-sending-por-defecto]] — Cloudflare Email Sending como proveedor de correo por defecto (Brevo alternativa), envío en paralelo por petición y reintentos acotados ante 429/5xx (aceptada, 2026-10-13)

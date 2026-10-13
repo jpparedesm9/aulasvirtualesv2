@@ -41,8 +41,8 @@ class MailPropertiesTest {
 
     @Test
     void sendPoolMustHaveAtLeastOneWorkerAndOneSlot() {
-        assertThatThrownBy(() -> new MailProperties.Send(0, 10, Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new MailProperties.Send(1, 0, Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new MailProperties.Send(0, 10, Duration.ofSeconds(1), 1, Duration.ZERO, Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new MailProperties.Send(1, 0, Duration.ofSeconds(1), 1, Duration.ZERO, Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -58,8 +58,8 @@ class MailPropertiesTest {
 
     @Test
     void shutdownWaitCannotBeNegativeButZeroIsAllowed() {
-        assertThatThrownBy(() -> new MailProperties.Send(1, 1, Duration.ofSeconds(-1)))
+        assertThatThrownBy(() -> new MailProperties.Send(1, 1, Duration.ofSeconds(-1), 1, Duration.ZERO, Duration.ZERO))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("app.mail.send.shutdown-wait");
-        assertThat(new MailProperties.Send(1, 1, Duration.ZERO).shutdownWait()).isEqualTo(Duration.ZERO);
+        assertThat(new MailProperties.Send(1, 1, Duration.ZERO, 1, Duration.ZERO, Duration.ZERO).shutdownWait()).isEqualTo(Duration.ZERO);
     }
 }

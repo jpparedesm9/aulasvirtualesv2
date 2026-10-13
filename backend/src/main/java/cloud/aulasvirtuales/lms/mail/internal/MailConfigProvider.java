@@ -35,6 +35,7 @@ public class MailConfigProvider {
             v = Map.of();
         }
         return new MailConfig(v.get(SettingKeys.MAIL_PROVIDER), v.get(SettingKeys.MAIL_FROM_ADDRESS), v.get(SettingKeys.MAIL_FROM_NAME),
-                v.get(SettingKeys.MAIL_REPLY_TO), v.get(SettingKeys.MAIL_BREVO_API_KEY));
+                v.get(SettingKeys.MAIL_REPLY_TO), v.get(SettingKeys.MAIL_BREVO_API_KEY), v.get(SettingKeys.MAIL_CLOUDFLARE_ACCOUNT_ID),
+                v.get(SettingKeys.MAIL_CLOUDFLARE_API_TOKEN));
     }
 }

@@ -28,8 +28,8 @@ import org.slf4j.LoggerFactory;
 class RoutingEmailSenderTest {
 
     private static final EmailMessage MAIL = new EmailMessage("ana@example.test", "Asunto", "CUERPO");
-    private static final MailConfig LOG_ONLY = new MailConfig(null, null, null, null, null);
-    private static final MailConfig BREVO = new MailConfig("brevo", "no-reply@aulas.test", null, null, "xkeysib-ORIGINAL");
+    private static final MailConfig LOG_ONLY = new MailConfig(null, null, null, null, null, null, null);
+    private static final MailConfig BREVO = new MailConfig("brevo", "no-reply@aulas.test", null, null, "xkeysib-ORIGINAL", null, null);
 
     private final Logger logger = (Logger) LoggerFactory.getLogger(RoutingEmailSender.class);
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -47,7 +47,8 @@ class RoutingEmailSenderTest {
         when(config.current()).thenAnswer(i -> current.get());
         dispatcher = new MailDispatcher(new MailProperties(false,
                 new MailProperties.Brevo("https://api.brevo.com/v3", Duration.ofSeconds(5), Duration.ofSeconds(10)),
-                new MailProperties.Send(1, 10, Duration.ofSeconds(10))));
+                new MailProperties.Cloudflare("https://api.cloudflare.com/client/v4", Duration.ofSeconds(5), Duration.ofSeconds(15)),
+                new MailProperties.Send(1, 10, Duration.ofSeconds(10), 1, Duration.ZERO, Duration.ZERO)));
         sender = new RoutingEmailSender(config, List.of(log, brevo), dispatcher);
     }
 
@@ -108,7 +109,7 @@ class RoutingEmailSenderTest {
 
     @Test
     void anIncompleteProviderFailsImmediatelyNamingWhatIsMissingAndNeverFallsBackToLog() {
-        current.set(new MailConfig("brevo", "", null, null, ""));
+        current.set(new MailConfig("brevo", "", null, null, "", null, null));
 
         assertThatThrownBy(() -> sender.send(MAIL)).isInstanceOf(MailException.class)
                 .hasMessageContaining("mail.from_address").hasMessageContaining("mail.brevo.api_key");
@@ -120,7 +121,7 @@ class RoutingEmailSenderTest {
 
     @Test
     void anUnknownProviderFailsImmediatelyNamingIt() {
-        current.set(new MailConfig("ses", "no-reply@aulas.test", null, null, null));
+        current.set(new MailConfig("ses", "no-reply@aulas.test", null, null, null, null, null));
 
         assertThatThrownBy(() -> sender.send(MAIL)).isInstanceOf(MailException.class).hasMessageContaining("ses");
         dispatcher.close();
@@ -145,7 +146,7 @@ class RoutingEmailSenderTest {
         assertThatCode(() -> sender.send(MAIL)).doesNotThrowAnyException();
         assertThat(brevo.messages).isEmpty(); // el proveedor sigue bloqueado: send no esperó
 
-        current.set(new MailConfig("brevo", "no-reply@aulas.test", null, null, "")); // se borra la clave con el correo en cola
+        current.set(new MailConfig("brevo", "no-reply@aulas.test", null, null, "", null, null)); // se borra la clave con el correo en cola
         brevo.gate.countDown();
         dispatcher.close();
 
@@ -165,7 +166,7 @@ class RoutingEmailSenderTest {
 
     @Test
     void startupWarnsWhenTheChosenProviderIsIncomplete() throws Exception {
-        current.set(new MailConfig("brevo", "", null, null, ""));
+        current.set(new MailConfig("brevo", "", null, null, "", null, null));
 
         sender.run(null);
 

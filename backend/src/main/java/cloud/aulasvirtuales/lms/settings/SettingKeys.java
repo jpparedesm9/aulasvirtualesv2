@@ -54,8 +54,11 @@ public final class SettingKeys {
     public static final String MAIL_FROM_NAME = "mail.from_name";
     public static final String MAIL_REPLY_TO = "mail.reply_to";
     public static final String MAIL_BREVO_API_KEY = "mail.brevo.api_key";
+    public static final String MAIL_CLOUDFLARE_ACCOUNT_ID = "mail.cloudflare.account_id";
+    public static final String MAIL_CLOUDFLARE_API_TOKEN = "mail.cloudflare.api_token";
 
-    public static final List<String> MAIL = List.of(MAIL_PROVIDER, MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_REPLY_TO, MAIL_BREVO_API_KEY);
+    public static final List<String> MAIL = List.of(MAIL_PROVIDER, MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_REPLY_TO, MAIL_BREVO_API_KEY,
+            MAIL_CLOUDFLARE_ACCOUNT_ID, MAIL_CLOUDFLARE_API_TOKEN);
 
     private SettingKeys() { }
 }
