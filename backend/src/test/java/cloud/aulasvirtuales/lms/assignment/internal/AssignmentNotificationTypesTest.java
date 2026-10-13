@@ -19,13 +19,12 @@ class AssignmentNotificationTypesTest extends AbstractIntegrationTest {
     void typesRegisteredWithExactModes() {
         assertThat(types.types()).containsExactly(
                 new NotificationType("assignment.graded", NotificationMode.ALL, false),
-                new NotificationType("assignment.reminder", NotificationMode.ALL, false),
-                new NotificationType("assignment.submitted", NotificationMode.NONE, false));
+                new NotificationType("assignment.reminder", NotificationMode.ALL, false));
     }
 
     @Test
     void areRegisteredWithoutCodeCollisions() {
         List<String> codes = registry.all().stream().map(NotificationType::code).toList();
-        assertThat(codes).contains("assignment.graded", "assignment.reminder", "assignment.submitted").doesNotHaveDuplicates();
+        assertThat(codes).contains("assignment.graded", "assignment.reminder").doesNotContain("assignment.submitted").doesNotHaveDuplicates();
     }
 }

@@ -74,7 +74,7 @@ CREATE POLICY tenant_isolation ON assignment_submission
 CREATE TABLE assignment_submission_file (
   submission_id uuid NOT NULL REFERENCES assignment_submission(id) ON DELETE CASCADE,
   tenant_id     uuid NOT NULL REFERENCES tenant(id) ON DELETE CASCADE,
-  asset_id      uuid NOT NULL REFERENCES asset(id) ON DELETE RESTRICT,
+  asset_id      uuid NOT NULL REFERENCES asset(id) ON DELETE NO ACTION,
   position      int NOT NULL CHECK (position >= 0),
   PRIMARY KEY (submission_id, asset_id)
 );

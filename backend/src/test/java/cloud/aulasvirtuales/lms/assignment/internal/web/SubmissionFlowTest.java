@@ -72,6 +72,23 @@ class SubmissionFlowTest extends AssignmentFlowSupport {
     }
 
     @Test
+    void pendingToGradeCountsOnlyEnrolledStudents() {
+        String item = published(cfg());
+        UUID leaverId = UUID.fromString(api.createUser(admin, "saliente"));
+        String enrollmentId = enrol(leaverId, "student");
+        String leaver = api.login("saliente", "ClaveUser123");
+        assertThat(submitText(leaver, item, "mi entrega")).hasStatusOk();
+        assertThat(submitText(student, item, "otra")).hasStatusOk();
+        assertThat(TenantApi.<Integer>json(api.get(teacher, assignment(item)), "$.pendingToGrade")).isEqualTo(2);
+
+        assertThat(api.delete(admin, "/api/tenant/courses/" + courseId + "/enrollments/" + enrollmentId)).hasStatus(204);
+        // la cabecera coincide con la lista «Por calificar» (solo matriculados)
+        assertThat(TenantApi.<Integer>json(api.get(teacher, assignment(item)), "$.pendingToGrade")).isEqualTo(1);
+        var pending = api.get(teacher, assignment(item) + "/submissions?status=pending");
+        assertThat(TenantApi.<java.util.List<String>>json(pending, "$.items[*].userId")).containsExactly(studentId.toString());
+    }
+
+    @Test
     void contentRulesAreEnforced() {
         Map<String, Object> body = cfg();
         body.put("maxWords", 3);

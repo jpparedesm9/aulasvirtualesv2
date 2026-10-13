@@ -8,7 +8,7 @@ import java.time.Instant;
 import java.util.Locale;
 
 /**
- * Reglas puras de la tarea: ventana de entrega, tardanza, orden de fechas y conteo de palabras. Una fecha nula significa «sin
+ * Reglas puras de la tarea: ventana de entrega (la tardanza es {@code Window.LATE}), orden de fechas y conteo de palabras. Una fecha nula significa «sin
  * límite».
  */
 final class AssignmentRules {
@@ -23,11 +23,6 @@ final class AssignmentRules {
         if (cutoffAt != null && now.isAfter(cutoffAt)) return Window.CLOSED;
         if (dueAt != null && now.isAfter(dueAt)) return Window.LATE;
         return Window.OPEN;
-    }
-
-    /** ¿Una entrega hecha en {@code submittedAt} es tardía? Solo si es estrictamente posterior a {@code dueAt}. */
-    static boolean isLate(Instant submittedAt, Instant dueAt) {
-        return dueAt != null && submittedAt != null && submittedAt.isAfter(dueAt);
     }
 
     /** apertura ≤ entrega ≤ límite, con las fechas ausentes sin restricción; si no, 422. */

@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.assignment.internal.web;
 
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentService;
+import cloud.aulasvirtuales.lms.assignment.internal.AssignmentService.Limits;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentUploadService;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentUploadService.Completed;
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentViews.AssignmentView;
@@ -39,6 +40,12 @@ public class AssignmentController {
                                                  @Valid @RequestBody AssignmentRequests.Create body) {
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
                 .body(assignments.create(courseId, sectionId, body.toSpec()));
+    }
+
+    /** El tope por archivo que el servidor aceptará al configurar una tarea (para el diálogo del docente). */
+    @GetMapping("/limits")
+    public ResponseEntity<Limits> limits(@PathVariable UUID courseId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(assignments.limits(courseId));
     }
 
     @GetMapping("/{itemId}")

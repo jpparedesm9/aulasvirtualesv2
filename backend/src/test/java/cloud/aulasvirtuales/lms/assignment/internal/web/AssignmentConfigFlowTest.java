@@ -18,6 +18,15 @@ class AssignmentConfigFlowTest extends AssignmentFlowSupport {
     }
 
     @Test
+    void limitsExposeTheEffectiveFileCapToEditorsOnly() {
+        var limits = api.get(teacher, assignments() + "/limits");
+        assertThat(limits).hasStatusOk();
+        assertThat(TenantApi.<Number>json(limits, "$.maxFileBytes").longValue()).isEqualTo(26_214_400L);   // min(25 MiB de entregas, tope técnico)
+        assertThat(api.get(student, assignments() + "/limits")).hasStatus(403);
+        assertThat(api.get(outsider, assignments() + "/limits")).hasStatus(403);
+    }
+
+    @Test
     void draftIsHiddenFromStudentsUntilPublished() {
         String section = section("Unidad", true);
         var created = create(teacher, section, cfg());
@@ -97,7 +106,10 @@ class AssignmentConfigFlowTest extends AssignmentFlowSupport {
         }
         Map<String, Object> tooBig = cfg();
         tooBig.put("maxFileBytes", 1_000_000_000_000L);
-        assertThat(create(teacher, section, tooBig)).hasStatus(422);
+        var tooBigResult = create(teacher, section, tooBig);
+        assertThat(tooBigResult).hasStatus(422);
+        assertThat(TenantApi.<String>json(tooBigResult, "$.errors[0].field")).isEqualTo("maxFileBytes");     // el campo llega al formulario
+        assertThat(TenantApi.<String>json(tooBigResult, "$.errors[0].message")).contains("25");
         Map<String, Object> zeroBytes = cfg();
         zeroBytes.put("maxFileBytes", 0);
         assertThat(create(teacher, section, zeroBytes)).hasStatus(422);

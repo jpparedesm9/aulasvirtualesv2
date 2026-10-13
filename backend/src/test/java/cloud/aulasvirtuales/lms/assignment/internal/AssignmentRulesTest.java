@@ -31,14 +31,6 @@ class AssignmentRulesTest {
     }
 
     @Test
-    void lateIsStrictlyAfterDue() {
-        Instant due = Instant.parse("2026-10-10T00:00:00Z");
-        assertThat(AssignmentRules.isLate(due, due)).isFalse();
-        assertThat(AssignmentRules.isLate(due.plusMillis(1), due)).isTrue();
-        assertThat(AssignmentRules.isLate(due, null)).isFalse();
-    }
-
-    @Test
     void wordCount() {
         assertThat(AssignmentRules.wordCount(null)).isZero();
         assertThat(AssignmentRules.wordCount("   ")).isZero();

@@ -7,11 +7,14 @@ import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.i18n.Messages;
 import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,15 +48,28 @@ public class AssignmentService {
     private final AssignmentStore store;
     private final AssignmentViews views;
     private final Assets assets;
+    private final Messages messages;
 
     AssignmentService(AssignmentAccess access, Courses courses, Materials materials, AssignmentStore store, AssignmentViews views,
-                      Assets assets) {
+                      Assets assets, Messages messages) {
+        this.messages = messages;
         this.access = access;
         this.courses = courses;
         this.materials = materials;
         this.store = store;
         this.views = views;
         this.assets = assets;
+    }
+
+    /** Topes que el servidor impone al configurar una tarea. {@code maxFileBytes}: el máximo efectivo por archivo de entrega. */
+    public record Limits(long maxFileBytes) { }
+
+    /** El tope efectivo por archivo (el mismo que valida {@code requireMaxBytes}); solo quien edita el curso (403 si no). */
+    @Transactional(readOnly = true)
+    public Limits limits(UUID courseId) {
+        courses.require(courseId);
+        if (!materials.canEdit(courseId)) throw new DomainException(ErrorCode.FORBIDDEN);
+        return new Limits(assets.maxUploadBytes(AssetPurpose.ASSIGNMENT_SUBMISSION));
     }
 
     /**
@@ -143,9 +159,17 @@ public class AssignmentService {
         return v;
     }
 
-    /** Positivo y no mayor que el tope efectivo del propósito (el mismo que impone el ticket de subida). */
+    /**
+     * Positivo y no mayor que el tope efectivo del propósito (el mismo que impone el ticket de subida). El 422 lleva el campo
+     * ({@code errors[].field = maxFileBytes}, como la validación de los cuerpos) para que el formulario lo marque.
+     */
     private long requireMaxBytes(long v) {
-        if (v < 1 || v > assets.maxUploadBytes(AssetPurpose.ASSIGNMENT_SUBMISSION)) throw new DomainException(ErrorCode.VALIDATION);
+        long cap = assets.maxUploadBytes(AssetPurpose.ASSIGNMENT_SUBMISSION);
+        if (v < 1 || v > cap) {
+            long mb = Math.max(1, cap / (1024 * 1024));
+            throw new DomainException(ErrorCode.VALIDATION, mb).withMessageKey("error.assignment.max-file-bytes")
+                    .withProperty("errors", List.of(Map.of("field", "maxFileBytes", "message", messages.get("error.assignment.max-file-bytes", mb))));
+        }
         return v;
     }
 

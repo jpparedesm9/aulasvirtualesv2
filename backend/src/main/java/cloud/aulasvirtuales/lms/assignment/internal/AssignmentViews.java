@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.assignment.internal;
 
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentRules.Window;
+import cloud.aulasvirtuales.lms.enrollment.Enrollments;
 import cloud.aulasvirtuales.lms.storage.AssetView;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import java.math.BigDecimal;
@@ -23,7 +24,8 @@ public class AssignmentViews {
 
     /**
      * La tarea tal como la ve quien pregunta. {@code window}: NOT_OPEN, OPEN, LATE o CLOSED. {@code submission}: la entrega de quien
-     * pregunta (nula si no entregó o si edita el curso). {@code pendingToGrade}: solo para quien califica.
+     * pregunta (nula si no entregó o si edita el curso). {@code pendingToGrade}: solo para quien califica; cuenta únicamente a los
+     * estudiantes matriculados, igual que el listado «Por calificar».
      */
     public record AssignmentView(UUID itemId, UUID sectionId, String title, String instructions, boolean acceptFiles,
                                  boolean acceptText, boolean acceptLink, int maxFiles, long maxFileBytes, Integer maxWords,
@@ -45,8 +47,10 @@ public class AssignmentViews {
     private final AssignmentClock clock;
     private final SubmissionStore submissions;
     private final Assets assets;
+    private final Enrollments enrollments;
 
-    AssignmentViews(AssignmentClock clock, SubmissionStore submissions, Assets assets) {
+    AssignmentViews(AssignmentClock clock, SubmissionStore submissions, Assets assets, Enrollments enrollments) {
+        this.enrollments = enrollments;
         this.clock = clock;
         this.submissions = submissions;
         this.assets = assets;
@@ -57,7 +61,7 @@ public class AssignmentViews {
         SubmissionView mine = null;
         Integer pending = null;
         if (ctx.canEdit()) {
-            pending = submissions.countPending(c.itemId());
+            pending = submissions.countPending(c.itemId(), enrollments.enrolledStudentIds(c.courseId()));
         } else {
             mine = submissions.find(c.itemId(), ctx.userId()).map(this::of).orElse(null);
         }

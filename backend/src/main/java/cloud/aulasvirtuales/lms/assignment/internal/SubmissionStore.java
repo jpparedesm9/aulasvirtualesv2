@@ -142,11 +142,12 @@ class SubmissionStore {
                 .param("ids", assetIds).param("except", exceptSubmission).query(UUID.class).list());
     }
 
-    /** Entregas de la tarea sin calificar (para el docente). */
+    /** Entregas sin calificar de la tarea hechas por {@code students} (los matriculados; coincide con «Por calificar» del panel). */
     @Transactional(readOnly = true)
-    int countPending(UUID itemId) {
-        return jdbc.sql("SELECT count(*) FROM assignment_submission WHERE item_id = :item AND graded_at IS NULL")
-                .param("item", itemId).query(Integer.class).single();
+    int countPending(UUID itemId, Collection<UUID> students) {
+        if (students.isEmpty()) return 0;
+        return jdbc.sql("SELECT count(*) FROM assignment_submission WHERE item_id = :item AND graded_at IS NULL AND user_id = ANY(:users)")
+                .param("item", itemId).param("users", students.toArray(UUID[]::new)).query(Integer.class).single();
     }
 
     /** Resumen de todas las entregas de la tarea (para el listado del docente). */

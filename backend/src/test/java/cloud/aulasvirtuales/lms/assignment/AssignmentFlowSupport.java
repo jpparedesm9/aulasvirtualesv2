@@ -86,9 +86,12 @@ public abstract class AssignmentFlowSupport extends AbstractIntegrationTest {
         outsider = api.login("visita", "ClaveUser123");
     }
 
-    protected void enrol(UUID userId, String role) {
-        assertThat(api.post(admin, "/api/tenant/courses/" + courseId + "/enrollments",
-                "{\"userIds\":[\"%s\"],\"roleCode\":\"%s\"}".formatted(userId, role))).hasStatus(201);
+    /** Matricula a la persona y devuelve el id de la matrícula. */
+    protected String enrol(UUID userId, String role) {
+        var r = api.post(admin, "/api/tenant/courses/" + courseId + "/enrollments",
+                "{\"userIds\":[\"%s\"],\"roleCode\":\"%s\"}".formatted(userId, role));
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$[0].id");
     }
 
     protected String assignments() { return "/api/tenant/courses/" + courseId + "/assignments"; }
