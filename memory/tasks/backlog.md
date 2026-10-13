@@ -303,4 +303,19 @@ Contexto: [[estado-actual]] (despliegue a producción del 2026-10-13) · guiones
 - [ ] **Tareas programadas sin coordinación entre réplicas:** todas usan `@Scheduled` de Spring (`SchedulingConfig`), se ejecutan en cada réplica de `app` y no hay bloqueo distribuido, historial ni panel. Evaluar **ShedLock** (bloqueo en Postgres sobre los `@Scheduled` existentes) antes que Quartz o JobRunr, y decidir si hace falta programar por hora del día (hoy solo `fixedDelay`).
 - [ ] **Documentar el procedimiento de despliegue en `docs/deploy.md`:** Node 24 para `pnpm build`, `CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83` para `wrangler`, `COPYFILE_DISABLE=1` en el `tar` desde macOS y el humo por `https://<tenant>.aulasvirtuales.cloud/bff/tenant/...` (lecciones en [[aprendizajes]]).
 
+## Progreso del estudiante: pendientes y menores diferidos (2026-10-13)
+
+Rama `feat/progreso-estudiante` ([[0050-progreso-del-estudiante-latido-y-servidor]]). Menores que la revisión final dejó diferidos a propósito.
+
+- [ ] **`BackupContributor` de `item_progress`:** hoy fuera del respaldo; restaurar reinicia el progreso (el `course_item` se recrea en cascada).
+- [ ] **Verificación manual de los `postMessage` de YouTube y Bunny** contra reproductores reales. Hipótesis a comprobar: en YouTube el `listening` quizá deba reenviarse hasta `onReady`; `onStateChange` quizá exija un `addEventListener` explícito; `infoDelivery` solo envía los campos que cambian, así que un mensaje con solo `duration` lo descarta el parser y los ítems de YouTube (`durationSeconds` nulo) podrían no recibir nunca la duración; Bunny debería suscribirse también en el evento `ready` del reproductor.
+- [ ] **Reanudar en YouTube y Bunny:** hoy solo el nativo recibe posición de inicio (desviación de la spec §Frontend «Reanudar»).
+- [ ] **Elegibilidad:** `Enrollments.isStudent` frente a `learner()` (que usa `isEnrolled` para cualquier rol) y `activityParticipated` sin comprobación de elegibilidad.
+- [ ] **Latidos:** limitación por usuario (throttle) y holgura no acumulativa; el completado `AUTO` no es a prueba de manipulación (no usarlo para certificados).
+- [ ] **Porcentaje:** redondeo con suelo (hoy `Math.round`) para no mostrar 100 % con ítems pendientes.
+- [ ] **Participantes:** `requireView` encima de `ENROL_VIEW` desajusta el permiso del endpoint.
+- [ ] **`liveItems`:** proyección en lugar de cargar `CourseItem` completos.
+- [ ] **Acoplamiento:** la escritura de progreso comparte la transacción del foro (un fallo del progreso revierte la publicación); valorar `AFTER_COMMIT` o aislarla.
+- [ ] **`ProgressService.percent` y similares:** unificar el cálculo de conteos entre el curso, las secciones y Participantes.
+
 Volver a [[00-index]] · [[estado-actual]]
