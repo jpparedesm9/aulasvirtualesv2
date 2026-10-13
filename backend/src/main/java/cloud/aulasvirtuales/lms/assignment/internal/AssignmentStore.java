@@ -1,0 +1,116 @@
+package cloud.aulasvirtuales.lms.assignment.internal;
+
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Configuración de las tareas (assignment_activity, 1:1 con su ítem {@code ASSIGNMENT}; RLS forzada). Como el resto de stores,
+ * cada método corre en la transacción en curso (la que lleva app.tenant_id a la conexión).
+ */
+@Component
+class AssignmentStore {
+
+    /** La tarea con el curso de su ítem. */
+    record Config(UUID itemId, UUID courseId, String instructions, boolean acceptFiles, boolean acceptText, boolean acceptLink,
+                  int maxFiles, long maxFileBytes, Integer maxWords, Instant openAt, Instant dueAt, Instant cutoffAt,
+                  BigDecimal maxPoints) { }
+
+    private static final String SELECT = """
+            SELECT a.item_id, i.course_id, a.instructions, a.accept_files, a.accept_text, a.accept_link, a.max_files,
+                   a.max_file_bytes, a.max_words, a.open_at, a.due_at, a.cutoff_at, a.max_points
+              FROM assignment_activity a JOIN course_item i ON i.id = a.item_id""";
+
+    private final JdbcClient jdbc;
+
+    AssignmentStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
+
+    @Transactional
+    void insert(Config c) {
+        jdbc.sql("""
+                INSERT INTO assignment_activity (item_id, tenant_id, instructions, accept_files, accept_text, accept_link, max_files,
+                                                 max_file_bytes, max_words, open_at, due_at, cutoff_at, max_points)
+                VALUES (:item, :tenant, :instructions, :files, :text, :link, :maxFiles, :maxBytes, :maxWords, :open, :due, :cutoff,
+                        :points)""")
+                .param("item", c.itemId()).param("tenant", TenantContext.require()).param("instructions", c.instructions())
+                .param("files", c.acceptFiles()).param("text", c.acceptText()).param("link", c.acceptLink())
+                .param("maxFiles", c.maxFiles()).param("maxBytes", c.maxFileBytes()).param("maxWords", c.maxWords())
+                .param("open", odt(c.openAt())).param("due", odt(c.dueAt())).param("cutoff", odt(c.cutoffAt()))
+                .param("points", c.maxPoints()).update();
+    }
+
+    /** La tarea de un ítem ASSIGNMENT (de cualquier curso de la institución: quien llama compara el curso). */
+    @Transactional(readOnly = true)
+    Optional<Config> findByItem(UUID itemId) {
+        return jdbc.sql(SELECT + " WHERE a.item_id = :item").param("item", itemId).query(AssignmentStore::map).optional();
+    }
+
+    /** Como {@link #findByItem} y bloquea la fila de la tarea hasta el final de la transacción (ediciones concurrentes). */
+    @Transactional
+    Optional<Config> findByItemForUpdate(UUID itemId) {
+        return jdbc.sql(SELECT + " WHERE a.item_id = :item FOR UPDATE OF a").param("item", itemId).query(AssignmentStore::map).optional();
+    }
+
+    @Transactional
+    void update(Config c) {
+        jdbc.sql("""
+                UPDATE assignment_activity SET instructions = :instructions, accept_files = :files, accept_text = :text,
+                       accept_link = :link, max_files = :maxFiles, max_file_bytes = :maxBytes, max_words = :maxWords,
+                       open_at = :open, due_at = :due, cutoff_at = :cutoff, max_points = :points, updated_at = now()
+                 WHERE item_id = :item""")
+                .param("instructions", c.instructions()).param("files", c.acceptFiles()).param("text", c.acceptText())
+                .param("link", c.acceptLink()).param("maxFiles", c.maxFiles()).param("maxBytes", c.maxFileBytes())
+                .param("maxWords", c.maxWords()).param("open", odt(c.openAt())).param("due", odt(c.dueAt()))
+                .param("cutoff", odt(c.cutoffAt())).param("points", c.maxPoints()).param("item", c.itemId()).update();
+    }
+
+    /** La mayor calificación ya guardada en la tarea, o {@code null} si no hay ninguna (para no bajar el máximo por debajo). */
+    @Transactional(readOnly = true)
+    BigDecimal maxGrade(UUID itemId) {
+        return jdbc.sql("SELECT max(points) FROM assignment_submission WHERE item_id = :item").param("item", itemId)
+                .query(BigDecimal.class).optional().orElse(null);
+    }
+
+    /** Tareas con plazo dentro de {@code lead} y sin recordatorio enviado. */
+    @Transactional(readOnly = true)
+    List<Config> reminderCandidates(Instant now, Duration lead) {
+        return jdbc.sql(SELECT
+                + " WHERE a.reminder_sent_at IS NULL AND a.due_at IS NOT NULL AND a.due_at > :now AND a.due_at <= :limit")
+                .param("now", odt(now)).param("limit", odt(now.plus(lead))).query(AssignmentStore::map).list();
+    }
+
+    /** Marca el recordatorio como enviado; solo el que lo consigue (una fila) debe avisar. */
+    @Transactional
+    boolean claimReminder(UUID itemId, Instant now, Duration lead) {
+        return jdbc.sql("""
+                UPDATE assignment_activity SET reminder_sent_at = :now
+                 WHERE item_id = :item AND reminder_sent_at IS NULL AND due_at IS NOT NULL AND due_at > :now AND due_at <= :limit""")
+                .param("now", odt(now)).param("limit", odt(now.plus(lead))).param("item", itemId).update() == 1;
+    }
+
+    private static Config map(ResultSet rs, int n) throws SQLException {
+        return new Config(rs.getObject("item_id", UUID.class), rs.getObject("course_id", UUID.class), rs.getString("instructions"),
+                rs.getBoolean("accept_files"), rs.getBoolean("accept_text"), rs.getBoolean("accept_link"), rs.getInt("max_files"),
+                rs.getLong("max_file_bytes"), rs.getObject("max_words", Integer.class), instant(rs, "open_at"), instant(rs, "due_at"),
+                instant(rs, "cutoff_at"), rs.getBigDecimal("max_points"));
+    }
+
+    private static Instant instant(ResultSet rs, String column) throws SQLException {
+        OffsetDateTime v = rs.getObject(column, OffsetDateTime.class);
+        return v == null ? null : v.toInstant();
+    }
+
+    private static OffsetDateTime odt(Instant instant) { return instant == null ? null : instant.atOffset(ZoneOffset.UTC); }
+}
