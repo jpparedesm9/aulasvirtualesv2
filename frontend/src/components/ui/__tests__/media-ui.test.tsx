@@ -2,7 +2,7 @@ import { createRef } from 'react';
 import { CopyField, NativeVideo, UploadRow, VideoFrame } from '@/components/ui';
 import type { NativeVideoControl } from '@/components/ui/native-video';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { cleanup, fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 
 const labels = { state: 'Subiendo', progress: 'Progreso de la subida de «clase.mp4»', pause: 'Pausar la subida de «clase.mp4»',
   resume: 'Reanudar la subida de «clase.mp4»', retry: 'Reintentar la subida de «clase.mp4»', cancel: 'Cancelar la subida de «clase.mp4»' };
@@ -221,6 +221,46 @@ describe('NativeVideo', () => {
     fireEvent.loadedMetadata(video);
     expect(video.currentTime).toBe(754);                  // el segundo real gana a initialTime, que no se reaplica
     expect(play).not.toHaveBeenCalled();                  // estaba en pausa: sigue en pausa
+  });
+
+  it('seekAndInitialTimeIgnoreNonFiniteAndClamp', () => {
+    const control = createRef<NativeVideoControl>();
+    const { unmount } = render(<NativeVideo src="https://s3.test/v?1" title="Vídeo: Clase 1" unsupportedLabel="x" onExpired={() => {}} controlRef={control} />);
+    const video = screen.getByLabelText('Vídeo: Clase 1') as HTMLVideoElement;
+    video.currentTime = 7;
+    control.current!.seek(Number.NaN);
+    control.current!.seek(Number.POSITIVE_INFINITY, true);
+    expect(video.currentTime).toBe(7);                   // ignorados, sin excepción
+    control.current!.seek(-5);
+    expect(video.currentTime).toBe(0);                   // negativo -> 0
+    control.current!.seek(40);                           // antes de los metadatos (duración desconocida): se asigna
+    expect(video.currentTime).toBe(40);
+    Object.defineProperty(video, 'duration', { value: 100, configurable: true });
+    control.current!.seek(500);
+    expect(video.currentTime).toBe(100);                 // sin pasar de la duración conocida
+    unmount();
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      render(<NativeVideo src="https://s3.test/v?1" title="Vídeo: Otra" unsupportedLabel="x" onExpired={() => {}} initialTime={bad} />);
+      const v = screen.getByLabelText('Vídeo: Otra') as HTMLVideoElement;
+      fireEvent.loadedMetadata(v);
+      expect(v.currentTime).toBe(0);
+      cleanup();
+    }
+    render(<NativeVideo src="https://s3.test/v?1" title="Vídeo: Neg" unsupportedLabel="x" onExpired={() => {}} initialTime={-3} />);
+    const neg = screen.getByLabelText('Vídeo: Neg') as HTMLVideoElement;
+    fireEvent.loadedMetadata(neg);
+    expect(neg.currentTime).toBe(0);
+  });
+
+  it('initialTimeSurvivesAFirstLoadErrorBeforeMetadata', () => {
+    const onExpired = vi.fn();
+    const props = { title: 'Vídeo: Clase 1', unsupportedLabel: 'x', onExpired, initialTime: 222 };
+    const { rerender } = render(<NativeVideo src="https://s3.test/v?1" {...props} />);
+    const video = screen.getByLabelText('Vídeo: Clase 1') as HTMLVideoElement;
+    fireEvent.error(video);                              // aún sin metadatos: currentTime 0
+    rerender(<NativeVideo src="https://s3.test/v?2" {...props} />);
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(222);
   });
 
   it('shows the convert-to-MP4 message when it fails again right after a fresh URL', () => {

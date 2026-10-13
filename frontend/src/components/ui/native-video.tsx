@@ -14,6 +14,13 @@ export function isHttpUrl(src: string): boolean {
 
 export interface NativeVideoTrack { src: string; srcLang: string; label: string; default?: boolean }
 
+/** Segundo válido para `currentTime`: no finito → null (se ignora); negativo → 0; y sin pasar de la duración si ya se conoce (el navegador lanza TypeError con NaN/Infinity). */
+function safeTime(el: HTMLVideoElement, seconds: number): number | null {
+  if (!Number.isFinite(seconds)) return null;
+  const t = Math.max(0, seconds);
+  return Number.isFinite(el.duration) && el.duration > 0 ? Math.min(t, el.duration) : t;
+}
+
 /** Control imperativo para quien rodea al reproductor (p. ej. comentarios con minuto): leer el instante, saltar a uno y pausar. */
 export interface NativeVideoControl {
   currentTime(): number;
@@ -57,7 +64,9 @@ export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks,
     seek: (seconds, play) => {
       const el = ref.current;
       if (!el) return;
-      el.currentTime = seconds;
+      const t = safeTime(el, seconds);
+      if (t === null) return;
+      el.currentTime = t;
       if (play) void el.play()?.catch(() => {});
     },
     pause: () => { ref.current?.pause(); },
@@ -83,12 +92,18 @@ export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks,
     const r = resume.current;
     if (!el) return;
     // Posición inicial: solo la primera carga y nunca por encima de una reanudación tras caducar la URL (esa conserva el segundo real).
+    // Una reanudación con tiempo 0 (fallo antes de cargar) no ha visto nada que conservar: no tapa la posición inicial.
+    const authoritative = r !== null && r.time > 0;
     if (!initialApplied.current) {
       initialApplied.current = true;
-      if (!r && initialTime !== undefined) el.currentTime = initialTime;
+      if (!authoritative && initialTime !== undefined) {
+        const t = safeTime(el, initialTime);
+        if (t !== null) el.currentTime = t;
+      }
     }
     if (!r) return;
     resume.current = null;
+    if (!authoritative) return;
     el.currentTime = r.time;
     if (r.play) void el.play()?.catch(() => {});
   };

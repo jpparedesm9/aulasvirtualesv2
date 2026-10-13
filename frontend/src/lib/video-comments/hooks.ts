@@ -5,8 +5,6 @@ import { videoCommentsApi } from './api';
 import { videoSpaceKey } from './keys';
 import type { VideoSpace } from './types';
 
-export { videoSpaceKey };
-
 /** Espacio de comentarios de un vídeo; `null` = no hay panel (404), que no es un error de pantalla. */
 export function useVideoSpace(courseId: string, itemId: string, enabled = true) {
   return useQuery<VideoSpace | null>({

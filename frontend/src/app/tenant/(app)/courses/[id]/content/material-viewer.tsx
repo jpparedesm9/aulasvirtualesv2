@@ -5,8 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, CollapsibleSection, EmptyState, Input, Skeleton } from '@/components/ui';
 import { useCourseMaterial } from '@/lib/material/hooks';
-import { parseSecond } from '@/lib/video-comments/time';
 import { filterByTitle, flattenItems } from '@/lib/material/outline';
+import { parseSecond } from '@/lib/video-comments/time';
 import { ItemViewer } from './item-viewer';
 import { itemMeta, KindIcon } from './item-meta';
 
