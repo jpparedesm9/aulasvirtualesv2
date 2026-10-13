@@ -1,5 +1,5 @@
 'use client';
-import { ChevronLeft, ChevronRight, Download, ExternalLink } from 'lucide-react';
+import { Download, ExternalLink } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, buttonVariants, Card, CardContent, Link, Skeleton, useToast, VideoFrame } from '@/components/ui';
@@ -7,58 +7,27 @@ import { useApiQuery } from '@/lib/api/hooks';
 import type { MaterialFileInfo, MaterialItemDto } from '@/lib/api/types';
 import { canShowInline } from '@/lib/material/files';
 import { fetchFileUrl } from '@/lib/material/hooks';
-import type { FlatItem } from '@/lib/material/outline';
 import { useCompleteOnOpen, useCourseProgress, useProgressBeacon } from '@/lib/progress/hooks';
 import { youtubeEmbedUrl } from '@/lib/progress/iframe-protocols';
 import { IFRAME_ADAPTERS_ENABLED, useIframeProgress } from '@/lib/progress/use-iframe-progress';
 import { VideoPlayer } from './video-player';
 import { forumHref, itemMeta } from './item-meta';
 
-const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
-function isYouTubeEmbed(url: string | null | undefined): boolean {
+export const YOUTUBE_EMBED_ORIGIN = 'https://www.youtube-nocookie.com';
+export function isYouTubeEmbed(url: string | null | undefined): boolean {
   if (!url) return false;
   try { return new URL(url).origin === YOUTUBE_EMBED_ORIGIN; } catch { return false; }
 }
 
 /** La URL firmada vive 10 min en el servidor: se considera fresca 4 min y se descarta a los 9, antes de que caduque. */
-const SIGNED_URL_STALE_MS = 4 * 60_000;
-const SIGNED_URL_GC_MS = 9 * 60_000;
+export const SIGNED_URL_STALE_MS = 4 * 60_000;
+export const SIGNED_URL_GC_MS = 9 * 60_000;
 /** Tras un error de carga se pide una URL nueva como mucho una vez por este intervalo: evita bucles si el fallo no es la caducidad. */
-const REFETCH_GUARD_MS = 30_000;
+export const REFETCH_GUARD_MS = 30_000;
 
-const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
+export const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 
-export interface ItemViewerProps { courseId: string; entry: FlatItem; position: number; total: number; onPrevious?: () => void; onNext?: () => void; onBack: () => void;
-  /** Segundo inicial del vídeo (enlace `?t=`), ya validado; solo aplica al <video> nativo. */
-  initialTime?: number }
-
-export function ItemViewer({ courseId, entry, position, total, onPrevious, onNext, onBack, initialTime }: ItemViewerProps) {
-  const t = useTranslations('material');
-  const tc = useTranslations('common');
-  const { item, section } = entry;
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { heading.current?.focus(); }, [item.id]);
-  const titleId = `viewer-title-${item.id}`;
-  return (
-    <article key={item.id} aria-labelledby={titleId} className="grid animate-in gap-6 fade-in-0 slide-in-from-bottom-1 duration-200 ease-out motion-reduce:animate-none">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <Button variant="ghost" size="sm" onClick={onBack} leading={<ChevronLeft {...ICON} />}>{t('backToList')}</Button>
-        <span className="text-sm tabular-nums text-fg-muted">{t('viewerPosition', { position, total })}</span>
-      </div>
-      <header className="grid gap-2">
-        <p className="ds-overline">{section.title}</p>
-        <h3 id={titleId} ref={heading} tabIndex={-1} className="text-xl font-semibold tracking-tight text-fg-primary focus:outline-none">{item.title}</h3>
-      </header>
-      <ItemBody courseId={courseId} item={item} initialTime={initialTime} />
-      <nav aria-label={t('viewerNav')} className="flex items-center justify-between gap-4 border-t border-border-subtle pt-6">
-        <Button variant="secondary" onClick={onPrevious} disabled={!onPrevious} leading={<ChevronLeft {...ICON} />}>{tc('previous')}</Button>
-        <Button variant="secondary" onClick={onNext} disabled={!onNext} trailing={<ChevronRight {...ICON} />}>{tc('next')}</Button>
-      </nav>
-    </article>
-  );
-}
-
-function ItemBody({ courseId, item, initialTime }: { courseId: string; item: MaterialItemDto; initialTime?: number }) {
+export function ItemContent({ courseId, item, initialTime }: { courseId: string; item: MaterialItemDto; initialTime?: number }) {
   const t = useTranslations('material');
   // Progreso (hooks antes de cualquier return): con `tracked=false` (quien edita) no hacen nada y no hay más peticiones que el GET del progreso.
   const tracked = useCourseProgress(courseId).data?.tracked === true;

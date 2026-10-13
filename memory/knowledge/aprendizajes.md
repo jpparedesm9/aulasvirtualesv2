@@ -421,3 +421,10 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **La documentación de developers.cloudflare.com no es accesible desde el proxy de la nube (403):** se lee en crudo desde `raw.githubusercontent.com/cloudflare/cloudflare-docs/production/src/content/docs/...mdx`.
 - **Postgres local para los tests de integración sin Docker:** el clúster 16 viene apagado; `pg_ctlcluster 16 main start`, `ALTER SYSTEM SET max_connections=300`, `trust` para `127.0.0.1` en `pg_hba.conf`, base `aulas` con `db-test-app-role.sql` y `-Dtest.external-db=jdbc:postgresql://127.0.0.1:5432/aulas`.
 - **Los tests de migración (V17MigrationTest, V18MigrationTest, V19MigrationTest) cuentan filas de tablas enteras:** con `-Dtest.external-db` reutilizada entre ejecuciones fallan (p. ej. `forum_space` 328 en vez de 0); usar una base nueva para cada suite completa.
+
+## Aula del estudiante (2026-10-13)
+- **Un ítem inicial derivado de «continuar» debe latchearse tras resolver el progreso:** los ítems que se completan al abrir (archivo, enlace) mueven el objetivo de «Continuar» y, sin latch, producen una cascada de autocompletado. Ver [[0053-aula-del-estudiante-ruta-propia]].
+- **`MEDIA_CDN_ORIGINS` está vacío en producción:** la CSP bloquea las miniaturas de Bunny y el componente cae al marcador. Para verlas hay que declarar el origen del CDN.
+- **`window.history.replaceState` + estado local** permite cambiar de ítem sin recarga del servidor; en esta versión de Next `replaceState`/`pushState` nativos sí se sincronizan con `useSearchParams`; aun así el aula usa el estado local `chosen` para que el ítem cambie de inmediato (y se descarte `t`), y actualiza la URL con `replaceState` para que el enlace sea compartible y sobreviva a la recarga.
+- **Un error del query de progreso vuelve a `isPending` al montar nuevos observadores:** usar un latch `settled` para no reabrir la espera del ítem inicial.
+

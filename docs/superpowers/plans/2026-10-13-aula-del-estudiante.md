@@ -969,7 +969,7 @@ git commit -m "feat(aula): portada de Contenido, redirección de enlaces y retir
 ### Task 7: Verificación, memoria y despliegue
 
 **Files:**
-- Modify: `memory/context/estado-actual.md`, `memory/knowledge/aprendizajes.md`, `memory/00-index.md`, `memory/decisions/README.md`; Create: `memory/decisions/0051-aula-del-estudiante-ruta-propia.md`
+- Modify: `memory/context/estado-actual.md`, `memory/knowledge/aprendizajes.md`, `memory/00-index.md`, `memory/decisions/README.md`; Create: `memory/decisions/0053-aula-del-estudiante-ruta-propia.md`
 
 - [ ] **Step 1: Verificación completa**
 
@@ -988,7 +988,7 @@ Como estudiante: portada con «Continuar» → aula; cambiar de ítem desde el �
 
 - [ ] **Step 3: Memoria y commit**
 
-Registrar el ADR 0051 (ruta propia y modo foco; sin pestañas por ahora; visor antiguo retirado), actualizar `estado-actual.md`, `aprendizajes.md` (CSP de miniaturas Bunny: `MEDIA_CDN_ORIGINS` vacío en producción) y los índices con wikilinks.
+Registrar el ADR 0053 (ruta propia y modo foco; sin pestañas por ahora; visor antiguo retirado), actualizar `estado-actual.md`, `aprendizajes.md` (CSP de miniaturas Bunny: `MEDIA_CDN_ORIGINS` vacío en producción) y los índices con wikilinks.
 
 ```bash
 git add memory frontend docs
@@ -1023,4 +1023,4 @@ Solo frontend: `pnpm build && pnpm cf:build` con `CLOUDFLARE_ACCOUNT_ID=9f219593
 
 **Desviaciones deliberadas del spec:** sin pestañas Resumen/Comentarios (el panel de comentarios ya está dentro de `VideoPlayer`); el visor antiguo se elimina en vez de conservarse tras un flag.
 
-**Riesgos que quedan:** el filtro de paths con paréntesis de `vitest` puede rechazarse en la shell (usar una subcadena del nombre del archivo); el modo foco depende de `usePathname` dentro de `TenantShellContent` (verificar que no rompe los tests existentes del shell); miniaturas de Bunny bloqueadas por la CSP mientras `MEDIA_CDN_ORIGINS` siga vacío (cae al marcador); `window.history.replaceState` no actualiza `useSearchParams` de Next (por eso se usa el estado local `chosen`, y el enlace compartido solo refleja el ítem al recargar).
+**Riesgos que quedan:** el filtro de paths con paréntesis de `vitest` puede rechazarse en la shell (usar una subcadena del nombre del archivo); el modo foco depende de `usePathname` dentro de `TenantShellContent` (verificar que no rompe los tests existentes del shell); miniaturas de Bunny bloqueadas por la CSP mientras `MEDIA_CDN_ORIGINS` siga vacío (cae al marcador); el estado local `chosen` hace que el ítem cambie de inmediato (y se descarte `t`), y la URL se actualiza con `window.history.replaceState` para que sea compartible y sobreviva a la recarga (en esta versión de Next los `replaceState` nativos sí se sincronizan con `useSearchParams`; corrección posterior a la revisión final).

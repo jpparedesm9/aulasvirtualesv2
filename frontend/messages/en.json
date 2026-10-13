@@ -1263,6 +1263,10 @@
     "notEmpty": "It cannot be deleted: it has categories or courses."
   },
 "material": {
+  "stateDone": "Completed",
+  "stateInProgress": "In progress",
+  "statePending": "Not started",
+  "sectionProgress": "{done}/{total}",
   "previewAsStudent": "View as student",
   "addSection": "New section",
   "sectionDefaultTitle": "Section {n}",
@@ -1271,6 +1275,12 @@
   "sectionEmpty": "This section is empty. Use Add to include files, links or videos.",
   "emptyTitle": "This course has no content yet",
   "emptyBody": "Create a section and add files, links or YouTube videos.",
+  "classroomBack": "Back to course",
+  "classroomIndex": "Course content",
+  "classroomContinue": "Continue",
+  "classroomProgress": "Course progress",
+  "classroomPreview": "Preview: this is what students see. Progress is not recorded.",
+  "classroomSummary": "Section summary",
   "emptyStudentTitle": "No content yet",
   "emptyStudent": "You will see the material here once your teacher publishes it.",
   "loadError": "The content could not be loaded.",

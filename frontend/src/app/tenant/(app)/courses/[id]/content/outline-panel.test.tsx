@@ -1,0 +1,92 @@
+import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
+import type { CourseProgress } from '@/lib/progress/types';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen, userEvent, within } from '@/test/render';
+import { OutlinePanel } from './outline-panel';
+
+const base = { sectionId: 's1', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, video: null } as const;
+const link = (id: string, title: string, sectionId: string): MaterialItemDto => ({ ...base, id, sectionId, kind: 'LINK', title, link: { url: 'https://example.org' } });
+const sections: MaterialSectionDto[] = [
+  { id: 's1', title: 'Unidad 1', summary: '', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [link('a', 'Intro', 's1'), link('b', 'Lectura', 's1')] },
+  { id: 's2', title: 'Unidad 2', summary: '', position: 1, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [link('c', 'Práctica', 's2')] },
+];
+const progress: CourseProgress = { tracked: true, course: { done: 1, total: 3, percent: 33 },
+  sections: [{ sectionId: 's1', counts: { done: 1, total: 2, percent: 50 } }, { sectionId: 's2', counts: { done: 0, total: 1, percent: 0 } }],
+  items: [{ itemId: 'a', completed: true, position: 0 }, { itemId: 'b', completed: false, position: 30 }] };
+
+describe('OutlinePanel', () => {
+  it('abre la sección del ítem actual y marca aria-current', () => {
+    render(<OutlinePanel sections={sections} progress={progress} currentId="c" onSelect={() => {}} />);
+    expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /Unidad 1/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: /Práctica/ })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('muestra hechos/total por sección y el estado en texto', () => {
+    render(<OutlinePanel sections={sections} progress={progress} currentId="a" onSelect={() => {}} />);
+    expect(screen.getByText('1/2')).toBeInTheDocument();
+    const list = screen.getByRole('list', { name: /Unidad 1/ });
+    expect(within(list).getByText('Completado')).toBeInTheDocument();
+    expect(within(list).getByText('En curso')).toBeInTheDocument();
+  });
+
+  it('seleccionar un ítem llama a onSelect con su id', async () => {
+    const onSelect = vi.fn();
+    render(<OutlinePanel sections={sections} progress={progress} currentId="a" onSelect={onSelect} />);
+    await userEvent.click(screen.getByRole('button', { name: /Lectura/ }));
+    expect(onSelect).toHaveBeenCalledWith('b');
+  });
+
+  it('se puede plegar y desplegar una sección', async () => {
+    render(<OutlinePanel sections={sections} progress={progress} currentId="a" onSelect={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: /Unidad 2/ }));
+    expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /Práctica/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Unidad 2/ }));
+    expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: /Práctica/ })).toBeNull();
+  });
+
+  it('al mover el ítem actual a otra sección, esa sección se abre sin clic', () => {
+    const { rerender } = render(<OutlinePanel sections={sections} progress={progress} currentId="a" onSelect={() => {}} />);
+    expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'false');
+    rerender(<OutlinePanel sections={sections} progress={progress} currentId="c" onSelect={() => {}} />);
+    expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('una sección plegada a mano se reabre cuando el ítem actual pasa a ella', async () => {
+    const { rerender } = render(<OutlinePanel sections={sections} progress={progress} currentId="a" onSelect={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: /Unidad 1/ }));
+    expect(screen.getByRole('button', { name: /Unidad 1/ })).toHaveAttribute('aria-expanded', 'false');
+    rerender(<OutlinePanel sections={sections} progress={progress} currentId="b" onSelect={() => {}} />);
+    expect(screen.getByRole('button', { name: /Unidad 1/ })).toHaveAttribute('aria-expanded', 'true');
+    // y se puede volver a plegar a mano
+    await userEvent.click(screen.getByRole('button', { name: /Unidad 1/ }));
+    expect(screen.getByRole('button', { name: /Unidad 1/ })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('anuncia el tipo de cada ítem (foro, página) en texto', () => {
+    const mixed: MaterialSectionDto[] = [{ ...sections[0]!, items: [
+      { ...link('f', 'Debate', 's1'), kind: 'FORUM', link: null }, { ...link('p', 'Apuntes', 's1'), kind: 'PAGE', link: null },
+    ] }];
+    render(<OutlinePanel sections={mixed} currentId="f" onSelect={() => {}} />);
+    expect(screen.getByRole('button', { name: /Debate.*Foro/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Apuntes.*Página/ })).toBeInTheDocument();
+  });
+
+  it('forceOpen abre todas las secciones', () => {
+    render(<OutlinePanel sections={sections} currentId="a" onSelect={() => {}} forceOpen />);
+    expect(screen.getByRole('button', { name: /Unidad 2/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('no tiene violaciones de accesibilidad con ítem actual y progreso', async () => {
+    const { container } = render(<OutlinePanel sections={sections} progress={progress} currentId="b" onSelect={() => {}} />);
+    await expectNoA11yViolations(container);
+  });
+
+  it('sin progreso no muestra contadores ni estados', () => {
+    render(<OutlinePanel sections={sections} currentId="a" onSelect={() => {}} />);
+    expect(screen.queryByText('1/2')).toBeNull();
+    expect(screen.queryByText('Completado')).toBeNull();
+  });
+});

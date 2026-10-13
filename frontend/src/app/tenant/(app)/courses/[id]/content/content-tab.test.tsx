@@ -1,9 +1,9 @@
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { ContentTab } from './content-tab';
 
-const nav = vi.hoisted(() => ({ query: '' }));
+const nav = vi.hoisted(() => ({ query: '', push: vi.fn(), replace: vi.fn() }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() }),
+  useRouter: () => ({ push: nav.push, replace: nav.replace, refresh: vi.fn(), back: vi.fn() }),
   usePathname: () => '/',
   useSearchParams: () => new URLSearchParams(nav.query),
   redirect: vi.fn(),
@@ -25,39 +25,24 @@ function mockLinked(calls: string[]) {
 const material = { courseId: 'c1', canEdit: true, sections: [] };
 
 describe('ContentTab — enlace al minuto', () => {
-  beforeEach(() => { vi.restoreAllMocks(); nav.query = ''; });
+  beforeEach(() => { vi.restoreAllMocks(); nav.query = ''; nav.push.mockClear(); nav.replace.mockClear(); });
   afterEach(() => { nav.query = ''; });
 
-  it('editorWithValidLinkLandsOnThePreviewedItem', async () => {
+  it('editorWithValidLinkIsSentToTheClassroomPreviewKeepingTheSecond', async () => {
     nav.query = 'item=l1&t=30';
     mockLinked([]);
     render(<ContentTab courseId="c1" canEdit />);
-    expect(await screen.findByRole('heading', { name: 'Álgebra en línea' })).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Ver como estudiante' })).toBeChecked();
-    // Salir de la vista previa funciona como siempre.
-    await userEvent.click(screen.getByRole('switch', { name: 'Ver como estudiante' }));
-    expect(await screen.findByText('Este curso aún no tiene contenido')).toBeInTheDocument();
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith('/courses/c1/learn?item=l1&t=30&preview=1'));
+    expect(nav.replace).toHaveBeenCalledTimes(1);
+    // Mientras llega al aula no se muestra el editor.
+    expect(screen.queryByText('Este curso aún no tiene contenido')).toBeNull();
   });
 
-  it('editorWithAnS3VideoLinkShowsTheCommentsPanelInThePreview', async () => {
-    nav.query = 'item=v1&t=30';
-    const s3 = { ...base, id: 'v1', sectionId: 's1', kind: 'VIDEO', title: 'Clase S3', position: 0,
-      video: { videoId: 'm1', provider: 'S3', externalId: 'k', status: 'READY', durationSeconds: 600, thumbnailUrl: null, embedUrl: null } };
-    const withVideo = { courseId: 'c1', canEdit: false, sections: [{ ...studentMaterial.sections[0]!, items: [s3] }] };
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.endsWith('/quota')) return Response.json({ fileBytesUsed: 0, fileBytesLimit: 10, maxFileBytes: 5 });
-      if (url.includes('view=student')) return Response.json(withVideo);
-      if (url.endsWith('/playback')) return Response.json({ type: 'file', url: 'https://s3.test/c.mp4?sig', embedUrl: null, expiresAt: null });
-      if (url.endsWith('/forum/video/by-item/v1')) return Response.json({ spaceId: 'sp1', durationSeconds: 600, writable: true });
-      if (url.endsWith('/forum/spaces/sp1/space')) return Response.json({ courseId: 'c1', spaceId: 'sp1', kind: 'VIDEO', writable: true, reopened: false, canPost: true, canAnnounce: false, canModerate: true, canReopen: false });
-      if (url.includes('/forum/spaces/sp1/topics')) return Response.json({ items: [], nextCursor: null });
-      return Response.json(material);
-    });
+  it('editorWithALinkWithoutTimeIsSentWithoutT', async () => {
+    nav.query = 'item=l1';
+    mockLinked([]);
     render(<ContentTab courseId="c1" canEdit />);
-    expect(await screen.findByRole('heading', { name: 'Comentarios del vídeo' })).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Ver como estudiante' })).toBeChecked();
-    expect(await screen.findByRole('button', { name: 'Comentar en este momento' })).toBeInTheDocument();
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith('/courses/c1/learn?item=l1&preview=1'));
   });
 
   it('editorFollowingALinkSeesASkeletonInsteadOfAFlashOfTheEditor', async () => {
@@ -74,12 +59,13 @@ describe('ContentTab — enlace al minuto', () => {
     });
     render(<ContentTab courseId="c1" canEdit />);
     expect(await screen.findByRole('status', { name: 'Cargando…' })).toBeInTheDocument();
-    // mientras la vista de estudiante no resuelve, ni se monta el editor ni se pide su material
+    // mientras la vista de estudiante no resuelve, ni se monta el editor ni se pide su material ni se navega
     expect(screen.queryByText('Este curso aún no tiene contenido')).toBeNull();
     expect(calls.some((c) => c.endsWith('/material'))).toBe(false);
+    expect(nav.replace).not.toHaveBeenCalled();
     release();
-    expect(await screen.findByRole('heading', { name: 'Álgebra en línea' })).toBeInTheDocument();
-    expect(screen.queryByRole('status', { name: 'Cargando…' })).toBeNull();
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith('/courses/c1/learn?item=l1&t=30&preview=1'));
+    expect(screen.queryByText('Este curso aún no tiene contenido')).toBeNull();
   });
 
   it('editorFallsBackToTheEditorWhenTheStudentViewFails', async () => {
@@ -93,9 +79,10 @@ describe('ContentTab — enlace al minuto', () => {
     render(<ContentTab courseId="c1" canEdit />);
     expect(await screen.findByText('Este curso aún no tiene contenido', {}, { timeout: 8000 })).toBeInTheDocument();
     expect(screen.queryByRole('status', { name: 'Cargando…' })).toBeNull();
+    expect(nav.replace).not.toHaveBeenCalled();
   }, 15000);
 
-  it('aLaterLinkTakesAnEditorWhoTurnedThePreviewOffBackToThePreview', async () => {
+  it('aDifferentLinkedItemIsSentToItsOwnClassroomPreview', async () => {
     nav.query = 'item=l1';
     const two = { ...studentMaterial, sections: [{ ...studentMaterial.sections[0]!, items: [...studentMaterial.sections[0]!.items,
       { ...base, id: 'l2', sectionId: 's1', kind: 'LINK', title: 'Geometría en línea', position: 1, link: { url: 'https://example.org/g' } }] }] };
@@ -105,14 +92,10 @@ describe('ContentTab — enlace al minuto', () => {
       return Response.json(url.includes('view=student') ? two : material);
     });
     const view = render(<ContentTab courseId="c1" canEdit />);
-    expect(await screen.findByRole('heading', { name: 'Álgebra en línea' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('switch', { name: 'Ver como estudiante' }));
-    expect(await screen.findByText('Este curso aún no tiene contenido')).toBeInTheDocument();
-    // un enlace distinto (otro ítem) vuelve a llevarlo a la vista previa
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith('/courses/c1/learn?item=l1&preview=1'));
     nav.query = 'item=l2';
     view.rerender(<ContentTab courseId="c1" canEdit />);
-    expect(await screen.findByRole('heading', { name: 'Geometría en línea' })).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Ver como estudiante' })).toBeChecked();
+    await waitFor(() => expect(nav.replace).toHaveBeenCalledWith('/courses/c1/learn?item=l2&preview=1'));
   });
 
   it('editorWithUnknownItemKeepsTheEditor', async () => {
@@ -131,20 +114,21 @@ describe('ContentTab — enlace al minuto', () => {
     expect(calls.some((c) => c.includes('view=student'))).toBe(false);
   });
 
-  it('studentBehaviorUnchanged', async () => {
+  it('studentSeesTheCourseHomeWithoutTheSwitchNorRedirects', async () => {
     nav.query = 'item=l1';
     const calls: string[] = [];
     mockLinked(calls);
     render(<ContentTab courseId="c1" canEdit={false} />);
-    expect(await screen.findByRole('heading', { name: 'Álgebra en línea' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Álgebra en línea/ })).toBeInTheDocument();
     expect(screen.queryByRole('switch', { name: 'Ver como estudiante' })).toBeNull();
+    expect(nav.replace).not.toHaveBeenCalled();
   });
 });
 
 describe('ContentTab', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => { vi.restoreAllMocks(); nav.query = ''; nav.push.mockClear(); });
 
-  it('students get the viewer only', async () => {
+  it('students get the course home only', async () => {
     const calls: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => { calls.push(String(input)); return Response.json(material); });
     render(<ContentTab courseId="c1" canEdit={false} />);
@@ -153,7 +137,7 @@ describe('ContentTab', () => {
     expect(calls).toContain('/bff/tenant/courses/c1/material?view=student');
   });
 
-  it('editors switch between the editor and the student preview', async () => {
+  it('editors switch between the editor and the student preview (items open the classroom with preview=1)', async () => {
     const calls: string[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       calls.push(String(input));
@@ -167,7 +151,19 @@ describe('ContentTab', () => {
     await waitFor(() => expect(calls).toContain('/bff/tenant/courses/c1/material?view=student'));
   });
 
-  it('puts an h2 above the h3 headings of the editor and viewer', async () => {
+  it('the editor preview opens items in the classroom keeping preview=1', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/quota')) return Response.json({ fileBytesUsed: 0, fileBytesLimit: 10, maxFileBytes: 5 });
+      return Response.json(url.includes('view=student') ? studentMaterial : material);
+    });
+    render(<ContentTab courseId="c1" canEdit />);
+    await userEvent.click(await screen.findByRole('switch', { name: 'Ver como estudiante' }));
+    await userEvent.click(await screen.findByRole('button', { name: /Álgebra en línea/ }));
+    expect(nav.push).toHaveBeenCalledWith('/courses/c1/learn?item=l1&preview=1');
+  });
+
+  it('puts an h2 above the h3 headings of the editor and course home', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(material));
     render(<ContentTab courseId="c1" canEdit={false} />);
     await screen.findByText('Todavía no hay contenido');

@@ -44,6 +44,11 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
 
   useLocaleSeed(initialLocale, me.id);
 
+  // Aula del estudiante: pantalla completa, sin AppShell. Se conservan la sesión (keep-alive) y el idioma (semilla de locale) porque viven aquí.
+  // Compromiso asumido: en el aula NO hay campana de notificaciones, aviso de mantenimiento, NavigationFeedback, enlace «saltar al contenido»
+  // ni paleta de comandos (todo eso vive en AppShell); el aula ofrece su propia cabecera con «Volver al curso».
+  if (/^\/courses\/[^/]+\/learn(\/|$)/.test(pathname)) return <>{children}</>;
+
   const admin: NavSection['items'] = [];
   if (can(me, 'tenant:settings:manage')) admin.push({ href: '/admin/settings', label: t('settings'), icon: Settings });
   if (can(me, 'tenant:domains:manage')) admin.push({ href: '/admin/domains', label: t('domains'), icon: Globe });

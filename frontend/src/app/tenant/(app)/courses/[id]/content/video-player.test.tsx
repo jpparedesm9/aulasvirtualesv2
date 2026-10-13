@@ -1,6 +1,6 @@
 import type { MaterialItemDto } from '@/lib/api/types';
 import { fireEvent, renderWithProviders as render, screen, waitFor } from '@/test/render';
-import { ItemViewer } from './item-viewer';
+import { ItemContent } from './item-content';
 import { VideoPlayer } from './video-player';
 
 let calls: string[];
@@ -27,8 +27,7 @@ beforeEach(() => {
 
 const item = (provider: 'S3' | 'BUNNY' | 'YOUTUBE'): MaterialItemDto => ({ id: 'i1', sectionId: 's1', kind: 'VIDEO', title: 'Clase', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null,
   video: { videoId: 'm1', provider, externalId: 'x', status: 'READY', durationSeconds: 600, thumbnailUrl: null, embedUrl: provider === 'YOUTUBE' ? 'https://www.youtube-nocookie.com/embed/abc' : null } });
-const section = { id: 's1', title: 'Unidad', summary: '', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [] } as const;
-const viewer = (provider: 'S3' | 'BUNNY' | 'YOUTUBE') => render(<ItemViewer courseId="c1" entry={{ item: item(provider), section: section as never }} position={1} total={1} onBack={() => {}} />);
+const viewer = (provider: 'S3' | 'BUNNY' | 'YOUTUBE') => render(<ItemContent courseId="c1" item={item(provider)} />);
 const byItem = () => calls.filter((u) => u.includes('/forum/video/by-item/'));
 
 describe('VideoPlayer — panel de comentarios', () => {
