@@ -182,6 +182,7 @@ describe('ContentEditor — vídeo', () => {
     mockApi([], { items: () => [bunnyItem('v3', 'PROCESSING', { publishWhenReady: true })], quota: { ...quota, videoBytesUsed: 900 } });
     render(<ContentEditor courseId="c1" />);
     expect(await screen.findByText('Se publica al estar listo')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /^Espacio usado/ }));
     const meter = await screen.findByRole('meter', { name: 'Espacio de vídeo de la institución' });
     expect(meter).toHaveAttribute('aria-valuetext', '900 B de 1000 B');
     expect(screen.getByText('Queda poco espacio para vídeos.')).toBeInTheDocument();
@@ -341,5 +342,16 @@ describe('Vídeo directo a S3', () => {
     render(<ContentEditor courseId="c1" />);
     expect(await screen.findByText('Esperando la subida')).toBeInTheDocument();
     expect(screen.queryByText('Subida interrumpida')).toBeNull();
+  });
+
+  it('shows a hosted video duration once visually (thumbnail), keeping it only for screen readers in the meta line', async () => {
+    const video = { ...bunnyItem('v1', 'READY').video!, durationSeconds: 75 };
+    mockApi([], { items: () => [bunnyItem('v1', 'READY', { video })] });
+    render(<ContentEditor courseId="c1" />);
+    const row = (await screen.findByText('Clase 1')).closest('[data-item-id]') as HTMLElement;
+    const matches = within(row).getAllByText('1:15');
+    expect(matches).toHaveLength(2);
+    const visible = matches.filter((el) => !el.classList.contains('sr-only') && el.getAttribute('aria-hidden') !== 'true');
+    expect(visible).toHaveLength(0);
   });
 });

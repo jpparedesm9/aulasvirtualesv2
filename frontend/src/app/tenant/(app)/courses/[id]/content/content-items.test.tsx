@@ -122,6 +122,7 @@ describe('ContentEditor — ítems', () => {
   it('warns when the quota is almost full, with text and not only color', async () => {
     mockApi([], { fileBytesUsed: 85, fileBytesLimit: 100, maxFileBytes: 50 });
     render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Espacio usado/ }));
     expect(await screen.findByRole('meter', { name: 'Espacio de archivos de la institución' })).toHaveAttribute('aria-valuetext', '85 B de 100 B');
     expect(screen.getByText('Queda poco espacio para archivos.')).toBeInTheDocument();
   });
@@ -204,6 +205,7 @@ describe('ContentEditor — ítems', () => {
   it('shows no quota warning while there is plenty of space', async () => {
     mockApi([]);
     render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Espacio usado/ }));
     expect(await screen.findByRole('meter')).toHaveAttribute('aria-valuetext', '10 B de 100 B');
     expect(screen.queryByText('Queda poco espacio para archivos.')).toBeNull();
   });
@@ -223,5 +225,28 @@ describe('ContentEditor — ítems', () => {
     const dialog = await openAdd('Unidad 1', 'Enlace o vídeo de YouTube');
     await userEvent.type(within(dialog).getByRole('textbox', { name: /Dirección/ }), 'https://example.org:8443/x');
     expect(within(dialog).getByText('Enlace externo').closest('[aria-live]')).toHaveAttribute('aria-live', 'polite');
+  });
+
+  it('shows a compact row: thumbnail, kind text for screen readers and one status badge', async () => {
+    mockApi([]);
+    render(<ContentEditor courseId="c1" />);
+    const row = (await screen.findByText('Bibliografía')).closest('[data-item-id]') as HTMLElement;
+    expect(row).not.toBeNull();
+    expect(row.querySelector('.sr-only')).not.toBeNull();
+    expect(within(row).getAllByText('Borrador')).toHaveLength(1);
+    expect(row.querySelector('.aspect-video')).not.toBeNull();
+  });
+
+  it('scopes the Subir/Bajar reveal to its own row, not to any ancestor group', async () => {
+    mockApi([]);
+    render(<ContentEditor courseId="c1" />);
+    const row = (await screen.findByText('Bibliografía')).closest('[data-item-id]') as HTMLElement;
+    expect(row.className).toContain('group/row');
+    const reveal = within(row).getByRole('button', { name: 'Bajar «Bibliografía»' }).closest('span.inline-flex') as HTMLElement;
+    expect(reveal.className).toContain('group-hover/row:opacity-100!');
+    // revelar (hover/foco) es `!important`: gana a la regla de ocultar sea cual sea el orden en el CSS compilado
+    expect(reveal.className).toContain('focus-within:opacity-100!');
+    expect(reveal.className).not.toContain('[&:not(:focus-within)]');
+    expect(reveal.className).not.toMatch(/(^|\s|:)group-hover:/);
   });
 });

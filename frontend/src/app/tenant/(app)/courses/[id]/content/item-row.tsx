@@ -6,8 +6,11 @@ import { AlertDialog, AlertDialogContent, Badge, DropdownMenuItem, InlineEditabl
 import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
 import type { MaterialActions } from '@/lib/material/hooks';
 import { useItemUpload } from '@/lib/material/video-uploads';
-import { forumHref, itemMeta, KindIcon } from './item-meta';
+import { forumHref, itemMeta } from './item-meta';
+import { ItemThumb } from './item-thumb';
 import { PublicationMenu } from './publication-menu';
+import { Reveal } from './reveal';
+import { useRevealSection } from './section-fold-context';
 import { StatusBadge } from './status-badge';
 import { VideoPreviewDialog } from './video-preview-dialog';
 import { ItemUpload, VideoStatusBadge } from './video-status';
@@ -39,6 +42,7 @@ export function ItemRow({ courseId, item, sections, handle, moveButtons, actions
   const deleted = useRef(false);
   // Al elegir «Eliminar» el foco lo devuelve el diálogo; el cierre del menú (que puede llegar tarde) no debe robarlo.
   const dialogOwnsFocus = useRef(false);
+  const reveal = useRevealSection();
   const upload = useItemUpload(item.id);
   const hiddenBySection = item.status === 'PUBLISHED' && !item.visibleToStudents;
   // Vídeos alojados por la plataforma (Bunny o S3): estado, «Ver vídeo» y «Publicar cuando esté listo». YouTube no.
@@ -75,10 +79,10 @@ export function ItemRow({ courseId, item, sections, handle, moveButtons, actions
     else focusRow();
   };
   return (
-    <div ref={row} data-item-id={item.id} className="grid gap-3 rounded-lg px-3 py-3 transition-colors duration-150 hover:bg-fill-subtle">
-      <div className="flex flex-wrap items-center gap-4">
+    <div ref={row} data-item-id={item.id} className="group/row grid gap-2 rounded-lg px-2 py-2 transition-colors duration-150 hover:bg-fill-subtle">
+      <div className="flex flex-wrap items-center gap-3">
         {readOnly ? null : handle}
-        <KindIcon kind={item.kind} />
+        <ItemThumb item={item} className="w-16" />
         <div className="grid min-w-0 flex-1 gap-1">
           {readOnly ? (item.kind === 'FORUM'
             ? <Link href={forumHref(courseId, item.id)} className="truncate text-sm">{item.title}</Link>
@@ -86,18 +90,22 @@ export function ItemRow({ courseId, item, sections, handle, moveButtons, actions
             <InlineEditableText value={item.title} editLabel={t('rename', { title: item.title })} inputLabel={t('titleLabel')} savingLabel={t('saving')} errorLabel={t('renameFailed')} textClassName="text-sm font-medium"
               onSave={async (title) => { try { await actions.renameItem(item.id, title); } catch (e) { onError(e); throw e; } }} />
           )}
-          <span className="truncate text-xs text-fg-muted">{itemMeta(item)}</span>
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
+            <span className="sr-only">{t(`kind${item.kind}`)}</span>
+            {/* La duración de un vídeo alojado ya se ve en la miniatura (aria-hidden): aquí solo queda para lectores de pantalla. */}
+            <span className={hosted ? 'sr-only' : 'truncate'}>{itemMeta(item)}</span>
+            {!readOnly && interrupted ? <Badge tone="warning" size="sm">{t('videoInterrupted')}</Badge> : !readOnly && hosted && !upload ? <VideoStatusBadge status={hosted.status} /> : null}
+            {!readOnly && item.publishWhenReady && hosted?.status !== 'FAILED' ? <Badge tone="accent" size="sm">{t('publishWhenReadyBadge')}</Badge> : null}
+            {!readOnly && hiddenBySection ? <Badge tone="warning" size="sm">{t('hiddenBySection')}</Badge> : null}
+          </span>
         </div>
         {readOnly ? null : (
           <>
             {item.kind === 'FORUM' ? (
               <Link href={forumHref(courseId, item.id)} aria-label={t('openForum', { title: item.title })} variant="button" buttonVariant="ghost" size="sm"><MessagesSquare {...ICON} />{t('goToForum')}</Link>
             ) : null}
-            {interrupted ? <Badge tone="warning">{t('videoInterrupted')}</Badge> : hosted && !upload ? <VideoStatusBadge status={hosted.status} /> : null}
-            {item.publishWhenReady && hosted?.status !== 'FAILED' ? <Badge tone="accent">{t('publishWhenReadyBadge')}</Badge> : null}
             <StatusBadge status={item.status} publishAt={item.publishAt} />
-            {hiddenBySection ? <Badge tone="warning">{t('hiddenBySection')}</Badge> : null}
-            {moveButtons}
+            {moveButtons ? <Reveal scope="row">{moveButtons}</Reveal> : null}
             <PublicationMenu label={t('itemActions', { title: item.title })} status={item.status} publishAt={item.publishAt}
               onChange={(status, at) => actions.setItemPublication(item.id, status, at)} onError={onError}
               onCloseAutoFocus={(e) => {
@@ -114,7 +122,7 @@ export function ItemRow({ courseId, item, sections, handle, moveButtons, actions
                 </DropdownMenuItem>
               ) : null}
               {sections.filter((s) => s.id !== item.sectionId).map((s) => (
-                <DropdownMenuItem key={s.id} onSelect={() => { actions.moveItem(item.id, s.id, s.items.length).catch(onError); }}>
+                <DropdownMenuItem key={s.id} onSelect={() => { reveal(s.id); actions.moveItem(item.id, s.id, s.items.length).catch(onError); }}>
                   <FolderInput {...ICON} />{t('moveTo', { section: s.title })}
                 </DropdownMenuItem>
               ))}

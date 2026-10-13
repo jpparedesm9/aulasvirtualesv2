@@ -1,4 +1,5 @@
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { within } from '@testing-library/react';
 import { ContentTab } from './content-tab';
 
 const nav = vi.hoisted(() => ({ query: '', push: vi.fn(), replace: vi.fn() }));
@@ -163,10 +164,90 @@ describe('ContentTab', () => {
     expect(nav.push).toHaveBeenCalledWith('/courses/c1/learn?item=l1&preview=1');
   });
 
+  const quota = { fileBytesUsed: 0, fileBytesLimit: 10, maxFileBytes: 5 };
+  const switchName = { name: 'Ver como estudiante' };
+
+  it('keeps a single preview switch, in the editor toolbar, for empty courses too', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/quota')) return Response.json(quota);
+      return Response.json(material);
+    });
+    render(<ContentTab courseId="c1" canEdit />);
+    expect(await screen.findByText('Este curso aún no tiene contenido')).toBeInTheDocument();
+    expect(screen.getAllByRole('switch', switchName)).toHaveLength(1);
+  });
+
+  it('puts the single switch in the editor toolbar next to the fold controls when the course has content', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/quota')) return Response.json(quota);
+      return Response.json({ ...studentMaterial, canEdit: true });
+    });
+    render(<ContentTab courseId="c1" canEdit />);
+    await screen.findByRole('button', { name: 'Plegar todo' });
+    const sw = screen.getByRole('switch', switchName);
+    expect(screen.getAllByRole('switch', switchName)).toHaveLength(1);
+    const bar = sw.closest('div.justify-between') as HTMLElement;
+    expect(within(bar).getByRole('button', { name: 'Plegar todo' })).toBeInTheDocument();
+  });
+
+  it('keeps the switch exactly once in preview mode, with the editor toolbar gone', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/quota')) return Response.json(quota);
+      return Response.json(url.includes('view=student') ? studentMaterial : { ...studentMaterial, canEdit: true });
+    });
+    render(<ContentTab courseId="c1" canEdit />);
+    await userEvent.click(await screen.findByRole('switch', switchName));
+    expect(await screen.findByRole('button', { name: /Álgebra en línea/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('switch', switchName)).toHaveLength(1);
+    expect(screen.getByRole('switch', switchName)).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Plegar todo' })).toBeNull();
+    await userEvent.click(screen.getByRole('switch', switchName));
+    expect(await screen.findByRole('button', { name: 'Plegar todo' })).toBeInTheDocument();
+    expect(screen.getAllByRole('switch', switchName)).toHaveLength(1);
+  });
+
   it('puts an h2 above the h3 headings of the editor and course home', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(material));
     render(<ContentTab courseId="c1" canEdit={false} />);
     await screen.findByText('Todavía no hay contenido');
     expect(screen.getByRole('heading', { level: 2, name: 'Contenido' })).toBeInTheDocument();
+  });
+
+  it('returns focus to the single switch after toggling the preview, in both directions', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/quota')) return Response.json(quota);
+      return Response.json(url.includes('view=student') ? studentMaterial : { ...studentMaterial, canEdit: true });
+    });
+    render(<ContentTab courseId="c1" canEdit />);
+    await userEvent.click(await screen.findByRole('switch', switchName));
+    expect(await screen.findByRole('button', { name: /Álgebra en línea/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('switch', switchName)).toHaveFocus());
+    await userEvent.keyboard(' ');
+    expect(await screen.findByRole('button', { name: 'Plegar todo' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('switch', switchName)).toHaveFocus());
+    expect(screen.getByRole('switch', switchName)).not.toBeChecked();
+  });
+
+  it('keeps one switch while the editor loads', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>(() => {}));
+    render(<ContentTab courseId="c1" canEdit />);
+    // El editor perezoso y su carga aún no han resuelto; no debe haber nunca más de un interruptor.
+    expect(screen.queryAllByRole('switch', switchName).length).toBeLessThanOrEqual(1);
+    expect(await screen.findByRole('switch', switchName)).toBeInTheDocument();
+    expect(screen.getAllByRole('switch', switchName)).toHaveLength(1);
+  });
+
+  it('keeps one switch while a linked item resolves', async () => {
+    nav.query = 'item=l1';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('view=student')) return new Promise<Response>(() => {});
+      return Response.json(url.endsWith('/quota') ? quota : material);
+    });
+    render(<ContentTab courseId="c1" canEdit />);
+    expect(await screen.findByRole('status', { name: 'Cargando…' })).toBeInTheDocument();
+    expect(screen.getAllByRole('switch', switchName)).toHaveLength(1);
   });
 });

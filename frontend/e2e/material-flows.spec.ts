@@ -93,6 +93,8 @@ test('the teacher builds the content and the student only sees what is published
   await dialog.getByRole('button', { name: 'Subir' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Renombrar «guia»' })).toBeVisible();
+  // Las cuotas van plegadas en un resumen: se despliegan para ver la barra.
+  await page.getByRole('button', { name: /Espacio usado/ }).click();
   await expect(page.getByRole('meter', { name: 'Espacio de archivos de la institución' })).toBeVisible();
   await settled(page);
   await expectAccessible(page);

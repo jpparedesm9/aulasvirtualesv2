@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui';
 import type { MaterialSectionDto } from '@/lib/api/types';
 import type { MaterialActions } from '@/lib/material/hooks';
+import { useRevealSection } from './section-fold-context';
 import { LazyAddFileDialog, LazyAddForumDialog, LazyAddLinkDialog } from './lazy';
 
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
@@ -15,7 +16,8 @@ export function AddMenu({ courseId, section, actions }: { courseId: string; sect
   const trigger = useRef<HTMLButtonElement>(null);
   const [dialog, setDialog] = useState<'file' | 'link' | 'forum' | null>(null);
   const [mounted, setMounted] = useState({ file: false, link: false, forum: false });
-  const show = (kind: 'file' | 'link' | 'forum') => { setMounted((m) => ({ ...m, [kind]: true })); setDialog(kind); };
+  const reveal = useRevealSection();
+  const show = (kind: 'file' | 'link' | 'forum') => { reveal(section.id); setMounted((m) => ({ ...m, [kind]: true })); setDialog(kind); };
   const back = (e: Event) => { e.preventDefault(); trigger.current?.focus(); };
   return (
     <>

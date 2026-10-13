@@ -1,22 +1,10 @@
 'use client';
 import { BookOpen, CirclePlay, FileText, Link2, MessagesSquare } from 'lucide-react';
-import { useTranslations } from 'next-intl';
-import type { ItemKind, MaterialItemDto } from '@/lib/api/types';
+import type { MaterialItemDto } from '@/lib/api/types';
 import { extensionOf, hostOf } from '@/lib/material/files';
 import { formatBytes } from '@/lib/utils/datetime';
 
 export const KIND_ICONS = { PAGE: BookOpen, FILE: FileText, LINK: Link2, VIDEO: CirclePlay, FORUM: MessagesSquare } as const;
-
-export function KindIcon({ kind }: { kind: ItemKind }) {
-  const t = useTranslations('material');
-  const Icon = KIND_ICONS[kind];
-  return (
-    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-md bg-fill-subtle text-fg-muted">
-      <Icon aria-hidden strokeWidth={1.75} className="size-icon" />
-      <span className="sr-only">{t(`kind${kind}`)}</span>
-    </span>
-  );
-}
 
 /** Página de la actividad de un ítem FORUM (la resuelve el servidor a su espacio). */
 export const forumHref = (courseId: string, itemId: string) => `/courses/${encodeURIComponent(courseId)}/community/activities/${encodeURIComponent(itemId)}`;

@@ -1,12 +1,14 @@
 'use client';
-import { Trash2 } from 'lucide-react';
+import { ChevronDown, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { AlertDialog, AlertDialogContent, Card, DropdownMenuItem, InlineEditableText, useToast } from '@/components/ui';
 import type { MaterialSectionDto } from '@/lib/api/types';
 import type { MaterialActions } from '@/lib/material/hooks';
 import { uploadForItem } from '@/lib/material/video-uploads';
+import { cn } from '@/lib/utils/cn';
 import { PublicationMenu } from './publication-menu';
+import { Reveal } from './reveal';
 import { StatusBadge } from './status-badge';
 
 export interface SectionPanelProps {
@@ -20,31 +22,47 @@ export interface SectionPanelProps {
   /** Sin permiso de edición: solo título y estado, sin ningún control. */
   readOnly?: boolean;
   headerExtra?: ReactNode;
+  /** Sección desplegada; el contenido plegado queda `inert` (fuera del foco y del árbol accesible). */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   children: ReactNode;
 }
 
-export function SectionPanel({ section, handle, moveButtons, actions, onError, readOnly, headerExtra, children }: SectionPanelProps) {
+export function SectionPanel({ section, handle, moveButtons, actions, onError, readOnly, headerExtra, open, onOpenChange, children }: SectionPanelProps) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const { toast } = useToast();
   const [confirm, setConfirm] = useState(false);
+  const panelId = useId();
+  const titleId = useId();
   // Publicar la sección no publica sus ítems: si quedan en borrador, el aviso lo dice en vez de prometer que ya se ven.
   const draftItems = section.items.filter((it) => it.status !== 'PUBLISHED').length;
   return (
     <Card padding="none">
-      <div className="flex flex-wrap items-center gap-4 border-b border-border-subtle px-5 py-4">
+      <div className="group/section flex flex-wrap items-center gap-3 px-4 py-3">
+        <button type="button" aria-expanded={open} aria-controls={panelId} aria-label={t('sectionToggle', { title: section.title })}
+          onClick={() => onOpenChange(!open)}
+          className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-fill-subtle focus-visible:focus-ring">
+          <ChevronDown aria-hidden strokeWidth={1.75} className={cn('size-icon transition-transform duration-200 motion-reduce:transition-none', open ? 'rotate-0' : '-rotate-90')} />
+        </button>
         {readOnly ? null : handle}
-        <h3 className="min-w-0 flex-1 text-base font-semibold tracking-tight">
+        <h3 id={titleId} className="min-w-0 flex-1 text-base font-semibold tracking-tight">
           {readOnly ? section.title : (
             <InlineEditableText value={section.title} editLabel={t('rename', { title: section.title })} inputLabel={t('titleLabel')} savingLabel={t('saving')} errorLabel={t('renameFailed')}
               onSave={async (title) => { try { await actions.renameSection(section.id, title); } catch (e) { onError(e); throw e; } }} />
           )}
         </h3>
+        {/* Sin ítems y desplegada no se resume: «Sin elementos» ya lo dice la propia lista y se duplicaría. Plegada, el resumen es la única pista. */}
+        {section.items.length > 0 || !open ? (
+          <span className="min-w-0 max-w-full shrink truncate text-xs text-fg-muted">
+            {t('sectionSummary', { items: section.items.length })}{draftItems > 0 ? ` · ${t('sectionDrafts', { count: draftItems })}` : ''}
+          </span>
+        ) : null}
         <StatusBadge status={section.status} publishAt={section.publishAt} />
         {headerExtra}
         {readOnly ? null : (
           <>
-            {moveButtons}
+            {moveButtons ? <Reveal scope="section">{moveButtons}</Reveal> : null}
             <PublicationMenu label={t('sectionActions', { title: section.title })} status={section.status} publishAt={section.publishAt}
               onChange={(status, at) => actions.setSectionPublication(section.id, status, at)} onError={onError}
               publishedMessage={draftItems > 0 ? t('toastSectionPublishedDrafts', { count: draftItems }) : undefined}>
@@ -53,7 +71,10 @@ export function SectionPanel({ section, handle, moveButtons, actions, onError, r
           </>
         )}
       </div>
-      <div className="px-5 py-4">{children}</div>
+      <div id={panelId} role="region" aria-labelledby={titleId} inert={!open}
+        className={cn('grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none', open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
+        <div className="min-h-0 overflow-hidden"><div className="px-3 py-2">{children}</div></div>
+      </div>
       {readOnly ? null : (
         <AlertDialog open={confirm} onOpenChange={setConfirm}>
           <AlertDialogContent tone="danger" title={t('deleteSectionConfirm', { title: section.title })}
