@@ -71,7 +71,8 @@ class ItemProgressStore {
 
     @Transactional
     void clearCompleted(UUID userId, UUID itemId) {
-        jdbc.sql("UPDATE item_progress SET completed_at = NULL, completed_by = NULL, updated_at = now() WHERE user_id = :user AND item_id = :item")
+        // watched_seconds vuelve a 0: si no, el siguiente latido recompletaría el ítem al instante
+        jdbc.sql("UPDATE item_progress SET completed_at = NULL, completed_by = NULL, watched_seconds = 0, updated_at = now() WHERE user_id = :user AND item_id = :item")
                 .param("user", userId).param("item", itemId).update();
     }
 

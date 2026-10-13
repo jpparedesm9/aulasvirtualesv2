@@ -133,7 +133,7 @@ public class ProgressService implements ProgressRecorder {
         UUID me = AuthenticatedPrincipal.current().userId();
         if (!permissions.has(me, Capabilities.ENROL_VIEW, c.nodeId())) throw new DomainException(ErrorCode.FORBIDDEN);
         if (userIds.size() > MAX_PARTICIPANTS) throw new DomainException(ErrorCode.VALIDATION);
-        Set<UUID> enrolled = new HashSet<>(enrollments.enrolledUserIds(courseId));
+        Set<UUID> enrolled = new HashSet<>(enrollments.enrolledStudentIds(courseId));
         List<UUID> wanted = userIds.stream().filter(enrolled::contains).distinct().toList();
         Set<UUID> liveIds = new HashSet<>();
         liveItems(courseId).forEach(l -> liveIds.add(l.item().getId()));
@@ -177,7 +177,7 @@ public class ProgressService implements ProgressRecorder {
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         Instant now = Instant.now();
         CourseSection s = sections.findById(i.getSectionId()).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        if (!s.liveAt(now) || !i.liveAt(now)) throw new DomainException(ErrorCode.NOT_FOUND);
+        if (!s.liveAt(now) || !i.liveAt(now) || i.getKind() == ItemKind.PAGE) throw new DomainException(ErrorCode.NOT_FOUND);
         return i;
     }
 
