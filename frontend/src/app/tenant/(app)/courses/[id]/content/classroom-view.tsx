@@ -24,15 +24,24 @@ export function ClassroomView({ courseId, courseTitle }: { courseId: string; cou
   const linkedItem = params.get('item');
   const linkedTime = parseSecond(params.get('t')) ?? undefined;
   const material = useCourseMaterial(courseId, 'student');
-  const progress = useCourseProgress(courseId).data;
+  const progressQuery = useCourseProgress(courseId);
+  const progress = progressQuery.data;
   const flat = useMemo(() => (material.data ? flattenItems(material.data.sections) : []), [material.data]);
   const target = useMemo(() => continueTarget(flat, progress), [flat, progress]);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [initial, setInitial] = useState<string | null>(null);
   const [indexOpen, setIndexOpen] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const shownBefore = useRef<string | null>(null);
 
-  const linkedValid = linkedItem !== null && flat.some((f) => f.item.id === linkedItem);
-  const shownId = chosen && flat.some((f) => f.item.id === chosen) ? chosen : linkedValid ? linkedItem : (target?.item.id ?? null);
+  const has = (id: string | null): id is string => id !== null && flat.some((f) => f.item.id === id);
+  // «Resuelto» se fija una vez: un progreso fallido vuelve a «pending» al reintentarse al montar el contenido y no debe desmontarlo.
+  const [settledOnce, setSettledOnce] = useState(false);
+  const settled = settledOnce || (!material.isPending && !progressQuery.isPending);
+  if (settled && !settledOnce) setSettledOnce(true);
+  // El ítem inicial se fija una sola vez, cuando material y progreso ya resolvieron: el aula no salta sola al avanzar el progreso.
+  if (settled && initial === null && flat.length > 0) setInitial(has(linkedItem) ? linkedItem : (target?.item.id ?? flat[0]!.item.id));
+  const shownId = has(chosen) ? chosen : has(initial) ? initial : (target?.item.id ?? null);
   const index = flat.findIndex((f) => f.item.id === shownId);
   const entry = index >= 0 ? flat[index]! : undefined;
 
@@ -41,9 +50,13 @@ export function ClassroomView({ courseId, courseTitle }: { courseId: string; cou
     setIndexOpen(false);
     window.history.replaceState(null, '', learnHref(courseId, { item: id, preview }));
   };
-  useEffect(() => { heading.current?.focus(); }, [entry?.item.id]);
+  const entryId = entry?.item.id ?? null;
+  useEffect(() => {
+    if (shownBefore.current !== null && entryId !== null && shownBefore.current !== entryId) heading.current?.focus();
+    shownBefore.current = entryId;
+  }, [entryId]);
 
-  if (material.isPending) return <div className="grid gap-5 p-6" aria-busy="true"><Skeleton className="h-control" /><Skeleton className="aspect-video w-full" /></div>;
+  if (!settled) return <div className="grid gap-5 p-6" aria-busy="true"><Skeleton className="h-control" /><Skeleton className="aspect-video w-full" /></div>;
   if (!material.data) {
     return <div className="p-6"><Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void material.refetch()}>{tc('retry')}</Button>}>{t('loadError')}</Alert></div>;
   }
@@ -57,7 +70,7 @@ export function ClassroomView({ courseId, courseTitle }: { courseId: string; cou
         </Link>
         <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight text-fg-primary">{courseTitle}</h1>
         {progress?.tracked ? <ProgressBar className="hidden w-48 sm:flex" value={progress.course.percent} label={t('classroomProgress')} showValue /> : null}
-        {target && entry?.item.id !== target.item.id ? <Button size="sm" onClick={() => select(target.item.id)}>{t('classroomContinue')}</Button> : null}
+        {progress?.tracked && target && entry?.item.id !== target.item.id ? <Button size="sm" onClick={() => select(target.item.id)}>{t('classroomContinue')}</Button> : null}
       </header>
       {preview ? <p role="status" className="bg-status-warning-soft px-4 py-2 text-sm text-fg-primary sm:px-6">{t('classroomPreview')}</p> : null}
       {flat.length === 0 || !entry ? (
@@ -86,7 +99,7 @@ export function ClassroomView({ courseId, courseTitle }: { courseId: string; cou
             </article>
           </main>
           <nav aria-label={t('classroomIndex')} className="hidden border-l border-border-subtle bg-bg-surface p-4 lg:block lg:max-h-[calc(100dvh-3.5rem)] lg:overflow-y-auto">{outline}</nav>
-          <div className="fixed inset-x-0 bottom-0 border-t border-border-subtle bg-bg-surface p-3 lg:hidden">
+          <div className="fixed inset-x-0 bottom-0 border-t border-border-subtle bg-bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
             <Sheet open={indexOpen} onOpenChange={setIndexOpen}>
               <SheetTrigger asChild><Button variant="secondary" className="w-full" leading={<ListVideo {...ICON} />}>{t('classroomIndex')}</Button></SheetTrigger>
               <SheetContent side="bottom" title={t('classroomIndex')} closeLabel={tc('close')}><div className="p-4">{outline}</div></SheetContent>

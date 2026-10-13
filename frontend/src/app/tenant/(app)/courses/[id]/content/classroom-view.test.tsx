@@ -86,4 +86,43 @@ describe('ClassroomView', () => {
     await waitFor(() => expect(calls.some((c) => c.includes('/material?view=student'))).toBe(true));
     expect(calls.filter((c) => c.startsWith('PUT') || c.includes('/complete'))).toEqual([]);
   });
+
+  it('el progreso llega después del material: no se muestra el primer ítem antes del correcto', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/material?view=student')) return Response.json(material);
+      if (url.endsWith('/progress')) { await gate; return Response.json(progress()); }
+      return Response.json({});
+    });
+    const { container } = render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    await waitFor(() => expect(container.querySelector('[aria-busy="true"]')).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole('heading', { name: 'Primero', level: 2 })).toBeNull();
+    release();
+    expect(await screen.findByRole('heading', { name: 'Segundo', level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Primero', level: 2 })).toBeNull();
+  });
+
+  it('al completarse el ítem abierto no avanza solo al siguiente', async () => {
+    let completed = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/material?view=student')) return Response.json(material);
+      if (url.endsWith('/progress')) {
+        return Response.json(completed
+          ? progress({ items: [{ itemId: 'a', completed: true, position: 0 }, { itemId: 'b', completed: true, position: 0 }] })
+          : progress({ items: [{ itemId: 'a', completed: true, position: 0 }] }));
+      }
+      if (url.includes('/complete')) { completed = true; return Response.json({ itemId: 'b', completed: true, position: 0 }); }
+      return Response.json({});
+    });
+    render(<ClassroomView courseId="c1" courseTitle="Curso Inicial" />);
+    expect(await screen.findByRole('heading', { name: 'Segundo', level: 2 })).toBeInTheDocument();
+    await waitFor(() => expect(completed).toBe(true));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(screen.getByRole('heading', { name: 'Segundo', level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Tercero', level: 2 })).toBeNull();
+  });
 });
