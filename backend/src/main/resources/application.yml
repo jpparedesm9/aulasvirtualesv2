@@ -123,6 +123,8 @@ app:
     private-key-pem: ${AUTH_JWT_PRIVATE_KEY_PEM:}
     key-id: ${AUTH_JWT_KEY_ID:k1}
     reset-path: /reset-password
+    # Validez del enlace «crear contraseña» del correo de bienvenida a cuentas creadas por un administrador.
+    welcome-link-ttl: 7d
     platform-token-ttl: 1h
   settings:
     master-key: ${SETTINGS_MASTER_KEY:}

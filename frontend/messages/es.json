@@ -386,7 +386,7 @@
       "statusACTIVE": "Activo", "statusPENDING": "Pendiente", "statusSUSPENDED": "Suspendido", "locked": "Bloqueado", "empty": "Aún no hay usuarios", "detail": "Ficha de usuario",
       "rolesSaved": "Roles actualizados", "lastAdmin": "No puedes quitar el último administrador.",
       "saveRoles": "Guardar roles", "usernameHelp": "De 3 a 64 caracteres: minúsculas, números, punto, guion y guion bajo.", "usernameInvalid": "Usa de 3 a 64 caracteres: minúsculas, números, punto, guion o guion bajo",
-      "duplicate": "Ya existe un usuario con ese nombre de usuario o ese correo.", "createBody": "Se crea con una contraseña temporal: compártela con la persona por un canal seguro.",
+      "duplicate": "Ya existe un usuario con ese nombre de usuario o ese correo.", "createBody": "Se crea con una contraseña temporal. Con el correo de bienvenida la persona recibe un enlace para elegir su propia contraseña; si no lo envías, compártele la temporal por un canal seguro.", "sendWelcome": "Enviar correo de bienvenida", "sendWelcomeHelp": "Incluye su usuario y un enlace, válido 7 días, para que elija su contraseña.",
       "rolesFailed": "Usuario creado, pero no se pudieron asignar los roles.", "authMethod": "Método de acceso", "noRoles": "Sin roles", "rolesHelp": "Los permisos del usuario son la suma de sus roles.",
       "statusConflict": "No puedes suspenderte a ti mismo ni al último administrador.", "account": "Cuenta", "profile": "Datos", "pendingNote": "La cuenta está pendiente de activación." 
     },

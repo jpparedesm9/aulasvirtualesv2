@@ -46,3 +46,4 @@ tags: [decision]
 Volver a [[00-index]].
 - [[0049-foro-modal-de-tema-y-caja-de-comentario-estilo-skool]] — el tema se abre en un diálogo sobre la lista (`?tema=`) y la caja de comentario es una píldora con íconos (`Composer`) en lugar del editor Markdown; backend sin cambios (aceptada, 2026-10-13)
 - [[0051-cloudflare-email-sending-por-defecto]] — Cloudflare Email Sending como proveedor de correo por defecto (Brevo alternativa), envío en paralelo por petición y reintentos acotados ante 429/5xx (aceptada, 2026-10-13)
+- [[0052-bienvenida-con-enlace-y-aviso-de-cambio]] — las cuentas creadas por un administrador reciben bienvenida con enlace «crear contraseña» (7 días) y toda cuenta un aviso al cambiar su contraseña (aceptada, 2026-10-13)

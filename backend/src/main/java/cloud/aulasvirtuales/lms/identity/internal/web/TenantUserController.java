@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.access.Permissions;
 import cloud.aulasvirtuales.lms.identity.NewUser;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.identity.UserCreated;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
@@ -16,6 +17,7 @@ import jakarta.validation.constraints.Pattern;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -31,7 +33,8 @@ public class TenantUserController {
                              @NotBlank(message = "{validation.required}") @Email(message = "{validation.email}") String email,
                              @NotBlank(message = "{validation.required}") String displayName,
                              @NotBlank(message = "{validation.required}") String password,
-                             @Pattern(regexp = "es|en") String locale) { }
+                             @Pattern(regexp = "es|en") String locale,
+                             Boolean sendWelcome) { }
     public record PatchUser(String displayName, @Pattern(regexp = "es|en") String locale, String timezone,
                             UserAccount.UserStatusView status) { }
     public record SetRoles(List<String> roles) { }
@@ -39,10 +42,12 @@ public class TenantUserController {
 
     private final UserAccounts accounts;
     private final Permissions permissions;
+    private final ApplicationEventPublisher events;
 
-    public TenantUserController(UserAccounts accounts, Permissions permissions) {
+    public TenantUserController(UserAccounts accounts, Permissions permissions, ApplicationEventPublisher events) {
         this.accounts = accounts;
         this.permissions = permissions;
+        this.events = events;
     }
 
     @GetMapping
@@ -61,6 +66,8 @@ public class TenantUserController {
     public UserWithRoles create(@Valid @RequestBody CreateUser body) {
         UserAccount u = accounts.create(new NewUser(body.username(), body.email(), body.displayName(), body.password(),
                 body.locale() == null ? "es" : body.locale()));
+        // la cuenta ya está confirmada: el correo de bienvenida (por defecto sí) no puede deshacer el alta
+        events.publishEvent(new UserCreated(u.id(), !Boolean.FALSE.equals(body.sendWelcome())));
         return new UserWithRoles(u, permissions.rolesOf(u.id()));
     }
 

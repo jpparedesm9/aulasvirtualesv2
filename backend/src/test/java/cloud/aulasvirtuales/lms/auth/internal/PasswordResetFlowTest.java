@@ -246,4 +246,75 @@ class PasswordResetFlowTest extends AbstractIntegrationTest {
         }
         assertThat(platformLogin(root)).isEqualTo(200);
     }
+
+    private String adminToken() throws Exception { return accessToken(t.adminPassword()); }
+
+    private int createUser(String username, String locale, Boolean sendWelcome) throws Exception {
+        String extra = sendWelcome == null ? "" : ",\"sendWelcome\":" + sendWelcome;
+        return mvc.post().uri("/api/tenant/users").header("Host", t.host()).header("Authorization", "Bearer " + adminToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"%s\",\"email\":\"%s@%s.test\",\"displayName\":\"Ana\",\"password\":\"ClaveTemporal123\",\"locale\":\"%s\"%s}"
+                        .formatted(username, username, t.slug(), locale, extra)).exchange().getResponse().getStatus();
+    }
+
+    private int loginAs(String login, String password) {
+        return mvc.post().uri("/api/auth/login").header("Host", t.host()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"login\":\"%s\",\"password\":\"%s\"}".formatted(login, password)).exchange().getResponse().getStatus();
+    }
+
+    /** Ciclo completo de una cuenta nueva: bienvenida en su idioma → crear contraseña con el enlace → entrar → aviso de cambio. */
+    @Test
+    void createdUserGetsAWelcomeLinkToChooseThePasswordAndThenAChangeNotice() throws Exception {
+        assertThat(createUser("ana", "en", null)).isEqualTo(201);
+
+        assertThat(mails.sent()).singleElement().satisfies(m -> {
+            assertThat(m.to()).isEqualTo("ana@" + t.slug() + ".test");
+            assertThat(m.subject()).startsWith("Welcome to");
+            assertThat(m.body()).contains("Username: ana").contains("valid for 7 days").contains("https://" + t.host())
+                    .doesNotContain("ClaveTemporal123");
+        });
+        String token = lastTokenFromMail();
+        Instant expires = TenantContext.runAs(t.tenantId(), () -> tx.execute(s -> (Instant) em.createNativeQuery(
+                "select expires_at from password_reset_token where used_at is null order by created_at desc limit 1").getSingleResult()));
+        assertThat(expires).isAfter(Instant.now().plus(java.time.Duration.ofDays(6)));
+
+        assertThat(confirm(token, "MiClavePropia789")).isEqualTo(204);
+        assertThat(loginAs("ana", "MiClavePropia789")).isEqualTo(200);
+        assertThat(loginAs("ana", "ClaveTemporal123")).isEqualTo(401);
+        assertThat(mails.sent()).hasSize(2);
+        assertThat(mails.sent().get(1).subject()).startsWith("Your password at");
+        assertThat(mails.sent().get(1).body()).contains("https://" + t.host() + "/forgot-password").doesNotContain("token=");
+    }
+
+    @Test
+    void theAdminCanSkipTheWelcomeMail() throws Exception {
+        assertThat(createUser("luis", "es", false)).isEqualTo(201);
+        assertThat(mails.sent()).isEmpty();
+        assertThat(loginAs("luis", "ClaveTemporal123")).isEqualTo(200);
+    }
+
+    @Test
+    void aWelcomeMailFailureDoesNotUndoTheAccount() throws Exception {
+        String admin = adminToken();
+        mails.failing(true);
+        assertThat(mvc.post().uri("/api/tenant/users").header("Host", t.host()).header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"username\":\"eva\",\"email\":\"eva@%s.test\",\"displayName\":\"Eva\",\"password\":\"ClaveTemporal123\"}".formatted(t.slug()))
+                .exchange().getResponse().getStatus()).isEqualTo(201);
+        mails.failing(false);
+        assertThat(loginAs("eva", "ClaveTemporal123")).isEqualTo(200);
+    }
+
+    @Test
+    void changingThePasswordFromTheProfileSendsANotice() throws Exception {
+        String access = adminToken();
+        mails.clear();
+        assertThat(mvc.post().uri("/api/auth/password/change").header("Host", t.host()).header("Authorization", "Bearer " + access)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"currentPassword\":\"%s\",\"newPassword\":\"OtraClave2024x\"}".formatted(t.adminPassword()))).hasStatus(204);
+        assertThat(mails.sent()).singleElement().satisfies(m -> {
+            assertThat(m.to()).isEqualTo(t.adminEmail());
+            assertThat(m.subject()).contains("contraseña");
+        });
+    }
 }

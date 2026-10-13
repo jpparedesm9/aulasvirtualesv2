@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.auth.internal.domain.PasswordResetToken;
 import cloud.aulasvirtuales.lms.auth.internal.repo.PasswordResetTokenRepository;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.identity.UserCreated;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.i18n.Messages;
@@ -19,6 +20,7 @@ import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.event.EventListener;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,29 +59,77 @@ public class PasswordResetService {
     @Transactional
     public void request(String emailAddress) {
         accounts.findByLogin(emailAddress).filter(u -> u.status() == UserAccount.UserStatusView.ACTIVE).ifPresent(user -> {
-            byte[] b = new byte[32];
-            random.nextBytes(b);
-            String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(b);
-            Instant now = Instant.now();
-            tokens.invalidateOutstanding(user.id(), now);
-            tokens.save(new PasswordResetToken(user.id(), TokenService.hash(raw), now.plus(Duration.ofHours(1))));
             TenantInfo t = tenants.require();
-            String link = "https://" + t.primaryHostname() + props.resetPath() + "?token=" + raw;
+            String link = issueLink(user.id(), Duration.ofHours(1), t);
             Locale locale = LocaleContextHolder.getLocale();
-            EmailMessage message = new EmailMessage(user.email(),
+            sendAfterCommit(new EmailMessage(user.email(),
                     messages.get(locale, "mail.password-reset.subject", t.name()),
-                    messages.get(locale, "mail.password-reset.body", user.displayName(), link));
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    try {
-                        email.send(message);
-                    } catch (RuntimeException e) {
-                        // best-effort: un fallo de correo no debe distinguir cuentas existentes de inexistentes
-                        log.warn("No se pudo enviar el correo de recuperación (usuario {}): {}", user.id(), e.toString());
-                    }
-                }
-            });
+                    messages.get(locale, "mail.password-reset.body", user.displayName(), link)), "recuperación", user.id());
+        });
+    }
+
+    /**
+     * Bienvenida a una cuenta creada por un administrador: enlace «crear contraseña» (el mismo flujo que la recuperación,
+     * válido {@code app.auth.welcome-link-ttl}) para que la persona no dependa de la contraseña temporal. En el idioma de la
+     * cuenta, no en el del administrador. Una cuenta no activa no recibe nada.
+     */
+    @EventListener
+    @Transactional
+    public void onUserCreated(UserCreated event) {
+        if (!event.sendWelcome()) return;
+        accounts.findById(event.userId()).filter(u -> u.status() == UserAccount.UserStatusView.ACTIVE).ifPresent(user -> {
+            TenantInfo t = tenants.require();
+            String link = issueLink(user.id(), props.welcomeLinkTtl(), t);
+            Locale locale = Locale.forLanguageTag(user.locale() == null ? "es" : user.locale());
+            sendAfterCommit(new EmailMessage(user.email(),
+                    messages.get(locale, "mail.welcome-user.subject", t.name()),
+                    messages.get(locale, "mail.welcome-user.body", user.displayName(), t.name(), user.username(), user.email(), link,
+                            props.welcomeLinkTtl().toDays(), "https://" + t.primaryHostname())), "bienvenida", user.id());
+        });
+    }
+
+    /**
+     * Aviso de seguridad tras cambiar la contraseña (por recuperación o desde el perfil): si no fue la persona, puede
+     * recuperar la cuenta. Dentro de una transacción sale tras el commit; fuera, en el acto. Nunca falla al llamador.
+     */
+    public void notifyPasswordChanged(UUID userId) {
+        accounts.findById(userId).ifPresent(user -> {
+            TenantInfo t = tenants.require();
+            Locale locale = Locale.forLanguageTag(user.locale() == null ? "es" : user.locale());
+            sendAfterCommit(new EmailMessage(user.email(),
+                    messages.get(locale, "mail.password-changed.subject", t.name()),
+                    messages.get(locale, "mail.password-changed.body", user.displayName(), t.name(),
+                            "https://" + t.primaryHostname() + "/forgot-password")), "cambio de contraseña", user.id());
+        });
+    }
+
+    /** Invalida los enlaces pendientes de la cuenta y guarda uno nuevo (solo su hash); devuelve la URL con el token en claro. */
+    private String issueLink(UUID userId, Duration ttl, TenantInfo t) {
+        byte[] b = new byte[32];
+        random.nextBytes(b);
+        String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(b);
+        Instant now = Instant.now();
+        tokens.invalidateOutstanding(userId, now);
+        tokens.save(new PasswordResetToken(userId, TokenService.hash(raw), now.plus(ttl)));
+        return "https://" + t.primaryHostname() + props.resetPath() + "?token=" + raw;
+    }
+
+    private void sendAfterCommit(EmailMessage message, String kind, UUID userId) {
+        Runnable send = () -> {
+            try {
+                email.send(message);
+            } catch (RuntimeException e) {
+                // best-effort: un fallo de correo no debe distinguir cuentas existentes de inexistentes ni deshacer nada
+                log.warn("No se pudo enviar el correo de {} (usuario {}): {}", kind, userId, e.toString());
+            }
+        };
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            send.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() { send.run(); }
         });
     }
 
@@ -96,6 +146,7 @@ public class PasswordResetService {
         if (tokens.consume(token.getId(), now) != 1) throw new DomainException(ErrorCode.TOKEN_INVALID);
         accounts.changePassword(token.getUserId(), newPassword);
         tokenService.revokeAllForUser(token.getUserId());
+        notifyPasswordChanged(token.getUserId());
         return token.getUserId();
     }
 }

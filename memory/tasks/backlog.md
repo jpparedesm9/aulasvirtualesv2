@@ -318,4 +318,11 @@ Rama `feat/progreso-estudiante` ([[0050-progreso-del-estudiante-latido-y-servido
 - [ ] **Acoplamiento:** la escritura de progreso comparte la transacción del foro (un fallo del progreso revierte la publicación); valorar `AFTER_COMMIT` o aislarla.
 - [ ] **`ProgressService.percent` y similares:** unificar el cálculo de conteos entre el curso, las secciones y Participantes.
 
+## Correo de cuentas y autenticación: pendientes (2026-10-13, [[0052-bienvenida-con-enlace-y-aviso-de-cambio]])
+
+- [ ] **Superadmin sin «olvidé mi contraseña»:** el portal de plataforma solo permite cambiarla con sesión; si se olvida, hay que reponerla por la variable de arranque `PLATFORM_ADMIN_PASSWORD` o en la base. Valorar un flujo de recuperación propio del portal.
+- [ ] **Bienvenida en la importación masiva:** hoy solo el alta individual envía bienvenida (la importación CSV matricula cuentas existentes).
+- [ ] **Página «Nueva contraseña» desde la bienvenida:** reutiliza la de recuperación; podría titularse «Crea tu contraseña» con un parámetro.
+- [ ] **Correo en HTML con la marca de la institución** (hoy texto plano).
+
 Volver a [[00-index]] · [[estado-actual]]
