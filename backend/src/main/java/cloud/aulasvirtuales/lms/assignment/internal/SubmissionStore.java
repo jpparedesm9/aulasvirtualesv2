@@ -106,6 +106,25 @@ class SubmissionStore {
         return before.stream().filter(id -> !kept.contains(id)).toList();
     }
 
+    /**
+     * Quita las filas de archivo de TODAS las entregas de la tarea y devuelve sus assets (para borrarlos después: FK
+     * {@code RESTRICT}, y la cascada del ítem se llevaría las filas sin dejar rastro de los assets).
+     */
+    @Transactional
+    List<UUID> deleteFilesOfItem(UUID itemId) {
+        return jdbc.sql("""
+                DELETE FROM assignment_submission_file
+                 WHERE submission_id IN (SELECT id FROM assignment_submission WHERE item_id = :item)
+                RETURNING asset_id""").param("item", itemId).query(UUID.class).list();
+    }
+
+    /** Estudiantes con entrega en la tarea (calificada o no). */
+    @Transactional(readOnly = true)
+    Set<UUID> submitterIds(UUID itemId) {
+        return Set.copyOf(jdbc.sql("SELECT user_id FROM assignment_submission WHERE item_id = :item").param("item", itemId)
+                .query(UUID.class).list());
+    }
+
     /** Assets de la entrega en su orden. */
     @Transactional(readOnly = true)
     List<UUID> fileIds(UUID submissionId) {

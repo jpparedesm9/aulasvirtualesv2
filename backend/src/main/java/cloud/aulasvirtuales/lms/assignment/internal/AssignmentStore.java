@@ -74,6 +74,15 @@ class AssignmentStore {
         return !jdbc.sql("SELECT 1 FROM course_item WHERE id = :item FOR KEY SHARE").param("item", itemId).query(Integer.class).list().isEmpty();
     }
 
+    /**
+     * Bloqueo exclusivo ({@code FOR UPDATE}) del ítem antes de borrarlo: espera a las entregas en curso (que sostienen
+     * {@code FOR KEY SHARE}) y evita que una entrega nueva añada archivos entre la lectura de los assets y el borrado.
+     */
+    @Transactional
+    void lockItemForDelete(UUID itemId) {
+        jdbc.sql("SELECT 1 FROM course_item WHERE id = :item FOR UPDATE").param("item", itemId).query(Integer.class).list();
+    }
+
     /** Como {@link #findByItem} con bloqueo compartido: frena una edición simultánea de la tarea sin serializar las entregas. */
     @Transactional
     Optional<Config> findByItemForShare(UUID itemId) {

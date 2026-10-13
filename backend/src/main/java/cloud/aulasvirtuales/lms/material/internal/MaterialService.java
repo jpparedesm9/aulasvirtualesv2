@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.catalog.CourseDeleted;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.material.ActivityItemView;
 import cloud.aulasvirtuales.lms.material.ItemDeleted;
+import cloud.aulasvirtuales.lms.material.ItemDeleting;
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.ItemPublished;
 import cloud.aulasvirtuales.lms.material.Materials;
@@ -812,6 +813,7 @@ public class MaterialService implements Materials {
 
     /** Borra el ítem y, después, su archivo (objeto de S3 tras el commit) o su vídeo. */
     void removeItem(CourseItem i) {
+        events.publishEvent(new ItemDeleting(i.getCourseId(), i.getId(), i.getKind()));   // antes de la cascada de la fila
         items.delete(i);
         items.flush();
         if (i.getAssetId() != null && !items.existsByAssetId(i.getAssetId())) assets.delete(i.getAssetId());
@@ -825,6 +827,7 @@ public class MaterialService implements Materials {
 
     /** Solo la fila del ítem (la limpieza borra después el vídeo con un DELETE condicional). */
     private void removeItemRow(CourseItem i) {
+        events.publishEvent(new ItemDeleting(i.getCourseId(), i.getId(), i.getKind()));
         items.delete(i);
         items.flush();
         events.publishEvent(new ItemDeleted(i.getCourseId(), i.getId(), i.getKind()));

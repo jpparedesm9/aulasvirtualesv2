@@ -25,4 +25,11 @@ class AssignmentNotifier {
                 List.of(clampParam(title), points.stripTrailingZeros().toPlainString(), maxPoints.stripTrailingZeros().toPlainString()),
                 "/courses/" + courseId + "/learn?item=" + itemId));
     }
+
+    /** Recordatorio de plazo (lo emite el sistema: sin autor) a quienes aún no entregaron; sin destinatarios no se publica nada. */
+    void reminder(UUID courseId, UUID itemId, String title, List<UUID> recipients) {
+        if (recipients.isEmpty()) return;
+        notifications.publish(new NotificationRequest(AssignmentNotificationTypes.REMINDER, recipients, null, courseId,
+                List.of(clampParam(title)), "/courses/" + courseId + "/learn?item=" + itemId));
+    }
 }
