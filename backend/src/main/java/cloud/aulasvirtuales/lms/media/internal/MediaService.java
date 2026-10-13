@@ -53,10 +53,15 @@ public class MediaService implements Videos {
     /** Nombre de miniatura que devuelve Bunny ("thumbnail.jpg"); cualquier otra cosa no se convierte en URL. */
     private static final Pattern THUMBNAIL = Pattern.compile("^(?!\\.)[A-Za-z0-9._-]{1,100}$");
     /**
-     * GUID de Bunny en su forma canónica (minúsculas, como Bunny los guarda y devuelve). La firma TUS concatena sus campos sin
-     * separador, así que {@link #signUpload} solo firma un external_id con exactamente esta forma.
+     * GUID de Bunny en su forma canónica (minúsculas, como Bunny los guarda y devuelve). external_id es texto libre en la BD (p. ej.
+     * una fila restaurada de un respaldo) y todas las instituciones comparten biblioteca y credenciales: solo un external_id con
+     * exactamente esta forma se firma (TUS y reproducción concatenan sus campos sin separador), se relee o se borra en Bunny.
      */
     private static final Pattern BUNNY_GUID = Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
+
+    private static boolean canonicalGuid(String externalId) {
+        return externalId != null && BUNNY_GUID.matcher(externalId).matches();
+    }
 
     /**
      * I-1: margen sobre lo declarado antes de dar un vídeo por abusivo. El tamaño de Bunny suma todas las resoluciones codificadas
@@ -150,9 +155,14 @@ public class MediaService implements Videos {
 
     /**
      * Encola el borrado en la biblioteca vigente; si Bunny se desconfiguró, en la de la colección de la institución (M-4), que es
-     * donde se crearon sus vídeos. La cola lo procesa cuando vuelva a configurarse esa biblioteca.
+     * donde se crearon sus vídeos. La cola lo procesa cuando vuelva a configurarse esa biblioteca. Un external_id que no es un GUID
+     * canónico no se encola: no lo creó esta plataforma y una variante (p. ej. en mayúsculas) borraría el vídeo de otra institución.
      */
     private void enqueueRemoteDeletion(String guid) {
+        if (!canonicalGuid(guid)) {
+            log.warn("external_id de Bunny no canónico ({}): no se encola su borrado remoto", abbreviate(guid));
+            return;
+        }
         String library = bunnyConfig.current().libraryId();
         if (library.isEmpty()) {
             library = TenantContext.current().flatMap(collections::findById).map(MediaCollection::getLibraryId).orElse("");
@@ -195,7 +205,7 @@ public class MediaService implements Videos {
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));   // un vídeo S3 nunca se firma: 404 aunque Bunny no esté configurado
         // external_id es texto libre en la BD (p. ej. una fila restaurada de un respaldo): si no es un GUID canónico no es un vídeo
         // de Bunny y nunca entra en la firma. "0" + GUID ajeno daría una firma válida para ese GUID con otra caducidad.
-        if (!BUNNY_GUID.matcher(v.getExternalId()).matches()) throw new DomainException(ErrorCode.NOT_FOUND);
+        if (!canonicalGuid(v.getExternalId())) throw new DomainException(ErrorCode.NOT_FOUND);
         BunnyConfig c = bunnyConfig.require();
         if (v.getStatus() != VideoStatus.CREATED && v.getStatus() != VideoStatus.UPLOADING) throw new DomainException(ErrorCode.CONFLICT);
         Instant now = Instant.now();
@@ -289,7 +299,8 @@ public class MediaService implements Videos {
 
     /**
      * GET a Bunny fuera de toda transacción; después, bajo {@code FOR UPDATE} de la fila, se aplica solo el estado de la API (el del
-     * webhook nunca se mira). 404 → FAILED con {@code bunny-not-found}, salvo un READY (terminal: nunca se degrada).
+     * webhook nunca se mira). 404 → FAILED con {@code bunny-not-found}, salvo un READY (terminal: nunca se degrada). Un external_id
+     * que no es un GUID canónico se trata como un 404 sin llamar a Bunny.
      * {@link VideoStatusChanged} sale únicamente si cambió el estado (no el progreso), así que avisos repetidos no tienen efecto.
      */
     @Override
@@ -308,13 +319,19 @@ public class MediaService implements Videos {
                 .map(MediaVideo::getExternalId).orElse(null));
         if (guid == null) return Optional.empty();
         Optional<BunnyVideo> remote;
-        try {
-            remote = bunny.getVideo(c, guid);                       // fuera de toda transacción
-        } catch (BunnyException e) {
-            log.info("No se pudo leer el vídeo …{} en Bunny: {}", guid.substring(Math.max(0, guid.length() - 8)), e.getMessage());
-            return Optional.empty();
+        if (!canonicalGuid(guid)) {
+            remote = Optional.empty();                              // no es un vídeo de Bunny: como un 404, sin preguntar
+        } else {
+            try {
+                remote = bunny.getVideo(c, guid);                   // fuera de toda transacción
+            } catch (BunnyException e) {
+                log.info("No se pudo leer el vídeo …{} en Bunny: {}", guid.substring(Math.max(0, guid.length() - 8)), e.getMessage());
+                return Optional.empty();
+            }
         }
         return tx.execute(s -> videos.lockById(videoId).map(v -> {
+            // el external_id cambió entre la lectura y el bloqueo (restauración): lo leído no es de esta fila
+            if (!guid.equals(v.getExternalId())) return new Refreshed(view(v), false);
             VideoStatus before = v.getStatus();
             boolean changed = remote.map(r -> applyRemote(v, r, c)).orElseGet(() -> v.markFailed(NOT_FOUND_ERROR));
             if (changed && v.getStatus() != before) events.publishEvent(new VideoStatusChanged(v.getId(), v.getStatus()));
@@ -329,6 +346,8 @@ public class MediaService implements Videos {
         MediaVideo v = videos.findById(videoId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (v.getProvider() == MediaProvider.S3) throw new DomainException(ErrorCode.NOT_FOUND);   // la firma material (Assets)
         if (v.getProvider() == MediaProvider.YOUTUBE) return new PlaybackUrl(new YouTubeLink(v.getExternalId()).embedUrl(), null);
+        // el token concatena clave, vídeo y caducidad sin separador: GUID ajeno + "1" valdría para ese GUID con otra caducidad
+        if (!canonicalGuid(v.getExternalId())) throw new DomainException(ErrorCode.NOT_FOUND);
         if (v.getStatus() != VideoStatus.READY) throw new DomainException(ErrorCode.VIDEO_NOT_READY);
         BunnyConfig c = bunnyConfig.current();
         if (!c.canSignPlayback()) throw new DomainException(ErrorCode.MEDIA_NOT_CONFIGURED);
