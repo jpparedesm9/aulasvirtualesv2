@@ -2,7 +2,7 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-10-12
+actualizado: 2026-10-13
 tags: [contexto, foro, comunidad, hoja-de-ruta, notificaciones, correo]
 ---
 
@@ -21,12 +21,12 @@ El usuario pidió un estudio de factibilidad y creatividad (sin implementar): re
 | 2 | Comunidad del curso (publicaciones, comentarios, reacciones) — [[0039-foro-motor-con-espacios]], [[0040-lectura-por-marca-de-agua]], [[0041-moderacion-posterior]] | **hecho**, en `main` (`d8ce499`); pendiente de despliegue ([[0003-despliegue-comunidad]]) |
 | 3 | Foro académico (actividad del curso: políticas, plazos, respuesta aceptada, informe y CSV, avisos) — [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-primero-filtro-de-lectura]], [[0044-informe-de-participacion-y-csv]] | **hecho**, en `main` (merge `19c382d`); pendiente de despliegue ([[0004-despliegue-foro-academico]]) |
 | 4a | Gamificación: insignias privadas del foro — [[0046-insignias-por-eventos-del-foro]] | **hecho**, en `main` (merge `c443589`; sin desplegar; guion [[0005-despliegue-gamificacion]]) |
-| 4b | Búsqueda semántica sobre `AiGateway.embed` (pgvector) — [[0032-gateway-ia-un-solo-punto-de-entrada]] | pendiente: falta brainstorming → spec → plan |
-| 4c | Comentarios anclados a un minuto del vídeo | pendiente: falta brainstorming → spec → plan |
+| 4b | Búsqueda semántica sobre `AiGateway.embed` (pgvector) — [[0032-gateway-ia-un-solo-punto-de-entrada]] | pendiente: falta brainstorming → spec → plan (según el usuario, el módulo de IA ya está activo en producción) |
+| 4c | Comentarios anclados a un minuto del vídeo — [[0047-comentarios-de-video-sobre-el-motor-del-foro]] | **hecho en la rama `feature/comentarios-video`** (sin fusionar ni desplegar; guion [[0006-despliegue-comentarios-video]]) |
 
 ## Qué queda para los subproyectos 3 y 4 (tras la comunidad del curso)
 - **3 · Foro académico:** hecho y fusionado en `main` (ver la tabla). Quedó fuera a propósito y sigue abierto: calificación y finalización (la participación por estudiante está lista para engancharlas), grupos, aviso al publicar una actividad, actividades en el respaldo, menciones con `@`, seguir temas, digest, bandeja del docente, editar con historial. Menores y decisiones en [[backlog]] → «Foro académico: pendientes y menores diferidos».
-- **4 · IA y diferenciación:** **4a gamificación hecha y fusionada en `main`** (`c443589`) (tres insignias privadas, concedidas por eventos del foro; ver la tabla). Siguen pendientes **4b** búsqueda semántica sobre `AiGateway.embed` (pgvector; hoy la búsqueda es `tsvector` en español) y **4c** comentarios anclados a un minuto del vídeo. Pendientes de 4a en [[backlog]] → «Gamificación: pendientes y menores diferidos».
+- **4 · IA y diferenciación:** **4a gamificación hecha y fusionada en `main`** (`c443589`) (tres insignias privadas, concedidas por eventos del foro; ver la tabla). **4c comentarios anclados a un minuto del vídeo está hecho en la rama `feature/comentarios-video`** (solo vídeo S3; pendientes en [[backlog]] → «Comentarios en vídeo: pendientes y menores diferidos»). Sigue pendiente **4b** búsqueda semántica sobre `AiGateway.embed` (pgvector; hoy la búsqueda es `tsvector` en español; el módulo de IA está activo en producción según el usuario). Pendientes de 4a en [[backlog]] → «Gamificación: pendientes y menores diferidos».
 - Antes de ellos: despliegue de las ramas ya fusionadas de comunidad y foro académico ([[0003-despliegue-comunidad]], [[0004-despliegue-foro-academico]]); margen de bundle de **2 KB** en la ruta más pesada (`/tenant/admin/site`, 298 KB).
 
 ## Decisiones del usuario (no reabrir sin pedirlo)

@@ -11,9 +11,10 @@ import { isApiError } from '@/lib/api/problem';
 import { communityBase } from '@/lib/community/constants';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { useSetClosed, useSetPinned, useSpace, useTopicThread } from '@/lib/community/hooks';
-import type { PostView, SpaceInfo } from '@/lib/community/types';
+import type { SpaceInfo } from '@/lib/community/types';
 import { cn } from '@/lib/utils/cn';
 import { PostItem, type PostCaps } from './post-item';
+import { PostReplies } from './post-replies';
 
 const ReplyBox = dynamic(() => import('./reply-box').then((m) => m.ReplyBox), { loading: () => <Skeleton className="h-40" /> });
 
@@ -62,7 +63,6 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
   const posts = thread.data.pages.flatMap((p) => p.posts).filter((p) => !seen.has(p.id) && !!seen.add(p.id));
   const rootPost = posts.find((p) => p.depth === 0);
   const level1 = posts.filter((p) => p.depth === 1);
-  const childrenOf = (id: string): PostView[] => posts.filter((p) => p.depth === 2 && p.parentId === id);
 
   const writable = !!space?.writable;
   const canPost = !!space?.canPost;
@@ -105,23 +105,7 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
       <section aria-labelledby="replies-heading" className="grid gap-5">
         <h2 id="replies-heading" className="text-lg font-semibold text-fg-primary">{t('replies.title')}</h2>
         {notice}
-        {level1.length === 0 ? (notice ? null : <p className="text-sm text-fg-muted">{t('replies.empty')}</p>) : (
-          <ul className="grid gap-5">
-            {level1.map((reply) => {
-              const nested = childrenOf(reply.id);
-              return (
-                <li key={reply.id} className="grid gap-4">
-                  <PostItem courseId={courseId} topicId={topicId} spaceId={spaceId} post={reply} caps={caps} />
-                  {nested.length > 0 ? (
-                    <ul className="grid gap-4 border-s-2 border-border-subtle ps-6 ms-5">
-                      {nested.map((n) => <li key={n.id}><PostItem courseId={courseId} topicId={topicId} spaceId={spaceId} post={n} caps={caps} /></li>)}
-                    </ul>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        {level1.length === 0 ? (notice ? null : <p className="text-sm text-fg-muted">{t('replies.empty')}</p>) : <PostReplies courseId={courseId} topicId={topicId} spaceId={spaceId} posts={posts} caps={caps} />}
         {thread.isError ? (
           <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void (thread.hasNextPage ? thread.fetchNextPage() : thread.refetch())}>{t('wall.retry')}</Button>}>{t('topic.refreshError')}</Alert>
         ) : null}

@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.forum.internal.web;
 
+import cloud.aulasvirtuales.lms.forum.internal.VideoComments;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -11,8 +12,16 @@ public final class ForumRequests {
 
     private ForumRequests() { }
 
-    /** {@code category}: ANNOUNCEMENTS, QUESTIONS, INTRODUCTIONS o GENERAL; {@code attachmentIds} opcional (hasta 5). */
-    public record CreateTopic(String category, String title, String body, List<UUID> attachmentIds) { }
+    /**
+     * {@code category}: ANNOUNCEMENTS, QUESTIONS, INTRODUCTIONS o GENERAL; {@code attachmentIds} opcional (hasta 5). En un espacio
+     * {@code VIDEO} solo {@code body} y {@code videoSecond}. {@code videoSecond} llega sin tipar ({@code Object}) para que un texto,
+     * decimal o booleano sea 422 del servicio y no una coerción de Jackson ni un 400 ({@link VideoComments#secondOf}).
+     */
+    public record CreateTopic(String category, String title, String body, List<UUID> attachmentIds, Object videoSecond) {
+
+        /** El segundo como entero, nulo si no vino; cualquier otro tipo JSON ⇒ 422. */
+        public Integer second() { return VideoComments.secondOf(videoSecond); }
+    }
 
     /** {@code parentId}: el mensaje raíz del tema o una respuesta de nivel 1 del mismo tema. */
     public record Reply(UUID parentId, String body, List<UUID> attachmentIds) { }

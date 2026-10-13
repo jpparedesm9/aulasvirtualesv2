@@ -1061,3 +1061,50 @@ No hay script de humo: la API de insignias exige sesión y datos de un curso. Pr
 - **Las insignias no se respaldan:** `badge_award` y `activity_mark` están excluidas del respaldo de la institución; una restauración no las devuelve (coherente con las tablas del foro).
 - **Por persona e institución, nunca revocadas:** borrar la actividad o el curso no quita la insignia; el nombre en el aviso queda en el idioma del destinatario al conceder; `first_post_at` es la hora de la concesión.
 - **Docentes y moderadores no ganan insignias.** El umbral de «A tiempo» (5) es una constante de código.
+
+## 18. Comentarios anclados a un segundo del vídeo (módulo `forum`, V21)
+
+Decisión: `memory/decisions/0047-comentarios-de-video-sobre-el-motor-del-foro.md`. Spec: `docs/superpowers/specs/2026-10-13-comentarios-en-video-diseno.md` (enmiendas en §12). Plan: `docs/superpowers/plans/2026-10-13-comentarios-en-video.md`. Rama `feature/comentarios-video` (base `main` en `3ecaee4`). Requiere la comunidad (§15, V18) y el foro académico (§16, V19) ya desplegados.
+
+**Qué hace:** en el visor de un vídeo alojado en S3 aparece, bajo el reproductor, el panel «Comentarios del vídeo»: cualquier matriculado con permiso de publicar comenta en el segundo actual, ve los comentarios ordenados por minuto y salta a uno con «Ir al minuto m:ss». Las respuestas disparan el aviso `forum.reply` con el enlace `/courses/{id}?item={itemId}&t={s}`. Sin ajustes ni propiedades de arranque nuevas, sin capabilities nuevas y sin script de humo.
+
+**Migración aditiva:** `V21__forum_video.sql` hace DROP/ADD de `forum_space_kind_check` (admite `VIDEO`), añade la columna nullable `forum_topic.video_second` (CHECK 0..86399) y su índice parcial, y crea la tabla `forum_video` (RLS forzada, sin `GRANT`: privilegios por defecto). No hay *backfill*. **No hay migración inversa**: deshacer = restaurar el `pg_dump` del paso 1 con el backend anterior (el backend anterior ignora la tabla y la columna nuevas).
+
+### 18.1 Antes de desplegar
+
+1. Respaldo: `pg_dump` en el CT 103 (`/root/backups/pre-v21-<fecha>.dump`), como antes de V16 a V20.
+2. **Orden de migraciones.** Flyway aplica en orden: V21 no depende funcionalmente de V20 (gamificación), pero si V20 aún no está en producción se aplicará junto con ella. **Comprobar si V20 ya está** (`SELECT max(version::int) FROM flyway_schema_history WHERE success;` o `memory/context/estado-actual.md`): V17 a V19 se desplegaron el 2026-10-12; que V20 esté desplegado no está confirmado. Si falta, seguir también §17.
+3. Probar **V21 sobre una copia de la base de producción** (de V19 o V20 a V21) y comprobar:
+
+   ```sql
+   SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'forum_video';
+   SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'forum_space_kind_check';
+   SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname IN ('aulas', 'aulas_app');
+   ```
+   `forum_video` con RLS activa y forzada; el CHECK de `forum_space.kind` con `WALL`, `ACTIVITY` y `VIDEO`; `aulas_app` ni superusuario ni `bypassrls`, con lectura y escritura sobre `forum_video` por los privilegios por defecto. El DROP/ADD del CHECK recorre `forum_space` (tabla pequeña): el bloqueo es breve.
+
+### 18.2 Orden de despliegue
+
+1. Reconstruir y arrancar el backend (`app` ×2 y `platform-app`): Flyway aplica V21. Con dos instancias, Flyway serializa la migración; arrancar una y esperar el readiness.
+2. Reconstruir y redesplegar los **dos Workers** del frontend (`aulasvirtuales-frontend` y `aulasvirtuales-admin`) con `pnpm build` + `pnpm cf:build` (§3), con `CLOUDFLARE_ACCOUNT_ID` si wrangler ve varias cuentas.
+3. Comprobación (18.4).
+
+### 18.3 Presupuesto de bundle (300 KB gzip por ruta)
+
+Medido por `pnpm build` en el árbol final de la rama: **pasa**. La ruta del curso, `/tenant/courses/[id]`, mide **289 KB en el gate** (límite 300). La más pesada sigue siendo `/tenant/admin/site` con **298 KB**, sin cambios y anterior a esta funcionalidad. **El gate no cuenta los `next/dynamic` anidados** (el panel bajo el visor, el hilo, el cuadro de respuesta): se midió una traza de red real (Playwright, `next start` con API simulada, transferencia gzip de `/_next/static/*.js`) en `/tenant/courses/[id]` como estudiante con un vídeo S3: carga de la página 263,1 KB; abrir el vídeo 270,9; expandir un hilo 276,6; pulsar «Responder» 283,2; abrir «Reportar» 284,5 ⇒ **peor flujo de un estudiante 284,5 KB**. Si se añade algo bajo el visor del vídeo, volver a medir con una traza de red.
+
+### 18.4 Comprobación
+
+Humo opcional con un ítem real: con la sesión de un matriculado (a través del BFF del tenant), `GET /api/tenant/courses/{courseId}/forum/video/by-item/{itemId}` de un ítem de vídeo S3 listo y publicado responde 200 con `{spaceId, durationSeconds, writable}` (la primera vez crea el espacio; repetirlo devuelve el mismo `spaceId`); con un ítem de Bunny, de YouTube o de otro tipo, 404. Sin sesión, 401. Prueba manual (crea datos; en un curso de prueba con un vídeo S3): como estudiante, abrir el vídeo, pulsar «Comentar en este momento», publicar, ver el comentario en la lista y pulsar su minuto para saltar; como docente, responder y comprobar que el estudiante recibe el aviso en la campana y que su enlace abre el vídeo en ese segundo; como docente, ocultar un comentario.
+
+### 18.5 Límites y consecuencias conocidas
+
+- **Solo vídeo S3.** Con Bunny o YouTube no hay panel (exigen `player.js` / la IFrame API; ver el ADR).
+- **Duración desconocida:** la duración de un vídeo S3 puede ser `null`; entonces solo rige el máximo absoluto (86 399 s) y un comentario más allá del final real queda sin efecto al saltar.
+- **Los comentarios no se respaldan:** `forum_video` y sus temas quedan fuera del respaldo de la institución; una restauración devuelve los ítems pero no los comentarios (coherente con el resto del foro).
+- **Sin adjuntos** en los comentarios de vídeo (422), y **no se pueden fijar** (409 `FORUM_POLICY`).
+- **Cambio de comportamiento de la API:** un `videoSecond` no nulo al crear un tema en el muro o en una actividad es 422 (antes se ignoraba); ningún cliente lo enviaba.
+- **Sin eventos de gamificación** para los espacios de vídeo.
+- **Un comentario oculto conserva el minuto** (`videoSecond`) aunque el título se anule.
+- **Pendientes menores** (ticket de subida de adjuntos que aún acepta un espacio `VIDEO`, creación que no vuelve a comprobar S3/`READY`, mensaje genérico de 422 sobre la duración real, etc.): `memory/tasks/backlog.md` → «Comentarios en vídeo: pendientes y menores diferidos».
+- **Bundle:** el gate no ve los diferidos anidados; cifras reales en 18.3.

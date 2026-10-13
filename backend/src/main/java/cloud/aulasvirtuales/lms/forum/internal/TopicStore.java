@@ -25,11 +25,12 @@ class TopicStore {
      * Tema tal como lo lee un usuario. {@code unread} ya aplica la regla: sin fila de lectura o actividad posterior a ella, y la
      * última actividad no es suya. {@code root*} describe el mensaje raíz; {@code rootBodyHead} son sus primeros caracteres.
      * {@code resolved}: tiene una respuesta aceptada que quien lee ve (visible para su {@code scope}, ni oculta ni eliminada) y
-     * la actividad tiene la opción encendida ({@link ActivityStore#acceptAnswersOn}).
+     * la actividad tiene la opción encendida ({@link ActivityStore#acceptAnswersOn}). {@code videoSecond}: el segundo del vídeo
+     * al que se ancla un comentario (solo en espacios {@code VIDEO}; nulo en el resto).
      */
     record Row(UUID id, String category, String title, UUID authorId, Instant pinnedAt, Instant closedAt, Instant lastActivityAt,
                UUID lastActivityBy, int replyCount, Instant createdAt, boolean unread, UUID rootId, UUID rootAuthorId,
-               boolean rootHidden, boolean rootDeleted, String rootBodyHead, boolean resolved) { }
+               boolean rootHidden, boolean rootDeleted, String rootBodyHead, boolean resolved, Integer videoSecond) { }
 
     /** Caracteres del cuerpo raíz que se leen para el extracto (el extracto final es más corto). */
     static final int BODY_HEAD = 400;
@@ -47,7 +48,8 @@ class TopicStore {
                        p.id AS root_id, p.author_id AS root_author_id, p.hidden_at IS NOT NULL AS root_hidden,
                        p.deleted_at IS NOT NULL AS root_deleted, left(p.body, %4$d) AS root_body_head,
                        (%8$s AND EXISTS (SELECT 1 FROM forum_post acc WHERE acc.topic_id = t.id AND acc.accepted_at IS NOT NULL
-                                  AND acc.hidden_at IS NULL AND acc.deleted_at IS NULL%7$s)) AS resolved
+                                  AND acc.hidden_at IS NULL AND acc.deleted_at IS NULL%7$s)) AS resolved,
+                       t.video_second
                   FROM forum_topic t
                   JOIN forum_post p ON p.topic_id = t.id AND p.depth = 0
                   LEFT JOIN forum_read r ON r.topic_id = t.id AND r.user_id = :user%5$s
@@ -74,6 +76,19 @@ class TopicStore {
                 VALUES (:id, :tenant, :space, :category, :author, :title, :author, :seed)""")
                 .param("id", id).param("tenant", TenantContext.require()).param("space", spaceId).param("category", category)
                 .param("author", authorId).param("title", title).param("seed", seed).update();
+    }
+
+    /**
+     * Comentario nuevo de un espacio {@code VIDEO}: tema {@code GENERAL} anclado a {@code videoSecond} (ya validado por
+     * {@link VideoComments}); como {@link #insert(UUID, UUID, String, String, UUID)}, su autor es la última actividad.
+     */
+    @Transactional
+    void insertVideo(UUID id, UUID spaceId, String title, UUID authorId, int videoSecond) {
+        jdbc.sql("""
+                INSERT INTO forum_topic (id, tenant_id, space_id, category, author_id, title, last_activity_by, video_second)
+                VALUES (:id, :tenant, :space, 'GENERAL', :author, :title, :author, :second)""")
+                .param("id", id).param("tenant", TenantContext.require()).param("space", spaceId).param("author", authorId)
+                .param("title", title).param("second", videoSecond).update();
     }
 
     /**
@@ -123,6 +138,26 @@ class TopicStore {
         if (after != null) {
             spec = spec.param("lastActivityAt", odt(after.lastActivityAt())).param("cursorId", after.id());
             if (after.pinned()) spec = spec.param("pinnedAt", odt(after.pinnedAt()));
+        }
+        return spec.query(TopicStore::map).list();
+    }
+
+    /**
+     * Una página de un espacio {@code VIDEO} en orden {@code video_second, created_at, id} ascendente (índice
+     * {@code forum_topic_video_idx}); {@code after} excluye hasta ese comentario (keyset estricto). Rama propia: el orden y el cursor
+     * del muro y de las actividades ({@link #page}) no cambian. Fijar no aplica aquí. {@code category} nula = todas.
+     */
+    @Transactional(readOnly = true)
+    List<Row> pageVideo(UUID spaceId, RespondFirstFilter.Scope scope, String category, ForumCursor.VideoTopic after, int limit) {
+        StringBuilder sql = new StringBuilder(select(scope)).append(" AND t.video_second IS NOT NULL");
+        if (category != null) sql.append(" AND t.category = :category");
+        if (after != null) sql.append(" AND (t.video_second, t.created_at, t.id) > (:second, :createdAt, :cursorId)");
+        sql.append(" ORDER BY t.video_second, t.created_at, t.id LIMIT :limit");
+        JdbcClient.StatementSpec spec = scope.bind(jdbc.sql(sql.toString()).param("space", spaceId).param("user", scope.viewerId())
+                .param("limit", limit));
+        if (category != null) spec = spec.param("category", category);
+        if (after != null) {
+            spec = spec.param("second", after.second()).param("createdAt", odt(after.createdAt())).param("cursorId", after.id());
         }
         return spec.query(TopicStore::map).list();
     }
@@ -198,7 +233,7 @@ class TopicStore {
                 instant(rs, "last_activity_at"), rs.getObject("last_activity_by", UUID.class), rs.getInt("reply_count"),
                 instant(rs, "created_at"), rs.getBoolean("unread"), rs.getObject("root_id", UUID.class),
                 rs.getObject("root_author_id", UUID.class), rs.getBoolean("root_hidden"), rs.getBoolean("root_deleted"),
-                rs.getString("root_body_head"), rs.getBoolean("resolved"));
+                rs.getString("root_body_head"), rs.getBoolean("resolved"), rs.getObject("video_second", Integer.class));
     }
 
     static Instant instant(ResultSet rs, String column) throws SQLException {

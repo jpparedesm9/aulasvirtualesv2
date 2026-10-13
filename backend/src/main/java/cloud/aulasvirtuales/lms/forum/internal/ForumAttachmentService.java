@@ -36,8 +36,14 @@ public class ForumAttachmentService {
     /** Exige poder escribir en el espacio pedido (los adjuntos se vinculan luego a un mensaje de ese espacio). */
     public UploadTicket requestUpload(SpaceRef space, String filename, String contentType, long sizeBytes) {
         ForumAccess.Ctx ctx = access.requireWrite(space);
+        rejectInVideoSpace(ctx);
         return assets.requestUpload(new UploadRequest(filename, contentType, sizeBytes, UploadRequest.Visibility.PRIVATE,
                 AssetPurpose.FORUM_ATTACHMENT), ctx.userId());
+    }
+
+    /** Un espacio de vídeo no admite adjuntos (como crear o responder con ellos): 422, sin emitir ni cerrar tickets. */
+    private static void rejectInVideoSpace(ForumAccess.Ctx ctx) {
+        if (ctx.space().kind() == SpaceView.Kind.VIDEO) throw new DomainException(ErrorCode.VALIDATION);
     }
 
     /** Solo el dueño de un asset {@code FORUM_ATTACHMENT} de esta institución; cualquier otro caso es 404 (no revela existencia). */
@@ -47,6 +53,7 @@ public class ForumAttachmentService {
 
     public Completed complete(SpaceRef space, UUID assetId) {
         ForumAccess.Ctx ctx = access.requireWrite(space);
+        rejectInVideoSpace(ctx);
         AssetView found = assets.find(assetId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (!AssetPurpose.FORUM_ATTACHMENT.name().equals(found.purpose()) || !ctx.userId().equals(found.ownerUserId())) {
             throw new DomainException(ErrorCode.NOT_FOUND);

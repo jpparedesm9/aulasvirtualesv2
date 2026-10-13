@@ -18,8 +18,10 @@ const BODY_MAX = 10_000;
  * Respuesta a un mensaje de nivel 0 o 1 (`parentId`). Con `disabledReason` (tema cerrado, espacio de solo lectura, sin permiso)
  * queda inerte y explica por qué, sin cargar el editor.
  */
-export function ReplyBox({ courseId, topicId, parentId, disabledReason, onDone, onCancel, id = 'reply', spaceId }: {
+export function ReplyBox({ courseId, topicId, parentId, disabledReason, onDone, onCancel, id = 'reply', spaceId, noAttachments = false }: {
   courseId: string; topicId: string; parentId: string; disabledReason?: string; onDone?: () => void; onCancel?: () => void; id?: string; spaceId?: string;
+  /** Sin selector de adjuntos (los comentarios de un vídeo no los admiten). */
+  noAttachments?: boolean;
 }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
@@ -97,7 +99,7 @@ export function ReplyBox({ courseId, topicId, parentId, disabledReason, onDone, 
       {formError ? <Alert tone="danger">{formError}</Alert> : null}
       <Editor id={`${id}-body`} label={t('form.reply')} value={body} onChange={setBody} maxLength={BODY_MAX} invalid={!!error} disabled={busy} describedBy={error ? `${id}-error` : undefined} />
       {error ? <p id={`${id}-error`} className="text-sm text-status-danger-fg">{error}</p> : null}
-      <AttachmentsPicker items={items} onChange={setItems} disabled={busy} />
+      {noAttachments ? null : <AttachmentsPicker items={items} onChange={setItems} disabled={busy} />}
       <div className="flex justify-end gap-4">
         {onCancel ? <Button variant="ghost" onClick={onCancel} disabled={busy}>{t('form.cancel')}</Button> : null}
         <Button type="submit" loading={busy}>{t('form.sendReply')}</Button>

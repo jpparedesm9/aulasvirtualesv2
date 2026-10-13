@@ -4,6 +4,8 @@ import static cloud.aulasvirtuales.lms.notification.NotificationRequest.clampPar
 
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.material.Materials;
+import cloud.aulasvirtuales.lms.material.VideoItemView;
 import cloud.aulasvirtuales.lms.notification.NotificationRequest;
 import cloud.aulasvirtuales.lms.notification.Notifications;
 import java.util.List;
@@ -26,12 +28,14 @@ class ForumNotifier {
     private final Notifications notifications;
     private final Enrollments enrollments;
     private final SpaceStore spaces;
+    private final Materials materials;
     private final RespondFirstFilter readFilter;
 
-    ForumNotifier(Notifications notifications, Enrollments enrollments, SpaceStore spaces, RespondFirstFilter readFilter) {
+    ForumNotifier(Notifications notifications, Enrollments enrollments, SpaceStore spaces, Materials materials, RespondFirstFilter readFilter) {
         this.notifications = notifications;
         this.enrollments = enrollments;
         this.spaces = spaces;
+        this.materials = materials;
         this.readFilter = readFilter;
     }
 
@@ -51,7 +55,29 @@ class ForumNotifier {
      */
     void reply(CourseView course, SpaceView space, UUID actorId, String actorName, UUID topicId, UUID recipientId, String title) {
         publish(ForumNotificationTypes.REPLY, course, space, actorId, topicId,
-                readFilter.seeingOthers(course, space, single(recipientId, actorId)), List.of(clampParam(actorName), clampParam(title)));
+                readFilter.seeingOthers(course, space, single(recipientId, actorId)),
+                List.of(clampParam(actorName), clampParam(replyTitle(course, space, title))));
+    }
+
+    /**
+     * Título del aviso de respuesta. En un espacio de vídeo el tema solo se titula con el minuto («3:42»): se antepone el título
+     * del vídeo («Clase 1 · 3:42»); si no se puede resolver (espacio sin forum_video, ítem ya borrado) queda solo el minuto.
+     */
+    private String replyTitle(CourseView course, SpaceView space, String title) {
+        if (space == null || space.kind() != SpaceView.Kind.VIDEO) return title;
+        String itemTitle;
+        try {
+            // el título es cosmético: sin course:view (videoItem lanzaría 403) o ante cualquier fallo queda solo el minuto, nunca se deshace la escritura
+            itemTitle = !materials.canView(course.id()) ? null : spaces.videoItemId(space.id())
+                    .flatMap(itemId -> materials.videoItem(course.id(), itemId)).map(VideoItemView::title).orElse(null);
+        } catch (RuntimeException e) {
+            log.debug("Aviso del foro: título del vídeo no disponible (curso {}, espacio {})", course.id(), space.id(), e);
+            itemTitle = null;
+        }
+        if (itemTitle == null || itemTitle.isBlank()) return title;
+        String suffix = " · " + title;
+        // el recorte final de clampParam se llevaría el minuto: se acorta el título del vídeo, no el minuto
+        return clampParam(itemTitle.substring(0, Math.min(itemTitle.length(), Math.max(0, NotificationRequest.MAX_PARAM_LENGTH - suffix.length())))) + suffix;
     }
 
     /** Moderación (ocultar, borrar...) de un contenido: a su autor. */
@@ -94,13 +120,23 @@ class ForumNotifier {
     }
 
     /**
-     * Ruta de la interfaz del tema: el muro, o la actividad (por el ítem de material de su espacio). Un espacio de actividad sin
-     * fila forum_activity no debería existir (regla R9); si aparece, se registra (solo ids) y se omite el aviso en vez de romper
-     * la escritura que lo provoca.
+     * Ruta de la interfaz del tema: el muro, la actividad (por el ítem de material de su espacio) o, en un espacio de vídeo, el
+     * visor del ítem en el segundo del comentario ({@code /courses/{curso}?item={ítem}&t={segundo}}). Un espacio de actividad sin
+     * fila forum_activity, o uno de vídeo sin forum_video o con un tema sin segundo, no debería existir (regla R9); si aparece, se
+     * registra (solo ids) y se omite el aviso en vez de romper la escritura que lo provoca.
      */
     private Optional<String> link(CourseView course, SpaceView space, UUID topicId) {
         String base = "/courses/" + course.id() + "/community/";
         if (space == null || space.kind() == SpaceView.Kind.WALL) return Optional.of(base + topicId);
+        if (space.kind() == SpaceView.Kind.VIDEO) {
+            Optional<SpaceStore.VideoAnchor> anchor = spaces.videoAnchor(space.id(), topicId);
+            if (anchor.isEmpty()) {
+                log.warn("Aviso del foro omitido: espacio de vídeo sin forum_video o tema sin segundo (curso {}, espacio {}, tema {})",
+                        course.id(), space.id(), topicId);
+                return Optional.empty();
+            }
+            return Optional.of("/courses/" + course.id() + "?item=" + anchor.get().itemId() + "&t=" + anchor.get().second());
+        }
         Optional<UUID> itemId = spaces.activityItemId(space.id());
         if (itemId.isEmpty()) {
             log.warn("Aviso del foro omitido: espacio de actividad sin forum_activity (curso {}, espacio {}, tema {})",

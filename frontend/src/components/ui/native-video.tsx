@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { cn } from '@/lib/utils/cn';
 import { Alert } from './alert';
 
@@ -14,6 +14,21 @@ export function isHttpUrl(src: string): boolean {
 
 export interface NativeVideoTrack { src: string; srcLang: string; label: string; default?: boolean }
 
+/** Segundo válido para `currentTime`: no finito → null (se ignora); negativo → 0; y sin pasar de la duración si ya se conoce (el navegador lanza TypeError con NaN/Infinity). */
+function safeTime(el: HTMLVideoElement, seconds: number): number | null {
+  if (!Number.isFinite(seconds)) return null;
+  const t = Math.max(0, seconds);
+  return Number.isFinite(el.duration) && el.duration > 0 ? Math.min(t, el.duration) : t;
+}
+
+/** Control imperativo para quien rodea al reproductor (p. ej. comentarios con minuto): leer el instante, saltar a uno y pausar. */
+export interface NativeVideoControl {
+  currentTime(): number;
+  /** Salta al segundo indicado; con `play` también reproduce (si el navegador lo rechaza, se ignora). */
+  seek(seconds: number, play?: boolean): void;
+  pause(): void;
+}
+
 export interface NativeVideoProps {
   src: string;
   /** Nombre accesible del reproductor («Vídeo: …»). */
@@ -26,6 +41,10 @@ export interface NativeVideoProps {
   tracks?: readonly NativeVideoTrack[];
   /** La URL firmada pudo caducar: quien lo usa pide otra y cambia `src`; el reproductor reanuda en el mismo segundo. */
   onExpired: () => void;
+  /** Se expone el control del reproductor (instante actual, saltar, pausar). */
+  controlRef?: Ref<NativeVideoControl>;
+  /** Segundo en el que queda posicionado al cargar los metadatos, sin reproducir (enlace `?t=`). Se aplica una sola vez por montaje. */
+  initialTime?: number;
   className?: string;
 }
 
@@ -33,12 +52,25 @@ export interface NativeVideoProps {
  * Vídeo servido tal cual desde el almacenamiento (streaming progresivo con Range; ADR-0028). Sin autoplay; solo metadatos al cargar.
  * Un error justo después de una URL nueva no es caducidad (es el formato): se deja de reintentar y se explica qué hacer.
  */
-export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks, onExpired, className }: NativeVideoProps) {
+export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks, onExpired, controlRef, initialTime, className }: NativeVideoProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const resume = useRef<{ time: number; play: boolean } | null>(null);
   const lastRetry = useRef(Number.NEGATIVE_INFINITY);
   const retries = useRef(0);
+  const initialApplied = useRef(false);
   const [failed, setFailed] = useState<'format' | 'network' | null>(null);
+  useImperativeHandle(controlRef, () => ({
+    currentTime: () => ref.current?.currentTime ?? 0,
+    seek: (seconds, play) => {
+      const el = ref.current;
+      if (!el) return;
+      const t = safeTime(el, seconds);
+      if (t === null) return;
+      el.currentTime = t;
+      if (play) void el.play()?.catch(() => {});
+    },
+    pause: () => { ref.current?.pause(); },
+  }), []);
   if (!isHttpUrl(src)) return null;
   const onError = () => {
     const now = Date.now();
@@ -58,8 +90,20 @@ export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks,
     setFailed(null);
     const el = ref.current;
     const r = resume.current;
-    if (!el || !r) return;
+    if (!el) return;
+    // Posición inicial: solo la primera carga y nunca por encima de una reanudación tras caducar la URL (esa conserva el segundo real).
+    // Una reanudación con tiempo 0 (fallo antes de cargar) no ha visto nada que conservar: no tapa la posición inicial.
+    const authoritative = r !== null && r.time > 0;
+    if (!initialApplied.current) {
+      initialApplied.current = true;
+      if (!authoritative && initialTime !== undefined) {
+        const t = safeTime(el, initialTime);
+        if (t !== null) el.currentTime = t;
+      }
+    }
+    if (!r) return;
     resume.current = null;
+    if (!authoritative) return;
     el.currentTime = r.time;
     if (r.play) void el.play()?.catch(() => {});
   };

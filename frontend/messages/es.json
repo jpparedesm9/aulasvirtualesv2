@@ -1764,6 +1764,31 @@
       "load": "No se pudo cargar la comunidad."
     }
   },
+  "videoComments": {
+    "title": "Comentarios del vídeo",
+    "commentNow": "Comentar en este momento",
+    "goToMinute": "Ir al minuto {time}",
+    "formTitle": "Comentar en {time}",
+    "viewComment": "Ver comentario",
+    "body": "Tu comentario",
+    "publish": "Publicar comentario",
+    "publishing": "Publicando",
+    "cancel": "Cancelar",
+    "published": "Comentario publicado",
+    "empty": "Aún no hay comentarios",
+    "emptyBody": "Pausa el vídeo donde quieras y deja el primero.",
+    "emptyReadOnly": "Nadie comentó este vídeo.",
+    "loading": "Cargando comentarios",
+    "loadError": "No se pudieron cargar los comentarios.",
+    "refreshError": "No se pudo actualizar la lista de comentarios. Lo que ya cargaste se conserva.",
+    "retry": "Reintentar",
+    "loadMore": "Ver más comentarios",
+    "readOnly": "Los comentarios están en solo lectura porque el curso terminó.",
+    "replies": "{count, plural, =0 {Responder} one {# respuesta} other {# respuestas}}",
+    "ofComment": "(comentario en {time})",
+    "list": "Comentarios por minuto",
+    "threadLoading": "Cargando respuestas"
+  },
   "landing": {
     "navLabel": "Principal",
     "navHow": "Cómo funciona",

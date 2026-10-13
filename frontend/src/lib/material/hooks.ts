@@ -22,9 +22,9 @@ export function hasPendingVideos(m: CourseMaterialDto | undefined): boolean {
   return Boolean(m?.sections.some((s) => s.items.some((i) => i.video?.provider === 'BUNNY' && PENDING_VIDEO.has(i.video.status))));
 }
 
-export function useCourseMaterial(courseId: string, view: MaterialView) {
+export function useCourseMaterial(courseId: string, view: MaterialView, enabled = true) {
   return useApiQuery<CourseMaterialDto>(materialKey(courseId, view), `tenant/courses/${enc(courseId)}/material${view === 'student' ? '?view=student' : ''}`,
-    { refetchInterval: (m) => (hasPendingVideos(m) ? 10_000 : false) });
+    { enabled, refetchInterval: (m) => (hasPendingVideos(m) ? 10_000 : false) });
 }
 
 export function useMaterialQuota(courseId: string, enabled = true) {

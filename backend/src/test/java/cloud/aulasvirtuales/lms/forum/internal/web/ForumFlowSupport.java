@@ -97,6 +97,28 @@ abstract class ForumFlowSupport extends AbstractIntegrationTest {
         return new ForumActivityFixture(api, materials, dataSource, t.tenantId()).create(UUID.fromString(courseId), teacherId, teacher, title);
     }
 
+    /**
+     * Ítem de vídeo S3 en estado READY, publicado en una sección publicada (visible para las alumnas), creado por la docente: ticket
+     * de subida con Bunny desactivado, PUT en el almacenamiento en memoria y {@code complete}. Devuelve el id del ítem.
+     */
+    String visibleS3Video() {
+        tenantSql(j -> j.update("""
+                INSERT INTO tenant_quota(tenant_id, bunny_enabled) VALUES (?, false)
+                ON CONFLICT (tenant_id) DO UPDATE SET bunny_enabled = false""", t.tenantId()));
+        var s = api.post(teacher, "/api/tenant/courses/" + courseId + "/sections", "{\"title\":\"Semana\"}");
+        assertThat(s).hasStatus(201);
+        String sectionId = TenantApi.json(s, "$.id");
+        assertThat(api.put(teacher, "/api/tenant/sections/" + sectionId + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+        var r = api.post(teacher, "/api/tenant/courses/" + courseId + "/material/video-uploads",
+                "{\"sectionId\":\"%s\",\"filename\":\"clase.mp4\",\"sizeBytes\":3,\"contentType\":\"video/mp4\"}".formatted(sectionId));
+        assertThat(r).hasStatus(201).bodyJson().extractingPath("$.provider").isEqualTo("S3");
+        String itemId = TenantApi.json(r, "$.itemId");
+        storage.put("t/" + t.tenantId() + "/prv/" + java.time.Year.now() + "/" + TenantApi.json(r, "$.assetId"), "video/mp4", new byte[] {1, 2, 3});
+        assertThat(api.post(teacher, "/api/tenant/items/" + itemId + "/video-upload/complete", "{}")).hasStatusOk();
+        assertThat(api.put(teacher, "/api/tenant/items/" + itemId + "/publication", "{\"status\":\"PUBLISHED\"}")).hasStatusOk();
+        return itemId;
+    }
+
     /** Atajo de {@link #activity}: solo el id del espacio. */
     UUID activitySpace(String title) { return activity(title).spaceId(); }
 

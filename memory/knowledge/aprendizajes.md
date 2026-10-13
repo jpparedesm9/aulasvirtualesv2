@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-12
+actualizado: 2026-10-13
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -366,3 +366,19 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Frontend:** `pnpm build` exige Node ≥ 24 (`nvm` tiene v24.14.0; el shell traía v18) y `wrangler` necesita `CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83` porque ve tres cuentas.
 - **El humo sin sesión contra `api.` da 404:** falta el host del tenant (necesita el token de proxy). Verificar a través del BFF del tenant (`https://<slug>.aulasvirtuales.cloud/bff/tenant/...`), que da 401.
 
+
+## 2026-10-13 — Comentarios en vídeo: panel del reproductor (frontend)
+- **El gate de bundle solo ve los `next/dynamic` que cuelgan de la página renderizada en SSR** (su `react-loadable-manifest.json`): un `next/dynamic` anidado en otro chunk diferido (el panel de comentarios bajo `VideoPlayer`; dentro, el hilo, el editor, `ReplyBox`, el diálogo de reporte) no suma a los 300 KB aunque se descargue al usarlo. **No fiarse del análisis estático de chunks de Turbopack:** el mismo módulo existe en varias copias por ruta, los módulos "disponibles" no aparecen en la lista de chunks y un cargador `Promise.all([...])` solo lista lo incremental; el análisis estático dio cifras erróneas (299 KB, luego 306 KB). La medida fiable es una traza de red real: `next start` con una API simulada + Playwright/CDP (`Network.loadingFinished.encodedDataLength` de `/_next/static/*.js`); scripts en `.superpowers/sdd/2026-10-13-comentarios-en-video/trace-network.mjs` y `trace-mock-api.mjs`. Resultado en `/tenant/courses/[id]` (estudiante, vídeo S3): carga de página 263,1 KB; abrir el vídeo (panel con los hooks del foro) +7,8; expandir un hilo (PostItem, reacciones) +5,8; pulsar «Responder» (editor + `ReplyBox`) +6,5; abrir «Reportar» +1,3 ⇒ **284,5 KB** en el peor flujo, por debajo de 300. El gate (288,9 KB) cuenta además chunks de otras pestañas que ese flujo no descarga.
+- **Reutilizar el foro sin copiarlo:** `PostItem`/`ReplyBox` ya recibían `spaceId`; solo faltaba `noAttachments` (un espacio de vídeo rechaza adjuntos) y extraer `PostReplies` (lista de respuestas a dos niveles) de `TopicView` para que el panel y el tema compartan una sola implementación.
+- **`useSpace(courseId)` sin `spaceId` pide el muro:** un componente que depende de un espacio aún desconocido debe montarse solo cuando ya hay `spaceId` (el panel se parte en una cáscara que espera a `useVideoSpace` y un cuerpo que ya lo tiene).
+- **Un `controlRef` externo no se muta en un hook (regla `react-hooks/immutability`):** `VideoPlayer` expone un control estable con `useImperativeHandle` que delega en el ref interno del `<video>`.
+
+
+## 2026-10-13 — Comentarios en vídeo: cierre y proceso
+- **Editar documentos de memoria por «rebanada» entre marcadores es peligroso:** en la Tarea 6 un prefijo de marcador coincidió con una viñeta más antigua y la sustitución borró 126 líneas de este archivo (se restauró desde git). Para editar un archivo existente: añadir al final o insertar junto a un marcador **completo y único** (`assert s.count(marcador) == 1`), y tras cada edición ejecutar `git diff --stat` y comprobar que las supresiones son solo líneas que se quisieron reescribir.
+- **El enlace profundo de un aviso debe abrir el visor correcto según el rol:** para quien edita, la pestaña de contenido muestra el editor y el visor del estudiante solo está en la vista previa; el enlace `?item=&t=` de un aviso de respuesta (que reciben también docentes y moderadores) abre por eso la vista previa con ese ítem. Sin esa regla, el enlace no llevaba a ninguna parte para quien más lo necesita.
+- **Un campo de petición sin tipo evita la coerción de Jackson:** `videoSecond` llega como `Object` y se valida en el dominio; con `Integer`, `"12"` o `1.5` se convertían en silencio y un texto daba 400. Así todo no entero es 422 con el mismo mensaje.
+- **Una etiqueta que cambia cada segundo no sirve de botón accesible ni de refresco barato:** el primer panel actualizaba «Comentar en m:ss» con un intervalo de 1 s (re-render de la lista durante la reproducción y nombre accesible inestable). Quedó un botón estático «Comentar en este momento»; el segundo se toma al pulsar y se muestra en el encabezado del formulario.
+- **Cargar bajo demanda lo que solo se usa tras un gesto:** el hilo (al expandir) y el editor con `ReplyBox` (al pulsar «Responder») salen del camino de carga del vídeo; ver también la medición de red de la entrada anterior.
+- **Un comentario oculto conserva su segundo:** al ocultar, el servidor anula el título pero no `videoSecond`; el cliente debe pintar el minuto desde `videoSecond` y tolerar un título nulo.
+- **Un 404 no debe dejar filas:** `ForumAccess.requireCourseView` aplica solo la regla del curso, sin resolver el espacio ni crear el muro de un curso al que la petición ni siquiera accede.

@@ -24,6 +24,15 @@ describe('ReplyBox', () => {
     expect(onDone).toHaveBeenCalled();
   });
 
+  it('offers attachments by default and omits the picker with noAttachments', async () => {
+    const { unmount } = render(<ReplyBox courseId="c1" topicId="t1" parentId="p0" />);
+    expect(await screen.findByRole('button', { name: 'Adjuntar archivo' })).toBeInTheDocument();
+    unmount();
+    render(<ReplyBox courseId="c1" topicId="t1" parentId="p0" noAttachments />);
+    await screen.findByRole('textbox', { name: 'Responder' });
+    expect(screen.queryByRole('button', { name: 'Adjuntar archivo' })).not.toBeInTheDocument();
+  });
+
   it('does not send an empty reply', async () => {
     render(<ReplyBox courseId="c1" topicId="t1" parentId="p0" />);
     await userEvent.click(await screen.findByRole('button', { name: 'Enviar respuesta' }));

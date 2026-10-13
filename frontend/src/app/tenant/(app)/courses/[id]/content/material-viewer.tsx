@@ -1,10 +1,12 @@
 'use client';
 import { Search } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, CollapsibleSection, EmptyState, Input, Skeleton } from '@/components/ui';
 import { useCourseMaterial } from '@/lib/material/hooks';
 import { filterByTitle, flattenItems } from '@/lib/material/outline';
+import { parseSecond } from '@/lib/video-comments/time';
 import { ItemViewer } from './item-viewer';
 import { itemMeta, KindIcon } from './item-meta';
 
@@ -16,12 +18,21 @@ export function MaterialViewer({ courseId }: { courseId: string }) {
   const [query, setQuery] = useState('');
   const [currentId, setCurrentId] = useState<string | null>(null);
   const lastOpened = useRef<string | null>(null);
+  // Enlace al minuto (`?item=&t=`, p. ej. desde una notificación): abre el ítem mientras no se navegue; cualquier navegación lo descarta (volver a la lista no lo reabre).
+  const params = useSearchParams();
+  const linkedItem = params.get('item');
+  const [dismissedLink, setDismissedLink] = useState<string | null>(null);
   const sections = useMemo(() => (data ? filterByTitle(data.sections, query) : []), [data, query]);
   const flat = useMemo(() => (data ? flattenItems(data.sections) : []), [data]);
+  // Un `item` desconocido (o no visible) se ignora sin avisar; un `t` no válido, también (el vídeo empieza en 0).
+  const linkActive = linkedItem !== null && dismissedLink !== linkedItem && flat.some((f) => f.item.id === linkedItem);
+  const shownId = linkActive ? linkedItem : currentId;
+  const startAt = linkActive ? (parseSecond(params.get('t')) ?? undefined) : undefined;
+  const navigate = (id: string | null) => { if (linkedItem) setDismissedLink(linkedItem); lastOpened.current = id ?? shownId; setCurrentId(id); };
 
   useEffect(() => {
-    if (currentId === null && lastOpened.current) document.getElementById(`material-item-${lastOpened.current}`)?.focus();
-  }, [currentId]);
+    if (shownId === null && lastOpened.current) document.getElementById(`material-item-${lastOpened.current}`)?.focus();
+  }, [shownId]);
 
   if (isPending) return <div className="grid gap-5" aria-busy="true"><Skeleton className="h-control" /><Skeleton className="h-16" /><Skeleton className="h-16" /></div>;
   if (!data) {
@@ -29,16 +40,16 @@ export function MaterialViewer({ courseId }: { courseId: string }) {
   }
   if (data.sections.length === 0) return <EmptyState title={t('emptyStudentTitle')} description={t('emptyStudent')} />;
 
-  const index = flat.findIndex((f) => f.item.id === currentId);
+  const index = flat.findIndex((f) => f.item.id === shownId);
   if (index >= 0) {
-    const go = (i: number) => { lastOpened.current = flat[i]!.item.id; setCurrentId(flat[i]!.item.id); };
+    const go = (i: number) => navigate(flat[i]!.item.id);
     return (
-      <ItemViewer courseId={courseId} entry={flat[index]!} position={index + 1} total={flat.length} onBack={() => setCurrentId(null)}
+      <ItemViewer courseId={courseId} entry={flat[index]!} position={index + 1} total={flat.length} onBack={() => navigate(null)} initialTime={startAt}
         onPrevious={index > 0 ? () => go(index - 1) : undefined} onNext={index < flat.length - 1 ? () => go(index + 1) : undefined} />
     );
   }
 
-  const open = (id: string) => { lastOpened.current = id; setCurrentId(id); };
+  const open = (id: string) => navigate(id);
   return (
     <div className="grid gap-6">
       <Input type="search" aria-label={t('search')} placeholder={t('search')} value={query} onChange={(e) => setQuery(e.target.value)}

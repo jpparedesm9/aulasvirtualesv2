@@ -251,4 +251,29 @@ Rama `feature/gamificacion` ([[0046-insignias-por-eventos-del-foro]], guion [[00
 - Informe de participación: el «—» lleva `aria-label` en un `span` (preferir texto solo para lector de pantalla); la propiedad `badges` es un arreglo nuevo por fila; comentario de la política de códigos desconocidos.
 - **Bundle:** `/tenant/admin/site` sigue a 298 KB (margen 2 KB, anterior a esta rama).
 
+## Comentarios en vídeo: pendientes y menores diferidos (2026-10-13)
+
+Rama `feature/comentarios-video` ([[0047-comentarios-de-video-sobre-el-motor-del-foro]], guion [[0006-despliegue-comentarios-video]]). Menores que las revisiones por tarea dejaron diferidos a propósito y decisiones que quedaron abiertas.
+
+**Decisiones abiertas / mejoras**
+- **Vídeos de Bunny y de YouTube:** exigen `player.js` / la IFrame API para leer y mover el segundo; un adaptador de control por proveedor detrás de `NativeVideoControl` y relajar la comprobación de proveedor de `by-item`.
+- **Comentarios de rango** («del minuto 2 al 3»).
+- **Interruptor «cerrar comentarios» por vídeo.**
+- **Búsqueda dentro de los comentarios** (hoy no hay; la semántica es el subproyecto 4b de [[foro-hoja-de-ruta]]).
+- **Volver a comprobar S3/`READY` al crear un comentario** (defensa en profundidad en `declaredDuration`/`videoVisible`; hoy solo se comprueba la duración declarada).
+- **Mensaje específico del 422 por encima de la duración real** (hoy el frontend muestra un mensaje genérico).
+- **Comentarios en el respaldo:** hoy `forum_video` está excluida de `BackupFlowTest` y no se restauran (decisión de producto, igual que el resto del foro).
+- **Duración nula de algunos vídeos S3:** sin tope por duración; valorar rellenarla al terminar la transcodificación.
+
+**Backend**
+- Tarea 1: la prueba del índice afirma el texto de `pg_indexes.indexdef` (sensible a la versión de Postgres); el nombre de `deletingTheItemDeletes…` promete más de lo que hace (borra el espacio a mano).
+- Tarea 2: sin caso `PAGE` en `returnsEmptyForNonVideoItems` (aún no se pueden crear páginas); comprobación `ItemKind.VIDEO` redundante con `videoId != null`; lambda de bloque sobrante en `activityItem`; aserción débil del título.
+- Tarea 3: `ActivityItemCleanup` con javadoc torpe; la prueba de concurrencia no fuerza la rama del conflicto (iterar o usar una barrera).
+- Tarea 4: un comentario oculto sigue exponiendo `videoSecond` mientras el título se anula (el frontend pinta el minuto desde `videoSecond`); los errores de forma se comprueban antes que el acceso (422 frente a 404 para un no matriculado); fijar comprueba el espacio antes que el tema (409 frente a 404); una consulta `videoItem` extra por comentario; orden de imports en `ForumViews`.
+
+**Frontend**
+- Tarea 5: al reanudar tras caducar la URL con `currentTime === 0` ya no se llama a `play()` si ya se aplicó `initialTime` (casi inalcanzable; respetar `r.play`); alternar la vista previa reabre el ítem enlazado; el mismo ítem con otro `t` no vuelve a saltar (a propósito; el panel salta con `controlRef`).
+- Tarea 6: el `MutationObserver` que espera al editor sigue hasta desmontar si el editor nunca aparece (inofensivo); parpadeo al borrar el comentario raíz de un hilo abierto; `aria-controls` en «Responder».
+- **Bundle:** el gate (289 KB en `/tenant/courses/[id]`) no cuenta los `next/dynamic` anidados; si se añade algo bajo el visor, medir con traza de red (peor flujo hoy 284,5 KB). Siguiente corte posible: el chunk del hilo (PostItem con reacciones y `ReportDialog`) o mover el panel a su propia ruta. `/tenant/admin/site` sigue a 298 KB (margen 2 KB).
+
 Volver a [[00-index]] · [[estado-actual]]

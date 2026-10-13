@@ -6,6 +6,8 @@ import cloud.aulasvirtuales.lms.forum.internal.ForumViews.TopicPage;
 import cloud.aulasvirtuales.lms.forum.internal.ForumViews.TopicView;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.material.Materials;
+import cloud.aulasvirtuales.lms.material.VideoItemView;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.time.Instant;
@@ -40,10 +42,13 @@ public class ForumTopicService {
     private final SpacePolicies policies;
     private final RespondFirstFilter readFilter;
     private final ApplicationEventPublisher events;
+    private final SpaceStore spaces;
+    private final Materials materials;
 
     ForumTopicService(ForumAccess access, TopicStore topics, PostStore posts, AttachmentStore attachments, ForumViews views,
                       ForumNotifier notifier, ForumProperties props, UserAccounts accounts,
-                      SpacePolicies policies, RespondFirstFilter readFilter, ApplicationEventPublisher events) {
+                      SpacePolicies policies, RespondFirstFilter readFilter, ApplicationEventPublisher events, SpaceStore spaces,
+                      Materials materials) {
         this.access = access;
         this.topics = topics;
         this.posts = posts;
@@ -55,10 +60,13 @@ public class ForumTopicService {
         this.policies = policies;
         this.readFilter = readFilter;
         this.events = events;
+        this.spaces = spaces;
+        this.materials = materials;
     }
 
     /**
-     * El muro del curso, fijados primero y luego por última actividad.
+     * El muro del curso, fijados primero y luego por última actividad (también las actividades). Un espacio {@code VIDEO} se
+     * ordena por {@code video_second, created_at, id} con su propio cursor ({@link ForumCursor.VideoTopic}).
      *
      * @param category nula = todas; desconocida ⇒ 422
      * @param cursor   {@code nextCursor} de la página anterior, o nulo; manipulado ⇒ 422
@@ -74,6 +82,7 @@ public class ForumTopicService {
     public TopicPage list(SpaceRef space, String category, String cursor, Integer limit) {
         ForumAccess.Ctx ctx = access.requireView(space);
         String cat = category == null || category.isBlank() ? null : requireCategory(category);
+        if (ctx.space().kind() == SpaceView.Kind.VIDEO) return listVideo(ctx, cat, cursor, limit);
         ForumCursor.Topic after = cursor == null ? null : ForumCursor.Topic.decode(cursor);
         int size = pageSize(limit);
         RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
@@ -87,6 +96,21 @@ public class ForumTopicService {
         return new TopicPage(views.summaries(ctx, page, scope), next);
     }
 
+    /** Página de un espacio {@code VIDEO}: rama aparte de {@link #list(SpaceRef, String, String, Integer)}. */
+    private TopicPage listVideo(ForumAccess.Ctx ctx, String category, String cursor, Integer limit) {
+        ForumCursor.VideoTopic after = cursor == null ? null : ForumCursor.VideoTopic.decode(cursor);
+        int size = pageSize(limit);
+        RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
+        List<TopicStore.Row> rows = topics.pageVideo(ctx.space().id(), scope, category, after, size + 1);
+        List<TopicStore.Row> page = rows.subList(0, Math.min(size, rows.size()));
+        String next = null;
+        if (rows.size() > size) {
+            TopicStore.Row last = page.getLast();
+            next = new ForumCursor.VideoTopic(last.videoSecond(), last.createdAt(), last.id()).encode();
+        }
+        return new TopicPage(views.summaries(ctx, page, scope), next);
+    }
+
     /** Tema nuevo con su mensaje raíz y adjuntos; un anuncio exige {@code forum:announce} (403) y avisa a los matriculados. */
     @Transactional
     public TopicView create(UUID courseId, String category, String title, String body, List<UUID> attachmentIds) {
@@ -95,7 +119,20 @@ public class ForumTopicService {
 
     @Transactional
     public TopicView create(SpaceRef space, String category, String title, String body, List<UUID> attachmentIds) {
+        return create(space, category, title, body, attachmentIds, null);
+    }
+
+    /**
+     * Como {@link #create(SpaceRef, String, String, String, List)} con el segundo de un comentario de vídeo. En un espacio
+     * {@code VIDEO} solo se envían {@code body} y {@code videoSecond} (obligatorio, {@link VideoComments}, sin superar la duración
+     * declarada del ítem); el servidor fija el título ({@link VideoComments#title}) y la categoría {@code GENERAL}; categoría,
+     * título o adjuntos ⇒ 422. En cualquier otro espacio, {@code videoSecond} no nulo ⇒ 422.
+     */
+    @Transactional
+    public TopicView create(SpaceRef space, String category, String title, String body, List<UUID> attachmentIds, Integer videoSecond) {
         ForumAccess.Ctx ctx = access.requireWrite(space);
+        if (ctx.space().kind() == SpaceView.Kind.VIDEO) return createVideoComment(ctx, category, title, body, attachmentIds, videoSecond);
+        if (videoSecond != null) throw new DomainException(ErrorCode.VALIDATION);
         String cat = requireCategory(category);
         if (ANNOUNCEMENTS.equals(cat) && !ctx.canAnnounce()) throw new DomainException(ErrorCode.FORBIDDEN);
         String cleanTitle = ForumMarkdownValidator.requireTitle(title);
@@ -114,6 +151,35 @@ public class ForumTopicService {
         RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
         TopicStore.Row topic = topics.find(ctx.space().id(), topicId, scope).orElseThrow();
         return new TopicView(views.summary(ctx, topic, scope), views.posts(ctx, posts.page(topicId, scope, null, 1), scope), null);
+    }
+
+    /** Comentario de un espacio {@code VIDEO}: sin adjuntos ni anuncio; no publica hechos de participación (no es una actividad). */
+    private TopicView createVideoComment(ForumAccess.Ctx ctx, String category, String title, String body, List<UUID> attachmentIds,
+                                         Integer videoSecond) {
+        if (category != null || title != null || (attachmentIds != null && !attachmentIds.isEmpty())) {
+            throw new DomainException(ErrorCode.VALIDATION);
+        }
+        int second = VideoComments.requireSecond(videoSecond, declaredDuration(ctx));
+        String cleanBody = ForumMarkdownValidator.requireBody(body);
+        checkPolicy(ctx);   // sin forum_activity ⇒ abierta, como el muro
+
+        UUID topicId = UUID.randomUUID();
+        topics.insertVideo(topicId, ctx.space().id(), VideoComments.title(second), ctx.userId(), second);
+        posts.insert(UUID.randomUUID(), topicId, null, 0, ctx.userId(), cleanBody);
+        RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
+        TopicStore.Row topic = topics.find(ctx.space().id(), topicId, scope).orElseThrow();
+        return new TopicView(views.summary(ctx, topic, scope), views.posts(ctx, posts.page(topicId, scope, null, 1), scope), null);
+    }
+
+    /**
+     * Duración declarada del vídeo del espacio (nula si no se conoce). Un espacio sin ítem (borrado a la vez) es 404, como si el
+     * espacio no existiera: {@link ForumAccess} ya comprobó su visibilidad con este mismo ítem.
+     */
+    private Integer declaredDuration(ForumAccess.Ctx ctx) {
+        VideoItemView item = spaces.videoItemId(ctx.space().id())
+                .flatMap(itemId -> materials.videoItem(ctx.course().id(), itemId))
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        return item.durationSeconds();   // puede ser nula (S3 sin metadatos): entonces solo rige el máximo
     }
 
     /**
@@ -188,6 +254,10 @@ public class ForumTopicService {
         PostStore.Row parent = posts.find(topicId, parentId, scope).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION));
         if (parent.depth() > 1) throw new DomainException(ErrorCode.VALIDATION);
         String cleanBody = ForumMarkdownValidator.requireBody(body);
+        // un espacio de vídeo no admite adjuntos (su limpieza al borrar el ítem no borra assets)
+        if (ctx.space().kind() == SpaceView.Kind.VIDEO && attachmentIds != null && !attachmentIds.isEmpty()) {
+            throw new DomainException(ErrorCode.VALIDATION);
+        }
 
         UUID postId = UUID.randomUUID();
         posts.insert(postId, topicId, parentId, parent.depth() + 1, ctx.userId(), cleanBody);
