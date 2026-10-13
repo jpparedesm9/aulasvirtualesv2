@@ -14,6 +14,8 @@ const brevo: MailSettings = {
     { key: 'mail.from_name', secret: false, set: true, value: 'Aulas Virtuales', last4: null },
     { key: 'mail.reply_to', secret: false, set: false, value: null, last4: null },
     { key: 'mail.brevo.api_key', secret: true, set: true, value: null, last4: '0000' },
+    { key: 'mail.cloudflare.account_id', secret: false, set: false, value: null, last4: null },
+    { key: 'mail.cloudflare.api_token', secret: true, set: false, value: null, last4: null },
   ],
 };
 const logOnly: MailSettings = {
@@ -23,6 +25,33 @@ const logOnly: MailSettings = {
 
 describe('MailForm', () => {
   beforeEach(() => { vi.restoreAllMocks(); refresh.mockClear(); });
+
+  it('proposes Cloudflare and noreply@aulasvirtuales.cloud when nothing is saved', async () => {
+    const { container } = render(<MailForm initial={logOnly} />);
+    expect(screen.getByRole('radio', { name: /Cloudflare/ })).toBeChecked();
+    expect(screen.getByLabelText(/^Dirección del remitente/)).toHaveValue('noreply@aulasvirtuales.cloud');
+    expect(screen.getByLabelText(/^Id de cuenta de Cloudflare/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Token API de Cloudflare/)).toHaveAttribute('type', 'password');
+    expect(screen.getByText('Cómo preparar Cloudflare Email Sending')).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it('saves Cloudflare with the account id and the token only when typed', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) => { bodies.push(JSON.parse(String(init?.body))); return Response.json(logOnly); });
+    render(<MailForm initial={logOnly} />);
+    await userEvent.type(screen.getByLabelText(/^Id de cuenta de Cloudflare/), '9f2195939eccc3a8be1a44f6f3427f83');
+    await userEvent.type(screen.getByLabelText(/^Token API de Cloudflare/), 'cf-token-1234567890');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ provider: 'cloudflare', fromAddress: 'noreply@aulasvirtuales.cloud', fromName: '', replyTo: '',
+      cloudflareAccountId: '9f2195939eccc3a8be1a44f6f3427f83', cloudflareApiToken: 'cf-token-1234567890' });
+  });
+
+  it('shows the Cloudflare status label', () => {
+    render(<MailForm initial={{ ...brevo, provider: 'cloudflare' }} />);
+    expect(screen.getByText('Enviando por Cloudflare Email Sending')).toBeInTheDocument();
+  });
 
   it('warns about log-only mode and hides the Brevo key until Brevo is chosen', async () => {
     const { container } = render(<MailForm initial={logOnly} />);
@@ -50,7 +79,7 @@ describe('MailForm', () => {
     render(<MailForm initial={brevo} />);
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ provider: 'brevo', fromAddress: 'no-reply@aulasvirtuales.cloud', fromName: 'Aulas Virtuales', replyTo: '' });
+    expect(bodies[0]).toEqual({ provider: 'brevo', fromAddress: 'no-reply@aulasvirtuales.cloud', fromName: 'Aulas Virtuales', replyTo: '', cloudflareAccountId: '' });
     await userEvent.type(screen.getByLabelText(/^Clave API de Brevo/), 'xkeysib-nueva-1234567');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(bodies).toHaveLength(2));
@@ -82,7 +111,7 @@ describe('MailForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Enviar correo de prueba' }));
     await waitFor(() => expect(calls).toHaveLength(2));
     expect(calls[0]).toEqual({ url: '/bff/platform/settings/mail/test',
-      body: { settings: { provider: 'brevo', fromAddress: 'no-reply@aulasvirtuales.cloud', fromName: 'Aulas Virtuales', replyTo: '' } } });
+      body: { settings: { provider: 'brevo', fromAddress: 'no-reply@aulasvirtuales.cloud', fromName: 'Aulas Virtuales', replyTo: '', cloudflareAccountId: '' } } });
     expect(calls[1]!.body).toMatchObject({ sendTo: 'ops@example.test' });
     expect(refresh).not.toHaveBeenCalled();
   });

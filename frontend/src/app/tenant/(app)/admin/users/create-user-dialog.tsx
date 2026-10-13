@@ -18,6 +18,7 @@ const schema = z.object({
   password: newPassword(),
   locale: z.enum(['es', 'en']),
   roles: z.array(z.string()),
+  sendWelcome: z.boolean(),
 });
 
 export interface CreateUserDialogProps { open: boolean; onOpenChange: (open: boolean) => void; canManageRoles: boolean }
@@ -35,12 +36,12 @@ export function CreateUserDialog({ open, onOpenChange, canManageRoles }: CreateU
 
   const { form, onSubmit, formError, pending, clearFormError } = useApiForm({
     schema, fallbackError: te('network'),
-    defaultValues: { username: '', email: '', displayName: '', password: '', locale: isLocale(current) ? current : 'es', roles: [] },
+    defaultValues: { username: '', email: '', displayName: '', password: '', locale: isLocale(current) ? current : 'es', roles: [], sendWelcome: true },
     mutate: async (v) => {
       rolesFailed.current = false;
       let created: UserWithRoles;
       try {
-        created = await api.post<UserWithRoles>('tenant/users', { username: v.username, email: v.email, displayName: v.displayName, password: v.password, locale: v.locale });
+        created = await api.post<UserWithRoles>('tenant/users', { username: v.username, email: v.email, displayName: v.displayName, password: v.password, locale: v.locale, sendWelcome: v.sendWelcome });
       } catch (e) {
         // El backend no distingue qué campo está repetido (CONFLICT genérico): mensaje de formulario.
         if (isApiError(e) && e.code === 'CONFLICT') throw new ApiError(e.status, e.code, t('duplicate'));
@@ -86,6 +87,8 @@ export function CreateUserDialog({ open, onOpenChange, canManageRoles }: CreateU
             <Select id="cu-locale" value={watch('locale')} onValueChange={(v) => setValue('locale', v === 'en' ? 'en' : 'es', { shouldDirty: true })}
               options={SUPPORTED_LOCALES.map((l) => ({ value: l, label: LOCALE_NAMES[l] }))} />
           </Field>
+          <Checkbox id="cu-sendWelcome" label={t('sendWelcome')} description={t('sendWelcomeHelp')} checked={watch('sendWelcome')}
+            onCheckedChange={(on) => setValue('sendWelcome', on, { shouldDirty: true })} />
           {canManageRoles && roles.length > 0 ? (
             <fieldset className="grid gap-5">
               <legend className="mb-4 text-sm font-medium text-fg-default">{t('roles')}</legend>

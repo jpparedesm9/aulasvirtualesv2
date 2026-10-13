@@ -26,7 +26,7 @@ import org.slf4j.LoggerFactory;
 @Timeout(30)
 class MailDispatcherTest {
 
-    private static final MailConfig CONFIG = new MailConfig("brevo", "no-reply@aulas.test", null, null, "xkeysib-SECRET");
+    private static final MailConfig CONFIG = new MailConfig("brevo", "no-reply@aulas.test", null, null, "xkeysib-SECRET", null, null);
 
     private final Logger logger = (Logger) LoggerFactory.getLogger(MailDispatcher.class);
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -45,9 +45,14 @@ class MailDispatcherTest {
     }
 
     private MailDispatcher dispatcher(int workers, int queueCapacity, Duration shutdownWait) {
+        return dispatcher(workers, queueCapacity, shutdownWait, 1, Duration.ZERO, Duration.ZERO);
+    }
+
+    private MailDispatcher dispatcher(int workers, int queueCapacity, Duration shutdownWait, int maxAttempts, Duration backoff, Duration maxBackoff) {
         dispatcher = new MailDispatcher(new MailProperties(false,
                 new MailProperties.Brevo("https://api.brevo.com/v3", Duration.ofSeconds(5), Duration.ofSeconds(10)),
-                new MailProperties.Send(workers, queueCapacity, shutdownWait)));
+                new MailProperties.Cloudflare("https://api.cloudflare.com/client/v4", Duration.ofSeconds(5), Duration.ofSeconds(15)),
+                new MailProperties.Send(workers, queueCapacity, shutdownWait, maxAttempts, backoff, maxBackoff)));
         return dispatcher;
     }
 
@@ -279,5 +284,68 @@ class MailDispatcherTest {
         await(interrupted);
         assertThat(provider.sent).isEmpty();
         assertThat(warnings()).anySatisfy(e -> assertThat(e.getFormattedMessage()).contains("1 correo"));
+    }
+
+    @Test
+    void rateLimitAndServerErrorsAreRetriedUntilTheSendSucceeds() {
+        AtomicInteger calls = new AtomicInteger();
+        FakeProvider provider = new FakeProvider(m -> {
+            int n = calls.incrementAndGet();
+            if (n == 1) throw new MailException(429, "Cloudflare limitó la tasa de envíos (HTTP 429)");
+            if (n == 2) throw new MailException(503, "Cloudflare respondió HTTP 503");
+        });
+        MailDispatcher d = dispatcher(1, 10, Duration.ofSeconds(10), 3, Duration.ofMillis(1), Duration.ofMillis(5));
+
+        d.submit(delivery(provider, "ana@example.test"));
+        d.close();
+
+        assertThat(calls.get()).isEqualTo(3);
+        assertThat(provider.sent).containsExactly("ana@example.test");
+        assertThat(warnings()).isEmpty();
+    }
+
+    @Test
+    void retriesStopAtMaxAttemptsAndTheFailureIsLoggedOnce() {
+        AtomicInteger calls = new AtomicInteger();
+        FakeProvider provider = new FakeProvider(m -> {
+            calls.incrementAndGet();
+            throw new MailException(429, "HTTP 429");
+        });
+        MailDispatcher d = dispatcher(1, 10, Duration.ofSeconds(10), 3, Duration.ofMillis(1), Duration.ofMillis(5));
+
+        d.submit(delivery(provider, "ana@example.test"));
+        d.close();
+
+        assertThat(calls.get()).isEqualTo(3);
+        assertThat(warnings()).singleElement().satisfies(e -> assertThat(e.getFormattedMessage()).contains("429").contains("3 intento"));
+    }
+
+    @Test
+    void clientErrorsAndMissingResponsesAreNotRetried() {
+        AtomicInteger calls = new AtomicInteger();
+        FakeProvider provider = new FakeProvider(m -> {
+            calls.incrementAndGet();
+            if (m.to().startsWith("mal")) throw new MailException(400, "rechazado");
+            throw new MailException(0, "Tiempo de espera agotado");   // pudo haber salido: no se repite
+        });
+        MailDispatcher d = dispatcher(1, 10, Duration.ofSeconds(10), 3, Duration.ofMillis(1), Duration.ofMillis(5));
+
+        d.submit(delivery(provider, "mal@example.test"));
+        d.submit(delivery(provider, "lento@example.test"));
+        d.close();
+
+        assertThat(calls.get()).isEqualTo(2);
+        assertThat(warnings()).hasSize(2);
+    }
+
+    @Test
+    void backoffDoublesWithJitterRespectsRetryAfterAndIsCapped() {
+        MailDispatcher d = dispatcher(1, 10, Duration.ofSeconds(1), 5, Duration.ofSeconds(2), Duration.ofSeconds(30));
+
+        assertThat(d.backoff(1, null)).isBetween(Duration.ofMillis(1600), Duration.ofMillis(2400));
+        assertThat(d.backoff(2, null)).isBetween(Duration.ofMillis(3200), Duration.ofMillis(4800));
+        assertThat(d.backoff(10, null)).isEqualTo(Duration.ofSeconds(30));
+        assertThat(d.backoff(1, Duration.ofSeconds(7))).isEqualTo(Duration.ofSeconds(7));
+        assertThat(d.backoff(1, Duration.ofMinutes(5))).isEqualTo(Duration.ofSeconds(30));
     }
 }

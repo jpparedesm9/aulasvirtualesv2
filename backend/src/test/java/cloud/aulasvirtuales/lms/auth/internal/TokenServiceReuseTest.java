@@ -27,7 +27,7 @@ class TokenServiceReuseTest {
     final RefreshToken rotated = new RefreshToken(UUID.randomUUID(), "hash", family, Instant.now().plusSeconds(600), "ua", "ip");
 
     TokenService service(Duration grace) {
-        AuthProperties props = new AuthProperties("iss", Duration.ofMinutes(15), Duration.ofDays(7), null, "k", "/reset", Duration.ofHours(1), grace);
+        AuthProperties props = new AuthProperties("iss", Duration.ofMinutes(15), Duration.ofDays(7), null, "k", "/reset", Duration.ofHours(1), grace, null);
         when(repo.findByTokenHash(any())).thenReturn(Optional.of(rotated));
         when(repo.claim(any(), any())).thenReturn(0);                       // perdió la carrera del claim
         return new TokenService(mock(JwtKeys.class), props, repo, mock(UserAccounts.class));

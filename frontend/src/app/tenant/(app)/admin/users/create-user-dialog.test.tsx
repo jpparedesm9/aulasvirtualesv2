@@ -30,7 +30,7 @@ describe('CreateUserDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Crear' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     const post = calls.find((c) => c.method === 'POST')!;
-    expect(post.body).toEqual({ username: 'prof1', email: 'prof1@demo.edu', displayName: 'Profe Uno', password: 'Clave-segura-2026!', locale: 'es' });
+    expect(post.body).toEqual({ username: 'prof1', email: 'prof1@demo.edu', displayName: 'Profe Uno', password: 'Clave-segura-2026!', locale: 'es', sendWelcome: true });
     expect(calls.find((c) => c.method === 'PUT')).toMatchObject({ url: '/bff/tenant/users/u9/roles', body: { roles: ['teacher'] } });
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
@@ -38,8 +38,24 @@ describe('CreateUserDialog', () => {
   it('does not load roles nor offer them without roles:manage', () => {
     const spy = vi.spyOn(globalThis, 'fetch');
     render(<CreateUserDialog open onOpenChange={vi.fn()} canManageRoles={false} />);
-    expect(screen.queryByRole('checkbox')).toBeNull();
+    // solo queda la casilla del correo de bienvenida
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+    expect(screen.getByRole('checkbox', { name: /Enviar correo de bienvenida/ })).toBeChecked();
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('can create the user without the welcome email', async () => {
+    const bodies: unknown[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      if (init?.method === 'POST') { bodies.push(JSON.parse(String(init.body))); return Response.json({ user: { id: 'u9' }, roles: [] }); }
+      return Response.json([]);
+    });
+    render(<CreateUserDialog open onOpenChange={vi.fn()} canManageRoles={false} />);
+    await fill();
+    await userEvent.click(screen.getByRole('checkbox', { name: /Enviar correo de bienvenida/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Crear' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ sendWelcome: false });
   });
 
   it('shows a form error on duplicate username/email and keeps the dialog open', async () => {

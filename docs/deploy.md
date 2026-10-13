@@ -16,7 +16,8 @@
    iniciar ("No hay proveedor de correo real configurado..."). En `prod` el cuerpo (que incluye los enlaces de restablecimiento de
    contraseña) **no** se escribe en el log (`app.mail.log-body=false`, variable `MAIL_LOG_BODY`; ponla en `true` solo para depurar).
    Mientras no se configure un proveedor no funcionan los flujos que dependen del correo (restablecer contraseña, avisos). Para enviar correo
-   real basta elegir **Brevo** en el portal superadmin (`/console/settings/mail`), sin escribir código ni redesplegar: ver §13.
+   real basta configurar **Cloudflare Email Sending** (proveedor por defecto) o Brevo en el portal superadmin (`/console/settings/mail`),
+   sin escribir código ni redesplegar: ver §13.
 4. **El puerto de la app no se publica y la IP del cliente solo se confía tras proxies conocidos.**
    `server.forward-headers-strategy=none`: Spring no interpreta `X-Forwarded-*`; solo lo hace la propia app, en `TrustedProxyResolver`,
    y únicamente con `PROXY_TOKEN` válido (BFF) o según `PROXY_TRUSTED_HOPS` (Caddy/Load Balancer). Caddy conserva el `Host` original
@@ -797,48 +798,74 @@ Sin variables nuevas obligatorias: credenciales y parámetros se configuran en e
 
 ## 13. Correo saliente (módulo `mail`)
 
-Decisiones: `memory/decisions/0035-correo-proveedor-intercambiable.md` y `0036-envio-asincrono-acotado-sin-cola-duradera.md`.
+Decisiones: `memory/decisions/0035-correo-proveedor-intercambiable.md`, `0036-envio-asincrono-acotado-sin-cola-duradera.md` y `0051-cloudflare-email-sending-por-defecto.md`.
 Spec: `docs/superpowers/specs/2026-10-11-correo-brevo-diseno.md`. Plan: `docs/superpowers/plans/2026-10-11-correo-brevo.md`.
 
-**Sin migración y sin cambio de comportamiento hasta configurar Brevo:** el proveedor por defecto es `log` (el comportamiento anterior: solo registra `to` y `subject`). Desplegar esta pieza no envía nada; el correo real empieza cuando se guarda `mail.provider = brevo` en el portal. Credenciales y remitente se guardan cifrados con `SETTINGS_MASTER_KEY`; no hay variables obligatorias nuevas.
+**Sin migración y sin cambio de comportamiento hasta configurar un proveedor:** sin ajustes el proveedor efectivo es `log` (solo registra `to` y `subject`). Proveedores: **`cloudflare`** (Cloudflare Email Sending, el **por defecto**), `brevo` (alternativa) y `log`. Si `mail.provider` no está guardado pero Cloudflare tiene cuenta, token y remitente, se envía por Cloudflare. Credenciales y remitente se guardan cifrados con `SETTINGS_MASTER_KEY`; no hay variables obligatorias nuevas.
 
-### 13.1 En Brevo
+### 13.1 En Cloudflare (proveedor por defecto)
+
+1. **Dar de alta el dominio remitente:** panel de Cloudflare → Compute → Email Service → Email Sending → **Onboard Domain** → `aulasvirtuales.cloud`. Cloudflare añade en la zona los registros MX, SPF y DKIM del subdominio `cf-bounce` y el DMARC en `_dmarc` (suelen propagarse en 5-15 min). El dominio debe usar DNS de Cloudflare.
+2. **Crear el token API:** My Profile (o Manage Account) → API Tokens → Create Token → Custom token con el permiso **de cuenta** «Email Sending: Edit» (no de zona). Se muestra una sola vez. Sirve tanto un token de cuenta como uno de usuario.
+3. **Account ID:** página de inicio de la cuenta (32 caracteres hexadecimales). Va en la URL de la API (`/accounts/{id}/email/sending/send`).
+4. **Remitente:** cualquier dirección del dominio dado de alta, p. ej. `noreply@aulasvirtuales.cloud` (el buzón no necesita existir). El portal la propone por defecto.
+5. Cuotas: Cloudflare aplica un **límite diario por cuenta** que empieza conservador y crece con la reputación; no publica un límite por segundo. Si se supera la tasa responde 429 (código 10004) y el despachador reintenta (§13.6).
+
+### 13.2 En Brevo (alternativa)
 
 1. **Autenticar el dominio remitente** (Senders, Domains & Dedicated IPs → Domains): Brevo muestra los registros DNS que debes crear en Cloudflare (zona del dominio): el **código de Brevo** (TXT), la clave o claves **DKIM** (CNAME o TXT, según indique Brevo) y **DMARC** (TXT en `_dmarc`, p. ej. `v=DMARC1; p=none; rua=mailto:…`). Copia los valores tal como los muestra Brevo y, en Cloudflare, deja los CNAME en «solo DNS» (nube gris). Espera a que Brevo marque el dominio como autenticado.
 2. **Crear el remitente** (Senders) con una dirección del dominio autenticado; esa será `mail.from_address`.
 3. **Generar la clave API** (SMTP & API → API Keys). Se muestra una sola vez.
 4. **IP autorizada, si procede:** si en Security → Authorized IPs hay restricción activa, añade la **IP pública del servidor** desde la que sale el tráfico. Con IPs autorizadas activas y una IP no listada, Brevo responde **401 aunque la clave sea correcta**; el portal lo indica con el texto «Brevo rechazó la clave API, o la IP del servidor no está autorizada en Brevo (Authorized IPs)».
 
-### 13.2 En el portal superadmin
+### 13.3 En el portal superadmin
 
-`/console/settings/mail`: elige proveedor **Brevo**, rellena dirección y nombre del remitente (y `reply_to` si lo quieres) y pega la clave API (solo escritura: después solo se ve que está definida y sus 4 últimos caracteres). **Probar conexión** verifica la clave contra Brevo (`GET /account`) sin enviar nada; con una dirección en «Enviar correo de prueba» envía además un correo real. La prueba no guarda nada; **Guardar** sí. Un guardado que dejara incompleto el proveedor elegido se rechaza (422) y no guarda nada. Si eliges Brevo y falta algún dato, los envíos fallan con un mensaje claro (nunca caen al log).
+`/console/settings/mail`: sin nada guardado, el formulario propone **Cloudflare Email Sending** y el remitente `noreply@aulasvirtuales.cloud`. Rellena el Account ID y el token (o, si eliges Brevo, su clave API), el nombre del remitente y `reply_to` si lo quieres. Los secretos son de solo escritura: después solo se ve que están definidos y sus 4 últimos caracteres. **Probar conexión** verifica las credenciales sin enviar nada (Cloudflare: `GET /accounts/{id}/tokens/verify` y, si no es un token de cuenta, `GET /user/tokens/verify`; Brevo: `GET /account`). En Cloudflare el permiso «Email Sending» y el alta del dominio solo se comprueban al enviar: usa siempre «Enviar correo de prueba» antes de dar por buena la configuración. La prueba no guarda nada; **Guardar** sí. Un guardado que dejara incompleto el proveedor elegido se rechaza (422) y no guarda nada. Si el proveedor elegido está incompleto, los envíos fallan con un mensaje claro (nunca caen al log).
 
-### 13.3 Comprobación
+### 13.4 Comprobación
 
 `API=https://api.<dominio> ADMIN_API=https://admin-api.<dominio> ./infra/smoke-mail.sh`: comprueba que `/api/platform/settings/mail` está cerrado en la app pública (401 o 404). Con `ADMIN_API` y `PLATFORM_TOKEN` además lee la configuración del portal (debe incluir `"provider"`) y hace un `POST /test` con cuerpo `{}` que verifica la configuración guardada y exige `"ok":true` (no envía ningún correo). **Solo si se da `TEST_SEND_TO=<correo>`** hace además un `POST /test` con ese destinatario y exige `"ok":true` (envía un correo real); el valor se rechaza si contiene comillas, barras invertidas o caracteres de control.
 
-### 13.4 Propiedades de arranque (`app.mail`)
+### 13.5 Propiedades de arranque (`app.mail`)
 
 No son editables en el portal.
 
 | Propiedad | Variable | Por defecto |
 |---|---|---|
 | `app.mail.log-body` | `MAIL_LOG_BODY` | `true` (en `prod`: `false`) |
+| `app.mail.cloudflare.api-base-url` | `MAIL_CLOUDFLARE_API_BASE_URL` | `https://api.cloudflare.com/client/v4` (https obligatorio salvo `localhost`/`127.0.0.1`) |
+| `app.mail.cloudflare.connect-timeout` / `request-timeout` | — | `5s` / `15s` |
 | `app.mail.brevo.api-base-url` | `MAIL_BREVO_API_BASE_URL` | `https://api.brevo.com/v3` (https obligatorio salvo `localhost`/`127.0.0.1`; se valida al arrancar porque la clave viaja en cada petición) |
 | `app.mail.brevo.connect-timeout` / `request-timeout` | — | `5s` / `10s` |
 | `app.mail.send.workers` | — | `8` |
 | `app.mail.send.queue-capacity` | — | `2000` |
 | `app.mail.send.shutdown-wait` | — | `10s` |
+| `app.mail.send.max-attempts` | — | `3` (intentos en total ante 429/5xx; `1` = sin reintentos) |
+| `app.mail.send.retry-backoff` / `max-retry-backoff` | — | `2s` / `30s` |
 
 Las propiedades sin variable propia se pueden fijar con el enlace relajado de Spring (p. ej. `APP_MAIL_SEND_WORKERS=4`).
 
-### 13.5 Ajuste fino y límites conocidos
+### 13.6 Ajuste fino y límites conocidos
 
-- **Si Brevo responde 429** (límite de tasa según el plan): baja `app.mail.send.workers`. Con 8 trabajadores y ~200 ms por llamada son del orden de 40 correos por segundo (estimación, no garantía).
-- **Envío asíncrono:** `send` encola y vuelve de inmediato; así la respuesta de «olvidé mi contraseña» no tarda distinto según la cuenta exista o no. Un fallo de Brevo (4xx, 5xx, 429, tiempo agotado) se registra una vez en el log con el destinatario enmascarado (`a***@dominio`) y **no se reintenta**. «Probar conexión» y «Enviar correo de prueba» sí son síncronos.
-- **Sin durabilidad:** la cola está en memoria. Al apagar el proceso se pierden los correos pendientes salvo los que terminen dentro de `shutdown-wait`. Si la cola supera `queue-capacity`, el correo se descarta con un aviso en el log.
-- **Varias instancias:** cada instancia de `app` tiene su propia cola y sus trabajadores; con 2 instancias el paralelismo hacia Brevo es el doble.
-- Fuera de alcance por ahora: reintentos, cola duradera, webhook de rebotes y remitente por institución (ver la spec §1 y §11).
+- **Envío en paralelo:** la API de Cloudflare entrega **un mensaje por petición** (no hay envío por lotes de mensajes distintos; los hasta 50 destinatarios por petición verían las direcciones de los demás). El paralelismo lo dan los `workers` (8) del despachador sobre hilos virtuales; el cliente HTTP negocia HTTP/2, así que las peticiones simultáneas comparten conexión. Con ~200-300 ms por llamada son del orden de 25-40 correos por segundo por instancia (estimación, no garantía).
+- **Reintentos:** un 429 o un 5xx se reintenta en el mismo trabajador con espera exponencial (2 s, 4 s… ±20 %, o lo que diga `Retry-After`, como máximo 30 s) hasta `max-attempts`. Mientras espera, ese trabajador no toma otro correo: una ráfaga que el proveedor frena reduce sola el ritmo. **No se reintenta** un 4xx (credenciales, permiso, remitente, mensaje) ni un fallo sin respuesta (tiempo agotado, red), porque el correo pudo haber salido. Si los 429 son constantes, baja `app.mail.send.workers`.
+- **Rebotes:** si Cloudflare devuelve al destinatario en `permanent_bounces`, se registra como fallo permanente.
+- **Envío asíncrono:** `send` encola y vuelve de inmediato; así la respuesta de «olvidé mi contraseña» no tarda distinto según la cuenta exista o no. Cada fallo definitivo se registra una vez en el log con el destinatario enmascarado (`a***@dominio`), el HTTP y el número de intentos. «Probar conexión» y «Enviar correo de prueba» son síncronos y no reintentan.
+- **Sin durabilidad:** la cola está en memoria. Al apagar el proceso se pierden los correos pendientes salvo los que terminen dentro de `shutdown-wait` (un correo esperando para reintentar se abandona). Si la cola supera `queue-capacity`, el correo se descarta con un aviso en el log.
+- **Varias instancias:** cada instancia de `app` tiene su propia cola y sus trabajadores; con 2 instancias el paralelismo hacia el proveedor es el doble.
+- Fuera de alcance por ahora: cola duradera, eventos de entrega de Cloudflare (Queues), correo HTML y remitente por institución.
+
+### 13.7 Correos que envía la plataforma
+
+| Correo | Cuándo | Contenido |
+|---|---|---|
+| Bienvenida al administrador | Al crear una institución (registro o portal) | URL de acceso y correo con el que entrar |
+| Bienvenida a una cuenta | Al crear un usuario desde Administración (casilla marcada por defecto) | Usuario, correo y enlace «crear contraseña» válido `app.auth.welcome-link-ttl` (7 días); nunca la contraseña temporal |
+| Recuperar contraseña | «¿Olvidaste tu contraseña?» en el acceso | Enlace válido 1 hora, un solo uso; silencioso si la cuenta no existe |
+| Contraseña cambiada | Tras recuperar o cambiar la contraseña | Aviso de seguridad con enlace a `/forgot-password` |
+| Notificaciones | Foro, insignias, aviso de prueba (§14) | Según las preferencias de cada persona |
+
+Prueba de extremo a extremo tras configurar el proveedor: crear un usuario de prueba con tu correo → abrir el enlace de bienvenida y elegir contraseña → entrar → comprobar el aviso de cambio → cerrar sesión y usar «¿Olvidaste tu contraseña?».
 
 ## 14. Notificaciones (módulo `notification`, V17)
 
@@ -867,7 +894,7 @@ Un valor no positivo, o un `default-page-size` mayor que `max-page-size`, impide
 
 ### 14.2 Probar de punta a punta
 
-Con el módulo de correo ya configurado con Brevo (§13): inicia sesión como administrador de la institución, abre `/profile/notifications` y pulsa **«Enviar aviso de prueba»** (solo lo ven los administradores; el aviso va siempre al propio usuario). Debe aparecer un aviso en la campana (hasta 60 s después, ver 14.4) y llegar un correo a la dirección del administrador. Si el proveedor de correo sigue en `log`, solo se registra en el log y la campana funciona igual.
+Con el módulo de correo ya configurado (Cloudflare o Brevo, §13): inicia sesión como administrador de la institución, abre `/profile/notifications` y pulsa **«Enviar aviso de prueba»** (solo lo ven los administradores; el aviso va siempre al propio usuario). Debe aparecer un aviso en la campana (hasta 60 s después, ver 14.4) y llegar un correo a la dirección del administrador. Si el proveedor de correo sigue en `log`, solo se registra en el log y la campana funciona igual.
 
 ### 14.3 Comprobación
 
@@ -875,8 +902,8 @@ Con el módulo de correo ya configurado con Brevo (§13): inicia sesión como ad
 
 ### 14.4 Límites y consecuencias conocidas
 
-- **Tope de correos por publicación:** un `publish` pide como máximo `max-email-per-publish` (1500) correos inmediatos; el resto de destinatarios recibe solo el aviso en la campana y se registra un aviso en el log. La cola de correo tiene 2000 plazas (`app.mail.send.queue-capacity`, §13.4): el tope deja 500 de margen para otros correos (recuperación de contraseña, altas). Si ese margen se queda corto, baja el tope o sube la capacidad de la cola.
-- **Correo derivado y sin reintentos:** el correo sale tras el commit del productor y es de mejor esfuerzo; un fallo se registra con el id de usuario, el código del tipo y la clase de la excepción (no la dirección) y no se reintenta. Hereda las limitaciones de §13.5.
+- **Tope de correos por publicación:** un `publish` pide como máximo `max-email-per-publish` (1500) correos inmediatos; el resto de destinatarios recibe solo el aviso en la campana y se registra un aviso en el log. La cola de correo tiene 2000 plazas (`app.mail.send.queue-capacity`, §13.5): el tope deja 500 de margen para otros correos (recuperación de contraseña, altas). Si ese margen se queda corto, baja el tope o sube la capacidad de la cola.
+- **Correo derivado y sin reintentos:** el correo sale tras el commit del productor y es de mejor esfuerzo; un fallo se registra con el id de usuario, el código del tipo y la clase de la excepción (no la dirección) y solo se reintenta ante 429 o 5xx del proveedor. Hereda las limitaciones de §13.6.
 - **Retención:** una tarea diaria (primera ejecución 10 min tras arrancar) borra, institución por institución, los avisos de más de 90 días. `app.scheduling.enabled=false` la apaga.
 - **Fuera del respaldo:** `notification` y `notification_preference` no forman parte del respaldo de la institución; al restaurar, los usuarios recuperan las preferencias por defecto y no hay avisos previos.
 - **Sin productores hasta el foro:** la campana está vacía salvo por el aviso de prueba. Es lo esperado.
@@ -939,7 +966,7 @@ Medido por `pnpm build` en el árbol final (Task 15, sin cambios posteriores de 
 - Con `USER_TOKEN` y `COURSE_ID`: `forum/space` devuelve `"writable"` y `"canPost"`, y `forum/topics` devuelve `"items"`. El script nunca imprime el token.
 - Si da 404 sin sesión, puede faltar la cabecera `X-Forwarded-Host` (resolución del tenant por host), como en `smoke-notifications.sh`.
 
-Prueba manual: como docente, abrir un curso → «Comunidad» → «Nuevo tema» en «Anuncios»; el alumno matriculado debe recibir el aviso en la campana (hasta 60 s, §14.4) y el correo si Brevo está configurado (§13). Como alumno, publicar con un adjunto, reaccionar, reportar; como docente, ocultar y comprobar que el alumno ve el marcador. Comprobar también las capabilities en roles existentes (`forum:view`, `forum:post`, `forum:announce`, `forum:moderate`, `forum:reopen`) con una consulta como `aulas` filtrando por `tenant_id`.
+Prueba manual: como docente, abrir un curso → «Comunidad» → «Nuevo tema» en «Anuncios»; el alumno matriculado debe recibir el aviso en la campana (hasta 60 s, §14.4) y el correo si hay un proveedor de correo configurado (§13). Como alumno, publicar con un adjunto, reaccionar, reportar; como docente, ocultar y comprobar que el alumno ve el marcador. Comprobar también las capabilities en roles existentes (`forum:view`, `forum:post`, `forum:announce`, `forum:moderate`, `forum:reopen`) con una consulta como `aulas` filtrando por `tenant_id`.
 
 ### 15.6 Límites y consecuencias conocidas
 

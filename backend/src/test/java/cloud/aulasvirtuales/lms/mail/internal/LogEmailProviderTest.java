@@ -17,7 +17,7 @@ class LogEmailProviderTest {
 
     private static final EmailMessage MAIL =
             new EmailMessage("ana@example.test", "Restablecer contraseña", "https://x.test/reset?token=SECRET-TOKEN");
-    private static final MailConfig EMPTY = new MailConfig(null, null, null, null, null);
+    private static final MailConfig EMPTY = new MailConfig(null, null, null, null, null, null, null);
 
     private final Logger logger = (Logger) LoggerFactory.getLogger(LogEmailProvider.class);
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -36,7 +36,8 @@ class LogEmailProviderTest {
     private static LogEmailProvider provider(boolean logBody) {
         return new LogEmailProvider(new MailProperties(logBody,
                 new MailProperties.Brevo("https://api.brevo.com/v3", Duration.ofSeconds(5), Duration.ofSeconds(10)),
-                new MailProperties.Send(8, 2000, Duration.ofSeconds(10))));
+                new MailProperties.Cloudflare("https://api.cloudflare.com/client/v4", Duration.ofSeconds(5), Duration.ofSeconds(15)),
+                new MailProperties.Send(8, 2000, Duration.ofSeconds(10), 1, Duration.ZERO, Duration.ZERO)));
     }
 
     private List<String> logged() {

@@ -25,10 +25,12 @@ final class SettingRegistry {
     private static final Pattern AWS_REGION = Pattern.compile("^[a-z]{2}-[a-z]+-\\d$");
     private static final Pattern AWS_KEY = Pattern.compile("^\\S{16,128}$");
     private static final Pattern API_KEY = Pattern.compile("^\\S{16,256}$");
+    /** Id de cuenta de Cloudflare: va en la ruta de la API, así que solo se admite su forma real (32 hex). */
+    private static final Pattern CLOUDFLARE_ACCOUNT = Pattern.compile("^[0-9a-fA-F]{32}$");
 
     /** Dirección simple (local@dominio.tld): sin nombre, ángulos, espacios ni saltos de línea, para evitar inyección de cabeceras. */
     private static final Pattern EMAIL = Pattern.compile("^(?=.{1,254}$)[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.[A-Za-z]{2,}$");
-    private static final Set<String> MAIL_PROVIDERS = Set.of("log", "brevo");
+    private static final Set<String> MAIL_PROVIDERS = Set.of("log", "brevo", "cloudflare");
     private static final int MAX_DISPLAY_NAME = 100;
 
     private static final long MAX_BYTES = 1L << 50;   // 1 PiB: límite de cordura para cuotas
@@ -60,11 +62,13 @@ final class SettingRegistry {
             def(SettingKeys.AI_CACHE_EMBEDDING_TTL_DAYS, false, range(0, 365)),
             def(SettingKeys.AI_PROVIDER_TIMEOUT_MS, false, range(5_000, 120_000)),
             def(SettingKeys.AI_RETRY_FAST_FAIL_MS, false, range(0, 30_000)),
-            def(SettingKeys.MAIL_PROVIDER, false, v -> MAIL_PROVIDERS.contains(v) ? null : "proveedor no válido (log o brevo)"),
+            def(SettingKeys.MAIL_PROVIDER, false, v -> MAIL_PROVIDERS.contains(v) ? null : "proveedor no válido (cloudflare, brevo o log)"),
             def(SettingKeys.MAIL_FROM_ADDRESS, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
             def(SettingKeys.MAIL_FROM_NAME, false, SettingRegistry::displayName),
             def(SettingKeys.MAIL_REPLY_TO, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
-            def(SettingKeys.MAIL_BREVO_API_KEY, true, v -> API_KEY.matcher(v).matches() ? null : "clave API no válida"));
+            def(SettingKeys.MAIL_BREVO_API_KEY, true, v -> API_KEY.matcher(v).matches() ? null : "clave API no válida"),
+            def(SettingKeys.MAIL_CLOUDFLARE_ACCOUNT_ID, false, v -> CLOUDFLARE_ACCOUNT.matcher(v).matches() ? null : "id de cuenta de Cloudflare no válido (32 caracteres hexadecimales)"),
+            def(SettingKeys.MAIL_CLOUDFLARE_API_TOKEN, true, v -> API_KEY.matcher(v).matches() ? null : "token API no válido"));
 
     private static Map.Entry<String, Definition> def(String key, boolean secret, Function<String, String> validator) {
         return Map.entry(key, new Definition(key, secret, validator));
