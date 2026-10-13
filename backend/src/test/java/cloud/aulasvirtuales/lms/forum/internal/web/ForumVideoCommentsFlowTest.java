@@ -415,7 +415,11 @@ class ForumVideoCommentsFlowTest extends ForumFlowSupport {
         tenantSql(j -> links.addAll(j.queryForList("SELECT link FROM notification WHERE user_id = ? AND type = 'forum.reply'",
                 String.class, studentId)));
         assertThat(links).containsExactly("/courses/" + courseId + "?item=" + item + "&t=222");
-        assertThat(notificationParams(studentId, "forum.reply")).singleElement().asString().contains("3:42");
+        // el título del aviso es «<título del vídeo> · 3:42» (el tema solo se titula con el minuto)
+        List<String> titles = new ArrayList<>();
+        tenantSql(j -> titles.addAll(j.queryForList("SELECT title FROM course_item WHERE id = ?::uuid", String.class, item)));
+        assertThat(titles).singleElement().asString().isNotBlank();
+        assertThat(notificationParams(studentId, "forum.reply")).singleElement().asString().contains(titles.get(0) + " · 3:42");
 
         // el muro y las actividades conservan su enlace
         String wall = topic(student, "GENERAL", "Muro");

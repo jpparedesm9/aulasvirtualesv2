@@ -61,7 +61,7 @@ export function CommentForm({ courseId, spaceId, second, onCreated, onCancel }: 
 
   return (
     <form onSubmit={submit} noValidate aria-labelledby="video-comment-form-title" className="grid gap-5 rounded-xl border border-border-subtle bg-bg-surface p-6">
-      <h3 id="video-comment-form-title" ref={heading} tabIndex={-1} className="text-base font-semibold text-fg-primary focus:outline-none">{t('formTitle', { time: formatSecond(second) })}</h3>
+      <h5 id="video-comment-form-title" ref={heading} tabIndex={-1} className="text-base font-semibold text-fg-primary focus:outline-none">{t('formTitle', { time: formatSecond(second) })}</h5>
       {formError ? <Alert tone="danger">{formError}</Alert> : null}
       <Editor id="video-comment-body" label={t('body')} value={body} onChange={setBody} maxLength={BODY_MAX} invalid={!!error} disabled={busy} describedBy={error ? 'video-comment-body-error' : undefined} />
       {error ? <p id="video-comment-body-error" className="text-sm text-status-danger-fg">{error}</p> : null}

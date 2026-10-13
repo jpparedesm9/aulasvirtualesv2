@@ -4,6 +4,8 @@ import static cloud.aulasvirtuales.lms.notification.NotificationRequest.clampPar
 
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.material.Materials;
+import cloud.aulasvirtuales.lms.material.VideoItemView;
 import cloud.aulasvirtuales.lms.notification.NotificationRequest;
 import cloud.aulasvirtuales.lms.notification.Notifications;
 import java.util.List;
@@ -26,12 +28,14 @@ class ForumNotifier {
     private final Notifications notifications;
     private final Enrollments enrollments;
     private final SpaceStore spaces;
+    private final Materials materials;
     private final RespondFirstFilter readFilter;
 
-    ForumNotifier(Notifications notifications, Enrollments enrollments, SpaceStore spaces, RespondFirstFilter readFilter) {
+    ForumNotifier(Notifications notifications, Enrollments enrollments, SpaceStore spaces, Materials materials, RespondFirstFilter readFilter) {
         this.notifications = notifications;
         this.enrollments = enrollments;
         this.spaces = spaces;
+        this.materials = materials;
         this.readFilter = readFilter;
     }
 
@@ -51,7 +55,22 @@ class ForumNotifier {
      */
     void reply(CourseView course, SpaceView space, UUID actorId, String actorName, UUID topicId, UUID recipientId, String title) {
         publish(ForumNotificationTypes.REPLY, course, space, actorId, topicId,
-                readFilter.seeingOthers(course, space, single(recipientId, actorId)), List.of(clampParam(actorName), clampParam(title)));
+                readFilter.seeingOthers(course, space, single(recipientId, actorId)),
+                List.of(clampParam(actorName), clampParam(replyTitle(course, space, title))));
+    }
+
+    /**
+     * Título del aviso de respuesta. En un espacio de vídeo el tema solo se titula con el minuto («3:42»): se antepone el título
+     * del vídeo («Clase 1 · 3:42»); si no se puede resolver (espacio sin forum_video, ítem ya borrado) queda solo el minuto.
+     */
+    private String replyTitle(CourseView course, SpaceView space, String title) {
+        if (space == null || space.kind() != SpaceView.Kind.VIDEO) return title;
+        String itemTitle = spaces.videoItemId(space.id())
+                .flatMap(itemId -> materials.videoItem(course.id(), itemId)).map(VideoItemView::title).orElse(null);
+        if (itemTitle == null || itemTitle.isBlank()) return title;
+        String suffix = " · " + title;
+        // el recorte final de clampParam se llevaría el minuto: se acorta el título del vídeo, no el minuto
+        return clampParam(itemTitle.substring(0, Math.min(itemTitle.length(), Math.max(0, NotificationRequest.MAX_PARAM_LENGTH - suffix.length())))) + suffix;
     }
 
     /** Moderación (ocultar, borrar...) de un contenido: a su autor. */

@@ -302,6 +302,14 @@ describe('VideoCommentsPanel', () => {
     expect(screen.queryByRole('button', { name: /Fijar/ })).not.toBeInTheDocument();
   });
 
+  it('formHeadingIsOneLevelBelowThePanelHeading', async () => {
+    const { container } = renderPanel();
+    expect(await screen.findByRole('heading', { level: 4, name: 'Comentarios del vídeo' })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Comentar en este momento' }));
+    expect(await screen.findByRole('heading', { level: 5, name: 'Comentar en 3:42' })).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
   it('hasNoAxeViolations', async () => {
     items = [comment('t1', 75, { replyCount: 1 }), comment('t2', 90)];
     threads.t1 = topicView([post({ id: 'p0', body: 'Cuerpo' }), post({ id: 'r1', parentId: 'p0', depth: 1, body: 'Resp' })], { topic: comment('t1', 75) });
