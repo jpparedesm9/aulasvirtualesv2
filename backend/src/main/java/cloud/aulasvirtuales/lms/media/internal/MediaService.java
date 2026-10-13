@@ -52,6 +52,11 @@ public class MediaService implements Videos {
     private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
     /** Nombre de miniatura que devuelve Bunny ("thumbnail.jpg"); cualquier otra cosa no se convierte en URL. */
     private static final Pattern THUMBNAIL = Pattern.compile("^(?!\\.)[A-Za-z0-9._-]{1,100}$");
+    /**
+     * GUID de Bunny en su forma canónica (minúsculas, como Bunny los guarda y devuelve). La firma TUS concatena sus campos sin
+     * separador, así que {@link #signUpload} solo firma un external_id con exactamente esta forma.
+     */
+    private static final Pattern BUNNY_GUID = Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");
 
     /**
      * I-1: margen sobre lo declarado antes de dar un vídeo por abusivo. El tamaño de Bunny suma todas las resoluciones codificadas
@@ -188,6 +193,9 @@ public class MediaService implements Videos {
     public TusUpload signUpload(UUID videoId) {
         MediaVideo v = videos.findById(videoId).filter(x -> x.getProvider() == MediaProvider.BUNNY)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));   // un vídeo S3 nunca se firma: 404 aunque Bunny no esté configurado
+        // external_id es texto libre en la BD (p. ej. una fila restaurada de un respaldo): si no es un GUID canónico no es un vídeo
+        // de Bunny y nunca entra en la firma. "0" + GUID ajeno daría una firma válida para ese GUID con otra caducidad.
+        if (!BUNNY_GUID.matcher(v.getExternalId()).matches()) throw new DomainException(ErrorCode.NOT_FOUND);
         BunnyConfig c = bunnyConfig.require();
         if (v.getStatus() != VideoStatus.CREATED && v.getStatus() != VideoStatus.UPLOADING) throw new DomainException(ErrorCode.CONFLICT);
         Instant now = Instant.now();

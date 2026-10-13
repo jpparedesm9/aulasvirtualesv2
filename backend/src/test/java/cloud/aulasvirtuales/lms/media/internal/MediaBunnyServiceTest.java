@@ -212,6 +212,24 @@ class MediaBunnyServiceTest extends AbstractIntegrationTest {
         assertThatThrownBy(() -> as(t, () -> videos.signUpload(v.id()))).satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.CONFLICT));
     }
 
+    /**
+     * Un external_id que no es un GUID canónico (p. ej. el de una fila restaurada de un respaldo) nunca se firma: la firma concatena
+     * caducidad y vídeo sin separador, así que "0" + GUID ajeno valdría para ese GUID con una caducidad diez veces mayor.
+     */
+    @Test
+    void aBunnyRowWhoseExternalIdIsNotACanonicalGuidIsNeverSigned() {
+        RemoteVideo r = as(t, () -> videos.createRemote("Clase"));
+        VideoView v = as(t, () -> videos.registerBunny(r, "Clase", 10, t.adminUserId()));
+        String guid = r.guid();
+        for (String forged : List.of("0" + guid, guid + "0", guid + "\n", guid.replace("-", ""), "A" + guid.substring(1))) {
+            tenantSql(t, jdbc -> assertThat(jdbc.update("UPDATE media_video SET external_id = ? WHERE id = ?", forged, v.id())).isEqualTo(1));
+            assertThatThrownBy(() -> as(t, () -> videos.signUpload(v.id()))).as(forged)
+                    .satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.NOT_FOUND));
+        }
+        tenantSql(t, jdbc -> assertThat(jdbc.update("UPDATE media_video SET external_id = ? WHERE id = ?", guid, v.id())).isEqualTo(1));
+        assertThat(as(t, () -> videos.signUpload(v.id())).videoId()).isEqualTo(guid);
+    }
+
     @Test
     void deletingWithoutBunnyConfiguredStillDeletesTheRecord() {
         RemoteVideo r = as(t, () -> videos.createRemote("Clase"));
