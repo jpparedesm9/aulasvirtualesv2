@@ -88,6 +88,31 @@ class PostStoreTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void newestFirstPagesLevel1DescendingWithRootAndChildrenApart() {
+        UUID root = UUID.randomUUID();
+        UUID oldest = UUID.randomUUID();
+        UUID middle = UUID.randomUUID();
+        UUID newest = UUID.randomUUID();
+        UUID nested = UUID.randomUUID();
+        inTx(() -> posts.insert(root, topicId, null, 0, author, "Raíz"));
+        inTx(() -> posts.insert(oldest, topicId, root, 1, author, "Vieja"));
+        inTx(() -> posts.insert(middle, topicId, root, 1, author, "Media"));
+        inTx(() -> posts.insert(newest, topicId, root, 1, author, "Nueva"));
+        inTx(() -> posts.insert(nested, topicId, oldest, 2, author, "Anidada"));
+        RespondFirstFilter.Scope scope = RespondFirstFilter.Scope.unrestricted(author);
+
+        assertThat(TenantContext.runAs(t.tenantId(), () -> posts.root(topicId, scope)).map(PostStore.Row::id)).contains(root);
+        List<PostStore.Row> first = TenantContext.runAs(t.tenantId(), () -> posts.pageNewestFirst(topicId, scope, null, 2));
+        assertThat(first.stream().map(PostStore.Row::id)).containsExactly(newest, middle);
+        PostStore.Row last = first.getLast();
+        ForumCursor.Post cursor = ForumCursor.Post.decode(new ForumCursor.Post(last.createdAt(), last.id()).encode());
+        assertThat(TenantContext.runAs(t.tenantId(), () -> posts.pageNewestFirst(topicId, scope, cursor, 2)).stream().map(PostStore.Row::id))
+                .containsExactly(oldest);
+        assertThat(TenantContext.runAs(t.tenantId(), () -> posts.childrenOf(topicId, scope, List.of(oldest, middle))).stream().map(PostStore.Row::id))
+                .containsExactly(nested);
+    }
+
+    @Test
     void attachmentsAreInsertedInBatchAndReadPerPost() {
         UUID root = UUID.randomUUID();
         UUID other = UUID.randomUUID();

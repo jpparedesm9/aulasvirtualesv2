@@ -113,7 +113,7 @@ class ForumTopicsFlowTest extends ForumFlowSupport {
         }
         assertThat(seen).containsExactly(a, c, b);
 
-        // los mensajes del tema también se paginan por (created_at, id)
+        // los comentarios del tema se paginan del más nuevo al más viejo; la raíz va en la primera página
         String root = rootPost(student, b);
         String r1 = replyOk(student2, b, root, "Uno");
         String r2 = replyOk(student2, b, root, "Dos");
@@ -126,7 +126,7 @@ class ForumTopicsFlowTest extends ForumFlowSupport {
             postCursor = TenantApi.json(r, "$.nextCursor");
             if (postCursor == null) break;
         }
-        assertThat(posts).containsExactly(root, r1, r2);
+        assertThat(posts).containsExactly(root, r2, r1);
     }
 
     @Test

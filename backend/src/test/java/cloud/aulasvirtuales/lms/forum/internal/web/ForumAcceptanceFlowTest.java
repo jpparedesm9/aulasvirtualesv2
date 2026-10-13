@@ -209,7 +209,7 @@ class ForumAcceptanceFlowTest extends ForumFlowSupport {
 
     @Test
     void acceptedAppearsFirstInTopicView() {
-        // El orden de los mensajes no cambia (cursor por fecha): la respuesta aceptada se señala con `accepted` y el tema con `resolved`.
+        // Los comentarios van del más nuevo al más viejo (la aceptada no sube): la respuesta aceptada se señala con `accepted` y el tema con `resolved`.
         String sp = activityWith("OPEN", true);
         String topic = topicIn(student, sp, "Duda");
         String first = replyIn(student2, sp, topic, "Primera");
@@ -220,8 +220,8 @@ class ForumAcceptanceFlowTest extends ForumFlowSupport {
         assertThat(accept(student, sp, topic, second)).hasStatusOk();
 
         var opened = api.get(student, space(sp) + "/topics/" + topic);
-        assertThat(TenantApi.<List<String>>json(opened, "$.posts[*].id")).endsWith(first, second);
-        assertThat(TenantApi.<List<Boolean>>json(opened, "$.posts[*].accepted")).containsExactly(false, false, true);
+        assertThat(TenantApi.<List<String>>json(opened, "$.posts[*].id")).endsWith(second, first);
+        assertThat(TenantApi.<List<Boolean>>json(opened, "$.posts[*].accepted")).containsExactly(false, true, false);
         assertThat(TenantApi.<Boolean>json(opened, "$.topic.resolved")).isTrue();
         assertThat(resolvedInList(student, sp, topic)).isTrue();
     }

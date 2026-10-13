@@ -63,7 +63,7 @@ final class ForumCursor {
         }
     }
 
-    /** Posición en los mensajes de un tema, ordenados por {@code created_at, id} ascendente. */
+    /** Posición en los comentarios de un tema, del más nuevo al más viejo: {@code created_at, id} descendente. */
     record Post(Instant createdAt, UUID id) {
 
         String encode() { return ForumCursor.encode("P|" + micros(createdAt) + "|" + id); }
