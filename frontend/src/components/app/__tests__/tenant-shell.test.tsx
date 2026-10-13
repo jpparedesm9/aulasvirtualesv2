@@ -3,7 +3,8 @@ import { TenantShell } from '@/components/app/tenant-shell';
 import type { MeResponse } from '@/lib/tenant/types';
 import { __resetRefreshForTests } from '@/lib/auth/client';
 import { hasActiveUploads, startVideoUpload } from '@/lib/material/video-uploads';
-import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { __resetNavOpenForTests } from '@/lib/nav/nav-open';
+import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 
 const nav = vi.hoisted(() => ({ pathname: '/', router: { push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), back: vi.fn() } }));
 vi.mock('next/navigation', () => ({
@@ -31,7 +32,8 @@ const exp = () => Math.floor(Date.now() / 1000) + 900;
 const shell = (m: MeResponse, extra: { initialLocale?: string } = {}) => (
   <TenantShell me={m} brand={brand} navStyle="sidebar" supportedLocales={['es', 'en']} {...extra}><p>Contenido</p></TenantShell>
 );
-const linkNames = () => screen.getAllByRole('link').map((a) => a.textContent);
+// Incluye los enlaces de los agrupadores plegados (`hidden`): aquí se prueba qué ofrece el menú, no qué está desplegado.
+const linkNames = () => screen.getAllByRole('link', { hidden: true }).map((a) => a.textContent);
 
 let calls: { url: string; init?: RequestInit }[];
 beforeEach(() => {
@@ -40,6 +42,8 @@ beforeEach(() => {
   __resetRefreshForTests();
   vi.restoreAllMocks();
   sessionStorage.clear();
+  localStorage.clear();
+  __resetNavOpenForTests();
   calls = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input); calls.push({ url, init });
@@ -74,7 +78,54 @@ describe('TenantShell navigation', () => {
     expect(linkNames()).not.toContain('Mantenimiento');
     unmount();
     render(shell(me(['tenant:maintenance:manage'])));
-    expect(screen.getByRole('link', { name: 'Mantenimiento' })).toHaveAttribute('href', '/admin/maintenance');
+    expect(screen.getByRole('link', { name: 'Mantenimiento', hidden: true })).toHaveAttribute('href', '/admin/maintenance');
+  });
+});
+
+describe('TenantShell collapsible admin menu', () => {
+  const adminCaps = ['tenant:settings:manage', 'tenant:domains:manage', 'users:view', 'cohort:view', 'tenant:theme:manage', 'category:manage'];
+  const sidebar = () => within(screen.getAllByTestId('sidebar')[0]!);
+
+  it('starts collapsed away from admin pages; the section and its groups expand on click and the choice is remembered', async () => {
+    const { unmount } = render(shell(me(adminCaps)));
+    const toggle = sidebar().getByRole('button', { name: 'Administración' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(sidebar().queryByRole('link', { name: 'Usuarios' })).toBeNull();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const people = sidebar().getByRole('button', { name: 'Personas' });
+    expect(people).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(people);
+    expect(sidebar().getByRole('link', { name: 'Usuarios' })).toHaveAttribute('href', '/admin/users');
+    expect(sidebar().getByRole('link', { name: 'Cohortes' })).toBeInTheDocument();
+    expect(sidebar().queryByRole('link', { name: 'Ajustes' })).toBeNull();
+    unmount();
+    render(shell(me(adminCaps)));
+    expect(sidebar().getByRole('button', { name: 'Administración' })).toHaveAttribute('aria-expanded', 'true');
+    expect(sidebar().getByRole('button', { name: 'Personas' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('opens the section and group of the current page', () => {
+    nav.pathname = '/admin/domains';
+    render(shell(me(adminCaps)));
+    expect(sidebar().getByRole('button', { name: 'Administración' })).toHaveAttribute('aria-expanded', 'true');
+    expect(sidebar().getByRole('button', { name: 'Institución' })).toHaveAttribute('aria-expanded', 'true');
+    expect(sidebar().getByRole('button', { name: 'Personas' })).toHaveAttribute('aria-expanded', 'false');
+    expect(sidebar().getByRole('link', { name: 'Dominios' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('a group the user folded reopens when they land on one of its pages', () => {
+    localStorage.setItem('aulas:nav:open', JSON.stringify({ admin: false, 'admin.people': false }));
+    nav.pathname = '/admin/users/u9';
+    render(shell(me(adminCaps)));
+    expect(sidebar().getByRole('link', { name: 'Usuarios' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('a group with a single entry is shown as that entry', async () => {
+    render(shell(me(['category:manage'])));
+    await userEvent.click(sidebar().getByRole('button', { name: 'Administración' }));
+    expect(sidebar().getByRole('link', { name: 'Categorías' })).toHaveAttribute('href', '/admin/categories');
+    expect(sidebar().queryByRole('button', { name: 'Cursos' })).toBeNull();
   });
 });
 

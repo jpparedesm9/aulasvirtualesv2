@@ -1,11 +1,11 @@
 'use client';
-import { Building2, Clapperboard, Gauge, HardDrive, Mail, Palette, ScrollText, Shapes, Sparkles } from 'lucide-react';
+import { Building2, Clapperboard, Gauge, HardDrive, Mail, Palette, ScrollText, Server, Shapes, Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { NavigateProvider, useNavigate } from '@/lib/nav/use-navigate';
 import { AppShell } from './app-shell';
-import type { NavSection } from './nav-config';
+import { group, type NavSection } from './nav-config';
 import { useLocaleSeed } from './use-locale-seed';
 import { SUPPORTED_LOCALES } from '@/lib/i18n/locale';
 import type { MeResponse } from '@/lib/tenant/types';
@@ -33,16 +33,21 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
   useLocaleSeed(initialLocale, me.id);
 
   const nav: NavSection[] = [{
+    id: 'platform',
     label: t('platform'),
     items: [
       { href: '/console/tenants', label: t('tenants'), icon: Building2 },
-      { href: '/console/themes', label: t('themes'), icon: Palette },
-      { href: '/console/design', label: t('design'), icon: Shapes },
-      { href: '/console/settings/storage', label: t('storage'), icon: HardDrive },
-      { href: '/console/settings/bunny', label: t('bunny'), icon: Clapperboard },
-      { href: '/console/settings/material', label: t('materialQuotas'), icon: Gauge },
-      { href: '/console/settings/mail', label: t('mail'), icon: Mail },
-      { href: '/console/ai', label: t('ai'), icon: Sparkles },
+      ...group('platform.appearance', t('groupAppearance'), Palette, [
+        { href: '/console/themes', label: t('themes'), icon: Palette },
+        { href: '/console/design', label: t('design'), icon: Shapes },
+      ]),
+      ...group('platform.services', t('groupServices'), Server, [
+        { href: '/console/settings/storage', label: t('storage'), icon: HardDrive },
+        { href: '/console/settings/bunny', label: t('bunny'), icon: Clapperboard },
+        { href: '/console/settings/material', label: t('materialQuotas'), icon: Gauge },
+        { href: '/console/settings/mail', label: t('mail'), icon: Mail },
+        { href: '/console/ai', label: t('ai'), icon: Sparkles, also: ['/console/settings/ai'] },
+      ]),
       { href: '/console/audit', label: t('audit'), icon: ScrollText },
     ],
   }];

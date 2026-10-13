@@ -1,6 +1,7 @@
 import { useRouter } from 'next/navigation';
 import { PlatformShell } from '@/components/app/platform-shell';
 import type { MeResponse } from '@/lib/tenant/types';
+import { __resetNavOpenForTests } from '@/lib/nav/nav-open';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 
 const me: MeResponse = { id: 'p1', kind: 'PLATFORM', email: 'root@x.test', displayName: 'Root Admin', locale: 'es', roles: [], capabilities: ['platform:*'] };
@@ -9,6 +10,8 @@ let calls: { url: string; init?: RequestInit }[];
 beforeEach(() => {
   vi.restoreAllMocks();
   sessionStorage.clear();
+  localStorage.clear();
+  __resetNavOpenForTests();
   calls = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => { calls.push({ url: String(input), init }); return new Response(null, { status: 204 }); });
 });
@@ -16,10 +19,18 @@ beforeEach(() => {
 describe('PlatformShell', () => {
   it('has the fixed platform navigation and no profile entry', async () => {
     render(<PlatformShell me={me}><p>Contenido</p></PlatformShell>);
-    const names = screen.getAllByRole('link').map((a) => a.textContent);
-    expect(names).toEqual(expect.arrayContaining(['Instituciones', 'Temas', 'Componentes']));
+    const names = screen.getAllByRole('link', { hidden: true }).map((a) => a.textContent);
+    expect(names).toEqual(expect.arrayContaining(['Instituciones', 'Temas', 'Componentes', 'Correo', 'Auditoría']));
     await userEvent.click(screen.getByRole('button', { name: /Root Admin/ }));
     expect(screen.queryByRole('menuitem', { name: 'Mi perfil' })).toBeNull();
+  });
+
+  it('groups appearance and services under collapsible headers', async () => {
+    render(<PlatformShell me={me}><p>Contenido</p></PlatformShell>);
+    const services = screen.getAllByRole('button', { name: 'Servicios' })[0]!;
+    expect(services).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(services);
+    expect(screen.getAllByRole('link', { name: 'Correo' })[0]).toHaveAttribute('href', '/console/settings/mail');
   });
 
   it('does not keep the session alive (platform accounts have no refresh token)', async () => {

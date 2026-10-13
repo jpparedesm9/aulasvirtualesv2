@@ -1,6 +1,5 @@
 'use client';
-import { ArrowLeft, Download } from 'lucide-react';
-import Link from 'next/link';
+import { Download } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { Alert, Badge, Button, Skeleton, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, buttonVariants } from '@/components/ui';
@@ -10,7 +9,6 @@ import { useParticipation } from '@/lib/community/participation';
 import type { ActivityDto, ParticipationRow } from '@/lib/community/types';
 import { useCourseBadges } from '@/lib/gamification/students';
 import { cn } from '@/lib/utils/cn';
-import { activityBase } from '../activity-view';
 import { sortRows, type SortKey } from './participation';
 
 const SORTS: readonly SortKey[] = ['name', 'participation', 'late'];
@@ -31,11 +29,6 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
   const badgesByUser = useMemo(() => new Map((courseBadges.data?.items ?? []).map((s) => [s.userId, s.badges])), [courseBadges.data]);
   const badgeName = (code: string) => (tBadge.has(`badges.${code}.name`) ? tBadge(`badges.${code}.name`) : code);
   const [sort, setSort] = useState<SortKey>('name');
-  const back = (
-    <Link href={activityBase(courseId, activity.itemId)} className="inline-flex items-center gap-3 text-sm text-fg-link hover:underline focus-visible:focus-ring">
-      <ArrowLeft className="size-icon" aria-hidden strokeWidth={1.75} />{t('back')}
-    </Link>
-  );
 
   // `isError` puede convivir con datos (la página siguiente falló): solo sin datos se sustituye la tabla por el error.
   if (!report.data) {
@@ -45,7 +38,6 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
     const gone = code === 'NOT_FOUND';
     return (
       <div className="grid gap-5">
-        {back}
         <Alert tone="danger" action={denied || gone ? undefined : <Button size="sm" variant="secondary" onClick={() => void report.refetch()}>{t('retry')}</Button>}>
           {denied ? t('denied') : gone ? t('notFound') : t('loadError')}
         </Alert>
@@ -60,7 +52,6 @@ export function ParticipationView({ courseId, activity }: { courseId: string; ac
 
   return (
     <div className="grid gap-7">
-      {back}
       <header className="grid gap-4">
         <h1 className="break-words text-2xl font-semibold tracking-tight text-fg-primary">{t('heading', { title: activity.title })}</h1>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">

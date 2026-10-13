@@ -13,6 +13,8 @@ test('platform console: the storage settings page is accessible and can test the
   await page.getByRole('button', { name: 'Entrar' }).click();
   await page.waitForURL(/\/console\/tenants/);
 
+  // «Almacenamiento» vive en el agrupador plegable «Servicios» del menú lateral.
+  await page.getByRole('button', { name: 'Servicios' }).first().click();
   await page.getByRole('link', { name: 'Almacenamiento' }).first().click();
   await expect(page).toHaveURL(/\/console\/settings\/storage/);
   await expect(page.getByRole('heading', { level: 1, name: /Almacenamiento/ })).toBeVisible();

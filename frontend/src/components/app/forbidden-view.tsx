@@ -9,7 +9,7 @@ export async function ForbiddenView() {
     <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center gap-6 p-9 text-center">
       <h1 className="text-xl font-semibold text-fg-primary">{t('forbiddenTitle')}</h1>
       <p className="text-fg-muted">{t('forbiddenBody')}</p>
-      <Link variant="button" buttonVariant="secondary" href="/">{tc('back')}</Link>
+      <Link variant="button" buttonVariant="secondary" href="/">{tc('goHome')}</Link>
     </main>
   );
 }

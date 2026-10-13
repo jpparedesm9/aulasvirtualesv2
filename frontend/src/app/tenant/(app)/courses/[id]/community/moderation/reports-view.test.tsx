@@ -105,7 +105,6 @@ describe('ReportsView', () => {
     expect(await screen.findByText('No tienes permiso para moderar esta comunidad.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Ocultar' })).not.toBeInTheDocument();
     expect(vi.mocked(globalThis.fetch).mock.calls.some(([u]) => String(u).includes('/forum/reports'))).toBe(false);
-    expect(screen.getByRole('link', { name: 'Volver a la comunidad' })).toHaveAttribute('href', '/courses/c1/community');
   });
 
   it('has no accessibility violations', async () => {
