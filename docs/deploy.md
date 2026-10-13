@@ -1169,6 +1169,6 @@ Humo opcional con la sesión de un matriculado (a través del BFF del tenant): `
 - **Espera:** los 3 s de espera solo acotan el permiso de capacidad; el tiempo del proveedor (hasta 60 s, `ai.provider.timeout_ms`) no.
 - **Costes conocidos del trabajo:** en régimen estable el SQL calcula el hash de cada mensaje visible de la institución en cada pasada (≈25 ms por 5 000 mensajes); el aplazamiento de mensajes veneno es por réplica, en memoria (tope compartido de 10 000) y se pierde al reiniciar.
 - **Extracto** en texto plano; un texto como «a < b y c > d» pierde la parte entre los signos.
-- **Seguimiento fuera de la rama:** las peticiones de embed por lote de `BedrockClient` no llevan `"truncate":"END"`; textos largos podrían ser rechazados por el proveedor y quedar sin indexar.
+- **Textos largos:** las peticiones de embed por lote de `BedrockClient` llevan `"truncate":"END"` (corregido tras la rama de búsqueda semántica), así que el proveedor recorta en vez de rechazar el lote.
 - **Pendientes menores:** `memory/tasks/backlog.md` → «Búsqueda semántica: pendientes y menores diferidos».
 - **Bundle:** búsqueda 236 KB, ruta del curso 289 KB, `/tenant/admin/site` 298 KB (gzip, límite 300).

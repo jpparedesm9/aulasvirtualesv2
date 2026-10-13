@@ -31,7 +31,7 @@ La búsqueda del foro es léxica (`tsvector` en español). Hay IA activa en prod
 - **El tiempo de espera de 3 s** solo acota el permiso de capacidad del gateway; el tiempo del proveedor (hasta 60 s, `ai.provider.timeout_ms`) no lo acota.
 - `hasVectors` ignora la visibilidad: decide entre `OK` vacío y `NOT_READY` con la existencia bruta de vectores.
 - Un fallo de red del proveedor tras éxitos previos puede apartar 6 h a unos pocos mensajes; el apartado se pierde al reiniciar la réplica.
-- Seguimiento fuera de esta rama: las peticiones de embed por lote de `BedrockClient` no llevan `"truncate":"END"`; textos largos podrían ser rechazados por el proveedor (el trabajo los aísla, pero quedan sin indexar). Cambio en el módulo `ai`; ver [[backlog]].
+- Seguimiento fuera de esta rama, **ya resuelto** (`fix/bedrock-embed-truncate`): las peticiones de embed por lote de `BedrockClient` ahora llevan `"truncate":"END"`, así que los textos largos se recortan en el proveedor en vez de hacer fallar el lote. Cambio en el módulo `ai`; ver [[backlog]].
 - Frontend: el modo semántico va en `?mode=semantic`, escrito con `history.replaceState`; la consulta de pago no reintenta (`retry:false`, `staleTime` de 5 min). La integración con Next no se verificó en un navegador real, solo con un simulacro de prueba.
 
 Spec: `docs/superpowers/specs/2026-10-13-busqueda-semantica-diseno.md` (§12 enmiendas). Plan: `docs/superpowers/plans/2026-10-13-busqueda-semantica.md`. Despliegue: `docs/deploy.md` §19 · guion [[0007-despliegue-busqueda-semantica]].

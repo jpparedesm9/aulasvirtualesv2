@@ -82,6 +82,17 @@ class BedrockClientTest {
     }
 
     @Test
+    void cohereEmbeddingsAreOneBatchAndAskTheProviderToTruncateLongTexts() {
+        List<float[]> v = client.embed(cfg(), model("cohere.embed-multilingual-v3", AiModelSpec.Kind.EMBEDDING, Map.of()), List.of("a", "b"));
+        assertThat(v).hasSize(2);
+        assertThat(v.get(1)[0]).isEqualTo(1f);
+        assertThat(fake.requests()).hasSize(1);
+        var body = fake.requests().get(0).body();
+        assertThat(body.path("texts").size()).isEqualTo(2);
+        assertThat(body.path("truncate").asString()).isEqualTo("END");
+    }
+
+    @Test
     void slowProviderIsBoundedByProviderTimeoutAndIsTransient() {
         fake.delayNextBy(Duration.ofSeconds(3));
         long t0 = System.nanoTime();

@@ -83,6 +83,13 @@ public final class FakeBedrock {
                     "stopReason", "end_turn",
                     "usage", Map.of("inputTokens", 12, "outputTokens", 3, "totalTokens", 15, "cacheReadInputTokens", 4))));
         } else if (path.endsWith("/invoke")) {
+            if (body.path("texts").isArray()) {
+                // Formato de Cohere: un vector por texto, en orden.
+                List<List<Float>> vs = new ArrayList<>();
+                for (int k = 0; k < body.path("texts").size(); k++) vs.add(List.of((float) k, 0f));
+                reply(ex, 200, json.writeValueAsString(Map.of("embeddings", Map.of("float", vs))));
+                return;
+            }
             int i = invocations.getAndIncrement();
             List<Float> v = new ArrayList<>();
             for (int j = 0; j < 8; j++) v.add((float) i);

@@ -101,4 +101,4 @@ Cambios respecto a lo escrito arriba, decididos durante la implementación y la 
 - **Espera de 3 s (§7).** Solo acota el permiso de capacidad del gateway; el tiempo del proveedor (hasta 60 s) no queda acotado por ella.
 - **Visibilidad (§7).** El predicado se extrajo a un fragmento único, `SearchVisibility`, compartido por las dos búsquedas.
 - **Interfaz (§8).** El modo se deriva de `?mode=semantic` y se escribe con `history.replaceState`; la consulta de pago usa `retry:false` y `staleTime` de 5 min; al volver a «Por palabras» el foco pasa a la caja de búsqueda.
-- **Fuera de esta rama (§11).** Las peticiones de embed por lote de `BedrockClient` no llevan `"truncate":"END"` (módulo `ai`); queda en el backlog.
+- **Fuera de esta rama (§11).** Las peticiones de embed por lote de `BedrockClient` no llevaban `"truncate":"END"` (módulo `ai`); se corrigió después en `fix/bedrock-embed-truncate`.
