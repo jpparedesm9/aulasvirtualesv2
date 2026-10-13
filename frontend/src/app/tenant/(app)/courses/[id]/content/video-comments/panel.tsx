@@ -3,7 +3,7 @@ import { MessageSquarePlus, Play } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, EmptyState, Skeleton, useToast } from '@/components/ui';
+import { Alert, Button, EmptyState, LoadMore, Skeleton, useToast } from '@/components/ui';
 import type { NativeVideoControl } from '@/components/ui/native-video';
 import { useSpace, useTopics } from '@/lib/community/hooks';
 import type { SpaceInfo, TopicSummary } from '@/lib/community/types';
@@ -65,7 +65,7 @@ function CommentList({ courseId, spaceId, space, readOnly, control }: { courseId
       <ul aria-label={t('list')} className="grid gap-4">
         {items.map((topic) => <CommentItem key={topic.id} courseId={courseId} spaceId={spaceId} topic={topic} space={space} readOnly={readOnly} control={control} />)}
       </ul>
-      {topics.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={topics.isFetchingNextPage} onClick={() => void topics.fetchNextPage()}>{t('loadMore')}</Button></div> : null}
+      <LoadMore hasNextPage={!!topics.hasNextPage} isFetching={topics.isFetchingNextPage} paused={topics.isError} onLoadMore={() => void topics.fetchNextPage()} label={t('loadMore')} />
     </div>
   );
 }

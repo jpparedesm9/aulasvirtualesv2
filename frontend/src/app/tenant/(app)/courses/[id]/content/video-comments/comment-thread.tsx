@@ -2,7 +2,7 @@
 import dynamic from 'next/dynamic';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Skeleton } from '@/components/ui';
+import { Alert, Button, LoadMore, Skeleton } from '@/components/ui';
 import { useTopicThread } from '@/lib/community/hooks';
 import type { SpaceInfo } from '@/lib/community/types';
 import { PostItem, type PostCaps } from '../../community/[topicId]/post-item';
@@ -68,7 +68,7 @@ export function CommentThread({ courseId, spaceId, topicId, space, readOnly }: {
       {rootPost ? <PostItem courseId={courseId} topicId={topicId} spaceId={spaceId} post={rootPost} caps={caps} root noAttachments /> : null}
       <PostReplies courseId={courseId} topicId={topicId} spaceId={spaceId} posts={posts} caps={caps} noAttachments />
       {thread.isError ? <Alert tone="danger" action={retry}>{tc('topic.refreshError')}</Alert> : null}
-      {thread.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={thread.isFetchingNextPage} onClick={() => void thread.fetchNextPage()}>{tc('replies.loadMore')}</Button></div> : null}
+      <LoadMore hasNextPage={!!thread.hasNextPage} isFetching={thread.isFetchingNextPage} paused={thread.isError} onLoadMore={() => void thread.fetchNextPage()} label={tc('replies.loadMore')} />
       {rootPost ? (replyReason ? <p className="text-sm text-fg-muted">{replyReason}</p> : <ReplyToComment courseId={courseId} spaceId={spaceId} topicId={topicId} parentId={rootPost.id} />) : null}
     </div>
   );
