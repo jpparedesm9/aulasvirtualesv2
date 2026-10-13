@@ -6,6 +6,8 @@ import cloud.aulasvirtuales.lms.shared.mail.EmailSender;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -50,10 +52,21 @@ public class RoutingEmailSender implements EmailSender, ApplicationRunner {
 
     @Override
     public void send(EmailMessage message) {
+        dispatcher.submit(delivery(message));
+    }
+
+    /** Mismas comprobaciones que {@link #send}; el correo va al carril masivo del despachador, en la subcola del tenant. */
+    @Override
+    public void sendBulk(UUID tenantId, EmailMessage message) {
+        Objects.requireNonNull(tenantId, "tenantId");
+        dispatcher.submitBulk(tenantId, delivery(message));
+    }
+
+    private Delivery delivery(EmailMessage message) {
         if (message.to() == null || message.to().isBlank()) throw new MailException(0, "Correo sin destinatario");
         // los ajustes se leen una sola vez: un cambio posterior no afecta a un correo ya encolado
         MailConfig c = config.current();
-        dispatcher.submit(new Delivery(provider(c), c, message));
+        return new Delivery(provider(c), c, message);
     }
 
     /** Proveedor elegido en {@code c}, si existe y tiene todo lo necesario; si no, {@link MailException}. */
