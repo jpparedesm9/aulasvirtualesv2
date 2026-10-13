@@ -11,6 +11,8 @@ export interface QuotaBarProps {
   statusText: string;
   /** Fracción (0–1) a partir de la cual se avisa; 0,8 por defecto. */
   warningAt?: number;
+  /** Oculta el texto de estado cuando el llamador ya lo muestra en otro lugar (evita duplicarlo en el DOM). */
+  hideStatus?: boolean;
   className?: string;
 }
 
@@ -24,7 +26,7 @@ export function quotaTone(value: number, max: number, warningAt = 0.8): 'ok' | '
 const BAR = { ok: 'bg-accent', warning: 'bg-status-warning', danger: 'bg-status-danger' } as const;
 const TEXT = { ok: 'text-fg-muted', warning: 'text-status-warning-fg', danger: 'text-status-danger-fg' } as const;
 
-export function QuotaBar({ value, max, label, valueText, statusText, warningAt = 0.8, className }: QuotaBarProps) {
+export function QuotaBar({ value, max, label, valueText, statusText, warningAt = 0.8, hideStatus = false, className }: QuotaBarProps) {
   const tone = quotaTone(Number.isFinite(value) ? value : 0, max, warningAt);
   const safeValue = Number.isFinite(value) ? Math.max(0, value) : 0;
   const pct = max > 0 ? Math.min(100, Math.max(0, (safeValue / max) * 100)) : 100;
@@ -39,7 +41,7 @@ export function QuotaBar({ value, max, label, valueText, statusText, warningAt =
         className="h-1.5 overflow-hidden rounded-full bg-fill-subtle-hover">
         <div className={cn('h-full rounded-full transition-[width] duration-300 ease-out motion-reduce:transition-none', BAR[tone])} style={{ width: `${pct}%` }} />
       </div>
-      {tone !== 'ok' ? (
+      {tone !== 'ok' && !hideStatus ? (
         <p className={cn('flex items-center gap-2 text-xs font-medium', TEXT[tone])}>
           <Icon aria-hidden strokeWidth={1.75} className="size-icon-sm shrink-0" />
           {statusText}

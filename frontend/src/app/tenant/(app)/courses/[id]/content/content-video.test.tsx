@@ -182,6 +182,7 @@ describe('ContentEditor — vídeo', () => {
     mockApi([], { items: () => [bunnyItem('v3', 'PROCESSING', { publishWhenReady: true })], quota: { ...quota, videoBytesUsed: 900 } });
     render(<ContentEditor courseId="c1" />);
     expect(await screen.findByText('Se publica al estar listo')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /^Espacio usado/ }));
     const meter = await screen.findByRole('meter', { name: 'Espacio de vídeo de la institución' });
     expect(meter).toHaveAttribute('aria-valuetext', '900 B de 1000 B');
     expect(screen.getByText('Queda poco espacio para vídeos.')).toBeInTheDocument();

@@ -122,6 +122,7 @@ describe('ContentEditor — ítems', () => {
   it('warns when the quota is almost full, with text and not only color', async () => {
     mockApi([], { fileBytesUsed: 85, fileBytesLimit: 100, maxFileBytes: 50 });
     render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Espacio usado/ }));
     expect(await screen.findByRole('meter', { name: 'Espacio de archivos de la institución' })).toHaveAttribute('aria-valuetext', '85 B de 100 B');
     expect(screen.getByText('Queda poco espacio para archivos.')).toBeInTheDocument();
   });
@@ -204,6 +205,7 @@ describe('ContentEditor — ítems', () => {
   it('shows no quota warning while there is plenty of space', async () => {
     mockApi([]);
     render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: /^Espacio usado/ }));
     expect(await screen.findByRole('meter')).toHaveAttribute('aria-valuetext', '10 B de 100 B');
     expect(screen.queryByText('Queda poco espacio para archivos.')).toBeNull();
   });
