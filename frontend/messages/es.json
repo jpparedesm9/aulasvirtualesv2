@@ -1059,6 +1059,7 @@
     "user": "Persona",
     "method": "Método",
     "period": "Periodo",
+    "progress": "Progreso",
     "from": "Desde",
     "until": "Hasta",
     "noLimit": "Sin límite",

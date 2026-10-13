@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Alert, Badge, Button, EmptyState, Input, Skeleton } from '@/components/ui';
+import { Alert, Badge, Button, EmptyState, Input, LoadMore, Skeleton } from '@/components/ui';
 import { useSearch } from '@/lib/community/hooks';
 import { similarityLevel, useSemanticSearch } from '@/lib/community/semantic';
 import type { SearchHit } from '@/lib/community/types';
@@ -50,7 +50,7 @@ function Results({ courseId, q }: { courseId: string; q: string }) {
     <div className="grid gap-5">
       <ul className="grid gap-4" aria-label={t('search.results')}>{items.map((hit, i) => <Hit key={`${hit.topicId}:${hit.postId ?? 'title'}:${i}`} courseId={courseId} hit={hit} />)}</ul>
       {search.isFetchNextPageError ? <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void search.fetchNextPage()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert> : null}
-      {search.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={search.isFetchingNextPage} onClick={() => void search.fetchNextPage()}>{t('search.loadMore')}</Button></div> : null}
+      <LoadMore hasNextPage={!!search.hasNextPage} isFetching={search.isFetchingNextPage} paused={search.isFetchNextPageError} onLoadMore={() => void search.fetchNextPage()} label={t('search.loadMore')} />
     </div>
   );
 }

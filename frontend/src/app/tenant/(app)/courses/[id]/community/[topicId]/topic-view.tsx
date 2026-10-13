@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Dialog as D } from 'radix-ui';
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
-import { Alert, Badge, Button, Skeleton, useToast } from '@/components/ui';
+import { Alert, Badge, Button, LoadMore, Skeleton, useToast } from '@/components/ui';
 import { useMe } from '@/lib/api/hooks';
 import { isApiError } from '@/lib/api/problem';
 import { communityBase } from '@/lib/community/constants';
@@ -123,7 +123,7 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
           {thread.isError ? (
             <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void (thread.hasNextPage ? thread.fetchNextPage() : thread.refetch())}>{t('wall.retry')}</Button>}>{t('topic.refreshError')}</Alert>
           ) : null}
-          {thread.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={thread.isFetchingNextPage} onClick={() => void thread.fetchNextPage()}>{t('replies.loadMore')}</Button></div> : null}
+          <LoadMore hasNextPage={!!thread.hasNextPage} isFetching={thread.isFetchingNextPage} paused={thread.isError} onLoadMore={() => void thread.fetchNextPage()} label={t('replies.loadMore')} />
         </section>
       </div>
     );
@@ -147,7 +147,7 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
         {thread.isError ? (
           <Alert tone="danger" action={<Button size="sm" variant="secondary" onClick={() => void (thread.hasNextPage ? thread.fetchNextPage() : thread.refetch())}>{t('wall.retry')}</Button>}>{t('topic.refreshError')}</Alert>
         ) : null}
-        {thread.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={thread.isFetchingNextPage} onClick={() => void thread.fetchNextPage()}>{t('replies.loadMore')}</Button></div> : null}
+        <LoadMore hasNextPage={!!thread.hasNextPage} isFetching={thread.isFetchingNextPage} paused={thread.isError} onLoadMore={() => void thread.fetchNextPage()} label={t('replies.loadMore')} />
       </section>
 
       {rootPost ? (

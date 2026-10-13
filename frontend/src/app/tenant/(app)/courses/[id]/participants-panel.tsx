@@ -30,6 +30,12 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
   const q = query.trim();
   const path = `tenant/courses/${courseId}/participants?page=${page}&size=${SIZE}${q ? `&query=${encodeURIComponent(q)}` : ''}${role !== ALL ? `&role=${role}` : ''}${status !== ALL ? `&status=${status}` : ''}`;
   const { data, isPending, isError } = useApiQuery<PageResponse<ParticipantDto>>(['participants', courseId, page, q, role, status], path);
+  const ids = (data?.content ?? []).map((p) => p.user.id);
+  const { data: progress } = useApiQuery<Array<{ userId: string; percent: number }>>(
+    ['progress-participants', courseId, ids.join(',')],
+    `tenant/courses/${courseId}/progress/participants?userIds=${ids.join(',')}`,
+    { enabled: ids.length > 0 && ids.length <= 100, staleTime: 30_000 });
+  const percentOf = (userId: string) => progress?.find((r) => r.userId === userId)?.percent;
   const { data: roles = [] } = useApiQuery<CourseRole[]>(['course-roles'], 'tenant/course-roles');
   const roleName = (code: string) => roles.find((r) => r.code === code)?.name ?? code;
   const date = (iso: string | null) => (iso ? f.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' }) : null);
@@ -68,7 +74,7 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>{t('user')}</TableHead><TableHead>{t('role')}</TableHead><TableHead>{t('method')}</TableHead><TableHead>{t('status')}</TableHead><TableHead>{t('period')}</TableHead>
+              <TableHead>{t('user')}</TableHead><TableHead>{t('role')}</TableHead><TableHead>{t('method')}</TableHead><TableHead>{t('status')}</TableHead><TableHead>{t('period')}</TableHead><TableHead>{t('progress')}</TableHead>
               {canManage ? <TableHead><span className="sr-only">{tc('actions')}</span></TableHead> : null}
             </TableRow>
           </TableHeader>
@@ -88,6 +94,7 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
                     : p.effective ? <Badge tone="success" dot>{t('statusACTIVE')}</Badge> : <Badge tone="neutral" dot>{t('notCurrent')}</Badge>}
                 </TableCell>
                 <TableCell className="text-xs text-fg-muted">{p.startsAt || p.endsAt ? `${date(p.startsAt) ?? '…'} → ${date(p.endsAt) ?? '…'}` : t('noLimit')}</TableCell>
+                <TableCell className="text-xs text-fg-muted">{percentOf(p.user.id) !== undefined ? `${percentOf(p.user.id)} %` : '—'}</TableCell>
                 {canManage ? (
                   <TableCell>
                     <div className="flex justify-end gap-2">

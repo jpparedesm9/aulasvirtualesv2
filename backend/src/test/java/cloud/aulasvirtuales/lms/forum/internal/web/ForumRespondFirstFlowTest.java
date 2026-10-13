@@ -138,9 +138,9 @@ class ForumRespondFirstFlowTest extends ForumFlowSupport {
         assertThat(topicIds(student, sp)).containsExactlyInAnyOrder(seed, o.teacherTopic());
         var opened = open(student, sp, seed, "");
         assertThat(TenantApi.<List<String>>json(opened, "$.posts[*].id"))
-                .containsExactly(root, o.student2Reply(), o.teacherReply(), mine);
+                .containsExactly(root, mine, o.student2Reply(), o.teacherReply());   // raíz, comentarios del más nuevo al más viejo y la respuesta anidada tras su comentario
         assertThat(TenantApi.<Integer>json(opened, "$.topic.replyCount")).isEqualTo(3);
-        assertThat(TenantApi.<List<String>>json(opened, "$.posts[1].attachments[*].assetId")).containsExactly(o.asset().toString());
+        assertThat(TenantApi.<List<String>>json(opened, "$.posts[2].attachments[*].assetId")).containsExactly(o.asset().toString());
         assertThat(TenantApi.<Integer>json(opened, "$.posts[0].reactions.counts.HELPED")).isEqualTo(1);
         assertThat(open(student, sp, o.teacherTopic(), "")).hasStatusOk();
     }

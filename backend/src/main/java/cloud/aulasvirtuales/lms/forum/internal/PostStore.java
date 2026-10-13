@@ -163,6 +163,35 @@ class PostStore {
         return spec.query(PostStore::map).list();
     }
 
+    /** El mensaje raíz del tema (nivel 0) si {@code scope} lo ve. */
+    @Transactional(readOnly = true)
+    Optional<Row> root(UUID topicId, RespondFirstFilter.Scope scope) {
+        return scope.bind(jdbc.sql(select(scope) + " AND p.depth = 0 ORDER BY p.created_at, p.id LIMIT 1").param("topic", topicId))
+                .query(PostStore::map).optional();
+    }
+
+    /**
+     * Página de comentarios de nivel 1 que {@code scope} ve, del más nuevo al más viejo: orden {@code (created_at, id)}
+     * descendente; {@code after} excluye hasta ese comentario (los siguientes son estrictamente más viejos).
+     */
+    @Transactional(readOnly = true)
+    List<Row> pageNewestFirst(UUID topicId, RespondFirstFilter.Scope scope, ForumCursor.Post after, int limit) {
+        String sql = select(scope) + " AND p.depth = 1" + (after == null ? "" : " AND (p.created_at, p.id) < (:createdAt, :cursorId)")
+                + " ORDER BY p.created_at DESC, p.id DESC LIMIT :limit";
+        JdbcClient.StatementSpec spec = scope.bind(jdbc.sql(sql).param("topic", topicId).param("limit", limit));
+        if (after != null) spec = spec.param("createdAt", odt(after.createdAt())).param("cursorId", after.id());
+        return spec.query(PostStore::map).list();
+    }
+
+    /** Respuestas de nivel 2 de los comentarios dados que {@code scope} ve, de la más vieja a la más nueva (se leen en orden de conversación). */
+    @Transactional(readOnly = true)
+    List<Row> childrenOf(UUID topicId, RespondFirstFilter.Scope scope, Collection<UUID> parentIds) {
+        if (parentIds.isEmpty()) return List.of();
+        return scope.bind(jdbc.sql(select(scope) + " AND p.depth = 2 AND p.parent_id IN (:parents) ORDER BY p.created_at, p.id")
+                        .param("topic", topicId).param("parents", parentIds))
+                .query(PostStore::map).list();
+    }
+
     /**
      * Recuento de reacciones por mensaje y tipo ({@code LIKE}, {@code HELPED}, {@code CELEBRATE}) que {@code scope} ve (con
      * restricción, solo las propias); sin entrada si no tiene.

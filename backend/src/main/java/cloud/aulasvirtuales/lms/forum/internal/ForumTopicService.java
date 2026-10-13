@@ -7,10 +7,12 @@ import cloud.aulasvirtuales.lms.forum.internal.ForumViews.TopicView;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.material.Materials;
+import cloud.aulasvirtuales.lms.material.ProgressRecorder;
 import cloud.aulasvirtuales.lms.material.VideoItemView;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -44,11 +46,13 @@ public class ForumTopicService {
     private final ApplicationEventPublisher events;
     private final SpaceStore spaces;
     private final Materials materials;
+    private final ProgressRecorder progressRecorder;
 
     ForumTopicService(ForumAccess access, TopicStore topics, PostStore posts, AttachmentStore attachments, ForumViews views,
                       ForumNotifier notifier, ForumProperties props, UserAccounts accounts,
                       SpacePolicies policies, RespondFirstFilter readFilter, ApplicationEventPublisher events, SpaceStore spaces,
-                      Materials materials) {
+                      Materials materials, ProgressRecorder progressRecorder) {
+        this.progressRecorder = progressRecorder;
         this.access = access;
         this.topics = topics;
         this.posts = posts;
@@ -210,9 +214,11 @@ public class ForumTopicService {
         Instant due = activity.get().dueAt();
         boolean onTime = due != null && !ActivityDeadlines.isLate(posts.createdAt(postId), due);
         events.publishEvent(new ActivityPostPublished(ctx.userId(), ctx.course().id(), ctx.space().id(), postId, onTime));
+        // participar en la actividad completa su ítem para quien publicó (progreso del estudiante)
+        progressRecorder.activityParticipated(ctx.userId(), ctx.course().id(), activity.get().itemId());
     }
 
-    /** Abre un tema: una página de sus mensajes por {@code (created_at, id)}; marca el tema como leído por quien lo abre. */
+    /** Abre un tema: la raíz y una página de sus comentarios, del más nuevo al más viejo, con sus respuestas; marca el tema como leído por quien lo abre. */
     @Transactional
     public TopicView open(UUID courseId, UUID topicId, String cursor, Integer limit) {
         return open(SpaceRef.wall(courseId), topicId, cursor, limit);
@@ -226,9 +232,14 @@ public class ForumTopicService {
         RespondFirstFilter.Scope scope = readFilter.visibleTo(ctx);
         TopicStore.Row topic = topics.find(ctx.space().id(), topicId, scope)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        List<PostStore.Row> rows = posts.page(topicId, scope, after, size + 1);
-        List<PostStore.Row> page = rows.subList(0, Math.min(size, rows.size()));
-        String next = rows.size() > size ? new ForumCursor.Post(page.getLast().createdAt(), page.getLast().id()).encode() : null;
+        // Comentarios (nivel 1) del más nuevo al más viejo; la raíz solo en la primera página y las respuestas anidadas junto a su comentario.
+        List<PostStore.Row> rows = posts.pageNewestFirst(topicId, scope, after, size + 1);
+        List<PostStore.Row> level1 = rows.subList(0, Math.min(size, rows.size()));
+        String next = rows.size() > size ? new ForumCursor.Post(level1.getLast().createdAt(), level1.getLast().id()).encode() : null;
+        List<PostStore.Row> page = new ArrayList<>();
+        if (after == null) posts.root(topicId, scope).ifPresent(page::add);
+        page.addAll(level1);
+        page.addAll(posts.childrenOf(topicId, scope, level1.stream().map(PostStore.Row::id).toList()));
         topics.markRead(topicId, ctx.userId(), topic.lastActivityAt());   // la última actividad VISIBLE: lo oculto sigue sin leer
         return new TopicView(views.summary(ctx, topic, scope).asRead(), views.posts(ctx, page, scope), next);
     }

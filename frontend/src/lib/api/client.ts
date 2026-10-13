@@ -16,11 +16,16 @@ function redirectToMaintenance(): void {
   location.assign('/maintenance');
 }
 
-export interface ApiInit extends Omit<RequestInit, 'body'> { body?: unknown; retry?: boolean }
+export interface ApiInit extends Omit<RequestInit, 'body'> {
+  body?: unknown;
+  retry?: boolean;
+  /** Con `false`, un 401 sin sesión recuperable lanza el error sin llevar a /login (peticiones de segundo plano que no deben interrumpir lo que el usuario hace). Por defecto `true`. */
+  redirectOn401?: boolean;
+}
 
 /** fetch al BFF: JSON por defecto, problem+json → ApiError, reintento único tras 401 con refresh single-flight. */
 export async function apiFetch<T = unknown>(path: string, init: ApiInit = {}): Promise<T> {
-  const { body, retry = true, headers, ...rest } = init;
+  const { body, retry = true, redirectOn401 = true, headers, ...rest } = init;
   const h = new Headers(headers);
   h.set('accept', 'application/json, application/problem+json');
   const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
@@ -35,7 +40,7 @@ export async function apiFetch<T = unknown>(path: string, init: ApiInit = {}): P
   if (res.status === 401 && retry && (err.code === 'TOKEN_INVALID' || err.code === 'UNAUTHORIZED')) {
     const ok = await refreshOnce();
     if (ok) return apiFetch<T>(path, { ...init, retry: false });
-    redirectToLogin();
+    if (redirectOn401) redirectToLogin();
   }
   if (res.status === 503 && err.code === 'MAINTENANCE') redirectToMaintenance();
   throw err;

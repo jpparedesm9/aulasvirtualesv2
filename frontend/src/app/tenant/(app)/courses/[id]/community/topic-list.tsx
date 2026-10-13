@@ -1,6 +1,6 @@
 'use client';
 import { useTranslations } from 'next-intl';
-import { Alert, Button, EmptyState, Skeleton } from '@/components/ui';
+import { Alert, Button, EmptyState, LoadMore, Skeleton } from '@/components/ui';
 import { useTopics } from '@/lib/community/hooks';
 import type { ForumCategory } from '@/lib/community/types';
 import { TopicCard } from './topic-card';
@@ -18,7 +18,7 @@ export function TopicList({ courseId, category, spaceId, basePath, emptyBody, on
     <div className="grid gap-5">
       {topics.isError ? <Alert tone="danger" action={retry}>{t('topic.refreshError')}</Alert> : null}
       <ul className="grid gap-4">{items.map((topic) => <TopicCard key={topic.id} courseId={courseId} topic={topic} basePath={basePath} hideCategory={!!spaceId} onOpen={onOpen} />)}</ul>
-      {topics.hasNextPage ? <div className="flex justify-center"><Button variant="secondary" loading={topics.isFetchingNextPage} onClick={() => void topics.fetchNextPage()}>{t('wall.loadMore')}</Button></div> : null}
+      <LoadMore hasNextPage={!!topics.hasNextPage} isFetching={topics.isFetchingNextPage} paused={topics.isError} onLoadMore={() => void topics.fetchNextPage()} label={t('wall.loadMore')} />
     </div>
   );
 }

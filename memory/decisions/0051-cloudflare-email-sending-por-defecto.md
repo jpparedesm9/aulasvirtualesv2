@@ -5,7 +5,7 @@ fecha: 2026-10-13
 tags: [decision, correo, cloudflare, proveedor, reintentos, concurrencia]
 ---
 
-# ADR-0050 — Cloudflare Email Sending como proveedor de correo por defecto, con reintentos ante 429 y 5xx
+# ADR-0051 — Cloudflare Email Sending como proveedor de correo por defecto, con reintentos ante 429 y 5xx
 
 ## Contexto
 El correo saliente se diseñó con Brevo ([[0035-correo-proveedor-intercambiable]]) y un despachador en memoria sin reintentos ([[0036-envio-asincrono-acotado-sin-cola-duradera]]). Brevo nunca llegó a configurarse en producción. El producto cambia de decisión: el envío principal será **Cloudflare Email Sending** (API REST `POST /accounts/{id}/email/sending/send`, token Bearer), con Brevo como alternativa elegible por el superadmin, y el remitente configurable (por defecto `noreply@aulasvirtuales.cloud`). Se pidió además el método de envío más eficiente: en paralelo si la API lo admite, o con cola.

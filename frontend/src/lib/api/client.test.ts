@@ -41,6 +41,16 @@ describe('apiFetch', () => {
     expect(assign).toHaveBeenCalledWith('/login?next=%2Fadmin%2Fusers');
   });
 
+  it('redirectOn401:false surfaces the error without sending the user to login', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => String(input).endsWith('/bff/auth/refresh')
+      ? new Response(null, { status: 401 })
+      : problem(401, 'TOKEN_INVALID'));
+    const assign = vi.fn();
+    vi.stubGlobal('location', { pathname: '/tenant/courses/c1', search: '', assign });
+    await expect(apiFetch('tenant/courses/c1/items/i1/progress', { method: 'PUT', body: {}, redirectOn401: false })).rejects.toMatchObject({ code: 'TOKEN_INVALID' });
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it('retry:false never refreshes (login endpoint) and surfaces the problem', async () => {
     const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(problem(401, 'TOKEN_INVALID'));
     await expect(apiFetch('auth/login', { method: 'POST', body: {}, retry: false })).rejects.toMatchObject({ code: 'TOKEN_INVALID' });

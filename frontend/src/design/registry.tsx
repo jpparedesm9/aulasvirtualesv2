@@ -268,6 +268,7 @@ export const GALLERY: GalleryEntry[] = [
     </div>
   ) },
   { group: 'Datos', name: 'Pagination', render: () => <PaginationDemo /> },
+  { group: 'Datos', name: 'LoadMore', render: () => <UI.LoadMore hasNextPage isFetching={false} paused onLoadMore={() => undefined} label="Ver más" /> },
   { group: 'Datos', name: 'Skeleton', render: () => <Stack><UI.Skeleton variant="text" /><UI.Skeleton variant="text" className="w-2/3" /><UI.Skeleton /><UI.Skeleton variant="circle" /></Stack> },
   { group: 'Datos', name: 'Divider', render: () => <div className="grid gap-6"><UI.Divider /><div className="flex h-10 items-center gap-6"><span>Izquierda</span><UI.Divider orientation="vertical" /><span>Derecha</span></div></div> },
 

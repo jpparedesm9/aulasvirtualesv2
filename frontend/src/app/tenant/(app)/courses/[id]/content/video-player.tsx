@@ -8,6 +8,8 @@ import type { VideoStatus } from '@/lib/api/types';
 import { isApiError } from '@/lib/api/problem';
 import { materialErrorMessage } from '@/lib/material/errors';
 import { usePlayback } from '@/lib/material/playback';
+import { useCourseProgress, useProgressBeacon } from '@/lib/progress/hooks';
+import { useIframeProgress } from '@/lib/progress/use-iframe-progress';
 import { LazyVideoCommentsPanel } from './video-comments/lazy';
 
 /**
@@ -19,11 +21,15 @@ export interface VideoPlayerProps {
   /** Solo con proveedor S3 (<video> nativo); con el iframe de Bunny no hay control y se ignora. */
   controlRef?: Ref<NativeVideoControl>;
   initialTime?: number;
+  /** Duración conocida (s), para no reanudar al final del vídeo. */
+  durationSeconds?: number | null;
   /** Con el curso, un vídeo S3 muestra bajo el reproductor el panel «Comentarios del vídeo» (si el servidor tiene espacio para él). Sin curso (p. ej. la vista previa del editor) no hay panel. */
   courseId?: string;
 }
 
-export function VideoPlayer({ itemId, title, status, controlRef, initialTime, courseId }: VideoPlayerProps) {
+const RESUME_END_MARGIN = 5;
+
+export function VideoPlayer({ itemId, title, status, controlRef, initialTime, durationSeconds, courseId }: VideoPlayerProps) {
   const t = useTranslations('material');
   // El control del <video> llega por ref; el panel (y quien pase `controlRef`) reciben un objeto estable que lo delega, sin depender de cuándo se monta cada uno.
   const inner = useRef<NativeVideoControl>(null);
@@ -35,6 +41,19 @@ export function VideoPlayer({ itemId, title, status, controlRef, initialTime, co
   useImperativeHandle(controlRef, () => control, [control]);
   const ready = status === 'READY';
   const { data, error, isError, reload } = usePlayback(itemId, ready);
+  // Progreso del estudiante: solo se mide si el servidor lo indica (`tracked`); quien edita no genera ninguna petición extra.
+  const progress = useCourseProgress(courseId, !!courseId);
+  const tracked = progress.data?.tracked === true;
+  const beacon = useProgressBeacon(courseId, itemId, tracked);
+  const mine = progress.data?.items?.find((i) => i.itemId === itemId);
+  // Reanudar solo si hay algo que reanudar: no al final (posición a menos de 5 s de la duración conocida) ni en un vídeo ya completado.
+  const resumeAt = mine?.position;
+  const nearEnd = mine?.completed === true || (!!durationSeconds && resumeAt !== undefined && resumeAt >= durationSeconds - RESUME_END_MARGIN);
+  const start = initialTime ?? (resumeAt && resumeAt > 5 && !nearEnd ? resumeAt : undefined);
+  // La posición inicial se aplica una sola vez (al primer `loadedmetadata`): con curso se espera a saber el progreso; un error no bloquea la reproducción.
+  const waitingProgress = !!courseId && progress.isPending;
+  const embedUrl = data && data.type !== 'file' ? data.embedUrl : undefined;
+  const frame = useIframeProgress('bunny', embedUrl ?? undefined, beacon, tracked);
   if (status === 'FAILED') return <Alert tone="danger">{t('videoFailedBody')}</Alert>;
   if (!ready) return <Alert tone="info">{t('videoProcessing')}</Alert>;
   if (isError) {
@@ -46,13 +65,15 @@ export function VideoPlayer({ itemId, title, status, controlRef, initialTime, co
   if (data.type === 'file') {
     // S3 (ADR-0028): vídeo nativo con URL de 1 h; si caduca a mitad, se pide otra y se reanuda en el mismo segundo.
     if (!data.url || !isHttpUrl(data.url)) return <Alert tone="danger">{t('videoPlaybackError')}</Alert>;
+    if (waitingProgress) return <Skeleton variant="rect" className="aspect-video w-full rounded-xl" />;
     return (
       <div className="grid gap-8">
-        <NativeVideo key={itemId} src={data.url} title={t('videoTitle', { title })} unsupportedLabel={t('videoCannotPlay')} failedLabel={t('videoPlaybackError')} onExpired={() => { void reload(); }} controlRef={inner} initialTime={initialTime} />
+        <NativeVideo key={itemId} src={data.url} title={t('videoTitle', { title })} unsupportedLabel={t('videoCannotPlay')} failedLabel={t('videoPlaybackError')} onExpired={() => { void reload(); }} controlRef={inner} initialTime={start}
+          onPlayback={(e) => (e.type === 'tick' ? beacon.onTick(e.time, e.duration) : beacon.onStop(e.time))} />
         {courseId ? <LazyVideoCommentsPanel courseId={courseId} itemId={itemId} control={control} /> : null}
       </div>
     );
   }
   if (!data.embedUrl || !isHttpsUrl(data.embedUrl)) return <Alert tone="danger">{t('videoPlaybackError')}</Alert>;
-  return <VideoFrame src={data.embedUrl} title={t('videoTitle', { title })} />;
+  return <VideoFrame src={data.embedUrl} title={t('videoTitle', { title })} iframeRef={frame.iframeRef} onLoad={frame.onLoad} />;
 }

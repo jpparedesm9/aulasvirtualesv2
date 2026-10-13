@@ -798,7 +798,7 @@ Sin variables nuevas obligatorias: credenciales y parámetros se configuran en e
 
 ## 13. Correo saliente (módulo `mail`)
 
-Decisiones: `memory/decisions/0035-correo-proveedor-intercambiable.md`, `0036-envio-asincrono-acotado-sin-cola-duradera.md` y `0050-cloudflare-email-sending-por-defecto.md`.
+Decisiones: `memory/decisions/0035-correo-proveedor-intercambiable.md`, `0036-envio-asincrono-acotado-sin-cola-duradera.md` y `0051-cloudflare-email-sending-por-defecto.md`.
 Spec: `docs/superpowers/specs/2026-10-11-correo-brevo-diseno.md`. Plan: `docs/superpowers/plans/2026-10-11-correo-brevo.md`.
 
 **Sin migración y sin cambio de comportamiento hasta configurar un proveedor:** sin ajustes el proveedor efectivo es `log` (solo registra `to` y `subject`). Proveedores: **`cloudflare`** (Cloudflare Email Sending, el **por defecto**), `brevo` (alternativa) y `log`. Si `mail.provider` no está guardado pero Cloudflare tiene cuenta, token y remitente, se envía por Cloudflare. Credenciales y remitente se guardan cifrados con `SETTINGS_MASTER_KEY`; no hay variables obligatorias nuevas.

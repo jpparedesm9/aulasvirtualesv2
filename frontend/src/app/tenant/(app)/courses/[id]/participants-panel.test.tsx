@@ -12,11 +12,12 @@ const p = (over: Partial<ParticipantDto>): ParticipantDto => ({
 });
 const page = (content: ParticipantDto[]): PageResponse<ParticipantDto> => ({ content, totalElements: content.length, page: 0, size: 50 });
 
-function mockApi(participants: ParticipantDto[], calls: { url: string; method?: string }[] = []) {
+function mockApi(participants: ParticipantDto[], calls: { url: string; method?: string }[] = [], progress: { userId: string; done: number; total: number; percent: number }[] = []) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     calls.push({ url, method: init?.method });
     if (url.includes('/course-roles')) return Response.json(roles);
+    if (url.includes('/progress/participants')) return Response.json(progress);
     if (url.includes('/participants')) return Response.json(page(participants));
     return new Response(null, { status: 204 });
   });
@@ -33,6 +34,18 @@ describe('ParticipantsPanel', () => {
     expect(screen.getByText('Suspendida', { selector: 'span' })).toBeInTheDocument();
     expect(screen.getByText('Cohorte')).toBeInTheDocument();
     await expectNoA11yViolations(container);
+  });
+
+  it('shows the progress percentage per enrolled student and a dash for the rest', async () => {
+    const calls: { url: string; method?: string }[] = [];
+    mockApi([p({}), p({ enrollmentId: 'e2', user: { id: 'u2', displayName: 'Luis Gómez', username: 'luis', email: 'l@demo.edu' }, roleCode: 'teacher' })], calls,
+      [{ userId: 'u1', done: 1, total: 2, percent: 50 }]);
+    render(<ParticipantsPanel courseId="c1" canManage />);
+    expect(await screen.findByRole('columnheader', { name: 'Progreso' })).toBeInTheDocument();
+    expect(await screen.findByText('50 %')).toBeInTheDocument();
+    expect(calls.some((c) => c.url.includes('/progress/participants?userIds=u1,u2'))).toBe(true);
+    const row = screen.getByText('Luis Gómez').closest('tr') as HTMLElement;
+    expect(row.textContent).toContain('—');
   });
 
   it('cohort enrolments cannot be removed by hand', async () => {

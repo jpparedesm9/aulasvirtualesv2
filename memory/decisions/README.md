@@ -40,7 +40,9 @@ tags: [decision]
 - [[0046-insignias-por-eventos-del-foro]] — insignias privadas del foro por eventos públicos, concedidas en una cola acotada tras el commit, sin ciclo `forum`↔`gamification` (aceptada, 2026-10-12)
 - [[0047-comentarios-de-video-sobre-el-motor-del-foro]] — comentarios anclados a un segundo del vídeo S3 sobre el motor del foro: espacio `VIDEO`, `forum_video` diferido, título `m:ss`, orden y cursor propios, enlace `?item=&t=` (aceptada, 2026-10-13)
 - [[0048-busqueda-semantica-del-foro-sin-pgvector]] — búsqueda por significado del foro con columna `real[]` y producto escalar en SQL en lugar de `pgvector`, indexado por trabajo programado, visibilidad compartida con la de palabras, estados `OK`/`NOT_READY`/`UNAVAILABLE` y cupo por persona (aceptada, 2026-10-13; rama pendiente de fusión)
+- [[0049-foro-modal-de-tema-y-caja-de-comentario-estilo-skool]] — el tema se abre en un diálogo sobre la lista (`?tema=`) y la caja de comentario es una píldora con íconos (`Composer`) en lugar del editor Markdown; backend sin cambios (aceptada, 2026-10-13)
+- [[0050-progreso-del-estudiante-latido-y-servidor]] — el cliente envía latidos y el servidor decide el completado al 90 % (`item_progress`, V23); puerto `ProgressRecorder` para evitar el ciclo `material` ↔ `forum`; porcentaje en Participantes (aceptada, 2026-10-13)
 
 Volver a [[00-index]].
 - [[0049-foro-modal-de-tema-y-caja-de-comentario-estilo-skool]] — el tema se abre en un diálogo sobre la lista (`?tema=`) y la caja de comentario es una píldora con íconos (`Composer`) en lugar del editor Markdown; backend sin cambios (aceptada, 2026-10-13)
-- [[0050-cloudflare-email-sending-por-defecto]] — Cloudflare Email Sending como proveedor de correo por defecto (Brevo alternativa), envío en paralelo por petición y reintentos acotados ante 429/5xx (aceptada, 2026-10-13)
+- [[0051-cloudflare-email-sending-por-defecto]] — Cloudflare Email Sending como proveedor de correo por defecto (Brevo alternativa), envío en paralelo por petición y reintentos acotados ante 429/5xx (aceptada, 2026-10-13)
