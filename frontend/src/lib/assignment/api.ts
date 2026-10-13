@@ -1,7 +1,7 @@
 import { api } from '@/lib/api/client';
 import type {
   AssignmentDto, AssignmentUploadRequest, AssignmentUploadTicket, CompletedSubmissionFile, CreateAssignmentInput, GradeInput, SubmissionDetailDto,
-  SubmissionDto, SubmissionPageDto, SubmissionStatus, SubmitInput, UpdateAssignmentInput,
+  SubmissionDto, SubmissionFilter, SubmissionPageDto, SubmitInput, UpdateAssignmentInput,
 } from './types';
 
 const enc = encodeURIComponent;
@@ -24,7 +24,7 @@ export const assignmentApi = {
     api.put<SubmissionDto>(`${one(courseId, itemId)}/submission`, { text: text ?? null, linkUrl: linkUrl ?? null, assetIds }),
   requestUpload: (courseId: string, itemId: string, body: AssignmentUploadRequest) => api.post<AssignmentUploadTicket>(`${one(courseId, itemId)}/attachments`, body),
   completeUpload: (courseId: string, itemId: string, assetId: string) => api.post<CompletedSubmissionFile>(`${one(courseId, itemId)}/attachments/${enc(assetId)}/complete`),
-  submissions: (courseId: string, itemId: string, status: SubmissionStatus | null, cursor?: string | null, limit?: number) =>
+  submissions: (courseId: string, itemId: string, status: SubmissionFilter | null, cursor?: string | null, limit?: number) =>
     api.get<SubmissionPageDto>(`${one(courseId, itemId)}/submissions${query({ status, cursor, limit })}`),
   submission: (courseId: string, itemId: string, userId: string) => api.get<SubmissionDetailDto>(`${one(courseId, itemId)}/submissions/${enc(userId)}`),
   grade: (courseId: string, itemId: string, userId: string, { points, feedback }: GradeInput) =>

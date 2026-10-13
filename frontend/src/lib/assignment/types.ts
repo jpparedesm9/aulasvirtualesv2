@@ -2,8 +2,10 @@
 
 /** Ventana de entrega evaluada por el servidor (`AssignmentRules.Window`). */
 export type AssignmentWindow = 'NOT_OPEN' | 'OPEN' | 'LATE' | 'CLOSED';
-/** Estado de una fila del panel de entregas; también el filtro `status` del listado. */
+/** Estado de una fila del panel de entregas. */
 export type SubmissionStatus = 'NOT_SUBMITTED' | 'SUBMITTED' | 'LATE' | 'GRADED';
+/** Filtro del listado de entregas: un estado exacto o `pending` (entregadas sin calificar: SUBMITTED o LATE). */
+export type SubmissionFilter = SubmissionStatus | 'pending';
 
 /** `AssignmentViews.FileView`. */
 export interface SubmissionFileDto { assetId: string; filename: string; contentType: string; sizeBytes: number }

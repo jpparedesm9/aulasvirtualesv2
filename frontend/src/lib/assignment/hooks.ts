@@ -6,7 +6,7 @@ import { progressKey } from '@/lib/progress/api';
 import { assignmentApi } from './api';
 import { uploadSubmissionFile, type AssignmentUploadOptions } from './upload';
 import type {
-  AssignmentDto, CompletedSubmissionFile, CreateAssignmentInput, GradeInput, SubmissionDetailDto, SubmissionDto, SubmissionPageDto, SubmissionStatus,
+  AssignmentDto, CompletedSubmissionFile, CreateAssignmentInput, GradeInput, SubmissionDetailDto, SubmissionDto, SubmissionFilter, SubmissionPageDto,
   SubmitInput, UpdateAssignmentInput,
 } from './types';
 
@@ -14,7 +14,7 @@ import type {
 export const assignmentRootKey = (courseId: string) => ['assignment', courseId] as const;
 /** La tarea tal como la ve quien pregunta; de aquí cuelga todo lo de esa tarea (invalidarla refresca entregas y detalle). */
 export const assignmentKey = (courseId: string, itemId: string) => ['assignment', courseId, itemId] as const;
-export const submissionsKey = (courseId: string, itemId: string, status: SubmissionStatus | null) => [...assignmentKey(courseId, itemId), 'submissions', status ?? 'ALL'] as const;
+export const submissionsKey = (courseId: string, itemId: string, status: SubmissionFilter | null) => [...assignmentKey(courseId, itemId), 'submissions', status ?? 'ALL'] as const;
 export const submissionDetailKey = (courseId: string, itemId: string, userId: string) => [...assignmentKey(courseId, itemId), 'submission', userId] as const;
 
 /** La tarea cambió (configuración o entrega): refresca la tarea, el material del curso (título, orden) y el progreso (el servidor completa el ítem al entregar). */
@@ -56,7 +56,7 @@ export function useUpdateAssignment(courseId: string, itemId: string) {
 }
 
 /** Panel de entregas del docente: una página por cursor; `status` nulo = todas. */
-export function useSubmissions(courseId: string, itemId: string, status: SubmissionStatus | null = null, enabled = true) {
+export function useSubmissions(courseId: string, itemId: string, status: SubmissionFilter | null = null, enabled = true) {
   return useInfiniteQuery<SubmissionPageDto, Error, { pages: SubmissionPageDto[]; pageParams: (string | null)[] }, ReturnType<typeof submissionsKey>, string | null>({
     queryKey: submissionsKey(courseId, itemId, status),
     queryFn: ({ pageParam }) => assignmentApi.submissions(courseId, itemId, status, pageParam),

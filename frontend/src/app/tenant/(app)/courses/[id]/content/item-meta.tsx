@@ -9,6 +9,9 @@ export const KIND_ICONS = { PAGE: BookOpen, FILE: FileText, LINK: Link2, VIDEO: 
 /** Página de la actividad de un ítem FORUM (la resuelve el servidor a su espacio). */
 export const forumHref = (courseId: string, itemId: string) => `/courses/${encodeURIComponent(courseId)}/community/activities/${encodeURIComponent(itemId)}`;
 
+/** Panel de entregas y calificación de una tarea (solo quien edita el curso). */
+export const assignmentHref = (courseId: string, itemId: string) => `/courses/${encodeURIComponent(courseId)}/assignments/${encodeURIComponent(itemId)}`;
+
 /** 75 → "1:15"; 3725 → "1:02:05". */
 export function formatDuration(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));
