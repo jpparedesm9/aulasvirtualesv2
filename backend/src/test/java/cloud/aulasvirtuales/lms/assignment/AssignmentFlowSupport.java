@@ -156,7 +156,7 @@ public abstract class AssignmentFlowSupport extends AbstractIntegrationTest {
 
     protected MvcTestResult submitText(String token, String itemId, String text) { return submit(token, itemId, text, null, List.of()); }
 
-    private String key(String assetId) { return "t/" + t.tenantId() + "/prv/" + java.time.Year.now() + "/" + assetId; }
+    protected String key(String assetId) { return "t/" + t.tenantId() + "/prv/" + java.time.Year.now() + "/" + assetId; }
 
     /** Ticket + PUT en memoria + complete por los endpoints de la tarea; devuelve el id del asset READY. */
     protected String uploadFile(String token, String itemId, String filename, byte[] bytes) {
@@ -188,6 +188,9 @@ public abstract class AssignmentFlowSupport extends AbstractIntegrationTest {
     protected boolean assetExists(String assetId) {
         return TenantContext.runAs(t.tenantId(), () -> assets.find(UUID.fromString(assetId)).isPresent());
     }
+
+    /** ¿Sigue el objeto de S3 (en memoria) del asset? Se borra después del commit de quien borra el asset. */
+    protected boolean objectExists(String assetId) { return storage.exists(key(assetId)); }
 
     /** Valor del campo o {@code null} si falta o es nulo. */
     protected static <T> T field(MvcTestResult r, String path) {

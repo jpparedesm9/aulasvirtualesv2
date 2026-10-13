@@ -37,9 +37,11 @@ class SubmissionFlowTest extends AssignmentFlowSupport {
     }
 
     @Test
-    void textSubmissionCompletesTheItemAndReplaceKeepsSubmittedAt() throws Exception {
+    void textSubmissionCompletesTheItemAndReplaceKeepsSubmittedAt() {
         String item = published(cfg());
         assertThat(completed(student, item)).isFalse();
+        Instant t0 = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        doReturn(t0).when(clock).now();
 
         var first = submitText(student, item, "  Mi primer ensayo  ");
         assertThat(first).hasStatusOk();
@@ -54,7 +56,7 @@ class SubmissionFlowTest extends AssignmentFlowSupport {
         assertThat(ev.userId()).isEqualTo(studentId);
         assertThat(ev.late()).isFalse();
 
-        Thread.sleep(20);
+        doReturn(t0.plusSeconds(5)).when(clock).now();
         var second = submitText(student, item, "Versión corregida");
         assertThat(second).hasStatusOk();
         assertThat(TenantApi.<String>json(second, "$.submittedAt")).isEqualTo(submittedAt);
@@ -178,6 +180,8 @@ class SubmissionFlowTest extends AssignmentFlowSupport {
         assertThat(second).hasStatusOk();
         assertThat(TenantApi.<List<String>>json(second, "$.files[*].assetId")).containsExactly(c, a);
         assertThat(assetExists(b)).isFalse();
+        assertThat(objectExists(b)).isFalse();          // el objeto de S3 sale tras el commit
+        assertThat(objectExists(a)).isTrue();
         assertThat(assetExists(a)).isTrue();
         assertThat(assetExists(c)).isTrue();
 
@@ -242,11 +246,78 @@ class SubmissionFlowTest extends AssignmentFlowSupport {
     }
 
     @Test
+    void nullAssetIdIsAValidationErrorNotADuplicate() {
+        String item = published(cfg());
+        String a = uploadFile(student, item, "a.pdf");
+        var r = api.put(student, assignment(item) + "/submission", "{\"assetIds\":[\"%s\",null]}".formatted(a));
+        assertThat(r).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+    }
+
+    @Test
+    void ticketsAreRefusedOutsideTheWindowOrWhenGraded() {
+        String ticket = "{\"filename\":\"a.pdf\",\"contentType\":\"application/pdf\",\"sizeBytes\":5}";
+        Map<String, Object> notOpen = cfg();
+        notOpen.put("openAt", iso(60));
+        String early = published(notOpen);
+        assertThat(api.post(student, assignment(early) + "/attachments", ticket)).hasStatus(409)
+                .bodyJson().extractingPath("$.code").isEqualTo("ASSIGNMENT_CLOSED");
+
+        Map<String, Object> closed = cfg();
+        closed.put("dueAt", iso(-120));
+        closed.put("cutoffAt", iso(-60));
+        assertThat(api.post(student, assignment(published(closed)) + "/attachments", ticket)).hasStatus(409)
+                .bodyJson().extractingPath("$.code").isEqualTo("ASSIGNMENT_CLOSED");
+
+        String item = published(cfg());
+        assertThat(submitText(student, item, "hola")).hasStatusOk();
+        tenantSql(j -> j.update("UPDATE assignment_submission SET points = 7, graded_at = now() WHERE item_id = ?::uuid", item));
+        assertThat(api.post(student, assignment(item) + "/attachments", ticket)).hasStatus(409)
+                .bodyJson().extractingPath("$.code").isEqualTo("ASSIGNMENT_LOCKED");
+        assertThat(api.post(student2, assignment(item) + "/attachments", ticket)).hasStatus(201);   // otra persona no está bloqueada
+    }
+
+    @Test
+    void scheduledItemIsHiddenFromStudents() {
+        String item = createDraft(section("Unidad", true), cfg());
+        assertThat(api.put(teacher, "/api/tenant/items/" + item + "/publication",
+                "{\"status\":\"SCHEDULED\",\"publishAt\":\"%s\"}".formatted(iso(120)))).hasStatusOk();
+        assertThat(api.get(student, assignment(item))).hasStatus(404);
+        assertThat(submitText(student, item, "hola")).hasStatus(404);
+        assertThat(api.get(teacher, assignment(item))).hasStatusOk();
+    }
+
+    @Test
+    void teacherOfAnotherCourseCannotTouchIt() {
+        String item = published(cfg());
+        UUID other = UUID.fromString(api.createUser(admin, "profe2"));
+        String otherCourse = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"OTRO\",\"fullName\":\"Otro\"}"), "$.id");
+        assertThat(api.post(admin, "/api/tenant/courses/" + otherCourse + "/enrollments",
+                "{\"userIds\":[\"%s\"],\"roleCode\":\"teacher\"}".formatted(other))).hasStatus(201);
+        String foreign = api.login("profe2", "ClaveUser123");
+        // no ve el curso: 404 en lectura, edición y entrega; al crear, el curso existe pero no puede editarlo: 403
+        assertThat(api.get(foreign, assignment(item))).hasStatus(404);
+        assertThat(api.patch(foreign, assignment(item), "{\"title\":\"x\"}")).hasStatus(404);
+        assertThat(submitText(foreign, item, "hola")).hasStatus(404);
+        assertThat(create(foreign, section("Otra", true), cfg())).hasStatus(403);
+        // y el ítem de un curso no se alcanza por la ruta de otro curso (aunque el docente edite ese otro curso)
+        assertThat(api.get(foreign, "/api/tenant/courses/" + otherCourse + "/assignments/" + item)).hasStatus(404);
+    }
+
+    @Test
+    void submitAfterTheItemWasDeletedIs404() {
+        String item = published(cfg());
+        assertThat(submitText(student, item, "antes")).hasStatusOk();
+        assertThat(api.delete(teacher, "/api/tenant/items/" + item)).hasStatus(204);
+        assertThat(submitText(student, item, "después")).hasStatus(404);
+        assertThat(submitText(student2, item, "primera")).hasStatus(404);
+    }
+
+    @Test
     void whoCanSubmit() {
         String item = published(cfg());
         assertThat(submitText(teacher, item, "soy docente")).hasStatus(403);
         assertThat(submitText(admin, item, "soy admin")).hasStatus(403);
-        assertThat(submitText(outsider, item, "no matriculada").getResponse().getStatus()).isIn(403, 404);
+        assertThat(submitText(outsider, item, "no matriculada")).hasStatus(404);   // sin course:view: ni siquiera ve la tarea
         assertThat(submitText(student, UUID.randomUUID().toString(), "x")).hasStatus(404);
 
         String draft = createDraft(section("Otra", true), cfg());

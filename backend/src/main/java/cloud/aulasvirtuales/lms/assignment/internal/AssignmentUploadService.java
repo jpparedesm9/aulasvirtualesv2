@@ -26,12 +26,17 @@ public class AssignmentUploadService {
 
     private final AssignmentAccess access;
     private final AssignmentStore configs;
+    private final SubmissionStore submissions;
     private final Assets assets;
+    private final AssignmentClock clock;
 
-    AssignmentUploadService(AssignmentAccess access, AssignmentStore configs, Assets assets) {
+    AssignmentUploadService(AssignmentAccess access, AssignmentStore configs, SubmissionStore submissions, Assets assets,
+                            AssignmentClock clock) {
         this.access = access;
         this.configs = configs;
+        this.submissions = submissions;
         this.assets = assets;
+        this.clock = clock;
     }
 
     /** Solo quien puede entregar (matriculado que no edita) y solo si la tarea admite archivos y el tamaño cabe en su tope. */
@@ -39,6 +44,13 @@ public class AssignmentUploadService {
         AssignmentAccess.Ctx ctx = access.requireSubmitter(courseId, itemId);
         Config c = configs.findByItem(itemId).filter(x -> x.courseId().equals(courseId))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        AssignmentRules.Window window = AssignmentRules.window(clock.now(), c.openAt(), c.dueAt(), c.cutoffAt());
+        if (window == AssignmentRules.Window.NOT_OPEN || window == AssignmentRules.Window.CLOSED) {
+            throw new DomainException(ErrorCode.ASSIGNMENT_CLOSED);
+        }
+        if (submissions.find(itemId, ctx.userId()).filter(r -> r.gradedAt() != null).isPresent()) {
+            throw new DomainException(ErrorCode.ASSIGNMENT_LOCKED);
+        }
         if (!c.acceptFiles()) throw new DomainException(ErrorCode.VALIDATION);
         if (sizeBytes > c.maxFileBytes()) {
             throw new DomainException(ErrorCode.UPLOAD_TOO_LARGE, NumberFormat.getIntegerInstance(LocaleContextHolder.getLocale())

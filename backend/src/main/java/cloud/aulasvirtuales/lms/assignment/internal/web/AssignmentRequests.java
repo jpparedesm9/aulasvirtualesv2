@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.assignment.internal.web;
 
 import cloud.aulasvirtuales.lms.assignment.internal.AssignmentService.Spec;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -48,5 +49,5 @@ public final class AssignmentRequests {
     /** Ticket de subida de un archivo de la entrega; tipos y tope los valida el almacenamiento y la tarea. */
     public record RequestUpload(@NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
                                 @NotBlank(message = "{validation.required}") @Size(max = 255) String contentType,
-                                @jakarta.validation.constraints.Min(1) long sizeBytes) { }
+                                @Min(1) long sizeBytes) { }
 }

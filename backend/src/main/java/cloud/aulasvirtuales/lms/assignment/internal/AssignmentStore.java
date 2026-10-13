@@ -63,6 +63,17 @@ class AssignmentStore {
         return jdbc.sql(SELECT + " WHERE a.item_id = :item FOR UPDATE OF a").param("item", itemId).query(AssignmentStore::map).optional();
     }
 
+    /**
+     * {@code FOR KEY SHARE} sobre el ítem del material hasta el fin de la transacción. Va ANTES de leer/bloquear la tarea: el
+     * borrado del ítem bloquea {@code course_item} y después la fila de la tarea (cascada), y el progreso (FK a {@code course_item})
+     * toma este mismo bloqueo; con el orden ítem → tarea una entrega y un borrado simultáneos no se interbloquean. Devuelve si el
+     * ítem existe. Una edición ({@code NO KEY UPDATE}) no choca con este bloqueo.
+     */
+    @Transactional
+    boolean lockItemKeyShare(UUID itemId) {
+        return !jdbc.sql("SELECT 1 FROM course_item WHERE id = :item FOR KEY SHARE").param("item", itemId).query(Integer.class).list().isEmpty();
+    }
+
     /** Como {@link #findByItem} con bloqueo compartido: frena una edición simultánea de la tarea sin serializar las entregas. */
     @Transactional
     Optional<Config> findByItemForShare(UUID itemId) {

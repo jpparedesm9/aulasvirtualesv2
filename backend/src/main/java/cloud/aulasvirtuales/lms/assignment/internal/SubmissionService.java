@@ -63,7 +63,9 @@ public class SubmissionService {
     public SubmissionView submit(UUID courseId, UUID itemId, String text, String linkUrl, List<UUID> assetIds) {
         AssignmentAccess.Ctx ctx = access.requireSubmitter(courseId, itemId);
         UUID userId = ctx.userId();
-        // Compartido: una edición simultánea de la tarea espera a esta entrega, pero las entregas no se serializan entre personas.
+        // Orden de bloqueos (el mismo que el borrado del ítem): ítem (KEY SHARE) → tarea (SHARE) → (tarea, estudiante) → assets.
+        // SHARE en la tarea: una edición simultánea espera a esta entrega, pero las entregas no se serializan entre personas.
+        if (!configs.lockItemKeyShare(itemId)) throw notFound();
         Config c = configs.findByItemForShare(itemId).filter(x -> x.courseId().equals(courseId)).orElseThrow(SubmissionService::notFound);
         Instant now = clock.now().truncatedTo(ChronoUnit.MICROS);
         Window window = AssignmentRules.window(now, c.openAt(), c.dueAt(), c.cutoffAt());
@@ -88,12 +90,18 @@ public class SubmissionService {
         return views.of(submissions.find(itemId, userId).orElseThrow());
     }
 
-    /** Texto limpio (sin espacios de los bordes) o {@code null} si no hay; con texto no habilitado, más palabras o caracteres de los permitidos ⇒ 422. */
+    /**
+     * Texto sin espacios de los bordes o {@code null} si no tiene palabras; con texto no habilitado, más caracteres o más palabras
+     * de las permitidas ⇒ 422.
+     */
     private static String cleanText(Config c, String text) {
-        if (text == null || AssignmentRules.wordCount(text) == 0) return null;
-        if (!c.acceptText() || text.length() > MAX_TEXT_LENGTH) throw new DomainException(ErrorCode.VALIDATION);
-        if (c.maxWords() != null && AssignmentRules.wordCount(text) > c.maxWords()) throw new DomainException(ErrorCode.VALIDATION);
-        return text.strip();
+        if (text == null) return null;
+        String stripped = text.strip();
+        int words = AssignmentRules.wordCount(stripped);
+        if (words == 0) return null;
+        if (!c.acceptText() || stripped.length() > MAX_TEXT_LENGTH) throw new DomainException(ErrorCode.VALIDATION);
+        if (c.maxWords() != null && words > c.maxWords()) throw new DomainException(ErrorCode.VALIDATION);
+        return stripped;
     }
 
     private static String cleanLink(Config c, String linkUrl) {
@@ -109,7 +117,8 @@ public class SubmissionService {
     private void validateFiles(Config c, List<UUID> ids, UUID userId, UUID submissionId) {
         if (ids.isEmpty()) return;
         if (!c.acceptFiles() || ids.size() > c.maxFiles()) throw new DomainException(ErrorCode.VALIDATION);
-        if (ids.stream().anyMatch(Objects::isNull) || new HashSet<>(ids).size() != ids.size()) throw invalid("duplicated");
+        if (ids.stream().anyMatch(Objects::isNull)) throw new DomainException(ErrorCode.VALIDATION);
+        if (new HashSet<>(ids).size() != ids.size()) throw invalid("duplicated");
         submissions.lockAssets(ids);
         Map<UUID, AssetView> found = assets.findAll(ids);
         for (UUID id : ids) {
