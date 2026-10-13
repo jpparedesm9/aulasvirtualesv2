@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   bunnyListenMessages, parseBunnyMessage, parseYouTubeMessage, youtubeListenMessage, YOUTUBE_ORIGIN, type PlayerSignal,
 } from './iframe-protocols';
@@ -44,14 +44,19 @@ export function useIframeProgress(protocol: IframeProtocol, src: string | undefi
     return () => window.removeEventListener('message', handler);
   }, [on, protocol, onTick, onStop]);
 
-  const onLoad = useCallback(() => {
-    if (!on) return;
+  // Cada carga del iframe incrementa el contador (aunque aún no se mida); la suscripción se envía una vez por carga cuando `on` y
+  // `loads > 0` se cumplen, así que si `tracked` llega después de la carga igualmente se suscribe.
+  const [loads, setLoads] = useState(0);
+  const onLoad = useCallback(() => setLoads((n) => n + 1), []);
+
+  useEffect(() => {
+    if (!on || loads === 0) return;
     const win = frame.current?.contentWindow;
     const origin = targetOrigin(protocol, src);
     if (!win || !origin) return;
     const msgs = protocol === 'youtube' ? [youtubeListenMessage()] : bunnyListenMessages();
     for (const m of msgs) win.postMessage(m, origin);
-  }, [on, protocol, src]);
+  }, [on, loads, protocol, src]);
 
   return { iframeRef: frame, onLoad };
 }

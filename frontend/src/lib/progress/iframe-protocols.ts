@@ -30,7 +30,8 @@ export function parseYouTubeMessage(raw: unknown, origin: string): PlayerSignal 
   if (m.event === 'infoDelivery' && m.info && typeof m.info === 'object') {
     const info = m.info as Record<string, unknown>;
     const time = num(info.currentTime);
-    if (time === undefined || info.playerState !== 1) return null;       // solo mientras reproduce
+    // Solo mientras reproduce; YouTube puede omitir playerState en el infoDelivery periódico (no se rechaza), pero uno explícito ≠ 1 sí.
+    if (time === undefined || (info.playerState !== undefined && info.playerState !== 1)) return null;
     return { type: 'tick', time, duration: num(info.duration) };
   }
   if (m.event === 'onStateChange' && (m.info === 0 || m.info === 2)) return { type: 'stop' };

@@ -16,6 +16,13 @@ describe('YouTube', () => {
     expect(parseYouTubeMessage(JSON.stringify({ event: 'onStateChange', info: 2 }), o)).toEqual({ type: 'stop' });
     expect(parseYouTubeMessage(JSON.stringify({ event: 'onStateChange', info: 0 }), o)).toEqual({ type: 'stop' });
   });
+  it('acepta infoDelivery sin playerState pero rechaza un estado explícito distinto de 1', () => {
+    const o = 'https://www.youtube-nocookie.com';
+    expect(parseYouTubeMessage(JSON.stringify({ event: 'infoDelivery', info: { currentTime: 4, duration: 50 } }), o))
+      .toEqual({ type: 'tick', time: 4, duration: 50 });
+    expect(parseYouTubeMessage(JSON.stringify({ event: 'infoDelivery', info: { currentTime: 4, playerState: 2 } }), o)).toBeNull();
+    expect(parseYouTubeMessage(JSON.stringify({ event: 'infoDelivery', info: { duration: 50 } }), o)).toBeNull();
+  });
   it('descarta mensajes de otro origen o malformados', () => {
     expect(parseYouTubeMessage('{"event":"infoDelivery","info":{"currentTime":1}}', 'https://evil.example')).toBeNull();
     expect(parseYouTubeMessage('no es json', 'https://www.youtube-nocookie.com')).toBeNull();
