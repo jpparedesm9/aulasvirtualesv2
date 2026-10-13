@@ -84,3 +84,17 @@ Frontend: botón «Comentar» toma el segundo actual y pausa; pulsar un minuto m
 - **Duración de vídeos S3 desconocida** (`durationSeconds` puede ser `null`): solo se valida el máximo absoluto de 86 399 s; un comentario más allá del final real queda sin efecto al saltar. Se acepta y se anota.
 - **Los comentarios no se respaldan** (foro fuera del respaldo): coherente con el foro; decisión de producto ya anotada.
 - **El enlace de aviso depende del parámetro `item`/`t` del visor**, que hoy no existe; se construye en esta entrega.
+
+## 12. Enmiendas durante la ejecución
+
+Cambios respecto a lo escrito arriba, decididos durante la implementación y la revisión (rama `feature/comentarios-video`, ADR [[0047-comentarios-de-video-sobre-el-motor-del-foro]]):
+
+- **Enlace del aviso para quien edita (R2).** El §6 decía que el visor abre el ítem con `?item=&t=`. Para los usuarios que pueden editar la pestaña de contenido muestra el editor, y el visor del estudiante solo existe en la vista previa. Un `?item=` válido (presente en el material) abre la pestaña en **vista previa** con ese ítem y segundo; si el ítem no existe se queda el editor. Los estudiantes no cambian. Además, `seek` e `initialTime` ignoran valores no finitos y se acotan a ≥ 0 (y a la duración si se conoce).
+- **Botón estático y hilo diferido (R3).** El §7 describía un botón «Comentar en m:ss» con la hora viva. Quedó un botón de nombre estable **«Comentar en este momento»**, sin temporizador ni sondeo: el segundo se toma al pulsar (redondeado hacia abajo, con pausa) y el encabezado del formulario dice «Comentar en m:ss». El hilo de un comentario (`PostItem`, respuestas, reacciones) se carga con `next/dynamic` al expandirlo.
+- **Cuadro de respuesta a demanda y bundle medido (R4, R5).** El editor y `ReplyBox` se cargan solo al pulsar «Responder» en un hilo. El §7 y el §11 daban por válido el gate de bundle; el gate marca **289 KB** en `/tenant/courses/[id]` pero **no cuenta los `next/dynamic` anidados**. La medida honesta es una traza de red real: 263,1 KB al cargar la página, 270,9 al abrir un vídeo S3, 276,6 al expandir un hilo, 283,2 al pulsar «Responder» y 284,5 al abrir «Reportar» (peor flujo de un estudiante: 284,5 KB, límite 300). No hizo falta una ruta propia para el panel.
+- **Fijar es 409.** En un espacio `VIDEO`, fijar o desfijar un tema responde 409 `FORUM_POLICY` (el §5 no lo decía); el frontend no ofrece fijar.
+- **Adjuntos, 422.** Crear o responder con adjuntos en un espacio `VIDEO` es 422; una lista vacía se acepta. Enviar categoría o título también es 422.
+- **`videoSecond` en otros espacios.** Un `videoSecond` no nulo en el muro o en una actividad es 422 (ya lo decía el §5); es un cambio de comportamiento de la API existente, sin ningún cliente que lo enviara. El campo se lee sin tipo para que Jackson no convierta valores: un no entero es 422, no 400. Se omite del JSON cuando es `null`.
+- **`ForumAccess.requireCourseView`.** Para `by-item` se añadió una comprobación que aplica solo la regla del curso, sin resolver ni crear el muro: un 404 no deja filas.
+- **Respaldo.** `forum_video` se añadió a las tablas excluidas de `BackupFlowTest` (los comentarios no se respaldan, como el resto del foro).
+- **Pendientes.** Los menores diferidos y las decisiones abiertas están en `memory/tasks/backlog.md` → «Comentarios en vídeo: pendientes y menores diferidos».
