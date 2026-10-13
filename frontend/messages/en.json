@@ -1246,6 +1246,10 @@
     "notEmpty": "It cannot be deleted: it has categories or courses."
   },
 "material": {
+  "stateDone": "Completed",
+  "stateInProgress": "In progress",
+  "statePending": "Not started",
+  "sectionProgress": "{done}/{total}",
   "previewAsStudent": "View as student",
   "addSection": "New section",
   "sectionDefaultTitle": "Section {n}",

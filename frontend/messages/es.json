@@ -1246,6 +1246,10 @@
     "notEmpty": "No se puede eliminar: tiene categorías o cursos."
   },
 "material": {
+  "stateDone": "Completado",
+  "stateInProgress": "En curso",
+  "statePending": "Pendiente",
+  "sectionProgress": "{done}/{total}",
   "previewAsStudent": "Ver como estudiante",
   "addSection": "Nueva sección",
   "sectionDefaultTitle": "Sección {n}",

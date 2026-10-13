@@ -20,7 +20,7 @@ export function ItemThumb({ item, className }: { item: MaterialItemDto; classNam
       {showImage
         ? <img src={url} alt="" loading="lazy" onError={() => setFailed(true)} className="size-full object-cover" />
         : <Icon aria-hidden strokeWidth={1.75} className="size-icon" />}
-      {duration ? <span className="absolute bottom-0.5 right-0.5 rounded bg-black/70 px-1 text-[0.6875rem] tabular-nums text-white">{duration}</span> : null}
+      {duration ? <span aria-hidden className="absolute bottom-0.5 right-0.5 rounded bg-black/70 px-1 text-[0.6875rem] tabular-nums text-white">{duration}</span> : null}
     </span>
   );
 }

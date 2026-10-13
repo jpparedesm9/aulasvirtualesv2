@@ -1,0 +1,71 @@
+'use client';
+import { Check, ChevronDown, CircleDot } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useId, useState } from 'react';
+import type { MaterialSectionDto } from '@/lib/api/types';
+import { itemState } from '@/lib/material/classroom';
+import type { CourseProgress } from '@/lib/progress/types';
+import { cn } from '@/lib/utils/cn';
+import { itemMeta } from './item-meta';
+import { ItemThumb } from './item-thumb';
+
+export interface OutlinePanelProps {
+  sections: readonly MaterialSectionDto[];
+  progress?: CourseProgress;
+  currentId?: string | null;
+  onSelect: (itemId: string) => void;
+}
+
+/** Índice del curso: secciones plegables (la del ítem actual abierta), filas con miniatura, duración y estado en texto. */
+export function OutlinePanel({ sections, progress, currentId, onSelect }: OutlinePanelProps) {
+  const t = useTranslations('material');
+  const base = useId();
+  const [manual, setManual] = useState<Record<string, boolean>>({});
+  const defaultOpen = sections.find((s) => s.items.some((i) => i.id === currentId))?.id ?? sections[0]?.id;
+  const isOpen = (id: string) => manual[id] ?? id === defaultOpen;
+  return (
+    <div className="grid gap-3">
+      {sections.map((s) => {
+        const open = isOpen(s.id);
+        const counts = progress?.tracked ? progress.sections.find((x) => x.sectionId === s.id)?.counts : undefined;
+        const listId = `${base}-${s.id}`;
+        return (
+          <section key={s.id}>
+            <h3>
+              <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setManual((m) => ({ ...m, [s.id]: !open }))}
+                className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm font-semibold text-fg-primary focus-visible:focus-ring">
+                <ChevronDown aria-hidden strokeWidth={1.75} className={cn('size-icon shrink-0 text-fg-muted transition-transform duration-200 motion-reduce:transition-none', open ? 'rotate-0' : '-rotate-90')} />
+                <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                {counts ? <span className="shrink-0 text-xs font-normal tabular-nums text-fg-muted">{t('sectionProgress', { done: counts.done, total: counts.total })}</span> : null}
+              </button>
+            </h3>
+            <ul id={listId} aria-label={s.title} hidden={!open} className="grid gap-1">
+              {s.items.map((item) => {
+                const state = itemState(item.id, progress);
+                const current = item.id === currentId;
+                return (
+                  <li key={item.id}>
+                    <button type="button" aria-current={current ? 'true' : undefined} onClick={() => onSelect(item.id)}
+                      className={cn('flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring', current && 'bg-fill-subtle')}>
+                      <ItemThumb item={item} />
+                      <span className="grid min-w-0 flex-1 gap-0.5">
+                        <span className="truncate text-sm font-medium text-fg-primary">{item.title}</span>
+                        <span className="truncate text-xs text-fg-muted">{itemMeta(item)}</span>
+                      </span>
+                      {progress?.tracked ? (
+                        <span className="inline-flex shrink-0 items-center gap-1 text-xs text-fg-muted">
+                          {state === 'done' ? <Check aria-hidden strokeWidth={2} className="size-4 text-status-success-fg" /> : state === 'inProgress' ? <CircleDot aria-hidden strokeWidth={2} className="size-4 text-fg-link" /> : null}
+                          <span className="sr-only">{t(state === 'done' ? 'stateDone' : state === 'inProgress' ? 'stateInProgress' : 'statePending')}</span>
+                        </span>
+                      ) : null}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
