@@ -260,7 +260,6 @@ Rama `feature/comentarios-video` ([[0047-comentarios-de-video-sobre-el-motor-del
 - **Comentarios de rango** («del minuto 2 al 3»).
 - **Interruptor «cerrar comentarios» por vídeo.**
 - **Búsqueda dentro de los comentarios** (hoy no hay; la semántica es el subproyecto 4b de [[foro-hoja-de-ruta]]).
-- **Rechazar el espacio `VIDEO` en el endpoint de ticket de subida de adjuntos** (hoy lo acepta; el comentario con adjuntos se rechaza con 422 al crear). Devolver 422 por coherencia.
 - **Volver a comprobar S3/`READY` al crear un comentario** (defensa en profundidad en `declaredDuration`/`videoVisible`; hoy solo se comprueba la duración declarada).
 - **Mensaje específico del 422 por encima de la duración real** (hoy el frontend muestra un mensaje genérico).
 - **Comentarios en el respaldo:** hoy `forum_video` está excluida de `BackupFlowTest` y no se restauran (decisión de producto, igual que el resto del foro).
@@ -273,7 +272,7 @@ Rama `feature/comentarios-video` ([[0047-comentarios-de-video-sobre-el-motor-del
 - Tarea 4: un comentario oculto sigue exponiendo `videoSecond` mientras el título se anula (el frontend pinta el minuto desde `videoSecond`); los errores de forma se comprueban antes que el acceso (422 frente a 404 para un no matriculado); fijar comprueba el espacio antes que el tema (409 frente a 404); una consulta `videoItem` extra por comentario; orden de imports en `ForumViews`.
 
 **Frontend**
-- Tarea 5: quien edita ve el editor un instante antes de pasar a la vista previa al seguir un enlace (sin esqueleto); al reanudar tras caducar la URL con `currentTime === 0` ya no se llama a `play()` si ya se aplicó `initialTime` (casi inalcanzable; respetar `r.play`); alternar la vista previa reabre el ítem enlazado; el mismo ítem con otro `t` no vuelve a saltar (a propósito; el panel salta con `controlRef`).
+- Tarea 5: al reanudar tras caducar la URL con `currentTime === 0` ya no se llama a `play()` si ya se aplicó `initialTime` (casi inalcanzable; respetar `r.play`); alternar la vista previa reabre el ítem enlazado; el mismo ítem con otro `t` no vuelve a saltar (a propósito; el panel salta con `controlRef`).
 - Tarea 6: el `MutationObserver` que espera al editor sigue hasta desmontar si el editor nunca aparece (inofensivo); parpadeo al borrar el comentario raíz de un hilo abierto; `aria-controls` en «Responder».
 - **Bundle:** el gate (289 KB en `/tenant/courses/[id]`) no cuenta los `next/dynamic` anidados; si se añade algo bajo el visor, medir con traza de red (peor flujo hoy 284,5 KB). Siguiente corte posible: el chunk del hilo (PostItem con reacciones y `ReportDialog`) o mover el panel a su propia ruta. `/tenant/admin/site` sigue a 298 KB (margen 2 KB).
 

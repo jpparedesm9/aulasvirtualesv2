@@ -27,7 +27,10 @@ Un estudiante que ve una clase quiere dejar una duda en el momento exacto del v�
 ## Consecuencias
 - Un comentario oculto por moderación conserva `videoSecond` (el título sí se anula): el frontend pinta el minuto desde `videoSecond` y tolera el título nulo.
 - La creación no vuelve a comprobar S3/`READY` del ítem (solo la duración declarada); un vídeo que deja de estar listo con comentarios ya creados los conserva.
-- El endpoint de ticket de subida de adjuntos sigue aceptando un espacio `VIDEO` (el comentario con adjuntos se rechaza al crear, pero el ticket se emite).
+- Un espacio `VIDEO` tampoco emite ni cierra tickets de adjuntos (422 `VALIDATION` en el ticket y en `complete`, como al crear o responder con adjuntos).
+- `GET …/video/by-item/{ítem}` responde el mismo 404 que «no existe» a quien ve el foro pero no tiene `course:view` (guarda `Materials.canView` antes de `videoItem`, como `ActivitySpaceVisibility`); antes respondía 403.
+- El aviso `forum.reply` de un comentario de vídeo titula con «título del vídeo · m:ss» (el título propio del tema es solo el minuto); si no se resuelve el vídeo queda solo el minuto. El enlace no cambia.
+- Matiz sobre «el muro no cambia»: el SELECT compartido de temas ganó una columna (`t.video_second`), sin cambio de comportamiento para el muro ni las actividades (su valor es siempre nulo).
 - Sin respaldo de comentarios: restaurar una institución devuelve los ítems pero no sus comentarios.
 - La duración de un vídeo S3 puede ser `null`, y entonces no hay tope por duración.
 - El gate de bundle no ve los `next/dynamic` anidados: cualquier trabajo que añada chunks bajo el visor del vídeo debe medirse con una traza de red, no con el gate.
