@@ -45,3 +45,4 @@ tags: [memoria, indice]
 - Frontend: Next.js 16 con BFF (Docker/Caddy, Cloud Run y Cloudflare Workers vía OpenNext), Tailwind v4, next-intl
 - Otras tecnologías: se añadirán durante el proyecto (registrar en [[aprendizajes]] y como ADR)
 - Foro estilo Skool (diálogo del tema + caja de comentario con íconos): ADR [[0049-foro-modal-de-tema-y-caja-de-comentario-estilo-skool]] · solo frontend, sin migración
+- Progreso del estudiante (latido + decisión del servidor, V23): spec `docs/superpowers/specs/2026-10-13-progreso-del-estudiante-design.md` · plan `docs/superpowers/plans/2026-10-13-progreso-del-estudiante.md` · ADR [[0050-progreso-del-estudiante-latido-y-servidor]] · pendiente de despliegue
