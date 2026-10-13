@@ -117,3 +117,5 @@ Relacionado: [[00-index]] · [[objetivos]] · [[backlog]]
 - **2026-10-13 · Despliegue foro estilo Skool (57828cb):** solo frontend, sin backend ni migraciones. `pnpm build` + `pnpm cf:build` con Node 24 (nvm v24.14.0) y `CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83`; Workers `aulasvirtuales-admin` (bbf24ae2) y `aulasvirtuales-frontend` (9d2ab19d) desplegados. Humo: api readiness 200, apex 200. Ver [[0049-foro-modal-de-tema-y-caja-de-comentario-estilo-skool]].
 
 - **2026-10-13 · Despliegue backend comentarios del más nuevo al más viejo (d63a751):** tar de `backend/`+`infra/` al CT 103 y `docker compose up -d --build`; sin migraciones. `app`×2 y `platform-app` sanos, readiness 200. El cursor de mensajes (`P|…`) ahora es descendente: un cursor viejo en vuelo solo da una página incoherente hasta recargar.
+
+- **2026-10-13 · Scroll infinito del foro (frontend):** `components/ui/load-more.tsx` (IntersectionObserver, botón de respaldo, pausa tras fallo) en muro, hilo, búsqueda y comentarios de vídeo. Workers `aulasvirtuales-admin` (b13061a7) y `aulasvirtuales-frontend` (4736ed11) desplegados; sin cambios de backend.
