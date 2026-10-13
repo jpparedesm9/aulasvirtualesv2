@@ -343,4 +343,15 @@ describe('Vídeo directo a S3', () => {
     expect(await screen.findByText('Esperando la subida')).toBeInTheDocument();
     expect(screen.queryByText('Subida interrumpida')).toBeNull();
   });
+
+  it('shows a hosted video duration once visually (thumbnail), keeping it only for screen readers in the meta line', async () => {
+    const video = { ...bunnyItem('v1', 'READY').video!, durationSeconds: 75 };
+    mockApi([], { items: () => [bunnyItem('v1', 'READY', { video })] });
+    render(<ContentEditor courseId="c1" />);
+    const row = (await screen.findByText('Clase 1')).closest('[data-item-id]') as HTMLElement;
+    const matches = within(row).getAllByText('1:15');
+    expect(matches).toHaveLength(2);
+    const visible = matches.filter((el) => !el.classList.contains('sr-only') && el.getAttribute('aria-hidden') !== 'true');
+    expect(visible).toHaveLength(0);
+  });
 });

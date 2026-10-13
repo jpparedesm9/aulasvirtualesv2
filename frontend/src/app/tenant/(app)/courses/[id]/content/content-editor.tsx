@@ -7,6 +7,7 @@ import { materialErrorMessage, scheduleErrorMessage } from '@/lib/material/error
 import { useCollapsedSections } from '@/lib/material/collapsed-sections';
 import { useCourseMaterial, useMaterialActions } from '@/lib/material/hooks';
 import { AddMenu } from './add-menu';
+import { SectionFoldProvider } from './section-fold-context';
 import { QuotaSummary } from './quota-summary';
 import { SectionItems } from './section-items';
 import { SectionPanel } from './section-panel';
@@ -75,6 +76,7 @@ export function ContentEditor({ courseId, trailing }: { courseId: string; traili
       )}
       {canEdit ? <QuotaSummary courseId={courseId} /> : null}
       {isError ? <Alert tone="warning" action={<Button variant="secondary" size="sm" onClick={() => void refetch()}>{tc('retry')}</Button>}>{t('refreshError')}</Alert> : null}
+      <SectionFoldProvider value={fold.open}>
       <SortableList listId="sections" group="sections" items={data.sections} getTitle={(s) => s.title} labels={labels} disabled={!canEdit}
         ariaLabel={t('sectionsLabel')} className="gap-3"
         onMove={(id, list, to) => { if (list === 'sections' && data.sections.some((s) => s.id === id)) actions.moveSection(id, to).catch(onError); }}
@@ -85,6 +87,7 @@ export function ContentEditor({ courseId, trailing }: { courseId: string; traili
             <SectionItems courseId={courseId} section={section} sections={data.sections} actions={actions} onError={onError} readOnly={!canEdit} />
           </SectionPanel>
         )} />
+      </SectionFoldProvider>
       {add ? <div>{add}</div> : null}
     </div>
   );

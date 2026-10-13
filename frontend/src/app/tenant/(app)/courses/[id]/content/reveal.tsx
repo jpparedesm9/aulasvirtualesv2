@@ -2,9 +2,11 @@ import type { ReactNode } from 'react';
 
 // Clases literales (Tailwind solo genera lo que ve escrito): un grupo con nombre por ámbito evita que
 // pasar el ratón sobre la sección revele los botones de sus filas (`group-hover:` sin nombre casa con CUALQUIER ancestro `.group`).
+// Tailwind v4 emite las variantes arbitrarias DESPUÉS de las integradas: con igual especificidad, ocultar ganaría a revelar. Por eso
+// ocultar es la regla base y revelar (hover del ámbito o foco dentro) lleva `!` y gana sea cual sea el orden del CSS.
 const SCOPE = {
-  section: '[@media(hover:hover)]:[&:not(:focus-within)]:opacity-0 [@media(hover:hover)]:group-hover/section:opacity-100',
-  row: '[@media(hover:hover)]:[&:not(:focus-within)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100',
+  section: '[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/section:opacity-100! [@media(hover:hover)]:focus-within:opacity-100!',
+  row: '[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/row:opacity-100! [@media(hover:hover)]:focus-within:opacity-100!',
 } as const;
 
 /**

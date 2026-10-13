@@ -243,7 +243,10 @@ describe('ContentEditor — ítems', () => {
     const row = (await screen.findByText('Bibliografía')).closest('[data-item-id]') as HTMLElement;
     expect(row.className).toContain('group/row');
     const reveal = within(row).getByRole('button', { name: 'Bajar «Bibliografía»' }).closest('span.inline-flex') as HTMLElement;
-    expect(reveal.className).toContain('group-hover/row:opacity-100');
+    expect(reveal.className).toContain('group-hover/row:opacity-100!');
+    // revelar (hover/foco) es `!important`: gana a la regla de ocultar sea cual sea el orden en el CSS compilado
+    expect(reveal.className).toContain('focus-within:opacity-100!');
+    expect(reveal.className).not.toContain('[&:not(:focus-within)]');
     expect(reveal.className).not.toMatch(/(^|\s|:)group-hover:/);
   });
 });

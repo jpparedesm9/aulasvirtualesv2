@@ -213,4 +213,41 @@ describe('ContentTab', () => {
     await screen.findByText('Todavía no hay contenido');
     expect(screen.getByRole('heading', { level: 2, name: 'Contenido' })).toBeInTheDocument();
   });
+
+  it('returns focus to the single switch after toggling the preview, in both directions', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/quota')) return Response.json(quota);
+      return Response.json(url.includes('view=student') ? studentMaterial : { ...studentMaterial, canEdit: true });
+    });
+    render(<ContentTab courseId="c1" canEdit />);
+    await userEvent.click(await screen.findByRole('switch', switchName));
+    expect(await screen.findByRole('button', { name: /Álgebra en línea/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('switch', switchName)).toHaveFocus());
+    await userEvent.keyboard(' ');
+    expect(await screen.findByRole('button', { name: 'Plegar todo' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('switch', switchName)).toHaveFocus());
+    expect(screen.getByRole('switch', switchName)).not.toBeChecked();
+  });
+
+  it('keeps one switch while the editor loads', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise<Response>(() => {}));
+    render(<ContentTab courseId="c1" canEdit />);
+    // El editor perezoso y su carga aún no han resuelto; no debe haber nunca más de un interruptor.
+    expect(screen.queryAllByRole('switch', switchName).length).toBeLessThanOrEqual(1);
+    expect(await screen.findByRole('switch', switchName)).toBeInTheDocument();
+    expect(screen.getAllByRole('switch', switchName)).toHaveLength(1);
+  });
+
+  it('keeps one switch while a linked item resolves', async () => {
+    nav.query = 'item=l1';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('view=student')) return new Promise<Response>(() => {});
+      return Response.json(url.endsWith('/quota') ? quota : material);
+    });
+    render(<ContentTab courseId="c1" canEdit />);
+    expect(await screen.findByRole('status', { name: 'Cargando…' })).toBeInTheDocument();
+    expect(screen.getAllByRole('switch', switchName)).toHaveLength(1);
+  });
 });

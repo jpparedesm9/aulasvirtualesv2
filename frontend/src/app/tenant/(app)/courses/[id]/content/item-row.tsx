@@ -10,6 +10,7 @@ import { forumHref, itemMeta } from './item-meta';
 import { ItemThumb } from './item-thumb';
 import { PublicationMenu } from './publication-menu';
 import { Reveal } from './reveal';
+import { useRevealSection } from './section-fold-context';
 import { StatusBadge } from './status-badge';
 import { VideoPreviewDialog } from './video-preview-dialog';
 import { ItemUpload, VideoStatusBadge } from './video-status';
@@ -41,6 +42,7 @@ export function ItemRow({ courseId, item, sections, handle, moveButtons, actions
   const deleted = useRef(false);
   // Al elegir «Eliminar» el foco lo devuelve el diálogo; el cierre del menú (que puede llegar tarde) no debe robarlo.
   const dialogOwnsFocus = useRef(false);
+  const reveal = useRevealSection();
   const upload = useItemUpload(item.id);
   const hiddenBySection = item.status === 'PUBLISHED' && !item.visibleToStudents;
   // Vídeos alojados por la plataforma (Bunny o S3): estado, «Ver vídeo» y «Publicar cuando esté listo». YouTube no.
@@ -90,7 +92,8 @@ export function ItemRow({ courseId, item, sections, handle, moveButtons, actions
           )}
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
             <span className="sr-only">{t(`kind${item.kind}`)}</span>
-            <span className="truncate">{itemMeta(item)}</span>
+            {/* La duración de un vídeo alojado ya se ve en la miniatura (aria-hidden): aquí solo queda para lectores de pantalla. */}
+            <span className={hosted ? 'sr-only' : 'truncate'}>{itemMeta(item)}</span>
             {!readOnly && interrupted ? <Badge tone="warning" size="sm">{t('videoInterrupted')}</Badge> : !readOnly && hosted && !upload ? <VideoStatusBadge status={hosted.status} /> : null}
             {!readOnly && item.publishWhenReady && hosted?.status !== 'FAILED' ? <Badge tone="accent" size="sm">{t('publishWhenReadyBadge')}</Badge> : null}
             {!readOnly && hiddenBySection ? <Badge tone="warning" size="sm">{t('hiddenBySection')}</Badge> : null}
@@ -119,7 +122,7 @@ export function ItemRow({ courseId, item, sections, handle, moveButtons, actions
                 </DropdownMenuItem>
               ) : null}
               {sections.filter((s) => s.id !== item.sectionId).map((s) => (
-                <DropdownMenuItem key={s.id} onSelect={() => { actions.moveItem(item.id, s.id, s.items.length).catch(onError); }}>
+                <DropdownMenuItem key={s.id} onSelect={() => { reveal(s.id); actions.moveItem(item.id, s.id, s.items.length).catch(onError); }}>
                   <FolderInput {...ICON} />{t('moveTo', { section: s.title })}
                 </DropdownMenuItem>
               ))}

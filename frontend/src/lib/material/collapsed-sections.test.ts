@@ -61,4 +61,24 @@ describe('useCollapsedSections', () => {
     act(() => result.current.toggle('a'));
     expect(result.current.isOpen('a')).toBe(false);
   });
+
+  it('opens a single folded section and remembers it, leaving the others folded', () => {
+    const { result } = renderHook(() => useCollapsedSections('c1', ['a', 'b']));
+    act(() => result.current.setAll(false));
+    expect(result.current.isOpen('a')).toBe(false);
+    act(() => result.current.open('a'));
+    expect(result.current.isOpen('a')).toBe(true);
+    expect(result.current.isOpen('b')).toBe(false);
+    expect(JSON.parse(window.localStorage.getItem(KEY) ?? '[]')).toEqual(['b']);
+    act(() => result.current.open('a'));
+    expect(result.current.isOpen('a')).toBe(true);
+  });
+
+  it('reads the stored fold before the first paint (no open-then-closed flash)', () => {
+    window.localStorage.setItem(KEY, JSON.stringify(['a']));
+    const seen: boolean[] = [];
+    renderHook(() => { const r = useCollapsedSections('c1', ['a']); seen.push(r.isOpen('a')); return r; });
+    // El primer render es el inicial (todo abierto), pero el efecto de layout corrige antes de pintar: el último valor ya es plegado.
+    expect(seen[seen.length - 1]).toBe(false);
+  });
 });

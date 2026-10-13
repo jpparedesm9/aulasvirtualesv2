@@ -42,6 +42,14 @@ describe('SectionPanel', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  it('hints the item count of an empty section only while it is folded', () => {
+    const empty = { ...section, items: [] };
+    const view = render(<SectionPanel section={empty} handle={null} actions={{} as never} onError={() => {}} open={false} onOpenChange={() => {}}><p>contenido</p></SectionPanel>);
+    expect(screen.getByText('Sin elementos')).toBeInTheDocument();
+    view.rerender(<SectionPanel section={empty} handle={null} actions={{} as never} onError={() => {}} open onOpenChange={() => {}}><p>contenido</p></SectionPanel>);
+    expect(screen.queryByText('Sin elementos')).toBeNull();
+  });
+
   it('makes the content inert when collapsed', () => {
     ui(false);
     expect(screen.getByRole('button', { name: 'Mostrar u ocultar «Unidad 1»' })).toHaveAttribute('aria-expanded', 'false');

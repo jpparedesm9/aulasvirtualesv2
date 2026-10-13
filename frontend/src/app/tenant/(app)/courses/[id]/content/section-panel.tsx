@@ -52,8 +52,8 @@ export function SectionPanel({ section, handle, moveButtons, actions, onError, r
               onSave={async (title) => { try { await actions.renameSection(section.id, title); } catch (e) { onError(e); throw e; } }} />
           )}
         </h3>
-        {/* Sin ítems no se resume: «Sin elementos» ya lo dice la propia lista y se duplicaría. */}
-        {section.items.length > 0 ? (
+        {/* Sin ítems y desplegada no se resume: «Sin elementos» ya lo dice la propia lista y se duplicaría. Plegada, el resumen es la única pista. */}
+        {section.items.length > 0 || !open ? (
           <span className="min-w-0 max-w-full shrink truncate text-xs text-fg-muted">
             {t('sectionSummary', { items: section.items.length })}{draftItems > 0 ? ` · ${t('sectionDrafts', { count: draftItems })}` : ''}
           </span>

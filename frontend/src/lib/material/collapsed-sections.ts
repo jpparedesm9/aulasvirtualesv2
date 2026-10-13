@@ -1,5 +1,8 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+
+// En cliente se lee antes de pintar (sin parpadeo de «abierto → plegado»); en servidor `useEffect` evita el aviso de `useLayoutEffect`.
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 const storageKey = (courseId: string) => `aulas:editor:collapsed:${courseId}`;
 
@@ -26,8 +29,7 @@ function write(courseId: string, ids: string[]) {
 export function useCollapsedSections(courseId: string, knownIds: readonly string[]) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   // Se lee tras montar: el servidor no conoce el almacenamiento y la hidratación no debe diferir.
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- leer el almacenamiento tras hidratar
-  useEffect(() => { setCollapsed(new Set(read(courseId))); }, [courseId]);
+  useIsomorphicLayoutEffect(() => { setCollapsed(new Set(read(courseId))); }, [courseId]);
 
   const commit = useCallback((next: Set<string>) => {
     const kept = [...next].filter((id) => knownIds.includes(id));
@@ -41,7 +43,14 @@ export function useCollapsedSections(courseId: string, knownIds: readonly string
     if (next.has(id)) next.delete(id); else next.add(id);
     commit(next);
   }, [collapsed, commit]);
+  /** Despliega una sección (p. ej. al mover o agregar un ítem a ella); no hace nada si ya está abierta. */
+  const open = useCallback((id: string) => {
+    if (!collapsed.has(id)) return;
+    const next = new Set(collapsed);
+    next.delete(id);
+    commit(next);
+  }, [collapsed, commit]);
   const setAll = useCallback((open: boolean) => commit(open ? new Set() : new Set(knownIds)), [commit, knownIds]);
   const allOpen = knownIds.every((id) => !collapsed.has(id));
-  return { isOpen, toggle, setAll, allOpen };
+  return { isOpen, toggle, open, setAll, allOpen };
 }
