@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { progressKey } from '@/lib/progress/api';
 import { ApiError } from '@/lib/api/problem';
-import { assignmentKey, submissionsKey, useAssignment, useCreateAssignment, useGrade, useSubmissionDetail, useReturn, useSubmissions, useSubmit, useUpdateAssignment } from './hooks';
+import { assignmentKey, submissionsKey, useAssignment, useAssignmentLimits, useCreateAssignment, useGrade, useSubmissionDetail, useReturn, useSubmissions, useSubmit, useUpdateAssignment } from './hooks';
 import type { SubmissionDto, SubmissionPageDto } from './types';
 
 function setup() {
@@ -23,6 +23,14 @@ describe('assignment hooks', () => {
     const { result } = renderHook(() => useAssignment('c1', 'i1'), { wrapper });
     await waitFor(() => expect(result.current.data?.title).toBe('T'));
     expect(qc.getQueryData(assignmentKey('c1', 'i1'))).toBeDefined();
+  });
+
+  it('useAssignmentLimits reads the effective cap of the course', async () => {
+    const { wrapper } = setup();
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({ maxFileBytes: 26214400 }));
+    const { result } = renderHook(() => useAssignmentLimits('c1'), { wrapper });
+    await waitFor(() => expect(result.current.data?.maxFileBytes).toBe(26214400));
+    expect(String(spy.mock.calls[0]![0])).toBe('/bff/tenant/courses/c1/assignments/limits');
   });
 
   it('useSubmit invalidates the assignment, the material and the course progress', async () => {

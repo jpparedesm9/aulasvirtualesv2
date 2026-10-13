@@ -17,13 +17,15 @@ const saved: AssignmentDto = {
 };
 const problem = (status: number, body: Record<string, unknown>) => new Response(JSON.stringify({ status, ...body }), { status, headers: { 'content-type': 'application/problem+json' } });
 
-function mockApi(calls: Call[], write: () => Response = () => Response.json(saved, { status: 201 })) {
+function mockApi(calls: Call[], write: () => Response = () => Response.json(saved, { status: 201 }), limits: () => Response = () => Response.json({ maxFileBytes: 25 * 1024 * 1024 })) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (method === 'GET' && url.endsWith('/material')) return Response.json(material);
-    if (method === 'GET' && url.endsWith('/material/quota')) return Response.json({ fileBytesUsed: 0, fileBytesLimit: 1e9, maxFileBytes: 25 * 1024 * 1024, maxVideoBytes: 1e9, videoProvider: 'S3' });
+    // El tope por archivo de la tarea sale de /assignments/limits; la cuota del material (200 MiB) NO debe usarse para el diálogo.
+    if (method === 'GET' && url.endsWith('/material/quota')) return Response.json({ fileBytesUsed: 0, fileBytesLimit: 1e9, maxFileBytes: 200 * 1024 * 1024, maxVideoBytes: 1e9, videoProvider: 'S3' });
+    if (method === 'GET' && url.endsWith('/assignments/limits')) return limits();
     if (method === 'POST' || method === 'PATCH') return write();
     return Response.json({});
   });
@@ -102,6 +104,48 @@ describe('AddAssignmentDialog', () => {
     expect(within(dialog).getByText(/Escribe un número entero entre 1 y 100000/)).toBeInTheDocument();
   });
 
+  it('el tope por archivo sale de los límites de la tarea, no de la cuota del material', async () => {
+    mockApi([], undefined, () => Response.json({ maxFileBytes: 10 * 1024 * 1024 }));
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openDialog();
+    await userEvent.type(field(dialog, /^Título/), 'Ensayo');
+    await userEvent.type(field(dialog, /^Enunciado/), 'Escribe.');
+    await userEvent.type(field(dialog, /^Puntaje máximo/), '10');
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Archivos' }));
+    await waitFor(() => expect(within(dialog).getByText(/Hasta 10 MB/)).toBeInTheDocument());
+    expect(field(dialog, /^Tamaño máximo por archivo/)).toHaveAttribute('max', '10');
+    await userEvent.type(field(dialog, /^Tamaño máximo por archivo/), '11');
+    await submit(dialog);
+    expect(await within(dialog).findByText('Escribe un número entero de MB entre 1 y 10.')).toBeInTheDocument();
+  });
+
+  it('si la petición de límites falla se usa el tope de 25 MB', async () => {
+    mockApi([], undefined, () => problem(500, { code: 'INTERNAL_ERROR' }));
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openDialog();
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Archivos' }));
+    expect(await within(dialog).findByText(/Hasta 25 MB/)).toBeInTheDocument();
+    expect(field(dialog, /^Tamaño máximo por archivo/)).toHaveAttribute('max', '25');
+  });
+
+  it('el error de orden de fechas se marca y enfoca en el primer campo fuera de orden', async () => {
+    const calls: Call[] = [];
+    mockApi(calls);
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openDialog();
+    await userEvent.type(field(dialog, /^Título/), 'Ensayo');
+    await userEvent.type(field(dialog, /^Enunciado/), 'Escribe.');
+    await userEvent.type(field(dialog, /^Puntaje máximo/), '10');
+    fireEvent.change(field(dialog, 'Abre'), { target: { value: '2030-05-12T10:00' } });
+    fireEvent.change(field(dialog, 'Fecha de entrega'), { target: { value: '2030-05-10T10:00' } });
+    fireEvent.change(field(dialog, 'Cierre'), { target: { value: '2030-05-14T10:00' } });
+    await submit(dialog);
+    await waitFor(() => expect(field(dialog, 'Fecha de entrega')).toHaveFocus());
+    expect(field(dialog, 'Fecha de entrega')).toBeInvalid();
+    expect(field(dialog, 'Cierre')).not.toBeInvalid();
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
   it('crea la tarea en la sección y devuelve el foco a «Agregar»', async () => {
     const calls: Call[] = [];
     mockApi(calls);
@@ -141,6 +185,34 @@ describe('AddAssignmentDialog', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  it('un 422 del tamaño máximo por archivo (campo maxFileBytes) marca ese campo', async () => {
+    mockApi([], () => problem(422, { code: 'VALIDATION', errors: [{ field: 'maxFileBytes', message: 'El tamaño máximo por archivo no puede superar 25 MB.' }] }));
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openDialog();
+    await userEvent.type(field(dialog, /^Título/), 'Ensayo');
+    await userEvent.type(field(dialog, /^Enunciado/), 'Escribe.');
+    await userEvent.type(field(dialog, /^Puntaje máximo/), '10');
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Archivos' }));
+    await userEvent.type(field(dialog, /^Tamaño máximo por archivo/), '5');
+    await submit(dialog);
+    await waitFor(() => expect(field(dialog, /^Tamaño máximo por archivo/)).toHaveFocus());
+    expect(within(dialog).getByText('El tamaño máximo por archivo no puede superar 25 MB.')).toBeInTheDocument();
+  });
+
+  it('un 422 sin campo (error de servicio) se muestra en la alerta del formulario, sin marcar ningún campo', async () => {
+    mockApi([], () => problem(422, { code: 'VALIDATION' }));
+    render(<ContentEditor courseId="c1" />);
+    const dialog = await openDialog();
+    await userEvent.type(field(dialog, /^Título/), 'Ensayo');
+    await userEvent.type(field(dialog, /^Enunciado/), 'Escribe.');
+    await userEvent.type(field(dialog, /^Puntaje máximo/), '10');
+    await submit(dialog);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Revisa los datos de la tarea.');
+    expect(field(dialog, /^Título/)).not.toBeInvalid();
+    expect(field(dialog, /^Puntaje máximo/)).not.toBeInvalid();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
   it('un error sin campo se muestra traducido y deja el diálogo abierto', async () => {
     mockApi([], () => problem(403, { code: 'FORBIDDEN' }));
     render(<ContentEditor courseId="c1" />);
@@ -175,6 +247,23 @@ describe('AddAssignmentDialog en modo edición', () => {
     expect(patch.url).toBe('/bff/tenant/courses/c1/assignments/a9');
     expect(patch.body).toMatchObject({ title: 'Ensayo corregido', maxPoints: 20, openAt: null, dueAt: '2030-05-10T15:00:00.000Z', cutoffAt: null });
     expect(patch.body).not.toHaveProperty('maxFileBytes');
+  });
+});
+
+describe('AddAssignmentDialog con un tamaño guardado mayor que el tope', () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it('muestra y envía el tope en vez del valor que lo excede', async () => {
+    const calls: Call[] = [];
+    mockApi(calls);
+    const current: AssignmentDto = { ...saved, maxFileBytes: 30 * 1024 * 1024 };
+    const onOpenChange = vi.fn();
+    render(<AddAssignmentDialog open onOpenChange={onOpenChange} courseId="c1" assignment={current} />);
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(field(dialog, /^Tamaño máximo por archivo/)).toHaveValue(25));
+    await submit(dialog, 'Guardar cambios');
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toMatchObject({ maxFileBytes: 25 * 1024 * 1024 });
   });
 });
 

@@ -1888,7 +1888,6 @@
       "LATE": "Late",
       "GRADED": "Graded",
       "notSubmittedNote": "Has not submitted yet: nothing to grade.",
-      "open": "Review the submission of {name}",
       "empty": "There are no students in this filter.",
       "emptyPending": "There are no submissions to grade.",
       "loadMore": "Load more",

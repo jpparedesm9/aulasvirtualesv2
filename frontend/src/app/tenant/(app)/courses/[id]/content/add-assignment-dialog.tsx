@@ -3,11 +3,10 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Alert, Button, Checkbox, Dialog, DialogContent, DialogFooter, Field, FormMessage, Input, Textarea, useToast } from '@/components/ui';
 import { assignmentErrorMessage } from '@/lib/assignment/errors';
-import { useCreateAssignment, useUpdateAssignment } from '@/lib/assignment/hooks';
+import { useAssignmentLimits, useCreateAssignment, useUpdateAssignment } from '@/lib/assignment/hooks';
 import { normalizePoints } from '@/lib/assignment/rules';
 import type { AssignmentDto, CreateAssignmentInput } from '@/lib/assignment/types';
 import { isApiError } from '@/lib/api/problem';
-import { useMaterialQuota } from '@/lib/material/hooks';
 import { toIsoOrNull, toLocalInput } from '@/lib/utils/datetime';
 
 /** Mismos topes que el servidor (`AssignmentRequests`, `AssignmentService`). */
@@ -17,7 +16,7 @@ const FILES_MAX = 10;
 const WORDS_MAX = 100_000;
 const POINTS_MAX = 1000;
 const MIB = 1024 * 1024;
-/** Sin dato del servidor (cuota aún no cargada) se asume el tope habitual de archivos. */
+/** Sin dato del servidor (tope aún no cargado o la petición falló) se asume el tope habitual de una entrega. */
 const FALLBACK_MB = 25;
 
 export interface AddAssignmentDialogProps {
@@ -60,7 +59,7 @@ function AssignmentForm({ courseId, sectionId, assignment, onClose }: { courseId
   const tErr = useTranslations('assignment.errors');
   const tc = useTranslations('common');
   const { toast } = useToast();
-  const { data: quota } = useMaterialQuota(courseId);
+  const { data: limits } = useAssignmentLimits(courseId);
   const create = useCreateAssignment(courseId);
   const update = useUpdateAssignment(courseId, assignment?.itemId ?? '');
   const uid = useId();
@@ -83,7 +82,10 @@ function AssignmentForm({ courseId, sectionId, assignment, onClose }: { courseId
   const [pending, setPending] = useState(false);
   // El cerrojo síncrono evita crear dos tareas con un doble clic (el estado `pending` llega en el render siguiente).
   const locked = useRef(false);
-  const capMb = quota ? Math.max(1, Math.floor(quota.maxFileBytes / MIB)) : FALLBACK_MB;
+  // Tope efectivo por archivo de entrega (el que impone el servidor), no el del material.
+  const capMb = limits ? Math.max(1, Math.floor(limits.maxFileBytes / MIB)) : FALLBACK_MB;
+  // El valor mostrado nunca supera el tope: si el de partida (p. ej. de una tarea antigua) lo excede, se muestra y envía el tope.
+  const shownMb = maxFileMb === initialMb && maxFileMb !== '' && Number(maxFileMb) > capMb ? String(capMb) : maxFileMb;
 
   // El campo con error se enfoca cuando el formulario ya no está deshabilitado (un campo `disabled` no admite foco).
   const toFocus = useRef<FieldKey | null>(null);
@@ -114,20 +116,28 @@ function AssignmentForm({ courseId, sectionId, assignment, onClose }: { courseId
     const cutoff = toIsoOrNull(cutoffAt);
     const points = normalizePoints(maxPoints);
     const files = wholeNumber(maxFiles);
-    const mb = wholeNumber(maxFileMb);
+    const mb = wholeNumber(shownMb);
     const words = wholeNumber(maxWords);
-    const present = [open, due, cutoff].filter((d): d is string => d !== null);
-    const unordered = present.some((d, i) => i > 0 && new Date(d) < new Date(present[i - 1]!));
+    // El primer campo (en orden visual) cuya fecha es anterior a la de un campo previo con fecha: ahí se marca y se enfoca el error.
+    let outOfOrder: 'openAt' | 'dueAt' | 'cutoffAt' | null = null;
+    let prev: number | null = null;
+    for (const [key, iso] of [['openAt', open], ['dueAt', due], ['cutoffAt', cutoff]] as const) {
+      if (iso === null) continue;
+      const ms = new Date(iso).getTime();
+      if (prev !== null && ms < prev && outOfOrder === null) outOfOrder = key;
+      prev = prev === null ? ms : Math.max(prev, ms);
+    }
+    const orderError = (key: 'openAt' | 'dueAt' | 'cutoffAt') => (outOfOrder === key ? t('datesOrder') : undefined);
     const next: Errors = {
       title: !cleanTitle ? t('titleRequired') : cleanTitle.length > TITLE_MAX ? t('titleTooLong', { max: TITLE_MAX }) : undefined,
       instructions: !cleanInstructions ? t('instructionsRequired') : cleanInstructions.length > INSTRUCTIONS_MAX ? t('instructionsTooLong', { max: INSTRUCTIONS_MAX }) : undefined,
       types: !acceptText && !acceptLink && !acceptFiles ? t('typeRequired') : undefined,
       maxFiles: acceptFiles && (files === null || files < 1 || files > FILES_MAX) ? t('maxFilesInvalid') : undefined,
-      maxFileMb: acceptFiles && maxFileMb.trim() !== '' && (mb === null || mb < 1 || mb > capMb) ? t('maxFileMbInvalid', { max: capMb }) : undefined,
+      maxFileMb: acceptFiles && shownMb.trim() !== '' && (mb === null || mb < 1 || mb > capMb) ? t('maxFileMbInvalid', { max: capMb }) : undefined,
       maxWords: acceptText && maxWords.trim() !== '' && (words === null || words < 1 || words > WORDS_MAX) ? t('maxWordsInvalid', { max: WORDS_MAX }) : undefined,
       openAt: openAt && !open ? t('invalidDate') : undefined,
-      dueAt: dueAt && !due ? t('invalidDate') : undefined,
-      cutoffAt: cutoffAt && !cutoff ? t('invalidDate') : unordered ? t('datesOrder') : undefined,
+      dueAt: dueAt && !due ? t('invalidDate') : orderError('dueAt'),
+      cutoffAt: cutoffAt && !cutoff ? t('invalidDate') : orderError('cutoffAt'),
       maxPoints: points === null || points <= 0 || points > POINTS_MAX ? t('pointsInvalid') : undefined,
     };
     setErrors(next);
@@ -139,7 +149,7 @@ function AssignmentForm({ courseId, sectionId, assignment, onClose }: { courseId
       title: cleanTitle, instructions: cleanInstructions, acceptFiles, acceptText, acceptLink,
       ...(acceptFiles ? { maxFiles: files! } : {}),
       // Vacío = el servidor usa el tope de la institución (alta) o deja el que tenía (edición); en edición solo viaja si el docente lo cambió.
-      ...(acceptFiles && mb !== null && (!assignment || maxFileMb.trim() !== initialMb) ? { maxFileBytes: mb * MIB } : {}),
+      ...(acceptFiles && mb !== null && (!assignment || shownMb.trim() !== initialMb) ? { maxFileBytes: mb * MIB } : {}),
       openAt: open, dueAt: due, cutoffAt: cutoff, maxPoints: points!,
     };
     try {
@@ -188,7 +198,7 @@ function AssignmentForm({ courseId, sectionId, assignment, onClose }: { courseId
             <Input id={id('maxFiles')} type="number" inputMode="numeric" min={1} max={FILES_MAX} value={maxFiles} onChange={(e) => setMaxFiles(e.target.value)} disabled={pending} invalid={invalid('maxFiles')} />
           </Field>
           <Field htmlFor={id('maxFileMb')} label={t('maxFileMb')} help={t('maxFileMbHelp', { max: capMb })} error={errors.maxFileMb}>
-            <Input id={id('maxFileMb')} type="number" inputMode="numeric" min={1} max={capMb} value={maxFileMb} onChange={(e) => setMaxFileMb(e.target.value)} disabled={pending} invalid={invalid('maxFileMb')} />
+            <Input id={id('maxFileMb')} type="number" inputMode="numeric" min={1} max={capMb} value={shownMb} onChange={(e) => setMaxFileMb(e.target.value)} disabled={pending} invalid={invalid('maxFileMb')} />
           </Field>
         </div>
       ) : null}

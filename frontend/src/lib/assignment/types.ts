@@ -35,6 +35,9 @@ export interface FileDownloadDto { assetId: string; filename: string; sizeBytes:
 /** `AssignmentViews.SubmissionDetail`. */
 export interface SubmissionDetailDto { submission: SubmissionDto; displayName: string; files: FileDownloadDto[] }
 
+/** `AssignmentService.Limits`: el tope efectivo por archivo de entrega (solo quien edita el curso). */
+export interface AssignmentLimitsDto { maxFileBytes: number }
+
 /** `AssignmentRequests.Create`: al menos un tipo de entrega, `openAt ≤ dueAt ≤ cutoffAt`, `maxPoints` en (0, 1000]. */
 export interface CreateAssignmentInput {
   title: string; instructions: string; acceptFiles: boolean; acceptText: boolean; acceptLink: boolean;

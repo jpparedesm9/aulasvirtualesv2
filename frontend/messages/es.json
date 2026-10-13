@@ -1888,7 +1888,6 @@
       "LATE": "Tardía",
       "GRADED": "Calificada",
       "notSubmittedNote": "Aún no entrega: no hay nada que calificar.",
-      "open": "Revisar la entrega de {name}",
       "empty": "No hay estudiantes en este filtro.",
       "emptyPending": "No hay entregas por calificar.",
       "loadMore": "Cargar más",

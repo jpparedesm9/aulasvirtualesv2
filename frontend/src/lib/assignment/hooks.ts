@@ -6,7 +6,7 @@ import { progressKey } from '@/lib/progress/api';
 import { assignmentApi } from './api';
 import { uploadSubmissionFile, type AssignmentUploadOptions } from './upload';
 import type {
-  AssignmentDto, CompletedSubmissionFile, CreateAssignmentInput, GradeInput, SubmissionDetailDto, SubmissionDto, SubmissionFilter, SubmissionPageDto,
+  AssignmentDto, AssignmentLimitsDto, CompletedSubmissionFile, CreateAssignmentInput, GradeInput, SubmissionDetailDto, SubmissionDto, SubmissionFilter, SubmissionPageDto,
   SubmitInput, UpdateAssignmentInput,
 } from './types';
 
@@ -23,6 +23,13 @@ const refreshAll = (qc: QueryClient, courseId: string, itemId?: string) => Promi
   qc.invalidateQueries({ queryKey: ['material', courseId] }),
   qc.invalidateQueries({ queryKey: progressKey(courseId) }),
 ]);
+
+/** Tope por archivo que el servidor aceptará al configurar una tarea (para el diálogo del docente). Casi inmutable: se relee poco. */
+export function useAssignmentLimits(courseId: string, enabled = true) {
+  return useQuery<AssignmentLimitsDto>({
+    queryKey: [...assignmentRootKey(courseId), 'limits'] as const, queryFn: () => assignmentApi.limits(courseId), enabled, staleTime: 5 * 60_000, retry: false,
+  });
+}
 
 export function useAssignment(courseId: string, itemId: string, enabled = true) {
   return useQuery<AssignmentDto>({ queryKey: assignmentKey(courseId, itemId), queryFn: () => assignmentApi.get(courseId, itemId), enabled });

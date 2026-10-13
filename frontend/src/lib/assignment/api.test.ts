@@ -18,6 +18,12 @@ describe('assignmentApi', () => {
     expect(calls[0]).toMatchObject({ method: 'GET', url: '/bff/tenant/courses/c%201/assignments/i1' });
   });
 
+  it('reads the effective file cap from /limits', async () => {
+    const calls = stub({ maxFileBytes: 26214400 });
+    await expect(assignmentApi.limits('c1')).resolves.toEqual({ maxFileBytes: 26214400 });
+    expect(calls[0]).toMatchObject({ method: 'GET', url: '/bff/tenant/courses/c1/assignments/limits' });
+  });
+
   it('creates under the section and always sends the three dates on update', async () => {
     const calls = stub();
     await assignmentApi.create('c1', 's1', { title: 'T', instructions: 'x', acceptFiles: true, acceptText: false, acceptLink: false, maxPoints: 10 });

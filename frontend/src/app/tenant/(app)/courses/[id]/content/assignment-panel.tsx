@@ -8,7 +8,7 @@ import { isApiError } from '@/lib/api/problem';
 import type { MaterialItemDto } from '@/lib/api/types';
 import { assignmentErrorMessage } from '@/lib/assignment/errors';
 import { assignmentKey, useAssignment, useAssignmentUpload, useSubmit } from '@/lib/assignment/hooks';
-import { canEditSubmission, nextBoundary, SUBMISSION_CONTENT_TYPES, validateSubmission, wordCount } from '@/lib/assignment/rules';
+import { canEditSubmission, isHttpsUrl, nextBoundary, SUBMISSION_CONTENT_TYPES, validateSubmission, wordCount } from '@/lib/assignment/rules';
 import type { AssignmentDto, SubmissionDto } from '@/lib/assignment/types';
 import { UnsupportedFileTypeError } from '@/lib/material/errors';
 import { contentTypeOf } from '@/lib/material/files';
@@ -17,8 +17,6 @@ import { formatBytes } from '@/lib/utils/datetime';
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 const ACCEPT = [...SUBMISSION_CONTENT_TYPES].join(',');
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
-/** Un enlace solo se vuelve `<a>` si es https: nada de `javascript:` ni `data:` salido del DTO. */
-const safeLink = (url: string | null) => { try { return url !== null && new URL(url).protocol === 'https:' ? url : null; } catch { return null; } };
 
 /** Tope del texto de una entrega (`SubmissionService.MAX_TEXT_LENGTH`). */
 const MAX_TEXT_LENGTH = 200_000;
@@ -155,7 +153,7 @@ function AssignmentBody({ courseId, dto, fetchedAt }: { courseId: string; dto: A
 
 function SubmittedContent({ sub }: { sub: SubmissionDto }) {
   const t = useTranslations('assignment.panel');
-  const link = safeLink(sub.linkUrl);
+  const link = isHttpsUrl(sub.linkUrl) ? sub.linkUrl : null;
   return (
     <section aria-label={t('yourSubmission')} className="grid gap-4 rounded-lg border border-border-subtle p-5">
       {sub.text ? <div className="grid gap-1"><span className="text-xs font-medium text-fg-muted">{t('submittedText')}</span><p className="whitespace-pre-line break-words text-sm text-fg-default">{sub.text}</p></div> : null}

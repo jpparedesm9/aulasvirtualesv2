@@ -47,7 +47,7 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
 
   const dateTime = (iso: string | null) => (iso
     ? <time dateTime={iso}>{format.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' })}</time>
-    : <span aria-label={t('noDate')}>—</span>);
+    : <><span aria-hidden="true">—</span><span className="sr-only">{t('noDate')}</span></>);
 
   const done = (kind: 'graded' | 'returned') => {
     if (!selected) return;
@@ -123,7 +123,7 @@ export function SubmissionsPanel({ courseId, courseTitle, assignment: initial }:
                   <TableCell>
                     {r.points !== null
                       ? t('pointsOf', { points: format.number(r.points), max: format.number(assignment.maxPoints) })
-                      : <span aria-label={t('noPoints')}>—</span>}
+                      : <><span aria-hidden="true">—</span><span className="sr-only">{t('noPoints')}</span></>}
                   </TableCell>
                 </TableRow>
               ))}

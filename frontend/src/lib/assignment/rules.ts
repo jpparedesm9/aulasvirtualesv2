@@ -7,6 +7,12 @@ export const MAX_LINK_LENGTH = 2048;
 /** Tipos de archivo de una entrega: los del material salvo SVG (`AssetTypePolicy.ASSIGNMENT_SUBMISSION`); sin vídeo. */
 export const SUBMISSION_CONTENT_TYPES: ReadonlySet<string> = new Set([...MATERIAL_CONTENT_TYPES].filter((t) => t !== 'image/svg+xml'));
 
+/** ¿Es un `https:` navegable? Para decidir si un enlace escrito por el estudiante se vuelve `<a>` (nunca `javascript:` ni `data:`). */
+export function isHttpsUrl(url: string | null | undefined): url is string {
+  if (!url) return false;
+  try { return new URL(url).protocol === 'https:'; } catch { return false; }
+}
+
 type Dates = Pick<AssignmentDto, 'openAt' | 'dueAt' | 'cutoffAt'>;
 const ms = (iso: string | null) => (iso === null ? null : Date.parse(iso));
 

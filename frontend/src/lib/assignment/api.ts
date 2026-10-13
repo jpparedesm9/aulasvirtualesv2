@@ -1,6 +1,6 @@
 import { api } from '@/lib/api/client';
 import type {
-  AssignmentDto, AssignmentUploadRequest, AssignmentUploadTicket, CompletedSubmissionFile, CreateAssignmentInput, GradeInput, SubmissionDetailDto,
+  AssignmentDto, AssignmentLimitsDto, AssignmentUploadRequest, AssignmentUploadTicket, CompletedSubmissionFile, CreateAssignmentInput, GradeInput, SubmissionDetailDto,
   SubmissionDto, SubmissionFilter, SubmissionPageDto, SubmitInput, UpdateAssignmentInput,
 } from './types';
 
@@ -15,6 +15,7 @@ function query(params: Record<string, string | number | null | undefined>): stri
 
 /** Cliente de las tareas (a través del BFF: `/bff/tenant/courses/{courseId}/assignments/…`). */
 export const assignmentApi = {
+  limits: (courseId: string) => api.get<AssignmentLimitsDto>(`${base(courseId)}/limits`),
   get: (courseId: string, itemId: string) => api.get<AssignmentDto>(one(courseId, itemId)),
   create: (courseId: string, sectionId: string, input: CreateAssignmentInput) => api.post<AssignmentDto>(`${base(courseId)}/sections/${enc(sectionId)}`, input),
   /** Las fechas viajan SIEMPRE (obligatorias en el tipo): en el PATCH del backend una fecha ausente equivale a null (sin fecha). */

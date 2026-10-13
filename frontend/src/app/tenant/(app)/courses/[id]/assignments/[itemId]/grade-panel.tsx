@@ -5,7 +5,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Alert, AlertDialog, AlertDialogContent, Badge, Button, Field, Skeleton, Textarea, buttonVariants, useToast, Input } from '@/components/ui';
 import { assignmentErrorMessage } from '@/lib/assignment/errors';
 import { useGrade, useReturn, useSubmissionDetail } from '@/lib/assignment/hooks';
-import { normalizePoints } from '@/lib/assignment/rules';
+import { isHttpsUrl, normalizePoints } from '@/lib/assignment/rules';
 import type { SubmissionDetailDto } from '@/lib/assignment/types';
 import { isApiError } from '@/lib/api/problem';
 import { cn } from '@/lib/utils/cn';
@@ -33,11 +33,6 @@ export function GradePanel({ courseId, itemId, userId, displayName, maxPoints, o
     );
   }
   return <GradeBody key={detail.data.submission.id} courseId={courseId} itemId={itemId} userId={userId} displayName={displayName} maxPoints={maxPoints} data={detail.data} onDone={onDone} />;
-}
-
-/** Solo un enlace `https` se vuelve enlace (un `javascript:` o `data:` escrito por el estudiante nunca se enlaza). */
-function isHttps(url: string): boolean {
-  try { return new URL(url).protocol === 'https:'; } catch { return false; }
 }
 
 function GradeBody({ courseId, itemId, userId, displayName, maxPoints, data, onDone }: GradePanelProps & { data: SubmissionDetailDto }) {
@@ -104,7 +99,7 @@ function GradeBody({ courseId, itemId, userId, displayName, maxPoints, data, onD
         {sub.linkUrl ? (
           <div className="grid gap-2">
             <h3 className="text-sm font-medium text-fg-default">{t('link')}</h3>
-            {isHttps(sub.linkUrl)
+            {isHttpsUrl(sub.linkUrl)
               ? <a href={sub.linkUrl} target="_blank" rel="noopener noreferrer" className="break-all text-sm text-fg-link underline focus-visible:focus-ring">{sub.linkUrl}</a>
               : <p className="break-all text-sm text-fg-default">{t('linkUnsafe', { url: sub.linkUrl })}</p>}
           </div>

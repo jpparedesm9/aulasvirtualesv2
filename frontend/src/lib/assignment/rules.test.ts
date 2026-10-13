@@ -1,4 +1,4 @@
-import { canEditSubmission, nextBoundary, normalizePoints, validateSubmission, windowState, wordCount, MAX_LINK_LENGTH } from './rules';
+import { canEditSubmission, isHttpsUrl, nextBoundary, normalizePoints, validateSubmission, windowState, wordCount, MAX_LINK_LENGTH } from './rules';
 import type { AssignmentDto, SubmissionDto } from './types';
 
 const T = Date.parse('2026-10-13T12:00:00Z');
@@ -105,5 +105,12 @@ describe('validateSubmission', () => {
   });
   it('ignora lo que la tarea no acepta al decidir si está vacía', () => {
     expect(validateSubmission(dto({ acceptText: false, acceptLink: false }), { text: 'hola', linkUrl: '', files: [] })).toBe('empty');
+  });
+});
+
+describe('isHttpsUrl', () => {
+  it('solo https navegable', () => {
+    expect(isHttpsUrl('https://a.com/x')).toBe(true);
+    for (const u of ['http://a.com', 'javascript:alert(1)', 'data:text/html,hi', 'no es url', '', null, undefined]) expect(isHttpsUrl(u)).toBe(false);
   });
 });
