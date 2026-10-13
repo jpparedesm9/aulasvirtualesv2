@@ -13,7 +13,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param initialDelay        espera antes de la primera pasada tras el arranque
  * @param batchSize           mensajes por llamada a {@code embed} (1..256, el tope del gateway)
  * @param maxPerTenantPerTick mensajes embebidos como mucho por institución y pasada
- * @param maxCandidates       mensajes más recientes del espacio que la búsqueda compara con la consulta
+ * @param maxCandidates       mensajes visibles más recientes del espacio que la búsqueda compara con la consulta. Por defecto
+ *                            2 000 (no los 5 000 del primer diseño): sin índice vectorial el coste crece lineal con este tope;
+ *                            con 1 024 dimensiones, ~0,3 s por búsqueda con 2 000 y ~0,65 s con 5 000
+ *                            ({@code SemanticSearchPerformanceTest})
  * @param minSimilarity       parecido de coseno mínimo para devolver un mensaje (0..1)
  * @param limit               resultados de una búsqueda (1..50)
  */

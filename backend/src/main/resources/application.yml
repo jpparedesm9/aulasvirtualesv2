@@ -97,7 +97,7 @@ app:
       initial-delay: PT2M
       batch-size: 64               # 1..256 textos por llamada a embed
       max-per-tenant-per-tick: 256 # mensajes embebidos como mucho por institución y pasada
-      max-candidates: 2000         # mensajes más recientes del espacio que compara la búsqueda
+      max-candidates: 2000         # mensajes más recientes del espacio que compara la búsqueda (coste lineal: ~0,3 s con 1 024 dims)
       min-similarity: 0.30         # 0..1
       limit: 20                    # 1..50 resultados
   tenancy:

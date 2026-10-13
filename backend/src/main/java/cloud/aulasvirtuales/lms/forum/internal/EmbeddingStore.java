@@ -1,7 +1,10 @@
 package cloud.aulasvirtuales.lms.forum.internal;
 
+import static cloud.aulasvirtuales.lms.forum.internal.TopicStore.instant;
+
 import cloud.aulasvirtuales.lms.forum.internal.SpaceView.Kind;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -75,6 +78,56 @@ class EmbeddingStore {
                SET space_id = EXCLUDED.space_id, model_id = EXCLUDED.model_id, dimensions = EXCLUDED.dimensions,
                    vector = EXCLUDED.vector, norm = EXCLUDED.norm, text_hash = EXCLUDED.text_hash, embedded_at = EXCLUDED.embedded_at""";
 
+    /**
+     * Producto escalar del vector candidato {@code c.vector} con la consulta {@code :q}, en línea. Es la misma suma que
+     * {@code forum_dot} (V22), escrita en la consulta porque esa función SQL no se puede «inlinear» (lleva una subconsulta) y
+     * llamarla por fila cuesta ~5 veces más (ver {@code SemanticSearchPerformanceTest}). A diferencia de {@code forum_dot} no da
+     * NULL con longitudes distintas, pero aquí nunca difieren: solo entran filas con {@code dimensions = :dims}
+     * ({@code CHECK cardinality(vector) = dimensions}) y la consulta tiene exactamente {@code :dims} valores.
+     */
+    static final String DOT = "(SELECT sum(x::float8 * y::float8) FROM unnest(c.vector, CAST(:q AS real[])) AS u(x, y))";
+
+    /**
+     * Búsqueda por significado en un espacio. Candidatos: los {@code :candidates} mensajes más recientes del espacio con vector del
+     * modelo y las dimensiones de la consulta que cumplen el predicado de visibilidad de la búsqueda por palabras
+     * ({@link SearchVisibility#post}, sobre el mensaje y su tema: la fila del vector no se cree por sí sola, ni su
+     * {@code space_id}). Parecido de coseno = {@link #DOT} / (norma × norma de la consulta); se filtra por {@code :min} y se
+     * ordena por parecido y id. El título y la raíz se leen como en {@link SearchStore} (quien llama decide si el título se ve).
+     */
+    private static final String SIMILAR = """
+            WITH candidates AS (
+                SELECT e.post_id, e.vector, e.norm
+                  FROM forum_post_embedding e
+                  JOIN forum_post p ON p.id = e.post_id
+                  JOIN forum_topic t ON t.id = p.topic_id
+                 WHERE e.space_id = :space AND e.model_id = :model AND e.dimensions = :dims AND {POST_VISIBLE}
+                 ORDER BY p.created_at DESC, p.id DESC
+                 LIMIT :candidates
+            ),
+            scored AS (
+                SELECT c.post_id, {DOT} / (c.norm * :qnorm) AS score FROM candidates c
+            )
+            SELECT s.score, p.id AS post_id, t.id AS topic_id, t.category, t.title, p.author_id, p.created_at,
+                   r.author_id AS root_author_id, r.hidden_at IS NOT NULL AS root_hidden, r.deleted_at IS NOT NULL AS root_deleted,
+                   left(p.body, {HEAD}) AS body_head
+              FROM scored s
+              JOIN forum_post p ON p.id = s.post_id
+              JOIN forum_topic t ON t.id = p.topic_id
+              JOIN forum_post r ON r.topic_id = t.id AND r.depth = 0
+             WHERE s.score >= :min
+             ORDER BY s.score DESC, p.id DESC
+             LIMIT :limit""";
+
+    /** Caracteres del cuerpo leídos para el extracto ({@link ForumViews#excerpt} colapsa espacios y corta a 200). */
+    static final int BODY_HEAD = 1_000;
+
+    /**
+     * Un acierto de la búsqueda por significado: {@code score} es el parecido de coseno sin redondear; {@code root*} describe la
+     * raíz del tema (decide si {@code title} se entrega); {@code bodyHead}, el principio del cuerpo para el extracto.
+     */
+    record Similar(UUID postId, double score, UUID topicId, String category, String title, UUID authorId, Instant createdAt,
+                   UUID rootAuthorId, boolean rootHidden, boolean rootDeleted, String bodyHead) { }
+
     private record Candidate(UUID id, OffsetDateTime createdAt, Optional<Pending> pending) { }
 
     private final JdbcClient jdbc;
@@ -135,19 +188,52 @@ class EmbeddingStore {
     }
 
     /**
+     * Hasta {@code limit} mensajes del espacio parecidos a {@code query} (vector del modelo {@code modelId}, sus dimensiones =
+     * {@code query.length}, norma {@code queryNorm} &gt; 0) entre los {@code candidates} más recientes visibles para {@code scope};
+     * ver {@link #SIMILAR}.
+     */
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    List<Similar> similar(UUID spaceId, RespondFirstFilter.Scope scope, String modelId, float[] query, double queryNorm, int candidates,
+                          double minSimilarity, int limit) {
+        String sql = SIMILAR.replace("{POST_VISIBLE}", SearchVisibility.post(scope, "p", "t")).replace("{DOT}", DOT)
+                .replace("{HEAD}", Integer.toString(BODY_HEAD));
+        return scope.bind(jdbc.sql(sql).param("space", spaceId).param("model", modelId).param("dims", query.length)
+                        .param("q", literal(query)).param("qnorm", queryNorm).param("candidates", candidates)
+                        .param("min", minSimilarity).param("limit", limit))
+                .query((rs, n) -> new Similar(rs.getObject("post_id", UUID.class), rs.getDouble("score"),
+                        rs.getObject("topic_id", UUID.class), rs.getString("category"), rs.getString("title"),
+                        rs.getObject("author_id", UUID.class), instant(rs, "created_at"), rs.getObject("root_author_id", UUID.class),
+                        rs.getBoolean("root_hidden"), rs.getBoolean("root_deleted"), rs.getString("body_head")))
+                .list();
+    }
+
+    /** ¿Tiene el espacio algún vector del modelo y las dimensiones dados? (si no, la búsqueda por significado aún no está lista). */
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    boolean hasVectors(UUID spaceId, String modelId, int dimensions) {
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM forum_post_embedding
+                                WHERE space_id = :space AND model_id = :model AND dimensions = :dims)""")
+                .param("space", spaceId).param("model", modelId).param("dims", dimensions).query(Boolean.class).single();
+    }
+
+    /**
      * Guarda (o reemplaza) el vector del mensaje si sigue visible y en {@code spaceId}; un mensaje oculto, eliminado o borrado
      * entre la lectura y el guardado no se guarda. {@code true} si se escribió la fila.
      */
     @Transactional(propagation = Propagation.MANDATORY)
     boolean save(UUID postId, UUID spaceId, String modelId, int dims, float[] vector, double norm, byte[] hash) {
         if (vector.length != dims || dims <= 0) throw new IllegalArgumentException("dimensiones incoherentes");
-        StringBuilder literal = new StringBuilder(dims * 12).append('{');
+        return jdbc.sql(SAVE).param("post", postId).param("space", spaceId).param("model", modelId).param("dims", dims)
+                .param("vector", literal(vector)).param("norm", (float) norm).param("hash", hash).update() == 1;
+    }
+
+    /** Literal de {@code real[]} ({@code {1.0,-2.5E-4,…}}), pasado siempre como parámetro. */
+    private static String literal(float[] vector) {
+        StringBuilder literal = new StringBuilder(vector.length * 12).append('{');
         for (int i = 0; i < vector.length; i++) {
             if (i > 0) literal.append(',');
             literal.append(Float.toString(vector[i]));
         }
-        literal.append('}');
-        return jdbc.sql(SAVE).param("post", postId).param("space", spaceId).param("model", modelId).param("dims", dims)
-                .param("vector", literal.toString()).param("norm", (float) norm).param("hash", hash).update() == 1;
+        return literal.append('}').toString();
     }
 }
