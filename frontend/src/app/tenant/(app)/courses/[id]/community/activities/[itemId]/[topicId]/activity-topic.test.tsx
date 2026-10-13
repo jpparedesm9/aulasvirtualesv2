@@ -54,8 +54,7 @@ describe('ActivityTopic', () => {
 
   it('linksStayInsideActivityPath', async () => {
     renderTopic();
-    const back = await screen.findByRole('link', { name: 'Volver al foro' });
-    expect(back).toHaveAttribute('href', '/courses/c1/community/activities/i1');
+    await screen.findByText('Consigna del debate');
     expect(calls.filter((c) => !c.url.endsWith('/auth/me')).every((c) => c.url.includes('/spaces/s9/') || c.url.includes('/activities/'))).toBe(true);
   });
 

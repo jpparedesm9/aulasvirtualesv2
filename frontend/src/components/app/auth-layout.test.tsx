@@ -18,4 +18,10 @@ describe('AuthLayout', () => {
     act(() => end());
     expect(screen.queryByTestId('nav-progress')).toBeNull();
   });
+
+  it('the brand links to the institution home page', () => {
+    render(<AuthLayout brand={{ name: 'Instituto' }} title="Entrar"><p>formulario</p></AuthLayout>);
+    expect(screen.getByRole('link', { name: 'Instituto' })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: 'Instituto' })).toHaveAttribute('title', 'Ir a la página principal');
+  });
 });

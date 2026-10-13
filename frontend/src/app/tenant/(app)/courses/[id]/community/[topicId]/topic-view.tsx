@@ -1,7 +1,6 @@
 'use client';
-import { ArrowLeft, CheckCircle2, MessageCircle, Pin } from 'lucide-react';
+import { CheckCircle2, MessageCircle, Pin } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Dialog as D } from 'radix-ui';
 import type { ReactNode } from 'react';
@@ -19,23 +18,16 @@ import { PostReplies } from './post-replies';
 
 const ReplyBox = dynamic(() => import('./reply-box').then((m) => m.ReplyBox), { loading: () => <Skeleton className="h-40" /> });
 
-function BackLink({ href, label }: { href: string; label: string }) {
-  return (
-    <Link href={href} className="inline-flex items-center gap-3 text-sm text-fg-link hover:underline focus-visible:focus-ring">
-      <ArrowLeft className="size-icon" aria-hidden strokeWidth={1.75} />{label}
-    </Link>
-  );
-}
-
 /**
  * Un tema: raíz, respuestas de nivel 1 con las de nivel 2 sangradas debajo, «Ver más» y la caja de respuesta.
- * Con `modal` es el contenido del diálogo del tema (`TopicDialog`): sin «volver», sin tarjetas, el título es el del diálogo, la caja de
+ * El regreso lo da la ruta de navegación de la página (`CourseBreadcrumbs`).
+ * Con `modal` es el contenido del diálogo del tema (`TopicDialog`): sin tarjetas, el título es el del diálogo, la caja de
  * comentario va justo bajo el mensaje y borrar la raíz cierra el diálogo (`onClose`) en vez de navegar.
- * En una actividad se pasan `spaceId` (el motor del espacio), `basePath` (a dónde vuelve y dónde navega), `backLabel` y un `notice`
+ * En una actividad se pasan `spaceId` (el motor del espacio), `basePath` (a dónde vuelve al borrar el tema y dónde navega) y un `notice`
  * opcional sobre la conversación (p. ej. «publica tu respuesta para ver las de tus compañeros»).
  */
-export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath = communityBase(courseId), backLabel, notice, readOnlyReason, acceptAnswers = false, modal = false, onClose }: {
-  courseId: string; topicId: string; initialSpace?: SpaceInfo; spaceId?: string; basePath?: string; backLabel?: string; notice?: ReactNode; /** La actividad admite «aceptar respuestas» (solo existe en actividades). */ acceptAnswers?: boolean; /** Texto de solo lectura de la caja de respuesta (el muro: «el curso terminó»; una actividad, el suyo). */ readOnlyReason?: string; modal?: boolean; onClose?: () => void;
+export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath = communityBase(courseId), notice, readOnlyReason, acceptAnswers = false, modal = false, onClose }: {
+  courseId: string; topicId: string; initialSpace?: SpaceInfo; spaceId?: string; basePath?: string; notice?: ReactNode; /** La actividad admite «aceptar respuestas» (solo existe en actividades). */ acceptAnswers?: boolean; /** Texto de solo lectura de la caja de respuesta (el muro: «el curso terminó»; una actividad, el suyo). */ readOnlyReason?: string; modal?: boolean; onClose?: () => void;
 }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
@@ -48,14 +40,13 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
   // Solo se pregunta quién es el usuario cuando la actividad admite respuestas aceptadas: el autor del tema también puede aceptar.
   const meId = useMe({ enabled: acceptAnswers && !!spaceId }).data?.id;
 
-  const back = backLabel ?? t('replies.back');
   const gone = thread.isError && isApiError(thread.error) && thread.error.code === 'NOT_FOUND';
   // Un fallo con datos ya cargados (refresco o «Ver más») no desmonta el hilo: se pierden respuestas y borradores. Solo «no existe» lo sustituye.
   if (!thread.data || gone) {
     if (!thread.isError) return <div className="grid gap-5" role="status" aria-label={t('topic.loading')}>{modal ? <D.Title className="sr-only">{t('topic.loading')}</D.Title> : null}<Skeleton className="h-10 w-64" /><Skeleton className="h-32" /><Skeleton className="h-24" /></div>;
     return (
       <div className="grid gap-5">
-        {modal ? <D.Title className="sr-only">{t('errors.load')}</D.Title> : <BackLink href={basePath} label={back} />}
+        {modal ? <D.Title className="sr-only">{t('errors.load')}</D.Title> : null}
         <Alert tone="danger" action={gone ? undefined : <Button size="sm" variant="secondary" onClick={() => void thread.refetch()}>{t('wall.retry')}</Button>}>{gone ? t('topic.notFound') : t('errors.load')}</Alert>
       </div>
     );
@@ -131,7 +122,6 @@ export function TopicView({ courseId, topicId, initialSpace, spaceId, basePath =
 
   return (
     <div className="grid gap-7">
-      <BackLink href={basePath} label={back} />
       <header className="grid gap-4">
         <h1 className={cn('break-words text-2xl font-semibold tracking-tight text-fg-primary', topic.title === null && 'italic text-fg-muted')}>{title}</h1>
         <div className="flex flex-wrap items-center gap-3 text-xs">{badges}</div>

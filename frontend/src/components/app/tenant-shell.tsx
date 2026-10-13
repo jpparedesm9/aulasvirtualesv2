@@ -1,5 +1,5 @@
 'use client';
-import { BookOpen, FolderTree, DatabaseBackup, Globe, Home, LayoutTemplate, Palette, Settings, Shapes, ShieldCheck, Users, UsersRound, Wrench } from 'lucide-react';
+import { BookOpen, Building2, FolderTree, DatabaseBackup, Globe, Home, LayoutTemplate, Palette, Settings, Shapes, ShieldCheck, Users, UsersRound, Wrench } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -7,7 +7,7 @@ import { NavigateProvider, useNavigate } from '@/lib/nav/use-navigate';
 import { NotificationBell } from '@/components/notifications/notification-bell';
 import { AppShell } from './app-shell';
 import { useLocaleSeed } from './use-locale-seed';
-import type { NavSection } from './nav-config';
+import { group, type NavEntry, type NavItemDef, type NavSection } from './nav-config';
 import { useToast } from '@/components/ui';
 import { api } from '@/lib/api/client';
 import { useSessionKeepAlive } from '@/lib/auth/client';
@@ -49,20 +49,31 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   // ni paleta de comandos (todo eso vive en AppShell); el aula ofrece su propia cabecera con «Volver al curso».
   if (/^\/courses\/[^/]+\/learn(\/|$)/.test(pathname)) return <>{children}</>;
 
-  const admin: NavSection['items'] = [];
-  if (can(me, 'tenant:settings:manage')) admin.push({ href: '/admin/settings', label: t('settings'), icon: Settings });
-  if (can(me, 'tenant:domains:manage')) admin.push({ href: '/admin/domains', label: t('domains'), icon: Globe });
-  if (can(me, 'users:view')) admin.push({ href: '/admin/users', label: t('users'), icon: Users }, { href: '/admin/roles', label: t('roles'), icon: ShieldCheck });
-  if (can(me, 'tenant:theme:manage')) admin.push({ href: '/admin/theme', label: t('theme'), icon: Palette }, { href: '/design', label: t('design'), icon: Shapes });
-  if (can(me, 'tenant:site:manage')) admin.push({ href: '/admin/site', label: t('site'), icon: LayoutTemplate });
-  if (can(me, 'tenant:maintenance:manage')) admin.push({ href: '/admin/maintenance', label: t('maintenance'), icon: Wrench });
-  if (can(me, 'category:manage')) admin.push({ href: '/admin/categories', label: t('categories'), icon: FolderTree });
-  if (can(me, 'cohort:view')) admin.push({ href: '/admin/cohorts', label: t('cohorts'), icon: UsersRound });
-  if (can(me, 'backup:manage')) admin.push({ href: '/admin/backups', label: t('backups'), icon: DatabaseBackup });
-  const workspace: NavSection['items'] = [{ href: '/', label: t('home'), icon: Home, exact: true }];
+  const institution: NavItemDef[] = [];
+  if (can(me, 'tenant:settings:manage')) institution.push({ href: '/admin/settings', label: t('settings'), icon: Settings });
+  if (can(me, 'tenant:domains:manage')) institution.push({ href: '/admin/domains', label: t('domains'), icon: Globe });
+  if (can(me, 'tenant:maintenance:manage')) institution.push({ href: '/admin/maintenance', label: t('maintenance'), icon: Wrench });
+  if (can(me, 'backup:manage')) institution.push({ href: '/admin/backups', label: t('backups'), icon: DatabaseBackup });
+  const people: NavItemDef[] = [];
+  if (can(me, 'users:view')) people.push({ href: '/admin/users', label: t('users'), icon: Users }, { href: '/admin/roles', label: t('roles'), icon: ShieldCheck });
+  if (can(me, 'cohort:view')) people.push({ href: '/admin/cohorts', label: t('cohorts'), icon: UsersRound });
+  const courses: NavItemDef[] = [];
+  if (can(me, 'category:manage')) courses.push({ href: '/admin/categories', label: t('categories'), icon: FolderTree });
+  const appearance: NavItemDef[] = [];
+  if (can(me, 'tenant:theme:manage')) appearance.push({ href: '/admin/theme', label: t('theme'), icon: Palette });
+  if (can(me, 'tenant:site:manage')) appearance.push({ href: '/admin/site', label: t('site'), icon: LayoutTemplate });
+  if (can(me, 'tenant:theme:manage')) appearance.push({ href: '/design', label: t('design'), icon: Shapes });
+  // Administración como en Moodle: una sección plegable con agrupadores plegables (Institución, Personas, Cursos, Apariencia).
+  const admin: NavEntry[] = [
+    ...group('admin.institution', t('groupInstitution'), Building2, institution),
+    ...group('admin.people', t('groupPeople'), Users, people),
+    ...group('admin.courses', t('courses'), BookOpen, courses),
+    ...group('admin.appearance', t('groupAppearance'), Palette, appearance),
+  ];
+  const workspace: NavItemDef[] = [{ href: '/', label: t('home'), icon: Home, exact: true }];
   if (can(me, 'course:browse')) workspace.push({ href: '/courses', label: t('courses'), icon: BookOpen });
-  const nav: NavSection[] = [{ label: t('workspace'), items: workspace }];
-  if (admin.length) nav.push({ label: t('admin'), items: admin });
+  const nav: NavSection[] = [{ id: 'workspace', label: t('workspace'), items: workspace }];
+  if (admin.length) nav.push({ id: 'admin', label: t('admin'), items: admin, collapsible: true });
 
   const logout = async () => {
     clearUploads();                                    // las subidas de vídeo no sobreviven a la sesión

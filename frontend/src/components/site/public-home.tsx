@@ -33,7 +33,7 @@ export async function PublicHome() {
     <div className="min-h-dvh bg-bg-app">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-6 focus:top-6 focus:z-50 focus:rounded-md focus:bg-bg-surface focus:px-6 focus:py-4 focus:text-sm focus:focus-ring">{tc('skipToContent')}</a>
       <header className="flex items-center justify-between gap-4 border-b border-border-subtle px-6 py-4">
-        <Brand name={tenant.name} logoUrl={theme.logoUrl} />
+        <Brand name={tenant.name} logoUrl={theme.logoUrl} href="/" title={tc('goHome')} />
         <Link href="/login">{td('signIn')}</Link>
       </header>
       <main id="main" className="mx-auto w-full max-w-6xl px-6 py-9">

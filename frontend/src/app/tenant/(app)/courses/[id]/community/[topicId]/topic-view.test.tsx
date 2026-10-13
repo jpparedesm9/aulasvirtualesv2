@@ -256,7 +256,6 @@ describe('TopicView', () => {
     (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation(async () => new Response(JSON.stringify({ type: 'about:blank', title: 'x', status: 404, code: 'NOT_FOUND' }), { status: 404, headers: { 'content-type': 'application/problem+json' } }));
     renderView();
     expect(await screen.findByText('Este tema ya no existe o no tienes acceso.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Volver a la comunidad' })).toHaveAttribute('href', '/courses/c1/community');
   });
 
   it('keeps the thread, drafts and loaded replies when loading more fails', async () => {

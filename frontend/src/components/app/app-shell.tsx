@@ -5,8 +5,8 @@ import { CommandPalette, Sheet, SheetContent, useCommandPalette, type CommandIte
 import { Brand } from './brand';
 import { LocaleSwitcher } from './locale-switcher';
 import { NavigationFeedback } from './navigation-feedback';
-import { NavItem } from './nav-item';
-import { isActive, type NavSection } from './nav-config';
+import { isGroup, type NavSection } from './nav-config';
+import { TopNavEntries } from './top-nav';
 import { Sidebar } from './sidebar';
 import { TopBar } from './top-bar';
 import { UserMenu } from './user-menu';
@@ -38,7 +38,9 @@ export function AppShell({ nav, user, brand, navStyle, currentPath, rail, banner
   const [seenPath, setSeenPath] = useState(currentPath);
   if (seenPath !== currentPath) { setSeenPath(currentPath); setMenuOpen(false); }
   const palette = useCommandPalette();
-  const items: CommandItem[] = commands ?? nav.flatMap((s) => s.items.map((i) => ({ id: i.href, label: i.label, href: i.href, group: s.label })));
+  const items: CommandItem[] = commands ?? nav.flatMap((s) => s.items.flatMap((e) => (isGroup(e)
+    ? e.items.map((i) => ({ id: i.href, label: i.label, href: i.href, group: s.label ? `${s.label} › ${e.label}` : e.label }))
+    : [{ id: e.href, label: e.label, href: e.href, group: s.label }])));
   const trailing = <>{notifications}<LocaleSwitcher supported={supportedLocales} onChange={onLocaleChange} /><UserMenu user={user} onLogout={onLogout} profileHref={profileHref} /></>;
 
   const skipLink = (
@@ -57,12 +59,12 @@ export function AppShell({ nav, user, brand, navStyle, currentPath, rail, banner
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar onOpenMenu={navStyle === 'sidebar' ? () => setMenuOpen(true) : undefined} onOpenCommand={() => palette.setOpen(true)}
-          leading={navStyle === 'topbar' ? <Brand name={brand.name} logoUrl={brand.logoUrl} href="/" /> : null} trailing={trailing} />
+          leading={navStyle === 'topbar' ? <Brand name={brand.name} logoUrl={brand.logoUrl} href="/" title={t('goHome')} /> : null} trailing={trailing} />
         {navStyle === 'topbar' ? (
           <div className="border-b border-border-subtle bg-bg-app px-6 sm:px-[1.75rem]">
             {nav.map((s, i) => (
               <nav key={s.label ?? i} aria-label={s.label ?? (nav.length > 1 ? `${t('appName')} ${i + 1}` : t('appName'))} className="flex gap-2 overflow-x-auto py-2">
-                {s.items.map((item) => <NavItem key={item.href} item={item} active={isActive(item.href, currentPath, item.exact)} horizontal />)}
+                <TopNavEntries section={s} currentPath={currentPath} />
               </nav>
             ))}
           </div>

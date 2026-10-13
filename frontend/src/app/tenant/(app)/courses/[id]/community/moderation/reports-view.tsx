@@ -1,5 +1,4 @@
 'use client';
-import { ArrowLeft } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { isApiError } from '@/lib/api/problem';
@@ -9,15 +8,6 @@ import { communityErrorMessage } from '@/lib/community/errors';
 import { useReports, useResolveReport, useSpace } from '@/lib/community/hooks';
 import type { ReportResolution, ReportView, SpaceInfo } from '@/lib/community/types';
 import { relativeTime } from '@/lib/utils/datetime';
-
-function BackLink({ courseId }: { courseId: string }) {
-  const t = useTranslations('community.replies');
-  return (
-    <Link href={`/courses/${encodeURIComponent(courseId)}/community`} className="inline-flex items-center gap-3 text-sm text-fg-link hover:underline focus-visible:focus-ring">
-      <ArrowLeft className="size-icon" aria-hidden strokeWidth={1.75} />{t('back')}
-    </Link>
-  );
-}
 
 function Report({ courseId, report, onResolve }: { courseId: string; report: ReportView; onResolve: (r: ReportView, resolution: ReportResolution) => void }) {
   const t = useTranslations('community');
@@ -79,7 +69,6 @@ export function ReportsView({ courseId, initialSpace }: { courseId: string; init
   return (
     <div className="grid gap-7">
       <header className="grid gap-4">
-        <BackLink courseId={courseId} />
         <h1 className="text-2xl font-semibold tracking-tight text-fg-primary">{t('moderation.title')}</h1>
         <p className="text-sm text-fg-muted">{t('moderation.description')}</p>
       </header>

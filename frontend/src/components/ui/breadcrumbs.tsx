@@ -3,6 +3,7 @@ import NextLink from 'next/link';
 import { LinkPendingReporter } from '@/lib/nav/link-pending';
 import { Fragment } from 'react';
 
+/** La última miga sin `href` es la página actual (`aria-current`); con `href` la ruta solo lista antecesores y todas son enlaces. */
 export function Breadcrumbs({ items, ariaLabel }: { items: { label: string; href?: string }[]; ariaLabel: string }) {
   return (
     <nav aria-label={ariaLabel}>
@@ -11,7 +12,7 @@ export function Breadcrumbs({ items, ariaLabel }: { items: { label: string; href
           const last = i === items.length - 1;
           return (
             <Fragment key={`${item.label}-${i}`}>
-              <li>{item.href && !last ? <NextLink href={item.href} className="rounded-sm hover:text-fg-primary focus-visible:focus-ring">{item.label}<LinkPendingReporter /></NextLink> : <span aria-current={last ? 'page' : undefined} className={last ? 'font-medium text-fg-primary' : undefined}>{item.label}</span>}</li>
+              <li>{item.href ? <NextLink href={item.href} className="rounded-sm hover:text-fg-primary focus-visible:focus-ring">{item.label}<LinkPendingReporter /></NextLink> : <span aria-current={last ? 'page' : undefined} className={last ? 'font-medium text-fg-primary' : undefined}>{item.label}</span>}</li>
               {!last ? <li aria-hidden><ChevronRight className="size-icon-sm" strokeWidth={1.75} /></li> : null}
             </Fragment>
           );

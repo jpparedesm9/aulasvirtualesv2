@@ -1,5 +1,6 @@
 {
   "common": {
+    "goHome": "Go to the home page",
     "appName": "Aulas Virtuales",
     "save": "Save", "cancel": "Cancel", "close": "Close", "delete": "Delete", "edit": "Edit", "create": "Create", "back": "Back",
     "continue": "Continue", "retry": "Retry", "search": "Search", "loading": "Loading…", "actions": "Actions", "yes": "Yes", "no": "No",
@@ -9,6 +10,7 @@
     "commandPlaceholder": "Search pages and actions…", "commandEmpty": "No results", "rail": "Side panel", "skipToContent": "Skip to content", "pagination": "Pagination", "breadcrumbs": "Breadcrumbs"
   },
   "nav": {
+    "groupInstitution": "Institution", "groupPeople": "People", "groupAppearance": "Appearance", "groupServices": "Services",
     "materialQuotas": "Material quotas",
     "categories": "Categories",
     "courses": "Courses", "cohorts": "Cohorts", "backups": "Backups",
@@ -1025,7 +1027,7 @@
     "tabParticipants": "Participants",
     "tabMethods": "Enrolment methods",
     "tabSettings": "Settings",
-    "tabCommunity": "Community",
+    "crumbClassroom": "Classroom", "tabCommunity": "Community",
     "tabsLabel": "Course sections",
     "dangerZone": "Danger zone",
     "delete": "Delete course",
@@ -1604,8 +1606,7 @@
     "replies": {
       "title": "Comments",
       "empty": "There are no comments yet.",
-      "loadMore": "Show more comments",
-      "back": "Back to the community"
+      "loadMore": "Show more comments"
     },
     "moderation": {
       "menu": "Moderate",
@@ -1741,7 +1742,6 @@
       "statusLabel": "Status",
       "datesLabel": "Dates",
       "policyLabel": "Participation rules",
-      "back": "Back to the forum",
       "participation": "Your participation",
       "topicsHeading": "Forum topics",
       "emptyBody": "There are no topics in this forum yet.",
@@ -1796,7 +1796,6 @@
       "loadError": "Could not load participation.",
       "denied": "You do not have permission to view this activity’s participation.",
       "notFound": "This activity no longer exists.",
-      "back": "Back to the activity",
       "csv": "Download CSV",
       "csvHelp": "Includes every student, not just the loaded ones. With more than 20,000 students the download is unavailable.",
       "empty": "There are no enrolled students yet.",

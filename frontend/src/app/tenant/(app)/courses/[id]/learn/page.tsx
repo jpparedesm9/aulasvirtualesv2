@@ -2,6 +2,8 @@ import { notFound, redirect } from 'next/navigation';
 import type { CourseAccess, CourseDto, MyCourse } from '@/lib/api/types';
 import { requireSession, serverApi, serverApiOrNull } from '@/lib/auth/server';
 import { firstParam } from '@/lib/material/classroom';
+import { tenantRequest } from '@/lib/tenant/request';
+import { getTenant, getTheme } from '@/lib/tenant/server';
 import { ClassroomView } from '../content/classroom-view';
 
 type Query = Record<string, string | string[] | undefined>;
@@ -17,12 +19,16 @@ export default async function LearnPage({ params, searchParams }: { params: Prom
   const enc = encodeURIComponent(id);
   const course = await serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc}`, access);
   if (!course) notFound();
-  const [caps, mine] = await Promise.all([
+  const { host } = await tenantRequest();
+  // La marca de la cabecera del aula (sin shell): las mismas lecturas en caché que hace el marco del tenant.
+  const [caps, mine, tenant, theme] = await Promise.all([
     serverApi<CourseAccess>(`/api/tenant/courses/${enc}/access`, access),
     serverApi<MyCourse[]>('/api/tenant/me/courses', access),
+    getTenant(host),
+    getTheme(host),
   ]);
   const roles = mine.find((m) => m.course.id === id)?.roles ?? [];
   // Mismo criterio que la pestaña Contenido de la ficha: quien no ve contenido vuelve a la ficha.
   if (!caps.canUpdate && roles.length === 0) redirect(`/courses/${enc}`);
-  return <ClassroomView courseId={course.id} courseTitle={course.fullName} />;
+  return <ClassroomView courseId={course.id} courseTitle={course.fullName} brand={tenant ? { name: tenant.name, logoUrl: theme.logoUrl } : undefined} />;
 }
