@@ -55,9 +55,10 @@ public class UserAccountService implements UserAccounts {
             throw new DomainException(ErrorCode.CONFLICT);
         }
         policy.validate(n.rawPassword(), policies.passwordRules());
-        slotGuard.ifAvailable(UserSlotGuard::requireSlot);   // tope del plan (spec cobros A §8); toma el bloqueo por institución
         AppUser u = new AppUser(username, email, n.displayName().trim(), n.locale());
         u.setPasswordHash(hasher.hash(n.rawPassword()));
+        // tope del plan (spec cobros A §8): toma el bloqueo por institución hasta el commit, así que va después del hash (caro), justo antes de insertar
+        slotGuard.ifAvailable(UserSlotGuard::requireSlot);
         try {
             return toView(users.saveAndFlush(u));
         } catch (DataIntegrityViolationException e) {
