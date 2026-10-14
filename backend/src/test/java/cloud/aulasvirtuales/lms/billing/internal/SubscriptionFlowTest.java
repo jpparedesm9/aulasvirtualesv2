@@ -1,0 +1,180 @@
+package cloud.aulasvirtuales.lms.billing.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
+
+import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.support.FakePayPal;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+class SubscriptionFlowTest extends BillingTestSupport {
+
+    @Autowired PaymentStore payments;
+    @Autowired SubscriptionService service;
+
+    /** El catálogo es global: cada prueba lo deja como lo sembró la migración (Comunidad inactivo, sin ids de PayPal). */
+    @AfterEach
+    void restoreCatalog() {
+        superuser("UPDATE billing_plan SET active = false WHERE code = 'COMMUNITY'",
+                "UPDATE billing_plan SET paypal_plan_monthly_id = NULL, paypal_plan_annual_id = NULL");
+    }
+
+    private String checkout(String plan, String period) {
+        MvcTestResult r = api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"" + plan + "\",\"period\":\"" + period + "\"}");
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<String>json(r, "$.approveUrl")).startsWith(FakePayPal.get().baseUrl() + "/approve/");
+        return TenantApi.json(r, "$.subscriptionId");
+    }
+
+    private String paypalIdOf(String subscriptionId) { return subs.byId(UUID.fromString(subscriptionId)).orElseThrow().paypalSubscriptionId(); }
+
+    private void approveAndReturn(String subscriptionId) {
+        FakePayPal.get().activate(paypalIdOf(subscriptionId));
+        assertThat(api.post(admin, "/api/tenant/billing/return", "{\"subscriptionId\":\"" + subscriptionId + "\"}").getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void freeTenantSubscribesToBasicAndBecomesActiveOnReturn() {
+        String id = checkout("BASIC", "MONTHLY");
+        assertThat(subs.byId(UUID.fromString(id)).orElseThrow().status()).isEqualTo(SubscriptionStatus.PENDING);
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("FREE");
+        approveAndReturn(id);
+        MvcTestResult o = api.get(admin, "/api/tenant/billing");
+        assertThat(TenantApi.<String>json(o, "$.entitlement.planCode")).isEqualTo("BASIC");
+        assertThat(TenantApi.<Boolean>json(o, "$.entitlement.aiEnabled")).isTrue();
+        assertThat(TenantApi.<String>json(o, "$.current.status")).isEqualTo("ACTIVE");
+        assertThat(TenantApi.<String>json(o, "$.current.currentPeriodEnd")).isNotNull();
+    }
+
+    @Test
+    void upgradeAppliesImmediatelyAndStartsBillingAtPeriodEndOfTheOldOne() {
+        String basic = checkout("BASIC", "MONTHLY");
+        approveAndReturn(basic);
+        Instant basicEnd = subs.byId(UUID.fromString(basic)).orElseThrow().currentPeriodEnd();
+        String pro = checkout("PRO", "MONTHLY");
+        FakePayPal.FakeSub created = FakePayPal.get().subscription(paypalIdOf(pro)).orElseThrow();
+        assertThat(created.startTime()).isCloseTo(basicEnd, within(2, ChronoUnit.SECONDS));
+        approveAndReturn(pro);
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("PRO");
+        assertThat(subs.byId(UUID.fromString(basic)).orElseThrow().status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(basic)).orElseThrow().status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void downgradeAppliesAtPeriodEndAndShowsAsScheduled() {
+        String pro = checkout("PRO", "MONTHLY");
+        approveAndReturn(pro);
+        String basic = checkout("BASIC", "ANNUAL");
+        approveAndReturn(basic);
+        MvcTestResult o = api.get(admin, "/api/tenant/billing");
+        assertThat(TenantApi.<String>json(o, "$.entitlement.planCode")).isEqualTo("PRO");
+        assertThat(TenantApi.<Boolean>json(o, "$.current.cancelAtPeriodEnd")).isTrue();
+        assertThat(TenantApi.<String>json(o, "$.scheduled.planCode")).isEqualTo("BASIC");
+        assertThat(TenantApi.<String>json(o, "$.scheduled.period")).isEqualTo("ANNUAL");
+        assertThat(FakePayPal.get().subscription(paypalIdOf(pro)).orElseThrow().status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void cancelKeepsTheRightUntilPeriodEnd() {
+        String basic = checkout("BASIC", "MONTHLY");
+        approveAndReturn(basic);
+        assertThat(api.post(admin, "/api/tenant/billing/cancel", "{}").getResponse().getStatus()).isEqualTo(200);
+        MvcTestResult o = api.get(admin, "/api/tenant/billing");
+        assertThat(TenantApi.<String>json(o, "$.entitlement.planCode")).isEqualTo("BASIC");
+        assertThat(TenantApi.<Boolean>json(o, "$.entitlement.cancelAtPeriodEnd")).isTrue();
+        assertThat(api.post(admin, "/api/tenant/billing/cancel", "{}").getResponse().getStatus()).isEqualTo(409);
+    }
+
+    @Test
+    void checkoutValidatesPlanPeriodAndConfiguration() {
+        assertThat(api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"COMMUNITY\",\"period\":\"MONTHLY\"}").getResponse().getStatus()).isEqualTo(422);   // inactivo
+        assertThat(api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"FREE\",\"period\":\"MONTHLY\"}").getResponse().getStatus()).isEqualTo(422);
+        platformPatch("/api/platform/billing/plans/" + plans.byCode("COMMUNITY").orElseThrow().id(), "{\"active\":true}");
+        assertThat(api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"COMMUNITY\",\"period\":\"ANNUAL\"}").getResponse().getStatus()).isEqualTo(422);   // solo mensual
+        platformPatch("/api/platform/billing/plans/" + plans.byCode("COMMUNITY").orElseThrow().id(), "{\"active\":false}");
+        String first = checkout("BASIC", "MONTHLY");
+        assertThat(checkout("BASIC", "MONTHLY")).isEqualTo(first);   // PENDING reciente del mismo plan: se reutiliza
+        settings.clear(rootId, SettingKeys.PAYPAL_CLIENT_SECRET);
+        assertThat(api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"PRO\",\"period\":\"MONTHLY\"}").getResponse().getStatus()).isEqualTo(503);
+        assertThat(TenantApi.<Boolean>json(api.get(admin, "/api/tenant/billing"), "$.paypalConfigured")).isFalse();
+    }
+
+    @Test
+    void returnRejectsSubscriptionsOfOtherTenantsAndStudentsCannotSeeBilling() {
+        String id = checkout("BASIC", "MONTHLY");
+        TestFixtures.ProvisionedTenant other = provision("bill2");
+        TenantApi otherApi = new TenantApi(mvc, other.host());
+        String otherAdmin = otherApi.login(other.adminEmail(), other.adminPassword());
+        assertThat(otherApi.post(otherAdmin, "/api/tenant/billing/return", "{\"subscriptionId\":\"" + id + "\"}").getResponse().getStatus()).isEqualTo(404);
+        api.createUser(admin, "alumna");
+        String studentToken = api.login("alumna", "ClaveUser123");
+        assertThat(api.get(studentToken, "/api/tenant/billing").getResponse().getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void reconcilingTwiceChangesNothingTheSecondTime() {
+        String id = checkout("BASIC", "MONTHLY");
+        FakePayPal.get().activate(paypalIdOf(id));
+        SubscriptionStore.Sub first = service.reconcile(subs.byId(UUID.fromString(id)).orElseThrow());
+        SubscriptionStore.Sub second = service.reconcile(first);
+        assertThat(first.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(second.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(second.effectiveFrom()).isEqualTo(first.effectiveFrom());
+        assertThat(second.currentPeriodEnd()).isEqualTo(first.currentPeriodEnd());
+    }
+
+    @Test
+    void remoteCancellationKeepsTheRightUntilPeriodEndAndSuspensionMarksPastDue() {
+        String id = checkout("BASIC", "MONTHLY");
+        approveAndReturn(id);
+        SubscriptionStore.Sub active = subs.byId(UUID.fromString(id)).orElseThrow();
+        FakePayPal.get().suspend(active.paypalSubscriptionId());
+        assertThat(service.reconcile(active).status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+        FakePayPal.get().cancel(active.paypalSubscriptionId());
+        SubscriptionStore.Sub cancelled = service.reconcile(subs.byId(active.id()).orElseThrow());
+        assertThat(cancelled.status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+        assertThat(cancelled.cancelAtPeriodEnd()).isTrue();
+        assertThat(service.expire(cancelled).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("FREE");
+    }
+
+    @Test
+    void manualGrantReplacesPaidSubscriptionAndRevokeFallsBackToFree() {
+        String id = checkout("BASIC", "MONTHLY");
+        approveAndReturn(id);
+        service.grantManual(t.tenantId(), rootId, "PRO", SubscriptionPeriod.MONTHLY, Instant.now().plus(30, ChronoUnit.DAYS), "cortesía");
+        assertThat(subs.byId(UUID.fromString(id)).orElseThrow().status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("PRO");
+        service.revokeManual(t.tenantId());
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("FREE");
+    }
+
+    @Test
+    void paymentStoreIgnoresDuplicateSalesAndPagesByTenantAndDate() {
+        String id = checkout("BASIC", "MONTHLY");
+        UUID subId = UUID.fromString(id);
+        Instant paid = Instant.now();
+        PaymentStore.Payment p = new PaymentStore.Payment(UUID.randomUUID(), t.tenantId(), subId, "PLATFORM_PLAN", 2000, "SALE-" + UUID.randomUUID(), "COMPLETED", paid, null);
+        assertThat(payments.insertIfAbsent(p)).isTrue();
+        assertThat(payments.insertIfAbsent(new PaymentStore.Payment(UUID.randomUUID(), t.tenantId(), subId, "PLATFORM_PLAN", 2000, p.paypalSaleId(), "COMPLETED", paid, null))).isFalse();
+        assertThat(payments.ofTenant(t.tenantId(), 10)).hasSize(1);
+        assertThat(payments.page(null, null, t.tenantId(), 0, 10)).extracting(PaymentStore.Payment::id).containsExactly(p.id());
+        assertThat(payments.page(paid.plusSeconds(60), null, t.tenantId(), 0, 10)).isEmpty();
+        assertThat(payments.bySaleId(p.paypalSaleId())).isPresent();
+        assertThat(payments.markRefunded(p.id())).isTrue();
+        assertThat(payments.markRefunded(p.id())).isFalse();
+        assertThat(payments.bySaleId(p.paypalSaleId()).orElseThrow().status()).isEqualTo("REFUNDED");
+    }
+
+}

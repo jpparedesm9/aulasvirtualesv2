@@ -136,6 +136,12 @@ public class SubscriptionStore {
         return jdbc.sql("SELECT count(*) FROM app_user WHERE tenant_id = :t AND status IN ('ACTIVE','PENDING')").param("t", tenantId).query(Integer.class).single();
     }
 
+    /** Serializa las escrituras sobre una suscripción (retorno, webhook, repaso) hasta el fin de la transacción: la segunda relee y no repite. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lock(UUID subscriptionId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('billing:sub:' || :id, 0))").param("id", subscriptionId.toString()).query().singleRow();
+    }
+
     /** Serializa las altas de usuarios de una institución hasta el fin de la transacción (Review Focus 1). */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockUsers(UUID tenantId) {

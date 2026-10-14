@@ -1,0 +1,350 @@
+package cloud.aulasvirtuales.lms.billing.internal;
+
+import cloud.aulasvirtuales.lms.billing.Entitlement;
+import cloud.aulasvirtuales.lms.billing.PlanKind;
+import cloud.aulasvirtuales.lms.billing.SubscriptionChanged;
+import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
+import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import cloud.aulasvirtuales.lms.billing.internal.BillingPlanStore.Plan;
+import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
+import cloud.aulasvirtuales.lms.billing.internal.paypal.PayPalClient;
+import cloud.aulasvirtuales.lms.billing.internal.paypal.PayPalConfig;
+import cloud.aulasvirtuales.lms.billing.internal.paypal.PayPalConfigProvider;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Ciclo de vida de la suscripción (spec §6). Las llamadas a PayPal se hacen siempre fuera de la transacción de escritura; cada
+ * escritura que toca más de una fila (actualizar la suscripción y retirar la sustituida) va en una sola transacción bajo el
+ * bloqueo asesor de la suscripción ({@link SubscriptionStore#lock}), y relee la fila ya bajo el bloqueo: retorno, webhook y repaso
+ * pueden conciliar a la vez la misma suscripción sin duplicar la activación ni los avisos. Los avisos salen tras el commit y su
+ * fallo no deshace el cambio.
+ */
+@Service
+public class SubscriptionService {
+
+    private static final Logger log = LoggerFactory.getLogger(SubscriptionService.class);
+    static final Duration PENDING_REUSE = Duration.ofHours(1);
+
+    public record Checkout(UUID subscriptionId, String approveUrl) { }
+    public record Overview(Entitlement entitlement, Sub current, Sub scheduled, List<PaymentStore.Payment> payments, boolean paypalConfigured) { }
+
+    /** Resultado de una escritura: la fila resultante y el aviso (si procede) que se emite después del commit. */
+    private record Outcome(Sub sub, Runnable notice) { }
+
+    private final SubscriptionStore subs;
+    private final BillingPlanStore plans;
+    private final PlanCatalogService catalog;
+    private final PaymentStore payments;
+    private final PayPalClient paypal;
+    private final PayPalConfigProvider config;
+    private final EntitlementService entitlements;
+    private final BillingNotifier notifier;
+    private final TenantLookup tenants;
+    private final ApplicationEventPublisher events;
+    private final TransactionTemplate tx;
+
+    SubscriptionService(SubscriptionStore subs, BillingPlanStore plans, PlanCatalogService catalog, PaymentStore payments, PayPalClient paypal,
+                        PayPalConfigProvider config, EntitlementService entitlements, BillingNotifier notifier, TenantLookup tenants,
+                        ApplicationEventPublisher events, PlatformTransactionManager txManager) {
+        this.subs = subs; this.plans = plans; this.catalog = catalog; this.payments = payments; this.paypal = paypal; this.config = config;
+        this.entitlements = entitlements; this.notifier = notifier; this.tenants = tenants; this.events = events;
+        this.tx = new TransactionTemplate(txManager);
+    }
+
+    public Overview overview(UUID tenantId) {
+        Instant now = Instant.now();
+        return new Overview(entitlements.current(tenantId), subs.currentOf(tenantId, now).orElse(null), subs.scheduledOf(tenantId, now).orElse(null),
+                payments.ofTenant(tenantId, 50), config.current().configured());
+    }
+
+    // ------------------------------------------------------------------ checkout y retorno (spec §6.1, §6.2)
+
+    public Checkout checkout(UUID tenantId, UUID actor, String planCode, SubscriptionPeriod period) {
+        Plan plan = catalog.activeByCode(planCode).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "planCode"));
+        if (plan.kind() == PlanKind.FREE || plan.monthlyPriceCents() == 0) throw new DomainException(ErrorCode.VALIDATION, "planCode: use cancelar para pasar al plan gratuito");
+        if (period == SubscriptionPeriod.ANNUAL && !plan.annualAllowed()) throw new DomainException(ErrorCode.VALIDATION, "period: este plan solo es mensual");
+        PayPalConfig c = config.current();
+        if (!c.configured()) throw new DomainException(ErrorCode.PAYPAL_NOT_CONFIGURED);
+
+        Instant now = Instant.now();
+        Optional<Sub> reusable = subs.openOf(tenantId).stream().filter(s -> s.status() == SubscriptionStatus.PENDING && s.planId().equals(plan.id())
+                && s.period() == period && s.createdAt().isAfter(now.minus(PENDING_REUSE))).findFirst();
+        if (reusable.isPresent()) {
+            try {
+                PayPalClient.Subscription again = paypal.getSubscription(c, reusable.get().paypalSubscriptionId());
+                if (again.approveUrl() != null) return new Checkout(reusable.get().id(), again.approveUrl());
+            } catch (DomainException e) {
+                log.warn("No se pudo reutilizar la suscripción pendiente {}; se crea otra", reusable.get().id());
+            }
+        }
+        Optional<Sub> current = subs.currentOf(tenantId, now);
+        Instant startTime = current.map(Sub::currentPeriodEnd).filter(e -> e != null && e.isAfter(now)).orElse(null);
+        String hostname = tenants.byId(tenantId).orElseThrow().primaryHostname();
+        String base = "https://" + hostname + "/admin/billing";
+        String paypalPlanId = catalog.paypalPlanId(c, plan, period);
+        PayPalClient.Subscription created = paypal.createSubscription(c, paypalPlanId, tenantId.toString(), startTime, base + "?paypal=return", base + "?paypal=cancel");
+        Sub pending = new Sub(UUID.randomUUID(), tenantId, plan.id(), period, SubscriptionSource.PAYPAL, SubscriptionStatus.PENDING, created.id(),
+                startTime != null ? startTime : now, null, null, false, null, current.map(Sub::id).orElse(null), null, null, actor, now, now);
+        subs.insert(pending);
+        return new Checkout(pending.id(), created.approveUrl());
+    }
+
+    public Sub afterReturn(UUID tenantId, UUID subscriptionId) {
+        Sub s = subs.byId(subscriptionId).filter(x -> x.tenantId().equals(tenantId)).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        return reconcile(s);
+    }
+
+    // ------------------------------------------------------------------ conciliación (spec §6.3)
+
+    /** Lee PayPal y aplica el estado. Idempotente: llamarla dos veces no cambia nada la segunda. */
+    public Sub reconcile(Sub s) {
+        if (s.source() != SubscriptionSource.PAYPAL || !s.status().open()) return s;
+        PayPalClient.Subscription remote = paypal.getSubscription(config.current(), s.paypalSubscriptionId());
+        return apply(s, remote);
+    }
+
+    Sub apply(Sub s, PayPalClient.Subscription remote) {
+        String status = remote.status() == null ? "" : remote.status();
+        Outcome o = switch (status) {
+            case "ACTIVE" -> activate(s, remote);
+            case "SUSPENDED" -> tx.execute(st -> pastDue(s));
+            case "CANCELLED", "EXPIRED" -> tx.execute(st -> remoteEnded(s));
+            default -> new Outcome(subs.byId(s.id()).orElse(s), null);   // APPROVAL_PENDING y desconocidos: sigue como está
+        };
+        return emit(o);
+    }
+
+    private Outcome activate(Sub s, PayPalClient.Subscription remote) {
+        // Efectos en PayPal antes de la transacción de escritura, para no sostener el bloqueo mientras esperamos a PayPal.
+        Sub pre = subs.byId(s.id()).orElse(s);
+        if (!pre.status().open()) return new Outcome(pre, null);
+        if (pre.status() == SubscriptionStatus.PENDING) {
+            Optional.ofNullable(pre.replacesId()).flatMap(subs::byId).filter(r -> r.status().open() && r.source() == SubscriptionSource.PAYPAL)
+                    .ifPresent(r -> cancelQuietly(r, "Cambio de plan"));
+        } else if (pre.cancelAtPeriodEnd() && pre.source() == SubscriptionSource.PAYPAL) {
+            cancelQuietly(pre, "Cancelación pendiente");   // marcada para terminar pero PayPal sigue cobrando: reintenta la baja
+        }
+        return tx.execute(st -> {
+            Sub fresh = locked(s);
+            if (!fresh.status().open()) return new Outcome(fresh, null);
+            Instant now = Instant.now();
+            Instant start = remote.startTime() != null ? remote.startTime() : (fresh.currentPeriodStart() != null ? fresh.currentPeriodStart() : now);
+            Instant end = remote.nextBillingTime() != null ? remote.nextBillingTime() : plus(start, fresh.period());
+            boolean first = fresh.status() == SubscriptionStatus.PENDING;
+            Sub updated = fresh.with(SubscriptionStatus.ACTIVE, start, end, !first && fresh.cancelAtPeriodEnd());
+            if (first) updated = activateFirstTime(updated, now);
+            subs.update(updated);
+            changed(updated.tenantId());
+            Sub done = updated;
+            return new Outcome(done, first ? () -> notifier.activated(done) : null);
+        });
+    }
+
+    /** Primera activación: fija effective_from (subida = ahora; bajada o cambio de periodo = fin del periodo de la sustituida) y retira la sustituida. */
+    private Sub activateFirstTime(Sub s, Instant now) {
+        Optional<Sub> replaced = Optional.ofNullable(s.replacesId()).flatMap(this::lockedById).filter(r -> r.status().open());
+        if (replaced.isEmpty()) return s.withEffectiveFrom(now);
+        Sub old = replaced.get();
+        boolean upgrade = isUpgrade(plans.byId(old.planId()).orElseThrow(), plans.byId(s.planId()).orElseThrow());
+        Instant from = upgrade || old.currentPeriodEnd() == null || !old.currentPeriodEnd().isAfter(now) ? now : old.currentPeriodEnd();
+        boolean immediately = from.equals(now) || old.status() == SubscriptionStatus.PENDING;
+        subs.update(old.with(immediately ? SubscriptionStatus.CANCELLED : old.status(), old.currentPeriodStart(), old.currentPeriodEnd(), true));
+        return s.withEffectiveFrom(from);
+    }
+
+    static boolean isUpgrade(Plan from, Plan to) {
+        if (to.kind() == PlanKind.COMMUNITY) return from.kind() != PlanKind.COMMUNITY;
+        if (from.kind() == PlanKind.COMMUNITY) return false;
+        return to.maxUsers() == null || (from.maxUsers() != null && to.maxUsers() > from.maxUsers());
+    }
+
+    static Instant plus(Instant start, SubscriptionPeriod period) {
+        return start.atOffset(ZoneOffset.UTC).plus(period == SubscriptionPeriod.ANNUAL ? java.time.Period.ofYears(1) : java.time.Period.ofMonths(1)).toInstant();
+    }
+
+    /** PayPal canceló o venció la suscripción: con periodo pagado por delante conserva el derecho hasta su fin; si no, vence. Dentro de una transacción. */
+    private Outcome remoteEnded(Sub s) {
+        Sub fresh = locked(s);
+        if (!fresh.status().open()) return new Outcome(fresh, null);
+        Instant now = Instant.now();
+        if (fresh.status() == SubscriptionStatus.PENDING) {
+            Sub u = fresh.with(SubscriptionStatus.CANCELLED, null, null, false);
+            subs.update(u);
+            changed(u.tenantId());
+            return new Outcome(u, null);
+        }
+        if (fresh.currentPeriodEnd() != null && fresh.currentPeriodEnd().isAfter(now)) {
+            if (fresh.cancelAtPeriodEnd()) return new Outcome(fresh, null);
+            Sub u = fresh.with(fresh.status(), fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
+            subs.update(u);
+            changed(u.tenantId());
+            return new Outcome(u, null);
+        }
+        return expireNow(fresh);
+    }
+
+    public Sub markPastDue(Sub s) { return emit(tx.execute(st -> pastDue(s))); }
+
+    private Outcome pastDue(Sub s) {
+        Sub fresh = locked(s);
+        if (fresh.status() != SubscriptionStatus.ACTIVE) return new Outcome(fresh, null);
+        Sub u = fresh.with(SubscriptionStatus.PAST_DUE, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), fresh.cancelAtPeriodEnd());
+        subs.update(u);
+        changed(u.tenantId());
+        return new Outcome(u, () -> notifier.paymentFailed(u));
+    }
+
+    public Sub expire(Sub s) {
+        return emit(tx.execute(st -> {
+            Sub fresh = locked(s);
+            return fresh.status().open() ? expireNow(fresh) : new Outcome(fresh, null);
+        }));
+    }
+
+    private Outcome expireNow(Sub fresh) {
+        Sub u = fresh.with(SubscriptionStatus.EXPIRED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), fresh.cancelAtPeriodEnd());
+        subs.update(u);
+        changed(u.tenantId());
+        return new Outcome(u, fresh.status() == SubscriptionStatus.PENDING ? null : () -> notifier.expired(u));
+    }
+
+    // ------------------------------------------------------------------ cancelar (spec §6.4) y manual (spec §6.6)
+
+    public void cancel(UUID tenantId) {
+        Instant now = Instant.now();
+        Optional<Sub> scheduled = subs.scheduledOf(tenantId, now);
+        Optional<Sub> ending = subs.currentOf(tenantId, now).filter(s -> !s.cancelAtPeriodEnd());
+        if (scheduled.isEmpty() && ending.isEmpty()) throw new DomainException(ErrorCode.BILLING_STATE);
+        scheduled.ifPresent(s -> cancelRemote(s, "Cancelación del administrador"));
+        ending.ifPresent(s -> cancelRemote(s, "Cancelación del administrador"));
+        // programada primero y luego la vigente: el mismo orden de bloqueo que la activación (nueva y después la sustituida)
+        Optional<Sub> flagged = tx.execute(st -> {
+            scheduled.ifPresent(s -> {
+                Sub fresh = locked(s);
+                if (fresh.status().open()) subs.update(fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true));
+            });
+            Optional<Sub> done = ending.map(this::locked).filter(f -> f.status().open() && !f.cancelAtPeriodEnd())
+                    .map(f -> f.with(f.status(), f.currentPeriodStart(), f.currentPeriodEnd(), true));
+            done.ifPresent(subs::update);
+            changed(tenantId);
+            return done;
+        });
+        flagged.ifPresent(s -> emit(new Outcome(s, () -> notifier.cancelled(s))));
+    }
+
+    public Sub grantManual(UUID tenantId, UUID actor, String planCode, SubscriptionPeriod period, Instant periodEnd, String note) {
+        Plan plan = plans.byCode(planCode).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "planCode"));
+        if (plan.kind() == PlanKind.FREE) throw new DomainException(ErrorCode.VALIDATION, "planCode");
+        if (periodEnd == null || !periodEnd.isAfter(Instant.now())) throw new DomainException(ErrorCode.VALIDATION, "periodEnd");
+        Instant now = Instant.now();
+        List<Sub> open = subs.openOf(tenantId);
+        open.forEach(o -> cancelRemote(o, "Suscripción manual del portal"));   // si PayPal falla, no se concede nada
+        Sub granted = new Sub(UUID.randomUUID(), tenantId, plan.id(), period, SubscriptionSource.MANUAL, SubscriptionStatus.ACTIVE, null, now, now, periodEnd, false,
+                null, null, null, note, actor, now, now);
+        tx.executeWithoutResult(st -> {
+            for (Sub o : open) {
+                Sub fresh = locked(o);
+                if (fresh.status().open()) subs.update(fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true));
+            }
+            subs.insert(granted);
+            changed(tenantId);
+        });
+        emit(new Outcome(granted, () -> notifier.activated(granted)));
+        return granted;
+    }
+
+    public void revokeManual(UUID tenantId) {
+        List<Sub> manual = subs.openOf(tenantId).stream().filter(s -> s.source() == SubscriptionSource.MANUAL).toList();
+        if (manual.isEmpty()) throw new DomainException(ErrorCode.BILLING_STATE);
+        List<Outcome> done = tx.execute(st -> {
+            List<Outcome> out = new ArrayList<>();
+            for (Sub m : manual) {
+                Sub fresh = locked(m);
+                if (fresh.status().open()) out.add(expireNow(fresh));
+            }
+            return out;
+        });
+        done.forEach(this::emit);
+    }
+
+    // ------------------------------------------------------------------ utilidades
+
+    /** Bajo el bloqueo asesor de la suscripción (exige transacción), relee la fila; {@code fallback} si ya no existe. */
+    private Sub locked(Sub s) {
+        subs.lock(s.id());
+        return subs.byId(s.id()).orElse(s);
+    }
+
+    private Optional<Sub> lockedById(UUID id) {
+        subs.lock(id);
+        return subs.byId(id);
+    }
+
+    /** Baja la suscripción en PayPal. Una pendiente de aprobación no cobra: allí es de mejor esfuerzo. Si PayPal ya la tenía cancelada, no es un error. */
+    private void cancelRemote(Sub s, String reason) {
+        if (s.source() != SubscriptionSource.PAYPAL) return;
+        if (s.status() == SubscriptionStatus.PENDING) {
+            cancelQuietly(s, reason);
+            return;
+        }
+        PayPalConfig c = config.current();
+        try {
+            paypal.cancelSubscription(c, s.paypalSubscriptionId(), reason);
+        } catch (DomainException e) {
+            String remote;
+            try {
+                remote = paypal.getSubscription(c, s.paypalSubscriptionId()).status();
+            } catch (DomainException again) {
+                throw e;
+            }
+            if (!"CANCELLED".equals(remote) && !"EXPIRED".equals(remote)) throw e;
+        }
+    }
+
+    private void cancelQuietly(Sub s, String reason) {
+        try {
+            paypal.cancelSubscription(config.current(), s.paypalSubscriptionId(), reason);
+        } catch (DomainException e) {
+            log.warn("No se pudo cancelar en PayPal la suscripción {}", s.id());
+        }
+    }
+
+    private Sub emit(Outcome o) {
+        if (o.notice() != null) {
+            try {
+                o.notice().run();
+            } catch (RuntimeException e) {
+                log.warn("No se pudo emitir el aviso de la suscripción {} ({})", o.sub().id(), e.getClass().getSimpleName());
+            }
+        }
+        return o.sub();
+    }
+
+    /** Invalida la caché ya y, si hay transacción, también tras el commit (otras réplicas la refrescan por TTL). */
+    void changed(UUID tenantId) {
+        entitlements.invalidate(tenantId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { events.publishEvent(new SubscriptionChanged(tenantId)); }
+            });
+        } else events.publishEvent(new SubscriptionChanged(tenantId));
+    }
+}

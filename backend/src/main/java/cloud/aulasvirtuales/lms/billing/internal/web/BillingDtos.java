@@ -1,6 +1,10 @@
 package cloud.aulasvirtuales.lms.billing.internal.web;
 
+import cloud.aulasvirtuales.lms.billing.Entitlement;
 import cloud.aulasvirtuales.lms.billing.PlanKind;
+import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
+import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.billing.internal.PlanCatalogService;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.settings.SettingView;
@@ -10,6 +14,7 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,4 +63,14 @@ public final class BillingDtos {
             return m;
         }
     }
+
+    // ---- «Plan y pagos» de la institución (spec §11)
+    public record SubscriptionView(UUID id, String planCode, String planName, SubscriptionPeriod period, SubscriptionSource source, SubscriptionStatus status,
+                                   Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd) { }
+    public record PaymentView(UUID id, int amountCents, String status, Instant paidAt, String planCode) { }
+    public record BillingOverview(Entitlement entitlement, SubscriptionView current, SubscriptionView scheduled, List<PlanCatalogService.PriceView> plans,
+                                  int annualDiscountPct, String salesContactUrl, List<PaymentView> payments, boolean paypalConfigured) { }
+    public record CheckoutRequest(@NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period) { }
+    public record CheckoutResponse(UUID subscriptionId, String approveUrl) { }
+    public record ReturnRequest(@NotNull UUID subscriptionId) { }
 }

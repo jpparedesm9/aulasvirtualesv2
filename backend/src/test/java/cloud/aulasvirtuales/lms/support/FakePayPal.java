@@ -159,7 +159,9 @@ public final class FakePayPal {
                         return;
                     }
                     reply(ex, 200, "{\"id\":\"" + s.id() + "\",\"status\":\"" + s.status() + "\",\"plan_id\":\"" + s.planId() + "\",\"start_time\":\"" + s.startTime() + "\""
-                            + (s.nextBillingTime() == null ? "" : ",\"billing_info\":{\"next_billing_time\":\"" + s.nextBillingTime() + "\"}") + "}");
+                            + (s.nextBillingTime() == null ? "" : ",\"billing_info\":{\"next_billing_time\":\"" + s.nextBillingTime() + "\"}")
+                            // como PayPal: mientras espera la aprobación, la suscripción sigue ofreciendo su enlace de aprobación
+                            + ("APPROVAL_PENDING".equals(s.status()) ? ",\"links\":[{\"rel\":\"approve\",\"href\":\"" + baseUrl() + "/approve/" + s.id() + "\"}]" : "") + "}");
                 } else if (method.equals("POST") && path.matches("/v1/billing/subscriptions/[^/]+/cancel")) {
                     String id = path.split("/")[4];
                     if (subs.containsKey(id)) {
