@@ -104,6 +104,17 @@ public abstract class BillingTestSupport extends AbstractIntegrationTest {
 
     protected MvcTestResult platformDelete(String uri) { return platform.delete(root, uri); }
 
+    /** Una consulta escalar con el superusuario (sin RLS), para tablas con aislamiento por institución como {@code notification}. */
+    protected long superuserCount(String sql) {
+        try (Connection c = DriverManager.getConnection(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password")); Statement st = c.createStatement(); var rs = st.executeQuery(sql)) {
+            rs.next();
+            return rs.getLong(1);
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     protected void superuser(String... statements) {
         try (Connection c = DriverManager.getConnection(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
                 env.getRequiredProperty("spring.flyway.password")); Statement st = c.createStatement()) {

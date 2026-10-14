@@ -106,6 +106,15 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void paypalWebhookIsLimitedToSixtyPerMinutePerIp() throws Exception {
+        String path = "/api/webhooks/paypal";
+        for (int i = 0; i < 60; i++) assertThat(request("POST", path, "203.0.113.20")).isEqualTo(200);
+        assertThat(request("POST", path, "203.0.113.20")).isEqualTo(429);
+        assertThat(request("POST", path, "203.0.113.21")).isEqualTo(200);          // por IP
+        assertThat(request("GET", path, "203.0.113.20")).isEqualTo(200);           // solo POST
+    }
+
+    @Test
     void platformBunnyTestIsLimitedToTenPerMinute() throws Exception {
         String path = "/api/platform/settings/bunny/test";
         for (int i = 0; i < 10; i++) assertThat(post(path, path)).isEqualTo(200);

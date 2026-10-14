@@ -1,0 +1,129 @@
+package cloud.aulasvirtuales.lms.billing.internal.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
+import cloud.aulasvirtuales.lms.billing.internal.PayPalEventStore;
+import cloud.aulasvirtuales.lms.billing.internal.PaymentStore;
+import cloud.aulasvirtuales.lms.support.FakePayPal;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+class PayPalWebhookTest extends BillingTestSupport {
+
+    @Autowired PaymentStore payments;
+    @Autowired PayPalEventStore eventStore;
+    @Autowired JdbcTemplate jdbc;
+
+    /** El catálogo es global: el checkout crea los planes de PayPal perezosamente y no deben sobrevivir a la prueba. */
+    @AfterEach
+    void restoreCatalog() {
+        superuser("UPDATE billing_plan SET paypal_plan_monthly_id = NULL, paypal_plan_annual_id = NULL");
+    }
+
+    private MvcTestResult post(String body, String sig) {
+        return mvc.post().uri("/api/webhooks/paypal").contentType(MediaType.APPLICATION_JSON).content(body)
+                .header("PAYPAL-TRANSMISSION-ID", "tx-" + UUID.randomUUID()).header("PAYPAL-TRANSMISSION-TIME", "2026-10-14T10:00:00Z")
+                .header("PAYPAL-TRANSMISSION-SIG", sig).header("PAYPAL-CERT-URL", "https://api.sandbox.paypal.com/cert").header("PAYPAL-AUTH-ALGO", "SHA256withRSA")
+                .exchange();
+    }
+
+    /** Avisos de la institución de prueba (la tabla tiene RLS: se cuentan con el superusuario). */
+    private long notices(String where) {
+        return superuserCount("SELECT count(*) FROM notification WHERE tenant_id = '" + t.tenantId() + "' AND " + where);
+    }
+
+    private String pendingCheckout() {
+        MvcTestResult r = api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"BASIC\",\"period\":\"MONTHLY\"}");
+        return subs.byId(UUID.fromString(TenantApi.json(r, "$.subscriptionId"))).orElseThrow().paypalSubscriptionId();
+    }
+
+    @Test
+    void activatedEventActivatesAndSaleCompletedRecordsOnePaymentEvenIfRepeated() {
+        String pp = pendingCheckout();
+        FakePayPal.get().activate(pp);
+        assertThat(post(FakePayPal.get().webhookEvent("WH-1", "BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"" + pp + "\"}"), "ok").getResponse().getStatus()).isEqualTo(200);
+        assertThat(subs.byPayPalId(pp).orElseThrow().status()).isEqualTo(SubscriptionStatus.ACTIVE);
+
+        String sale = FakePayPal.get().webhookEvent("WH-2", "PAYMENT.SALE.COMPLETED",
+                "{\"id\":\"SALE-1\",\"billing_agreement_id\":\"" + pp + "\",\"amount\":{\"total\":\"20.00\",\"currency\":\"USD\"},\"create_time\":\"2026-10-14T10:00:00Z\"}");
+        assertThat(post(sale, "ok").getResponse().getStatus()).isEqualTo(200);
+        assertThat(post(sale, "ok").getResponse().getStatus()).isEqualTo(200);   // duplicado: 200 sin reprocesar
+        assertThat(payments.ofTenant(t.tenantId(), 10)).hasSize(1);
+        assertThat(payments.ofTenant(t.tenantId(), 10).get(0).amountCents()).isEqualTo(2000);
+        assertThat(TenantApi.body(api.get(admin, "/api/tenant/billing"))).contains("\"amountCents\":2000");
+        assertThat(notices("type IN ('billing.subscription-activated','billing.payment-received')")).isEqualTo(2);
+        assertThat(eventStore.isProcessed("WH-2")).isTrue();
+        assertThat(eventStore.errorOf("WH-2").orElse(null)).isNull();   // procesado sin nota
+    }
+
+    @Test
+    void invalidSignatureOrMissingHeadersGive401WithoutStoringAnything() {
+        String body = FakePayPal.get().webhookEvent("WH-3", "BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"I-none\"}");
+        assertThat(post(body, "invalid").getResponse().getStatus()).isEqualTo(401);
+        assertThat(mvc.post().uri("/api/webhooks/paypal").contentType(MediaType.APPLICATION_JSON).content(body).exchange().getResponse().getStatus()).isEqualTo(401);
+        assertThat(eventStore.isProcessed("WH-3")).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM paypal_event WHERE id = 'WH-3'", Integer.class)).isZero();
+    }
+
+    @Test
+    void paymentFailedMarksPastDueAndKeepsTheRightThenCancelledAtPeriodEnd() {
+        String pp = pendingCheckout();
+        FakePayPal.get().activate(pp);
+        post(FakePayPal.get().webhookEvent("WH-4", "BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"" + pp + "\"}"), "ok");
+        FakePayPal.get().suspend(pp);
+        assertThat(post(FakePayPal.get().webhookEvent("WH-5", "BILLING.SUBSCRIPTION.PAYMENT.FAILED", "{\"id\":\"" + pp + "\"}"), "ok").getResponse().getStatus()).isEqualTo(200);
+        assertThat(subs.byPayPalId(pp).orElseThrow().status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("BASIC");
+        assertThat(notices("type = 'billing.payment-failed'")).isEqualTo(1);
+        FakePayPal.get().cancel(pp);
+        post(FakePayPal.get().webhookEvent("WH-6", "BILLING.SUBSCRIPTION.CANCELLED", "{\"id\":\"" + pp + "\"}"), "ok");
+        assertThat(subs.byPayPalId(pp).orElseThrow().cancelAtPeriodEnd()).isTrue();
+    }
+
+    @Test
+    void unknownSubscriptionAndUnknownTypesAre200AndOversizedBodyIs401() {
+        assertThat(post(FakePayPal.get().webhookEvent("WH-7", "BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"I-unknown\"}"), "ok").getResponse().getStatus()).isEqualTo(200);
+        assertThat(eventStore.errorOf("WH-7")).contains("unknown subscription");
+        assertThat(eventStore.isProcessed("WH-7")).isTrue();   // la nota no se pierde al marcar procesado
+        assertThat(post(FakePayPal.get().webhookEvent("WH-8", "CHECKOUT.ORDER.APPROVED", "{}"), "ok").getResponse().getStatus()).isEqualTo(200);
+        assertThat(eventStore.isProcessed("WH-8")).isTrue();
+        assertThat(post("{\"id\":\"WH-9\",\"pad\":\"" + "x".repeat(70_000) + "\"}", "ok").getResponse().getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void refundMarksThePaymentRefundedWithoutTouchingTheEntitlement() {
+        String pp = pendingCheckout();
+        FakePayPal.get().activate(pp);
+        post(FakePayPal.get().webhookEvent("WH-10", "BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"" + pp + "\"}"), "ok");
+        post(FakePayPal.get().webhookEvent("WH-11", "PAYMENT.SALE.COMPLETED",
+                "{\"id\":\"SALE-R1\",\"billing_agreement_id\":\"" + pp + "\",\"amount\":{\"total\":\"20.00\",\"currency\":\"USD\"},\"create_time\":\"2026-10-14T10:00:00Z\"}"), "ok");
+        assertThat(post(FakePayPal.get().webhookEvent("WH-12", "PAYMENT.SALE.REFUNDED", "{\"id\":\"REFUND-1\",\"sale_id\":\"SALE-R1\"}"), "ok").getResponse().getStatus()).isEqualTo(200);
+        assertThat(payments.bySaleId("SALE-R1").orElseThrow().status()).isEqualTo("REFUNDED");
+        assertThat(subs.byPayPalId(pp).orElseThrow().status()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    @Test
+    void failureWhileProcessingGives500LeavesTheEventUnprocessedAndTheRetryProcessesIt() {
+        String pp = pendingCheckout();
+        FakePayPal.get().activate(pp);
+        String event = FakePayPal.get().webhookEvent("WH-13", "BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"" + pp + "\"}");
+        FakePayPal.get().failSubscriptionReads(true);   // la conciliación no puede leer la suscripción en PayPal
+        assertThat(post(event, "ok").getResponse().getStatus()).isEqualTo(500);
+        assertThat(eventStore.isProcessed("WH-13")).isFalse();
+        assertThat(eventStore.errorOf("WH-13")).isPresent();
+        assertThat(subs.byPayPalId(pp).orElseThrow().status()).isEqualTo(SubscriptionStatus.PENDING);
+        FakePayPal.get().failSubscriptionReads(false);
+        assertThat(post(event, "ok").getResponse().getStatus()).isEqualTo(200);   // el reintento de PayPal lo procesa
+        assertThat(eventStore.isProcessed("WH-13")).isTrue();
+        assertThat(eventStore.errorOf("WH-13").orElse(null)).isNull();   // el error del intento anterior se limpia
+        assertThat(subs.byPayPalId(pp).orElseThrow().status()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+}

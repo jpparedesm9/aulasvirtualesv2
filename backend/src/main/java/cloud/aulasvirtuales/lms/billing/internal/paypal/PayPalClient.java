@@ -109,17 +109,20 @@ public class PayPalClient {
     }
 
     /**
-     * Verificación por la API de PayPal. El cuerpo se parsea de forma estricta (un único objeto JSON, sin tokens sobrantes ni claves
-     * duplicadas) y se inserta como árbol en el sobre, nunca concatenado como texto: un cuerpo hostil no puede añadir ni pisar campos
-     * del sobre (p. ej. {@code webhook_id}). Cualquier fallo, esperado o no, ⇒ false.
+     * Verificación por la API de PayPal. El cuerpo se valida de forma estricta (un único objeto JSON, sin tokens sobrantes ni claves
+     * duplicadas) y, una vez validado, se inserta en el sobre con su texto ORIGINAL: PayPal calcula un CRC sobre el cuerpo tal cual lo
+     * envió, y reserializar el árbol cambia números ({@code 1.10} → {@code 1.1}, {@code 1E2} → {@code 100.0}). Insertar ese texto es
+     * seguro porque lo validado es exactamente un objeto JSON completo: no puede cerrar el objeto ni añadir o pisar campos del sobre
+     * (p. ej. {@code webhook_id}). Los demás campos del sobre se serializan con el escritor JSON. Cualquier fallo ⇒ false.
      */
     public boolean verifyWebhookSignature(PayPalConfig c, Map<String, String> headers, byte[] rawBody) {
         try {
             if (!c.configured() || !c.webhookConfigured()) return false;
             String[] required = {"PAYPAL-AUTH-ALGO", "PAYPAL-CERT-URL", "PAYPAL-TRANSMISSION-ID", "PAYPAL-TRANSMISSION-SIG", "PAYPAL-TRANSMISSION-TIME"};
             for (String h : required) if (headers.get(h) == null || headers.get(h).isBlank()) return false;
-            JsonNode event = strictObject(rawBody);
-            if (event == null) return false;
+            if (strictObject(rawBody) == null) return false;
+            String text = new String(rawBody, StandardCharsets.UTF_8);
+            String event = text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1);   // sin espacios ni BOM alrededor; es el objeto entero
             ObjectNode envelope = mapper.createObjectNode();
             envelope.put("auth_algo", headers.get("PAYPAL-AUTH-ALGO"));
             envelope.put("cert_url", headers.get("PAYPAL-CERT-URL"));
@@ -127,10 +130,11 @@ public class PayPalClient {
             envelope.put("transmission_sig", headers.get("PAYPAL-TRANSMISSION-SIG"));
             envelope.put("transmission_time", headers.get("PAYPAL-TRANSMISSION-TIME"));
             envelope.put("webhook_id", c.webhookId());
-            envelope.set("webhook_event", event);
+            String head = mapper.writeValueAsString(envelope);   // {"auth_algo":"...",...,"webhook_id":"..."}
+            String json = head.substring(0, head.length() - 1) + ",\"webhook_event\":" + event + "}";
             HttpRequest req = HttpRequest.newBuilder(URI.create(config.apiBaseUrl(c) + "/v1/notifications/verify-webhook-signature")).timeout(props.paypal().timeout())
                     .header("Authorization", "Bearer " + token(c)).header("Content-Type", "application/json").header("Accept", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(envelope), StandardCharsets.UTF_8)).build();
+                    .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8)).build();
             return "SUCCESS".equals(send(req, "verifyWebhookSignature").path("verification_status").asString());
         } catch (RuntimeException e) {
             return false;

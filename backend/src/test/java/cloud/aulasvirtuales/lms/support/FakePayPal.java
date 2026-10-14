@@ -45,6 +45,8 @@ public final class FakePayPal {
     private final AtomicInteger seq = new AtomicInteger();
     private volatile boolean failCancellation;   // POST .../cancel responde 422
     private volatile boolean failPlanCreation;   // POST /v1/billing/plans responde 422
+    private volatile boolean failSubscriptionReads;   // GET .../subscriptions/{id} responde 500
+    private volatile String lastWebhookEvent;   // texto crudo (bytes UTF-8) del último webhook_event verificado
     private volatile String forcedBody;   // si no es nulo, toda petición responde 200 con este cuerpo (no JSON, vacío...)
 
     private FakePayPal() {
@@ -60,11 +62,16 @@ public final class FakePayPal {
 
     public static FakePayPal get() { return INSTANCE; }
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
-    public void reset() { subs.clear(); plans.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false; }
+    public void reset() { subs.clear(); plans.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false;
+        failSubscriptionReads = false; lastWebhookEvent = null; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la creación de planes de facturación falla con 422. */
     public void failPlanCreation(boolean fail) { failPlanCreation = fail; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la cancelación de suscripciones falla con 422. */
     public void failCancellation(boolean fail) { failCancellation = fail; }
+    /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), leer una suscripción responde 500. */
+    public void failSubscriptionReads(boolean fail) { failSubscriptionReads = fail; }
+    /** Texto exacto del {@code webhook_event} del último sobre de verificación recibido, tal como llegó en el cuerpo. */
+    public String lastWebhookEventText() { return lastWebhookEvent; }
     /** Hasta el siguiente {@link #reset()}, toda petición responde 200 con este cuerpo tal cual (p. ej. HTML de un proxy). */
     public void respondWith(String rawBody) { forcedBody = rawBody; }
     public Optional<FakeSub> subscription(String id) { return Optional.ofNullable(subs.get(id)); }
@@ -141,6 +148,7 @@ public final class FakePayPal {
                     reply(ex, 400, "{\"name\":\"INVALID_REQUEST\"}");
                     return;
                 }
+                lastWebhookEvent = rawWebhookEvent(body);
                 boolean ok = WEBHOOK_ID.equals(n.path("webhook_id").asString()) && !"invalid".equals(n.path("transmission_sig").asString());
                 reply(ex, 200, "{\"verification_status\":\"" + (ok ? "SUCCESS" : "FAILURE") + "\"}");
             }
@@ -156,6 +164,10 @@ public final class FakePayPal {
             }
             default -> {
                 if (method.equals("GET") && path.startsWith("/v1/billing/subscriptions/")) {
+                    if (failSubscriptionReads) {
+                        reply(ex, 500, "{\"name\":\"INTERNAL_SERVER_ERROR\"}");
+                        return;
+                    }
                     FakeSub s = subs.get(path.substring("/v1/billing/subscriptions/".length()));
                     if (s == null) {
                         reply(ex, 404, "{\"name\":\"RESOURCE_NOT_FOUND\"}");
@@ -180,6 +192,25 @@ public final class FakePayPal {
                 }
             }
         }
+    }
+
+    /** Subcadena de bytes del valor de {@code webhook_event} en el cuerpo, sin pasar por el árbol (que normaliza números). */
+    private String rawWebhookEvent(byte[] body) {
+        try (var p = json.createParser(body)) {
+            p.nextToken();   // objeto raíz
+            while (p.nextToken() == tools.jackson.core.JsonToken.PROPERTY_NAME) {
+                String name = p.currentName();
+                p.nextToken();
+                if ("webhook_event".equals(name)) {
+                    int from = (int) p.currentTokenLocation().getByteOffset();
+                    p.skipChildren();
+                    int to = (int) p.currentLocation().getByteOffset();
+                    return new String(body, from, to - from, StandardCharsets.UTF_8);
+                }
+                p.skipChildren();
+            }
+        }
+        return null;
     }
 
     private static void reply(HttpExchange ex, int status, String body) throws IOException {

@@ -61,7 +61,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 // Checkout de PayPal: crea una suscripción en PayPal por llamada
                 Map.entry("/api/tenant/billing/checkout", props.checkoutPerMinute()),
                 // Webhook de Bunny: holgado frente a las ráfagas legítimas (varios avisos por vídeo), pero acota el abuso por IP
-                Map.entry("/api/webhooks/bunny-stream", 300));
+                Map.entry("/api/webhooks/bunny-stream", 300),
+                // Webhook de PayPal: cada llamada cuesta una verificación contra PayPal; el tráfico legítimo es de unas pocas por minuto
+                Map.entry("/api/webhooks/paypal", 60));
     }
 
     @Override

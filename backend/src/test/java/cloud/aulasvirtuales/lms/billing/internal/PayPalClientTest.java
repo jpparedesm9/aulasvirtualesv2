@@ -84,6 +84,16 @@ class PayPalClientTest extends BillingTestSupport {
     }
 
     @Test
+    void theOriginalBodyBytesReachPayPalUntouched() {
+        PayPalConfig c = config.fresh();
+        // la verificación de PayPal es un CRC sobre el cuerpo original: 1.10 no puede pasar a 1.1 ni 1E2 a 100.0, ni los acentos cambiar
+        String body = " {\"id\":\"WH-1\",\"event_type\":\"PAYMENT.SALE.COMPLETED\",\"resource\":{\"amount\":{\"total\":1.10,\"big\":1E2},"
+                + "\"note\":\"Educación \\u00e9 ñandú 😀\",\"esc\":\"a\\\"b\"}}\n";
+        assertThat(verify(c, body)).isTrue();
+        assertThat(FakePayPal.get().lastWebhookEventText()).isEqualTo(body.strip());
+    }
+
+    @Test
     void missingHeaderOrUnconfiguredPayPalMeansFalse() {
         PayPalConfig c = config.fresh();
         String body = "{\"id\":\"WH-1\"}";
