@@ -283,6 +283,51 @@ class BillingReconcilerTest extends BillingTestSupport {
     }
 
     @Test
+    void aDowngradeTakingOverAtPeriodEndDoesNotSayTheInstitutionWentToFree() {
+        String pro = checkout("PRO");
+        activateAtPayPal(pro);
+        String basic = checkout("BASIC");
+        activateAtPayPal(basic);   // bajada aprobada: empieza al terminar PRO; PRO queda marcada
+        assertThat(sub(basic).effectiveFrom()).isAfter(Instant.now());
+        assertThat(notices("billing.subscription-activated")).isEqualTo(1);   // la aprobación de una bajada no dice «ya está en el plan Básico»
+        // llega el fin del periodo de PRO: BASIC rige desde ese instante
+        backdate(pro, "current_period_end = now() - interval '1 hour'");
+        backdate(basic, "effective_from = now() - interval '1 hour'");
+        entitlementService.invalidate(t.tenantId());
+        reconciler.tick();
+        assertThat(sub(pro).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("BASIC");
+        assertThat(notices("billing.subscription-expired")).isZero();
+        assertThat(notices("billing.subscription-activated")).isEqualTo(2);   // ahora sí: Básico tomó el relevo
+    }
+
+    @Test
+    void aGiftWithAnApprovedContinuationIsNotAnnouncedAsEndingNorAsGoingToFree() {
+        var created = platformPost("/api/platform/billing/coupons", "{\"planCode\":\"BASIC\",\"period\":\"MONTHLY\",\"maxRedemptions\":1}");
+        trackCoupon(UUID.fromString(TenantApi.json(created, "$.id")));
+        assertThat(api.post(admin, "/api/tenant/billing/coupon", "{\"code\":\"" + TenantApi.<String>json(created, "$.code") + "\"}").getResponse().getStatus()).isEqualTo(200);
+        SubscriptionStore.Sub gift = subs.currentOf(t.tenantId(), Instant.now()).orElseThrow();
+        String paid = checkout("BASIC");   // continuación: PayPal empieza a cobrar al terminar el cupón
+        activateAtPayPal(paid);
+        assertThat(sub(paid).effectiveFrom()).isAfter(Instant.now());
+        // el cupón termina en 5 días (dentro del aviso de «vence pronto») y la continuación empieza entonces
+        backdate(gift.id().toString(), "current_period_end = now() + interval '5 days'");
+        backdate(paid, "effective_from = now() + interval '5 days'");
+        reconciler.tick();
+        assertThat(subs.byId(gift.id()).orElseThrow().expiringNotifiedAt()).isNotNull();   // marcado igualmente: no se reintenta
+        assertThat(notices("billing.subscription-expiring")).isZero();
+        // termina el cupón: rige la de PayPal
+        backdate(gift.id().toString(), "current_period_end = now() - interval '1 hour'");
+        backdate(paid, "effective_from = now() - interval '1 hour'");
+        entitlementService.invalidate(t.tenantId());
+        reconciler.tick();
+        assertThat(subs.byId(gift.id()).orElseThrow().status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(notices("billing.subscription-expired")).isZero();
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("BASIC");
+    }
+
+    @Test
     void flaggedSubscriptionsAreSweptBeforeOlderUnflaggedOnes() {
         String flagged = checkout("BASIC");
         String plain = checkout("PRO");

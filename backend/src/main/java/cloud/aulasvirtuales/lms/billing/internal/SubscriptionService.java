@@ -213,7 +213,9 @@ public class SubscriptionService {
             subs.update(updated);
             changed(updated.tenantId());
             Sub done = updated;
-            return new Outcome(done, isFirst ? () -> notifier.activated(done) : null);
+            // Una bajada o una continuación aprobada aún no rige: «ya está en el plan…» se avisa cuando tome el relevo (expireNow).
+            boolean inForceNow = !done.effectiveFrom().isAfter(now);
+            return new Outcome(done, isFirst && inForceNow ? () -> notifier.activated(done) : null);
         });
     }
 
@@ -290,11 +292,21 @@ public class SubscriptionService {
         }));
     }
 
+    /**
+     * Vence la fila (ya bajo su bloqueo). El aviso depende de lo que rija después: si otra suscripción ya rige (bajada o continuación
+     * tras un cupón), la institución no pasa al plan gratuito; se avisa de la que toma el relevo si empezó justo al terminar esta (en una
+     * subida ya se avisó al aprobarla) y nunca «pasó al plan gratuito».
+     */
     private Outcome expireNow(Sub fresh) {
         Sub u = fresh.with(SubscriptionStatus.EXPIRED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), fresh.cancelAtPeriodEnd());
         subs.update(u);
         changed(u.tenantId());
-        return new Outcome(u, fresh.status() == SubscriptionStatus.PENDING ? null : () -> notifier.expired(u));
+        if (fresh.status() == SubscriptionStatus.PENDING) return new Outcome(u, null);
+        Optional<Sub> successor = subs.currentOf(u.tenantId(), Instant.now()).filter(n -> !n.id().equals(u.id()));
+        if (successor.isEmpty()) return new Outcome(u, () -> notifier.expired(u));
+        Sub next = successor.get();
+        boolean tookOver = u.currentPeriodEnd() != null && !next.effectiveFrom().isBefore(u.currentPeriodEnd());
+        return new Outcome(u, tookOver ? () -> notifier.activated(next) : null);
     }
 
     // ------------------------------------------------------------------ cancelar (spec §6.4) y manual (spec §6.6)
@@ -435,14 +447,18 @@ public class SubscriptionService {
         });
     }
 
-    /** Aviso único de «vence pronto» de una COUPON/MANUAL: marca y avisa bajo el bloqueo, de modo que dos nodos no lo dupliquen. */
+    /**
+     * Aviso único de «vence pronto» de una COUPON/MANUAL: marca y avisa bajo el bloqueo, de modo que dos nodos no lo dupliquen. Si ya hay
+     * un cambio aprobado que empieza después («Contrate un plan…» sería falso), se marca igualmente pero sin aviso.
+     */
     public Sub markExpiring(Sub s) {
         return emit(tx.execute(st -> {
             Sub fresh = locked(s);
             if (!fresh.status().open() || fresh.expiringNotifiedAt() != null) return new Outcome(fresh, null);
             Sub u = fresh.withExpiringNotified(Instant.now());
             subs.update(u);
-            return new Outcome(u, () -> notifier.expiring(u));
+            boolean succeeded = subs.scheduledOf(u.tenantId(), Instant.now()).filter(n -> !n.id().equals(u.id())).isPresent();
+            return new Outcome(u, succeeded ? null : () -> notifier.expiring(u));
         }));
     }
 
