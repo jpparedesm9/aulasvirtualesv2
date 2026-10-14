@@ -15,13 +15,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * PayPal REST simulado (oauth, productos, planes, suscripciones, verificación de webhooks y registro de webhooks). El estado es
  * global a la JVM: llamar a {@link #reset()} en cada {@code @BeforeEach}. La firma de webhook es válida salvo que
- * {@code transmission_sig} sea "invalid". Las suscripciones nacen APPROVAL_PENDING; {@link #activate} simula la aprobación.
+ * {@code transmission_sig} sea "invalid" o {@code webhook_id} no sea {@link #WEBHOOK_ID}; un sobre incompleto, un
+ * {@code webhook_event} que no sea objeto o claves repetidas ⇒ 400. {@link #respondWith} fuerza una respuesta 200 cruda. Las suscripciones nacen APPROVAL_PENDING; {@link #activate} simula la aprobación.
  */
 public final class FakePayPal {
     public static final String CLIENT_ID = "test-paypal-client-id-000000";
@@ -35,12 +37,13 @@ public final class FakePayPal {
 
     private static final FakePayPal INSTANCE = new FakePayPal();
     private final HttpServer server;
-    private final JsonMapper json = JsonMapper.builder().build();
+    private final JsonMapper json = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
     private final Map<String, FakeSub> subs = new ConcurrentHashMap<>();
     private final Map<String, JsonNode> plans = new ConcurrentHashMap<>();
     private final Map<String, String> webhooks = new ConcurrentHashMap<>();   // id -> url
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final AtomicInteger seq = new AtomicInteger();
+    private volatile String forcedBody;   // si no es nulo, toda petición responde 200 con este cuerpo (no JSON, vacío...)
 
     private FakePayPal() {
         try {
@@ -55,7 +58,9 @@ public final class FakePayPal {
 
     public static FakePayPal get() { return INSTANCE; }
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
-    public void reset() { subs.clear(); plans.clear(); webhooks.clear(); requests.clear(); seq.set(0); }
+    public void reset() { subs.clear(); plans.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; }
+    /** Hasta el siguiente {@link #reset()}, toda petición responde 200 con este cuerpo tal cual (p. ej. HTML de un proxy). */
+    public void respondWith(String rawBody) { forcedBody = rawBody; }
     public Optional<FakeSub> subscription(String id) { return Optional.ofNullable(subs.get(id)); }
     public int planCount() { return plans.size(); }
     public long count(String method, String pathPrefix) {
@@ -81,6 +86,10 @@ public final class FakePayPal {
         requests.add(new Request(method, path));
         byte[] body = ex.getRequestBody().readAllBytes();
         String auth = ex.getRequestHeaders().getFirst("Authorization");
+        if (forcedBody != null) {
+            reply(ex, 200, forcedBody);
+            return;
+        }
         if (path.equals("/v1/oauth2/token")) {
             String expected = "Basic " + java.util.Base64.getEncoder().encodeToString((CLIENT_ID + ":" + CLIENT_SECRET).getBytes(StandardCharsets.UTF_8));
             if (!expected.equals(auth)) {
@@ -94,7 +103,13 @@ public final class FakePayPal {
             reply(ex, 401, "{\"name\":\"UNAUTHORIZED\"}");
             return;
         }
-        JsonNode n = body.length == 0 ? json.createObjectNode() : json.readTree(body);
+        JsonNode n;
+        try {
+            n = body.length == 0 ? json.createObjectNode() : json.readTree(body);   // claves repetidas ⇒ excepción
+        } catch (RuntimeException e) {
+            reply(ex, 400, "{\"name\":\"INVALID_REQUEST\"}");
+            return;
+        }
         switch (method + " " + path) {
             case "POST /v1/catalogs/products" -> reply(ex, 201, "{\"id\":\"PROD-" + seq.incrementAndGet() + "\"}");
             case "POST /v1/billing/plans" -> {
@@ -108,8 +123,17 @@ public final class FakePayPal {
                 subs.put(id, new FakeSub(id, n.path("plan_id").asString(), n.path("custom_id").asString(), "APPROVAL_PENDING", start, null));
                 reply(ex, 201, "{\"id\":\"" + id + "\",\"status\":\"APPROVAL_PENDING\",\"links\":[{\"rel\":\"approve\",\"href\":\"" + baseUrl() + "/approve/" + id + "\"}]}");
             }
-            case "POST /v1/notifications/verify-webhook-signature" ->
-                    reply(ex, 200, "{\"verification_status\":\"" + ("invalid".equals(n.path("transmission_sig").asString()) ? "FAILURE" : "SUCCESS") + "\"}");
+            case "POST /v1/notifications/verify-webhook-signature" -> {
+                // como PayPal: el sobre debe estar completo, webhook_event ser un objeto y webhook_id el de este webhook
+                boolean complete = List.of("auth_algo", "cert_url", "transmission_id", "transmission_sig", "transmission_time", "webhook_id")
+                        .stream().allMatch(k -> n.path(k).isString() && !n.path(k).asString().isBlank());
+                if (!complete || !n.path("webhook_event").isObject()) {
+                    reply(ex, 400, "{\"name\":\"INVALID_REQUEST\"}");
+                    return;
+                }
+                boolean ok = WEBHOOK_ID.equals(n.path("webhook_id").asString()) && !"invalid".equals(n.path("transmission_sig").asString());
+                reply(ex, 200, "{\"verification_status\":\"" + (ok ? "SUCCESS" : "FAILURE") + "\"}");
+            }
             case "POST /v1/notifications/webhooks" -> {
                 webhooks.put(WEBHOOK_ID, n.path("url").asString());
                 reply(ex, 201, "{\"id\":\"" + WEBHOOK_ID + "\"}");

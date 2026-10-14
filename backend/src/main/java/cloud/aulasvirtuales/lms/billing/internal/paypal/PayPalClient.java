@@ -19,6 +19,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -61,8 +64,13 @@ public class PayPalClient {
                 .header("Authorization", "Basic " + basic).header("Content-Type", "application/x-www-form-urlencoded").header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString("grant_type=client_credentials")).build();
         JsonNode n = send(req, "token");
+        String accessToken = n.path("access_token").asString("");
+        if (accessToken.isBlank()) {
+            log.warn("PayPal token: respuesta sin access_token");
+            throw new DomainException(ErrorCode.PAYPAL_ERROR);
+        }
         long ttl = Math.max(60, n.path("expires_in").asLong(300) - 60);
-        Token fresh = new Token(n.path("access_token").asString(), Instant.now().plusSeconds(ttl), hash);
+        Token fresh = new Token(accessToken, Instant.now().plusSeconds(ttl), hash);
         token.set(fresh);
         return fresh.value();
     }
@@ -100,23 +108,41 @@ public class PayPalClient {
         call(c, "POST", "/v1/billing/subscriptions/" + id + "/cancel", mapper.createObjectNode().put("reason", reason), "cancelSubscription");
     }
 
-    /** Verificación por la API de PayPal con el cuerpo tal cual llegó (bytes, sin reserializar). Cualquier fallo ⇒ false. */
+    /**
+     * Verificación por la API de PayPal. El cuerpo se parsea de forma estricta (un único objeto JSON, sin tokens sobrantes ni claves
+     * duplicadas) y se inserta como árbol en el sobre, nunca concatenado como texto: un cuerpo hostil no puede añadir ni pisar campos
+     * del sobre (p. ej. {@code webhook_id}). Cualquier fallo, esperado o no, ⇒ false.
+     */
     public boolean verifyWebhookSignature(PayPalConfig c, Map<String, String> headers, byte[] rawBody) {
-        if (!c.configured() || !c.webhookConfigured()) return false;
-        String[] required = {"PAYPAL-AUTH-ALGO", "PAYPAL-CERT-URL", "PAYPAL-TRANSMISSION-ID", "PAYPAL-TRANSMISSION-SIG", "PAYPAL-TRANSMISSION-TIME"};
-        for (String h : required) if (headers.get(h) == null || headers.get(h).isBlank()) return false;
-        String json = "{\"auth_algo\":" + q(headers.get("PAYPAL-AUTH-ALGO")) + ",\"cert_url\":" + q(headers.get("PAYPAL-CERT-URL"))
-                + ",\"transmission_id\":" + q(headers.get("PAYPAL-TRANSMISSION-ID")) + ",\"transmission_sig\":" + q(headers.get("PAYPAL-TRANSMISSION-SIG"))
-                + ",\"transmission_time\":" + q(headers.get("PAYPAL-TRANSMISSION-TIME")) + ",\"webhook_id\":" + q(c.webhookId())
-                + ",\"webhook_event\":" + new String(rawBody, StandardCharsets.UTF_8) + "}";
         try {
+            if (!c.configured() || !c.webhookConfigured()) return false;
+            String[] required = {"PAYPAL-AUTH-ALGO", "PAYPAL-CERT-URL", "PAYPAL-TRANSMISSION-ID", "PAYPAL-TRANSMISSION-SIG", "PAYPAL-TRANSMISSION-TIME"};
+            for (String h : required) if (headers.get(h) == null || headers.get(h).isBlank()) return false;
+            JsonNode event = strictObject(rawBody);
+            if (event == null) return false;
+            ObjectNode envelope = mapper.createObjectNode();
+            envelope.put("auth_algo", headers.get("PAYPAL-AUTH-ALGO"));
+            envelope.put("cert_url", headers.get("PAYPAL-CERT-URL"));
+            envelope.put("transmission_id", headers.get("PAYPAL-TRANSMISSION-ID"));
+            envelope.put("transmission_sig", headers.get("PAYPAL-TRANSMISSION-SIG"));
+            envelope.put("transmission_time", headers.get("PAYPAL-TRANSMISSION-TIME"));
+            envelope.put("webhook_id", c.webhookId());
+            envelope.set("webhook_event", event);
             HttpRequest req = HttpRequest.newBuilder(URI.create(config.apiBaseUrl(c) + "/v1/notifications/verify-webhook-signature")).timeout(props.paypal().timeout())
                     .header("Authorization", "Bearer " + token(c)).header("Content-Type", "application/json").header("Accept", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8)).build();
+                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(envelope), StandardCharsets.UTF_8)).build();
             return "SUCCESS".equals(send(req, "verifyWebhookSignature").path("verification_status").asString());
-        } catch (DomainException e) {
+        } catch (RuntimeException e) {
             return false;
         }
+    }
+
+    /** El cuerpo debe ser exactamente un objeto JSON: sin tokens detrás, sin claves repetidas y sin ser vacío, array ni escalar. */
+    private JsonNode strictObject(byte[] raw) {
+        if (raw == null || raw.length == 0) return null;
+        JsonNode n = mapper.readerFor(JsonNode.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                .with(StreamReadFeature.STRICT_DUPLICATE_DETECTION).readTree(raw);
+        return n != null && n.isObject() ? n : null;
     }
 
     public String createWebhook(PayPalConfig c, String url, List<String> eventTypes) {
@@ -174,21 +200,11 @@ public class PayPalClient {
             throw new DomainException(ErrorCode.PAYPAL_ERROR).withProperty("op", op).withProperty("status", r.statusCode());
         }
         if (r.body().length == 0) return mapper.createObjectNode();
-        return mapper.readTree(r.body());
-    }
-
-    private static String q(String s) {
-        StringBuilder sb = new StringBuilder("\"");
-        for (char ch : s.toCharArray()) {
-            switch (ch) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                default -> {
-                    if (ch < 0x20) sb.append(String.format("\\u%04x", (int) ch));
-                    else sb.append(ch);
-                }
-            }
+        try {
+            return mapper.readTree(r.body());
+        } catch (JacksonException e) {
+            log.warn("PayPal {}: respuesta 2xx que no es JSON", op);   // p. ej. HTML de un proxy o cuerpo truncado
+            throw new DomainException(ErrorCode.PAYPAL_ERROR);
         }
-        return sb.append('"').toString();
     }
 }

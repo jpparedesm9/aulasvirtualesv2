@@ -52,6 +52,75 @@ class PayPalClientTest extends BillingTestSupport {
         assertThat(client.verifyWebhookSignature(c, bad, body)).isFalse();
     }
 
+    private static final String VERIFY = "/v1/notifications/verify-webhook-signature";
+
+    private static Map<String, String> signedHeaders() {
+        return Map.of("PAYPAL-TRANSMISSION-ID", "t1", "PAYPAL-TRANSMISSION-TIME", "2026-10-14T00:00:00Z",
+                "PAYPAL-TRANSMISSION-SIG", "ok", "PAYPAL-CERT-URL", "https://api.paypal.com/cert", "PAYPAL-AUTH-ALGO", "SHA256withRSA");
+    }
+
+    private boolean verify(PayPalConfig c, String body) {
+        return client.verifyWebhookSignature(c, signedHeaders(), body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void injectedWebhookBodyCannotOverrideTheWebhookIdAndNeverReachesPayPal() {
+        PayPalConfig c = config.fresh();
+        // un evento legítimo seguido de un webhook_id ajeno: concatenado como texto sustituiría el nuestro en el sobre
+        assertThat(verify(c, "{\"id\":\"WH-1\",\"event_type\":\"X\"},\"webhook_id\":\"WHATTACKER001\"")).isFalse();
+        assertThat(verify(c, "{\"id\":\"WH-1\"},\"webhook_id\":\"" + FakePayPal.WEBHOOK_ID + "\"")).isFalse();
+        assertThat(FakePayPal.get().count("POST", VERIFY)).isZero();   // rechazado antes de llamar a PayPal
+    }
+
+    @Test
+    void nonObjectOrMalformedWebhookBodiesAreRejected() {
+        PayPalConfig c = config.fresh();
+        for (String body : List.of("[{\"id\":\"WH-1\"}]", "\"WH-1\"", "42", "null", "", "   ", "not json", "{\"id\":\"WH-1\"} garbage",
+                "{\"id\":\"WH-1\"}{\"id\":\"WH-2\"}", "{\"id\":\"WH-1\",\"id\":\"WH-2\"}", "{\"id\":")) {
+            assertThat(verify(c, body)).as("cuerpo: %s", body).isFalse();
+        }
+        assertThat(client.verifyWebhookSignature(c, signedHeaders(), null)).isFalse();
+        assertThat(FakePayPal.get().count("POST", VERIFY)).isZero();
+    }
+
+    @Test
+    void missingHeaderOrUnconfiguredPayPalMeansFalse() {
+        PayPalConfig c = config.fresh();
+        String body = "{\"id\":\"WH-1\"}";
+        Map<String, String> noSig = new java.util.HashMap<>(signedHeaders());
+        noSig.remove("PAYPAL-TRANSMISSION-SIG");
+        assertThat(client.verifyWebhookSignature(c, noSig, body.getBytes(StandardCharsets.UTF_8))).isFalse();
+        Map<String, String> blank = new java.util.HashMap<>(signedHeaders());
+        blank.put("PAYPAL-CERT-URL", " ");
+        assertThat(client.verifyWebhookSignature(c, blank, body.getBytes(StandardCharsets.UTF_8))).isFalse();
+        assertThat(verify(new PayPalConfig("sandbox", null, null, FakePayPal.WEBHOOK_ID, null), body)).isFalse();
+        assertThat(verify(new PayPalConfig("sandbox", FakePayPal.CLIENT_ID, FakePayPal.CLIENT_SECRET, null, null), body)).isFalse();
+        assertThat(FakePayPal.get().count("POST", VERIFY)).isZero();
+    }
+
+    @Test
+    void payPalAnsweringNonJsonOnVerificationMeansFalseNotAnException() {
+        PayPalConfig c = config.fresh();
+        client.token(c);   // token ya cacheado: la respuesta rara llega en la verificación
+        FakePayPal.get().respondWith("<html>502 Bad Gateway</html>");
+        assertThat(verify(c, "{\"id\":\"WH-1\"}")).isFalse();
+    }
+
+    @Test
+    void non2xxJsonOrBlankTokenResponsesBecomePayPalError() {
+        PayPalConfig c = config.fresh();
+        FakePayPal.get().respondWith("<html>proxy</html>");
+        assertThatThrownBy(() -> client.getSubscription(c, "I-1")).isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.PAYPAL_ERROR);
+        FakePayPal.get().respondWith("{\"access_token\":\"\"}");
+        PayPalConfig fresh = new PayPalConfig("sandbox", "other-client-id-0000000000000", "other-secret-00000000000000", null, null);   // sin token cacheado
+        assertThatThrownBy(() -> client.token(fresh)).isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.PAYPAL_ERROR);
+        FakePayPal.get().respondWith("{}");
+        assertThatThrownBy(() -> client.token(fresh)).isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.PAYPAL_ERROR);
+    }
+
     @Test
     void wrongCredentialsBecomePayPalError() {
         PayPalConfig c = new PayPalConfig("sandbox", "wrong-client-id-00000000000", "wrong-secret-000000000000000", null, null);

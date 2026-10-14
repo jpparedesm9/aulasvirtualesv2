@@ -73,8 +73,10 @@ public class PlatformPayPalController {
         try {
             client.token(c);
             r = new PayPalTestResult(true, "Credenciales válidas (" + c.mode() + ")", (System.nanoTime() - t0) / 1_000_000);
-        } catch (DomainException e) {
-            r = new PayPalTestResult(false, "PayPal rechazó las credenciales o no respondió (" + e.code().slug() + ")", (System.nanoTime() - t0) / 1_000_000);
+        } catch (RuntimeException e) {
+            // nunca un 500 por una respuesta inesperada de PayPal: «Probar» informa ok=false
+            String why = e instanceof DomainException d ? d.code().slug() : "respuesta-inesperada";
+            r = new PayPalTestResult(false, "PayPal rechazó las credenciales o no respondió (" + why + ")", (System.nanoTime() - t0) / 1_000_000);
         }
         settings.recordAudit(actor(), "paypal.test", null, "mode=" + c.mode() + " ok=" + r.ok() + " ms=" + r.elapsedMs());
         return r;

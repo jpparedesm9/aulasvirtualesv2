@@ -40,6 +40,16 @@ class PlatformPayPalControllerTest extends BillingTestSupport {
     }
 
     @Test
+    void testWithANonJsonPayPalAnswerReportsNotOkInsteadOfFailing() {
+        FakePayPal.get().respondWith("<html>502 Bad Gateway</html>");
+        // credenciales propuestas distintas de las guardadas: no hay token cacheado y la petición llega al fake
+        MvcTestResult r = platformPost("/api/platform/settings/paypal/test",
+                "{\"settings\":{\"clientId\":\"other-client-id-0000000000000\",\"clientSecret\":\"other-secret-00000000000000\"}}");
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.body(r)).contains("\"ok\":false");
+    }
+
+    @Test
     void registerWebhookStoresTheIdAndIsIdempotent() {
         settings.clear(rootId, SettingKeys.PAYPAL_WEBHOOK_ID);
         assertThat(TenantApi.body(platformPost("/api/platform/settings/paypal/webhook", "{}"))).contains(FakePayPal.WEBHOOK_ID);
