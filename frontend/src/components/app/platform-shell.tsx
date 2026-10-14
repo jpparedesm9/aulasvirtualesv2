@@ -1,5 +1,5 @@
 'use client';
-import { Building2, Clapperboard, CreditCard, Gauge, HardDrive, Mail, Palette, ScrollText, Server, Shapes, Sparkles } from 'lucide-react';
+import { Building2, Clapperboard, CreditCard, Gauge, HardDrive, Layers, Mail, Palette, Receipt, ScrollText, Server, Shapes, Sparkles, Ticket } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -48,6 +48,12 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
         { href: '/console/settings/mail', label: t('mail'), icon: Mail },
         { href: '/console/settings/paypal', label: t('paypal'), icon: CreditCard },
         { href: '/console/ai', label: t('ai'), icon: Sparkles, also: ['/console/settings/ai'] },
+      ]),
+      ...group('platform.billing', t('groupBilling'), CreditCard, [
+        { href: '/console/billing/plans', label: t('billingPlans'), icon: Layers },
+        { href: '/console/billing/subscriptions', label: t('billingSubscriptions'), icon: Building2 },
+        { href: '/console/billing/payments', label: t('billingPayments'), icon: Receipt },
+        { href: '/console/billing/coupons', label: t('billingCoupons'), icon: Ticket },
       ]),
       { href: '/console/audit', label: t('audit'), icon: ScrollText },
     ],
