@@ -54,6 +54,7 @@ public final class AiDtos {
         public AiConfig applyTo(AiConfig c) {
             return new AiConfig(or(bedrockRegion, c.bedrockRegion()), or(bedrockAccessKey, c.bedrockAccessKey()), or(bedrockSecretKey, c.bedrockSecretKey()),
                     or(deepInfraApiKey, c.deepInfraApiKey()), or(deepInfraBaseUrl, c.deepInfraBaseUrl()),
+                    c.anthropicApiKey(), c.anthropicBaseUrl(),
                     c.maxWait(), c.fallbackWait(), c.chatTtl(), c.embeddingTtl(), c.providerTimeout(), c.fastFail());
         }
 

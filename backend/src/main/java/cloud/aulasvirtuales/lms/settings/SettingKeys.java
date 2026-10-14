@@ -37,6 +37,8 @@ public final class SettingKeys {
     public static final String AI_BEDROCK_SECRET_KEY = "ai.bedrock.secret_key";
     public static final String AI_DEEPINFRA_API_KEY = "ai.deepinfra.api_key";
     public static final String AI_DEEPINFRA_BASE_URL = "ai.deepinfra.base_url";
+    public static final String AI_ANTHROPIC_API_KEY = "ai.anthropic.api_key";
+    public static final String AI_ANTHROPIC_BASE_URL = "ai.anthropic.base_url";
     public static final String AI_QUEUE_MAX_WAIT_MS = "ai.queue.max_wait_ms";
     public static final String AI_QUEUE_FALLBACK_WAIT_MS = "ai.queue.fallback_wait_ms";
     public static final String AI_CACHE_CHAT_TTL_HOURS = "ai.cache.chat_ttl_hours";
@@ -45,7 +47,7 @@ public final class SettingKeys {
     public static final String AI_RETRY_FAST_FAIL_MS = "ai.retry.fast_fail_ms";
 
     public static final List<String> AI = List.of(AI_BEDROCK_REGION, AI_BEDROCK_ACCESS_KEY, AI_BEDROCK_SECRET_KEY, AI_DEEPINFRA_API_KEY,
-            AI_DEEPINFRA_BASE_URL, AI_QUEUE_MAX_WAIT_MS, AI_QUEUE_FALLBACK_WAIT_MS, AI_CACHE_CHAT_TTL_HOURS, AI_CACHE_EMBEDDING_TTL_DAYS,
+            AI_DEEPINFRA_BASE_URL, AI_ANTHROPIC_API_KEY, AI_ANTHROPIC_BASE_URL, AI_QUEUE_MAX_WAIT_MS, AI_QUEUE_FALLBACK_WAIT_MS, AI_CACHE_CHAT_TTL_HOURS, AI_CACHE_EMBEDDING_TTL_DAYS,
             AI_PROVIDER_TIMEOUT_MS, AI_RETRY_FAST_FAIL_MS);
 
     // Correo saliente (spec 2026-10-11 §4): proveedor intercambiable y remitente.

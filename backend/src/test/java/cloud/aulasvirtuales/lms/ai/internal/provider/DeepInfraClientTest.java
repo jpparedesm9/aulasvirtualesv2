@@ -23,7 +23,7 @@ class DeepInfraClientTest {
     final DeepInfraClient client = new DeepInfraClient(JsonMapper.builder().build());
 
     AiConfig cfg(Duration timeout) {
-        return new AiConfig(null, null, null, AiTestSettings.DEEPINFRA_KEY, fake.baseUrl(), Duration.ofSeconds(1), Duration.ZERO,
+        return new AiConfig(null, null, null, AiTestSettings.DEEPINFRA_KEY, fake.baseUrl(), null, null, Duration.ofSeconds(1), Duration.ZERO,
                 Duration.ZERO, Duration.ZERO, timeout, Duration.ZERO);
     }
 

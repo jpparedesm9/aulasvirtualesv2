@@ -78,11 +78,11 @@ class PlatformAiSettingsControllerTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void startsUnconfiguredWithElevenFields() {
+    void startsUnconfiguredWithThirteenFields() {
         var r = get();
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.bedrockConfigured").isEqualTo(false);
         assertThat(r).bodyJson().extractingPath("$.deepInfraConfigured").isEqualTo(false);
-        assertThat(r).bodyJson().extractingPath("$.fields.length()").isEqualTo(11);
+        assertThat(r).bodyJson().extractingPath("$.fields.length()").isEqualTo(13);
     }
 
     @Test
@@ -182,7 +182,7 @@ class PlatformAiSettingsControllerTest extends AbstractIntegrationTest {
 
     @Test
     void probeNeverThrowsOnUnexpectedFailures() {
-        AiConfig bad = new AiConfig("us-east-1", AiTestSettings.AWS_ACCESS, AiTestSettings.AWS_SECRET, null, null, null, null, null, null, java.time.Duration.ofSeconds(-1), null);
+        AiConfig bad = new AiConfig("us-east-1", AiTestSettings.AWS_ACCESS, AiTestSettings.AWS_SECRET, null, null, null, null, null, null, null, null, java.time.Duration.ofSeconds(-1), null);
         var r = probe.test(AiProvider.BEDROCK, bad);
         assertThat(r.ok()).isFalse();
         assertThat(r.step()).isEqualTo("list-models");

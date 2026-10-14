@@ -25,7 +25,7 @@ class BedrockClientTest {
     AiConfig cfg() { return cfg(Duration.ofSeconds(2)); }
 
     AiConfig cfg(Duration providerTimeout) {
-        return new AiConfig("us-east-1", AiTestSettings.AWS_ACCESS, AiTestSettings.AWS_SECRET, null, null, Duration.ofSeconds(1), Duration.ZERO,
+        return new AiConfig("us-east-1", AiTestSettings.AWS_ACCESS, AiTestSettings.AWS_SECRET, null, null, null, null, Duration.ofSeconds(1), Duration.ZERO,
                 Duration.ZERO, Duration.ZERO, providerTimeout, Duration.ZERO);
     }
 
