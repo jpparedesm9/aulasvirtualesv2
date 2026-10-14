@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.billing.internal.web;
 
+import cloud.aulasvirtuales.lms.billing.internal.BillingPlanStore;
 import cloud.aulasvirtuales.lms.billing.internal.paypal.BillingProperties;
 import cloud.aulasvirtuales.lms.billing.internal.paypal.PayPalClient;
 import cloud.aulasvirtuales.lms.billing.internal.paypal.PayPalConfig;
@@ -36,8 +37,11 @@ public class PlatformPayPalController {
     private final PayPalConfigProvider config;
     private final PayPalClient client;
     private final BillingProperties props;
+    private final BillingPlanStore plans;
 
-    public PlatformPayPalController(PlatformSettings settings, PayPalConfigProvider config, PayPalClient client, BillingProperties props) {
+    public PlatformPayPalController(PlatformSettings settings, PayPalConfigProvider config, PayPalClient client, BillingProperties props,
+                                    BillingPlanStore plans) {
+        this.plans = plans;
         this.settings = settings;
         this.config = config;
         this.client = client;
@@ -54,9 +58,29 @@ public class PlatformPayPalController {
     public PayPalView update(@Valid @RequestBody PayPalUpdate body) {
         Map<String, String> values = body.toValues();
         values.forEach(settings::validate);
+        PayPalConfig before = config.fresh();
+        // Sandbox y live (y dos aplicaciones REST) no comparten producto, planes ni webhook: si cambia el modo o el cliente, los ids
+        // guardados no valen en el entorno nuevo. Se limpian antes de guardar para que un id explícito del mismo PUT prevalezca.
+        boolean environmentChanged = (values.containsKey(SettingKeys.PAYPAL_MODE) && !modeOf(values.get(SettingKeys.PAYPAL_MODE)).equals(modeOf(before.mode())))
+                || (values.containsKey(SettingKeys.PAYPAL_CLIENT_ID) && !blankToEmpty(values.get(SettingKeys.PAYPAL_CLIENT_ID)).equals(blankToEmpty(before.clientId())));
+        if (environmentChanged && !blankToEmpty(before.clientId()).isEmpty()) resetEnvironment(before);
         settings.update(actor(), values);
         return get();
     }
+
+    private void resetEnvironment(PayPalConfig before) {
+        UUID actor = actor();
+        if (!blankToEmpty(before.productId()).isEmpty()) settings.clear(actor, SettingKeys.PAYPAL_PRODUCT_ID);
+        if (!blankToEmpty(before.webhookId()).isEmpty()) settings.clear(actor, SettingKeys.PAYPAL_WEBHOOK_ID);
+        plans.clearAllPayPalIds();
+        // solo claves, nunca valores: el detalle no lleva credenciales ni ids
+        settings.recordAudit(actor, "paypal.environment.reset", SettingKeys.PAYPAL_MODE,
+                "keys=" + SettingKeys.PAYPAL_PRODUCT_ID + "," + SettingKeys.PAYPAL_WEBHOOK_ID + ",billing_plan.paypal_plan_ids");
+    }
+
+    private static String modeOf(String mode) { return mode == null || mode.isBlank() ? "sandbox" : mode.trim(); }
+
+    private static String blankToEmpty(String v) { return v == null ? "" : v.trim(); }
 
     @PostMapping("/test")
     public PayPalTestResult test(@Valid @RequestBody(required = false) PayPalTestRequest body) {

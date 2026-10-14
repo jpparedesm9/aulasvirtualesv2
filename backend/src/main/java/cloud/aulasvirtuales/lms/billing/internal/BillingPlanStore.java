@@ -74,6 +74,17 @@ public class BillingPlanStore {
     @Transactional
     public void clearAnnualPayPalIds() { jdbc.sql("UPDATE billing_plan SET paypal_plan_annual_id = NULL, updated_at = now()").update(); }
 
+    /**
+     * Cambió el entorno de PayPal (modo o cliente): ningún plan mensual ni anual de PayPal sigue valiendo. Toma el mismo bloqueo global
+     * que la creación perezosa del producto para no cruzarse con ella.
+     */
+    @Transactional
+    public void clearAllPayPalIds() {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('billing:paypal-product', 0))").query().singleRow();
+        jdbc.sql("UPDATE billing_plan SET paypal_plan_monthly_id = NULL, paypal_plan_annual_id = NULL, updated_at = now() "
+                + "WHERE paypal_plan_monthly_id IS NOT NULL OR paypal_plan_annual_id IS NOT NULL").update();
+    }
+
     /** Serializa la creación perezosa del plan en PayPal entre réplicas (spec §5). Exige transacción. */
     @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
     public void lock(UUID planId) {

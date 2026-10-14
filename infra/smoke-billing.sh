@@ -20,10 +20,20 @@ need_code "tenant/billing" "$code"
 [[ "$code" == 401 || "$code" == 404 ]] || fail "tenant/billing sin sesión: HTTP $code"
 ok "tenant/billing exige sesión (HTTP $code)"
 
-# La app pública no sirve el portal: /api/platform/billing/** debe dar 401 (API cerrada) o 404 (perfil sin admin-api).
+# Sin sesión, /api/platform/billing/** responde 401 tanto si la app pública lo sirve como si lo tiene cerrado (404 en perfil sin
+# admin-api): esta comprobación solo prueba que no hay acceso anónimo. Que el portal está cerrado en la app pública se comprueba
+# más abajo con un token de plataforma (PLATFORM_TOKEN).
 code=$(curl -s -o /dev/null -w '%{http_code}' "$API/api/platform/billing/plans" || true)
-need_code "billing/plans en la app pública" "$code"
-case "$code" in 401|404) ok "billing/plans cerrado en la app pública (HTTP $code)" ;; *) fail "billing/plans en la app pública: HTTP $code" ;; esac
+need_code "billing/plans sin sesión en la app pública" "$code"
+case "$code" in 401|404) ok "billing/plans sin acceso anónimo en la app pública (HTTP $code)" ;; *) fail "billing/plans sin sesión en la app pública: HTTP $code" ;; esac
+
+if [[ -n "${PLATFORM_TOKEN:-}" ]]; then
+  # Un token de plataforma contra la app pública debe rechazarse (admin-api desactivada en `app`, docs/deploy.md §6).
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $PLATFORM_TOKEN" "$API/api/platform/billing/plans" || true)
+  need_code "billing/plans con token de plataforma en la app pública" "$code"
+  case "$code" in 401|403|404) ok "billing/plans cerrado en la app pública incluso con token de plataforma (HTTP $code)" ;;
+    *) fail "billing/plans con token de plataforma en la app pública: HTTP $code (esperado 401/403/404; ¿PLATFORM_ADMIN_API_ENABLED_APP sigue en true? ver docs/deploy.md §6)" ;; esac
+fi
 
 if [[ -n "${ADMIN_API:-}" && -n "${PLATFORM_TOKEN:-}" ]]; then
   body=$(curl -s -H "Authorization: Bearer $PLATFORM_TOKEN" "$ADMIN_API/api/platform/settings/paypal" || true)

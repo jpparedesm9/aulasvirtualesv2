@@ -6,6 +6,8 @@ import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
 import cloud.aulasvirtuales.lms.support.TenantApi;
+import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
@@ -57,6 +59,62 @@ class PlatformPayPalControllerTest extends BillingTestSupport {
         platformPost("/api/platform/settings/paypal/webhook", "{}");
         assertThat(FakePayPal.get().count("POST", "/v1/notifications/webhooks")).isEqualTo(1);   // la segunda vez reutiliza el existente
         assertThat(TenantApi.body(platformGet("/api/platform/audit?limit=5"))).contains("paypal.webhook.register");
+    }
+
+    private UUID seedPayPalIds() {
+        settings.update(rootId, Map.of(SettingKeys.PAYPAL_PRODUCT_ID, "PROD-OLD"));
+        UUID basic = plans.byCode("BASIC").orElseThrow().id();
+        plans.setPayPalPlanId(basic, false, "P-OLD-M");
+        plans.setPayPalPlanId(basic, true, "P-OLD-A");
+        return basic;
+    }
+
+    @Test
+    void switchingModeResetsProductPlanAndWebhookIdsAndAuditsKeysOnly() {
+        UUID basic = seedPayPalIds();
+        try {
+            MvcTestResult r = platformPut("/api/platform/settings/paypal", "{\"mode\":\"live\"}");
+            assertThat(r.getResponse().getStatus()).isEqualTo(200);
+            assertThat(TenantApi.body(r)).contains("\"mode\":\"live\"").contains("\"webhookConfigured\":false");
+            var values = settings.fresh().values();
+            assertThat(values).doesNotContainKeys(SettingKeys.PAYPAL_PRODUCT_ID, SettingKeys.PAYPAL_WEBHOOK_ID)
+                    .containsEntry(SettingKeys.PAYPAL_CLIENT_ID, FakePayPal.CLIENT_ID).containsEntry(SettingKeys.PAYPAL_CLIENT_SECRET, FakePayPal.CLIENT_SECRET);
+            var plan = plans.byId(basic).orElseThrow();
+            assertThat(plan.paypalPlanMonthlyId()).isNull();
+            assertThat(plan.paypalPlanAnnualId()).isNull();
+            String audit = TenantApi.body(platformGet("/api/platform/audit?limit=10"));
+            assertThat(audit).contains("paypal.environment.reset").doesNotContain("PROD-OLD").doesNotContain("P-OLD-M").doesNotContain(FakePayPal.CLIENT_SECRET);
+        } finally {
+            plans.clearAllPayPalIds();
+        }
+    }
+
+    @Test
+    void changingTheClientIdResetsToo() {
+        UUID basic = seedPayPalIds();
+        try {
+            assertThat(platformPut("/api/platform/settings/paypal", "{\"clientId\":\"another-client-id-0000000000\"}").getResponse().getStatus()).isEqualTo(200);
+            assertThat(settings.fresh().values()).doesNotContainKeys(SettingKeys.PAYPAL_PRODUCT_ID, SettingKeys.PAYPAL_WEBHOOK_ID);
+            assertThat(plans.byId(basic).orElseThrow().paypalPlanMonthlyId()).isNull();
+        } finally {
+            plans.clearAllPayPalIds();
+        }
+    }
+
+    @Test
+    void aPutThatChangesNeitherModeNorClientKeepsTheIds() {
+        UUID basic = seedPayPalIds();
+        try {
+            // mismo modo y mismo cliente (y rotar el secreto o reenviar el webhook no es cambiar de entorno)
+            String body = "{\"mode\":\"sandbox\",\"clientId\":\"" + FakePayPal.CLIENT_ID + "\",\"clientSecret\":\"" + FakePayPal.CLIENT_SECRET + "\"}";
+            assertThat(platformPut("/api/platform/settings/paypal", body).getResponse().getStatus()).isEqualTo(200);
+            assertThat(settings.fresh().values()).containsEntry(SettingKeys.PAYPAL_PRODUCT_ID, "PROD-OLD").containsEntry(SettingKeys.PAYPAL_WEBHOOK_ID, FakePayPal.WEBHOOK_ID);
+            var plan = plans.byId(basic).orElseThrow();
+            assertThat(plan.paypalPlanMonthlyId()).isEqualTo("P-OLD-M");
+            assertThat(plan.paypalPlanAnnualId()).isEqualTo("P-OLD-A");
+        } finally {
+            plans.clearAllPayPalIds();
+        }
     }
 
     @Test

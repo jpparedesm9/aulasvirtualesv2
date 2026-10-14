@@ -1229,6 +1229,8 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md
 
 ### 20.2 Variables
 
+Todas viajan por `infra/docker-compose.api.yml` y `infra/docker-compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`). `APP_BILLING_ENFORCE_PLAN` llega a `app` y `platform-app`; las demás, solo a `app` (único con el repaso y el checkout activos).
+
 | Variable | Valor por defecto | Uso |
 |---|---|---|
 | `PUBLIC_API_BASE_URL` | `https://api.${APP_BASE_DOMAIN}` | Base pública de la API: de ella sale la URL del webhook de PayPal (`<base>/api/webhooks/paypal`). Declarada en `app` y `platform-app` (`infra/docker-compose.api.yml`), en `app` de `infra/docker-compose.prod.yml` y en `infra/.env.example`. Debe ser el host por el que PayPal alcanza la API pública. |
@@ -1251,7 +1253,7 @@ Límites que **no** se configuran (constantes en el código): **10 suscripciones
 
 1. En `/console/settings/paypal` pegar las credenciales **sandbox** (Client ID y Secret de la app REST de PayPal), elegir el modo `sandbox`, pulsar «Probar» (obtiene un token; 10 por minuto) y «Registrar webhook». El portal muestra la URL del webhook (`webhookUrl`), que sale de `PUBLIC_API_BASE_URL`. Equivalente por API: `GET/PUT /api/platform/settings/paypal`, `POST .../test`, `POST .../webhook`.
 2. En una institución de pruebas hacer un checkout (`/admin/billing`) con una cuenta *buyer* del sandbox de PayPal. Comprobar `ACTIVE` en `/console/billing/subscriptions` y el pago en `/console/billing/payments`.
-3. **Sandbox y live son entornos distintos y no comparten nada:** los ids de producto, plan y webhook difieren por entorno. Al pasar a `live`: cambiar el modo, pegar las credenciales reales y volver a «Probar» y «Registrar webhook» (se crean de nuevo el producto y los planes en el entorno nuevo; las suscripciones sandbox no existen en live). No cambiar de modo con suscripciones reales abiertas.
+3. **Sandbox y live son entornos distintos y no comparten nada:** los ids de producto, plan y webhook difieren por entorno. **Cambiar el modo o el Client ID con `PUT /api/platform/settings/paypal` reinicia el entorno:** el backend borra `paypal.product_id` y `paypal.webhook_id`, pone a NULL los ids de plan de PayPal (mensual y anual) de todos los planes y anota `paypal.environment.reset` en la auditoría (solo claves, sin secretos); la respuesta trae `webhookConfigured=false`. Cambiar solo el secreto, o reenviar los mismos valores, no reinicia nada. Pasos para pasar a `live`: (a) cambiar el modo y pegar el Client ID y el Secret reales; (b) pulsar «Probar»; (c) pulsar de nuevo **«Registrar webhook»** (obligatorio: el id del webhook quedó vacío); (d) el producto y los planes se crean solos, en PayPal live, con el primer checkout. **Las suscripciones ya creadas en el entorno anterior no se migran** (quedan huérfanas y su webhook ya no llega): hacer el cambio antes de que haya clientes reales suscritos, o cancelarlas antes.
 4. El webhook se verifica contra PayPal con el cuerpo **original** recibido; un proxy que reescriba el cuerpo (reformatear el JSON) hace fallar la verificación con 401. Caddy y el Worker lo pasan tal cual.
 
 ### 20.5 Vigilancia la primera semana
@@ -1269,7 +1271,7 @@ Revisar también `platform_audit` (acciones del portal de cobros), el log del re
 
 ### 20.6 Comprobación
 
-Humo: `API=https://api.aulasvirtuales.cloud ./infra/smoke-billing.sh` (con `ADMIN_API=https://admin-api.aulasvirtuales.cloud PLATFORM_TOKEN=<token>` añade la comprobación de `settings/paypal`). Comprueba que `public/plans` devuelve los planes con el descuento anual, que el webhook sin firma responde 401, que `tenant/billing` exige sesión y que el portal de cobros no está abierto en la app pública.
+Humo: `API=https://api.aulasvirtuales.cloud ./infra/smoke-billing.sh` (con `ADMIN_API=https://admin-api.aulasvirtuales.cloud PLATFORM_TOKEN=<token>` añade la comprobación de `settings/paypal` y la del cierre del portal). Comprueba que `public/plans` devuelve los planes con el descuento anual, que el webhook sin firma responde 401, que `tenant/billing` exige sesión y que `/api/platform/billing/**` no admite acceso anónimo (401/404; ojo: sin sesión responde 401 también si la app pública lo sirviera, así que esa comprobación sola no prueba que esté cerrado). Con `PLATFORM_TOKEN`, además, un token de plataforma contra la app pública debe rechazarse (401/403/404); un 200 indica que `PLATFORM_ADMIN_API_ENABLED_APP` sigue en `true` (§6), lo normal solo antes del corte.
 
 ### 20.7 Reversión (solo si nada se ha cobrado)
 

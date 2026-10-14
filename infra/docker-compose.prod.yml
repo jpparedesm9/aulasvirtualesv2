@@ -64,6 +64,11 @@ services:
       MAIL_LOG_BODY: ${MAIL_LOG_BODY:-false}
       # Base pública de la API: de ella sale la URL del webhook de PayPal (docs/deploy.md §20).
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-https://api.${APP_BASE_DOMAIN}}
+      # Cobros (docs/deploy.md §20.2). ENFORCE_PLAN=false desactiva TODOS los límites del plan: nunca en producción.
+      APP_BILLING_ENFORCE_PLAN: ${APP_BILLING_ENFORCE_PLAN:-true}
+      APP_RATE_LIMIT_CHECKOUT_PER_MINUTE: ${APP_RATE_LIMIT_CHECKOUT_PER_MINUTE:-10}
+      APP_BILLING_RECONCILE_DELAY: ${APP_BILLING_RECONCILE_DELAY:-PT6H}
+      APP_BILLING_RECONCILE_INITIAL_DELAY: ${APP_BILLING_RECONCILE_INITIAL_DELAY:-PT5M}
     deploy:
       replicas: ${APP_REPLICAS:-2}
     depends_on:
