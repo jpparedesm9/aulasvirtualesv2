@@ -229,6 +229,7 @@ public class AiGatewayService implements AiGateway {
                 }
                 last = a;
                 live.remove(i--);
+                if (System.nanoTime() - deadline > 0) break;   // vencida maxWait durante el intento: no se llama a más modelos
             }
             long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
             if (remainingMs <= 0) break;

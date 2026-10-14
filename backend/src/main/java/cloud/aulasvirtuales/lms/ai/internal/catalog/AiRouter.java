@@ -23,7 +23,8 @@ public class AiRouter {
         AiModelSpec primary = catalog.byId(a.primaryId()).filter(AiModelSpec::active)
                 .orElseThrow(() -> new DomainException(ErrorCode.AI_NOT_CONFIGURED));
         List<AiModelSpec> fallbacks = slot == AiSlot.EMBEDDING ? List.of()
-                : a.fallbackIds().stream().map(id -> catalog.byId(id).filter(AiModelSpec::active)).flatMap(Optional::stream).toList();
+                : a.fallbackIds().stream().distinct().filter(id -> !id.equals(primary.id()))
+                        .map(id -> catalog.byId(id).filter(AiModelSpec::active).filter(m -> m.kind() == AiModelSpec.Kind.CHAT)).flatMap(Optional::stream).toList();
         return new AiPlan(slot, primary, fallbacks, a.temperature(), a.maxTokens());
     }
 }

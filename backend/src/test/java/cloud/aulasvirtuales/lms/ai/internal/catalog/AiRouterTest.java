@@ -45,6 +45,23 @@ class AiRouterTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void chainDropsPrimaryDuplicatesAndNonChatFromFallbacks() {
+        // Catálogo simulado: la BD (UNIQUE slot+model) impide duplicados, pero el router no debe depender de ello (lectura «rota» entre snapshots).
+        AiModelSpec p = spec("sp", AiModelSpec.Kind.CHAT), a = spec("sa", AiModelSpec.Kind.CHAT), b = spec("sb", AiModelSpec.Kind.CHAT), e = spec("se", AiModelSpec.Kind.EMBEDDING);
+        AiCatalog cat = org.mockito.Mockito.mock(AiCatalog.class);
+        org.mockito.Mockito.when(cat.assignments()).thenReturn(java.util.Map.of(AiSlot.TEACHER,
+                new AiCatalog.Assignment(AiSlot.TEACHER, p.id(), List.of(p.id(), a.id(), a.id(), e.id(), b.id()), 0.3, null)));
+        for (AiModelSpec m : List.of(p, a, b, e)) org.mockito.Mockito.when(cat.byId(m.id())).thenReturn(java.util.Optional.of(m));
+        AiPlan plan = new AiRouter(cat).resolve(AiSlot.TEACHER);
+        assertThat(plan.chain()).extracting(AiModelSpec::id).containsExactly(p.id(), a.id(), b.id());
+    }
+
+    private static AiModelSpec spec(String name, AiModelSpec.Kind kind) {
+        return new AiModelSpec(UUID.randomUUID(), cloud.aulasvirtuales.lms.ai.AiProvider.DEEPINFRA, kind, "test/" + name, name, null, null, null, 4, false, null,
+                java.util.Map.of(), true, 1, null, null, null, null);
+    }
+
+    @Test
     void embeddingHasEmptyFallbacks() {
         UUID e1 = catalog.create(AiCatalogTest.input("test/re1", AiModelSpec.Kind.EMBEDDING, true));
         UUID e2 = catalog.create(AiCatalogTest.input("test/re2", AiModelSpec.Kind.EMBEDDING, true));

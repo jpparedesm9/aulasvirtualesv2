@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.ai.internal.web;
 
+import cloud.aulasvirtuales.lms.ai.AiProvider;
 import cloud.aulasvirtuales.lms.ai.ChatMessage;
 import cloud.aulasvirtuales.lms.ai.internal.catalog.AiCatalog;
 import cloud.aulasvirtuales.lms.ai.internal.catalog.AiModelSpec;
@@ -42,7 +43,7 @@ public class AiModelProbe {
             r = m.kind() == AiModelSpec.Kind.EMBEDDING ? embedding(cfg, m, t0) : chat(cfg, m, t0);
         } catch (ProviderException e) {
             r = new ModelTestResult(false, AiProviderProbe.describe(m.provider(), e) + (e.status() == 404 || e.status() == 400
-                    ? " — revisa el id del modelo (en Bedrock puede necesitar el prefijo del perfil de inferencia, p. ej. us.)" : ""), ms(t0), 0, 0, null);
+                    ? " — revisa el id del modelo" + (m.provider() == AiProvider.BEDROCK ? " (en Bedrock puede necesitar el prefijo del perfil de inferencia, p. ej. us.)" : "") : ""), ms(t0), 0, 0, null);
         } catch (RuntimeException e) {
             r = new ModelTestResult(false, "Fallo inesperado: " + e.getClass().getSimpleName(), ms(t0), 0, 0, null);
         }

@@ -33,6 +33,9 @@ public class AnthropicClient implements ChatProvider {
 
     private static final int MAX_BODY = 4 * 1024 * 1024;
     private static final int DEFAULT_MAX_TOKENS = 4096;
+    /** Los modelos Claude 5.5 usan «adaptive thinking» por defecto (en Opus no se puede desactivar): con un max_tokens diminuto
+     * (la prueba del portal usa 8) pueden gastarlo todo pensando y no devolver bloque de texto. */
+    static final int MIN_MAX_TOKENS = 1024;
     private static final String API_VERSION = "2023-06-01";
     private static final String CONTINUE = "(continúa la conversación)";
     private static final String JSON_INSTRUCTION = "Responde únicamente con un objeto JSON válido.";
@@ -71,9 +74,11 @@ public class AnthropicClient implements ChatProvider {
         if (p.json()) system.add(JSON_INSTRUCTION);
         // extraParams primero: los campos fijos de abajo no pueden ser sobrescritos por ellos.
         Map<String, Object> body = new LinkedHashMap<>(model.extraParams());
+        body.remove("stream");   // solo se soporta la respuesta completa (sin streaming)
         body.put("model", model.modelId());
-        body.put("max_tokens", p.maxTokens() != null ? p.maxTokens() : DEFAULT_MAX_TOKENS);
-        body.put("temperature", p.temperature());
+        body.put("max_tokens", Math.max(MIN_MAX_TOKENS, p.maxTokens() != null ? p.maxTokens() : DEFAULT_MAX_TOKENS));
+        // Sin «temperature»: Opus 5.5 rechaza todo parámetro de muestreo y Sonnet/Haiku 5.5 rechazan valores distintos del
+        // predeterminado (HTTP 400). ChatParams.temperature() se ignora aquí; un admin puede fijarla en extraParams.
         if (system.isEmpty()) body.remove("system"); else body.put("system", String.join("\n\n", system));
         body.put("messages", msgs);
         JsonNode n = send(cfg, HttpRequest.newBuilder(uri(cfg, "/v1/messages")).header("Content-Type", "application/json")

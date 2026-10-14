@@ -731,6 +731,37 @@ class AiGatewayServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void chat_waitPass_noProviderCallAfterDeadlineEvenIfAnotherCandidateIsFree() throws Exception {
+        // maxWait 1 s. DI y BR llenos; DI se libera a ~300 ms y su llamada falla lentamente (1,5 s), pasada la fecha límite;
+        // BR se libera a ~500 ms: al fallar DI, la pasada ya vencida no debe llamar a BR.
+        settings.update(root, Map.of(SettingKeys.AI_QUEUE_MAX_WAIT_MS, "1000"));
+        FakeDeepInfra.get().delayMs(1500);
+        FakeDeepInfra.get().failAllWith(500);
+        List<AiCapacity.Permit> di = fill(DI, 2);
+        List<AiCapacity.Permit> br = fill(BR, 2);
+        try {
+            Thread releaser = Thread.ofVirtual().start(() -> {
+                try {
+                    Thread.sleep(300);
+                    di.get(0).close();
+                    Thread.sleep(200);
+                    br.get(0).close();
+                } catch (InterruptedException e) {
+                    // fin
+                }
+            });
+            assertThatThrownBy(() -> chat(AiSlot.STUDENT, false)).isInstanceOf(DomainException.class)
+                    .satisfies(e -> assertThat(((DomainException) e).code()).isEqualTo(ErrorCode.AI_BUSY));
+            releaser.join(5000);
+            assertThat(FakeDeepInfra.get().requests()).hasSize(1);
+            assertThat(FakeBedrock.get().requests()).as("vencida maxWait: no se llama a más modelos").isEmpty();
+        } finally {
+            closeAll(di);
+            closeAll(br);
+        }
+    }
+
+    @Test
     void chat_allNonCapacityFailures_stillAiProviderError() {
         FakeDeepInfra.get().failAllWith(400);
         FakeBedrock.get().failAllWith(500, "InternalServerException");

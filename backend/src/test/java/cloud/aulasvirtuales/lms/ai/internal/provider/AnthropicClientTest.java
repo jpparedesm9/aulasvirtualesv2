@@ -50,7 +50,7 @@ class AnthropicClientTest {
         assertThat(req.contentType()).isEqualTo("application/json");
         assertThat(req.body().path("model").asString()).isEqualTo("claude-test");
         assertThat(req.body().path("max_tokens").asInt()).isEqualTo(4096);
-        assertThat(req.body().path("temperature").asDouble()).isEqualTo(0.2);
+        assertThat(req.body().has("temperature")).isFalse();
         assertThat(req.body().path("top_p").asDouble()).isEqualTo(0.9);
         assertThat(req.body().path("system").asString()).isEqualTo("sys");
         assertThat(req.body().path("messages").size()).isEqualTo(1);
@@ -59,12 +59,45 @@ class AnthropicClientTest {
     }
 
     @Test
+    void chat_neverSendsTemperatureByDefault() {
+        chat(List.of(ChatMessage.user("u")), new ChatParams(2000, 0.7, false));
+        assertThat(lastBody().has("temperature")).isFalse();
+    }
+
+    @Test
+    void chat_extraParamsTemperatureIsPassedThrough() {
+        client.chat(cfg(Duration.ofSeconds(2)), model(Map.of("temperature", 1.0)), List.of(ChatMessage.user("u")), new ChatParams(2000, 0.7, false));
+        assertThat(lastBody().path("temperature").asDouble()).isEqualTo(1.0);
+    }
+
+    @Test
+    void chat_maxTokensHasAFloorOf1024() {
+        chat(List.of(ChatMessage.user("u")), new ChatParams(8, 0.0, false));
+        assertThat(lastBody().path("max_tokens").asInt()).isEqualTo(1024);
+        chat(List.of(ChatMessage.user("u")), new ChatParams(5000, 0.0, false));
+        assertThat(lastBody().path("max_tokens").asInt()).isEqualTo(5000);
+    }
+
+    @Test
+    void chat_extraParamsCannotOverrideMaxTokensOrModel() {
+        client.chat(cfg(Duration.ofSeconds(2)), model(Map.of("max_tokens", 1, "model", "evil")), List.of(ChatMessage.user("u")), new ChatParams(8, 0.0, false));
+        assertThat(lastBody().path("max_tokens").asInt()).isEqualTo(1024);
+        assertThat(lastBody().path("model").asString()).isEqualTo("claude-test");
+    }
+
+    @Test
+    void chat_streamFromExtraParamsIsDropped() {
+        client.chat(cfg(Duration.ofSeconds(2)), model(Map.of("stream", true)), List.of(ChatMessage.user("u")), new ChatParams(2000, 0.0, false));
+        assertThat(lastBody().has("stream")).isFalse();
+    }
+
+    @Test
     void chat_explicitMaxTokensAndExtraParamsCannotOverrideFixedFields() {
         client.chat(cfg(Duration.ofSeconds(2)), model(Map.of("model", "evil", "max_tokens", 1, "system", "evil", "messages", List.of())),
-                List.of(ChatMessage.system("s"), ChatMessage.user("u")), new ChatParams(64, 0.0, false));
+                List.of(ChatMessage.system("s"), ChatMessage.user("u")), new ChatParams(2048, 0.0, false));
         JsonNode b = lastBody();
         assertThat(b.path("model").asString()).isEqualTo("claude-test");
-        assertThat(b.path("max_tokens").asInt()).isEqualTo(64);
+        assertThat(b.path("max_tokens").asInt()).isEqualTo(2048);
         assertThat(b.path("system").asString()).isEqualTo("s");
         assertThat(b.path("messages").size()).isEqualTo(1);
     }
