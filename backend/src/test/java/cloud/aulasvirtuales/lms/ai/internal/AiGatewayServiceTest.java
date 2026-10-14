@@ -246,6 +246,15 @@ class AiGatewayServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void statusIsReadyWhenOnlyAFallbackOfTheChainIsConfigured() {
+        settings.clear(root, SettingKeys.AI_DEEPINFRA_API_KEY);   // primario STUDENT (DeepInfra) sin credenciales; respaldo Bedrock sí
+        assertThat(gateway.status().student()).isTrue();
+        assertThat(gateway.status().teacher()).isTrue();
+        assertThat(gateway.status().embedding()).as("embeddings: solo primario").isFalse();
+        assertThat(gateway.status().configured()).containsEntry(AiProvider.BEDROCK, true).containsEntry(AiProvider.DEEPINFRA, false);
+    }
+
+    @Test
     void providerWithoutCredentialsIsNotConfigured() {
         settings.clear(root, SettingKeys.AI_BEDROCK_ACCESS_KEY);   // TEACHER = solo Bedrock: la cadena filtrada queda vacía
         assertThatThrownBy(() -> chat(AiSlot.TEACHER, false)).extracting("code").isEqualTo(ErrorCode.AI_NOT_CONFIGURED);

@@ -92,6 +92,7 @@ public final class AiDtos {
 
     public record UsageView(int days, List<ModelUsageView> models, List<TenantUsageView> topTenants, Map<String, Integer> inFlight) { }
     public record ModelUsageView(AiProvider provider, String modelId, long calls, long promptTokens, long completionTokens, long cachedTokens,
-                                 BigDecimal costUsd, long fallbackCalls, long cacheCalls, long errorCalls, int p50LatencyMs, int p95LatencyMs, int p95QueueMs) { }
+                                 BigDecimal costUsd, long spilloverCalls, long cacheCalls, long errorCalls, int p50LatencyMs, int p95LatencyMs, int p95QueueMs,
+                                 boolean circuitOpen) { }
     public record TenantUsageView(UUID tenantId, long calls, BigDecimal costUsd) { }
 }

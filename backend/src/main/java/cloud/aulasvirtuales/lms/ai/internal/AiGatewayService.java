@@ -473,12 +473,17 @@ public class AiGatewayService implements AiGateway {
     @Override
     public AiStatus status() {
         AiConfig cfg = config.current();
-        return new AiStatus(ready(cfg, AiSlot.TEACHER), ready(cfg, AiSlot.STUDENT), ready(cfg, AiSlot.EMBEDDING));
+        Map<AiProvider, Boolean> configured = new java.util.EnumMap<>(AiProvider.class);
+        for (AiProvider p : AiProvider.values()) configured.put(p, cfg.isConfigured(p));
+        return new AiStatus(ready(cfg, AiSlot.TEACHER, true), ready(cfg, AiSlot.STUDENT, true), ready(cfg, AiSlot.EMBEDDING, false), configured);
     }
 
-    private boolean ready(AiConfig cfg, AiSlot slot) {
+    /** Lista si algún modelo de la cadena (solo el primario si no admite respaldo) está activo y su proveedor tiene credenciales. */
+    private boolean ready(AiConfig cfg, AiSlot slot, boolean wholeChain) {
         try {
-            return cfg.isConfigured(router.resolve(slot).primary().provider());
+            AiPlan plan = router.resolve(slot);
+            if (!wholeChain) return cfg.isConfigured(plan.primary().provider());
+            return plan.chain().stream().anyMatch(m -> cfg.isConfigured(m.provider()));
         } catch (DomainException e) {
             return false;
         }
