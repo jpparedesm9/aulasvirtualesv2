@@ -412,6 +412,12 @@ Fuente: libro de la ejecución (`.superpowers/sdd/2026-10-14-cobros-a-planes-de-
 - [ ] La respuesta `a6` puede afirmar de más si solo llegan planes gratuitos o solo de pago (y el «desde» incluye `COMMUNITY`); la tarjeta de ventas frente a un `COMMUNITY` activo; `CONTACT_EMAIL` nulo mantiene dormido el `mailto`; sin pruebas del `mailto`, de `a6Contact` ni de descuento fuera de rango.
 - [ ] Pulido: etiqueta del interruptor concatenada, U+2212, introducción armada con 3 claves, la landing en inglés muestra nombres de plan en español, `segAcademiasNote`, fila huérfana de la rejilla, tarjetas sin lista semántica.
 
+### Cobros: residuos de la re-revisión final (Menores)
+- [ ] Una PENDING cerrada localmente mientras PayPal la tiene en APPROVAL_PENDING (abandono de 24 h, `activateFirstTime`, `cancel`) queda CANCELLED sin baja en PayPal y `openPayPal` ya no la lee: si la aprueban tarde, solo el webhook la da de baja (`retireStranded`) y si esa baja falla no hay reintento. Endurecer: que el repaso relea las PAYPAL canceladas de los últimos N días o que el retorno envíe `subscription_id`.
+- [ ] El retorno de la UI hace POST `/return` de la `pending` más nueva; con dos checkouts abiertos y aprobando el más viejo espera 30 s y avisa de recargar hasta el repaso de 6 h. Cerrar con `subscription_id` del retorno de PayPal.
+- [ ] `expireNow`: un «activado» duplicado si una bajada aprobada tras vencer el periodo viejo conserva la fila vieja marcada y luego vence; y el «activado» de una continuación nunca sale si `revokeManual` ocurre antes de que empiece.
+- [ ] `CouponService.redeem` devuelve COUPON_NOT_APPLICABLE hasta ~30 h mientras una institución FREE tiene un checkout abierto y la UI no ofrece cerrarlo (cancelar es solo API); el detalle del portal (`PlatformBillingController`) ya no muestra los checkouts abiertos (exponer `pending`).
+
 ### Operaciones y documentación
 - [ ] `docs/deploy.md` §20: añadir consulta a `platform_audit`; cabecera `--max-time` y `need_code` en el humo; el humo del token puede dar OK con token vencido si falta `ADMIN_API`.
 - [ ] Cloudflare WAF debe permitir `POST /api/webhooks/paypal`; el webhook nunca pasa por el Worker/BFF y no se registra en `admin-api`.

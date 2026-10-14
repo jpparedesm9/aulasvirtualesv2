@@ -21,6 +21,7 @@ class SubscriptionFlowTest extends BillingTestSupport {
 
     @Autowired PaymentStore payments;
     @Autowired SubscriptionService service;
+    @Autowired BillingReconciler reconciler;
 
     /** El catálogo es global: cada prueba lo deja como lo sembró la migración (Comunidad inactivo, sin ids de PayPal). */
     @AfterEach
@@ -99,6 +100,20 @@ class SubscriptionFlowTest extends BillingTestSupport {
         assertThat(api.post(admin, "/api/tenant/billing/cancel", "{}").getResponse().getStatus()).isEqualTo(200);
         assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.CANCELLED);
         assertThat(api.post(admin, "/api/tenant/billing/cancel", "{}").getResponse().getStatus()).isEqualTo(409);   // ya no queda nada
+    }
+
+    @Test
+    void cancelDoesNotCloseABlindCheckoutThatPayPalMayAlreadyBeCharging() {
+        String id = checkout("BASIC", "MONTHLY");
+        FakePayPal.get().activate(paypalIdOf(id));          // la aprobaron y el webhook aún no llegó
+        FakePayPal.get().failCancellation(true);            // y PayPal no deja cancelarla ahora
+        assertThat(api.post(admin, "/api/tenant/billing/cancel", "{}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(sub(id).status().open()).isTrue();      // no se cierra a ciegas: seguiría cobrando
+        assertThat(sub(id).cancelAtPeriodEnd()).isTrue();   // queda marcada para que el repaso la dé de baja
+        FakePayPal.get().failCancellation(false);
+        reconciler.tick();
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(sub(id).status().open()).isFalse();
     }
 
     @Test

@@ -20,9 +20,11 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -319,14 +321,23 @@ public class SubscriptionService {
                 .filter(s -> s.status() == SubscriptionStatus.PENDING || (s.status() == SubscriptionStatus.ACTIVE && s.effectiveFrom().isAfter(now)))
                 .sorted(Comparator.comparing(Sub::id)).toList();
         if (notYet.isEmpty() && ending.isEmpty()) throw new DomainException(ErrorCode.BILLING_STATE);
-        notYet.forEach(s -> cancelRemote(s, "Cancelación del administrador"));
+        // Qué pendientes quedaron confirmadas como «no cobran» en PayPal; las que no, se dejan abiertas y marcadas para que el repaso las dé
+        // de baja (una aprobada que PayPal no dejó cancelar seguiría cobrando si se cerrara a ciegas).
+        Set<UUID> settled = new HashSet<>();
+        for (Sub s : notYet) if (cancelRemote(s, "Cancelación del administrador")) settled.add(s.id());
         ending.ifPresent(s -> cancelRemote(s, "Cancelación del administrador"));
         // bajo el bloqueo de la institución: primero las que aún no rigen (por id) y después la vigente
         Optional<Sub> flagged = tx.execute(st -> {
             subs.lockTenant(tenantId);
             for (Sub s : notYet) {
                 Sub fresh = locked(s);
-                if (fresh.status().open()) subs.update(fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true));
+                if (!fresh.status().open()) continue;
+                // Una que era PENDING y entretanto se activó (la aprobaron y el webhook llegó) ya puede cobrar: no se cierra sin baja en PayPal.
+                boolean closable = settled.contains(s.id()) && (s.status() != SubscriptionStatus.PENDING || fresh.status() == SubscriptionStatus.PENDING);
+                SubscriptionStatus next = closable ? SubscriptionStatus.CANCELLED : fresh.status();
+                if (closable || !fresh.cancelAtPeriodEnd()) {
+                    subs.update(fresh.with(next, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true));
+                }
             }
             Optional<Sub> done = ending.map(this::locked).filter(f -> f.status().open() && !f.cancelAtPeriodEnd())
                     .map(f -> f.with(f.status(), f.currentPeriodStart(), f.currentPeriodEnd(), true));
@@ -560,9 +571,10 @@ public class SubscriptionService {
     }
 
     /** Una pendiente de aprobación no cobra: allí la baja es de mejor esfuerzo; las demás propagan el fallo. */
-    private void cancelRemote(Sub s, String reason) {
-        if (s.status() == SubscriptionStatus.PENDING) tryCancel(s, reason);
-        else cancelStrict(s, reason);
+    private boolean cancelRemote(Sub s, String reason) {
+        if (s.status() == SubscriptionStatus.PENDING) return tryCancel(s, reason);
+        cancelStrict(s, reason);
+        return true;
     }
 
     private Sub emit(Outcome o) {
