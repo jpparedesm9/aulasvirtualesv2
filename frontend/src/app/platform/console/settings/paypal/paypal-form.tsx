@@ -44,14 +44,22 @@ function resetsEnvironment(v: Pick<Values, 'mode' | 'clientId'>, saved: PayPalSe
 }
 
 /**
- * Los no secretos se envían siempre (en blanco = borrar); el secreto solo si se escribió (en blanco = conservar). Si el PUT cambia de
- * entorno se envían vacíos el producto y el webhook: un id explícito del mismo PUT prevalece sobre el reinicio del backend.
+ * Solo viaja lo que el administrador tocó (el backend conserva lo omitido y borra un no secreto en blanco, y este formulario es una
+ * foto del momento de la carga: reenviar un producto o webhook que otra pestaña guardó después los borraría). `mode` y `clientId`
+ * van siempre; el secreto solo si se escribió; `webhookId` y `productId` solo si difieren de lo guardado que muestra el formulario.
+ * Si el PUT cambia de entorno se envían vacíos ambos ids: un id explícito del mismo PUT prevalece sobre el reinicio del backend.
  */
-function toBody(v: Values, resetting: boolean): Record<string, string> {
-  const body: Record<string, string> = {
-    mode: v.mode, clientId: v.clientId, webhookId: resetting ? '' : v.webhookId, productId: resetting ? '' : v.productId,
-  };
+function toBody(v: Values, resetting: boolean, saved: PayPalSettings): Record<string, string> {
+  const body: Record<string, string> = { mode: v.mode, clientId: v.clientId };
   if (v.clientSecret) body.clientSecret = v.clientSecret;
+  const base = defaultsOf(saved);
+  if (resetting) {
+    body.webhookId = '';
+    body.productId = '';
+  } else {
+    if (v.webhookId.trim() !== base.webhookId) body.webhookId = v.webhookId;
+    if (v.productId.trim() !== base.productId) body.productId = v.productId;
+  }
   return body;
 }
 
@@ -77,7 +85,7 @@ export function PayPalForm({ initial }: { initial: PayPalSettings }) {
     mutate: async (v) => {
       const resetting = resetsEnvironment(v, view);
       try {
-        const saved = await api.put<PayPalSettings>('platform/settings/paypal', toBody(v, resetting));
+        const saved = await api.put<PayPalSettings>('platform/settings/paypal', toBody(v, resetting, view));
         setView(saved);
         setWasReset(resetting);
         setRegistered(null);
@@ -115,7 +123,7 @@ export function PayPalForm({ initial }: { initial: PayPalSettings }) {
     setResult(null);
     try {
       const values = form.getValues();
-      setResult(await api.post<PayPalTestResult>('platform/settings/paypal/test', { settings: toBody(values, resetsEnvironment(values, view)) }));
+      setResult(await api.post<PayPalTestResult>('platform/settings/paypal/test', { settings: toBody(values, resetsEnvironment(values, view), view) }));
     } catch (e) {
       const title = isApiError(e) && e.status === 429 ? t('testRateLimited') : e instanceof Error && e.message ? e.message : te('network');
       toast({ title, tone: 'danger' });

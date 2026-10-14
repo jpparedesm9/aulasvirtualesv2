@@ -57,21 +57,21 @@ describe('PayPalForm', () => {
     expect(screen.getByText('Webhook listo')).toBeInTheDocument();
   });
 
-  it('saves the plain fields and the secret only when typed (blank non-secrets are sent as deleted)', async () => {
+  it('omits untouched webhook and product ids and sends the secret only when typed', async () => {
     const bodies: Record<string, unknown>[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) => { bodies.push(JSON.parse(String(init?.body ?? '{}'))); return Response.json(configured); });
     render(<PayPalForm initial={configured} />);
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000', webhookId: '', productId: '' });
+    expect(bodies[0]).toEqual({ mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000' });
     await userEvent.type(screen.getByLabelText(/^Client Secret/), 'new-secret-123456789');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toMatchObject({ clientSecret: 'new-secret-123456789' });
+    expect(bodies[1]).toEqual({ mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000', clientSecret: 'new-secret-123456789' });
     await waitFor(() => expect(refresh).toHaveBeenCalled());
   });
 
-  it('sends an empty webhook id when the admin clears it and keeps the rest', async () => {
+  it('sends an empty webhook id only when the admin clears it and omits the untouched product id', async () => {
     const bodies: Record<string, unknown>[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) => { bodies.push(JSON.parse(String(init?.body ?? '{}'))); return Response.json(configured); });
     render(<PayPalForm initial={withWebhook} />);
@@ -79,7 +79,7 @@ describe('PayPalForm', () => {
     await userEvent.clear(screen.getByLabelText(/^ID del webhook/));
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]).toEqual({ mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000', webhookId: '', productId: 'PROD-OLD' });
+    expect(bodies[0]).toEqual({ mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000', webhookId: '' });
   });
 
   it('does not warn about the environment reset when mode and client id are unchanged', async () => {
@@ -136,7 +136,7 @@ describe('PayPalForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(bodies[0]).toEqual({ mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000', clientSecret: 'secret-123456789012', webhookId: '', productId: '' });
+    expect(bodies[0]).toEqual({ mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000', clientSecret: 'secret-123456789012' });
   });
 
   it('tests the unsaved values and shows the result, clearing it when something changes', async () => {
@@ -150,10 +150,54 @@ describe('PayPalForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Probar conexión' }));
     expect(await screen.findByText(/Correcto \(120 ms\): Credenciales válidas/)).toBeInTheDocument();
     expect(calls[0]).toEqual({ url: '/bff/platform/settings/paypal/test',
-      body: { settings: { mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000', clientSecret: 'unsaved-secret-1234567', webhookId: '', productId: '' } } });
+      body: { settings: { mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000', clientSecret: 'unsaved-secret-1234567' } } });
     expect(refresh).not.toHaveBeenCalled();
     await userEvent.type(screen.getByLabelText(/^ID de producto/), 'X');
     await waitFor(() => expect(screen.queryByText(/Correcto \(120 ms\)/)).not.toBeInTheDocument());
+  });
+
+  it('does not wipe ids saved after the page loaded when only a new secret is saved (stale form)', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) => { bodies.push(JSON.parse(String(init?.body ?? '{}'))); return Response.json(withWebhook); });
+    // el formulario se cargó sin producto ni webhook; otra pestaña o un cobro los guardó después
+    render(<PayPalForm initial={configured} />);
+    await userEvent.type(screen.getByLabelText(/^Client Secret/), 'rotated-secret-1234567');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000', clientSecret: 'rotated-secret-1234567' });
+    expect(bodies[0]).not.toHaveProperty('webhookId');
+    expect(bodies[0]).not.toHaveProperty('productId');
+  });
+
+  it('applies the same rule to the test body: a cleared id travels as blank, an untouched one is omitted', async () => {
+    const bodies: { settings: Record<string, unknown> }[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return Response.json({ ok: true, message: 'Credenciales válidas (sandbox)', elapsedMs: 10 });
+    });
+    render(<PayPalForm initial={withWebhook} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Probar conexión' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]!.settings).toEqual({ mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000' });
+    await userEvent.clear(screen.getByLabelText(/^ID de producto/));
+    await userEvent.click(screen.getByRole('button', { name: 'Probar conexión' }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]!.settings).toEqual({ mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000', productId: '' });
+  });
+
+  it('does not re-send the webhook id set by «Registrar webhook» on the next save', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (u, init) => {
+      if (String(u).endsWith('/webhook')) return Response.json({ webhookId: 'WHTEST00001', url: WEBHOOK_URL, created: true });
+      bodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return Response.json(configured);
+    });
+    render(<PayPalForm initial={configured} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Registrar webhook' }));
+    await screen.findByText('Webhook registrado: WHTEST00001');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({ mode: 'sandbox', clientId: 'AbCdEfGh-client-id-000000' });
   });
 
   it('shows a failed test', async () => {
