@@ -48,7 +48,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * AI_PROVIDER_ERROR. Cada intento deja una fila en ai_call; nunca texto.
  *
  * <p>Desborde inmediato ({@link #runChain}): primero se pide cupo SIN esperar en cada modelo de la cadena, en orden, y responde el
- * primero que lo consigue; un fallo pasa al siguiente. Solo si todos estaban saturados (BUSY / CIRCUIT_OPEN) se espera, hasta
+ * primero que lo consigue; un fallo pasa al siguiente. Si ninguno respondió y alguno estaba ocupado (BUSY) se espera por ésos, hasta
  * maxWait, repitiendo esa pasada cada vez que se libera cupo en cualquiera de ellos (o cada segundo). El primario sigue siendo el
  * preferido: se desborda por cupo, no hay reparto ponderado. Un modelo se reintenta (una vez, fallo transitorio y rápido) solo si
  * no queda otro candidato disponible detrás. Embeddings no tiene cadena ni desborde.
@@ -152,7 +152,7 @@ public class AiGatewayService implements AiGateway {
      *   <li>Pasada de desborde: en orden, un intento con {@code maxWait = ZERO} por modelo; uno que {@link AiCapacity#looksSaturated}
      *       se salta sin tocar la BD (queda como BUSY en ai_call). El primero que consigue cupo y responde gana; un fallo pasa al
      *       siguiente.</li>
-     *   <li>Pasada de espera, solo si todos fallaron por cupo (BUSY / CIRCUIT_OPEN): sobre los que estaban BUSY, se aparca hasta
+     *   <li>Pasada de espera, si alguno estaba ocupado (BUSY), aunque otros fallaran por error: sobre los BUSY, se aparca hasta
      *       que se libere cupo en cualquiera (o el sondeo de 1 s) y repite la pasada, sin escribir una fila por vuelta, hasta
      *       agotar maxWait. Si vence, una sola fila BUSY con la espera, atribuida al primer candidato.</li>
      * </ol>
@@ -162,7 +162,6 @@ public class AiGatewayService implements AiGateway {
                              java.util.function.Function<AiModelSpec, java.util.function.Supplier<Attempt>> call) {
         Duration timeout = cfg.providerTimeout();
         Attempt last = null;
-        boolean allCapacity = true;
         List<AiModelSpec> busy = new ArrayList<>();
         for (int i = 0; i < chain.size(); i++) {
             AiModelSpec m = chain.get(i);
@@ -179,12 +178,14 @@ public class AiGatewayService implements AiGateway {
                 return a;
             }
             if (a.failure() == Outcome.BUSY) busy.add(m);
-            allCapacity &= a.capacityProblem();
             last = a;
             if (i + 1 < chain.size()) log.info("IA {} {} {} → {} {}", m.provider(), m.modelId(), a.failure(), chain.get(i + 1).provider(),
                     chain.get(i + 1).modelId());
         }
-        if (!allCapacity || busy.isEmpty() || maxWait.isZero()) return last;
+        // Se espera si alguno estaba ocupado, aunque otros fallaran por error: un 503 puntual del primario con el respaldo
+        // lleno un instante no debe acabar en AI_BUSY sin esperar. Si todos fallaron por error, AI_PROVIDER_ERROR al momento.
+        if (busy.isEmpty()) return last;
+        if (maxWait.isZero()) return Attempt.failed(Outcome.BUSY, true);   // alguno sigue ocupado: AI_BUSY + Retry-After
         return waitPass(cfg, busy, head, slot, tenant, maxWait, waited, latency, used, call, last);
     }
 

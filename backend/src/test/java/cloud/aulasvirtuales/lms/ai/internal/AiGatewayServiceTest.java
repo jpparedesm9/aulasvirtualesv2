@@ -671,4 +671,64 @@ class AiGatewayServiceTest extends AbstractIntegrationTest {
         assertThat(breaker.isOpen(BR)).isTrue();
         assertThat(FakeBedrock.get().requests()).hasSize(1);
     }
+    @Test
+    void chat_primaryTransientError_fallbackMomentarilyFull_waitsAndServes() throws Exception {
+        settings.update(root, Map.of(SettingKeys.AI_QUEUE_MAX_WAIT_MS, "5000"));
+        FakeDeepInfra.get().failNextWith(503);
+        List<AiCapacity.Permit> br = fill(BR, 2);
+        try {
+            CountDownLatch started = new CountDownLatch(1);
+            Thread releaser = Thread.ofVirtual().start(() -> {
+                try {
+                    started.await();
+                    Thread.sleep(500);   // el respaldo se libera ~500 ms después: el tiempo es el objeto de la prueba
+                } catch (InterruptedException e) {
+                    return;
+                }
+                br.get(0).close();
+            });
+            long t0 = System.nanoTime();
+            started.countDown();
+            ChatResponse r = chat(AiSlot.STUDENT, false);
+            long took = elapsedMs(t0);
+            releaser.join(5000);
+            assertThat(r.provider()).as("un 503 puntual del primario no se convierte en AI_BUSY").isEqualTo(AiProvider.BEDROCK);
+            assertThat(r.wasFallback()).isTrue();
+            assertThat(took).as("dentro del presupuesto (maxWait 5 s)").isLessThan(5000);
+            assertThat(FakeDeepInfra.get().requests()).hasSize(1);
+            assertThat(calls("ERROR")).isEqualTo(1);
+            assertThat(calls("OK")).isEqualTo(1);
+        } finally {
+            closeAll(br);
+        }
+    }
+
+    @Test
+    void chat_primaryTransientError_fallbackStaysFull_returnsAiBusyWithinBudget() throws Exception {
+        FakeDeepInfra.get().failNextWith(503);
+        List<AiCapacity.Permit> br = fill(BR, 2);
+        try {
+            long t0 = System.nanoTime();
+            assertThatThrownBy(() -> chat(AiSlot.STUDENT, false)).isInstanceOf(DomainException.class).satisfies(e -> {
+                assertThat(((DomainException) e).code()).isEqualTo(ErrorCode.AI_BUSY);
+                assertThat(((DomainException) e).properties()).containsEntry("retryAfterSeconds", 5);
+            });
+            assertThat(elapsedMs(t0)).as("esperó al respaldo hasta maxWait (1 s) y no más de maxWait + 2 s")
+                    .isGreaterThanOrEqualTo(900).isLessThanOrEqualTo(1000 + 2000);
+            assertThat(FakeBedrock.get().requests()).isEmpty();
+        } finally {
+            closeAll(br);
+        }
+    }
+
+    @Test
+    void chat_allNonCapacityFailures_stillAiProviderError() {
+        FakeDeepInfra.get().failAllWith(400);
+        FakeBedrock.get().failAllWith(500, "InternalServerException");
+        assertThatThrownBy(() -> chat(AiSlot.STUDENT, false)).isInstanceOf(DomainException.class)
+                .extracting("code").isEqualTo(ErrorCode.AI_PROVIDER_ERROR);
+        assertThat(calls("BUSY")).as("sin pasada de espera: nadie estaba ocupado").isZero();
+        assertThat(FakeDeepInfra.get().requests()).hasSize(1);
+        assertThat(FakeBedrock.get().requests()).as("el último candidato reintenta una vez").hasSize(2);
+    }
 }
