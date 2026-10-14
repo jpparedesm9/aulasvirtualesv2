@@ -73,4 +73,12 @@ public final class BillingDtos {
     public record CheckoutRequest(@NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period) { }
     public record CheckoutResponse(UUID subscriptionId, String approveUrl) { }
     public record ReturnRequest(@NotNull UUID subscriptionId) { }
+
+    // ---- cupones (spec §9)
+    public record CouponCreate(@Size(max = 24) String code, @NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period,
+                               @NotNull @Min(1) @Max(100000) Integer maxRedemptions, Instant expiresAt, @Size(max = 500) String note) { }
+    public record CouponUpdate(Boolean active, Instant expiresAt, Boolean clearExpiry, @Min(1) @Max(100000) Integer maxRedemptions, @Size(max = 500) String note) { }
+    public record CouponView(UUID id, String code, String planCode, SubscriptionPeriod period, int maxRedemptions, int redeemedCount, Instant expiresAt,
+                             boolean active, String note, Instant createdAt) { }
+    public record CouponRedeemRequest(@NotBlank @Size(max = 64) String code) { }
 }

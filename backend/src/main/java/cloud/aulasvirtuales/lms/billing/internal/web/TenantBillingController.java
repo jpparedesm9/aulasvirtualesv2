@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.billing.internal.web;
 
 import cloud.aulasvirtuales.lms.billing.internal.BillingPlanStore;
 import cloud.aulasvirtuales.lms.billing.internal.BillingSettings;
+import cloud.aulasvirtuales.lms.billing.internal.CouponService;
 import cloud.aulasvirtuales.lms.billing.internal.PlanCatalogService;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionService;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore;
@@ -9,6 +10,7 @@ import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.BillingOverview;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CheckoutRequest;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CheckoutResponse;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponRedeemRequest;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.PaymentView;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.ReturnRequest;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.SubscriptionView;
@@ -38,8 +40,11 @@ public class TenantBillingController {
     private final BillingPlanStore plans;
     private final SubscriptionStore subs;
     private final BillingSettings settings;
+    private final CouponService couponService;
 
-    public TenantBillingController(SubscriptionService service, PlanCatalogService catalog, BillingPlanStore plans, SubscriptionStore subs, BillingSettings settings) {
+    public TenantBillingController(SubscriptionService service, PlanCatalogService catalog, BillingPlanStore plans, SubscriptionStore subs, BillingSettings settings,
+                                   CouponService couponService) {
+        this.couponService = couponService;
         this.service = service;
         this.catalog = catalog;
         this.plans = plans;
@@ -81,6 +86,12 @@ public class TenantBillingController {
     @PostMapping("/cancel")
     public BillingOverview cancel() {
         service.cancel(TenantContext.require());
+        return overview();
+    }
+
+    @PostMapping("/coupon")
+    public BillingOverview redeem(@Valid @RequestBody CouponRedeemRequest body) {
+        couponService.redeem(TenantContext.require(), AuthenticatedPrincipal.current().userId(), body.code());
         return overview();
     }
 

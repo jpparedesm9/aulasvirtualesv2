@@ -94,6 +94,9 @@ public abstract class BillingTestSupport extends AbstractIntegrationTest {
         return id;
     }
 
+    /** Registra un cupón creado por la API para borrarlo al terminar (después de las instituciones, que arrastran sus canjes). */
+    protected void trackCoupon(UUID id) { coupons.add(id); }
+
     protected MvcTestResult platformGet(String uri) { return platform.get(root, uri); }
 
     protected MvcTestResult platformPost(String uri, String json) { return platform.post(root, uri, json); }

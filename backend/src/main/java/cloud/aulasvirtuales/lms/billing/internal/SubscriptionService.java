@@ -349,6 +349,21 @@ public class SubscriptionService {
         done.forEach(this::emit);
     }
 
+    /**
+     * Escritura sin PayPal que concede una suscripción nueva (canje de cupón): una sola transacción bajo el bloqueo de la institución
+     * (primero ese, luego los de cada suscripción que {@code write} bloquee) y aviso de activación tras el commit. {@code write} corre ya
+     * bajo el bloqueo y devuelve la suscripción concedida; si lanza, no se escribe nada ni se invalida nada.
+     */
+    Sub writeUnderTenantLock(UUID tenantId, java.util.function.Supplier<Sub> write) {
+        Sub granted = tx.execute(st -> {
+            subs.lockTenant(tenantId);
+            Sub s = write.get();
+            changed(tenantId);
+            return s;
+        });
+        return emit(new Outcome(granted, () -> notifier.activated(granted)));
+    }
+
     // ------------------------------------------------------------------ repaso (spec §6.5)
 
     /** ¿Le toca vencer ya? ACTIVE/PAST_DUE con fin conocido; PAYPAL solo si está marcada para terminar (ACTIVE) o pasó la gracia (PAST_DUE). */
