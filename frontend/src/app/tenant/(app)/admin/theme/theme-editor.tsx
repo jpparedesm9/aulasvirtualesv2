@@ -140,7 +140,7 @@ export function ThemeEditor({ catalog, current }: ThemeEditorProps) {
             <TabsContent value="advanced"><CustomCssField value={customCss} onChange={onCss} error={errors.customCss} /></TabsContent>
           </Tabs>
         </div>
-        <div className="min-w-0 flex-1 lg:sticky lg:top-9 lg:self-start">
+        <div className="min-w-0 flex-1 lg:sticky lg:top-[calc(var(--topbar-height)+var(--spacing-9))] lg:self-start">
           <h2 className="mb-5 text-sm font-medium text-fg-default">{t('preview')}</h2>
           <PreviewFrame ref={frameRef} src={PREVIEW_SRC} title={t('previewTitle')} />
         </div>

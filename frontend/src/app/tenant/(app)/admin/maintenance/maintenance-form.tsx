@@ -203,7 +203,7 @@ function FormBody({ initial, defaultLocale, locales: given, canBypass }: Mainten
         </div>
       </form>
 
-      <section aria-label={t('previewTitle')} className="grid gap-4 lg:sticky lg:top-8">
+      <section aria-label={t('previewTitle')} className="grid gap-4 lg:sticky lg:top-[calc(var(--topbar-height)+var(--spacing-8))]">
         <div><h2 className="text-base font-semibold tracking-tight text-fg-primary">{t('previewTitle')}</h2><p className="mt-1 text-sm text-fg-muted">{t('previewHelp')}</p></div>
         {/* La vista previa es inerte: ni se puede enfocar ni navegar (el botón «Comprobar de nuevo» es un enlace a «/»). */}
         <div inert onClickCapture={(e) => { if ((e.target as HTMLElement).closest('a')) e.preventDefault(); }}

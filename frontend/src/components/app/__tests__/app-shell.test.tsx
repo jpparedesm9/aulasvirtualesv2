@@ -62,6 +62,11 @@ describe('AppShell', () => {
     expect(container.firstElementChild).toHaveClass('min-h-dvh', 'flex-col');
     await expectNoA11yViolations(container);
   });
+  it('keeps the top bar pinned while the content scrolls, above page content and below overlays', () => {
+    render(<AppShell nav={nav} user={user} brand={brand} navStyle="sidebar" currentPath="/"><p>Contenido</p></AppShell>);
+    expect(screen.getByRole('banner')).toHaveClass('sticky', 'top-0', 'z-30');
+  });
+
   it('renders exactly as before without a banner', () => {
     const { container } = render(<AppShell nav={nav} user={user} brand={brand} navStyle="sidebar" currentPath="/"><p>C</p></AppShell>);
     expect(container.firstElementChild).toHaveClass('flex', 'min-h-dvh');
