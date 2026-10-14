@@ -72,6 +72,32 @@ class UserSlotGuardTest extends BillingTestSupport {
     }
 
     @Test
+    void leavingSuspendedViaPendingAlsoNeedsASlot() {
+        String id = null;
+        for (int i = 1; i <= 4; i++) {
+            String created = TenantApi.json(create("user" + i), "$.user.id");
+            if (i == 4) id = created;
+        }
+        assertThat(api.patch(admin, "/api/tenant/users/" + id, "{\"status\":\"SUSPENDED\"}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(create("user5").getResponse().getStatus()).isEqualTo(201);   // ocupa la plaza liberada: 5 de 5
+        MvcTestResult r = api.patch(admin, "/api/tenant/users/" + id, "{\"status\":\"PENDING\"}");
+        assertThat(r.getResponse().getStatus()).isEqualTo(409);
+        assertThat(TenantApi.body(r)).contains("PLAN_LIMIT_REACHED");
+    }
+
+    @Test
+    void pendingToActiveAtTheCapIsNotGated() {
+        String id = null;
+        for (int i = 1; i <= 4; i++) {
+            String created = TenantApi.json(create("user" + i), "$.user.id");
+            if (i == 4) id = created;
+        }
+        // 5 de 5; ACTIVE -> PENDING no cambia el conteo (PENDING cuenta) y PENDING -> ACTIVE tampoco
+        assertThat(api.patch(admin, "/api/tenant/users/" + id, "{\"status\":\"PENDING\"}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(api.patch(admin, "/api/tenant/users/" + id, "{\"status\":\"ACTIVE\"}").getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
     void communityPlanHasNoLimit() {
         Instant now = Instant.now();
         subs.insert(EntitlementServiceTest.sub(plans, t.tenantId(), "COMMUNITY", SubscriptionStatus.ACTIVE, now.minusSeconds(1), now.plus(Duration.ofDays(30)), false));

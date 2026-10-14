@@ -118,7 +118,10 @@ public class UserAccountService implements UserAccounts {
         if (displayName != null) u.setDisplayName(displayName.trim());
         if (locale != null) u.setLocale(locale);
         if (timezone != null) u.setTimezone(timezone);
-        if (status == UserAccount.UserStatusView.ACTIVE && u.getStatus() == UserStatus.SUSPENDED) slotGuard.ifAvailable(UserSlotGuard::requireSlot);
+        // Toda salida de SUSPENDED (a ACTIVE o a PENDING) vuelve a ocupar plaza; PENDING -> ACTIVE no, porque PENDING ya cuenta (spec §8).
+        if (u.getStatus() == UserStatus.SUSPENDED && status != null && status != UserAccount.UserStatusView.SUSPENDED) {
+            slotGuard.ifAvailable(UserSlotGuard::requireSlot);
+        }
         if (status != null) u.setStatus(UserStatus.valueOf(status.name()));
         return toView(u);
     }
