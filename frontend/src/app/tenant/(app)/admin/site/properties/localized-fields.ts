@@ -24,6 +24,23 @@ export function localizedValues(block: SiteBlock): LocalizedText[] {
     case 'video': out.push(block.props.title); break;
     case 'loginCard': out.push(block.props.title); break;
     case 'footer': out.push(block.props.text, block.props.contact); for (const l of block.props.links) out.push(l.label); break;
+    case 'stats': out.push(block.props.title); for (const i of block.props.items) out.push(i.value, i.label); break;
+    case 'programs': {
+      const p = block.props;
+      out.push(p.title, p.text);
+      for (const i of p.items) {
+        out.push(i.title, i.text, i.tag, i.link?.label);
+        if (i.image && !i.image.decorative) out.push(i.image.alt);
+      }
+      break;
+    }
+    case 'split': {
+      const p = block.props;
+      out.push(p.title, p.markdown, p.button?.label);
+      if (p.image && !p.image.decorative) out.push(p.image.alt);
+      break;
+    }
+    case 'testimonials': out.push(block.props.title); for (const i of block.props.items) out.push(i.quote, i.name, i.role); break;
     case 'featuredCourses': case 'spacer': break;
   }
   return out.filter((v): v is LocalizedText => v !== undefined);

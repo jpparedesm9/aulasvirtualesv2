@@ -131,7 +131,8 @@ describe('SiteRenderer', () => {
 describe('container-query only layout', () => {
   const sources = import.meta.glob('./**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
   it('block sources use no viewport breakpoints', () => {
-    const files = Object.entries(sources).filter(([f]) => !/\.test\.tsx?$/.test(f));
+    // La cabecera de la portada pública es marco de página (nunca va en la vista previa del editor): usa el viewport a propósito.
+    const files = Object.entries(sources).filter(([f]) => !/\.test\.tsx?$/.test(f) && f !== './public-home.tsx');
     expect(files.length).toBeGreaterThanOrEqual(9);
     for (const [file, src] of files) {
       expect(src.match(/(?<![@\w-])(sm|md|lg|xl|2xl):/g), file).toBeNull();

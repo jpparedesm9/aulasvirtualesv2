@@ -21,11 +21,11 @@ export function TemplatesDialog({ blockCount, options, onApply, onClose, onClose
   const tc = useTranslations('common');
   const [pending, setPending] = useState<TemplateId | null>(null);
   const fallbackName = t('fallbackName');
-  const { defaultLocale, tenantName } = options;
+  const { defaultLocale, tenantName, style } = options;
   const locales = options.locales.join(',');
   const sizes = useMemo(
-    () => Object.fromEntries(TEMPLATE_IDS.map((id) => [id, buildTemplate(id, { defaultLocale, locales: locales.split(','), tenantName, fallbackName }).blocks.length])) as Record<TemplateId, number>,
-    [defaultLocale, locales, tenantName, fallbackName],
+    () => Object.fromEntries(TEMPLATE_IDS.map((id) => [id, buildTemplate(id, { defaultLocale, locales: locales.split(','), tenantName, fallbackName, style }).blocks.length])) as Record<TemplateId, number>,
+    [defaultLocale, locales, tenantName, fallbackName, style],
   );
   const apply = (id: TemplateId) => {
     onApply(buildTemplate(id, { ...options, fallbackName }), t(`items.${id}.name`));

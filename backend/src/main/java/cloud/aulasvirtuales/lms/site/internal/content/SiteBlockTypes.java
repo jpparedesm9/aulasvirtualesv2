@@ -14,6 +14,9 @@ public final class SiteBlockTypes {
     public static final Pattern YOUTUBE_ID = Pattern.compile("^[A-Za-z0-9_-]{11}$");
     public static final int MAX_FAQ_ITEMS = 50;
     public static final int MAX_FOOTER_LINKS = 20;
+    public static final int MAX_STATS = 4;
+    public static final int MAX_PROGRAMS = 8;
+    public static final int MAX_TESTIMONIALS = 6;
 
     /** Especificación del valor de una propiedad. */
     public sealed interface Spec permits Localized, Markdown, Url, Image, Choice, Obj, ListOf, CourseIds, YouTubeId {}
@@ -56,6 +59,13 @@ public final class SiteBlockTypes {
         m.put("loginCard", obj(opt("title", LOC)));
         m.put("footer", obj(req("text", LOC), req("links", new ListOf(0, MAX_FOOTER_LINKS, link)), opt("contact", LOC)));
         m.put("spacer", obj(req("size", new Choice(Set.of("S", "M", "L")))));
+        // Bloques de la portada rica (cifras, programas, texto con imagen, testimonios). Sin imagen, el frontend pinta el arte del tema.
+        m.put("stats", obj(opt("title", LOC), req("items", new ListOf(2, MAX_STATS, obj(req("value", LOC), req("label", LOC))))));
+        m.put("programs", obj(opt("title", LOC), opt("text", LOC), req("items", new ListOf(1, MAX_PROGRAMS,
+                obj(req("title", LOC), req("text", LOC), opt("tag", LOC), opt("image", new Image()), opt("link", link))))));
+        m.put("split", obj(req("title", LOC), req("markdown", new Markdown()), opt("image", new Image()),
+                opt("imageSide", new Choice(Set.of("start", "end"))), opt("button", button)));
+        m.put("testimonials", obj(opt("title", LOC), req("items", new ListOf(1, MAX_TESTIMONIALS, obj(req("quote", LOC), req("name", LOC), opt("role", LOC))))));
         SPECS = Map.copyOf(m);
         ALL = Set.copyOf(m.keySet());
     }

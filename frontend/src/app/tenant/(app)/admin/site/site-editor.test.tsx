@@ -15,7 +15,8 @@ const footer = (id: string, t: string): SiteBlock => ({ id, type: 'footer', prop
 const BASE: SiteBlock[] = [hero('b1', 'Hola'), text('b2', 'Texto uno'), footer('b3', 'Pie')];
 
 function renderEditor(blocks: SiteBlock[] = BASE, { inMain = false, assets = {} }: { inMain?: boolean; assets?: Record<string, string> } = {}) {
-  const initial: SiteHomeAdmin = { draft: { schemaVersion: 1, blocks }, draftVersion: 1, publishedVersion: 0, publishedAt: null, dirty: false, showToSignedIn: false, assets };
+  // Ya se publicó alguna vez: un borrador vacío no arranca con la portada de ejemplo.
+  const initial: SiteHomeAdmin = { draft: { schemaVersion: 1, blocks }, draftVersion: 1, publishedVersion: 1, publishedAt: null, dirty: false, showToSignedIn: false, assets };
   const editor = <SiteEditor initial={initial} defaultLocale="es" locales={['es', 'en']} tenantName="Instituto Demo" />;
   return render(inMain ? <main>{editor}</main> : editor);
 }
@@ -47,13 +48,22 @@ describe('SiteEditor — paleta y lienzo', () => {
     expect(types()).toEqual(['hero', 'faq', 'richText', 'footer', 'announcement']);
   });
 
+  it.each([['Cifras', 'stats'], ['Programas', 'programs'], ['Texto e imagen', 'split'], ['Testimonios', 'testimonials']])('adds a %s block without a seed dialog, valid and selected', async (name, type) => {
+    renderEditor([]);
+    await userEvent.click(palette().getByRole('button', { name: new RegExp(`^${name}`) }));
+    expect(types()).toEqual([type]);
+    expect(document.querySelector('[data-canvas-block][aria-current="true"]')).not.toBeNull();
+    expect(screen.queryByText('tiene errores')).toBeNull();
+  });
+
   it('lists every type: image and featured courses now have their seed dialog', () => {
     renderEditor();
     const names = palette().getAllByRole('button').map((b) => b.textContent ?? '');
     expect(names.some((n) => n.startsWith('Vídeo'))).toBe(true);
     expect(names.some((n) => n.startsWith('Imagen'))).toBe(true);
     expect(names.some((n) => n.startsWith('Cursos destacados'))).toBe(true);
-    expect(names).toHaveLength(12);
+    for (const name of ['Cifras', 'Programas', 'Texto e imagen', 'Testimonios']) expect(names.some((n) => n.startsWith(name)), name).toBe(true);
+    expect(names).toHaveLength(16);
   });
 
   describe('video seed dialog', () => {

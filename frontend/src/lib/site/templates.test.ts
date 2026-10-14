@@ -20,8 +20,8 @@ const textLocales = (value: unknown, out = new Set<string>()): Set<string> => {
 };
 
 describe('buildTemplate', () => {
-  it('exposes the three template ids', () => {
-    expect([...TEMPLATE_IDS]).toEqual(['institucion-educativa', 'academia-de-cursos', 'minima']);
+  it('exposes the template ids, the full sample home first', () => {
+    expect([...TEMPLATE_IDS]).toEqual(['portada-completa', 'institucion-educativa', 'academia-de-cursos', 'minima']);
   });
 
   describe.each(TEMPLATE_IDS.map((id) => [id]))('%s', (id: TemplateId) => {
@@ -31,7 +31,8 @@ describe('buildTemplate', () => {
       expect(parsed.error?.issues).toBeUndefined();
       const ids = content.blocks.map((b) => b.id);
       expect(new Set(ids).size).toBe(ids.length);
-      ids.forEach((i) => expect(i).toMatch(/^b_[0-9a-f]{8}$/));
+      // El bloque de programas de la portada completa lleva un id fijo: el héroe y el pie enlazan a su ancla.
+      ids.forEach((i) => expect(i).toMatch(/^(b_[0-9a-f]{8}|programas)$/));
       const used = textLocales(content);
       expect(used.has(cfg.defaultLocale)).toBe(true);
       for (const l of used) expect(cfg.locales).toContain(l);

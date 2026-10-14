@@ -1,6 +1,8 @@
 import { act } from '@testing-library/react';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent as ue, waitFor, within } from '@/test/render';
+import { siteStyleFor } from '@/lib/site/styles';
+import { buildTemplate } from '@/lib/site/templates';
 import type { SiteBlock, SiteContent, SiteHomeAdmin } from '@/lib/site/types';
 import { useRouter } from 'next/navigation';
 import { SiteEditor } from './site-editor';
@@ -707,5 +709,33 @@ describe('SiteEditor — salir, anuncios y precarga', () => {
     expect(load).not.toHaveBeenCalled();
     await u.hover(row('Héroe: Hola'));
     expect(load).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SiteEditor — portada de ejemplo para una institución nueva', () => {
+  beforeEach(() => { fakeTimers(); mockServer(); });
+  afterEach(realTimers);
+  const sample = () => buildTemplate('portada-completa', { defaultLocale: 'es', locales: ['es', 'en'], tenantName: 'Instituto Demo', style: siteStyleFor('aurora') });
+
+  it('starts from the complete sample home and autosaves it as the draft, without publishing', async () => {
+    render(<SiteEditor initial={view({ draft: doc(), draftVersion: 0, publishedVersion: 0 })} defaultLocale="es" locales={['es', 'en']} tenantName="Instituto Demo" themeCode="aurora" startContent={sample()} />);
+    const types = sample().blocks.map((b) => b.type);
+    expect(Array.from(document.querySelectorAll('[data-canvas-block]')).map((el) => el.getAttribute('data-type'))).toEqual(types);
+    expect(screen.queryByText('La página está vacía. Añade un bloque desde la paleta.')).toBeNull();
+    await advance(1500);
+    expect(count(DRAFT)).toBe(1);
+    expect(bodyOf(DRAFT).expectedVersion).toBe(0);
+    expect(bodyOf(DRAFT).content.blocks.map((b: SiteBlock) => b.type)).toEqual(types);
+    await waitFor(() => expect(statusLine()).toHaveAttribute('data-save-status', 'saved'));
+    expect(count(PUBLISH)).toBe(0);
+    // Deshacer no vuelve a la página vacía: la portada de ejemplo es el punto de partida.
+    expect(screen.getByRole('button', { name: 'Deshacer' })).toBeDisabled();
+  });
+
+  it('keeps an empty draft empty (and unsaved) once something was published', async () => {
+    render(<SiteEditor initial={view({ draft: doc(), publishedVersion: 1 })} defaultLocale="es" locales={['es', 'en']} tenantName="Instituto Demo" startContent={sample()} />);
+    expect(screen.getByText('La página está vacía. Añade un bloque desde la paleta.')).toBeInTheDocument();
+    await advance(1500);
+    expect(count(DRAFT)).toBe(0);
   });
 });

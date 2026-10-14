@@ -512,6 +512,22 @@
         "spacer": {
           "name": "Spacer",
           "description": "Vertical gap between blocks."
+        },
+        "stats": {
+          "name": "Stats",
+          "description": "Key figures about your institution."
+        },
+        "programs": {
+          "name": "Programs",
+          "description": "Cards for programs or areas of study."
+        },
+        "split": {
+          "name": "Text and image",
+          "description": "Text with an image beside it."
+        },
+        "testimonials": {
+          "name": "Testimonials",
+          "description": "Quotes from students or alumni."
         }
       },
       "outline": {
@@ -568,6 +584,10 @@
           "minima": {
             "name": "Minimal",
             "description": "A title, the sign-in card and the footer."
+          },
+          "portada-completa": {
+            "name": "Complete home page",
+            "description": "A sample home page in your theme’s design: hero, stats, programs, testimonials and FAQ. Just change the texts and images."
           }
         }
       },
@@ -734,7 +754,13 @@
           "size": "Size",
           "tone": "Tone",
           "align": "Alignment",
-          "backgroundImage": "Background image"
+          "backgroundImage": "Background image",
+          "value": "Figure",
+          "quote": "Testimonial",
+          "name": "Name",
+          "role": "Role",
+          "tag": "Tag",
+          "imageSide": "Image position"
         },
         "list": {
           "moveUp": "Move {item} up",
@@ -759,7 +785,15 @@
           "buttonHref": "Button link",
           "linkLabel": "Link text",
           "linkHref": "Link",
-          "video": "YouTube address or id"
+          "video": "YouTube address or id",
+          "intro": "Introduction",
+          "value": "Figure",
+          "statLabel": "Description",
+          "tag": "Tag",
+          "quote": "Testimonial",
+          "name": "Name",
+          "role": "Role or course",
+          "imageSide": "Image position"
         },
         "align": {
           "left": "Left",
@@ -815,6 +849,42 @@
           "item": "link {n}",
           "add": "Add link",
           "newLabel": "Link"
+        },
+        "stats": {
+          "legend": "Figures",
+          "item": "figure {n}",
+          "add": "Add figure",
+          "newValue": "100",
+          "newLabel": "New figure"
+        },
+        "programs": {
+          "legend": "Programs",
+          "item": "program {n}",
+          "add": "Add program",
+          "newTitle": "New program",
+          "newText": "Describe this program.",
+          "image": "Image",
+          "link": "Link",
+          "addLink": "Add link",
+          "removeLink": "Remove link"
+        },
+        "split": {
+          "image": "Image",
+          "button": "Button",
+          "addButton": "Add button",
+          "removeButton": "Remove button",
+          "imageHint": "Without an image, an illustration from the theme is shown."
+        },
+        "imageSide": {
+          "start": "On the left",
+          "end": "On the right"
+        },
+        "testimonials": {
+          "legend": "Testimonials",
+          "item": "testimonial {n}",
+          "add": "Add testimonial",
+          "newQuote": "Write the testimonial here.",
+          "newName": "Full name"
         },
         "video": {
           "help": "Paste the video address or its 11-character id.",
@@ -984,6 +1054,53 @@
         },
         "footer": {
           "text": "All rights reserved."
+        },
+        "stats": {
+          "title": "Our institution in numbers",
+          "1": {
+            "value": "25+",
+            "label": "years of experience"
+          },
+          "2": {
+            "value": "3,000+",
+            "label": "graduates"
+          },
+          "3": {
+            "value": "40",
+            "label": "online courses"
+          }
+        },
+        "programs": {
+          "title": "Our programs",
+          "1": {
+            "title": "High school",
+            "text": "Well-rounded education with teachers who support you."
+          },
+          "2": {
+            "title": "Technical courses",
+            "text": "Learn a trade with hands-on practice from day one."
+          },
+          "3": {
+            "title": "Continuing education",
+            "text": "Keep learning with short, self-paced courses."
+          }
+        },
+        "split": {
+          "title": "About us",
+          "markdown": "We are a community that learns together.\n\n- Supportive teachers\n- Online and in-person classes\n- Recognized certificates"
+        },
+        "testimonials": {
+          "title": "What our students say",
+          "1": {
+            "quote": "I could study while working. The teachers always answered my questions.",
+            "name": "Mary Lopez",
+            "role": "Graduate"
+          },
+          "2": {
+            "quote": "Classes are clear and the virtual classroom is very easy to use.",
+            "name": "Charles Perez",
+            "role": "Student"
+          }
         }
       }
     }
@@ -1434,6 +1551,7 @@
   "conflict": "Another change crossed yours. Please try again."
 },
   "site": {
+    "nav": { "label": "Home page sections", "programs": "Programs", "courses": "Courses", "about": "About", "testimonials": "Testimonials", "faq": "FAQ", "contact": "Contact" },
     "course": "Course",
     "featuredCourses": "Featured courses",
     "default": {

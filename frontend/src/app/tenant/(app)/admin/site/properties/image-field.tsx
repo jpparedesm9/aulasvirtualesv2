@@ -53,30 +53,73 @@ export interface ImageEditorProps {
   change: (patch: DeepPatch, coalesce?: string) => void;
   /** Imagen opcional (fondo del héroe): se puede quitar y nace decorativa. */
   optional?: boolean;
+  /** Ayuda bajo el campo (p. ej. qué se muestra sin imagen). */
+  hint?: string;
 }
 
 /** Imagen + texto alternativo por idioma + «Imagen decorativa» (decorativa quita el alt; si no, el alt del idioma por defecto es obligatorio). */
-export function ImageEditor({ propKey, label, image, change, optional }: ImageEditorProps) {
-  const t = useTranslations('admin.site.properties.image');
+export function ImageEditor({ propKey, label, image, change, optional, hint }: ImageEditorProps) {
   const ed = useLocalizedEdit();
+  return (
+    <ImageControls label={label} image={image} path={propKey} background={propKey === 'backgroundImage'} hint={hint}
+      onUpload={(assetId) => change({ [propKey]: image ? { assetId } : { assetId, decorative: true } })}
+      onRemove={optional ? () => change({ [propKey]: undefined }) : undefined}
+      onDecorative={(on) => change({ [propKey]: on ? { decorative: true, alt: undefined } : { decorative: undefined } })}
+      onAlt={(l, v, c) => change({ [propKey]: { alt: ed.patch(image?.alt, l, v) } }, c)} />
+  );
+}
+
+export interface ImageValueEditorProps {
+  label: string;
+  image: SiteImage | undefined;
+  /** Ruta de la imagen en las propiedades (`items.2.image`): forma la clave del deshacer. */
+  path: string;
+  /** Recibe la imagen completa (o `undefined` al quitarla): para imágenes dentro de una lista, donde no hay parche profundo. Siempre opcional. */
+  onChange: (image: SiteImage | undefined, coalesce?: string) => void;
+  hint?: string;
+}
+
+/** Como `ImageEditor`, pero con valor completo: la imagen opcional de un elemento de lista (programas). */
+export function ImageValueEditor({ label, image, path, onChange, hint }: ImageValueEditorProps) {
+  const ed = useLocalizedEdit();
+  return (
+    <ImageControls label={label} image={image} path={path} hint={hint}
+      onUpload={(assetId) => onChange(image ? { ...image, assetId } : { assetId, decorative: true })}
+      onRemove={() => onChange(undefined)}
+      onDecorative={(on) => { if (!image) return; const { alt: _alt, decorative: _d, ...rest } = image; onChange(on ? { ...rest, decorative: true } : rest); }}
+      onAlt={(l, v, c) => { if (image) onChange({ ...image, alt: ed.merge(image.alt, l, v) }, c); }} />
+  );
+}
+
+interface ImageControlsProps {
+  label: string;
+  image: SiteImage | undefined;
+  path: string;
+  background?: boolean;
+  hint?: string;
+  onUpload: (assetId: string) => void;
+  onRemove?: () => void;
+  onDecorative: (on: boolean) => void;
+  onAlt: (locale: string, text: string, coalesce: string) => void;
+}
+
+function ImageControls({ label, image, path, background, hint, onUpload, onRemove, onDecorative, onAlt }: ImageControlsProps) {
+  const t = useTranslations('admin.site.properties.image');
   const switchId = useId();
   const decorative = image?.decorative === true;
   return (
     <fieldset className="grid gap-5">
       <legend className="mb-3 text-sm font-medium text-fg-default">{label}</legend>
-      <ImageField label={label} image={image}
-        onUploaded={({ assetId }) => change({ [propKey]: image ? { assetId } : { assetId, decorative: true } })}
-        onRemove={optional ? () => change({ [propKey]: undefined }) : undefined} />
+      {hint ? <p className="text-xs text-fg-muted">{hint}</p> : null}
+      <ImageField label={label} image={image} onUploaded={({ assetId }) => onUpload(assetId)} onRemove={onRemove} />
       {image ? (
         <>
           <div className="grid gap-2">
-            <ToggleField label={t('decorative')} checked={decorative} describedBy={`${switchId}-hint`}
-              onChange={(on) => change({ [propKey]: on ? { decorative: true, alt: undefined } : { decorative: undefined } })} />
-            <p id={`${switchId}-hint`} className="text-xs text-fg-muted">{propKey === 'backgroundImage' ? t('decorativeBackgroundHint') : t('decorativeHint')}</p>
+            <ToggleField label={t('decorative')} checked={decorative} describedBy={`${switchId}-hint`} onChange={onDecorative} />
+            <p id={`${switchId}-hint`} className="text-xs text-fg-muted">{background ? t('decorativeBackgroundHint') : t('decorativeHint')}</p>
           </div>
           {decorative ? null : (
-            <LocalizedTextField label={t('alt')} value={image.alt} path={`${propKey}.alt`} required hint={t('altHint')}
-              onChange={(l, v, c) => change({ [propKey]: { alt: ed.patch(image.alt, l, v) } }, c)} />
+            <LocalizedTextField label={t('alt')} value={image.alt} path={`${path}.alt`} required hint={t('altHint')} onChange={onAlt} />
           )}
         </>
       ) : null}

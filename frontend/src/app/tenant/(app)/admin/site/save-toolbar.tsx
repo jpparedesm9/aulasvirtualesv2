@@ -3,6 +3,7 @@ import { History, LayoutTemplate } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMemo, useRef, useState } from 'react';
 import { Button, useToast } from '@/components/ui';
+import { siteStyleFor } from '@/lib/site/styles';
 import type { SiteContent, SiteHomeAdmin } from '@/lib/site/types';
 import { useNavigate } from '@/lib/nav/use-navigate';
 import { useEditorData } from './editor-data';
@@ -36,6 +37,8 @@ export interface SaveToolbarProps {
   defaultLocale: string;
   locales: readonly string[];
   tenantName: string;
+  /** Tema de la institución: las plantillas usan su estilo de portada. */
+  themeCode?: string;
 }
 
 /** Lo que el servidor dice de la publicación; `baseline` es el contenido con el que coincide lo publicado (para saber si hay cambios sin publicar). */
@@ -45,7 +48,7 @@ interface HomeState { publishedAt: string | null; showToSignedIn: boolean; serve
  * Estado del guardado + publicación + diálogos de conflicto y de salida. Cancelar el de conflicto deja seguir editando (autoguardado
  * en pausa) y el estado ofrece reabrirlo.
  */
-export function SaveToolbar({ initial, content, valid, autosave, detail, onReplace, onReload, locale, defaultLocale, locales, tenantName }: SaveToolbarProps) {
+export function SaveToolbar({ initial, content, valid, autosave, detail, onReplace, onReload, locale, defaultLocale, locales, tenantName, themeCode }: SaveToolbarProps) {
   const { registerAsset, assets, courses } = useEditorData();
   const t = useTranslations('admin.site');
   const { toast } = useToast();
@@ -98,7 +101,7 @@ export function SaveToolbar({ initial, content, valid, autosave, detail, onRepla
       {conflict ? <span id="templates-reason" className="sr-only">{t('templates.reason.conflict')}</span> : null}
       <Button ref={historyRef} size="sm" variant="secondary" leading={<History aria-hidden strokeWidth={1.75} />} onClick={() => setLibrary('history')}>{t('history.button')}</Button>
       {library === 'templates' ? (
-        <TemplatesDialog blockCount={content.blocks.length} options={{ defaultLocale, locales, tenantName }} onClose={() => setLibrary(null)} onCloseFocus={refocus('templates')}
+        <TemplatesDialog blockCount={content.blocks.length} options={{ defaultLocale, locales, tenantName, style: siteStyleFor(themeCode) }} onClose={() => setLibrary(null)} onCloseFocus={refocus('templates')}
           onApply={(next, name) => { onReplace(next); toast({ title: t('templates.applied', { name }), tone: 'success' }); }} />
       ) : null}
       {library === 'history' ? (

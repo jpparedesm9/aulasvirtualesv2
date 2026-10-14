@@ -13,7 +13,7 @@ import {
 
 const schema = createSiteContentSchema({ defaultLocale: 'es', locales: ['es', 'en'] });
 const UUID = '123e4567-e89b-42d3-a456-426614174000';
-const ALL_TYPES: SiteBlockType[] = ['hero', 'richText', 'image', 'features', 'featuredCourses', 'announcement', 'faq', 'cta', 'video', 'loginCard', 'footer', 'spacer'];
+const ALL_TYPES: SiteBlockType[] = ['hero', 'richText', 'image', 'features', 'stats', 'programs', 'split', 'testimonials', 'featuredCourses', 'announcement', 'faq', 'cta', 'video', 'loginCard', 'footer', 'spacer'];
 
 function deepFreeze<T>(o: T): T {
   if (o && typeof o === 'object' && !Object.isFrozen(o)) {
@@ -290,6 +290,14 @@ describe('newBlock', () => {
     expect((newBlock('footer', ctx).props as any).links).toEqual([]);
     expect((newBlock('spacer', ctx).props as any).size).toBe('M');
     expect((newBlock('video', ctx, { youtubeId: 'dQw4w9WgXcQ' }).props as any).title).toEqual({ es: 't:video.title' });
+    const stats = newBlock('stats', ctx).props as any;
+    expect(stats.items).toHaveLength(3);
+    expect(stats.items[0]).toEqual({ value: { es: 't:stats.1.value' }, label: { es: 't:stats.1.label' } });
+    const programs = newBlock('programs', ctx).props as any;
+    expect(programs.items).toHaveLength(3);
+    expect(programs.items.some((i: any) => 'image' in i || 'link' in i)).toBe(false);
+    expect(newBlock('split', ctx).props).toEqual({ title: { es: 't:split.title' }, markdown: { es: 't:split.markdown' }, imageSide: 'end' });
+    expect((newBlock('testimonials', ctx).props as any).items).toHaveLength(2);
   });
 
   it('only asks ctx.text for keys listed in DEFAULT_TEXT_KEYS', () => {

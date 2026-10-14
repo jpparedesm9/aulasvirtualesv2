@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-13
+actualizado: 2026-10-14
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -453,3 +453,11 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Un bloqueo por cuenta en una cuenta única sin recuperación es una denegación de servicio:** los dos intentos de limitar el login del superadmin de plataforma se rechazaron porque cualquiera que conozca el correo puede dejar fuera al administrador. Antes de parchear hace falta decidir la política (canal de desbloqueo, MFA o direcciones reconocidas).
 - **Reanudar un scan tras cambiar el código no reutiliza la investigación:** la caché de agentes depende del árbol; con `main` 150 commits adelante se repitieron los 52 investigadores. Si se pausa un scan, no mover el checkout.
 - **Los parches con migración caducan rápido:** tres parches generados el mismo día usaban `V24`, que ya ocupó `V24__assignment.sql`. Renumerar siempre contra el árbol vivo antes de aplicar.
+
+
+## 2026-10-14 — Portada por tema
+- **SVG y CSP:** con `style-src` sin `'unsafe-inline'`, el arte de la portada no puede usar `style` ni `var()` en atributos de presentación; los colores del tema van por clases de Tailwind (`fill-accent`, `stroke-accent/20`, `fill-status-xp/70`), que sí resuelven las variables.
+- **Unidades de contenedor:** los titulares usan `text-[clamp(…,6cqi,…)]`; como el renderizador es un `@container`, la vista previa a escala del editor ve los mismos tamaños que la página real.
+- **Vista previa local sin backend:** una página temporal bajo `src/app/platform/` (el host `localhost` es plataforma y su layout no llama a la API) más una hoja con las variables de cada tema servida desde `/brand/` (las rutas de `public/` fuera de `PASSTHROUGH` las reescribe el proxy y llegan como `text/plain`). Playwright con `executablePath: '/opt/pw-browsers/chromium'`. No se commitea.
+- **Presupuesto de bundle:** medir el peso de un archivo con `esbuild --minify | gzip` da una cota rápida; las excepciones por ruta en `check-bundle.mjs` (`ROUTE_LIMITS_KB`) evitan subir el límite global.
+- **Plantillas fuera del cliente:** la portada de partida del editor se arma en el `page.tsx` (servidor) y llega como prop: `templates.ts` (textos es/en) no entra en el JS del editor.

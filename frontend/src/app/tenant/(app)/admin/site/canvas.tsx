@@ -3,6 +3,7 @@ import { useTranslations } from 'next-intl';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { SiteRenderer } from '@/components/site/site-renderer';
 import { Badge } from '@/components/ui';
+import { siteStyleFor } from '@/lib/site/styles';
 import type { SiteBlock, SiteContent, SiteCourse } from '@/lib/site/types';
 import { cn } from '@/lib/utils/cn';
 import { DeviceFrame } from './device-frame';
@@ -19,10 +20,12 @@ export interface CanvasProps {
   onSelect: (id: string) => void;
   /** Se pinta junto al selector de ancho (p. ej. «Deshacer»). */
   actions?: ReactNode;
+  /** Tema de la institución: decide el estilo de portada de la vista previa. */
+  themeCode?: string;
 }
 
 /** Vista previa real (`SiteRenderer`) dentro de un marco de dispositivo; cada bloque es un objetivo seleccionable con ratón y teclado. */
-export function Canvas({ content, selectedId, locale, defaultLocale, assets, courses, onSelect, actions }: CanvasProps) {
+export function Canvas({ content, selectedId, locale, defaultLocale, assets, courses, onSelect, actions, themeCode }: CanvasProps) {
   const t = useTranslations('admin.site.canvas');
   const { title } = useBlockLabels(locale, defaultLocale);
 
@@ -58,7 +61,7 @@ export function Canvas({ content, selectedId, locale, defaultLocale, assets, cou
         {content.blocks.length === 0 ? (
           <p className="p-9 text-center text-sm text-fg-muted">{t('empty')}</p>
         ) : (
-          <SiteRenderer content={content} locale={locale} defaultLocale={defaultLocale} assets={assets} courses={courses}
+          <SiteRenderer style={siteStyleFor(themeCode)} content={content} locale={locale} defaultLocale={defaultLocale} assets={assets} courses={courses}
             signedIn={false} registrationOpen={false} demoteHeadings showHidden wrapBlock={wrap} />
         )}
       </DeviceFrame>

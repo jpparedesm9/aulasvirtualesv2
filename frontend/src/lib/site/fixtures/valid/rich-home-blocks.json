@@ -1,0 +1,5 @@
+{"schemaVersion":1,"blocks":[
+{"id":"st","type":"stats","props":{"title":{"es":"En cifras"},"items":[{"value":{"es":"25"},"label":{"es":"años"}},{"value":{"es":"+3.000"},"label":{"es":"egresados"}}]}},
+{"id":"pg","type":"programs","props":{"title":{"es":"Programas"},"text":{"es":"Elige"},"items":[{"title":{"es":"Diseño"},"text":{"es":"d"},"tag":{"es":"Virtual"},"image":{"assetId":"11111111-1111-4111-8111-111111111111","alt":{"es":"Aula"}},"link":{"label":{"es":"Ver"},"href":"/courses"}},{"title":{"es":"Datos"},"text":{"es":"x"}}]}},
+{"id":"sp","type":"split","props":{"title":{"es":"Quiénes somos"},"markdown":{"es":"Texto con **negrita** y [enlace](/login)"},"imageSide":"start","button":{"label":{"es":"Ingresar"},"href":"/login"}}},
+{"id":"ts","type":"testimonials","props":{"items":[{"quote":{"es":"Me encantó"},"name":{"es":"Ana"},"role":{"es":"Egresada"}}]}}]}

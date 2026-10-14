@@ -512,6 +512,22 @@
         "spacer": {
           "name": "Espacio",
           "description": "Separación vertical entre bloques."
+        },
+        "stats": {
+          "name": "Cifras",
+          "description": "Números destacados de tu institución."
+        },
+        "programs": {
+          "name": "Programas",
+          "description": "Tarjetas de carreras o áreas de estudio."
+        },
+        "split": {
+          "name": "Texto e imagen",
+          "description": "Texto con una imagen al lado."
+        },
+        "testimonials": {
+          "name": "Testimonios",
+          "description": "Citas de estudiantes o egresados."
         }
       },
       "outline": {
@@ -568,6 +584,10 @@
           "minima": {
             "name": "Mínima",
             "description": "Un título, la tarjeta de acceso y el pie de página."
+          },
+          "portada-completa": {
+            "name": "Portada completa",
+            "description": "Portada de ejemplo con el diseño de tu tema: héroe, cifras, programas, testimonios y preguntas. Solo cambia textos e imágenes."
           }
         }
       },
@@ -734,7 +754,13 @@
           "size": "Tamaño",
           "tone": "Tono",
           "align": "Alineación",
-          "backgroundImage": "Imagen de fondo"
+          "backgroundImage": "Imagen de fondo",
+          "value": "Cifra",
+          "quote": "Testimonio",
+          "name": "Nombre",
+          "role": "Cargo",
+          "tag": "Etiqueta",
+          "imageSide": "Posición de la imagen"
         },
         "list": {
           "moveUp": "Subir {item}",
@@ -759,7 +785,15 @@
           "buttonHref": "Enlace del botón",
           "linkLabel": "Texto del enlace",
           "linkHref": "Enlace",
-          "video": "Dirección o identificador de YouTube"
+          "video": "Dirección o identificador de YouTube",
+          "intro": "Introducción",
+          "value": "Cifra",
+          "statLabel": "Descripción",
+          "tag": "Etiqueta",
+          "quote": "Testimonio",
+          "name": "Nombre",
+          "role": "Cargo o curso",
+          "imageSide": "Posición de la imagen"
         },
         "align": {
           "left": "Izquierda",
@@ -815,6 +849,42 @@
           "item": "enlace {n}",
           "add": "Añadir enlace",
           "newLabel": "Enlace"
+        },
+        "stats": {
+          "legend": "Cifras",
+          "item": "cifra {n}",
+          "add": "Añadir cifra",
+          "newValue": "100",
+          "newLabel": "Nueva cifra"
+        },
+        "programs": {
+          "legend": "Programas",
+          "item": "programa {n}",
+          "add": "Añadir programa",
+          "newTitle": "Nuevo programa",
+          "newText": "Describe este programa.",
+          "image": "Imagen",
+          "link": "Enlace",
+          "addLink": "Añadir enlace",
+          "removeLink": "Quitar enlace"
+        },
+        "split": {
+          "image": "Imagen",
+          "button": "Botón",
+          "addButton": "Añadir botón",
+          "removeButton": "Quitar botón",
+          "imageHint": "Sin imagen se muestra una ilustración del tema."
+        },
+        "imageSide": {
+          "start": "A la izquierda",
+          "end": "A la derecha"
+        },
+        "testimonials": {
+          "legend": "Testimonios",
+          "item": "testimonio {n}",
+          "add": "Añadir testimonio",
+          "newQuote": "Escribe aquí el testimonio.",
+          "newName": "Nombre y apellido"
         },
         "video": {
           "help": "Pega la dirección del vídeo o su identificador de 11 caracteres.",
@@ -984,6 +1054,53 @@
         },
         "footer": {
           "text": "Todos los derechos reservados."
+        },
+        "stats": {
+          "title": "Nuestra institución en cifras",
+          "1": {
+            "value": "+25",
+            "label": "años de trayectoria"
+          },
+          "2": {
+            "value": "+3.000",
+            "label": "egresados"
+          },
+          "3": {
+            "value": "40",
+            "label": "cursos en línea"
+          }
+        },
+        "programs": {
+          "title": "Nuestros programas",
+          "1": {
+            "title": "Bachillerato",
+            "text": "Formación integral con docentes que te acompañan."
+          },
+          "2": {
+            "title": "Cursos técnicos",
+            "text": "Aprende un oficio con práctica desde el primer día."
+          },
+          "3": {
+            "title": "Educación continua",
+            "text": "Actualízate con cursos cortos a tu ritmo."
+          }
+        },
+        "split": {
+          "title": "Quiénes somos",
+          "markdown": "Somos una comunidad que aprende junta.\n\n- Docentes cercanos\n- Clases en línea y presenciales\n- Certificados reconocidos"
+        },
+        "testimonials": {
+          "title": "Lo que dicen nuestros estudiantes",
+          "1": {
+            "quote": "Pude estudiar mientras trabajaba. Los docentes siempre respondieron mis dudas.",
+            "name": "María López",
+            "role": "Egresada"
+          },
+          "2": {
+            "quote": "Las clases son claras y el aula virtual es muy fácil de usar.",
+            "name": "Carlos Pérez",
+            "role": "Estudiante"
+          }
         }
       }
     }
@@ -1434,6 +1551,7 @@
   "conflict": "Otro cambio se cruzó con el tuyo. Vuelve a intentarlo."
 },
   "site": {
+    "nav": { "label": "Secciones de la portada", "programs": "Programas", "courses": "Cursos", "about": "Nosotros", "testimonials": "Testimonios", "faq": "Preguntas", "contact": "Contacto" },
     "course": "Curso",
     "featuredCourses": "Cursos destacados",
     "default": {

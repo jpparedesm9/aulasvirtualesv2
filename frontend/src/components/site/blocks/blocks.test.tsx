@@ -1,5 +1,6 @@
 import { renderWithProviders as render, screen } from '@/test/render';
 import { expectNoA11yViolations } from '@/test/a11y';
+import { SITE_STYLES } from '@/lib/site/styles';
 import type { SiteBlock } from '@/lib/site/types';
 import { Hero } from './hero';
 import { RichText } from './rich-text';
@@ -71,13 +72,22 @@ describe('Hero image priority and contrast', () => {
     const { container } = render(<Hero block={hero({ backgroundImage: bg })} ctx={ctx()} headingLevel={1} />);
     expect(container.querySelector('img')).toHaveAttribute('referrerpolicy', 'no-referrer');
   });
-  it('strong overlay and primary subtitle with an image; muted without', () => {
-    const { container, unmount } = render(<Hero block={hero({ backgroundImage: bg })} ctx={ctx()} headingLevel={1} />);
-    expect(container.querySelector('.bg-bg-app\\/90')).not.toBeNull();
-    expect(screen.getByText('Aprende').className).toContain('text-fg-primary');
-    unmount();
-    render(<Hero block={hero()} ctx={ctx()} headingLevel={1} />);
-    expect(screen.getByText('Aprende').className).toContain('text-fg-muted');
+  it('institutional style: image behind a dark veil and white text', () => {
+    const { container } = render(<Hero block={hero({ backgroundImage: bg })} ctx={{ ...ctx(), style: 'aurora' }} headingLevel={1} />);
+    expect(container.querySelector('.from-black\\/80')).not.toBeNull();
+    expect(screen.getByText('Aprende').className).toContain('text-white');
+  });
+  it('without an image the theme artwork fills the frame (hidden from assistive tech)', () => {
+    for (const style of SITE_STYLES) {
+      const { container, unmount } = render(<Hero block={hero()} ctx={{ ...ctx(), style }} headingLevel={1} />);
+      const art = container.querySelector(`svg[data-site-art="${style}"]`);
+      expect(art, style).not.toBeNull();
+      expect(art).toHaveAttribute('aria-hidden', 'true');
+      expect(container.querySelector(`[data-hero="${style}"]`)).not.toBeNull();
+      // El institucional pone el texto sobre el arte, con velo: siempre en blanco.
+      expect(screen.getByText('Aprende').className).toContain(style === 'aurora' ? 'text-white' : 'text-fg-muted');
+      unmount();
+    }
   });
 });
 

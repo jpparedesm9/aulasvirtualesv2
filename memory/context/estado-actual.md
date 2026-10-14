@@ -2,11 +2,13 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-10-13
-tags: [contexto, estado, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso]
+actualizado: 2026-10-14
+tags: [contexto, estado, portada, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso]
 ---
 
 # Estado actual
+
+- **Rediseño de la portada de cada institución (2026-10-14, rama `claude/determined-hawking-pqplg6`; sin migración; pendiente de revisión, fusión y despliegue — backend y Workers):** [[0058-portada-por-tema-y-portada-de-ejemplo]]. Cada tema da a la portada una composición propia (`aulas` cuaderno, `aurora` institucional a sangre, `campus` claustro con arcos, `slate` laboratorio con retícula, `sunset` taller con formas redondas) sin cambiar el documento; arte SVG de relleno donde falta imagen; secciones a ancho completo; cabecera fija con menú de secciones. Cuatro bloques nuevos en backend+zod+fixtures (`stats`, `programs`, `split`, `testimonials`) con sus formularios en el editor. Sin nada publicado, visitantes y editor ven la **portada de ejemplo completa** del tema (el editor la autoguarda como borrador de una institución nueva; no se publica sola). Verificación: frontend eslint/tsc limpios, Vitest 2877 verdes, build OK con presupuesto (excepción `/tenant/admin/site` 305/310 KB; resto ≤ 298 KB); backend `SiteContentValidatorTest` 73 verdes (el resto de la suite necesita Docker y no se ejecutó); capturas de los 5 temas revisadas en escritorio y móvil. **Al desplegar:** backend antes que el Worker (el frontend nuevo puede guardar bloques que el backend viejo rechaza); avisar a instituciones sin portada publicada de que ahora se muestra contenido de ejemplo.
 
 Proyecto en **construcción**: la base backend multi-tenant está implementada (225+ tests de integración con Testcontainers Postgres 17 + MinIO). Antes, en fase de idea, solo se definió el stack base (Spring Boot, PostgreSQL, Next.js desplegable en Cloudflare Pages) y el propósito: un entorno de educación virtual.
 

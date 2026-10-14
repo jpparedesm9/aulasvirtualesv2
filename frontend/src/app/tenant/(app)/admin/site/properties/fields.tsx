@@ -60,6 +60,12 @@ export function isAllBlank(value: LocalizedText | undefined): boolean {
   return !value || Object.values(value).every((v) => v.trim() === '');
 }
 
+/** Elemento de lista con un texto opcional cambiado: si queda en blanco en todos los idiomas, la clave desaparece (nunca un texto vacío). */
+export function withOptional<T extends object>(item: T, key: keyof T & string, value: LocalizedText): T {
+  const { [key]: _old, ...rest } = item;
+  return (isAllBlank(value) ? rest : { ...rest, [key]: value }) as T;
+}
+
 interface LocalizedFieldProps {
   label: string;
   value: LocalizedText | undefined;

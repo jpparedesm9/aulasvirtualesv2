@@ -175,3 +175,41 @@ describe('hero background image', () => {
     expect(JSON.stringify(last.content)).not.toContain('null');
   });
 });
+
+describe('program item image', () => {
+  const programs = (image?: Record<string, unknown>): SiteBlock => ({ id: 'g', type: 'programs', props: { items: [{ title: { es: 'P1' }, text: { es: 'X1' }, ...(image ? { image } : {}) }] } }) as SiteBlock;
+  it('uploads a decorative image into the item, edits its alt and removes it (key omitted)', async () => {
+    mockSiteUploads();
+    await show(programs());
+    await userEvent.upload(fileInput(), pngFile());
+    await waitFor(() => expect(props().items[0].image).toEqual({ assetId: NEW_ASSET, decorative: true }));
+    expect(props().items[0].title).toEqual({ es: 'P1' });
+    await userEvent.click(screen.getByRole('switch', { name: 'Imagen decorativa' }));
+    expect(props().items[0].image).toEqual({ assetId: NEW_ASSET });
+    await userEvent.type(screen.getByRole('textbox', { name: /^Texto alternativo \(Español\)/ }), 'Aula');
+    expect(props().items[0].image).toEqual({ assetId: NEW_ASSET, alt: { es: 'Aula' } });
+    await userEvent.click(screen.getByRole('switch', { name: 'Imagen decorativa' }));
+    expect(props().items[0].image).toEqual({ assetId: NEW_ASSET, decorative: true });
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar imagen' }));
+    expect('image' in props().items[0]).toBe(false);
+    expect(JSON.stringify(last.content)).not.toContain('null');
+  });
+
+  it('replacing the image keeps the alt text', async () => {
+    mockSiteUploads();
+    await show(programs({ assetId: OLD, alt: { es: 'Foto' } }));
+    await userEvent.upload(fileInput(), pngFile());
+    await waitFor(() => expect(props().items[0].image).toEqual({ assetId: NEW_ASSET, alt: { es: 'Foto' } }));
+  });
+});
+
+describe('split image', () => {
+  it('is optional: uploading adds a decorative image, removing omits the key', async () => {
+    mockSiteUploads();
+    await show({ id: 'p', type: 'split', props: { title: { es: 'T' }, markdown: { es: 'M' } } } as SiteBlock);
+    await userEvent.upload(fileInput(), pngFile());
+    await waitFor(() => expect(props().image).toEqual({ assetId: NEW_ASSET, decorative: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar imagen' }));
+    expect('image' in props()).toBe(false);
+  });
+});

@@ -19,6 +19,8 @@ export interface AutosaveOptions {
   save: (content: SiteContent, expectedVersion: number) => Promise<{ draftVersion: number }>;
   /** Estado actual del servidor (`GET …/home`): decide si un 409 tras un fallo ambiguo es un conflicto real o el eco del propio guardado. */
   verify?: () => Promise<{ draft: SiteContent; draftVersion: number }>;
+  /** Contenido que el servidor tiene ya como borrador al montar (por defecto `content`). Si difiere de `content` (portada de ejemplo inicial) se guarda como cualquier edición. */
+  savedContent?: SiteContent;
   /** Mejor esfuerzo al desmontar con cambios sin guardar (navegación dentro de la app): envía sin esperar (`keepalive`). */
   saveOnExit?: (content: SiteContent, expectedVersion: number) => void;
 }
@@ -67,11 +69,11 @@ interface Core {
 
 const offlineNow = () => typeof navigator !== 'undefined' && navigator.onLine === false;
 
-export function useAutosave({ content, initialVersion, valid, save, verify, saveOnExit }: AutosaveOptions): Autosave {
+export function useAutosave({ content, savedContent = content, initialVersion, valid, save, verify, saveOnExit }: AutosaveOptions): Autosave {
   const [status, setStatusState] = useState<AutosaveStatus>('saved');
   const [message, setMessage] = useState<string | null>(null);
   const [version, setVersion] = useState(initialVersion);
-  const core = useRef<Core>({ content, valid, save, version: initialVersion, saved: content, conflict: false, retries: 0, epoch: 0, timer: null, inflight: null, verify, saveOnExit, ambiguous: null, hold: false, left: false });
+  const core = useRef<Core>({ content, valid, save, version: initialVersion, saved: savedContent, conflict: false, retries: 0, epoch: 0, timer: null, inflight: null, verify, saveOnExit, ambiguous: null, hold: false, left: false });
 
   const controls = useMemo(() => {
     const st = core.current;

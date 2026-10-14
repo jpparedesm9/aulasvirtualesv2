@@ -17,6 +17,10 @@ import { join } from 'node:path';
 import vm from 'node:vm';
 
 const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
+// Excepciones por ruta, cada una con su ADR. El editor de la portada (solo administradores) pinta la vista previa real con el renderizador
+// de los cinco estilos de tema, el arte de relleno y los bloques de la portada rica (ADR-0058): 310 KB. Ninguna ruta de visitantes cambia.
+const ROUTE_LIMITS_KB = { '/tenant/admin/site': 310 };
+const limitFor = (route) => (process.env.BUNDLE_LIMIT_KB ? LIMIT_KB : ROUTE_LIMITS_KB[route] ?? LIMIT_KB);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));
 
@@ -68,9 +72,11 @@ if (!rows.length) {
 rows.sort((a, b) => b.kb - a.kb);
 console.log('total KB = inicial + lazy (gzip)');
 for (const r of rows.slice(0, 10)) console.log(`${String(r.kb).padStart(5)} KB  (${r.initial} inicial / ${r.lazy} lazy)  ${r.route}`);
-const worst = rows[0] ?? { route: '-', kb: 0 };
-if (worst.kb > LIMIT_KB) {
-  console.error(`\n✖ Presupuesto superado: ${worst.route} ≈ ${worst.kb} KB gzip (${worst.initial} inicial + ${worst.lazy} lazy; límite ${LIMIT_KB} KB)`);
+const over = rows.filter((r) => r.kb > limitFor(r.route));
+if (over.length) {
+  for (const r of over) console.error(`\n✖ Presupuesto superado: ${r.route} ≈ ${r.kb} KB gzip (${r.initial} inicial + ${r.lazy} lazy; límite ${limitFor(r.route)} KB)`);
   process.exit(1);
 }
-console.log(`\n✔ Presupuesto OK (máximo ${worst.kb} KB en ${worst.route}: ${worst.initial} inicial + ${worst.lazy} lazy; límite ${LIMIT_KB} KB)`);
+const worst = rows.find((r) => !(r.route in ROUTE_LIMITS_KB)) ?? rows[0] ?? { route: '-', kb: 0 };
+const margins = Object.keys(ROUTE_LIMITS_KB).flatMap((route) => rows.filter((r) => r.route === route).map((r) => `${route} ${r.kb}/${limitFor(route)} KB`));
+console.log(`\n✔ Presupuesto OK (máximo ${worst.kb} KB en ${worst.route}: ${worst.initial} inicial + ${worst.lazy} lazy; límite ${LIMIT_KB} KB${margins.length ? `; excepciones: ${margins.join(', ')}` : ''})`);

@@ -3,6 +3,7 @@ import { Undo2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
 import { Button, FormMessage, Sheet, SheetContent } from '@/components/ui';
+import { isBrandNew } from '@/lib/site/brand-new';
 import type { SiteBlockType, SiteContent, SiteHomeAdmin } from '@/lib/site/types';
 import { Canvas } from './canvas';
 import { EditorDataProvider, useCanvasCourses, useEditorData } from './editor-data';
@@ -24,6 +25,13 @@ export interface SiteEditorProps {
   /** Idiomas de la institución y su nombre: los usan las pestañas de idioma y la publicación (T15/T16). */
   locales: readonly string[];
   tenantName: string;
+  /** Tema de la institución: estilo de portada de la vista previa y de las plantillas. */
+  themeCode?: string;
+  /**
+   * Portada de partida de una institución nueva (borrador vacío y nada publicado), armada en el servidor para no cargar las plantillas
+   * en el editor. Solo se usa si el borrador recibido sigue vacío (tras recargar por un conflicto ya no lo está).
+   */
+  startContent?: SiteContent;
 }
 
 /** Dónde debe quedar el foco cuando el estado ya cambió: la fila del bloque seleccionado, la de un bloque concreto o la paleta. */
@@ -50,10 +58,15 @@ export function SiteEditor(props: SiteEditorProps) {
   );
 }
 
-function SiteEditorView({ initial, defaultLocale, locales, tenantName, onReload }: SiteEditorProps & { onReload: (initial: SiteHomeAdmin) => void }) {
+function SiteEditorView({ initial, defaultLocale, locales, tenantName, themeCode, startContent, onReload }: SiteEditorProps & { onReload: (initial: SiteHomeAdmin) => void }) {
   const t = useTranslations('admin.site');
   const tc = useTranslations('common');
-  const [state, dispatch] = useReducer(editorReducer, undefined, (): EditorState => ({ content: initial.draft, selectedId: null, undo: [], lastEdit: null, locale: defaultLocale }));
+  // Una institución nueva arranca con la portada de ejemplo de su tema (solo hay que cambiar textos e imágenes): se autoguarda como
+  // borrador, nunca se publica sola.
+  const [state, dispatch] = useReducer(editorReducer, undefined, (): EditorState => ({
+    content: startContent && isBrandNew(initial) ? startContent : initial.draft,
+    selectedId: null, undo: [], lastEdit: null, locale: defaultLocale,
+  }));
   const { title, typeName } = useBlockLabels(state.locale, defaultLocale);
   const isDesktop = useIsDesktop();
   const { assets } = useEditorData();
@@ -62,7 +75,7 @@ function SiteEditorView({ initial, defaultLocale, locales, tenantName, onReload 
   const validity = useEditorValidity(state.content, { defaultLocale, locales });
   const invalidIds = useMemo(() => new Set(validity.invalidBlockIds), [validity.invalidBlockIds]);
   // Autoguardado (pausado mientras el documento no sea válido) y estado de publicación.
-  const autosave = useAutosave({ content: state.content, initialVersion: initial.draftVersion, valid: validity.valid, save: saveDraft, verify: fetchHome, saveOnExit: saveDraftOnExit });
+  const autosave = useAutosave({ content: state.content, savedContent: initial.draft, initialVersion: initial.draftVersion, valid: validity.valid, save: saveDraft, verify: fetchHome, saveOnExit: saveDraftOnExit });
   // Cada anuncio es un nodo nuevo (clave distinta): así un mensaje idéntico al anterior se vuelve a anunciar.
   const [live, setLive] = useState({ text: '', seq: 0 });
   const announce = (text: string) => setLive((l) => ({ text, seq: l.seq + 1 }));
@@ -173,12 +186,12 @@ function SiteEditorView({ initial, defaultLocale, locales, tenantName, onReload 
         <Outline blocks={blocks} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} invalidIds={invalidIds}
           onSelect={select} onMove={(id, toIndex) => dispatch({ type: 'move', id, toIndex })} />
       </div>
-      <Canvas content={state.content} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} assets={assets} courses={canvasCourses} onSelect={select}
+      <Canvas content={state.content} selectedId={state.selectedId} locale={state.locale} defaultLocale={defaultLocale} assets={assets} courses={canvasCourses} onSelect={select} themeCode={themeCode}
         actions={
           <div role="group" aria-label={t('toolbar.label')} className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <Button variant="secondary" size="sm" leading={<Undo2 aria-hidden strokeWidth={1.75} />} disabled={state.undo.length === 0} onClick={undo}>{t('toolbar.undo')}</Button>
             <SaveToolbar initial={initial} content={state.content} valid={validity.valid} autosave={autosave} onReplace={replaceContent} onReload={onReload}
-              locale={state.locale} defaultLocale={defaultLocale} locales={locales} tenantName={tenantName}
+              locale={state.locale} defaultLocale={defaultLocale} locales={locales} tenantName={tenantName} themeCode={themeCode}
               detail={autosave.status === 'invalid' && validity.documentError ? t(`documentError.${validity.documentError}`) : autosave.message} />
           </div>
         } />

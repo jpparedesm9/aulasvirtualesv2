@@ -326,3 +326,153 @@ describe('typing coalesces undo through the panel', () => {
     expect(last.undo).toHaveLength(1);
   });
 });
+
+describe('stats form', () => {
+  const stat = (n: number) => ({ value: { es: `${n}0` }, label: { es: `L${n}` } });
+  const stats = (n: number, extra: Record<string, unknown> = {}): SiteBlock => ({ id: 's', type: 'stats', props: { items: Array.from({ length: n }, (_, i) => stat(i + 1)), ...extra } }) as SiteBlock;
+  it('renders the optional title and each figure with its value and label', () => {
+    show(stats(3, { title: { es: 'En cifras' } }));
+    expect(tb('Título (Español)')).toHaveValue('En cifras');
+    expect(screen.getAllByRole('textbox', { name: named('Cifra (Español)') })).toHaveLength(3);
+    expect(screen.getAllByRole('textbox', { name: named('Descripción (Español)') })[1]).toHaveValue('L2');
+  });
+  it('edits a figure for the current locale only', async () => {
+    show(stats(2));
+    await userEvent.type(screen.getAllByRole('textbox', { name: named('Cifra (Español)') })[0]!, '+');
+    expect(props().items[0]).toEqual({ value: { es: '10+' }, label: { es: 'L1' } });
+  });
+  it('sets and clears the optional title (the key disappears)', async () => {
+    show(stats(2));
+    expect('title' in props()).toBe(false);
+    await userEvent.type(tb('Título (Español)'), 'Cifras');
+    expect(props().title).toEqual({ es: 'Cifras' });
+    await userEvent.clear(tb('Título (Español)'));
+    expect('title' in props()).toBe(false);
+  });
+  it('adds up to 4 figures and keeps at least 2', async () => {
+    show(stats(3));
+    await userEvent.click(screen.getByRole('button', { name: 'Añadir cifra' }));
+    expect(props().items).toHaveLength(4);
+    expect(props().items[3].value.es).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Añadir cifra' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar cifra 4' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar cifra 3' }));
+    expect(props().items).toHaveLength(2);
+    for (const b of screen.getAllByRole('button', { name: /^Quitar cifra/ })) expect(b).toBeDisabled();
+  });
+  it('has no axe violations (es)', async () => {
+    const { container } = show(stats(3, { title: { es: 'En cifras' } }));
+    await expectNoA11yViolations(container);
+  });
+});
+
+describe('testimonials form', () => {
+  const quote = (n: number, extra: Record<string, unknown> = {}) => ({ quote: { es: `Cita ${n}` }, name: { es: `Nombre ${n}` }, ...extra });
+  const testimonials = (n: number): SiteBlock => ({ id: 't', type: 'testimonials', props: { items: Array.from({ length: n }, (_, i) => quote(i + 1)) } }) as SiteBlock;
+  it('edits the quote and the name', async () => {
+    show(testimonials(1));
+    await userEvent.type(tb('Testimonio (Español)'), '!');
+    await userEvent.type(tb('Nombre (Español)'), 'a');
+    expect(props().items[0]).toEqual({ quote: { es: 'Cita 1!' }, name: { es: 'Nombre 1a' } });
+  });
+  it('sets and clears the optional role per item (never an empty text)', async () => {
+    show(testimonials(1));
+    await userEvent.type(tb('Cargo o curso (Español)'), 'Egresada');
+    expect(props().items[0].role).toEqual({ es: 'Egresada' });
+    await userEvent.clear(tb('Cargo o curso (Español)'));
+    expect('role' in props().items[0]).toBe(false);
+  });
+  it('cannot remove the last testimonial and stops adding at 6', async () => {
+    show(testimonials(1));
+    expect(screen.getByRole('button', { name: 'Quitar testimonio 1' })).toBeDisabled();
+    for (let i = 0; i < 5; i++) await userEvent.click(screen.getByRole('button', { name: 'Añadir testimonio' }));
+    expect(props().items).toHaveLength(6);
+    expect(screen.getByRole('button', { name: 'Añadir testimonio' })).toBeDisabled();
+  });
+  it('the optional block title can be cleared', async () => {
+    show({ id: 't', type: 'testimonials', props: { title: { es: 'Opiniones', en: 'Reviews' }, items: [quote(1)] } } as SiteBlock);
+    await userEvent.clear(tb('Título (Español)'));
+    expect(props().title).toEqual({ es: '', en: 'Reviews' }); // el idioma por defecto vacío con otro idioma lleno es un error visible
+    expect(screen.getByText(/Este campo es obligatorio/)).toBeInTheDocument();
+  });
+});
+
+describe('split form', () => {
+  const split = (extra: Record<string, unknown> = {}): SiteBlock => ({ id: 'p', type: 'split', props: { title: { es: 'Quiénes somos' }, markdown: { es: 'Hola' }, ...extra } }) as SiteBlock;
+  it('edits the title and the markdown text (with the syntax hint)', async () => {
+    show(split());
+    expect(screen.getByText(/\*\*negrita\*\*/)).toBeInTheDocument();
+    await userEvent.type(tb('Título (Español)'), '!');
+    await userEvent.type(tb(/^Texto/), ' **x**');
+    expect(props()).toMatchObject({ title: { es: 'Quiénes somos!' }, markdown: { es: 'Hola **x**' } });
+  });
+  it('flags unsafe markdown inline', () => {
+    show(split({ markdown: { es: '[a](javascript:alert(1))' } }));
+    expect(screen.getAllByText(/no admitidos/).length).toBeGreaterThan(0);
+  });
+  it('changes the image side (default: end)', async () => {
+    show(split());
+    const side = screen.getByRole('combobox', { name: 'Posición de la imagen' });
+    expect(side).toHaveTextContent('A la derecha');
+    await userEvent.click(side);
+    await userEvent.click(await screen.findByRole('option', { name: 'A la izquierda' }));
+    expect(props().imageSide).toBe('start');
+  });
+  it('adds and removes the optional button', async () => {
+    show(split());
+    await userEvent.click(screen.getByRole('button', { name: 'Añadir botón' }));
+    expect(props().button).toMatchObject({ href: '/' });
+    await userEvent.type(within(screen.getByRole('group', { name: 'Botón' })).getByRole('textbox', { name: named('Texto del botón (Español)') }), '!');
+    expect(props().button.label.es).toMatch(/!$/);
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar botón' }));
+    expect('button' in props()).toBe(false);
+  });
+  it('has an optional image field', async () => {
+    show(split());
+    expect(await screen.findByRole('group', { name: 'Imagen' })).toBeInTheDocument();
+    expect(screen.getByText('Sin imagen se muestra una ilustración del tema.')).toBeInTheDocument();
+  });
+});
+
+describe('programs form', () => {
+  const program = (n: number, extra: Record<string, unknown> = {}) => ({ title: { es: `P${n}` }, text: { es: `X${n}` }, ...extra });
+  const programs = (n: number, extra: Record<string, unknown> = {}): SiteBlock => ({ id: 'g', type: 'programs', props: { items: Array.from({ length: n }, (_, i) => program(i + 1)), ...extra } }) as SiteBlock;
+  it('edits the optional title and introduction and removes them when cleared', async () => {
+    show(programs(1));
+    await userEvent.type(screen.getAllByRole('textbox', { name: named('Título (Español)') })[0]!, 'Programas');
+    await userEvent.type(tb('Introducción (Español)'), 'Elige');
+    expect(props()).toMatchObject({ title: { es: 'Programas' }, text: { es: 'Elige' } });
+    await userEvent.clear(tb('Introducción (Español)'));
+    expect('text' in props()).toBe(false);
+  });
+  it('edits an item title and its optional tag', async () => {
+    show(programs(2));
+    await userEvent.type(screen.getAllByRole('textbox', { name: named('Título (Español)') })[2]!, '!');
+    expect(props().items[1].title).toEqual({ es: 'P2!' });
+    await userEvent.type(screen.getAllByRole('textbox', { name: named('Etiqueta (Español)') })[0]!, 'Nuevo');
+    expect(props().items[0].tag).toEqual({ es: 'Nuevo' });
+    await userEvent.clear(screen.getAllByRole('textbox', { name: named('Etiqueta (Español)') })[0]!);
+    expect('tag' in props().items[0]).toBe(false);
+  });
+  it('adds and removes the optional link of an item', async () => {
+    show(programs(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Añadir enlace' }));
+    expect(props().items[0].link).toMatchObject({ href: '/' });
+    const group = within(screen.getByRole('group', { name: 'Enlace' }));
+    await userEvent.clear(group.getByRole('textbox', { name: named('Enlace') }));
+    await userEvent.type(group.getByRole('textbox', { name: named('Enlace') }), '/courses');
+    expect(props().items[0].link.href).toBe('/courses');
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar enlace' }));
+    expect('link' in props().items[0]).toBe(false);
+    expect(JSON.stringify(last.content)).not.toContain('null');
+  });
+  it('keeps between 1 and 8 programs', async () => {
+    show(programs(7));
+    await userEvent.click(screen.getByRole('button', { name: 'Añadir programa' }));
+    expect(props().items).toHaveLength(8);
+    expect(screen.getByRole('button', { name: 'Añadir programa' })).toBeDisabled();
+    for (let i = 8; i > 1; i--) await userEvent.click(screen.getByRole('button', { name: `Quitar programa ${i}` }));
+    expect(props().items).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Quitar programa 1' })).toBeDisabled();
+  });
+});

@@ -175,7 +175,7 @@ class SiteContentValidatorTest {
     void unknownBlockTypeIsRejected() {
         rejects(block("iframe", "{}"), "blocks[0].type");
         assertThat(SiteBlockTypes.ALL).containsExactlyInAnyOrder("hero", "richText", "image", "features", "featuredCourses", "announcement", "faq", "cta",
-                "video", "loginCard", "footer", "spacer");
+                "video", "loginCard", "footer", "spacer", "stats", "programs", "split", "testimonials");
     }
 
     @Test

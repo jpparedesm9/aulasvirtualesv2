@@ -67,12 +67,13 @@ describe('SiteEditor — plantillas', () => {
     return screen.findByRole('dialog', { name: 'Plantillas de arranque' });
   };
 
-  it('lists the three templates with their name, description and number of blocks, and passes axe', async () => {
+  it('lists the templates with their name, description and number of blocks, and passes axe', async () => {
     const u = user();
     await renderEditor();
     const dialog = await open(u);
-    for (const name of ['Institución educativa', 'Academia de cursos', 'Mínima']) expect(within(dialog).getByText(name)).toBeInTheDocument();
-    expect(within(dialog).getAllByRole('button', { name: /^Usar la plantilla/ })).toHaveLength(3);
+    for (const name of ['Institución educativa', 'Academia de cursos', 'Mínima', 'Portada completa']) expect(within(dialog).getByText(name)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Solo cambia textos e imágenes\./, { selector: '[data-template="portada-completa"] *' })).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('button', { name: /^Usar la plantilla/ })).toHaveLength(4);
     expect(within(dialog).getByText('6 bloques', { selector: '[data-template="institucion-educativa"] *' })).toBeInTheDocument();
     expect(within(dialog).getByText('3 bloques', { selector: '[data-template="minima"] *' })).toBeInTheDocument();
     await axeReal(dialog);
@@ -80,7 +81,7 @@ describe('SiteEditor — plantillas', () => {
 
   it('replaces an empty editor straight away, with the tenant name, and Undo brings the empty page back', async () => {
     const u = user();
-    await renderEditor(view({ draft: doc() }));
+    await renderEditor(view({ draft: doc(), publishedVersion: 1 }));
     const dialog = await open(u);
     await u.click(within(dialog).getByRole('button', { name: 'Usar la plantilla «Mínima»' }));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -118,7 +119,7 @@ describe('SiteEditor — plantillas', () => {
 
   it('the template is saved by the autosave like any other edit', async () => {
     const u = user();
-    await renderEditor(view({ draft: doc() }));
+    await renderEditor(view({ draft: doc(), publishedVersion: 1 }));
     const dialog = await open(u);
     await u.click(within(dialog).getByRole('button', { name: 'Usar la plantilla «Mínima»' }));
     await advance(1500);

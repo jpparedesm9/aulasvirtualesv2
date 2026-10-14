@@ -1,11 +1,11 @@
-import { CircleHelp, GraduationCap, Image as ImageIcon, LayoutGrid, LogIn, Megaphone, MousePointerClick, MoveVertical, PanelBottom, PanelTop, Play, Type, type LucideIcon } from 'lucide-react';
+import { BookMarked, ChartNoAxesColumn, CircleHelp, Columns2, GraduationCap, Image as ImageIcon, LayoutGrid, LogIn, Megaphone, MousePointerClick, MoveVertical, PanelBottom, PanelTop, Play, Quote, Type, type LucideIcon } from 'lucide-react';
 import { localized, type SiteBlock, type SiteBlockType } from '@/lib/site/types';
 
 /** Orden de la paleta. */
-export const BLOCK_TYPES: readonly SiteBlockType[] = ['hero', 'richText', 'image', 'features', 'featuredCourses', 'announcement', 'faq', 'cta', 'video', 'loginCard', 'footer', 'spacer'];
+export const BLOCK_TYPES: readonly SiteBlockType[] = ['hero', 'richText', 'image', 'features', 'stats', 'programs', 'split', 'testimonials', 'featuredCourses', 'announcement', 'faq', 'cta', 'video', 'loginCard', 'footer', 'spacer'];
 
 export const BLOCK_ICONS: Record<SiteBlockType, LucideIcon> = {
-  hero: PanelTop, richText: Type, image: ImageIcon, features: LayoutGrid, featuredCourses: GraduationCap, announcement: Megaphone,
+  hero: PanelTop, richText: Type, image: ImageIcon, features: LayoutGrid, stats: ChartNoAxesColumn, programs: BookMarked, split: Columns2, testimonials: Quote, featuredCourses: GraduationCap, announcement: Megaphone,
   faq: CircleHelp, cta: MousePointerClick, video: Play, loginCard: LogIn, footer: PanelBottom, spacer: MoveVertical,
 };
 
@@ -19,7 +19,10 @@ export function blockSnippet(block: SiteBlock, locale: string, fallbackLocale: s
   const pick = (text: Record<string, string> | undefined): string => localized(text, locale, fallbackLocale);
   let raw = '';
   switch (block.type) {
-    case 'hero': case 'cta': raw = pick(block.props.title); break;
+    case 'hero': case 'cta': case 'split': raw = pick(block.props.title); break;
+    case 'stats': raw = pick(block.props.title) || [block.props.items[0]?.value, block.props.items[0]?.label].map(pick).filter(Boolean).join(' '); break;
+    case 'programs': raw = pick(block.props.title) || pick(block.props.items[0]?.title); break;
+    case 'testimonials': raw = pick(block.props.title) || pick(block.props.items[0]?.quote); break;
     case 'richText': raw = pick(block.props.markdown); break;
     case 'image': raw = pick(block.props.caption) || pick(block.props.image.alt); break;
     case 'features': raw = pick(block.props.columns[0]?.title); break;

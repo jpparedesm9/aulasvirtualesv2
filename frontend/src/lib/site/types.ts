@@ -44,10 +44,23 @@ export type VideoBlock = BlockBase & { type: 'video'; props: { youtubeId: string
 export type LoginCardBlock = BlockBase & { type: 'loginCard'; props: { title?: LocalizedText } };
 export type FooterBlock = BlockBase & { type: 'footer'; props: { text: LocalizedText; links: SiteLink[]; contact?: LocalizedText } };
 export type SpacerBlock = BlockBase & { type: 'spacer'; props: { size: 'S' | 'M' | 'L' } };
+/** Cifras destacadas (2–4): «25 años», «+3.000 egresados». */
+export type StatsBlock = BlockBase & { type: 'stats'; props: { title?: LocalizedText; items: { value: LocalizedText; label: LocalizedText }[] } };
+/** Programas o áreas de estudio (1–8) sin depender de cursos reales; sin imagen se pinta el arte del tema. */
+export type ProgramItem = { title: LocalizedText; text: LocalizedText; tag?: LocalizedText; image?: SiteImage; link?: SiteLink };
+export type ProgramsBlock = BlockBase & { type: 'programs'; props: { title?: LocalizedText; text?: LocalizedText; items: ProgramItem[] } };
+/** Texto con imagen a un lado (sin imagen, arte del tema). */
+export type SplitBlock = BlockBase & {
+  type: 'split';
+  props: { title: LocalizedText; markdown: LocalizedText; image?: SiteImage; imageSide?: 'start' | 'end'; button?: SiteButton };
+};
+export type TestimonialItem = { quote: LocalizedText; name: LocalizedText; role?: LocalizedText };
+export type TestimonialsBlock = BlockBase & { type: 'testimonials'; props: { title?: LocalizedText; items: TestimonialItem[] } };
 
 export type SiteBlock =
   | HeroBlock | RichTextBlock | ImageBlock | FeaturesBlock | FeaturedCoursesBlock | AnnouncementBlock
-  | FaqBlock | CtaBlock | VideoBlock | LoginCardBlock | FooterBlock | SpacerBlock;
+  | FaqBlock | CtaBlock | VideoBlock | LoginCardBlock | FooterBlock | SpacerBlock
+  | StatsBlock | ProgramsBlock | SplitBlock | TestimonialsBlock;
 
 export type SiteBlockType = SiteBlock['type'];
 

@@ -196,6 +196,10 @@ export const DEFAULT_TEXT_KEYS = [
   'hero.title', 'hero.subtitle', 'hero.primaryButton',
   'richText.markdown',
   'features.1.title', 'features.1.text', 'features.2.title', 'features.2.text', 'features.3.title', 'features.3.text',
+  'stats.title', 'stats.1.value', 'stats.1.label', 'stats.2.value', 'stats.2.label', 'stats.3.value', 'stats.3.label',
+  'programs.title', 'programs.1.title', 'programs.1.text', 'programs.2.title', 'programs.2.text', 'programs.3.title', 'programs.3.text',
+  'split.title', 'split.markdown',
+  'testimonials.title', 'testimonials.1.quote', 'testimonials.1.name', 'testimonials.1.role', 'testimonials.2.quote', 'testimonials.2.name', 'testimonials.2.role',
   'announcement.text',
   'faq.question', 'faq.answer',
   'cta.title', 'cta.text', 'cta.button',
@@ -255,6 +259,17 @@ export function newBlock(
             { icon: 'award', title: t('features.3.title'), text: t('features.3.text') },
           ],
         },
+      };
+    case 'stats':
+      return { id, type, props: { title: t('stats.title'), items: ([1, 2, 3] as const).map((n) => ({ value: t(`stats.${n}.value`), label: t(`stats.${n}.label`) })) } };
+    case 'programs':
+      return { id, type, props: { title: t('programs.title'), items: ([1, 2, 3] as const).map((n) => ({ title: t(`programs.${n}.title`), text: t(`programs.${n}.text`) })) } };
+    case 'split':
+      return { id, type, props: { title: t('split.title'), markdown: t('split.markdown'), imageSide: 'end' } };
+    case 'testimonials':
+      return {
+        id, type,
+        props: { title: t('testimonials.title'), items: ([1, 2] as const).map((n) => ({ quote: t(`testimonials.${n}.quote`), name: t(`testimonials.${n}.name`), role: t(`testimonials.${n}.role`) })) },
       };
     case 'featuredCourses': {
       const s = need('courseIds', isStringArray) as { courseIds: string[] };
