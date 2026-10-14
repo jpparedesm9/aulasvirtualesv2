@@ -166,7 +166,17 @@ Entradas que el spec no cubre y que más probablemente fallen (cada una tiene su
   `ChatResponse.fallback` = modelo usado ≠ primero de la cadena (no del filtrada). `Embeddings` no cambia. La caché solo se escribe si respondió el primario de la cadena.
   El TTL de lease de cada modelo sigue `leaseTtl(cfg, callTimeout, allowRetry)`; con `maxWait=ZERO` no hay espera previa.
 
+  **Eficiencia bajo carga (revisión del cupo actual, `AiCapacity`/`AiLeases`):** cada intento de cupo es una transacción en Postgres (conexión del pool + `pg_advisory_xact_lock` por modelo + `count` + `insert`). La pasada de desborde con `maxWait=ZERO` repetiría esa transacción contra un modelo ya saturado, una vez por petición y por modelo de la cadena, justo en el pico y compitiendo por el pool Hikari con el resto de la app. Por eso esta tarea incluye:
+  - **Pista de saturación local** en `AiCapacity`: `boolean looksSaturated(String modelKey)` / `void markCooling(String modelKey, Duration d)`. Cuando `leases.tryAcquire` devuelve null se guarda `(generation del listener, instante)`; mientras la generación no cambie (nadie liberó, ni en esta ni en otra réplica vía NOTIFY) y pasen < 500 ms, la pasada de desborde salta ese modelo **sin tocar la BD**. Un 429 de proveedor con `Retry-After` llama a `markCooling` por esa duración (tope 30 s) para no seguir golpeando un límite de tokens/minuto que el cupo de concurrencia no modela (típico de Anthropic y Bedrock).
+  - **Espera por desborde, no solo en el primario:** la pasada de espera deja de dormir `maxWait` entero en el primario; repite la pasada de desborde cada vez que se libera cupo en **cualquier** modelo de la cadena (o cada 1 s, el sondeo de seguridad existente) hasta agotar `maxWait`. Así una petición no espera 30 s al primario si el segundo se liberó a los 2 s.
+  - **Sin reintento en el mismo modelo si hay otro candidato:** el reintento con backoff de 0,3–0,8 s (`RETRY_BACKOFF_MS`/`RETRY_JITTER_MS`) solo se hace cuando es el último modelo de la cadena disponible; si queda otro, se pasa directamente a él.
+  - **Reparto no ponderado a propósito:** el primario sigue siendo el preferido (costo/calidad) y se desborda por cupo; no se añade balanceo ponderado (ver «Decisión abierta» al final).
+
 - [ ] **Step 1: Tests que fallan** (el test ya tiene helpers para modelos falsos y `FakeDeepInfra`/`FakeBedrock`; añadir `FakeAnthropic`):
+  - `chat_saturatedModel_isSkippedWithoutDbRoundTrip`: con el primario saturado, 50 peticiones concurrentes hacen ≤ 1 `AiLeases.tryAcquire` al primario en 500 ms (espía sobre `AiLeases`).
+  - `chat_provider429WithRetryAfter_coolsModelDown`: tras un 429 con `Retry-After: 2`, las llamadas siguientes no llegan a `FakeAnthropic` durante 2 s y luego se reanuda.
+  - `chat_waitPass_picksFirstModelThatFreesUp`: primario y segundo saturados; el segundo se libera a los ~1 s → la petición responde en ~1 s, no en `maxWait`.
+  - `chat_transientFailure_withNextCandidate_doesNotRetrySameModel`.
   - `chat_primarySaturated_spillsOverImmediatelyToSecond`: cupo del primario = 1 ocupado, cadena `[deepinfraA, anthropicB]` → responde B en < 1 s (no espera `maxWait`), `fallback=true`, fila `ai_call.was_fallback=true`.
   - `chat_threeProvidersChain_distributesUnderLoad`: 30 llamadas concurrentes, cupo 5 en cada uno de `[DEEPINFRA, BEDROCK, ANTHROPIC]` → las 30 terminan OK y cada proveedor atendió ≥ 1 (verificar con `ai_call`).
   - `chat_firstDown_secondServes_andBreakerOpens`: el primario responde 503 ×N → abre el breaker y las siguientes llamadas van directo al segundo sin llamar al primero.
@@ -239,4 +249,5 @@ Entradas que el spec no cubre y que más probablemente fallen (cada una tiene su
 - **Cobertura del pedido:** Anthropic como proveedor (T1-T3) · grupos Profesores/Estudiantes con modelo configurable, ahora multi-modelo (T4, T7) · varios modelos y proveedores en picos (T5) · sin interrupciones: breaker + desborde + `AI_BUSY` acotado (T5) · convivencia con la pasarela de pagos (tabla de coordinación, T1/T8).
 - **Consistencia de tipos:** `Assignment.fallbackIds`/`AiPlan.fallbacks`/`AssignmentView.fallbacks`/`AssignmentUpdate.fallbackModelIds` se usan igual en T4-T7; `AiConfig.anthropic*` en T1-T3.
 - **Proporción:** tareas con firmas y aserciones, sin cuerpos de código.
+- **Riesgo conocido, fuera de este plan:** no hay tope por institución; una sola institución puede ocupar todo el cupo de un modelo y dejar a las demás en cola. Se anota en el backlog (Task 8) como mejora futura (p. ej. máx. 25 % del cupo por institución).
 - **Decisión abierta para el humano:** ¿pesos/balanceo ponderado además del desborde? Se deja fuera (YAGNI); el desborde por cupo ya reparte la carga en el pico y mantiene el primario preferente.
