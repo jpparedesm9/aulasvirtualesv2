@@ -13,6 +13,7 @@ app:
   billing:
     # Las pruebas de integración crean >5 usuarios por institución y usan IA sin plan de pago; las de cobros fuerzan true.
     enforce-plan: false
+    public-api-base-url: https://api.aulasvirtuales.cloud
   rate-limit:
     login-per-minute: 1000
     refresh-per-minute: 1000

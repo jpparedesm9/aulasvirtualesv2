@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cloud.aulasvirtuales.lms.billing.SubscriptionChanged;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.support.TenantApi;
-import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -16,33 +15,15 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-/** Con {@code enforce-plan=true}: el tope de usuarios del plan FREE (5) se ejerce de verdad en el alta y en la reactivación. */
-@TestPropertySource(properties = "app.billing.enforce-plan=true")
+/** Con {@code enforce-plan=true} (lo fuerza {@link BillingTestSupport}): el tope de usuarios del plan FREE (5) se ejerce de verdad. */
 class UserSlotGuardTest extends BillingTestSupport {
 
-    @Autowired MockMvcTester mvc;
-    @Autowired SubscriptionStore subs;
-    @Autowired BillingPlanStore plans;
     @Autowired ApplicationEventPublisher events;
-
-    TestFixtures.ProvisionedTenant t;
-    TenantApi api;
-    String admin;
-
-    @BeforeEach
-    void setUp() {
-        t = provision("slot");
-        api = new TenantApi(mvc, t.host());
-        admin = api.login(t.adminEmail(), t.adminPassword());
-    }
 
     private MvcTestResult create(String name) {
         return api.post(admin, "/api/tenant/users", "{\"username\":\"%s\",\"email\":\"%s@slot.test\",\"displayName\":\"%s\",\"password\":\"ClaveUser123\"}"

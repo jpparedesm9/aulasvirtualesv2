@@ -21,15 +21,11 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.test.context.TestPropertySource;
 
-/** Con {@code enforce-plan=true}: las pruebas de cobros ejercen el límite real (el perfil de test lo desactiva por defecto). */
-@TestPropertySource(properties = "app.billing.enforce-plan=true")
+/** Con {@code enforce-plan=true} (lo fuerza {@link BillingTestSupport}): las pruebas ejercen el límite real. */
 class EntitlementServiceTest extends BillingTestSupport {
 
     @Autowired Entitlements entitlements;
-    @Autowired SubscriptionStore subs;
-    @Autowired BillingPlanStore plans;
     @Autowired ApplicationEventPublisher events;
     @Autowired EntitlementService service;
 

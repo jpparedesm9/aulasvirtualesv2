@@ -57,6 +57,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 "/api/platform/settings/storage/test", 10,
                 "/api/platform/settings/storage/prepare", 10,
                 "/api/platform/settings/bunny/test", 10,
+                "/api/platform/settings/paypal/test", 10,
                 // Webhook de Bunny: holgado frente a las ráfagas legítimas (varios avisos por vídeo), pero acota el abuso por IP
                 "/api/webhooks/bunny-stream", 300);
     }

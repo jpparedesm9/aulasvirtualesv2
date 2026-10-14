@@ -1,7 +1,11 @@
 package cloud.aulasvirtuales.lms.billing.internal;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakePayPal;
+import cloud.aulasvirtuales.lms.support.PayPalTestSettings;
+import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -13,22 +17,58 @@ import java.util.Locale;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 /**
  * Base de las pruebas de cobros: provisiona instituciones y cupones y los borra al terminar (el borrado de la institución arrastra
  * sus suscripciones y pagos en cascada) porque las tablas de cobros son globales y los barridos cuentan filas de toda la base.
- * No fuerza {@code app.billing.enforce-plan}: cada prueba que necesite el límite real lo declara con {@code @TestPropertySource}.
+ * Fuerza {@code app.billing.enforce-plan=true} (un único contexto de Spring para todas las pruebas de cobros; el perfil de test lo
+ * desactiva para el resto de la suite). Cada prueba parte de una institución {@link #t} con su admin, PayPal apuntando a
+ * {@link FakePayPal} y un token de plataforma ({@link #root}) para el portal.
  */
+@TestPropertySource(properties = "app.billing.enforce-plan=true")
 public abstract class BillingTestSupport extends AbstractIntegrationTest {
 
+    protected static final String PLATFORM_HOST = "aulasvirtuales.cloud";
+
+    @Autowired protected MockMvcTester mvc;
     @Autowired protected TestFixtures fixtures;
     @Autowired protected DataSource dataSource;
     @Autowired protected Environment env;
+    @Autowired protected PlatformSettings settings;
+    @Autowired protected SubscriptionStore subs;
+    @Autowired protected BillingPlanStore plans;
+    @Autowired protected EntitlementService entitlementService;
+
+    protected TestFixtures.ProvisionedTenant t;
+    protected TenantApi api;
+    protected TenantApi platform;
+    protected String admin;
+    protected String root;
+    protected UUID rootId;
 
     private final List<UUID> tenants = new ArrayList<>();
     private final List<UUID> coupons = new ArrayList<>();
+
+    @BeforeEach
+    void setUpBilling() {
+        FakePayPal.get().reset();
+        rootId = BunnyTestSettings.rootId(dataSource);
+        PayPalTestSettings.configure(settings, rootId);
+        t = provision("bill");
+        api = new TenantApi(mvc, t.host());
+        admin = api.login(t.adminEmail(), t.adminPassword());
+        platform = new TenantApi(mvc, PLATFORM_HOST);
+        root = platform.login("root@aulasvirtuales.cloud", "RootPassw0rd!");
+    }
+
+    @AfterEach
+    void tearDownBilling() { PayPalTestSettings.clear(settings, rootId); }
 
     @AfterEach
     void cleanUpBilling() {
@@ -53,6 +93,16 @@ public abstract class BillingTestSupport extends AbstractIntegrationTest {
         coupons.add(id);
         return id;
     }
+
+    protected MvcTestResult platformGet(String uri) { return platform.get(root, uri); }
+
+    protected MvcTestResult platformPost(String uri, String json) { return platform.post(root, uri, json); }
+
+    protected MvcTestResult platformPut(String uri, String json) { return platform.put(root, uri, json); }
+
+    protected MvcTestResult platformPatch(String uri, String json) { return platform.patch(root, uri, json); }
+
+    protected MvcTestResult platformDelete(String uri) { return platform.delete(root, uri); }
 
     protected void superuser(String... statements) {
         try (Connection c = DriverManager.getConnection(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
