@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.auth.AuthRequest;
 import cloud.aulasvirtuales.lms.auth.internal.AuthMethodRegistry;
 import cloud.aulasvirtuales.lms.auth.internal.AuthProperties;
 import cloud.aulasvirtuales.lms.auth.internal.TokenService;
+import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.platform.PlatformAccount;
@@ -33,11 +34,12 @@ public class AuthController {
     private final Permissions permissions;
     private final AuthProperties props;
     private final TrustedProxyResolver proxy;
+    private final Entitlements entitlements;
     private final boolean adminApiEnabled;
 
     public AuthController(AuthMethodRegistry methods, TokenService tokens, UserAccounts accounts,
                           PlatformAccounts platformAccounts, Permissions permissions, AuthProperties props,
-                          TrustedProxyResolver proxy,
+                          TrustedProxyResolver proxy, Entitlements entitlements,
                           @Value("${app.platform.admin-api-enabled:true}") boolean adminApiEnabled) {
         this.methods = methods;
         this.tokens = tokens;
@@ -46,6 +48,7 @@ public class AuthController {
         this.permissions = permissions;
         this.props = props;
         this.proxy = proxy;
+        this.entitlements = entitlements;
         this.adminApiEnabled = adminApiEnabled;
     }
 
@@ -81,9 +84,9 @@ public class AuthController {
         AuthenticatedPrincipal p = AuthenticatedPrincipal.current();
         if (p.kind() == AuthenticatedPrincipal.Kind.PLATFORM) {
             PlatformAccount acc = platformAccounts.findById(p.userId()).orElseThrow(() -> new DomainException(ErrorCode.UNAUTHORIZED));
-            return new AuthDtos.MeResponse(acc.id().toString(), "PLATFORM", acc.email(), acc.email(), "es", List.of("PLATFORM_ADMIN"), List.of("platform:*"));
+            return new AuthDtos.MeResponse(acc.id().toString(), "PLATFORM", acc.email(), acc.email(), "es", List.of("PLATFORM_ADMIN"), List.of("platform:*"), null);
         }
         UserAccount u = accounts.findById(p.userId()).orElseThrow(() -> new DomainException(ErrorCode.UNAUTHORIZED));
-        return new AuthDtos.MeResponse(u.id().toString(), "USER", u.email(), u.displayName(), u.locale(), permissions.rolesOf(u.id()), permissions.capabilitiesOf(u.id()));
+        return new AuthDtos.MeResponse(u.id().toString(), "USER", u.email(), u.displayName(), u.locale(), permissions.rolesOf(u.id()), permissions.capabilitiesOf(u.id()), entitlements.current());
     }
 }

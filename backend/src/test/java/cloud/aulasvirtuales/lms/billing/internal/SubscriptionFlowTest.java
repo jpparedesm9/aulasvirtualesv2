@@ -54,6 +54,9 @@ class SubscriptionFlowTest extends BillingTestSupport {
         assertThat(TenantApi.<Boolean>json(o, "$.entitlement.aiEnabled")).isTrue();
         assertThat(TenantApi.<String>json(o, "$.current.status")).isEqualTo("ACTIVE");
         assertThat(TenantApi.<String>json(o, "$.current.currentPeriodEnd")).isNotNull();
+        MvcTestResult me = api.get(admin, "/api/auth/me");
+        assertThat(TenantApi.<String>json(me, "$.entitlement.planCode")).isEqualTo("BASIC");
+        assertThat(TenantApi.<Boolean>json(me, "$.entitlement.aiEnabled")).isTrue();
     }
 
     @Test

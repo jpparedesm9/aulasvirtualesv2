@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.forum.internal;
 import cloud.aulasvirtuales.lms.ai.AiGateway;
 import cloud.aulasvirtuales.lms.ai.EmbeddingRequest;
 import cloud.aulasvirtuales.lms.ai.EmbeddingResponse;
+import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.forum.internal.ForumViews.AuthorView;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -33,6 +34,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>Cupo por persona: como mucho {@code max-searches-per-user-per-minute} búsquedas por minuto (ventana fija desde la primera,
  * por réplica) llegan al {@code embed}, que se paga y cuyo cupo de capacidad es global; pasado el tope, {@code UNAVAILABLE} sin
  * llamar a la IA. Solo cuentan las búsquedas que llegarían al proveedor (no las rechazadas por acceso, validación o IA apagada).
+ *
+ * <p>Puerta del plan (spec cobros A §8): tras autorizar y validar y antes de embeber, si el plan vigente de la institución no
+ * incluye IA responde 200 con {@code NOT_IN_PLAN} y la lista vacía (no 403: la búsqueda por palabras sigue disponible).
  */
 @Service
 public class SemanticSearchService {
@@ -44,6 +48,8 @@ public class SemanticSearchService {
     public static final String NOT_READY = "NOT_READY";
     /** La IA de embeddings no está activa o falló: lista vacía. */
     public static final String UNAVAILABLE = "UNAVAILABLE";
+    /** El plan de la institución no incluye IA (spec cobros A §8): lista vacía, sin gastar embeddings. */
+    public static final String NOT_IN_PLAN = "NOT_IN_PLAN";
 
     /** Espera máxima por cupo del gateway: quien busca está esperando la respuesta. */
     static final Duration MAX_WAIT = Duration.ofSeconds(3);
@@ -52,7 +58,7 @@ public class SemanticSearchService {
     public record SemanticHit(UUID topicId, UUID postId, String topicTitle, String snippet, AuthorView author, Instant createdAt,
                               String category, double score) { }
 
-    /** {@code status}: {@link #OK}, {@link #NOT_READY} o {@link #UNAVAILABLE}. Sin cursor: un único tramo de resultados. */
+    /** {@code status}: {@link #OK}, {@link #NOT_READY}, {@link #UNAVAILABLE} o {@link #NOT_IN_PLAN}. Sin cursor: un único tramo de resultados. */
     public record SemanticPage(List<SemanticHit> items, String status) { }
 
     /** Etiquetas HTML del cuerpo: se quitan del extracto, como hace {@code ts_headline} en la búsqueda por palabras. */
@@ -68,19 +74,21 @@ public class SemanticSearchService {
     private final ForumViews views;
     private final SemanticProperties props;
     private final AiGateway ai;
+    private final Entitlements entitlements;
     private final TransactionTemplate read;
     /** Búsquedas de cada persona que llegaron (o iban a llegar) al proveedor en su minuto actual. */
     private final Cache<UUID, AtomicInteger> perUser = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(1)).maximumSize(100_000).build();
 
     SemanticSearchService(ForumAccess access, RespondFirstFilter readFilter, EmbeddingStore store, ForumViews views,
-                          SemanticProperties props, AiGateway ai, PlatformTransactionManager txManager) {
+                          SemanticProperties props, AiGateway ai, Entitlements entitlements, PlatformTransactionManager txManager) {
         this.access = access;
         this.readFilter = readFilter;
         this.store = store;
         this.views = views;
         this.props = props;
         this.ai = ai;
+        this.entitlements = entitlements;
         this.read = new TransactionTemplate(txManager);
         this.read.setReadOnly(true);
     }
@@ -92,6 +100,7 @@ public class SemanticSearchService {
             String query = ForumSearchService.requireQuery(q);
             return new Authorized(ctx, query, readFilter.visibleTo(ctx));
         });
+        if (!entitlements.current().aiEnabled()) return new SemanticPage(List.of(), NOT_IN_PLAN);   // sin plan con IA no se gasta embedding
         Query query = embed(auth.q(), auth.ctx().userId());
         if (query == null) return new SemanticPage(List.of(), UNAVAILABLE);
 
