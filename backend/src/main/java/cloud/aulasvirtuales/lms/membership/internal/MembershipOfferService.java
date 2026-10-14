@@ -61,21 +61,31 @@ public class MembershipOfferService {
     }
 
     /**
-     * Plan de PayPal del precio vigente (> 0); lo crea si falta. Bajo el candado de sesión {@code membership:plan:<institución>}
-     * (dos altas simultáneas no crean dos planes) y sin transacción abierta mientras se llama a PayPal (R5). Si el precio cambia
-     * mientras se crea, el plan recién creado queda sin suscripciones (no cobra) y se reintenta una vez con el precio nuevo.
+     * Plan de PayPal del precio vigente (> 0); lo crea si falta. Camino rápido sin candado cuando el plan ya existe. Si falta, bajo el
+     * candado de sesión {@code membership:plan:<institución>} (dos altas simultáneas no crean dos planes; quien espera no retiene
+     * conexión) se relee la oferta —otra alta pudo crearlo— y solo entonces se llama a PayPal, sin transacción abierta (R5). Si el
+     * precio cambia mientras se crea, el plan recién creado queda sin suscripciones (no cobra) y se reintenta una vez con el nuevo.
      */
     public PayPalPlan ensurePayPalPlan(UUID tenantId) {
+        PayPalPlan existing = existingPlan(offers.get(tenantId));
+        if (existing != null) return existing;
         return lock.withLock("membership:plan:" + tenantId, () -> {
             for (int attempt = 0; attempt < 2; attempt++) {
                 MembershipOfferStore.Offer o = offers.get(tenantId);
-                if (o.priceCents() <= 0) throw new DomainException(ErrorCode.MEMBERSHIP_CLOSED);
-                if (o.paypalPlanId() != null && Integer.valueOf(o.priceCents()).equals(o.paypalPlanPrice())) return new PayPalPlan(o.paypalPlanId(), o.priceCents());
+                PayPalPlan current = existingPlan(o);
+                if (current != null) return current;
                 String id = paypal.createMonthlyPlan(planName(tenantId, o.priceCents()), o.priceCents());
                 if (offers.setPayPalPlan(tenantId, o.priceCents(), id)) return new PayPalPlan(id, o.priceCents());
             }
             throw new DomainException(ErrorCode.BILLING_STATE);
         });
+    }
+
+    /** El plan guardado si corresponde al precio vigente; {@code MEMBERSHIP_CLOSED} si la oferta no tiene precio de pago. */
+    private static PayPalPlan existingPlan(MembershipOfferStore.Offer o) {
+        if (o.priceCents() <= 0) throw new DomainException(ErrorCode.MEMBERSHIP_CLOSED);
+        if (o.paypalPlanId() != null && Integer.valueOf(o.priceCents()).equals(o.paypalPlanPrice())) return new PayPalPlan(o.paypalPlanId(), o.priceCents());
+        return null;
     }
 
     private String planName(UUID tenantId, int priceCents) {

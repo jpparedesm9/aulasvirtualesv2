@@ -1,8 +1,10 @@
 package cloud.aulasvirtuales.lms.membership.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.util.ArrayList;
@@ -88,6 +90,43 @@ class MembershipOfferTest extends MembershipTestSupport {
         try {
             List<Future<MembershipOfferService.PayPalPlan>> results = new ArrayList<>();
             for (int i = 0; i < 4; i++) results.add(pool.submit(() -> { go.await(); return offerService.ensurePayPalPlan(t.tenantId()); }));
+            go.countDown();
+            String id = results.get(0).get(30, TimeUnit.SECONDS).id();
+            for (Future<MembershipOfferService.PayPalPlan> f : results) assertThat(f.get(30, TimeUnit.SECONDS).id()).isEqualTo(id);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(FakePayPal.get().planCount()).isEqualTo(1);
+    }
+
+    @Test
+    void aFailedPlanCreationLeavesNoPlanAndTheNextCallCreatesExactlyOne() {
+        community();
+        put(offer(true, 1500));
+        FakePayPal.get().failPlanCreation(true);
+        try {
+            assertThatThrownBy(() -> offerService.ensurePayPalPlan(t.tenantId())).isInstanceOf(DomainException.class);
+        } finally {
+            FakePayPal.get().failPlanCreation(false);
+        }
+        assertThat(offers.get(t.tenantId()).paypalPlanId()).isNull();
+        assertThat(FakePayPal.get().planCount()).isZero();
+        MembershipOfferService.PayPalPlan plan = offerService.ensurePayPalPlan(t.tenantId());
+        assertThat(plan.priceCents()).isEqualTo(1500);
+        assertThat(FakePayPal.get().planCount()).isEqualTo(1);
+        assertThat(offers.get(t.tenantId()).paypalPlanId()).isEqualTo(plan.id());
+    }
+
+    @Test
+    void manyConcurrentJoinsAcrossTheLockCreateASinglePlan() throws Exception {
+        community();
+        put(offer(true, 1500));
+        int n = 6;
+        ExecutorService pool = Executors.newFixedThreadPool(n);
+        CountDownLatch go = new CountDownLatch(1);
+        try {
+            List<Future<MembershipOfferService.PayPalPlan>> results = new ArrayList<>();
+            for (int i = 0; i < n; i++) results.add(pool.submit(() -> { go.await(); return offerService.ensurePayPalPlan(t.tenantId()); }));
             go.countDown();
             String id = results.get(0).get(30, TimeUnit.SECONDS).id();
             for (Future<MembershipOfferService.PayPalPlan> f : results) assertThat(f.get(30, TimeUnit.SECONDS).id()).isEqualTo(id);
