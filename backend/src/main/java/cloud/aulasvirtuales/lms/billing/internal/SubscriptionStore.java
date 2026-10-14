@@ -120,8 +120,9 @@ public class SubscriptionStore {
     }
 
     /**
-     * Abiertas de PayPal para el repaso: primero las marcadas {@code cancel_at_period_end} (programadas, sustituidas y PENDING cuya baja en
-     * PayPal falló: solo el repaso las reintenta) y después, las menos recién tocadas.
+     * Abiertas de PayPal para el repaso: primero las marcadas {@code cancel_at_period_end} (programadas y sustituidas cuya baja en PayPal
+     * falló, y PENDING que no se pudo leer al retirarlas: solo el repaso las reintenta) y después, las menos recién tocadas. Una PENDING
+     * sin aprobar se cierra localmente sin baja en PayPal (R22), así que los checkouts abandonados no se acumulan aquí.
      */
     @Transactional(readOnly = true)
     public List<Sub> openPayPal(int limit) {

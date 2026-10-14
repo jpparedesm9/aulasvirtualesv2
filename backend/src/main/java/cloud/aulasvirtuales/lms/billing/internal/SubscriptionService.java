@@ -150,6 +150,8 @@ public class SubscriptionService {
         // «Varada»: terminal aquí, o PENDING marcada para baja porque PayPal no pudo cancelarla al sustituirla.
         boolean stranded = !cur.status().open() || (cur.status() == SubscriptionStatus.PENDING && cur.cancelAtPeriodEnd());
         if (stranded && ("ACTIVE".equals(status) || "SUSPENDED".equals(status))) return retireStranded(cur);
+        // PENDING marcada para retirarse que PayPal aún tiene sin aprobar: no cobra y PayPal no admite cancelarla, se cierra aquí
+        if (stranded && cur.status().open() && "APPROVAL_PENDING".equals(status)) return closePending(cur);
         Outcome o = switch (status) {
             case "ACTIVE" -> activate(s, remote);
             case "SUSPENDED" -> tx.execute(st -> pastDue(s));
@@ -445,31 +447,34 @@ public class SubscriptionService {
     }
 
     /**
-     * PENDING sin aprobar pasadas 24 h: se da de baja EN PayPal y la fila se cierra solo cuando PayPal lo confirma (o ya no la conoce). Antes
-     * se lee: si la persona aprobó tarde (ACTIVE) o PayPal ya la cerró, se concilia como siempre y no se cancela. Si PayPal rechaza la
-     * baja, sigue PENDING marcada y el repaso la reintenta; si no se puede leer, se deja como está (no se cancela a ciegas).
+     * PENDING sin aprobar pasadas 24 h. Antes se lee PayPal: si la persona aprobó tarde (ACTIVE) o PayPal ya la cerró, se concilia como
+     * siempre. Si sigue APPROVAL_PENDING (o PayPal ya no la conoce) se cierra solo aquí, sin pedir la baja: una suscripción sin aprobar no
+     * puede cobrar y PayPal solo admite cancelar ACTIVE/SUSPENDED (R22). Si la aprueba después, el retorno o el webhook la ven «varada» y
+     * {@link #retireStranded} la da de baja en PayPal. Si no se puede leer, se deja como está (no se cierra a ciegas).
      */
     public Sub abandonPending(Sub s) {
         Sub cur = subs.byId(s.id()).orElse(s);
         if (cur.status() != SubscriptionStatus.PENDING) return cur;
-        boolean gone = false;
         if (cur.source() == SubscriptionSource.PAYPAL) {
             PayPalClient.Subscription remote = null;
             try {
                 remote = paypal.getSubscription(config.current(), cur.paypalSubscriptionId());
             } catch (DomainException e) {
                 if (!notFound(e)) throw e;
-                gone = true;
             }
             if (remote != null && !"APPROVAL_PENDING".equals(remote.status())) return apply(cur, remote);
         }
-        boolean closed = gone || tryCancel(cur, "Pendiente sin aprobar");
+        return closePending(cur);
+    }
+
+    /** Cierra (CANCELLED, marcada) una PENDING que no cobra, relevéndola bajo su bloqueo: si entretanto se activó, no se toca. */
+    private Sub closePending(Sub cur) {
         return tx.execute(st -> {
             Sub fresh = locked(cur);
             if (fresh.status() != SubscriptionStatus.PENDING) return fresh;
-            Sub u = fresh.with(closed ? SubscriptionStatus.CANCELLED : SubscriptionStatus.PENDING, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
+            Sub u = fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
             subs.update(u);
-            if (closed) changed(u.tenantId());
+            changed(u.tenantId());
             return u;
         });
     }
@@ -487,10 +492,25 @@ public class SubscriptionService {
         return subs.byId(id);
     }
 
-    /** Baja la suscripción en PayPal y propaga el fallo. Si PayPal ya la tenía cancelada o vencida, no es un error. No-op si no es de PayPal. */
+    /**
+     * Baja la suscripción en PayPal y propaga el fallo. No-op si no es de PayPal. PayPal solo admite cancelar ACTIVE/SUSPENDED (422
+     * SUBSCRIPTION_STATUS_INVALID para el resto), así que no es un error que ya no cobre: CANCELLED, EXPIRED, desconocida o aún
+     * APPROVAL_PENDING (sin aprobar no cobra; si se aprueba después, la concilia {@link #retireStranded}, R22). Una PENDING local se lee
+     * antes y, si sigue sin aprobar, ni se intenta la baja.
+     */
     private void cancelStrict(Sub s, String reason) {
         if (s.source() != SubscriptionSource.PAYPAL) return;
         PayPalConfig c = config.current();
+        if (s.status() == SubscriptionStatus.PENDING) {
+            String remote;
+            try {
+                remote = paypal.getSubscription(c, s.paypalSubscriptionId()).status();
+            } catch (DomainException e) {
+                if (notFound(e)) return;
+                throw e;
+            }
+            if (notCharging(remote)) return;
+        }
         try {
             paypal.cancelSubscription(c, s.paypalSubscriptionId(), reason);
         } catch (DomainException e) {
@@ -501,8 +521,13 @@ public class SubscriptionService {
                 if (notFound(again)) return;   // PayPal ya no la conoce: no puede cobrar
                 throw e;
             }
-            if (!"CANCELLED".equals(remote) && !"EXPIRED".equals(remote)) throw e;
+            if (!notCharging(remote)) throw e;
         }
+    }
+
+    /** Estados de PayPal en los que la suscripción no cobra ni puede cobrar sin una nueva aprobación. APPROVED (transitorio) sí cuenta como viva. */
+    private static boolean notCharging(String remoteStatus) {
+        return "CANCELLED".equals(remoteStatus) || "EXPIRED".equals(remoteStatus) || "APPROVAL_PENDING".equals(remoteStatus);
     }
 
     private static boolean notFound(DomainException e) { return Integer.valueOf(404).equals(e.properties().get("status")); }

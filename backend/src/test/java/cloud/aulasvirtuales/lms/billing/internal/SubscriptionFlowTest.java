@@ -273,18 +273,27 @@ class SubscriptionFlowTest extends BillingTestSupport {
     }
 
     @Test
-    void leftoverPendingWhosePayPalCancelFailedStaysFlaggedAndIsCancelledWhenItIsLaterApproved() {
+    void leftoverPendingIsClosedLocallyWithoutAPayPalCancelAndIsCancelledThereWhenItIsLaterApproved() {
         String first = checkout("BASIC", "MONTHLY");
         String second = checkout("PRO", "MONTHLY");
-        FakePayPal.get().failCancellation(true);
+        FakePayPal.get().failCancellation(true);   // ni siquiera hace falta: PayPal no admite cancelar una APPROVAL_PENDING
         approveAndReturn(first);
-        assertThat(sub(second).status()).isEqualTo(SubscriptionStatus.PENDING);   // PayPal no confirmó la baja: sigue abierta y marcada
-        assertThat(sub(second).cancelAtPeriodEnd()).isTrue();
+        assertThat(sub(second).status()).isEqualTo(SubscriptionStatus.CANCELLED);   // sin aprobar no cobra: se cierra aquí
+        assertThat(FakePayPal.get().subscription(paypalIdOf(second)).orElseThrow().status()).isEqualTo("APPROVAL_PENDING");
         FakePayPal.get().failCancellation(false);
-        approveAndReturn(second);
+        approveAndReturn(second);   // la aprueba tarde: el camino «varada» la da de baja en PayPal
         assertThat(sub(second).status()).isEqualTo(SubscriptionStatus.CANCELLED);
         assertThat(FakePayPal.get().subscription(paypalIdOf(second)).orElseThrow().status()).isEqualTo("CANCELLED");
         assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("BASIC");
+    }
+
+    @Test
+    void aFlaggedPendingThatPayPalStillHasUnapprovedIsClosedLocallyOnReconcile() {
+        String id = checkout("BASIC", "MONTHLY");
+        // marcada para retirarse sin haber podido leer PayPal (p. ej. caído durante la activación de otra)
+        superuser("UPDATE tenant_subscription SET cancel_at_period_end = true WHERE id = '" + id + "'");
+        assertThat(service.reconcile(sub(id)).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(FakePayPal.get().count("POST", "/v1/billing/subscriptions/" + paypalIdOf(id) + "/cancel")).isZero();
     }
 
     @Test

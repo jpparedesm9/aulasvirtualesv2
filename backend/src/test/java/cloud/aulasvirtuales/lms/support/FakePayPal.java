@@ -24,6 +24,8 @@ import tools.jackson.databind.json.JsonMapper;
  * global a la JVM: llamar a {@link #reset()} en cada {@code @BeforeEach}. La firma de webhook es válida salvo que
  * {@code transmission_sig} sea "invalid" o {@code webhook_id} no sea {@link #WEBHOOK_ID}; un sobre incompleto, un
  * {@code webhook_event} que no sea objeto o claves repetidas ⇒ 400. {@link #respondWith} fuerza una respuesta 200 cruda. Las suscripciones nacen APPROVAL_PENDING; {@link #activate} simula la aprobación.
+ * Como PayPal real, cancelar solo vale para una suscripción ACTIVE o SUSPENDED: cualquier otra (APPROVAL_PENDING, ya CANCELLED…) ⇒ 422
+ * {@code SUBSCRIPTION_STATUS_INVALID}.
  */
 public final class FakePayPal {
     public static final String CLIENT_ID = "test-paypal-client-id-000000";
@@ -43,7 +45,7 @@ public final class FakePayPal {
     private final Map<String, String> webhooks = new ConcurrentHashMap<>();   // id -> url
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final AtomicInteger seq = new AtomicInteger();
-    private volatile boolean failCancellation;   // POST .../cancel responde 422
+    private volatile boolean failCancellation;   // POST .../cancel responde 422 aunque la suscripción sea ACTIVE o SUSPENDED
     private volatile boolean failPlanCreation;   // POST /v1/billing/plans responde 422
     private volatile boolean failSubscriptionReads;   // GET .../subscriptions/{id} responde 500
     private volatile String lastWebhookEvent;   // texto crudo (bytes UTF-8) del último webhook_event verificado
@@ -179,13 +181,14 @@ public final class FakePayPal {
                             + ("APPROVAL_PENDING".equals(s.status()) ? ",\"links\":[{\"rel\":\"approve\",\"href\":\"" + baseUrl() + "/approve/" + s.id() + "\"}]" : "") + "}");
                 } else if (method.equals("POST") && path.matches("/v1/billing/subscriptions/[^/]+/cancel")) {
                     String id = path.split("/")[4];
-                    if (failCancellation) {
-                        reply(ex, 422, "{\"name\":\"SUBSCRIPTION_STATUS_INVALID\"}");
-                    } else if (subs.containsKey(id)) {
+                    FakeSub s = subs.get(id);
+                    if (s == null) {
+                        reply(ex, 404, "{\"name\":\"RESOURCE_NOT_FOUND\"}");
+                    } else if (failCancellation || !("ACTIVE".equals(s.status()) || "SUSPENDED".equals(s.status()))) {
+                        reply(ex, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":\"SUBSCRIPTION_STATUS_INVALID\"}]}");
+                    } else {
                         cancel(id);
                         reply(ex, 204, "");
-                    } else {
-                        reply(ex, 404, "{\"name\":\"RESOURCE_NOT_FOUND\"}");
                     }
                 } else {
                     reply(ex, 404, "{\"name\":\"NOT_FOUND\"}");

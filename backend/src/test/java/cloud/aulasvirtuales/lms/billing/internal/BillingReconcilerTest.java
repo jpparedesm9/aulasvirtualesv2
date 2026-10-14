@@ -88,12 +88,14 @@ class BillingReconcilerTest extends BillingTestSupport {
     }
 
     @Test
-    void stalePendingIsCancelledAtPayPalAndOpenPayPalSubscriptionsAreReconciled() {
+    void stalePendingIsClosedLocallyWithoutAPayPalCancelAndOpenPayPalSubscriptionsAreReconciled() {
         String id = checkout("BASIC");
         backdate(id, "created_at = now() - interval '2 days'");
         reconciler.tick();
         assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.CANCELLED);
-        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");   // no queda cobrable en PayPal
+        // APPROVAL_PENDING no cobra y PayPal no admite cancelarla: se cierra aquí sin pedir la baja
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("APPROVAL_PENDING");
+        assertThat(FakePayPal.get().count("POST", "/v1/billing/subscriptions/" + paypalIdOf(id) + "/cancel")).isZero();
 
         String id2 = checkout("PRO");
         FakePayPal.get().activate(paypalIdOf(id2));   // aprobó pero el webhook no llegó
@@ -102,19 +104,31 @@ class BillingReconcilerTest extends BillingTestSupport {
     }
 
     @Test
-    void stalePendingThatPayPalCannotCancelStaysPendingAndFlaggedAndIsRetriedNextTick() {
+    void abandonedPendingIsClosedAfterTheSweepAndACouponCanThenBeRedeemed() {
         String id = checkout("BASIC");
-        backdate(id, "created_at = now() - interval '2 days'");
-        FakePayPal.get().failCancellation(true);
-        reconciler.tick();
-        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.PENDING);
-        assertThat(sub(id).cancelAtPeriodEnd()).isTrue();
-        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("APPROVAL_PENDING");
-
-        FakePayPal.get().failCancellation(false);
+        backdate(id, "created_at = now() - interval '25 hours'");
         reconciler.tick();
         assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(subs.openOf(t.tenantId())).isEmpty();
+        var created = platformPost("/api/platform/billing/coupons", "{\"planCode\":\"PRO\",\"period\":\"MONTHLY\",\"maxRedemptions\":1}");
+        assertThat(created.getResponse().getStatus()).isEqualTo(201);
+        trackCoupon(UUID.fromString(TenantApi.json(created, "$.id")));
+        String code = TenantApi.json(created, "$.code");
+        assertThat(api.post(admin, "/api/tenant/billing/coupon", "{\"code\":\"" + code + "\"}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("PRO");
+    }
+
+    @Test
+    void aLateApprovalOfAnAbandonedPendingIsCancelledAtPayPalByTheStrandedPath() {
+        String id = checkout("BASIC");
+        backdate(id, "created_at = now() - interval '25 hours'");
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        FakePayPal.get().activate(paypalIdOf(id));   // la persona aprueba el enlace viejo después del cierre local
+        assertThat(api.post(admin, "/api/tenant/billing/return", "{\"subscriptionId\":\"" + id + "\"}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.CANCELLED);
         assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("FREE");
     }
 
     @Test
