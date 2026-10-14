@@ -108,6 +108,28 @@ const data = await serverApi<Tipo>('/api/tenant/…', access);
 
 `requireCapability(nextPath, capability)` (`lib/auth/server.ts`) exige sesión (redirige a `/bff/auth/refresh?next=` o `/login`) y la capability de `GET /api/auth/me`; la sesión de plataforma tiene `platform:*`. Las mutaciones desde el cliente usan `apiFetch`/`useApiQuery` (`lib/api`) contra `/bff/...`, con refresh en single-flight. Añade el enlace en `components/app/nav-config.ts` condicionado por capability.
 
+## Cobros (planes de plataforma y PayPal)
+
+Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md`; despliegue y comprobación: `docs/deploy.md` §20.
+
+| Ruta | Quién | Qué muestra |
+|---|---|---|
+| `/admin/billing` (`tenant/(app)/admin/billing`) | administrador de la institución (`billing:manage`) | «Plan y pagos»: plan actual y uso, cuadrícula de planes mensual/anual, checkout con PayPal, retorno `?paypal=return`, canje de cupón y cancelación |
+| `/console/settings/paypal` | superadmin | credenciales de PayPal (modo, Client ID, Secret), «Probar» y «Registrar webhook»; cambiar modo o Client ID reinicia el entorno |
+| `/console/billing/plans` | superadmin | catálogo de planes (precio, tope, activo) y descuento anual |
+| `/console/billing/subscriptions` | superadmin | suscripciones por institución, filtradas por estado |
+| `/console/billing/subscriptions/[id]` | superadmin | detalle de cobros de una institución; concesión y revocación de planes manuales |
+| `/console/billing/payments` | superadmin | pagos con filtros y marcado de reembolso |
+| `/console/billing/coupons` | superadmin | alta y activación de cupones |
+
+Módulos:
+
+- `src/lib/billing/` — lado institución: `api.ts` (cliente de `tenant/billing`), `hooks.ts` (`useBillingOverview`, `useCheckout`, `useAfterReturn`, `useCancelPlan`, `useRedeemCoupon`; toda mutación invalida también `['me']`), `keys.ts`, `types.ts` y `money.ts` (`formatUsd`, `monthlyEquivalent`).
+- `src/lib/platform-billing/` — lado portal: `api.ts`, `hooks.ts` (planes, ajustes, suscripciones, pagos, cupones; datos precargados por la página de servidor con `staleTime`), `keys.ts`, `query.ts` (`qs`, `pageOf`, `PAGE_SIZE`; módulo puro que usan también las páginas de servidor) y `format.ts` (dólares ↔ centavos).
+- `src/lib/landing/plans.ts` — `parsePublicPlans` valida `GET /api/public/plans` con zod, descarta los planes defectuosos y nunca lanza; alimenta los precios reales de la landing.
+
+El derecho del plan llega en `GET /api/auth/me` (`entitlement`, nulo si no aplica): de él salen el aviso al acercarse al tope de usuarios y el aviso de IA fuera de plan (`NOT_IN_PLAN`).
+
 ## Sesión (resumen)
 
 Cookies: `av_at` (access, `Path=/`), `av_rt` (refresh, `Path=/bff/auth`), `av_kind` (`USER`|`PLATFORM`, `Path=/`; señal para que el proxy decida refresh vs login), `av_locale`. El proxy no refresca: si falta/caduca `av_at` y hay `av_kind=USER` redirige a `GET /bff/auth/refresh?next=` (los prefetch reciben 401 sin refrescar; el éxito vuelve a `next` limpio; un TOKEN_INVALID vuelve con `r=1` sin limpiar cookies y, si aun así no hay sesión, `/bff/auth/logout`; sin `av_rt` —enlace externo, cookie Strict— rebota una vez a `?b=1` y luego va a `/login`); el cliente refresca en single-flight con `navigator.locks` entre pestañas y de forma proactiva (`useSessionKeepAlive`). `GET /bff/auth/logout` limpia las cookies locales. Marcas en `next` (`lib/auth/retry-mark.ts`): `r=1` = ya se intentó un refresh (lo pone `requireSession` al ir a refresh y el BFF ante TOKEN_INVALID): con `r=1`, `/me` 401 con sesión o sin `av_at` válido en el proxy → `/bff/auth/logout`, y un TOKEN_INVALID → `/login` limpiando cookies; `b=1` = rebote same-site cuando `av_rt` (Strict) no llegó desde un enlace externo: con `b=1` y aún sin `av_rt` → `/login`; el éxito del refresh quita `b` y conserva `r`.

@@ -1254,7 +1254,7 @@ Límites que **no** se configuran (constantes en el código): **10 suscripciones
 1. En `/console/settings/paypal` pegar las credenciales **sandbox** (Client ID y Secret de la app REST de PayPal), elegir el modo `sandbox`, pulsar «Probar» (obtiene un token; 10 por minuto) y «Registrar webhook». El portal muestra la URL del webhook (`webhookUrl`), que sale de `PUBLIC_API_BASE_URL`. Equivalente por API: `GET/PUT /api/platform/settings/paypal`, `POST .../test`, `POST .../webhook`.
 2. En una institución de pruebas hacer un checkout (`/admin/billing`) con una cuenta *buyer* del sandbox de PayPal. Comprobar `ACTIVE` en `/console/billing/subscriptions` y el pago en `/console/billing/payments`.
 3. **Sandbox y live son entornos distintos y no comparten nada:** los ids de producto, plan y webhook difieren por entorno. **Cambiar el modo o el Client ID con `PUT /api/platform/settings/paypal` reinicia el entorno:** el backend borra `paypal.product_id` y `paypal.webhook_id`, pone a NULL los ids de plan de PayPal (mensual y anual) de todos los planes y anota `paypal.environment.reset` en la auditoría (solo claves, sin secretos); la respuesta trae `webhookConfigured=false`. Cambiar solo el secreto, o reenviar los mismos valores, no reinicia nada. Pasos para pasar a `live`: (a) cambiar el modo y pegar el Client ID y el Secret reales; (b) pulsar «Probar»; (c) pulsar de nuevo **«Registrar webhook»** (obligatorio: el id del webhook quedó vacío); (d) el producto y los planes se crean solos, en PayPal live, con el primer checkout. **Las suscripciones ya creadas en el entorno anterior no se migran** (quedan huérfanas y su webhook ya no llega): hacer el cambio antes de que haya clientes reales suscritos, o cancelarlas antes.
-4. El webhook se verifica contra PayPal con el cuerpo **original** recibido; un proxy que reescriba el cuerpo (reformatear el JSON) hace fallar la verificación con 401. Caddy y el Worker lo pasan tal cual.
+4. El webhook se verifica contra PayPal con el cuerpo **original** recibido; un proxy que reescriba el cuerpo (reformatear el JSON) hace fallar la verificación con 401. El webhook **no pasa por el Worker ni por el BFF**: PayPal llama directo a la API pública (`PUBLIC_API_BASE_URL`), así que Caddy debe pasarlo tal cual y, si hay reglas WAF de Cloudflare delante de la API, deben permitir `POST /api/webhooks/paypal`. Registrarlo solo en la API pública (no en `admin-api`).
 
 ### 20.5 Vigilancia la primera semana
 
@@ -1278,7 +1278,7 @@ Humo: `API=https://api.aulasvirtuales.cloud ./infra/smoke-billing.sh` (con `ADMI
 Si ya hay pagos de PayPal reales **no revertir**: las tablas son el único registro de lo cobrado. Si no:
 
 1. Cancelar en PayPal las suscripciones de prueba que sigan abiertas.
-2. Ejecutar, con el rol dueño (superusuario en producción, para saltar la RLS de `role_capability`), **antes** de desplegar el backend anterior:
+2. **Parar `app` y `platform-app`** y ejecutar, con el rol dueño (superusuario en producción, para saltar la RLS de `role_capability`), **antes** de desplegar el backend anterior. Esto también descarta los cupones canjeados y las concesiones manuales (viven en `tenant_subscription`):
 
    ```sql
    BEGIN;
@@ -1300,5 +1300,6 @@ Si ya hay pagos de PayPal reales **no revertir**: las tablas son el único regis
 
 - **Estado vía webhook:** el estado local se confirma por webhook; si PayPal no lo entrega, el repaso (cada 6 h) lo corrige leyendo PayPal antes de vencer una suscripción. Una baja pedida por la institución no cierra la suscripción local hasta que PayPal confirma la cancelación.
 - **Una sola suscripción abierta por institución:** al activarse la primera, el resto de las abiertas de esa institución se retiran (PayPal primero, estado local solo tras confirmar).
-- **Gracia:** una suscripción de PayPal `ACTIVE` o `PAST_DUE` sigue concediendo el plan hasta el fin del periodo más los días de gracia (`billing.grace_days`, 7 por defecto); cupones y suscripciones manuales, hasta `current_period_end`.
+- **Gracia:** una suscripción de PayPal `ACTIVE` (sin marca de baja) o `PAST_DUE` sigue concediendo el plan hasta el fin del periodo más los días de gracia (`billing.grace_days`, 7 por defecto); una `ACTIVE` marcada para cancelar al fin del periodo concede solo hasta `current_period_end`, sin gracia; cupones y suscripciones manuales, hasta `current_period_end`.
+- **Cancelar un cambio programado:** la suscripción vigente ya estaba marcada para terminar al fin del periodo, así que la institución pasa a Gratis al terminar salvo que vuelva a contratar.
 - **Cambios de plan:** mientras exista un cambio programado aprobado, un nuevo checkout responde 409 `BILLING_STATE`.
