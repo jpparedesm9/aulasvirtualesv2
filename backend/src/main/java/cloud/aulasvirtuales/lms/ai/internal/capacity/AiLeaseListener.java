@@ -5,7 +5,11 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -31,10 +35,19 @@ public class AiLeaseListener implements SmartLifecycle {
     private final String user;
     private final String password;
     private final boolean enabled;
-    /** Monitor por modelo; {@code generation} y {@code waiters} se leen y escriben siempre bajo su monitor. */
+    /**
+     * Estado por modelo: {@code generation} sube con cada liberación; {@code waiters} son los que esperan ese modelo, en orden de
+     * llegada (un mismo {@link Waiter} puede estar en varios modelos a la vez: la pasada de espera del gateway espera la cadena
+     * entera). Ambos se tocan bajo el monitor del Gate; {@code generation} es volatile para leerla sin él.
+     */
     private static final class Gate {
         volatile long generation;
-        int waiters;
+        final Set<Waiter> waiters = new LinkedHashSet<>();
+    }
+
+    /** Un hilo que espera. {@code signaled} se toma con CAS: dos avisos de modelos distintos no despiertan dos veces al mismo. */
+    private static final class Waiter {
+        final AtomicBoolean signaled = new AtomicBoolean(false);
     }
 
     private final Map<String, Gate> gates = new ConcurrentHashMap<>();
@@ -62,36 +75,70 @@ public class AiLeaseListener implements SmartLifecycle {
      * @return true si llegó un aviso (o alguien llamó a wake), false si venció el plazo.
      */
     public boolean await(String modelKey, long seenGeneration, long millis) throws InterruptedException {
-        Gate g = gate(modelKey);
+        return awaitAny(Map.of(modelKey, seenGeneration), millis);
+    }
+
+    /**
+     * Como {@link #await} sobre varios modelos: vuelve en cuanto se libera cupo en CUALQUIERA de ellos (o ya se liberó desde su
+     * instantánea). El que espera se apunta en la cola de cada modelo; un aviso despierta al más antiguo aún no despertado de
+     * esa cola, de modo que una liberación sigue despertando a uno solo aunque haya hilos esperando cadenas que se solapan.
+     */
+    public boolean awaitAny(Map<String, Long> seenGenerations, long millis) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0, millis));
-        synchronized (g) {
-            g.waiters++;
-            try {
-                while (g.generation == seenGeneration) {
+        Waiter w = new Waiter();
+        List<Gate> joined = new ArrayList<>(seenGenerations.size());
+        try {
+            for (Map.Entry<String, Long> e : seenGenerations.entrySet()) {
+                Gate g = gate(e.getKey());
+                synchronized (g) {
+                    if (g.generation != e.getValue()) return true;
+                    g.waiters.add(w);
+                }
+                joined.add(g);
+            }
+            synchronized (w) {
+                while (!w.signaled.get()) {
+                    for (Map.Entry<String, Long> e : seenGenerations.entrySet()) {
+                        if (gate(e.getKey()).generation != e.getValue()) return true;
+                    }
                     long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
                     if (remainingMs <= 0) return false;
-                    g.wait(remainingMs);
+                    w.wait(remainingMs);
                 }
                 return true;
-            } finally {
-                g.waiters--;
+            }
+        } finally {
+            for (Gate g : joined) {
+                synchronized (g) { g.waiters.remove(w); }
             }
         }
     }
 
     /**
-     * Avisa de una liberación: sube la generación (barato, siempre) y despierta a UN solo esperador, y solo si hay alguno; el
-     * resto de los avisos no tiene a quién despertar y es un no-op. Cada liberación llega dos veces (el cierre del permiso
-     * local y el eco del NOTIFY), de modo que como mucho se despierta a dos esperadores por liberación; el que no encuentre
-     * cupo vuelve a esperar. Un aviso que cae justo en el instante en que el despertado agota su plazo puede dejar a otro
-     * esperador hasta el sondeo de seguridad de 1 s.
+     * Avisa de una liberación: sube la generación (barato, siempre) y despierta a UN solo esperador, el más antiguo de ese modelo
+     * aún sin despertar, y solo si hay alguno; el resto de los avisos no tiene a quién despertar y es un no-op. Cada liberación
+     * llega dos veces (el cierre del permiso local y el eco del NOTIFY), de modo que como mucho se despierta a dos esperadores
+     * por liberación; el que no encuentre cupo vuelve a esperar. Un aviso que cae justo en el instante en que el despertado
+     * agota su plazo puede dejar a otro esperador hasta el sondeo de seguridad de 1 s.
      */
     public void wake(String modelKey) {
         Gate g = gate(modelKey);
+        Waiter target = null;
         synchronized (g) {
             g.generation++;
-            if (g.waiters > 0) g.notify();
+            for (Waiter w : g.waiters) {
+                if (w.signaled.compareAndSet(false, true)) { target = w; break; }
+            }
         }
+        if (target != null) {
+            synchronized (target) { target.notify(); }
+        }
+    }
+
+    /** Hilos apuntados en la cola de ese modelo (pruebas). */
+    int waitersForTests(String modelKey) {
+        Gate g = gate(modelKey);
+        synchronized (g) { return g.waiters.size(); }
     }
 
     private Gate gate(String modelKey) {

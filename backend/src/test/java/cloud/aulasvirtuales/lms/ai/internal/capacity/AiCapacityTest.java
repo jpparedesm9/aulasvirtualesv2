@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.ai.internal.provider.AiProperties;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -253,6 +254,101 @@ class AiCapacityTest extends AbstractIntegrationTest {
         Long ttlMs = jdbc.queryForObject(
                 "SELECT (extract(epoch FROM (expires_at - acquired_at)) * 1000)::bigint FROM ai_lease WHERE id = ?", Long.class, id);
         assertThat(ttlMs).isEqualTo(65_000L);   // ambos con now() de la misma transacción: sin deriva del reloj de la app
+    }
+
+    // ---------------------------------------------------------------- pista de saturación, enfriamiento y espera sobre varios modelos
+
+    @Test
+    void saturationHintAvoidsTheDatabaseUntilSomeoneReleases() throws Exception {
+        UUID remote = leases.tryAcquire(key, 1, Duration.ofMinutes(1));   // otra réplica tiene el único lease
+        try {
+            assertThat(capacity.looksSaturated(key)).isFalse();
+            assertThat(capacity.acquire(key, 1, Duration.ZERO)).isNull();   // Postgres: lleno → queda la pista
+            assertThat(capacity.looksSaturated(key)).isTrue();
+            listener.wake(key);   // una liberación en cualquier réplica cambia la generación
+            assertThat(capacity.looksSaturated(key)).as("la pista no sobrevive a una liberación").isFalse();
+        } finally {
+            leases.release(remote, key);
+        }
+    }
+
+    @Test
+    void saturationHintExpiresOnItsOwn() throws Exception {
+        UUID remote = leases.tryAcquire(key, 1, Duration.ofMinutes(1));
+        try {
+            assertThat(capacity.acquire(key, 1, Duration.ZERO)).isNull();
+            assertThat(capacity.looksSaturated(key)).isTrue();
+            Thread.sleep(AiCapacity.SATURATION_HINT_MS + 50);   // el tiempo es el objeto de la prueba
+            assertThat(capacity.looksSaturated(key)).isFalse();
+        } finally {
+            leases.release(remote, key);
+        }
+    }
+
+    @Test
+    void coolingIsCappedAndSurvivesReleases() {
+        capacity.markCooling(key, Duration.ofMinutes(5));
+        assertThat(capacity.looksSaturated(key)).isTrue();
+        assertThat(capacity.coolingRemaining(key)).isLessThanOrEqualTo(AiCapacity.MAX_COOLING).isGreaterThan(Duration.ofSeconds(29));
+        listener.wake(key);
+        assertThat(capacity.looksSaturated(key)).as("un 429 del proveedor no lo arregla que otro libere cupo").isTrue();
+        capacity.markCooling(key, Duration.ofSeconds(1));   // uno más corto no acorta el vigente
+        assertThat(capacity.coolingRemaining(key)).isGreaterThan(Duration.ofSeconds(29));
+        capacity.reset(key);
+        assertThat(capacity.looksSaturated(key)).isFalse();
+        capacity.markCooling(key, Duration.ZERO);
+        assertThat(capacity.looksSaturated(key)).isFalse();
+    }
+
+    @Test
+    void awaitAnyReturnsOnAReleaseOfAnyOfTheModels() throws Exception {
+        String other = "TEST:" + UUID.randomUUID();
+        Map<String, Long> seen = Map.of(key, listener.generation(key), other, listener.generation(other));
+        CountDownLatch parked = new CountDownLatch(1);
+        long[] elapsed = new long[1];
+        boolean[] woken = new boolean[1];
+        Thread waiter = Thread.ofPlatform().start(() -> {
+            long t0 = System.nanoTime();
+            parked.countDown();
+            try { woken[0] = listener.awaitAny(seen, 5_000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            elapsed[0] = (System.nanoTime() - t0) / 1_000_000;
+        });
+        parked.await();
+        listener.wake(other);   // el SEGUNDO modelo
+        waiter.join(6_000);
+        assertThat(woken[0]).isTrue();
+        assertThat(elapsed[0]).isLessThan(1_500);
+    }
+
+    @Test
+    void oneReleaseWakesOneWaiterEvenAcrossOverlappingChains() throws Exception {
+        String other = "TEST:" + UUID.randomUUID();
+        Map<String, Long> seen = Map.of(key, listener.generation(key), other, listener.generation(other));
+        List<Long> returnedAfterMs = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<Thread> ws = new ArrayList<>();
+        long t0 = System.nanoTime();
+        for (int i = 0; i < 3; i++) {
+            ws.add(Thread.ofPlatform().start(() -> {
+                try {
+                    listener.awaitAny(seen, 2_000);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                returnedAfterMs.add((System.nanoTime() - t0) / 1_000_000);
+            }));
+        }
+        // Esperar a que los tres estén apuntados en la cola del modelo antes de avisar (sin sleeps arbitrarios).
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (listener.waitersForTests(key) < 3 && System.nanoTime() < deadline) Thread.onSpinWait();
+        assertThat(listener.waitersForTests(key)).isEqualTo(3);
+        listener.wake(key);   // UNA liberación
+        for (Thread t : ws) t.join(5_000);
+        List<Long> sorted = returnedAfterMs.stream().sorted().toList();
+        assertThat(sorted).hasSize(3);
+        assertThat(sorted.get(0)).as("despierta uno enseguida").isLessThan(1_000);
+        assertThat(sorted.subList(1, 3)).as("los demás siguen aparcados hasta su plazo: sin estampida").allSatisfy(ms -> assertThat(ms).isGreaterThanOrEqualTo(1_900));
+        assertThat(listener.waitersForTests(key)).isZero();
+        assertThat(listener.waitersForTests(other)).isZero();
     }
 
     private static <T> T inOtherThread(java.util.concurrent.Callable<T> task) {
