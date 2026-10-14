@@ -384,6 +384,7 @@
       "upTo": "Up to {n} users", "unlimitedUsers": "Unlimited users", "includesAi": "Includes AI", "noAi": "No AI",
       "choose": "Choose", "current": "Your plan", "chooseConfirmTitle": "Switch to {plan}", "upgradeBody": "The new plan starts right now. PayPal will begin charging it when the period you already paid for ends.",
       "downgradeBody": "You keep your current plan until {date}; on that day you move to {plan}.", "firstBody": "We take you to PayPal to approve the payment. You come back here when you finish.",
+      "currentCoupon": "Your plan (coupon)", "currentManual": "Your plan (assigned)", "afterCouponBody": "The new plan will start being charged when your coupon ends on {date}.", "afterManualBody": "The new plan will start being charged when your assigned plan ends on {date}.",
       "goToPaypal": "Continue to PayPal", "paypalNotConfigured": "Billing is not configured on the platform yet.",
       "paypalError": "PayPal did not respond. Try again in a few minutes.", "checkoutTooMany": "Too many attempts. Try again later.",
       "salesTitle": "More than 100 users?", "salesBody": "We will prepare a tailored plan.", "salesCta": "Contact sales",

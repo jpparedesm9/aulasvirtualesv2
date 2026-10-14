@@ -2,7 +2,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { Badge, Button, buttonVariants, Card, CardContent, CardDescription, CardHeader, CardTitle, RadioGroup } from '@/components/ui';
 import { formatUsd, monthlyEquivalent } from '@/lib/billing/money';
-import type { PriceView, SubscriptionPeriod } from '@/lib/billing/types';
+import type { PriceView, SubscriptionPeriod, SubscriptionSource } from '@/lib/billing/types';
 
 export interface PlanGridProps {
   plans: PriceView[];
@@ -10,6 +10,8 @@ export interface PlanGridProps {
   /** Código del plan que rige hoy (`FREE` sin suscripción vigente). */
   currentCode: string;
   currentPeriod: SubscriptionPeriod | null;
+  /** Origen del plan vigente. Con cupón o asignación manual no hay cobro en curso: su tarjeta se marca pero «Elegir» sigue activo (pagar después del regalo). */
+  currentSource?: SubscriptionSource | null;
   period: SubscriptionPeriod;
   onPeriod: (p: SubscriptionPeriod) => void;
   onChoose: (code: string) => void;
@@ -22,7 +24,7 @@ export interface PlanGridProps {
 }
 
 /** Cuadrícula de planes con conmutador mensual/anual. El plan gratuito nunca tiene botón (se llega cancelando). Los precios vienen del backend. */
-export function PlanGrid({ plans, annualDiscountPct, currentCode, currentPeriod, period, onPeriod, onChoose, busyCode, paypalConfigured, salesContactUrl, blockedReason = null }: PlanGridProps) {
+export function PlanGrid({ plans, annualDiscountPct, currentCode, currentPeriod, currentSource = null, period, onPeriod, onChoose, busyCode, paypalConfigured, salesContactUrl, blockedReason = null }: PlanGridProps) {
   const t = useTranslations('admin.billing');
   const locale = useLocale();
   const annual = period === 'ANNUAL';
@@ -44,13 +46,14 @@ export function PlanGrid({ plans, annualDiscountPct, currentCode, currentPeriod,
           const monthlyOnly = annual && !p.annualAllowed;
           const cents = annualPrice ? p.annualPriceCents : p.monthlyPriceCents;
           const isCurrent = p.code === currentCode && (p.kind === 'FREE' || currentPeriod === null || currentPeriod === period || monthlyOnly);
+          const gift = isCurrent && (currentSource === 'COUPON' || currentSource === 'MANUAL');
           const disabled = !paypalConfigured || monthlyOnly || blockedReason !== null || busyCode !== null;
           return (
             <Card key={p.code} data-plan={p.code} data-current={isCurrent || undefined}>
               <CardHeader>
                 <div className="flex items-center justify-between gap-3">
                   <CardTitle>{p.name}</CardTitle>
-                  {isCurrent ? <Badge tone="accent">{t('current')}</Badge> : null}
+                  {isCurrent ? <Badge tone="accent">{currentSource === 'COUPON' ? t('currentCoupon') : currentSource === 'MANUAL' ? t('currentManual') : t('current')}</Badge> : null}
                 </div>
                 <CardDescription>{p.maxUsers === null ? t('unlimitedUsers') : t('upTo', { n: p.maxUsers })} · {p.kind === 'FREE' ? t('noAi') : t('includesAi')}</CardDescription>
               </CardHeader>
@@ -59,7 +62,7 @@ export function PlanGrid({ plans, annualDiscountPct, currentCode, currentPeriod,
                 {annualPrice && p.annualPriceCents > 0 ? <p className="text-xs text-fg-muted">{t('equivalent', { price: formatUsd(monthlyEquivalent(p.annualPriceCents), locale) })}</p> : null}
                 {monthlyOnly ? <p className="text-xs text-fg-muted">{t('monthlyOnly')}</p> : null}
                 {p.description ? <p className="text-sm text-fg-muted">{p.description}</p> : null}
-                {p.kind !== 'FREE' && !isCurrent ? (
+                {p.kind !== 'FREE' && (!isCurrent || gift) ? (
                   <Button variant="primary" disabled={disabled} loading={busyCode === p.code} aria-describedby={blockedReason ? 'billing-plans-blocked' : undefined} onClick={() => onChoose(p.code)}>{t('choose')}</Button>
                 ) : null}
               </CardContent>

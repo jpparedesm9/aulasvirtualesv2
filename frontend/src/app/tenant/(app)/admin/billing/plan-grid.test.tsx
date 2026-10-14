@@ -55,4 +55,18 @@ describe('PlanGrid', () => {
     expect(within(card('Básico')).queryByText('Tu plan')).toBeNull();
     expect(within(card('Básico')).getByRole('button', { name: 'Elegir' })).toBeEnabled();
   });
+  it.each([['COUPON', 'Tu plan (cupón)'], ['MANUAL', 'Tu plan (asignado)']] as const)('a %s current plan is badged with its source but «Elegir» stays enabled', async (source, badge) => {
+    const onChoose = vi.fn();
+    render(<PlanGrid {...base} currentCode="BASIC" currentPeriod="MONTHLY" currentSource={source} onChoose={onChoose} />);
+    expect(within(card('Básico')).getByText(badge)).toBeInTheDocument();
+    expect(within(card('Básico')).queryByText('Tu plan')).toBeNull();
+    await userEvent.click(within(card('Básico')).getByRole('button', { name: 'Elegir' }));
+    expect(onChoose).toHaveBeenCalledWith('BASIC');
+  });
+
+  it('a PAYPAL current plan keeps «Tu plan» and has no choose button', () => {
+    render(<PlanGrid {...base} currentCode="BASIC" currentPeriod="MONTHLY" currentSource="PAYPAL" />);
+    expect(within(card('Básico')).getByText('Tu plan')).toBeInTheDocument();
+    expect(within(card('Básico')).queryByRole('button', { name: 'Elegir' })).toBeNull();
+  });
 });

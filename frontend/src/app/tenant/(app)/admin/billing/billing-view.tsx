@@ -163,6 +163,8 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
 
   const confirmBody = (plan: PriceView): string => {
     if (entitlement.planCode === 'FREE' || !active) return t('firstBody');
+    // Cupón o asignación manual: no hay periodo pagado; el cobro de PayPal empieza al terminar el regalo (también al continuar el mismo plan).
+    if (active.source !== 'PAYPAL') return periodEnd ? t(active.source === 'COUPON' ? 'afterCouponBody' : 'afterManualBody', { date: date(periodEnd) }) : t('firstBody');
     if (isUpgrade(plan, entitlement)) return t('upgradeBody');
     return periodEnd ? t('downgradeBody', { date: date(periodEnd), plan: plan.name }) : t('firstBody');
   };
@@ -191,7 +193,7 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
                 <div className="flex flex-wrap items-center gap-3 text-sm text-fg-muted">
                   {active ? <Badge tone={STATUS_TONE[active.status]} dot>{t(`status${active.status}`)}</Badge> : null}
                   {active && active.source !== 'PAYPAL' ? <Badge>{t(`source${active.source}`)}</Badge> : null}
-                  {active ? <span>{periodLabel(active.period)}</span> : null}
+                  {active?.source === 'PAYPAL' ? <span>{periodLabel(active.period)}</span> : null}
                   {active && periodEnd ? <span>{active.source !== 'PAYPAL' || active.cancelAtPeriodEnd ? t('endsOn', { date: date(periodEnd) }) : t('renewsOn', { date: date(periodEnd) })}</span> : null}
                 </div>
               </div>
@@ -225,7 +227,7 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
         </Card>
       </section>
 
-      <PlanGrid plans={data.plans} annualDiscountPct={data.annualDiscountPct} currentCode={entitlement.planCode} currentPeriod={active?.period ?? null}
+      <PlanGrid plans={data.plans} annualDiscountPct={data.annualDiscountPct} currentCode={entitlement.planCode} currentPeriod={active?.period ?? null} currentSource={active?.source ?? null}
         period={period} onPeriod={setPeriod} onChoose={(code) => setChoosing(data.plans.find((p) => p.code === code) ?? null)}
         busyCode={checkout.isPending ? checkout.variables?.planCode ?? null : null} paypalConfigured={data.paypalConfigured}
         salesContactUrl={data.salesContactUrl} blockedReason={scheduledActive ? t('scheduledBlocked') : null} />

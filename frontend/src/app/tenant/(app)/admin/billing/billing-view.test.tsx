@@ -148,6 +148,49 @@ describe('BillingView', () => {
     expect(within(await screen.findByRole('alertdialog')).getByText(/Conservas tu plan actual hasta el .*; ese día pasas a Básico\./)).toBeInTheDocument();
   });
 
+  describe('non-PayPal current plan (coupon / manual)', () => {
+    const gift = (source: 'COUPON' | 'MANUAL', over: Partial<SubscriptionView> = {}) => paid({ current: sub({ source, ...over }) });
+    const chooseIn = async (name: string) => {
+      await userEvent.click(within(screen.getByRole('heading', { name }).closest('[data-plan]') as HTMLElement).getByRole('button', { name: 'Elegir' }));
+      return within(await screen.findByRole('alertdialog'));
+    };
+
+    it('COUPON + upgrade: says the charge starts when the coupon ends and never claims a paid period', async () => {
+      mockApi({});
+      render(<BillingView initial={gift('COUPON')} locale="es" paypalReturn={null} />);
+      const dialog = await chooseIn('Pro');
+      expect(dialog.getByText(/El nuevo plan empezará a cobrarse cuando termine tu cupón el .*\./)).toBeInTheDocument();
+      expect(screen.getByRole('alertdialog').textContent).not.toMatch(/ya pagaste/);
+    });
+
+    it('MANUAL + same plan: continuation copy with the assigned plan end, not the downgrade text', async () => {
+      mockApi({});
+      render(<BillingView initial={gift('MANUAL')} locale="es" paypalReturn={null} />);
+      const dialog = await chooseIn('Básico');
+      expect(dialog.getByText(/El nuevo plan empezará a cobrarse cuando termine tu plan asignado el .*\./)).toBeInTheDocument();
+      expect(screen.getByRole('alertdialog').textContent).not.toMatch(/ese día pasas|ya pagaste/);
+    });
+
+    it('shows the source instead of a paid period in the card and a source badge on the plan card, with «Elegir» enabled', () => {
+      mockApi({});
+      render(<BillingView initial={gift('COUPON')} locale="es" paypalReturn={null} />);
+      const header = screen.getByRole('heading', { name: 'Plan actual' }).closest('section') as HTMLElement;
+      expect(within(header).getByText('Cupón')).toBeInTheDocument();
+      expect(within(header).queryByText('Mensual')).toBeNull();
+      const basic = screen.getByRole('heading', { name: 'Básico' }).closest('[data-plan]') as HTMLElement;
+      expect(within(basic).getByText('Tu plan (cupón)')).toBeInTheDocument();
+      expect(within(basic).getByRole('button', { name: 'Elegir' })).toBeEnabled();
+    });
+
+    it('PAYPAL keeps the paid-period texts', async () => {
+      mockApi({});
+      render(<BillingView initial={paid()} locale="es" paypalReturn={null} />);
+      expect(within(screen.getByRole('heading', { name: 'Plan actual' }).closest('section') as HTMLElement).getByText('Mensual')).toBeInTheDocument();
+      const dialog = await chooseIn('Pro');
+      expect(dialog.getByText(/PayPal empezará a cobrarlo cuando termine el periodo que ya pagaste/)).toBeInTheDocument();
+    });
+  });
+
   describe('PayPal return', () => {
     it('posts the id of the PENDING subscription and announces the activation', async () => {
       const pending = sub({ id: 'sub-new', status: 'PENDING', currentPeriodEnd: null });
