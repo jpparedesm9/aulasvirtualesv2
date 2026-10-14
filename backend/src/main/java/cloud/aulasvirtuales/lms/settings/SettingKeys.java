@@ -60,5 +60,19 @@ public final class SettingKeys {
     public static final List<String> MAIL = List.of(MAIL_PROVIDER, MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_REPLY_TO, MAIL_BREVO_API_KEY,
             MAIL_CLOUDFLARE_ACCOUNT_ID, MAIL_CLOUDFLARE_API_TOKEN);
 
+    // ---- cobros (spec cobros A §4.1)
+    public static final String PAYPAL_MODE = "paypal.mode";
+    public static final String PAYPAL_CLIENT_ID = "paypal.client_id";
+    public static final String PAYPAL_CLIENT_SECRET = "paypal.client_secret";
+    public static final String PAYPAL_WEBHOOK_ID = "paypal.webhook_id";
+    public static final String PAYPAL_PRODUCT_ID = "paypal.product_id";
+    public static final List<String> PAYPAL = List.of(PAYPAL_MODE, PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET, PAYPAL_WEBHOOK_ID, PAYPAL_PRODUCT_ID);
+
+    public static final String BILLING_ANNUAL_DISCOUNT_PCT = "billing.annual_discount_pct";
+    public static final String BILLING_GRACE_DAYS = "billing.grace_days";
+    public static final String BILLING_SALES_CONTACT_URL = "billing.sales_contact_url";
+    public static final String BILLING_PAYOUT_FEE_PCT = "billing.payout_fee_pct";
+    public static final List<String> BILLING = List.of(BILLING_ANNUAL_DISCOUNT_PCT, BILLING_GRACE_DAYS, BILLING_SALES_CONTACT_URL, BILLING_PAYOUT_FEE_PCT);
+
     private SettingKeys() { }
 }
