@@ -4,7 +4,7 @@ import cloud.aulasvirtuales.lms.billing.Entitlement;
 import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.billing.PlanKind;
 import cloud.aulasvirtuales.lms.billing.SubscriptionChanged;
-import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
@@ -73,12 +73,23 @@ class EntitlementService implements Entitlements {
     }
 
     /**
-     * ACTIVE: hasta el fin del periodo, salvo que PayPal la renueve (sin cancelar) y el aviso venga con retraso: entonces sigue
-     * valiendo y el repaso la concilia. PAST_DUE: hasta el fin del periodo más la gracia.
+     * Vigencia por origen, con tope duro aunque el repaso falle: COUPON y MANUAL (nadie las renueva) solo valen hasta el fin del
+     * periodo; PAYPAL en ACTIVE vale hasta el fin del periodo más la gracia (retraso acotado del aviso de renovación) y, si está
+     * marcada para cancelar al final, solo hasta el fin del periodo. PAST_DUE vale hasta el fin del periodo más la gracia. ACTIVE
+     * sin fin conocido concede; PAST_DUE sin fin no. PENDING, CANCELLED y EXPIRED nunca llegan aquí con derecho.
      */
     private boolean inForce(SubscriptionStore.Sub s, Instant now) {
-        if (s.currentPeriodEnd() == null) return s.status() == SubscriptionStatus.ACTIVE;
-        if (s.status() == SubscriptionStatus.PAST_DUE) return !now.isAfter(s.currentPeriodEnd().plus(Duration.ofDays(settings.graceDays())));
-        return !now.isAfter(s.currentPeriodEnd()) || !s.cancelAtPeriodEnd();
+        Instant end = s.currentPeriodEnd();
+        return switch (s.status()) {
+            case ACTIVE -> {
+                if (end == null) yield true;
+                boolean renewable = s.source() == SubscriptionSource.PAYPAL && !s.cancelAtPeriodEnd();
+                yield !now.isAfter(renewable ? end.plus(grace()) : end);
+            }
+            case PAST_DUE -> end != null && !now.isAfter(end.plus(grace()));
+            case PENDING, CANCELLED, EXPIRED -> false;
+        };
     }
+
+    private Duration grace() { return Duration.ofDays(settings.graceDays()); }
 }
