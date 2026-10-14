@@ -56,7 +56,10 @@ export interface PaymentView {
 export interface BillingOverview {
   entitlement: Entitlement;
   current: SubscriptionView | null;
+  /** Cambio ya aprobado en PayPal que empieza más adelante (siempre ACTIVE). */
   scheduled: SubscriptionView | null;
+  /** Checkout de PayPal abierto más reciente (PENDING, aún sin aprobar), empiece ya o al terminar el plan vigente. */
+  pending: SubscriptionView | null;
   plans: PriceView[];
   annualDiscountPct: number;
   salesContactUrl: string | null;

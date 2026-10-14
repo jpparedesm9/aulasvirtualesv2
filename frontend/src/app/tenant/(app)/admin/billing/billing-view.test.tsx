@@ -11,7 +11,7 @@ const plans: BillingOverview['plans'] = [
 ];
 const freeOverview: BillingOverview = {
   entitlement: { planCode: 'FREE', kind: 'FREE', maxUsers: 5, usedUsers: 2, aiEnabled: false, sellingEnabled: false, status: null, periodEnd: null, cancelAtPeriodEnd: false },
-  current: null, scheduled: null, plans, annualDiscountPct: 15, salesContactUrl: null, payments: [], paypalConfigured: true,
+  current: null, scheduled: null, pending: null, plans, annualDiscountPct: 15, salesContactUrl: null, payments: [], paypalConfigured: true,
 };
 const sub = (over: Partial<SubscriptionView>): SubscriptionView => ({
   id: 'sub-1', planCode: 'BASIC', planName: 'Básico', period: 'MONTHLY', source: 'PAYPAL', status: 'ACTIVE', effectiveFrom: '2026-10-01T00:00:00Z',
@@ -87,14 +87,22 @@ describe('BillingView', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
-  it('a PENDING scheduled subscription is shown as waiting for PayPal, not as a scheduled change, and does not block choosing', () => {
+  it('a PENDING checkout is shown as waiting for PayPal, not as a scheduled change, and does not block choosing', () => {
     const pending = sub({ id: 'sub-3', planCode: 'PRO', planName: 'Pro', status: 'PENDING', currentPeriodEnd: null, effectiveFrom: '2026-10-14T00:00:00Z' });
     mockApi({});
-    render(<BillingView initial={paid({ scheduled: pending })} locale="es" paypalReturn={null} />);
+    render(<BillingView initial={paid({ pending })} locale="es" paypalReturn={null} />);
     expect(screen.getByText('Esperando la aprobación en PayPal')).toBeInTheDocument();
     expect(screen.queryByText('Cambio programado')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Cancelar cambio programado' })).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Elegir' }).some((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
+  });
+
+  it('a FREE tenant with an open checkout shows it as waiting for PayPal', () => {
+    // el backend nunca pone una PENDING en current ni en scheduled: sin plan vigente solo aparece en `pending`
+    mockApi({});
+    render(<BillingView initial={{ ...freeOverview, pending: sub({ id: 'sub-4', status: 'PENDING', currentPeriodEnd: null }) }} locale="es" paypalReturn={null} />);
+    expect(screen.getByText('Esperando la aprobación en PayPal')).toBeInTheDocument();
+    expect(screen.getByText('Gratis', { selector: 'p' })).toBeInTheDocument();
   });
 
   it('cancels the current plan after confirming and tells what happens next', async () => {
@@ -192,23 +200,24 @@ describe('BillingView', () => {
   });
 
   describe('PayPal return', () => {
-    it('posts the id of the PENDING subscription and announces the activation', async () => {
-      const pending = sub({ id: 'sub-new', status: 'PENDING', currentPeriodEnd: null });
+    const pending = sub({ id: 'sub-new', status: 'PENDING', currentPeriodEnd: null });
+    const waiting = (over: Partial<BillingOverview> = {}): BillingOverview => ({ ...freeOverview, pending, ...over });
+
+    it('posts the id of the pending checkout of a FREE tenant and announces the activation', async () => {
       const calls = mockApi({ 'POST tenant/billing/return': ok(paid({ current: sub({ id: 'sub-new' }) })) });
-      render(<BillingView initial={{ ...freeOverview, scheduled: pending }} locale="es" paypalReturn="return" />);
+      render(<BillingView initial={waiting()} locale="es" paypalReturn="return" />);
       expect(await screen.findByText('Plan activado')).toBeInTheDocument();
       expect(calls.find((c) => c.url === 'tenant/billing/return')?.body).toEqual({ subscriptionId: 'sub-new' });
       await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/admin/billing'));
     });
 
     it('polls the overview while still PENDING and shows «Activando tu plan…»', async () => {
-      const pending = sub({ id: 'sub-new', status: 'PENDING', currentPeriodEnd: null });
       let gets = 0;
       const calls = mockApi({
-        'POST tenant/billing/return': ok({ ...freeOverview, current: pending }),
-        'GET tenant/billing': () => Response.json(++gets < 2 ? { ...freeOverview, current: pending } : paid({ current: sub({ id: 'sub-new' }) })),
+        'POST tenant/billing/return': ok(waiting()),
+        'GET tenant/billing': () => Response.json(++gets < 2 ? waiting() : paid({ current: sub({ id: 'sub-new' }) })),
       });
-      render(<BillingView initial={{ ...freeOverview, current: pending }} locale="es" paypalReturn="return" pollMs={10} pollMaxMs={2000} />);
+      render(<BillingView initial={waiting()} locale="es" paypalReturn="return" pollMs={10} pollMaxMs={2000} />);
       expect(await screen.findByText('Activando tu plan…')).toBeInTheDocument();
       expect(await screen.findByText('Plan activado')).toBeInTheDocument();
       expect(calls.filter((c) => c.method === 'GET' && c.url === 'tenant/billing').length).toBeGreaterThanOrEqual(2);
@@ -216,18 +225,33 @@ describe('BillingView', () => {
     });
 
     it('gives up polling and asks to reload when PayPal never confirms', async () => {
-      const pending = sub({ id: 'sub-new', status: 'PENDING', currentPeriodEnd: null });
-      mockApi({}, { ...freeOverview, current: pending });
-      render(<BillingView initial={{ ...freeOverview, current: pending }} locale="es" paypalReturn="return" pollMs={10} pollMaxMs={60} />);
+      mockApi({}, waiting());
+      render(<BillingView initial={waiting()} locale="es" paypalReturn="return" pollMs={10} pollMaxMs={60} />);
       expect(await screen.findByText(/PayPal aún no confirmó el pago/)).toBeInTheDocument();
       await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/admin/billing'));
     });
 
-    it('without a pending subscription it does not call /return and asks to reload', async () => {
-      const calls = mockApi({});
+    it('rereads the overview once when the page loaded without the pending checkout and then posts its id', async () => {
+      const calls = mockApi({ 'GET tenant/billing': ok(waiting()), 'POST tenant/billing/return': ok(paid({ current: sub({ id: 'sub-new' }) })) });
       render(<BillingView initial={freeOverview} locale="es" paypalReturn="return" />);
+      expect(await screen.findByText('Plan activado')).toBeInTheDocument();
+      expect(calls.find((c) => c.url === 'tenant/billing/return')?.body).toEqual({ subscriptionId: 'sub-new' });
+    });
+
+    it('a pending checkout that disappears after /return asks to reload instead of saying the payment failed', async () => {
+      mockApi({ 'POST tenant/billing/return': ok(freeOverview) });
+      render(<BillingView initial={waiting()} locale="es" paypalReturn="return" />);
       expect(await screen.findByText(/PayPal aún no confirmó el pago/)).toBeInTheDocument();
+      expect(screen.queryByText('No se completó el pago en PayPal. Puedes intentarlo de nuevo.')).toBeNull();
+    });
+
+    it('with nothing pending it does not call /return and does not claim an activation, even with an active plan', async () => {
+      const calls = mockApi({}, paid());
+      render(<BillingView initial={paid()} locale="es" paypalReturn="return" />);
+      expect(await screen.findByText(/No hay ningún pago pendiente de confirmar/)).toBeInTheDocument();
       expect(calls.some((c) => c.url === 'tenant/billing/return')).toBe(false);
+      expect(screen.queryByText('Plan activado')).toBeNull();
+      await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/admin/billing'));
     });
 
     it('cancel shows a neutral warning and cleans the URL', async () => {

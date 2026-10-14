@@ -645,7 +645,8 @@
       "cancelBodyNoDate": "You keep your current plan until the period ends. After that you move to the free plan: nobody loses access, but adding users is limited and AI is turned off. You can choose a plan again whenever you want.",
       "cancelConfirm": "Yes, cancel", "cancelled": "Plan cancelled",
       "activating": "Activating your plan…", "activated": "Plan activated", "returnCancelled": "The payment in PayPal was not completed. You can try again.",
-      "returnPending": "PayPal has not confirmed the payment yet. Reload this page in a few seconds."
+      "returnPending": "PayPal has not confirmed the payment yet. Reload this page in a few seconds.",
+      "returnNothingPending": "There is no payment waiting for confirmation. Your plan status is below; if you just paid, reload the page in a few seconds."
     },
     "settings": { "title": "Settings", "description": "Institution name and languages.", "name": "Name", "defaultLocale": "Default language", "supportedLocales": "Available languages", "saved": "Settings saved",
       "defaultNotSupported": "The default language must be one of the available ones", "localesRequired": "Choose at least one language" },

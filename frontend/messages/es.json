@@ -645,7 +645,8 @@
       "cancelBodyNoDate": "Mantendrás tu plan actual hasta que termine el periodo. Después pasarás al plan gratuito: nadie pierde acceso, pero se limita el alta de usuarios y se apaga la IA. Puedes volver a elegir un plan cuando quieras.",
       "cancelConfirm": "Sí, cancelar", "cancelled": "Plan cancelado",
       "activating": "Activando tu plan…", "activated": "Plan activado", "returnCancelled": "No se completó el pago en PayPal. Puedes intentarlo de nuevo.",
-      "returnPending": "PayPal aún no confirmó el pago. Vuelve a cargar esta página en unos segundos."
+      "returnPending": "PayPal aún no confirmó el pago. Vuelve a cargar esta página en unos segundos.",
+      "returnNothingPending": "No hay ningún pago pendiente de confirmar. El estado de tu plan está abajo; si acabas de pagar, vuelve a cargar la página en unos segundos."
     },
     "settings": { "title": "Ajustes", "description": "Nombre e idiomas de la institución.", "name": "Nombre", "defaultLocale": "Idioma por defecto", "supportedLocales": "Idiomas disponibles", "saved": "Ajustes guardados",
       "defaultNotSupported": "El idioma por defecto debe estar entre los disponibles", "localesRequired": "Elige al menos un idioma" },

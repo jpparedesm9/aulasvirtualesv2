@@ -68,7 +68,7 @@ describe('TenantBillingView', () => {
   });
 
   it('shows the scheduled change when there is one', () => {
-    render(<TenantBillingView tenantId={ID} initial={{ ...base, scheduled: sub({ id: 's2', planCode: 'PRO', planName: 'Profesional', status: 'PENDING', effectiveFrom: '2026-12-01T00:00:00Z' }) }} plans={PLANS} />);
+    render(<TenantBillingView tenantId={ID} initial={{ ...base, scheduled: sub({ id: 's2', planCode: 'PRO', planName: 'Profesional', status: 'ACTIVE', effectiveFrom: '2026-12-01T00:00:00Z' }) }} plans={PLANS} />);
     expect(within(screen.getByRole('region', { name: 'Programado' })).getByText('Profesional')).toBeInTheDocument();
   });
 

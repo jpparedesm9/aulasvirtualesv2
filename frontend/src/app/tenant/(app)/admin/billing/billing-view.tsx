@@ -21,11 +21,10 @@ export interface BillingViewProps {
   pollMaxMs?: number;
 }
 
-type ReturnState = 'idle' | 'activating' | 'pending' | 'cancelled';
+type ReturnState = 'idle' | 'activating' | 'pending' | 'nothing' | 'cancelled';
 
 const STATUS_TONE: Record<SubscriptionStatus, 'success' | 'warning' | 'neutral'> = { ACTIVE: 'success', PAST_DUE: 'warning', PENDING: 'warning', CANCELLED: 'neutral', EXPIRED: 'neutral' };
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const isPending = (s: SubscriptionView | null): boolean => s?.status === 'PENDING';
 
 /** «Subida» como la define el backend: más usuarios, ilimitado, o pasar a Comunidad. Rige al instante; lo demás, al terminar el periodo. */
 function isUpgrade(plan: PriceView, ent: Entitlement): boolean {
@@ -50,9 +49,9 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
   const redeem = useRedeemCoupon();
 
   const { entitlement, current, scheduled } = data;
-  // Una suscripción PENDING (aprobación iniciada y no terminada) no es un plan vigente ni un cambio programado.
-  const pendingSub = [scheduled, current].find(isPending) ?? null;
-  const active = current && !isPending(current) ? current : null;
+  // El checkout abierto (aprobación iniciada y no terminada) llega aparte en `pending`: no es un plan vigente ni un cambio programado.
+  const pendingSub = data.pending;
+  const active = current;
   const scheduledActive = scheduled?.status === 'ACTIVE' ? scheduled : null;
 
   const [period, setPeriod] = useState<SubscriptionPeriod>(active?.period ?? 'MONTHLY');
@@ -79,22 +78,19 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
       if (paypalReturn === 'cancel') { setReturnState('cancelled'); return; }
       setReturnState('activating');
       try {
-        let target = [initial.scheduled, initial.current].find(isPending) ?? null;
-        let ov: BillingOverview = initial;
+        let target = initial.pending;
         if (!target) {
-          // Nada pendiente en el resumen de la carga: puede que el webhook ya activara el plan. Se relee una vez.
-          ov = publish(await billingApi.overview());
-          target = [ov.scheduled, ov.current].find(isPending) ?? null;
+          // Sin checkout abierto en el resumen de la carga: se relee una vez por si llegó tarde.
+          target = publish(await billingApi.overview()).pending;
           if (!target) {
-            const done = ov.scheduled?.status === 'ACTIVE' || (ov.current?.status === 'ACTIVE' && ov.current.source === 'PAYPAL');
-            if (!mounted.current) return;
-            if (done) { setReturnState('idle'); toast({ title: t('activated'), tone: 'success' }); } else setReturnState('pending');
+            // Sin id no hay nada que confirmar: un plan activo aquí puede ser el de antes, así que no se anuncia ninguna activación.
+            if (mounted.current) setReturnState('nothing');
             return;
           }
         }
         const id = target.id;
-        ov = publish(await afterReturn.mutateAsync(id));
-        const statusOf = (o: BillingOverview) => [o.current, o.scheduled].find((s) => s?.id === id)?.status;
+        let ov = publish(await afterReturn.mutateAsync(id));
+        const statusOf = (o: BillingOverview) => [o.current, o.scheduled, o.pending].find((s) => s?.id === id)?.status;
         for (let waited = 0; statusOf(ov) === 'PENDING' && waited < pollMaxMs && mounted.current; waited += pollMs) {
           await sleep(pollMs);
           ov = publish(await billingApi.overview());
@@ -102,8 +98,8 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
         if (!mounted.current) return;
         const status = statusOf(ov);
         if (status === 'ACTIVE' || status === 'PAST_DUE') { setReturnState('idle'); toast({ title: t('activated'), tone: 'success' }); }
-        else if (status === 'PENDING') setReturnState('pending');
-        else setReturnState('cancelled');
+        // PENDING o ya no está en el resumen (retirada, sustituida…): no se sabe si el pago falló, se pide recargar.
+        else setReturnState('pending');
       } catch {
         if (mounted.current) { setReturnState('idle'); toast({ title: te('generic'), tone: 'danger' }); }
       }
@@ -180,6 +176,7 @@ export function BillingView({ initial, locale, paypalReturn, pollMs = 2000, poll
     <div className="grid gap-9">
       {returnState === 'activating' ? <Alert tone="info">{t('activating')}</Alert> : null}
       {returnState === 'pending' ? <Alert tone="warning">{t('returnPending')}</Alert> : null}
+      {returnState === 'nothing' ? <Alert tone="info">{t('returnNothingPending')}</Alert> : null}
       {returnState === 'cancelled' ? <Alert tone="warning">{t('returnCancelled')}</Alert> : null}
       {checkoutError ? <Alert tone="danger" onDismiss={() => setCheckoutError(null)} dismissLabel={tc('close')}>{checkoutError}</Alert> : null}
 

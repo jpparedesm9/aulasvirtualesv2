@@ -6,7 +6,7 @@ import type { BillingOverview } from './types';
 
 const overview: BillingOverview = {
   entitlement: { planCode: 'FREE', kind: 'FREE', maxUsers: 5, usedUsers: 2, aiEnabled: false, sellingEnabled: false, status: null, periodEnd: null, cancelAtPeriodEnd: false },
-  current: null, scheduled: null, plans: [], annualDiscountPct: 15, salesContactUrl: null, payments: [], paypalConfigured: false,
+  current: null, scheduled: null, pending: null, plans: [], annualDiscountPct: 15, salesContactUrl: null, payments: [], paypalConfigured: false,
 };
 
 function setup() {
