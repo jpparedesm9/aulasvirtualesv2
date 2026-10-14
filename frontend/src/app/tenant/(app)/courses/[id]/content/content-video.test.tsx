@@ -51,6 +51,17 @@ async function openFileDialog() {
   return screen.findByRole('dialog');
 }
 
+describe('menú «Agregar» — vídeo', () => {
+  it('ofrece «Vídeo» y abre el diálogo de subida de vídeo', async () => {
+    vi.restoreAllMocks();
+    mockApi([]);
+    render(<ContentEditor courseId="c1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Agregar a «Unidad 1»' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Vídeo' }));
+    expect(await screen.findByRole('dialog', { name: 'Subir vídeo' })).toBeInTheDocument();
+  });
+});
+
 /** Sube «Clase_1.mp4» (ítem v1) y espera a que la fila muestre la barra de progreso. */
 async function startUpload(calls: Call[], del?: (n: number) => Response) {
   let created = false;

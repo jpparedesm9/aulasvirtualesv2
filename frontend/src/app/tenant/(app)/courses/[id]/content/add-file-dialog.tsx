@@ -7,10 +7,16 @@ import type { MaterialQuotaDto } from '@/lib/api/types';
 import { materialErrorMessage, uploadErrorText } from '@/lib/material/errors';
 import { contentTypeOf, isAllowedMaterialType, isVideoFile, titleFromFilename } from '@/lib/material/files';
 import { useMaterialQuota, type MaterialActions } from '@/lib/material/hooks';
-import { isDirectVideoFile, type UploadTask } from '@/lib/material/upload-task';
+import { DIRECT_VIDEO_TYPES, isDirectVideoFile, type UploadTask } from '@/lib/material/upload-task';
 import { formatBytes } from '@/lib/utils/datetime';
 
-export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions, onCloseAutoFocus }: { open: boolean; onOpenChange: (open: boolean) => void; courseId: string; sectionId: string; actions: MaterialActions; onCloseAutoFocus?: (e: Event) => void }) {
+export type AddFileMode = 'file' | 'video';
+
+/** Lo que ofrece el selector en modo vídeo: por S3 solo los formatos directos (ADR-0028); con Bunny, cualquier vídeo. */
+const S3_VIDEO_ACCEPT = [...DIRECT_VIDEO_TYPES, '.mp4', '.webm'].join(',');
+
+/** `mode="video"` es la entrada «Vídeo» del menú: mismo diálogo, con el selector y los textos de vídeo desde el principio. */
+export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions, onCloseAutoFocus, mode = 'file' }: { open: boolean; onOpenChange: (open: boolean) => void; courseId: string; sectionId: string; actions: MaterialActions; onCloseAutoFocus?: (e: Event) => void; mode?: AddFileMode }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const { data: quota } = useMaterialQuota(courseId, open);
@@ -18,16 +24,16 @@ export function AddFileDialog({ open, onOpenChange, courseId, sectionId, actions
   const [uploading, setUploading] = useState(false);
   const [video, setVideo] = useState(false);
   // Con un vídeo elegido, el máximo que importa es el de vídeo, no el de archivos.
-  const description = video
+  const description = video || mode === 'video'
     ? t(quota?.videoProvider === 'S3' ? 'fileBodyVideoS3' : 'fileBodyVideo', { max: quota ? formatBytes(quota.maxVideoBytes) : '…' })
     : t('fileBody', { max: quota ? formatBytes(quota.maxFileBytes) : '…' });
   const change = (o: boolean) => { if (!o) abortRef.current?.abort(); onOpenChange(o); };
   return (
     <Dialog open={open} onOpenChange={change}>
-      <DialogContent title={t('fileTitle')} description={description} closeLabel={tc('close')} onCloseAutoFocus={onCloseAutoFocus}
+      <DialogContent title={t(mode === 'video' ? 'videoUploadTitle' : 'fileTitle')} description={description} closeLabel={tc('close')} onCloseAutoFocus={onCloseAutoFocus}
         // Una subida en curso no se cancela en silencio con un clic fuera o Escape; Cancelar y la X siguen abortándola a propósito.
         onInteractOutside={(e) => { if (uploading) e.preventDefault(); }} onEscapeKeyDown={(e) => { if (uploading) e.preventDefault(); }}>
-        <FileForm sectionId={sectionId} actions={actions} quota={quota} abortRef={abortRef} onBusyChange={setUploading} onVideoChange={setVideo} onClose={() => change(false)} />
+        <FileForm mode={mode} sectionId={sectionId} actions={actions} quota={quota} abortRef={abortRef} onBusyChange={setUploading} onVideoChange={setVideo} onClose={() => change(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -41,7 +47,7 @@ function started(task: UploadTask): Promise<UploadTask> {
   });
 }
 
-function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onVideoChange, onClose }: { sectionId: string; actions: MaterialActions; quota: MaterialQuotaDto | undefined; abortRef: { current: AbortController | null }; onBusyChange: (busy: boolean) => void; onVideoChange: (video: boolean) => void; onClose: () => void }) {
+function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onVideoChange, onClose }: { mode: AddFileMode; sectionId: string; actions: MaterialActions; quota: MaterialQuotaDto | undefined; abortRef: { current: AbortController | null }; onBusyChange: (busy: boolean) => void; onVideoChange: (video: boolean) => void; onClose: () => void }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const { toast } = useToast();
@@ -67,6 +73,7 @@ function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onVideoCh
       }
       return null;
     }
+    if (mode === 'video') return t('videoFileRequired');
     if (!isAllowedMaterialType(contentTypeOf(f))) return t('fileTypeInvalid');
     if (quota && f.size > quota.maxFileBytes) return t('fileTooLarge', { max: formatBytes(quota.maxFileBytes) });
     if (quota && quota.fileBytesUsed + f.size > quota.fileBytesLimit) {
@@ -103,7 +110,7 @@ function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onVideoCh
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!file) { setError(t('fileRequired')); return; }
+    if (!file) { setError(t(mode === 'video' ? 'videoFileRequired' : 'fileRequired')); return; }
     const p = problem(file);
     if (p) { setError(p); return; }
     setError(null);
@@ -129,9 +136,9 @@ function FileForm({ sectionId, actions, quota, abortRef, onBusyChange, onVideoCh
   return (
     <form onSubmit={submit} noValidate className="grid gap-7">
       {notice ? <Alert tone="info">{notice}</Alert> : null}
-      <Field htmlFor={fileId} label={t('fileLabel')} error={error ?? undefined} required requiredLabel={tc('required')}
+      <Field htmlFor={fileId} label={t(mode === 'video' ? 'videoLabel' : 'fileLabel')} error={error ?? undefined} required requiredLabel={tc('required')}
         help={isVideo && !error && !notice ? t('fileVideoReady') : undefined}>
-        <Input id={fileId} type="file" onChange={(e) => pick(e.target.files?.[0] ?? null)} onClick={(e) => { if (busy) e.preventDefault(); }} aria-busy={busy || undefined} invalid={Boolean(error)} />
+        <Input id={fileId} type="file" accept={mode === 'video' ? (quota?.videoProvider === 'S3' ? S3_VIDEO_ACCEPT : 'video/*') : undefined} onChange={(e) => pick(e.target.files?.[0] ?? null)} onClick={(e) => { if (busy) e.preventDefault(); }} aria-busy={busy || undefined} invalid={Boolean(error)} />
       </Field>
       <Field htmlFor={titleId} label={t('titleLabel')}>
         <Input id={titleId} value={title} maxLength={255} onChange={(e) => { setTitle(e.target.value); setTitleTouched(true); }} readOnly={busy} aria-busy={busy || undefined} />

@@ -3,9 +3,9 @@ import type { MaterialActions } from '@/lib/material/hooks';
 import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { AddFileDialog } from './add-file-dialog';
 
-function Host({ actions }: { actions: MaterialActions }) {
+function Host({ actions, mode }: { actions: MaterialActions; mode?: 'file' | 'video' }) {
   const [open, setOpen] = useState(true);
-  return <><span data-testid="state">{open ? 'abierto' : 'cerrado'}</span><AddFileDialog open={open} onOpenChange={setOpen} courseId="c1" sectionId="s1" actions={actions} /></>;
+  return <><span data-testid="state">{open ? 'abierto' : 'cerrado'}</span><AddFileDialog open={open} onOpenChange={setOpen} courseId="c1" sectionId="s1" actions={actions} mode={mode} /></>;
 }
 
 describe('AddFileDialog — subida en curso', () => {
@@ -70,5 +70,47 @@ describe('AddFileDialog — subida en curso', () => {
     render(<Host actions={{} as MaterialActions} />);
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('cerrado'));
+  });
+});
+
+describe('AddFileDialog — modo vídeo', () => {
+  const quota = { fileBytesUsed: 0, fileBytesLimit: 1_000_000_000, maxFileBytes: 100_000_000, videoBytesUsed: 0, videoBytesLimit: 21_474_836_480, maxVideoBytes: 1_073_741_824 };
+  const mockQuota = (videoProvider: 'S3' | 'BUNNY') => {
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ...quota, videoProvider }));
+  };
+
+  it('con S3 anuncia desde el principio los formatos y el máximo, y el selector solo ofrece MP4 y WebM', async () => {
+    mockQuota('S3');
+    render(<Host actions={{} as MaterialActions} mode="video" />);
+    const dialog = await screen.findByRole('dialog', { name: 'Subir vídeo' });
+    await waitFor(() => expect(dialog).toHaveTextContent(/MP4 \(H\.264 y AAC\) o WebM, hasta 1\.00 GB por vídeo/));
+    const input = screen.getByLabelText(/^Vídeo/) as HTMLInputElement;
+    await waitFor(() => expect(input.accept).toBe('video/mp4,video/webm,.mp4,.webm'));
+  });
+
+  it('con Bunny el selector admite cualquier vídeo', async () => {
+    mockQuota('BUNNY');
+    render(<Host actions={{} as MaterialActions} mode="video" />);
+    const input = await screen.findByLabelText(/^Vídeo/) as HTMLInputElement;
+    await waitFor(() => expect(input.accept).toBe('video/*'));
+    expect(screen.getByRole('dialog')).toHaveTextContent(/biblioteca de vídeo/);
+  });
+
+  it('rechaza un archivo que no es vídeo sin subir nada', async () => {
+    mockQuota('S3');
+    const uploadFile = vi.fn();
+    render(<Host actions={{ uploadFile } as unknown as MaterialActions} mode="video" />);
+    const input = await screen.findByLabelText(/^Vídeo/);
+    await userEvent.upload(input, new File(['x'], 'guia.pdf', { type: 'application/pdf' }), { applyAccept: false });
+    expect(await screen.findByText('Elige un archivo de vídeo.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Subir' }));
+    expect(uploadFile).not.toHaveBeenCalled();
+  });
+
+  it('en modo archivo el texto avisa de que también se puede subir un vídeo', async () => {
+    mockQuota('S3');
+    render(<Host actions={{} as MaterialActions} />);
+    expect(await screen.findByRole('dialog', { name: 'Subir archivo' })).toHaveTextContent(/También puedes subir un vídeo/);
   });
 });
