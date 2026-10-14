@@ -290,3 +290,9 @@ Toda mutación del portal escribe `platform_audit` (`billing.plan.create|update`
 ## 16. Fuera de alcance de A
 
 Venta de membresías y alta pública de miembros (B); libro mayor, retiros y comisión (C); reembolsos automáticos; prorrateo; impuestos y facturas; monedas distintas de USD; cupones de porcentaje (columna reservada); métricas de ingresos en el portal más allá del historial de pagos (B/C añaden el tablero).
+
+## 17. Enmiendas al escribir el plan (2026-10-14)
+
+- **E1 · FK con cascada.** `tenant_id` de las tablas de cobros lleva `ON DELETE CASCADE` como el resto del esquema: las pruebas de integración borran sus instituciones al terminar (`DELETE FROM tenant`) y un `RESTRICT` las rompería. La protección «una institución con cobros no se borra» es de producto (no existe endpoint de borrado), no de esquema. Sustituye lo dicho en §4.
+- **E2 · `UserSlotGuard` como SPI de `identity`.** `notification` depende de `identity`, así que `identity → billing → notification` sería un ciclo. `identity` publica la interfaz `UserSlotGuard { void requireSlot(); }` en su raíz y la inyecta como `ObjectProvider<UserSlotGuard>` (sin implementación ⇒ sin tope); `billing` la implementa. `Entitlements.requireUserSlot()` de §3 pasa a ser ese método. `auth → billing` y `forum → billing` no generan ciclos (`billing` depende de `settings`, `tenancy`, `access`, `notification`, `identity` (solo la SPI), `shared`).
+- **E3 · Cliente HTTP.** `PayPalClient` usa `java.net.http.HttpClient` (como `ProviderHttp` de correo y `DeepInfraClient`), no `RestClient`; mismo tope de tiempo (15 s) y mismo trato de errores.
