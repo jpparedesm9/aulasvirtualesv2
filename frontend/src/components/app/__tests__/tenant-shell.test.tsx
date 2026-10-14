@@ -82,6 +82,16 @@ describe('TenantShell navigation', () => {
   });
 });
 
+describe('TenantShell billing entry', () => {
+  it('shows «Plan y pagos» only with billing:manage and links to /admin/billing', () => {
+    const { unmount } = render(shell(me(['tenant:settings:manage'])));
+    expect(linkNames()).not.toContain('Plan y pagos');
+    unmount();
+    render(shell(me(['billing:manage'])));
+    expect(screen.getByRole('link', { name: 'Plan y pagos', hidden: true })).toHaveAttribute('href', '/admin/billing');
+  });
+});
+
 describe('TenantShell collapsible admin menu', () => {
   const adminCaps = ['tenant:settings:manage', 'tenant:domains:manage', 'users:view', 'cohort:view', 'tenant:theme:manage', 'category:manage'];
   const sidebar = () => within(screen.getAllByTestId('sidebar')[0]!);

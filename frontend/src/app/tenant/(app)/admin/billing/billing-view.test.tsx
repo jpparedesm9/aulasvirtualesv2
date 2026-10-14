@@ -1,0 +1,230 @@
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { useRouter } from 'next/navigation';
+import type { BillingOverview, SubscriptionView } from '@/lib/billing/types';
+import { BillingView } from './billing-view';
+
+const plans: BillingOverview['plans'] = [
+  { code: 'FREE', name: 'Gratis', kind: 'FREE', maxUsers: 5, monthlyPriceCents: 0, annualPriceCents: 0, annualAllowed: true, active: true, description: null },
+  { code: 'BASIC', name: 'Básico', kind: 'TIERED', maxUsers: 20, monthlyPriceCents: 2000, annualPriceCents: 20400, annualAllowed: true, active: true, description: null },
+  { code: 'PRO', name: 'Pro', kind: 'TIERED', maxUsers: 100, monthlyPriceCents: 6000, annualPriceCents: 61200, annualAllowed: true, active: true, description: null },
+];
+const freeOverview: BillingOverview = {
+  entitlement: { planCode: 'FREE', kind: 'FREE', maxUsers: 5, usedUsers: 2, aiEnabled: false, sellingEnabled: false, status: null, periodEnd: null, cancelAtPeriodEnd: false },
+  current: null, scheduled: null, plans, annualDiscountPct: 15, salesContactUrl: null, payments: [], paypalConfigured: true,
+};
+const sub = (over: Partial<SubscriptionView>): SubscriptionView => ({
+  id: 'sub-1', planCode: 'BASIC', planName: 'Básico', period: 'MONTHLY', source: 'PAYPAL', status: 'ACTIVE', effectiveFrom: '2026-10-01T00:00:00Z',
+  currentPeriodStart: '2026-10-01T00:00:00Z', currentPeriodEnd: '2026-11-01T00:00:00Z', cancelAtPeriodEnd: false, ...over,
+});
+const paid = (over: Partial<BillingOverview> = {}): BillingOverview => ({
+  ...freeOverview,
+  entitlement: { planCode: 'BASIC', kind: 'TIERED', maxUsers: 20, usedUsers: 4, aiEnabled: true, sellingEnabled: true, status: 'ACTIVE', periodEnd: '2026-11-01T00:00:00Z', cancelAtPeriodEnd: false },
+  current: sub({}), ...over,
+});
+const problem = (status: number, code: string) => new Response(JSON.stringify({ status, code, detail: code }), { status, headers: { 'content-type': 'application/problem+json' } });
+
+interface Call { url: string; method: string; body: unknown }
+/** Responde por «MÉTODO ruta»; lo no declarado devuelve el resumen inicial. Registra las llamadas. */
+function mockApi(routes: Record<string, () => Response>, fallback: BillingOverview = freeOverview) {
+  const calls: Call[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const method = init?.method ?? 'GET';
+    const url = String(input).replace('/bff/', '');
+    calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const route = routes[`${method} ${url}`];
+    return route ? route() : Response.json(fallback);
+  });
+  return calls;
+}
+const ok = (body: BillingOverview) => () => Response.json(body);
+
+describe('BillingView', () => {
+  beforeEach(() => vi.restoreAllMocks());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows the free plan, the user usage meter and the AI-off notice', async () => {
+    mockApi({});
+    const { container } = render(<BillingView initial={freeOverview} locale="es" paypalReturn={null} />);
+    expect(screen.getByText('Gratis', { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByRole('meter', { name: 'Usuarios' })).toHaveAttribute('aria-valuetext', '2 de 5');
+    expect(screen.getByText('La plataforma incluye inteligencia artificial. Se activa con un plan de pago.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancelar plan' })).toBeNull();
+    expect(screen.getByText('Aún no hay pagos.')).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it('shows unlimited users without a limit status', () => {
+    mockApi({});
+    const community = paid({ entitlement: { ...paid().entitlement, kind: 'COMMUNITY', planCode: 'COMMUNITY', maxUsers: null, usedUsers: 130 } });
+    render(<BillingView initial={community} locale="es" paypalReturn={null} />);
+    expect(screen.getByRole('meter', { name: 'Usuarios' })).toHaveAttribute('aria-valuetext', '130 (sin límite)');
+    expect(screen.queryByText('Cerca del tope')).toBeNull();
+  });
+
+  it('PAST_DUE shows the payment warning', () => {
+    mockApi({});
+    render(<BillingView initial={paid({ current: sub({ status: 'PAST_DUE' }) })} locale="es" paypalReturn={null} />);
+    expect(screen.getByText(/PayPal no pudo cobrar la renovación/)).toBeInTheDocument();
+  });
+
+  it('an ACTIVE scheduled change disables choosing, explains why and offers to cancel it', async () => {
+    const scheduled = sub({ id: 'sub-2', planCode: 'PRO', planName: 'Pro', status: 'ACTIVE', effectiveFrom: '2026-11-01T00:00:00Z' });
+    const calls = mockApi({ 'POST tenant/billing/cancel': ok(paid()) });
+    const { container } = render(<BillingView initial={paid({ scheduled, current: sub({ cancelAtPeriodEnd: true }) })} locale="es" paypalReturn={null} />);
+    expect(screen.getByText('Cambio programado')).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+    expect(screen.getByText('Ya tienes un cambio programado. Cancélalo para elegir otro plan.')).toBeInTheDocument();
+    for (const b of screen.getAllByRole('button', { name: 'Elegir' })) expect(b).toBeDisabled();
+    // el plan actual ya está marcado «cancelar al final»: solo se ofrece cancelar el cambio programado
+    expect(screen.queryByRole('button', { name: 'Cancelar plan' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar cambio programado' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await expectNoA11yViolations(dialog);
+    expect(within(dialog).getByText(/Mantendrás tu plan actual hasta el .*Después pasarás al plan gratuito: nadie pierde acceso, pero se limita el alta de usuarios y se apaga la IA\. Puedes volver a elegir un plan cuando quieras\./)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sí, cancelar' }));
+    await waitFor(() => expect(calls.some((c) => c.url === 'tenant/billing/cancel' && c.method === 'POST')).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('a PENDING scheduled subscription is shown as waiting for PayPal, not as a scheduled change, and does not block choosing', () => {
+    const pending = sub({ id: 'sub-3', planCode: 'PRO', planName: 'Pro', status: 'PENDING', currentPeriodEnd: null, effectiveFrom: '2026-10-14T00:00:00Z' });
+    mockApi({});
+    render(<BillingView initial={paid({ scheduled: pending })} locale="es" paypalReturn={null} />);
+    expect(screen.getByText('Esperando la aprobación en PayPal')).toBeInTheDocument();
+    expect(screen.queryByText('Cambio programado')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancelar cambio programado' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Elegir' }).some((b) => !(b as HTMLButtonElement).disabled)).toBe(true);
+  });
+
+  it('cancels the current plan after confirming and tells what happens next', async () => {
+    const calls = mockApi({ 'POST tenant/billing/cancel': ok(paid({ current: sub({ cancelAtPeriodEnd: true }) })) }, paid());
+    render(<BillingView initial={paid()} locale="es" paypalReturn={null} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar plan' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText(/plan gratuito/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sí, cancelar' }));
+    await waitFor(() => expect(calls.some((c) => c.url === 'tenant/billing/cancel' && c.method === 'POST')).toBe(true));
+    expect(await screen.findByText('Plan cancelado')).toBeInTheDocument();
+  });
+
+  it('checkout confirms, posts the plan and period and goes to PayPal', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const calls = mockApi({ 'POST tenant/billing/checkout': () => Response.json({ subscriptionId: 'sub-9', approveUrl: 'https://paypal.test/approve/abc' }) });
+    render(<BillingView initial={freeOverview} locale="es" paypalReturn={null} />);
+    await userEvent.click(screen.getByRole('radio', { name: /Anual/ }));
+    await userEvent.click(within(screen.getByRole('heading', { name: 'Básico' }).closest('[data-plan]') as HTMLElement).getByRole('button', { name: 'Elegir' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('Cambiar a Básico')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Te llevamos a PayPal/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continuar a PayPal' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://paypal.test/approve/abc'));
+    expect(calls.find((c) => c.url === 'tenant/billing/checkout')?.body).toEqual({ planCode: 'BASIC', period: 'ANNUAL' });
+  });
+
+  it.each([
+    [409, 'BILLING_STATE', 'Ya tienes un cambio programado. Cancélalo para elegir otro plan.'],
+    [429, 'RATE_LIMITED', 'Demasiados intentos. Inténtalo más tarde.'],
+    [503, 'PAYPAL_NOT_CONFIGURED', 'Los cobros aún no están configurados en la plataforma.'],
+    [502, 'PAYPAL_ERROR', 'PayPal no respondió. Inténtalo de nuevo en unos minutos.'],
+    [422, 'VALIDATION', 'Algo ha fallado. Inténtalo de nuevo.'],
+  ])('maps checkout error %i %s to a message', async (status, code, message) => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    mockApi({ 'POST tenant/billing/checkout': () => problem(status, code) });
+    render(<BillingView initial={freeOverview} locale="es" paypalReturn={null} />);
+    await userEvent.click(within(screen.getByRole('heading', { name: 'Pro' }).closest('[data-plan]') as HTMLElement).getByRole('button', { name: 'Elegir' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Continuar a PayPal' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('uses the downgrade text with the date when moving to a smaller plan', async () => {
+    mockApi({});
+    const pro = paid({ entitlement: { ...paid().entitlement, planCode: 'PRO', maxUsers: 100 }, current: sub({ planCode: 'PRO', planName: 'Pro' }) });
+    render(<BillingView initial={pro} locale="es" paypalReturn={null} />);
+    await userEvent.click(within(screen.getByRole('heading', { name: 'Básico' }).closest('[data-plan]') as HTMLElement).getByRole('button', { name: 'Elegir' }));
+    expect(within(await screen.findByRole('alertdialog')).getByText(/Conservas tu plan actual hasta el .*; ese día pasas a Básico\./)).toBeInTheDocument();
+  });
+
+  describe('PayPal return', () => {
+    it('posts the id of the PENDING subscription and announces the activation', async () => {
+      const pending = sub({ id: 'sub-new', status: 'PENDING', currentPeriodEnd: null });
+      const calls = mockApi({ 'POST tenant/billing/return': ok(paid({ current: sub({ id: 'sub-new' }) })) });
+      render(<BillingView initial={{ ...freeOverview, scheduled: pending }} locale="es" paypalReturn="return" />);
+      expect(await screen.findByText('Plan activado')).toBeInTheDocument();
+      expect(calls.find((c) => c.url === 'tenant/billing/return')?.body).toEqual({ subscriptionId: 'sub-new' });
+      await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/admin/billing'));
+    });
+
+    it('polls the overview while still PENDING and shows «Activando tu plan…»', async () => {
+      const pending = sub({ id: 'sub-new', status: 'PENDING', currentPeriodEnd: null });
+      let gets = 0;
+      const calls = mockApi({
+        'POST tenant/billing/return': ok({ ...freeOverview, current: pending }),
+        'GET tenant/billing': () => Response.json(++gets < 2 ? { ...freeOverview, current: pending } : paid({ current: sub({ id: 'sub-new' }) })),
+      });
+      render(<BillingView initial={{ ...freeOverview, current: pending }} locale="es" paypalReturn="return" pollMs={10} pollMaxMs={2000} />);
+      expect(await screen.findByText('Activando tu plan…')).toBeInTheDocument();
+      expect(await screen.findByText('Plan activado')).toBeInTheDocument();
+      expect(calls.filter((c) => c.method === 'GET' && c.url === 'tenant/billing').length).toBeGreaterThanOrEqual(2);
+      expect(screen.queryByText('Activando tu plan…')).toBeNull();
+    });
+
+    it('gives up polling and asks to reload when PayPal never confirms', async () => {
+      const pending = sub({ id: 'sub-new', status: 'PENDING', currentPeriodEnd: null });
+      mockApi({}, { ...freeOverview, current: pending });
+      render(<BillingView initial={{ ...freeOverview, current: pending }} locale="es" paypalReturn="return" pollMs={10} pollMaxMs={60} />);
+      expect(await screen.findByText(/PayPal aún no confirmó el pago/)).toBeInTheDocument();
+      await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/admin/billing'));
+    });
+
+    it('without a pending subscription it does not call /return and asks to reload', async () => {
+      const calls = mockApi({});
+      render(<BillingView initial={freeOverview} locale="es" paypalReturn="return" />);
+      expect(await screen.findByText(/PayPal aún no confirmó el pago/)).toBeInTheDocument();
+      expect(calls.some((c) => c.url === 'tenant/billing/return')).toBe(false);
+    });
+
+    it('cancel shows a neutral warning and cleans the URL', async () => {
+      mockApi({});
+      render(<BillingView initial={freeOverview} locale="es" paypalReturn="cancel" />);
+      expect(screen.getByText('No se completó el pago en PayPal. Puedes intentarlo de nuevo.')).toBeInTheDocument();
+      await waitFor(() => expect(useRouter().replace).toHaveBeenCalledWith('/admin/billing'));
+    });
+  });
+
+  describe('coupon', () => {
+    it.each([
+      [422, 'COUPON_INVALID', 'El cupón no es válido.'],
+      [409, 'COUPON_NOT_APPLICABLE', 'No se puede canjear mientras tengas un plan de pago vigente.'],
+      [429, 'RATE_LIMITED', 'Demasiados intentos. Espera unos minutos.'],
+    ])('maps %i %s', async (status, code, message) => {
+      mockApi({ 'POST tenant/billing/coupon': () => problem(status, code) });
+      const { container } = render(<BillingView initial={freeOverview} locale="es" paypalReturn={null} />);
+      await userEvent.type(screen.getByLabelText('Código del cupón'), 'ABC123');
+      await userEvent.click(screen.getByRole('button', { name: 'Canjear' }));
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      await expectNoA11yViolations(container);
+    });
+
+    it('redeems a valid coupon', async () => {
+      const calls = mockApi({ 'POST tenant/billing/coupon': ok(paid({ current: sub({ source: 'COUPON' }) })) });
+      render(<BillingView initial={freeOverview} locale="es" paypalReturn={null} />);
+      await userEvent.type(screen.getByLabelText('Código del cupón'), 'abc123');
+      await userEvent.click(screen.getByRole('button', { name: 'Canjear' }));
+      expect(await screen.findByText('Cupón canjeado')).toBeInTheDocument();
+      expect(calls.find((c) => c.url === 'tenant/billing/coupon')?.body).toEqual({ code: 'abc123' });
+    });
+  });
+
+  it('lists payments with amount and status', () => {
+    mockApi({});
+    render(<BillingView initial={paid({ payments: [{ id: 'p1', amountCents: 2000, status: 'COMPLETED', paidAt: '2026-10-01T00:00:00Z', planCode: 'BASIC' }, { id: 'p2', amountCents: 2000, status: 'REFUNDED', paidAt: '2026-09-01T00:00:00Z', planCode: 'BASIC' }] })} locale="es" paypalReturn={null} />);
+    const table = screen.getByRole('table');
+    expect(within(table).getByText('Cobrado')).toBeInTheDocument();
+    expect(within(table).getByText('Reembolsado')).toBeInTheDocument();
+    expect(within(table).getAllByText(/20,00/)).toHaveLength(2);
+  });
+});

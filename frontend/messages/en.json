@@ -13,7 +13,7 @@
     "groupInstitution": "Institution", "groupPeople": "People", "groupAppearance": "Appearance", "groupServices": "Services",
     "materialQuotas": "Material quotas",
     "categories": "Categories",
-    "courses": "Courses", "cohorts": "Cohorts", "backups": "Backups",
+    "courses": "Courses", "cohorts": "Cohorts", "billing": "Plan and billing", "backups": "Backups",
     "workspace": "Workspace", "home": "Home", "profile": "My profile", "admin": "Administration", "settings": "Settings", "domains": "Domains",
     "users": "Users", "roles": "Roles", "theme": "Theme", "site": "Home page", "maintenance": "Maintenance", "design": "Components", "logout": "Sign out",
     "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "bunny": "Video (Bunny)", "mail": "Email", "audit": "Audit", "ai": "Artificial intelligence"
@@ -369,6 +369,34 @@
       "aiTest": "AI provider test", "aiModelCreate": "AI model created", "aiModelUpdate": "AI model updated", "aiModelDelete": "AI model deleted", "aiModelTest": "AI model test", "aiAssignmentUpdate": "AI section updated" }
   },
   "admin": {
+    "billing": {
+      "title": "Plan and billing", "description": "Your institution's plan, user usage and payment history.",
+      "currentPlan": "Current plan", "free": "Free", "usersLabel": "Users", "usersOf": "{used} of {max}", "usersUnlimited": "{used} (no limit)", "usersNearLimit": "Close to the limit",
+      "renewsOn": "Renews on {date}", "endsOn": "Ends on {date}", "periodMonthly": "Monthly", "periodAnnual": "Annual",
+      "statusACTIVE": "Active", "statusPAST_DUE": "Payment due", "statusPENDING": "Waiting for PayPal", "statusCANCELLED": "Cancelled", "statusEXPIRED": "Expired",
+      "sourceCOUPON": "Coupon", "sourceMANUAL": "Assigned by the platform", "sourcePAYPAL": "PayPal",
+      "aiOn": "Artificial intelligence is on", "aiOff": "The platform includes artificial intelligence. It turns on with a paid plan.",
+      "scheduled": "Scheduled change", "scheduledBody": "You will move to the {plan} plan ({period}) on {date}.",
+      "scheduledPending": "Waiting for approval in PayPal", "scheduledPendingBody": "You started choosing the {plan} plan ({period}) but PayPal has not confirmed the approval yet. You can choose a plan again to pick it back up.",
+      "scheduledBlocked": "You already have a scheduled change. Cancel it to choose another plan.",
+      "pastDueBody": "PayPal could not charge the renewal. Check your payment method in PayPal; you keep the plan for a few grace days.",
+      "plansTitle": "Plans", "periodLabel": "Billing period", "monthly": "Monthly", "annual": "Annual", "annualDiscount": "−{pct}%", "perMonth": "/month", "perYear": "/year", "equivalent": "equals {price}/month", "monthlyOnly": "Monthly only",
+      "upTo": "Up to {n} users", "unlimitedUsers": "Unlimited users", "includesAi": "Includes AI", "noAi": "No AI",
+      "choose": "Choose", "current": "Your plan", "chooseConfirmTitle": "Switch to {plan}", "upgradeBody": "The new plan starts right now. PayPal will begin charging it when the period you already paid for ends.",
+      "downgradeBody": "You keep your current plan until {date}; on that day you move to {plan}.", "firstBody": "We take you to PayPal to approve the payment. You come back here when you finish.",
+      "goToPaypal": "Continue to PayPal", "paypalNotConfigured": "Billing is not configured on the platform yet.",
+      "paypalError": "PayPal did not respond. Try again in a few minutes.", "checkoutTooMany": "Too many attempts. Try again later.",
+      "salesTitle": "More than 100 users?", "salesBody": "We will prepare a tailored plan.", "salesCta": "Contact sales",
+      "couponTitle": "Have a coupon?", "couponLabel": "Coupon code", "couponPlaceholder": "Code", "couponApply": "Redeem", "couponApplied": "Coupon redeemed", "couponInvalid": "The coupon is not valid.",
+      "couponNotApplicable": "It cannot be redeemed while you have a current paid plan.", "couponTooMany": "Too many attempts. Wait a few minutes.",
+      "paymentsTitle": "Payments", "paymentsEmpty": "There are no payments yet.", "paymentDate": "Date", "paymentPlan": "Plan", "paymentAmount": "Amount", "paymentStatus": "Status", "paymentCOMPLETED": "Charged", "paymentREFUNDED": "Refunded",
+      "cancel": "Cancel plan", "cancelTitle": "Cancel the plan?", "cancelScheduled": "Cancel scheduled change", "cancelScheduledTitle": "Cancel the scheduled change?",
+      "cancelBody": "You keep your current plan until {date}. After that you move to the free plan: nobody loses access, but adding users is limited and AI is turned off. You can choose a plan again whenever you want.",
+      "cancelBodyNoDate": "You keep your current plan until the period ends. After that you move to the free plan: nobody loses access, but adding users is limited and AI is turned off. You can choose a plan again whenever you want.",
+      "cancelConfirm": "Yes, cancel", "cancelled": "Plan cancelled",
+      "activating": "Activating your plan…", "activated": "Plan activated", "returnCancelled": "The payment in PayPal was not completed. You can try again.",
+      "returnPending": "PayPal has not confirmed the payment yet. Reload this page in a few seconds."
+    },
     "settings": { "title": "Settings", "description": "Institution name and languages.", "name": "Name", "defaultLocale": "Default language", "supportedLocales": "Available languages", "saved": "Settings saved",
       "defaultNotSupported": "The default language must be one of the available ones", "localesRequired": "Choose at least one language" },
     "domains": {
