@@ -1,6 +1,9 @@
 package cloud.aulasvirtuales.lms.billing.internal;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
+import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
@@ -11,6 +14,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -96,6 +101,21 @@ public abstract class BillingTestSupport extends AbstractIntegrationTest {
 
     /** Registra un cupón creado por la API para borrarlo al terminar (después de las instituciones, que arrastran sus canjes). */
     protected void trackCoupon(UUID id) { coupons.add(id); }
+
+    /** Plan Comunidad vigente (MANUAL, 30 días) para la institución: habilita la venta de membresías (cobros B). */
+    protected void grantCommunity(UUID tenantId) {
+        Instant now = Instant.now();
+        subs.insert(new SubscriptionStore.Sub(UUID.randomUUID(), tenantId, plans.byCode("COMMUNITY").orElseThrow().id(), SubscriptionPeriod.MONTHLY,
+                SubscriptionSource.MANUAL, SubscriptionStatus.ACTIVE, null, now.minus(Duration.ofDays(1)), now.minus(Duration.ofDays(1)), now.plus(Duration.ofDays(30)),
+                false, null, null, null, "prueba cobros B", null, now, now));
+        entitlementService.invalidate(tenantId);
+    }
+
+    /** Vence al instante las suscripciones abiertas de la institución: vuelve al plan FREE (sin venta). */
+    protected void revokePlans(UUID tenantId) {
+        superuser("UPDATE tenant_subscription SET status = 'EXPIRED' WHERE tenant_id = '" + tenantId + "' AND status IN ('PENDING','ACTIVE','PAST_DUE')");
+        entitlementService.invalidate(tenantId);
+    }
 
     protected MvcTestResult platformGet(String uri) { return platform.get(root, uri); }
 
