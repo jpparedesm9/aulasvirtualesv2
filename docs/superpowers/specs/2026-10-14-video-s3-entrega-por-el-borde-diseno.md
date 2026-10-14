@@ -97,6 +97,8 @@ servir archivos (PDF, imágenes) por el borde; panel de métricas (solo registro
 - Un objeto borrado puede seguir en la caché del borde hasta 30 días, pero no hay forma de pedirlo: el backend no firma assets que no existen.
 - La caché nunca guarda errores ni respuestas con token; la clave de caché no incluye la query.
 - `report` exige sesión y visibilidad del ítem; valores acotados; no escribe en la base de datos.
+- El dominio público de R2 (`s3.<dominio>`) ya no sirve `prv/`: regla WAF personalizada aplicada el 2026-10-14 (ver [[infra-produccion]]). El Worker
+  no necesita una ruta de guarda sobre `s3.`; si algún día la regla desapareciera, añadirla al Worker es una tarea de [[backlog]].
 
 ## 5. Despliegue (resumen; detalle en `docs/deploy.md` §22)
 

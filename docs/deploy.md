@@ -125,6 +125,8 @@ devuelve 404. Resultado: el endpoint está protegido por token **y** no es alcan
   regla de ruta `/t/*/pub/*` (el resto responde 404) y fija `S3_PUBLIC_BASE_URL` al host del CDN. Configura también el CORS del bucket para las subidas prefirmadas.
   (c) **Cloudflare R2** (`S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com`): la lectura pública es todo-o-nada por bucket y no hay política por prefijo. Sirve el
   bucket privado y expón solo `pub/` con un Worker (o dominio propio con regla) que limite las rutas a `/t/*/pub/*`, y apunta `S3_PUBLIC_BASE_URL` a ese host.
+  **En producción (2026-10-14)** esto se cumple con una regla WAF personalizada en la zona: `(http.host eq "s3.aulasvirtuales.cloud" and http.request.uri.path contains "/prv/")` → Bloquear.
+  Verifica tras cualquier cambio de dominio o bucket: `curl -sI https://s3.<dominio>/t/<tenant>/prv/<año>/<assetId>` debe dar `403` y un objeto `pub/` (logo) `200`.
   En todos los casos `S3_PUBLIC_BASE_URL` debe ser un origen distinto al de la app.
 - Despliegue:
 
