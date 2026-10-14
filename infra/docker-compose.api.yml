@@ -44,6 +44,8 @@ services:
       # true hasta el corte (docs/deploy.md §6): con false la app pública deja de servir /api/platform/** y el login de plataforma.
       PLATFORM_ADMIN_API_ENABLED: ${PLATFORM_ADMIN_API_ENABLED_APP:-true}
       SETTINGS_MASTER_KEY: ${SETTINGS_MASTER_KEY:-}
+      # Base pública de la API: de ella sale la URL del webhook de PayPal (docs/deploy.md §20).
+      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-https://api.${APP_BASE_DOMAIN}}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN es obligatoria en producción}
       # Cloudflare R2: se rellenan cuando exista el bucket. Sin ellas la subida de assets no funciona, pero la app arranca
       # (BucketInitializer solo registra el error y reintenta).
@@ -91,6 +93,8 @@ services:
       PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:?PLATFORM_ADMIN_PASSWORD es obligatoria}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN es obligatoria en producción}
       SETTINGS_MASTER_KEY: ${SETTINGS_MASTER_KEY:?SETTINGS_MASTER_KEY es obligatoria}
+      # Base pública de la API: de ella sale la URL del webhook de PayPal (docs/deploy.md §20).
+      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-https://api.${APP_BASE_DOMAIN}}
       # Respaldo si aún no hay ajustes en BD; lo guardado en el portal los sobrescribe.
       S3_ENDPOINT: ${S3_ENDPOINT:-}
       S3_REGION: ${S3_REGION:-auto}

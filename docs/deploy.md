@@ -1199,3 +1199,104 @@ Humo opcional con la sesión de un matriculado (a través del BFF del tenant): `
 - **Textos largos:** las peticiones de embed por lote de `BedrockClient` llevan `"truncate":"END"` (corregido tras la rama de búsqueda semántica), así que el proveedor recorta en vez de rechazar el lote.
 - **Pendientes menores:** `memory/tasks/backlog.md` → «Búsqueda semántica: pendientes y menores diferidos».
 - **Bundle:** búsqueda 236 KB, ruta del curso 289 KB, `/tenant/admin/site` 298 KB (gzip, límite 300).
+
+## 20. Cobros: planes de plataforma y PayPal (módulo `billing`, V27)
+
+Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md` (§14 pruebas, §15 despliegue, enmiendas en §17). Plan: `docs/superpowers/plans/2026-10-14-cobros-a-planes-de-plataforma.md`. Rama `feat/cobros-a-planes`.
+
+**Qué hace:** cada institución tiene un plan (Gratis con tope de 5 usuarios y sin IA; Básico, Estándar y Pro de pago por tramos de usuarios; Comunidad sin tope, no contratable por la institución). El plan limita el alta de usuarios y la IA (búsqueda semántica del foro e indexado). La institución contrata y cambia de plan con una suscripción de PayPal (mensual o anual con descuento), o el superadmin le regala un periodo con un cupón o una suscripción manual. Un repaso programado vence, avisa y concilia con PayPal. El portal gestiona planes, cupones, suscripciones, pagos y el reembolso manual, y la configuración de PayPal.
+
+**Migración aditiva:** `V27__billing_plans.sql` crea seis tablas **globales y sin RLS a propósito** (`billing_plan`, `billing_coupon`, `tenant_subscription`, `billing_coupon_redemption`, `billing_payment`, `paypal_event`: son registros de dinero que el portal lista entre instituciones y no entran en el respaldo por institución), siembra el catálogo y concede la capability `billing:manage` al rol `admin` de cada institución. **No hay migración inversa automática**: ver 20.7.
+
+### 20.1 Respaldo y prueba de V27 sobre una copia
+
+1. Respaldo: `pg_dump` en el CT 103 (`/root/backups/pre-v27-<fecha>.dump`). Comprobar también el estado de las migraciones anteriores (`SELECT max(version::int) FROM flyway_schema_history WHERE success;`; V27 sigue a V26).
+2. Probar **V27 sobre una copia de la base de producción** y comprobar:
+
+   ```sql
+   -- 5 planes, 4 activos (COMMUNITY existe pero inactivo)
+   SELECT code, kind, max_users, monthly_price_cents, active FROM billing_plan ORDER BY sort_order;
+   SELECT count(*) AS planes, count(*) FILTER (WHERE active) AS activos FROM billing_plan;
+   -- billing:manage en todos los admin
+   SELECT count(DISTINCT t.id) AS instituciones, count(DISTINCT rc.tenant_id) AS con_billing_manage
+     FROM tenant t LEFT JOIN role_capability rc ON rc.tenant_id = t.id AND rc.capability_code = 'billing:manage';
+   -- las seis tablas SIN RLS a propósito (relrowsecurity = false)
+   SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
+    WHERE relname IN ('billing_plan','billing_coupon','tenant_subscription','billing_coupon_redemption','billing_payment','paypal_event');
+   SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname IN ('aulas', 'aulas_app');
+   ```
+   `billing_plan` con 5 filas (4 activas); `billing:manage` en todos los `admin`; las seis tablas con `relrowsecurity = false` (no es un olvido: una RLS aquí rompería el listado del portal); `aulas_app` ni superusuario ni `bypassrls`, con acceso por los privilegios por defecto. Las instituciones existentes no tienen suscripción: su plan efectivo es Gratis (tope de 5 usuarios, **también para las que ya tienen más**: no se les quita nada, pero no pueden añadir usuarios hasta contratar o recibir un plan; avisar antes de desplegar).
+
+### 20.2 Variables
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `PUBLIC_API_BASE_URL` | `https://api.${APP_BASE_DOMAIN}` | Base pública de la API: de ella sale la URL del webhook de PayPal (`<base>/api/webhooks/paypal`). Declarada en `app` y `platform-app` (`infra/docker-compose.api.yml`), en `app` de `infra/docker-compose.prod.yml` y en `infra/.env.example`. Debe ser el host por el que PayPal alcanza la API pública. |
+| `BILLING_PAYPAL_API_BASE_URL` | vacío | Solo pruebas: base de la API de PayPal (vacío = la del modo `sandbox`/`live`). En producción, vacío. |
+| `SETTINGS_MASTER_KEY` | (obligatoria) | Cifra las credenciales de PayPal guardadas en el portal (como las de Bunny y correo). |
+| `APP_BILLING_ENFORCE_PLAN` | `true` | Propiedad `app.billing.enforce-plan` (Spring la lee como variable de entorno por enlace relajado). `false` desactiva **todos** los límites del plan (tope de usuarios, IA, venta de cursos): el plan y el estado siguen siendo los reales pero no limitan. **No fijarla nunca en producción**; existe para pruebas y transiciones. |
+| `APP_RATE_LIMIT_CHECKOUT_PER_MINUTE` | `10` | Propiedad `app.rate-limit.checkout-per-minute`: `POST /api/tenant/billing/checkout` por IP y minuto (cada uno crea una suscripción en PayPal). |
+| `APP_BILLING_RECONCILE_DELAY` | `PT6H` | Propiedad `app.billing.reconcile-delay`: cadencia del repaso programado. |
+| `APP_BILLING_RECONCILE_INITIAL_DELAY` | `PT5M` | Propiedad `app.billing.reconcile-initial-delay`: espera tras arrancar antes del primer repaso. |
+
+Límites que **no** se configuran (constantes en el código): **10 suscripciones de PayPal por institución y hora** (429 `RATE_LIMITED` con `retryAfterSeconds`; se cuenta en BD, así que vale entre réplicas; reutilizar un pendiente no cuenta), además del tope por IP anterior, y **60 peticiones por minuto y por IP** en `POST /api/webhooks/paypal`.
+
+### 20.3 Reconstruir y desplegar
+
+1. Reconstruir y arrancar el backend (`app` ×2 y `platform-app`): Flyway aplica V27. Con dos instancias, Flyway serializa la migración; arrancar una y esperar el readiness.
+2. Reconstruir y redesplegar los **dos Workers** (`aulasvirtuales-frontend` y `aulasvirtuales-admin`) con `pnpm build` + `pnpm cf:build` (§3), con `CLOUDFLARE_ACCOUNT_ID` si wrangler ve varias cuentas.
+3. **Repaso programado y sesión de BD.** El repaso (`BillingReconciler`) corre sin transacción externa bajo un **candado consultivo de sesión** de Postgres (`pg_try_advisory_lock`), de modo que solo una réplica concilia a la vez. Eso exige que el *datasource* sea una conexión **directa o en modo sesión** a Postgres: con un *pooler* en modo transacción (PgBouncer `transaction`) el candado de sesión se pierde o se filtra entre clientes. El compose actual conecta directo a `postgres:5432`: no cambiarlo. `platform-app` tiene las tareas periódicas apagadas; el repaso corre en las réplicas de `app`.
+
+### 20.4 Configurar PayPal en el portal
+
+1. En `/console/settings/paypal` pegar las credenciales **sandbox** (Client ID y Secret de la app REST de PayPal), elegir el modo `sandbox`, pulsar «Probar» (obtiene un token; 10 por minuto) y «Registrar webhook». El portal muestra la URL del webhook (`webhookUrl`), que sale de `PUBLIC_API_BASE_URL`. Equivalente por API: `GET/PUT /api/platform/settings/paypal`, `POST .../test`, `POST .../webhook`.
+2. En una institución de pruebas hacer un checkout (`/admin/billing`) con una cuenta *buyer* del sandbox de PayPal. Comprobar `ACTIVE` en `/console/billing/subscriptions` y el pago en `/console/billing/payments`.
+3. **Sandbox y live son entornos distintos y no comparten nada:** los ids de producto, plan y webhook difieren por entorno. Al pasar a `live`: cambiar el modo, pegar las credenciales reales y volver a «Probar» y «Registrar webhook» (se crean de nuevo el producto y los planes en el entorno nuevo; las suscripciones sandbox no existen en live). No cambiar de modo con suscripciones reales abiertas.
+4. El webhook se verifica contra PayPal con el cuerpo **original** recibido; un proxy que reescriba el cuerpo (reformatear el JSON) hace fallar la verificación con 401. Caddy y el Worker lo pasan tal cual.
+
+### 20.5 Vigilancia la primera semana
+
+```sql
+-- Eventos de PayPal que fallaron al procesarse o quedaron sin procesar
+SELECT id, event_type, resource_id, received_at, processed_at, error FROM paypal_event
+ WHERE error IS NOT NULL OR processed_at IS NULL ORDER BY received_at DESC LIMIT 50;
+-- Suscripciones abiertas que llevan días sin avanzar
+SELECT id, tenant_id, source, status, current_period_end, updated_at FROM tenant_subscription
+ WHERE status IN ('PENDING','PAST_DUE') ORDER BY updated_at;
+```
+
+Revisar también `platform_audit` (acciones del portal de cobros), el log del repaso (cada 6 h) y que los avisos de vencimiento llegan a los administradores.
+
+### 20.6 Comprobación
+
+Humo: `API=https://api.aulasvirtuales.cloud ./infra/smoke-billing.sh` (con `ADMIN_API=https://admin-api.aulasvirtuales.cloud PLATFORM_TOKEN=<token>` añade la comprobación de `settings/paypal`). Comprueba que `public/plans` devuelve los planes con el descuento anual, que el webhook sin firma responde 401, que `tenant/billing` exige sesión y que el portal de cobros no está abierto en la app pública.
+
+### 20.7 Reversión (solo si nada se ha cobrado)
+
+Si ya hay pagos de PayPal reales **no revertir**: las tablas son el único registro de lo cobrado. Si no:
+
+1. Cancelar en PayPal las suscripciones de prueba que sigan abiertas.
+2. Ejecutar, con el rol dueño (superusuario en producción, para saltar la RLS de `role_capability`), **antes** de desplegar el backend anterior:
+
+   ```sql
+   BEGIN;
+   DROP TABLE billing_payment;
+   DROP TABLE billing_coupon_redemption;
+   DROP TABLE paypal_event;
+   DROP TABLE tenant_subscription;
+   DROP TABLE billing_coupon;
+   DROP TABLE billing_plan;
+   DELETE FROM role_capability WHERE capability_code = 'billing:manage';
+   DELETE FROM capability WHERE code = 'billing:manage';
+   DELETE FROM flyway_schema_history WHERE version = '27';
+   COMMIT;
+   ```
+3. Los ajustes `paypal.*` y `billing.*` de `platform_setting` pueden quedarse (el backend anterior los ignora).
+4. Alternativa más simple: restaurar el `pg_dump` del paso 20.1 con el backend anterior.
+
+### 20.8 Límites y consecuencias conocidas
+
+- **Estado vía webhook:** el estado local se confirma por webhook; si PayPal no lo entrega, el repaso (cada 6 h) lo corrige leyendo PayPal antes de vencer una suscripción. Una baja pedida por la institución no cierra la suscripción local hasta que PayPal confirma la cancelación.
+- **Una sola suscripción abierta por institución:** al activarse la primera, el resto de las abiertas de esa institución se retiran (PayPal primero, estado local solo tras confirmar).
+- **Gracia:** una suscripción de PayPal `ACTIVE` o `PAST_DUE` sigue concediendo el plan hasta el fin del periodo más los días de gracia (`billing.grace_days`, 7 por defecto); cupones y suscripciones manuales, hasta `current_period_end`.
+- **Cambios de plan:** mientras exista un cambio programado aprobado, un nuevo checkout responde 409 `BILLING_STATE`.

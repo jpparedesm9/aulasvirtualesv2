@@ -62,6 +62,8 @@ services:
       # Correo: sin un EmailSender real (bean @Primary, ver docs/deploy.md §0.3) los correos SOLO se registran en el log.
       # El cuerpo (enlaces de restablecimiento) no se escribe salvo MAIL_LOG_BODY=true.
       MAIL_LOG_BODY: ${MAIL_LOG_BODY:-false}
+      # Base pública de la API: de ella sale la URL del webhook de PayPal (docs/deploy.md §20).
+      PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-https://api.${APP_BASE_DOMAIN}}
     deploy:
       replicas: ${APP_REPLICAS:-2}
     depends_on:

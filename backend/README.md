@@ -16,3 +16,11 @@ Spring Boot 4 · Java 21 · PostgreSQL 17 · S3. Multi-tenant por fila con Row L
 
 Reglas: esquema solo por Flyway; tablas con `tenant_id` solo vía JPA; mensajes en `messages*.properties` (es/en).
 La aplicación corre con un rol NOSUPERUSER/NOBYPASSRLS (`aulas_app`); Flyway usa el rol dueño (`aulas`).
+
+## Cobros (módulo `billing`)
+
+Planes de plataforma por institución (Gratis, Básico, Estándar, Pro; Comunidad solo por asignación), suscripciones de PayPal, cupones y suscripciones manuales del superadmin, historial de pagos y un repaso programado (`BillingReconciler`, cada 6 h bajo un candado consultivo de sesión: el *datasource* debe ser conexión directa o en modo sesión). Las tablas (V27) son globales y sin RLS a propósito. Las credenciales de PayPal son ajustes del portal (cifrados con `SETTINGS_MASTER_KEY`), no variables de entorno. Spec: `../docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md`; despliegue: `../docs/deploy.md` §20.
+
+- Variables: `PUBLIC_API_BASE_URL` (base de la URL del webhook, por defecto `https://api.${APP_BASE_DOMAIN}`), `BILLING_PAYPAL_API_BASE_URL` (solo pruebas), `APP_BILLING_ENFORCE_PLAN` (`app.billing.enforce-plan`, por defecto `true`; `false` desactiva todos los límites del plan, solo para pruebas), `app.billing.reconcile-delay` / `reconcile-initial-delay` y `app.rate-limit.checkout-per-minute`.
+- Pruebas: el perfil `test` fija `app.billing.enforce-plan=false` (los tests que no hablan de planes no chocan con el tope de Gratis); las pruebas de cobros lo activan con `BillingTestSupport`. PayPal se simula con `FakePayPal` (`src/test/java/.../support/FakePayPal.java`, un `HttpServer` local con oauth, productos, planes, suscripciones, verificación y registro de webhooks) y se apunta con `app.billing.paypal.api-base-url`. El estado del fake es global a la JVM: `FakePayPal.get().reset()` en cada `@BeforeEach`.
+- Humo contra un despliegue: `API=https://api.aulasvirtuales.cloud ../infra/smoke-billing.sh`.
