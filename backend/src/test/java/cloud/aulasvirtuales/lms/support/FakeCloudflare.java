@@ -28,7 +28,7 @@ public final class FakeCloudflare {
     private static final FakeCloudflare INSTANCE = new FakeCloudflare();
 
     /** Correo recibido; {@code fromName} y {@code replyTo} son null si no venían. */
-    public record Sent(String from, String fromName, String to, String subject, String text, String replyTo) { }
+    public record Sent(String from, String fromName, String to, String subject, String text, String replyTo, String html) { }
 
     /** Respuesta programada para el siguiente envío: HTTP, código de error de Cloudflare (0 = éxito) y cabecera Retry-After. */
     public record Scripted(int status, int code, String retryAfter) { }
@@ -90,7 +90,7 @@ public final class FakeCloudflare {
                     String to = n.path("to").asString(null);
                     sent.add(new Sent(from.isObject() ? from.path("address").asString(null) : from.asString(null),
                             from.isObject() ? from.path("name").asString(null) : null, to, n.path("subject").asString(null),
-                            n.path("text").asString(null), n.path("reply_to").asString(null)));
+                            n.path("text").asString(null), n.path("reply_to").asString(null), n.path("html").asString(null)));
                     String result = bounceAll
                             ? "{\"delivered\":[],\"permanent_bounces\":[\"" + to + "\"],\"queued\":[]}"
                             : "{\"delivered\":[\"" + to + "\"],\"permanent_bounces\":[],\"queued\":[]}";

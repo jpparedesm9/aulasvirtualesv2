@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.identity.UserCreated;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.i18n.Messages;
+import cloud.aulasvirtuales.lms.shared.mail.EmailLayout;
 import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
 import cloud.aulasvirtuales.lms.shared.mail.EmailSender;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
@@ -62,9 +63,13 @@ public class PasswordResetService {
             TenantInfo t = tenants.require();
             String link = issueLink(user.id(), Duration.ofHours(1), t);
             Locale locale = LocaleContextHolder.getLocale();
-            sendAfterCommit(new EmailMessage(user.email(),
-                    messages.get(locale, "mail.password-reset.subject", t.name()),
-                    messages.get(locale, "mail.password-reset.body", user.displayName(), link)), "recuperación", user.id());
+            sendAfterCommit(layout(locale, t)
+                    .preheader(messages.get(locale, "mail.password-reset.preheader"))
+                    .heading(messages.get(locale, "mail.password-reset.heading"))
+                    .text(messages.get(locale, "mail.password-reset.body", user.displayName(), t.name()))
+                    .action(messages.get(locale, "mail.password-reset.action"), link, messages.get(locale, "mail.layout.fallback"))
+                    .note(messages.get(locale, "mail.password-reset.note"))
+                    .build(user.email(), messages.get(locale, "mail.password-reset.subject", t.name())), "recuperación", user.id());
         });
     }
 
@@ -81,10 +86,15 @@ public class PasswordResetService {
             TenantInfo t = tenants.require();
             String link = issueLink(user.id(), props.welcomeLinkTtl(), t);
             Locale locale = Locale.forLanguageTag(user.locale() == null ? "es" : user.locale());
-            sendAfterCommit(new EmailMessage(user.email(),
-                    messages.get(locale, "mail.welcome-user.subject", t.name()),
-                    messages.get(locale, "mail.welcome-user.body", user.displayName(), t.name(), user.username(), user.email(), link,
-                            props.welcomeLinkTtl().toDays(), "https://" + t.primaryHostname())), "bienvenida", user.id());
+            sendAfterCommit(layout(locale, t)
+                    .preheader(messages.get(locale, "mail.welcome-user.preheader"))
+                    .heading(messages.get(locale, "mail.welcome-user.heading", t.name()))
+                    .text(messages.get(locale, "mail.welcome-user.body", user.displayName(), t.name()))
+                    .detail(messages.get(locale, "mail.welcome-user.username"), user.username())
+                    .detail(messages.get(locale, "mail.welcome-user.email"), user.email())
+                    .action(messages.get(locale, "mail.welcome-user.action"), link, messages.get(locale, "mail.layout.fallback"))
+                    .note(messages.get(locale, "mail.welcome-user.note", props.welcomeLinkTtl().toDays(), "https://" + t.primaryHostname()))
+                    .build(user.email(), messages.get(locale, "mail.welcome-user.subject", t.name())), "bienvenida", user.id());
         });
     }
 
@@ -96,11 +106,19 @@ public class PasswordResetService {
         accounts.findById(userId).ifPresent(user -> {
             TenantInfo t = tenants.require();
             Locale locale = Locale.forLanguageTag(user.locale() == null ? "es" : user.locale());
-            sendAfterCommit(new EmailMessage(user.email(),
-                    messages.get(locale, "mail.password-changed.subject", t.name()),
-                    messages.get(locale, "mail.password-changed.body", user.displayName(), t.name(),
-                            "https://" + t.primaryHostname() + "/forgot-password")), "cambio de contraseña", user.id());
+            sendAfterCommit(layout(locale, t)
+                    .preheader(messages.get(locale, "mail.password-changed.preheader"))
+                    .heading(messages.get(locale, "mail.password-changed.heading"))
+                    .text(messages.get(locale, "mail.password-changed.body", user.displayName(), t.name()))
+                    .action(messages.get(locale, "mail.password-changed.action"), "https://" + t.primaryHostname() + "/forgot-password",
+                            messages.get(locale, "mail.layout.fallback"))
+                    .build(user.email(), messages.get(locale, "mail.password-changed.subject", t.name())), "cambio de contraseña", user.id());
         });
+    }
+
+    /** Plantilla con la institución como marca y el pie común. */
+    private EmailLayout layout(Locale locale, TenantInfo t) {
+        return EmailLayout.of(t.name()).lang(locale.toLanguageTag()).footer(messages.get(locale, "mail.layout.footer", t.name()));
     }
 
     /** Invalida los enlaces pendientes de la cuenta y guarda uno nuevo (solo su hash); devuelve la URL con el token en claro. */

@@ -1,6 +1,8 @@
 package cloud.aulasvirtuales.lms.mail.internal;
 
-import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
+import cloud.aulasvirtuales.lms.shared.i18n.Messages;
+import cloud.aulasvirtuales.lms.shared.mail.EmailLayout;
+import java.util.Locale;
 import org.springframework.stereotype.Component;
 
 /**
@@ -14,10 +16,15 @@ public class MailTester {
     /** @param step hasta dónde llegó: {@code config}, {@code verify}, {@code send} o {@code done} */
     public record TestResult(boolean ok, String step, String message, long elapsedMs) { }
 
-    private final RoutingEmailSender router;
+    /** El portal superadmin está en español. */
+    private static final Locale PORTAL = Locale.forLanguageTag("es");
 
-    public MailTester(RoutingEmailSender router) {
+    private final RoutingEmailSender router;
+    private final Messages messages;
+
+    public MailTester(RoutingEmailSender router, Messages messages) {
         this.router = router;
+        this.messages = messages;
     }
 
     /** Sin {@code sendTo} (nulo o en blanco) solo verifica; con él, además envía un correo de prueba. */
@@ -38,8 +45,11 @@ public class MailTester {
         if (sendTo == null || sendTo.isBlank()) return result(true, "done", verified, start);
         String to = sendTo.trim();
         try {
-            provider.send(c, new EmailMessage(to, "Prueba de correo de Aulas Virtuales",
-                    "Este es un correo de prueba enviado desde el portal de Aulas Virtuales. Si lo lees, el envío funciona."));
+            provider.send(c, EmailLayout.of("Aulas Virtuales").lang(PORTAL.toLanguageTag())
+                    .heading(messages.get(PORTAL, "mail.test.heading"))
+                    .text(messages.get(PORTAL, "mail.test.body"))
+                    .footer(messages.get(PORTAL, "mail.test.footer"))
+                    .build(to, messages.get(PORTAL, "mail.test.subject")));
         } catch (MailException e) {
             return result(false, "send", e.getMessage(), start);
         }

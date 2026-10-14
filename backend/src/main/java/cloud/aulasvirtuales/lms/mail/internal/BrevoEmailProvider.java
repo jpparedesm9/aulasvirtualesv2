@@ -41,6 +41,7 @@ public class BrevoEmailProvider implements EmailProvider {
         body.put("to", List.of(Map.of("email", message.to())));
         body.put("subject", message.subject());
         body.put("textContent", message.body());
+        if (message.html() != null) body.put("htmlContent", message.html());
         if (!config.replyTo().isEmpty()) body.put("replyTo", Map.of("email", config.replyTo()));
         call(config, "POST", "/smtp/email", body);
     }

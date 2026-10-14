@@ -26,7 +26,7 @@ public final class FakeBrevo {
     private static final FakeBrevo INSTANCE = new FakeBrevo();
 
     /** Correo recibido en {@code POST /smtp/email}; {@code fromName} y {@code replyTo} son null si no venían. */
-    public record Sent(String from, String fromName, String to, String subject, String text, String replyTo) { }
+    public record Sent(String from, String fromName, String to, String subject, String text, String replyTo, String html) { }
 
     private final HttpServer server;
     private final JsonMapper json = JsonMapper.builder().build();
@@ -85,7 +85,8 @@ public final class FakeBrevo {
                 JsonNode n = json.readTree(body);
                 sent.add(new Sent(n.path("sender").path("email").asString(null), n.path("sender").path("name").asString(null),
                         n.path("to").path(0).path("email").asString(null), n.path("subject").asString(null),
-                        n.path("textContent").asString(null), n.path("replyTo").path("email").asString(null)));
+                        n.path("textContent").asString(null), n.path("replyTo").path("email").asString(null),
+                        n.path("htmlContent").asString(null)));
                 reply(ex, 201, sendReply);
             } else {
                 reply(ex, 404, "{\"code\":\"not_found\",\"message\":\"Not found\"}");

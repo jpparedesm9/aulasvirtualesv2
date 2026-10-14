@@ -461,3 +461,9 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Vista previa local sin backend:** una página temporal bajo `src/app/platform/` (el host `localhost` es plataforma y su layout no llama a la API) más una hoja con las variables de cada tema servida desde `/brand/` (las rutas de `public/` fuera de `PASSTHROUGH` las reescribe el proxy y llegan como `text/plain`). Playwright con `executablePath: '/opt/pw-browsers/chromium'`. No se commitea.
 - **Presupuesto de bundle:** medir el peso de un archivo con `esbuild --minify | gzip` da una cota rápida; las excepciones por ruta en `check-bundle.mjs` (`ROUTE_LIMITS_KB`) evitan subir el límite global.
 - **Plantillas fuera del cliente:** la portada de partida del editor se arma en el `page.tsx` (servidor) y llega como prop: `templates.ts` (textos es/en) no entra en el JS del editor.
+
+## 2026-10-14 — Correo HTML ([[0059-correo-html-con-plantilla-comun]])
+- **HTML de correo:** tablas con `role="presentation"` y estilos en línea; `<style>` solo como mejora (media query de móvil), porque hay clientes que lo descartan. Botón como `<td bgcolor>` + `<a>` para que Outlook pinte el fondo. Enviar siempre también la versión de texto.
+- **Una sola fuente para las dos versiones:** construir texto y HTML desde el mismo contenido estructurado (`EmailLayout`) evita que digan cosas distintas, y los tests existentes que miran `body()` siguen valiendo.
+- **Vista previa sin servidor:** compilar una clase con `javac -cp target/classes` que escriba el HTML y fotografiarlo con `/opt/pw-browsers/chromium --headless --screenshot`; Chromium sin interfaz no baja de ~500 px de ventana, así que para ver el móvil se envuelve el correo en un `<iframe>` de 390 px.
+- **Cloudflare Email Sending** acepta `html` y `text` en el mismo JSON; Brevo, `htmlContent` y `textContent`.

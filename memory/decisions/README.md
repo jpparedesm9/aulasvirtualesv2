@@ -46,6 +46,7 @@ tags: [decision]
 - [[0056-tareas-actividad-assignment]] — tarea como actividad del curso sobre el patrón del foro: `ItemKind.ASSIGNMENT`, evento `ItemDeleting` previo a la cascada, un intento reemplazable hasta calificar, ventana autoritativa del servidor, entregas fuera de los respaldos (aceptada, 2026-10-13; rama `feat/tareas` sin fusionar)
 - [[0057-endurecimiento-tras-revision-de-seguridad]] — decisiones tras la revisión de seguridad: coste de hash acotado y validado al restaurar, GUID de Bunny canónico en todo uso, freno de login del superadministrador con direcciones reconocidas (`V26`), correo crítico en carril propio sin cuotas, importación de matrícula con cuerpo acotado (aceptada, 2026-10-13)
 - [[0058-portada-por-tema-y-portada-de-ejemplo]] — portada con composición propia por tema (héroe, arte SVG de relleno, formas), bloques `stats`/`programs`/`split`/`testimonials`, portada de ejemplo completa como portada por defecto y punto de partida del editor, excepción de bundle de 310 KB para el editor (propuesta, 2026-10-14)
+- [[0059-correo-html-con-plantilla-comun]] — todos los correos (cuenta, institución, avisos y prueba) salen en HTML con una plantilla común `EmailLayout` más su versión en texto plano; estilo neutro, todo escapado (aceptada, 2026-10-14)
 
 Volver a [[00-index]].
 - [[0049-foro-modal-de-tema-y-caja-de-comentario-estilo-skool]] — el tema se abre en un diálogo sobre la lista (`?tema=`) y la caja de comentario es una píldora con íconos (`Composer`) en lugar del editor Markdown; backend sin cambios (aceptada, 2026-10-13)

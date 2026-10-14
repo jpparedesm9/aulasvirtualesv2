@@ -51,6 +51,19 @@ class NotificationEmailComposerTest {
     }
 
     @Test
+    void laVersionHtmlLlevaLaMarcaElTituloElBotonYElPie() {
+        var composed = composer.compose(TEST_TYPE, List.of("Ana <b>"), "/courses/1", user("es"), tenant);
+
+        assertThat(composed.html()).startsWith("<!DOCTYPE html><html lang=\"es\">")
+                .contains(">Aula</td>")
+                .contains(">Aviso de prueba</h1>")
+                .contains("href=\"" + LINK + "\"").contains(">Abrir en la plataforma</a>")
+                .contains("href=\"" + PREFS + "\"")
+                .contains("Ana &lt;b&gt;").doesNotContain("Ana <b>")
+                .doesNotContain("notification.");
+    }
+
+    @Test
     void componeEnInglesSegunElIdiomaDelDestinatario() {
         var composed = composer.compose(TEST_TYPE, List.of("Ana"), "/courses/1", user("en"), tenant);
 

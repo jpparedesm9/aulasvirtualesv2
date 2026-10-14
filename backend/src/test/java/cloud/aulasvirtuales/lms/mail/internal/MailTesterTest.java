@@ -4,10 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import cloud.aulasvirtuales.lms.mail.internal.MailTester.TestResult;
+import cloud.aulasvirtuales.lms.shared.i18n.Messages;
 import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.support.ResourceBundleMessageSource;
 
 class MailTesterTest {
 
@@ -40,7 +42,12 @@ class MailTesterTest {
 
     private static MailTester testerOf(EmailProvider... providers) {
         // el probador usa solo provider(MailConfig): ni los ajustes ni el despachador intervienen
-        return new MailTester(new RoutingEmailSender(mock(MailConfigProvider.class), List.of(providers), mock(MailDispatcher.class)));
+        ResourceBundleMessageSource ms = new ResourceBundleMessageSource();
+        ms.setBasename("messages");
+        ms.setDefaultEncoding("UTF-8");
+        ms.setFallbackToSystemLocale(false);
+        return new MailTester(new RoutingEmailSender(mock(MailConfigProvider.class), List.of(providers), mock(MailDispatcher.class)),
+                new Messages(ms));
     }
 
     @Test
@@ -91,7 +98,12 @@ class MailTesterTest {
         assertThat(r.ok()).isTrue();
         assertThat(r.step()).isEqualTo("done");
         assertThat(r.message()).contains("enviado a ana@example.test");
-        assertThat(brevo.sent).singleElement().satisfies(m -> assertThat(m.to()).isEqualTo("ana@example.test"));
+        assertThat(brevo.sent).singleElement().satisfies(m -> {
+            assertThat(m.to()).isEqualTo("ana@example.test");
+            assertThat(m.subject()).isEqualTo("Prueba de correo de Aulas Virtuales");
+            assertThat(m.body()).contains("correo de prueba");
+            assertThat(m.html()).startsWith("<!DOCTYPE html>").contains("El envío de correo funciona");
+        });
     }
 
     @Test

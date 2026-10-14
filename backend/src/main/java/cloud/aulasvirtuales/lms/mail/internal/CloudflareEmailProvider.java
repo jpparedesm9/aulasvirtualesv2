@@ -41,6 +41,7 @@ public class CloudflareEmailProvider implements EmailProvider {
         body.put("from", config.fromName().isEmpty() ? config.fromAddress() : Map.of("address", config.fromAddress(), "name", config.fromName()));
         body.put("subject", message.subject());
         body.put("text", message.body());
+        if (message.html() != null) body.put("html", message.html());
         if (!config.replyTo().isEmpty()) body.put("reply_to", config.replyTo());
         ProviderHttp.Response r = call(config, "POST", account(config) + "/email/sending/send", body);
         if (!r.ok()) throw failure(r);

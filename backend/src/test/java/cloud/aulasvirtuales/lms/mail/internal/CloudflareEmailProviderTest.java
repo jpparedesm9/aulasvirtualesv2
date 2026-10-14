@@ -43,7 +43,17 @@ class CloudflareEmailProviderTest {
         provider.send(config(), message());
 
         assertThat(fake.sent()).containsExactly(new FakeCloudflare.Sent("noreply@aulasvirtuales.cloud", "Aulas Virtuales",
-                "alumno@aulas.test", "Hola", "Cuerpo del correo", "soporte@aulasvirtuales.cloud"));
+                "alumno@aulas.test", "Hola", "Cuerpo del correo", "soporte@aulasvirtuales.cloud", null));
+    }
+
+    @Test
+    void enviaLaVersionHtmlJuntoAlTexto() {
+        provider.send(config(), new EmailMessage("alumno@aulas.test", "Hola", "Cuerpo", "<p>Cuerpo</p>"));
+
+        assertThat(fake.sent()).singleElement().satisfies(s -> {
+            assertThat(s.text()).isEqualTo("Cuerpo");
+            assertThat(s.html()).isEqualTo("<p>Cuerpo</p>");
+        });
     }
 
     @Test

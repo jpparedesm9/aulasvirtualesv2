@@ -9,7 +9,6 @@ import cloud.aulasvirtuales.lms.notification.Notifications;
 import cloud.aulasvirtuales.lms.notification.internal.NotificationEmailComposer.Composed;
 import cloud.aulasvirtuales.lms.notification.internal.NotificationStore.NewRow;
 import cloud.aulasvirtuales.lms.notification.internal.PreferenceStore.Pref;
-import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
 import cloud.aulasvirtuales.lms.shared.mail.EmailSender;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
@@ -154,7 +153,7 @@ class NotificationService implements Notifications {
                 for (UserAccount user : recipients) {
                     try {
                         Composed composed = composer.compose(type, request.params(), request.link(), user, tenant);
-                        email.sendBulk(tenant.id(), new EmailMessage(user.email(), composed.subject(), composed.body()));
+                        email.sendBulk(tenant.id(), composed.to(user.email()));
                     } catch (RuntimeException e) {
                         log.warn("No se pudo enviar el correo del aviso {} al usuario {}: {}", type.code(), user.id(), e.getClass().getName());
                     }

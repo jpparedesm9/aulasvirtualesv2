@@ -3,7 +3,7 @@ package cloud.aulasvirtuales.lms.tenancy.internal.provisioning;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.i18n.Messages;
-import cloud.aulasvirtuales.lms.shared.mail.EmailMessage;
+import cloud.aulasvirtuales.lms.shared.mail.EmailLayout;
 import cloud.aulasvirtuales.lms.shared.mail.EmailSender;
 import cloud.aulasvirtuales.lms.tenancy.*;
 import cloud.aulasvirtuales.lms.tenancy.internal.HostnamePolicy;
@@ -149,9 +149,14 @@ public class TenantProvisioningService implements TenantProvisioning {
         String loginUrl = "https://" + created.subdomainHost();
         Locale locale = Locale.forLanguageTag(r.localeOrDefault());
         try {
-            email.send(new EmailMessage(adminEmail,
-                    messages.get(locale, "mail.welcome-admin.subject", institutionName),
-                    messages.get(locale, "mail.welcome-admin.body", adminDisplayName, loginUrl, adminEmail)));
+            email.send(EmailLayout.of(institutionName).lang(locale.toLanguageTag())
+                    .preheader(messages.get(locale, "mail.welcome-admin.preheader"))
+                    .heading(messages.get(locale, "mail.welcome-admin.heading"))
+                    .text(messages.get(locale, "mail.welcome-admin.body", adminDisplayName, institutionName, adminEmail))
+                    .action(messages.get(locale, "mail.welcome-admin.action"), loginUrl, messages.get(locale, "mail.layout.fallback"))
+                    .note(messages.get(locale, "mail.welcome-admin.note"))
+                    .footer(messages.get(locale, "mail.welcome-admin.footer", institutionName))
+                    .build(adminEmail, messages.get(locale, "mail.welcome-admin.subject", institutionName)));
         } catch (RuntimeException e) {
             // El tenant ya está activo: el correo de bienvenida es de mejor esfuerzo
             log.error("Welcome email for tenant {} to {} failed", slug, adminEmail, e);

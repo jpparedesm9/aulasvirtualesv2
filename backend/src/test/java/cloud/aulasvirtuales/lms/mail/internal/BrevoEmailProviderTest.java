@@ -42,7 +42,17 @@ class BrevoEmailProviderTest {
         provider.send(config(), new EmailMessage("alumno@aulas.test", "Hola", "Cuerpo del correo"));
 
         assertThat(fake.sent()).containsExactly(new FakeBrevo.Sent("no-reply@aulas.test", "Aulas Virtuales", "alumno@aulas.test",
-                "Hola", "Cuerpo del correo", "soporte@aulas.test"));
+                "Hola", "Cuerpo del correo", "soporte@aulas.test", null));
+    }
+
+    @Test
+    void enviaLaVersionHtmlJuntoAlTexto() {
+        provider.send(config(), new EmailMessage("alumno@aulas.test", "Hola", "Cuerpo", "<p>Cuerpo</p>"));
+
+        assertThat(fake.sent()).singleElement().satisfies(s -> {
+            assertThat(s.text()).isEqualTo("Cuerpo");
+            assertThat(s.html()).isEqualTo("<p>Cuerpo</p>");
+        });
     }
 
     @Test
