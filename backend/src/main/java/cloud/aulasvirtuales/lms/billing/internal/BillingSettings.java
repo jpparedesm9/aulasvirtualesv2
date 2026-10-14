@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 
 /** Ajustes `billing.*` del portal con sus valores por defecto (spec §4.1). */
 @Component
-public class BillingSettings {
+public class BillingSettings implements cloud.aulasvirtuales.lms.billing.BillingTerms {
     private final PlatformSettings settings;
 
     BillingSettings(PlatformSettings settings) { this.settings = settings; }
@@ -20,7 +20,10 @@ public class BillingSettings {
     }
 
     public int annualDiscountPct() { return intOr(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, 15); }
+    @Override
     public int graceDays() { return intOr(SettingKeys.BILLING_GRACE_DAYS, 7); }
+    @Override
+    public int holdDays() { return intOr(SettingKeys.BILLING_HOLD_DAYS, 7); }
     public int payoutFeePct() { return intOr(SettingKeys.BILLING_PAYOUT_FEE_PCT, 10); }
     public Optional<String> salesContactUrl() { return Optional.ofNullable(v().get(SettingKeys.BILLING_SALES_CONTACT_URL)); }
 

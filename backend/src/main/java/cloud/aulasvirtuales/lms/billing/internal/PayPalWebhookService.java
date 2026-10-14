@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.billing.internal;
 
+import cloud.aulasvirtuales.lms.billing.PayPalSubscriptionHandler;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
 import cloud.aulasvirtuales.lms.billing.internal.paypal.PayPalClient;
 import cloud.aulasvirtuales.lms.billing.internal.paypal.PayPalConfig;
@@ -11,17 +12,22 @@ import java.time.format.DateTimeParseException;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Webhook de PayPal (spec §7): verifica, deduplica por id y despacha. Devuelve el código HTTP a responder. No es transaccional: el
+ * Webhook de PayPal (spec A §7): verifica, deduplica por id y despacha. Devuelve el código HTTP a responder. No es transaccional: el
  * procesamiento es leer, llamar a PayPal ({@code reconcile}) y escribir en transacciones cortas, y nunca sostiene una conexión
- * mientras espera a PayPal. Nunca registra el cuerpo ni las cabeceras.
+ * mientras espera a PayPal. Nunca registra el cuerpo ni las cabeceras. Las suscripciones que no son planes de plataforma se ofrecen,
+ * siempre por su id de PayPal, a los {@link PayPalSubscriptionHandler} (membresías, spec B R1).
  */
 @Service
 public class PayPalWebhookService {
@@ -30,6 +36,8 @@ public class PayPalWebhookService {
     /** Tope del cuerpo en bytes (spec §7); el controlador lee a lo sumo uno más para saber si se pasó. */
     public static final int MAX_BODY = 64 * 1024;
     static final String UNKNOWN_SUBSCRIPTION = "unknown subscription";
+    /** Nota de un segundo reembolso (o reversión) parcial del mismo pago: el libro mayor admite un asiento por tipo (R10). */
+    static final String EXTRA_PARTIAL_REFUND = "reembolso parcial adicional no registrado: ajustar a mano";
 
     private final PayPalClient paypal;
     private final PayPalConfigProvider config;
@@ -39,9 +47,12 @@ public class PayPalWebhookService {
     private final PaymentStore payments;
     private final BillingNotifier notifier;
     private final ObjectMapper mapper;
+    private final ObjectProvider<PayPalSubscriptionHandler> handlers;
+    private final TransactionTemplate tx;
 
     PayPalWebhookService(PayPalClient paypal, PayPalConfigProvider config, PayPalEventStore events, SubscriptionStore subs, SubscriptionService subscriptions,
-                         PaymentStore payments, BillingNotifier notifier, ObjectMapper mapper) {
+                         PaymentStore payments, BillingNotifier notifier, ObjectMapper mapper, ObjectProvider<PayPalSubscriptionHandler> handlers,
+                         PlatformTransactionManager txManager) {
         this.paypal = paypal;
         this.config = config;
         this.events = events;
@@ -50,6 +61,8 @@ public class PayPalWebhookService {
         this.payments = payments;
         this.notifier = notifier;
         this.mapper = mapper;
+        this.handlers = handlers;
+        this.tx = new TransactionTemplate(txManager);
     }
 
     /** @param rawBody el cuerpo tal cual llegó, o {@code null} si superó {@link #MAX_BODY} */
@@ -88,20 +101,55 @@ public class PayPalWebhookService {
     private String process(String type, JsonNode resource) {
         return switch (type) {
             case "BILLING.SUBSCRIPTION.ACTIVATED", "BILLING.SUBSCRIPTION.UPDATED", "BILLING.SUBSCRIPTION.RE-ACTIVATED",
-                 "BILLING.SUBSCRIPTION.CANCELLED", "BILLING.SUBSCRIPTION.EXPIRED" ->
-                    withSub(resource.path("id").asString(null), s -> { subscriptions.reconcile(s); return null; });
-            case "BILLING.SUBSCRIPTION.PAYMENT.FAILED", "BILLING.SUBSCRIPTION.SUSPENDED" ->
-                    withSub(resource.path("id").asString(null), s -> { subscriptions.markPastDue(s); return null; });
-            case "PAYMENT.SALE.COMPLETED" -> withSub(resource.path("billing_agreement_id").asString(null), s -> saleCompleted(s, resource));
-            case "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED" -> saleReversed(resource);
+                 "BILLING.SUBSCRIPTION.CANCELLED", "BILLING.SUBSCRIPTION.EXPIRED" -> {
+                String paypalId = resource.path("id").asString(null);
+                yield withSub(paypalId, s -> { subscriptions.reconcile(s); return null; }, new PayPalSubscriptionHandler.Event(type, paypalId, null));
+            }
+            case "BILLING.SUBSCRIPTION.PAYMENT.FAILED", "BILLING.SUBSCRIPTION.SUSPENDED" -> {
+                String paypalId = resource.path("id").asString(null);
+                yield withSub(paypalId, s -> { subscriptions.markPastDue(s); return null; }, new PayPalSubscriptionHandler.Event(type, paypalId, null));
+            }
+            case "PAYMENT.SALE.COMPLETED" -> {
+                String paypalId = resource.path("billing_agreement_id").asString(null);
+                PayPalSubscriptionHandler.Sale sale = parseSale(resource);
+                yield withSub(paypalId, s -> saleCompleted(s, sale), new PayPalSubscriptionHandler.Event(type, paypalId, sale));
+            }
+            case "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED" -> saleReversed(type, resource);
             default -> null;   // otros tipos: se guardan y se marcan procesados sin acción
         };
     }
 
-    private String withSub(String paypalId, java.util.function.Function<Sub, String> action) {
-        Optional<Sub> s = paypalId == null || paypalId.isBlank() ? Optional.empty() : subs.byPayPalId(paypalId);
-        if (s.isEmpty()) return UNKNOWN_SUBSCRIPTION;
-        return action.apply(s.get());
+    /** Suscripción de plataforma por su id de PayPal; si no lo es, la primera SPI que la reclame; si nadie, «unknown subscription». */
+    private String withSub(String paypalId, Function<Sub, String> action, PayPalSubscriptionHandler.Event forward) {
+        if (paypalId == null || paypalId.isBlank()) return UNKNOWN_SUBSCRIPTION;
+        Optional<Sub> s = subs.byPayPalId(paypalId);
+        if (s.isPresent()) return action.apply(s.get());
+        for (PayPalSubscriptionHandler h : handlers.orderedStream().toList()) {
+            PayPalSubscriptionHandler.Result r = h.onEvent(forward);
+            if (r.handled()) return r.note();
+        }
+        return UNKNOWN_SUBSCRIPTION;
+    }
+
+    /** Venta con id e importe válidos (centavos que caben en int), o {@code null}. Sin fecha válida, ahora. */
+    static PayPalSubscriptionHandler.Sale parseSale(JsonNode resource) {
+        String saleId = resource.path("id").asString("");
+        int cents;
+        try {
+            BigDecimal total = new BigDecimal(resource.path("amount").path("total").asString(""));
+            if (total.signum() < 0) return null;
+            cents = total.movePointRight(2).setScale(0, RoundingMode.HALF_UP).intValueExact();
+        } catch (NumberFormatException | ArithmeticException e) {
+            return null;
+        }
+        if (saleId.isBlank()) return null;
+        Instant paidAt;
+        try {
+            paidAt = Instant.parse(resource.path("create_time").asString(""));
+        } catch (DateTimeParseException e) {
+            paidAt = Instant.now();
+        }
+        return new PayPalSubscriptionHandler.Sale(saleId, cents, paidAt);
     }
 
     /**
@@ -109,46 +157,58 @@ public class PayPalWebhookService {
      * avisa solo la primera vez. Si PayPal no responde en la conciliación, el pago y el aviso ya están y se relanza el fallo: PayPal
      * reintenta y la conciliación se completa.
      */
-    private String saleCompleted(Sub s, JsonNode resource) {
-        String saleId = resource.path("id").asString("");
-        BigDecimal total;
-        try {
-            total = new BigDecimal(resource.path("amount").path("total").asString(""));
-        } catch (NumberFormatException e) {
-            total = null;
-        }
-        if (saleId.isBlank() || total == null || total.signum() < 0) {
+    private String saleCompleted(Sub s, PayPalSubscriptionHandler.Sale sale) {
+        if (sale == null) {
             log.warn("Venta de PayPal sin id o con importe no válido para la suscripción {}", s.id());
             subscriptions.reconcile(s);
             return "invalid sale";
         }
-        int cents = total.movePointRight(2).setScale(0, RoundingMode.HALF_UP).intValueExact();
-        Instant paidAt;
-        try {
-            paidAt = Instant.parse(resource.path("create_time").asString(""));
-        } catch (DateTimeParseException e) {
-            paidAt = Instant.now();
-        }
-        boolean inserted = payments.insertIfAbsent(new PaymentStore.Payment(UUID.randomUUID(), s.tenantId(), s.id(), "PLATFORM_PLAN", cents,
-                saleId, "COMPLETED", paidAt, null));
+        boolean inserted = payments.insertIfAbsent(new PaymentStore.Payment(UUID.randomUUID(), s.tenantId(), s.id(), "PLATFORM_PLAN", sale.amountCents(),
+                sale.saleId(), "COMPLETED", sale.paidAt(), null));
         RuntimeException failure = null;
         try {
             subscriptions.reconcile(s);
         } catch (RuntimeException e) {
             failure = e;
         }
-        if (inserted) notifier.paymentReceived(s, cents);
+        if (inserted) notifier.paymentReceived(s, sale.amountCents());
         if (failure != null) throw failure;
         return null;
     }
 
-    /** Reembolso o reversión: el pago pasa a REFUNDED; el derecho no se toca (decisión humana en el portal). */
-    private String saleReversed(JsonNode resource) {
+    /**
+     * Reembolso o reversión: el pago pasa a REFUNDED; el derecho no se toca (decisión humana). Un pago de membresía además se ofrece a
+     * los manejadores dentro de la MISMA transacción (asiento negativo del libro mayor, R10): o entran los dos o ninguno, y un
+     * reintento de PayPal vuelve a ofrecerlo (los manejadores son idempotentes). Si el libro ya tiene el asiento de ese tipo, es un
+     * segundo reembolso parcial: no se puede registrar y queda la nota en el evento (P2).
+     */
+    private String saleReversed(String type, JsonNode resource) {
         String saleId = resource.path("sale_id").asString(resource.path("id").asString(null));
         if (saleId == null || saleId.isBlank()) return "unknown payment";
-        Optional<PaymentStore.Payment> p = payments.bySaleId(saleId);
-        if (p.isEmpty()) return "unknown payment";
-        payments.markRefunded(p.get().id());
+        Optional<PaymentStore.Payment> found = payments.bySaleId(saleId);
+        if (found.isEmpty()) return "unknown payment";
+        PaymentStore.Payment p = found.get();
+        if (!"MEMBERSHIP".equals(p.kind())) {
+            payments.markRefunded(p.id());
+            return null;
+        }
+        String kind = type.endsWith("REVERSED") ? "REVERSAL" : "REFUND";
+        long amount = refundedCents(resource, p.amountCents());
+        if (payments.hasLedgerEntry(p.id(), kind)) return EXTRA_PARTIAL_REFUND;
+        tx.executeWithoutResult(st -> {
+            payments.markRefunded(p.id());
+            handlers.orderedStream().forEach(h -> h.onPaymentReversed(new PayPalSubscriptionHandler.Reversal(p.id(), p.tenantId(), kind, amount)));
+        });
         return null;
+    }
+
+    /** Importe reembolsado ({@code amount.total} del reembolso) limitado al del pago; si falta o no es válido, el pago entero. */
+    static long refundedCents(JsonNode resource, int paymentCents) {
+        try {
+            long cents = new BigDecimal(resource.path("amount").path("total").asString("")).abs().movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact();
+            return cents > 0 && cents <= paymentCents ? cents : paymentCents;
+        } catch (NumberFormatException | ArithmeticException e) {
+            return paymentCents;
+        }
     }
 }

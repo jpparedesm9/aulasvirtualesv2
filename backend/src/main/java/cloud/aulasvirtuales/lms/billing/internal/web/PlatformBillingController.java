@@ -88,7 +88,7 @@ public class PlatformBillingController {
 
     @GetMapping("/settings")
     public BillingSettingsView getSettings() {
-        return new BillingSettingsView(settings.annualDiscountPct(), settings.graceDays(), settings.salesContactUrl().orElse(null), settings.payoutFeePct());
+        return new BillingSettingsView(settings.annualDiscountPct(), settings.graceDays(), settings.salesContactUrl().orElse(null), settings.payoutFeePct(), settings.holdDays());
     }
 
     @PutMapping("/settings")
@@ -179,6 +179,7 @@ public class PlatformBillingController {
     @PostMapping("/payments/{id}/refunded")
     public void refunded(@PathVariable UUID id) {
         PaymentStore.Payment p = payments.byId(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if ("MEMBERSHIP".equals(p.kind())) throw new DomainException(ErrorCode.BILLING_STATE);   // R11: los reembolsos de membresías entran por webhook
         if (!payments.markRefunded(id)) throw new DomainException(ErrorCode.BILLING_STATE);
         platformSettings.recordAudit(actor(), "billing.payment.refunded", null, "payment=" + id + " tenant=" + p.tenantId() + " amountCents=" + p.amountCents());
     }

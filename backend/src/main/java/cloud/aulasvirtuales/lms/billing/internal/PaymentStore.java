@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.billing.internal;
 
+import cloud.aulasvirtuales.lms.billing.MembershipPayments;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -39,7 +40,7 @@ public class PaymentStore {
 
     @Transactional(readOnly = true)
     public List<Payment> ofTenant(UUID tenantId, int limit) {
-        return jdbc.sql("SELECT " + COLS + " FROM billing_payment WHERE tenant_id = :t ORDER BY paid_at DESC LIMIT :l").param("t", tenantId).param("l", limit).query(PaymentStore::map).list();
+        return jdbc.sql("SELECT " + COLS + " FROM billing_payment WHERE tenant_id = :t AND kind = 'PLATFORM_PLAN' ORDER BY paid_at DESC LIMIT :l").param("t", tenantId).param("l", limit).query(PaymentStore::map).list();
     }
 
     @Transactional(readOnly = true)
@@ -64,5 +65,40 @@ public class PaymentStore {
     @Transactional
     public boolean markRefunded(UUID id) {
         return jdbc.sql("UPDATE billing_payment SET status = 'REFUNDED', refunded_at = now() WHERE id = :id AND status = 'COMPLETED'").param("id", id).update() == 1;
+    }
+
+    /** Cobro de membresía (cobros B). {@code true} si se insertó ahora; un mismo paypal_sale_id nunca entra dos veces. Se une a la transacción del llamador. */
+    @Transactional
+    public boolean insertMembershipIfAbsent(UUID id, UUID tenantId, UUID memberSubscriptionId, int amountCents, String saleId, Instant paidAt) {
+        return jdbc.sql("""
+                INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at)
+                VALUES (:id, :tenant, :msub, 'MEMBERSHIP', :amount, :sale, 'COMPLETED', :paid) ON CONFLICT (paypal_sale_id) DO NOTHING""")
+                .param("id", id).param("tenant", tenantId).param("msub", memberSubscriptionId).param("amount", amountCents).param("sale", saleId)
+                .param("paid", SubscriptionStore.odt(paidAt)).update() == 1;
+    }
+
+    @Transactional(readOnly = true)
+    public List<MembershipPayments.MembershipPayment> membershipPage(UUID tenantId, int page, int size) {
+        return jdbc.sql("""
+                SELECT id, member_subscription_id, amount_cents, status, paid_at, refunded_at FROM billing_payment
+                 WHERE tenant_id = :t AND kind = 'MEMBERSHIP' ORDER BY paid_at DESC, id OFFSET :off LIMIT :size""")
+                .param("t", tenantId).param("off", (long) Math.max(0, page) * size).param("size", size)
+                .query((rs, n) -> new MembershipPayments.MembershipPayment(rs.getObject("id", UUID.class), rs.getObject("member_subscription_id", UUID.class),
+                        rs.getInt("amount_cents"), rs.getString("status"), SubscriptionStore.ts(rs, "paid_at"), SubscriptionStore.ts(rs, "refunded_at"))).list();
+    }
+
+    @Transactional(readOnly = true)
+    public long membershipCount(UUID tenantId) {
+        return jdbc.sql("SELECT count(*) FROM billing_payment WHERE tenant_id = :t AND kind = 'MEMBERSHIP'").param("t", tenantId).query(Long.class).single();
+    }
+
+    /**
+     * {@code true} si el libro mayor ya tiene el asiento de ese tipo (REFUND o REVERSAL) para el pago: un segundo reembolso del mismo
+     * tipo no puede registrarse (UNIQUE(payment_id, kind), R10). Solo lectura de la tabla; billing no depende del módulo que la escribe.
+     */
+    @Transactional(readOnly = true)
+    public boolean hasLedgerEntry(UUID paymentId, String kind) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM ledger_entry WHERE payment_id = :p AND kind = :k)")
+                .param("p", paymentId).param("k", kind).query(Boolean.class).single();
     }
 }

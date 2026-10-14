@@ -52,15 +52,17 @@ public final class BillingDtos {
     public record PlanView(UUID id, String code, String name, PlanKind kind, Integer maxUsers, int monthlyPriceCents, int annualPriceCents,
                            boolean annualAllowed, boolean active, int sortOrder, String description, boolean paypalMonthlyReady, boolean paypalAnnualReady) { }
     public record PublicPlans(List<PlanCatalogService.PriceView> plans, int annualDiscountPct, String salesContactUrl) { }
-    public record BillingSettingsView(int annualDiscountPct, int graceDays, String salesContactUrl, int payoutFeePct) { }
+    public record BillingSettingsView(int annualDiscountPct, int graceDays, String salesContactUrl, int payoutFeePct, int holdDays) { }
     public record BillingSettingsUpdate(@Min(0) @Max(90) Integer annualDiscountPct, @Min(0) @Max(30) Integer graceDays,
-                                        @Size(max = 300) String salesContactUrl, @Min(0) @Max(50) Integer payoutFeePct) {
+                                        @Size(max = 300) String salesContactUrl, @Min(0) @Max(50) Integer payoutFeePct,
+                                        @Min(0) @Max(30) Integer holdDays) {
         public Map<String, String> toValues() {
             Map<String, String> m = new HashMap<>();
             if (annualDiscountPct != null) m.put(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, annualDiscountPct.toString());
             if (graceDays != null) m.put(SettingKeys.BILLING_GRACE_DAYS, graceDays.toString());
             if (salesContactUrl != null) m.put(SettingKeys.BILLING_SALES_CONTACT_URL, salesContactUrl.trim());
             if (payoutFeePct != null) m.put(SettingKeys.BILLING_PAYOUT_FEE_PCT, payoutFeePct.toString());
+            if (holdDays != null) m.put(SettingKeys.BILLING_HOLD_DAYS, holdDays.toString());
             return m;
         }
     }

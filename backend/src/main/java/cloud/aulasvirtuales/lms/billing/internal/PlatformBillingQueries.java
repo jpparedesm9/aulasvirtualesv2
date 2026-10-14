@@ -71,7 +71,8 @@ public class PlatformBillingQueries {
                 SELECT b.id, b.tenant_id, t.slug, p.code AS plan_code, b.amount_cents, b.status, b.paid_at, b.refunded_at
                   FROM billing_payment b JOIN tenant t ON t.id = b.tenant_id
                   LEFT JOIN tenant_subscription s ON s.id = b.subscription_id LEFT JOIN billing_plan p ON p.id = s.plan_id
-                 WHERE (CAST(:from AS timestamptz) IS NULL OR b.paid_at >= CAST(:from AS timestamptz))
+                 WHERE b.kind = 'PLATFORM_PLAN'
+                   AND (CAST(:from AS timestamptz) IS NULL OR b.paid_at >= CAST(:from AS timestamptz))
                    AND (CAST(:to AS timestamptz) IS NULL OR b.paid_at < CAST(:to AS timestamptz))
                    AND (CAST(:t AS uuid) IS NULL OR b.tenant_id = CAST(:t AS uuid))
                  ORDER BY b.paid_at DESC, b.id OFFSET :off LIMIT :size""")
