@@ -29,7 +29,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
-public class PasswordResetService {
+public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.AccountConfirmations {
 
     private static final Logger log = LoggerFactory.getLogger(PasswordResetService.class);
 
@@ -61,7 +61,7 @@ public class PasswordResetService {
     public void request(String emailAddress) {
         accounts.findByLogin(emailAddress).filter(u -> u.status() == UserAccount.UserStatusView.ACTIVE).ifPresent(user -> {
             TenantInfo t = tenants.require();
-            String link = issueLink(user.id(), Duration.ofHours(1), t);
+            String link = issueLink(user.id(), Duration.ofHours(1), t, props.resetPath());
             Locale locale = LocaleContextHolder.getLocale();
             sendAfterCommit(layout(locale, t)
                     .preheader(messages.get(locale, "mail.password-reset.preheader"))
@@ -71,6 +71,34 @@ public class PasswordResetService {
                     .note(messages.get(locale, "mail.password-reset.note"))
                     .build(user.email(), messages.get(locale, "mail.password-reset.subject", t.name())), "recuperación", user.id());
         });
+    }
+
+    static final String CONFIRM_PATH = "/unirse/confirmar";
+
+    @Override
+    @Transactional
+    public void sendConfirmation(UUID userId, Duration ttl) {
+        accounts.findById(userId).filter(u -> u.status() == UserAccount.UserStatusView.PENDING).ifPresent(user -> {
+            TenantInfo t = tenants.require();
+            String link = issueLink(user.id(), ttl, t, CONFIRM_PATH);
+            Locale locale = Locale.forLanguageTag(user.locale() == null ? "es" : user.locale());
+            sendAfterCommit(layout(locale, t)
+                    .preheader(messages.get(locale, "mail.membership-confirm.preheader"))
+                    .heading(messages.get(locale, "mail.membership-confirm.heading", t.name()))
+                    .text(messages.get(locale, "mail.membership-confirm.body", user.displayName(), t.name()))
+                    .action(messages.get(locale, "mail.membership-confirm.action"), link, messages.get(locale, "mail.layout.fallback"))
+                    .note(messages.get(locale, "mail.membership-confirm.note", ttl.toHours()))
+                    .build(user.email(), messages.get(locale, "mail.membership-confirm.subject", t.name())), "confirmación de membresía", user.id());
+        });
+    }
+
+    @Override
+    @Transactional
+    public UUID consumeConfirmation(String rawToken) {
+        Instant now = Instant.now();
+        PasswordResetToken token = tokens.findByTokenHash(TokenService.hash(rawToken)).orElseThrow(() -> new DomainException(ErrorCode.TOKEN_INVALID));
+        if (tokens.consume(token.getId(), now) != 1) throw new DomainException(ErrorCode.TOKEN_INVALID);
+        return token.getUserId();
     }
 
     /**
@@ -84,7 +112,7 @@ public class PasswordResetService {
         if (!event.sendWelcome()) return;
         accounts.findById(event.userId()).filter(u -> u.status() == UserAccount.UserStatusView.ACTIVE).ifPresent(user -> {
             TenantInfo t = tenants.require();
-            String link = issueLink(user.id(), props.welcomeLinkTtl(), t);
+            String link = issueLink(user.id(), props.welcomeLinkTtl(), t, props.resetPath());
             Locale locale = Locale.forLanguageTag(user.locale() == null ? "es" : user.locale());
             sendAfterCommit(layout(locale, t)
                     .preheader(messages.get(locale, "mail.welcome-user.preheader"))
@@ -122,14 +150,14 @@ public class PasswordResetService {
     }
 
     /** Invalida los enlaces pendientes de la cuenta y guarda uno nuevo (solo su hash); devuelve la URL con el token en claro. */
-    private String issueLink(UUID userId, Duration ttl, TenantInfo t) {
+    private String issueLink(UUID userId, Duration ttl, TenantInfo t, String path) {
         byte[] b = new byte[32];
         random.nextBytes(b);
         String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(b);
         Instant now = Instant.now();
         tokens.invalidateOutstanding(userId, now);
         tokens.save(new PasswordResetToken(userId, TokenService.hash(raw), now.plus(ttl)));
-        return "https://" + t.primaryHostname() + props.resetPath() + "?token=" + raw;
+        return "https://" + t.primaryHostname() + path + "?token=" + raw;
     }
 
     private void sendAfterCommit(EmailMessage message, String kind, UUID userId) {

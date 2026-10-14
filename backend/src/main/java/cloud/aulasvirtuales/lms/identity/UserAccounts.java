@@ -9,6 +9,13 @@ import org.springframework.data.domain.Pageable;
 
 public interface UserAccounts {
     UserAccount create(NewUser newUser);
+    /**
+     * Alta pública (membresía, cobros B): como {@link #create} (validación, unicidad, tope del plan) pero la cuenta nace PENDING y no
+     * puede iniciar sesión hasta que se active (primera aprobación de PayPal o confirmación del correo).
+     */
+    UserAccount createPending(NewUser newUser);
+    /** Borra la cuenta solo si sigue PENDING (alta abandonada). Bloquea la fila; {@code true} si la borró. */
+    boolean deleteIfPending(UUID id);
     Optional<UserAccount> findByLogin(String emailOrUsername);
     Optional<UserAccount> findById(UUID id);
     Page<UserAccount> list(Pageable pageable);

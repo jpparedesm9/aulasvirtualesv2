@@ -48,7 +48,21 @@ public class UserAccountService implements UserAccounts {
     }
 
     @Override
-    public UserAccount create(NewUser n) {
+    public UserAccount create(NewUser n) { return create(n, UserStatus.ACTIVE); }
+
+    @Override
+    public UserAccount createPending(NewUser n) { return create(n, UserStatus.PENDING); }
+
+    @Override
+    public boolean deleteIfPending(UUID id) {
+        return users.findForUpdate(id).filter(u -> u.getStatus() == UserStatus.PENDING).map(u -> {
+            users.delete(u);
+            users.flush();   // las filas que cuelgan de app_user caen por ON DELETE CASCADE / SET NULL
+            return true;
+        }).orElse(false);
+    }
+
+    private UserAccount create(NewUser n, UserStatus status) {
         String username = n.username().trim().toLowerCase();
         String email = n.email().trim();
         if (users.existsByEmailIgnoreCase(email) || users.existsByUsername(username)) {
@@ -57,6 +71,7 @@ public class UserAccountService implements UserAccounts {
         policy.validate(n.rawPassword(), policies.passwordRules());
         AppUser u = new AppUser(username, email, n.displayName().trim(), n.locale());
         u.setPasswordHash(hasher.hash(n.rawPassword()));
+        u.setStatus(status);
         // tope del plan (spec cobros A §8): toma el bloqueo por institución hasta el commit, así que va después del hash (caro), justo antes de insertar
         slotGuard.ifAvailable(UserSlotGuard::requireSlot);
         try {

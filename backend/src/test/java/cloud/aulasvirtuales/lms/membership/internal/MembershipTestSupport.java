@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
 import cloud.aulasvirtuales.lms.membership.MemberSource;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
 import cloud.aulasvirtuales.lms.support.RecordingEmailSender;
+import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,5 +48,11 @@ public abstract class MembershipTestSupport extends BillingTestSupport {
     /** Avisos de la institución de prueba de un tipo (la tabla tiene RLS: se cuentan con el superusuario). */
     protected long notices(String type) {
         return superuserCount("SELECT count(*) FROM notification WHERE tenant_id = '" + t.tenantId() + "' AND type = '" + type + "'");
+    }
+
+    /** Curso de la institución de prueba (lo crea el admin por la API); devuelve su id. */
+    protected String course(String shortName, boolean visible) {
+        return TenantApi.json(api.post(admin, "/api/tenant/courses",
+                "{\"shortName\":\"%s\",\"fullName\":\"Curso %s\",\"visible\":%s}".formatted(shortName, shortName, visible)), "$.id");
     }
 }

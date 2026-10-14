@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.catalog.internal.repo;
 
 import cloud.aulasvirtuales.lms.catalog.internal.domain.Course;
 import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -13,6 +14,7 @@ public interface CourseRepository extends JpaRepository<Course, UUID> {
     boolean existsByCategoryId(UUID categoryId);
     boolean existsByShortNameIgnoreCase(String shortName);
     boolean existsByIdNumber(String idNumber);
+    List<Course> findByVisibleTrueOrderByFullNameAsc();
 
     @Query("""
             select c from Course c
