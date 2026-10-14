@@ -184,6 +184,74 @@ class BillingReconcilerTest extends BillingTestSupport {
     }
 
     @Test
+    void payPalPastDueWithStaleLocalEndButActiveAtPayPalIsRecoveredNotCancelled() {
+        String id = checkout("BASIC");
+        activateAtPayPal(id);   // PayPal ACTIVE con próximo cobro futuro; el webhook de recuperación se «perdió»
+        backdate(id, "status = 'PAST_DUE', current_period_end = now() - interval '8 days'");
+        entitlementService.invalidate(t.tenantId());
+        reconciler.tick();
+        SubscriptionStore.Sub after = sub(id);
+        assertThat(after.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(after.cancelAtPeriodEnd()).isFalse();
+        assertThat(after.currentPeriodEnd()).isAfter(Instant.now());
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("ACTIVE");   // no se canceló un cobro vigente
+        assertThat(FakePayPal.get().count("POST", "/v1/billing/subscriptions/" + paypalIdOf(id) + "/cancel")).isZero();
+        assertThat(notices("billing.subscription-expired")).isZero();
+    }
+
+    @Test
+    void dueFlaggedSubscriptionWhosePayPalCancelFailsStaysOpenAndFlaggedAndExpiresOnceOnRetry() {
+        String id = checkout("BASIC");
+        activateAtPayPal(id);
+        backdate(id, "cancel_at_period_end = true, current_period_end = now() - interval '1 hour'");
+        entitlementService.invalidate(t.tenantId());
+        FakePayPal.get().failCancellation(true);
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(sub(id).cancelAtPeriodEnd()).isTrue();
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("ACTIVE");
+        assertThat(notices("billing.subscription-expired")).isZero();
+
+        FakePayPal.get().failCancellation(false);
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");
+        reconciler.tick();
+        assertThat(notices("billing.subscription-expired")).isEqualTo(1);
+    }
+
+    @Test
+    void stalePastDueSuspendedAtPayPalWhoseCancelFailsIsFlaggedAndExpiredOnRetry() {
+        String id = checkout("BASIC");
+        activateAtPayPal(id);
+        FakePayPal.get().suspend(paypalIdOf(id));
+        backdate(id, "status = 'PAST_DUE', current_period_end = now() - interval '8 days'");
+        FakePayPal.get().failCancellation(true);
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+        assertThat(sub(id).cancelAtPeriodEnd()).isTrue();
+        assertThat(notices("billing.subscription-expired")).isZero();
+
+        FakePayPal.get().failCancellation(false);
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(notices("billing.subscription-expired")).isEqualTo(1);
+    }
+
+    @Test
+    void stalePastDueIsLeftAloneWhenPayPalCannotBeRead() {
+        String id = checkout("BASIC");
+        activateAtPayPal(id);
+        backdate(id, "status = 'PAST_DUE', current_period_end = now() - interval '8 days'");
+        FakePayPal.get().failSubscriptionReads(true);
+        assertThatCode(reconciler::tick).doesNotThrowAnyException();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+        assertThat(sub(id).cancelAtPeriodEnd()).isFalse();
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("ACTIVE");
+    }
+
+    @Test
     void flaggedReplacedSubscriptionIsRetriedAtPayPalByTheSweep() {
         String basic = checkout("BASIC");
         activateAtPayPal(basic);

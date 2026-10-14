@@ -360,17 +360,50 @@ public class SubscriptionService {
     }
 
     /**
-     * Vence la suscripción si ya le toca (releída bajo el bloqueo: un webhook pudo renovarla un instante antes). Una de PayPal se da antes
-     * de baja allí (mejor esfuerzo, registrado; si falla, el vencimiento sigue y el webhook o una lectura posterior la retiran).
+     * Vence la suscripción si ya le toca. COUPON/MANUAL: vencimiento local. PAYPAL, sin tocar el estado local hasta confirmar en PayPal:
+     * <ul>
+     *   <li>marcada {@code cancel_at_period_end} (quiere terminar): se da de baja en PayPal y solo con la baja confirmada (o ya cancelada o
+     *       desconocida allí) pasa a EXPIRED; si no se confirma, sigue abierta y marcada y el repaso la reintenta;</li>
+     *   <li>sin marcar (estado local posiblemente viejo, p. ej. un webhook de recuperación perdido): se lee PayPal primero; ACTIVE ⇒ se
+     *       aplica (renovada) y no se cancela ni vence; SUSPENDED/CANCELLED/EXPIRED ⇒ misma baja confirmada que arriba.</li>
+     * </ul>
+     * Las llamadas a PayPal quedan fuera de la transacción; el cambio local se relee y revalida bajo el bloqueo.
      */
     public Sub expireIfDue(Sub s, Duration grace) {
         Sub cur = subs.byId(s.id()).orElse(s);
         if (!isDue(cur, Instant.now(), grace)) return cur;
-        tryCancel(cur, "Suscripción vencida");
+        if (cur.source() == SubscriptionSource.PAYPAL) {
+            if (!cur.cancelAtPeriodEnd()) {
+                PayPalClient.Subscription remote = null;
+                try {
+                    remote = paypal.getSubscription(config.current(), cur.paypalSubscriptionId());
+                } catch (DomainException e) {
+                    if (!notFound(e)) throw e;   // PayPal ya no la conoce: no cobra, se pasa a la baja confirmada
+                }
+                if (remote != null) {
+                    String st = remote.status() == null ? "" : remote.status();
+                    if ("ACTIVE".equals(st)) return apply(cur, remote);   // renovada: el estado local estaba viejo
+                    if (!st.equals("SUSPENDED") && !st.equals("CANCELLED") && !st.equals("EXPIRED")) return cur;
+                }
+            }
+            if (!tryCancel(cur, "Suscripción vencida")) return keepOpenFlagged(cur);
+        }
         return emit(tx.execute(st -> {
             Sub fresh = locked(cur);
             return isDue(fresh, Instant.now(), grace) ? expireNow(fresh) : new Outcome(fresh, null);
         }));
+    }
+
+    /** La baja en PayPal no se confirmó: la fila sigue abierta y marcada (y con {@code updated_at} nuevo) para que el repaso la reintente. */
+    private Sub keepOpenFlagged(Sub cur) {
+        return tx.execute(st -> {
+            Sub fresh = locked(cur);
+            if (!fresh.status().open()) return fresh;
+            Sub u = fresh.with(fresh.status(), fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
+            subs.update(u);
+            if (!fresh.cancelAtPeriodEnd()) changed(u.tenantId());
+            return u;
+        });
     }
 
     /** Aviso único de «vence pronto» de una COUPON/MANUAL: marca y avisa bajo el bloqueo, de modo que dos nodos no lo dupliquen. */
