@@ -137,6 +137,10 @@ app:
   settings:
     master-key: ${SETTINGS_MASTER_KEY:}
     cache-ttl: 30s
+  billing:
+    # Por defecto el plan limita (tope de usuarios, IA, venta de cursos). false = solo para pruebas/transición: el plan y el
+    # estado siguen siendo los reales pero no limitan (sin tope, IA y venta habilitadas).
+    # enforce-plan: true
   rate-limit:
     login-per-minute: 20
     refresh-per-minute: 60

@@ -1,0 +1,144 @@
+package cloud.aulasvirtuales.lms.billing.internal;
+
+import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
+import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Suscripciones ({@code tenant_subscription}, tabla global) y el conteo de usuarios de una institución. */
+@Component
+public class SubscriptionStore {
+
+    public record Sub(UUID id, UUID tenantId, UUID planId, SubscriptionPeriod period, SubscriptionSource source, SubscriptionStatus status,
+                      String paypalSubscriptionId, Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd,
+                      boolean cancelAtPeriodEnd, UUID couponId, UUID replacesId, Instant expiringNotifiedAt, String note, UUID createdBy,
+                      Instant createdAt, Instant updatedAt) {
+        public Sub with(SubscriptionStatus status, Instant start, Instant end, boolean cancel) {
+            return new Sub(id, tenantId, planId, period, source, status, paypalSubscriptionId, effectiveFrom, start, end, cancel, couponId,
+                    replacesId, expiringNotifiedAt, note, createdBy, createdAt, Instant.now());
+        }
+        public Sub withEffectiveFrom(Instant from) {
+            return new Sub(id, tenantId, planId, period, source, status, paypalSubscriptionId, from, currentPeriodStart, currentPeriodEnd,
+                    cancelAtPeriodEnd, couponId, replacesId, expiringNotifiedAt, note, createdBy, createdAt, Instant.now());
+        }
+        public Sub withExpiringNotified(Instant at) {
+            return new Sub(id, tenantId, planId, period, source, status, paypalSubscriptionId, effectiveFrom, currentPeriodStart, currentPeriodEnd,
+                    cancelAtPeriodEnd, couponId, replacesId, at, note, createdBy, createdAt, Instant.now());
+        }
+    }
+
+    private static final String COLS = """
+            id, tenant_id, plan_id, period, source, status, paypal_subscription_id, effective_from, current_period_start, current_period_end,
+            cancel_at_period_end, coupon_id, replaces_id, expiring_notified_at, note, created_by, created_at, updated_at""";
+    private final JdbcClient jdbc;
+
+    SubscriptionStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
+
+    static Instant ts(ResultSet rs, String col) throws SQLException {
+        OffsetDateTime t = rs.getObject(col, OffsetDateTime.class);
+        return t == null ? null : t.toInstant();
+    }
+    static OffsetDateTime odt(Instant i) { return i == null ? null : OffsetDateTime.ofInstant(i, ZoneOffset.UTC); }
+
+    static Sub map(ResultSet rs, int n) throws SQLException {
+        return new Sub(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class), rs.getObject("plan_id", UUID.class),
+                SubscriptionPeriod.valueOf(rs.getString("period")), SubscriptionSource.valueOf(rs.getString("source")),
+                SubscriptionStatus.valueOf(rs.getString("status")), rs.getString("paypal_subscription_id"), ts(rs, "effective_from"),
+                ts(rs, "current_period_start"), ts(rs, "current_period_end"), rs.getBoolean("cancel_at_period_end"),
+                rs.getObject("coupon_id", UUID.class), rs.getObject("replaces_id", UUID.class), ts(rs, "expiring_notified_at"),
+                rs.getString("note"), rs.getObject("created_by", UUID.class), ts(rs, "created_at"), ts(rs, "updated_at"));
+    }
+
+    @Transactional
+    public UUID insert(Sub s) {
+        jdbc.sql("""
+                INSERT INTO tenant_subscription (id, tenant_id, plan_id, period, source, status, paypal_subscription_id, effective_from,
+                    current_period_start, current_period_end, cancel_at_period_end, coupon_id, replaces_id, note, created_by)
+                VALUES (:id, :tenant, :plan, :period, :source, :status, :pp, :from, :start, :end, :cancel, :coupon, :replaces, :note, :by)""")
+                .param("id", s.id()).param("tenant", s.tenantId()).param("plan", s.planId()).param("period", s.period().name())
+                .param("source", s.source().name()).param("status", s.status().name()).param("pp", s.paypalSubscriptionId())
+                .param("from", odt(s.effectiveFrom())).param("start", odt(s.currentPeriodStart())).param("end", odt(s.currentPeriodEnd()))
+                .param("cancel", s.cancelAtPeriodEnd()).param("coupon", s.couponId()).param("replaces", s.replacesId()).param("note", s.note())
+                .param("by", s.createdBy()).update();
+        return s.id();
+    }
+
+    @Transactional
+    public void update(Sub s) {
+        jdbc.sql("""
+                UPDATE tenant_subscription SET status = :status, effective_from = :from, current_period_start = :start, current_period_end = :end,
+                       cancel_at_period_end = :cancel, expiring_notified_at = :notified, updated_at = now()
+                 WHERE id = :id""")
+                .param("id", s.id()).param("status", s.status().name()).param("from", odt(s.effectiveFrom())).param("start", odt(s.currentPeriodStart()))
+                .param("end", odt(s.currentPeriodEnd())).param("cancel", s.cancelAtPeriodEnd()).param("notified", odt(s.expiringNotifiedAt())).update();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Sub> byId(UUID id) { return jdbc.sql("SELECT " + COLS + " FROM tenant_subscription WHERE id = :id").param("id", id).query(SubscriptionStore::map).optional(); }
+
+    @Transactional(readOnly = true)
+    public Optional<Sub> byPayPalId(String paypalId) {
+        return jdbc.sql("SELECT " + COLS + " FROM tenant_subscription WHERE paypal_subscription_id = :p").param("p", paypalId).query(SubscriptionStore::map).optional();
+    }
+
+    /** No terminales (PENDING, ACTIVE, PAST_DUE) de la institución, las más recientes primero. */
+    @Transactional(readOnly = true)
+    public List<Sub> openOf(UUID tenantId) {
+        return jdbc.sql("SELECT " + COLS + " FROM tenant_subscription WHERE tenant_id = :t AND status IN ('PENDING','ACTIVE','PAST_DUE') ORDER BY effective_from DESC")
+                .param("t", tenantId).query(SubscriptionStore::map).list();
+    }
+
+    /** La que rige ahora: ACTIVE o PAST_DUE con effective_from <= now, la de effective_from mayor. */
+    @Transactional(readOnly = true)
+    public Optional<Sub> currentOf(UUID tenantId, Instant now) {
+        return jdbc.sql(("SELECT " + COLS + " FROM tenant_subscription WHERE tenant_id = :t AND status IN ('ACTIVE','PAST_DUE') AND effective_from <= :now"
+                + " ORDER BY effective_from DESC LIMIT 1"))
+                .param("t", tenantId).param("now", odt(now)).query(SubscriptionStore::map).optional();
+    }
+
+    /** La programada para después (cambio de plan a fin de periodo): ACTIVE o PENDING con effective_from > now. */
+    @Transactional(readOnly = true)
+    public Optional<Sub> scheduledOf(UUID tenantId, Instant now) {
+        return jdbc.sql(("SELECT " + COLS + " FROM tenant_subscription WHERE tenant_id = :t AND status IN ('PENDING','ACTIVE') AND effective_from > :now"
+                + " ORDER BY effective_from ASC LIMIT 1"))
+                .param("t", tenantId).param("now", odt(now)).query(SubscriptionStore::map).optional();
+    }
+
+    /** Abiertas de PayPal, las menos recién tocadas primero (repaso, Tarea 8). */
+    @Transactional(readOnly = true)
+    public List<Sub> openPayPal(int limit) {
+        return jdbc.sql("SELECT " + COLS + " FROM tenant_subscription WHERE source = 'PAYPAL' AND status IN ('PENDING','ACTIVE','PAST_DUE') ORDER BY updated_at ASC LIMIT :l")
+                .param("l", limit).query(SubscriptionStore::map).list();
+    }
+
+    /** Cupón y manual vigentes: vencen por fecha, sin PayPal (repaso, Tarea 8). */
+    @Transactional(readOnly = true)
+    public List<Sub> openNonPayPal() {
+        return jdbc.sql("SELECT " + COLS + " FROM tenant_subscription WHERE source <> 'PAYPAL' AND status IN ('ACTIVE','PAST_DUE') ORDER BY current_period_end ASC")
+                .query(SubscriptionStore::map).list();
+    }
+
+    /** Usuarios que cuentan para el tope: ACTIVE o PENDING (spec §8). Tabla con RLS: la conexión debe llevar la institución. */
+    @Transactional(readOnly = true)
+    public int countActiveUsers(UUID tenantId) {
+        return jdbc.sql("SELECT count(*) FROM app_user WHERE tenant_id = :t AND status IN ('ACTIVE','PENDING')").param("t", tenantId).query(Integer.class).single();
+    }
+
+    /** Serializa las altas de usuarios de una institución hasta el fin de la transacción (Review Focus 1). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockUsers(UUID tenantId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('billing:users:' || :t, 0))").param("t", tenantId.toString()).query().singleRow();
+    }
+}

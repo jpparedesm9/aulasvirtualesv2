@@ -1,0 +1,31 @@
+package cloud.aulasvirtuales.lms.billing.internal;
+
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.stereotype.Component;
+
+/** Ajustes `billing.*` del portal con sus valores por defecto (spec §4.1). */
+@Component
+public class BillingSettings {
+    private final PlatformSettings settings;
+
+    BillingSettings(PlatformSettings settings) { this.settings = settings; }
+
+    private Map<String, String> v() { return settings.snapshot().values(); }
+    private int intOr(String key, int dflt) {
+        String s = v().get(key);
+        return s == null ? dflt : Integer.parseInt(s);
+    }
+
+    public int annualDiscountPct() { return intOr(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, 15); }
+    public int graceDays() { return intOr(SettingKeys.BILLING_GRACE_DAYS, 7); }
+    public int payoutFeePct() { return intOr(SettingKeys.BILLING_PAYOUT_FEE_PCT, 10); }
+    public Optional<String> salesContactUrl() { return Optional.ofNullable(v().get(SettingKeys.BILLING_SALES_CONTACT_URL)); }
+
+    /** Precio anual: 12 meses con el descuento, redondeado a centavos (spec §5). */
+    public int annualPriceCents(int monthlyPriceCents) {
+        return (int) Math.round(monthlyPriceCents * 12 * (100 - annualDiscountPct()) / 100.0);
+    }
+}
