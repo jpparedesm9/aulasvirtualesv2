@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.auth.AuthRequest;
 import cloud.aulasvirtuales.lms.auth.internal.AuthMethodRegistry;
 import cloud.aulasvirtuales.lms.auth.internal.AuthProperties;
 import cloud.aulasvirtuales.lms.auth.internal.TokenService;
+import cloud.aulasvirtuales.lms.billing.Entitlement;
 import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
@@ -19,6 +20,8 @@ import cloud.aulasvirtuales.lms.shared.web.TrustedProxyResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -26,6 +29,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
+
+    private static final Logger log = LoggerFactory.getLogger(AuthController.class);
 
     private final AuthMethodRegistry methods;
     private final TokenService tokens;
@@ -87,6 +92,16 @@ public class AuthController {
             return new AuthDtos.MeResponse(acc.id().toString(), "PLATFORM", acc.email(), acc.email(), "es", List.of("PLATFORM_ADMIN"), List.of("platform:*"), null);
         }
         UserAccount u = accounts.findById(p.userId()).orElseThrow(() -> new DomainException(ErrorCode.UNAUTHORIZED));
-        return new AuthDtos.MeResponse(u.id().toString(), "USER", u.email(), u.displayName(), u.locale(), permissions.rolesOf(u.id()), permissions.capabilitiesOf(u.id()), entitlements.current());
+        return new AuthDtos.MeResponse(u.id().toString(), "USER", u.email(), u.displayName(), u.locale(), permissions.rolesOf(u.id()), permissions.capabilitiesOf(u.id()), entitlementOrNull());
+    }
+
+    /** {@code /me} se carga en todas las páginas: si el cálculo del plan falla, se responde sin él (el frontend ya trata el nulo) y se registra. */
+    private Entitlement entitlementOrNull() {
+        try {
+            return entitlements.current();
+        } catch (RuntimeException e) {
+            log.warn("/me sin derecho del plan: no se pudo calcular ({})", e.getClass().getSimpleName());
+            return null;
+        }
     }
 }
