@@ -349,6 +349,71 @@ public class SubscriptionService {
         done.forEach(this::emit);
     }
 
+    // ------------------------------------------------------------------ repaso (spec §6.5)
+
+    /** ¿Le toca vencer ya? ACTIVE/PAST_DUE con fin conocido; PAYPAL solo si está marcada para terminar (ACTIVE) o pasó la gracia (PAST_DUE). */
+    static boolean isDue(Sub s, Instant now, Duration grace) {
+        if (s.currentPeriodEnd() == null || (s.status() != SubscriptionStatus.ACTIVE && s.status() != SubscriptionStatus.PAST_DUE)) return false;
+        if (s.source() != SubscriptionSource.PAYPAL) return s.currentPeriodEnd().isBefore(now);
+        return s.status() == SubscriptionStatus.PAST_DUE ? s.currentPeriodEnd().plus(grace).isBefore(now)
+                : s.cancelAtPeriodEnd() && s.currentPeriodEnd().isBefore(now);
+    }
+
+    /**
+     * Vence la suscripción si ya le toca (releída bajo el bloqueo: un webhook pudo renovarla un instante antes). Una de PayPal se da antes
+     * de baja allí (mejor esfuerzo, registrado; si falla, el vencimiento sigue y el webhook o una lectura posterior la retiran).
+     */
+    public Sub expireIfDue(Sub s, Duration grace) {
+        Sub cur = subs.byId(s.id()).orElse(s);
+        if (!isDue(cur, Instant.now(), grace)) return cur;
+        tryCancel(cur, "Suscripción vencida");
+        return emit(tx.execute(st -> {
+            Sub fresh = locked(cur);
+            return isDue(fresh, Instant.now(), grace) ? expireNow(fresh) : new Outcome(fresh, null);
+        }));
+    }
+
+    /** Aviso único de «vence pronto» de una COUPON/MANUAL: marca y avisa bajo el bloqueo, de modo que dos nodos no lo dupliquen. */
+    public Sub markExpiring(Sub s) {
+        return emit(tx.execute(st -> {
+            Sub fresh = locked(s);
+            if (!fresh.status().open() || fresh.expiringNotifiedAt() != null) return new Outcome(fresh, null);
+            Sub u = fresh.withExpiringNotified(Instant.now());
+            subs.update(u);
+            return new Outcome(u, () -> notifier.expiring(u));
+        }));
+    }
+
+    /**
+     * PENDING sin aprobar pasadas 24 h: se da de baja EN PayPal y la fila se cierra solo cuando PayPal lo confirma (o ya no la conoce). Antes
+     * se lee: si la persona aprobó tarde (ACTIVE) o PayPal ya la cerró, se concilia como siempre y no se cancela. Si PayPal rechaza la
+     * baja, sigue PENDING marcada y el repaso la reintenta; si no se puede leer, se deja como está (no se cancela a ciegas).
+     */
+    public Sub abandonPending(Sub s) {
+        Sub cur = subs.byId(s.id()).orElse(s);
+        if (cur.status() != SubscriptionStatus.PENDING) return cur;
+        boolean gone = false;
+        if (cur.source() == SubscriptionSource.PAYPAL) {
+            PayPalClient.Subscription remote = null;
+            try {
+                remote = paypal.getSubscription(config.current(), cur.paypalSubscriptionId());
+            } catch (DomainException e) {
+                if (!notFound(e)) throw e;
+                gone = true;
+            }
+            if (remote != null && !"APPROVAL_PENDING".equals(remote.status())) return apply(cur, remote);
+        }
+        boolean closed = gone || tryCancel(cur, "Pendiente sin aprobar");
+        return tx.execute(st -> {
+            Sub fresh = locked(cur);
+            if (fresh.status() != SubscriptionStatus.PENDING) return fresh;
+            Sub u = fresh.with(closed ? SubscriptionStatus.CANCELLED : SubscriptionStatus.PENDING, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
+            subs.update(u);
+            if (closed) changed(u.tenantId());
+            return u;
+        });
+    }
+
     // ------------------------------------------------------------------ utilidades
 
     /** Bajo el bloqueo asesor de la suscripción (exige transacción), relee la fila; {@code fallback} si ya no existe. */
@@ -373,11 +438,14 @@ public class SubscriptionService {
             try {
                 remote = paypal.getSubscription(c, s.paypalSubscriptionId()).status();
             } catch (DomainException again) {
+                if (notFound(again)) return;   // PayPal ya no la conoce: no puede cobrar
                 throw e;
             }
             if (!"CANCELLED".equals(remote) && !"EXPIRED".equals(remote)) throw e;
         }
     }
+
+    private static boolean notFound(DomainException e) { return Integer.valueOf(404).equals(e.properties().get("status")); }
 
     /** {@code true} si PayPal ya no cobra la suscripción (cancelada ahora, ya cancelada o no es de PayPal); {@code false}, registrado, si falló. */
     private boolean tryCancel(Sub s, String reason) {

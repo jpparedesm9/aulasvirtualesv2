@@ -1,0 +1,235 @@
+package cloud.aulasvirtuales.lms.billing.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+
+import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
+import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import cloud.aulasvirtuales.lms.support.FakePayPal;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/** El repaso recorre toda la tabla de suscripciones (global): las aserciones de avisos filtran siempre por la institución de la prueba. */
+class BillingReconcilerTest extends BillingTestSupport {
+
+    @Autowired BillingReconciler reconciler;
+    @Autowired SubscriptionService service;
+
+    /** El catálogo es global: el checkout crea planes de PayPal perezosos; cada prueba lo deja como lo sembró la migración. */
+    @AfterEach
+    void restoreCatalog() {
+        superuser("UPDATE billing_plan SET paypal_plan_monthly_id = NULL, paypal_plan_annual_id = NULL");
+    }
+
+    private SubscriptionStore.Sub manual(String plan, SubscriptionStatus status, Instant end) {
+        Instant now = Instant.now();
+        SubscriptionStore.Sub s = new SubscriptionStore.Sub(UUID.randomUUID(), t.tenantId(), plans.byCode(plan).orElseThrow().id(), SubscriptionPeriod.MONTHLY,
+                SubscriptionSource.MANUAL, status, null, now.minus(Duration.ofDays(40)), now.minus(Duration.ofDays(40)), end, false, null, null, null, null, null, now, now);
+        subs.insert(s);
+        entitlementService.invalidate(t.tenantId());
+        return s;
+    }
+
+    private SubscriptionStore.Sub sub(String id) { return subs.byId(UUID.fromString(id)).orElseThrow(); }
+
+    private String checkout(String plan) {
+        return TenantApi.json(api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"" + plan + "\",\"period\":\"MONTHLY\"}"), "$.subscriptionId");
+    }
+
+    private String paypalIdOf(String id) { return sub(id).paypalSubscriptionId(); }
+
+    private void activateAtPayPal(String id) {
+        FakePayPal.get().activate(paypalIdOf(id));
+        service.reconcile(sub(id));
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    private void backdate(String id, String set) { superuser("UPDATE tenant_subscription SET " + set + " WHERE id = '" + id + "'"); }
+
+    private long notices(String type) {
+        return superuserCount("SELECT count(*) FROM notification WHERE tenant_id = '" + t.tenantId() + "' AND type = '" + type + "'");
+    }
+
+    @Test
+    void expiredManualFallsToFreeKeepingUsersAndNotifies() {
+        SubscriptionStore.Sub s = manual("STANDARD", SubscriptionStatus.ACTIVE, Instant.now().plus(Duration.ofDays(1)));
+        for (int i = 1; i <= 7; i++) api.createUser(admin, "alumno" + i);   // con el plan STANDARD (tope 50) caben; en FREE (5) no
+        backdate(s.id().toString(), "current_period_end = now() - interval '5 seconds'");
+        entitlementService.invalidate(t.tenantId());
+        reconciler.tick();
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("FREE");
+        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.usedUsers")).isEqualTo(8);
+        assertThat(api.post(admin, "/api/tenant/users", "{\"username\":\"alumno9\",\"email\":\"alumno9@x.test\",\"displayName\":\"Alumno Nueve\",\"password\":\"ClaveUser123\"}")
+                .getResponse().getStatus()).isEqualTo(409);
+        assertThat(api.login("alumno3", "ClaveUser123")).isNotBlank();   // nadie pierde acceso (Review Focus 5)
+        assertThat(subs.byId(s.id()).orElseThrow().status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(notices("billing.subscription-expired")).isEqualTo(1);
+    }
+
+    @Test
+    void expiringSoonIsNotifiedOnceAndPastDueBeyondGraceExpires() {
+        manual("PRO", SubscriptionStatus.ACTIVE, Instant.now().plus(Duration.ofDays(5)));
+        reconciler.tick();
+        reconciler.tick();
+        assertThat(notices("billing.subscription-expiring")).isEqualTo(1);
+        var pastDue = manual("PRO", SubscriptionStatus.PAST_DUE, Instant.now().minus(Duration.ofDays(8)));
+        reconciler.tick();
+        assertThat(subs.byId(pastDue.id()).orElseThrow().status()).isEqualTo(SubscriptionStatus.EXPIRED);
+    }
+
+    @Test
+    void stalePendingIsCancelledAtPayPalAndOpenPayPalSubscriptionsAreReconciled() {
+        String id = checkout("BASIC");
+        backdate(id, "created_at = now() - interval '2 days'");
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");   // no queda cobrable en PayPal
+
+        String id2 = checkout("PRO");
+        FakePayPal.get().activate(paypalIdOf(id2));   // aprobó pero el webhook no llegó
+        reconciler.tick();
+        assertThat(sub(id2).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+    }
+
+    @Test
+    void stalePendingThatPayPalCannotCancelStaysPendingAndFlaggedAndIsRetriedNextTick() {
+        String id = checkout("BASIC");
+        backdate(id, "created_at = now() - interval '2 days'");
+        FakePayPal.get().failCancellation(true);
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.PENDING);
+        assertThat(sub(id).cancelAtPeriodEnd()).isTrue();
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("APPROVAL_PENDING");
+
+        FakePayPal.get().failCancellation(false);
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void stalePendingThatThePersonApprovedLateIsActivatedNotCancelled() {
+        String id = checkout("BASIC");
+        backdate(id, "created_at = now() - interval '2 days'");
+        FakePayPal.get().activate(paypalIdOf(id));
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("ACTIVE");
+    }
+
+    @Test
+    void stalePendingThatPayPalNoLongerKnowsIsClosedLocally() {
+        String id = checkout("BASIC");
+        backdate(id, "created_at = now() - interval '2 days', paypal_subscription_id = 'I-GONE-" + t.slug() + "'");
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+    }
+
+    @Test
+    void stalePendingIsLeftAloneWhenPayPalCannotBeReadAndTheSweepDoesNotFail() {
+        String id = checkout("BASIC");
+        backdate(id, "created_at = now() - interval '2 days'");
+        FakePayPal.get().failSubscriptionReads(true);
+        assertThatCode(reconciler::tick).doesNotThrowAnyException();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.PENDING);
+        assertThat(sub(id).cancelAtPeriodEnd()).isFalse();   // sin leer PayPal no se cancela a ciegas
+        FakePayPal.get().failSubscriptionReads(false);
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+    }
+
+    @Test
+    void payPalPastDueBeyondGraceExpiresAndIsCancelledAtPayPal() {
+        String id = checkout("BASIC");
+        activateAtPayPal(id);
+        FakePayPal.get().suspend(paypalIdOf(id));
+        backdate(id, "status = 'PAST_DUE', current_period_end = now() - interval '8 days'");
+        entitlementService.invalidate(t.tenantId());
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(notices("billing.subscription-expired")).isEqualTo(1);
+    }
+
+    @Test
+    void payPalPastDueWithinGraceIsKept() {
+        String id = checkout("BASIC");
+        activateAtPayPal(id);
+        FakePayPal.get().suspend(paypalIdOf(id));
+        backdate(id, "status = 'PAST_DUE', current_period_end = now() - interval '2 days'");
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+    }
+
+    @Test
+    void payPalActiveFlaggedForCancellationExpiresOnceItsPeriodEnded() {
+        String id = checkout("BASIC");
+        activateAtPayPal(id);
+        backdate(id, "cancel_at_period_end = true, current_period_end = now() - interval '1 hour'");
+        entitlementService.invalidate(t.tenantId());
+        reconciler.tick();
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(notices("billing.subscription-expired")).isEqualTo(1);
+    }
+
+    @Test
+    void flaggedReplacedSubscriptionIsRetriedAtPayPalByTheSweep() {
+        String basic = checkout("BASIC");
+        activateAtPayPal(basic);
+        String pro = checkout("PRO");
+        FakePayPal.get().failCancellation(true);
+        FakePayPal.get().activate(paypalIdOf(pro));
+        service.reconcile(sub(pro));
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(sub(basic).cancelAtPeriodEnd()).isTrue();   // PayPal no confirmó la baja: sigue cobrando
+        assertThat(FakePayPal.get().subscription(paypalIdOf(basic)).orElseThrow().status()).isEqualTo("ACTIVE");
+
+        FakePayPal.get().failCancellation(false);
+        reconciler.tick();
+        assertThat(FakePayPal.get().subscription(paypalIdOf(basic)).orElseThrow().status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void flaggedSubscriptionsAreSweptBeforeOlderUnflaggedOnes() {
+        String flagged = checkout("BASIC");
+        String plain = checkout("PRO");
+        backdate(flagged, "cancel_at_period_end = true, updated_at = now()");
+        backdate(plain, "updated_at = now() - interval '30 days'");
+        List<UUID> order = subs.openPayPal(10_000).stream().map(SubscriptionStore.Sub::id).toList();
+        assertThat(order).contains(UUID.fromString(flagged), UUID.fromString(plain));
+        assertThat(order.indexOf(UUID.fromString(flagged))).isLessThan(order.indexOf(UUID.fromString(plain)));
+    }
+
+    @Test
+    void sweepIsSkippedWhileAnotherNodeHoldsTheGlobalLock() throws SQLException {
+        SubscriptionStore.Sub s = manual("PRO", SubscriptionStatus.ACTIVE, Instant.now().plus(Duration.ofDays(1)));
+        backdate(s.id().toString(), "current_period_end = now() - interval '5 seconds'");
+        try (Connection other = DriverManager.getConnection(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password"))) {
+            try (var st = other.createStatement()) { st.execute("SELECT pg_advisory_lock(hashtextextended('billing:reconcile', 0))"); }
+            reconciler.tick();
+            assertThat(subs.byId(s.id()).orElseThrow().status()).isEqualTo(SubscriptionStatus.ACTIVE);   // otro nodo barre: este se salta
+            try (var st = other.createStatement()) { st.execute("SELECT pg_advisory_unlock(hashtextextended('billing:reconcile', 0))"); }
+        }
+        reconciler.tick();
+        assertThat(subs.byId(s.id()).orElseThrow().status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        reconciler.tick();   // y el bloqueo de sesión quedó libre: cualquier otra sesión puede tomarlo
+        try (Connection other = DriverManager.getConnection(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password")); var st = other.createStatement();
+             var rs = st.executeQuery("SELECT pg_try_advisory_lock(hashtextextended('billing:reconcile', 0))")) {
+            rs.next();
+            assertThat(rs.getBoolean(1)).isTrue();
+        }
+    }
+}

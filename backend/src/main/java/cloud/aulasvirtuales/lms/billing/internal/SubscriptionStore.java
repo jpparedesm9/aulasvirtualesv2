@@ -116,10 +116,14 @@ public class SubscriptionStore {
                 .param("t", tenantId).param("now", odt(now)).query(SubscriptionStore::map).optional();
     }
 
-    /** Abiertas de PayPal, las menos recién tocadas primero (repaso, Tarea 8). */
+    /**
+     * Abiertas de PayPal para el repaso: primero las marcadas {@code cancel_at_period_end} (programadas, sustituidas y PENDING cuya baja en
+     * PayPal falló: solo el repaso las reintenta) y después, las menos recién tocadas.
+     */
     @Transactional(readOnly = true)
     public List<Sub> openPayPal(int limit) {
-        return jdbc.sql("SELECT " + COLS + " FROM tenant_subscription WHERE source = 'PAYPAL' AND status IN ('PENDING','ACTIVE','PAST_DUE') ORDER BY updated_at ASC LIMIT :l")
+        return jdbc.sql("SELECT " + COLS + " FROM tenant_subscription WHERE source = 'PAYPAL' AND status IN ('PENDING','ACTIVE','PAST_DUE')"
+                + " ORDER BY cancel_at_period_end DESC, updated_at ASC LIMIT :l")
                 .param("l", limit).query(SubscriptionStore::map).list();
     }
 
