@@ -1,8 +1,9 @@
+import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { CreateUserDialog } from './create-user-dialog';
 
 const roles = [{ id: 'r1', code: 'teacher', name: 'Docente', archetype: null }, { id: 'r2', code: 'admin', name: 'Administrador', archetype: 'MANAGER' }];
-const problem = (status: number, code: string, detail = '') => new Response(JSON.stringify({ status, code, detail }), { status, headers: { 'content-type': 'application/problem+json' } });
+const problem = (status: number, code: string, detail = '', extra: Record<string, unknown> = {}) => new Response(JSON.stringify({ status, code, detail, ...extra }), { status, headers: { 'content-type': 'application/problem+json' } });
 
 async function fill() {
   await userEvent.type(screen.getByLabelText(/^Nombre/), 'Profe Uno');
@@ -86,5 +87,43 @@ describe('CreateUserDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Crear' }));
     expect(await screen.findByText(/Usa de 3 a 64 caracteres/)).toBeInTheDocument();
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  describe('PLAN_LIMIT_REACHED', () => {
+    const limit = () => problem(409, 'PLAN_LIMIT_REACHED', 'tope', { maxUsers: 5, used: 5, planCode: 'TIER_5' });
+
+    it('shows the plan limit message with a link to billing and keeps the dialog open', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => limit());
+      const onOpenChange = vi.fn();
+      const { baseElement } = render(<CreateUserDialog open onOpenChange={onOpenChange} canManageRoles={false} canManageBilling />);
+      await fill();
+      await userEvent.click(screen.getByRole('button', { name: 'Crear' }));
+      expect(await screen.findByText('Tu plan admite 5 usuarios y ya hay 5.')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Ver planes' })).toHaveAttribute('href', '/admin/billing');
+      expect(onOpenChange).not.toHaveBeenCalledWith(false);
+      await expectNoA11yViolations(baseElement);
+    });
+
+    it('without billing:manage there is no link and it points to the administrator', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => limit());
+      render(<CreateUserDialog open onOpenChange={vi.fn()} canManageRoles={false} canManageBilling={false} />);
+      await fill();
+      await userEvent.click(screen.getByRole('button', { name: 'Crear' }));
+      expect(await screen.findByText('Tu plan admite 5 usuarios y ya hay 5.')).toBeInTheDocument();
+      expect(screen.getByText(/administrador/)).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Ver planes' })).toBeNull();
+    });
+
+    it('drops the link when a later attempt fails for another reason', async () => {
+      let n = 0;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async () => (n++ === 0 ? limit() : problem(409, 'CONFLICT', 'conflicto')));
+      render(<CreateUserDialog open onOpenChange={vi.fn()} canManageRoles={false} canManageBilling />);
+      await fill();
+      await userEvent.click(screen.getByRole('button', { name: 'Crear' }));
+      await screen.findByRole('link', { name: 'Ver planes' });
+      await userEvent.click(screen.getByRole('button', { name: 'Crear' }));
+      expect(await screen.findByText('Ya existe un usuario con ese nombre de usuario o ese correo.')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Ver planes' })).toBeNull();
+    });
   });
 });

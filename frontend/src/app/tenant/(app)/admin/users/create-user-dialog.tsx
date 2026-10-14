@@ -1,9 +1,9 @@
 'use client';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from 'next-intl';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import * as z from 'zod/mini';
-import { Alert, Button, Checkbox, Dialog, DialogContent, DialogFooter, Field, Input, PasswordInput, Select, useToast } from '@/components/ui';
+import { Alert, Button, Checkbox, Dialog, DialogContent, DialogFooter, Field, Input, Link, PasswordInput, Select, useToast } from '@/components/ui';
 import { newPassword } from '@/components/forms/schemas';
 import { useApiForm } from '@/components/forms/use-api-form';
 import { api, useApiQuery } from '@/lib/api/hooks';
@@ -21,9 +21,9 @@ const schema = z.object({
   sendWelcome: z.boolean(),
 });
 
-export interface CreateUserDialogProps { open: boolean; onOpenChange: (open: boolean) => void; canManageRoles: boolean }
+export interface CreateUserDialogProps { open: boolean; onOpenChange: (open: boolean) => void; canManageRoles: boolean; canManageBilling?: boolean }
 
-export function CreateUserDialog({ open, onOpenChange, canManageRoles }: CreateUserDialogProps) {
+export function CreateUserDialog({ open, onOpenChange, canManageRoles, canManageBilling = false }: CreateUserDialogProps) {
   const t = useTranslations('admin.users');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
@@ -32,6 +32,8 @@ export function CreateUserDialog({ open, onOpenChange, canManageRoles }: CreateU
   const { toast } = useToast();
   const qc = useQueryClient();
   const rolesFailed = useRef(false);
+  // `useApiForm` solo expone el texto del error: el código se guarda aparte para ofrecer «Ver planes» junto al aviso de tope.
+  const [planLimit, setPlanLimit] = useState(false);
   const { data: roles = [] } = useApiQuery<RoleView[]>(['roles'], 'tenant/roles', { enabled: canManageRoles });
 
   const { form, onSubmit, formError, pending, clearFormError } = useApiForm({
@@ -39,12 +41,20 @@ export function CreateUserDialog({ open, onOpenChange, canManageRoles }: CreateU
     defaultValues: { username: '', email: '', displayName: '', password: '', locale: isLocale(current) ? current : 'es', roles: [], sendWelcome: true },
     mutate: async (v) => {
       rolesFailed.current = false;
+      setPlanLimit(false);
       let created: UserWithRoles;
       try {
         created = await api.post<UserWithRoles>('tenant/users', { username: v.username, email: v.email, displayName: v.displayName, password: v.password, locale: v.locale, sendWelcome: v.sendWelcome });
       } catch (e) {
         // El backend no distingue qué campo está repetido (CONFLICT genérico): mensaje de formulario.
         if (isApiError(e) && e.code === 'CONFLICT') throw new ApiError(e.status, e.code, t('duplicate'));
+        if (isApiError(e) && e.code === 'PLAN_LIMIT_REACHED') {
+          // El tope lo decide el servidor: el uso mostrado en la página puede ir atrasado, así que se vuelve a leer.
+          setPlanLimit(true);
+          void qc.invalidateQueries({ queryKey: ['me'] });
+          const { maxUsers, used } = e.problem ?? {};
+          throw new ApiError(e.status, e.code, maxUsers !== undefined && used !== undefined ? t('planLimit', { max: maxUsers, used }) : t('planLimitGeneric'));
+        }
         if (isApiError(e) && e.code === 'PASSWORD_POLICY') throw new ApiError(e.status, e.code, e.message, { password: e.message || ta('passwordHint') });
         throw e;
       }
@@ -67,10 +77,15 @@ export function CreateUserDialog({ open, onOpenChange, canManageRoles }: CreateU
   const pw = { showLabel: tc('showPassword'), hideLabel: tc('hidePassword') };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { form.reset(); clearFormError(); } }}>
+    <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { form.reset(); clearFormError(); setPlanLimit(false); } }}>
       <DialogContent title={t('create')} description={t('createBody')} closeLabel={tc('close')} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <form onSubmit={onSubmit} noValidate className="grid gap-7">
-          {formError ? <Alert tone="danger">{formError}</Alert> : null}
+          {formError ? (
+            <Alert tone="danger" action={planLimit && canManageBilling ? <Link href="/admin/billing">{t('seePlans')}</Link> : undefined}>
+              <p>{formError}</p>
+              {planLimit && !canManageBilling ? <p className="mt-2">{t('askAdmin')}</p> : null}
+            </Alert>
+          ) : null}
           <Field htmlFor="cu-displayName" label={t('displayName')} error={msg(errors.displayName?.message)} required requiredLabel={tc('required')}>
             <Input id="cu-displayName" autoComplete="off" {...register('displayName')} />
           </Field>

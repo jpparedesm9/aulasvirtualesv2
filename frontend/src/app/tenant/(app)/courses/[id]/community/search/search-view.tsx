@@ -4,7 +4,9 @@ import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { AiPlanNotice } from '@/components/app/ai-plan-notice';
 import { Alert, Badge, Button, EmptyState, Input, LoadMore, Skeleton } from '@/components/ui';
+import { useMe } from '@/lib/api/hooks';
 import { useSearch } from '@/lib/community/hooks';
 import { similarityLevel, useSemanticSearch } from '@/lib/community/semantic';
 import type { SearchHit } from '@/lib/community/types';
@@ -58,9 +60,15 @@ function Results({ courseId, q }: { courseId: string; q: string }) {
 function SemanticResults({ courseId, q, onUseWords }: { courseId: string; q: string; onUseWords: () => void }) {
   const t = useTranslations('community');
   const search = useSemanticSearch(courseId, q, undefined, true);
+  // Solo hace falta saber si puede administrar el plan cuando el estado es NOT_IN_PLAN (para ofrecer «Ver planes»).
+  const canManage = useMe({ enabled: search.data?.status === 'NOT_IN_PLAN' }).data?.capabilities.includes('billing:manage') ?? false;
   if (search.isPending) return <div className="grid gap-4" role="status" aria-label={t('search.loading')}><Skeleton className="h-20" /><Skeleton className="h-20" /></div>;
   if (!search.data) return <Alert tone="danger" action={<Button size="sm" variant="secondary" loading={search.isFetching} onClick={() => void search.refetch()}>{t('wall.retry')}</Button>}>{t('errors.load')}</Alert>;
   const { items, status } = search.data;
+  if (status === 'NOT_IN_PLAN') {
+    // La búsqueda por palabras sigue disponible: el aviso no deja a la persona sin salida.
+    return <AiPlanNotice canManage={canManage} message={t('search.notInPlan')}><Button size="sm" variant="secondary" onClick={onUseWords}>{t('search.useWords')}</Button></AiPlanNotice>;
+  }
   if (status !== 'OK') {
     return <Alert tone="info" action={<Button size="sm" variant="secondary" onClick={onUseWords}>{t('search.useWords')}</Button>}>{t(status === 'NOT_READY' ? 'search.notReady' : 'search.unavailable')}</Alert>;
   }

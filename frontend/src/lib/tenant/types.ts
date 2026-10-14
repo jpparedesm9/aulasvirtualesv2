@@ -49,4 +49,8 @@ export interface Problem {
   availableBytes?: number;
   limitBytes?: number;
   maxBytes?: number;
+  /** Propiedades de dominio de PLAN_LIMIT_REACHED (tope de usuarios del plan, al crear un usuario). */
+  maxUsers?: number;
+  used?: number;
+  planCode?: string;
 }

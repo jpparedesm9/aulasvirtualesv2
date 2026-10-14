@@ -72,8 +72,8 @@ export interface SearchHit {
 }
 export interface SearchPage { items: SearchHit[]; nextCursor: string | null }
 
-/** Búsqueda por significado: `NOT_READY` (aún se están preparando los mensajes) y `UNAVAILABLE` (servicio o cupo) llegan como 200 sin resultados. */
-export type SemanticStatus = 'OK' | 'NOT_READY' | 'UNAVAILABLE';
+/** Búsqueda por significado: `NOT_READY` (aún se están preparando los mensajes), `UNAVAILABLE` (servicio o cupo) y `NOT_IN_PLAN` (el plan de la institución no incluye IA) llegan como 200 sin resultados. */
+export type SemanticStatus = 'OK' | 'NOT_READY' | 'UNAVAILABLE' | 'NOT_IN_PLAN';
 /** `score`: parecido semántico de 0 a 1 (el servidor ya ordena de mayor a menor). */
 export type SemanticHit = SearchHit & { score: number };
 /** Sin cursor: una sola página con los mejores resultados. */

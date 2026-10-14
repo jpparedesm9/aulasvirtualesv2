@@ -417,6 +417,7 @@
       "statusACTIVE": "Activo", "statusPENDING": "Pendiente", "statusSUSPENDED": "Suspendido", "locked": "Bloqueado", "empty": "Aún no hay usuarios", "detail": "Ficha de usuario",
       "rolesSaved": "Roles actualizados", "lastAdmin": "No puedes quitar el último administrador.",
       "saveRoles": "Guardar roles", "usernameHelp": "De 3 a 64 caracteres: minúsculas, números, punto, guion y guion bajo.", "usernameInvalid": "Usa de 3 a 64 caracteres: minúsculas, números, punto, guion o guion bajo",
+      "quotaLabel": "Usuarios", "quotaOf": "{used} de {max}", "quotaUnlimited": "{used, plural, one {# usuario} other {# usuarios}} (sin límite)", "quotaNear": "Cerca del tope", "quotaNearBody": "Estás cerca del tope de usuarios de tu plan ({max}). Al llegar al tope no podrás crear más usuarios.", "quotaFull": "Has llegado al tope de usuarios de tu plan.", "planLimit": "Tu plan admite {max} usuarios y ya hay {used}.", "planLimitGeneric": "Tu plan ya llegó al tope de usuarios.", "seePlans": "Ver planes", "askAdmin": "Pídele al administrador de tu institución que cambie el plan.",
       "duplicate": "Ya existe un usuario con ese nombre de usuario o ese correo.", "createBody": "Se crea con una contraseña temporal. Con el correo de bienvenida la persona recibe un enlace para elegir su propia contraseña; si no lo envías, compártele la temporal por un canal seguro.", "sendWelcome": "Enviar correo de bienvenida", "sendWelcomeHelp": "Incluye su usuario y un enlace, válido 7 días, para que elija su contraseña.",
       "rolesFailed": "Usuario creado, pero no se pudieron asignar los roles.", "authMethod": "Método de acceso", "noRoles": "Sin roles", "rolesHelp": "Los permisos del usuario son la suma de sus roles.",
       "statusConflict": "No puedes suspenderte a ti mismo ni al último administrador.", "account": "Cuenta", "profile": "Datos", "pendingNote": "La cuenta está pendiente de activación." 
@@ -1135,6 +1136,10 @@
     }
   },
   "profile": { "title": "Mi perfil", "description": "Tus datos y tu contraseña.", "displayName": "Nombre", "locale": "Idioma", "timezone": "Zona horaria", "readOnly": "Pide a un administrador que cambie estos datos.", "timezoneHelp": "Por ejemplo, America/Guayaquil", "timezoneInvalid": "Zona horaria no válida", "saved": "Perfil guardado" },
+  "billing": {
+    "aiNotInPlan": "Esta plataforma incluye inteligencia artificial. Se activa con un plan de pago.",
+    "seePlans": "Ver planes"
+  },
   "errors": {
     "generic": "Algo ha fallado. Inténtalo de nuevo.", "network": "No hay conexión con el servidor.", "notFoundTitle": "No encontramos esta página", "notFoundBody": "Esta dirección no corresponde a ninguna institución o la página no existe.",
     "forbiddenTitle": "No tienes permiso", "forbiddenBody": "Pide acceso a un administrador de tu institución.", "sessionExpired": "Tu sesión ha caducado. Vuelve a entrar."
@@ -1828,6 +1833,7 @@
       "notReady": "Todavía estamos preparando la búsqueda por significado para esta comunidad. Vuelve en unos minutos.",
       "unavailable": "La búsqueda por significado no está disponible por ahora.",
       "useWords": "Buscar por palabras",
+      "notInPlan": "La búsqueda por significado usa IA, que se activa con un plan de pago.",
       "staleError": "No pudimos actualizar los resultados. Se muestran los últimos que tenemos."
     },
     "readOnly": {
