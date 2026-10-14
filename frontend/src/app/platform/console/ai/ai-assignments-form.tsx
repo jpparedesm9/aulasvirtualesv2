@@ -1,7 +1,7 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { PROVIDER_KEY } from './provider-key';
 import { Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Field, Input, Select, useToast } from '@/components/ui';
 import { api } from '@/lib/api/client';
@@ -31,6 +31,22 @@ function SectionCard({ a, models, settings }: { a: AiAssignment; models: AiModel
   const chainModels = chain.map((id) => byId.get(id) ?? a.fallbacks.find((m) => m.id === id)).filter((m): m is AiModel => m != null);
   const addable = options.filter((o) => o.value !== primary && !chain.includes(o.value));
   const titleId = `ai-slot-${a.slot}`;
+  // Foco tras reordenar/quitar (ADR-0010, WCAG 2.2): el botón activado puede quedar deshabilitado o desaparecer y el foco caería al <body>.
+  type Ctl = 'up' | 'down' | 'remove';
+  const controls = useRef(new Map<string, Partial<Record<Ctl, HTMLButtonElement | null>>>());
+  const pendingFocus = useRef<{ id: string; ctl: Ctl } | 'add' | null>(null);
+  const ctlRef = (id: string, ctl: Ctl) => (el: HTMLButtonElement | null) => {
+    const entry = controls.current.get(id) ?? {};
+    entry[ctl] = el;
+    controls.current.set(id, entry);
+  };
+  useEffect(() => {
+    const target = pendingFocus.current;
+    if (!target) return;
+    pendingFocus.current = null;
+    if (target === 'add') document.getElementById(`${a.slot}-add`)?.focus();
+    else controls.current.get(target.id)?.[target.ctl]?.focus();
+  }, [chain, a.slot]);
 
   const save = async () => {
     setPending(true); setError(null);
@@ -42,8 +58,21 @@ function SectionCard({ a, models, settings }: { a: AiAssignment; models: AiModel
   };
   const changePrimary = (v: string) => { setPrimary(v); setChain((c) => c.filter((id) => id !== v)); };
   const addFallback = (v: string) => { if (v !== NONE && chain.length < MAX_FALLBACKS && !chain.includes(v)) setChain([...chain, v]); };
-  const removeFallback = (id: string) => setChain(chain.filter((x) => x !== id));
-  const move = (i: number, d: -1 | 1) => { const next = [...chain]; [next[i], next[i + d]] = [next[i + d]!, next[i]!]; setChain(next); };
+  const removeFallback = (id: string) => {
+    const i = chain.indexOf(id);
+    const next = chain.filter((x) => x !== id);
+    const neighbour = next[i] ?? next[i - 1];   // el siguiente ocupa el lugar; si era el último, el anterior
+    pendingFocus.current = neighbour ? { id: neighbour, ctl: 'remove' } : 'add';
+    setChain(next);
+  };
+  const move = (i: number, d: -1 | 1) => {
+    const next = [...chain]; [next[i], next[i + d]] = [next[i + d]!, next[i]!];
+    const j = i + d;
+    // El mismo sentido si aún se puede seguir; si no (extremo de la lista), la flecha contraria.
+    const same = d === -1 ? j > 0 : j < next.length - 1;
+    pendingFocus.current = { id: next[j]!, ctl: d === -1 ? (same ? 'up' : 'down') : (same ? 'down' : 'up') };
+    setChain(next);
+  };
   const test = async () => {
     setTesting(true); setResults([]);
     const targets = [a.primary, ...a.fallbacks].filter((m): m is AiModel => m != null);
@@ -83,9 +112,9 @@ function SectionCard({ a, models, settings }: { a: AiAssignment; models: AiModel
                   {chainModels.map((m, i) => (
                     <li key={m.id} className="flex flex-wrap items-center gap-3">
                       <span className="min-w-0 flex-1 text-sm">{i + 1}. {m.label} · {t(PROVIDER_KEY[m.provider])}</span>
-                      <Button size="sm" variant="secondary" aria-label={t('moveUp', { label: m.label })} disabled={i === 0} onClick={() => move(i, -1)}>↑</Button>
-                      <Button size="sm" variant="secondary" aria-label={t('moveDown', { label: m.label })} disabled={i === chainModels.length - 1} onClick={() => move(i, 1)}>↓</Button>
-                      <Button size="sm" variant="ghost" aria-label={t('removeFallback', { label: m.label })} onClick={() => removeFallback(m.id)}>{t('remove')}</Button>
+                      <Button ref={ctlRef(m.id, 'up')} size="sm" variant="secondary" aria-label={t('moveUp', { label: m.label })} disabled={i === 0} onClick={() => move(i, -1)}>↑</Button>
+                      <Button ref={ctlRef(m.id, 'down')} size="sm" variant="secondary" aria-label={t('moveDown', { label: m.label })} disabled={i === chainModels.length - 1} onClick={() => move(i, 1)}>↓</Button>
+                      <Button ref={ctlRef(m.id, 'remove')} size="sm" variant="ghost" aria-label={t('removeFallback', { label: m.label })} onClick={() => removeFallback(m.id)}>{t('remove')}</Button>
                     </li>
                   ))}
                 </ol>

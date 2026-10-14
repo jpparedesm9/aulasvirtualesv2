@@ -91,6 +91,34 @@ describe('AiAssignmentsForm', () => {
     expect(calls[0]!.body).toMatchObject({ primaryModelId: 'c1', fallbackModelIds: ['c6', 'c2'] });
   });
 
+  it('keeps keyboard focus inside the chain after moving to an edge or removing (never on body)', async () => {
+    const chain: AiAssignment[] = [{ ...assignments[1]!, fallbacks: [models[1]!, models[5]!, models[6]!] }];
+    render(<AiAssignmentsForm assignments={chain} models={models} settings={settings} />);
+    const student = screen.getByRole('region', { name: 'Estudiantes' });
+    const list = () => within(student).getByRole('list', { name: 'Respaldos (desborde)' });
+    // Subir Qwen (2.º) con teclado: pasa a ser el primero y «Subir Qwen» queda deshabilitado → el foco va a «Bajar Qwen».
+    const up = within(student).getByRole('button', { name: 'Subir Qwen' });
+    up.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(within(student).getByRole('button', { name: 'Subir Qwen' })).toBeDisabled();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(list()).toContainElement(document.activeElement as HTMLElement);
+    expect(document.activeElement).toBe(within(student).getByRole('button', { name: 'Bajar Qwen' }));
+    // Quitar el primero con teclado: el foco pasa al «Quitar» del que ocupa su lugar.
+    within(student).getByRole('button', { name: 'Quitar Qwen' }).focus();
+    await userEvent.keyboard(' ');
+    expect(list()).toContainElement(document.activeElement as HTMLElement);
+    expect(document.activeElement).toBe(within(student).getByRole('button', { name: 'Quitar Haiku' }));
+    // Quitar el último: el foco pasa al anterior.
+    within(student).getByRole('button', { name: 'Quitar Llama' }).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement).toBe(within(student).getByRole('button', { name: 'Quitar Haiku' }));
+    // Quitar el único: la lista desaparece y el foco va al control de añadir.
+    await userEvent.keyboard('{Enter}');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(within(student).getByRole('combobox', { name: /^Añadir respaldo/ }));
+  });
+
   it('allows at most 4 fallbacks, no repeats, and only active CHAT models', async () => {
     const full: AiAssignment[] = [{ ...assignments[1]!, fallbacks: [models[1]!, models[5]!, models[6]!] }];
     render(<AiAssignmentsForm assignments={full} models={models} settings={settings} />);
