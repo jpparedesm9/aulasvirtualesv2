@@ -1,0 +1,307 @@
+'use client';
+import { useLocale, useTranslations } from 'next-intl';
+import { useMemo, useRef, useState } from 'react';
+import * as z from 'zod/mini';
+import {
+  Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, Dialog, DialogContent, DialogFooter, EmptyState, Field, FormMessage, Input,
+  Select, Switch, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea, useToast,
+} from '@/components/ui';
+import { useApiForm } from '@/components/forms/use-api-form';
+import { ApiError, isApiError } from '@/lib/api/problem';
+import type { BillingPlanView, BillingSettingsView } from '@/lib/api/types';
+import type { PlanCreateBody, PlanUpdateBody, SettingsUpdateBody } from '@/lib/platform-billing/api';
+import { centsToUsd, parseInteger, usdToCents } from '@/lib/platform-billing/format';
+import { useBillingSettings, useCreatePlan, usePlans, useUpdatePlan, useUpdateSettings } from '@/lib/platform-billing/hooks';
+import { formatUsd } from '@/lib/billing/money';
+
+const CODE_RE = /^[A-Z][A-Z0-9_]{1,31}$/;
+/** Mensajes de validación (claves de `platformBilling`): el esquema devuelve la clave y la vista la traduce. */
+const ERR = {
+  required: 'errRequired', codeInvalid: 'errCode', maxUsersInvalid: 'errMaxUsers', priceInvalid: 'errPrice', sortInvalid: 'errSort',
+  pctInvalid: 'errPct', daysInvalid: 'errDays', feeInvalid: 'errFee', urlInvalid: 'errUrl',
+} as const;
+type ErrKey = keyof typeof ERR;
+const isErrKey = (m: string | undefined): m is ErrKey => m !== undefined && m in ERR;
+
+function buildPlanSchema(create: boolean) {
+  return z.object({
+    code: z.string().check(z.trim()),
+    name: z.string().check(z.trim(), z.minLength(1, 'required'), z.maxLength(80)),
+    kind: z.enum(['FREE', 'TIERED', 'COMMUNITY']),
+    maxUsers: z.string().check(z.trim()),
+    monthlyPrice: z.string().check(z.trim()),
+    annualAllowed: z.boolean(),
+    active: z.boolean(),
+    sortOrder: z.string().check(z.trim()),
+    description: z.string().check(z.trim(), z.maxLength(500)),
+  }).check(
+    z.refine((v) => !create || CODE_RE.test(v.code), { path: ['code'], error: 'codeInvalid' }),
+    // TIERED necesita tope; en FREE puede venir vacío (sin tope) y en COMMUNITY no se envía.
+    z.refine((v) => v.kind === 'COMMUNITY' || (v.kind === 'FREE' && v.maxUsers === '') || parseInteger(v.maxUsers, 1) !== null, { path: ['maxUsers'], error: 'maxUsersInvalid' }),
+    z.refine((v) => v.kind === 'FREE' || usdToCents(v.monthlyPrice) !== null, { path: ['monthlyPrice'], error: 'priceInvalid' }),
+    z.refine((v) => v.sortOrder === '' || parseInteger(v.sortOrder, 0) !== null, { path: ['sortOrder'], error: 'sortInvalid' }),
+  );
+}
+
+/** Listado de planes con edición, alta y los ajustes generales de cobros (spec §6.6). */
+export function PlansView({ initialPlans, initialSettings }: { initialPlans: BillingPlanView[]; initialSettings: BillingSettingsView }) {
+  const t = useTranslations('platformBilling');
+  const locale = useLocale();
+  const { data: plans = initialPlans } = usePlans(initialPlans);
+  const { data: settings = initialSettings } = useBillingSettings(initialSettings);
+  const [editing, setEditing] = useState<BillingPlanView | 'new' | null>(null);
+
+  const paypalState = (p: BillingPlanView) => {
+    if (p.kind === 'FREE') return null;
+    return p.paypalMonthlyReady && (!p.annualAllowed || p.paypalAnnualReady);
+  };
+
+  return (
+    <div className="grid gap-9">
+      <section aria-labelledby="plans-title" className="grid gap-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h2 id="plans-title" className="text-lg font-semibold tracking-tight text-fg-primary">{t('plansTitle')}</h2>
+          <Button onClick={() => setEditing('new')}>{t('newPlan')}</Button>
+        </div>
+        {plans.length === 0 ? <EmptyState title={t('plansEmpty')} /> : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('colCode')}</TableHead>
+                <TableHead>{t('colName')}</TableHead>
+                <TableHead>{t('colKind')}</TableHead>
+                <TableHead>{t('colUsers')}</TableHead>
+                <TableHead>{t('colMonthly')}</TableHead>
+                <TableHead>{t('colAnnual')}</TableHead>
+                <TableHead>{t('colActive')}</TableHead>
+                <TableHead>{t('colPaypal')}</TableHead>
+                <TableHead><span className="sr-only">{t('colActions')}</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {plans.map((p) => {
+                const ready = paypalState(p);
+                return (
+                  <TableRow key={p.id}>
+                    <TableCell className="font-mono text-xs">{p.code}</TableCell>
+                    <TableCell className="font-medium">{p.name}</TableCell>
+                    <TableCell>{t(`kind${p.kind}`)}</TableCell>
+                    <TableCell className="tabular-nums">{p.maxUsers ?? t('unlimited')}</TableCell>
+                    <TableCell className="tabular-nums">{formatUsd(p.monthlyPriceCents, locale)}</TableCell>
+                    <TableCell className="tabular-nums">{p.annualAllowed ? formatUsd(p.annualPriceCents, locale) : t('annualOff')}</TableCell>
+                    <TableCell><Badge tone={p.active ? 'success' : 'neutral'} dot>{p.active ? t('active') : t('inactive')}</Badge></TableCell>
+                    <TableCell>
+                      {ready === null ? <span aria-hidden>—</span> : <Badge tone={ready ? 'success' : 'warning'}>{ready ? t('paypalReady') : t('paypalPending')}</Badge>}
+                      {ready === null ? <span className="sr-only">{t('paypalNotApplicable')}</span> : null}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button variant="secondary" size="sm" onClick={() => setEditing(p)}>{t('edit')}<span className="sr-only"> {p.code}</span></Button>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </section>
+
+      <SettingsCard settings={settings} />
+
+      <Dialog open={editing !== null} onOpenChange={(o) => { if (!o) setEditing(null); }}>
+        {editing ? <PlanDialog key={editing === 'new' ? 'new' : editing.id} plan={editing === 'new' ? null : editing} onClose={() => setEditing(null)} /> : null}
+      </Dialog>
+    </div>
+  );
+}
+
+function PlanDialog({ plan, onClose }: { plan: BillingPlanView | null; onClose: () => void }) {
+  const t = useTranslations('platformBilling');
+  const tc = useTranslations('common');
+  const te = useTranslations('errors');
+  const locale = useLocale();
+  const { toast } = useToast();
+  const create = useCreatePlan();
+  const update = useUpdatePlan();
+  const priceChanged = useRef(false);
+  const noChanges = useRef(false);
+  const schema = useMemo(() => buildPlanSchema(plan === null), [plan]);
+  const free = plan?.kind === 'FREE';
+
+  const { form, onSubmit, formError, pending } = useApiForm({
+    schema, fallbackError: te('network'),
+    defaultValues: {
+      code: plan?.code ?? '', name: plan?.name ?? '', kind: plan?.kind ?? 'TIERED', maxUsers: plan?.maxUsers != null ? String(plan.maxUsers) : '',
+      monthlyPrice: centsToUsd(plan?.monthlyPriceCents ?? 0), annualAllowed: plan?.annualAllowed ?? true, active: plan?.active ?? true,
+      sortOrder: plan ? String(plan.sortOrder) : '', description: plan?.description ?? '',
+    },
+    mutate: async (v) => {
+      priceChanged.current = false;
+      noChanges.current = false;
+      const cents = usdToCents(v.monthlyPrice) ?? 0;
+      const maxUsers = parseInteger(v.maxUsers, 1);
+      const sortOrder = v.sortOrder === '' ? null : parseInteger(v.sortOrder, 0);
+      try {
+        if (plan === null) {
+          const body: PlanCreateBody = { code: v.code, name: v.name, kind: v.kind === 'COMMUNITY' ? 'COMMUNITY' : 'TIERED', monthlyPriceCents: cents, annualAllowed: v.annualAllowed, active: v.active };
+          if (v.kind !== 'COMMUNITY' && maxUsers !== null) body.maxUsers = maxUsers;
+          if (sortOrder !== null) body.sortOrder = sortOrder;
+          if (v.description) body.description = v.description;
+          await create.mutateAsync(body);
+          return;
+        }
+        // Solo viaja lo que cambió: el backend conserva lo omitido y un precio reenviado reiniciaría los planes de PayPal sin necesidad.
+        const body: PlanUpdateBody = {};
+        if (v.name !== plan.name) body.name = v.name;
+        if (plan.kind !== 'COMMUNITY' && maxUsers !== null && maxUsers !== plan.maxUsers) body.maxUsers = maxUsers;
+        if (!free && cents !== plan.monthlyPriceCents) body.monthlyPriceCents = cents;
+        if (!free && v.annualAllowed !== plan.annualAllowed) body.annualAllowed = v.annualAllowed;
+        if (!free && v.active !== plan.active) body.active = v.active;
+        if (sortOrder !== null && sortOrder !== plan.sortOrder) body.sortOrder = sortOrder;
+        if (v.description !== (plan.description ?? '')) body.description = v.description;
+        if (Object.keys(body).length === 0) { noChanges.current = true; return; }
+        priceChanged.current = body.monthlyPriceCents !== undefined;
+        await update.mutateAsync({ id: plan.id, body });
+      } catch (e) {
+        if (isApiError(e) && e.status === 409) throw new ApiError(e.status, e.code, e.message || t('errPlanConflict'), e.fieldErrors, e.problem);
+        throw e;
+      }
+    },
+    onSuccess: () => {
+      if (!noChanges.current) toast({ title: plan === null ? t('planCreated') : priceChanged.current ? t('planSavedPrice') : t('planSaved'), tone: 'success' });
+      onClose();
+    },
+  });
+  const { register, watch, setValue, formState: { errors } } = form;
+  const kind = watch('kind');
+  const msg = (m?: string) => (isErrKey(m) ? t(ERR[m]) : m === 'required' ? t('errRequired') : m);
+  const showUsers = kind !== 'COMMUNITY';
+
+  return (
+    <DialogContent title={plan ? t('editPlanTitle', { code: plan.code }) : t('newPlanTitle')} description={plan ? t('editPlanBody') : t('newPlanBody')} closeLabel={tc('close')}>
+      <form onSubmit={onSubmit} noValidate className="grid gap-7">
+        {formError ? <Alert tone="danger">{formError}</Alert> : null}
+        {plan === null ? (
+          <>
+            <Field htmlFor="bp-code" label={t('fieldCode')} help={t('fieldCodeHelp')} error={msg(errors.code?.message)} required requiredLabel={tc('required')}>
+              <Input id="bp-code" autoComplete="off" autoCapitalize="characters" spellCheck={false} className="font-mono" {...register('code')} />
+            </Field>
+            <Field htmlFor="bp-kind" label={t('fieldKind')} help={t('fieldKindHelp')}>
+              <Select id="bp-kind" value={kind} onValueChange={(v) => setValue('kind', v === 'COMMUNITY' ? 'COMMUNITY' : 'TIERED', { shouldDirty: true })}
+                options={[{ value: 'TIERED', label: t('kindTIERED') }, { value: 'COMMUNITY', label: t('kindCOMMUNITY') }]} />
+            </Field>
+          </>
+        ) : null}
+        <Field htmlFor="bp-name" label={t('fieldName')} error={msg(errors.name?.message)} required requiredLabel={tc('required')}>
+          <Input id="bp-name" autoComplete="off" {...register('name')} />
+        </Field>
+        {showUsers ? (
+          <Field htmlFor="bp-maxUsers" label={t('fieldMaxUsers')} help={t('fieldMaxUsersHelp')} error={msg(errors.maxUsers?.message)} required requiredLabel={tc('required')}>
+            <Input id="bp-maxUsers" type="number" inputMode="numeric" min={1} step={1} {...register('maxUsers')} />
+          </Field>
+        ) : null}
+        <Field htmlFor="bp-price" label={t('fieldMonthly')} error={msg(errors.monthlyPrice?.message)} required={!free} requiredLabel={tc('required')}
+          help={free ? t('fieldMonthlyFree') : t('fieldMonthlyHelp')}>
+          <Input id="bp-price" inputMode="decimal" autoComplete="off" disabled={free} {...register('monthlyPrice')} />
+        </Field>
+        {plan && !free ? (
+          <Field htmlFor="bp-annual" label={t('fieldAnnual')} help={t('fieldAnnualHelp')}>
+            <Input id="bp-annual" readOnly value={formatUsd(plan.annualPriceCents, locale)} />
+          </Field>
+        ) : null}
+        {!free ? (
+          <div className="grid gap-5">
+            <Switch id="bp-annualAllowed" label={t('fieldAnnualAllowed')} checked={watch('annualAllowed')} onCheckedChange={(on) => setValue('annualAllowed', on, { shouldDirty: true })} />
+            <Switch id="bp-active" label={t('fieldActive')} checked={watch('active')} onCheckedChange={(on) => setValue('active', on, { shouldDirty: true })} />
+          </div>
+        ) : <FormMessage>{t('fieldFreeFixed')}</FormMessage>}
+        <Field htmlFor="bp-sort" label={t('fieldSort')} help={t('fieldSortHelp')} error={msg(errors.sortOrder?.message)}>
+          <Input id="bp-sort" type="number" inputMode="numeric" min={0} step={1} {...register('sortOrder')} />
+        </Field>
+        <Field htmlFor="bp-description" label={t('fieldDescription')} error={msg(errors.description?.message)}>
+          <Textarea id="bp-description" maxLength={500} {...register('description')} />
+        </Field>
+        <DialogFooter className="mt-0">
+          <Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button>
+          <Button type="submit" loading={pending}>{tc('save')}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
+const settingsSchema = z.object({
+  annualDiscountPct: z.string().check(z.trim()),
+  graceDays: z.string().check(z.trim()),
+  salesContactUrl: z.string().check(z.trim(), z.maxLength(300)),
+  payoutFeePct: z.string().check(z.trim()),
+}).check(
+  z.refine((v) => { const n = parseInteger(v.annualDiscountPct); return n !== null && n <= 90; }, { path: ['annualDiscountPct'], error: 'pctInvalid' }),
+  z.refine((v) => { const n = parseInteger(v.graceDays); return n !== null && n <= 30; }, { path: ['graceDays'], error: 'daysInvalid' }),
+  z.refine((v) => v.salesContactUrl === '' || /^(https:\/\/|mailto:)\S+$/i.test(v.salesContactUrl), { path: ['salesContactUrl'], error: 'urlInvalid' }),
+  z.refine((v) => { const n = parseInteger(v.payoutFeePct); return n !== null && n <= 50; }, { path: ['payoutFeePct'], error: 'feeInvalid' }),
+);
+
+const settingsDefaults = (s: BillingSettingsView) => ({
+  annualDiscountPct: String(s.annualDiscountPct), graceDays: String(s.graceDays), salesContactUrl: s.salesContactUrl ?? '', payoutFeePct: String(s.payoutFeePct),
+});
+
+/** Ajustes generales de cobros. Solo viaja lo que cambió; el backend conserva lo omitido. */
+function SettingsCard({ settings }: { settings: BillingSettingsView }) {
+  const t = useTranslations('platformBilling');
+  const tc = useTranslations('common');
+  const te = useTranslations('errors');
+  const { toast } = useToast();
+  const save = useUpdateSettings();
+  const discountChanged = useRef(false);
+  const noChanges = useRef(false);
+
+  const { form, onSubmit, formError, pending } = useApiForm({
+    schema: settingsSchema, fallbackError: te('network'), defaultValues: settingsDefaults(settings),
+    mutate: async (v) => {
+      discountChanged.current = false;
+      noChanges.current = false;
+      const body: SettingsUpdateBody = {};
+      const discount = parseInteger(v.annualDiscountPct) ?? settings.annualDiscountPct;
+      const grace = parseInteger(v.graceDays) ?? settings.graceDays;
+      const fee = parseInteger(v.payoutFeePct) ?? settings.payoutFeePct;
+      if (discount !== settings.annualDiscountPct) body.annualDiscountPct = discount;
+      if (grace !== settings.graceDays) body.graceDays = grace;
+      if (v.salesContactUrl !== (settings.salesContactUrl ?? '')) body.salesContactUrl = v.salesContactUrl;
+      if (fee !== settings.payoutFeePct) body.payoutFeePct = fee;
+      if (Object.keys(body).length === 0) { noChanges.current = true; return; }
+      discountChanged.current = body.annualDiscountPct !== undefined;
+      const saved = await save.mutateAsync(body);
+      form.reset(settingsDefaults(saved));
+    },
+    onSuccess: () => {
+      if (noChanges.current) return;
+      toast({ title: discountChanged.current ? t('settingsSavedDiscount') : t('settingsSaved'), tone: 'success' });
+    },
+  });
+  const { register, formState: { errors } } = form;
+  const msg = (m?: string) => (isErrKey(m) ? t(ERR[m]) : m);
+
+  return (
+    <Card>
+      <CardHeader><h2 className="text-lg font-semibold tracking-tight text-fg-primary">{t('settingsTitle')}</h2><CardDescription>{t('settingsDescription')}</CardDescription></CardHeader>
+      <CardContent>
+        <form onSubmit={onSubmit} noValidate className="grid max-w-xl gap-7">
+          {formError ? <Alert tone="danger">{formError}</Alert> : null}
+          <Field htmlFor="bs-discount" label={t('annualDiscountPct')} help={t('annualDiscountHelp')} error={msg(errors.annualDiscountPct?.message)}>
+            <Input id="bs-discount" type="number" inputMode="numeric" min={0} max={90} step={1} {...register('annualDiscountPct')} />
+          </Field>
+          <Field htmlFor="bs-grace" label={t('graceDays')} help={t('graceDaysHelp')} error={msg(errors.graceDays?.message)}>
+            <Input id="bs-grace" type="number" inputMode="numeric" min={0} max={30} step={1} {...register('graceDays')} />
+          </Field>
+          <Field htmlFor="bs-sales" label={t('salesContactUrl')} help={t('salesContactHelp')} error={msg(errors.salesContactUrl?.message)}>
+            <Input id="bs-sales" autoComplete="off" spellCheck={false} placeholder="https://" {...register('salesContactUrl')} />
+          </Field>
+          <Field htmlFor="bs-fee" label={t('payoutFeePct')} help={t('payoutFeeHelp')} error={msg(errors.payoutFeePct?.message)}>
+            <Input id="bs-fee" type="number" inputMode="numeric" min={0} max={50} step={1} {...register('payoutFeePct')} />
+          </Field>
+          <div><Button type="submit" loading={pending}>{tc('save')}</Button></div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
