@@ -49,7 +49,8 @@ public class SubscriptionService {
     static final int CHECKOUTS_PER_HOUR = 10;
 
     public record Checkout(UUID subscriptionId, String approveUrl) { }
-    public record Overview(Entitlement entitlement, Sub current, Sub scheduled, List<PaymentStore.Payment> payments, boolean paypalConfigured) { }
+    /** {@code pending}: el checkout de PayPal abierto más reciente (aún sin aprobar), sea cual sea su effective_from (spec §6.2, E11). */
+    public record Overview(Entitlement entitlement, Sub current, Sub scheduled, Sub pending, List<PaymentStore.Payment> payments, boolean paypalConfigured) { }
 
     /** Resultado de una escritura: la fila resultante y el aviso (si procede) que se emite después del commit. */
     private record Outcome(Sub sub, Runnable notice) { }
@@ -77,7 +78,14 @@ public class SubscriptionService {
     public Overview overview(UUID tenantId) {
         Instant now = Instant.now();
         return new Overview(entitlements.current(tenantId), subs.currentOf(tenantId, now).orElse(null), subs.scheduledOf(tenantId, now).orElse(null),
-                payments.ofTenant(tenantId, 50), config.current().configured());
+                pendingOf(tenantId).orElse(null), payments.ofTenant(tenantId, 50), config.current().configured());
+    }
+
+    /** El checkout abierto (PENDING de PayPal, no marcado para retirarse) más reciente de la institución. */
+    private Optional<Sub> pendingOf(UUID tenantId) {
+        return subs.openOf(tenantId).stream()
+                .filter(s -> s.status() == SubscriptionStatus.PENDING && s.source() == SubscriptionSource.PAYPAL && !s.cancelAtPeriodEnd())
+                .max(Comparator.comparing(Sub::createdAt));
     }
 
     // ------------------------------------------------------------------ checkout y retorno (spec §6.1, §6.2)
@@ -291,18 +299,21 @@ public class SubscriptionService {
 
     public void cancel(UUID tenantId) {
         Instant now = Instant.now();
-        Optional<Sub> scheduled = subs.scheduledOf(tenantId, now);
         Optional<Sub> ending = subs.currentOf(tenantId, now).filter(s -> !s.cancelAtPeriodEnd());
-        if (scheduled.isEmpty() && ending.isEmpty()) throw new DomainException(ErrorCode.BILLING_STATE);
-        scheduled.ifPresent(s -> cancelRemote(s, "Cancelación del administrador"));
+        // Lo que aún no rige se cierra: el cambio programado (ACTIVE futura) y todo checkout PENDING, tenga o no effective_from futuro.
+        List<Sub> notYet = subs.openOf(tenantId).stream()
+                .filter(s -> s.status() == SubscriptionStatus.PENDING || (s.status() == SubscriptionStatus.ACTIVE && s.effectiveFrom().isAfter(now)))
+                .sorted(Comparator.comparing(Sub::id)).toList();
+        if (notYet.isEmpty() && ending.isEmpty()) throw new DomainException(ErrorCode.BILLING_STATE);
+        notYet.forEach(s -> cancelRemote(s, "Cancelación del administrador"));
         ending.ifPresent(s -> cancelRemote(s, "Cancelación del administrador"));
-        // programada primero y luego la vigente: el mismo orden de bloqueo que la activación (nueva y después la sustituida)
+        // bajo el bloqueo de la institución: primero las que aún no rigen (por id) y después la vigente
         Optional<Sub> flagged = tx.execute(st -> {
             subs.lockTenant(tenantId);
-            scheduled.ifPresent(s -> {
+            for (Sub s : notYet) {
                 Sub fresh = locked(s);
                 if (fresh.status().open()) subs.update(fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true));
-            });
+            }
             Optional<Sub> done = ending.map(this::locked).filter(f -> f.status().open() && !f.cancelAtPeriodEnd())
                     .map(f -> f.with(f.status(), f.currentPeriodStart(), f.currentPeriodEnd(), true));
             done.ifPresent(subs::update);

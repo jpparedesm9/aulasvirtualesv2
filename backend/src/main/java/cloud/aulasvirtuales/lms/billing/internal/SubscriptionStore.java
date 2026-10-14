@@ -108,10 +108,13 @@ public class SubscriptionStore {
                 .param("t", tenantId).param("now", odt(now)).query(SubscriptionStore::map).optional();
     }
 
-    /** La programada para después (cambio de plan a fin de periodo): ACTIVE o PENDING con effective_from > now. */
+    /**
+     * La programada para después (cambio de plan a fin de periodo ya aprobado en PayPal): ACTIVE con effective_from > now. Una PENDING no
+     * es un cambio programado sino una aprobación a medias: la expone {@link SubscriptionService#overview} como {@code pending}.
+     */
     @Transactional(readOnly = true)
     public Optional<Sub> scheduledOf(UUID tenantId, Instant now) {
-        return jdbc.sql(("SELECT " + COLS + " FROM tenant_subscription WHERE tenant_id = :t AND status IN ('PENDING','ACTIVE') AND effective_from > :now"
+        return jdbc.sql(("SELECT " + COLS + " FROM tenant_subscription WHERE tenant_id = :t AND status = 'ACTIVE' AND effective_from > :now"
                 + " ORDER BY effective_from ASC LIMIT 1"))
                 .param("t", tenantId).param("now", odt(now)).query(SubscriptionStore::map).optional();
     }

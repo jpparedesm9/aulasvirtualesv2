@@ -61,7 +61,7 @@ public class TenantBillingController {
         Map<UUID, String> codeBySub = new HashMap<>();   // una consulta por suscripción distinta, no por pago
         List<PaymentView> pays = o.payments().stream()
                 .map(p -> new PaymentView(p.id(), p.amountCents(), p.status(), p.paidAt(), planCodeOf(p.subscriptionId(), byId, codeBySub))).toList();
-        return new BillingOverview(o.entitlement(), view(o.current(), byId), view(o.scheduled(), byId), catalog.publicPlans(), settings.annualDiscountPct(),
+        return new BillingOverview(o.entitlement(), view(o.current(), byId), view(o.scheduled(), byId), view(o.pending(), byId), catalog.publicPlans(), settings.annualDiscountPct(),
                 settings.salesContactUrl().orElse(null), pays, o.paypalConfigured());
     }
 

@@ -60,6 +60,48 @@ class SubscriptionFlowTest extends BillingTestSupport {
     }
 
     @Test
+    void freeTenantCheckoutIsExposedAsPendingInTheOverviewAndTheReturnActivatesIt() {
+        String id = checkout("BASIC", "MONTHLY");
+        // sin plan vigente el PENDING rige «desde ahora»: no es current ni scheduled, pero el retorno de PayPal necesita su id (spec §6.2)
+        MvcTestResult o = api.get(admin, "/api/tenant/billing");
+        assertThat(TenantApi.<String>json(o, "$.pending.id")).isEqualTo(id);
+        assertThat(TenantApi.<String>json(o, "$.pending.status")).isEqualTo("PENDING");
+        assertThat(TenantApi.<String>json(o, "$.pending.planCode")).isEqualTo("BASIC");
+        assertThat(TenantApi.<Object>json(o, "$.current")).isNull();
+        assertThat(TenantApi.<Object>json(o, "$.scheduled")).isNull();
+        FakePayPal.get().activate(paypalIdOf(id));
+        MvcTestResult r = api.post(admin, "/api/tenant/billing/return", "{\"subscriptionId\":\"" + id + "\"}");
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<String>json(r, "$.current.id")).isEqualTo(id);
+        assertThat(TenantApi.<String>json(r, "$.current.status")).isEqualTo("ACTIVE");
+        assertThat(TenantApi.<Object>json(r, "$.pending")).isNull();
+        assertThat(TenantApi.<String>json(r, "$.entitlement.planCode")).isEqualTo("BASIC");
+    }
+
+    @Test
+    void aPendingDowngradeIsShownAsPendingNotScheduledAndCancelClosesIt() {
+        String pro = checkout("PRO", "MONTHLY");
+        approveAndReturn(pro);
+        String basic = checkout("BASIC", "MONTHLY");   // empieza al fin del periodo de PRO: effective_from futuro, aún sin aprobar
+        MvcTestResult o = api.get(admin, "/api/tenant/billing");
+        assertThat(TenantApi.<String>json(o, "$.pending.id")).isEqualTo(basic);
+        assertThat(TenantApi.<Object>json(o, "$.scheduled")).isNull();   // «Cambio programado» es solo lo ya aprobado
+        assertThat(TenantApi.<String>json(o, "$.current.id")).isEqualTo(pro);
+        assertThat(api.post(admin, "/api/tenant/billing/cancel", "{}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(sub(pro).cancelAtPeriodEnd()).isTrue();
+        assertThat(TenantApi.<Object>json(api.get(admin, "/api/tenant/billing"), "$.pending")).isNull();
+    }
+
+    @Test
+    void cancelClosesTheOpenCheckoutOfAFreeTenant() {
+        String id = checkout("BASIC", "MONTHLY");
+        assertThat(api.post(admin, "/api/tenant/billing/cancel", "{}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(sub(id).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(api.post(admin, "/api/tenant/billing/cancel", "{}").getResponse().getStatus()).isEqualTo(409);   // ya no queda nada
+    }
+
+    @Test
     void upgradeAppliesImmediatelyAndStartsBillingAtPeriodEndOfTheOldOne() {
         String basic = checkout("BASIC", "MONTHLY");
         approveAndReturn(basic);
@@ -80,6 +122,7 @@ class SubscriptionFlowTest extends BillingTestSupport {
         String basic = checkout("BASIC", "ANNUAL");
         approveAndReturn(basic);
         MvcTestResult o = api.get(admin, "/api/tenant/billing");
+        assertThat(TenantApi.<Object>json(o, "$.pending")).isNull();
         assertThat(TenantApi.<String>json(o, "$.entitlement.planCode")).isEqualTo("PRO");
         assertThat(TenantApi.<Boolean>json(o, "$.current.cancelAtPeriodEnd")).isTrue();
         assertThat(TenantApi.<String>json(o, "$.scheduled.planCode")).isEqualTo("BASIC");

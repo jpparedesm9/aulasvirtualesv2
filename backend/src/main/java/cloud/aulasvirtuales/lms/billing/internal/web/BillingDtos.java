@@ -69,7 +69,7 @@ public final class BillingDtos {
     public record SubscriptionView(UUID id, String planCode, String planName, SubscriptionPeriod period, SubscriptionSource source, SubscriptionStatus status,
                                    Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd) { }
     public record PaymentView(UUID id, int amountCents, String status, Instant paidAt, String planCode) { }
-    public record BillingOverview(Entitlement entitlement, SubscriptionView current, SubscriptionView scheduled, List<PlanCatalogService.PriceView> plans,
+    public record BillingOverview(Entitlement entitlement, SubscriptionView current, SubscriptionView scheduled, SubscriptionView pending, List<PlanCatalogService.PriceView> plans,
                                   int annualDiscountPct, String salesContactUrl, List<PaymentView> payments, boolean paypalConfigured) { }
     public record CheckoutRequest(@NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period) { }
     public record CheckoutResponse(UUID subscriptionId, String approveUrl) { }
