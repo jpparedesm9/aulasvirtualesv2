@@ -1,6 +1,6 @@
 ---
 tipo: guia
-actualizado: 2026-10-12
+actualizado: 2026-10-14
 tags: [decision, guia]
 ---
 
@@ -53,3 +53,5 @@ Volver a [[00-index]].
 - [[0051-cloudflare-email-sending-por-defecto]] — Cloudflare Email Sending como proveedor de correo por defecto (Brevo alternativa), envío en paralelo por petición y reintentos acotados ante 429/5xx (aceptada, 2026-10-13)
 - [[0052-bienvenida-con-enlace-y-aviso-de-cambio]] — las cuentas creadas por un administrador reciben bienvenida con enlace «crear contraseña» (7 días) y toda cuenta un aviso al cambiar su contraseña (aceptada, 2026-10-13)
 - [[0055-navegacion-coherente-menu-agrupado]] — la marca siempre lleva a la portada, menú lateral con agrupadores plegables estilo Moodle (Administración › Institución/Personas/Cursos/Apariencia) y migas de pan como único «volver» en las subpáginas del curso (aceptada, 2026-10-13)
+- [[0060-modelo-de-negocio-dos-modos-de-institucion]] — dos modos de institución: planes por tramo de usuarios (FREE ≤5, BASIC 20, STANDARD 50, PRO 100; mensual/anual −15 %) o COMMUNITY $20/mes sin tope con inscripción pública estilo Skool y comisión del 10 % al retirar; IA solo con plan pagado; cupones del superadmin (aceptada, 2026-10-14)
+- [[0061-paypal-subscriptions-y-webhook]] — PayPal Subscriptions API sin SDK, webhook verificado e idempotente en la app pública, conciliación al volver y cada 6 h, cambio de plan sin prorrateo (nueva suscripción con `start_time` al fin del periodo), gracia de 7 días, derecho derivado `Entitlements` y tablas globales de cobros fuera del respaldo (aceptada, 2026-10-14)
