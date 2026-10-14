@@ -23,6 +23,7 @@ El gateway ([[0032-gateway-ia-un-solo-punto-de-entrada]]) tenía dos proveedores
 - **Sin equidad por institución:** una sola institución puede ocupar todo el cupo de un modelo y dejar en cola a las demás. Idea futura: máximo 25 % del cupo por institución.
 - **`AiCatalog` lee asignación y cadena en dos sentencias** (caché de 30 s): otra réplica podría cachear cadena nueva con primario viejo hasta 30 s. Pendiente leerlo en una sola instantánea.
 - **`status()` ignora el breaker:** informa la disponibilidad por cadena y cupo, no por el estado del circuito.
+- **V28/V29 no son aditivas:** el backend anterior no puede leer el catálogo tras migrar (filas `ANTHROPIC`, columna `fallback_model_id` eliminada); desplegar parando/reemplazando todas las réplicas a la vez con un `pg_dump` previo, y deshacer = restaurar el dump o SQL inverso (ver `docs/deploy.md` §21).
 - La fórmula del TTL del lease cambia (ver la enmienda de [[0033-cupo-global-de-concurrencia-en-postgres]]); la caché de IA ([[0034-cache-de-ia-en-postgres]]) no cambia.
 
 Relacionado: [[0032-gateway-ia-un-solo-punto-de-entrada]] · [[0033-cupo-global-de-concurrencia-en-postgres]] · [[0034-cache-de-ia-en-postgres]]

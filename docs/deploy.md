@@ -1314,4 +1314,7 @@ Si ya hay pagos de PayPal reales **no revertir**: las tablas son el único regis
 
 ### 21.2 Comprobación
 - Pestaña «Uso»: con carga alta, las llamadas que salten a un modelo de la cadena se cuentan como desbordadas (`spilloverCalls`); `circuitOpen` indica un breaker abierto.
-- La migración V28/V29 es aditiva; el despliegue no exige configuración previa y Claude queda sin uso hasta que se active y se asigne.
+- El despliegue no exige configuración previa y Claude queda sin uso hasta que se active y se asigne.
+- **V28/V29 NO son aditivas:** V28 siembra filas `ANTHROPIC` en `ai_model` y V29 elimina `ai_assignment.fallback_model_id` (pasa a `ai_assignment_model`). El backend anterior falla en cada carga del catálogo de IA (`AiProvider.valueOf` sobre todas las filas y `SELECT fallback_model_id`), así que no se pueden ejecutar versiones antigua y nueva a la vez tras migrar.
+- **Antes de desplegar:** tomar un `pg_dump`. **Durante el despliegue:** parar o reemplazar a la vez **todos** los contenedores `app` y `platform-app` (nada de convivencia de versiones tras la migración) o aceptar errores de IA durante el cambio.
+- **Rollback:** restaurar el `pg_dump` con el backend anterior, o ejecutar el SQL inverso: volver a crear `ai_assignment.fallback_model_id`, rellenarlo desde `ai_assignment_model` (posición 1) y borrar las filas `ANTHROPIC` de `ai_model` (y luego redesplegar la versión anterior).
