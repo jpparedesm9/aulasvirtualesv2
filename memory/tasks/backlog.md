@@ -420,6 +420,7 @@ Fuente: libro de la ejecución (`.superpowers/sdd/2026-10-14-cobros-a-planes-de-
 
 ### Operaciones y documentación
 - [ ] `docs/deploy.md` §20: añadir consulta a `platform_audit`; cabecera `--max-time` y `need_code` en el humo; el humo del token puede dar OK con token vencido si falta `ADMIN_API`.
+- [ ] `infra/smoke-billing.sh` falla contra `https://api.…` (404 de tenant en `public/plans` y `tenant/billing`): ese host no resuelve institución. Hacer que pruebe `public/plans` y `tenant/billing` por el BFF de una institución (`https://<slug>.aulasvirtuales.cloud/bff/...`) y deje solo el webhook contra `api.`.
 - [ ] Cloudflare WAF debe permitir `POST /api/webhooks/paypal`; el webhook nunca pasa por el Worker/BFF y no se registra en `admin-api`.
 - [ ] Metadatos de `V27`: `contactUrl` admite credenciales en la URL; tono formal frente a tú en el paquete de mensajes; la FK adicional `coupon_redemption → subscription CASCADE`, `payment → subscription SET NULL` y el índice `tenant_subscription_open_idx` van más allá de la spec §4 (confirmar en la revisión final).
 - [ ] Proceso: el rojo de las pruebas de planes y suscripciones se mostró moviendo la vista aparte; en la siguiente ola ejecutar el rojo real.
