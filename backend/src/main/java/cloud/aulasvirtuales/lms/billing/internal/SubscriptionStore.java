@@ -134,6 +134,13 @@ public class SubscriptionStore {
                 .query(SubscriptionStore::map).list();
     }
 
+    /** Historial de la institución (todas las suscripciones, también las terminales), las más recientes primero. */
+    @Transactional(readOnly = true)
+    public List<Sub> historyOf(UUID tenantId, int limit) {
+        return jdbc.sql("SELECT " + COLS + " FROM tenant_subscription WHERE tenant_id = :t ORDER BY created_at DESC LIMIT :l")
+                .param("t", tenantId).param("l", limit).query(SubscriptionStore::map).list();
+    }
+
     /** Usuarios que cuentan para el tope: ACTIVE o PENDING (spec §8). Tabla con RLS: la conexión debe llevar la institución. */
     @Transactional(readOnly = true)
     public int countActiveUsers(UUID tenantId) {

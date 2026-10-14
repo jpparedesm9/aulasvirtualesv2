@@ -52,6 +52,11 @@ public class PaymentStore {
     }
 
     @Transactional(readOnly = true)
+    public Optional<Payment> byId(UUID id) {
+        return jdbc.sql("SELECT " + COLS + " FROM billing_payment WHERE id = :id").param("id", id).query(PaymentStore::map).optional();
+    }
+
+    @Transactional(readOnly = true)
     public Optional<Payment> bySaleId(String saleId) {
         return jdbc.sql("SELECT " + COLS + " FROM billing_payment WHERE paypal_sale_id = :s").param("s", saleId).query(PaymentStore::map).optional();
     }

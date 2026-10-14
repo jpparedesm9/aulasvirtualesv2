@@ -4,7 +4,20 @@ import cloud.aulasvirtuales.lms.billing.internal.BillingPlanStore;
 import cloud.aulasvirtuales.lms.billing.internal.BillingSettings;
 import cloud.aulasvirtuales.lms.billing.internal.CouponService;
 import cloud.aulasvirtuales.lms.billing.internal.CouponStore;
+import cloud.aulasvirtuales.lms.billing.internal.PaymentStore;
 import cloud.aulasvirtuales.lms.billing.internal.PlanCatalogService;
+import cloud.aulasvirtuales.lms.billing.internal.PlatformBillingQueries;
+import cloud.aulasvirtuales.lms.billing.internal.SubscriptionService;
+import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore;
+import cloud.aulasvirtuales.lms.billing.Entitlements;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.ManualSubscription;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.PlatformSubscriptionView;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.TenantBillingDetail;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.TenantSubscriptionRow;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import java.time.Instant;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.BillingSettingsUpdate;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.BillingSettingsView;
 import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponCreate;
@@ -24,6 +37,7 @@ import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,10 +45,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Portal: planes, ajustes de cobros (y, en tareas posteriores, suscripciones, pagos y cupones). Toda mutación audita. */
+/** Portal: planes, ajustes, cupones, suscripciones por institución (también manuales) y pagos. Toda mutación audita. */
 @RestController
 @RequestMapping("/api/platform/billing")
 @PreAuthorize("hasAuthority('PLATFORM_ADMIN')")
@@ -47,9 +62,22 @@ public class PlatformBillingController {
     private final PlatformSettings platformSettings;
     private final CouponService couponService;
     private final CouponStore coupons;
+    private final PlatformBillingQueries queries;
+    private final SubscriptionService subscriptions;
+    private final SubscriptionStore subs;
+    private final PaymentStore payments;
+    private final TenantLookup tenants;
+    private final Entitlements entitlements;
 
     public PlatformBillingController(PlanCatalogService catalog, BillingPlanStore plans, BillingSettings settings, PlatformSettings platformSettings,
-                                     CouponService couponService, CouponStore coupons) {
+                                     CouponService couponService, CouponStore coupons, PlatformBillingQueries queries, SubscriptionService subscriptions,
+                                     SubscriptionStore subs, PaymentStore payments, TenantLookup tenants, Entitlements entitlements) {
+        this.queries = queries;
+        this.subscriptions = subscriptions;
+        this.subs = subs;
+        this.payments = payments;
+        this.tenants = tenants;
+        this.entitlements = entitlements;
         this.couponService = couponService;
         this.coupons = coupons;
         this.catalog = catalog;
@@ -109,6 +137,79 @@ public class PlatformBillingController {
         platformSettings.recordAudit(actor(), "billing.coupon.update", c.code(), "active=" + c.active() + " max=" + c.maxRedemptions());
         return couponView(c);
     }
+
+    // ---- suscripciones por institución, suscripción manual y pagos (spec §6.6, §11)
+
+    /** Una consulta de plan por institución (Entitlements cachea 30 s): aceptable a esta escala; el tope de página es 200. */
+    @GetMapping("/subscriptions")
+    public List<TenantSubscriptionRow> subscriptions(@RequestParam(required = false) String status, @RequestParam(required = false) String query,
+                                                     @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
+        return queries.subscriptions(blankToNull(status), blankToNull(query), pageOf(page), sizeOf(size)).stream()
+                .map(r -> new TenantSubscriptionRow(r, entitlements.current(r.tenantId()).usedUsers())).toList();
+    }
+
+    @GetMapping("/tenants/{id}")
+    public TenantBillingDetail tenant(@PathVariable UUID id) { return detail(id); }
+
+    @PostMapping("/tenants/{id}/subscription")
+    public TenantBillingDetail grant(@PathVariable UUID id, @Valid @RequestBody ManualSubscription body) {
+        requireTenant(id);
+        String planCode = body.planCode().trim().toUpperCase(Locale.ROOT);
+        subscriptions.grantManual(id, actor(), planCode, body.period(), body.periodEnd(), body.note());
+        platformSettings.recordAudit(actor(), "billing.subscription.manual", planCode, "tenant=" + id + " period=" + body.period() + " until=" + body.periodEnd());
+        return detail(id);
+    }
+
+    @DeleteMapping("/tenants/{id}/subscription")
+    public TenantBillingDetail revoke(@PathVariable UUID id) {
+        requireTenant(id);
+        subscriptions.revokeManual(id);
+        platformSettings.recordAudit(actor(), "billing.subscription.revoke", null, "tenant=" + id);
+        return detail(id);
+    }
+
+    @GetMapping("/payments")
+    public List<PlatformBillingQueries.PaymentRow> payments(@RequestParam(required = false) Instant from, @RequestParam(required = false) Instant to,
+                                                            @RequestParam(required = false) UUID tenantId, @RequestParam(defaultValue = "0") int page,
+                                                            @RequestParam(defaultValue = "50") int size) {
+        return queries.payments(from, to, tenantId, pageOf(page), sizeOf(size));
+    }
+
+    /** Marca el pago como reembolsado en el registro local; el reembolso en sí se hace a mano en PayPal. Una segunda llamada responde 409. */
+    @PostMapping("/payments/{id}/refunded")
+    public void refunded(@PathVariable UUID id) {
+        PaymentStore.Payment p = payments.byId(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (!payments.markRefunded(id)) throw new DomainException(ErrorCode.BILLING_STATE);
+        platformSettings.recordAudit(actor(), "billing.payment.refunded", null, "payment=" + id + " tenant=" + p.tenantId() + " amountCents=" + p.amountCents());
+    }
+
+    private void requireTenant(UUID id) {
+        tenants.byId(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    private TenantBillingDetail detail(UUID id) {
+        requireTenant(id);
+        PlatformBillingQueries.TenantRow row = queries.tenantRow(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        Map<UUID, BillingPlanStore.Plan> byId = new HashMap<>();
+        plans.all().forEach(p -> byId.put(p.id(), p));
+        Instant now = Instant.now();
+        return new TenantBillingDetail(new TenantSubscriptionRow(row, entitlements.current(id).usedUsers()),
+                portalView(subs.currentOf(id, now).orElse(null), byId), portalView(subs.scheduledOf(id, now).orElse(null), byId),
+                subs.historyOf(id, 50).stream().map(s -> portalView(s, byId)).toList(), queries.payments(null, null, id, 0, 50));
+    }
+
+    private static PlatformSubscriptionView portalView(SubscriptionStore.Sub s, Map<UUID, BillingPlanStore.Plan> plans) {
+        if (s == null) return null;
+        BillingPlanStore.Plan p = plans.get(s.planId());
+        return new PlatformSubscriptionView(s.id(), p == null ? null : p.code(), p == null ? null : p.name(), s.period(), s.source(), s.status(), s.effectiveFrom(),
+                s.currentPeriodStart(), s.currentPeriodEnd(), s.cancelAtPeriodEnd(), s.note());
+    }
+
+    private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
+
+    private static int pageOf(int page) { return Math.min(Math.max(0, page), 1_000_000); }
+
+    private static int sizeOf(int size) { return Math.min(Math.max(1, size), 200); }
 
     private CouponView couponView(CouponStore.Coupon c) { return couponView(c, plans.byId(c.planId()).map(BillingPlanStore.Plan::code).orElse(null)); }
 

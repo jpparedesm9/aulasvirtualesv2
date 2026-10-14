@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
 import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.billing.internal.PlanCatalogService;
+import cloud.aulasvirtuales.lms.billing.internal.PlatformBillingQueries;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.settings.SettingView;
 import jakarta.validation.Valid;
@@ -81,4 +82,14 @@ public final class BillingDtos {
     public record CouponView(UUID id, String code, String planCode, SubscriptionPeriod period, int maxRedemptions, int redeemedCount, Instant expiresAt,
                              boolean active, String note, Instant createdAt) { }
     public record CouponRedeemRequest(@NotBlank @Size(max = 64) String code) { }
+
+    // ---- portal: suscripciones por institución, suscripción manual y pagos (spec §6.6, §11)
+    public record ManualSubscription(@NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period, @NotNull Instant periodEnd,
+                                     @Size(max = 500) String note) { }
+    public record TenantSubscriptionRow(PlatformBillingQueries.TenantRow tenant, int usedUsers) { }
+    /** Vista de la suscripción para el portal: añade la nota interna (p. ej. la factura de una suscripción manual), que la institución no ve. */
+    public record PlatformSubscriptionView(UUID id, String planCode, String planName, SubscriptionPeriod period, SubscriptionSource source, SubscriptionStatus status,
+                                           Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, String note) { }
+    public record TenantBillingDetail(TenantSubscriptionRow tenant, PlatformSubscriptionView current, PlatformSubscriptionView scheduled,
+                                      List<PlatformSubscriptionView> history, List<PlatformBillingQueries.PaymentRow> payments) { }
 }

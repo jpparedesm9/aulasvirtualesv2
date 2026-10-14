@@ -314,7 +314,8 @@ public class SubscriptionService {
 
     public Sub grantManual(UUID tenantId, UUID actor, String planCode, SubscriptionPeriod period, Instant periodEnd, String note) {
         Plan plan = plans.byCode(planCode).orElseThrow(() -> new DomainException(ErrorCode.VALIDATION, "planCode"));
-        if (plan.kind() == PlanKind.FREE) throw new DomainException(ErrorCode.VALIDATION, "planCode");
+        if (plan.kind() == PlanKind.FREE || !plan.active()) throw new DomainException(ErrorCode.VALIDATION, "planCode");
+        if (period == SubscriptionPeriod.ANNUAL && !plan.annualAllowed()) throw new DomainException(ErrorCode.VALIDATION, "period: este plan solo es mensual");
         if (periodEnd == null || !periodEnd.isAfter(Instant.now())) throw new DomainException(ErrorCode.VALIDATION, "periodEnd");
         Instant now = Instant.now();
         List<Sub> open = subs.openOf(tenantId);
