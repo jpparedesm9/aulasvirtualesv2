@@ -123,6 +123,7 @@ public class PlanCatalogService {
     public Plan update(UUID id, PlanUpdate in) {
         plans.lock(id);   // el mismo bloqueo que paypalPlanId: un plan de PayPal con precio viejo no puede escribirse tras el reinicio
         Plan p = plans.byId(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (in.name() != null && in.name().isBlank()) throw new DomainException(ErrorCode.VALIDATION, "name");   // si no, el CHECK de la base lo rechaza como conflicto
         if (p.kind() == PlanKind.FREE && Boolean.FALSE.equals(in.active())) throw new DomainException(ErrorCode.VALIDATION, "active: el plan gratuito no se desactiva");
         if (p.kind() == PlanKind.FREE && in.monthlyPriceCents() != null && in.monthlyPriceCents() != 0) throw new DomainException(ErrorCode.VALIDATION, "monthlyPriceCents: el plan gratuito vale 0");
         Integer maxUsers = in.maxUsers() != null ? in.maxUsers() : p.maxUsers();

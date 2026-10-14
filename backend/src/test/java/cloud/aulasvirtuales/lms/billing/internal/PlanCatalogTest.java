@@ -82,6 +82,8 @@ class PlanCatalogTest extends BillingTestSupport {
         assertThat(TenantApi.body(mvc.get().uri("/api/public/plans").header("Host", PLATFORM_HOST).exchange())).doesNotContain("ENTERPRISE");
         var free = plans.free();
         assertThat(platformPatch("/api/platform/billing/plans/" + free.id(), "{\"active\":false}").getResponse().getStatus()).isEqualTo(422);
+        assertThat(platformPatch("/api/platform/billing/plans/" + free.id(), "{\"name\":\"   \"}").getResponse().getStatus()).isEqualTo(422);   // nombre en blanco: 422, no 500
+        assertThat(plans.free().name()).isEqualTo(free.name());
         assertThat(platformPost("/api/platform/billing/plans", "{\"code\":\"bad code\",\"name\":\"x\",\"kind\":\"TIERED\",\"maxUsers\":1,\"monthlyPriceCents\":1}").getResponse().getStatus()).isEqualTo(422);
         assertThat(platformPost("/api/platform/billing/plans", "{\"code\":\"ENTERPRISE\",\"name\":\"x\",\"kind\":\"TIERED\",\"maxUsers\":1,\"monthlyPriceCents\":1}").getResponse().getStatus()).isEqualTo(409);
         assertThat(TenantApi.body(platformGet("/api/platform/audit?limit=5"))).contains("billing.plan.create");
