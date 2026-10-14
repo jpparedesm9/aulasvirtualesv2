@@ -1,4 +1,6 @@
+import type { Entitlement } from '@/lib/billing/types';
 import type { PageResponse, UserAccount } from '@/lib/api/types';
+import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen } from '@/test/render';
 import { UsersTable } from './users-table';
 
@@ -6,6 +8,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: 
 
 const user = (over: Partial<UserAccount>): UserAccount => ({ id: 'u1', tenantId: 't1', username: 'ana', email: 'ana@demo.edu', displayName: 'Ana Pérez', status: 'ACTIVE', locale: 'es', timezone: null, authMethod: 'PASSWORD', locked: false, ...over });
 const page = (content: UserAccount[]): PageResponse<UserAccount> => ({ content, totalElements: content.length, page: 0, size: 50 });
+
+const plan = (over: Partial<Entitlement> = {}): Entitlement => ({ planCode: 'TIER_5', kind: 'TIERED', maxUsers: 5, usedUsers: 2, aiEnabled: false, sellingEnabled: false, status: 'ACTIVE', periodEnd: null, cancelAtPeriodEnd: false, ...over });
 
 describe('UsersTable', () => {
   beforeEach(() => { vi.restoreAllMocks(); vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(page([]))); });
@@ -26,5 +30,48 @@ describe('UsersTable', () => {
   it('shows the empty state', () => {
     render(<UsersTable initial={page([])} page={0} canManage canManageRoles />);
     expect(screen.getByText('Aún no hay usuarios')).toBeInTheDocument();
+  });
+
+  describe('plan quota', () => {
+    it('shows the usage bar without a warning below 80 %', () => {
+      render(<UsersTable initial={page([user({})])} page={0} canManage canManageRoles entitlement={plan({ usedUsers: 2 })} canManageBilling />);
+      expect(screen.getByRole('meter', { name: 'Usuarios' })).toHaveAttribute('aria-valuetext', '2 de 5');
+      expect(screen.queryByText('Cerca del tope')).toBeNull();
+      expect(screen.queryByText(/Has llegado al tope/)).toBeNull();
+    });
+
+    it('warns «Cerca del tope» from 80 %', async () => {
+      const { container } = render(<UsersTable initial={page([user({})])} page={0} canManage canManageRoles entitlement={plan({ usedUsers: 4 })} canManageBilling />);
+      expect(screen.getByRole('meter', { name: 'Usuarios' })).toHaveAttribute('aria-valuetext', '4 de 5');
+      expect(screen.getByText('Cerca del tope')).toBeInTheDocument();
+      expect(screen.queryByText(/Has llegado al tope/)).toBeNull();
+      await expectNoA11yViolations(container);
+    });
+
+    it('at 100 % says the cap is reached and links to billing for managers', async () => {
+      const { container } = render(<UsersTable initial={page([user({})])} page={0} canManage canManageRoles entitlement={plan({ usedUsers: 5 })} canManageBilling />);
+      expect(screen.getByText(/Has llegado al tope de usuarios de tu plan/)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Ver planes' })).toHaveAttribute('href', '/admin/billing');
+      await expectNoA11yViolations(container);
+    });
+
+    it('at 100 % without billing:manage asks to contact the administrator, with no link', () => {
+      render(<UsersTable initial={page([user({})])} page={0} canManage canManageRoles entitlement={plan({ usedUsers: 5 })} canManageBilling={false} />);
+      expect(screen.getByText(/Has llegado al tope de usuarios de tu plan/)).toBeInTheDocument();
+      expect(screen.getByText(/administrador/)).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Ver planes' })).toBeNull();
+    });
+
+    it('unlimited plans show the count without a bar or a warning', () => {
+      render(<UsersTable initial={page([user({})])} page={0} canManage canManageRoles entitlement={plan({ kind: 'COMMUNITY', maxUsers: null, usedUsers: 120 })} canManageBilling />);
+      expect(screen.getByText('120 usuarios (sin límite)')).toBeInTheDocument();
+      expect(screen.queryByRole('meter')).toBeNull();
+      expect(screen.queryByText('Cerca del tope')).toBeNull();
+    });
+
+    it('shows nothing without an entitlement', () => {
+      render(<UsersTable initial={page([user({})])} page={0} canManage canManageRoles entitlement={null} canManageBilling={false} />);
+      expect(screen.queryByRole('meter')).toBeNull();
+    });
   });
 });

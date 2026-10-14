@@ -49,16 +49,21 @@ public class RateLimitFilter extends OncePerRequestFilter {
         this.proxy = proxy;
         this.videoUploadsPerMinute = props.videoUploadsPerMinute();
         this.publicSitePerMinute = props.publicSitePerMinute() > 0 ? props.publicSitePerMinute() : 300;
-        this.limits = Map.of(
-                "/api/auth/login", props.loginPerMinute(),
-                "/api/auth/refresh", props.refreshPerMinute(),
-                "/api/public/registrations", props.registrationsPerMinute(),
-                "/api/auth/password-reset/request", props.passwordResetPerMinute(),
-                "/api/platform/settings/storage/test", 10,
-                "/api/platform/settings/storage/prepare", 10,
-                "/api/platform/settings/bunny/test", 10,
+        this.limits = Map.ofEntries(
+                Map.entry("/api/auth/login", props.loginPerMinute()),
+                Map.entry("/api/auth/refresh", props.refreshPerMinute()),
+                Map.entry("/api/public/registrations", props.registrationsPerMinute()),
+                Map.entry("/api/auth/password-reset/request", props.passwordResetPerMinute()),
+                Map.entry("/api/platform/settings/storage/test", 10),
+                Map.entry("/api/platform/settings/storage/prepare", 10),
+                Map.entry("/api/platform/settings/bunny/test", 10),
+                Map.entry("/api/platform/settings/paypal/test", 10),
+                // Checkout de PayPal: crea una suscripción en PayPal por llamada
+                Map.entry("/api/tenant/billing/checkout", props.checkoutPerMinute()),
                 // Webhook de Bunny: holgado frente a las ráfagas legítimas (varios avisos por vídeo), pero acota el abuso por IP
-                "/api/webhooks/bunny-stream", 300);
+                Map.entry("/api/webhooks/bunny-stream", 300),
+                // Webhook de PayPal: cada llamada cuesta una verificación contra PayPal; el tráfico legítimo es de unas pocas por minuto
+                Map.entry("/api/webhooks/paypal", 60));
     }
 
     @Override

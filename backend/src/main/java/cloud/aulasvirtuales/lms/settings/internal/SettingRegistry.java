@@ -33,6 +33,10 @@ final class SettingRegistry {
     private static final Set<String> MAIL_PROVIDERS = Set.of("log", "brevo", "cloudflare");
     private static final int MAX_DISPLAY_NAME = 100;
 
+    private static final Pattern PAYPAL_CREDENTIAL = Pattern.compile("^[A-Za-z0-9_-]{20,128}$");
+    private static final Pattern PAYPAL_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+    private static final Pattern WEBHOOK_ID = Pattern.compile("^[A-Z0-9]{10,32}$");
+
     private static final long MAX_BYTES = 1L << 50;   // 1 PiB: límite de cordura para cuotas
 
     private static final Map<String, Definition> DEFINITIONS = Map.ofEntries(
@@ -68,7 +72,16 @@ final class SettingRegistry {
             def(SettingKeys.MAIL_REPLY_TO, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
             def(SettingKeys.MAIL_BREVO_API_KEY, true, v -> API_KEY.matcher(v).matches() ? null : "clave API no válida"),
             def(SettingKeys.MAIL_CLOUDFLARE_ACCOUNT_ID, false, v -> CLOUDFLARE_ACCOUNT.matcher(v).matches() ? null : "id de cuenta de Cloudflare no válido (32 caracteres hexadecimales)"),
-            def(SettingKeys.MAIL_CLOUDFLARE_API_TOKEN, true, v -> API_KEY.matcher(v).matches() ? null : "token API no válido"));
+            def(SettingKeys.MAIL_CLOUDFLARE_API_TOKEN, true, v -> API_KEY.matcher(v).matches() ? null : "token API no válido"),
+            def(SettingKeys.PAYPAL_MODE, false, v -> v.equals("sandbox") || v.equals("live") ? null : "modo no válido (sandbox o live)"),
+            def(SettingKeys.PAYPAL_CLIENT_ID, false, v -> PAYPAL_CREDENTIAL.matcher(v).matches() ? null : "client id no válido"),
+            def(SettingKeys.PAYPAL_CLIENT_SECRET, true, v -> PAYPAL_CREDENTIAL.matcher(v).matches() ? null : "client secret no válido"),
+            def(SettingKeys.PAYPAL_WEBHOOK_ID, false, v -> WEBHOOK_ID.matcher(v).matches() ? null : "id de webhook no válido"),
+            def(SettingKeys.PAYPAL_PRODUCT_ID, false, v -> PAYPAL_ID.matcher(v).matches() ? null : "id de producto no válido"),
+            def(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, false, range(0, 90)),
+            def(SettingKeys.BILLING_GRACE_DAYS, false, range(0, 30)),
+            def(SettingKeys.BILLING_SALES_CONTACT_URL, false, SettingRegistry::contactUrl),
+            def(SettingKeys.BILLING_PAYOUT_FEE_PCT, false, range(0, 50)));
 
     private static Map.Entry<String, Definition> def(String key, boolean secret, Function<String, String> validator) {
         return Map.entry(key, new Definition(key, secret, validator));
@@ -132,6 +145,17 @@ final class SettingRegistry {
         if (!ok) return "debe ser https (http solo para localhost)";
         if (u.getRawQuery() != null) return "no debe incluir parámetros";
         return null;
+    }
+
+    /** https:// o mailto: (botón «Contactar ventas» de la landing). */
+    private static String contactUrl(String v) {
+        if (v.startsWith("mailto:")) return EMAIL.matcher(v.substring(7)).matches() ? null : "dirección de correo no válida";
+        try {
+            java.net.URI u = java.net.URI.create(v);
+            return "https".equals(u.getScheme()) && u.getHost() != null ? null : "debe ser https:// o mailto:";
+        } catch (IllegalArgumentException e) {
+            return "URL no válida";
+        }
     }
 
     private static String publicBaseUrl(String v) {

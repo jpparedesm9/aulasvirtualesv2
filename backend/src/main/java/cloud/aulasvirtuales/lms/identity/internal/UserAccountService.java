@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.identity.internal;
 import cloud.aulasvirtuales.lms.identity.NewUser;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.identity.UserSlotGuard;
 import cloud.aulasvirtuales.lms.identity.internal.domain.AppUser;
 import cloud.aulasvirtuales.lms.identity.internal.domain.UserStatus;
 import cloud.aulasvirtuales.lms.identity.internal.repo.AppUserRepository;
@@ -15,6 +16,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -33,14 +35,16 @@ public class UserAccountService implements UserAccounts {
     private final PasswordPolicy policy;
     private final SecurityPolicies policies;
     private final LoginAttemptService attempts;
+    private final ObjectProvider<UserSlotGuard> slotGuard;
 
     public UserAccountService(AppUserRepository users, PasswordHasher hasher, PasswordPolicy policy,
-                              SecurityPolicies policies, LoginAttemptService attempts) {
+                              SecurityPolicies policies, LoginAttemptService attempts, ObjectProvider<UserSlotGuard> slotGuard) {
         this.users = users;
         this.hasher = hasher;
         this.policy = policy;
         this.policies = policies;
         this.attempts = attempts;
+        this.slotGuard = slotGuard;
     }
 
     @Override
@@ -53,6 +57,8 @@ public class UserAccountService implements UserAccounts {
         policy.validate(n.rawPassword(), policies.passwordRules());
         AppUser u = new AppUser(username, email, n.displayName().trim(), n.locale());
         u.setPasswordHash(hasher.hash(n.rawPassword()));
+        // tope del plan (spec cobros A §8): toma el bloqueo por institución hasta el commit, así que va después del hash (caro), justo antes de insertar
+        slotGuard.ifAvailable(UserSlotGuard::requireSlot);
         try {
             return toView(users.saveAndFlush(u));
         } catch (DataIntegrityViolationException e) {
@@ -113,6 +119,10 @@ public class UserAccountService implements UserAccounts {
         if (displayName != null) u.setDisplayName(displayName.trim());
         if (locale != null) u.setLocale(locale);
         if (timezone != null) u.setTimezone(timezone);
+        // Toda salida de SUSPENDED (a ACTIVE o a PENDING) vuelve a ocupar plaza; PENDING -> ACTIVE no, porque PENDING ya cuenta (spec §8).
+        if (u.getStatus() == UserStatus.SUSPENDED && status != null && status != UserAccount.UserStatusView.SUSPENDED) {
+            slotGuard.ifAvailable(UserSlotGuard::requireSlot);
+        }
         if (status != null) u.setStatus(UserStatus.valueOf(status.name()));
         return toView(u);
     }

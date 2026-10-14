@@ -4,13 +4,20 @@ import { DirectorySection } from './directory-section';
 import { HeroStudio } from './hero-studio';
 import { InstitutionFinder } from './institution-finder';
 import { FocusLink, LandingNav, LocaleButtons } from './landing-nav';
+import { PricingSection } from './pricing-section';
 import { SegmentsTabs } from './segments-tabs';
+import { formatUsd } from '@/lib/billing/money';
+import type { PublicPlans } from '@/lib/billing/types';
 import type { DirectoryResult } from '@/lib/landing/server';
 import { CONTACT_EMAIL, LANDING_IMAGES, TESTIMONIAL, type Photo } from '@/lib/landing/media';
 
 interface Props {
   baseDomain: string;
   directory: DirectoryResult;
+  /** Planes públicos (`GET /api/public/plans`); null si no hay o no se pudieron leer: la sección de precios cae al contacto. */
+  plans: PublicPlans | null;
+  /** Idioma de la persona, para dar formato a los importes. */
+  locale: string;
   /** Enlace «Acceso de plataforma» (o null si no debe mostrarse). */
   accessHref: string | null;
 }
@@ -32,17 +39,19 @@ function Shot({ photo, ratio, alt = '', className = '' }: { photo: Photo | null;
 }
 
 /** Landing del apex (aulasvirtuales.cloud): punto de entrada para crear una institución. Mobile-first; solo tokens del sistema de diseño. */
-export async function LandingPage({ baseDomain, directory, accessHref }: Props) {
+export async function LandingPage({ baseDomain, directory, plans, locale, accessHref }: Props) {
   const t = await getTranslations('landing');
   const tp = await getTranslations('platform');
   const showDirectory = directory.enabled || directory.error;
   const I = LANDING_IMAGES;
+  const hasPlans = (plans?.plans.length ?? 0) > 0;
+  const showPricing = hasPlans || CONTACT_EMAIL !== null;
 
   const links = [
     { href: '#como-funciona', label: t('navHow') },
     { href: '#funciones', label: t('navFeatures') },
     ...(showDirectory ? [{ href: '#instituciones', label: t('navInstitutions') }] : []),
-    ...(CONTACT_EMAIL ? [{ href: '#precios', label: t('navPricing') }] : []),
+    ...(showPricing ? [{ href: '#precios', label: t('navPricing') }] : []),
   ];
 
   const steps = [
@@ -59,6 +68,14 @@ export async function LandingPage({ baseDomain, directory, accessHref }: Props) 
   const trust = ['trust1', 'trust2', 'trust3', 'trust4'] as const;
   const faqs = ['1', '2', '3', '4', '5', '6'] as const;
   const mailto = CONTACT_EMAIL ? `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(t('priceMailSubject'))}` : null;
+
+  // Respuesta de «¿Cuánto cuesta?»: con planes, los datos reales (tramo gratuito y plan de pago más barato); sin ellos, un texto general veraz.
+  const freePlan = plans?.plans.find((p) => p.kind === 'FREE' && p.maxUsers !== null);
+  const paidPlans = (plans?.plans ?? []).filter((p) => p.kind !== 'FREE' && p.monthlyPriceCents > 0);
+  const cheapest = paidPlans.length > 0 ? Math.min(...paidPlans.map((p) => p.monthlyPriceCents)) : null;
+  const priceAnswer = freePlan && cheapest !== null
+    ? t('a6', { free: freePlan.maxUsers ?? 0, price: formatUsd(cheapest, locale) })
+    : CONTACT_EMAIL ? t('a6Contact') : t('a6NoContact');
 
   return (
     <div className="min-h-dvh overflow-x-clip bg-bg-app text-fg-default">
@@ -213,8 +230,9 @@ export async function LandingPage({ baseDomain, directory, accessHref }: Props) 
           </div>
         </section>
 
-        {/* PRECIOS / CONTACTO: solo con correo de contacto */}
-        {mailto ? (
+        {/* PRECIOS: planes reales; sin planes, el contacto por correo como respaldo (solo con correo) */}
+        {hasPlans ? <PricingSection plans={plans} locale={locale} /> : null}
+        {!hasPlans && mailto ? (
           <section id="precios" className="scroll-mt-16 py-12 lg:py-13">
             <div className={`${WRAP} grid items-start gap-9 lg:grid-cols-2 lg:gap-12`}>
               <div className="grid max-w-xl gap-5">
@@ -251,7 +269,7 @@ export async function LandingPage({ baseDomain, directory, accessHref }: Props) 
                     {t(`q${n}`)}
                     <ChevronDown aria-hidden className="size-icon-lg shrink-0 text-fg-subtle transition-transform duration-200 ease-out group-open:rotate-180" />
                   </summary>
-                  <p className="max-w-2xl pb-6 text-base leading-relaxed text-fg-muted text-pretty">{n === '6' && !CONTACT_EMAIL ? t('a6NoContact') : t(`a${n}`)}</p>
+                  <p className="max-w-2xl pb-6 text-base leading-relaxed text-fg-muted text-pretty">{n === '6' ? priceAnswer : t(`a${n}`)}</p>
                 </details>
               ))}
             </div>
@@ -286,7 +304,7 @@ export async function LandingPage({ baseDomain, directory, accessHref }: Props) 
                 <span className="py-3 font-semibold text-fg-primary">{t('footerProduct')}</span>
                 <a className="py-3 text-fg-muted hover:text-fg-primary" href="#como-funciona">{t('navHow')}</a>
                 <a className="py-3 text-fg-muted hover:text-fg-primary" href="#funciones">{t('navFeatures')}</a>
-                {CONTACT_EMAIL ? <a className="py-3 text-fg-muted hover:text-fg-primary" href="#precios">{t('navPricing')}</a> : null}
+                {showPricing ? <a className="py-3 text-fg-muted hover:text-fg-primary" href="#precios">{t('navPricing')}</a> : null}
               </div>
               <div className="grid content-start gap-1 text-sm">
                 <span className="py-3 font-semibold text-fg-primary">{t('footerInstitutions')}</span>

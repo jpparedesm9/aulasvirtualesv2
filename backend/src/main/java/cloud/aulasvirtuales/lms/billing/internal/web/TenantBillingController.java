@@ -1,0 +1,104 @@
+package cloud.aulasvirtuales.lms.billing.internal.web;
+
+import cloud.aulasvirtuales.lms.billing.internal.BillingPlanStore;
+import cloud.aulasvirtuales.lms.billing.internal.BillingSettings;
+import cloud.aulasvirtuales.lms.billing.internal.CouponService;
+import cloud.aulasvirtuales.lms.billing.internal.PlanCatalogService;
+import cloud.aulasvirtuales.lms.billing.internal.SubscriptionService;
+import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore;
+import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.BillingOverview;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CheckoutRequest;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CheckoutResponse;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.CouponRedeemRequest;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.PaymentView;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.ReturnRequest;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.SubscriptionView;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import jakarta.validation.Valid;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** «Plan y pagos» de la institución (spec §11). */
+@RestController
+@RequestMapping("/api/tenant/billing")
+@PreAuthorize("@perm.has('billing:manage')")
+public class TenantBillingController {
+
+    private final SubscriptionService service;
+    private final PlanCatalogService catalog;
+    private final BillingPlanStore plans;
+    private final SubscriptionStore subs;
+    private final BillingSettings settings;
+    private final CouponService couponService;
+
+    public TenantBillingController(SubscriptionService service, PlanCatalogService catalog, BillingPlanStore plans, SubscriptionStore subs, BillingSettings settings,
+                                   CouponService couponService) {
+        this.couponService = couponService;
+        this.service = service;
+        this.catalog = catalog;
+        this.plans = plans;
+        this.subs = subs;
+        this.settings = settings;
+    }
+
+    @GetMapping
+    public BillingOverview overview() {
+        UUID tenantId = TenantContext.require();
+        SubscriptionService.Overview o = service.overview(tenantId);
+        Map<UUID, BillingPlanStore.Plan> byId = new HashMap<>();
+        plans.all().forEach(p -> byId.put(p.id(), p));
+        Map<UUID, String> codeBySub = new HashMap<>();   // una consulta por suscripción distinta, no por pago
+        List<PaymentView> pays = o.payments().stream()
+                .map(p -> new PaymentView(p.id(), p.amountCents(), p.status(), p.paidAt(), planCodeOf(p.subscriptionId(), byId, codeBySub))).toList();
+        return new BillingOverview(o.entitlement(), view(o.current(), byId), view(o.scheduled(), byId), view(o.pending(), byId), catalog.publicPlans(), settings.annualDiscountPct(),
+                settings.salesContactUrl().orElse(null), pays, o.paypalConfigured());
+    }
+
+    private String planCodeOf(UUID subscriptionId, Map<UUID, BillingPlanStore.Plan> byId, Map<UUID, String> cache) {
+        if (subscriptionId == null) return null;
+        return cache.computeIfAbsent(subscriptionId, id -> subs.byId(id).map(Sub::planId).map(byId::get).map(BillingPlanStore.Plan::code).orElse(null));
+    }
+
+    @PostMapping("/checkout")
+    public CheckoutResponse checkout(@Valid @RequestBody CheckoutRequest body) {
+        SubscriptionService.Checkout c = service.checkout(TenantContext.require(), AuthenticatedPrincipal.current().userId(),
+                body.planCode().trim().toUpperCase(Locale.ROOT), body.period());
+        return new CheckoutResponse(c.subscriptionId(), c.approveUrl());
+    }
+
+    @PostMapping("/return")
+    public BillingOverview afterReturn(@Valid @RequestBody ReturnRequest body) {
+        service.afterReturn(TenantContext.require(), body.subscriptionId());
+        return overview();
+    }
+
+    @PostMapping("/cancel")
+    public BillingOverview cancel() {
+        service.cancel(TenantContext.require());
+        return overview();
+    }
+
+    @PostMapping("/coupon")
+    public BillingOverview redeem(@Valid @RequestBody CouponRedeemRequest body) {
+        couponService.redeem(TenantContext.require(), AuthenticatedPrincipal.current().userId(), body.code());
+        return overview();
+    }
+
+    static SubscriptionView view(Sub s, Map<UUID, BillingPlanStore.Plan> plans) {
+        if (s == null) return null;
+        BillingPlanStore.Plan p = plans.get(s.planId());
+        return new SubscriptionView(s.id(), p == null ? null : p.code(), p == null ? null : p.name(), s.period(), s.source(), s.status(), s.effectiveFrom(),
+                s.currentPeriodStart(), s.currentPeriodEnd(), s.cancelAtPeriodEnd());
+    }
+}

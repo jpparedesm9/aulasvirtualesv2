@@ -1,0 +1,131 @@
+package cloud.aulasvirtuales.lms.billing.internal;
+
+import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Duration;
+import java.time.Instant;
+import javax.sql.DataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/**
+ * Repaso de suscripciones (spec §6.5): vence, avisa, limpia pendientes y concilia con PayPal. Un solo nodo a la vez.
+ *
+ * <p>El bloqueo asesor global es de SESIÓN y vive en una conexión propia mientras dura el barrido; el barrido no corre dentro de ninguna
+ * transacción: cada paso usa las transacciones cortas de {@link SubscriptionService} (bloqueo por suscripción) y las llamadas a PayPal
+ * quedan fuera de ellas. Una transacción envolvente haría que todos esos bloqueos y una conexión se sostuvieran hasta el final del
+ * barrido. El fallo de una suscripción se registra (solo la clase) y no aborta el resto.
+ */
+@Component
+public class BillingReconciler {
+    private static final Logger log = LoggerFactory.getLogger(BillingReconciler.class);
+    static final int MAX_PAYPAL_PER_TICK = 200;
+    static final Duration PENDING_MAX_AGE = Duration.ofHours(24);
+    static final Duration EXPIRING_LEAD = Duration.ofDays(7);
+    private static final String LOCK = "hashtextextended('billing:reconcile', 0)";
+
+    private final SubscriptionStore subs;
+    private final SubscriptionService service;
+    private final BillingSettings settings;
+    private final DataSource dataSource;
+
+    BillingReconciler(SubscriptionStore subs, SubscriptionService service, BillingSettings settings, DataSource dataSource) {
+        this.subs = subs; this.service = service; this.settings = settings; this.dataSource = dataSource;
+    }
+
+    @Scheduled(fixedDelayString = "${app.billing.reconcile-delay:PT6H}", initialDelayString = "${app.billing.reconcile-initial-delay:PT5M}")
+    public void tick() {
+        Connection lockConnection;
+        try {
+            lockConnection = dataSource.getConnection();
+        } catch (SQLException e) {
+            log.warn("Repaso de cobros: sin conexión para el bloqueo ({})", e.getClass().getSimpleName());
+            return;
+        }
+        boolean locked = false;
+        try {
+            locked = tryLock(lockConnection);
+            if (!locked) {
+                log.debug("Repaso de cobros: otro nodo lo está ejecutando");
+                return;
+            }
+            run();
+        } catch (SQLException e) {
+            log.warn("Repaso de cobros: bloqueo no disponible ({})", e.getClass().getSimpleName());
+        } finally {
+            release(lockConnection, locked);
+        }
+    }
+
+    private static boolean tryLock(Connection c) throws SQLException {
+        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT pg_try_advisory_lock(" + LOCK + ")")) {
+            return rs.next() && rs.getBoolean(1);
+        }
+    }
+
+    /** Suelta el bloqueo de sesión antes de devolver la conexión al pool; si no se puede garantizar, la conexión se descarta. */
+    private static void release(Connection c, boolean locked) {
+        boolean clean = true;
+        if (locked) {
+            try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT pg_advisory_unlock(" + LOCK + ")")) {
+                clean = rs.next() && rs.getBoolean(1);
+            } catch (SQLException e) {
+                clean = false;
+            }
+        }
+        try {
+            if (!clean) {
+                log.warn("Repaso de cobros: el bloqueo no se liberó limpiamente; se descarta la conexión");
+                c.abort(Runnable::run);
+            } else c.close();
+        } catch (SQLException e) {
+            log.warn("Repaso de cobros: no se pudo cerrar la conexión del bloqueo ({})", e.getClass().getSimpleName());
+        }
+    }
+
+    private void run() {
+        Instant now = Instant.now();
+        Duration grace = Duration.ofDays(settings.graceDays());
+        for (Sub s : subs.openNonPayPal()) {
+            try {
+                sweepNonPayPal(s, now, grace);
+            } catch (RuntimeException e) {
+                log.warn("Repaso de cobros: suscripción {} no procesada ({})", s.id(), e.getClass().getSimpleName());
+            }
+        }
+        for (Sub s : subs.openPayPal(MAX_PAYPAL_PER_TICK)) {
+            try {
+                sweepPayPal(s, now, grace);
+            } catch (RuntimeException e) {
+                log.warn("Repaso de cobros: suscripción {} no conciliada ({})", s.id(), e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private void sweepNonPayPal(Sub s, Instant now, Duration grace) {
+        if (s.currentPeriodEnd() == null) return;
+        if (SubscriptionService.isDue(s, now, grace)) {
+            service.expireIfDue(s, grace);
+        } else if (s.expiringNotifiedAt() == null && !s.currentPeriodEnd().isAfter(now.plus(EXPIRING_LEAD))) {
+            service.markExpiring(s);
+        }
+    }
+
+    private void sweepPayPal(Sub s, Instant now, Duration grace) {
+        if (s.source() != SubscriptionSource.PAYPAL) return;
+        if (s.status() == SubscriptionStatus.PENDING && s.createdAt().isBefore(now.minus(PENDING_MAX_AGE))) {
+            service.abandonPending(s);
+        } else if (SubscriptionService.isDue(s, now, grace)) {
+            service.expireIfDue(s, grace);
+        } else {
+            service.reconcile(s);   // incluye las marcadas para terminar: reintenta su baja en PayPal o cierra la fila
+        }
+    }
+}

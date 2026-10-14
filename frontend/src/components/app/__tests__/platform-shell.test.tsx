@@ -4,7 +4,7 @@ import type { MeResponse } from '@/lib/tenant/types';
 import { __resetNavOpenForTests } from '@/lib/nav/nav-open';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 
-const me: MeResponse = { id: 'p1', kind: 'PLATFORM', email: 'root@x.test', displayName: 'Root Admin', locale: 'es', roles: [], capabilities: ['platform:*'] };
+const me: MeResponse = { id: 'p1', kind: 'PLATFORM', email: 'root@x.test', displayName: 'Root Admin', locale: 'es', roles: [], capabilities: ['platform:*'], entitlement: null };
 let calls: { url: string; init?: RequestInit }[];
 
 beforeEach(() => {
@@ -31,6 +31,21 @@ describe('PlatformShell', () => {
     expect(services).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(services);
     expect(screen.getAllByRole('link', { name: 'Correo' })[0]).toHaveAttribute('href', '/console/settings/mail');
+    expect(screen.getAllByRole('link', { name: 'PayPal' })[0]).toHaveAttribute('href', '/console/settings/paypal');
+  });
+
+  it('has a collapsible Cobros group after Servicios with plans, subscriptions, payments and coupons', async () => {
+    render(<PlatformShell me={me}><p>Contenido</p></PlatformShell>);
+    const headers = screen.getAllByRole('button', { name: /^(Servicios|Cobros)$/ }).filter((b) => b.hasAttribute('aria-expanded'));
+    expect(headers.map((b) => b.textContent)).toEqual(['Servicios', 'Cobros']);
+    const billing = screen.getAllByRole('button', { name: 'Cobros' })[0]!;
+    expect(billing).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(billing);
+    const href = (name: string) => screen.getAllByRole('link', { name })[0]!.getAttribute('href');
+    expect(href('Planes')).toBe('/console/billing/plans');
+    expect(href('Suscripciones')).toBe('/console/billing/subscriptions');
+    expect(href('Pagos')).toBe('/console/billing/payments');
+    expect(href('Cupones')).toBe('/console/billing/coupons');
   });
 
   it('does not keep the session alive (platform accounts have no refresh token)', async () => {

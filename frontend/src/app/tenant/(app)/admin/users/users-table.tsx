@@ -4,27 +4,43 @@ import NextLink from 'next/link';
 import { LinkPendingReporter } from '@/lib/nav/link-pending';
 import { useNavigate } from '@/lib/nav/use-navigate';
 import { useState } from 'react';
+import { UsersQuotaBanner } from './users-quota-banner';
 import { PageHeader } from '@/components/app/page-header';
 import { Avatar, Badge, Button, Pagination, Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui';
-import { useApiQuery } from '@/lib/api/hooks';
+import { useApiQuery, useMe } from '@/lib/api/hooks';
+import type { Entitlement } from '@/lib/billing/types';
 import type { PageResponse, UserAccount } from '@/lib/api/types';
 import { LazyCreateUserDialog } from './lazy-create-user-dialog';
 import { USER_STATUS_TONE } from './user-status';
 
 const SIZE = 50;
 
-export function UsersTable({ initial, page, canManage, canManageRoles }: { initial: PageResponse<UserAccount>; page: number; canManage: boolean; canManageRoles: boolean }) {
+export interface UsersTableProps {
+  initial: PageResponse<UserAccount>;
+  page: number;
+  canManage: boolean;
+  canManageRoles: boolean;
+  /** Derecho del plan al cargar la página (de `me`); nulo = sin barra de uso. */
+  entitlement?: Entitlement | null;
+  /** `billing:manage`: el aviso de tope enlaza a «Plan y pagos» solo para quien administra el plan. */
+  canManageBilling?: boolean;
+}
+
+export function UsersTable({ initial, page, canManage, canManageRoles, entitlement = null, canManageBilling = false }: UsersTableProps) {
   const t = useTranslations('admin.users');
   const tc = useTranslations('common');
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const [mounted, setMounted] = useState(false);
   const { data = initial } = useApiQuery<PageResponse<UserAccount>>(['users', page], `tenant/users?page=${page}&size=${SIZE}`, { initialData: initial });
+  // Tras abrir el diálogo de alta, el uso se vuelve a leer (el diálogo invalida `me` al crear o al topar con el límite).
+  const live = useMe({ enabled: mounted }).data?.entitlement ?? entitlement;
   const openCreate = () => { setMounted(true); setCreating(true); };
 
   return (
     <>
       <PageHeader title={t('title')} description={t('description')} actions={canManage ? <Button onClick={openCreate}>{t('create')}</Button> : null} />
+      {live ? <div className="mb-7"><UsersQuotaBanner entitlement={live} canManageBilling={canManageBilling} /></div> : null}
       <Table>
         <TableHeader>
           <TableRow>
@@ -59,7 +75,7 @@ export function UsersTable({ initial, page, canManage, canManageRoles }: { initi
         <Pagination page={data.page} size={data.size} total={data.totalElements} onPageChange={(p) => navigate.push(p > 0 ? `?page=${p}` : '?')}
           labels={{ previous: tc('previous'), next: tc('next'), navigation: tc('pagination'), status: (from, to, total) => tc('paginationStatus', { from, to, total }) }} />
       ) : null}
-      {canManage && mounted ? <LazyCreateUserDialog open={creating} onOpenChange={setCreating} canManageRoles={canManageRoles} /> : null}
+      {canManage && mounted ? <LazyCreateUserDialog open={creating} onOpenChange={setCreating} canManageRoles={canManageRoles} canManageBilling={canManageBilling} /> : null}
     </>
   );
 }

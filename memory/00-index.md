@@ -1,7 +1,7 @@
 ---
 tipo: index
 proyecto: "Aulas Virtuales v2"
-actualizado: 2026-10-13
+actualizado: 2026-10-14
 tags: [memoria, indice]
 ---
 
@@ -20,6 +20,7 @@ tags: [memoria, indice]
 - Producción: [[0021-produccion-ct103-aulasvirtualescloud]] · [[infra-produccion]] (CT 103, DNS, Cloudflare)
 - Frontend base: spec `docs/superpowers/specs/2026-10-06-frontend-base-diseno.md` · plan `docs/superpowers/plans/2026-10-06-frontend-base.md` · ADR [[0018-frontend-bff-cloudflare]] [[0020-contraste-texto-estado]] [[0019-tokens-tema-v2]] (presupuesto de bundle: [[0010-frontend-accesibilidad-presupuesto]]) · guía del código: `frontend/README.md` · despliegue: `docs/deploy.md`
 - Portal superadmin: spec `docs/superpowers/specs/2026-10-07-portal-superadmin-diseno.md` · plan `docs/superpowers/plans/2026-10-07-portal-superadmin.md` · ADR [[0022-portal-superadmin-separado]] · despliegue: `docs/deploy.md` §6
+- Cobros (planes, PayPal, membresías, retiros): spec A `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md` · plan A `docs/superpowers/plans/2026-10-14-cobros-a-planes-de-plataforma.md` (19 tareas) · ADR [[0060-modelo-de-negocio-dos-modos-de-institucion]] [[0061-paypal-subscriptions-y-webhook]] [[0062-derecho-derivado-tope-de-usuarios-y-puerta-de-ia]] [[0063-ciclo-de-vida-paypal-un-solo-plan-vivo-y-bajas-confirmadas]] · **A implementado** en la rama `feat/cobros-a-planes` (V27; pendiente de revisión, fusión y despliegue `docs/deploy.md` §20; B y C pendientes) · pendientes: [[backlog]]
 - ⚠ Catálogo, matrícula y respaldos está en `main` **pendiente de pruebas** (ver [[estado-actual]]).
 - Catálogo, matrícula y respaldos: spec `docs/superpowers/specs/2026-10-07-matricula-y-respaldos-diseno.md` · ADR [[0023-matricula-metodos-roles-con-origen]] [[0024-respaldo-nativo-institucion]] [[0025-archivos-solo-en-s3-videos-bunny]] · cobertura frente a Moodle: [[matricula-moodle-vs-plataforma]] · despliegue: `docs/deploy.md` §7
 - Material de curso (fase 1): spec `docs/superpowers/specs/2026-10-07-material-de-curso-y-bunny-diseno.md` · plan `docs/superpowers/plans/2026-10-07-material-fase-1-contenido-base.md` · ADR [[0026-modelo-material-curso]] · despliegue: `docs/deploy.md` §8

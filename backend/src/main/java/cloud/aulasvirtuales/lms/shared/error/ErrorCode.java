@@ -50,6 +50,13 @@ public enum ErrorCode {
     FORUM_REPORT_TOO_LARGE(HttpStatus.UNPROCESSABLE_CONTENT, "error.forum.report-too-large"),
     ASSIGNMENT_CLOSED(HttpStatus.CONFLICT, "error.assignment.closed"),
     ASSIGNMENT_LOCKED(HttpStatus.CONFLICT, "error.assignment.locked"),
+    PLAN_LIMIT_REACHED(HttpStatus.CONFLICT, "error.billing.plan-limit"),
+    AI_NOT_IN_PLAN(HttpStatus.FORBIDDEN, "error.billing.ai-not-in-plan"),
+    PAYPAL_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "error.billing.paypal-not-configured"),
+    PAYPAL_ERROR(HttpStatus.BAD_GATEWAY, "error.billing.paypal"),
+    COUPON_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.billing.coupon-invalid"),
+    COUPON_NOT_APPLICABLE(HttpStatus.CONFLICT, "error.billing.coupon-not-applicable"),
+    BILLING_STATE(HttpStatus.CONFLICT, "error.billing.state"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

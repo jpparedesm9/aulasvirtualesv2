@@ -10,6 +10,10 @@ app:
   settings:
     master-key: dGVzdC1tYXN0ZXIta2V5LTAxMjM0NTY3ODlhYmNkZWY=
     cache-ttl: PT0S
+  billing:
+    # Las pruebas de integración crean >5 usuarios por institución y usan IA sin plan de pago; las de cobros fuerzan true.
+    enforce-plan: false
+    public-api-base-url: https://api.aulasvirtuales.cloud
   rate-limit:
     login-per-minute: 1000
     refresh-per-minute: 1000
@@ -17,6 +21,7 @@ app:
     password-reset-per-minute: 5
     video-uploads-per-minute: 1000
     public-site-per-minute: 100000
+    checkout-per-minute: 1000
   scheduling:
     enabled: false
   backup:

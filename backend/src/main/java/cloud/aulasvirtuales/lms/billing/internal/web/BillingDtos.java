@@ -1,0 +1,95 @@
+package cloud.aulasvirtuales.lms.billing.internal.web;
+
+import cloud.aulasvirtuales.lms.billing.Entitlement;
+import cloud.aulasvirtuales.lms.billing.PlanKind;
+import cloud.aulasvirtuales.lms.billing.SubscriptionPeriod;
+import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import cloud.aulasvirtuales.lms.billing.internal.PlanCatalogService;
+import cloud.aulasvirtuales.lms.billing.internal.PlatformBillingQueries;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.settings.SettingView;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public final class BillingDtos {
+    private BillingDtos() { }
+
+    public record PayPalView(List<SettingView> fields, String mode, boolean configured, boolean webhookConfigured, String webhookUrl) { }
+
+    /** PUT parcial: no secreto en blanco = borrar; secreto en blanco u omitido = conservar; null = sin cambio. */
+    public record PayPalUpdate(@Size(max = 16) String mode, @Size(max = 128) String clientId, @Size(max = 128) String clientSecret,
+                               @Size(max = 32) String webhookId, @Size(max = 64) String productId) {
+        public Map<String, String> toValues() {
+            Map<String, String> m = new HashMap<>();
+            if (mode != null) m.put(SettingKeys.PAYPAL_MODE, mode.trim());
+            if (clientId != null) m.put(SettingKeys.PAYPAL_CLIENT_ID, clientId.trim());
+            if (clientSecret != null && !clientSecret.isBlank()) m.put(SettingKeys.PAYPAL_CLIENT_SECRET, clientSecret.trim());
+            if (webhookId != null) m.put(SettingKeys.PAYPAL_WEBHOOK_ID, webhookId.trim());
+            if (productId != null) m.put(SettingKeys.PAYPAL_PRODUCT_ID, productId.trim());
+            return m;
+        }
+    }
+
+    public record PayPalTestRequest(@Valid PayPalUpdate settings) { }
+    public record PayPalTestResult(boolean ok, String message, long elapsedMs) { }
+    public record WebhookRegistration(String webhookId, String url, boolean created) { }
+
+    public record PlanCreate(@NotBlank @Size(max = 32) String code, @NotBlank @Size(max = 80) String name, @NotNull PlanKind kind,
+                             @Min(1) Integer maxUsers, @NotNull @Min(0) @Max(100_000_000) Integer monthlyPriceCents, Boolean annualAllowed,
+                             Boolean active, @Min(0) Integer sortOrder, @Size(max = 500) String description) { }
+    public record PlanUpdate(@Size(max = 80) String name, @Min(1) Integer maxUsers, @Min(0) @Max(100_000_000) Integer monthlyPriceCents,
+                             Boolean annualAllowed, Boolean active, @Min(0) Integer sortOrder, @Size(max = 500) String description) { }
+    public record PlanView(UUID id, String code, String name, PlanKind kind, Integer maxUsers, int monthlyPriceCents, int annualPriceCents,
+                           boolean annualAllowed, boolean active, int sortOrder, String description, boolean paypalMonthlyReady, boolean paypalAnnualReady) { }
+    public record PublicPlans(List<PlanCatalogService.PriceView> plans, int annualDiscountPct, String salesContactUrl) { }
+    public record BillingSettingsView(int annualDiscountPct, int graceDays, String salesContactUrl, int payoutFeePct) { }
+    public record BillingSettingsUpdate(@Min(0) @Max(90) Integer annualDiscountPct, @Min(0) @Max(30) Integer graceDays,
+                                        @Size(max = 300) String salesContactUrl, @Min(0) @Max(50) Integer payoutFeePct) {
+        public Map<String, String> toValues() {
+            Map<String, String> m = new HashMap<>();
+            if (annualDiscountPct != null) m.put(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, annualDiscountPct.toString());
+            if (graceDays != null) m.put(SettingKeys.BILLING_GRACE_DAYS, graceDays.toString());
+            if (salesContactUrl != null) m.put(SettingKeys.BILLING_SALES_CONTACT_URL, salesContactUrl.trim());
+            if (payoutFeePct != null) m.put(SettingKeys.BILLING_PAYOUT_FEE_PCT, payoutFeePct.toString());
+            return m;
+        }
+    }
+
+    // ---- «Plan y pagos» de la institución (spec §11)
+    public record SubscriptionView(UUID id, String planCode, String planName, SubscriptionPeriod period, SubscriptionSource source, SubscriptionStatus status,
+                                   Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd) { }
+    public record PaymentView(UUID id, int amountCents, String status, Instant paidAt, String planCode) { }
+    public record BillingOverview(Entitlement entitlement, SubscriptionView current, SubscriptionView scheduled, SubscriptionView pending, List<PlanCatalogService.PriceView> plans,
+                                  int annualDiscountPct, String salesContactUrl, List<PaymentView> payments, boolean paypalConfigured) { }
+    public record CheckoutRequest(@NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period) { }
+    public record CheckoutResponse(UUID subscriptionId, String approveUrl) { }
+    public record ReturnRequest(@NotNull UUID subscriptionId) { }
+
+    // ---- cupones (spec §9)
+    public record CouponCreate(@Size(max = 24) String code, @NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period,
+                               @NotNull @Min(1) @Max(100000) Integer maxRedemptions, Instant expiresAt, @Size(max = 500) String note) { }
+    public record CouponUpdate(Boolean active, Instant expiresAt, Boolean clearExpiry, @Min(1) @Max(100000) Integer maxRedemptions, @Size(max = 500) String note) { }
+    public record CouponView(UUID id, String code, String planCode, SubscriptionPeriod period, int maxRedemptions, int redeemedCount, Instant expiresAt,
+                             boolean active, String note, Instant createdAt) { }
+    public record CouponRedeemRequest(@NotBlank @Size(max = 64) String code) { }
+
+    // ---- portal: suscripciones por institución, suscripción manual y pagos (spec §6.6, §11)
+    public record ManualSubscription(@NotBlank @Size(max = 32) String planCode, @NotNull SubscriptionPeriod period, @NotNull Instant periodEnd,
+                                     @Size(max = 500) String note) { }
+    public record TenantSubscriptionRow(PlatformBillingQueries.TenantRow tenant, int usedUsers) { }
+    /** Vista de la suscripción para el portal: añade la nota interna (p. ej. la factura de una suscripción manual), que la institución no ve. */
+    public record PlatformSubscriptionView(UUID id, String planCode, String planName, SubscriptionPeriod period, SubscriptionSource source, SubscriptionStatus status,
+                                           Instant effectiveFrom, Instant currentPeriodStart, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, String note) { }
+    public record TenantBillingDetail(TenantSubscriptionRow tenant, PlatformSubscriptionView current, PlatformSubscriptionView scheduled,
+                                      List<PlatformSubscriptionView> history, List<PlatformBillingQueries.PaymentRow> payments) { }
+}

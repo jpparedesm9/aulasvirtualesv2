@@ -35,6 +35,8 @@ public class SecurityConfig {
                             "/api/auth/password-reset/request", "/api/auth/password-reset/confirm").permitAll();
                     // Webhook de Bunny: público; se autentica por HMAC del cuerpo (BunnyWebhookController).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/bunny-stream").permitAll();
+                    // Webhook de PayPal: público; se autentica verificando la firma con PayPal (PayPalWebhookService).
+                    a.requestMatchers(HttpMethod.POST, "/api/webhooks/paypal").permitAll();
                     if (adminApi) a.requestMatchers("/api/platform/**").hasAuthority("PLATFORM_ADMIN");
                     else a.requestMatchers("/api/platform/**").denyAll();
                     a.anyRequest().authenticated();
@@ -62,6 +64,7 @@ public class SecurityConfig {
                 paths.matcher(HttpMethod.POST, "/api/auth/password-reset/**"),
                 paths.matcher("/api/public/**"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/bunny-stream"),
+                paths.matcher(HttpMethod.POST, "/api/webhooks/paypal"),
                 paths.matcher("/.well-known/**"));
         return request -> ignored.matches(request) ? null : delegate.resolve(request);
     }

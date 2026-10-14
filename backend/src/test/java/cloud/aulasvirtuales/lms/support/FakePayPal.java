@@ -1,0 +1,230 @@
+package cloud.aulasvirtuales.lms.support;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * PayPal REST simulado (oauth, productos, planes, suscripciones, verificación de webhooks y registro de webhooks). El estado es
+ * global a la JVM: llamar a {@link #reset()} en cada {@code @BeforeEach}. La firma de webhook es válida salvo que
+ * {@code transmission_sig} sea "invalid" o {@code webhook_id} no sea {@link #WEBHOOK_ID}; un sobre incompleto, un
+ * {@code webhook_event} que no sea objeto o claves repetidas ⇒ 400. {@link #respondWith} fuerza una respuesta 200 cruda. Las suscripciones nacen APPROVAL_PENDING; {@link #activate} simula la aprobación.
+ * Como PayPal real, cancelar solo vale para una suscripción ACTIVE o SUSPENDED: cualquier otra (APPROVAL_PENDING, ya CANCELLED…) ⇒ 422
+ * {@code SUBSCRIPTION_STATUS_INVALID}.
+ */
+public final class FakePayPal {
+    public static final String CLIENT_ID = "test-paypal-client-id-000000";
+    public static final String CLIENT_SECRET = "test-paypal-client-secret-0000";
+    public static final String WEBHOOK_ID = "WHTEST00001";
+
+    public record FakeSub(String id, String planId, String customId, String status, Instant startTime, Instant nextBillingTime) {
+        FakeSub with(String status, Instant next) { return new FakeSub(id, planId, customId, status, startTime, next); }
+    }
+    public record Request(String method, String path) { }
+
+    private static final FakePayPal INSTANCE = new FakePayPal();
+    private final HttpServer server;
+    private final JsonMapper json = JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
+    private final Map<String, FakeSub> subs = new ConcurrentHashMap<>();
+    private final Map<String, JsonNode> plans = new ConcurrentHashMap<>();
+    private final Map<String, String> webhooks = new ConcurrentHashMap<>();   // id -> url
+    private final List<Request> requests = new CopyOnWriteArrayList<>();
+    private final AtomicInteger seq = new AtomicInteger();
+    private volatile boolean failCancellation;   // POST .../cancel responde 422 aunque la suscripción sea ACTIVE o SUSPENDED
+    private volatile boolean failPlanCreation;   // POST /v1/billing/plans responde 422
+    private volatile boolean failSubscriptionReads;   // GET .../subscriptions/{id} responde 500
+    private volatile String lastWebhookEvent;   // texto crudo (bytes UTF-8) del último webhook_event verificado
+    private volatile String forcedBody;   // si no es nulo, toda petición responde 200 con este cuerpo (no JSON, vacío...)
+
+    private FakePayPal() {
+        try {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/", this::handle);
+        server.start();
+    }
+
+    public static FakePayPal get() { return INSTANCE; }
+    public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
+    public void reset() { subs.clear(); plans.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false;
+        failSubscriptionReads = false; lastWebhookEvent = null; }
+    /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la creación de planes de facturación falla con 422. */
+    public void failPlanCreation(boolean fail) { failPlanCreation = fail; }
+    /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la cancelación de suscripciones falla con 422. */
+    public void failCancellation(boolean fail) { failCancellation = fail; }
+    /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), leer una suscripción responde 500. */
+    public void failSubscriptionReads(boolean fail) { failSubscriptionReads = fail; }
+    /** Texto exacto del {@code webhook_event} del último sobre de verificación recibido, tal como llegó en el cuerpo. */
+    public String lastWebhookEventText() { return lastWebhookEvent; }
+    /** Hasta el siguiente {@link #reset()}, toda petición responde 200 con este cuerpo tal cual (p. ej. HTML de un proxy). */
+    public void respondWith(String rawBody) { forcedBody = rawBody; }
+    public Optional<FakeSub> subscription(String id) { return Optional.ofNullable(subs.get(id)); }
+    public int planCount() { return plans.size(); }
+    public long count(String method, String pathPrefix) {
+        return requests.stream().filter(r -> r.method().equals(method) && r.path().startsWith(pathPrefix)).count();
+    }
+
+    /** La persona aprobó en PayPal: ACTIVE y próximo cobro un mes después del inicio (o del momento, si el inicio ya pasó). */
+    public void activate(String id) {
+        subs.computeIfPresent(id, (k, s) -> s.with("ACTIVE",
+                (s.startTime().isAfter(Instant.now()) ? s.startTime() : Instant.now()).plus(30, ChronoUnit.DAYS)));
+    }
+    public void suspend(String id) { subs.computeIfPresent(id, (k, s) -> s.with("SUSPENDED", s.nextBillingTime())); }
+    public void cancel(String id) { subs.computeIfPresent(id, (k, s) -> s.with("CANCELLED", s.nextBillingTime())); }
+
+    /** Cuerpo de un evento de webhook como lo manda PayPal. */
+    public String webhookEvent(String eventId, String type, String resourceJson) {
+        return "{\"id\":\"" + eventId + "\",\"event_type\":\"" + type + "\",\"create_time\":\"" + Instant.now() + "\",\"resource\":" + resourceJson + "}";
+    }
+
+    private void handle(HttpExchange ex) throws IOException {
+        String path = ex.getRequestURI().getPath();
+        String method = ex.getRequestMethod();
+        requests.add(new Request(method, path));
+        byte[] body = ex.getRequestBody().readAllBytes();
+        String auth = ex.getRequestHeaders().getFirst("Authorization");
+        if (forcedBody != null) {
+            reply(ex, 200, forcedBody);
+            return;
+        }
+        if (path.equals("/v1/oauth2/token")) {
+            String expected = "Basic " + java.util.Base64.getEncoder().encodeToString((CLIENT_ID + ":" + CLIENT_SECRET).getBytes(StandardCharsets.UTF_8));
+            if (!expected.equals(auth)) {
+                reply(ex, 401, "{\"error\":\"invalid_client\"}");
+                return;
+            }
+            reply(ex, 200, "{\"access_token\":\"fake-token\",\"token_type\":\"Bearer\",\"expires_in\":32400}");
+            return;
+        }
+        if (!"Bearer fake-token".equals(auth)) {
+            reply(ex, 401, "{\"name\":\"UNAUTHORIZED\"}");
+            return;
+        }
+        JsonNode n;
+        try {
+            n = body.length == 0 ? json.createObjectNode() : json.readTree(body);   // claves repetidas ⇒ excepción
+        } catch (RuntimeException e) {
+            reply(ex, 400, "{\"name\":\"INVALID_REQUEST\"}");
+            return;
+        }
+        switch (method + " " + path) {
+            case "POST /v1/catalogs/products" -> reply(ex, 201, "{\"id\":\"PROD-" + seq.incrementAndGet() + "\"}");
+            case "POST /v1/billing/plans" -> {
+                if (failPlanCreation) {
+                    reply(ex, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\"}");
+                    return;
+                }
+                String id = "P-" + seq.incrementAndGet();
+                plans.put(id, n);
+                reply(ex, 201, "{\"id\":\"" + id + "\",\"status\":\"ACTIVE\"}");
+            }
+            case "POST /v1/billing/subscriptions" -> {
+                String id = "I-" + seq.incrementAndGet();
+                Instant start = n.has("start_time") ? Instant.parse(n.get("start_time").asString()) : Instant.now();
+                subs.put(id, new FakeSub(id, n.path("plan_id").asString(), n.path("custom_id").asString(), "APPROVAL_PENDING", start, null));
+                reply(ex, 201, "{\"id\":\"" + id + "\",\"status\":\"APPROVAL_PENDING\",\"links\":[{\"rel\":\"approve\",\"href\":\"" + baseUrl() + "/approve/" + id + "\"}]}");
+            }
+            case "POST /v1/notifications/verify-webhook-signature" -> {
+                // como PayPal: el sobre debe estar completo, webhook_event ser un objeto y webhook_id el de este webhook
+                boolean complete = List.of("auth_algo", "cert_url", "transmission_id", "transmission_sig", "transmission_time", "webhook_id")
+                        .stream().allMatch(k -> n.path(k).isString() && !n.path(k).asString().isBlank());
+                if (!complete || !n.path("webhook_event").isObject()) {
+                    reply(ex, 400, "{\"name\":\"INVALID_REQUEST\"}");
+                    return;
+                }
+                lastWebhookEvent = rawWebhookEvent(body);
+                boolean ok = WEBHOOK_ID.equals(n.path("webhook_id").asString()) && !"invalid".equals(n.path("transmission_sig").asString());
+                reply(ex, 200, "{\"verification_status\":\"" + (ok ? "SUCCESS" : "FAILURE") + "\"}");
+            }
+            case "POST /v1/notifications/webhooks" -> {
+                webhooks.put(WEBHOOK_ID, n.path("url").asString());
+                reply(ex, 201, "{\"id\":\"" + WEBHOOK_ID + "\"}");
+            }
+            case "GET /v1/notifications/webhooks" -> {
+                StringBuilder sb = new StringBuilder("{\"webhooks\":[");
+                webhooks.forEach((id, url) -> sb.append("{\"id\":\"").append(id).append("\",\"url\":\"").append(url).append("\"},"));
+                if (!webhooks.isEmpty()) sb.setLength(sb.length() - 1);
+                reply(ex, 200, sb.append("]}").toString());
+            }
+            default -> {
+                if (method.equals("GET") && path.startsWith("/v1/billing/subscriptions/")) {
+                    if (failSubscriptionReads) {
+                        reply(ex, 500, "{\"name\":\"INTERNAL_SERVER_ERROR\"}");
+                        return;
+                    }
+                    FakeSub s = subs.get(path.substring("/v1/billing/subscriptions/".length()));
+                    if (s == null) {
+                        reply(ex, 404, "{\"name\":\"RESOURCE_NOT_FOUND\"}");
+                        return;
+                    }
+                    reply(ex, 200, "{\"id\":\"" + s.id() + "\",\"status\":\"" + s.status() + "\",\"plan_id\":\"" + s.planId() + "\",\"start_time\":\"" + s.startTime() + "\""
+                            + (s.nextBillingTime() == null ? "" : ",\"billing_info\":{\"next_billing_time\":\"" + s.nextBillingTime() + "\"}")
+                            // como PayPal: mientras espera la aprobación, la suscripción sigue ofreciendo su enlace de aprobación
+                            + ("APPROVAL_PENDING".equals(s.status()) ? ",\"links\":[{\"rel\":\"approve\",\"href\":\"" + baseUrl() + "/approve/" + s.id() + "\"}]" : "") + "}");
+                } else if (method.equals("POST") && path.matches("/v1/billing/subscriptions/[^/]+/cancel")) {
+                    String id = path.split("/")[4];
+                    FakeSub s = subs.get(id);
+                    if (s == null) {
+                        reply(ex, 404, "{\"name\":\"RESOURCE_NOT_FOUND\"}");
+                    } else if (failCancellation || !("ACTIVE".equals(s.status()) || "SUSPENDED".equals(s.status()))) {
+                        reply(ex, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":\"SUBSCRIPTION_STATUS_INVALID\"}]}");
+                    } else {
+                        cancel(id);
+                        reply(ex, 204, "");
+                    }
+                } else {
+                    reply(ex, 404, "{\"name\":\"NOT_FOUND\"}");
+                }
+            }
+        }
+    }
+
+    /** Subcadena de bytes del valor de {@code webhook_event} en el cuerpo, sin pasar por el árbol (que normaliza números). */
+    private String rawWebhookEvent(byte[] body) {
+        try (var p = json.createParser(body)) {
+            p.nextToken();   // objeto raíz
+            while (p.nextToken() == tools.jackson.core.JsonToken.PROPERTY_NAME) {
+                String name = p.currentName();
+                p.nextToken();
+                if ("webhook_event".equals(name)) {
+                    int from = (int) p.currentTokenLocation().getByteOffset();
+                    p.skipChildren();
+                    int to = (int) p.currentLocation().getByteOffset();
+                    return new String(body, from, to - from, StandardCharsets.UTF_8);
+                }
+                p.skipChildren();
+            }
+        }
+        return null;
+    }
+
+    private static void reply(HttpExchange ex, int status, String body) throws IOException {
+        byte[] b = body.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().add("Content-Type", "application/json");
+        ex.sendResponseHeaders(status, b.length == 0 ? -1 : b.length);
+        if (b.length > 0) {
+            try (OutputStream os = ex.getResponseBody()) {
+                os.write(b);
+            }
+        }
+        ex.close();
+    }
+}

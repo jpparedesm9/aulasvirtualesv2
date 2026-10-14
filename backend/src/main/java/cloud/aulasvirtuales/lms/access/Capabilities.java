@@ -28,6 +28,7 @@ public final class Capabilities {
     public static final String COHORT_MANAGE = "cohort:manage";
     // respaldos
     public static final String BACKUP_MANAGE = "backup:manage";
+    public static final String BILLING_MANAGE = "billing:manage";
     // portada y mantenimiento
     public static final String TENANT_SITE_MANAGE = "tenant:site:manage";
     public static final String TENANT_MAINTENANCE_MANAGE = "tenant:maintenance:manage";
@@ -45,5 +46,5 @@ public final class Capabilities {
             COURSE_BROWSE, COURSE_VIEW, COURSE_VIEW_HIDDEN, COURSE_CREATE, COURSE_UPDATE, COURSE_DELETE, CATEGORY_MANAGE,
             ENROL_VIEW, ENROL_MANAGE, ENROL_CONFIG, ENROL_SELF, COHORT_VIEW, COHORT_MANAGE, BACKUP_MANAGE,
             TENANT_SITE_MANAGE, TENANT_MAINTENANCE_MANAGE, TENANT_MAINTENANCE_BYPASS,
-            FORUM_VIEW, FORUM_POST, FORUM_ANNOUNCE, FORUM_MODERATE, FORUM_REOPEN);
+            FORUM_VIEW, FORUM_POST, FORUM_ANNOUNCE, FORUM_MODERATE, FORUM_REOPEN, BILLING_MANAGE);
 }

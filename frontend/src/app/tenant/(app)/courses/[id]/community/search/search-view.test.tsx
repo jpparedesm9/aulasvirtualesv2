@@ -29,16 +29,18 @@ let failNext = false;
 let calls: string[];
 let semantic: SemanticPage;
 let semanticFailing: boolean;
+let me: { capabilities: string[] };
 beforeEach(() => {
   vi.restoreAllMocks();
   nav.query = ''; nav.replace.mockClear();
   replaceState = vi.spyOn(window.history, 'replaceState').mockImplementation((_d, _u, url) => { nav.set(String(url).split('?')[1] ?? ''); });
-  calls = []; failing = false; failNext = false; semanticFailing = false;
+  me = { capabilities: [] }; calls = []; failing = false; failNext = false; semanticFailing = false;
   semantic = { items: [{ ...hit({ topicTitle: 'Fecha del examen' }), score: 0.82 }, { ...hit({ topicId: 't2', topicTitle: 'Otro tema' }), score: 0.41 }], status: 'OK' };
   pages = { first: { items: [hit()], nextCursor: null } };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input);
     calls.push(url);
+    if (url.endsWith('/auth/me')) return Response.json(me);
     if (!url.includes('/forum/search')) return Response.json({});
     if (url.includes('/forum/search/semantic')) {
       if (semanticFailing) return new Response(JSON.stringify({ type: 'about:blank', title: 'x', status: 500, code: 'BOOM' }), { status: 500, headers: { 'content-type': 'application/problem+json' } });
@@ -203,6 +205,33 @@ describe('SearchView', () => {
       expect(await screen.findByRole('link', { name: 'Examen final' })).toBeInTheDocument();
       expect(screen.getByRole('searchbox')).toHaveValue('examen');
       expect(screen.getByRole('searchbox')).toHaveFocus();
+    });
+
+    it('NOT_IN_PLAN shows the plan notice (link for billing managers) and keeps the lexical fallback', async () => {
+      nav.query = 'mode=semantic';
+      semantic = { items: [], status: 'NOT_IN_PLAN' };
+      me = { capabilities: ['billing:manage'] };
+      const { container } = render(<SearchView courseId="c1" />);
+      await type('examen');
+      expect(await screen.findByText('La búsqueda por significado usa IA, que se activa con un plan de pago.')).toBeInTheDocument();
+      expect(await screen.findByRole('link', { name: 'Ver planes' })).toHaveAttribute('href', '/admin/billing');
+      expect(screen.queryByText('No encontramos nada para esa búsqueda.')).not.toBeInTheDocument();
+      await expectNoA11yViolations(container);
+      await userEvent.click(screen.getByRole('button', { name: 'Buscar por palabras' }));
+      expect(modeButton('Por palabras')).toHaveAttribute('aria-pressed', 'true');
+      expect(await screen.findByRole('link', { name: 'Examen final' })).toBeInTheDocument();
+    });
+
+    it('NOT_IN_PLAN without billing:manage shows plain text and no link', async () => {
+      nav.query = 'mode=semantic';
+      semantic = { items: [], status: 'NOT_IN_PLAN' };
+      me = { capabilities: ['forum:read'] };
+      render(<SearchView courseId="c1" />);
+      await type('examen');
+      expect(await screen.findByText(/se activa con un plan de pago/)).toBeInTheDocument();
+      await waitFor(() => expect(calls.some((u) => u.endsWith('/auth/me'))).toBe(true));
+      expect(screen.queryByRole('link', { name: 'Ver planes' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Buscar por palabras' })).toBeInTheDocument();
     });
 
     it('axe on the NOT_READY state', async () => {

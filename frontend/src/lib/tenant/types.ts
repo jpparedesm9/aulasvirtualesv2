@@ -1,3 +1,4 @@
+import type { Entitlement } from '@/lib/billing/types';
 import type { ThemeTokens } from '@/lib/theme/schema';
 
 export type TenantStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED';
@@ -32,6 +33,8 @@ export interface MeResponse {
   locale: string;
   roles: string[];
   capabilities: string[];
+  /** Derecho del plan de la institución; nulo para usuarios de plataforma (no pertenecen a una institución). */
+  entitlement: Entitlement | null;
 }
 
 /** RFC 9457 tal como lo emite el backend (ProblemAdvice). */
@@ -46,4 +49,8 @@ export interface Problem {
   availableBytes?: number;
   limitBytes?: number;
   maxBytes?: number;
+  /** Propiedades de dominio de PLAN_LIMIT_REACHED (tope de usuarios del plan, al crear un usuario). */
+  maxUsers?: number;
+  used?: number;
+  planCode?: string;
 }

@@ -137,6 +137,18 @@ app:
   settings:
     master-key: ${SETTINGS_MASTER_KEY:}
     cache-ttl: 30s
+  billing:
+    # Por defecto el plan limita (tope de usuarios, IA, venta de cursos). false = solo para pruebas/transición: el plan y el
+    # estado siguen siendo los reales pero no limitan (sin tope, IA y venta habilitadas).
+    # enforce-plan: true
+    # Base pública de la API para la URL del webhook de PayPal (api.<dominio>); en pruebas apunta al fake.
+    public-api-base-url: ${PUBLIC_API_BASE_URL:https://api.${APP_BASE_DOMAIN:aulasvirtuales.cloud}}
+    reconcile-delay: PT6H
+    reconcile-initial-delay: PT5M
+    paypal:
+      # Vacío = según paypal.mode (sandbox: api-m.sandbox.paypal.com; live: api-m.paypal.com). Las credenciales son ajustes del portal.
+      api-base-url: ${BILLING_PAYPAL_API_BASE_URL:}
+      timeout: 15s
   rate-limit:
     login-per-minute: 20
     refresh-per-minute: 60
@@ -146,6 +158,8 @@ app:
     video-uploads-per-minute: 30
     # Lecturas GET de /api/public/site/* (portada y mantenimiento) por IP y minuto; generoso porque el BFF/Worker comparte IP
     public-site-per-minute: 300
+    # POST /api/tenant/billing/checkout por IP y minuto: cada uno crea una suscripción en PayPal
+    checkout-per-minute: 10
   platform:
     # false en la app pública: /api/platform/**, el login de plataforma y los tokens kind=platform quedan desactivados (los sirve platform-app).
     admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}

@@ -1,5 +1,5 @@
 'use client';
-import { BookOpen, Building2, FolderTree, DatabaseBackup, Globe, Home, LayoutTemplate, Palette, Settings, Shapes, ShieldCheck, Users, UsersRound, Wrench } from 'lucide-react';
+import { BookOpen, Building2, CreditCard, FolderTree, DatabaseBackup, Globe, Home, LayoutTemplate, Palette, Settings, Shapes, ShieldCheck, Users, UsersRound, Wrench } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -52,6 +52,7 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   const institution: NavItemDef[] = [];
   if (can(me, 'tenant:settings:manage')) institution.push({ href: '/admin/settings', label: t('settings'), icon: Settings });
   if (can(me, 'tenant:domains:manage')) institution.push({ href: '/admin/domains', label: t('domains'), icon: Globe });
+  if (can(me, 'billing:manage')) institution.push({ href: '/admin/billing', label: t('billing'), icon: CreditCard });
   if (can(me, 'tenant:maintenance:manage')) institution.push({ href: '/admin/maintenance', label: t('maintenance'), icon: Wrench });
   if (can(me, 'backup:manage')) institution.push({ href: '/admin/backups', label: t('backups'), icon: DatabaseBackup });
   const people: NavItemDef[] = [];

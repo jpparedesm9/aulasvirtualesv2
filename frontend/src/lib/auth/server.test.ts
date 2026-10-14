@@ -23,7 +23,7 @@ vi.mock('@/lib/tenant/server', () => backend);
 const b64url = (s: string) => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const jwt = (exp: number) => `${b64url('{"alg":"RS256"}')}.${b64url(JSON.stringify({ exp }))}.sig`;
 const future = () => Math.floor(Date.now() / 1000) + 600;
-const me = (capabilities: string[]): MeResponse => ({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities });
+const me = (capabilities: string[]): MeResponse => ({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities, entitlement: null });
 
 beforeEach(() => {
   store.cookies.clear(); store.pathname = null; backend.fetchBackend.mockReset(); ctx.kind = 'tenant';

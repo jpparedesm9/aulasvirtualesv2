@@ -154,7 +154,7 @@ describe('NotificationBell', () => {
 
 describe('PlatformShell', () => {
   it('does not render the bell', () => {
-    render(<PlatformShell me={{ id: 'p1', kind: 'PLATFORM', email: 'r@x.test', displayName: 'Root', locale: 'es', roles: [], capabilities: ['platform:*'] }}><p>x</p></PlatformShell>);
+    render(<PlatformShell me={{ id: 'p1', kind: 'PLATFORM', email: 'r@x.test', displayName: 'Root', locale: 'es', roles: [], capabilities: ['platform:*'], entitlement: null }}><p>x</p></PlatformShell>);
     expect(screen.queryByRole('button', { name: /^Avisos/ })).toBeNull();
   });
 });

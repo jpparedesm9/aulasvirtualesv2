@@ -18,6 +18,9 @@ import cloud.aulasvirtuales.lms.ai.AiGateway;
 import cloud.aulasvirtuales.lms.ai.AiStatus;
 import cloud.aulasvirtuales.lms.ai.EmbeddingRequest;
 import cloud.aulasvirtuales.lms.ai.EmbeddingResponse;
+import cloud.aulasvirtuales.lms.billing.Entitlement;
+import cloud.aulasvirtuales.lms.billing.Entitlements;
+import cloud.aulasvirtuales.lms.billing.PlanKind;
 import cloud.aulasvirtuales.lms.forum.internal.SpaceView.Kind;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -84,6 +87,7 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
     @Autowired DataSource dataSource;
     @Autowired ApplicationContext context;
     @Autowired Environment env;
+    @Autowired Entitlements entitlements;
 
     SingleConnectionDataSource ds;
     JdbcTemplate su;
@@ -554,7 +558,7 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
         TenantLookup lookup = mock(TenantLookup.class);
         when(lookup.activeTenantIds()).thenReturn(List.of(broken.tenant(), ok.tenant()));
 
-        new SemanticIndexScheduler(lookup, jobs, props).tick();
+        new SemanticIndexScheduler(lookup, jobs, props, entitlements).tick();
         assertThat(row(brokenPost)).isNull();
         assertThat(row(okPost)).isNotNull();
 
@@ -562,7 +566,7 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
         Post okPost2 = root(ok, "Sana 2", "Otro mensaje de la institución sana");
         SemanticIndexJobs flaky = spy(jobs);
         doThrow(new IllegalStateException("boom")).doCallRealMethod().when(flaky).tick();
-        new SemanticIndexScheduler(lookup, flaky, props).tick();
+        new SemanticIndexScheduler(lookup, flaky, props, entitlements).tick();
         assertThat(row(okPost2)).isNotNull();
     }
 
@@ -627,6 +631,7 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
         ApplicationContextRunner runner = new ApplicationContextRunner()
                 .withBean(TenantLookup.class, () -> mock(TenantLookup.class))
                 .withBean(SemanticIndexJobs.class, () -> mock(SemanticIndexJobs.class))
+                .withBean(Entitlements.class, () -> mock(Entitlements.class))
                 .withBean(SemanticProperties.class, () -> bind(Map.of()))
                 .withUserConfiguration(SemanticIndexScheduler.class);
         runner.withPropertyValues("app.scheduling.enabled=false").run(ctx -> assertThat(ctx).doesNotHaveBean(SemanticIndexScheduler.class));
@@ -636,8 +641,28 @@ class SemanticIndexJobsTest extends AbstractIntegrationTest {
         // con app.forum.semantic.enabled=false el scheduler no recorre instituciones
         TenantLookup lookup = mock(TenantLookup.class);
         SemanticIndexJobs idle = mock(SemanticIndexJobs.class);
-        new SemanticIndexScheduler(lookup, idle, bind(Map.of("app.forum.semantic.enabled", "false"))).tick();
-        verifyNoInteractions(lookup, idle);
+        Entitlements none = mock(Entitlements.class);
+        new SemanticIndexScheduler(lookup, idle, bind(Map.of("app.forum.semantic.enabled", "false")), none).tick();
+        verifyNoInteractions(lookup, idle, none);
+    }
+
+    @Test
+    void schedulerSkipsInstitutionsWhoseEntitlementHasNoAi() {
+        Course free = institution("smf");
+        Course paid = institution("smp");
+        Post freePost = root(free, "Gratis", "Institución sin IA en su plan");
+        Post paidPost = root(paid, "De pago", "Institución con IA en su plan");
+        TenantLookup lookup = mock(TenantLookup.class);
+        when(lookup.activeTenantIds()).thenReturn(List.of(free.tenant(), paid.tenant()));
+        Entitlements gate = mock(Entitlements.class);
+        when(gate.current(free.tenant())).thenReturn(new Entitlement("FREE", PlanKind.FREE, 5, 1, false, false, null, null, false));
+        when(gate.current(paid.tenant())).thenReturn(new Entitlement("BASIC", PlanKind.COMMUNITY, 50, 1, true, false, null, null, false));
+
+        new SemanticIndexScheduler(lookup, jobs, props, gate).tick();
+
+        assertThat(row(freePost)).as("sin IA en el plan no se gasta embedding").isNull();
+        assertThat(row(paidPost)).isNotNull();
+        assertThat(embedded()).containsExactly(paidPost.text());
     }
 
     // ---------------------------------------------------------------- ronda 1 de revisión: coste estable, veneno, borrado, sonda

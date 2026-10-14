@@ -25,7 +25,7 @@ beforeEach(() => {
     const id = /\/forum\/topics\/(t\d)(\?|$)/.exec(url)?.[1];
     if (id) return Response.json({ ...thread, topic: { ...thread.topic, id, title: items.find((i) => i.id === id)?.title ?? null } });
     if (url.includes('/forum/topics')) return Response.json({ items, nextCursor: null });
-    if (url.endsWith('/auth/me')) return Response.json({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities: [] });
+    if (url.endsWith('/auth/me')) return Response.json({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities: [], entitlement: null });
     return Response.json(space());
   });
 });

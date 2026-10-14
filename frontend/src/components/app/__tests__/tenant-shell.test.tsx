@@ -26,7 +26,7 @@ const { fakeTask } = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/material/upload-task', () => ({ createVideoUploadTask: vi.fn(() => fakeTask()) }));
 
-const me = (capabilities: string[], over: Partial<MeResponse> = {}): MeResponse => ({ id: 'u1', kind: 'USER', email: 'ana@x.test', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities, ...over });
+const me = (capabilities: string[], over: Partial<MeResponse> = {}): MeResponse => ({ id: 'u1', kind: 'USER', email: 'ana@x.test', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities, entitlement: null, ...over });
 const brand = { name: 'Aurora' };
 const exp = () => Math.floor(Date.now() / 1000) + 900;
 const shell = (m: MeResponse, extra: { initialLocale?: string } = {}) => (
@@ -79,6 +79,16 @@ describe('TenantShell navigation', () => {
     unmount();
     render(shell(me(['tenant:maintenance:manage'])));
     expect(screen.getByRole('link', { name: 'Mantenimiento', hidden: true })).toHaveAttribute('href', '/admin/maintenance');
+  });
+});
+
+describe('TenantShell billing entry', () => {
+  it('shows «Plan y pagos» only with billing:manage and links to /admin/billing', () => {
+    const { unmount } = render(shell(me(['tenant:settings:manage'])));
+    expect(linkNames()).not.toContain('Plan y pagos');
+    unmount();
+    render(shell(me(['billing:manage'])));
+    expect(screen.getByRole('link', { name: 'Plan y pagos', hidden: true })).toHaveAttribute('href', '/admin/billing');
   });
 });
 

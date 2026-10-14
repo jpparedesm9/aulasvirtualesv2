@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-10-13
+actualizado: 2026-10-14
 tags: [tarea, backlog]
 ---
 
@@ -360,5 +360,68 @@ Rama `feat/progreso-estudiante` ([[0050-progreso-del-estudiante-latido-y-servido
 - [ ] **Notificaciones con puntos formateados por locale** (hoy se formatean con el locale del texto del aviso).
 - [ ] **`FORUM_ATTACHMENT` en los respaldos:** las filas y objetos de adjuntos del foro se respaldan aunque sus tablas no; aplicar el mismo `BackupTable.withRowFilter` o respaldar las tablas del foro.
 - [ ] **Margen del bundle:** `/tenant/courses/[id]` está en 296/300 KB. Opción `React.lazy` para los diálogos (tarea, material); OJO: `check-bundle.mjs` no cuenta `React.lazy`, así que «ganaría» margen en el script sin bajar la carga real; decidir con [[0010-frontend-accesibilidad-presupuesto]] si se ajusta el script.
+
+## Cobros A: pendientes y diferidos (2026-10-14, [[0062-derecho-derivado-tope-de-usuarios-y-puerta-de-ia]], [[0063-ciclo-de-vida-paypal-un-solo-plan-vivo-y-bajas-confirmadas]])
+Fuente: libro de la ejecución (`.superpowers/sdd/2026-10-14-cobros-a-planes-de-plataforma/progress.md`, líneas `minor (deferred)`). Producto primero, luego por área.
+
+### Producto y siguientes subproyectos
+- [ ] **Reembolso y aviso de suscripciones retiradas aprobadas tarde:** una suscripción de PayPal retirada o varada que el usuario aprueba después conserva su primer cobro, sin reembolso ni aviso.
+- [ ] **Camino «mantener el plan actual» tras cancelar un cambio programado:** hoy la institución cae a `FREE` al fin del periodo salvo que vuelva a suscribirse; ofrecer un checkout del plan actual con inicio al fin del periodo o quitar la marca.
+- [ ] **Límites por IP son por réplica:** `RateLimitFilter` (webhook 60/min, checkout) cuenta en memoria; con 2 réplicas el efectivo es el doble. El de institución (10/h) sí es de BD.
+- [ ] **`/me` con degradación a `null` si `billing` falla:** hoy una excepción de cálculo del derecho da 500 en `/api/auth/me`; degradar a `entitlement: null` y `WARN`.
+- [ ] **Invalidar la etiqueta de caché `plans`:** la landing tarda hasta 5 min en reflejar un cambio de precio; sin invalidador (caché incremental pendiente, ver «Siguiente fase»).
+- [ ] **B:** membresías de la institución (los miembros pagan a la comunidad), alta pública estilo Skool y libro mayor.
+- [ ] **C:** retiros del saldo, panel de pagos y comisión del 10 % parametrizable.
+- [ ] Fuera de A por decisión: cupones de porcentaje, reembolsos desde el portal por API de PayPal (hoy solo marcado manual), prorrateo, facturas y métricas de ingresos.
+
+### Núcleo de `billing` (suscripciones, derecho, catálogo)
+- [ ] `EntitlementService`: invalidar tras el commit (`@TransactionalEventListener` AFTER_COMMIT con `fallbackExecution`); documentar el retraso entre réplicas (30 s); `WARN` al arrancar con `enforce-plan=false`; desempate `created_at DESC` y filtrar antes del `LIMIT` en `currentOf`; prueba de «no impuesto» solo cubre `FREE`.
+- [ ] `UserSlotGuard`: `compute()` hace un recuento previo sin caché (añadir `maxUsersFor`); el bloqueo se mantiene durante el hash de la contraseña (mover el guard después); `Entitlement.usedUsers` hasta 30 s viejo tras crear o suspender.
+- [ ] `PayPalClient`: `/test` servido de la caché de token (forzar renovación) y sin reintento ante 401; hash de credenciales de 32 bits; id en blanco de `createWebhook` borra `paypal.webhook_id`; sin cabecera `PayPal-Request-Id`; reutiliza webhook solo por URL exacta; registrar la clase de la excepción en `verifyWebhookSignature`.
+- [ ] Catálogo: nombre de plan en blanco da 500 en vez de 422; `maxUsers` ignorado en `COMMUNITY`; precio 0 en `TIERED` falla en PayPal; código duplicado en carrera da 500; auditoría fuera de la transacción y sin valores anteriores; descuento viejo en otras réplicas (TTL); cambiar `productId`/modo/`clientId` no invalida ids (cubierto por el reinicio de entorno del `PUT`); hasta 3 conexiones por creación en frío.
+- [ ] Ciclo de vida: la verificación del inquilino tras `byId` es en Java; una `PENDING` abandonada de cambio se ve como `scheduled` hasta 24 h; reutilizar `PENDING` no revalida `replaces`/`start_time`; `current_period_start` no avanza; `isUpgrade` con `maxUsers=null`; cancelación con fallo remoto parcial; activaciones concurrentes de dos `PENDING` pueden cancelarse mutuamente en PayPal (renovación perdida, no doble cobro).
+- [ ] Cupones: orden 409/422 es un oráculo leve; reemplazar un cupón vigente sin aviso (anual → mensual); `plan.active` no se comprueba al crear/canjear; alta con carrera da 500 (solo superadmin); el checkout no toma el bloqueo de la institución; límite de 5/10 min en memoria por réplica; una `PENDING` de PayPal cuenta como de pago abierta (409).
+
+### Webhook
+- [ ] Decodificación UTF-8 estricta antes de validar e incrustar y comprobación de que la cabecera termina en `}`.
+- [ ] Importes: casos límite lanzan `ArithmeticException` (500 y reintento infinito), no se comprueba la moneda, se acepta total cero.
+- [ ] Un `PAYMENT.FAILED` tardío puede marcar `PAST_DUE` una suscripción ya pagada (comparar `create_time` con el último pago); reembolso: el respaldo `resource.id` es incorrecto para `REFUNDED`, `REVERSED` sin `sale_id` verificado, reembolso parcial marca todo el pago; sin aviso al cancelarse la suscripción dentro de PayPal.
+- [ ] `config.current()` fuera del `try` da 500 con cuerpo; `markProcessed` puede escribir `error` en una fila ya procesada; la fecha del aviso de pago usa `now()`.
+- [ ] Pruebas: ids `WH-n` fijos sin limpieza, falta «venta tras 500» (1 pago, 1 aviso), falta `REVERSED`; mover la limpieza de ids de plan a `BillingTestSupport`.
+
+### Repaso (`BillingReconciler`)
+- [ ] `markExpiring` no revalida la ventana de 7 días bajo el bloqueo; `keepOpenFlagged` no revalida `isDue`; el sistema y el administrador marcan igual `cancel_at_period_end` (indistinguible).
+- [ ] Rotación de 200 por pasada imperfecta: `PAST_DUE`/`APPROVAL_PENDING` no suben `updated_at` y filas rechazadas de forma persistente pueden dejar sin turno a otras.
+- [ ] `cancelStrict` tolera 404 (puede enmascarar un entorno equivocado: registrar `WARN`); la conexión del candado de sesión queda ociosa durante el barrido; documentar PgBouncer.
+- [ ] Pruebas: un fallo no aborta el barrido, ruta de fallo de `unlock`, gracia con `PAST_DUE` de PayPal (hoy solo `MANUAL`); `PlatformPayPalController`: el reinicio de entorno y `settings.update` no son atómicos (ventana en la que un checkout recrea el producto con el modo anterior); sin prueba de `PUT` por no administrador.
+
+### Portal (backend y pantallas)
+- [ ] Las instituciones suspendidas no salen en la lista de suscripciones (`t.status='ACTIVE'`); conceder o revocar fallidos no dejan auditoría; auditoría suelta en pruebas; faltan pruebas de 502, concesión sobre `CANCELLED` de PayPal y búsqueda con `%`/`_`; `portalView` duplica `TenantBillingController.view`; listado con N+1 sobre `Entitlements.current` (caché 30 s).
+- [ ] Pagos: la búsqueda por slug usa tamaño 50 (puede no traer el exacto; usar 200 o paginar); filtro solo de instituciones activas; temporizadores de debounce pueden pisar el estado/fecha; el texto de búsqueda se desincroniza de la URL; los filtros de fecha repintan por tecla.
+- [ ] Planes y cupones: 409 del plan y 422/409 del cupón muestran texto crudo del backend; actualizar un plan no invalida la lista de suscripciones; el texto de «revocar» omite planes `MANUAL` programados; la lógica de servidor (`resolveTenantId`) sin pruebas; tablas sin `aria-labelledby`; el esquema de `maxUsers` de `FREE` contradice al backend (obligatorio).
+- [ ] Ajustes de PayPal: valores de «Probar» sin recortar (`getValues` evita el trim de zod); `router.refresh()` casi muerto; ids escritos se descartan en silencio al cambiar de entorno; limpiar Client ID dispara el aviso de reinicio (comprobar backend); pista del secreto repetida; faltan pruebas de 422 remapeado, `clientId` en el cuerpo, fallo del `PUT` con diálogo abierto y mensaje «necesita guardar».
+- [ ] Tipos duplicados entre `lib/api/types.ts` y `lib/billing/types.ts` (`PlatformSubscriptionView` debería extender `SubscriptionView` + nota); `formatUsd` sin guarda de no finitos; `['me']` literal duplicado (exportar `meKey`); pruebas de hooks sin checkout/`afterReturn`/`redeem`/errores.
+
+### «Plan y pagos» de la institución, tope y aviso de IA
+- [ ] Guardia de redirección de PayPal: solo esquema `https` (añadir lista `*.paypal.com`) y sin prueba de rechazo; el sondeo aborta con un solo error transitorio; id desaparecido muestra «No se completó el pago»; «Plan activado» da falso positivo al llegar con `?paypal=return` con plan ya activo; el temporizador no se limpia (`AbortController`).
+- [ ] `periodLabel.toLowerCase` frágil por locale; margen mágico `mt-[1.75rem]`; usa `planCode` en lugar del nombre; alerta de error del checkout puede quedar fuera de pantalla; el plan marcado para terminar no tiene «deshacer»; semántica de «Cancelar plan» con `COUPON`/`MANUAL`.
+- [ ] Tope: `planLimit` sin plural y guarda solo `typeof number`; sin prueba de refresco de `['me']` tras crear; `NOT_IN_PLAN` en caché (`staleTime` 5 min) persiste tras subir de plan; aviso hasta 30 s tarde; `NEAR_PCT` duplica `warningAt` de `QuotaBar`.
+- [ ] `SemanticSearchService`: Javadoc sin el paso del plan; el planificador calcula el derecho en frío por institución en cada vuelta; faltan pruebas de que no se llama a `embed` con `NOT_IN_PLAN`, de 404 a no-visores y de excepción por institución en el planificador; `AiGateTest` posterior a la subida con aserción débil.
+
+### Landing
+- [ ] La respuesta `a6` puede afirmar de más si solo llegan planes gratuitos o solo de pago (y el «desde» incluye `COMMUNITY`); la tarjeta de ventas frente a un `COMMUNITY` activo; `CONTACT_EMAIL` nulo mantiene dormido el `mailto`; sin pruebas del `mailto`, de `a6Contact` ni de descuento fuera de rango.
+- [ ] Pulido: etiqueta del interruptor concatenada, U+2212, introducción armada con 3 claves, la landing en inglés muestra nombres de plan en español, `segAcademiasNote`, fila huérfana de la rejilla, tarjetas sin lista semántica.
+
+### Cobros: residuos de la re-revisión final (Menores)
+- [ ] Una PENDING cerrada localmente mientras PayPal la tiene en APPROVAL_PENDING (abandono de 24 h, `activateFirstTime`, `cancel`) queda CANCELLED sin baja en PayPal y `openPayPal` ya no la lee: si la aprueban tarde, solo el webhook la da de baja (`retireStranded`) y si esa baja falla no hay reintento. Endurecer: que el repaso relea las PAYPAL canceladas de los últimos N días o que el retorno envíe `subscription_id`.
+- [ ] El retorno de la UI hace POST `/return` de la `pending` más nueva; con dos checkouts abiertos y aprobando el más viejo espera 30 s y avisa de recargar hasta el repaso de 6 h. Cerrar con `subscription_id` del retorno de PayPal.
+- [ ] `expireNow`: un «activado» duplicado si una bajada aprobada tras vencer el periodo viejo conserva la fila vieja marcada y luego vence; y el «activado» de una continuación nunca sale si `revokeManual` ocurre antes de que empiece.
+- [ ] `CouponService.redeem` devuelve COUPON_NOT_APPLICABLE hasta ~30 h mientras una institución FREE tiene un checkout abierto y la UI no ofrece cerrarlo (cancelar es solo API); el detalle del portal (`PlatformBillingController`) ya no muestra los checkouts abiertos (exponer `pending`).
+
+### Operaciones y documentación
+- [ ] `docs/deploy.md` §20: añadir consulta a `platform_audit`; cabecera `--max-time` y `need_code` en el humo; el humo del token puede dar OK con token vencido si falta `ADMIN_API`.
+- [ ] Cloudflare WAF debe permitir `POST /api/webhooks/paypal`; el webhook nunca pasa por el Worker/BFF y no se registra en `admin-api`.
+- [ ] Metadatos de `V27`: `contactUrl` admite credenciales en la URL; tono formal frente a tú en el paquete de mensajes; la FK adicional `coupon_redemption → subscription CASCADE`, `payment → subscription SET NULL` y el índice `tenant_subscription_open_idx` van más allá de la spec §4 (confirmar en la revisión final).
+- [ ] Proceso: el rojo de las pruebas de planes y suscripciones se mostró moviendo la vista aparte; en la siguiente ola ejecutar el rojo real.
 
 Volver a [[00-index]] · [[estado-actual]]

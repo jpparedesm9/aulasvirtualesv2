@@ -20,7 +20,7 @@ beforeEach(() => {
     if (url.endsWith('/forum/activities/by-item/i1')) return Response.json(current);
     if (url.endsWith('/forum/spaces/s9/space')) return Response.json(current.space);
     if (/\/forum\/spaces\/s9\/topics\/t1(\?|$)/.test(url)) return Response.json(topicView([post({ id: 'p0', body: 'Mi aporte completo' })], { topic: topic({ id: 't1', title: 'Mi aporte' }) }));
-    if (url.endsWith('/auth/me')) return Response.json({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities: [] });
+    if (url.endsWith('/auth/me')) return Response.json({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities: [], entitlement: null });
     if (url.includes('/forum/spaces/s9/topics')) return Response.json({ items, nextCursor: null });
     return Response.json({});
   });
