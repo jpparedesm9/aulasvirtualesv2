@@ -14,7 +14,7 @@ public final class AuthDtos {
     public record MeResponse(String id, String kind, String email, String displayName, String locale, List<String> roles,
                              List<String> capabilities,
                              /**
-                              * Derecho de la institución (plan, tope de usuarios, IA); {@code null} para cuentas de plataforma.
+                              * Derecho de la institución (plan, tope de usuarios, IA); {@code null} para cuentas de plataforma o si no se pudo calcular.
                               * {@code usedUsers} sale de la caché de 30 s del derecho y puede ir hasta 30 s por detrás.
                               */
                              Entitlement entitlement) { }
