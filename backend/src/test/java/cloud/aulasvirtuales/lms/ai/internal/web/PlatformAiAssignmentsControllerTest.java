@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.ai.AiSlot;
 import cloud.aulasvirtuales.lms.ai.internal.catalog.AiCatalog;
 import cloud.aulasvirtuales.lms.ai.internal.catalog.AiCatalog.ModelInput;
 import cloud.aulasvirtuales.lms.ai.internal.catalog.AiModelSpec;
+import cloud.aulasvirtuales.lms.ai.internal.resilience.AiCircuitBreaker;
 import cloud.aulasvirtuales.lms.ai.internal.usage.AiCallRecord;
 import cloud.aulasvirtuales.lms.ai.internal.usage.AiCallRecorder;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
@@ -38,6 +39,7 @@ class PlatformAiAssignmentsControllerTest extends AbstractIntegrationTest {
     @Autowired AiCallRecorder recorder;
     @Autowired DataSource dataSource;
     @Autowired JdbcTemplate jdbc;
+    @Autowired AiCircuitBreaker breaker;
 
     String root;
     UUID rootId;
@@ -60,7 +62,8 @@ class PlatformAiAssignmentsControllerTest extends AbstractIntegrationTest {
 
     @AfterEach
     void clean() {
-        jdbc.update("UPDATE ai_assignment SET primary_model_id = NULL, fallback_model_id = NULL, temperature = 0.30, max_tokens = NULL");
+        jdbc.update("DELETE FROM ai_assignment_model");
+        jdbc.update("UPDATE ai_assignment SET primary_model_id = NULL, temperature = 0.30, max_tokens = NULL");
         jdbc.update("DELETE FROM ai_model WHERE model_id LIKE 'test/%'");
         catalog.invalidate();
         AiTestSettings.clear(settings, rootId);
@@ -83,15 +86,15 @@ class PlatformAiAssignmentsControllerTest extends AbstractIntegrationTest {
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$[*].slot").isEqualTo(java.util.List.of("TEACHER", "STUDENT", "EMBEDDING"));
         assertThat(r).bodyJson().extractingPath("$[0].ready").isEqualTo(false);
 
-        assertThat(put(BASE + "/assignments/STUDENT", "{\"primaryModelId\":\"%s\",\"fallbackModelId\":\"%s\",\"temperature\":0.2,\"maxTokens\":512}".formatted(chat, chat2)))
-                .hasStatusOk().bodyJson().extractingPath("$.fallback.modelId").isEqualTo("test/c2");
-        assertThat(put(BASE + "/assignments/STUDENT", "{\"primaryModelId\":\"%s\",\"fallbackModelId\":\"%s\",\"temperature\":0.2}".formatted(chat, chat))).hasStatus(422);
+        assertThat(put(BASE + "/assignments/STUDENT", "{\"primaryModelId\":\"%s\",\"fallbackModelIds\":[\"%s\"],\"temperature\":0.2,\"maxTokens\":512}".formatted(chat, chat2)))
+                .hasStatusOk().bodyJson().extractingPath("$.fallbacks[0].modelId").isEqualTo("test/c2");
+        assertThat(put(BASE + "/assignments/STUDENT", "{\"primaryModelId\":\"%s\",\"fallbackModelIds\":[\"%s\"],\"temperature\":0.2}".formatted(chat, chat))).hasStatus(422);
         assertThat(put(BASE + "/assignments/STUDENT", "{\"primaryModelId\":\"%s\",\"temperature\":0.2}".formatted(emb))).hasStatus(422);
         assertThat(put(BASE + "/assignments/EMBEDDING", "{\"primaryModelId\":\"%s\",\"temperature\":0}".formatted(chat))).hasStatus(422);
         // Embeddings no admite respaldo: 422 y sin fila de auditoría
-        assertThat(put(BASE + "/assignments/EMBEDDING", "{\"primaryModelId\":\"%s\",\"fallbackModelId\":\"%s\",\"temperature\":0}".formatted(emb, chat2))).hasStatus(422);
-        assertThat(put(BASE + "/assignments/EMBEDDING", "{\"primaryModelId\":\"%s\",\"temperature\":0}".formatted(emb))).hasStatusOk().bodyJson().extractingPath("$.fallback").isEqualTo(null);
-        assertThat(get(BASE + "/assignments")).bodyJson().extractingPath("$[2].fallback").isEqualTo(null);
+        assertThat(put(BASE + "/assignments/EMBEDDING", "{\"primaryModelId\":\"%s\",\"fallbackModelIds\":[\"%s\"],\"temperature\":0}".formatted(emb, chat2))).hasStatus(422);
+        assertThat(put(BASE + "/assignments/EMBEDDING", "{\"primaryModelId\":\"%s\",\"temperature\":0}".formatted(emb))).hasStatusOk().bodyJson().extractingPath("$.fallbacks").isEqualTo(java.util.List.of());
+        assertThat(get(BASE + "/assignments")).bodyJson().extractingPath("$[2].fallbacks").isEqualTo(java.util.List.of());
         assertThat(put(BASE + "/assignments/TEACHER", "{\"primaryModelId\":null,\"temperature\":0.5}")).hasStatusOk().bodyJson().extractingPath("$.primary").isEqualTo(null);
 
         // ready exige credenciales del proveedor
@@ -112,10 +115,33 @@ class PlatformAiAssignmentsControllerTest extends AbstractIntegrationTest {
         var r = get(BASE + "/usage?days=7");
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.days").isEqualTo(7);
         assertThat(r).bodyJson().extractingPath("$.models[0].calls").isEqualTo(2);
-        assertThat(r).bodyJson().extractingPath("$.models[0].fallbackCalls").isEqualTo(1);
+        assertThat(r).bodyJson().extractingPath("$.models[0].spilloverCalls").isEqualTo(1);
         assertThat(r).bodyJson().extractingPath("$.topTenants.length()").isEqualTo(2);
         assertThat(r).bodyJson().extractingPath("$.inFlight['DEEPINFRA:test/c1']").isEqualTo(1);
         assertThat(get(BASE + "/usage?days=9999")).hasStatusOk().bodyJson().extractingPath("$.days").isEqualTo(365);
         jdbc.update("DELETE FROM ai_lease WHERE model_key = 'DEEPINFRA:test/c1'");
+    }
+
+    @Test
+    void usage_reportsSpilloverAndCircuitState() throws Exception {
+        recorder.record(new AiCallRecord(UUID.randomUUID(), AiSlot.STUDENT, AiProvider.DEEPINFRA, "test/c1", false, false, 10, 5, 0, 100, 0,
+                AiCallRecord.Outcome.OK, new BigDecimal("0.000010")));
+        recorder.record(new AiCallRecord(UUID.randomUUID(), AiSlot.STUDENT, AiProvider.DEEPINFRA, "test/c2", true, false, 10, 5, 0, 100, 0,
+                AiCallRecord.Outcome.OK, new BigDecimal("0.000010")));
+        recorder.flush();
+        breaker.reset("DEEPINFRA:test/c1");
+        breaker.reset("DEEPINFRA:test/c2");
+        for (int i = 0; i < 5; i++) breaker.record("DEEPINFRA:test/c1", false);
+        try {
+            var r = get(BASE + "/usage?days=7");
+            assertThat(r).hasStatusOk();
+            String body = r.getResponse().getContentAsString();
+            assertThat(JsonPath.<java.util.List<Integer>>read(body, "$.models[?(@.modelId=='test/c2')].spilloverCalls")).containsExactly(1);
+            assertThat(JsonPath.<java.util.List<Boolean>>read(body, "$.models[?(@.modelId=='test/c2')].circuitOpen")).containsExactly(false);
+            assertThat(JsonPath.<java.util.List<Integer>>read(body, "$.models[?(@.modelId=='test/c1')].spilloverCalls")).containsExactly(0);
+            assertThat(JsonPath.<java.util.List<Boolean>>read(body, "$.models[?(@.modelId=='test/c1')].circuitOpen")).containsExactly(true);
+        } finally {
+            breaker.reset("DEEPINFRA:test/c1");
+        }
     }
 }

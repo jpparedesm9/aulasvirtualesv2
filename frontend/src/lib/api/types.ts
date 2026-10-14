@@ -134,10 +134,10 @@ export interface MailSettings { fields: SettingView[]; provider: MailProvider; c
 export type MailTestResult = StorageTestResult
 
 // ---- inteligencia artificial (backend: ai)
-export type AiProvider = 'BEDROCK' | 'DEEPINFRA';
+export type AiProvider = 'BEDROCK' | 'DEEPINFRA' | 'ANTHROPIC';
 export type AiSlot = 'TEACHER' | 'STUDENT' | 'EMBEDDING';
 export type AiModelKind = 'CHAT' | 'EMBEDDING';
-export interface AiSettings { fields: SettingView[]; bedrockConfigured: boolean; deepInfraConfigured: boolean }
+export interface AiSettings { fields: SettingView[]; bedrockConfigured: boolean; deepInfraConfigured: boolean; anthropicConfigured: boolean }
 export type AiTestResult = StorageTestResult
 export interface AiModel {
   id: string; provider: AiProvider; kind: AiModelKind; modelId: string; label: string; priceIn: number | null; priceOut: number | null; priceCached: number | null;
@@ -146,9 +146,9 @@ export interface AiModel {
 }
 export type AiModelUpsert = Omit<AiModel, 'id' | 'lastTestOk' | 'lastTestAt' | 'lastTestMs' | 'assigned'>;
 export interface AiModelTestResult { ok: boolean; message: string; elapsedMs: number; promptTokens: number; completionTokens: number; jsonHonored: boolean | null }
-export interface AiAssignment { slot: AiSlot; primary: AiModel | null; fallback: AiModel | null; temperature: number; maxTokens: number | null; ready: boolean }
-export interface AiAssignmentUpdate { primaryModelId: string | null; fallbackModelId: string | null; temperature: number; maxTokens: number | null }
-export interface AiModelUsage { provider: AiProvider; modelId: string; calls: number; promptTokens: number; completionTokens: number; cachedTokens: number; costUsd: number; fallbackCalls: number; cacheCalls: number; errorCalls: number; p50LatencyMs: number; p95LatencyMs: number; p95QueueMs: number }
+export interface AiAssignment { slot: AiSlot; primary: AiModel | null; fallbacks: AiModel[]; temperature: number; maxTokens: number | null; ready: boolean }
+export interface AiAssignmentUpdate { primaryModelId: string | null; fallbackModelIds: string[]; temperature: number; maxTokens: number | null }
+export interface AiModelUsage { provider: AiProvider; modelId: string; calls: number; promptTokens: number; completionTokens: number; cachedTokens: number; costUsd: number; spilloverCalls: number; circuitOpen: boolean; cacheCalls: number; errorCalls: number; p50LatencyMs: number; p95LatencyMs: number; p95QueueMs: number }
 export interface AiUsage { days: number; models: AiModelUsage[]; topTenants: { tenantId: string; calls: number; costUsd: number }[]; inFlight: Record<string, number> }
 
 /** Estado de mantenimiento de la institución (`GET|PUT /api/tenant/site/maintenance`). Textos por idioma; fechas ISO-8601 (instantes UTC). */

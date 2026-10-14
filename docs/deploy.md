@@ -1303,3 +1303,18 @@ Si ya hay pagos de PayPal reales **no revertir**: las tablas son el único regis
 - **Gracia:** una suscripción de PayPal `ACTIVE` (sin marca de baja) o `PAST_DUE` sigue concediendo el plan hasta el fin del periodo más los días de gracia (`billing.grace_days`, 7 por defecto); una `ACTIVE` marcada para cancelar al fin del periodo concede solo hasta `current_period_end`, sin gracia; cupones y suscripciones manuales, hasta `current_period_end`.
 - **Cancelar un cambio programado:** la suscripción vigente ya estaba marcada para terminar al fin del periodo, así que la institución pasa a Gratis al terminar salvo que vuelva a contratar.
 - **Cambios de plan:** mientras exista un cambio programado aprobado, un nuevo checkout responde 409 `BILLING_STATE`.
+
+## 21. Anthropic (Claude) en el gateway de IA (V28 y V29)
+
+### 21.1 Cargar la clave en el portal
+- Las claves nunca van en el repositorio ni en variables de despliegue: se cargan en el portal de plataforma, que las guarda cifradas.
+- Plataforma → Inteligencia artificial → Proveedores → Anthropic: pegar la clave de API (y la URL base solo si se usa una distinta de la predeterminada) y guardar. Pulsar «Probar» y comprobar que responde bien.
+- Plataforma → Inteligencia artificial → Modelos: V28 crea tres modelos Claude **inactivos**. Pulsar «Probar» en el que se vaya a usar, completar sus precios y activarlo.
+- Plataforma → Inteligencia artificial → Asignaciones: en la sección de Chat (Profesores o Estudiantes), añadir el modelo Claude a la cadena (hasta 5: primario + 4 respaldos, en orden de preferencia). Embeddings no admite Claude ni cadena.
+
+### 21.2 Comprobación
+- Pestaña «Uso»: con carga alta, las llamadas que salten a un modelo de la cadena se cuentan como desbordadas (`spilloverCalls`); `circuitOpen` indica un breaker abierto.
+- El despliegue no exige configuración previa y Claude queda sin uso hasta que se active y se asigne.
+- **V28/V29 NO son aditivas:** V28 siembra filas `ANTHROPIC` en `ai_model` y V29 elimina `ai_assignment.fallback_model_id` (pasa a `ai_assignment_model`). El backend anterior falla en cada carga del catálogo de IA (`AiProvider.valueOf` sobre todas las filas y `SELECT fallback_model_id`), así que no se pueden ejecutar versiones antigua y nueva a la vez tras migrar.
+- **Antes de desplegar:** tomar un `pg_dump`. **Durante el despliegue:** parar o reemplazar a la vez **todos** los contenedores `app` y `platform-app` (nada de convivencia de versiones tras la migración) o aceptar errores de IA durante el cambio.
+- **Rollback:** restaurar el `pg_dump` con el backend anterior, o ejecutar el SQL inverso: volver a crear `ai_assignment.fallback_model_id`, rellenarlo desde `ai_assignment_model` (posición 1) y borrar las filas `ANTHROPIC` de `ai_model` (y luego redesplegar la versión anterior).

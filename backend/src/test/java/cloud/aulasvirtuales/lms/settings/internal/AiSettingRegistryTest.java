@@ -32,4 +32,16 @@ class AiSettingRegistryTest {
         assertThat(SettingRegistry.require(SettingKeys.AI_DEEPINFRA_API_KEY).validator().apply("short")).isNotNull();
         assertThatThrownBy(() -> SettingRegistry.require("ai.nope")).isInstanceOf(DomainException.class);
     }
+
+    @Test
+    void anthropicKeyIsSecretAndValidated() {
+        var key = SettingRegistry.require(SettingKeys.AI_ANTHROPIC_API_KEY);
+        assertThat(key.secret()).isTrue();
+        assertThat(key.validator().apply("con espacios")).isNotNull();
+        assertThat(key.validator().apply("sk-ant-api03-abc_DEF-123")).isNull();
+        var url = SettingRegistry.require(SettingKeys.AI_ANTHROPIC_BASE_URL);
+        assertThat(url.secret()).isFalse();
+        assertThat(url.validator().apply("https://api.anthropic.com")).isNull();
+        assertThat(url.validator().apply("http://api.anthropic.com")).isNotNull();
+    }
 }

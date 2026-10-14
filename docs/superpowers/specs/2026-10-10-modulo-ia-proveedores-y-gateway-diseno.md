@@ -346,3 +346,8 @@ Sin variables nuevas obligatorias. `docs/deploy.md` §12 (nuevo): el superadmin 
   - **`AiGateway.chat/embed` rechazan una transacción abierta** (`IllegalStateException`, documentado en la interfaz): el lease toma su propia conexión del pool y la del llamador quedaría retenida toda la llamada.
   - **Breaker** (§6.2): 4xx distintos de 401/403/429 no cuentan; el reintento vuelve a consultar el breaker.
   - **`platform-app` no abre el oyente** (`app.ai.listener-enabled: false` en `application-platform.yml`): el portal no llama al gateway.
+- **Anthropic, cadena y desborde (2026-10-14, V28/V29; ADR [[0064-gateway-ia-multiproveedor-cadena-y-desborde]], plan `docs/superpowers/plans/2026-10-14-gateway-ia-multiproveedor.md`):**
+  - Anthropic (Claude, Messages API) es el tercer proveedor, solo Chat (sin embeddings); clave y URL en los ajustes cifrados del portal; V28 siembra tres modelos Claude inactivos.
+  - Cada sección de Chat admite una cadena ordenada de hasta 5 modelos (primario + 4 respaldos, `ai_assignment_model`, V29), sin pesos; Embeddings sigue sin respaldo (§14, enmienda anterior).
+  - Desborde inmediato por cupo: si el primario está lleno, enfriándose tras un 429 (`Retry-After` ≤ 30 s) o con el breaker abierto, la llamada pasa al siguiente; si todos están ocupados hay una pasada de espera acotada por `maxWait`, no FIFO. `ai.queue.fallback_wait_ms` ya no afecta al chat.
+  - Uso: `spilloverCalls` y `circuitOpen`; `status()` considera la cadena. Pendiente: equidad por institución, instantánea única en `AiCatalog`.

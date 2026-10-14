@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.ai.internal.config.AiConfigProvider;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.support.AiTestSettings;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakeAnthropic;
 import cloud.aulasvirtuales.lms.support.FakeBedrock;
 import cloud.aulasvirtuales.lms.support.FakeDeepInfra;
 import cloud.aulasvirtuales.lms.support.TenantApi;
@@ -45,6 +46,7 @@ class PlatformAiSettingsControllerTest extends AbstractIntegrationTest {
     @BeforeEach
     void login() throws Exception {
         FakeDeepInfra.get().reset();
+        FakeAnthropic.get().reset();
         FakeBedrock.get().reset();
         jdbc.update("DELETE FROM platform_audit WHERE action IN ('ai.test', 'ai.settings.update')");
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
@@ -78,11 +80,11 @@ class PlatformAiSettingsControllerTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void startsUnconfiguredWithElevenFields() {
+    void startsUnconfiguredWithThirteenFields() {
         var r = get();
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.bedrockConfigured").isEqualTo(false);
         assertThat(r).bodyJson().extractingPath("$.deepInfraConfigured").isEqualTo(false);
-        assertThat(r).bodyJson().extractingPath("$.fields.length()").isEqualTo(11);
+        assertThat(r).bodyJson().extractingPath("$.fields.length()").isEqualTo(13);
     }
 
     @Test
@@ -181,8 +183,50 @@ class PlatformAiSettingsControllerTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void getReportsAnthropicConfigured() throws Exception {
+        assertThat(get()).bodyJson().extractingPath("$.anthropicConfigured").isEqualTo(false);
+        assertThat(send("PUT", BASE, "{\"anthropicApiKey\":\"%s\"}".formatted(AiTestSettings.ANTHROPIC_KEY))).hasStatusOk()
+                .bodyJson().extractingPath("$.anthropicConfigured").isEqualTo(true);
+        assertThat(get()).bodyJson().extractingPath("$.anthropicConfigured").isEqualTo(true);
+        assertThat(get().getResponse().getContentAsString()).doesNotContain(AiTestSettings.ANTHROPIC_KEY);
+    }
+
+    @Test
+    void updateAnthropicBaseUrlWithoutKeyIsRejected() throws Exception {
+        assertThat(send("PUT", BASE, "{\"anthropicApiKey\":\"%s\"}".formatted(AiTestSettings.ANTHROPIC_KEY))).hasStatusOk();
+        var r = send("PUT", BASE, "{\"anthropicBaseUrl\":\"https://attacker.example\",\"queueMaxWaitMs\":\"25000\"}");
+        assertThat(r).hasStatus(422);
+        assertThat(r).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        assertThat(jdbc.queryForList("SELECT value_plain FROM platform_setting WHERE key = 'ai.anthropic.base_url'", String.class)).isEmpty();
+        var t = send("POST", BASE + "/test/ANTHROPIC", "{\"anthropicBaseUrl\":\"https://attacker.example\"}");
+        assertThat(t).hasStatusOk().bodyJson().extractingPath("$.step").isEqualTo("config");
+    }
+
+    @Test
+    void updateAnthropicBaseUrlWithKeyIsAudited() {
+        jdbc.update("DELETE FROM platform_audit WHERE action = 'ai.settings.update'");
+        assertThat(send("PUT", BASE, "{\"anthropicApiKey\":\"%s\",\"anthropicBaseUrl\":\"https://other.example\"}"
+                .formatted(AiTestSettings.ANTHROPIC_KEY))).hasStatusOk();
+        List<String> details = jdbc.queryForList("SELECT detail FROM platform_audit WHERE action = 'ai.settings.update'", String.class);
+        assertThat(details).anyMatch(d -> d.contains("host=other.example"));
+        assertThat(details).noneMatch(d -> d.contains(AiTestSettings.ANTHROPIC_KEY));
+    }
+
+    @Test
+    void testAnthropicListsModels() {
+        var ok = send("POST", BASE + "/test/ANTHROPIC", "{\"anthropicApiKey\":\"%s\",\"anthropicBaseUrl\":\"%s\"}"
+                .formatted(AiTestSettings.ANTHROPIC_KEY, FakeAnthropic.get().baseUrl()));
+        assertThat(ok).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
+        assertThat(get()).bodyJson().extractingPath("$.anthropicConfigured").isEqualTo(false);
+        var bad = send("POST", BASE + "/test/ANTHROPIC", "{\"anthropicApiKey\":\"sk-ant-wrong-0000000000\",\"anthropicBaseUrl\":\"%s\"}"
+                .formatted(FakeAnthropic.get().baseUrl()));
+        assertThat(bad).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(false);
+        assertThat(bad).bodyJson().extractingPath("$.message").isEqualTo("Anthropic rechazó las credenciales (HTTP 401)");
+    }
+
+    @Test
     void probeNeverThrowsOnUnexpectedFailures() {
-        AiConfig bad = new AiConfig("us-east-1", AiTestSettings.AWS_ACCESS, AiTestSettings.AWS_SECRET, null, null, null, null, null, null, java.time.Duration.ofSeconds(-1), null);
+        AiConfig bad = new AiConfig("us-east-1", AiTestSettings.AWS_ACCESS, AiTestSettings.AWS_SECRET, null, null, null, null, null, null, null, null, java.time.Duration.ofSeconds(-1), null);
         var r = probe.test(AiProvider.BEDROCK, bad);
         assertThat(r.ok()).isFalse();
         assertThat(r.step()).isEqualTo("list-models");
