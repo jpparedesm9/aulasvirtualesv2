@@ -23,7 +23,7 @@ beforeEach(() => {
     calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (method === 'GET' && /\/forum\/(spaces\/s9\/)?topics\/t1(\?|$)/.test(url)) return Response.json(url.includes('cursor=') ? more : data);
     if (method === 'GET' && /\/forum\/(spaces\/s9\/)?space$/.test(url)) return Response.json(current);
-    if (method === 'GET' && url.endsWith('/auth/me')) return Response.json({ id: me, kind: 'USER', email: 'a@b.c', displayName: 'Yo', locale: 'es', roles: [], capabilities: [] });
+    if (method === 'GET' && url.endsWith('/auth/me')) return Response.json({ id: me, kind: 'USER', email: 'a@b.c', displayName: 'Yo', locale: 'es', roles: [], capabilities: [], entitlement: null });
     if (method === 'PUT' && url.endsWith('/posts/e1')) return Response.json(post());
     if (method === 'DELETE' || url.endsWith('/report') || url.endsWith('/reaction')) return new Response(null, { status: 204 });
     return Response.json(topic());

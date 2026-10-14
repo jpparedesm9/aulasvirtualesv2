@@ -176,3 +176,46 @@ export interface NotificationPage { items: NotificationItem[]; nextCursor: strin
 export interface NotificationPrefType { code: string; label: string; description: string; mandatory: boolean; defaultMode: NotificationMode; mode: NotificationMode }
 export interface NotificationPrefs { types: NotificationPrefType[]; courses: { courseId: string; mode: NotificationMode }[] }
 export interface UnreadCount { count: number }
+
+// ---- cobros del portal (backend: billing, `BillingDtos` y `PlatformBillingQueries`)
+export type BillingPlanKind = 'FREE' | 'TIERED' | 'COMMUNITY';
+export type BillingPeriod = 'MONTHLY' | 'ANNUAL';
+export type BillingSource = 'PAYPAL' | 'COUPON' | 'MANUAL';
+export type BillingSubscriptionStatus = 'PENDING' | 'ACTIVE' | 'PAST_DUE' | 'CANCELLED' | 'EXPIRED';
+
+/** `GET|PUT /api/platform/settings/paypal`. */
+export interface PayPalSettings { fields: SettingView[]; mode: 'sandbox' | 'live'; configured: boolean; webhookConfigured: boolean; webhookUrl: string }
+export interface PayPalTestResult { ok: boolean; message: string; elapsedMs: number }
+export interface WebhookRegistration { webhookId: string; url: string; created: boolean }
+/** Plan del catálogo para el portal (`/api/platform/billing/plans`), con el estado de sus planes en PayPal. */
+export interface BillingPlanView {
+  id: string; code: string; name: string; kind: BillingPlanKind; maxUsers: number | null; monthlyPriceCents: number; annualPriceCents: number;
+  annualAllowed: boolean; active: boolean; sortOrder: number; description: string | null; paypalMonthlyReady: boolean; paypalAnnualReady: boolean;
+}
+export interface BillingSettingsView { annualDiscountPct: number; graceDays: number; salesContactUrl: string | null; payoutFeePct: number }
+export interface CouponView {
+  id: string; code: string; planCode: string | null; period: BillingPeriod; maxRedemptions: number; redeemedCount: number;
+  expiresAt: string | null; active: boolean; note: string | null; createdAt: string;
+}
+/** Suscripción vigente de una institución (o FREE: `period`, `source`, `status` y `currentPeriodEnd` nulos). */
+export interface TenantBillingRow {
+  tenantId: string; slug: string; name: string; planCode: string; period: BillingPeriod | null; source: BillingSource | null;
+  status: BillingSubscriptionStatus | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; maxUsers: number | null;
+}
+export interface TenantSubscriptionRow { tenant: TenantBillingRow; usedUsers: number }
+export interface PaymentRow {
+  id: string; tenantId: string; tenantSlug: string; planCode: string | null; amountCents: number;
+  status: 'COMPLETED' | 'REFUNDED'; paidAt: string; refundedAt: string | null;
+}
+/** Suscripción tal como la ve el portal: añade la nota interna (p. ej. la factura de una suscripción manual). */
+export interface PlatformSubscriptionView {
+  id: string; planCode: string | null; planName: string | null; period: BillingPeriod; source: BillingSource; status: BillingSubscriptionStatus;
+  effectiveFrom: string; currentPeriodStart: string | null; currentPeriodEnd: string | null; cancelAtPeriodEnd: boolean; note: string | null;
+}
+export interface TenantBillingDetail {
+  tenant: TenantSubscriptionRow;
+  current: PlatformSubscriptionView | null;
+  scheduled: PlatformSubscriptionView | null;
+  history: PlatformSubscriptionView[];
+  payments: PaymentRow[];
+}

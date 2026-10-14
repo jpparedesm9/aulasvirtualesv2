@@ -24,7 +24,7 @@ vi.mock('@/lib/tenant/server', () => ({
   getTheme: async () => ({ logoUrl: null, tokens: { layout: { navStyle: 'sidebar' } } }),
 }));
 
-const me = (capabilities: string[]): MeResponse => ({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana', locale: 'es', roles: [], capabilities });
+const me = (capabilities: string[]): MeResponse => ({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana', locale: 'es', roles: [], capabilities, entitlement: null });
 const frame = async () => (await TenantFrame({ path: '/', children: <p>Contenido</p> })) as ReactElement<{ banner?: ReactElement; children: unknown }>;
 
 beforeEach(() => { m.calls = []; m.me = me([]); m.maintenance = { active: false, title: '', message: '', endsAt: null }; });

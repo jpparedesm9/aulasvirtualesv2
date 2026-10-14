@@ -26,7 +26,7 @@ const { fakeTask } = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/material/upload-task', () => ({ createVideoUploadTask: vi.fn(() => fakeTask()) }));
 
-const me = (capabilities: string[], over: Partial<MeResponse> = {}): MeResponse => ({ id: 'u1', kind: 'USER', email: 'ana@x.test', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities, ...over });
+const me = (capabilities: string[], over: Partial<MeResponse> = {}): MeResponse => ({ id: 'u1', kind: 'USER', email: 'ana@x.test', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities, entitlement: null, ...over });
 const brand = { name: 'Aurora' };
 const exp = () => Math.floor(Date.now() / 1000) + 900;
 const shell = (m: MeResponse, extra: { initialLocale?: string } = {}) => (
