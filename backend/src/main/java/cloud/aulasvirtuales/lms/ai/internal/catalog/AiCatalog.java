@@ -121,7 +121,14 @@ public class AiCatalog {
 
     // ---------------------------------------------------------------- mutaciones (portal)
 
+    private static void requireSupported(ModelInput in) {
+        if (in.provider() == AiProvider.ANTHROPIC && in.kind() == AiModelSpec.Kind.EMBEDDING) {
+            throw new DomainException(ErrorCode.VALIDATION, "provider: Anthropic no ofrece embeddings");
+        }
+    }
+
     public UUID create(ModelInput in) {
+        requireSupported(in);
         UUID id = UUID.randomUUID();
         try {
             jdbc.sql("""
@@ -137,6 +144,7 @@ public class AiCatalog {
     }
 
     public void update(UUID id, ModelInput in) {
+        requireSupported(in);
         int n;
         try {
             n = jdbc.sql("""

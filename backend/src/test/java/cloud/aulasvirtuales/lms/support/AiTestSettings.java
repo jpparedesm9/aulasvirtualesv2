@@ -8,7 +8,7 @@ import java.util.UUID;
 /** Credenciales de IA de prueba (apuntan a los proveedores simulados, que no validan firmas). */
 public final class AiTestSettings {
     public static final String DEEPINFRA_KEY = "test-deepinfra-key-0000";
-    public static final String ANTHROPIC_KEY = "sk-ant-test";
+    public static final String ANTHROPIC_KEY = "sk-ant-test-0000000000";
     public static final String AWS_ACCESS = "AKIATESTACCESSKEY000";
     public static final String AWS_SECRET = "test-aws-secret-key-0000000000";
 

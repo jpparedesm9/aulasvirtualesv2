@@ -12,6 +12,7 @@ import cloud.aulasvirtuales.lms.ai.internal.resilience.AiCircuitBreaker;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.support.AiTestSettings;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakeAnthropic;
 import cloud.aulasvirtuales.lms.support.FakeDeepInfra;
 import com.jayway.jsonpath.JsonPath;
 import java.util.UUID;
@@ -45,6 +46,7 @@ class PlatformAiModelsControllerTest extends AbstractIntegrationTest {
     @BeforeEach
     void login() throws Exception {
         FakeDeepInfra.get().reset();
+        FakeAnthropic.get().reset();
         jdbc.update("DELETE FROM platform_audit WHERE action LIKE 'ai.model.%'");
         root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(), "$.accessToken");
@@ -117,6 +119,30 @@ class PlatformAiModelsControllerTest extends AbstractIntegrationTest {
         String emb = JsonPath.read(send("POST", BASE, model("test/e", "EMBEDDING", false)).getResponse().getContentAsString(), "$.id");
         FakeDeepInfra.get().reset();
         assertThat(send("POST", BASE + "/" + emb + "/test", null)).hasStatusOk().bodyJson().extractingPath("$.message").asString().contains("8 dimensiones");
+    }
+
+    @Test
+    void createAnthropicEmbeddingIsRejected() throws Exception {
+        String body = model("test/ae", "EMBEDDING", false).replace("DEEPINFRA", "ANTHROPIC");
+        var r = send("POST", BASE, body);
+        assertThat(r).hasStatus(422);
+        assertThat(r).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_model WHERE model_id = 'test/ae'", Integer.class)).isZero();
+    }
+
+    @Test
+    void testClaudeModelRunsOneChatCall() throws Exception {
+        settings.update(rootId, java.util.Map.of(
+                cloud.aulasvirtuales.lms.settings.SettingKeys.AI_ANTHROPIC_API_KEY, AiTestSettings.ANTHROPIC_KEY,
+                cloud.aulasvirtuales.lms.settings.SettingKeys.AI_ANTHROPIC_BASE_URL, FakeAnthropic.get().baseUrl()));
+        String id = JsonPath.read(send("POST", BASE, model("test/claude", "CHAT", false).replace("DEEPINFRA", "ANTHROPIC").replace("\"supportsJson\":true", "\"supportsJson\":false"))
+                .getResponse().getContentAsString(), "$.id");
+        var r = send("POST", BASE + "/" + id + "/test", null);
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.ok").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.promptTokens").asNumber().satisfies(n -> assertThat(n.intValue()).isGreaterThan(0));
+        assertThat(r).bodyJson().extractingPath("$.completionTokens").asNumber().satisfies(n -> assertThat(n.intValue()).isGreaterThan(0));
+        assertThat(FakeAnthropic.get().requests()).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT last_test_ok FROM ai_model WHERE id = ?::uuid", Boolean.class, id)).isTrue();
     }
 
     @Test

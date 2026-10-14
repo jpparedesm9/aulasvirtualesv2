@@ -40,6 +40,15 @@ class AiCatalogTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void anthropicEmbeddingIsRejectedOnCreateAndUpdate() {
+        ModelInput emb = new ModelInput(AiProvider.ANTHROPIC, AiModelSpec.Kind.EMBEDDING, "test/ae", "Test", new BigDecimal("0.10"), new BigDecimal("0.20"), null,
+                7, false, 1024, Map.of(), false, 5, null);
+        assertThatThrownBy(() -> catalog.create(emb)).isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.args()).containsExactly("provider: Anthropic no ofrece embeddings"));
+        UUID id = catalog.create(input("test/ok", AiModelSpec.Kind.CHAT, false));
+        assertThatThrownBy(() -> catalog.update(id, emb)).isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.args()).containsExactly("provider: Anthropic no ofrece embeddings"));
+    }
+
+    @Test
     void seedIsVisibleAndInactive() {
         assertThat(catalog.models()).hasSizeGreaterThanOrEqualTo(8).noneMatch(AiModelSpec::active);
         assertThat(catalog.assignments()).containsKeys(AiSlot.TEACHER, AiSlot.STUDENT, AiSlot.EMBEDDING);
