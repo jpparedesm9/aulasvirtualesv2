@@ -142,3 +142,18 @@ Marcados como **supuestos** porque la petición original no los fijó; cada uno 
 4. **El miembro conserva su precio** al cambiar el administrador el precio.
 5. **Sin periodo de prueba** ni cupones de membresía en B.
 6. **Sin anual**: solo mensual, como fija el modelo.
+
+## 10. Enmiendas surgidas al escribir el plan (2026-10-14)
+
+Detectadas al contrastar la spec con el código real; el plan [[2026-10-14-cobros-b-membresias-de-institucion]] las aplica (sus rulings R1–R16 detallan cada una) y prevalecen sobre el texto anterior.
+
+- **E1 · Despacho de eventos.** No existe la tabla `event_publication`, así que `@ApplicationModuleListener` no es viable. `billing` expone una SPI síncrona `PayPalSubscriptionHandler` (eventos de webhook, reembolsos y barrido) que implementa `membership`; el resto de §4 no cambia.
+- **E2 · Acceso a `billing`.** `membership` no puede alcanzar `billing.internal`: `billing` publica `PayPalGateway`, `BillingTerms`, `MembershipPayments` y un enum `PayPalStatus` en su API pública (en lugar del `PayPalStatusMapper` interno).
+- **E3 · Sentido de la dependencia con `enrollment`.** `membership → enrollment` y la sincronización viviendo en `enrollment` formaría un ciclo: la dependencia es solo `enrollment → membership`.
+- **E4 · Bloqueo.** «Bloqueo asesor como en A» choca con «sin HTTP a PayPal dentro de una transacción»: se usa un bloqueo de sesión.
+- **E5 · Lo que no existe y se añade.** `UserAccounts` no crea cuentas PENDING ni las borra; no hay portadas de curso ni evento de cambio de visibilidad. Se añaden de forma mínima.
+- **E6 · Correo ya registrado.** Un 409 llano dejaría fuera 24 h a quien abandonó el alta de PayPal: mismo correo y misma contraseña **retoman** el alta pendiente; en otro caso, 409.
+- **E7 · Reembolsos parciales.** `UNIQUE(payment_id, kind)` solo admite un reembolso por pago; varios parciales no caben. Se anota la limitación y se registra el primero (resto manual con `ADJUSTMENT`).
+- **E8 · Pagos de membresía fuera de las vistas de A.** No aparecen en la lista de pagos de plataforma ni se pueden reembolsar a mano desde el portal de A.
+- **E9 · Gráfico.** El proyecto no tiene librería de gráficos: el gráfico mensual es SVG en línea.
+- **E10 · Libro mayor.** El trigger rechaza `UPDATE` (no `DELETE`, para que la cascada de `tenant` siga limpiando); el saldo usa sumas en `bigint`; `LedgerBalance(availableCents, pendingCents)` es la API que consume C.

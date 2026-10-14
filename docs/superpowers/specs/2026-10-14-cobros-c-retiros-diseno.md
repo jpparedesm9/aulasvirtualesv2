@@ -101,3 +101,17 @@ Institución: solicitud recibida, aprobada, pagada (con referencia), rechazada (
 3. **Comisión calculada sobre el bruto retirado**, no sobre el total vendido.
 4. **El pago se hace fuera**; Payouts de PayPal queda para una fase posterior.
 5. **Moneda única USD**; una transferencia internacional puede tener costos del banco que no se cargan a la institución (supuesto: los asume la plataforma).
+
+## 10. Enmiendas surgidas al escribir el plan (2026-10-14)
+
+Detectadas al contrastar la spec con el código real; el plan [[2026-10-14-cobros-c-retiros]] las aplica y prevalecen sobre el texto anterior.
+
+- **E1 · Asientos de la reserva.** La frase «`WITHDRAWAL` por el bruto y `COMMISSION` como parte de ese bruto» descuenta la comisión dos veces. Correcto: `WITHDRAWAL = −neto` y `COMMISSION = −comisión`; el saldo baja en el bruto exacto.
+- **E2 · Fecha de los débitos.** Un débito con `available_at = now()` puede no ser visible para una solicitud concurrente y reservar dos veces el mismo saldo. Los débitos llevan `available_at` en 1970 para contar siempre como ya disponibles.
+- **E3 · Claves foráneas.** `ledger_entry.withdrawal_id` y las nuevas tablas llevan cascada hacia `tenant` donde la limpieza de pruebas lo exige; los registros de dinero siguen sin borrarse en producción (no hay borrado de instituciones).
+- **E4 · Módulo propio.** C es el módulo `withdrawal`: alojarlo en `billing` crearía un ciclo de módulos. Escribe sus propios asientos en el libro mayor.
+- **E5 · Nombres reales.** A ya define `billing.payout_fee_pct`; V29 lo renombra a `billing.withdrawal_commission_pct`. `billing.contact_email` no existe y C lo añade. El portal no tiene capacidades propias (todo es `PLATFORM_ADMIN`) ni `audit_log`: C añade la tabla `withdrawal_event` como bitácora de transiciones y lecturas en claro.
+- **E6 · Cifrado.** La clase de cifrado es privada de `settings`: C expone un `SecretBox` público sobre la misma clave maestra, sin criptografía nueva.
+- **E7 · Referencia de pago.** `paid_reference` es única entre todos los retiros (no solo por solicitud); se añaden `paid_at` y `paid_by`.
+- **E8 · «Pagos» del portal** reutiliza la ruta ya existente de A en vez de crear otra.
+- **E9 · Concurrencia.** La regla de una solicitud abierta ya impide dos solicitudes simultáneas; la prueba de saldo se hace con la restricción relajada de forma controlada para aislar la comprobación del saldo bajo el bloqueo.
