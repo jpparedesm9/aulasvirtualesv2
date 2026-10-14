@@ -1,0 +1,34 @@
+package cloud.aulasvirtuales.lms.membership.internal;
+
+import cloud.aulasvirtuales.lms.notification.NotificationMode;
+import cloud.aulasvirtuales.lms.notification.NotificationType;
+import cloud.aulasvirtuales.lms.notification.NotificationTypes;
+import java.util.List;
+import org.springframework.stereotype.Component;
+
+/** Avisos de membresías (spec B §6, R16): al miembro, obligatorios; a los administradores, altas y bajas silenciables y reembolsos obligatorios. */
+@Component
+class MembershipNotificationTypes implements NotificationTypes {
+
+    static final String WELCOME = "membership.welcome";
+    static final String PAYMENT_FAILED = "membership.payment-failed";
+    static final String EXPIRING = "membership.expiring";
+    static final String EXPIRED = "membership.expired";
+    static final String CANCELLED = "membership.cancelled";
+    static final String MEMBER_JOINED = "membership.member-joined";
+    static final String MEMBER_LEFT = "membership.member-left";
+    static final String REFUND = "membership.refund";
+
+    @Override
+    public List<NotificationType> types() {
+        return List.of(
+                new NotificationType(WELCOME, NotificationMode.ALL, true),
+                new NotificationType(PAYMENT_FAILED, NotificationMode.ALL, true),
+                new NotificationType(EXPIRING, NotificationMode.ALL, true),
+                new NotificationType(EXPIRED, NotificationMode.ALL, true),
+                new NotificationType(CANCELLED, NotificationMode.ALL, true),
+                new NotificationType(MEMBER_JOINED, NotificationMode.ALL, false),
+                new NotificationType(MEMBER_LEFT, NotificationMode.ALL, false),
+                new NotificationType(REFUND, NotificationMode.ALL, true));
+    }
+}
