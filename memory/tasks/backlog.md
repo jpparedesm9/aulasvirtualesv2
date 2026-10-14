@@ -425,4 +425,18 @@ Fuente: libro de la ejecución (`.superpowers/sdd/2026-10-14-cobros-a-planes-de-
 - [ ] Metadatos de `V27`: `contactUrl` admite credenciales en la URL; tono formal frente a tú en el paquete de mensajes; la FK adicional `coupon_redemption → subscription CASCADE`, `payment → subscription SET NULL` y el índice `tenant_subscription_open_idx` van más allá de la spec §4 (confirmar en la revisión final).
 - [ ] Proceso: el rojo de las pruebas de planes y suscripciones se mostró moviendo la vista aparte; en la siguiente ola ejecutar el rojo real.
 
+## Gateway de IA multiproveedor: pendientes tras la entrega (2026-10-14)
+Contexto en [[0064-gateway-ia-multiproveedor-cadena-y-desborde]].
+- [ ] **Tope por institución** (equidad): una sola institución puede ocupar todo el cupo de un modelo; idea: máx. 25 % del cupo por institución.
+- [ ] Balanceo ponderado (pesos) solo si se pide; hoy el desborde por cupo basta.
+- [ ] Retirar o reutilizar `ai.queue.fallback_wait_ms` (ajuste muerto para el chat; toca vista de ajustes, pruebas y frontend).
+- [ ] `AiCatalog`: leer asignación y cadena en una sola instantánea (un JOIN o transacción de solo lectura REPEATABLE READ); hoy dos sentencias con caché de 30 s. Además, asignar frente a borrar un modelo a la vez puede filtrar `DataIntegrityViolationException`.
+- [ ] `status()` ignora el estado del breaker; falta prueba con cadena vacía o miembro inactivo; el controlador reconstruye la clave del breaker a mano en lugar de `AiModelSpec.key()`.
+- [ ] Breaker en media apertura: la prueba puede gastarse cuando `acquire` devuelve BUSY (comprobar la pista antes de `breaker.allows`); `AiLeaseListener.wake` puede gastar una señal en un esperador que ya se fue.
+- [ ] Pruebas: `maxWait=ZERO` con error y ocupado mezclados (sintetiza BUSY) sin test; los tests de la pasada de espera usan sleeps reales (riesgo de flakiness); `retryIsSkippedWhenTheFirstFailureOpensTheBreaker` ya no prueba lo que dice su nombre; falta test de BD para el sembrado inactivo y el CHECK ANTHROPIC+EMBEDDING.
+- [ ] Editor de cadena en el portal: restaurar el foco del teclado cuando un botón de mover/quitar queda deshabilitado (ADR-0010); `chainModels` descarta ids desconocidos mientras `chain` los sigue enviando; `fieldErrorsOf` con `in KEY_OF` debe usar `Object.hasOwn`; faltan tests de la insignia `circuitOpen` y del porcentaje de `spilloverCalls`.
+- [ ] Auditoría: dos cambios de URL en un mismo PUT escriben dos filas `ai.settings.update` con `host=` sin prefijo de proveedor; la pista «us.» de `AiModelProbe` es de Bedrock y sale también con errores de Claude.
+- [ ] Anthropic, casos límite de `AnthropicClient`: contenido vacío de usuario/asistente se envía tal cual (400), mensajes solo de sistema dejan `messages` vacío (400), `extraParams` puede inyectar `stream:true`, `listModels` solo lee la primera página; faltan tests de cuerpo enorme, `embedding(ANTHROPIC)` y errores de `listModels`.
+- [ ] Prueba manual con Claude real (la hace el humano; clave solo en el portal).
+
 Volver a [[00-index]] · [[estado-actual]]

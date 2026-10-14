@@ -23,3 +23,9 @@ DeepInfra admite ~200 llamadas simultáneas por modelo y cuenta (no 200 por segu
 - Pendiente: liveness del oyente `LISTEN` ([[backlog]]).
 
 Relacionado: [[0032-gateway-ia-un-solo-punto-de-entrada]]
+
+## Enmienda 2026-10-14
+Con la cadena de modelos y el desborde inmediato ([[0064-gateway-ia-multiproveedor-cadena-y-desborde]]):
+- **Fórmula del TTL del lease:** depende de si otro candidato sigue en la cadena. Un primario con un respaldo detrás usa `plazo + 5 s` (no reintenta el mismo modelo); el último candidato conserva `plazo × 2 + fast_fail + 5 s`.
+- **Los que esperan ya no se atienden en estricto FIFO:** un recién llegado puede adelantarse a quien espera en la pasada de espera; lo acota `maxWait`.
+- **Pista de saturación:** cada proceso recuerda qué modelos acaban de estar llenos (y los enfriados por 429) para saltarlos sin ir a la BD.
