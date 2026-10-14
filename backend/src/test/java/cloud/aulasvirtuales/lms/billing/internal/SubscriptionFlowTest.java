@@ -177,4 +177,115 @@ class SubscriptionFlowTest extends BillingTestSupport {
         assertThat(payments.bySaleId(p.paypalSaleId()).orElseThrow().status()).isEqualTo("REFUNDED");
     }
 
+
+    private SubscriptionStore.Sub sub(String id) { return subs.byId(UUID.fromString(id)).orElseThrow(); }
+
+    private int checkoutStatus(String plan, String period) {
+        return api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"" + plan + "\",\"period\":\"" + period + "\"}").getResponse().getStatus();
+    }
+
+    @Test
+    void checkoutIsRejectedWhileAnApprovedScheduledChangeExistsAndAllowedAfterCancellingIt() {
+        approveAndReturn(checkout("PRO", "MONTHLY"));
+        String basic = checkout("BASIC", "ANNUAL");
+        approveAndReturn(basic);
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(checkoutStatus("STANDARD", "MONTHLY")).isEqualTo(409);
+        assertThat(api.post(admin, "/api/tenant/billing/cancel", "{}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(sub(basic).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(checkoutStatus("STANDARD", "MONTHLY")).isEqualTo(200);
+    }
+
+    @Test
+    void approvingASecondCheckoutAfterTheFirstWasRetiredCancelsItAtPayPalAndLeavesOnlyOneLiveSubscription() {
+        String first = checkout("BASIC", "MONTHLY");
+        String second = checkout("PRO", "MONTHLY");
+        approveAndReturn(first);   // al activarse retira la otra PENDING (PayPal la cancela y queda CANCELLED)
+        assertThat(sub(second).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        // la persona aprueba igualmente el enlace de la segunda en PayPal y vuelve: PayPal la tiene ACTIVE y aquí es terminal
+        approveAndReturn(second);
+        assertThat(sub(second).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(second)).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(sub(first).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(first)).orElseThrow().status()).isEqualTo("ACTIVE");
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("BASIC");
+    }
+
+    @Test
+    void anotherOpenSubscriptionIsRetiredAndCancelledAtPayPalWhenTheNewOneActivates() {
+        approveAndReturn(checkout("PRO", "MONTHLY"));
+        String scheduled = checkout("BASIC", "MONTHLY");
+        String other = checkout("STANDARD", "MONTHLY");
+        approveAndReturn(scheduled);   // cancela la otra PENDING en PayPal y la deja CANCELLED
+        // la otra vuelve a quedar PENDING (p. ej. PayPal rechazó su baja): al activarse debe retirar la programada viva
+        superuser("UPDATE tenant_subscription SET status = 'PENDING', cancel_at_period_end = false WHERE id = '" + other + "'");
+        assertThat(sub(scheduled).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        approveAndReturn(other);
+        assertThat(sub(other).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(sub(scheduled).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(scheduled)).orElseThrow().status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void leftoverPendingWhosePayPalCancelFailedStaysFlaggedAndIsCancelledWhenItIsLaterApproved() {
+        String first = checkout("BASIC", "MONTHLY");
+        String second = checkout("PRO", "MONTHLY");
+        FakePayPal.get().failCancellation(true);
+        approveAndReturn(first);
+        assertThat(sub(second).status()).isEqualTo(SubscriptionStatus.PENDING);   // PayPal no confirmó la baja: sigue abierta y marcada
+        assertThat(sub(second).cancelAtPeriodEnd()).isTrue();
+        FakePayPal.get().failCancellation(false);
+        approveAndReturn(second);
+        assertThat(sub(second).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(second)).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("BASIC");
+    }
+
+    @Test
+    void upgradeKeepsTheReplacedOpenAndFlaggedWhenPayPalCannotCancelItAndALaterReconcileRetries() {
+        String basic = checkout("BASIC", "MONTHLY");
+        approveAndReturn(basic);
+        String pro = checkout("PRO", "MONTHLY");
+        FakePayPal.get().failCancellation(true);
+        approveAndReturn(pro);
+        SubscriptionStore.Sub old = sub(basic);
+        assertThat(old.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(old.cancelAtPeriodEnd()).isTrue();
+        assertThat(FakePayPal.get().subscription(paypalIdOf(basic)).orElseThrow().status()).isEqualTo("ACTIVE");
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("PRO");   // el derecho ya es el de la nueva
+        FakePayPal.get().failCancellation(false);
+        service.reconcile(old);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(basic)).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(TenantApi.<String>json(api.get(admin, "/api/tenant/billing"), "$.entitlement.planCode")).isEqualTo("PRO");
+    }
+
+    @Test
+    void reconcilingATerminalRowThatPayPalHasActiveCancelsItAtPayPal() {
+        String id = checkout("BASIC", "MONTHLY");
+        superuser("UPDATE tenant_subscription SET status = 'CANCELLED' WHERE id = '" + id + "'");
+        FakePayPal.get().activate(paypalIdOf(id));
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("ACTIVE");
+        assertThat(service.reconcile(sub(id)).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");
+        FakePayPal.get().activate(paypalIdOf(id));
+        FakePayPal.get().suspend(paypalIdOf(id));
+        service.reconcile(sub(id));   // SUSPENDED también se cancela
+        assertThat(FakePayPal.get().subscription(paypalIdOf(id)).orElseThrow().status()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void tenOrMorePayPalSubscriptionsCreatedInTheLastHourBlockANewCheckout() {
+        UUID plan = plans.byCode("BASIC").orElseThrow().id();
+        for (int i = 0; i < 10; i++) {
+            superuser("INSERT INTO tenant_subscription (id, tenant_id, plan_id, period, source, status, paypal_subscription_id, effective_from) VALUES ('%s', '%s', '%s', 'MONTHLY', 'PAYPAL', 'CANCELLED', 'I-LIMIT-%s-%d', now())"
+                    .formatted(UUID.randomUUID(), t.tenantId(), plan, t.slug(), i));
+        }
+        MvcTestResult r = api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"BASIC\",\"period\":\"MONTHLY\"}");
+        assertThat(r.getResponse().getStatus()).isEqualTo(429);
+        // el límite es por institución
+        TestFixtures.ProvisionedTenant other = provision("bill3");
+        TenantApi otherApi = new TenantApi(mvc, other.host());
+        String otherAdmin = otherApi.login(other.adminEmail(), other.adminPassword());
+        assertThat(otherApi.post(otherAdmin, "/api/tenant/billing/checkout", "{\"planCode\":\"BASIC\",\"period\":\"MONTHLY\"}").getResponse().getStatus()).isEqualTo(200);
+    }
 }

@@ -43,6 +43,7 @@ public final class FakePayPal {
     private final Map<String, String> webhooks = new ConcurrentHashMap<>();   // id -> url
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final AtomicInteger seq = new AtomicInteger();
+    private volatile boolean failCancellation;   // POST .../cancel responde 422
     private volatile boolean failPlanCreation;   // POST /v1/billing/plans responde 422
     private volatile String forcedBody;   // si no es nulo, toda petición responde 200 con este cuerpo (no JSON, vacío...)
 
@@ -59,9 +60,11 @@ public final class FakePayPal {
 
     public static FakePayPal get() { return INSTANCE; }
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
-    public void reset() { subs.clear(); plans.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; }
+    public void reset() { subs.clear(); plans.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; failCancellation = false; }
     /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la creación de planes de facturación falla con 422. */
     public void failPlanCreation(boolean fail) { failPlanCreation = fail; }
+    /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la cancelación de suscripciones falla con 422. */
+    public void failCancellation(boolean fail) { failCancellation = fail; }
     /** Hasta el siguiente {@link #reset()}, toda petición responde 200 con este cuerpo tal cual (p. ej. HTML de un proxy). */
     public void respondWith(String rawBody) { forcedBody = rawBody; }
     public Optional<FakeSub> subscription(String id) { return Optional.ofNullable(subs.get(id)); }
@@ -164,7 +167,9 @@ public final class FakePayPal {
                             + ("APPROVAL_PENDING".equals(s.status()) ? ",\"links\":[{\"rel\":\"approve\",\"href\":\"" + baseUrl() + "/approve/" + s.id() + "\"}]" : "") + "}");
                 } else if (method.equals("POST") && path.matches("/v1/billing/subscriptions/[^/]+/cancel")) {
                     String id = path.split("/")[4];
-                    if (subs.containsKey(id)) {
+                    if (failCancellation) {
+                        reply(ex, 422, "{\"name\":\"SUBSCRIPTION_STATUS_INVALID\"}");
+                    } else if (subs.containsKey(id)) {
                         cancel(id);
                         reply(ex, 204, "");
                     } else {

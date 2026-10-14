@@ -142,6 +142,20 @@ public class SubscriptionStore {
         jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('billing:sub:' || :id, 0))").param("id", subscriptionId.toString()).query().singleRow();
     }
 
+    /** Instantes de creación (más antiguo primero, hasta {@code limit}) de las suscripciones de PayPal de la institución en la última hora. */
+    @Transactional(readOnly = true)
+    public List<Instant> paypalCreatedLastHour(UUID tenantId, int limit) {
+        return jdbc.sql("""
+                SELECT created_at FROM tenant_subscription WHERE tenant_id = :t AND source = 'PAYPAL' AND created_at > now() - interval '1 hour'
+                 ORDER BY created_at ASC LIMIT :l""").param("t", tenantId).param("l", limit).query((rs, n) -> ts(rs, "created_at")).list();
+    }
+
+    /** Serializa los cambios que tocan varias suscripciones de una institución (activar, cancelar, conceder). Va antes que el de cada suscripción. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockTenant(UUID tenantId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('billing:tenant:' || :t, 0))").param("t", tenantId.toString()).query().singleRow();
+    }
+
     /** Serializa las altas de usuarios de una institución hasta el fin de la transacción (Review Focus 1). */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lockUsers(UUID tenantId) {
