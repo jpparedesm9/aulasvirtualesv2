@@ -1,12 +1,19 @@
 package cloud.aulasvirtuales.lms.billing.internal.web;
 
+import cloud.aulasvirtuales.lms.billing.PlanKind;
+import cloud.aulasvirtuales.lms.billing.internal.PlanCatalogService;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.settings.SettingView;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 public final class BillingDtos {
     private BillingDtos() { }
@@ -30,4 +37,25 @@ public final class BillingDtos {
     public record PayPalTestRequest(@Valid PayPalUpdate settings) { }
     public record PayPalTestResult(boolean ok, String message, long elapsedMs) { }
     public record WebhookRegistration(String webhookId, String url, boolean created) { }
+
+    public record PlanCreate(@NotBlank @Size(max = 32) String code, @NotBlank @Size(max = 80) String name, @NotNull PlanKind kind,
+                             @Min(1) Integer maxUsers, @NotNull @Min(0) @Max(100_000_000) Integer monthlyPriceCents, Boolean annualAllowed,
+                             Boolean active, @Min(0) Integer sortOrder, @Size(max = 500) String description) { }
+    public record PlanUpdate(@Size(max = 80) String name, @Min(1) Integer maxUsers, @Min(0) @Max(100_000_000) Integer monthlyPriceCents,
+                             Boolean annualAllowed, Boolean active, @Min(0) Integer sortOrder, @Size(max = 500) String description) { }
+    public record PlanView(UUID id, String code, String name, PlanKind kind, Integer maxUsers, int monthlyPriceCents, int annualPriceCents,
+                           boolean annualAllowed, boolean active, int sortOrder, String description, boolean paypalMonthlyReady, boolean paypalAnnualReady) { }
+    public record PublicPlans(List<PlanCatalogService.PriceView> plans, int annualDiscountPct, String salesContactUrl) { }
+    public record BillingSettingsView(int annualDiscountPct, int graceDays, String salesContactUrl, int payoutFeePct) { }
+    public record BillingSettingsUpdate(@Min(0) @Max(90) Integer annualDiscountPct, @Min(0) @Max(30) Integer graceDays,
+                                        @Size(max = 300) String salesContactUrl, @Min(0) @Max(50) Integer payoutFeePct) {
+        public Map<String, String> toValues() {
+            Map<String, String> m = new HashMap<>();
+            if (annualDiscountPct != null) m.put(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, annualDiscountPct.toString());
+            if (graceDays != null) m.put(SettingKeys.BILLING_GRACE_DAYS, graceDays.toString());
+            if (salesContactUrl != null) m.put(SettingKeys.BILLING_SALES_CONTACT_URL, salesContactUrl.trim());
+            if (payoutFeePct != null) m.put(SettingKeys.BILLING_PAYOUT_FEE_PCT, payoutFeePct.toString());
+            return m;
+        }
+    }
 }

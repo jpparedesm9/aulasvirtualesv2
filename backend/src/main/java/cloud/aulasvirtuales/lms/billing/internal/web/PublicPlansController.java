@@ -1,0 +1,25 @@
+package cloud.aulasvirtuales.lms.billing.internal.web;
+
+import cloud.aulasvirtuales.lms.billing.internal.BillingSettings;
+import cloud.aulasvirtuales.lms.billing.internal.PlanCatalogService;
+import cloud.aulasvirtuales.lms.billing.internal.web.BillingDtos.PublicPlans;
+import java.util.concurrent.TimeUnit;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Planes activos con precios para la landing y la pantalla de la institución. Válido en cualquier host (la landing es el apex). */
+@RestController
+public class PublicPlansController {
+    private final PlanCatalogService catalog;
+    private final BillingSettings settings;
+
+    public PublicPlansController(PlanCatalogService catalog, BillingSettings settings) { this.catalog = catalog; this.settings = settings; }
+
+    @GetMapping("/api/public/plans")
+    public ResponseEntity<PublicPlans> plans() {
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(5, TimeUnit.MINUTES).cachePublic())
+                .body(new PublicPlans(catalog.publicPlans(), settings.annualDiscountPct(), settings.salesContactUrl().orElse(null)));
+    }
+}
