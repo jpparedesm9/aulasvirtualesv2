@@ -64,7 +64,7 @@ export function CreateUserDialog({ open, onOpenChange, canManageRoles, canManage
       }
     },
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: ['users'] });
+      await Promise.all([qc.invalidateQueries({ queryKey: ['users'] }), qc.invalidateQueries({ queryKey: ['me'] })]); // `me` trae el uso del plan
       toast(rolesFailed.current ? { title: t('rolesFailed'), tone: 'danger' } : { title: t('created'), tone: 'success' });
       onOpenChange(false);
       form.reset();
