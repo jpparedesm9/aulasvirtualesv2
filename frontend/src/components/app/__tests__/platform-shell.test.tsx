@@ -31,6 +31,7 @@ describe('PlatformShell', () => {
     expect(services).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(services);
     expect(screen.getAllByRole('link', { name: 'Correo' })[0]).toHaveAttribute('href', '/console/settings/mail');
+    expect(screen.getAllByRole('link', { name: 'PayPal' })[0]).toHaveAttribute('href', '/console/settings/paypal');
   });
 
   it('does not keep the session alive (platform accounts have no refresh token)', async () => {
