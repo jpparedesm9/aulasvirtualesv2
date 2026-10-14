@@ -51,7 +51,7 @@ class PlanCatalogTest extends BillingTestSupport {
         assertThat(r.getResponse().getStatus()).isEqualTo(200);
         String body = TenantApi.body(r);
         assertThat(body).contains("\"annualDiscountPct\":15").contains("\"code\":\"BASIC\"").contains("\"annualPriceCents\":20400")   // 2000*12*0.85
-                .doesNotContain("\"code\":\"COMMUNITY\"");
+                .contains("\"code\":\"COMMUNITY\"");
         assertThat(r.getResponse().getHeader("Cache-Control")).contains("max-age=300").contains("public");
         assertThat(mvc.get().uri("/api/public/plans").header("Host", t.host()).exchange().getResponse().getStatus()).isEqualTo(200);
     }

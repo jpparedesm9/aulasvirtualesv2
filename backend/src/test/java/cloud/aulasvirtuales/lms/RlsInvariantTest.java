@@ -42,7 +42,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
                 SELECT DISTINCT c.table_name FROM information_schema.columns c
                 JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
                 WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id' AND t.table_type = 'BASE TABLE'
-                  AND c.table_name NOT IN ('tenant_domain', 'ai_call', 'tenant_subscription', 'billing_payment', 'billing_coupon_redemption')  -- ai_call y cobros: tablas globales que lista el portal
+                  AND c.table_name NOT IN ('tenant_domain', 'ai_call', 'tenant_subscription', 'billing_payment', 'billing_coupon_redemption', 'membership_offer', 'member_subscription', 'ledger_entry')  -- ai_call y cobros: tablas globales que lista el portal
                 ORDER BY c.table_name""", String.class);
     }
 

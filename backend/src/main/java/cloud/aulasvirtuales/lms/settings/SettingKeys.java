@@ -72,7 +72,8 @@ public final class SettingKeys {
     public static final String BILLING_GRACE_DAYS = "billing.grace_days";
     public static final String BILLING_SALES_CONTACT_URL = "billing.sales_contact_url";
     public static final String BILLING_PAYOUT_FEE_PCT = "billing.payout_fee_pct";
-    public static final List<String> BILLING = List.of(BILLING_ANNUAL_DISCOUNT_PCT, BILLING_GRACE_DAYS, BILLING_SALES_CONTACT_URL, BILLING_PAYOUT_FEE_PCT);
+    public static final String BILLING_HOLD_DAYS = "billing.hold_days";
+    public static final List<String> BILLING = List.of(BILLING_ANNUAL_DISCOUNT_PCT, BILLING_GRACE_DAYS, BILLING_SALES_CONTACT_URL, BILLING_PAYOUT_FEE_PCT, BILLING_HOLD_DAYS);
 
     private SettingKeys() { }
 }

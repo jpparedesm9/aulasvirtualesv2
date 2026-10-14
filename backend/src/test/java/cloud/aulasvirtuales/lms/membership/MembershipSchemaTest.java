@@ -1,0 +1,84 @@
+package cloud.aulasvirtuales.lms.membership;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/** V28: tablas globales sin RLS, restricciones de dinero, método MEMBERSHIP único por curso, capability y Comunidad activo. */
+class MembershipSchemaTest extends BillingTestSupport {
+
+    private UUID memberRow(UUID user, String status) {
+        UUID id = UUID.randomUUID();
+        superuser("INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source) VALUES ('%s', '%s', '%s', 1500, '%s', 'PAYPAL')"
+                .formatted(id, t.tenantId(), user, status));
+        return id;
+    }
+
+    @Test
+    void theThreeTablesAreGlobalWithoutRls() {
+        assertThat(superuserCount("""
+                SELECT count(*) FROM pg_class WHERE relname IN ('membership_offer','member_subscription','ledger_entry') AND NOT relrowsecurity""")).isEqualTo(3);
+    }
+
+    @Test
+    void onlyOneOpenSubscriptionPerUserAndInstitution() {
+        memberRow(t.adminUserId(), "CANCELLED");
+        memberRow(t.adminUserId(), "PENDING");
+        assertThatThrownBy(() -> memberRow(t.adminUserId(), "ACTIVE")).hasStackTraceContaining("member_sub_one_open");
+        assertThatThrownBy(() -> superuser("INSERT INTO membership_offer (tenant_id, price_cents) VALUES ('" + t.tenantId() + "', 100001)"))
+                .hasStackTraceContaining("price_cents");
+    }
+
+    @Test
+    void billingPaymentAcceptsMembershipPaymentsOnly() {
+        UUID sub = memberRow(t.adminUserId(), "ACTIVE");
+        superuser("INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at) VALUES ('%s', '%s', '%s', 'MEMBERSHIP', 1500, 'SALE-S-%s', 'COMPLETED', now())"
+                .formatted(UUID.randomUUID(), t.tenantId(), sub, UUID.randomUUID()));
+        assertThatThrownBy(() -> superuser("INSERT INTO billing_payment (id, tenant_id, kind, amount_cents, status, paid_at) VALUES ('%s', '%s', 'OTHER', 1, 'COMPLETED', now())"
+                .formatted(UUID.randomUUID(), t.tenantId()))).hasStackTraceContaining("billing_payment_kind_check");
+    }
+
+    @Test
+    void theLedgerIsAppendOnlyAndHasOneEntryPerPaymentAndKind() {
+        UUID sub = memberRow(t.adminUserId(), "ACTIVE");
+        UUID pay = UUID.randomUUID();
+        superuser("INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at) VALUES ('%s', '%s', '%s', 'MEMBERSHIP', 1500, 'SALE-L-%s', 'COMPLETED', now())"
+                .formatted(pay, t.tenantId(), sub, pay));
+        String sale = "INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id) VALUES ('%s', '" + t.tenantId() + "', 'SALE', 1500, now(), '" + pay + "')";
+        superuser(sale.formatted(UUID.randomUUID()));
+        assertThatThrownBy(() -> superuser(sale.formatted(UUID.randomUUID()))).hasStackTraceContaining("ledger_entry_payment_id_kind_key");
+        String adjustment = "INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, note) VALUES ('%s', '" + t.tenantId() + "', 'ADJUSTMENT', -10, now(), 'corrección')";
+        superuser(adjustment.formatted(UUID.randomUUID()), adjustment.formatted(UUID.randomUUID()));   // sin pago: varios ajustes
+        assertThatThrownBy(() -> superuser("UPDATE ledger_entry SET amount_cents = 0 WHERE tenant_id = '" + t.tenantId() + "'")).hasStackTraceContaining("solo añadir");
+        assertThat(superuserCount("SELECT count(*) FROM ledger_entry WHERE tenant_id = '" + t.tenantId() + "'")).isEqualTo(3);
+    }
+
+    @Test
+    void enrolMethodAcceptsOneMembershipMethodPerCourse() {
+        String course = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"V28-1\",\"fullName\":\"Curso V28\"}"), "$.id");
+        String insert = "INSERT INTO enrol_method (id, tenant_id, course_id, type, role_code) VALUES ('%s', '" + t.tenantId() + "', '" + course + "', 'MEMBERSHIP', 'student')";
+        superuser(insert.formatted(UUID.randomUUID()));
+        assertThatThrownBy(() -> superuser(insert.formatted(UUID.randomUUID()))).hasStackTraceContaining("enrol_method_one_membership");
+    }
+
+    @Test
+    void communityIsActiveAndAdminsCanManageTheMembership() {
+        assertThat(superuserCount("SELECT count(*) FROM billing_plan WHERE code = 'COMMUNITY' AND active")).isEqualTo(1);
+        assertThat(superuserCount("""
+                SELECT count(*) FROM role_capability rc JOIN role r ON r.id = rc.role_id
+                 WHERE r.tenant_id = '%s' AND r.code = 'admin' AND rc.capability_code = 'membership:manage'""".formatted(t.tenantId()))).isEqualTo(1);
+    }
+
+    @Test
+    void holdDaysSettingIsValidated() {
+        settings.validate(SettingKeys.BILLING_HOLD_DAYS, "7");
+        assertThatThrownBy(() -> settings.validate(SettingKeys.BILLING_HOLD_DAYS, "31")).isInstanceOf(DomainException.class);
+        assertThatThrownBy(() -> settings.validate(SettingKeys.BILLING_HOLD_DAYS, "-1")).isInstanceOf(DomainException.class);
+    }
+}

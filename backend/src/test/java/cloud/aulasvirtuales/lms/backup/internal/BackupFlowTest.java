@@ -547,6 +547,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "ai_call",                                 // métrica global de uso de IA sin texto; no se restaura por institución (spec IA §3)
                 "ai_chat_cache",                           // caché re-derivable: se vuelve a llenar sola (spec IA §3)
                 "tenant_subscription", "billing_payment", "billing_coupon_redemption", // cobros: registros de dinero globales, nunca se restauran (spec cobros A §2)
+                "membership_offer", "member_subscription", "ledger_entry", // cobros B: dinero global, nunca se restaura (spec cobros B §3)
                 "notification", "notification_preference"); // efímeras / ajustes de usuario: no se respaldan
         List<String> tablesWithTenantId = jdbc.queryForList("""
                 SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t

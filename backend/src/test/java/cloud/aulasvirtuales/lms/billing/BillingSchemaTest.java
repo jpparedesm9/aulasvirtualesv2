@@ -79,11 +79,11 @@ class BillingSchemaTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void seedsFivePlansWithFixedIdsAndOnlyFourActive() {
+    void seedsFivePlansWithFixedIdsAllActiveSinceV28() {
         JdbcClient jdbc = JdbcClient.create(dataSource);
         List<String> codes = jdbc.sql("SELECT code FROM billing_plan ORDER BY sort_order").query(String.class).list();
         assertThat(codes).containsExactly("FREE", "BASIC", "STANDARD", "PRO", "COMMUNITY");
-        assertThat(jdbc.sql("SELECT count(*) FROM billing_plan WHERE active").query(Integer.class).single()).isEqualTo(4);
+        assertThat(jdbc.sql("SELECT count(*) FROM billing_plan WHERE active").query(Integer.class).single()).isEqualTo(5);
         assertThat(jdbc.sql("SELECT id FROM billing_plan WHERE code = 'FREE'").query(UUID.class).single())
                 .isEqualTo(UUID.fromString("00000000-0000-0000-0000-00000000b001"));
         assertThat(jdbc.sql("SELECT monthly_price_cents FROM billing_plan WHERE code = 'COMMUNITY'").query(Integer.class).single()).isEqualTo(2000);

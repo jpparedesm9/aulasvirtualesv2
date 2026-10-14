@@ -57,6 +57,9 @@ public enum ErrorCode {
     COUPON_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.billing.coupon-invalid"),
     COUPON_NOT_APPLICABLE(HttpStatus.CONFLICT, "error.billing.coupon-not-applicable"),
     BILLING_STATE(HttpStatus.CONFLICT, "error.billing.state"),
+    MEMBERSHIP_CLOSED(HttpStatus.CONFLICT, "error.membership.closed"),
+    MEMBERSHIP_EXISTS(HttpStatus.CONFLICT, "error.membership.exists"),
+    MEMBERSHIP_NOT_IN_PLAN(HttpStatus.CONFLICT, "error.membership.not-in-plan"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

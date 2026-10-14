@@ -81,7 +81,8 @@ final class SettingRegistry {
             def(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, false, range(0, 90)),
             def(SettingKeys.BILLING_GRACE_DAYS, false, range(0, 30)),
             def(SettingKeys.BILLING_SALES_CONTACT_URL, false, SettingRegistry::contactUrl),
-            def(SettingKeys.BILLING_PAYOUT_FEE_PCT, false, range(0, 50)));
+            def(SettingKeys.BILLING_PAYOUT_FEE_PCT, false, range(0, 50)),
+            def(SettingKeys.BILLING_HOLD_DAYS, false, range(0, 30)));
 
     private static Map.Entry<String, Definition> def(String key, boolean secret, Function<String, String> validator) {
         return Map.entry(key, new Definition(key, secret, validator));
