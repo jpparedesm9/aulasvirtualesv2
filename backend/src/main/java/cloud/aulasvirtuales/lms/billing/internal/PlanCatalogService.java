@@ -19,7 +19,10 @@ import java.util.regex.Pattern;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Precios (anual derivado), creación perezosa de producto y planes en PayPal, y administración de planes (spec §5, §11). */
 @Service
@@ -34,8 +37,13 @@ public class PlanCatalogService {
     private final PlatformSettings platformSettings;
     private final PayPalClient paypal;
     private final JdbcClient jdbc;
+    /** El producto de PayPal se crea y se guarda en su propia transacción: sobrevive a un fallo posterior al crear el plan. */
+    private final TransactionTemplate productTx;
 
-    PlanCatalogService(BillingPlanStore plans, BillingSettings settings, PlatformSettings platformSettings, PayPalClient paypal, JdbcTemplate template) {
+    PlanCatalogService(BillingPlanStore plans, BillingSettings settings, PlatformSettings platformSettings, PayPalClient paypal, JdbcTemplate template,
+                       PlatformTransactionManager txManager) {
+        this.productTx = new TransactionTemplate(txManager);
+        this.productTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.plans = plans;
         this.settings = settings;
         this.platformSettings = platformSettings;
@@ -63,15 +71,29 @@ public class PlanCatalogService {
         Plan fresh = plans.byId(plan.id()).orElseThrow();
         String existing = period == SubscriptionPeriod.ANNUAL ? fresh.paypalPlanAnnualId() : fresh.paypalPlanMonthlyId();
         if (existing != null) return existing;
-        String productId = c.productId();
-        if (productId == null || productId.isBlank()) {
-            productId = paypal.createProduct(c, "Aulas Virtuales");
-            platformSettings.update(systemActor(), Map.of(SettingKeys.PAYPAL_PRODUCT_ID, productId));
-        }
+        platformSettings.fresh();   // bajo el bloqueo: el descuento vigente, no uno cacheado antes de una edición concurrente
+        String productId = productId(c);
         String name = "Aulas Virtuales · " + fresh.name() + (period == SubscriptionPeriod.ANNUAL ? " (anual)" : " (mensual)");
         String id = paypal.createPlan(c, productId, name, priceCents(fresh, period), period == SubscriptionPeriod.ANNUAL ? "YEAR" : "MONTH");
         plans.setPayPalPlanId(fresh.id(), period == SubscriptionPeriod.ANNUAL, id);
         return id;
+    }
+
+    /**
+     * Id del producto de PayPal. {@code c} lo leyó quien llama antes de cualquier bloqueo y puede estar viejo: bajo un bloqueo global se
+     * relee (sin caché) y solo si sigue vacío se crea, de modo que dos planes o dos periodos nunca crean dos productos. Se guarda en
+     * su propia transacción (REQUIRES_NEW) para que un fallo posterior del plan no deje el producto huérfano.
+     */
+    private String productId(PayPalConfig c) {
+        if (c.productId() != null && !c.productId().isBlank()) return c.productId();
+        return productTx.execute(status -> {
+            jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('billing:paypal-product', 0))").query().singleRow();
+            String current = platformSettings.fresh().values().get(SettingKeys.PAYPAL_PRODUCT_ID);
+            if (current != null && !current.isBlank()) return current;
+            String id = paypal.createProduct(c, "Aulas Virtuales");
+            platformSettings.update(systemActor(), Map.of(SettingKeys.PAYPAL_PRODUCT_ID, id));
+            return id;
+        });
     }
 
     /**
@@ -99,6 +121,7 @@ public class PlanCatalogService {
 
     @Transactional
     public Plan update(UUID id, PlanUpdate in) {
+        plans.lock(id);   // el mismo bloqueo que paypalPlanId: un plan de PayPal con precio viejo no puede escribirse tras el reinicio
         Plan p = plans.byId(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (p.kind() == PlanKind.FREE && Boolean.FALSE.equals(in.active())) throw new DomainException(ErrorCode.VALIDATION, "active: el plan gratuito no se desactiva");
         if (p.kind() == PlanKind.FREE && in.monthlyPriceCents() != null && in.monthlyPriceCents() != 0) throw new DomainException(ErrorCode.VALIDATION, "monthlyPriceCents: el plan gratuito vale 0");
@@ -118,6 +141,9 @@ public class PlanCatalogService {
     @Transactional
     public void updateSettings(UUID actor, Map<String, String> values) {
         values.forEach(platformSettings::validate);
+        // todos los planes, en orden fijo (sin interbloqueos), antes de comparar y de borrar los ids anuales de PayPal
+        plans.all().stream().map(Plan::id).sorted().forEach(plans::lock);
+        platformSettings.fresh();
         boolean discountChanged = values.containsKey(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT)
                 && !values.get(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT).equals(String.valueOf(settings.annualDiscountPct()));
         platformSettings.update(actor, values);

@@ -43,6 +43,7 @@ public final class FakePayPal {
     private final Map<String, String> webhooks = new ConcurrentHashMap<>();   // id -> url
     private final List<Request> requests = new CopyOnWriteArrayList<>();
     private final AtomicInteger seq = new AtomicInteger();
+    private volatile boolean failPlanCreation;   // POST /v1/billing/plans responde 422
     private volatile String forcedBody;   // si no es nulo, toda petición responde 200 con este cuerpo (no JSON, vacío...)
 
     private FakePayPal() {
@@ -58,7 +59,9 @@ public final class FakePayPal {
 
     public static FakePayPal get() { return INSTANCE; }
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
-    public void reset() { subs.clear(); plans.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; }
+    public void reset() { subs.clear(); plans.clear(); webhooks.clear(); requests.clear(); seq.set(0); forcedBody = null; failPlanCreation = false; }
+    /** Hasta el siguiente {@link #reset()} (o hasta {@code false}), la creación de planes de facturación falla con 422. */
+    public void failPlanCreation(boolean fail) { failPlanCreation = fail; }
     /** Hasta el siguiente {@link #reset()}, toda petición responde 200 con este cuerpo tal cual (p. ej. HTML de un proxy). */
     public void respondWith(String rawBody) { forcedBody = rawBody; }
     public Optional<FakeSub> subscription(String id) { return Optional.ofNullable(subs.get(id)); }
@@ -113,6 +116,10 @@ public final class FakePayPal {
         switch (method + " " + path) {
             case "POST /v1/catalogs/products" -> reply(ex, 201, "{\"id\":\"PROD-" + seq.incrementAndGet() + "\"}");
             case "POST /v1/billing/plans" -> {
+                if (failPlanCreation) {
+                    reply(ex, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\"}");
+                    return;
+                }
                 String id = "P-" + seq.incrementAndGet();
                 plans.put(id, n);
                 reply(ex, 201, "{\"id\":\"" + id + "\",\"status\":\"ACTIVE\"}");

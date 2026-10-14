@@ -24,8 +24,8 @@ public class BillingSettings {
     public int payoutFeePct() { return intOr(SettingKeys.BILLING_PAYOUT_FEE_PCT, 10); }
     public Optional<String> salesContactUrl() { return Optional.ofNullable(v().get(SettingKeys.BILLING_SALES_CONTACT_URL)); }
 
-    /** Precio anual: 12 meses con el descuento, redondeado a centavos (spec §5). */
+    /** Precio anual: 12 meses con el descuento, redondeado a centavos (spec §5). Aritmética en long: 100_000_000 * 12 * 100 desborda int. */
     public int annualPriceCents(int monthlyPriceCents) {
-        return (int) Math.round(monthlyPriceCents * 12 * (100 - annualDiscountPct()) / 100.0);
+        return (int) Math.round(monthlyPriceCents * 12L * (100 - annualDiscountPct()) / 100.0);
     }
 }
