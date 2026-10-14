@@ -60,7 +60,8 @@ class PlatformAiAssignmentsControllerTest extends AbstractIntegrationTest {
 
     @AfterEach
     void clean() {
-        jdbc.update("UPDATE ai_assignment SET primary_model_id = NULL, fallback_model_id = NULL, temperature = 0.30, max_tokens = NULL");
+        jdbc.update("DELETE FROM ai_assignment_model");
+        jdbc.update("UPDATE ai_assignment SET primary_model_id = NULL, temperature = 0.30, max_tokens = NULL");
         jdbc.update("DELETE FROM ai_model WHERE model_id LIKE 'test/%'");
         catalog.invalidate();
         AiTestSettings.clear(settings, rootId);
@@ -83,15 +84,15 @@ class PlatformAiAssignmentsControllerTest extends AbstractIntegrationTest {
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$[*].slot").isEqualTo(java.util.List.of("TEACHER", "STUDENT", "EMBEDDING"));
         assertThat(r).bodyJson().extractingPath("$[0].ready").isEqualTo(false);
 
-        assertThat(put(BASE + "/assignments/STUDENT", "{\"primaryModelId\":\"%s\",\"fallbackModelId\":\"%s\",\"temperature\":0.2,\"maxTokens\":512}".formatted(chat, chat2)))
-                .hasStatusOk().bodyJson().extractingPath("$.fallback.modelId").isEqualTo("test/c2");
-        assertThat(put(BASE + "/assignments/STUDENT", "{\"primaryModelId\":\"%s\",\"fallbackModelId\":\"%s\",\"temperature\":0.2}".formatted(chat, chat))).hasStatus(422);
+        assertThat(put(BASE + "/assignments/STUDENT", "{\"primaryModelId\":\"%s\",\"fallbackModelIds\":[\"%s\"],\"temperature\":0.2,\"maxTokens\":512}".formatted(chat, chat2)))
+                .hasStatusOk().bodyJson().extractingPath("$.fallbacks[0].modelId").isEqualTo("test/c2");
+        assertThat(put(BASE + "/assignments/STUDENT", "{\"primaryModelId\":\"%s\",\"fallbackModelIds\":[\"%s\"],\"temperature\":0.2}".formatted(chat, chat))).hasStatus(422);
         assertThat(put(BASE + "/assignments/STUDENT", "{\"primaryModelId\":\"%s\",\"temperature\":0.2}".formatted(emb))).hasStatus(422);
         assertThat(put(BASE + "/assignments/EMBEDDING", "{\"primaryModelId\":\"%s\",\"temperature\":0}".formatted(chat))).hasStatus(422);
         // Embeddings no admite respaldo: 422 y sin fila de auditoría
-        assertThat(put(BASE + "/assignments/EMBEDDING", "{\"primaryModelId\":\"%s\",\"fallbackModelId\":\"%s\",\"temperature\":0}".formatted(emb, chat2))).hasStatus(422);
-        assertThat(put(BASE + "/assignments/EMBEDDING", "{\"primaryModelId\":\"%s\",\"temperature\":0}".formatted(emb))).hasStatusOk().bodyJson().extractingPath("$.fallback").isEqualTo(null);
-        assertThat(get(BASE + "/assignments")).bodyJson().extractingPath("$[2].fallback").isEqualTo(null);
+        assertThat(put(BASE + "/assignments/EMBEDDING", "{\"primaryModelId\":\"%s\",\"fallbackModelIds\":[\"%s\"],\"temperature\":0}".formatted(emb, chat2))).hasStatus(422);
+        assertThat(put(BASE + "/assignments/EMBEDDING", "{\"primaryModelId\":\"%s\",\"temperature\":0}".formatted(emb))).hasStatusOk().bodyJson().extractingPath("$.fallbacks").isEqualTo(java.util.List.of());
+        assertThat(get(BASE + "/assignments")).bodyJson().extractingPath("$[2].fallbacks").isEqualTo(java.util.List.of());
         assertThat(put(BASE + "/assignments/TEACHER", "{\"primaryModelId\":null,\"temperature\":0.5}")).hasStatusOk().bodyJson().extractingPath("$.primary").isEqualTo(null);
 
         // ready exige credenciales del proveedor

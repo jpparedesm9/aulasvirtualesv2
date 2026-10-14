@@ -82,7 +82,7 @@ class AiGatewayServiceTest extends AbstractIntegrationTest {
         deepInfraChat = catalog.create(model(AiProvider.DEEPINFRA, AiModelSpec.Kind.CHAT, "test/di-chat", 2));
         bedrockChat = catalog.create(model(AiProvider.BEDROCK, AiModelSpec.Kind.CHAT, "test/br-chat", 2));
         deepInfraEmb = catalog.create(model(AiProvider.DEEPINFRA, AiModelSpec.Kind.EMBEDDING, "test/di-emb", 2));
-        catalog.assign(AiSlot.STUDENT, deepInfraChat, bedrockChat, 0.0, 64);
+        catalog.assign(AiSlot.STUDENT, deepInfraChat, List.of(bedrockChat), 0.0, 64);
         catalog.assign(AiSlot.TEACHER, bedrockChat, null, 0.5, null);
         catalog.assign(AiSlot.EMBEDDING, deepInfraEmb, null, 0.0, null);
         for (String k : List.of("DEEPINFRA:test/di-chat", "BEDROCK:test/br-chat", "DEEPINFRA:test/di-emb")) { breaker.reset(k); capacity.reset(k); }
@@ -90,7 +90,8 @@ class AiGatewayServiceTest extends AbstractIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        jdbc.update("UPDATE ai_assignment SET primary_model_id = NULL, fallback_model_id = NULL");
+        jdbc.update("DELETE FROM ai_assignment_model");
+        jdbc.update("UPDATE ai_assignment SET primary_model_id = NULL");
         jdbc.update("DELETE FROM ai_model WHERE model_id LIKE 'test/%'");
         catalog.invalidate();
         AiTestSettings.clear(settings, root);
@@ -260,7 +261,7 @@ class AiGatewayServiceTest extends AbstractIntegrationTest {
     @Test
     void embeddingsNeverFallBack() {
         UUID bedrockEmb = catalog.create(model(AiProvider.BEDROCK, AiModelSpec.Kind.EMBEDDING, "test/br-emb", 2));
-        jdbc.update("UPDATE ai_assignment SET fallback_model_id = ? WHERE slot = 'EMBEDDING'", bedrockEmb);   // SQL directo: assign() lo rechaza
+        jdbc.update("INSERT INTO ai_assignment_model (slot, position, model_id) VALUES ('EMBEDDING', 1, ?)", bedrockEmb);   // SQL directo: assign() lo rechaza
         catalog.invalidate();
         FakeDeepInfra.get().failAllWith(500);
         assertThatThrownBy(() -> TenantContext.runAs(tenant, () -> gateway.embed(new EmbeddingRequest(List.of("uno"), null))))

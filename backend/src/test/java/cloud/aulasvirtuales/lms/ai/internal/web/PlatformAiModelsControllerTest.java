@@ -15,6 +15,7 @@ import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeAnthropic;
 import cloud.aulasvirtuales.lms.support.FakeDeepInfra;
 import com.jayway.jsonpath.JsonPath;
+import java.util.List;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -56,7 +57,8 @@ class PlatformAiModelsControllerTest extends AbstractIntegrationTest {
 
     @AfterEach
     void clean() {
-        jdbc.update("UPDATE ai_assignment SET primary_model_id = NULL, fallback_model_id = NULL");
+        jdbc.update("DELETE FROM ai_assignment_model");
+        jdbc.update("UPDATE ai_assignment SET primary_model_id = NULL");
         jdbc.update("DELETE FROM ai_model WHERE model_id LIKE 'test/%'");
         catalog.invalidate();
         AiTestSettings.clear(settings, rootId);
@@ -95,10 +97,24 @@ class PlatformAiModelsControllerTest extends AbstractIntegrationTest {
     @Test
     void assignedModelCannotBeDeletedOrDeactivated() throws Exception {
         String id = JsonPath.read(send("POST", BASE, model("test/a", "CHAT", true)).getResponse().getContentAsString(), "$.id");
-        catalog.assign(AiSlot.STUDENT, UUID.fromString(id), null, 0.3, null);
+        catalog.assign(AiSlot.STUDENT, UUID.fromString(id), List.of(), 0.3, null);
         assertThat(send("DELETE", BASE + "/" + id, null)).hasStatus(409);
         assertThat(send("PUT", BASE + "/" + id, model("test/a", "CHAT", false))).hasStatus(409);
         assertThat(send("PUT", BASE + "/" + id, model("test/a", "CHAT", true))).hasStatusOk().bodyJson().extractingPath("$.assigned").isEqualTo(true);
+    }
+
+    @Test
+    void deleteModelInChainReturns409() throws Exception {
+        String p = JsonPath.read(send("POST", BASE, model("test/cp", "CHAT", true)).getResponse().getContentAsString(), "$.id");
+        String f = JsonPath.read(send("POST", BASE, model("test/cf", "CHAT", true)).getResponse().getContentAsString(), "$.id");
+        catalog.assign(AiSlot.STUDENT, UUID.fromString(p), List.of(UUID.fromString(f)), 0.3, null);
+        var del = send("DELETE", BASE + "/" + f, null);
+        assertThat(del).hasStatus(409);
+        assertThat(del).bodyJson().extractingPath("$.code").isEqualTo("CONFLICT");
+        assertThat(send("PUT", BASE + "/" + f, model("test/cf", "CHAT", false))).hasStatus(409);
+        assertThat(send("GET", BASE, null)).bodyJson().extractingPath("$[?(@.id=='" + f + "')].assigned").isEqualTo(List.of(true));
+        catalog.assign(AiSlot.STUDENT, UUID.fromString(p), List.of(), 0.3, null);
+        assertThat(send("DELETE", BASE + "/" + f, null)).hasStatus(204);
     }
 
     @Test
@@ -180,7 +196,7 @@ class PlatformAiModelsControllerTest extends AbstractIntegrationTest {
     @Test
     void assignedChatModelCannotChangeKindButMayChangeModelId() throws Exception {
         String id = JsonPath.read(send("POST", BASE, model("test/k", "CHAT", true)).getResponse().getContentAsString(), "$.id");
-        catalog.assign(AiSlot.STUDENT, UUID.fromString(id), null, 0.3, null);
+        catalog.assign(AiSlot.STUDENT, UUID.fromString(id), List.of(), 0.3, null);
         assertThat(send("PUT", BASE + "/" + id, model("test/k", "EMBEDDING", true))).hasStatus(409);
         assertThat(send("PUT", BASE + "/" + id, model("test/k2", "CHAT", true))).hasStatusOk().bodyJson().extractingPath("$.modelId").isEqualTo("test/k2");
         assertThat(jdbc.queryForObject("SELECT kind FROM ai_model WHERE id = ?::uuid", String.class, id)).isEqualTo("CHAT");

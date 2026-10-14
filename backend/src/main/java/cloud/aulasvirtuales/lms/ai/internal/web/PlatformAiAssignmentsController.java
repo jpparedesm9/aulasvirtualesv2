@@ -58,8 +58,8 @@ public class PlatformAiAssignmentsController {
 
     @PutMapping("/assignments/{slot}")
     public AssignmentView assign(@PathVariable AiSlot slot, @Valid @RequestBody AssignmentUpdate body) {
-        catalog.assign(slot, body.primaryModelId(), body.fallbackModelId(), body.temperature(), body.maxTokens());
-        settings.recordAudit(actor(), "ai.assignment.update", null, "slot=" + slot + " primary=" + body.primaryModelId() + " fallback=" + body.fallbackModelId()
+        catalog.assign(slot, body.primaryModelId(), body.fallbackModelIds(), body.temperature(), body.maxTokens());
+        settings.recordAudit(actor(), "ai.assignment.update", null, "slot=" + slot + " primary=" + body.primaryModelId() + " fallbacks=" + body.fallbackModelIds()
                 + " temperature=" + body.temperature() + " maxTokens=" + body.maxTokens());
         return view(slot, config.current());
     }
@@ -77,9 +77,9 @@ public class PlatformAiAssignmentsController {
     private AssignmentView view(AiSlot slot, AiConfig cfg) {
         Assignment a = catalog.assignments().get(slot);
         AiModelSpec p = a == null || a.primaryId() == null ? null : catalog.byId(a.primaryId()).orElse(null);
-        AiModelSpec f = a == null || a.fallbackId() == null ? null : catalog.byId(a.fallbackId()).orElse(null);
+        List<ModelView> fallbacks = a == null ? List.of() : a.fallbackIds().stream().map(id -> catalog.byId(id).map(m -> ModelView.of(m, true))).flatMap(java.util.Optional::stream).toList();
         boolean ready = p != null && p.active() && cfg.isConfigured(p.provider());
-        return new AssignmentView(slot, p == null ? null : ModelView.of(p, true), f == null ? null : ModelView.of(f, true),
+        return new AssignmentView(slot, p == null ? null : ModelView.of(p, true), fallbacks,
                 a == null ? 0.3 : a.temperature(), a == null ? null : a.maxTokens(), ready);
     }
 

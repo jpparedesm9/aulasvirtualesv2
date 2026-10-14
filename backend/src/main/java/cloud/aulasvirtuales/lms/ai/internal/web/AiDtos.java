@@ -86,9 +86,9 @@ public final class AiDtos {
     public record ModelTestResult(boolean ok, String message, long elapsedMs, int promptTokens, int completionTokens, Boolean jsonHonored) { }
 
     // ---------------------------------------------------------------- asignaciones y uso (Task 13)
-    public record AssignmentView(AiSlot slot, ModelView primary, ModelView fallback, double temperature, Integer maxTokens, boolean ready) { }
+    public record AssignmentView(AiSlot slot, ModelView primary, List<ModelView> fallbacks, double temperature, Integer maxTokens, boolean ready) { }
 
-    public record AssignmentUpdate(UUID primaryModelId, UUID fallbackModelId, @NotNull Double temperature, Integer maxTokens) { }
+    public record AssignmentUpdate(UUID primaryModelId, List<UUID> fallbackModelIds, @NotNull Double temperature, Integer maxTokens) { }
 
     public record UsageView(int days, List<ModelUsageView> models, List<TenantUsageView> topTenants, Map<String, Integer> inFlight) { }
     public record ModelUsageView(AiProvider provider, String modelId, long calls, long promptTokens, long completionTokens, long cachedTokens,
