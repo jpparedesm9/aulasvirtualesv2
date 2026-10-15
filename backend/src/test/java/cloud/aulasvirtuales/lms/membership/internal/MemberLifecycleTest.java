@@ -15,6 +15,7 @@ import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.Memb
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
+import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -178,6 +179,19 @@ class MemberLifecycleTest extends MembershipTestSupport {
         assertThat(superuserCount("SELECT count(*) FROM app_user WHERE id = '" + s.userId() + "'")).isZero();
     }
 
+    /** F4: el cierre de una PENDING solo borra la cuenta si la creó el alta pública (created_account), nunca la de alguien ya existente. */
+    @Test
+    void anAbandonedSignedInCheckoutNeverDeletesAnEstablishedAccountEvenIfItIsSetToPending() {
+        UUID userId = UUID.fromString(api.createUser(admin, "veterano"));
+        String token = api.login("veterano", "ClaveUser123");
+        String id = TenantApi.json(api.post(token, "/api/tenant/membership/join", "{}"), "$.subscriptionId");
+        TenantContext.runAs(t.tenantId(), () -> userAccounts.update(userId, null, null, null, UserAccount.UserStatusView.PENDING));   // un admin la pone en PENDING
+        superuser("UPDATE member_subscription SET created_at = now() - interval '25 hours' WHERE id = '" + id + "'");
+        reconciler.tick();
+        assertThat(memberSubs.byId(UUID.fromString(id)).orElseThrow().status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(superuserCount("SELECT count(*) FROM app_user WHERE id = '" + userId + "'")).isEqualTo(1);
+    }
+
     @Test
     void aLateApprovalOfAClosedPendingIsCancelledAtPayPal() {
         MemberSub s = pendingPaid("socio9");
@@ -206,7 +220,7 @@ class MemberLifecycleTest extends MembershipTestSupport {
         UserAccount u = TenantContext.runAs(t.tenantId(),
                 () -> userAccounts.createPending(new NewUser("socio11", "socio11@x.test", "Socio 11", "ClaveSocio123", "es")));
         MemberSub pending = MemberSub.pending(t.tenantId(), u.id(), 1500, MemberSource.PAYPAL);
-        memberSubs.insert(pending);
+        memberSubs.insert(pending, true);
         assertThatThrownBy(() -> lifecycle.attachPayPal(pending, "P-fixed", t.host())).isInstanceOf(DomainException.class);
         assertThat(reload(pending).status()).isEqualTo(SubscriptionStatus.CANCELLED);
         assertThat(superuserCount("SELECT count(*) FROM app_user WHERE id = '" + u.id() + "'")).isZero();

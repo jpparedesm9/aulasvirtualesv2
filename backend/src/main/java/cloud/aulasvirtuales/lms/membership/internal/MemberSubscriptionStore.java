@@ -65,11 +65,19 @@ public class MemberSubscriptionStore {
 
     /** {@code DataIntegrityViolationException} si el usuario ya tiene una suscripción abierta en la institución (member_sub_one_open). */
     @Transactional
-    public void insert(MemberSub s) {
+    public void insert(MemberSub s) { insert(s, false); }
+
+    /**
+     * Como {@link #insert(MemberSub)}; {@code createdAccount} indica que el alta creó la cuenta PENDING del usuario: solo entonces el
+     * cierre de esta PENDING puede borrar la cuenta (nunca la de alguien que ya existía y un admin puso en PENDING).
+     */
+    @Transactional
+    public void insert(MemberSub s, boolean createdAccount) {
         jdbc.sql("""
                 INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source, paypal_subscription_id, paypal_plan_id,
-                    current_period_start, current_period_end, cancel_at_period_end, created_at, updated_at)
-                VALUES (:id, :tenant, :user, :price, :status, :source, :pp, :plan, :start, :end, :cancel, :created, :updated)""")
+                    current_period_start, current_period_end, cancel_at_period_end, created_account, created_at, updated_at)
+                VALUES (:id, :tenant, :user, :price, :status, :source, :pp, :plan, :start, :end, :cancel, :createdAccount, :created, :updated)""")
+                .param("createdAccount", createdAccount)
                 .param("id", s.id()).param("tenant", s.tenantId()).param("user", s.userId()).param("price", s.priceCents())
                 .param("status", s.status().name()).param("source", s.source().name()).param("pp", s.paypalSubscriptionId()).param("plan", s.paypalPlanId())
                 .param("start", MembershipJdbc.odt(s.currentPeriodStart())).param("end", MembershipJdbc.odt(s.currentPeriodEnd()))
@@ -86,6 +94,12 @@ public class MemberSubscriptionStore {
                 .param("id", s.id()).param("status", s.status().name()).param("start", MembershipJdbc.odt(s.currentPeriodStart()))
                 .param("end", MembershipJdbc.odt(s.currentPeriodEnd())).param("cancel", s.cancelAtPeriodEnd())
                 .param("notified", MembershipJdbc.odt(s.expiringNotifiedAt())).update();
+    }
+
+    /** ¿Creó el alta la cuenta de esta suscripción? (se une a la transacción del llamador, bajo el bloqueo de la fila). */
+    @Transactional(readOnly = true)
+    public boolean createdAccount(UUID id) {
+        return jdbc.sql("SELECT created_account FROM member_subscription WHERE id = :id").param("id", id).query(Boolean.class).optional().orElse(false);
     }
 
     @Transactional

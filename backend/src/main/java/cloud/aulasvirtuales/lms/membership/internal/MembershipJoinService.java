@@ -94,7 +94,7 @@ public class MembershipJoinService {
                 subs.lockJoins(tenantId);
                 throttle(tenantId);
                 MemberSub s = MemberSub.pending(tenantId, u.id(), price, free ? MemberSource.FREE : MemberSource.PAYPAL);
-                subs.insert(s);
+                subs.insert(s, true);   // esta alta creó la cuenta: su cierre puede borrarla (F4)
                 if (free) confirmations.sendConfirmation(u.id(), CONFIRM_TTL);
                 return s;
             }));

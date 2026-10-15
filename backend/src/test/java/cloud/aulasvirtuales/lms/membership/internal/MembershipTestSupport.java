@@ -81,7 +81,7 @@ public abstract class MembershipTestSupport extends BillingTestSupport {
         UserAccount u = TenantContext.runAs(t.tenantId(), () -> userAccounts.createPending(new NewUser(username, username + "@x.test", "Socio " + username, "ClaveSocio123", "es")));
         MembershipOfferService.PayPalPlan plan = offerService.ensurePayPalPlan(t.tenantId());
         MemberSub pending = MemberSub.pending(t.tenantId(), u.id(), plan.priceCents(), MemberSource.PAYPAL);
-        memberSubs.insert(pending);
+        memberSubs.insert(pending, true);   // como el alta pública: la cuenta la creó el alta
         lifecycle.attachPayPal(pending, plan.id(), t.host());
         return memberSubs.byId(pending.id()).orElseThrow();
     }

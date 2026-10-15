@@ -29,6 +29,7 @@ CREATE TABLE member_subscription (
   cancel_at_period_end   boolean NOT NULL DEFAULT false,
   expiring_notified_at   timestamptz,                         -- aviso «a punto de vencer» ya enviado (R9)
   swept_at               timestamptz,                         -- último paso del barrido (rotación justa; no es estado de cobro)
+  created_account        boolean NOT NULL DEFAULT false,      -- el alta pública creó la cuenta PENDING: solo entonces su cierre puede borrarla
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now()
 );

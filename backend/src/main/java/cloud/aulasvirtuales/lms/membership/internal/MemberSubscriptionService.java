@@ -260,14 +260,14 @@ public class MemberSubscriptionService implements Memberships {
 
     /**
      * Cierra (CANCELLED) una PENDING que no cobra y borra su cuenta si sigue PENDING (nunca llegó a ser miembro). Bajo el bloqueo de la
-     * fila y SOLO sobre una suscripción PENDING abierta de ese mismo usuario: un admin puede poner cualquier cuenta en PENDING y esa
-     * cuenta no debe borrarse por otra vía.
+     * fila, SOLO sobre una suscripción PENDING abierta de ese mismo usuario y SOLO si esta alta creó la cuenta ({@code created_account}):
+     * un admin puede poner cualquier cuenta en PENDING y una cuenta que ya existía (alta con sesión abandonada) nunca se borra (F4).
      */
     private Outcome closeNow(MemberSub fresh) {
         if (fresh.status() != SubscriptionStatus.PENDING) throw new IllegalStateException("closeNow sobre una suscripción no PENDING");
         MemberSub u = fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), false);
         subs.update(u);
-        accounts.deleteIfPending(fresh.userId());
+        if (subs.createdAccount(fresh.id())) accounts.deleteIfPending(fresh.userId());
         return new Outcome(u, null);
     }
 
