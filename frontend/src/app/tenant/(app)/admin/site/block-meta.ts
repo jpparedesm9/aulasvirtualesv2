@@ -1,12 +1,12 @@
-import { BookMarked, ChartNoAxesColumn, CircleHelp, Columns2, GraduationCap, Image as ImageIcon, LayoutGrid, LogIn, Megaphone, MousePointerClick, MoveVertical, PanelBottom, PanelTop, Play, Quote, Type, type LucideIcon } from 'lucide-react';
+import { BookMarked, ChartNoAxesColumn, CircleHelp, Columns2, GraduationCap, Image as ImageIcon, LayoutGrid, LogIn, Megaphone, MousePointerClick, MoveVertical, PanelBottom, PanelTop, Play, Quote, Type, UserPlus, type LucideIcon } from 'lucide-react';
 import { localized, type SiteBlock, type SiteBlockType } from '@/lib/site/types';
 
 /** Orden de la paleta. */
-export const BLOCK_TYPES: readonly SiteBlockType[] = ['hero', 'richText', 'image', 'features', 'stats', 'programs', 'split', 'testimonials', 'featuredCourses', 'announcement', 'faq', 'cta', 'video', 'loginCard', 'footer', 'spacer'];
+export const BLOCK_TYPES: readonly SiteBlockType[] = ['hero', 'richText', 'image', 'features', 'stats', 'programs', 'split', 'testimonials', 'featuredCourses', 'announcement', 'faq', 'cta', 'video', 'loginCard', 'membership', 'footer', 'spacer'];
 
 export const BLOCK_ICONS: Record<SiteBlockType, LucideIcon> = {
   hero: PanelTop, richText: Type, image: ImageIcon, features: LayoutGrid, stats: ChartNoAxesColumn, programs: BookMarked, split: Columns2, testimonials: Quote, featuredCourses: GraduationCap, announcement: Megaphone,
-  faq: CircleHelp, cta: MousePointerClick, video: Play, loginCard: LogIn, footer: PanelBottom, spacer: MoveVertical,
+  faq: CircleHelp, cta: MousePointerClick, video: Play, loginCard: LogIn, membership: UserPlus, footer: PanelBottom, spacer: MoveVertical,
 };
 
 /** Tipos que no se pueden crear sin un dato previo (imagen, cursos, vídeo): la paleta los ofrece solo si hay un diálogo en `SEED_DIALOGS`. */
@@ -29,7 +29,7 @@ export function blockSnippet(block: SiteBlock, locale: string, fallbackLocale: s
     case 'announcement': case 'footer': raw = pick(block.props.text); break;
     case 'faq': raw = pick(block.props.items[0]?.question); break;
     case 'video': raw = pick(block.props.title); break;
-    case 'loginCard': raw = pick(block.props.title); break;
+    case 'loginCard': case 'membership': raw = pick(block.props.title); break;
     case 'featuredCourses': case 'spacer': raw = ''; break;
   }
   // Primera línea con contenido, sin marcas de Markdown al principio.

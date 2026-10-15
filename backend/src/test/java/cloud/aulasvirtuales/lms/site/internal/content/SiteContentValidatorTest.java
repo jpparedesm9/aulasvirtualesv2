@@ -175,7 +175,14 @@ class SiteContentValidatorTest {
     void unknownBlockTypeIsRejected() {
         rejects(block("iframe", "{}"), "blocks[0].type");
         assertThat(SiteBlockTypes.ALL).containsExactlyInAnyOrder("hero", "richText", "image", "features", "featuredCourses", "announcement", "faq", "cta",
-                "video", "loginCard", "footer", "spacer", "stats", "programs", "split", "testimonials");
+                "video", "loginCard", "membership", "footer", "spacer", "stats", "programs", "split", "testimonials");
+    }
+
+    @Test
+    void membershipBlockTakesOnlyAnOptionalTitle() {
+        accepts(block("membership", "{}"));
+        accepts(block("membership", "{\"title\":{\"es\":\"Únete\",\"en\":\"Join\"}}"));
+        rejects(block("membership", "{\"priceCents\":1500}"), "blocks[0].props.priceCents");
     }
 
     @Test

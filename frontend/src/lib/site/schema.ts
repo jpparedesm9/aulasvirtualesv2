@@ -88,6 +88,7 @@ export function createSiteContentSchema({ defaultLocale, locales }: SiteSchemaOp
     block('cta', { title: loc, text: loc, button }),
     block('video', { youtubeId: z.string().regex(YOUTUBE_ID, 'must be an 11-character YouTube id'), title: loc }),
     block('loginCard', { title: loc.optional() }),
+    block('membership', { title: loc.optional() }),
     block('footer', { text: loc, links: z.array(button).max(MAX_FOOTER_LINKS), contact: loc.optional() }),
     block('spacer', { size: z.enum(['S', 'M', 'L']) }),
     block('stats', { title: loc.optional(), items: z.array(z.strictObject({ value: loc, label: loc })).min(2).max(MAX_STATS) }),

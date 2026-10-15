@@ -785,6 +785,10 @@
           "name": "Sign-in card",
           "description": "Sign-in form for visitors."
         },
+        "membership": {
+          "name": "Membership",
+          "description": "Price, benefits and a join button; only shown while sign-ups are open."
+        },
         "footer": {
           "name": "Footer",
           "description": "Closing text with links."
@@ -1912,9 +1916,19 @@
       "bannerText": "Maintenance mode is on — users cannot sign in",
       "bannerLink": "Manage maintenance"
     },
+    "membership": {
+      "title": "Join our community",
+      "free": "Free",
+      "perMonth": "{price} per month",
+      "join": "Join",
+      "benefits": "What's included",
+      "previewPrice": "Your membership price",
+      "previewBenefits": "The benefits you write in \"Membership\" show up here."
+    },
     "loginCard": {
       "title": "Access your classroom",
-      "signIn": "Sign in"
+      "signIn": "Sign in",
+      "join": "Create account"
     }
   },
   "notifications": {

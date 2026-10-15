@@ -237,6 +237,17 @@ describe('loginCard form', () => {
   });
 });
 
+describe('membership form', () => {
+  it('sets and removes the optional title (key omitted); price and benefits are not editable here', async () => {
+    show({ id: 'm', type: 'membership', props: {} });
+    await userEvent.type(tb('Título (Español)'), 'Únete');
+    expect(props().title).toEqual({ es: 'Únete' });
+    await userEvent.clear(tb('Título (Español)'));
+    expect('title' in props()).toBe(false);
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+  });
+});
+
 describe('footer form', () => {
   const link = (n: number) => ({ label: { es: `L${n}` }, href: '/' });
   const foot = (n: number): SiteBlock => ({ id: 'ft', type: 'footer', props: { text: { es: 'Pie' }, links: Array.from({ length: n }, (_, i) => link(i + 1)) } });

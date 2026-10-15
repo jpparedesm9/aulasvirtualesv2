@@ -16,6 +16,7 @@ import { HeroForm } from './hero';
 import type { PropertiesPanelProps } from './index';
 import { LocaleTabs } from './locale-tabs';
 import { LoginCardForm } from './login-card';
+import { MembershipForm } from './membership';
 import { ProgramsForm } from './programs';
 import { RichTextForm } from './rich-text';
 import { SpacerForm } from './spacer';
@@ -40,6 +41,7 @@ function BlockForm({ block, change }: { block: SiteBlock; change: (patch: DeepPa
     case 'faq': return <FaqForm block={block} change={change} />;
     case 'video': return <VideoForm block={block} change={change} />;
     case 'loginCard': return <LoginCardForm block={block} change={change} />;
+    case 'membership': return <MembershipForm block={block} change={change} />;
     case 'footer': return <FooterForm block={block} change={change} />;
     case 'spacer': return <SpacerForm block={block} change={change} />;
     case 'image': return <ImageForm block={block} change={change} />;
@@ -51,7 +53,7 @@ function BlockForm({ block, change }: { block: SiteBlock; change: (patch: DeepPa
   }
 }
 
-const HAS_FORM: ReadonlySet<SiteBlock['type']> = new Set(['hero', 'richText', 'announcement', 'cta', 'features', 'faq', 'video', 'loginCard', 'footer', 'spacer', 'image', 'featuredCourses', 'stats', 'programs', 'split', 'testimonials']);
+const HAS_FORM: ReadonlySet<SiteBlock['type']> = new Set(['hero', 'richText', 'announcement', 'cta', 'features', 'faq', 'video', 'loginCard', 'membership', 'footer', 'spacer', 'image', 'featuredCourses', 'stats', 'programs', 'split', 'testimonials']);
 
 /** Panel del bloque seleccionado: errores, pestañas de idioma, formulario del tipo y acciones. Va en su propio chunk: no se monta hasta seleccionar un bloque. */
 export function BlockPanel({ block, typeName, atLimit, onDuplicate, onToggleHidden, onRemove, dispatch, locale, locales, defaultLocale, tenantName }: PropertiesPanelProps & { block: SiteBlock }) {

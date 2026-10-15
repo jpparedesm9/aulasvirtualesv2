@@ -42,6 +42,8 @@ export type CtaBlock = BlockBase & { type: 'cta'; props: { title: LocalizedText;
 /** Solo YouTube en esta versión. */
 export type VideoBlock = BlockBase & { type: 'video'; props: { youtubeId: string; title: LocalizedText } };
 export type LoginCardBlock = BlockBase & { type: 'loginCard'; props: { title?: LocalizedText } };
+/** Membresía de la institución: precio y beneficios salen de la oferta pública (`/api/public/membership`); aquí solo el título. */
+export type MembershipBlock = BlockBase & { type: 'membership'; props: { title?: LocalizedText } };
 export type FooterBlock = BlockBase & { type: 'footer'; props: { text: LocalizedText; links: SiteLink[]; contact?: LocalizedText } };
 export type SpacerBlock = BlockBase & { type: 'spacer'; props: { size: 'S' | 'M' | 'L' } };
 /** Cifras destacadas (2–4): «25 años», «+3.000 egresados». */
@@ -59,7 +61,7 @@ export type TestimonialsBlock = BlockBase & { type: 'testimonials'; props: { tit
 
 export type SiteBlock =
   | HeroBlock | RichTextBlock | ImageBlock | FeaturesBlock | FeaturedCoursesBlock | AnnouncementBlock
-  | FaqBlock | CtaBlock | VideoBlock | LoginCardBlock | FooterBlock | SpacerBlock
+  | FaqBlock | CtaBlock | VideoBlock | LoginCardBlock | MembershipBlock | FooterBlock | SpacerBlock
   | StatsBlock | ProgramsBlock | SplitBlock | TestimonialsBlock;
 
 export type SiteBlockType = SiteBlock['type'];

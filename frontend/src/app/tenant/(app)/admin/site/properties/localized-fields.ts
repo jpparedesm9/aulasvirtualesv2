@@ -22,7 +22,7 @@ export function localizedValues(block: SiteBlock): LocalizedText[] {
     case 'faq': for (const i of block.props.items) out.push(i.question, i.answer); break;
     case 'cta': out.push(block.props.title, block.props.text, block.props.button.label); break;
     case 'video': out.push(block.props.title); break;
-    case 'loginCard': out.push(block.props.title); break;
+    case 'loginCard': case 'membership': out.push(block.props.title); break;
     case 'footer': out.push(block.props.text, block.props.contact); for (const l of block.props.links) out.push(l.label); break;
     case 'stats': out.push(block.props.title); for (const i of block.props.items) out.push(i.value, i.label); break;
     case 'programs': {

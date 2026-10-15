@@ -57,6 +57,8 @@ public final class SiteBlockTypes {
         // Solo YouTube en esta versión: no hay propósito/subida de vídeos de portada (un vídeo S3 esquivaría la cuota de vídeo de curso).
         m.put("video", obj(req("youtubeId", new YouTubeId()), req("title", LOC)));
         m.put("loginCard", obj(opt("title", LOC)));
+        // Membresía de la institución (cobros B): el precio y los beneficios salen de la oferta pública; aquí solo un título opcional.
+        m.put("membership", obj(opt("title", LOC)));
         m.put("footer", obj(req("text", LOC), req("links", new ListOf(0, MAX_FOOTER_LINKS, link)), opt("contact", LOC)));
         m.put("spacer", obj(req("size", new Choice(Set.of("S", "M", "L")))));
         // Bloques de la portada rica (cifras, programas, texto con imagen, testimonios). Sin imagen, el frontend pinta el arte del tema.

@@ -3,9 +3,8 @@ import { Link } from '@/components/ui/link';
 import type { LoginCardBlock } from '@/lib/site/types';
 import { Section, text, type BlockContext } from './shared';
 
-// El inquilino no tiene ruta de registro propia (`/register` es solo de la plataforma), así que la tarjeta ofrece
-// únicamente el ingreso; `registrationOpen` se acepta por si más adelante se añade un alta de cuenta en el inquilino.
-export function LoginCard({ block, ctx, signedIn }: { block: LoginCardBlock; ctx: BlockContext; signedIn: boolean; registrationOpen: boolean }) {
+// Ingreso y, con la venta de membresías abierta (`registrationOpen`), el alta pública en /unirse (cobros B).
+export function LoginCard({ block, ctx, signedIn, registrationOpen }: { block: LoginCardBlock; ctx: BlockContext; signedIn: boolean; registrationOpen: boolean }) {
   const t = useTranslations('site.loginCard');
   if (signedIn) return null;
   const title = block.props.title ? text(ctx, block.props.title) : '';
@@ -13,7 +12,10 @@ export function LoginCard({ block, ctx, signedIn }: { block: LoginCardBlock; ctx
     <Section>
       <div className="flex flex-col items-start gap-6 rounded-xl bg-bg-surface px-8 py-9 ring-1 ring-inset ring-border-subtle @md:flex-row @md:items-center @md:justify-between @md:px-10">
         <h2 className="text-2xl font-semibold tracking-tight text-fg-primary">{title || t('title')}</h2>
-        <Link href="/login" variant="button" buttonVariant="primary" size="lg">{t('signIn')}</Link>
+        <div className="flex flex-wrap items-center gap-4">
+          {registrationOpen ? <Link href="/unirse" variant="button" buttonVariant="secondary" size="lg">{t('join')}</Link> : null}
+          <Link href="/login" variant="button" buttonVariant="primary" size="lg">{t('signIn')}</Link>
+        </div>
       </div>
     </Section>
   );

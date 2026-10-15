@@ -149,12 +149,13 @@ describe('LoginCard', () => {
     const { container } = renderWithProviders(<LoginCard block={login()} ctx={ctx()} signedIn registrationOpen />);
     expect(container).toBeEmptyDOMElement();
   });
-  it('offers only sign-in: the tenant has no register route', () => {
-    for (const registrationOpen of [true, false]) {
-      const { unmount } = renderWithProviders(<LoginCard block={login()} ctx={ctx()} signedIn={false} registrationOpen={registrationOpen} />);
-      expect(screen.getAllByRole('link')).toHaveLength(1);
-      unmount();
-    }
+  it('offers «Crear cuenta» only while registration is open', () => {
+    const { unmount } = renderWithProviders(<LoginCard block={login()} ctx={ctx()} signedIn={false} registrationOpen />);
+    expect(screen.getByRole('link', { name: 'Crear cuenta' })).toHaveAttribute('href', '/unirse');
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    unmount();
+    renderWithProviders(<LoginCard block={login()} ctx={ctx()} signedIn={false} registrationOpen={false} />);
+    expect(screen.getAllByRole('link')).toHaveLength(1);
   });
   it('has no axe violations', async () => {
     const { container } = renderWithProviders(<main><LoginCard block={login()} ctx={ctx()} signedIn={false} registrationOpen /></main>);

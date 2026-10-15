@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { PublicMembership } from '@/lib/membership/types';
 import type { SiteStyle } from '@/lib/site/styles';
 import type { SiteBlock, SiteBlockType, SiteContent, SiteCourse } from '@/lib/site/types';
 import { Announcement } from './blocks/announcement';
@@ -10,6 +11,7 @@ import { Footer } from './blocks/footer';
 import { Hero } from './blocks/hero';
 import { SiteImageBlock } from './blocks/image';
 import { LoginCard } from './blocks/login-card';
+import { MembershipBlock } from './blocks/membership';
 import { RichText } from './blocks/rich-text';
 import type { BlockContext, HeadingLevel } from './blocks/shared';
 import { Programs } from './blocks/programs';
@@ -27,6 +29,8 @@ export type SiteRendererProps = {
   courses: SiteCourse[];
   signedIn: boolean;
   registrationOpen: boolean;
+  /** Oferta pública de membresía: `undefined` en el editor (vista de ejemplo); `null` si la venta está cerrada o no se pudo leer (el bloque no se pinta). */
+  membership?: PublicMembership | null;
   /** Estilo de portada del tema de la institución (`siteStyleFor(theme.themeCode)`); sin él, el del tema de referencia. */
   style?: SiteStyle;
   /** Título de la página: si ningún bloque visible aporta el h1 (hero/cta), se emite un h1 solo para lectores de pantalla. Sin él, la página queda sin h1 (a propósito). */
@@ -42,7 +46,7 @@ export type SiteRendererProps = {
   showHidden?: boolean;
 };
 
-type RenderArgs<T extends SiteBlock = SiteBlock> = { block: T; ctx: BlockContext; headingLevel: HeadingLevel; priority: boolean; env: Pick<SiteRendererProps, 'courses' | 'signedIn' | 'registrationOpen'> };
+type RenderArgs<T extends SiteBlock = SiteBlock> = { block: T; ctx: BlockContext; headingLevel: HeadingLevel; priority: boolean; env: Pick<SiteRendererProps, 'courses' | 'signedIn' | 'registrationOpen' | 'membership'> };
 type Renderers = { [K in SiteBlockType]: (args: RenderArgs<Extract<SiteBlock, { type: K }>>) => ReactNode };
 
 export const BLOCK_RENDERERS: Renderers = {
@@ -66,6 +70,8 @@ export const BLOCK_RENDERERS: Renderers = {
   split: ({ block, ctx }) => <Split block={block} ctx={ctx} />,
   testimonials: ({ block, ctx }) => <Testimonials block={block} ctx={ctx} />,
   loginCard: ({ block, ctx, env }) => env.signedIn ? null : <LoginCard block={block} ctx={ctx} signedIn={env.signedIn} registrationOpen={env.registrationOpen} />,
+  membership: ({ block, ctx, env }) => env.signedIn || env.membership === null || env.membership?.enabled === false
+    ? null : <MembershipBlock block={block} ctx={ctx} membership={env.membership} />,
 };
 
 /** Bloques cuyo título es el encabezado principal de la sección (el primero visible de ellos es el único h1). */
@@ -74,9 +80,9 @@ const TITLE_BEARING: ReadonlySet<SiteBlockType> = new Set<SiteBlockType>(['hero'
 /** Ancla de la sección de un bloque (la cabecera pública enlaza a ellas). */
 export const blockAnchor = (block: Pick<SiteBlock, 'id'>) => `s-${block.id}`;
 
-export function SiteRenderer({ content, locale, defaultLocale, assets, courses, signedIn, registrationOpen, style = 'aulas', pageTitle, demoteHeadings, wrapBlock, showHidden }: SiteRendererProps) {
+export function SiteRenderer({ content, locale, defaultLocale, assets, courses, signedIn, registrationOpen, membership, style = 'aulas', pageTitle, demoteHeadings, wrapBlock, showHidden }: SiteRendererProps) {
   const ctx: BlockContext = { locale, defaultLocale, assets, style };
-  const env = { courses, signedIn, registrationOpen };
+  const env = { courses, signedIn, registrationOpen, membership };
   const visible = content.blocks.filter((b) => !b.hidden);
   const firstTitleId = demoteHeadings ? undefined : visible.find((b) => TITLE_BEARING.has(b.type))?.id;
   return (

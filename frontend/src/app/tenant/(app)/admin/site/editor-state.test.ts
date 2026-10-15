@@ -13,7 +13,7 @@ import {
 
 const schema = createSiteContentSchema({ defaultLocale: 'es', locales: ['es', 'en'] });
 const UUID = '123e4567-e89b-42d3-a456-426614174000';
-const ALL_TYPES: SiteBlockType[] = ['hero', 'richText', 'image', 'features', 'stats', 'programs', 'split', 'testimonials', 'featuredCourses', 'announcement', 'faq', 'cta', 'video', 'loginCard', 'footer', 'spacer'];
+const ALL_TYPES: SiteBlockType[] = ['hero', 'richText', 'image', 'features', 'stats', 'programs', 'split', 'testimonials', 'featuredCourses', 'announcement', 'faq', 'cta', 'video', 'loginCard', 'membership', 'footer', 'spacer'];
 
 function deepFreeze<T>(o: T): T {
   if (o && typeof o === 'object' && !Object.isFrozen(o)) {

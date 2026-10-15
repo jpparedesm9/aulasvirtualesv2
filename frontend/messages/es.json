@@ -785,6 +785,10 @@
           "name": "Tarjeta de acceso",
           "description": "Formulario de entrada para visitantes."
         },
+        "membership": {
+          "name": "Membresía",
+          "description": "Precio, beneficios y botón para unirse; solo se ve con la venta abierta."
+        },
         "footer": {
           "name": "Pie de página",
           "description": "Texto final con enlaces."
@@ -1912,9 +1916,19 @@
       "bannerText": "Modo mantenimiento activo — los usuarios no pueden entrar",
       "bannerLink": "Gestionar mantenimiento"
     },
+    "membership": {
+      "title": "Únete a nuestra comunidad",
+      "free": "Gratis",
+      "perMonth": "{price} al mes",
+      "join": "Unirme",
+      "benefits": "Qué incluye",
+      "previewPrice": "Precio de tu membresía",
+      "previewBenefits": "Los beneficios que escribas en «Membresía» aparecen aquí."
+    },
     "loginCard": {
       "title": "Accede a tu aula",
-      "signIn": "Ingresar"
+      "signIn": "Ingresar",
+      "join": "Crear cuenta"
     }
   },
   "notifications": {
