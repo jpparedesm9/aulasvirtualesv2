@@ -101,6 +101,28 @@ class WithdrawalStoreTest extends WithdrawalTestSupport {
         assertThat(tenantBalance.of(t.tenantId()).pendingCents()).isZero();
     }
 
+    /**
+     * Fix round 1: la devolución (rechazo o cancelación) cuenta como disponible en cuanto se escribe, con el reloj que sea. Antes llevaba
+     * el reloj de la JVM, y un reloj adelantado respecto al de la base la dejaba «pendiente» (INSUFFICIENT espurio al reintentar).
+     * Se comprueba el valor guardado (la época, como los débitos) y que el saldo la ve en la misma transacción y con un now() anterior.
+     */
+    @Test
+    void releaseCountsAsAvailableImmediatelyEvenWithAnEarlierClock() {
+        credit(t.tenantId(), 10_000);
+        Withdrawal w = reserved(10_000, 1_000);
+        assertThat(tenantBalance.of(t.tenantId()).availableCents()).isZero();
+        long insideTx = inTx(() -> {
+            withdrawalLedger.release(w, "cancelado");
+            return tenantBalance.of(t.tenantId()).availableCents();
+        });
+        assertThat(insideTx).isEqualTo(10_000);
+        assertThat(withdrawalLedger.ofWithdrawal(w.id())).filteredOn(e -> e.kind().equals("ADJUSTMENT"))
+                .singleElement().satisfies(e -> assertThat(e.availableAt()).isEqualTo(Instant.EPOCH));
+        long seenEarlier = jdbc().sql("SELECT coalesce(sum(amount_cents), 0) FROM ledger_entry WHERE withdrawal_id = :w AND kind = 'ADJUSTMENT' AND available_at <= now() - interval '1 day'")
+                .param("w", w.id()).query(Long.class).single();
+        assertThat(seenEarlier).isEqualTo(10_000);
+    }
+
     @Test
     void pageCountsAndRequestTimes() {
         credit(t.tenantId(), 10_000);

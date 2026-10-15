@@ -24,7 +24,7 @@ import org.springframework.stereotype.Component;
 /**
  * Avisa a quien pidió el retiro y a los administradores (rol {@code admin}) y, en solicitudes nuevas, escribe al contacto de cobros
  * de la plataforma ({@code billing.contact_email}). Se llama siempre después del commit; un fallo se registra (solo la clase) y se
- * descarta: nunca lanza ni deshace la operación de dinero. Nunca lleva el destino: solo importes, fecha, referencia o motivo.
+ * descarta: nunca lanza ni deshace la operación de dinero. Nunca lleva el destino: solo importes, fecha, referencia o motivo y las horas de proceso ({4}).
  */
 @Component
 public class WithdrawalNotifier {
@@ -71,7 +71,7 @@ public class WithdrawalNotifier {
                 to.addAll(permissions.usersWithRole("admin"));
                 notifications.publish(new NotificationRequest(type, to, null, null,
                         List.of(Money.usd(w.grossCents()), Money.usd(w.netCents()), DAY.format(Instant.now()),
-                                NotificationRequest.clampParam(extra == null ? "" : extra)), LINK));
+                                NotificationRequest.clampParam(extra == null ? "" : extra), String.valueOf(WithdrawalService.PROCESSING_HOURS)), LINK));
             });
         } catch (RuntimeException e) {
             log.warn("Aviso de retiro {} no enviado para la institución {} ({})", type, w == null ? null : w.tenantId(), e.getClass().getSimpleName());
@@ -88,7 +88,8 @@ public class WithdrawalNotifier {
                     .preheader(messages.get(PLATFORM_LOCALE, "mail.withdrawal-requested.preheader", slug))
                     .heading(messages.get(PLATFORM_LOCALE, "mail.withdrawal-requested.heading"))
                     .text(messages.get(PLATFORM_LOCALE, "mail.withdrawal-requested.body", slug, gross, Money.usd(w.netCents()), WithdrawalService.PROCESSING_HOURS))
-                    .detail(messages.get(PLATFORM_LOCALE, "mail.withdrawal-requested.method"), w.method().name())
+                    .detail(messages.get(PLATFORM_LOCALE, "mail.withdrawal-requested.method"),
+                            messages.get(PLATFORM_LOCALE, "mail.withdrawal-requested.method." + w.method().name().toLowerCase(Locale.ROOT)))
                     .footer(messages.get(PLATFORM_LOCALE, "mail.withdrawal-requested.footer"))
                     .build(to, messages.get(PLATFORM_LOCALE, "mail.withdrawal-requested.subject", slug, gross)));
         } catch (RuntimeException e) {

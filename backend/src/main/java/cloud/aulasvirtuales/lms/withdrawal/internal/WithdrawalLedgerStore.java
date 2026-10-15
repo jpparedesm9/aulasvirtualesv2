@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Asientos de C en el libro mayor de B ({@code ledger_entry}, de solo añadir; R5–R7). Todos llevan {@code withdrawal_id}; el único
- * parcial {@code (withdrawal_id, kind)} impide reservar o devolver dos veces. Los débitos cuentan como disponibles desde la época.
+ * parcial {@code (withdrawal_id, kind)} impide reservar o devolver dos veces. Los débitos y la devolución cuentan como disponibles desde la época.
  */
 @Component
 public class WithdrawalLedgerStore {
@@ -38,10 +38,15 @@ public class WithdrawalLedgerStore {
         }
     }
 
-    /** Devuelve el bruto completo con un ADJUSTMENT positivo, disponible desde ya (rechazo o cancelación). */
+    /**
+     * Devuelve el bruto completo con un ADJUSTMENT positivo, disponible desde ya (rechazo o cancelación). Usa la misma época que los
+     * débitos de {@link #reserve}: la reserva ya se contaba como disponible, así que su reversa lo es de inmediato. Con el reloj de la
+     * JVM (o un {@code now()} de otra transacción) un reloj adelantado la dejaba «pendiente» y el reintento daba INSUFFICIENT espurio:
+     * B compara {@code available_at <= now()} con el reloj y el instante de inicio de transacción de la base.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public void release(Withdrawal w, String note) {
-        insert(w, "ADJUSTMENT", w.grossCents(), OffsetDateTime.now(ZoneOffset.UTC), note + " " + w.id());
+        insert(w, "ADJUSTMENT", w.grossCents(), DEBIT_AVAILABLE_AT, note + " " + w.id());
     }
 
     @Transactional(readOnly = true)
