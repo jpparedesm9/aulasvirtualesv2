@@ -1461,7 +1461,7 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md` (§10 enmie
 **Migración aditiva:** `V29__withdrawals.sql` no borra ni reescribe datos de negocio. Crea dos tablas **globales y sin RLS a propósito** (`withdrawal`, `withdrawal_event`: registros de dinero que lista el portal entre instituciones y que no entran en el respaldo por institución) y, sobre lo existente:
 
 - `ledger_entry` gana la clave foránea `ledger_entry_withdrawal_fk` (`ON DELETE CASCADE`; nunca `SET NULL`, porque el trigger `ledger_entry_no_update` rechaza cualquier `UPDATE`) y el índice único parcial `ledger_entry_withdrawal_kind` (un asiento por retiro y tipo).
-- El ajuste `billing.payout_fee_pct` de A se **renombra** a `billing.withdrawal_commission_pct` (mismo valor y rango 0–100); no se siembran claves nuevas: `billing.withdrawal_min_cents` y `billing.contact_email` toman su valor por defecto hasta que el superadmin las guarde.
+- El ajuste `billing.payout_fee_pct` de A se **renombra** a `billing.withdrawal_commission_pct` (mismo valor; el ajuste admite 0–50 en el portal, y la columna `withdrawal.commission_pct` solo acota 0–100); no se siembran claves nuevas: `billing.withdrawal_min_cents` y `billing.contact_email` toman su valor por defecto hasta que el superadmin las guarde.
 - Se concede la capability `withdrawal:manage` al rol con código `admin` de cada institución (solo ese rol: no a los roles MANAGER personalizados).
 
 Sin cambio de comportamiento hasta que una institución con saldo disponible solicite un retiro. **No hay migración inversa automática**: ver 22.8.
@@ -1473,7 +1473,7 @@ B desplegado: V28 aplicada (`SELECT max(version::int) FROM flyway_schema_history
 ### 22.2 Respaldo y prueba de V29 sobre una copia
 
 1. **Respaldo previo a V29:** `pg_dump` en el CT 103 (`/root/backups/pre-v29-<fecha>.dump`), antes de arrancar ningún backend nuevo.
-2. **Ensayar V29 sobre una copia** de la base de producción (restaurar el respaldo en una base aparte y arrancar el backend contra ella, o aplicar el SQL con el rol dueño) y comprobar:
+2. **Ensayar V29 sobre una copia** de la base de producción (restaurar el respaldo en una base aparte y arrancar el backend contra ella, o aplicar el SQL con el rol dueño) y comprobar **con el rol dueño** (con `aulas_app` la RLS oculta `role_capability` y `tenant`: las consultas darían 0 filas):
 
    ```sql
    -- las dos tablas SIN RLS a propósito (relrowsecurity = false): una RLS rompería el listado del portal
@@ -1504,7 +1504,7 @@ Viajan por `infra/docker-compose.api.yml` (con el valor por defecto de la tabla)
 
 > **No hay rotación de `SETTINGS_MASTER_KEY`.** Cambiarla deja **ilegibles** los destinos guardados de los retiros (`destination_enc`): el portal no podrá mostrarlos ni pagarlos. No hay re-cifrado automático ni interfaz de rotación (como en §6). Guardar una copia de la clave fuera del servidor; si hubiera que cambiarla, hacerlo sin ningún retiro abierto (`REQUESTED`/`APPROVED`: rechazarlos o pagarlos antes) y pedir a las instituciones que los soliciten de nuevo.
 >
-> `infra/docker-compose.prod.yml` (despliegue de un solo host) no pasa `SETTINGS_MASTER_KEY` a `app`: con ese compose los retiros responden 503. El despliegue de producción de Aulas Virtuales usa `docker-compose.api.yml` (§6).
+> `infra/docker-compose.prod.yml` (despliegue de un solo host) pasa `SETTINGS_MASTER_KEY` a `app` en su forma opcional (`${SETTINGS_MASTER_KEY:-}`): sin la variable en el `.env` el compose arranca, pero los retiros responden 503 `WITHDRAWAL_UNAVAILABLE`. El despliegue de producción de Aulas Virtuales usa `docker-compose.api.yml` (§6), donde es obligatoria.
 
 **El portal nunca debe servirse en la app pública:** `GET /api/platform/withdrawals/{id}` devuelve el destino **descifrado**. `PLATFORM_ADMIN_API_ENABLED_APP` **debe ser `false` en `app`** (§6) y el humo de 22.7 lo comprueba también con un token de plataforma válido. Con `true` (solo antes del corte de §6) cualquier token de plataforma podría leer cuentas bancarias desde el host público. Las rutas del portal limitan el tamaño de página a 100 (el frontend nunca debe pedir más).
 
@@ -1550,16 +1550,18 @@ ADMIN_API=https://admin-api.aulasvirtuales.cloud PLATFORM_TOKEN=<token de plataf
 ./infra/smoke-withdrawals.sh
 ```
 
-`API` es el host de una institución (BFF): el host `api.` no resuelve institución y `/api/tenant/**` responde 404 allí. Comprueba que `tenant/withdrawals/summary` y `POST tenant/withdrawals` exigen sesión (401); que `/api/platform/withdrawals` y `/api/platform/withdrawals/{id}` responden 401/403/404 (**nunca 200**) en la app pública, sin token y con el token de plataforma (con `PUBLIC_API`, también contra `api.`); y, con `ADMIN_API` y `PLATFORM_TOKEN`, que `platform/withdrawals/counts` y `platform/payments` (con totales) responden en `admin-api.`. Un 200 en la app pública significa que `PLATFORM_ADMIN_API_ENABLED_APP` sigue en `true` (§6): **cerrarlo antes de habilitar retiros reales**.
+`API` es el host de una institución, que sirve el Worker de Next: solo expone `/bff/**` y `/api/health` (en el host `api.` no hay institución y `/api/tenant/**` responde 404). Por eso comprueba, por el BFF y con `Origin` propio en el POST (el BFF exige mismo origen: sin él, 403), que `/bff/tenant/withdrawals/summary` y `POST /bff/tenant/withdrawals` exigen sesión (401). El cierre del portal se comprueba **directamente contra el backend público** (`PUBLIC_API`, `https://api.<dominio>`), sin BFF de por medio (el BFF no reenvía un `Authorization` entrante, así que una sonda con token solo significa algo ahí): `/api/platform/withdrawals` y `/api/platform/withdrawals/{id}` deben responder 401/403/404 (**nunca 200**), sin token y con el token de plataforma. `PLATFORM_TOKEN` **exige** `PUBLIC_API` (el script falla si falta); sin ninguno de los dos el script imprime «NO COMPROBADO» para ese cierre y termina con 0: **no darlo por bueno** y ejecutarlo con `PUBLIC_API` antes de habilitar retiros reales. Con `ADMIN_API` y `PLATFORM_TOKEN` comprueba además que `platform/withdrawals/counts` y `platform/payments` (con totales) responden en `admin-api.`. Un 200 en la app pública significa que `PLATFORM_ADMIN_API_ENABLED_APP` sigue en `true` (§6): **cerrarlo antes de habilitar retiros reales**.
 
 ### 22.8 Reversión (solo si no hay retiros)
 
 Si ya existe alguna fila en `withdrawal` **no revertir**: `withdrawal`, `withdrawal_event` y sus asientos en `ledger_entry` son el único registro de lo pagado y reservado a las instituciones, y el dinero pagado fuera del sistema no se deshace con SQL. Comprobarlo: `SELECT count(*) FROM withdrawal;` y `SELECT count(*) FROM ledger_entry WHERE withdrawal_id IS NOT NULL;` deben dar 0. Si no hay filas:
 
-1. **Parar `app` y `platform-app`** y ejecutar, con el rol dueño (superusuario en producción, para saltar la RLS de `role_capability`), **antes** de desplegar el backend anterior. Deshace V29 en orden inverso de dependencias:
+1. **Parar `app` y `platform-app`** y ejecutar, con el rol dueño (superusuario en producción, para saltar la RLS de `role_capability`), **antes** de desplegar el backend anterior. Deshace V29 en orden inverso de dependencias. La **primera sentencia** de la transacción es una guarda: si existe cualquier fila en `withdrawal` aborta con `hay retiros: no revertir` y no se borra nada (la transacción completa se revierte).
 
    ```sql
    BEGIN;
+   -- guarda: con retiros reales no se revierte
+   DO $$ BEGIN IF EXISTS (SELECT 1 FROM withdrawal) THEN RAISE EXCEPTION 'hay retiros: no revertir'; END IF; END $$;
    -- libro mayor: la clave foránea y el índice que V29 añadió
    ALTER TABLE ledger_entry DROP CONSTRAINT ledger_entry_withdrawal_fk;
    DROP INDEX ledger_entry_withdrawal_kind;

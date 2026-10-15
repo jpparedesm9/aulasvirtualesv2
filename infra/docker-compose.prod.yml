@@ -62,6 +62,8 @@ services:
       # Correo: sin un EmailSender real (bean @Primary, ver docs/deploy.md §0.3) los correos SOLO se registran en el log.
       # El cuerpo (enlaces de restablecimiento) no se escribe salvo MAIL_LOG_BODY=true.
       MAIL_LOG_BODY: ${MAIL_LOG_BODY:-false}
+      # Clave maestra: cifra el destino de los retiros y las credenciales guardadas (docs/deploy.md §22.3). Sin ella los retiros responden 503.
+      SETTINGS_MASTER_KEY: ${SETTINGS_MASTER_KEY:-}
       # Base pública de la API: de ella sale la URL del webhook de PayPal (docs/deploy.md §20).
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-https://api.${APP_BASE_DOMAIN}}
       # Cobros (docs/deploy.md §20.2). ENFORCE_PLAN=false desactiva TODOS los límites del plan: nunca en producción.
