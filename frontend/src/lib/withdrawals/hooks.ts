@@ -17,5 +17,9 @@ export function useWithdrawalHistory(page: number, initialData?: WithdrawalView[
 /** Solicitar o cancelar cambia el saldo y el historial: se refrescan los dos. */
 const invalidate = [withdrawalSummaryKey, withdrawalHistoryKey()];
 
-export function useRequestWithdrawal() { return useApiMutation((body: WithdrawalRequestBody) => withdrawalsApi.request(body), invalidate); }
+/**
+ * El cuerpo lleva el destino (cuenta bancaria) en claro: `gcTime: 0` evita que el caché de mutaciones conserve las variables tras el envío
+ * (por defecto durarían 5 min en memoria), y quien llama hace `reset()` al terminar.
+ */
+export function useRequestWithdrawal() { return useApiMutation((body: WithdrawalRequestBody) => withdrawalsApi.request(body), invalidate, { gcTime: 0 }); }
 export function useCancelWithdrawal() { return useApiMutation((id: string) => withdrawalsApi.cancel(id), invalidate); }
