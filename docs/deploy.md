@@ -1332,6 +1332,8 @@ rollback es quitar dos variables.
 - Plan **Workers Paid** (cada `Range` del reproductor es una petición al Worker; el plan Free comparte 100 000/día con el frontend).
 - No debe existir un registro DNS `media` en la zona: `wrangler deploy` crea el dominio personalizado y la ruta (`media.<dominio>/*`, más
   específica que el comodín del Worker público, igual que `admin`).
+- Ninguna institución con slug `media` (el Worker taparía su host): `SELECT slug FROM tenant WHERE slug = 'media';` debe devolver 0 filas
+  (a partir de esta versión el slug está reservado para altas y renombrados).
 - El dominio público de R2 (`s3.<dominio>`) **no** sirve `prv/` (regla WAF «Bloquear objetos privados de R2», §0): el Worker es la única vía
   anónima a los vídeos y exige el token.
 
@@ -1343,7 +1345,8 @@ rollback es quitar dos variables.
 
 ### 22.3 Backend
 1. En `/opt/aulasvirtuales/infra/.env`: `MEDIA_EDGE_BASE_URL=https://media.aulasvirtuales.cloud` y `MEDIA_EDGE_SIGNING_KEY=<la clave>`
-   (`MEDIA_EDGE_TTL`, opcional, `PT1H` por omisión).
+   (`MEDIA_EDGE_TTL`, opcional, `PT1H` por omisión: vigencia de la URL de reproducción, tanto del token del borde como del GET prefirmado
+   cuando el borde está apagado; `expiresAt` de la respuesta de `playback` es el mismo instante que lleva el token).
 2. Recrear `app` ×2 (`docker compose -f infra/docker-compose.api.yml up -d --force-recreate app`); `platform-app` también la lee pero no la usa.
 3. En el log de `app`: «Entrega de vídeo por el borde activa en https://media.aulasvirtuales.cloud».
 
