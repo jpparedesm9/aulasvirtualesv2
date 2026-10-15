@@ -90,6 +90,40 @@ class CalendarJobsTest extends AbstractIntegrationTest {
         assertThat(lastReminder().recipients()).containsExactly(teacherId);
     }
 
+    @Test
+    void movingAnAlreadyRemindedEventReArmsTheReminderWithTheNewTime() {
+        var t = fixtures.provision("cj3");
+        var api = new TenantApi(mvc, t.host());
+        String admin = api.login(t.adminEmail(), t.adminPassword());
+        Instant now = clock.now(); // 2026-10-15T12:00:00Z, el mismo reloj que usa el PATCH
+        UUID id = TenantContext.runAs(t.tenantId(), () -> {
+            UUID e = store.insert(new EventStore.Row(null, null, "Reunión general", "", now.plus(Duration.ofHours(2)), 60, "UTC", "ONLINE",
+                    "https://meet.google.com/x", null, null, t.adminUserId(), null, null, 0, null));
+            jobs.tick(now);
+            return e;
+        });
+        assertThat(lastReminder().params().get(1)).isEqualTo("15 oct 2026, 14:00 (UTC)");
+        clearInvocations(notifications);
+
+        // Se adelanta una hora, aún dentro de las 24 h: el recordatorio ya enviado queda desarmado…
+        assertThat(api.patch(admin, "/api/tenant/events/" + id, "{\"startsAt\":\"2026-10-15T13:00:00Z\"}")).hasStatusOk();
+        TenantContext.runAs(t.tenantId(), () -> assertThat(store.find(id).orElseThrow().reminderSentAt()).isNull());
+        // …y la siguiente pasada lo reenvía con la hora nueva.
+        TenantContext.runAs(t.tenantId(), () -> jobs.tick(now));
+        NotificationRequest again = lastReminder();
+        assertThat(again.params().get(1)).isEqualTo("15 oct 2026, 13:00 (UTC)");
+        assertThat(again.recipients()).contains(t.adminUserId());
+
+        // Cambiar solo el título no vuelve a avisar.
+        clearInvocations(notifications);
+        assertThat(api.patch(admin, "/api/tenant/events/" + id, "{\"title\":\"Reunión general (sala 2)\"}")).hasStatusOk();
+        TenantContext.runAs(t.tenantId(), () -> {
+            assertThat(store.find(id).orElseThrow().reminderSentAt()).isNotNull();
+            jobs.tick(now);
+        });
+        verify(notifications, org.mockito.Mockito.never()).publish(org.mockito.ArgumentMatchers.argThat(r -> "event.reminder".equals(r.type())));
+    }
+
     private static EventStore.Row courseEvent(UUID courseId, String title, Instant startsAt, UUID by) {
         return new EventStore.Row(null, courseId, title, "", startsAt, 60, "America/Guayaquil", "ONLINE", "https://zoom.us/j/1",
                 null, null, by, null, null, 0, null);

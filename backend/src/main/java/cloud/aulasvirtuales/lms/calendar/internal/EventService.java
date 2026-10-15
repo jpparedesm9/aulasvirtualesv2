@@ -22,11 +22,11 @@ public class EventService {
                        String locationKind, String locationUrl, String locationAddress, UUID coverAssetId) { }
 
     private final EventStore store; private final EventAccess access; private final Courses courses; private final UserAccounts users;
-    private final Assets assets; private final CalendarClock clock; private final CalendarProperties props; private final EventNotifier notifier;
+    private final Assets assets; private final CalendarClock clock; private final EventNotifier notifier;
 
     public EventService(EventStore store, EventAccess access, Courses courses, UserAccounts users, Assets assets, CalendarClock clock,
-                        CalendarProperties props, EventNotifier notifier) {
-        this.store = store; this.access = access; this.courses = courses; this.users = users; this.assets = assets; this.clock = clock; this.props = props; this.notifier = notifier;
+                        EventNotifier notifier) {
+        this.store = store; this.access = access; this.courses = courses; this.users = users; this.assets = assets; this.clock = clock; this.notifier = notifier;
     }
 
     @Transactional
@@ -69,8 +69,9 @@ public class EventService {
                 p.coverAssetId() != null ? p.coverAssetId() : e.coverAssetId(), e.createdBy(), e.createdAt(), e.updatedAt(),
                 moved ? e.sequence() + 1 : e.sequence(), e.reminderSentAt());
         store.update(next);
-        // Se movió a más de 24 h: vuelve a avisar. Si el recordatorio ya salió y sigue dentro de las 24 h, no se repite.
-        if (moved && e.reminderSentAt() != null && startsAt.isAfter(now.plus(props.reminderLead()))) store.clearReminder(id);
+        // Cambió la hora de un evento ya recordado que sigue en el futuro: se desarma el recordatorio. Si queda dentro del aviso
+        // previo, la siguiente pasada lo reenvía con la hora nueva; si queda más lejos, saldrá por el camino normal.
+        if (!startsAt.equals(e.startsAt()) && e.reminderSentAt() != null && startsAt.isAfter(now)) store.clearReminder(id);
         return view(store.find(id).orElseThrow());
     }
 
