@@ -653,7 +653,7 @@ Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` �
 - [ ] `event-dialog.test.tsx` y `calendar-tab.test.tsx` necesitan `testTimeout` de 20 s: acortar con `paste` en vez de `type` si la suite vuelve a acercarse.
 
 ### Docs
-- [ ] `docs/deploy.md` §26: decir que con los valores por defecto no se toca compose ni `.env`; quitar el nombre de la rama; indicar el rol dueño para las consultas de 26.5. Las variables `CALENDAR_*` no están en `docker-compose.api.yml` ni en `.env.example` (son opcionales).
+- [x] `docs/deploy.md` §26 (hecho en la ola final): decir que con los valores por defecto no se toca compose ni `.env`; quitar el nombre de la rama; indicar el rol dueño para las consultas de 26.5. Las variables `CALENDAR_*` no están en `docker-compose.api.yml` ni en `.env.example` (son opcionales).
 
 ### Fases siguientes
 - [ ] **Fase 2:** recurrencia (y editar «solo esta ocurrencia»).
