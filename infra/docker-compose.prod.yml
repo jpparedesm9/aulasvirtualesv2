@@ -58,6 +58,9 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY es obligatoria}
       S3_PATH_STYLE: "true"
       S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-https://s3.${APP_BASE_DOMAIN}/${S3_BUCKET:-aulas}}
+      # Entrega de vídeo S3 por el borde (docs/deploy.md §22): vacías = GET prefirmado de R2.
+      MEDIA_EDGE_BASE_URL: ${MEDIA_EDGE_BASE_URL:-}
+      MEDIA_EDGE_SIGNING_KEY: ${MEDIA_EDGE_SIGNING_KEY:-}
       SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-false}
       # Correo: sin un EmailSender real (bean @Primary, ver docs/deploy.md §0.3) los correos SOLO se registran en el log.
       # El cuerpo (enlaces de restablecimiento) no se escribe salvo MAIL_LOG_BODY=true.
