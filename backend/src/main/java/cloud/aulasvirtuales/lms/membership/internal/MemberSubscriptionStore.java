@@ -72,12 +72,16 @@ public class MemberSubscriptionStore {
      * cierre de esta PENDING puede borrar la cuenta (nunca la de alguien que ya existía y un admin puso en PENDING).
      */
     @Transactional
-    public void insert(MemberSub s, boolean createdAccount) {
+    public void insert(MemberSub s, boolean createdAccount) { insert(s, createdAccount, null); }
+
+    /** Alta pública: además guarda la huella de la IP del cliente ({@code clientIpHash}, nunca la IP) para el tope por IP y hora. */
+    @Transactional
+    public void insert(MemberSub s, boolean createdAccount, String clientIpHash) {
         jdbc.sql("""
                 INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source, paypal_subscription_id, paypal_plan_id,
-                    current_period_start, current_period_end, cancel_at_period_end, created_account, created_at, updated_at)
-                VALUES (:id, :tenant, :user, :price, :status, :source, :pp, :plan, :start, :end, :cancel, :createdAccount, :created, :updated)""")
-                .param("createdAccount", createdAccount)
+                    current_period_start, current_period_end, cancel_at_period_end, created_account, client_ip_hash, created_at, updated_at)
+                VALUES (:id, :tenant, :user, :price, :status, :source, :pp, :plan, :start, :end, :cancel, :createdAccount, :ipHash, :created, :updated)""")
+                .param("createdAccount", createdAccount).param("ipHash", clientIpHash, Types.VARCHAR)
                 .param("id", s.id()).param("tenant", s.tenantId()).param("user", s.userId()).param("price", s.priceCents())
                 .param("status", s.status().name()).param("source", s.source().name()).param("pp", s.paypalSubscriptionId()).param("plan", s.paypalPlanId())
                 .param("start", MembershipJdbc.odt(s.currentPeriodStart())).param("end", MembershipJdbc.odt(s.currentPeriodEnd()))
@@ -161,6 +165,13 @@ public class MemberSubscriptionStore {
     public int createdLastHour(UUID tenantId) {
         return jdbc.sql("SELECT count(*) FROM member_subscription WHERE tenant_id = :t AND created_at > now() - interval '1 hour'")
                 .param("t", tenantId).query(Integer.class).single();
+    }
+
+    /** Altas públicas de la institución desde la misma IP (por su huella) en la última hora (tope por IP, cuenta en BD). */
+    @Transactional(readOnly = true)
+    public int createdLastHourFromIp(UUID tenantId, String clientIpHash) {
+        return jdbc.sql("SELECT count(*) FROM member_subscription WHERE tenant_id = :t AND client_ip_hash = :h AND created_at > now() - interval '1 hour'")
+                .param("t", tenantId).param("h", clientIpHash).query(Integer.class).single();
     }
 
     @Transactional(readOnly = true)

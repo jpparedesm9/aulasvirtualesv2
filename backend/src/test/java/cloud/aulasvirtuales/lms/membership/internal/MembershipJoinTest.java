@@ -12,6 +12,9 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -159,16 +162,52 @@ class MembershipJoinTest extends MembershipTestSupport {
         assertThat(memberships.isActiveMember(t.tenantId(), eva)).isTrue();
     }
 
-    @Test
-    void theInstitutionLimitIsCountedInTheDatabase() {
-        freeOffer();
-        for (int i = 0; i < MembershipJoinService.JOINS_PER_TENANT_PER_HOUR; i++) {
-            superuser("INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source) VALUES ('%s', '%s', '%s', 0, 'CANCELLED', 'FREE')"
-                    .formatted(UUID.randomUUID(), t.tenantId(), UUID.randomUUID()));
+    /** Altas basura recientes de la institución (sin cuenta), con la huella de IP indicada (o sin ella). */
+    private void junkJoins(int n, String ipHash) {
+        superuser(("INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source, client_ip_hash)"
+                + " SELECT gen_random_uuid(), '%s', gen_random_uuid(), 0, 'CANCELLED', 'FREE', %s FROM generate_series(1, %d)")
+                .formatted(t.tenantId(), ipHash == null ? "NULL" : "'" + ipHash + "'", n));
+    }
+
+    /** Huella esperada de la IP: SHA-256 (hex) de {@code tenantId + ':' + ip}; nunca la IP en claro. */
+    private String ipHash(String ip) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest((t.tenantId() + ":" + ip).getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
         }
-        MvcTestResult r = join("Zoe", "zoe@x.test", "ClaveSocia123");
+    }
+
+    private MvcTestResult joinFrom(String ip, String name, String email) {
+        return mvc.post().uri("/api/public/membership/join").header("Host", t.host()).header("X-Forwarded-For", ip).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"displayName\":\"%s\",\"email\":\"%s\",\"password\":\"ClaveSocia123\",\"locale\":\"es\"}".formatted(name, email)).exchange();
+    }
+
+    @Test
+    void theInstitutionLimitIsCountedInTheDatabaseAndAllowsALaunchDay() {
+        assertThat(MembershipJoinService.JOINS_PER_TENANT_PER_HOUR).isEqualTo(200);
+        freeOffer();
+        junkJoins(MembershipJoinService.JOINS_PER_TENANT_PER_HOUR - 1, null);
+        assertThat(joinFrom("192.0.2.10", "Yago", "yago@x.test").getResponse().getStatus()).isEqualTo(200);   // la 200.ª entra
+        MvcTestResult r = joinFrom("192.0.2.11", "Zoe", "zoe@x.test");
         assertThat(r.getResponse().getStatus()).isEqualTo(429);
         assertThat(superuserCount("SELECT count(*) FROM app_user WHERE email = 'zoe@x.test'")).isZero();
+    }
+
+    /** F1: una IP con su tope agotado (altas basura) no puede seguir, y otra IP de la misma institución sí; la IP se guarda solo como huella. */
+    @Test
+    void oneIpCannotExhaustTheInstitutionQuota() {
+        freeOffer();
+        String attacker = "203.0.113.7";
+        junkJoins(MembershipJoinService.JOINS_PER_IP_PER_HOUR, ipHash(attacker));
+        MvcTestResult blocked = joinFrom(attacker, "Bot", "bot@x.test");
+        assertThat(blocked.getResponse().getStatus()).isEqualTo(429);
+        assertThat(superuserCount("SELECT count(*) FROM app_user WHERE email = 'bot@x.test'")).isZero();
+        MvcTestResult ok = joinFrom("198.51.100.9", "Vera", "vera@x.test");
+        assertThat(ok.getResponse().getStatus()).isEqualTo(200);
+        String id = TenantApi.json(ok, "$.subscriptionId");
+        assertThat(superuserCount("SELECT count(*) FROM member_subscription WHERE id = '" + id + "' AND client_ip_hash = '" + ipHash("198.51.100.9") + "'")).isEqualTo(1);
+        assertThat(superuserCount("SELECT count(*) FROM member_subscription WHERE tenant_id = '" + t.tenantId() + "' AND client_ip_hash LIKE '%198.51%'")).isZero();
     }
 
     @Test

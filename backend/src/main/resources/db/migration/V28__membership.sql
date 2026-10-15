@@ -30,6 +30,7 @@ CREATE TABLE member_subscription (
   expiring_notified_at   timestamptz,                         -- aviso «a punto de vencer» ya enviado (R9)
   swept_at               timestamptz,                         -- último paso del barrido (rotación justa; no es estado de cobro)
   created_account        boolean NOT NULL DEFAULT false,      -- el alta pública creó la cuenta PENDING: solo entonces su cierre puede borrarla
+  client_ip_hash         text,                                -- alta pública: SHA-256 de tenant_id ':' IP (tope por IP y hora); nunca la IP en claro
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now()
 );

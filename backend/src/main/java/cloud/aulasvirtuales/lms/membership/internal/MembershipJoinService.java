@@ -14,6 +14,9 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.HexFormat;
@@ -28,13 +31,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Alta de miembros (spec B §4.2): pública (crea la cuenta PENDING) o con sesión. Solo con la venta abierta (oferta activada y plan
- * Comunidad vigente); límite de 30 altas por institución y hora contado en BD, además del de IP del filtro. Con precio > 0 el plan de
+ * Comunidad vigente); límites contados en BD: 200 altas por institución y hora y, en el alta pública, 10 por IP (huella salada) y hora
+ * para que una sola IP no agote el cupo de la institución (F1); además del límite por minuto del filtro. Con precio > 0 el plan de
  * PayPal se obtiene ANTES de crear nada (si PayPal falla no queda cuenta); con precio 0 se envía el enlace de confirmación (24 h).
  */
 @Service
 public class MembershipJoinService {
 
-    static final int JOINS_PER_TENANT_PER_HOUR = 30;
+    static final int JOINS_PER_TENANT_PER_HOUR = 200;
+    static final int JOINS_PER_IP_PER_HOUR = 10;
     static final Duration CONFIRM_TTL = Duration.ofHours(24);
     static final int MAX_PUBLIC_COURSES = 50;
 
@@ -77,12 +82,13 @@ public class MembershipJoinService {
      * recuenta el tope por hora); con precio 0 envía el enlace de confirmación tras el commit, con precio > 0 crea después, fuera de toda
      * transacción, la suscripción de PayPal. Una institución sin plazas responde como la venta cerrada (no se revelan sus cifras).
      */
-    public JoinResult joinNew(UUID tenantId, String displayName, String email, String password, String locale) {
+    public JoinResult joinNew(UUID tenantId, String displayName, String email, String password, String locale, String clientIp) {
         MembershipOfferStore.Offer offer = offers.requireOpen(tenantId);
         String mail = email.trim();
+        String ipHash = ipHash(tenantId, clientIp);
         Optional<UserAccount> existing = TenantContext.runAs(tenantId, () -> accounts.findByLogin(mail));
         if (existing.isPresent()) return resume(tenantId, existing.get(), password);
-        throttle(tenantId);   // antes de PayPal: el recuento atómico se repite dentro de la transacción del alta
+        throttle(tenantId, ipHash);   // antes de PayPal: el recuento atómico se repite dentro de la transacción del alta
         boolean free = offer.priceCents() == 0;
         MembershipOfferService.PayPalPlan plan = free ? null : offers.ensurePayPalPlan(tenantId);
         int price = free ? 0 : plan.priceCents();
@@ -92,9 +98,9 @@ public class MembershipJoinService {
             pending = TenantContext.runAs(tenantId, () -> tx.execute(st -> {
                 UserAccount u = accounts.createPending(newUser);   // hash y plaza fuera del candado de altas (no se retiene durante el hash)
                 subs.lockJoins(tenantId);
-                throttle(tenantId);
+                throttle(tenantId, ipHash);
                 MemberSub s = MemberSub.pending(tenantId, u.id(), price, free ? MemberSource.FREE : MemberSource.PAYPAL);
-                subs.insert(s, true);   // esta alta creó la cuenta: su cierre puede borrarla (F4)
+                subs.insert(s, true, ipHash);   // esta alta creó la cuenta: su cierre puede borrarla (F4)
                 if (free) confirmations.sendConfirmation(u.id(), CONFIRM_TTL);
                 return s;
             }));
@@ -176,9 +182,28 @@ public class MembershipJoinService {
         return PayPalStatus.of(r.status()) == PayPalStatus.APPROVAL_PENDING ? r.approveUrl() : null;
     }
 
+    /** Tope por institución (todas las altas, con sesión incluidas). */
     private void throttle(UUID tenantId) {
-        if (subs.createdLastHour(tenantId) >= JOINS_PER_TENANT_PER_HOUR) {
-            throw new DomainException(ErrorCode.RATE_LIMITED).withProperty("retryAfterSeconds", 3600);
+        if (subs.createdLastHour(tenantId) >= JOINS_PER_TENANT_PER_HOUR) throw rateLimited();
+    }
+
+    /** Alta pública: tope por IP (por su huella) y después el de la institución. */
+    private void throttle(UUID tenantId, String ipHash) {
+        if (subs.createdLastHourFromIp(tenantId, ipHash) >= JOINS_PER_IP_PER_HOUR) throw rateLimited();
+        throttle(tenantId);
+    }
+
+    private static DomainException rateLimited() {
+        return new DomainException(ErrorCode.RATE_LIMITED).withProperty("retryAfterSeconds", 3600);
+    }
+
+    /** Huella salada de la IP del cliente: SHA-256 (hex) de {@code tenantId + ':' + ip}. La IP en claro nunca se guarda. */
+    static String ipHash(UUID tenantId, String clientIp) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest((tenantId + ":" + (clientIp == null ? "" : clientIp)).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 
