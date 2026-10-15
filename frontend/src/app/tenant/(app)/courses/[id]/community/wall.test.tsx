@@ -18,6 +18,7 @@ beforeEach(() => {
     const url = String(input); const method = init?.method ?? 'GET';
     calls.push({ url, method });
     if (method === 'PUT' && url.endsWith('/reopen')) return new Response(null, { status: 204 });
+    if (url.includes('/auth/me')) return Response.json({ id: 'me', kind: 'USER', email: 'yo@x.test', displayName: 'Carla Soto', locale: 'es', roles: [], capabilities: [], entitlement: null });
     if (url.includes('/forum/topics')) {
       const cat = new URL(url, 'http://x').searchParams.get('category') ?? 'ALL';
       const cursor = new URL(url, 'http://x').searchParams.get('cursor');
@@ -39,15 +40,26 @@ describe('Wall', () => {
     expect(screen.getByRole('link', { name: /Tema leído/ })).toHaveAttribute('href', '/courses/c1/community/r');
   });
 
-  it('categoryTabsFilterByCategory', async () => {
+  it('categoryChipsFilterByCategory', async () => {
     pages['QUESTIONS'] = { items: [topic({ id: 'q', title: 'Pregunta del examen', category: 'QUESTIONS' })], nextCursor: null };
     render(<Wall courseId="c1" initialSpace={space()} />);
     await screen.findByText('Normas del curso');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Todos', 'Anuncios', 'Preguntas', 'Presentaciones', 'General']);
-    await userEvent.click(screen.getByRole('tab', { name: 'Preguntas' }));
+    const chips = within(screen.getByRole('group', { name: 'Filtrar por categoría' })).getAllByRole('button');
+    expect(chips.map((c) => c.textContent)).toEqual(['Todos', 'Anuncios', 'Preguntas', 'Presentaciones', 'General']);
+    expect(chips[0]).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Preguntas' }));
     expect(await screen.findByText('Pregunta del examen')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Preguntas' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Todos' })).toHaveAttribute('aria-pressed', 'false');
     expect(calls.some((c) => c.url.includes('category=QUESTIONS'))).toBe(true);
     expect(screen.queryByText('Normas del curso')).not.toBeInTheDocument();
+  });
+
+  it('the pinned topic wears the warm border', async () => {
+    render(<Wall courseId="c1" initialSpace={space()} />);
+    const items = await screen.findAllByRole('listitem');
+    expect(items[0]).toHaveClass('border-status-warning');
+    expect(items[2]).not.toHaveClass('border-status-warning');
   });
 
   it('loads more topics with the cursor', async () => {
@@ -64,20 +76,28 @@ describe('Wall', () => {
     current = space({ writable: false });
     render(<Wall courseId="c1" initialSpace={current} />);
     expect(await screen.findByText(/solo lectura/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Nuevo tema' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Escribe algo…' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reabrir comunidad' })).not.toBeInTheDocument();
   });
 
-  it('shows the composer button when the user can post in a writable space', async () => {
+  it('shows the «write something» pill with my avatar when I can post in a writable space', async () => {
     render(<Wall courseId="c1" initialSpace={space()} />);
-    expect(await screen.findByRole('button', { name: 'Nuevo tema' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Escribe algo…' })).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: 'Carla Soto' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nuevo tema' })).not.toBeInTheDocument();
   });
 
-  it('hides the composer button without the post capability', async () => {
+  it('the pill opens the new topic dialog', async () => {
+    render(<Wall courseId="c1" initialSpace={space()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Escribe algo…' }));
+    expect(await screen.findByRole('dialog', { name: 'Nuevo tema' })).toBeInTheDocument();
+  });
+
+  it('hides the pill without the post capability', async () => {
     current = space({ canPost: false });
     render(<Wall courseId="c1" initialSpace={current} />);
     await screen.findByText('Normas del curso');
-    expect(screen.queryByRole('button', { name: 'Nuevo tema' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Escribe algo…' })).not.toBeInTheDocument();
   });
 
   it('reopens the community from the read-only banner when canReopen', async () => {
@@ -143,7 +163,7 @@ describe('Wall', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Comunidad del curso' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Buscar' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Moderación' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Nuevo tema' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Escribe algo…' })).toBeInTheDocument();
   });
 
   it('wallPageUnchanged', async () => {
@@ -154,7 +174,7 @@ describe('Wall', () => {
     expect(calls.filter((c) => c.url.includes('/forum/')).every((c) => !c.url.includes('/spaces/') && !c.url.includes('/activities'))).toBe(true);
     expect(screen.getByRole('link', { name: 'Normas del curso' })).toHaveAttribute('href', '/courses/c1/community/p');
     expect(screen.getByRole('link', { name: 'Buscar' })).toHaveAttribute('href', '/courses/c1/community/search');
-    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(within(screen.getByRole('group', { name: 'Filtrar por categoría' })).getAllByRole('button')).toHaveLength(5);
     expect(screen.queryByText(/Fecha límite/)).not.toBeInTheDocument();
   });
 });

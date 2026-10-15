@@ -7,6 +7,7 @@ import { ATTACHMENT_ACCEPT } from '@/lib/community/constants';
 import { youTubeId } from '@/lib/material/files';
 import { cn } from '@/lib/utils/cn';
 import { AttachmentList, useAttachmentPicker, type PickedAttachment } from './attachments-picker';
+import { COMPOSER_SHELL } from './composer-shell';
 
 export interface ComposerProps {
   id: string;
@@ -101,7 +102,7 @@ export function Composer({ id, label, value, onChange, maxLength, invalid, descr
 
   return (
     <div className="grid gap-4">
-      <div className={cn('flex items-end gap-2 rounded-3xl border bg-bg-surface px-6 py-1 transition-colors duration-150 focus-within:focus-ring', invalid ? 'border-status-danger' : 'border-border-default hover:border-border-strong', disabled && 'bg-bg-sunken')}>
+      <div className={cn(COMPOSER_SHELL, 'flex items-end gap-2 py-1 focus-within:focus-ring', invalid ? 'border-status-danger' : 'border-border-default hover:border-border-strong', disabled && 'bg-bg-sunken')}>
         <textarea ref={ref} id={id} aria-label={label} aria-describedby={describedBy} aria-invalid={invalid || undefined} rows={minRows} value={value} maxLength={maxLength} disabled={disabled}
           placeholder={placeholder} autoFocus={autoFocus}
           onChange={(e) => onChange(e.target.value)}

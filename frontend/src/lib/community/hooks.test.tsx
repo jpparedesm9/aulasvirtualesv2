@@ -7,7 +7,7 @@ import type { PostView, ReportPage, TopicPage, TopicView } from './types';
 const post = (over: Partial<PostView> = {}): PostView => ({ id: 'p1', parentId: null, depth: 0, author: { id: 'u1', name: 'Ana' }, body: 'hola', hidden: false, deleted: false,
   editedAt: null, createdAt: '2026-10-12T10:00:00Z', attachments: [], reactions: { counts: { LIKE: 1, HELPED: 0, CELEBRATE: 0 }, mine: null }, canEdit: false, canDelete: false, late: false, accepted: false, ...over });
 const topicView = (): TopicView => ({ topic: { id: 't1', category: 'GENERAL', title: 'T', author: null, pinned: false, closed: false, unread: false, replyCount: 0,
-  lastActivityAt: '2026-10-12T10:00:00Z', createdAt: '2026-10-12T10:00:00Z', excerpt: 'x', reactions: { LIKE: 1, HELPED: 0, CELEBRATE: 0, mine: null }, hidden: false, resolved: false },
+  lastActivityAt: '2026-10-12T10:00:00Z', createdAt: '2026-10-12T10:00:00Z', excerpt: 'x', reactions: { LIKE: 1, HELPED: 0, CELEBRATE: 0, mine: null }, hidden: false, resolved: false, participants: [], thumbnail: null },
   posts: [post()], nextCursor: null });
 
 function setup() {

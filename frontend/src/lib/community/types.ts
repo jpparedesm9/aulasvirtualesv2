@@ -28,6 +28,10 @@ export interface TopicSummary {
   resolved: boolean;
   /** Solo en espacios de vídeo: segundo del comentario. Se muestra siempre desde aquí, nunca desde `title` (que un comentario oculto no trae). */
   videoSecond?: number;
+  /** Hasta 3 de los últimos en comentar (el más reciente primero, sin repetir); vacío si nadie comentó. */
+  participants: AuthorView[];
+  /** URL firmada de la primera imagen adjunta al mensaje raíz; nula sin imagen o si la raíz no es visible. */
+  thumbnail: string | null;
 }
 
 export interface TopicPage { items: TopicSummary[]; nextCursor: string | null }

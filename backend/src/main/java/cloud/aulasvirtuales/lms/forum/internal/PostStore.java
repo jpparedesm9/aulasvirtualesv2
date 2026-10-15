@@ -7,6 +7,7 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -190,6 +191,31 @@ class PostStore {
         return scope.bind(jdbc.sql(select(scope) + " AND p.depth = 2 AND p.parent_id IN (:parents) ORDER BY p.created_at, p.id")
                         .param("topic", topicId).param("parents", parentIds))
                 .query(PostStore::map).list();
+    }
+
+    /**
+     * Quiénes comentaron por último en cada tema (hasta {@code max} por tema, sin repetir, el más reciente primero; a igual
+     * fecha, por id de autor): autores de respuestas vivas (ni ocultas ni eliminadas, con cuenta) que {@code scope} ve. El
+     * recorte lo hace la consulta (una fila por autor y tema dentro del tope), no Java. Sin entrada si nadie comentó.
+     */
+    @Transactional(readOnly = true)
+    Map<UUID, List<UUID>> lastParticipants(Collection<UUID> topicIds, RespondFirstFilter.Scope scope, int max) {
+        Map<UUID, List<UUID>> out = new HashMap<>();
+        if (topicIds.isEmpty()) return out;
+        scope.bind(jdbc.sql("""
+                SELECT topic_id, author_id FROM (
+                    SELECT topic_id, author_id, last_at,
+                           row_number() OVER (PARTITION BY topic_id ORDER BY last_at DESC, author_id) AS rank
+                      FROM (SELECT p.topic_id, p.author_id, max(p.created_at) AS last_at
+                              FROM forum_post p
+                             WHERE p.topic_id IN (:ids) AND p.depth > 0 AND p.author_id IS NOT NULL
+                               AND p.hidden_at IS NULL AND p.deleted_at IS NULL""" + scope.andPostVisible("p") + """
+
+                             GROUP BY p.topic_id, p.author_id) a) x
+                 WHERE rank <= :max
+                 ORDER BY topic_id, rank""").param("ids", topicIds).param("max", max))
+                .query(rs -> { out.computeIfAbsent(rs.getObject("topic_id", UUID.class), k -> new ArrayList<>()).add(rs.getObject("author_id", UUID.class)); });
+        return out;
     }
 
     /**

@@ -5,7 +5,7 @@ export const space = (over: Partial<SpaceInfo> = {}): SpaceInfo => ({ courseId: 
 export const topic = (over: Partial<TopicSummary> = {}): TopicSummary => ({
   id: 't1', category: 'GENERAL', title: 'Bienvenida', author: { id: 'u1', name: 'Ana Pérez' }, pinned: false, closed: false, unread: false, replyCount: 2,
   lastActivityAt: new Date(Date.now() - 3_600_000).toISOString(), createdAt: '2026-10-12T10:00:00Z', excerpt: 'Hola a todos', hidden: false, resolved: false,
-  reactions: { LIKE: 1, HELPED: 0, CELEBRATE: 0, mine: null }, ...over,
+  reactions: { LIKE: 1, HELPED: 0, CELEBRATE: 0, mine: null }, participants: [], thumbnail: null, ...over,
 });
 
 export const post = (over: Partial<PostView> = {}): PostView => ({

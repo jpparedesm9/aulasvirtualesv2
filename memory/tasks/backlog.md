@@ -611,7 +611,7 @@ Producción en `main` (Flyway 31). Lo desplegado y verificado está en [[estado-
 
 
 ## Ficha del curso estilo Skool: siguientes propuestas (2026-10-15, [[0070-ficha-del-curso-estilo-skool-comunidad-como-portada]])
-- [ ] Feed: píldora «Escribe algo…» con avatar que abra «Nuevo tema» al enfocar; chips de categoría en vez de `Tabs`; fijados con borde cálido; tarjeta de tema con «Nuevo comentario hace X» (`lastActivityAt` ya viene), avatares de quienes comentan y miniatura del primer adjunto (requiere 2 campos más en `TopicSummary`).
+- [x] Feed: píldora «Escribe algo…» con avatar que abre «Nuevo tema» (al pulsar, no al enfocar); chips de categoría en vez de `Tabs`; fijados con borde cálido; tarjeta de tema con «Nuevo comentario hace X», avatares de quienes comentan y miniatura del primer adjunto (`participants` y `thumbnail` en `TopicSummary`) — hecho el 2026-10-15 en la rama `claude/modest-vaughan-f920ce`, [[0071-feed-de-la-comunidad-estilo-skool-pildora-chips-y-tarjeta]]; pendiente de fusión y despliegue.
 - [ ] Participantes visibles para el estudiante (lista de solo lectura con avatar y rol): hoy `canViewEnrolments` guarda la pestaña y el endpoint.
 - [ ] «Comienza aquí»: lista de 3 pasos (ver la bienvenida, presentarte en Presentaciones, completar el perfil), descartable, estado por usuario y curso (backend pequeño).
 - [ ] Clasificación a 30 días por puntos del foro (temas, comentarios, reacciones recibidas) sobre los eventos que ya alimentan las insignias ([[0046-insignias-por-eventos-del-foro]]); widget bajo la tarjeta del curso.

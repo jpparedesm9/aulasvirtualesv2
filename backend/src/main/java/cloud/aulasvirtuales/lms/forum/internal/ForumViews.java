@@ -36,16 +36,19 @@ public class ForumViews {
      * llegan nulos (regla R8: el título forma parte del contenido oculto). {@code resolved}: tiene una respuesta aceptada visible
      * para quien pregunta (bajo {@code RESPOND_FIRST} se calcula solo con los mensajes que ve). {@code videoSecond}: segundo del
      * vídeo de un comentario de un espacio {@code VIDEO}; nulo (y ausente del JSON, así el muro y las actividades no cambian) en
-     * cualquier otro espacio.
+     * cualquier otro espacio. {@code participants}: hasta {@value #PARTICIPANTS} de los últimos en comentar (el más reciente
+     * primero, sin repetir; las cuentas borradas no aparecen). {@code thumbnail}: GET prefirmado en línea de la primera imagen
+     * adjunta al mensaje raíz, nulo sin imagen o si la raíz no es visible para quien pregunta (misma regla que el extracto).
      */
     public record TopicSummary(UUID id, String category, String title, AuthorView author, boolean pinned, boolean closed, boolean unread,
                                int replyCount, Instant lastActivityAt, Instant createdAt, String excerpt, TopicReactions reactions,
-                               boolean hidden, boolean resolved, @JsonInclude(JsonInclude.Include.NON_NULL) Integer videoSecond) {
+                               boolean hidden, boolean resolved, @JsonInclude(JsonInclude.Include.NON_NULL) Integer videoSecond,
+                               List<AuthorView> participants, String thumbnail) {
 
         /** El mismo resumen ya leído por quien pregunta. */
         public TopicSummary asRead() {
             return new TopicSummary(id, category, title, author, pinned, closed, false, replyCount, lastActivityAt, createdAt, excerpt,
-                    reactions, hidden, resolved, videoSecond);
+                    reactions, hidden, resolved, videoSecond, participants, thumbnail);
         }
     }
 
@@ -71,6 +74,8 @@ public class ForumViews {
 
     static final List<String> REACTION_KINDS = List.of("LIKE", "HELPED", "CELEBRATE");
     static final int EXCERPT_LENGTH = 200;
+    /** Participantes que lleva un resumen de tema (los avatares de la tarjeta del muro). */
+    static final int PARTICIPANTS = 3;
 
     private final UserAccounts accounts;
     private final Assets assets;
@@ -127,15 +132,21 @@ public class ForumViews {
                 .collect(Collectors.toSet());
         Map<UUID, Map<String, Integer>> counts = posts.reactionCounts(visibleRoots, scope);
         Map<UUID, String> mine = posts.myReactions(visibleRoots, ctx.userId());
+        Map<UUID, List<UUID>> participants = posts.lastParticipants(rows.stream().map(TopicStore.Row::id).toList(), scope, PARTICIPANTS);
+        Map<UUID, AuthorView> participantAuthors = authors(participants.values().stream().flatMap(List::stream).toList());
+        Map<UUID, String> thumbnails = thumbnails(visibleRoots);
         boolean video = ctx.space().kind() == SpaceView.Kind.VIDEO;
         return rows.stream().map(r -> {
             boolean visible = visibleRoots.contains(r.rootId());
             Map<String, Integer> c = counts.getOrDefault(r.rootId(), Map.of());
             TopicReactions reactions = new TopicReactions(c.getOrDefault("LIKE", 0), c.getOrDefault("HELPED", 0),
                     c.getOrDefault("CELEBRATE", 0), mine.get(r.rootId()));
+            List<AuthorView> who = participants.getOrDefault(r.id(), List.of()).stream().map(participantAuthors::get)
+                    .filter(Objects::nonNull).toList();
             return new TopicSummary(r.id(), r.category(), visible ? r.title() : null, authors.get(r.authorId()), r.pinnedAt() != null,
                     r.closedAt() != null, r.unread(), r.replyCount(), r.lastActivityAt(), r.createdAt(),
-                    visible ? excerpt(r.rootBodyHead()) : null, reactions, r.rootHidden(), r.resolved(), video ? r.videoSecond() : null);
+                    visible ? excerpt(r.rootBodyHead()) : null, reactions, r.rootHidden(), r.resolved(), video ? r.videoSecond() : null,
+                    who, visible ? thumbnails.get(r.rootId()) : null);
         }).toList();
     }
 
@@ -184,6 +195,17 @@ public class ForumViews {
                 .map(a -> new AttachmentView(a.id(), a.originalFilename(), a.contentType(), a.sizeBytes(),
                         assets.downloadUrl(a.id(), a.contentType() != null && a.contentType().startsWith("image/"))))
                 .toList()));
+        return out;
+    }
+
+    /** GET prefirmado en línea de la primera imagen READY adjunta a cada mensaje raíz (sin entrada si no tiene imagen). */
+    private Map<UUID, String> thumbnails(Collection<UUID> rootIds) {
+        Map<UUID, List<UUID>> byPost = attachments.byPosts(rootIds);
+        Map<UUID, AssetView> found = assets.findAll(byPost.values().stream().flatMap(List::stream).toList());
+        Map<UUID, String> out = new HashMap<>();
+        byPost.forEach((postId, assetIds) -> assetIds.stream().map(found::get)
+                .filter(a -> a != null && "READY".equals(a.status()) && a.contentType() != null && a.contentType().startsWith("image/"))
+                .findFirst().ifPresent(a -> out.put(postId, assets.downloadUrl(a.id(), true))));
         return out;
     }
 

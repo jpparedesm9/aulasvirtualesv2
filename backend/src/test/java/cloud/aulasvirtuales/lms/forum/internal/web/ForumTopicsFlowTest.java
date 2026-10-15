@@ -58,6 +58,30 @@ class ForumTopicsFlowTest extends ForumFlowSupport {
     }
 
     @Test
+    void wallSummaryCarriesLastParticipantsAndRootImageThumbnail() {
+        UUID image = attachment(studentId, "foto.png");
+        UUID pdf = attachment(t.tenantId(), studentId, "guia.pdf", "application/pdf", true);
+        String withImage = TenantApi.json(createTopic(student, "GENERAL", "Con foto", "Miren", List.of(pdf, image)), "$.topic.id");
+        String plain = topic(student, "GENERAL", "Sin foto");
+        String root = rootPost(student, withImage);
+        // comentan la otra alumna, la docente y otra vez la otra alumna: los últimos en comentar, sin repetir, la más reciente primero
+        replyOk(student2, withImage, root, "Primera");
+        replyOk(teacher, withImage, root, "Segunda");
+        replyOk(student2, withImage, root, "Tercera");
+
+        var wall = listTopics(student, "");
+        assertThat(wall).hasStatusOk();
+        assertThat(TenantApi.<List<String>>json(wall, "$.items[?(@.id=='" + withImage + "')].participants[*].id"))
+                .containsExactly(student2Id.toString(), teacherId.toString());
+        assertThat(TenantApi.<List<String>>json(wall, "$.items[?(@.id=='" + withImage + "')].participants[*].name"))
+                .containsExactly("Usuario alumno2", "Usuario profe");
+        assertThat(TenantApi.<List<Object>>json(wall, "$.items[?(@.id=='" + plain + "')].participants")).containsExactly(List.of());
+        // la miniatura es la primera imagen del mensaje raíz (el PDF no cuenta); sin imagen, nula
+        assertThat((String) wallField(student, withImage, "thumbnail")).contains("inline");
+        assertThat(wallField(student, plain, "thumbnail")).isNull();
+    }
+
+    @Test
     void invalidContentIs422() {
         assertThat(createTopic(student, "GENERAL", "", "Cuerpo", List.of())).hasStatus(422);
         assertThat(createTopic(student, "GENERAL", "Título", "", List.of())).hasStatus(422);

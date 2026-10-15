@@ -2,7 +2,8 @@
 import { CheckCircle2, MessageCircle, Pin, ThumbsUp } from 'lucide-react';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { Avatar, Badge } from '@/components/ui';
+import { useState } from 'react';
+import { Avatar, AvatarGroup, Badge } from '@/components/ui';
 import { communityBase } from '@/lib/community/constants';
 import type { TopicSummary } from '@/lib/community/types';
 import { cn } from '@/lib/utils/cn';
@@ -22,9 +23,12 @@ export function TopicCard({ courseId, topic, basePath = communityBase(courseId),
   const excerpt = topic.excerpt ?? (topic.hidden ? t('wall.moderatedExcerpt') : null);
   const reactions = topic.reactions.LIKE + topic.reactions.HELPED + topic.reactions.CELEBRATE;
   const author = topic.author?.name ?? t('author.deleted');
+  // La miniatura es un GET prefirmado de 10 min: si caduca en una lista guardada en caché, se retira en vez de pintarse rota.
+  const [brokenThumb, setBrokenThumb] = useState(false);
   return (
     <li onClick={onOpen ? (e) => { if (!(e.target as HTMLElement).closest('a,button')) onOpen(topic.id); } : undefined}
-      className={cn('grid gap-4 rounded-xl border border-border-subtle bg-bg-surface p-6 transition-colors duration-150 hover:border-border-default', onOpen && 'cursor-pointer', topic.unread && 'border-s-4 border-s-accent')}>
+      className={cn('grid gap-4 rounded-xl border border-border-subtle bg-bg-surface p-6 transition-colors duration-150 hover:border-border-default', onOpen && 'cursor-pointer',
+        topic.pinned && 'border-status-warning hover:border-status-warning', topic.unread && 'border-s-4 border-s-accent')}>
       <div className="flex items-center gap-4">
         <Avatar name={author} size="md" />
         <div className="grid min-w-0 flex-1">
@@ -37,17 +41,29 @@ export function TopicCard({ courseId, topic, basePath = communityBase(courseId),
         {topic.pinned ? <><Pin className="size-icon shrink-0 text-fg-link" aria-hidden strokeWidth={1.75} /><span className="sr-only">{t('wall.pinned')}</span></> : null}
         {topic.unread ? <><span aria-hidden className="size-3 shrink-0 rounded-full bg-accent" /><span className="sr-only">{t('wall.unread')}</span></> : null}
       </div>
-      <Link href={`${basePath}/${encodeURIComponent(topic.id)}`}
-        onClick={onOpen ? (e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onOpen(topic.id); } } : undefined}
-        className={cn('min-w-0 break-words text-lg text-fg-primary hover:underline focus-visible:focus-ring', topic.unread ? 'font-bold' : 'font-semibold', placeholder && 'italic text-fg-muted')}>
-        {title}
-      </Link>
-      {excerpt ? <p className="line-clamp-2 break-words text-sm text-fg-muted">{excerpt}</p> : null}
+      <div className="flex items-start gap-5">
+        <div className="grid min-w-0 flex-1 gap-4">
+          <Link href={`${basePath}/${encodeURIComponent(topic.id)}`}
+            onClick={onOpen ? (e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); onOpen(topic.id); } } : undefined}
+            className={cn('min-w-0 break-words text-lg text-fg-primary hover:underline focus-visible:focus-ring', topic.unread ? 'font-bold' : 'font-semibold', placeholder && 'italic text-fg-muted')}>
+            {title}
+          </Link>
+          {excerpt ? <p className="line-clamp-2 break-words text-sm text-fg-muted">{excerpt}</p> : null}
+        </div>
+        {/* Decorativa: la primera imagen del mensaje raíz (el título y el extracto ya dicen de qué va). */}
+        {topic.thumbnail && !brokenThumb ? <img src={topic.thumbnail} alt="" loading="lazy" onError={() => setBrokenThumb(true)} className="size-20 shrink-0 rounded-lg border border-border-subtle object-cover" /> : null}
+      </div>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-fg-muted">
         <span className="inline-flex items-center gap-2"><ThumbsUp className="size-4" aria-hidden strokeWidth={1.75} />{t('wall.reactionsTotal', { count: reactions })}</span>
         <span className="inline-flex items-center gap-2"><MessageCircle className="size-4" aria-hidden strokeWidth={1.75} />{t('wall.replies', { count: topic.replyCount })}</span>
         {topic.closed ? <Badge size="sm" tone="warning">{t('wall.closed')}</Badge> : null}
         {topic.resolved ? <Badge size="sm" tone="success"><CheckCircle2 className="size-4" aria-hidden strokeWidth={1.75} />{t('wall.resolved')}</Badge> : null}
+        {topic.replyCount > 0 || topic.participants.length > 0 ? (
+          <span className="ms-auto inline-flex items-center gap-3">
+            {topic.participants.length > 0 ? <AvatarGroup items={topic.participants.map((p) => ({ name: p.name, seed: p.id }))} max={3} size="sm" /> : null}
+            {topic.replyCount > 0 ? <span>{t('wall.lastComment', { when: relativeTime(topic.lastActivityAt, locale) })}</span> : null}
+          </span>
+        ) : null}
       </div>
     </li>
   );
