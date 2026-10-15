@@ -198,6 +198,11 @@ app:
     path-style: ${S3_PATH_STYLE:true}
     public-base-url: ${S3_PUBLIC_BASE_URL:}
     max-upload-bytes: 10485760
+    # Entrega de vídeo S3 por el borde (Worker aulasvirtuales-media, docs/deploy.md §22). Sin ambas, GET prefirmado de R2.
+    edge:
+      base-url: ${MEDIA_EDGE_BASE_URL:}
+      signing-key: ${MEDIA_EDGE_SIGNING_KEY:}
+      ttl: ${MEDIA_EDGE_TTL:PT1H}
     material:
       # Tope técnico de un PUT de material de curso (los límites de negocio son las cuotas del módulo material).
       max-upload-bytes: ${S3_MATERIAL_MAX_UPLOAD_BYTES:1073741824}

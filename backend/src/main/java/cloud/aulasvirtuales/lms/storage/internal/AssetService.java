@@ -41,10 +41,11 @@ public class AssetService implements Assets {
     private final MaterialUploadProperties material;
     private final ForumUploadProperties forum;
     private final AssignmentUploadProperties assignment;
+    private final EdgeDeliveryProperties edge;
     private final TransactionTemplate tx;
 
     public AssetService(AssetRepository assets, ObjectStorage storage, StorageConfigProvider config, MaterialUploadProperties material,
-                        ForumUploadProperties forum, AssignmentUploadProperties assignment,
+                        ForumUploadProperties forum, AssignmentUploadProperties assignment, EdgeDeliveryProperties edge,
                         PlatformTransactionManager txManager) {
         this.assets = assets;
         this.storage = storage;
@@ -52,6 +53,7 @@ public class AssetService implements Assets {
         this.material = material;
         this.forum = forum;
         this.assignment = assignment;
+        this.edge = edge;
         this.tx = new TransactionTemplate(txManager);
     }
 
@@ -157,6 +159,20 @@ public class AssetService implements Assets {
         boolean asInline = inline && AssetTypePolicy.isInlineSafe(a.getContentType());
         return storage.presignGet(a.getStorageKey(), ttl, AssetTypePolicy.contentDisposition(asInline, a.getOriginalFilename()));
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public String streamUrl(UUID assetId, Duration ttl) {
+        Asset a = assets.findById(assetId).filter(x -> x.getPurpose() == AssetPurpose.COURSE_VIDEO)
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (a.getStatus() != Asset.Status.READY) throw new DomainException(ErrorCode.CONFLICT);
+        if (!edge.enabled()) return downloadUrl(assetId, true, ttl);
+        Instant expiresAt = Instant.now().plus(ttl).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        return EdgeUrlSigner.url(edge.baseUrl(), edge.signingKey(), a.getStorageKey(), expiresAt);
+    }
+
+    @Override
+    public boolean edgeDeliveryActive() { return edge.enabled(); }
 
     @Override
     @Transactional(readOnly = true)

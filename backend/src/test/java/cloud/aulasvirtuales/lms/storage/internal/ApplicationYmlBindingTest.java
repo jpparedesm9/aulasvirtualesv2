@@ -13,7 +13,7 @@ import org.springframework.context.annotation.Configuration;
 class ApplicationYmlBindingTest {
 
     @Configuration
-    @EnableConfigurationProperties({StorageProperties.class, MaterialUploadProperties.class,
+    @EnableConfigurationProperties({StorageProperties.class, EdgeDeliveryProperties.class, MaterialUploadProperties.class,
             ForumUploadProperties.class, AssignmentUploadProperties.class,
             cloud.aulasvirtuales.lms.media.internal.YouTubeProperties.class})
     static class Config { }
@@ -27,6 +27,8 @@ class ApplicationYmlBindingTest {
                     assertThat(ctx.getBean(StorageProperties.class).conditionalPut()).isTrue();
                     assertThat(ctx.getBean(StorageProperties.class).maxUploadBytes()).isEqualTo(10_485_760L);
                     assertThat(ctx.getBean(MaterialUploadProperties.class).maxUploadBytes()).isEqualTo(1_073_741_824L);
+                    assertThat(ctx.getBean(EdgeDeliveryProperties.class).enabled()).isFalse();
+                    assertThat(ctx.getBean(EdgeDeliveryProperties.class).ttl()).isEqualTo(Duration.ofHours(1));
                     assertThat(ctx.getBean(ForumUploadProperties.class).maxAttachmentBytes()).isEqualTo(10_485_760L);
                     assertThat(ctx.getBean(AssignmentUploadProperties.class).maxUploadBytes()).isEqualTo(26_214_400L);
                     var yt = ctx.getBean(cloud.aulasvirtuales.lms.media.internal.YouTubeProperties.class);
