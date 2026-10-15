@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -48,34 +49,38 @@ public class MembershipNotifier {
         this.terms = terms;
     }
 
-    public void welcome(MemberSub s) { toMember(s, MembershipNotificationTypes.WELCOME, day(s.currentPeriodEnd())); }
-    /** Fecha: hasta cuándo conserva el acceso (fin del periodo más la gracia). */
+    public void welcome(MemberSub s) { toMember(s, MembershipNotificationTypes.WELCOME, () -> day(s.currentPeriodEnd())); }
+    /** Fecha: hasta cuándo conserva el acceso (fin del periodo más la gracia). La gracia se lee dentro del envío: nunca lanza. */
     public void paymentFailed(MemberSub s) {
-        toMember(s, MembershipNotificationTypes.PAYMENT_FAILED, day(s.currentPeriodEnd() == null ? null : s.currentPeriodEnd().plus(Duration.ofDays(terms.graceDays()))));
+        toMember(s, MembershipNotificationTypes.PAYMENT_FAILED,
+                () -> day(s.currentPeriodEnd() == null ? null : s.currentPeriodEnd().plus(Duration.ofDays(terms.graceDays()))));
     }
-    public void expiring(MemberSub s) { toMember(s, MembershipNotificationTypes.EXPIRING, day(s.currentPeriodEnd())); }
-    public void expired(MemberSub s) { toMember(s, MembershipNotificationTypes.EXPIRED, day(Instant.now())); }
-    public void cancelled(MemberSub s) { toMember(s, MembershipNotificationTypes.CANCELLED, day(s.currentPeriodEnd())); }
-    public void memberJoined(MemberSub s) { toAdmins(s.tenantId(), MembershipNotificationTypes.MEMBER_JOINED, day(Instant.now()), "", memberName(s)); }
-    public void memberLeft(MemberSub s) { toAdmins(s.tenantId(), MembershipNotificationTypes.MEMBER_LEFT, day(Instant.now()), "", memberName(s)); }
-    public void refund(UUID tenantId, long amountCents) { toAdmins(tenantId, MembershipNotificationTypes.REFUND, day(Instant.now()), money(amountCents), ""); }
+    public void expiring(MemberSub s) { toMember(s, MembershipNotificationTypes.EXPIRING, () -> day(s.currentPeriodEnd())); }
+    public void expired(MemberSub s) { toMember(s, MembershipNotificationTypes.EXPIRED, () -> day(Instant.now())); }
+    public void cancelled(MemberSub s) { toMember(s, MembershipNotificationTypes.CANCELLED, () -> day(s.currentPeriodEnd())); }
+    public void memberJoined(MemberSub s) { toAdmins(s == null ? null : s.tenantId(), MembershipNotificationTypes.MEMBER_JOINED, "", () -> memberName(s)); }
+    public void memberLeft(MemberSub s) { toAdmins(s == null ? null : s.tenantId(), MembershipNotificationTypes.MEMBER_LEFT, "", () -> memberName(s)); }
+    public void refund(UUID tenantId, long amountCents) { toAdmins(tenantId, MembershipNotificationTypes.REFUND, money(amountCents), () -> ""); }
 
-    private void toMember(MemberSub s, String type, String date) {
-        send(s.tenantId(), type, () -> List.of(s.userId()), date, "", "", MEMBER_LINK);
-    }
-
-    private void toAdmins(UUID tenantId, String type, String date, String amount, String member) {
-        send(tenantId, type, () -> permissions.usersWithRole("admin"), date, amount, member, ADMIN_LINK);
+    private void toMember(MemberSub s, String type, Supplier<String> date) {
+        send(s == null ? null : s.tenantId(), type, () -> List.of(s.userId()), date, "", () -> "", MEMBER_LINK);
     }
 
-    private void send(UUID tenantId, String type, java.util.function.Supplier<Collection<UUID>> recipients, String date, String amount, String member, String link) {
+    private void toAdmins(UUID tenantId, String type, String amount, Supplier<String> member) {
+        send(tenantId, type, () -> permissions.usersWithRole("admin"), () -> day(Instant.now()), amount, member, ADMIN_LINK);
+    }
+
+    /** Todo lo que puede fallar (destinatarios, fecha, nombre, institución, publicación) se evalúa dentro del try: un aviso nunca lanza. */
+    private void send(UUID tenantId, String type, Supplier<Collection<UUID>> recipients, Supplier<String> date, String amount, Supplier<String> member,
+                      String link) {
         try {
+            if (tenantId == null) throw new IllegalArgumentException("tenantId");
             TenantContext.runAs(tenantId, () -> {
                 Collection<UUID> to = recipients.get();
                 if (to.isEmpty()) return;
                 String institution = tenants.byId(tenantId).map(TenantInfo::name).orElse("—");
                 notifications.publish(new NotificationRequest(type, to, null, null,
-                        List.of(NotificationRequest.clampParam(institution), date, amount, NotificationRequest.clampParam(member)), link));
+                        List.of(NotificationRequest.clampParam(institution), date.get(), amount, NotificationRequest.clampParam(member.get())), link));
             });
         } catch (RuntimeException e) {
             log.warn("Aviso de membresía {} no enviado para la institución {} ({})", type, tenantId, e.getClass().getSimpleName());
