@@ -9,14 +9,17 @@ export interface UnifiedPaymentsParams { type?: PaymentType; tenantId?: string; 
 
 const enc = encodeURIComponent;
 
+/** El backend topa `size` en 100 (por defecto 50): nunca se pide una página mayor. */
+const clampSize = (size: number | undefined) => Math.max(1, Math.min(size ?? 50, 100));
+
 /** Cliente del portal de retiros y pagos (BFF → `/api/platform/{withdrawals,payments,ledger}`, solo PLATFORM_ADMIN). */
 export const platformWithdrawalsApi = {
-  list: (params: WithdrawalQueueParams = {}) => api.get<PlatformWithdrawalRow[]>(`platform/withdrawals${qs(params)}`),
+  list: (params: WithdrawalQueueParams = {}) => api.get<PlatformWithdrawalRow[]>(`platform/withdrawals${qs({ ...params, size: clampSize(params.size) })}`),
   counts: () => api.get<WithdrawalCounts>('platform/withdrawals/counts'),
   detail: (id: string) => api.get<PlatformWithdrawalDetail>(`platform/withdrawals/${enc(id)}`),
   approve: (id: string) => api.post<PlatformWithdrawalRow>(`platform/withdrawals/${enc(id)}/approve`, {}),
   reject: (id: string, reason: string) => api.post<PlatformWithdrawalRow>(`platform/withdrawals/${enc(id)}/reject`, { reason }),
   paid: (id: string, reference: string) => api.post<PlatformWithdrawalRow>(`platform/withdrawals/${enc(id)}/paid`, { reference }),
-  payments: (params: UnifiedPaymentsParams = {}) => api.get<PaymentsPage>(`platform/payments${qs(params)}`),
+  payments: (params: UnifiedPaymentsParams = {}) => api.get<PaymentsPage>(`platform/payments${qs({ ...params, size: clampSize(params.size) })}`),
   ledger: (tenantId: string) => api.get<TenantLedgerView>(`platform/ledger/${enc(tenantId)}`),
 };

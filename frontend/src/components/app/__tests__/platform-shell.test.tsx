@@ -46,6 +46,15 @@ describe('PlatformShell', () => {
     expect(href('Suscripciones')).toBe('/console/billing/subscriptions');
     expect(href('Pagos')).toBe('/console/billing/payments');
     expect(href('Cupones')).toBe('/console/billing/coupons');
+    expect(href('Retiros')).toBe('/console/billing/withdrawals');
+  });
+
+  it('shows the requested withdrawals as a pill on «Retiros»', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) =>
+      (String(input).includes('platform/withdrawals/counts') ? Response.json({ requested: 3, approved: 1 }) : new Response(null, { status: 204 })));
+    render(<PlatformShell me={me}><p>Contenido</p></PlatformShell>);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Cobros' })[0]!);
+    await waitFor(() => expect(screen.getAllByRole('link', { name: /^Retiros/ })[0]).toHaveTextContent('3'));
   });
 
   it('does not keep the session alive (platform accounts have no refresh token)', async () => {
