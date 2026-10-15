@@ -1,0 +1,71 @@
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen, userEvent, within } from '@/test/render';
+import type { IncomeView as Income, MemberRow, MembershipPaymentRow } from '@/lib/membership/types';
+import { IncomeView } from './income-view';
+
+const months = Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}`, grossCents: i === 11 ? 3000 : 0, refundsCents: i === 11 ? 500 : 0 }));
+const income: Income = { availableCents: 1200, pendingCents: 3000, months, activeMembers: 2, mrrCents: 3000, holdDays: 7 };
+const member: MemberRow = { subscriptionId: 's1', userId: 'u1', displayName: 'Ana Pérez', email: 'ana@x.test', status: 'ACTIVE', source: 'PAYPAL', priceCents: 1500,
+  currentPeriodEnd: '2026-11-14T00:00:00Z', cancelAtPeriodEnd: true, createdAt: '2026-10-14T00:00:00Z' };
+const payment: MembershipPaymentRow = { id: 'p1', memberName: null, amountCents: 1500, status: 'REFUNDED', paidAt: '2026-10-14T00:00:00Z', refundedAt: '2026-10-15T00:00:00Z' };
+
+function mockApi(view: Income = income) {
+  const urls: string[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.includes('/membership/members')) return Response.json({ content: [member], totalElements: 1, page: 0, size: 20 });
+    if (url.includes('/membership/payments')) return Response.json({ content: [payment], totalElements: 1, page: 0, size: 20 });
+    return Response.json(view);
+  });
+  return urls;
+}
+
+describe('IncomeView', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows balance, members and payments', async () => {
+    mockApi();
+    const { container } = render(<IncomeView initial={income} locale="es" />);
+    expect(screen.getByText('Disponible')).toBeInTheDocument();
+    expect(screen.getByText('En retención')).toBeInTheDocument();
+    expect(screen.getByText(/12,00/)).toBeInTheDocument();
+    expect(screen.getByText('Disponible 7 días después de cada cobro')).toBeInTheDocument();
+    expect(screen.queryByText(/saldo disponible es negativo/)).not.toBeInTheDocument();
+    const members = await screen.findByRole('table', { name: 'Miembros' });
+    expect(await within(members).findByText('Ana Pérez')).toBeInTheDocument();
+    expect(await within(members).findByText('No se renovará')).toBeInTheDocument();
+    const payments = await screen.findByRole('table', { name: 'Pagos' });
+    expect(await within(payments).findByText('Reembolsado')).toBeInTheDocument();
+    expect(await within(payments).findByText('Miembro eliminado')).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it('says that the monthly series is net by month of the sale', () => {
+    mockApi();
+    render(<IncomeView initial={income} locale="es" />);
+    expect(screen.getByText(/Neto por mes de la venta/)).toBeVisible();
+    expect(screen.getByRole('img', { name: 'Ingresos netos por mes' })).toBeInTheDocument();
+  });
+
+  it('explains a negative balance without alarm', async () => {
+    const negative = { ...income, availableCents: -1250 };
+    mockApi(negative);
+    const { container } = render(<IncomeView initial={negative} locale="es" />);
+    const note = screen.getByText(/saldo disponible es negativo/);
+    expect(note.closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText(/-12,50/)).toBeInTheDocument();
+    await screen.findByRole('table', { name: 'Pagos' });
+    await expectNoA11yViolations(container);
+  });
+
+  it('filters members by status', async () => {
+    const urls = mockApi();
+    render(<IncomeView initial={income} locale="es" />);
+    await screen.findByRole('table', { name: 'Miembros' });
+    await userEvent.click(screen.getByRole('combobox', { name: 'Estado' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Vencida' }));
+    await vi.waitFor(() => expect(urls.some((u) => u.includes('/members?page=0&size=20&status=EXPIRED'))).toBe(true));
+  });
+});
