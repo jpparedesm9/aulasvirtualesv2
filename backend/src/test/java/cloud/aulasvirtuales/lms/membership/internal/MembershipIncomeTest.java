@@ -83,6 +83,55 @@ class MembershipIncomeTest extends MembershipTestSupport {
         assertThat(months.get(11)).isEqualTo(new LedgerStore.MonthTotal(YearMonth.now(ZoneOffset.UTC).toString(), 0, 0));
     }
 
+    /**
+     * Las tres tablas son globales y sin RLS: el filtro por institución de cada consulta es el único aislamiento. Los miembros, pagos y
+     * asientos de otra institución nunca aparecen en los ingresos, miembros ni pagos del administrador de esta.
+     */
+    @Test
+    void anotherInstitutionsMembersPaymentsAndLedgerNeverShowUp() {
+        var other = provision("otra");
+        UUID mine = memberRow(t.adminUserId(), SubscriptionStatus.ACTIVE, MemberSource.PAYPAL, 1500);
+        UUID myPay = payment(mine, 1500);
+        ledger.recordSale(t.tenantId(), myPay, 1500, Instant.now());
+
+        UUID theirs = UUID.randomUUID();
+        UUID theirsPastDue = UUID.randomUUID();
+        UUID theirPay = UUID.randomUUID();
+        UUID theirOldPay = UUID.randomUUID();
+        Instant lastMonth = Instant.now().minus(java.time.Duration.ofDays(40));
+        String sub = "INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source, current_period_start, current_period_end)"
+                + " VALUES ('%s', '" + other.tenantId() + "', '%s', %d, '%s', 'PAYPAL', now() - interval '1 day', now() + interval '20 days')";
+        String pay = "INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at)"
+                + " VALUES ('%s', '" + other.tenantId() + "', '%s', 'MEMBERSHIP', %d, 'SALE-O-%s', 'COMPLETED', '%s')";
+        superuser(sub.formatted(theirs, other.adminUserId(), 9900, "ACTIVE"), sub.formatted(theirsPastDue, UUID.randomUUID(), 4400, "PAST_DUE"),
+                pay.formatted(theirPay, theirs, 9900, theirPay, Instant.now()), pay.formatted(theirOldPay, theirs, 4400, theirOldPay, lastMonth));
+        ledger.recordSale(other.tenantId(), theirPay, 9900, Instant.now());
+        ledger.recordSale(other.tenantId(), theirOldPay, 4400, lastMonth);
+        ledger.recordReversal(other.tenantId(), theirPay, LedgerService.REFUND, 900);
+        ledger.recordAdjustment(other.tenantId(), 700, "ajuste de la otra");
+        assertThat(ledger.balance(other.tenantId())).isNotEqualTo(new cloud.aulasvirtuales.lms.membership.LedgerBalance(0, 0));   // la otra sí tiene datos
+
+        MvcTestResult income = api.get(admin, "/api/tenant/membership/income");
+        assertThat(TenantApi.<Integer>json(income, "$.availableCents")).isZero();
+        assertThat(TenantApi.<Integer>json(income, "$.pendingCents")).isEqualTo(1500);
+        assertThat(TenantApi.<Integer>json(income, "$.activeMembers")).isEqualTo(1);
+        assertThat(TenantApi.<Integer>json(income, "$.mrrCents")).isEqualTo(1500);
+        assertThat(TenantApi.<Integer>json(income, "$.months[11].grossCents")).isEqualTo(1500);
+        assertThat(TenantApi.<Integer>json(income, "$.months[11].refundsCents")).isZero();
+        assertThat(TenantApi.<List<Integer>>json(income, "$.months[0:11].grossCents")).containsOnly(0);
+
+        MvcTestResult members = api.get(admin, "/api/tenant/membership/members?page=0&size=100");
+        assertThat(TenantApi.<Integer>json(members, "$.totalElements")).isEqualTo(1);
+        assertThat(TenantApi.<List<String>>json(members, "$.content[*].subscriptionId")).containsExactly(mine.toString());
+        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/membership/members?status=PAST_DUE"), "$.totalElements")).isZero();
+        assertThat(TenantApi.body(members)).doesNotContain(theirs.toString(), other.adminUserId().toString());
+
+        MvcTestResult payments = api.get(admin, "/api/tenant/membership/payments?page=0&size=100");
+        assertThat(TenantApi.<Integer>json(payments, "$.totalElements")).isEqualTo(1);
+        assertThat(TenantApi.<List<String>>json(payments, "$.content[*].id")).containsExactly(myPay.toString());
+        assertThat(TenantApi.body(payments)).doesNotContain(theirPay.toString(), theirOldPay.toString());
+    }
+
     @Test
     void pagingAndMonthBoundsAreClampedAtTheController() {
         assertThat(TenantApi.<List<?>>json(api.get(admin, "/api/tenant/membership/income?months=0"), "$.months")).hasSize(1);

@@ -304,7 +304,7 @@ class MemberLifecycleTest extends MembershipTestSupport {
     /**
      * Rotación justa del barrido: más filas barribles que el límite, la mayoría marcadas para terminar que nunca cambian (antes iban
      * primero y, sin escribirse, acaparaban cada pasada). Una PENDING abandonada y una PAST_DUE fuera de la gracia se atienden en
-     * ceil(N / límite) pasadas.
+     * ceil(N / límite) pasadas, con N el recuento GLOBAL de filas barribles (la BD de pruebas es compartida).
      */
     @Test
     void theSweepRotatesFairlySoRowsThatNeverChangeCannotStarveTheRest() {
@@ -322,7 +322,10 @@ class MemberLifecycleTest extends MembershipTestSupport {
         rows.add(open.formatted(overdue, UUID.randomUUID(), "PAST_DUE", "now() - interval '38 days'", "now() - interval '8 days'", "false", "now()"));
         superuser(rows.toArray(String[]::new));
         String flaggedUpdatedAt = "SELECT count(*) FROM member_subscription WHERE tenant_id = '" + t.tenantId() + "' AND cancel_at_period_end AND status = 'ACTIVE'";
-        long ticks = (rows.size() + limit - 1) / limit;
+        // el barrido recorre TODAS las instituciones de la BD compartida: el número de pasadas sale del recuento global de barribles
+        long sweepable = superuserCount("SELECT count(*) FROM member_subscription WHERE status IN ('PENDING','ACTIVE','PAST_DUE')"
+                + " AND (source = 'PAYPAL' OR status = 'PENDING' OR cancel_at_period_end)");
+        long ticks = (sweepable + limit - 1) / limit;
         lifecycle.sweepLimit(limit);
         try {
             for (int i = 0; i < ticks; i++) reconciler.tick();

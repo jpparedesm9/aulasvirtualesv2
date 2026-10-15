@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.membership.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.auth.AccountConfirmations;
 import cloud.aulasvirtuales.lms.auth.internal.PasswordResetService;
@@ -8,6 +9,8 @@ import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.membership.Memberships;
 import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
 import cloud.aulasvirtuales.lms.support.TenantApi;
@@ -324,6 +327,47 @@ class MembershipJoinTest extends MembershipTestSupport {
         assertThat(memberSubs.byId(UUID.fromString(id)).orElseThrow().status()).isEqualTo(SubscriptionStatus.PENDING);
         assertThat(statusOf(tere)).isEqualTo(UserAccount.UserStatusView.PENDING);
         assertThat(login("tere@x.test", "ClaveSocia123")).isEqualTo(403);
+    }
+
+    // ------------------------------------------------------------------ confirmFree: activación, reenvío y estados que no son una alta gratuita
+
+    @Test
+    void confirmFreeActivatesTheAccountAndThePendingFreeMembershipOnce() {
+        freeOffer();
+        String id = TenantApi.json(join("Nora", "nora@x.test", "ClaveSocia123"), "$.subscriptionId");
+        UUID nora = userIdOf("nora@x.test");
+        MemberSub active = lifecycle.confirmFree(t.tenantId(), () -> nora);
+        assertThat(active.id()).isEqualTo(UUID.fromString(id));
+        assertThat(active.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(statusOf(nora)).isEqualTo(UserAccount.UserStatusView.ACTIVE);
+        assertThat(memberships.isActiveMember(t.tenantId(), nora)).isTrue();
+        assertThat(notices("membership.welcome")).isEqualTo(1);
+        // reenvío: ya no hay PENDING FREE abierta → 401 y nada cambia (ni otro aviso)
+        assertThatThrownBy(() -> lifecycle.confirmFree(t.tenantId(), () -> nora))
+                .isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TOKEN_INVALID));
+        assertThat(memberSubs.byId(active.id()).orElseThrow().status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(notices("membership.welcome")).isEqualTo(1);
+    }
+
+    @Test
+    void confirmFreeRejectsAPaidPendingAnActiveFreeMembershipAndAUserWithoutOne() {
+        paidOffer();
+        String paidId = TenantApi.json(join("Olga", "olga@x.test", "ClaveSocia123"), "$.subscriptionId");
+        UUID olga = userIdOf("olga@x.test");
+        assertThatThrownBy(() -> lifecycle.confirmFree(t.tenantId(), () -> olga))
+                .isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TOKEN_INVALID));
+        assertThat(memberSubs.byId(UUID.fromString(paidId)).orElseThrow().status()).isEqualTo(SubscriptionStatus.PENDING);
+        assertThat(statusOf(olga)).isEqualTo(UserAccount.UserStatusView.PENDING);
+
+        freeOffer();
+        UUID granted = UUID.fromString(api.createUser(admin, "alumno9"));
+        lifecycle.grantFree(t.tenantId(), granted);   // ACTIVE FREE (alta con sesión)
+        assertThatThrownBy(() -> lifecycle.confirmFree(t.tenantId(), () -> granted))
+                .isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TOKEN_INVALID));
+        UUID nobody = UUID.fromString(api.createUser(admin, "alumno10"));
+        assertThatThrownBy(() -> lifecycle.confirmFree(t.tenantId(), () -> nobody))
+                .isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.TOKEN_INVALID));
+        assertThat(memberSubs.openOf(t.tenantId(), nobody)).isEmpty();
     }
 
     @Test

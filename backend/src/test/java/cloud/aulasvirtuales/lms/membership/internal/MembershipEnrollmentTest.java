@@ -71,6 +71,27 @@ class MembershipEnrollmentTest extends MembershipTestSupport {
         assertThat(membershipEnrollments(userId, "SUSPENDED")).isZero();
     }
 
+    /** Una membresía gratuita no tiene periodo pagado por delante: cancelarla vence al instante (sin PayPal) y suspende sus matrículas. */
+    @Test
+    void cancellingAFreeMembershipExpiresItImmediatelyAndSuspendsItsEnrollments() {
+        course("MEM-F", true);
+        course("MEM-G", true);
+        String token = member("socio5");
+        api.post(token, "/api/tenant/membership/join", "{}");
+        UUID userId = idOf(token);
+        assertThat(membershipEnrollments(userId, "ACTIVE")).isEqualTo(2);
+        var cancelled = lifecycle.cancelByMember(t.tenantId(), userId);
+        assertThat(cancelled.status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(cancelled.source()).isEqualTo(MemberSource.FREE);
+        assertThat(memberSubs.openOf(t.tenantId(), userId)).isEmpty();
+        assertThat(membershipEnrollments(userId, "SUSPENDED")).isEqualTo(2);
+        assertThat(membershipEnrollments(userId, "ACTIVE")).isZero();
+        assertThat(myCourses(token)).isEmpty();
+        assertThat(cloud.aulasvirtuales.lms.support.FakePayPal.get().count("POST", "/v1/billing/subscriptions")).isZero();
+        assertThat(notices("membership.expired")).isEqualTo(1);
+        assertThat(api.post(token, "/api/tenant/membership/me/cancel", "{}").getResponse().getStatus()).isEqualTo(404);   // ya no hay abierta
+    }
+
     @Test
     void membershipEnrollmentsAndTheMethodAreProtectedFromManualChanges() {
         String a = course("MEM-E", true);
