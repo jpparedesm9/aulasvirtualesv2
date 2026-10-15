@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handle } from '../src/handler';
 import { CHUNK_BYTES as C } from '../src/range';
-import { EXP, KEY, ORIGIN, body, env, pattern, url } from './fakes';
+import { EXP, KEY, ORIGIN, body, env, pattern, sameBytes, url } from './fakes';
 
 const get = (u: string, headers: Record<string, string> = {}, method = 'GET') => new Request(u, { method, headers });
 
@@ -82,7 +82,7 @@ describe('handle — cuerpo', () => {
     const e = await withObject(n);
     const r = await handle(get(await url(), { range: `bytes=${C - 1}-${2 * C + 5}` }), e);
     expect(r.status).toBe(206);
-    expect(Buffer.from(await body(r)).equals(Buffer.from(pattern(n).slice(C - 1, 2 * C + 6)))).toBe(true);   // toEqual sobre 16 MiB tarda un minuto
+    expect(sameBytes(await body(r), pattern(n).slice(C - 1, 2 * C + 6))).toBe(true);   // toEqual sobre 16 MiB tarda un minuto
     expect(e.bucket.reads.map((x) => x.offset)).toEqual([0, C, 2 * C]);
   });
 

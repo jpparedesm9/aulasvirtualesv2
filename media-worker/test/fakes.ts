@@ -75,3 +75,9 @@ export function pattern(n: number): Uint8Array {
 }
 
 export async function body(res: Response): Promise<Uint8Array> { return new Uint8Array(await res.arrayBuffer()); }
+
+export function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
