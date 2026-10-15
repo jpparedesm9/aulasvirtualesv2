@@ -65,6 +65,7 @@ public enum ErrorCode {
     WITHDRAWAL_INSUFFICIENT(HttpStatus.CONFLICT, "error.withdrawal.insufficient"),
     WITHDRAWAL_BELOW_MIN(HttpStatus.UNPROCESSABLE_CONTENT, "error.withdrawal.below-min"),
     WITHDRAWAL_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "error.withdrawal.unavailable"),
+    WITHDRAWAL_TERMS_CHANGED(HttpStatus.CONFLICT, "error.withdrawal.terms-changed"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

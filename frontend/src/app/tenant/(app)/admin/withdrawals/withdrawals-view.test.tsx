@@ -49,10 +49,10 @@ describe('WithdrawalsView', () => {
     expect(screen.getByText(usd(10_000))).toBeInTheDocument();
     expect(screen.getByText('El pago no es instantáneo: se procesa en hasta 24 h desde que lo solicitas.')).toBeInTheDocument();
     await userEvent.type(amount(), '100');
-    expect(screen.getByText(`Recibirás ${usd(9_000)} (comisión 10 %). Se procesa en hasta 24 h.`)).toBeInTheDocument();
+    expect(screen.getByText(`Recibirás aprox. ${usd(9_000)} (comisión del 10 %). Se procesa en hasta 24 h.`)).toBeInTheDocument();
     await userEvent.clear(amount());
     await userEvent.type(amount(), '1.05');   // 10,5 c de comisión → 11
-    expect(screen.getByText(`Recibirás ${usd(94)} (comisión 10 %). Se procesa en hasta 24 h.`)).toBeInTheDocument();
+    expect(screen.getByText(`Recibirás aprox. ${usd(94)} (comisión del 10 %). Se procesa en hasta 24 h.`)).toBeInTheDocument();
     await expectNoA11yViolations(container);
   });
 
@@ -64,7 +64,7 @@ describe('WithdrawalsView', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Solicitar retiro' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toEqual({ url: 'tenant/withdrawals', method: 'POST',
-      body: { amountCents: 10_000, method: 'PAYPAL', destination: { paypalEmail: 'pagos@instituto.test' } } });
+      body: { amountCents: 10_000, expectedCommissionPct: 10, method: 'PAYPAL', destination: { paypalEmail: 'pagos@instituto.test' } } });
     expect(await screen.findByText('Solicitud enviada. Te avisaremos cuando se procese.')).toBeInTheDocument();
   });
 
@@ -83,7 +83,7 @@ describe('WithdrawalsView', () => {
     await userEvent.type(screen.getByLabelText('Documento del titular'), '1790012345001');
     await userEvent.click(screen.getByRole('button', { name: 'Solicitar retiro' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0]!.body).toEqual({ amountCents: 5_000, method: 'BANK', destination: {
+    expect(writes()[0]!.body).toEqual({ amountCents: 5_000, expectedCommissionPct: 10, method: 'BANK', destination: {
       holderName: 'Instituto Andino', bankName: 'Banco del Pacífico', country: 'EC', accountType: 'SAVINGS', accountNumber: '220133445566', documentId: '1790012345001' } });
     await waitFor(() => expect(screen.queryByDisplayValue('2201 3344-5566')).toBeNull());
   });
@@ -125,6 +125,27 @@ describe('WithdrawalsView', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Solicitar retiro' }));
     expect(await screen.findByText(`Supera tu saldo disponible (${usd(10_000)}).`)).toBeInTheDocument();
     expect(writes()).toHaveLength(0);
+  });
+
+  it('when the commission changed since the preview it refetches the terms, explains it and confirms the new commission next time', async () => {
+    let posts = 0;
+    mockApi({
+      'POST tenant/withdrawals': () => (++posts === 1 ? problem(409, 'WITHDRAWAL_TERMS_CHANGED', { commissionPct: 15, minCents: 2_000 })
+        : Response.json(wd({ commissionPct: 15, commissionCents: 1_500, netCents: 8_500 }), { status: 201 })),
+      'GET tenant/withdrawals/summary': () => Response.json(summary({ commissionPct: 15 })),
+    });
+    const { container } = render(<WithdrawalsView initialSummary={summary()} initialHistory={[]} />);
+    await userEvent.type(amount(), '100');
+    await userEvent.type(screen.getByLabelText('Correo de PayPal'), 'pagos@instituto.test');
+    await userEvent.click(screen.getByRole('button', { name: 'Solicitar retiro' }));
+    expect(await screen.findByText('Las condiciones cambiaron: revisa la comisión actual y vuelve a confirmar.')).toBeInTheDocument();
+    expect(screen.queryByText('detalle crudo del servidor')).toBeNull();
+    expect(await screen.findByText(`Recibirás aprox. ${usd(8_500)} (comisión del 15 %). Se procesa en hasta 24 h.`)).toBeInTheDocument();
+    expect(writes()[0]!.body).toMatchObject({ expectedCommissionPct: 10 });
+    await expectNoA11yViolations(container);
+    await userEvent.click(screen.getByRole('button', { name: 'Solicitar retiro' }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(writes()[1]!.body).toMatchObject({ amountCents: 10_000, expectedCommissionPct: 15 });
   });
 
   it.each([

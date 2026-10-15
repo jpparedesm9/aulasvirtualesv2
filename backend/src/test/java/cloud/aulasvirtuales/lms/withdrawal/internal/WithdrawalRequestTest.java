@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalStore.Withdrawal;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
@@ -31,13 +32,12 @@ class WithdrawalRequestTest extends WithdrawalTestSupport {
 
     @Autowired WithdrawalService service;
     @Autowired SecretBox box;
-    @Autowired WithdrawalSettings withdrawalSettings;
     @Autowired Destinations destinations;
     @Autowired WithdrawalNotifier notifier;
     @Autowired PlatformTransactionManager txManager;
 
     private Withdrawal request(long cents) {
-        return service.request(t.tenantId(), t.adminUserId(), cents, WithdrawalMethod.PAYPAL, DestinationsTest.paypal("pagos@instituto.test"));
+        return service.request(t.tenantId(), t.adminUserId(), cents, currentPct(), WithdrawalMethod.PAYPAL, DestinationsTest.paypal("pagos@instituto.test"));
     }
 
     private static void assertCode(ThrowingCallable call, ErrorCode code) {
@@ -80,6 +80,25 @@ class WithdrawalRequestTest extends WithdrawalTestSupport {
         assertThat(s.pendingCents()).isEqualTo(5_000);
         assertThat(request(5_000).status()).isEqualTo(WithdrawalStatus.REQUESTED);
         assertThat(withdrawals.ofTenant(t.tenantId(), 0, 20)).hasSize(1);   // los rechazos no dejaron filas
+    }
+
+    /** F3: la comisión confirmada por la institución tiene que ser la vigente; si no, 409 tipado y nada escrito. */
+    @Test
+    void aStaleExpectedCommissionIsRejectedBeforeReservingAnything() {
+        credit(t.tenantId(), 10_000);
+        setCommission(12);
+        assertThatThrownBy(() -> service.request(t.tenantId(), t.adminUserId(), 5_000, BigDecimal.TEN, WithdrawalMethod.PAYPAL,
+                DestinationsTest.paypal("pagos@instituto.test"))).isInstanceOfSatisfying(DomainException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ErrorCode.WITHDRAWAL_TERMS_CHANGED);
+                    assertThat(e.properties()).containsEntry("commissionPct", 12).containsEntry("minCents", 2_000L);
+                });
+        assertCode(() -> service.request(t.tenantId(), t.adminUserId(), 5_000, null, WithdrawalMethod.PAYPAL, DestinationsTest.paypal("pagos@instituto.test")),
+                ErrorCode.WITHDRAWAL_TERMS_CHANGED);
+        assertThat(withdrawals.ofTenant(t.tenantId(), 0, 20)).isEmpty();
+        assertThat(ledgerSum(t.tenantId())).isEqualTo(10_000);
+        Withdrawal w = service.request(t.tenantId(), t.adminUserId(), 5_000, new BigDecimal("12.00"), WithdrawalMethod.PAYPAL, DestinationsTest.paypal("pagos@instituto.test"));
+        assertThat(w.commissionPct()).isEqualByComparingTo("12");
+        assertThat(w.commissionCents()).isEqualTo(600);
     }
 
     @Test
@@ -239,7 +258,7 @@ class WithdrawalRequestTest extends WithdrawalTestSupport {
     @Test
     void bankDestinationIsEncryptedAtRestAndOnlyTheServiceReadsItBack() {
         credit(t.tenantId(), 10_000);
-        Withdrawal w = service.request(t.tenantId(), t.adminUserId(), 10_000, WithdrawalMethod.BANK, DestinationsTest.bank("2201 3344 5566"));
+        Withdrawal w = service.request(t.tenantId(), t.adminUserId(), 10_000, currentPct(), WithdrawalMethod.BANK, DestinationsTest.bank("2201 3344 5566"));
         assertThat(w.destinationHint()).isEqualTo("···· 5566");
         assertThat(superuserCount("""
                 SELECT count(*) FROM withdrawal WHERE id = '%s' AND (position(convert_to('%s', 'UTF8') in destination_enc) > 0
@@ -254,7 +273,7 @@ class WithdrawalRequestTest extends WithdrawalTestSupport {
     @Test
     void theSealedDestinationIsBoundToItsTenantAndWithdrawal() {
         credit(t.tenantId(), 10_000);
-        Withdrawal w = service.request(t.tenantId(), t.adminUserId(), 10_000, WithdrawalMethod.BANK, DestinationsTest.bank("2201 3344 5566"));
+        Withdrawal w = service.request(t.tenantId(), t.adminUserId(), 10_000, currentPct(), WithdrawalMethod.BANK, DestinationsTest.bank("2201 3344 5566"));
         byte[] sealed = withdrawals.destinationOf(w.id()).orElseThrow();
         assertThat(box.open(WithdrawalService.context(t.tenantId(), w.id()), sealed)).contains(ACCOUNT);
         TestFixtures.ProvisionedTenant other = provision("wdk");
@@ -268,7 +287,7 @@ class WithdrawalRequestTest extends WithdrawalTestSupport {
     @Test
     void anUnreadableOrKeylessDestinationIsATypedOutcomeAndTheReadIsStillRecorded() {
         credit(t.tenantId(), 10_000);
-        Withdrawal w = service.request(t.tenantId(), t.adminUserId(), 10_000, WithdrawalMethod.BANK, DestinationsTest.bank("2201 3344 5566"));
+        Withdrawal w = service.request(t.tenantId(), t.adminUserId(), 10_000, currentPct(), WithdrawalMethod.BANK, DestinationsTest.bank("2201 3344 5566"));
         WithdrawalService.DestinationRead ok = service.destination(w.id());
         assertThat(ok.readable()).isTrue();
         assertThat(ok.destination().accountNumber()).isEqualTo(ACCOUNT);
@@ -298,7 +317,7 @@ class WithdrawalRequestTest extends WithdrawalTestSupport {
     @Test
     void invalidDestinationsAreRejectedBeforeAnythingIsWritten() {
         credit(t.tenantId(), 10_000);
-        assertCode(() -> service.request(t.tenantId(), t.adminUserId(), 5_000, WithdrawalMethod.BANK, DestinationsTest.bank("12")), ErrorCode.VALIDATION);
+        assertCode(() -> service.request(t.tenantId(), t.adminUserId(), 5_000, currentPct(), WithdrawalMethod.BANK, DestinationsTest.bank("12")), ErrorCode.VALIDATION);
         assertThat(withdrawals.ofTenant(t.tenantId(), 0, 20)).isEmpty();
         assertThat(ledgerSum(t.tenantId())).isEqualTo(10_000);
     }

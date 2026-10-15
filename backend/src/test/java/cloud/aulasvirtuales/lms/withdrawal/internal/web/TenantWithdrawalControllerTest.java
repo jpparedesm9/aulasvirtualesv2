@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalTestSupport;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -93,6 +94,27 @@ class TenantWithdrawalControllerTest extends WithdrawalTestSupport {
         assertThat(TenantApi.body(again)).contains("WITHDRAWAL_OPEN");
     }
 
+    /**
+     * F3: la solicitud confirma la comisión que la vista previa mostró. Si el superadmin la cambió entretanto, 409 tipado con la comisión
+     * y el mínimo vigentes, y no se reserva nada; sin la comisión esperada, 422.
+     */
+    @Test
+    void aCommissionChangedSinceThePreviewIsATypedConflictAndReservesNothing() {
+        credit(t.tenantId(), 10_000);
+        setCommission(15);
+        MvcTestResult stale = requestWithdrawal(5_000, BigDecimal.TEN, "PAYPAL", PAYPAL_DEST);
+        assertThat(stale.getResponse().getStatus()).isEqualTo(409);
+        assertThat(TenantApi.<String>json(stale, "$.code")).isEqualTo("WITHDRAWAL_TERMS_CHANGED");
+        assertThat(TenantApi.<Integer>json(stale, "$.commissionPct")).isEqualTo(15);
+        assertThat(TenantApi.<Integer>json(stale, "$.minCents")).isEqualTo(2_000);
+        assertThat(requestWithdrawal(5_000, null, "PAYPAL", PAYPAL_DEST).getResponse().getStatus()).isEqualTo(422);
+        assertThat(withdrawals.ofTenant(t.tenantId(), 0, 20)).isEmpty();
+        assertThat(ledgerSum(t.tenantId())).isEqualTo(10_000);
+        MvcTestResult ok = requestWithdrawal(5_000, new BigDecimal("15.0"), "PAYPAL", PAYPAL_DEST);
+        assertThat(ok.getResponse().getStatus()).isEqualTo(201);
+        assertThat(TenantApi.<Integer>json(ok, "$.commissionCents")).isEqualTo(750);
+    }
+
     @Test
     void cancelThroughTheApiIsIdempotentAndScopedToTheTenant() {
         credit(t.tenantId(), 10_000);
@@ -129,7 +151,7 @@ class TenantWithdrawalControllerTest extends WithdrawalTestSupport {
         String plain = api.login("plain1@" + t.host().split("\\.")[0] + ".test", "ClaveUser123");
         assertThat(api.get(plain, "/api/tenant/withdrawals/summary").getResponse().getStatus()).isEqualTo(403);
         // cuerpo válido: con uno inválido la validación de argumentos (422) iría antes que @PreAuthorize
-        assertThat(api.post(plain, "/api/tenant/withdrawals", "{\"amountCents\":5000,\"method\":\"PAYPAL\",\"destination\":" + PAYPAL_DEST + "}")
+        assertThat(api.post(plain, "/api/tenant/withdrawals", "{\"amountCents\":5000,\"expectedCommissionPct\":10,\"method\":\"PAYPAL\",\"destination\":" + PAYPAL_DEST + "}")
                 .getResponse().getStatus()).isEqualTo(403);
         assertThat(api.get(null, "/api/tenant/withdrawals/summary").getResponse().getStatus()).isEqualTo(401);
     }

@@ -24,4 +24,5 @@ export interface DestinationInput {
   paypalEmail?: string; holderName?: string; bankName?: string; country?: string; accountType?: BankAccountType; accountNumber?: string; documentId?: string;
 }
 
-export interface WithdrawalRequestBody { amountCents: number; method: WithdrawalMethod; destination: DestinationInput }
+/** `expectedCommissionPct`: la comisión de la vista previa; si ya no es la vigente el backend responde 409 `WITHDRAWAL_TERMS_CHANGED`. */
+export interface WithdrawalRequestBody { amountCents: number; expectedCommissionPct: number; method: WithdrawalMethod; destination: DestinationInput }

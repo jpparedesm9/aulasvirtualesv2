@@ -75,11 +75,19 @@ public class WithdrawalService {
     /**
      * Reserva el bruto: la regla de una abierta, el límite diario, la lectura del saldo, la fila, los asientos y el evento van en UNA
      * transacción bajo el bloqueo de la institución, así que dos solicitudes nunca reservan juntas más de lo disponible (spec §8, E9).
+     * {@code expectedCommissionPct} es la comisión que la vista previa le mostró a la institución: si ya no es la vigente responde
+     * WITHDRAWAL_TERMS_CHANGED (409, con la comisión y el mínimo vigentes) sin reservar nada (F3). Se compara con la misma lectura de los
+     * ajustes con la que se calcula la división, así que lo congelado es siempre lo que la institución confirmó.
      */
-    public Withdrawal request(UUID tenantId, UUID userId, long amountCents, WithdrawalMethod method, Destinations.Input input) {
+    public Withdrawal request(UUID tenantId, UUID userId, long amountCents, BigDecimal expectedCommissionPct, WithdrawalMethod method,
+                              Destinations.Input input) {
         if (!box.available()) throw new DomainException(ErrorCode.WITHDRAWAL_UNAVAILABLE);   // sin clave maestra seal() lanzaría un 500
         Destination destination = destinations.normalize(method, input);
         WithdrawalSettings.Values cfg = settings.current();
+        if (expectedCommissionPct == null || expectedCommissionPct.compareTo(BigDecimal.valueOf(cfg.commissionPct())) != 0) {
+            throw new DomainException(ErrorCode.WITHDRAWAL_TERMS_CHANGED, cfg.commissionPct())
+                    .withProperty("commissionPct", cfg.commissionPct()).withProperty("minCents", cfg.minCents());
+        }
         if (amountCents < cfg.minCents()) {
             throw new DomainException(ErrorCode.WITHDRAWAL_BELOW_MIN, Money.usd(cfg.minCents())).withProperty("minCents", cfg.minCents());
         }

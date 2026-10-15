@@ -22,7 +22,7 @@ class PlatformPaymentsControllerTest extends WithdrawalTestSupport {
     @Autowired WithdrawalService service;
 
     private Withdrawal request(long cents) {
-        return service.request(t.tenantId(), t.adminUserId(), cents, WithdrawalMethod.PAYPAL, new Destinations.Input("pagos@instituto.test", null, null, null, null, null, null));
+        return service.request(t.tenantId(), t.adminUserId(), cents, currentPct(), WithdrawalMethod.PAYPAL, new Destinations.Input("pagos@instituto.test", null, null, null, null, null, null));
     }
 
     private Withdrawal paidWithdrawal(long cents) {

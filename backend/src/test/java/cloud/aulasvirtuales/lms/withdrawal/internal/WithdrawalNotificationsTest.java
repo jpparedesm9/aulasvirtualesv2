@@ -51,7 +51,7 @@ class WithdrawalNotificationsTest extends WithdrawalTestSupport {
     }
 
     private Withdrawal requestPaypal(long cents) {
-        return service.request(t.tenantId(), t.adminUserId(), cents, WithdrawalMethod.PAYPAL, DestinationsTest.paypal("pagos@instituto.test"));
+        return service.request(t.tenantId(), t.adminUserId(), cents, currentPct(), WithdrawalMethod.PAYPAL, DestinationsTest.paypal("pagos@instituto.test"));
     }
 
     @Test
@@ -96,7 +96,7 @@ class WithdrawalNotificationsTest extends WithdrawalTestSupport {
     void newRequestEmailsThePlatformContactWithoutTheDestination() {
         settings.update(rootId, Map.of(SettingKeys.BILLING_CONTACT_EMAIL, "cobros@plataforma.test"));
         credit(t.tenantId(), 10_000);
-        service.request(t.tenantId(), t.adminUserId(), 10_000, WithdrawalMethod.BANK, DestinationsTest.bank("2201 3344 5566"));
+        service.request(t.tenantId(), t.adminUserId(), 10_000, currentPct(), WithdrawalMethod.BANK, DestinationsTest.bank("2201 3344 5566"));
         EmailMessage m = mails.sent().stream().filter(x -> x.to().equals("cobros@plataforma.test")).findFirst().orElseThrow();
         assertThat(m.subject()).contains(t.slug()).contains("USD 100.00");
         assertThat(m.body() + m.html()).doesNotContain(ACCOUNT).doesNotContain(DOCUMENT).doesNotContain("Instituto Andino");
@@ -117,7 +117,7 @@ class WithdrawalNotificationsTest extends WithdrawalTestSupport {
     void noticesAndMailNeverCarryTheDestination() {
         settings.update(rootId, Map.of(SettingKeys.BILLING_CONTACT_EMAIL, "cobros@plataforma.test"));
         credit(t.tenantId(), 10_000);
-        Withdrawal w = service.request(t.tenantId(), t.adminUserId(), 10_000, WithdrawalMethod.BANK, DestinationsTest.bank("2201 3344 5566"));
+        Withdrawal w = service.request(t.tenantId(), t.adminUserId(), 10_000, currentPct(), WithdrawalMethod.BANK, DestinationsTest.bank("2201 3344 5566"));
         service.approve(w.id(), rootId);
         service.markPaid(w.id(), rootId, "TRF-0001");
         assertThat(notices("withdrawal.requested", "") + notices("withdrawal.approved", "") + notices("withdrawal.paid", "")).isEqualTo(3);

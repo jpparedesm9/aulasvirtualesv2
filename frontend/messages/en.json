@@ -724,7 +724,7 @@
       "formDescription": "Minimum {min}. The platform keeps a {pct} % fee on the amount withdrawn.",
       "amount": "Amount to withdraw (USD)",
       "amountHelp": "Available: {available}.",
-      "preview": "You will receive {net} ({pct} % fee). Processed within {hours} h.",
+      "preview": "You will receive approx. {net} ({pct} % fee). Processed within {hours} h.",
       "method": "Payout method",
       "methodPAYPAL": "PayPal",
       "methodBANK": "Bank transfer",
@@ -770,6 +770,7 @@
       "errAccount": "Between 4 and 34 letters or digits (spaces and dashes are removed).",
       "errDocument": "Between 3 and 40 letters, digits, dots or dashes.",
       "errUnavailable": "Withdrawals are not available right now. Try again later or contact the platform.",
+      "errTermsChanged": "The terms changed: review the current fee and confirm again.",
       "errOpen": "You already have a withdrawal request in progress. Wait for it to be processed or cancel it to request another.",
       "errRateLimited": "Too many attempts. Wait a minute and try again."
     },

@@ -9,6 +9,8 @@ import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalStatus;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalStore;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalStore.Withdrawal;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -29,8 +31,12 @@ public final class WithdrawalDtos {
 
     public record SummaryView(long availableCents, long pendingCents, long minCents, int commissionPct, int processingHours, WithdrawalView open) { }
 
-    /** El destino viaja en el cuerpo: {@code Destinations.Input#toString()} está redactado y el DTO no se registra en ningún log. */
-    public record WithdrawalRequest(@NotNull @Min(1) @Max(100_000_000) Long amountCents, @NotNull WithdrawalMethod method,
+    /**
+     * El destino viaja en el cuerpo: {@code Destinations.Input#toString()} está redactado y el DTO no se registra en ningún log.
+     * {@code expectedCommissionPct} es la comisión de la vista previa; si cambió, 409 WITHDRAWAL_TERMS_CHANGED (F3).
+     */
+    public record WithdrawalRequest(@NotNull @Min(1) @Max(100_000_000) Long amountCents,
+                                    @NotNull @DecimalMin("0") @DecimalMax("100") BigDecimal expectedCommissionPct, @NotNull WithdrawalMethod method,
                                     @NotNull @Valid Destinations.Input destination) {
         @Override
         public String toString() { return "WithdrawalRequest[redacted]"; }

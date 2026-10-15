@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.withdrawal.internal;
 
 import cloud.aulasvirtuales.lms.billing.internal.BillingTestSupport;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -29,6 +30,7 @@ public abstract class WithdrawalTestSupport extends BillingTestSupport {
     @Autowired protected WithdrawalStore withdrawals;
     @Autowired protected WithdrawalLedgerStore withdrawalLedger;
     @Autowired protected TenantBalance tenantBalance;
+    @Autowired protected WithdrawalSettings withdrawalSettings;
 
     @AfterEach
     void clearWithdrawalSettings() {
@@ -61,8 +63,16 @@ public abstract class WithdrawalTestSupport extends BillingTestSupport {
 
     protected void setMin(long cents) { settings.update(rootId, Map.of(SettingKeys.BILLING_WITHDRAWAL_MIN_CENTS, String.valueOf(cents))); }
 
-    /** POST /api/tenant/withdrawals como el administrador de {@link #t}. */
+    /** Comisión vigente, la que la vista previa le mostró a la institución (F3: la solicitud la confirma). */
+    protected BigDecimal currentPct() { return BigDecimal.valueOf(withdrawalSettings.current().commissionPct()); }
+
+    /** POST /api/tenant/withdrawals como el administrador de {@link #t}, confirmando la comisión vigente. */
     protected MvcTestResult requestWithdrawal(long cents, String method, String destinationJson) {
-        return api.post(admin, "/api/tenant/withdrawals", "{\"amountCents\":%d,\"method\":\"%s\",\"destination\":%s}".formatted(cents, method, destinationJson));
+        return requestWithdrawal(cents, currentPct(), method, destinationJson);
+    }
+
+    protected MvcTestResult requestWithdrawal(long cents, BigDecimal expectedPct, String method, String destinationJson) {
+        return api.post(admin, "/api/tenant/withdrawals", "{\"amountCents\":%d,\"expectedCommissionPct\":%s,\"method\":\"%s\",\"destination\":%s}"
+                .formatted(cents, expectedPct == null ? "null" : expectedPct.toPlainString(), method, destinationJson));
     }
 }

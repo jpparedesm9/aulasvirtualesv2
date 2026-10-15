@@ -71,6 +71,8 @@ export function RequestForm({ summary }: { summary: WithdrawalSummary }) {
     const refresh = () => { void qc.invalidateQueries({ queryKey: withdrawalSummaryKey }); };
     switch (e.code) {
       case 'WITHDRAWAL_UNAVAILABLE': return new ApiError(e.status, e.code, t('errUnavailable'));
+      // La comisión cambió desde la vista previa: nada se reservó; el resumen se relee y la vista previa muestra la nueva (F3).
+      case 'WITHDRAWAL_TERMS_CHANGED': refresh(); return new ApiError(e.status, e.code, t('errTermsChanged'));
       case 'WITHDRAWAL_OPEN': refresh(); return new ApiError(e.status, e.code, t('errOpen'));
       case 'WITHDRAWAL_BELOW_MIN': refresh(); return new ApiError(e.status, e.code, t('errBelowMin', { min: usd(e.problem?.minCents ?? summary.minCents) }));
       case 'WITHDRAWAL_INSUFFICIENT':
@@ -86,6 +88,7 @@ export function RequestForm({ summary }: { summary: WithdrawalSummary }) {
     mutate: async (v) => {
       const body: WithdrawalRequestBody = {
         amountCents: usdToCents(v.amount)!,
+        expectedCommissionPct: summary.commissionPct,
         method: v.method,
         destination: v.method === 'PAYPAL' ? { paypalEmail: v.paypalEmail } : {
           holderName: v.holderName, bankName: v.bankName, country: v.country.toUpperCase(), accountType: v.accountType,

@@ -46,7 +46,8 @@ public class TenantWithdrawalController {
     @ResponseStatus(HttpStatus.CREATED)
     public WithdrawalView request(@Valid @RequestBody WithdrawalRequest body) {
         UUID userId = userId();
-        return WithdrawalDtos.view(service.request(TenantContext.require(), userId, body.amountCents(), body.method(), body.destination()));
+        return WithdrawalDtos.view(service.request(TenantContext.require(), userId, body.amountCents(), body.expectedCommissionPct(), body.method(),
+                body.destination()));
     }
 
     @GetMapping

@@ -724,7 +724,7 @@
       "formDescription": "Mínimo {min}. La plataforma retiene una comisión del {pct} % del importe retirado.",
       "amount": "Importe a retirar (USD)",
       "amountHelp": "Disponible: {available}.",
-      "preview": "Recibirás {net} (comisión {pct} %). Se procesa en hasta {hours} h.",
+      "preview": "Recibirás aprox. {net} (comisión del {pct} %). Se procesa en hasta {hours} h.",
       "method": "Método de cobro",
       "methodPAYPAL": "PayPal",
       "methodBANK": "Transferencia bancaria",
@@ -770,6 +770,7 @@
       "errAccount": "Entre 4 y 34 letras o números (los espacios y guiones se quitan).",
       "errDocument": "Entre 3 y 40 letras, números, puntos o guiones.",
       "errUnavailable": "Los retiros no están disponibles ahora mismo. Inténtalo más tarde o contacta con la plataforma.",
+      "errTermsChanged": "Las condiciones cambiaron: revisa la comisión actual y vuelve a confirmar.",
       "errOpen": "Ya tienes una solicitud de retiro en curso. Espera a que se procese o cancélala para pedir otra.",
       "errRateLimited": "Demasiados intentos. Espera un minuto e inténtalo de nuevo."
     },

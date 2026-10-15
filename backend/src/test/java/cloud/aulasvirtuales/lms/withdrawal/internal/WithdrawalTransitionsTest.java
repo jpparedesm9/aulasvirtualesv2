@@ -30,7 +30,7 @@ class WithdrawalTransitionsTest extends WithdrawalTestSupport {
     @Autowired WithdrawalService service;
 
     private Withdrawal request(TestFixtures.ProvisionedTenant tenant, long cents) {
-        return service.request(tenant.tenantId(), tenant.adminUserId(), cents, WithdrawalMethod.PAYPAL, DestinationsTest.paypal("pagos@instituto.test"));
+        return service.request(tenant.tenantId(), tenant.adminUserId(), cents, currentPct(), WithdrawalMethod.PAYPAL, DestinationsTest.paypal("pagos@instituto.test"));
     }
 
     private Withdrawal request(long cents) { return request(t, cents); }
