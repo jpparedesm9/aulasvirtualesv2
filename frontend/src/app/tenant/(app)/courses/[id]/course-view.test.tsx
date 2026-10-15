@@ -14,7 +14,7 @@ vi.mock('./calendar/lazy', () => ({ LazyCalendarTab: ({ courseId, canEdit, timez
 
 const course: CourseDto = { id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: 'Álgebra y funciones.', visible: true, startAt: null, endAt: null };
 const caps = (over: Partial<CourseAccess>): CourseAccess => ({ canUpdate: false, canDelete: false, canViewEnrolments: false, canManageEnrolments: false, canConfigureEnrolments: false, ...over });
-const show = (c: CourseAccess, myRoles: string[], sp: SpaceInfo | null = space()) => render(<CourseView course={course} caps={c} categories={[]} selfOptions={[]} myRoles={myRoles} space={sp} />);
+const show = (c: CourseAccess, myRoles: string[], sp: SpaceInfo | null = space()) => render(<CourseView course={course} caps={c} categories={[]} selfOptions={[]} myRoles={myRoles} space={sp} timezone="America/Guayaquil" />);
 const tab = (name: string) => screen.getByRole('tab', { name });
 // Material sin secciones, progreso sin seguimiento, y listas vacías para lo demás (métodos, automatrícula, participantes).
 const api = async (input: RequestInfo | URL) => {
@@ -47,18 +47,15 @@ describe('CourseView tabs', () => {
     show(caps({ canUpdate: true, canViewEnrolments: true }), []);
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Aula', 'Calendario', 'Participantes', 'Acerca de']);
     expect(tab('Calendario')).toHaveAttribute('aria-selected', 'true');
-    // Sin zona en /auth/me, las horas van en UTC (la pestaña avisa de fijarla en el perfil).
-    expect(screen.getByText('calendario:c1:true:UTC')).toBeInTheDocument();
+    // La zona del usuario llega del servidor: el calendario la recibe desde el primer render.
+    expect(screen.getByText('calendario:c1:true:America/Guayaquil')).toBeInTheDocument();
   });
 
-  it('passes the zone of the user to the calendar and writes ?tab=calendar when chosen', async () => {
-    vi.mocked(globalThis.fetch).mockImplementation(async (input) => String(input).endsWith('/auth/me')
-      ? Response.json({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana', locale: 'es', timezone: 'America/Guayaquil', roles: [], capabilities: [], entitlement: null })
-      : api(input));
+  it('writes ?tab=calendar when chosen and mounts the calendar with the zone of the user', async () => {
     show(caps({}), ['student']);
     await userEvent.click(tab('Calendario'));
     expect(new URL(window.location.href).searchParams.get('tab')).toBe('calendar');
-    expect(await screen.findByText('calendario:c1:false:America/Guayaquil')).toBeInTheDocument();
+    expect(screen.getByText('calendario:c1:false:America/Guayaquil')).toBeInTheDocument();
   });
 
   it('outsiders have no Calendario tab', () => {

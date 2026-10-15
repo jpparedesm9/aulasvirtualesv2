@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { PageHeader } from '@/components/app/page-header';
 import { Badge, Breadcrumbs, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
 import type { CategoryDto, CourseAccess, CourseDto, SelfOption } from '@/lib/api/types';
-import { useApiQuery, useMe } from '@/lib/api/hooks';
+import { useApiQuery } from '@/lib/api/hooks';
 import type { SpaceInfo } from '@/lib/community/types';
 import { LazyCalendarTab } from './calendar/lazy';
 import { LazyWall } from './community/lazy';
@@ -25,15 +25,13 @@ type Manage = 'methods' | 'settings';
  * y lo administrativo (métodos de matrícula, ajustes) cuelga del menú «Gestionar» a la derecha, como paneles fuera de las pestañas.
  * La columna derecha lleva la tarjeta del curso con el progreso propio.
  */
-export function CourseView({ course: initial, caps, categories, selfOptions, myRoles, space }: { course: CourseDto; caps: CourseAccess; categories: CategoryDto[]; selfOptions: SelfOption[]; myRoles: string[]; /** `null`: el usuario no puede ver la comunidad de este curso (no hay pestaña). */ space: SpaceInfo | null }) {
+export function CourseView({ course: initial, caps, categories, selfOptions, myRoles, space, timezone }: { course: CourseDto; caps: CourseAccess; categories: CategoryDto[]; selfOptions: SelfOption[]; myRoles: string[]; /** `null`: el usuario no puede ver la comunidad de este curso (no hay pestaña). */ space: SpaceInfo | null; /** Zona del usuario leída en el servidor (`UTC` si el perfil no tiene): el calendario pinta las horas en ella desde el primer render. */ timezone: string }) {
   const t = useTranslations('courses');
   const tc = useTranslations('common');
   const tn = useTranslations('nav');
   const { data: course = initial } = useApiQuery<CourseDto>(['course', initial.id], `tenant/courses/${initial.id}`, { initialData: initial });
   const showPeople = caps.canViewEnrolments;
   const showContent = caps.canUpdate || myRoles.length > 0;
-  // Zona del usuario para el calendario (sin zona en el perfil, UTC: la pestaña avisa de fijarla).
-  const timezone = useMe({ enabled: showContent }).data?.timezone ?? 'UTC';
   const tabs = [space && 'community', showContent && 'content', showContent && 'calendar', showPeople && 'participants', 'overview'].filter((v): v is Tab => !!v);
   const manage = [showPeople && 'methods', caps.canUpdate && 'settings'].filter((v): v is Manage => !!v);
   const allowed: string[] = [...tabs, ...manage];
