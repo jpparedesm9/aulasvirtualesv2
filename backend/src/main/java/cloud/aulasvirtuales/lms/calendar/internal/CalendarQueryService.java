@@ -40,6 +40,22 @@ public class CalendarQueryService {
      */
     @Transactional(readOnly = true)
     public Page range(Instant from, Instant to, UUID courseId) {
+        Rows r = rows(from, to, courseId);
+        return new Page(r.events().stream().map(events::view).toList(), r.deadlines());
+    }
+
+    /** Lo próximo del curso desde ahora (92 días), cada lista recortada a {@code limit}; solo se construye la vista de lo que se devuelve. */
+    @Transactional(readOnly = true)
+    public Page upcoming(UUID courseId, int limit) {
+        Instant now = clock.now();
+        Rows r = rows(now, now.plus(MAX_RANGE), courseId);
+        return new Page(r.events().stream().limit(limit).map(events::view).toList(), r.deadlines().stream().limit(limit).toList());
+    }
+
+    /** Filas visibles (ya ordenadas por inicio) y fechas límite ordenadas, sin construir aún las vistas de los eventos. */
+    private record Rows(List<EventStore.Row> events, List<Deadline> deadlines) { }
+
+    private Rows rows(Instant from, Instant to, UUID courseId) {
         if (from == null || to == null || !to.isAfter(from) || Duration.between(from, to).compareTo(MAX_RANGE) > 0) {
             throw new DomainException(ErrorCode.CALENDAR_RANGE_INVALID);
         }
@@ -50,17 +66,9 @@ public class CalendarQueryService {
                 .toList();
         // Los de institución van siempre, salvo cuando se pidió un curso que el usuario no ve (listas vacías).
         boolean includeInstitution = courseId == null || !visible.isEmpty();
-        List<EventView> ev = store.between(from, to, visible, includeInstitution).stream().filter(access::canSee).map(events::view).toList();
+        List<EventStore.Row> ev = store.between(from, to, visible, includeInstitution).stream().filter(access::canSee).toList();
         List<Deadline> dl = visible.stream().flatMap(c -> sources.stream().flatMap(s -> s.upcoming(c, from, to).stream()))
                 .sorted(Comparator.comparing(Deadline::at).thenComparing(Deadline::kind).thenComparing(Deadline::itemId)).toList();
-        return new Page(ev, dl);
-    }
-
-    /** Lo próximo del curso desde ahora (92 días), cada lista recortada a {@code limit}. */
-    @Transactional(readOnly = true)
-    public Page upcoming(UUID courseId, int limit) {
-        Instant now = clock.now();
-        Page p = range(now, now.plus(MAX_RANGE), courseId);
-        return new Page(p.events().stream().limit(limit).toList(), p.deadlines().stream().limit(limit).toList());
+        return new Rows(ev, dl);
     }
 }
