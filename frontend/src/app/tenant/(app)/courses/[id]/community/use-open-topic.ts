@@ -1,9 +1,9 @@
 'use client';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { TOPIC_PARAM } from '@/lib/community/constants';
 
-/** Parámetro de la dirección que lleva el tema abierto (`…/community?tema=ID`): se puede compartir y recargar, y «atrás» cierra el diálogo. */
-export const TOPIC_PARAM = 'tema';
+export { TOPIC_PARAM };
 
 /**
  * Qué tema está abierto en el diálogo. El estado es local y la dirección se mantiene al día con `history` (Next integra

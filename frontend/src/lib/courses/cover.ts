@@ -1,5 +1,7 @@
 export type Cover = 'iris' | 'sunset' | 'sky' | 'leaf' | 'coral';
 const COVERS: Cover[] = ['iris', 'sunset', 'sky', 'leaf', 'coral'];
+/** Degradado de portada de cada color (tarjeta de curso y tarjeta de la ficha). */
+export const COVER_CLASSES: Record<Cover, string> = { iris: 'from-iris-300 to-iris-500', sunset: 'from-citrus-300 to-coral-500', sky: 'from-sky-300 to-sky-500', leaf: 'from-leaf-300 to-leaf-500', coral: 'from-coral-300 to-coral-500' };
 
 /** Color de portada estable por curso (hash simple del id). */
 export function coverFor(id: string): Cover {

@@ -609,3 +609,12 @@ Producción en `main` (Flyway 31). Lo desplegado y verificado está en [[estado-
 - [ ] Commits de B y C con la línea «Claude Opus 5.5» en lugar de «Claude Sonnet 5.5» (cosmético; no reescribir historia en `main`).
 - [ ] Detalle de retiros descifrado cargado en servidor (residuo de caché del router/bfcache), auditoría Q9 tras el commit, Q12 «Pagos» unificado sin `planCode`/`refundedAt`, capacidad del barrido (200 filas/6 h), SALE perdida o desordenada sin reconciliar, reembolso parcial marca todo el pago `REFUNDED`, latencia de hasta 6 h al cancelar por institución suspendida, `client_ip_hash` es dato personal seudónimo.
 
+
+## Ficha del curso estilo Skool: siguientes propuestas (2026-10-15, [[0070-ficha-del-curso-estilo-skool-comunidad-como-portada]])
+- [ ] Feed: píldora «Escribe algo…» con avatar que abra «Nuevo tema» al enfocar; chips de categoría en vez de `Tabs`; fijados con borde cálido; tarjeta de tema con «Nuevo comentario hace X» (`lastActivityAt` ya viene), avatares de quienes comentan y miniatura del primer adjunto (requiere 2 campos más en `TopicSummary`).
+- [ ] Participantes visibles para el estudiante (lista de solo lectura con avatar y rol): hoy `canViewEnrolments` guarda la pestaña y el endpoint.
+- [ ] «Comienza aquí»: lista de 3 pasos (ver la bienvenida, presentarte en Presentaciones, completar el perfil), descartable, estado por usuario y curso (backend pequeño).
+- [ ] Clasificación a 30 días por puntos del foro (temas, comentarios, reacciones recibidas) sobre los eventos que ya alimentan las insignias ([[0046-insignias-por-eventos-del-foro]]); widget bajo la tarjeta del curso.
+- [ ] Contadores en la tarjeta del curso (miembros, activos esta semana, docentes) cuando exista endpoint; nada de «en línea» ([[0038-sondeo-en-lugar-de-tiempo-real]]).
+- [ ] Ocultar la barra lateral al estudiante dentro del curso (como ya hace `/learn`) o `topbar` por defecto para instituciones pequeñas.
+- [ ] Recortar `/tenant/courses/[id]` por debajo de 300 KB (308 hoy; excepción 310): candidatos, el panel de métodos con MEMBERSHIP y la preparación del vídeo (ya en backlog), y el chunk del muro con sus diálogos.

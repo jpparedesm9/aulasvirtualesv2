@@ -135,6 +135,17 @@ describe('Wall', () => {
     await expectNoA11yViolations(container);
   });
 
+  it('is a section of the course page: no h1, an sr-only h2, and the actions still there', async () => {
+    current = space({ canModerate: true });
+    render(<Wall courseId="c1" initialSpace={current} />);
+    await screen.findByText('Normas del curso');
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.getByRole('heading', { level: 2, name: 'Comunidad del curso' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Buscar' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Moderación' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nuevo tema' })).toBeInTheDocument();
+  });
+
   it('wallPageUnchanged', async () => {
     current = space({ canModerate: true });
     render(<Wall courseId="c1" initialSpace={current} />);

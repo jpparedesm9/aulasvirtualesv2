@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 import { requireSession, serverApiOrNull } from '@/lib/auth/server';
-import { communityBase } from '@/lib/community/constants';
+import { communityHref } from '@/lib/community/constants';
 import { CourseBreadcrumbs, loadCourse } from '../../course-breadcrumbs';
 import type { SpaceInfo } from '@/lib/community/types';
 import { LazySearch } from './lazy';
@@ -13,5 +13,5 @@ export default async function CommunitySearchPage({ params }: { params: Promise<
     serverApiOrNull<SpaceInfo>(`/api/tenant/courses/${encodeURIComponent(id)}/forum/space`, access), loadCourse(id, access),
   ]);
   if (!space) notFound();
-  return <div className="mx-auto w-full max-w-4xl px-5 py-8"><CourseBreadcrumbs courseId={id} course={course} trail={[{ msg: 'courses.tabCommunity', href: communityBase(id) }, { msg: 'community.search.title' }]} /><LazySearch courseId={id} /></div>;
+  return <div className="mx-auto w-full max-w-4xl px-5 py-8"><CourseBreadcrumbs courseId={id} course={course} trail={[{ msg: 'courses.tabCommunity', href: communityHref(id) }, { msg: 'community.search.title' }]} /><LazySearch courseId={id} /></div>;
 }

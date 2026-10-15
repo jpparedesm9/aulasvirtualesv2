@@ -20,6 +20,7 @@ const LazyTopic = dynamic(() => import('./topic-modal').then((m) => m.TopicModal
 type Tab = 'ALL' | ForumCategory;
 const TABS: readonly Tab[] = ['ALL', ...COMMUNITY_CATEGORIES];
 
+/** Sección «Comunidad» de la ficha del curso (h2 oculto: el h1 es el del curso). */
 export function Wall({ courseId, initialSpace }: { courseId: string; initialSpace?: SpaceInfo }) {
   const t = useTranslations('community');
   const space = useSpace(courseId, { initialData: initialSpace });
@@ -31,11 +32,8 @@ export function Wall({ courseId, initialSpace }: { courseId: string; initialSpac
 
   return (
     <div className="grid gap-7">
-      <header className="flex flex-wrap items-start justify-between gap-5">
-        <div className="grid gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight text-fg-primary">{t('title')}</h1>
-          <p className="text-sm text-fg-muted">{t('description')}</p>
-        </div>
+      <header className="flex flex-wrap items-center justify-end gap-4">
+        <h2 className="sr-only">{t('title')}</h2>
         <div className="flex flex-wrap items-center gap-4">
           <Link variant="button" buttonVariant="secondary" href={`/courses/${encodeURIComponent(courseId)}/community/search`}>{t('wall.searchLink')}</Link>
           {info?.canModerate ? <Link variant="button" buttonVariant="secondary" href={`/courses/${encodeURIComponent(courseId)}/community/moderation`}>{t('wall.moderationLink')}</Link> : null}

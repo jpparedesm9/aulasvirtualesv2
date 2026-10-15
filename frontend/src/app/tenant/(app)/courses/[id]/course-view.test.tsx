@@ -1,28 +1,67 @@
 import type { CourseAccess, CourseDto } from '@/lib/api/types';
-import { renderWithProviders as render, screen, userEvent } from '@/test/render';
+import type { SpaceInfo } from '@/lib/community/types';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen, userEvent, within } from '@/test/render';
+import { space } from './community/fixtures';
 import { CourseView } from './course-view';
 
 const q = vi.hoisted(() => ({ search: '' }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams(q.search) }));
+// El muro va en su propio chunk: aquí basta con saber que la pestaña lo monta con el espacio leído en el servidor.
+vi.mock('./community/lazy', () => ({ LazyWall: ({ courseId, initialSpace }: { courseId: string; initialSpace?: SpaceInfo }) => <p>muro:{courseId}:{initialSpace?.spaceId ?? 'sin-espacio'}</p> }));
 
-const course: CourseDto = { id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: '', visible: true, startAt: null, endAt: null };
+const course: CourseDto = { id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: 'Álgebra y funciones.', visible: true, startAt: null, endAt: null };
 const caps = (over: Partial<CourseAccess>): CourseAccess => ({ canUpdate: false, canDelete: false, canViewEnrolments: false, canManageEnrolments: false, canConfigureEnrolments: false, ...over });
-const show = (c: CourseAccess, myRoles: string[]) => render(<CourseView course={course} caps={c} categories={[]} selfOptions={[]} myRoles={myRoles} />);
+const show = (c: CourseAccess, myRoles: string[], sp: SpaceInfo | null = space()) => render(<CourseView course={course} caps={c} categories={[]} selfOptions={[]} myRoles={myRoles} space={sp} />);
+const tab = (name: string) => screen.getByRole('tab', { name });
+// Material sin secciones, progreso sin seguimiento, y listas vacías para lo demás (métodos, automatrícula, participantes).
+const api = async (input: RequestInfo | URL) => {
+  const url = String(input);
+  if (/\/courses\/c1$/.test(url)) return Response.json(course);
+  if (url.includes('/material')) return Response.json({ courseId: 'c1', canEdit: false, sections: [] });
+  if (url.endsWith('/progress')) return Response.json({ tracked: false, course: { done: 0, total: 0, percent: 0 }, sections: [], items: [] });
+  return Response.json([]);
+};
 
 describe('CourseView tabs', () => {
-  afterEach(() => { q.search = ''; window.history.replaceState(null, '', '/'); });
+  beforeEach(() => vi.spyOn(globalThis, 'fetch').mockImplementation(api));
+  afterEach(() => { vi.restoreAllMocks(); q.search = ''; window.history.replaceState(null, '', '/'); });
+
+  it('opens on Comunidad for enrolled users and mounts the wall with the space read on the server', () => {
+    show(caps({}), ['student']);
+    expect(tab('Comunidad')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('muro:c1:w1')).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Aula', 'Acerca de']);
+  });
+
+  it('opens on Comunidad for editors without enrolment', () => {
+    show(caps({ canUpdate: true, canViewEnrolments: true }), []);
+    expect(tab('Comunidad')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Aula', 'Participantes', 'Acerca de']);
+  });
+
+  it('has no Comunidad tab without a space and then opens on Aula', () => {
+    show(caps({}), ['student'], null);
+    expect(screen.queryByRole('tab', { name: 'Comunidad' })).toBeNull();
+    expect(tab('Aula')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('an outsider only sees Acerca de (with no community nor classroom)', () => {
+    show(caps({}), [], null);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Acerca de']);
+    expect(tab('Acerca de')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('button', { name: 'Gestionar' })).toBeNull();
+  });
 
   it('opens the tab named in the address and writes the chosen one back (without a new history entry)', async () => {
     q.search = 'tab=overview';
-    // El resumen pide sus listas (métodos de matrícula, etc.): vacías; el material, sin secciones.
-    vi.mocked(globalThis.fetch).mockImplementation(async (u) => Response.json(String(u).includes('/material') ? { courseId: 'c1', canEdit: false, sections: [] } : []));
     const before = window.history.length;
     show(caps({}), ['student']);
-    expect(screen.getByRole('tab', { name: 'Resumen' })).toHaveAttribute('aria-selected', 'true');
-    await userEvent.click(screen.getByRole('tab', { name: 'Contenido' }));
+    expect(tab('Acerca de')).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(tab('Comunidad'));
     expect(new URL(window.location.href).searchParams.has('tab')).toBe(false);
-    await userEvent.click(screen.getByRole('tab', { name: 'Resumen' }));
-    expect(new URL(window.location.href).searchParams.get('tab')).toBe('overview');
+    await userEvent.click(tab('Aula'));
+    expect(new URL(window.location.href).searchParams.get('tab')).toBe('content');
     expect(window.history.length).toBe(before);
   });
 
@@ -30,40 +69,62 @@ describe('CourseView tabs', () => {
     q.search = 'tab=settings';
     show(caps({}), ['student']);
     expect(screen.queryByRole('tab', { name: 'Ajustes' })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Contenido' })).toHaveAttribute('aria-selected', 'true');
+    expect(tab('Comunidad')).toHaveAttribute('aria-selected', 'true');
   });
 
-  beforeEach(() => vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ courseId: 'c1', canEdit: false, sections: [] })));
-  afterEach(() => vi.restoreAllMocks());
-
-  it('opens on Contenido for editors', () => {
-    show(caps({ canUpdate: true }), []);
-    expect(screen.getByRole('tab', { name: 'Contenido' })).toHaveAttribute('aria-selected', 'true');
-  });
-
-  it('opens on Contenido for enrolled users', () => {
+  it('keeps the open topic (?tema=) when changing tab', async () => {
+    window.history.replaceState(null, '', '/courses/c1?tema=t9');
     show(caps({}), ['student']);
-    expect(screen.getByRole('tab', { name: 'Contenido' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(tab('Aula'));
+    const url = new URL(window.location.href);
+    expect(url.searchParams.get('tema')).toBe('t9');
+    expect(url.searchParams.get('tab')).toBe('content');
   });
+});
 
-  it('has no Contenido tab without roles or edit rights', () => {
-    show(caps({}), []);
-    expect(screen.queryByRole('tab', { name: 'Contenido' })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Resumen' })).toHaveAttribute('aria-selected', 'true');
-  });
+describe('CourseView Gestionar menu', () => {
+  beforeEach(() => vi.spyOn(globalThis, 'fetch').mockImplementation(api));
+  afterEach(() => { vi.restoreAllMocks(); q.search = ''; window.history.replaceState(null, '', '/'); });
 
-  it('courseViewShowsCommunityEntryForEnrolled', () => {
+  it('students have no Gestionar menu', () => {
     show(caps({}), ['student']);
-    expect(screen.getByRole('link', { name: 'Comunidad' })).toHaveAttribute('href', '/courses/c1/community');
+    expect(screen.queryByRole('button', { name: 'Gestionar' })).toBeNull();
   });
 
-  it('shows the Comunidad entry to editors without enrolment', () => {
+  it('offers enrolment methods and settings to the editor and opens the chosen panel, noting it in the address', async () => {
+    show(caps({ canUpdate: true, canViewEnrolments: true, canConfigureEnrolments: true }), []);
+    await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Métodos de matrícula', 'Ajustes']);
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Ajustes' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Ajustes' })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').every((t) => t.getAttribute('aria-selected') === 'false')).toBe(true);
+    expect(new URL(window.location.href).searchParams.get('tab')).toBe('settings');
+  });
+
+  it('only shows the panels the capabilities allow (enrolment methods without course:update)', async () => {
+    show(caps({ canViewEnrolments: true }), []);
+    await userEvent.click(screen.getByRole('button', { name: 'Gestionar' }));
+    expect((await screen.findAllByRole('menuitem')).map((m) => m.textContent)).toEqual(['Métodos de matrícula']);
+  });
+
+  it('opens a management panel named in the address', async () => {
+    q.search = 'tab=methods';
+    show(caps({ canViewEnrolments: true }), []);
+    expect(await screen.findByRole('heading', { level: 2, name: 'Métodos de matrícula' })).toBeInTheDocument();
+    expect(tab('Comunidad')).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it('going back to a tab closes the management panel', async () => {
+    q.search = 'tab=settings';
     show(caps({ canUpdate: true }), []);
-    expect(screen.getByRole('link', { name: 'Comunidad' })).toHaveAttribute('href', '/courses/c1/community');
+    await userEvent.click(tab('Aula'));
+    expect(screen.queryByRole('heading', { level: 2, name: 'Ajustes' })).toBeNull();
+    expect(tab('Aula')).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('courseViewHidesCommunityEntryForOutsider', () => {
-    show(caps({}), []);
-    expect(screen.queryByRole('link', { name: 'Comunidad' })).toBeNull();
+  it('has no axe violations with the rail and the menu', async () => {
+    const { container } = show(caps({ canUpdate: true, canViewEnrolments: true }), []);
+    await expectNoA11yViolations(container);
   });
 });
