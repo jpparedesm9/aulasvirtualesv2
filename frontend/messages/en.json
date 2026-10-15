@@ -2955,7 +2955,7 @@
     "approved": "Withdrawal approved.",
     "reject": "Reject",
     "rejectTitle": "Reject the withdrawal",
-    "rejectBody": "{amount} goes back to the institution balance. The reason is shown to the institution.",
+    "rejectBody": "Reject only if the payment was NOT sent: the balance goes back to the institution ({amount}). The reason is shown to the institution.",
     "reason": "Reason",
     "rejected": "Withdrawal rejected. The amount is back in the institution balance.",
     "markPaid": "Mark as paid",

@@ -60,6 +60,7 @@ describe('WithdrawalsView', () => {
     mockApi({ 'POST tenant/withdrawals': () => Response.json(wd(), { status: 201 }) });
     render(<WithdrawalsView initialSummary={summary()} initialHistory={[]} />);
     await userEvent.type(amount(), '100');
+    expect(screen.getByLabelText('Correo de PayPal')).toHaveAttribute('autocomplete', 'off');   // F5: dato de cobro, sin autocompletar
     await userEvent.type(screen.getByLabelText('Correo de PayPal'), 'pagos@instituto.test');
     await userEvent.click(screen.getByRole('button', { name: 'Solicitar retiro' }));
     await waitFor(() => expect(writes()).toHaveLength(1));

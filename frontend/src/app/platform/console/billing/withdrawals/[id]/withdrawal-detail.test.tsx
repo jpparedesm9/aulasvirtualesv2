@@ -143,6 +143,7 @@ describe('WithdrawalDetail', () => {
     render(<WithdrawalDetail id="w-1" initial={detail()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Rechazar' }));
     const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Rechaza solo si el pago NO se envió: el saldo vuelve a la institución/)).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText('Motivo'), 'Cuenta no coincide');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Rechazar' }));
     await waitFor(() => expect(posts()).toEqual([{ url: 'platform/withdrawals/w-1/reject', method: 'POST', body: { reason: 'Cuenta no coincide' } }]));

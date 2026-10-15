@@ -2955,7 +2955,7 @@
     "approved": "Retiro aprobado.",
     "reject": "Rechazar",
     "rejectTitle": "Rechazar el retiro",
-    "rejectBody": "{amount} vuelven al saldo de la institución. El motivo se le muestra a la institución.",
+    "rejectBody": "Rechaza solo si el pago NO se envió: el saldo vuelve a la institución ({amount}). El motivo se le muestra a la institución.",
     "reason": "Motivo",
     "rejected": "Retiro rechazado. El importe volvió al saldo de la institución.",
     "markPaid": "Marcar pagado",

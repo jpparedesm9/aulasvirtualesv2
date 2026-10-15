@@ -142,7 +142,7 @@ export function RequestForm({ summary }: { summary: WithdrawalSummary }) {
           </div>
           {method === 'PAYPAL' ? (
             <Field htmlFor="wd-paypal" label={t('paypalEmail')} error={msg(errors.paypalEmail?.message)}>
-              <Input id="wd-paypal" type="email" autoComplete="email" spellCheck={false} {...register('paypalEmail')} />
+              <Input id="wd-paypal" type="email" autoComplete="off" spellCheck={false} {...register('paypalEmail')} />
             </Field>
           ) : (
             <>
