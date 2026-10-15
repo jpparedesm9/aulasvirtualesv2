@@ -123,6 +123,10 @@ public class UserAccountService implements UserAccounts {
         return users.searchIds(likePattern(query), PageRequest.of(0, Math.max(1, limit)));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<UUID> activeUserIds() { return users.activeIds(); }
+
     private static String likePattern(String query) {
         String q = query == null ? "" : query.trim().toLowerCase();
         return "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";

@@ -5,9 +5,11 @@ import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.calendar.internal.CalendarClock;
+import cloud.aulasvirtuales.lms.support.RecordingEmailSender;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,6 +20,7 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 class EventFlowTest extends AbstractIntegrationTest {
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
+    @Autowired RecordingEmailSender mail;
     // Reloj fijo: las fechas de las pruebas (2026-11-03, 2031-11-03…) no caducan con el paso del tiempo real.
     @MockitoBean CalendarClock clock;
     TestFixtures.ProvisionedTenant t; TenantApi api; String admin, teacher, student, outsider, courseId;
@@ -102,6 +105,27 @@ class EventFlowTest extends AbstractIntegrationTest {
         var renamed = api.patch(teacher, "/api/tenant/events/" + id, "{\"title\":\"Otro título\"}");
         assertThat(TenantApi.<Integer>json(renamed, "$.sequence")).isEqualTo(1);
         assertThat(TenantApi.<String>json(renamed, "$.title")).isEqualTo("Otro título");
+    }
+
+    @Test
+    void creatingAndCancellingNotifyTheCourseAfterCommit() {
+        String id = TenantApi.json(api.post(teacher, "/api/tenant/courses/" + courseId + "/events", EVENT), "$.id");
+        String link = "/courses/" + courseId + "?tab=calendar&evento=" + id;
+        var inbox = api.get(student, "/api/tenant/notifications");
+        assertThat(TenantApi.<List<String>>json(inbox, "$.items[*].type")).containsExactly("event.created");
+        assertThat(TenantApi.<List<String>>json(inbox, "$.items[*].link")).containsExactly(link);
+        assertThat(TenantApi.<List<String>>json(inbox, "$.items[*].body")).singleElement().asString().contains("Clase en vivo");
+        assertThat(TenantApi.<List<String>>json(api.get(teacher, "/api/tenant/notifications"), "$.items[*].type")).isEmpty(); // quien crea no se avisa
+        assertThat(TenantApi.<List<String>>json(api.get(outsider, "/api/tenant/notifications"), "$.items[*].type")).isEmpty();
+
+        mail.clear();
+        assertThat(api.delete(teacher, "/api/tenant/events/" + id)).hasStatus(204);
+        assertThat(TenantApi.<List<String>>json(api.get(student, "/api/tenant/notifications"), "$.items[*].type"))
+                .containsExactlyInAnyOrder("event.cancelled", "event.created");
+        assertThat(TenantApi.<List<String>>json(api.get(teacher, "/api/tenant/notifications"), "$.items[*].type")).containsExactly("event.cancelled");
+        // event.cancelled va también por correo: el envío (otro afterCommit, el de la notificación) debe llegar a dispararse.
+        assertThat(mail.sent()).filteredOn(m -> m.to().startsWith("alumna@")).singleElement()
+                .satisfies(m -> assertThat(m.subject()).contains("Clase en vivo"));
     }
 
     /** Matrícula manual, literal de ForumFlowSupport.enrol (ruta y JSON). */

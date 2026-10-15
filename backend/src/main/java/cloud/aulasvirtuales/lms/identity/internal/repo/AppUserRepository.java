@@ -32,4 +32,7 @@ public interface AppUserRepository extends JpaRepository<AppUser, UUID> {
             select u.id from AppUser u where lower(u.displayName) like :pattern escape '\\'
               or lower(u.username) like :pattern escape '\\' or lower(u.email) like :pattern escape '\\'""")
     List<UUID> searchIds(@Param("pattern") String pattern, Pageable pageable);
+
+    @Query("select u.id from AppUser u where u.status = cloud.aulasvirtuales.lms.identity.internal.domain.UserStatus.ACTIVE")
+    List<UUID> activeIds();
 }

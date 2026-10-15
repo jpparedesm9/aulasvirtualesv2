@@ -127,8 +127,8 @@ class V17MigrationTest extends AbstractIntegrationTest {
         notification(null, "[]");
         preference("T", null, "ALL", user);
         j.update("DELETE FROM app_user WHERE id = ?", user);
-        assertThat(j.queryForObject("SELECT count(*) FROM notification", Integer.class)).isZero();
-        assertThat(j.queryForObject("SELECT count(*) FROM notification_preference", Integer.class)).isZero();
+        assertThat(j.queryForObject("SELECT count(*) FROM notification WHERE tenant_id = ?", Integer.class, tenant)).isZero();
+        assertThat(j.queryForObject("SELECT count(*) FROM notification_preference WHERE tenant_id = ?", Integer.class, tenant)).isZero();
     }
 
     @Test
@@ -138,8 +138,8 @@ class V17MigrationTest extends AbstractIntegrationTest {
         preference(null, course, "NONE", user);
         preference("T", null, "NONE", user);  // por tipo: sobrevive
         j.update("DELETE FROM course WHERE id = ?", course);
-        assertThat(j.queryForObject("SELECT count(*) FROM notification", Integer.class)).isEqualTo(1);
-        assertThat(j.queryForObject("SELECT count(*) FROM notification_preference", Integer.class)).isEqualTo(1);
+        assertThat(j.queryForObject("SELECT count(*) FROM notification WHERE tenant_id = ?", Integer.class, tenant)).isEqualTo(1);
+        assertThat(j.queryForObject("SELECT count(*) FROM notification_preference WHERE tenant_id = ?", Integer.class, tenant)).isEqualTo(1);
     }
 
     @Test
@@ -147,6 +147,6 @@ class V17MigrationTest extends AbstractIntegrationTest {
         UUID actor = newUser("actor");
         j.update("INSERT INTO notification(id, tenant_id, user_id, type, actor_id) VALUES (?, ?, ?, 'T', ?)", UUID.randomUUID(), tenant, user, actor);
         j.update("DELETE FROM app_user WHERE id = ?", actor);
-        assertThat(j.queryForObject("SELECT count(*) FROM notification WHERE actor_id IS NULL", Integer.class)).isEqualTo(1);
+        assertThat(j.queryForObject("SELECT count(*) FROM notification WHERE tenant_id = ? AND actor_id IS NULL", Integer.class, tenant)).isEqualTo(1);
     }
 }

@@ -24,6 +24,8 @@ public interface UserAccounts {
     Page<UserAccount> search(String query, Pageable pageable);
     /** Ids de las cuentas cuyo nombre, usuario o correo contienen el texto (máx. {@code limit}). */
     List<UUID> searchIds(String query, int limit);
+    /** Ids de todas las cuentas ACTIVE del tenant actual (audiencia de los avisos institucionales). */
+    List<UUID> activeUserIds();
     UserAccount update(UUID id, String displayName, String locale, String timezone, UserAccount.UserStatusView status);
     boolean verifyPassword(UUID userId, String rawPassword);
     void changePassword(UUID userId, String rawPassword);
