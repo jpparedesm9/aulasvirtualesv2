@@ -1,0 +1,118 @@
+package cloud.aulasvirtuales.lms.calendar.internal;
+
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Filas de `event`. La RLS acota al tenant actual; `between` recibe los cursos visibles para el usuario (lo decide el servicio). */
+@Component
+public class EventStore {
+    public record Row(UUID id, UUID courseId, String title, String description, Instant startsAt, int durationMinutes, String timezone,
+                      String locationKind, String locationUrl, String locationAddress, UUID coverAssetId, UUID createdBy,
+                      Instant createdAt, Instant updatedAt, int sequence, Instant reminderSentAt) {
+        public Instant endsAt() { return startsAt.plus(Duration.ofMinutes(durationMinutes)); }
+        public Row withTitle(String v) { return new Row(id, courseId, v, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt); }
+        public Row withStartsAt(Instant v) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt); }
+        public Row withSequence(int v) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, v, reminderSentAt); }
+    }
+
+    private static final String SELECT = """
+            SELECT id, course_id, title, description, starts_at, duration_minutes, timezone, location_kind, location_url,
+                   location_address, cover_asset_id, created_by, created_at, updated_at, sequence, reminder_sent_at
+              FROM event""";
+
+    private final JdbcClient jdbc;
+    public EventStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
+
+    @Transactional
+    public UUID insert(Row r) {
+        return jdbc.sql("""
+                INSERT INTO event (tenant_id, course_id, title, description, starts_at, duration_minutes, timezone, location_kind,
+                                   location_url, location_address, cover_asset_id, created_by)
+                VALUES (:tenant, :course, :title, :description, :starts, :duration, :tz, :kind, :url, :address, :cover, :by)
+                RETURNING id""")
+                .param("tenant", TenantContext.require()).param("course", r.courseId()).param("title", r.title())
+                .param("description", r.description()).param("starts", odt(r.startsAt())).param("duration", r.durationMinutes())
+                .param("tz", r.timezone()).param("kind", r.locationKind()).param("url", r.locationUrl())
+                .param("address", r.locationAddress()).param("cover", r.coverAssetId()).param("by", r.createdBy())
+                .query(UUID.class).single();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Row> find(UUID id) {
+        return jdbc.sql(SELECT + " WHERE id = :id").param("id", id).query(EventStore::map).optional();
+    }
+
+    @Transactional
+    public boolean update(Row r) {
+        return jdbc.sql("""
+                UPDATE event SET title = :title, description = :description, starts_at = :starts, duration_minutes = :duration,
+                       timezone = :tz, location_kind = :kind, location_url = :url, location_address = :address,
+                       cover_asset_id = :cover, sequence = :sequence, updated_at = now()
+                 WHERE id = :id""")
+                .param("id", r.id()).param("title", r.title()).param("description", r.description()).param("starts", odt(r.startsAt()))
+                .param("duration", r.durationMinutes()).param("tz", r.timezone()).param("kind", r.locationKind()).param("url", r.locationUrl())
+                .param("address", r.locationAddress()).param("cover", r.coverAssetId()).param("sequence", r.sequence()).update() == 1;
+    }
+
+    @Transactional
+    public boolean delete(UUID id) { return jdbc.sql("DELETE FROM event WHERE id = :id").param("id", id).update() == 1; }
+
+    /** Eventos que solapan [from, to): los de los cursos dados y, si se pide, los de institución (course_id nulo). */
+    @Transactional(readOnly = true)
+    public List<Row> between(Instant from, Instant to, Collection<UUID> courseIds, boolean includeInstitution) {
+        String courseClause = courseIds.isEmpty() ? "FALSE" : "course_id IN (:courses)";
+        var q = jdbc.sql(SELECT + " WHERE starts_at < :to AND starts_at + make_interval(mins => duration_minutes) > :from"
+                        + " AND ((:inst AND course_id IS NULL) OR (" + courseClause + ")) ORDER BY starts_at, id")
+                .param("from", odt(from)).param("to", odt(to)).param("inst", includeInstitution);
+        if (!courseIds.isEmpty()) q = q.param("courses", List.copyOf(courseIds));
+        return q.query(EventStore::map).list();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Row> upcoming(UUID courseId, Instant from, int limit) {
+        return jdbc.sql(SELECT + " WHERE (course_id = :course OR course_id IS NULL) AND starts_at + make_interval(mins => duration_minutes) > :from ORDER BY starts_at, id LIMIT :limit")
+                .param("course", courseId).param("from", odt(from)).param("limit", limit).query(EventStore::map).list();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Row> reminderCandidates(Instant now, Duration lead) {
+        return jdbc.sql(SELECT + " WHERE reminder_sent_at IS NULL AND starts_at >= :now AND starts_at <= :until ORDER BY starts_at")
+                .param("now", odt(now)).param("until", odt(now.plus(lead))).query(EventStore::map).list();
+    }
+
+    /** Idempotente entre instancias: solo la primera que marque recibe 1 fila. */
+    @Transactional
+    public boolean markReminded(UUID id, Instant at) {
+        return jdbc.sql("UPDATE event SET reminder_sent_at = :at WHERE id = :id AND reminder_sent_at IS NULL")
+                .param("id", id).param("at", odt(at)).update() == 1;
+    }
+
+    @Transactional
+    public boolean clearReminder(UUID id) {
+        return jdbc.sql("UPDATE event SET reminder_sent_at = NULL WHERE id = :id AND reminder_sent_at IS NOT NULL").param("id", id).update() == 1;
+    }
+
+    private static OffsetDateTime odt(Instant i) { return i == null ? null : i.atOffset(ZoneOffset.UTC); }
+    private static Instant instant(ResultSet rs, String col) throws SQLException { var v = rs.getObject(col, OffsetDateTime.class); return v == null ? null : v.toInstant(); }
+
+    private static Row map(ResultSet rs, int i) throws SQLException {
+        return new Row(rs.getObject("id", UUID.class), rs.getObject("course_id", UUID.class), rs.getString("title"), rs.getString("description"),
+                instant(rs, "starts_at"), rs.getInt("duration_minutes"), rs.getString("timezone"), rs.getString("location_kind"),
+                rs.getString("location_url"), rs.getString("location_address"), rs.getObject("cover_asset_id", UUID.class),
+                rs.getObject("created_by", UUID.class), instant(rs, "created_at"), instant(rs, "updated_at"), rs.getInt("sequence"),
+                instant(rs, "reminder_sent_at"));
+    }
+}

@@ -93,6 +93,11 @@ app:
     reminder-lead: PT24H
     cleanup-delay: PT24H
     cleanup-initial-delay: PT10M
+  calendar:
+    # Calendario: cadencia del recordatorio de eventos, primera pasada y antelación (24 h antes del inicio).
+    tick: ${CALENDAR_TICK:PT15M}
+    initial-delay: ${CALENDAR_INITIAL_DELAY:PT1M}
+    reminder-lead: ${CALENDAR_REMINDER_LEAD:PT24H}
   forum:
     # Comunidad del curso: ventana de edición, retención de reportes, limpieza periódica y paginación.
     # El tope de bytes de los adjuntos está en app.storage.forum.max-attachment-bytes.
