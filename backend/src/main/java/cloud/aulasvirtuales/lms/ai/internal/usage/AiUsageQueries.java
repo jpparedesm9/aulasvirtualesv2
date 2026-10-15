@@ -25,8 +25,8 @@ public class AiUsageQueries {
     public List<ModelUsage> byModel(int days) {
         return jdbc.sql("""
                 SELECT provider, model_id, count(*), coalesce(sum(prompt_tokens),0), coalesce(sum(completion_tokens),0), coalesce(sum(cached_tokens),0),
-                       coalesce(sum(cost_usd),0), count(*) FILTER (WHERE was_fallback), count(*) FILTER (WHERE from_cache),
-                       count(*) FILTER (WHERE outcome NOT IN ('OK','CACHE')),
+                       coalesce(sum(cost_usd),0), count(*) FILTER (WHERE was_fallback AND outcome = 'OK'), count(*) FILTER (WHERE from_cache),
+                       count(*) FILTER (WHERE outcome NOT IN ('OK','CACHE','BUSY','CIRCUIT_OPEN')),
                        coalesce(percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) FILTER (WHERE NOT from_cache), 0),
                        coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) FILTER (WHERE NOT from_cache), 0),
                        coalesce(percentile_cont(0.95) WITHIN GROUP (ORDER BY queue_wait_ms), 0)

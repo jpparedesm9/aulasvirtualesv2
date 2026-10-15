@@ -125,6 +125,8 @@ devuelve 404. Resultado: el endpoint está protegido por token **y** no es alcan
   regla de ruta `/t/*/pub/*` (el resto responde 404) y fija `S3_PUBLIC_BASE_URL` al host del CDN. Configura también el CORS del bucket para las subidas prefirmadas.
   (c) **Cloudflare R2** (`S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com`): la lectura pública es todo-o-nada por bucket y no hay política por prefijo. Sirve el
   bucket privado y expón solo `pub/` con un Worker (o dominio propio con regla) que limite las rutas a `/t/*/pub/*`, y apunta `S3_PUBLIC_BASE_URL` a ese host.
+  **En producción (2026-10-14)** esto se cumple con una regla WAF personalizada en la zona: `(http.host eq "s3.aulasvirtuales.cloud" and http.request.uri.path contains "/prv/")` → Bloquear.
+  Verifica tras cualquier cambio de dominio o bucket: `curl -sI https://s3.<dominio>/t/<tenant>/prv/<año>/<assetId>` debe dar `403` y un objeto `pub/` (logo) `200`.
   En todos los casos `S3_PUBLIC_BASE_URL` debe ser un origen distinto al de la app.
 - Despliegue:
 
@@ -1204,7 +1206,7 @@ Humo opcional con la sesión de un matriculado (a través del BFF del tenant): `
 
 Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md` (§14 pruebas, §15 despliegue, enmiendas en §17). Plan: `docs/superpowers/plans/2026-10-14-cobros-a-planes-de-plataforma.md`. Rama `feat/cobros-a-planes`.
 
-**Qué hace:** cada institución tiene un plan (Gratis con tope de 5 usuarios y sin IA; Básico, Estándar y Pro de pago por tramos de usuarios; Comunidad sin tope, no contratable por la institución en V27; **desde V28, COMMUNITY es contratable: ver §21**). El plan limita el alta de usuarios y la IA (búsqueda semántica del foro e indexado). La institución contrata y cambia de plan con una suscripción de PayPal (mensual o anual con descuento), o el superadmin le regala un periodo con un cupón o una suscripción manual. Un repaso programado vence, avisa y concilia con PayPal. El portal gestiona planes, cupones, suscripciones, pagos y el reembolso manual, y la configuración de PayPal.
+**Qué hace:** cada institución tiene un plan (Gratis con tope de 5 usuarios y sin IA; Básico, Estándar y Pro de pago por tramos de usuarios; Comunidad sin tope, no contratable por la institución en V27; **desde V30, COMMUNITY es contratable: ver §24**). El plan limita el alta de usuarios y la IA (búsqueda semántica del foro e indexado). La institución contrata y cambia de plan con una suscripción de PayPal (mensual o anual con descuento), o el superadmin le regala un periodo con un cupón o una suscripción manual. Un repaso programado vence, avisa y concilia con PayPal. El portal gestiona planes, cupones, suscripciones, pagos y el reembolso manual, y la configuración de PayPal.
 
 **Migración aditiva:** `V27__billing_plans.sql` crea seis tablas **globales y sin RLS a propósito** (`billing_plan`, `billing_coupon`, `tenant_subscription`, `billing_coupon_redemption`, `billing_payment`, `paypal_event`: son registros de dinero que el portal lista entre instituciones y no entran en el respaldo por institución), siembra el catálogo y concede la capability `billing:manage` al rol `admin` de cada institución. **No hay migración inversa automática**: ver 20.7.
 
@@ -1214,7 +1216,7 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md
 2. Probar **V27 sobre una copia de la base de producción** y comprobar:
 
    ```sql
-   -- 5 planes, 4 activos (COMMUNITY existe pero inactivo). Tras V28: 5 activos (desde V28, COMMUNITY es contratable: ver §21)
+   -- 5 planes, 4 activos (COMMUNITY existe pero inactivo). Tras V30: 5 activos (desde V30, COMMUNITY es contratable: ver §24)
    SELECT code, kind, max_users, monthly_price_cents, active FROM billing_plan ORDER BY sort_order;
    SELECT count(*) AS planes, count(*) FILTER (WHERE active) AS activos FROM billing_plan;
    -- billing:manage en todos los admin
@@ -1225,7 +1227,7 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md
     WHERE relname IN ('billing_plan','billing_coupon','tenant_subscription','billing_coupon_redemption','billing_payment','paypal_event');
    SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname IN ('aulas', 'aulas_app');
    ```
-   `billing_plan` con 5 filas (4 activas en V27; 5 una vez aplicada V28, que activa COMMUNITY: ver §21); `billing:manage` en todos los `admin`; las seis tablas con `relrowsecurity = false` (no es un olvido: una RLS aquí rompería el listado del portal); `aulas_app` ni superusuario ni `bypassrls`, con acceso por los privilegios por defecto. Las instituciones existentes no tienen suscripción: su plan efectivo es Gratis (tope de 5 usuarios, **también para las que ya tienen más**: no se les quita nada, pero no pueden añadir usuarios hasta contratar o recibir un plan; avisar antes de desplegar).
+   `billing_plan` con 5 filas (4 activas en V27; 5 una vez aplicada V30, que activa COMMUNITY: ver §24); `billing:manage` en todos los `admin`; las seis tablas con `relrowsecurity = false` (no es un olvido: una RLS aquí rompería el listado del portal); `aulas_app` ni superusuario ni `bypassrls`, con acceso por los privilegios por defecto. Las instituciones existentes no tienen suscripción: su plan efectivo es Gratis (tope de 5 usuarios, **también para las que ya tienen más**: no se les quita nada, pero no pueden añadir usuarios hasta contratar o recibir un plan; avisar antes de desplegar).
 
 ### 20.2 Variables
 
@@ -1303,27 +1305,123 @@ Si ya hay pagos de PayPal reales **no revertir**: las tablas son el único regis
 - **Gracia:** una suscripción de PayPal `ACTIVE` (sin marca de baja) o `PAST_DUE` sigue concediendo el plan hasta el fin del periodo más los días de gracia (`billing.grace_days`, 7 por defecto); una `ACTIVE` marcada para cancelar al fin del periodo concede solo hasta `current_period_end`, sin gracia; cupones y suscripciones manuales, hasta `current_period_end`.
 - **Cancelar un cambio programado:** la suscripción vigente ya estaba marcada para terminar al fin del periodo, así que la institución pasa a Gratis al terminar salvo que vuelva a contratar.
 - **Cambios de plan:** mientras exista un cambio programado aprobado, un nuevo checkout responde 409 `BILLING_STATE`.
-- **Comunidad:** en V27 existe pero inactivo (solo por asignación del superadmin); **desde V28, COMMUNITY es contratable: ver §21**.
+- **Comunidad:** en V27 existe pero inactivo (solo por asignación del superadmin); **desde V30, COMMUNITY es contratable: ver §24**.
 
-## 21. Cobros: membresía de la institución, alta pública y libro mayor (módulo `membership`, V28)
+## 21. Anthropic (Claude) en el gateway de IA (V28 y V29)
 
-Spec: `docs/superpowers/specs/2026-10-14-cobros-b-membresias-de-institucion-diseno.md` (§10 enmiendas). Plan: `docs/superpowers/plans/2026-10-14-cobros-b-membresias-de-institucion.md`. Rama `feat/cobros-b-membresias`. Decisión: `memory/decisions/0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor.md`. Requiere A ya desplegado (§20).
+### 21.1 Cargar la clave en el portal
+- Las claves nunca van en el repositorio ni en variables de despliegue: se cargan en el portal de plataforma, que las guarda cifradas.
+- Plataforma → Inteligencia artificial → Proveedores → Anthropic: pegar la clave de API (y la URL base solo si se usa una distinta de la predeterminada) y guardar. Pulsar «Probar» y comprobar que responde bien.
+- Plataforma → Inteligencia artificial → Modelos: V28 crea tres modelos Claude **inactivos**. Pulsar «Probar» en el que se vaya a usar, completar sus precios y activarlo.
+- Plataforma → Inteligencia artificial → Asignaciones: en la sección de Chat (Profesores o Estudiantes), añadir el modelo Claude a la cadena (hasta 5: primario + 4 respaldos, en orden de preferencia). Embeddings no admite Claude ni cadena.
+
+### 21.2 Comprobación
+- Pestaña «Uso»: con carga alta, las llamadas que salten a un modelo de la cadena se cuentan como desbordadas (`spilloverCalls`); `circuitOpen` indica un breaker abierto.
+- El despliegue no exige configuración previa y Claude queda sin uso hasta que se active y se asigne.
+- **V28/V29 NO son aditivas:** V28 siembra filas `ANTHROPIC` en `ai_model` y V29 elimina `ai_assignment.fallback_model_id` (pasa a `ai_assignment_model`). El backend anterior falla en cada carga del catálogo de IA (`AiProvider.valueOf` sobre todas las filas y `SELECT fallback_model_id`), así que no se pueden ejecutar versiones antigua y nueva a la vez tras migrar.
+- **Antes de desplegar:** tomar un `pg_dump`. **Durante el despliegue:** parar o reemplazar a la vez **todos** los contenedores `app` y `platform-app` (nada de convivencia de versiones tras la migración) o aceptar errores de IA durante el cambio.
+- **Rollback:** restaurar el `pg_dump` con el backend anterior, o ejecutar el SQL inverso: volver a crear `ai_assignment.fallback_model_id`, rellenarlo desde `ai_assignment_model` (posición 1) y borrar las filas `ANTHROPIC` de `ai_model` (y luego redesplegar la versión anterior).
+
+## 22. Vídeo S3 por el borde de Cloudflare (Worker `aulasvirtuales-media`)
+
+Spec `docs/superpowers/specs/2026-10-14-video-s3-entrega-por-el-borde-diseno.md` · ADR [[0065-video-s3-entrega-por-el-borde]] · paquete `media-worker/`.
+Sin migración. Sin configurar, la reproducción sigue siendo el GET prefirmado de R2 (§10): el despliegue es seguro en cualquier orden y el
+rollback es quitar dos variables.
+
+### 22.1 Requisitos
+- El bucket R2 (`aulasvirtualescloud`) y los Workers deben estar en la **misma cuenta** de Cloudflare (el Worker lee el bucket por binding).
+- Plan **Workers Paid** (cada `Range` del reproductor es una petición al Worker; el plan Free comparte 100 000/día con el frontend).
+- No debe existir un registro DNS `media` en la zona: `wrangler deploy` crea el dominio personalizado y la ruta (`media.<dominio>/*`, más
+  específica que el comodín del Worker público, igual que `admin`).
+- Ninguna institución con slug `media` (el Worker taparía su host): `SELECT slug FROM tenant WHERE slug = 'media';` debe devolver 0 filas
+  (a partir de esta versión el slug está reservado para altas y renombrados).
+- El dominio público de R2 (`s3.<dominio>`) **no** sirve `prv/` (regla WAF «Bloquear objetos privados de R2», §0): el Worker es la única vía
+  anónima a los vídeos y exige el token.
+
+### 22.2 Clave compartida y Worker
+1. `openssl rand -hex 32` → la clave. Guárdala en el gestor de secretos; va en dos sitios y nunca en el repositorio.
+2. `cd media-worker && pnpm install && pnpm test && pnpm typecheck`.
+3. `pnpm wrangler login` (o `CLOUDFLARE_API_TOKEN`), `pnpm wrangler secret put MEDIA_SIGNING_KEY` (pega la clave) y `pnpm deploy`.
+   El primer despliegue crea `media.aulasvirtuales.cloud` (certificado incluido) y la ruta. Hasta cargar el secreto el Worker responde 503.
+
+### 22.3 Backend
+1. En `/opt/aulasvirtuales/infra/.env`: `MEDIA_EDGE_BASE_URL=https://media.aulasvirtuales.cloud` y `MEDIA_EDGE_SIGNING_KEY=<la clave>`
+   (`MEDIA_EDGE_TTL`, opcional, `PT1H` por omisión: vigencia de la URL de reproducción, tanto del token del borde como del GET prefirmado
+   cuando el borde está apagado; `expiresAt` de la respuesta de `playback` es el mismo instante que lleva el token).
+2. Recrear `app` ×2 (`docker compose -f infra/docker-compose.api.yml up -d --force-recreate app`); `platform-app` también la lee pero no la usa.
+3. En el log de `app`: «Entrega de vídeo por el borde activa en https://media.aulasvirtuales.cloud».
+
+### 22.4 Workers del frontend (CSP)
+- `STORAGE_ORIGINS` de `frontend/wrangler.jsonc` y `wrangler.admin.jsonc` ya incluye `https://media.aulasvirtuales.cloud`: redesplegar ambos
+  (`pnpm cf:build && pnpm cf:deploy:public && pnpm cf:deploy:admin`). Sin esto la CSP bloquea `media-src` y el reproductor no carga.
+
+### 22.5 Comprobaciones
+Con la sesión de un alumno, `GET /bff/tenant/items/<itemId>/playback` de un vídeo S3 → `url` empieza por `https://media.aulasvirtuales.cloud/v/`.
+```bash
+URL='<url>'
+curl -sI "$URL" | grep -iE "^HTTP|accept-ranges|content-type"            # 200, bytes, video/mp4
+curl -sI -H 'Range: bytes=0-1023' "$URL" | grep -iE "^HTTP|content-range" # 206, bytes 0-1023/<tamaño>
+curl -sI "${URL%&sig=*}" | head -1                                        # 400 (sin firma)
+curl -sI "${URL%????}0000" | head -1                                      # 403 (firma distinta)
+```
+- Abrir el vídeo como alumno y saltar a mitad: peticiones `206` a `media.` en la pestaña Red; el segundo visionado en la misma zona arranca
+  más rápido (caché por trozos; en el panel de R2 las operaciones de clase B dejan de crecer con cada alumno).
+- Informe de reproducción: tras ver un vídeo, en el log de `app` una línea `video.playback tenant=… delivery=edge startupMs=… stalls=…`;
+  `/actuator/metrics/video.playback.reports` (si actuator está expuesto) suma uno.
+
+### 22.6 Rollback y límites conocidos
+- **Rollback:** vaciar `MEDIA_EDGE_BASE_URL` y `MEDIA_EDGE_SIGNING_KEY` y recrear `app`: vuelve el GET prefirmado sin tocar el Worker ni los
+  Workers del frontend. Las URL ya emitidas del borde siguen válidas hasta su hora.
+- **Rotar la clave:** `secret put` nuevo + `.env` + recrear `app`; mientras tanto las URL firmadas con la clave vieja fallan y el reproductor
+  pide otra (reanuda en el mismo segundo).
+- La caché del borde es por centro de datos y por trozo de 8 MiB; el primer alumno de cada zona paga la lectura de R2 (si 500 arrancan a la
+  vez la misma clase, ese primer trozo se lee 500 veces: aceptado, cuesta centavos).
+- Un objeto borrado puede seguir en caché hasta 30 días pero no hay forma de pedirlo: el backend no firma assets inexistentes.
+- El informe de reproducción no se guarda en base de datos: solo registro y contadores Micrometer por proceso (sin panel).
+- Pendiente (backlog): subproyecto 2 (preparación del vídeo en el navegador: `moov`, códec, bitrate, duración).
+
+## 23. Preparación del vídeo S3 en el navegador (moov, códec, bitrate, duración)
+
+Spec `docs/superpowers/specs/2026-10-14-video-s3-preparacion-en-el-navegador-diseno.md` · ADR [[0066-video-s3-preparacion-en-el-navegador]].
+Sin migración ni variables nuevas. Todo ocurre en el navegador del docente antes de pedir el ticket (solo camino S3, solo MP4; WebM
+solo lee la duración): el `moov` pasa al principio, HEVC y otros códecs irreproducibles se bloquean antes de subir, un bitrate > 5 Mbps
+avisa, y la duración se envía al completar (`POST …/video-upload/complete` con `{durationSeconds}`, cuerpo opcional).
+
+### 23.1 Orden de despliegue
+- Backend (`app` ×2) y los dos Workers del frontend, **en cualquier orden**: un frontend nuevo con backend viejo envía un cuerpo que el
+  backend viejo ignora (sigue dejando el vídeo READY sin duración); un frontend viejo con backend nuevo no envía cuerpo y el backend lo acepta.
+
+### 23.2 Comprobaciones
+- Subir un MP4 grabado con OBS (índice al final): el diálogo muestra «Preparando el vídeo…» un instante, el toast dice «Vídeo preparado»,
+  el ítem muestra la duración y, como alumno, el vídeo arranca con el primer `Range` (una sola petición `206` antes de reproducir).
+- Subir un MP4 HEVC (iPhone en «alta eficiencia»): error antes de subir con la indicación de exportar a H.264/AAC; no se crea ningún ítem.
+- Subir un MP4 de pantalla a 10 Mbps: la subida arranca y el toast avisa del peso por minuto.
+- Subir un WebM: sin inspección de cajas; la duración llega de la sonda del navegador si este lo decodifica.
+
+### 23.3 Límites conocidos
+- Los vídeos ya subidos no se reprocesan (sin duración y con el `moov` donde esté); resubirlos los prepara.
+- `stco` no se convierte a `co64` (imposible desbordar con el tope de 1 GiB); un `moov` comprimido (`cmov`) o mayor de 32 MiB se sube tal cual con aviso.
+- La sonda confirma solo lo que el navegador del docente decodifica: AV1/VP9 en MP4 pasan el filtro aunque un Safari antiguo del alumno no los reproduzca.
+
+## 24. Cobros: membresía de la institución, alta pública y libro mayor (módulo `membership`, V30)
+
+Spec: `docs/superpowers/specs/2026-10-14-cobros-b-membresias-de-institucion-diseno.md` (§10 enmiendas). Plan: `docs/superpowers/plans/2026-10-14-cobros-b-membresias-de-institucion.md`. Rama `feat/cobros-b-membresias`. Decisión: `memory/decisions/0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor.md`. Requiere A ya desplegado (§20).
 
 **Qué hace:** una institución con el plan Comunidad fija el precio de una membresía mensual de toda la institución (≥ 0; 0 = gratuita con correo confirmado) y abre la venta. Cualquier persona se une desde `/unirse` (cuenta nueva o con sesión), paga con PayPal Subscriptions y entra con matrícula en los cursos visibles de la institución. Cada cobro, reembolso y disputa queda en un libro mayor de solo añadir por institución, con saldo disponible y retenido (`billing.hold_days`, 7 por defecto). El administrador ve «Membresía» e «Ingresos» y el miembro «Mi membresía». El retiro del dinero es del subproyecto C: B no mueve dinero fuera.
 
-**Migración aditiva:** `V28__membership.sql` no borra ni reescribe datos de negocio. Crea tres tablas **globales y sin RLS a propósito** (`membership_offer`, `member_subscription`, `ledger_entry`: registros de dinero que lista el portal y que no entran en el respaldo por institución) y, sobre lo existente:
+**Migración aditiva:** `V30__membership.sql` no borra ni reescribe datos de negocio. Crea tres tablas **globales y sin RLS a propósito** (`membership_offer`, `member_subscription`, `ledger_entry`: registros de dinero que lista el portal y que no entran en el respaldo por institución) y, sobre lo existente:
 
 - `member_subscription` lleva `swept_at` (rotación justa del barrido), `expiring_notified_at`, `created_account` (el alta pública creó la cuenta: solo entonces su cierre la borra) y `client_ip_hash` (huella de la IP del alta pública para el tope por IP); `billing_payment` gana `member_subscription_id` y su `CHECK` de `kind` pasa a admitir `MEMBERSHIP`.
 - `enrol_method.type` admite `MEMBERSHIP` (reescritura del `CHECK`; índice único parcial `enrol_method_one_membership`: un método por curso).
 - `ledger_entry` tiene un trigger que rechaza `UPDATE` (solo añadir; una corrección es un asiento `ADJUSTMENT`) y `UNIQUE (payment_id, kind)`.
 - Se concede la capability `membership:manage` al rol `admin` de cada institución (relleno sobre las existentes) y el plan **`COMMUNITY` pasa a `active = true`**.
 
-> **Nota importante: `COMMUNITY` pasa a ser contratable desde el instante en que se aplica V28.** Hasta hoy existía pero inactivo (solo por asignación del superadmin); a partir de V28 aparece en «Plan y pagos» de cada institución y en `public/plans`, a 20 USD/mes y sin tope de usuarios, y cualquier administrador puede contratarlo con el checkout de A. Es lo buscado (sin Comunidad no se abre la venta), pero hay que avisar antes de desplegar y, si no se quiere exponer aún, desactivarlo de nuevo en `/console/billing/plans` justo después de V28.
+> **Nota importante: `COMMUNITY` pasa a ser contratable desde el instante en que se aplica V30.** Hasta hoy existía pero inactivo (solo por asignación del superadmin); a partir de V30 aparece en «Plan y pagos» de cada institución y en `public/plans`, a 20 USD/mes y sin tope de usuarios, y cualquier administrador puede contratarlo con el checkout de A. Es lo buscado (sin Comunidad no se abre la venta), pero hay que avisar antes de desplegar y, si no se quiere exponer aún, desactivarlo de nuevo en `/console/billing/plans` justo después de V30.
 
-### 21.1 Respaldo y prueba de V28 sobre una copia
+### 24.1 Respaldo y prueba de V30 sobre una copia
 
-1. **Respaldo previo a V28:** `pg_dump` en el CT 103 (`/root/backups/pre-v28-<fecha>.dump`). Comprobar el estado de las migraciones (`SELECT max(version::int) FROM flyway_schema_history WHERE success;` debe dar 27).
-2. **Ensayar V28 sobre una copia** de la base de producción (restaurar el respaldo en una base aparte y arrancar el backend contra ella, o aplicar el SQL con el rol dueño) y comprobar:
+1. **Respaldo previo a V30:** `pg_dump` en el CT 103 (`/root/backups/pre-v30-<fecha>.dump`). Comprobar el estado de las migraciones (`SELECT max(version::int) FROM flyway_schema_history WHERE success;` debe dar 27).
+2. **Ensayar V30 sobre una copia** de la base de producción (restaurar el respaldo en una base aparte y arrancar el backend contra ella, o aplicar el SQL con el rol dueño) y comprobar:
 
    ```sql
    -- las tres tablas SIN RLS a propósito (relrowsecurity = false)
@@ -1341,7 +1439,7 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-b-membresias-de-institucion-dise
 
    Esperado: las tres tablas con `relrowsecurity = false` (no es un olvido: una RLS aquí rompería el listado del portal); `COMMUNITY` con `active = true`; `instituciones = con_membership_manage`; ambos `CHECK` con `'MEMBERSHIP'`; el trigger presente. Comprobar también que los recuentos de `billing_payment`, `enrol_method` y `enrollment` no cambiaron y que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
 
-### 21.2 Variables
+### 24.2 Variables
 
 Viajan por `infra/docker-compose.api.yml` y `infra/docker-compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`). Solo llegan a `app` (el alta pública se sirve ahí).
 
@@ -1355,14 +1453,14 @@ Límites que **no** se configuran (constantes en el código): **200 altas por in
 
 Ajuste del portal nuevo: `billing.hold_days` (0–30, por defecto 7) en `/console/billing/plans`: días que un cobro tarda en contar como disponible. Reembolsos y disputas restan al instante.
 
-### 21.3 Reconstruir y desplegar
+### 24.3 Reconstruir y desplegar
 
-1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V28 (con dos instancias, arrancar una y esperar el readiness). Esperar a que ambas estén sanas **antes** de tocar los Workers: el frontend nuevo llama a rutas que el backend anterior no tiene.
+1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V30 (con dos instancias, arrancar una y esperar el readiness). Esperar a que ambas estén sanas **antes** de tocar los Workers: el frontend nuevo llama a rutas que el backend anterior no tiene.
 2. **Workers después:** reconstruir y redesplegar `aulasvirtuales-frontend` y `aulasvirtuales-admin` (`pnpm build` + `pnpm cf:build`, §3; Node 24; `CLOUDFLARE_ACCOUNT_ID` si wrangler ve varias cuentas). El `pnpm build` aplica el presupuesto de 300 KB por ruta.
 3. **Barrido y sesión de BD.** El barrido de membresías (`PayPalSubscriptionHandler.sweep()`) corre dentro del repaso de cobros de A, bajo su mismo candado de sesión y sin transacción exterior: vale lo dicho en §20.3 (datasource directo o en modo sesión, nunca PgBouncer en modo transacción). El candado de sesión `membership:plan:<institución>` que serializa la creación del plan de PayPal tiene la misma exigencia. Cada pasada del barrido procesa un lote por rotación (`swept_at`), así que con muchos miembros se completa en varias vueltas del repaso (6 h); la sincronía de matrículas la repara además el repaso de matrículas (~10 min).
 4. **Webhook:** no cambia. Los eventos de suscripciones de miembros llegan al mismo `POST /api/webhooks/paypal` de §20.4 y se enrutan por el id de suscripción de PayPal verificado, nunca por `custom_id`.
 
-### 21.4 Prueba con sandbox
+### 24.4 Prueba con sandbox
 
 1. En una institución de pruebas, darle el plan Comunidad (checkout de A con una cuenta *buyer* del sandbox, o suscripción manual del portal). Sin Comunidad la venta no se abre (aviso en «Membresía»).
 2. En `/admin/membership` fijar el precio (p. ej. 5 USD), título y beneficios, y abrir la venta.
@@ -1370,7 +1468,7 @@ Ajuste del portal nuevo: `billing.hold_days` (0–30, por defecto 7) en `/consol
 4. Probar también el precio 0: alta con correo y contraseña, correo de confirmación, `/unirse/confirmar` y acceso.
 5. Reembolsar desde PayPal el cobro de prueba: debe aparecer un asiento negativo en el libro mayor (saldo reducido al instante) sin que la membresía se cancele. En «Mi membresía», cancelar: el acceso sigue hasta el fin del periodo.
 
-### 21.5 Vigilancia la primera semana
+### 24.5 Vigilancia la primera semana
 
 ```sql
 -- Eventos de PayPal que fallaron o quedaron sin procesar. Una nota «unknown subscription» sobre una suscripción de miembro
@@ -1392,17 +1490,17 @@ SELECT p.id, p.tenant_id, p.amount_cents, p.paid_at FROM billing_payment p
 
 Revisar también el log del repaso (cada 6 h), que llegan los avisos a miembros y administradores y que el recuento de matrículas `MEMBERSHIP` coincide con los miembros activos.
 
-### 21.6 Comprobación
+### 24.6 Comprobación
 
 Humo: `TENANT=https://<slug>.aulasvirtuales.cloud API=https://api.aulasvirtuales.cloud ./infra/smoke-membership.sh`. Las rutas de institución van por el BFF de la institución (el host `api.` no resuelve institución: 404 `TENANT_NOT_FOUND`) y solo el webhook contra `api.`. Comprueba que `public/membership` responde, que `join` valida el cuerpo (422), que `confirm` rechaza un token falso (401), que `offer`, `income` y `me` exigen sesión (401), que `/unirse` responde 200 y, con `API`, que el webhook sin firma responde 401.
 
-### 21.7 Reversión (solo si no hay pagos de membresía reales)
+### 24.7 Reversión (solo si no hay pagos de membresía reales)
 
 Si ya hay cobros reales de membresía **no revertir**: `member_subscription`, `billing_payment` y `ledger_entry` son el único registro de lo cobrado y de lo adeudado a las instituciones. Si no:
 
 1. Cancelar en PayPal las suscripciones de prueba de miembros que sigan abiertas y, en `/admin/membership`, cerrar la venta.
-2. Si el subproyecto C (retiros, V29) ya se aplicó, revertir C antes con su propia reversión (§22.8): sus retiros referencian `ledger_entry`. Si C no se aplicó, saltar este paso.
-3. **Parar `app` y `platform-app`** y ejecutar, con el rol dueño (superusuario en producción, para saltar la RLS de `role_assignment`, `enrollment`, `enrol_method` y `role_capability`), **antes** de desplegar el backend anterior. Deshace V28 en orden inverso:
+2. Si el subproyecto C (retiros, V31) ya se aplicó, revertir C antes con su propia reversión (§25.8): sus retiros referencian `ledger_entry`. Si C no se aplicó, saltar este paso.
+3. **Parar `app` y `platform-app`** y ejecutar, con el rol dueño (superusuario en producción, para saltar la RLS de `role_assignment`, `enrollment`, `enrol_method` y `role_capability`), **antes** de desplegar el backend anterior. Deshace V30 en orden inverso:
 
    ```sql
    BEGIN;
@@ -1436,10 +1534,10 @@ Si ya hay cobros reales de membresía **no revertir**: `member_subscription`, `b
    COMMIT;
    ```
 
-   Antes de ejecutarlo, comprobar que ninguna institución contrató `COMMUNITY` desde V28 (`SELECT t.slug FROM tenant_subscription s JOIN tenant t ON t.id = s.tenant_id JOIN billing_plan p ON p.id = s.plan_id WHERE p.code = 'COMMUNITY' AND s.source = 'PAYPAL' AND s.status IN ('PENDING','ACTIVE','PAST_DUE');`): dejar el plan inactivo no les quita lo contratado, pero no podrían renovarlo ni cambiarlo. El ajuste `billing.hold_days` de `platform_setting` puede quedarse (el backend anterior lo ignora).
-4. Alternativa más simple: restaurar el `pg_dump` del paso 21.1 con el backend anterior (pierde lo ocurrido desde el respaldo).
+   Antes de ejecutarlo, comprobar que ninguna institución contrató `COMMUNITY` desde V30 (`SELECT t.slug FROM tenant_subscription s JOIN tenant t ON t.id = s.tenant_id JOIN billing_plan p ON p.id = s.plan_id WHERE p.code = 'COMMUNITY' AND s.source = 'PAYPAL' AND s.status IN ('PENDING','ACTIVE','PAST_DUE');`): dejar el plan inactivo no les quita lo contratado, pero no podrían renovarlo ni cambiarlo. El ajuste `billing.hold_days` de `platform_setting` puede quedarse (el backend anterior lo ignora).
+4. Alternativa más simple: restaurar el `pg_dump` del paso 24.1 con el backend anterior (pierde lo ocurrido desde el respaldo).
 
-### 21.8 Límites y consecuencias conocidas
+### 24.8 Límites y consecuencias conocidas
 
 - **Reembolsos parciales múltiples (R10):** un pago admite un asiento `REFUND` y uno `REVERSAL` (único por pago y tipo). Un segundo reembolso parcial del mismo pago no genera asiento: queda como nota en `paypal_event` («reembolso parcial adicional no registrado: ajustar a mano») y exige un asiento `ADJUSTMENT` manual.
 - **Reembolsos por mes de la venta:** los ingresos por mes atribuyen un reembolso al mes de la venta original (neto por mes de la venta), no al mes en que se reembolsó.
@@ -1452,30 +1550,30 @@ Si ya hay cobros reales de membresía **no revertir**: `member_subscription`, `b
 - **Solo mensual y solo USD:** sin niveles, anual, cupones ni prueba gratuita (supuestos 2, 5 y 6 de la spec); los planes de PayPal se crean en USD.
 - **El saldo puede quedar negativo:** reembolsos y disputas restan al instante y sin tope; la retención solo protege lo que aún no es retirable.
 
-## 22. Cobros C: retiros (módulo `withdrawal`, V29)
+## 25. Cobros C: retiros (módulo `withdrawal`, V31)
 
-Spec: `docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md` (§10 enmiendas). Plan: `docs/superpowers/plans/2026-10-14-cobros-c-retiros.md`. Rama `feat/cobros-b-membresias` (C continúa sobre B). Requiere A (§20) desplegado; B (§21) y C se despliegan **juntos** (22.1).
+Spec: `docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md` (§10 enmiendas). Plan: `docs/superpowers/plans/2026-10-14-cobros-c-retiros.md`. Rama `feat/cobros-b-membresias` (C continúa sobre B). Requiere A (§20) desplegado; B (§24) y C se despliegan **juntos** (25.1).
 
-**Qué hace:** el administrador principal de una institución con saldo disponible en el libro mayor de B (§21) solicita un retiro (por PayPal o por transferencia bancaria), con una comisión de plataforma (`billing.withdrawal_commission_pct`, 10 % por defecto) y un mínimo (`billing.withdrawal_min_cents`, 2000 centavos = 20 USD por defecto). Una institución tiene como máximo **una solicitud abierta** (`REQUESTED`/`APPROVED`) y 5 solicitudes cada 24 h. La solicitud reserva el importe bruto en el libro mayor; el superadmin la aprueba o rechaza en el portal («Cobros › Retiros»), **paga fuera del sistema** (PayPal o banco) y la marca pagada con una **referencia única**; el rechazo o la cancelación liberan la reserva. El destino (cuenta de PayPal o datos bancarios) se guarda **cifrado** (`withdrawal.destination_enc`, AES-256-GCM con `SETTINGS_MASTER_KEY`, contexto = institución + retiro) y solo el portal lo descifra, auditado. El portal ve además el historial unificado de cobros, reembolsos y retiros («Pagos») y el libro mayor de cada institución.
+**Qué hace:** el administrador principal de una institución con saldo disponible en el libro mayor de B (§24) solicita un retiro (por PayPal o por transferencia bancaria), con una comisión de plataforma (`billing.withdrawal_commission_pct`, 10 % por defecto) y un mínimo (`billing.withdrawal_min_cents`, 2000 centavos = 20 USD por defecto). Una institución tiene como máximo **una solicitud abierta** (`REQUESTED`/`APPROVED`) y 5 solicitudes cada 24 h. La solicitud reserva el importe bruto en el libro mayor; el superadmin la aprueba o rechaza en el portal («Cobros › Retiros»), **paga fuera del sistema** (PayPal o banco) y la marca pagada con una **referencia única**; el rechazo o la cancelación liberan la reserva. El destino (cuenta de PayPal o datos bancarios) se guarda **cifrado** (`withdrawal.destination_enc`, AES-256-GCM con `SETTINGS_MASTER_KEY`, contexto = institución + retiro) y solo el portal lo descifra, auditado. El portal ve además el historial unificado de cobros, reembolsos y retiros («Pagos») y el libro mayor de cada institución.
 
-**Migración aditiva:** `V29__withdrawals.sql` no borra ni reescribe datos de negocio. Crea dos tablas **globales y sin RLS a propósito** (`withdrawal`, `withdrawal_event`: registros de dinero que lista el portal entre instituciones y que no entran en el respaldo por institución) y, sobre lo existente:
+**Migración aditiva:** `V31__withdrawals.sql` no borra ni reescribe datos de negocio. Crea dos tablas **globales y sin RLS a propósito** (`withdrawal`, `withdrawal_event`: registros de dinero que lista el portal entre instituciones y que no entran en el respaldo por institución) y, sobre lo existente:
 
 - `ledger_entry` gana la clave foránea `ledger_entry_withdrawal_fk` (`ON DELETE CASCADE`; nunca `SET NULL`, porque el trigger `ledger_entry_no_update` rechaza cualquier `UPDATE`) y el índice único parcial `ledger_entry_withdrawal_kind` (un asiento por retiro y tipo).
 - El ajuste `billing.payout_fee_pct` de A se **renombra** a `billing.withdrawal_commission_pct` (mismo valor; el ajuste admite 0–50 en el portal, y la columna `withdrawal.commission_pct` solo acota 0–100); no se siembran claves nuevas: `billing.withdrawal_min_cents` y `billing.contact_email` toman su valor por defecto hasta que el superadmin las guarde.
 - Se concede la capability `withdrawal:manage` al rol con código `admin` de cada institución (solo ese rol: no a los roles MANAGER personalizados).
 - `withdrawal` lleva `CHECK`s de coherencia: `APPROVED`/`PAID`/`REJECTED` con `decided_by` y `decided_at`, `PAID` con `paid_by` y `paid_reference`, `REJECTED` con motivo, y la pista del destino de 1 a 80 caracteres.
 
-Sin cambio de comportamiento hasta que una institución con saldo disponible solicite un retiro. **No hay migración inversa automática**: ver 22.8.
+Sin cambio de comportamiento hasta que una institución con saldo disponible solicite un retiro. **No hay migración inversa automática**: ver 25.8.
 
-### 22.1 Requisito: despliegue conjunto de B y C
+### 25.1 Requisito: despliegue conjunto de B y C
 
-Producción está en **V27** (A desplegado; B no llegó a producción). B y C salen **juntos, en un único despliegue**: Flyway aplica V28 y V29 en el mismo arranque. C no se puede desplegar sin B (V29 referencia `ledger_entry`, que crea V28), ni conviene desplegar B solo y C después (dos ventanas de corte y dos respaldos). Orden:
+Producción está en **V27** (A desplegado; B y C no llegaron a producción). B y C salen **juntos, en un único despliegue**: Flyway aplica V30 y V31 en el mismo arranque. **Si el gateway de IA (§21: V28 y V29) tampoco se ha desplegado**, ese mismo arranque aplica V28 → V31 de una vez: el respaldo de abajo cubre las cuatro y el ensayo de la copia debe comprobar también §21.1 (clave de Anthropic, modelos inactivos). Las migraciones V28/V29 de la IA **no son aditivas** (el backend anterior falla al cargar el catálogo): reemplazar `app` y `platform-app` a la vez. C no se puede desplegar sin B (V31 referencia `ledger_entry`, que crea V30), ni conviene desplegar B solo y C después (dos ventanas de corte y dos respaldos). Orden:
 
-1. **Un solo respaldo previo a V28:** `pg_dump` en el CT 103 (`/root/backups/pre-v28-<fecha>.dump`) con `SELECT max(version::int) FROM flyway_schema_history WHERE success;` = 27. Ese respaldo cubre también V29 (no hace falta un `pre-v29` aparte; el de 22.2 paso 1 es este mismo).
-2. **Ensayo sobre una copia** restaurada de ese respaldo, arrancando el backend nuevo contra ella (aplica V28 y V29): primero las comprobaciones de §21.1 y después las de 22.2. Las dos deben pasar antes de tocar producción.
-3. **Desplegar una vez:** backend primero (`app` ×2 y `platform-app`; con dos instancias, arrancar una, esperar el readiness y luego la otra) y, cuando todas estén sanas, los Workers (22.4). Luego §21.4 y 22.5 en sandbox y vigilancia de §21.5 y 22.6.
+1. **Un solo respaldo previo a V30:** `pg_dump` en el CT 103 (`/root/backups/pre-v30-<fecha>.dump`) con `SELECT max(version::int) FROM flyway_schema_history WHERE success;` = 27. Ese respaldo cubre también V31 (no hace falta un `pre-v29` aparte; el de 25.2 paso 1 es este mismo).
+2. **Ensayo sobre una copia** restaurada de ese respaldo, arrancando el backend nuevo contra ella (aplica V28 → V31 si la IA no estaba desplegada): primero las comprobaciones de §24.1 y después las de 25.2. Las dos deben pasar antes de tocar producción.
+3. **Desplegar una vez:** backend primero (`app` ×2 y `platform-app`; con dos instancias, arrancar una, esperar el readiness y luego la otra) y, cuando todas estén sanas, los Workers (25.4). Luego §24.4 y 25.5 en sandbox y vigilancia de §24.5 y 25.6.
 
-**Entre el backend nuevo y los Workers nuevos** (minutos) conviven el backend nuevo y el Worker del portal anterior: el ajuste de A `payoutFeePct` ya no existe (V29 lo renombra a `withdrawalCommissionPct`), así que un `PUT /api/platform/billing/settings` del portal anterior con `payoutFeePct` responde 200 **sin guardar nada** (el campo se ignora) y su `GET` muestra la comisión vacía/indefinida. Se acepta: no guardar ajustes de cobros en el portal hasta que el Worker nuevo esté desplegado. El Worker de las instituciones anterior no tiene «Retiros», así que no llega a llamar a las rutas nuevas.
+**Entre el backend nuevo y los Workers nuevos** (minutos) conviven el backend nuevo y el Worker del portal anterior: el ajuste de A `payoutFeePct` ya no existe (V31 lo renombra a `withdrawalCommissionPct`), así que un `PUT /api/platform/billing/settings` del portal anterior con `payoutFeePct` responde 200 **sin guardar nada** (el campo se ignora) y su `GET` muestra la comisión vacía/indefinida. Se acepta: no guardar ajustes de cobros en el portal hasta que el Worker nuevo esté desplegado. El Worker de las instituciones anterior no tiene «Retiros», así que no llega a llamar a las rutas nuevas.
 
 **Contrato que cambia con C (para quien pruebe a mano o con scripts):**
 
@@ -1483,15 +1581,15 @@ Producción está en **V27** (A desplegado; B no llegó a producción). B y C sa
 - La referencia de pago del portal se normaliza (recortada y **en mayúsculas**) antes de validarla y compararla: `abc-123` y `ABC-123` son la misma referencia (409 si ya está en otro retiro) y se guarda en mayúsculas.
 - Si el destino de un retiro no se puede descifrar (otra `SETTINGS_MASTER_KEY` en `platform-app`, clave cambiada o dato alterado), el detalle del portal responde igual con `destination: null`, `destinationReadable: false` y `destinationIssue` (`DESTINATION_UNREADABLE` o, sin clave, `WITHDRAWAL_UNAVAILABLE`); la lectura queda auditada con detalle `unreadable`/`unavailable`. Aprobar y marcar pagado se deshabilitan **solo en la interfaz del portal** (la API los sigue admitiendo); **rechazar** funciona siempre y libera el bruto.
 
-### 22.2 Respaldo y prueba de V29 sobre una copia
+### 25.2 Respaldo y prueba de V31 sobre una copia
 
-1. **Respaldo previo:** el mismo `pre-v28-<fecha>.dump` de 22.1 (B y C se despliegan juntos), antes de arrancar ningún backend nuevo.
-2. **Ensayar V29 sobre una copia** de la base de producción (restaurar el respaldo en una base aparte y arrancar el backend contra ella, o aplicar el SQL con el rol dueño) y comprobar **con el rol dueño** (con `aulas_app` la RLS oculta `role_capability` y `tenant`: las consultas darían 0 filas):
+1. **Respaldo previo:** el mismo `pre-v30-<fecha>.dump` de 25.1 (B y C se despliegan juntos), antes de arrancar ningún backend nuevo.
+2. **Ensayar V31 sobre una copia** de la base de producción (restaurar el respaldo en una base aparte y arrancar el backend contra ella, o aplicar el SQL con el rol dueño) y comprobar **con el rol dueño** (con `aulas_app` la RLS oculta `role_capability` y `tenant`: las consultas darían 0 filas):
 
    ```sql
    -- las dos tablas SIN RLS a propósito (relrowsecurity = false): una RLS rompería el listado del portal
    SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('withdrawal','withdrawal_event');
-   -- restricción e índices de V29 (nombres exactos)
+   -- restricción e índices de V31 (nombres exactos)
    SELECT conname FROM pg_constraint WHERE conname = 'ledger_entry_withdrawal_fk';
    SELECT indexname FROM pg_indexes
     WHERE indexname IN ('withdrawal_one_open','withdrawal_paid_reference','withdrawal_tenant_idx','withdrawal_status_idx',
@@ -1506,34 +1604,34 @@ Producción está en **V27** (A desplegado; B no llegó a producción). B y C sa
 
    Esperado: las dos tablas con `relrowsecurity = false` (no es un olvido); la clave foránea y los seis índices presentes; `instituciones = con_withdrawal_manage` y el recuento de `role_capability` igual al número de instituciones (un `admin` por institución); ninguna fila `billing.payout_fee_pct` y, si A tenía un valor guardado, el mismo en `billing.withdrawal_commission_pct`. Comprobar también que los recuentos de `ledger_entry`, `billing_payment` y `member_subscription` no cambiaron y que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
 
-### 22.3 Variables
+### 25.3 Variables
 
 Viajan por `infra/docker-compose.api.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`).
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
 | `SETTINGS_MASTER_KEY` | (obligatoria) | **Desde C es obligatoria también en `app`** (el compose falla al arrancar sin ella): la app pública cifra el destino al solicitar el retiro; sin clave los retiros responden 503 `WITHDRAWAL_UNAVAILABLE`. Debe ser **la misma** en `app` y en `platform-app` (este último descifra el destino). |
-| `APP_RATE_LIMIT_WITHDRAWAL_REQUEST_PER_MINUTE` | `10` | Propiedad `app.rate-limit.withdrawal-request-per-minute`: `POST /api/tenant/withdrawals` por IP y minuto (ya listada en §21.2). Solo `app`. |
+| `APP_RATE_LIMIT_WITHDRAWAL_REQUEST_PER_MINUTE` | `10` | Propiedad `app.rate-limit.withdrawal-request-per-minute`: `POST /api/tenant/withdrawals` por IP y minuto (ya listada en §24.2). Solo `app`. |
 
 > **No hay rotación de `SETTINGS_MASTER_KEY`.** Cambiarla deja **ilegibles** los destinos guardados de los retiros (`destination_enc`): el portal no podrá mostrarlos ni pagarlos. No hay re-cifrado automático ni interfaz de rotación (como en §6). Guardar una copia de la clave fuera del servidor; si hubiera que cambiarla, hacerlo sin ningún retiro abierto (`REQUESTED`/`APPROVED`: rechazarlos o pagarlos antes) y pedir a las instituciones que los soliciten de nuevo.
 >
 > `infra/docker-compose.prod.yml` (despliegue de un solo host) pasa `SETTINGS_MASTER_KEY` a `app` en su forma opcional (`${SETTINGS_MASTER_KEY:-}`): sin la variable en el `.env` el compose arranca, pero los retiros responden 503 `WITHDRAWAL_UNAVAILABLE`. El despliegue de producción de Aulas Virtuales usa `docker-compose.api.yml` (§6), donde es obligatoria.
 
-**El portal nunca debe servirse en la app pública:** `GET /api/platform/withdrawals/{id}` devuelve el destino **descifrado**. `PLATFORM_ADMIN_API_ENABLED_APP` **debe ser `false` en `app`** (§6) y el humo de 22.7 lo comprueba también con un token de plataforma válido. Con `true` (solo antes del corte de §6) cualquier token de plataforma podría leer cuentas bancarias desde el host público. Las rutas del portal limitan el tamaño de página a 100 (el frontend nunca debe pedir más).
+**El portal nunca debe servirse en la app pública:** `GET /api/platform/withdrawals/{id}` devuelve el destino **descifrado**. `PLATFORM_ADMIN_API_ENABLED_APP` **debe ser `false` en `app`** (§6) y el humo de 25.7 lo comprueba también con un token de plataforma válido. Con `true` (solo antes del corte de §6) cualquier token de plataforma podría leer cuentas bancarias desde el host público. Las rutas del portal limitan el tamaño de página a 100 (el frontend nunca debe pedir más).
 
-### 22.4 Reconstruir y desplegar
+### 25.4 Reconstruir y desplegar
 
-1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V29 (con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers: el frontend nuevo llama a rutas que el backend anterior no tiene.
+1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V31 (con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers: el frontend nuevo llama a rutas que el backend anterior no tiene.
 2. **Workers después:** reconstruir y redesplegar `aulasvirtuales-frontend` y `aulasvirtuales-admin` (`pnpm build` + `pnpm cf:build`, §3; Node 24).
 3. El webhook de PayPal no cambia: C no recibe eventos de PayPal; el pago del retiro ocurre fuera del sistema.
 
-### 22.5 Configuración y prueba en el portal
+### 25.5 Configuración y prueba en el portal
 
 1. En «Cobros › Planes» revisar **«Comisión de retiros»** (10 %) y **«Retiro mínimo»** (20 USD) y poner el **«Contacto de cobros»** (`billing.contact_email`, el correo que recibe el aviso de cada solicitud).
 2. Con una institución de pruebas en modo comunidad y saldo disponible (una venta de B con la retención vencida o `billing.hold_days` en 0), solicitar un retiro pequeño desde «Ingresos › Retiros», **aprobarlo** en el portal, **marcarlo pagado** con una referencia y comprobar: el aviso en la institución en cada paso, el correo al contacto de cobros, la fila en «Pagos» y la auditoría (`withdrawal.destination.read` al abrir el detalle).
 3. Repetir con un retiro **rechazado** (motivo obligatorio) y uno **cancelado** por la institución: el importe vuelve a estar disponible.
 
-### 22.6 Vigilancia la primera semana
+### 25.6 Vigilancia la primera semana
 
 ```sql
 -- Retiros por estado; los REQUESTED/APPROVED de más de 24 h incumplen el compromiso «se procesa en hasta 24 h»
@@ -1548,13 +1646,13 @@ SELECT withdrawal_id, actor_id, at FROM withdrawal_event WHERE action = 'DESTINA
 SELECT w.id, w.status, w.gross_cents, w.commission_cents, w.net_cents,
        coalesce(string_agg(e.kind || ':' || e.amount_cents, ', ' ORDER BY e.kind), '') AS asientos
   FROM withdrawal w LEFT JOIN ledger_entry e ON e.withdrawal_id = w.id GROUP BY w.id ORDER BY w.requested_at DESC LIMIT 50;
--- Saldo negativo por institución (puede ocurrir: ver 22.9)
+-- Saldo negativo por institución (puede ocurrir: ver 25.9)
 SELECT tenant_id, sum(amount_cents) AS saldo FROM ledger_entry GROUP BY 1 HAVING sum(amount_cents) < 0;
 ```
 
 Revisar también el log por avisos fallidos (el aviso o el correo nunca deshacen el cambio de estado: se envían tras el commit y no lanzan) y que `platform_audit` tenga una fila por cada aprobación, rechazo y pago.
 
-### 22.7 Humo
+### 25.7 Humo
 
 ```bash
 API=https://<slug>.aulasvirtuales.cloud \
@@ -1565,17 +1663,17 @@ ADMIN_API=https://admin-api.aulasvirtuales.cloud PLATFORM_TOKEN=<token de plataf
 
 `API` es el host de una institución, que sirve el Worker de Next: solo expone `/bff/**` y `/api/health` (en el host `api.` no hay institución y `/api/tenant/**` responde 404). Por eso comprueba, por el BFF y con `Origin` propio en el POST (el BFF exige mismo origen: sin él, 403), que `/bff/tenant/withdrawals/summary` y `POST /bff/tenant/withdrawals` exigen sesión (401). El cierre del portal se comprueba **directamente contra el backend público** (`PUBLIC_API`, `https://api.<dominio>`), sin BFF de por medio (el BFF no reenvía un `Authorization` entrante, así que una sonda con token solo significa algo ahí): `/api/platform/withdrawals` y `/api/platform/withdrawals/{id}` deben responder 401/403/404 (**nunca 200**), sin token y con el token de plataforma. `PLATFORM_TOKEN` **exige** `PUBLIC_API` (el script falla si falta); sin ninguno de los dos el script imprime «NO COMPROBADO» para ese cierre y termina con 0: **no darlo por bueno** y ejecutarlo con `PUBLIC_API` antes de habilitar retiros reales. Con `ADMIN_API` y `PLATFORM_TOKEN` comprueba además que `platform/withdrawals/counts` y `platform/payments` (con totales) responden en `admin-api.`. Un 200 en la app pública significa que `PLATFORM_ADMIN_API_ENABLED_APP` sigue en `true` (§6): **cerrarlo antes de habilitar retiros reales**.
 
-### 22.8 Reversión (solo si no hay retiros)
+### 25.8 Reversión (solo si no hay retiros)
 
 Si ya existe alguna fila en `withdrawal` **no revertir**: `withdrawal`, `withdrawal_event` y sus asientos en `ledger_entry` son el único registro de lo pagado y reservado a las instituciones, y el dinero pagado fuera del sistema no se deshace con SQL. Comprobarlo: `SELECT count(*) FROM withdrawal;` y `SELECT count(*) FROM ledger_entry WHERE withdrawal_id IS NOT NULL;` deben dar 0. Si no hay filas:
 
-1. **Parar `app` y `platform-app`** y ejecutar, con el rol dueño (superusuario en producción, para saltar la RLS de `role_capability`), **antes** de desplegar el backend anterior. Deshace V29 en orden inverso de dependencias. La **primera sentencia** de la transacción es una guarda: si existe cualquier fila en `withdrawal` aborta con `hay retiros: no revertir` y no se borra nada (la transacción completa se revierte).
+1. **Parar `app` y `platform-app`** y ejecutar, con el rol dueño (superusuario en producción, para saltar la RLS de `role_capability`), **antes** de desplegar el backend anterior. Deshace V31 en orden inverso de dependencias. La **primera sentencia** de la transacción es una guarda: si existe cualquier fila en `withdrawal` aborta con `hay retiros: no revertir` y no se borra nada (la transacción completa se revierte).
 
    ```sql
    BEGIN;
    -- guarda: con retiros reales no se revierte
    DO $$ BEGIN IF EXISTS (SELECT 1 FROM withdrawal) THEN RAISE EXCEPTION 'hay retiros: no revertir'; END IF; END $$;
-   -- libro mayor: la clave foránea y el índice que V29 añadió
+   -- libro mayor: la clave foránea y el índice que V31 añadió
    ALTER TABLE ledger_entry DROP CONSTRAINT ledger_entry_withdrawal_fk;
    DROP INDEX ledger_entry_withdrawal_kind;
    -- historial y retiros (withdrawal_event depende de withdrawal)
@@ -1592,14 +1690,14 @@ Si ya existe alguna fila en `withdrawal` **no revertir**: `withdrawal`, `withdra
    COMMIT;
    ```
 
-2. Desplegar el backend anterior (V28) y los Workers anteriores.
-3. Alternativa más simple: restaurar el `pg_dump` del paso 22.2 con el backend anterior (pierde lo ocurrido desde el respaldo). Para revertir también B, seguir §21.7 después de este paso.
+2. Desplegar el backend anterior (V30) y los Workers anteriores.
+3. Alternativa más simple: restaurar el `pg_dump` del paso 25.2 con el backend anterior (pierde lo ocurrido desde el respaldo). Para revertir también B, seguir §24.7 después de este paso.
 
-### 22.9 Límites y consecuencias conocidas
+### 25.9 Límites y consecuencias conocidas
 
 - **Aviso legal y operativo:** custodiar y transferir fondos de terceros puede requerir licencia o contrato (spec §8). **No activar retiros reales sin la revisión legal del dueño.** Operativamente, el superadmin **paga fuera del sistema** (PayPal o banco) y solo después marca el retiro pagado con una **referencia única** (la del pago externo; una misma referencia no puede registrarse en dos retiros: 409). El sistema no mueve dinero ni verifica el pago externo.
-- **Los reembolsos de B no toman el candado de retiros (C9):** las escrituras `SALE`/`REFUND` de B no toman el candado `withdrawal:tenant:<institución>`. «Nunca supera el saldo» vale **entre retiros**; un reembolso o disputa confirmado al mismo tiempo que se solicita un retiro puede dejar el saldo **negativo** (aceptado por la spec §2: el reembolso resta al instante y sin tope). Ver la consulta de saldo negativo de 22.6.
-- **Reembolsos parciales adicionales (C7):** los reembolsos parciales extra de B que se registran a mano como asiento `ADJUSTMENT` (§21.8) **no aparecen como `REFUND` en «Pagos»**, por lo que los totales de reembolsos los subestiman; sí se ven en el libro mayor de la institución. Un pago de plan reembolsado aparece dos veces en «Pagos» (la fila del cobro y la fila `REFUND` negativa): el flujo neto de ese pago da 0.
-- **Referencias de pago sin distinguir mayúsculas:** se guardan normalizadas en mayúsculas (22.1); el índice único `withdrawal_paid_reference` compara el valor guardado, así que una referencia escrita a mano en SQL sin normalizar no la detectaría: escribir siempre por el portal.
+- **Los reembolsos de B no toman el candado de retiros (C9):** las escrituras `SALE`/`REFUND` de B no toman el candado `withdrawal:tenant:<institución>`. «Nunca supera el saldo» vale **entre retiros**; un reembolso o disputa confirmado al mismo tiempo que se solicita un retiro puede dejar el saldo **negativo** (aceptado por la spec §2: el reembolso resta al instante y sin tope). Ver la consulta de saldo negativo de 25.6.
+- **Reembolsos parciales adicionales (C7):** los reembolsos parciales extra de B que se registran a mano como asiento `ADJUSTMENT` (§24.8) **no aparecen como `REFUND` en «Pagos»**, por lo que los totales de reembolsos los subestiman; sí se ven en el libro mayor de la institución. Un pago de plan reembolsado aparece dos veces en «Pagos» (la fila del cobro y la fila `REFUND` negativa): el flujo neto de ese pago da 0.
+- **Referencias de pago sin distinguir mayúsculas:** se guardan normalizadas en mayúsculas (25.1); el índice único `withdrawal_paid_reference` compara el valor guardado, así que una referencia escrita a mano en SQL sin normalizar no la detectaría: escribir siempre por el portal.
 - **Una solicitud abierta por institución:** mientras haya una `REQUESTED` o `APPROVED`, otra solicitud responde 409 `WITHDRAWAL_OPEN`. Tope de 5 solicitudes por institución en 24 h (cuentan las canceladas y rechazadas).
-- **Sin rotación de la clave maestra:** ver 22.3.
+- **Sin rotación de la clave maestra:** ver 25.3.

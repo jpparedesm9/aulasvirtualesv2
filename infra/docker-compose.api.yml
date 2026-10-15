@@ -43,14 +43,14 @@ services:
       PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:?PLATFORM_ADMIN_PASSWORD es obligatoria}
       # true hasta el corte (docs/deploy.md §6): con false la app pública deja de servir /api/platform/** y el login de plataforma.
       PLATFORM_ADMIN_API_ENABLED: ${PLATFORM_ADMIN_API_ENABLED_APP:-true}
-      # Obligatoria (docs/deploy.md §22): la app pública cifra el destino del retiro al solicitarlo; sin clave, los retiros responden 503 WITHDRAWAL_UNAVAILABLE.
+      # Obligatoria (docs/deploy.md §25): la app pública cifra el destino del retiro al solicitarlo; sin clave, los retiros responden 503 WITHDRAWAL_UNAVAILABLE.
       SETTINGS_MASTER_KEY: ${SETTINGS_MASTER_KEY:?SETTINGS_MASTER_KEY es obligatoria}
       # Base pública de la API: de ella sale la URL del webhook de PayPal (docs/deploy.md §20).
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-https://api.${APP_BASE_DOMAIN}}
       # Cobros (docs/deploy.md §20.2). ENFORCE_PLAN=false desactiva TODOS los límites del plan: nunca en producción.
       APP_BILLING_ENFORCE_PLAN: ${APP_BILLING_ENFORCE_PLAN:-true}
       APP_RATE_LIMIT_CHECKOUT_PER_MINUTE: ${APP_RATE_LIMIT_CHECKOUT_PER_MINUTE:-10}
-      # Alta pública de membresías (docs/deploy.md §21.2): por IP y minuto
+      # Alta pública de membresías (docs/deploy.md §24.2): por IP y minuto
       APP_RATE_LIMIT_MEMBERSHIP_JOIN_PER_MINUTE: ${APP_RATE_LIMIT_MEMBERSHIP_JOIN_PER_MINUTE:-5}
       APP_RATE_LIMIT_MEMBERSHIP_PUBLIC_PER_MINUTE: ${APP_RATE_LIMIT_MEMBERSHIP_PUBLIC_PER_MINUTE:-30}
       # Solicitud de retiro (cobros C): por IP y minuto
@@ -67,6 +67,9 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-}
       S3_PATH_STYLE: ${S3_PATH_STYLE:-true}
       S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
+      # Entrega de vídeo S3 por el borde (docs/deploy.md §22): vacías = GET prefirmado de R2.
+      MEDIA_EDGE_BASE_URL: ${MEDIA_EDGE_BASE_URL:-}
+      MEDIA_EDGE_SIGNING_KEY: ${MEDIA_EDGE_SIGNING_KEY:-}
       SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-false}
       MAIL_LOG_BODY: ${MAIL_LOG_BODY:-false}
     deploy:
@@ -115,6 +118,9 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-}
       S3_PATH_STYLE: ${S3_PATH_STYLE:-true}
       S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
+      # Entrega de vídeo S3 por el borde (docs/deploy.md §22): vacías = GET prefirmado de R2.
+      MEDIA_EDGE_BASE_URL: ${MEDIA_EDGE_BASE_URL:-}
+      MEDIA_EDGE_SIGNING_KEY: ${MEDIA_EDGE_SIGNING_KEY:-}
       SPRINGDOC_ENABLED: "false"
     depends_on:
       app:

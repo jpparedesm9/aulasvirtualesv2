@@ -54,6 +54,24 @@ class AiCallRecorderTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void errorAndSpilloverCountersIgnoreBusyAndCircuitOpenRows() {
+        UUID t = UUID.randomUUID();
+        recorder.record(rec(t, "mx", Outcome.OK, false, 10));
+        recorder.record(rec(t, "mx", Outcome.OK, true, 10));        // desborde real
+        recorder.record(rec(t, "mx", Outcome.BUSY, true, 0));       // saturado: no es error ni desborde
+        recorder.record(rec(t, "mx", Outcome.BUSY, false, 0));
+        recorder.record(rec(t, "mx", Outcome.CIRCUIT_OPEN, true, 0));
+        recorder.record(rec(t, "mx", Outcome.ERROR, true, 10));     // intento fallido en respaldo: error, no desborde servido
+        recorder.record(rec(t, "mx", Outcome.ERROR, false, 10));
+        recorder.record(rec(t, "mx", Outcome.CACHE, false, 1));
+        recorder.flush();
+        var mx = usage.byModel(30).stream().filter(m -> m.modelId().equals("mx")).findFirst().orElseThrow();
+        assertThat(mx.calls()).isEqualTo(8);
+        assertThat(mx.errorCalls()).isEqualTo(2);
+        assertThat(mx.fallbackCalls()).isEqualTo(1);
+    }
+
+    @Test
     void neverThrowsFromRecordAndAccountsForEveryRow() {
         long droppedBefore = recorder.dropped();
         for (int i = 0; i < 20_000; i++) recorder.record(rec(UUID.randomUUID(), "m", Outcome.OK, false, 1));

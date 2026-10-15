@@ -263,7 +263,7 @@ Rama `feature/comentarios-video` ([[0047-comentarios-de-video-sobre-el-motor-del
 - **Volver a comprobar S3/`READY` al crear un comentario** (defensa en profundidad en `declaredDuration`/`videoVisible`; hoy solo se comprueba la duración declarada).
 - **Mensaje específico del 422 por encima de la duración real** (hoy el frontend muestra un mensaje genérico).
 - **Comentarios en el respaldo:** hoy `forum_video` está excluida de `BackupFlowTest` y no se restauran (decisión de producto, igual que el resto del foro).
-- **Duración nula de algunos vídeos S3:** sin tope por duración; valorar rellenarla al terminar la transcodificación.
+- **Duración nula de algunos vídeos S3:** resuelto para los vídeos nuevos el 2026-10-15 ([[0066-video-s3-preparacion-en-el-navegador]]); los antiguos siguen sin duración hasta resubirse.
 
 **Backend**
 - Tarea 1: la prueba del índice afirma el texto de `pg_indexes.indexdef` (sensible a la versión de Postgres); el nombre de `deletingTheItemDeletes…` promete más de lo que hace (borra el espacio a mano).
@@ -420,13 +420,13 @@ Fuente: libro de la ejecución (`.superpowers/sdd/2026-10-14-cobros-a-planes-de-
 
 ### Operaciones y documentación
 - [ ] `docs/deploy.md` §20: añadir consulta a `platform_audit`; cabecera `--max-time` y `need_code` en el humo; el humo del token puede dar OK con token vencido si falta `ADMIN_API`.
-- [x] (hecho en cobros B: el humo prueba `public/plans` y `tenant/billing` por `TENANT=https://<slug>…/bff/...` y deja el webhook contra `api.`; ver [[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] y `docs/deploy.md` §20.6/§21.6) `infra/smoke-billing.sh` falla contra `https://api.…` (404 de tenant en `public/plans` y `tenant/billing`): ese host no resuelve institución. Hacer que pruebe `public/plans` y `tenant/billing` por el BFF de una institución (`https://<slug>.aulasvirtuales.cloud/bff/...`) y deje solo el webhook contra `api.`.
+- [x] (hecho en cobros B: el humo prueba `public/plans` y `tenant/billing` por `TENANT=https://<slug>…/bff/...` y deja el webhook contra `api.`; ver [[0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] y `docs/deploy.md` §20.6/§24.6) `infra/smoke-billing.sh` falla contra `https://api.…` (404 de tenant en `public/plans` y `tenant/billing`): ese host no resuelve institución. Hacer que pruebe `public/plans` y `tenant/billing` por el BFF de una institución (`https://<slug>.aulasvirtuales.cloud/bff/...`) y deje solo el webhook contra `api.`.
 - [ ] Cloudflare WAF debe permitir `POST /api/webhooks/paypal`; el webhook nunca pasa por el Worker/BFF y no se registra en `admin-api`.
 - [ ] Metadatos de `V27`: `contactUrl` admite credenciales en la URL; tono formal frente a tú en el paquete de mensajes; la FK adicional `coupon_redemption → subscription CASCADE`, `payment → subscription SET NULL` y el índice `tenant_subscription_open_idx` van más allá de la spec §4 (confirmar en la revisión final).
 - [ ] Proceso: el rojo de las pruebas de planes y suscripciones se mostró moviendo la vista aparte; en la siguiente ola ejecutar el rojo real.
 
 ### Cobros B: pendientes y diferidos
-Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-b-membresias-de-institucion.md` (menores diferidos de la revisión por tarea y rulings P2b–P10). Decisión: [[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]].
+Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-b-membresias-de-institucion.md` (menores diferidos de la revisión por tarea y rulings P2b–P10). Decisión: [[0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]].
 
 **Producto y alcance diferido**
 - [ ] Reembolsos parciales múltiples (R10): un segundo reembolso parcial del mismo pago no genera asiento (queda nota en `paypal_event`); permitir varios asientos por pago o un `ADJUSTMENT` guiado.
@@ -435,7 +435,7 @@ Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-b-membresi
 - [ ] Cupones y prueba gratuita de membresía (supuesto 5).
 - [ ] Alta manual `MANUAL` (R13): el `CHECK` lo admite y nada lo crea; definir quién concede y cómo se revoca.
 - [ ] Aviso al miembro de cada cobro (recibo por correo en cada `PAYMENT.SALE.COMPLETED`).
-- [x] Subproyecto C (retiros, V29): implementado en la rama `feat/cobros-b-membresias`; pendientes en «Cobros C: pendientes y diferidos» más abajo. [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]].
+- [x] Subproyecto C (retiros, V31): implementado en la rama `feat/cobros-b-membresias`; pendientes en «Cobros C: pendientes y diferidos» más abajo. [[0068-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]].
 
 **Libro mayor e ingresos (membership)**
 - [ ] Ningún `CHECK` liga el signo de `ledger_entry.amount_cents` con su `kind`; `LedgerService.recordSale/recordReversal` aceptan tenant y pago sin verificar que coinciden y aceptan importe 0.
@@ -505,7 +505,7 @@ Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-b-membresi
 - [ ] `/tenant/admin/site` tiene 3 KB de margen (307/310 KB): el próximo bloque del editor debe mover más a `lazyPiece` o subir la excepción a propósito; la prueba de precio de `membership.test` depende del formato `es` de `formatUsd`.
 
 ### Cobros C: pendientes y diferidos
-Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-c-retiros.md` (menores diferidos de la revisión por tarea y rulings Q1–Q12). Decisiones: [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] y [[0066-secretbox-cifrado-de-datos-de-otros-modulos]].
+Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-c-retiros.md` (menores diferidos de la revisión por tarea y rulings Q1–Q12). Decisiones: [[0068-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] y [[0069-secretbox-cifrado-de-datos-de-otros-modulos]].
 
 **Producto y alcance diferido**
 - [ ] Payouts de PayPal automáticos sobre la misma máquina de estados (hoy el superadmin paga a mano y marca pagada).
@@ -533,7 +533,7 @@ Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-c-retiros.
 - [ ] `WithdrawalStore.page`: `(long) page * size` sin guarda de desbordamiento; el portal sin filtro (`page(null, null)`) sin prueba; `counts()` asertado como `>= 1`.
 - [ ] La detección de clave duplicada compara el nombre de la restricción por texto del mensaje (preferir `SQLState 23505` y el nombre de la restricción); `CHECK` de que `APPROVED`/`REJECTED` llevan `decided_by` y `PAID` lleva `paid_by`.
 - [ ] `Destinations`: la pista muestra el local completo de 1–2 caracteres y 4 dígitos; `accountType` sin pasar a mayúsculas; solo se valida el formato del país; `WithdrawalSettings.parseInt` sin valor por defecto y el valor por defecto duplicado en `BillingSettings`.
-- [ ] El texto de error de `SettingsCipher` dice «setting» también para `SecretBox`; el bloque de relleno de V29 sin prueba (igual que V27/V28); faltan `CHECK` de método y de acción del evento en pruebas.
+- [ ] El texto de error de `SettingsCipher` dice «setting» también para `SecretBox`; el bloque de relleno de V31 sin prueba (igual que V27/V30); faltan `CHECK` de método y de acción del evento en pruebas.
 - [ ] `Long amountCents` acepta `5000.9` y `"5000"` por coerción de Jackson (desactivar `ACCEPT_FLOAT_AS_INT` en ese DTO si se quiere); sin prueba de 400/415 por enum o tipo de contenido inválidos.
 - [ ] La validación 422 del cuerpo corre antes de `@PreAuthorize` (pequeño oráculo, aceptado en el brief).
 - [ ] La prueba de bloqueo sondea con una conexión por vuelta (añadir `Thread.sleep(20)`); `retryAfterSeconds` con aserción débil; `WITHDRAWAL_UNAVAILABLE` sin prueba; `INSUFFICIENT` mezcla `max(0, available)` en el mensaje y el valor negativo en la propiedad.
@@ -557,7 +557,33 @@ Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-c-retiros.
 - [ ] «Pagos» con página > 0 sin filas lee «Aún no hay pagos» (el libro mayor ya lo resuelve); la aserción de «lista releída» en la prueba de reembolso es débil.
 
 **Humo y operación**
-- [ ] `API` con barra final produce `//bff` y un 403 por `Origin` (igual que `smoke-membership.sh`); recomprobar los nombres de pantalla de `docs/deploy.md` §22.5 tras las tareas 10–11.
+- [ ] `API` con barra final produce `//bff` y un 403 por `Origin` (igual que `smoke-membership.sh`); recomprobar los nombres de pantalla de `docs/deploy.md` §25.5 tras las tareas 10–11.
 - [ ] Humo local de Task 14 (solicitar, aprobar y pagar en el navegador, `/console/audit`) no ejecutado en esta verificación: ver [[estado-actual]].
+## Gateway de IA multiproveedor: pendientes tras la entrega (2026-10-14)
+Contexto en [[0064-gateway-ia-multiproveedor-cadena-y-desborde]].
+- [ ] **Tope por institución** (equidad): una sola institución puede ocupar todo el cupo de un modelo; idea: máx. 25 % del cupo por institución.
+- [ ] Balanceo ponderado (pesos) solo si se pide; hoy el desborde por cupo basta.
+- [ ] Retirar o reutilizar `ai.queue.fallback_wait_ms` (ajuste muerto para el chat; toca vista de ajustes, pruebas y frontend).
+- [ ] `AiCatalog`: leer asignación y cadena en una sola instantánea (un JOIN o transacción de solo lectura REPEATABLE READ); hoy dos sentencias con caché de 30 s. Además, asignar frente a borrar un modelo a la vez puede filtrar `DataIntegrityViolationException`.
+- [ ] `status()` ignora el estado del breaker; falta prueba con cadena vacía o miembro inactivo; el controlador reconstruye la clave del breaker a mano en lugar de `AiModelSpec.key()`.
+- [ ] Breaker en media apertura: la prueba puede gastarse cuando `acquire` devuelve BUSY (comprobar la pista antes de `breaker.allows`); `AiLeaseListener.wake` puede gastar una señal en un esperador que ya se fue.
+- [ ] Pruebas: `maxWait=ZERO` con error y ocupado mezclados (sintetiza BUSY) sin test; los tests de la pasada de espera usan sleeps reales (riesgo de flakiness); `retryIsSkippedWhenTheFirstFailureOpensTheBreaker` ya no prueba lo que dice su nombre; falta test de BD para el sembrado inactivo y el CHECK ANTHROPIC+EMBEDDING.
+- [ ] Editor de cadena en el portal: restaurar el foco del teclado cuando un botón de mover/quitar queda deshabilitado (ADR-0010); `chainModels` descarta ids desconocidos mientras `chain` los sigue enviando; `fieldErrorsOf` con `in KEY_OF` debe usar `Object.hasOwn`; faltan tests de la insignia `circuitOpen` y del porcentaje de `spilloverCalls`.
+- [ ] Auditoría: dos cambios de URL en un mismo PUT escriben dos filas `ai.settings.update` con `host=` sin prefijo de proveedor; la pista «us.» de `AiModelProbe` es de Bedrock y sale también con errores de Claude.
+- [ ] Anthropic, casos límite de `AnthropicClient`: contenido vacío de usuario/asistente se envía tal cual (400), mensajes solo de sistema dejan `messages` vacío (400), `extraParams` puede inyectar `stream:true`, `listModels` solo lee la primera página; faltan tests de cuerpo enorme, `embedding(ANTHROPIC)` y errores de `listModels`.
+- [ ] Prueba manual con Claude real (la hace el humano; clave solo en el portal).
+
+## Vídeo S3 por el borde: fuera de alcance y pendientes (2026-10-15)
+Contexto: [[0065-video-s3-entrega-por-el-borde]] · plan `docs/superpowers/plans/2026-10-14-video-s3-entrega-por-el-borde.md` · despliegue `docs/deploy.md` §22.
+- [ ] Desplegar: Worker (`secret put` + `pnpm deploy`), `.env` del CT 103, `app` ×2 y los dos Workers del frontend (§22).
+- [ ] Guarda `s3.<dominio>/*` en el Worker (404 a `/prv/`) si algún día la regla WAF desapareciera; hoy la regla cubre el agujero.
+- [ ] Panel de métricas de reproducción (hoy registro y contadores por proceso); muestreo del informe si estorba.
+- [ ] TTL del token ligado a la duración del vídeo (hoy 1 h fija; el reproductor renueva y reanuda).
+- [ ] Lectura adelantada de un trozo en el Worker si la latencia entre trozos se nota en vídeos de alto bitrate.
+- [ ] Medir en producción real el `startupMs` antes/después para una institución con vídeos S3.
+- [ ] **Menores diferidos de la revisión de la preparación del vídeo (2026-10-15):** acotar el bucle `stco`/`co64` de `faststart` por el final de la caja; la sonda «no soportado» bloquea también un WebM que el Safari del docente no decodifica (texto pensado para MP4); con dos avisos solo se muestra el primero; tono del toast por comparación de cadenas; el `moov` se lee dos veces; `readBoxes` lee 16 bytes por caja (lento con miles de `moof`/`mdat`): ventanas de 64 KiB; probar a mano con un MP4 de OBS (clásico e híbrido) y uno HEVC de iPhone antes del despliegue.
+- [ ] **Preparación del vídeo, fuera de alcance (2026-10-15, [[0066-video-s3-preparacion-en-el-navegador]]):** pósteres y miniaturas (captura en canvas al preparar; permitiría `preload="none"`); subtítulos (`<track>` ya soportado en `NativeVideo`); reinspección o resubida guiada de los vídeos S3 ya subidos (sin duración, `moov` donde esté); conversión `stco`→`co64` si el tope por vídeo supera los 4 GiB; WebM: leer la duración de la cabecera EBML cuando la sonda falle; recordar el aviso de bitrate por ítem (hoy solo el toast).
+- [ ] **Menores diferidos de la revisión final (2026-10-15):** `Vary: Origin` siempre (hoy solo con origen permitido) y `Access-Control-Expose-Headers` para `<track>`; `strip()` de `signingKey` en `EdgeDeliveryProperties`; `useRef(new PlaybackMeter())` → inicialización perezosa; el `try` del 502 en `metadata()` del Worker debe cubrir solo `bucket.head`; constante compartida del «salto > 2,5 s» entre `PlaybackMeter` y `ProgressTracker`; `S3VideoEdgePlaybackFlowTest` con contexto propio (+10 conexiones); sin límite de tasa en `playback/report`.
+- [ ] **Fallos preexistentes de la suite del backend en `origin/main` (`4481cee`), verificados en este sandbox:** `SubscriptionFlowTest.reconcilingTwiceChangesNothingTheSecondTime` compara un `Instant` con nanosegundos contra el que vuelve de Postgres en microsegundos (truncar a micros al comparar o al guardar); `V18MigrationTest.{assetPurposeAcceptsForumAttachment,deletingCourseCascadesEverything}` y `V19MigrationTest.{deletingItemCascadesToActivityAndSpace,deletingSpaceCascadesToActivity}` cuentan filas globales (`count(*)` sin tenant) y fallan si otras clases ya dejaron filas: Surefire ordena por sistema de archivos y en este entorno las migraciones corren al final. Acotar los `count(*)` por tenant o por id.
 
 Volver a [[00-index]] · [[estado-actual]]

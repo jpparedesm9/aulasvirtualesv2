@@ -29,6 +29,7 @@ public class AiConfigProvider {
         }
         return new AiConfig(v.get(SettingKeys.AI_BEDROCK_REGION), v.get(SettingKeys.AI_BEDROCK_ACCESS_KEY), v.get(SettingKeys.AI_BEDROCK_SECRET_KEY),
                 v.get(SettingKeys.AI_DEEPINFRA_API_KEY), v.getOrDefault(SettingKeys.AI_DEEPINFRA_BASE_URL, AiConfig.DEFAULT_DEEPINFRA_BASE_URL),
+                v.get(SettingKeys.AI_ANTHROPIC_API_KEY), v.getOrDefault(SettingKeys.AI_ANTHROPIC_BASE_URL, AiConfig.DEFAULT_ANTHROPIC_BASE_URL),
                 millis(v, SettingKeys.AI_QUEUE_MAX_WAIT_MS, 30_000), millis(v, SettingKeys.AI_QUEUE_FALLBACK_WAIT_MS, 5_000),
                 Duration.ofHours(num(v, SettingKeys.AI_CACHE_CHAT_TTL_HOURS, 24)), Duration.ofDays(num(v, SettingKeys.AI_CACHE_EMBEDDING_TTL_DAYS, 90)),
                 millis(v, SettingKeys.AI_PROVIDER_TIMEOUT_MS, 60_000), millis(v, SettingKeys.AI_RETRY_FAST_FAIL_MS, 10_000));

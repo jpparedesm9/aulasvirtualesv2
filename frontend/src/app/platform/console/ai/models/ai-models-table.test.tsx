@@ -184,4 +184,30 @@ describe('AiModelsTable', () => {
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });
+
+  it('offers Anthropic as provider and disables the Embeddings kind once chosen', async () => {
+    render(<AiModelsTable initial={[]} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Nuevo modelo' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nuevo modelo' });
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /^Proveedor/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Anthropic (Claude)' }));
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /^Tipo/ }));
+    expect(await screen.findByRole('option', { name: 'Embeddings' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('option', { name: 'Chat' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('sends provider ANTHROPIC with kind CHAT and lists it in the table', async () => {
+    const calls = mockFetch();
+    render(<AiModelsTable initial={[model({ id: 'a1', provider: 'ANTHROPIC', modelId: 'claude-haiku', label: 'Haiku' })]} />);
+    expect(within(screen.getAllByRole('row')[1]!).getByText('Anthropic (Claude)')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Nuevo modelo' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nuevo modelo' });
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /^Proveedor/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Anthropic (Claude)' }));
+    await userEvent.type(within(dialog).getByLabelText(/^Id del modelo/), 'claude-sonnet');
+    await userEvent.type(within(dialog).getByLabelText(/^Nombre/), 'Sonnet');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Crear' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]!.body).toMatchObject({ provider: 'ANTHROPIC', kind: 'CHAT', modelId: 'claude-sonnet' });
+  });
 });

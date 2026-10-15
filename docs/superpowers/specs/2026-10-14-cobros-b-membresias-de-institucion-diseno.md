@@ -1,6 +1,6 @@
 # Cobros · Subproyecto B — Membresía de la institución, alta pública de miembros y libro mayor
 
-Fecha: 2026-10-14 · Estado: spec para revisión · ADR: [[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] · Migración prevista: `V28__membership.sql` · Base: `main` en `a01a451` (última migración V27) · Depende de: A (`billing`, PayPal Subscriptions, derecho) · Habilita: C (retiros) en [[2026-10-14-cobros-c-retiros-diseno]].
+Fecha: 2026-10-14 · Estado: spec para revisión · ADR: [[0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] · Migración prevista: `V30__membership.sql` · Base: `main` en `a01a451` (última migración V27) · Depende de: A (`billing`, PayPal Subscriptions, derecho) · Habilita: C (retiros) en [[2026-10-14-cobros-c-retiros-diseno]].
 
 ## 1. Qué entrega B
 
@@ -24,7 +24,7 @@ Una institución en **modo comunidad** (plan `COMMUNITY`, $20/mes, sin tope de u
 | Retención | Un cobro queda **no disponible** `billing.hold_days` días (por defecto 7, parametrizable) por reembolsos y disputas; C solo deja retirar lo disponible | disponible al instante |
 | Alcance de `COMMUNITY` | B pone `COMMUNITY` en `active=true` y el administrador de una institución `FREE` lo contrata desde «Plan y pagos» con el checkout de A (mensual) | mantenerlo oculto |
 
-## 3. Datos (`V28__membership.sql`)
+## 3. Datos (`V30__membership.sql`)
 
 Tablas **globales sin RLS** (registros de dinero fuera del respaldo, como V27) salvo la oferta, que es de configuración y también global por simplicidad y consulta del portal.
 
@@ -79,7 +79,7 @@ CREATE INDEX ledger_entry_tenant ON ledger_entry (tenant_id, created_at DESC);
 
 `UNIQUE (payment_id, kind)` con `payment_id` nulo permite varios `WITHDRAWAL`/`ADJUSTMENT`. **Saldo disponible** = suma de asientos con `available_at <= now()`; **pendiente** = el resto. El libro mayor es **de solo añadir**: una corrección es un `ADJUSTMENT`, nunca un `UPDATE`.
 
-Se amplía `EnrolMethod.Type` con `MEMBERSHIP` (columna `type` de `enrol_method`; si tiene CHECK, V28 lo reescribe) y la capacidad nueva **`membership:manage`** (administrador: ofrecer, ver miembros e ingresos) con relleno para los roles MANAGER, como `billing:manage` en V27.
+Se amplía `EnrolMethod.Type` con `MEMBERSHIP` (columna `type` de `enrol_method`; si tiene CHECK, V30 lo reescribe) y la capacidad nueva **`membership:manage`** (administrador: ofrecer, ver miembros e ingresos) con relleno para los roles MANAGER, como `billing:manage` en V27.
 
 ## 4. Backend
 

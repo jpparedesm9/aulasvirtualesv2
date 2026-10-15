@@ -22,7 +22,7 @@ function parseExtra(s: string): Record<string, unknown> | null | undefined {
 }
 
 const schema = z.object({
-  provider: z.enum(['BEDROCK', 'DEEPINFRA']), kind: z.enum(['CHAT', 'EMBEDDING']),
+  provider: z.enum(['BEDROCK', 'DEEPINFRA', 'ANTHROPIC']), kind: z.enum(['CHAT', 'EMBEDDING']),
   modelId: z.string().check(z.trim(), z.minLength(1, 'required'), z.maxLength(160)), label: z.string().check(z.trim(), z.minLength(1, 'required'), z.maxLength(80)),
   priceIn: price(), priceOut: price(), priceCached: price(), maxConcurrency: int(1, 10000), supportsJson: z.boolean(), dimensions: z.string().check(z.trim()),
   extraParams: z.string().check(z.trim(), z.maxLength(2000), z.refine((s) => parseExtra(s) !== undefined, 'extraParamsInvalid')),
@@ -62,6 +62,7 @@ export function AiModelDialog({ open, model, onClose }: { open: boolean; model: 
   const { register, formState: { errors }, watch, setValue, reset } = form;
   useEffect(() => { if (open) reset(defaults(model)); }, [open, model, reset]);
   const kind = watch('kind');
+  const provider = watch('provider');
 
   // Un modelo asignado no cambia de tipo y, si es de Embeddings, tampoco de proveedor, id ni dimensiones (409 del backend).
   const assigned = model?.assigned === true;
@@ -75,12 +76,13 @@ export function AiModelDialog({ open, model, onClose }: { open: boolean; model: 
         <form onSubmit={onSubmit} noValidate className="grid gap-6 sm:grid-cols-2">
           {formError ? <div className="sm:col-span-2"><Alert tone="danger">{formError}</Alert></div> : null}
           <Field htmlFor="provider" label={t('provider')} help={lockEmbedding ? inUse : undefined}>
-            <Select id="provider" value={watch('provider')} disabled={lockEmbedding} onValueChange={(v) => setValue('provider', v as AiProvider, { shouldDirty: true })}
-              options={[{ value: 'DEEPINFRA', label: t('deepinfra') }, { value: 'BEDROCK', label: t('bedrock') }]} />
+            <Select id="provider" value={provider} disabled={lockEmbedding}
+              onValueChange={(v) => { setValue('provider', v as AiProvider, { shouldDirty: true }); if (v === 'ANTHROPIC') setValue('kind', 'CHAT', { shouldDirty: true }); }}
+              options={[{ value: 'DEEPINFRA', label: t('deepinfra') }, { value: 'BEDROCK', label: t('bedrock') }, { value: 'ANTHROPIC', label: t('anthropic') }]} />
           </Field>
-          <Field htmlFor="kind" label={t('kind')} help={inUse}>
+          <Field htmlFor="kind" label={t('kind')} help={provider === 'ANTHROPIC' ? t('anthropicNoEmbeddings') : inUse}>
             <Select id="kind" value={kind} disabled={assigned} onValueChange={(v) => setValue('kind', v as AiModelKind, { shouldDirty: true })}
-              options={[{ value: 'CHAT', label: t('kindChat') }, { value: 'EMBEDDING', label: t('kindEmbedding') }]} />
+              options={[{ value: 'CHAT', label: t('kindChat') }, { value: 'EMBEDDING', label: t('kindEmbedding'), disabled: provider === 'ANTHROPIC' }]} />
           </Field>
           <Field htmlFor="modelId" label={t('modelId')} help={lockEmbedding ? inUse : t('modelIdHelp')} error={msg(errors.modelId?.message)} required requiredLabel={tc('required')} className="sm:col-span-2">
             <Input id="modelId" autoComplete="off" disabled={lockEmbedding} {...register('modelId')} />

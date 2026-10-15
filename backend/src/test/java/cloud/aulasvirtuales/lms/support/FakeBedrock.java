@@ -32,6 +32,7 @@ public final class FakeBedrock {
     private final AtomicReference<String> content = new AtomicReference<>("OK");
     private final AtomicInteger invocations = new AtomicInteger(0);
     private final AtomicLong delayNextMs = new AtomicLong(0);
+    private final AtomicLong delayAllMs = new AtomicLong(0);
 
     private FakeBedrock() {
         try {
@@ -46,13 +47,15 @@ public final class FakeBedrock {
 
     public static FakeBedrock get() { return INSTANCE; }
     public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
-    public void reset() { requests.clear(); failStatus.set(0); failAll.set(0); failType.set(""); content.set("OK"); invocations.set(0); delayNextMs.set(0); }
+    public void reset() { requests.clear(); failStatus.set(0); failAll.set(0); failType.set(""); content.set("OK"); invocations.set(0); delayNextMs.set(0); delayAllMs.set(0); }
     public List<Request> requests() { return new ArrayList<>(requests); }
     public void failNextWith(int status, String errorType) { failStatus.set(status); failType.set(errorType); }
     public void failAllWith(int status, String errorType) { failAll.set(status); failType.set(errorType); }
     public void respondWith(String text) { content.set(text); }
     /** La próxima petición responde tras esta demora (para probar el plazo del proveedor). */
     public void delayNextBy(Duration d) { delayNextMs.set(d.toMillis()); }
+    /** Todas las peticiones responden tras esta demora (para saturar el cupo en pruebas de concurrencia). */
+    public void delayAllBy(Duration d) { delayAllMs.set(d.toMillis()); }
 
     private void handle(HttpExchange ex) throws IOException {
         String path = ex.getRequestURI().getPath();
@@ -61,6 +64,7 @@ public final class FakeBedrock {
         requests.add(new Request(path, body));
         // estado leído al entrar, antes de dormir: un manejador rezagado de una prueba anterior no consume el de la siguiente
         long delay = delayNextMs.getAndSet(0);
+        if (delay == 0) delay = delayAllMs.get();
         int fail = failStatus.getAndSet(0);
         if (fail == 0) fail = failAll.get();
         String type = failType.get();

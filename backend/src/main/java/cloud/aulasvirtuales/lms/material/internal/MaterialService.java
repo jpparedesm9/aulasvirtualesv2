@@ -29,6 +29,7 @@ import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.media.YouTubeLink;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.AssetView;
@@ -46,6 +47,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -73,7 +75,6 @@ public class MaterialService implements Materials {
 
     static final int MAX_TITLE = 255;
     /** Una clase dura más de 10 min: la URL del vídeo S3 vale 1 h y el reproductor pide otra si caduca. */
-    static final Duration S3_PLAYBACK_TTL = Duration.ofHours(1);
     /** Tipos que se suben directos a S3 (ADR-0028): los navegadores los reproducen sin codificar. */
     static final Set<String> DIRECT_VIDEO_TYPES = Set.of("video/mp4", "video/webm");
 
@@ -86,12 +87,13 @@ public class MaterialService implements Materials {
     final QuotaService quotas;
     final ApplicationEventPublisher events;
     final JdbcTemplate jdbc;
+    final MeterRegistry meters;
     final TransactionTemplate tx;
     final TransactionTemplate newTx;
 
     public MaterialService(CourseSectionRepository sections, CourseItemRepository items, MaterialAccess access, MaterialViews views,
                            Assets assets, Videos videos, QuotaService quotas, ApplicationEventPublisher events,
-                           JdbcTemplate jdbc, PlatformTransactionManager txManager) {
+                           JdbcTemplate jdbc, MeterRegistry meters, PlatformTransactionManager txManager) {
         this.sections = sections;
         this.items = items;
         this.access = access;
@@ -101,6 +103,7 @@ public class MaterialService implements Materials {
         this.quotas = quotas;
         this.events = events;
         this.jdbc = jdbc;
+        this.meters = meters;
         this.tx = new TransactionTemplate(txManager);
         this.newTx = new TransactionTemplate(txManager);
         this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -460,9 +463,10 @@ public class MaterialService implements Materials {
 
     // ------------------------------------------------------------------ vídeo (Bunny, subida TUS directa del navegador)
 
-    /** Exige sesión y acceso efectivo; a quien no edita solo se le firma si sección e ítem están vivos (si no, 404). */
-    @Transactional(readOnly = true)
-    public PlaybackView playback(UUID itemId) {
+    record VisibleVideo(CourseItem item, VideoView video) { }
+
+    /** Ítem de vídeo visible para quien pregunta: exige sesión y acceso efectivo; a quien no edita solo si sección e ítem están vivos (si no, 404). */
+    private VisibleVideo visibleVideoItem(UUID itemId) {
         CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         CourseView c = access.requireView(i.getCourseId());
@@ -471,12 +475,39 @@ public class MaterialService implements Materials {
             if (!section(i.getSectionId()).liveAt(now) || !i.liveAt(now)) throw new DomainException(ErrorCode.NOT_FOUND);
         }
         VideoView v = videos.find(i.getVideoId()).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        return new VisibleVideo(i, v);
+    }
+
+    /** URL de reproducción con la misma regla de visibilidad para Bunny, YouTube y S3. */
+    @Transactional(readOnly = true)
+    public PlaybackView playback(UUID itemId) {
+        VisibleVideo vv = visibleVideoItem(itemId);
+        CourseItem i = vv.item();
+        VideoView v = vv.video();
         if (v.provider() == MediaProvider.S3) {
             if (v.status() != VideoStatus.READY || v.assetId() == null) throw new DomainException(ErrorCode.VIDEO_NOT_READY);
-            Instant expiresAt = Instant.now().plus(S3_PLAYBACK_TTL).truncatedTo(ChronoUnit.SECONDS);
-            return PlaybackView.file(assets.downloadUrl(v.assetId(), true, S3_PLAYBACK_TTL), expiresAt);
+            // ADR-0028 + entrega por el borde (spec 2026-10-14): URL del Worker con token HMAC si está configurado; si no, GET prefirmado
+            // inline. La caducidad sale del mismo cálculo que el token (app.storage.edge.ttl, 1 h por omisión).
+            Assets.StreamUrl s = assets.streamUrl(v.assetId());
+            return PlaybackView.file(s.url(), s.expiresAt());
         }
         return PlaybackView.iframe(videos.playbackUrl(i.getVideoId()));
+    }
+
+    /**
+     * Informe de una reproducción S3 (arranque y cortes medidos por el reproductor nativo): solo registro y contadores, nada en la
+     * base de datos. Misma visibilidad que {@link #playback}; un vídeo que no es S3 responde 404.
+     */
+    @Transactional(readOnly = true)
+    public void reportPlayback(UUID itemId, int startupMs, int stalls, int playedSeconds) {
+        VisibleVideo vv = visibleVideoItem(itemId);
+        if (vv.video().provider() != MediaProvider.S3) throw new DomainException(ErrorCode.NOT_FOUND);
+        String delivery = assets.edgeDeliveryActive() ? "edge" : "presigned";
+        log.info("video.playback tenant={} item={} video={} delivery={} startupMs={} stalls={} playedSeconds={}",
+                TenantContext.require(), itemId, vv.video().id(), delivery, startupMs, stalls, playedSeconds);
+        meters.counter("video.playback.reports", "delivery", delivery).increment();
+        meters.counter("video.playback.stalls", "delivery", delivery).increment(stalls);
+        meters.summary("video.playback.startup.ms", "delivery", delivery).record(startupMs);
     }
 
     /**
@@ -554,7 +585,7 @@ public class MaterialService implements Materials {
      * no cabe, se borran ítem, vídeo y objeto y se responde QUOTA_EXCEEDED (como createFile). Idempotente si el vídeo ya está READY.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public ItemView completeVideoUpload(UUID itemId) {
+    public ItemView completeVideoUpload(UUID itemId, Integer durationSeconds) {
         VideoView pending = tx.execute(st -> {
             access.requireEdit(items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
             CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
@@ -568,7 +599,7 @@ public class MaterialService implements Materials {
             quotas.lockInstitution();
             AssetView a = assets.find(pending.assetId()).filter(x -> "READY".equals(x.status()))
                     .orElseThrow(() -> new DomainException(ErrorCode.CONFLICT));
-            videos.markS3Ready(pending.id(), a.sizeBytes());
+            videos.markS3Ready(pending.id(), a.sizeBytes(), durationSeconds);
             try {
                 quotas.checkVideoAfterUpload();
             } catch (DomainException e) {

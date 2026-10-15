@@ -79,7 +79,7 @@ class BillingSchemaTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void seedsFivePlansWithFixedIdsAllActiveSinceV28() {
+    void seedsFivePlansWithFixedIdsAllActiveSinceV30() {
         JdbcClient jdbc = JdbcClient.create(dataSource);
         List<String> codes = jdbc.sql("SELECT code FROM billing_plan ORDER BY sort_order").query(String.class).list();
         assertThat(codes).containsExactly("FREE", "BASIC", "STANDARD", "PRO", "COMMUNITY");

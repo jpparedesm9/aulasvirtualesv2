@@ -6,6 +6,7 @@ import { Alert, AlertDialog, AlertDialogContent, Badge, Button, Table, TableBody
 import { api } from '@/lib/api/client';
 import type { AiModel, AiModelTestResult, AiModelUpsert } from '@/lib/api/types';
 import { AiModelDialog } from './ai-model-dialog';
+import { PROVIDER_KEY } from '../provider-key';
 
 /** El cuerpo del PUT es el modelo sin los campos de solo lectura (el backend exige `supportsJson` y `active`). */
 function toUpsert(m: AiModel): AiModelUpsert {
@@ -73,7 +74,7 @@ export function AiModelsTable({ initial }: { initial: AiModel[] }) {
                 </div>
                 <div className="text-xs text-fg-muted">{m.modelId}</div>
               </TableCell>
-              <TableCell>{t(m.provider === 'BEDROCK' ? 'bedrock' : 'deepinfra')}</TableCell>
+              <TableCell>{t(PROVIDER_KEY[m.provider])}</TableCell>
               <TableCell>{t(m.kind === 'CHAT' ? 'kindChat' : 'kindEmbedding')}</TableCell>
               <TableCell>{price(m.priceIn)} / {price(m.priceOut)}</TableCell>
               <TableCell>{m.maxConcurrency}</TableCell>

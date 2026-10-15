@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import type { MaterialActions } from '@/lib/material/hooks';
 import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
+import { prepareVideoUpload } from '@/lib/material/mp4';
 import { AddFileDialog } from './add-file-dialog';
+
+vi.mock('@/lib/material/mp4', () => ({ prepareVideoUpload: vi.fn() }));
 
 function Host({ actions, mode }: { actions: MaterialActions; mode?: 'file' | 'video' }) {
   const [open, setOpen] = useState(true);
@@ -112,5 +115,76 @@ describe('AddFileDialog — modo vídeo', () => {
     mockQuota('S3');
     render(<Host actions={{} as MaterialActions} />);
     expect(await screen.findByRole('dialog', { name: 'Subir archivo' })).toHaveTextContent(/También puedes subir un vídeo/);
+  });
+});
+
+describe('AddFileDialog — preparación del vídeo S3', () => {
+  const prepare = vi.mocked(prepareVideoUpload);
+  const quota = (videoProvider: 'S3' | 'BUNNY') => ({ fileBytesUsed: 0, fileBytesLimit: 1_000_000_000, maxFileBytes: 100_000_000, videoBytesUsed: 0, videoBytesLimit: 20_000_000_000, maxVideoBytes: 1_000_000_000, videoProvider });
+  const queuedTask = () => ({ state: 'uploading', error: undefined, cancel: vi.fn(), subscribe: () => () => {} });
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    prepare.mockReset();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(quota('S3')));
+  });
+
+  async function pickAndSubmit(uploadVideo: ReturnType<typeof vi.fn>, provider: 'S3' | 'BUNNY' = 'S3') {
+    vi.mocked(fetch).mockImplementation(async () => Response.json(quota(provider)));
+    render(<Host actions={{ uploadVideo } as unknown as MaterialActions} mode="video" />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.upload(input, new File(['x'], 'clase.mp4', { type: 'video/mp4' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Subir' }));
+  }
+
+  it('preparesS3VideosAndPassesTheDuration', async () => {
+    const prepared = new File(['y'], 'clase.mp4', { type: 'video/mp4' });
+    prepare.mockResolvedValue({ file: prepared, durationSeconds: 754, warnings: [], remuxed: true });
+    const uploadVideo = vi.fn(() => queuedTask());
+    await pickAndSubmit(uploadVideo);
+    await waitFor(() => expect(uploadVideo).toHaveBeenCalledWith('s1', prepared, 'clase', { durationSeconds: 754 }));
+    expect(await screen.findByText(/Vídeo preparado/)).toBeInTheDocument();
+  });
+
+  it('showsPreparingWhileInspecting', async () => {
+    prepare.mockReturnValue(new Promise(() => {}));
+    const uploadVideo = vi.fn(() => queuedTask());
+    await pickAndSubmit(uploadVideo);
+    expect(await screen.findByRole('status')).toHaveTextContent('Preparando el vídeo');
+    expect(uploadVideo).not.toHaveBeenCalled();
+  });
+
+  it('blocksUnsupportedCodec', async () => {
+    prepare.mockResolvedValue({ file: new File(['x'], 'clase.mp4', { type: 'video/mp4' }), warnings: [], remuxed: false, blocker: 'codec' });
+    const uploadVideo = vi.fn(() => queuedTask());
+    await pickAndSubmit(uploadVideo);
+    expect(await screen.findByText(/HEVC/)).toBeInTheDocument();
+    expect(uploadVideo).not.toHaveBeenCalled();
+    expect(screen.getByTestId('state')).toHaveTextContent('abierto');
+  });
+
+  it('warnsWithoutBlocking', async () => {
+    const f = new File([new Uint8Array(120_000_000)], 'clase.mp4', { type: 'video/mp4' });
+    prepare.mockResolvedValue({ file: f, durationSeconds: 60, warnings: ['highBitrate'], remuxed: false });
+    const uploadVideo = vi.fn(() => queuedTask());
+    await pickAndSubmit(uploadVideo);
+    await waitFor(() => expect(uploadVideo).toHaveBeenCalled());
+    expect(await screen.findByText(/por minuto/)).toBeInTheDocument();
+  });
+
+  it('uploadsTheOriginalWhenPreparationFails', async () => {
+    prepare.mockRejectedValue(new Error('inesperado'));
+    const uploadVideo = vi.fn(() => queuedTask());
+    await pickAndSubmit(uploadVideo);
+    await waitFor(() => expect(uploadVideo).toHaveBeenCalledWith('s1', expect.any(File), 'clase', { durationSeconds: undefined }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('skipsPreparationOnBunny', async () => {
+    const uploadVideo = vi.fn(() => queuedTask());
+    await pickAndSubmit(uploadVideo, 'BUNNY');
+    await waitFor(() => expect(uploadVideo).toHaveBeenCalled());
+    expect(prepare).not.toHaveBeenCalled();
   });
 });

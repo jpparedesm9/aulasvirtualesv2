@@ -29,8 +29,10 @@ public abstract class AbstractIntegrationTest {
     static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine")
             .withInitScript("db-test-app-role.sql")
             // los contextos de Spring en caché (cada uno con su pool Hikari) agotan las 100 conexiones por defecto y los roles
-            // que no son superusuario (p. ej. el dueño NOSUPERUSER de MediaVideoTenantLookupRlsTest) se quedan sin plaza
-            .withCommand("postgres", "-c", "max_connections=300");
+            // que no son superusuario (p. ej. el dueño NOSUPERUSER de MediaVideoTenantLookupRlsTest) se quedan sin plaza.
+            // 2026-10-15: con ~30 contextos (10 conexiones cada uno) 300 ya no bastaba (SiteIsolationTest, la última clase en cargar,
+            // fallaba con «remaining connection slots are reserved for roles with the SUPERUSER attribute»): 500.
+            .withCommand("postgres", "-c", "max_connections=500");
 
     /**
      * Modo sin Docker: con {@code -Dtest.external-db=jdbc:postgresql://host:puerto/bd} (Postgres propietario con el rol

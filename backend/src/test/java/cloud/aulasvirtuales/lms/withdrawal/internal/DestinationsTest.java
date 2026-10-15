@@ -28,7 +28,7 @@ class DestinationsTest {
         assertThat(Destinations.hint(destinations.normalize(WithdrawalMethod.PAYPAL, paypal("a@b.co")))).isEqualTo("a***@b.co");
     }
 
-    /** F2: la pista cabe siempre en la columna (≤ 80, CHECK de V29), también con la dirección válida más larga. */
+    /** F2: la pista cabe siempre en la columna (≤ 80, CHECK de V31), también con la dirección válida más larga. */
     @Test
     void hintAlwaysFitsTheColumnEvenForTheLongestValidAddress() {
         String email = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(53) + ".com";

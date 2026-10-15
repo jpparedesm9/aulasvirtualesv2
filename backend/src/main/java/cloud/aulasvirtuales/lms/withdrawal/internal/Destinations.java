@@ -57,7 +57,7 @@ public class Destinations {
         return new Destination(method, null, holder, bank, country, type, account, doc);
     }
 
-    /** Tope de {@code withdrawal.destination_hint} (CHECK de V29). */
+    /** Tope de {@code withdrawal.destination_hint} (CHECK de V31). */
     static final int HINT_MAX = 80;
 
     /**

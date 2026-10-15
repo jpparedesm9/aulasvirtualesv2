@@ -60,6 +60,8 @@ final class SettingRegistry {
             def(SettingKeys.AI_BEDROCK_SECRET_KEY, true, v -> AWS_KEY.matcher(v).matches() ? null : "secret key no válida"),
             def(SettingKeys.AI_DEEPINFRA_API_KEY, true, v -> API_KEY.matcher(v).matches() ? null : "clave API no válida"),
             def(SettingKeys.AI_DEEPINFRA_BASE_URL, false, SettingRegistry::apiBaseUrl),
+            def(SettingKeys.AI_ANTHROPIC_API_KEY, true, v -> API_KEY.matcher(v).matches() ? null : "clave API no válida"),
+            def(SettingKeys.AI_ANTHROPIC_BASE_URL, false, SettingRegistry::apiBaseUrl),
             def(SettingKeys.AI_QUEUE_MAX_WAIT_MS, false, range(1_000, 90_000)),
             def(SettingKeys.AI_QUEUE_FALLBACK_WAIT_MS, false, range(0, 30_000)),
             def(SettingKeys.AI_CACHE_CHAT_TTL_HOURS, false, range(0, 720)),

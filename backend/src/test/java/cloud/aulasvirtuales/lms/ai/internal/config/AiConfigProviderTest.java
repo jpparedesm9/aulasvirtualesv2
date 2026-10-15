@@ -53,4 +53,15 @@ class AiConfigProviderTest extends AbstractIntegrationTest {
         assertThat(c.chatTtl()).isZero();
         assertThat(c.toString()).doesNotContain(AiTestSettings.AWS_SECRET).doesNotContain(AiTestSettings.DEEPINFRA_KEY);
     }
+
+    @Test
+    void anthropicKeyAndDefaultBaseUrlAreRead() {
+        UUID root = BunnyTestSettings.rootId(dataSource);
+        assertThat(provider.current().isConfigured(AiProvider.ANTHROPIC)).isFalse();
+        settings.update(root, Map.of(SettingKeys.AI_ANTHROPIC_API_KEY, "sk-ant-test-0000000000"));
+        AiConfig c = provider.current();
+        assertThat(c.isConfigured(AiProvider.ANTHROPIC)).isTrue();
+        assertThat(c.anthropicBaseUrl()).isEqualTo("https://api.anthropic.com");
+        assertThat(c.toString()).doesNotContain("sk-ant-test-0000000000");
+    }
 }

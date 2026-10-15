@@ -10,7 +10,7 @@ import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** V28: tablas globales sin RLS, restricciones de dinero, método MEMBERSHIP único por curso, capability y Comunidad activo. */
+/** V30: tablas globales sin RLS, restricciones de dinero, método MEMBERSHIP único por curso, capability y Comunidad activo. */
 class MembershipSchemaTest extends BillingTestSupport {
 
     private UUID memberRow(UUID user, String status) {
@@ -61,7 +61,7 @@ class MembershipSchemaTest extends BillingTestSupport {
 
     @Test
     void enrolMethodAcceptsOneMembershipMethodPerCourse() {
-        String course = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"V28-1\",\"fullName\":\"Curso V28\"}"), "$.id");
+        String course = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"V30-1\",\"fullName\":\"Curso V30\"}"), "$.id");
         String insert = "INSERT INTO enrol_method (id, tenant_id, course_id, type, role_code) VALUES ('%s', '" + t.tenantId() + "', '" + course + "', 'MEMBERSHIP', 'student')";
         superuser(insert.formatted(UUID.randomUUID()));
         assertThatThrownBy(() -> superuser(insert.formatted(UUID.randomUUID()))).hasStackTraceContaining("enrol_method_one_membership");

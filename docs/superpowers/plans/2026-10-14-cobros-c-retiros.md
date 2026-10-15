@@ -4,18 +4,18 @@
 
 **Goal:** El administrador de una institución con saldo disponible en el libro mayor solicita un retiro (PayPal o transferencia); el dinero queda reservado al instante con la comisión de la plataforma (10 % por defecto) congelada en la solicitud; el superadmin la aprueba, la rechaza o la marca pagada (a mano, fuera de la plataforma) desde el portal, con los datos bancarios cifrados y cada lectura auditada; el portal ve además el historial unificado de cobros, reembolsos y retiros y el libro mayor de cada institución.
 
-**Architecture:** Nuevo módulo Spring Modulith `withdrawal` («Retiros») con tablas globales sin RLS (`V29`: `withdrawal`, `withdrawal_event`, FK y único parcial sobre `ledger_entry` de B). Cada escritura toma el bloqueo asesor `withdrawal:tenant:{id}` como primera sentencia de una transacción corta, relee el estado, lee el saldo con `membership.Ledger.balance` (B) y escribe la solicitud y sus asientos (`WITHDRAWAL` −neto, `COMMISSION` −comisión, `ADJUSTMENT` +bruto al devolver). El destino se cifra con una API pública nueva de `settings` (`SecretBox`, misma primitiva AES-GCM y misma `SETTINGS_MASTER_KEY` que los ajustes). Los avisos (campana + correo a la institución, correo a `billing.contact_email`) salen tras el commit. Frontend: «Retiros» en `/admin/withdrawals`; en el portal «Retiros» (cola y detalle), «Pagos» unificado y «Libro mayor» por institución dentro del grupo «Cobros».
+**Architecture:** Nuevo módulo Spring Modulith `withdrawal` («Retiros») con tablas globales sin RLS (`V31`: `withdrawal`, `withdrawal_event`, FK y único parcial sobre `ledger_entry` de B). Cada escritura toma el bloqueo asesor `withdrawal:tenant:{id}` como primera sentencia de una transacción corta, relee el estado, lee el saldo con `membership.Ledger.balance` (B) y escribe la solicitud y sus asientos (`WITHDRAWAL` −neto, `COMMISSION` −comisión, `ADJUSTMENT` +bruto al devolver). El destino se cifra con una API pública nueva de `settings` (`SecretBox`, misma primitiva AES-GCM y misma `SETTINGS_MASTER_KEY` que los ajustes). Los avisos (campana + correo a la institución, correo a `billing.contact_email`) salen tras el commit. Frontend: «Retiros» en `/admin/withdrawals`; en el portal «Retiros» (cola y detalle), «Pagos» unificado y «Libro mayor» por institución dentro del grupo «Cobros».
 
 **Tech Stack:** Spring Boot 4 + Spring Modulith 2.1 + JdbcClient + Flyway + Jackson 3 (`tools.jackson`) (backend); Next.js 16 + React 19 + TanStack Query + react-hook-form + zod/mini + next-intl + Vitest/axe (frontend); Testcontainers Postgres 17.
 
-**Spec:** `docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md` (vinculante, incluidos los supuestos del §9). Se apoya en `docs/superpowers/specs/2026-10-14-cobros-b-membresias-de-institucion-diseno.md` (§3 `ledger_entry`, §4 `Ledger.balance`) y en A (`docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md`, enmiendas §17). ADR: `memory/decisions/0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados.md`.
+**Spec:** `docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md` (vinculante, incluidos los supuestos del §9). Se apoya en `docs/superpowers/specs/2026-10-14-cobros-b-membresias-de-institucion-diseno.md` (§3 `ledger_entry`, §4 `Ledger.balance`) y en A (`docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md`, enmiendas §17). ADR: `memory/decisions/0068-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados.md`.
 
 ## Global Constraints
 
-- **Migración única `V29__withdrawals.sql`**, que corre **después de `V28__membership.sql` de B** (usa `ledger_entry`). Tablas **globales, sin RLS ni GRANT** (default privileges, como V27); `tenant_id … REFERENCES tenant(id) ON DELETE CASCADE` (E1 de A). `withdrawal` y `withdrawal_event` se añaden a la exclusión de `RlsInvariantTest.tenantTables` y a `excluded` de `BackupFlowTest`; nunca a `RlsInvariantTest.EXPECTED` ni al respaldo.
+- **Migración única `V31__withdrawals.sql`**, que corre **después de `V30__membership.sql` de B** (usa `ledger_entry`). Tablas **globales, sin RLS ni GRANT** (default privileges, como V27); `tenant_id … REFERENCES tenant(id) ON DELETE CASCADE` (E1 de A). `withdrawal` y `withdrawal_event` se añaden a la exclusión de `RlsInvariantTest.tenantTables` y a `excluded` de `BackupFlowTest`; nunca a `RlsInvariantTest.EXPECTED` ni al respaldo.
 - **Módulo `withdrawal`** (`cloud.aulasvirtuales.lms.withdrawal`): depende solo de `membership` (solo `Ledger`), `settings` (`PlatformSettings`, `SettingKeys`, `SecretBox`), `notification`, `access` (`Permissions`), `tenancy` (`TenantLookup`, `TenantInfo`) y `shared`. Ningún módulo depende de `withdrawal`. `ModularityTest` en verde en cada tarea.
-- **Capability `withdrawal:manage`** (`Capabilities.WITHDRAWAL_MANAGE`), separada de `membership:manage`; por defecto solo el rol `admin` (recibe `Capabilities.ALL` en `DefaultRoles`; V29 la rellena en los roles `admin` existentes). El portal usa `hasAuthority('PLATFORM_ADMIN')` como todo `/api/platform/**`.
-- **Ajustes** (`SettingKeys`, editables en «Planes» del portal de A): `billing.withdrawal_commission_pct` (entero 0–50, **por defecto 10**; sustituye a `billing.payout_fee_pct` de A, V29 renombra la fila), `billing.withdrawal_min_cents` (entero 100–10 000 000, **por defecto 2000**), `billing.contact_email` (opcional, correo simple). La solicitud los lee con `PlatformSettings.fresh()`.
+- **Capability `withdrawal:manage`** (`Capabilities.WITHDRAWAL_MANAGE`), separada de `membership:manage`; por defecto solo el rol `admin` (recibe `Capabilities.ALL` en `DefaultRoles`; V31 la rellena en los roles `admin` existentes). El portal usa `hasAuthority('PLATFORM_ADMIN')` como todo `/api/platform/**`.
+- **Ajustes** (`SettingKeys`, editables en «Planes» del portal de A): `billing.withdrawal_commission_pct` (entero 0–50, **por defecto 10**; sustituye a `billing.payout_fee_pct` de A, V31 renombra la fila), `billing.withdrawal_min_cents` (entero 100–10 000 000, **por defecto 2000**), `billing.contact_email` (opcional, correo simple). La solicitud los lee con `PlatformSettings.fresh()`.
 - **Dinero en `long`, centavos USD.** Comisión = `round(gross × pct / 100)` con redondeo de .5 hacia arriba, en enteros: `(gross * pct + 50) / 100` con `Math.multiplyExact`/`Math.addExact`; neto = `gross − comisión`. Porcentaje y comisión se **congelan** en la fila al solicitar; cambiar el ajuste no toca solicitudes existentes.
 - **Una solicitud abierta (REQUESTED/APPROVED) por institución**: comprobación bajo el bloqueo + índice único parcial `withdrawal_one_open` como respaldo.
 - **Bloqueo:** `pg_advisory_xact_lock(hashtextextended('withdrawal:tenant:' || tenantId, 0))` es la **primera sentencia** de toda transacción de escritura de C y el **único** bloqueo que C toma; nunca se toma dentro de una transacción que ya tenga bloqueos de `billing` o `membership` (orden de A: un bloqueo de familia nueva no se anida en otra).
@@ -47,11 +47,11 @@
 La spec manda salvo donde es imposible o contradice el código real; estas resoluciones se recogen después en la spec (§10 nuevo, Tarea 14):
 
 - **R1 · Módulo.** La spec no nombra el módulo. `billing` no puede alojar C: B pone `membership → billing` y C necesita `membership.Ledger` (sería un ciclo). C es un módulo nuevo `withdrawal`.
-- **R2 · Ajuste de comisión.** A ya creó `billing.payout_fee_pct` (0–50, por defecto 10, «se usa en los retiros, fase C»). Se renombra a `billing.withdrawal_commission_pct` (constante `SettingKeys.BILLING_WITHDRAWAL_COMMISSION_PCT`, campo `withdrawalCommissionPct` de `BillingSettingsView`/`BillingSettingsUpdate`); V29 renombra la fila guardada. Se conserva el rango 0–50 de A.
+- **R2 · Ajuste de comisión.** A ya creó `billing.payout_fee_pct` (0–50, por defecto 10, «se usa en los retiros, fase C»). Se renombra a `billing.withdrawal_commission_pct` (constante `SettingKeys.BILLING_WITHDRAWAL_COMMISSION_PCT`, campo `withdrawalCommissionPct` de `BillingSettingsView`/`BillingSettingsUpdate`); V31 renombra la fila guardada. Se conserva el rango 0–50 de A.
 - **R3 · `billing.contact_email`** (§7) no existe: se añade como ajuste opcional, editable junto a los demás en «Planes». `billing.withdrawal_min_cents` admite 100–10 000 000.
 - **R4 · Cifrado.** `SettingsCipher` es interno de `settings` (Modulith prohíbe usarlo desde otro módulo). Se publica `settings.SecretBox` (implementación `SecretBoxImpl` sobre el mismo `SettingsCipher` y la misma clave) con AAD prefijado `secretbox:` para que un blob de retiro no se pueda confundir con un ajuste.
 - **R5 · Asientos.** La frase «`WITHDRAWAL` por el importe bruto (negativo) y `COMMISSION` como parte de ese bruto» se lee como **`WITHDRAWAL` = −neto y `COMMISSION` = −comisión** (suma = −bruto); la lectura literal (−bruto y además −comisión) descontaría dos veces la comisión. Aprobar y pagar no escriben asiento (el dinero ya está reservado); §3 «cada transición escribe su asiento» se aplica a las que mueven saldo (solicitar, rechazar, cancelar).
-- **R6 · Quién escribe en `ledger_entry`.** B solo publica `Ledger.balance`. C inserta sus propias filas (siempre con `withdrawal_id`, tipos `WITHDRAWAL`/`COMMISSION`/`ADJUSTMENT`) desde `WithdrawalLedgerStore`; B es dueño de las filas con `payment_id`. V29 añade el FK de §4 y un único parcial `(withdrawal_id, kind)`.
+- **R6 · Quién escribe en `ledger_entry`.** B solo publica `Ledger.balance`. C inserta sus propias filas (siempre con `withdrawal_id`, tipos `WITHDRAWAL`/`COMMISSION`/`ADJUSTMENT`) desde `WithdrawalLedgerStore`; B es dueño de las filas con `payment_id`. V31 añade el FK de §4 y un único parcial `(withdrawal_id, kind)`.
 - **R7 · `available_at` de los débitos = época** (ver Global Constraints). Sin esto, una transacción que empezó antes del commit de otra solicitud no vería su débito como disponible y podría reservar dos veces.
 - **R8 · FK con cascada.** `withdrawal.tenant_id`, `withdrawal_event.*` y el FK nuevo `ledger_entry.withdrawal_id → withdrawal(id)` llevan `ON DELETE CASCADE` (E1 de A: las pruebas borran sus instituciones y dos rutas de cascada sobre `ledger_entry` con `NO ACTION` pueden fallar). Ningún flujo de producto borra un retiro.
 - **R9 · Capacidad del portal.** No existen capacidades de plataforma: «`billing:manage` de plataforma» es `hasAuthority('PLATFORM_ADMIN')`, como todo el portal de A.
@@ -67,7 +67,7 @@ La spec manda salvo donde es imposible o contradice el código real; estas resol
 
 El plan de B (`docs/superpowers/plans/2026-10-14-cobros-b-membresias-de-institucion.md`) no existía al escribir este; C se apoya solo en esto, tomado de la spec de B. **Antes de la Tarea 1, comprobar cada punto contra el código de B ya fusionado; si un nombre difiere, cambiar solo el adaptador indicado:**
 
-1. **`V28__membership.sql`** crea `ledger_entry` como en B §3: `id uuid PK`, `tenant_id uuid NOT NULL REFERENCES tenant(id) ON DELETE CASCADE` (E1 de A; si B la creó sin cascada, V29 la recrea con `ALTER TABLE ledger_entry DROP CONSTRAINT …, ADD … ON DELETE CASCADE`), `kind` con `CHECK` que incluye `WITHDRAWAL`, `COMMISSION`, `ADJUSTMENT`, `amount_cents bigint` con signo, `available_at timestamptz NOT NULL`, `payment_id uuid NULL`, `withdrawal_id uuid NULL` **sin FK**, `note text NULL`, `created_at`. `ADJUSTMENT` con `payment_id` nulo y cualquier signo está permitido (las pruebas siembran saldo así). `billing_payment.kind` admite `MEMBERSHIP`.
+1. **`V30__membership.sql`** crea `ledger_entry` como en B §3: `id uuid PK`, `tenant_id uuid NOT NULL REFERENCES tenant(id) ON DELETE CASCADE` (E1 de A; si B la creó sin cascada, V31 la recrea con `ALTER TABLE ledger_entry DROP CONSTRAINT …, ADD … ON DELETE CASCADE`), `kind` con `CHECK` que incluye `WITHDRAWAL`, `COMMISSION`, `ADJUSTMENT`, `amount_cents bigint` con signo, `available_at timestamptz NOT NULL`, `payment_id uuid NULL`, `withdrawal_id uuid NULL` **sin FK**, `note text NULL`, `created_at`. `ADJUSTMENT` con `payment_id` nulo y cualquier signo está permitido (las pruebas siembran saldo así). `billing_payment.kind` admite `MEMBERSHIP`.
 2. **`cloud.aulasvirtuales.lms.membership.Ledger`** (API pública del módulo `membership`):
    ```java
    public interface Ledger {
@@ -86,7 +86,7 @@ Backend (`B` = `backend/src/main/java/cloud/aulasvirtuales/lms`, `T` = `backend/
 
 | Archivo | Responsabilidad |
 |---|---|
-| `backend/src/main/resources/db/migration/V29__withdrawals.sql` | `withdrawal`, `withdrawal_event`, FK y único sobre `ledger_entry`, renombre del ajuste, capability `withdrawal:manage` |
+| `backend/src/main/resources/db/migration/V31__withdrawals.sql` | `withdrawal`, `withdrawal_event`, FK y único sobre `ledger_entry`, renombre del ajuste, capability `withdrawal:manage` |
 | `B/settings/SecretBox.java` + `B/settings/internal/SecretBoxImpl.java` | cifrado para otros módulos con la clave de los ajustes (R4) |
 | `B/withdrawal/package-info.java` | módulo «Retiros» |
 | `B/withdrawal/internal/{WithdrawalStatus,WithdrawalMethod}.java` | enums |
@@ -120,10 +120,10 @@ Frontend (`F` = `frontend/src`):
 
 ---
 
-### Task 1: Migración V29, capability, códigos de error, ajustes y `SecretBox`
+### Task 1: Migración V31, capability, códigos de error, ajustes y `SecretBox`
 
 **Files:**
-- Create: `backend/src/main/resources/db/migration/V29__withdrawals.sql`
+- Create: `backend/src/main/resources/db/migration/V31__withdrawals.sql`
 - Create: `B/settings/SecretBox.java`, `B/settings/internal/SecretBoxImpl.java`
 - Modify: `B/access/Capabilities.java` (constante y `ALL`)
 - Modify: `B/shared/error/ErrorCode.java`, `backend/src/main/resources/messages.properties`, `messages_en.properties` (`error.withdrawal.*`)
@@ -133,7 +133,7 @@ Frontend (`F` = `frontend/src`):
 - Test: `T/settings/internal/SecretBoxImplTest.java`, `T/withdrawal/internal/WithdrawalSchemaTest.java`
 
 **Interfaces:**
-- Consumes: `ledger_entry` de V28 (ver «Dependencias de B»); `SettingsCipher.encrypt(String aad, String plaintext)`, `decrypt(String aad, byte[])`, `configured()`.
+- Consumes: `ledger_entry` de V30 (ver «Dependencias de B»); `SettingsCipher.encrypt(String aad, String plaintext)`, `decrypt(String aad, byte[])`, `configured()`.
 - Produces:
   - Tablas `withdrawal`, `withdrawal_event`; `ledger_entry_withdrawal_fk`; índices `withdrawal_one_open`, `withdrawal_paid_reference`, `ledger_entry_withdrawal_kind`.
   - `Capabilities.WITHDRAWAL_MANAGE = "withdrawal:manage"`.
@@ -203,7 +203,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-/** V29: invariantes de dinero y de estado en el esquema. El borrado de la institución en {@code cleanUpBilling} prueba además la cascada (R8). */
+/** V31: invariantes de dinero y de estado en el esquema. El borrado de la institución en {@code cleanUpBilling} prueba además la cascada (R8). */
 class WithdrawalSchemaTest extends BillingTestSupport {
 
     private JdbcClient jdbc() { return JdbcClient.create(dataSource); }
@@ -293,11 +293,11 @@ Expected: FAIL de compilación (`SecretBoxImpl`, `SettingKeys.BILLING_WITHDRAWAL
 
 - [ ] **Step 4: Migración**
 
-`backend/src/main/resources/db/migration/V29__withdrawals.sql`:
+`backend/src/main/resources/db/migration/V31__withdrawals.sql`:
 
 ```sql
 -- Cobros, subproyecto C: retiros (spec docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md §4; plan R5–R11).
--- Tablas GLOBALES (sin RLS, sin GRANT: default privileges), como V27/V28: el portal las lista entre instituciones y son registros
+-- Tablas GLOBALES (sin RLS, sin GRANT: default privileges), como V27/V30: el portal las lista entre instituciones y son registros
 -- de dinero que no entran en el respaldo. tenant_id con cascada (E1 de A) para que las pruebas borren sus instituciones.
 
 CREATE TABLE withdrawal (
@@ -375,7 +375,7 @@ END
 $$;
 ```
 
-> Si `ledger_entry.tenant_id` de V28 no lleva `ON DELETE CASCADE` (ver «Dependencias de B», punto 1), añadir aquí, antes del FK nuevo: `ALTER TABLE ledger_entry DROP CONSTRAINT ledger_entry_tenant_id_fkey, ADD CONSTRAINT ledger_entry_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenant(id) ON DELETE CASCADE;` (comprobar el nombre real con `\d ledger_entry`).
+> Si `ledger_entry.tenant_id` de V30 no lleva `ON DELETE CASCADE` (ver «Dependencias de B», punto 1), añadir aquí, antes del FK nuevo: `ALTER TABLE ledger_entry DROP CONSTRAINT ledger_entry_tenant_id_fkey, ADD CONSTRAINT ledger_entry_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenant(id) ON DELETE CASCADE;` (comprobar el nombre real con `\d ledger_entry`).
 
 - [ ] **Step 5: `SecretBox`**
 
@@ -473,7 +473,7 @@ error.withdrawal.reference-taken=That payment reference is already recorded on a
 `SettingKeys.java`: sustituir la línea de `BILLING_PAYOUT_FEE_PCT` y la lista `BILLING` por:
 
 ```java
-    /** Comisión de la plataforma sobre cada retiro (antes {@code billing.payout_fee_pct}; V29 renombra la fila). */
+    /** Comisión de la plataforma sobre cada retiro (antes {@code billing.payout_fee_pct}; V31 renombra la fila). */
     public static final String BILLING_WITHDRAWAL_COMMISSION_PCT = "billing.withdrawal_commission_pct";
     public static final String BILLING_WITHDRAWAL_MIN_CENTS = "billing.withdrawal_min_cents";
     /** Correo del superadmin que recibe las solicitudes de retiro nuevas (opcional). */
@@ -546,8 +546,8 @@ Expected: PASS.
 - [ ] **Step 9: Commit**
 
 ```bash
-git add backend/src/main/resources/db/migration/V29__withdrawals.sql backend/src/main/java/cloud/aulasvirtuales/lms/settings backend/src/main/java/cloud/aulasvirtuales/lms/access/Capabilities.java backend/src/main/java/cloud/aulasvirtuales/lms/shared/error/ErrorCode.java backend/src/main/resources/messages.properties backend/src/main/resources/messages_en.properties backend/src/main/java/cloud/aulasvirtuales/lms/billing backend/src/test/java/cloud/aulasvirtuales/lms/settings/internal/SecretBoxImplTest.java backend/src/test/java/cloud/aulasvirtuales/lms/withdrawal backend/src/test/java/cloud/aulasvirtuales/lms/RlsInvariantTest.java backend/src/test/java/cloud/aulasvirtuales/lms/backup/internal/BackupFlowTest.java
-git commit -m "feat(withdrawal): migración V29 con retiros e historial, capability withdrawal:manage, ajustes de retiro y SecretBox
+git add backend/src/main/resources/db/migration/V31__withdrawals.sql backend/src/main/java/cloud/aulasvirtuales/lms/settings backend/src/main/java/cloud/aulasvirtuales/lms/access/Capabilities.java backend/src/main/java/cloud/aulasvirtuales/lms/shared/error/ErrorCode.java backend/src/main/resources/messages.properties backend/src/main/resources/messages_en.properties backend/src/main/java/cloud/aulasvirtuales/lms/billing backend/src/test/java/cloud/aulasvirtuales/lms/settings/internal/SecretBoxImplTest.java backend/src/test/java/cloud/aulasvirtuales/lms/withdrawal backend/src/test/java/cloud/aulasvirtuales/lms/RlsInvariantTest.java backend/src/test/java/cloud/aulasvirtuales/lms/backup/internal/BackupFlowTest.java
+git commit -m "feat(withdrawal): migración V31 con retiros e historial, capability withdrawal:manage, ajustes de retiro y SecretBox
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ```
@@ -2946,7 +2946,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 - Test: `T/withdrawal/internal/web/PlatformPaymentsControllerTest.java`
 
 **Interfaces:**
-- Consumes: tablas `billing_payment` (A; `kind` `PLATFORM_PLAN|MEMBERSHIP` tras V28), `ledger_entry` (B), `withdrawal`, `tenant`; `WithdrawalService.balanceOf`; `TenantLookup.byId`; en la prueba `PaymentStore.insertIfAbsent(PaymentStore.Payment)` y `PaymentStore.markRefunded(UUID)` (A).
+- Consumes: tablas `billing_payment` (A; `kind` `PLATFORM_PLAN|MEMBERSHIP` tras V30), `ledger_entry` (B), `withdrawal`, `tenant`; `WithdrawalService.balanceOf`; `TenantLookup.byId`; en la prueba `PaymentStore.insertIfAbsent(PaymentStore.Payment)` y `PaymentStore.markRefunded(UUID)` (A).
 - Produces:
   - `PlatformPaymentsQueries.PaymentRow(String type, UUID id, UUID tenantId, String tenantSlug, Instant at, long amountCents, Long commissionCents, String reference, String status)` (`type` ∈ `PLATFORM_PLAN|MEMBERSHIP|REFUND|WITHDRAWAL`; importe con signo de caja: cobros +, reembolsos −, retiros −neto); `Totals(long platformPlanCents, long membershipCents, long refundCents, long withdrawalCents, long commissionCents, long cashFlowCents)`; `LedgerRow(UUID id, String kind, long amountCents, Instant availableAt, Instant createdAt, UUID paymentId, UUID withdrawalId, String note)`; métodos `page(String type, UUID tenantId, Instant from, Instant to, int page, int size)`, `totals(String type, UUID tenantId, Instant from, Instant to)`, `ledger(UUID tenantId, int page, int size)`.
   - `WithdrawalDtos.PaymentsPage(List<PaymentRow> rows, Totals totals)`, `TenantLedgerView(UUID tenantId, String slug, String name, long availableCents, long pendingCents, List<LedgerRow> entries)`.
@@ -3232,7 +3232,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 
 **Files:**
 - Create: `infra/smoke-withdrawals.sh`
-- Modify: `docs/deploy.md` (sección nueva tras la de B: `## 22. Cobros C: retiros (módulo withdrawal, V29)`; si B usó otro número, el siguiente libre), `infra/docker-compose.api.yml` (`SETTINGS_MASTER_KEY` obligatoria también en `app`), `backend/README.md` (párrafo «Retiros»)
+- Modify: `docs/deploy.md` (sección nueva tras la de B: `## 22. Cobros C: retiros (módulo withdrawal, V31)`; si B usó otro número, el siguiente libre), `infra/docker-compose.api.yml` (`SETTINGS_MASTER_KEY` obligatoria también en `app`), `backend/README.md` (párrafo «Retiros»)
 
 - [ ] **Step 1: Humo**
 
@@ -3277,10 +3277,10 @@ fi
 
 - [ ] **Step 3: Despliegue**
 
-`docs/deploy.md`, nueva sección `## 22. Cobros C: retiros (módulo withdrawal, V29)` con estas subsecciones, en este orden:
+`docs/deploy.md`, nueva sección `## 22. Cobros C: retiros (módulo withdrawal, V31)` con estas subsecciones, en este orden:
 
-1. **Requisito**: B desplegado (V28 aplicada, `membership.Ledger` en el backend). C no se despliega antes que B.
-2. **Respaldo y prueba de V29 sobre una copia**: `pg_dump` previo; aplicar V29 sobre la copia y comprobar `withdrawal` y `withdrawal_event` **sin RLS a propósito** (`SELECT relrowsecurity FROM pg_class WHERE relname IN ('withdrawal','withdrawal_event')` → `f`), `withdrawal:manage` en todos los roles `admin` (`SELECT count(*) FROM role_capability WHERE capability_code = 'withdrawal:manage'` = número de instituciones), y que `billing.payout_fee_pct` ya no existe y `billing.withdrawal_commission_pct` conserva su valor si lo había (`SELECT key, value_plain FROM platform_setting WHERE key LIKE 'billing.%'`).
+1. **Requisito**: B desplegado (V30 aplicada, `membership.Ledger` en el backend). C no se despliega antes que B.
+2. **Respaldo y prueba de V31 sobre una copia**: `pg_dump` previo; aplicar V31 sobre la copia y comprobar `withdrawal` y `withdrawal_event` **sin RLS a propósito** (`SELECT relrowsecurity FROM pg_class WHERE relname IN ('withdrawal','withdrawal_event')` → `f`), `withdrawal:manage` en todos los roles `admin` (`SELECT count(*) FROM role_capability WHERE capability_code = 'withdrawal:manage'` = número de instituciones), y que `billing.payout_fee_pct` ya no existe y `billing.withdrawal_commission_pct` conserva su valor si lo había (`SELECT key, value_plain FROM platform_setting WHERE key LIKE 'billing.%'`).
 3. **Variables**: `SETTINGS_MASTER_KEY` obligatoria en `app` y `platform-app` (la misma en ambos; cambiarla deja ilegibles los destinos guardados).
 4. **Reconstruir** `app` ×2 y `platform-app`; después los Workers público y admin.
 5. **Portal**: en «Cobros › Planes» revisar «Comisión de retiros» (10 %), «Retiro mínimo» ($20) y poner «Contacto de cobros»; con una institución de pruebas en modo comunidad y saldo disponible, solicitar un retiro pequeño, aprobarlo, marcarlo pagado con una referencia y comprobar el aviso en la institución, el correo al contacto, la fila en «Pagos» y la auditoría (`withdrawal.destination.read` al abrir el detalle).
@@ -5631,8 +5631,8 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 
 **Files:**
 - Modify: `docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md` (§10 nuevo «Resoluciones del plan» con R1–R16)
-- Create: `memory/decisions/0066-secretbox-cifrado-de-datos-de-otros-modulos.md` (R4 y R7: `SecretBox` y débitos disponibles desde la época)
-- Modify: `memory/decisions/0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados.md` (`estado: aceptada`, enlace a 0066), `memory/context/estado-actual.md`, `memory/knowledge/aprendizajes.md`, `memory/tasks/backlog.md`, `memory/00-index.md`, `frontend/README.md` (rutas nuevas)
+- Create: `memory/decisions/0069-secretbox-cifrado-de-datos-de-otros-modulos.md` (R4 y R7: `SecretBox` y débitos disponibles desde la época)
+- Modify: `memory/decisions/0068-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados.md` (`estado: aceptada`, enlace a 0066), `memory/context/estado-actual.md`, `memory/knowledge/aprendizajes.md`, `memory/tasks/backlog.md`, `memory/00-index.md`, `frontend/README.md` (rutas nuevas)
 
 - [ ] **Step 1: Suites completas**
 
@@ -5645,8 +5645,8 @@ Backend local con una institución en modo comunidad y saldo sembrado (`INSERT I
 - [ ] **Step 3: Spec y memoria (obsidian-markdown, wikilinks y properties `tipo`, `estado`, `fecha`, `tags`)**
 
 - Spec C: añadir `## 10. Resoluciones del plan (2026-10-14)` con R1–R16 de este plan, una línea cada una.
-- `0066-secretbox-cifrado-de-datos-de-otros-modulos.md` (`tipo: adr`, `estado: aceptada`, `fecha: 2026-10-14`, `tags: [decision, cobros, retiros, cifrado]`): contexto (la primitiva era interna de `settings`), decisión (`SecretBox` público con AAD prefijado; débitos de retiro con `available_at` en la época), alternativas (copiar `SettingsCipher`, otra clave), consecuencias (rotar `SETTINGS_MASTER_KEY` deja ilegibles los destinos guardados); enlaces a [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] y [[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]].
-- `estado-actual.md`: `actualizado: <fecha>` y primera viñeta «**Cobros C (retiros) implementado** (rama, commits, V29; pendiente de revisión, fusión y despliegue §22)» con módulo `withdrawal`, qué entra, totales de verificación, qué NO se probó (pago real fuera de la plataforma, correo real), siguiente paso.
+- `0069-secretbox-cifrado-de-datos-de-otros-modulos.md` (`tipo: adr`, `estado: aceptada`, `fecha: 2026-10-14`, `tags: [decision, cobros, retiros, cifrado]`): contexto (la primitiva era interna de `settings`), decisión (`SecretBox` público con AAD prefijado; débitos de retiro con `available_at` en la época), alternativas (copiar `SettingsCipher`, otra clave), consecuencias (rotar `SETTINGS_MASTER_KEY` deja ilegibles los destinos guardados); enlaces a [[0068-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] y [[0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]].
+- `estado-actual.md`: `actualizado: <fecha>` y primera viñeta «**Cobros C (retiros) implementado** (rama, commits, V31; pendiente de revisión, fusión y despliegue §22)» con módulo `withdrawal`, qué entra, totales de verificación, qué NO se probó (pago real fuera de la plataforma, correo real), siguiente paso.
 - `aprendizajes.md`, sección «Cobros C»: (1) un débito con `available_at = now()` puede quedar invisible para una transacción que empezó antes (por eso la época); (2) `SettingsCipher` interno → API pública `SecretBox`; (3) con `@PreAuthorize` en la clase, la validación del cuerpo (422) va antes que el permiso (403); (4) cada GET del detalle audita: sin `prefetch` ni refetch; (5) `useMarkRefunded` de A reescribe toda caché bajo `['platform','billing','payments']`: claves nuevas fuera de esa raíz.
 - `backlog.md`: «Cobros C: pendientes» — Payouts de PayPal sobre la misma máquina de estados, KYC/verificación de titularidad, impuestos, varios métodos guardados, exportar CSV de «Pagos», revisión legal de custodia de fondos.
 - `00-index.md`: enlazar este plan junto a la spec de C.
@@ -5684,7 +5684,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 | §2 saldo negativo tras reembolsos | 4 (`negativeBalanceAfterARefundBlocksTheNextRequest`), 7, 11, 12, 13 |
 | §3 máquina de estados, bloqueo, relectura, idempotencia, 409 | 2 (transiciones condicionadas), 4 (`invalidTransitionsAreConflicts`), 7 |
 | §3 auditoría de cada transición | 3–4 (`withdrawal_event`), 7 (`platform_audit`) (R10) |
-| §4 V29 y FK `ledger_entry_withdrawal_fk` | 1 |
+| §4 V31 y FK `ledger_entry_withdrawal_fk` | 1 |
 | §4 cálculo en enteros sin desbordamiento | 2 (`WithdrawalMathTest`) |
 | §5 API de la institución (summary, POST, historial paginado, cancel, rate limit) | 3, 6 |
 | §5 API del portal (lista filtrada, detalle descifrado auditado, approve/reject/paid) | 7 |
@@ -5703,7 +5703,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 
 **Review Focus → prueba:** 1 → `WithdrawalRequestTest.concurrentRequestsNeverExceedTheBalance`; 2 → `WithdrawalMathTest` + `WithdrawalRequestTest.roundsHalfUpAtOneCent`; 3 → `WithdrawalTransitionsTest.commissionChangeAfterRequestDoesNotTouchIt`; 4 → `paidIsIdempotentWithTheSameReferenceAndConflictsOtherwise`, `paidReferenceIsUniqueAcrossWithdrawals`, `concurrentPaidCallsRecordOnePaidEvent`; 5 → `negativeBalanceAfterARefundBlocksTheNextRequest` + `PlatformWithdrawalControllerTest.listFiltersAndMarksANegativeBalance`; 6 → `bankDestinationIsEncryptedAtRestAndOnlyTheServiceReadsItBack`, `noticesAndMailNeverCarryTheDestination`, `tenantApiOnlyEverShowsTheHintAndNothingIsLogged`, `detailDecryptsAndAuditsEveryReadWithoutTheData`; 7 → `concurrentRejectsReturnTheMoneyOnce`, `cancelReturnsTheMoneyOnceAndIsIdempotent`, `WithdrawalSchemaTest.ledgerEntriesOfAWithdrawalAreUniquePerKindAndMustPointToAWithdrawal`; 8 → `WithdrawalStoreTest.debitsCountAsAvailableImmediately`.
 
-**Búsqueda de marcadores:** no hay «TBD», «TODO», «similar a la tarea N» ni pasos sin código. Las notas «si … ajustar» señalan solo comprobaciones contra código ajeno a C (nombres de B, nombre del FK de V28, tipo de parámetro nulo de `JdbcClient`), cada una con la acción exacta.
+**Búsqueda de marcadores:** no hay «TBD», «TODO», «similar a la tarea N» ni pasos sin código. Las notas «si … ajustar» señalan solo comprobaciones contra código ajeno a C (nombres de B, nombre del FK de V30, tipo de parámetro nulo de `JdbcClient`), cada una con la acción exacta.
 
 **Consistencia de tipos:**
 - `WithdrawalStore.Withdrawal` (18 campos, sin el destino cifrado) se usa igual en las Tareas 2–8; `Event` (7) en 2, 3, 7; `Counts(requested, approved)` en 2, 7 y `WithdrawalCounts` en 7, 10, 12.

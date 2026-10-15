@@ -23,11 +23,13 @@ public final class AiDtos {
     private AiDtos() { }
 
     // ---------------------------------------------------------------- ajustes
-    public record AiSettingsView(List<SettingView> fields, boolean bedrockConfigured, boolean deepInfraConfigured) { }
+    public record AiSettingsView(List<SettingView> fields, boolean bedrockConfigured, boolean deepInfraConfigured,
+                                boolean anthropicConfigured) { }
 
     /** Ausente = sin cambio; en blanco = borrar (no secretos) o conservar (secretos), como Bunny. */
     public record AiSettingsUpdate(@Size(max = 32) String bedrockRegion, @Size(max = 128) String bedrockAccessKey, @Size(max = 128) String bedrockSecretKey,
                                    @Size(max = 256) String deepInfraApiKey, @Size(max = 512) String deepInfraBaseUrl,
+                                   @Size(max = 256) String anthropicApiKey, @Size(max = 512) String anthropicBaseUrl,
                                    @Size(max = 10) String queueMaxWaitMs, @Size(max = 10) String queueFallbackWaitMs,
                                    @Size(max = 10) String cacheChatTtlHours, @Size(max = 10) String cacheEmbeddingTtlDays,
                                    @Size(max = 10) String providerTimeoutMs, @Size(max = 10) String retryFastFailMs) {
@@ -39,6 +41,8 @@ public final class AiDtos {
             put(m, SettingKeys.AI_BEDROCK_SECRET_KEY, bedrockSecretKey);
             put(m, SettingKeys.AI_DEEPINFRA_API_KEY, deepInfraApiKey);
             put(m, SettingKeys.AI_DEEPINFRA_BASE_URL, deepInfraBaseUrl);
+            put(m, SettingKeys.AI_ANTHROPIC_API_KEY, anthropicApiKey);
+            put(m, SettingKeys.AI_ANTHROPIC_BASE_URL, anthropicBaseUrl);
             put(m, SettingKeys.AI_QUEUE_MAX_WAIT_MS, queueMaxWaitMs);
             put(m, SettingKeys.AI_QUEUE_FALLBACK_WAIT_MS, queueFallbackWaitMs);
             put(m, SettingKeys.AI_CACHE_CHAT_TTL_HOURS, cacheChatTtlHours);
@@ -54,6 +58,7 @@ public final class AiDtos {
         public AiConfig applyTo(AiConfig c) {
             return new AiConfig(or(bedrockRegion, c.bedrockRegion()), or(bedrockAccessKey, c.bedrockAccessKey()), or(bedrockSecretKey, c.bedrockSecretKey()),
                     or(deepInfraApiKey, c.deepInfraApiKey()), or(deepInfraBaseUrl, c.deepInfraBaseUrl()),
+                    or(anthropicApiKey, c.anthropicApiKey()), or(anthropicBaseUrl, c.anthropicBaseUrl()),
                     c.maxWait(), c.fallbackWait(), c.chatTtl(), c.embeddingTtl(), c.providerTimeout(), c.fastFail());
         }
 
@@ -81,12 +86,13 @@ public final class AiDtos {
     public record ModelTestResult(boolean ok, String message, long elapsedMs, int promptTokens, int completionTokens, Boolean jsonHonored) { }
 
     // ---------------------------------------------------------------- asignaciones y uso (Task 13)
-    public record AssignmentView(AiSlot slot, ModelView primary, ModelView fallback, double temperature, Integer maxTokens, boolean ready) { }
+    public record AssignmentView(AiSlot slot, ModelView primary, List<ModelView> fallbacks, double temperature, Integer maxTokens, boolean ready) { }
 
-    public record AssignmentUpdate(UUID primaryModelId, UUID fallbackModelId, @NotNull Double temperature, Integer maxTokens) { }
+    public record AssignmentUpdate(UUID primaryModelId, List<UUID> fallbackModelIds, @NotNull Double temperature, Integer maxTokens) { }
 
     public record UsageView(int days, List<ModelUsageView> models, List<TenantUsageView> topTenants, Map<String, Integer> inFlight) { }
     public record ModelUsageView(AiProvider provider, String modelId, long calls, long promptTokens, long completionTokens, long cachedTokens,
-                                 BigDecimal costUsd, long fallbackCalls, long cacheCalls, long errorCalls, int p50LatencyMs, int p95LatencyMs, int p95QueueMs) { }
+                                 BigDecimal costUsd, long spilloverCalls, long cacheCalls, long errorCalls, int p50LatencyMs, int p95LatencyMs, int p95QueueMs,
+                                 boolean circuitOpen) { }
     public record TenantUsageView(UUID tenantId, long calls, BigDecimal costUsd) { }
 }

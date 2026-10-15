@@ -23,7 +23,7 @@ class SubscriptionFlowTest extends BillingTestSupport {
     @Autowired SubscriptionService service;
     @Autowired BillingReconciler reconciler;
 
-    /** El catálogo es global: cada prueba lo deja como lo sembró la migración (Comunidad activo desde V28, sin ids de PayPal). */
+    /** El catálogo es global: cada prueba lo deja como lo sembró la migración (Comunidad activo desde V30, sin ids de PayPal). */
     @AfterEach
     void restoreCatalog() {
         superuser("UPDATE billing_plan SET active = true WHERE code = 'COMMUNITY'",

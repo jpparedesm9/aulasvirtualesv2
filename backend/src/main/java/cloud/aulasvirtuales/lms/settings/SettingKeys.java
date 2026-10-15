@@ -37,6 +37,8 @@ public final class SettingKeys {
     public static final String AI_BEDROCK_SECRET_KEY = "ai.bedrock.secret_key";
     public static final String AI_DEEPINFRA_API_KEY = "ai.deepinfra.api_key";
     public static final String AI_DEEPINFRA_BASE_URL = "ai.deepinfra.base_url";
+    public static final String AI_ANTHROPIC_API_KEY = "ai.anthropic.api_key";
+    public static final String AI_ANTHROPIC_BASE_URL = "ai.anthropic.base_url";
     public static final String AI_QUEUE_MAX_WAIT_MS = "ai.queue.max_wait_ms";
     public static final String AI_QUEUE_FALLBACK_WAIT_MS = "ai.queue.fallback_wait_ms";
     public static final String AI_CACHE_CHAT_TTL_HOURS = "ai.cache.chat_ttl_hours";
@@ -45,7 +47,7 @@ public final class SettingKeys {
     public static final String AI_RETRY_FAST_FAIL_MS = "ai.retry.fast_fail_ms";
 
     public static final List<String> AI = List.of(AI_BEDROCK_REGION, AI_BEDROCK_ACCESS_KEY, AI_BEDROCK_SECRET_KEY, AI_DEEPINFRA_API_KEY,
-            AI_DEEPINFRA_BASE_URL, AI_QUEUE_MAX_WAIT_MS, AI_QUEUE_FALLBACK_WAIT_MS, AI_CACHE_CHAT_TTL_HOURS, AI_CACHE_EMBEDDING_TTL_DAYS,
+            AI_DEEPINFRA_BASE_URL, AI_ANTHROPIC_API_KEY, AI_ANTHROPIC_BASE_URL, AI_QUEUE_MAX_WAIT_MS, AI_QUEUE_FALLBACK_WAIT_MS, AI_CACHE_CHAT_TTL_HOURS, AI_CACHE_EMBEDDING_TTL_DAYS,
             AI_PROVIDER_TIMEOUT_MS, AI_RETRY_FAST_FAIL_MS);
 
     // Correo saliente (spec 2026-10-11 §4): proveedor intercambiable y remitente.
@@ -71,7 +73,7 @@ public final class SettingKeys {
     public static final String BILLING_ANNUAL_DISCOUNT_PCT = "billing.annual_discount_pct";
     public static final String BILLING_GRACE_DAYS = "billing.grace_days";
     public static final String BILLING_SALES_CONTACT_URL = "billing.sales_contact_url";
-    /** Comisión de la plataforma sobre cada retiro (antes {@code billing.payout_fee_pct}; V29 renombra la fila). */
+    /** Comisión de la plataforma sobre cada retiro (antes {@code billing.payout_fee_pct}; V31 renombra la fila). */
     public static final String BILLING_WITHDRAWAL_COMMISSION_PCT = "billing.withdrawal_commission_pct";
     public static final String BILLING_WITHDRAWAL_MIN_CENTS = "billing.withdrawal_min_cents";
     /** Correo del superadmin que recibe las solicitudes de retiro nuevas (opcional). */

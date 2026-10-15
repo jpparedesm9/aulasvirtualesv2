@@ -5,10 +5,10 @@ fecha: 2026-10-14
 tags: [decision, cobros, retiros, comision, cifrado]
 ---
 
-# ADR-0065 — Retiros con comisión, aprobación manual y datos bancarios cifrados
+# ADR-0068 — Retiros con comisión, aprobación manual y datos bancarios cifrados
 
 ## Contexto
-[[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] acredita las ventas en un libro mayor por institución. El dueño pidió retiros por PayPal o transferencia, aprobados por el superadmin, con aviso de 24 h y comisión del 10 % parametrizable. Spec: `docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md`.
+[[0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] acredita las ventas en un libro mayor por institución. El dueño pidió retiros por PayPal o transferencia, aprobados por el superadmin, con aviso de 24 h y comisión del 10 % parametrizable. Spec: `docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md`.
 
 ## Decisión
 - **El superadmin paga a mano** y marca la solicitud pagada con una referencia única; los Payouts de PayPal quedan para después sobre la misma máquina de estados.
@@ -26,13 +26,13 @@ tags: [decision, cobros, retiros, comision, cifrado]
 - Riesgo operativo de doble pago humano (mitigado con referencia única) y riesgo legal por custodia de fondos de terceros: requiere revisión legal fuera del código.
 - El saldo puede quedar negativo tras reembolsos posteriores al retiro.
 
-Relacionado: [[0066-secretbox-cifrado-de-datos-de-otros-modulos]] · [[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] · [[0060-modelo-de-negocio-dos-modos-de-institucion]] · [[0022-portal-superadmin-separado]]
+Relacionado: [[0069-secretbox-cifrado-de-datos-de-otros-modulos]] · [[0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] · [[0060-modelo-de-negocio-dos-modos-de-institucion]] · [[0022-portal-superadmin-separado]]
 
 ## Desviaciones al implementar
-Lo que se construyó difiere de la propuesta en estos puntos (rama `feat/cobros-b-membresias`, V29; spec §10 y §11 del diseño):
+Lo que se construyó difiere de la propuesta en estos puntos (rama `feat/cobros-b-membresias`, V31; spec §10 y §11 del diseño):
 
 - **Módulo propio `withdrawal`**: `billing` no puede alojarlo (ciclo con `membership`). Escribe sus propios asientos en `ledger_entry` (siempre con `withdrawal_id`) desde `WithdrawalLedgerStore`; B sigue siendo dueño de las filas con `payment_id`.
-- **Cifrado con `SecretBox`** sobre `SettingsCipher` ([[0066-secretbox-cifrado-de-datos-de-otros-modulos]]): el AAD enlaza **institución y retiro** (`withdrawal:{tenantId}:{withdrawalId}`), así un blob no se puede mover a otra fila. `SETTINGS_MASTER_KEY` es obligatoria en la aplicación y **no hay rotación**: cambiarla deja ilegibles los destinos guardados; sin clave, solicitar responde `WITHDRAWAL_UNAVAILABLE`.
+- **Cifrado con `SecretBox`** sobre `SettingsCipher` ([[0069-secretbox-cifrado-de-datos-de-otros-modulos]]): el AAD enlaza **institución y retiro** (`withdrawal:{tenantId}:{withdrawalId}`), así un blob no se puede mover a otra fila. `SETTINGS_MASTER_KEY` es obligatoria en la aplicación y **no hay rotación**: cambiarla deja ilegibles los destinos guardados; sin clave, solicitar responde `WITHDRAWAL_UNAVAILABLE`.
 - **Asientos:** `WITHDRAWAL = −neto` y `COMMISSION = −comisión` (el texto original descontaba la comisión dos veces); devolver es un `ADJUSTMENT +bruto`. Aprobar y pagar no escriben asiento.
 - **Filas de reserva fechadas en la época** (`available_at = 1970-01-01`): una transacción que empezó antes del commit de otra solicitud sigue contando el débito como disponible. La **devolución usa la misma constante de época** (arreglo de un desajuste entre el reloj de la JVM y el de la base de datos que dejaba el dinero devuelto como «pendiente» y hacía inestable una prueba).
 - **Auditoría de lecturas en claro en dos sitios:** `platform_audit` (`withdrawal.destination.read`) y `withdrawal_event.DESTINATION_READ`. Las auditorías de transición de plataforma (aprobar, rechazar, pagar) las escribe el controlador **después** del commit; `withdrawal_event` es la bitácora atómica (pendiente: moverlas dentro de la transacción, ver [[backlog]]).

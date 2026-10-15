@@ -13,7 +13,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
-/** V29: invariantes de dinero y de estado en el esquema. El borrado de la institución en {@code cleanUpBilling} prueba además la cascada (R8). */
+/** V31: invariantes de dinero y de estado en el esquema. El borrado de la institución en {@code cleanUpBilling} prueba además la cascada (R8). */
 class WithdrawalSchemaTest extends BillingTestSupport {
 
     private JdbcClient jdbc() { return JdbcClient.create(dataSource); }

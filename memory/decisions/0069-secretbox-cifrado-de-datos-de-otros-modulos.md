@@ -5,10 +5,10 @@ fecha: 2026-10-14
 tags: [decision, cobros, retiros, cifrado]
 ---
 
-# ADR-0066 — `SecretBox`: cifrado de datos de otros módulos
+# ADR-0069 — `SecretBox`: cifrado de datos de otros módulos
 
 ## Contexto
-La primitiva de cifrado de los ajustes de plataforma (`SettingsCipher`, AES-256-GCM con `SETTINGS_MASTER_KEY`) era interna del módulo `settings`, y Spring Modulith prohíbe usarla desde otro. Los retiros ([[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]]) necesitan cifrar datos bancarios por solicitud. Además, el débito de un retiro debía contar como disponible de inmediato (ver [[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]]).
+La primitiva de cifrado de los ajustes de plataforma (`SettingsCipher`, AES-256-GCM con `SETTINGS_MASTER_KEY`) era interna del módulo `settings`, y Spring Modulith prohíbe usarla desde otro. Los retiros ([[0068-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]]) necesitan cifrar datos bancarios por solicitud. Además, el débito de un retiro debía contar como disponible de inmediato (ver [[0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]]).
 
 ## Decisión
 - Se publica `settings.SecretBox` (`available()`, `seal(context, bytes)`, `open(context, blob)`), con implementación `SecretBoxImpl` sobre el mismo `SettingsCipher` y la misma clave: no hay criptografía nueva.
@@ -25,4 +25,4 @@ La primitiva de cifrado de los ajustes de plataforma (`SettingsCipher`, AES-256-
 - Rotar o cambiar `SETTINGS_MASTER_KEY` deja ilegibles los destinos ya guardados; no hay rotación de claves. Un cambio de clave exige antes resolver o pagar las solicitudes con datos cifrados.
 - Cualquier módulo futuro que cifre datos usa `SecretBox` con su propio contexto; la clave sigue siendo única.
 
-Relacionado: [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] · [[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] · [[0061-paypal-subscriptions-y-webhook]]
+Relacionado: [[0068-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] · [[0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] · [[0061-paypal-subscriptions-y-webhook]]

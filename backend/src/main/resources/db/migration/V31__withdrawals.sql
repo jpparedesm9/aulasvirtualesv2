@@ -1,5 +1,5 @@
 -- Cobros, subproyecto C: retiros (spec docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md §4; plan R5–R11).
--- Tablas GLOBALES (sin RLS, sin GRANT: default privileges), como V27/V28: el portal las lista entre instituciones y son registros
+-- Tablas GLOBALES (sin RLS, sin GRANT: default privileges), como V27/V30: el portal las lista entre instituciones y son registros
 -- de dinero que no entran en el respaldo. tenant_id con cascada (E1 de A) para que las pruebas borren sus instituciones.
 
 CREATE TABLE withdrawal (
@@ -51,7 +51,7 @@ CREATE INDEX withdrawal_event_withdrawal_idx ON withdrawal_event (withdrawal_id,
 
 -- Asientos de C en el libro mayor de B (R6, R8): FK con cascada y un asiento por (retiro, tipo).
 -- Este FK debe seguir siendo ON DELETE CASCADE o NO ACTION, nunca SET NULL: ledger_entry_no_update rechaza cualquier UPDATE.
--- (ledger_entry.tenant_id ya lleva ON DELETE CASCADE en V28.)
+-- (ledger_entry.tenant_id ya lleva ON DELETE CASCADE en V30.)
 ALTER TABLE ledger_entry ADD CONSTRAINT ledger_entry_withdrawal_fk FOREIGN KEY (withdrawal_id) REFERENCES withdrawal(id) ON DELETE CASCADE;
 CREATE UNIQUE INDEX ledger_entry_withdrawal_kind ON ledger_entry (withdrawal_id, kind) WHERE withdrawal_id IS NOT NULL;
 
@@ -61,7 +61,7 @@ UPDATE platform_setting_version SET version = version + 1 WHERE id = 1;
 
 -- ---------------------------------------------------------------- capability withdrawal:manage (solo el rol admin)
 -- Solo el rol con code 'admin' (el «administrador principal» de la spec), no los roles MANAGER personalizados. Distinto de lo
--- que hicieron V27 (billing:manage) y V28 (membership:manage): su relleno de las instituciones existentes recorre todos los roles
+-- que hicieron V27 (billing:manage) y V30 (membership:manage): su relleno de las instituciones existentes recorre todos los roles
 -- con archetype = 'MANAGER' (pese a su título «solo el rol admin»). En las instituciones nuevas las tres capacidades llegan solo al
 -- rol admin por defecto (DefaultRoles, Capabilities.ALL).
 INSERT INTO capability(code, component, risk) VALUES ('withdrawal:manage', 'billing', 3);

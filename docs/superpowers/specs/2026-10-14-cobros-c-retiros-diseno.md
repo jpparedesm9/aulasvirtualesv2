@@ -1,6 +1,6 @@
 # Cobros · Subproyecto C — Retiros, comisión y panel de pagos del portal
 
-Fecha: 2026-10-14 · Estado: implementada (rama `feat/cobros-b-membresias`, V29; ver §10 y §11) · ADR: [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] · Migración prevista: `V29__withdrawals.sql` · Depende de: B ([[2026-10-14-cobros-b-membresias-de-institucion-diseno]], libro mayor `ledger_entry`) y A (portal, ajustes cifrados).
+Fecha: 2026-10-14 · Estado: implementada (rama `feat/cobros-b-membresias`, V31; ver §10 y §11) · ADR: [[0068-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] · Migración prevista: `V31__withdrawals.sql` · Depende de: B ([[2026-10-14-cobros-b-membresias-de-institucion-diseno]], libro mayor `ledger_entry`) y A (portal, ajustes cifrados).
 
 ## 1. Qué entrega C
 
@@ -33,7 +33,7 @@ APROBADA ──rechazar/fallo de pago──▶ RECHAZADA                 (devuel
 ```
 Cada transición se hace **bajo el bloqueo asesor de la institución** con relectura del estado, escribe su asiento del libro mayor en la misma transacción y se audita (`platform_audit`/`audit_log`). Una transición repetida es un no-op (idempotente), una inválida responde 409.
 
-## 4. Datos (`V29__withdrawals.sql`)
+## 4. Datos (`V31__withdrawals.sql`)
 
 ```sql
 CREATE TABLE withdrawal (
@@ -110,7 +110,7 @@ Detectadas al contrastar la spec con el código real; el plan [[2026-10-14-cobro
 - **E2 · Fecha de los débitos.** Un débito con `available_at = now()` puede no ser visible para una solicitud concurrente y reservar dos veces el mismo saldo. Los débitos llevan `available_at` en 1970 para contar siempre como ya disponibles.
 - **E3 · Claves foráneas.** `ledger_entry.withdrawal_id` y las nuevas tablas llevan cascada hacia `tenant` donde la limpieza de pruebas lo exige; los registros de dinero siguen sin borrarse en producción (no hay borrado de instituciones).
 - **E4 · Módulo propio.** C es el módulo `withdrawal`: alojarlo en `billing` crearía un ciclo de módulos. Escribe sus propios asientos en el libro mayor.
-- **E5 · Nombres reales.** A ya define `billing.payout_fee_pct`; V29 lo renombra a `billing.withdrawal_commission_pct`. `billing.contact_email` no existe y C lo añade. El portal no tiene capacidades propias (todo es `PLATFORM_ADMIN`) ni `audit_log`: C añade la tabla `withdrawal_event` como bitácora de transiciones y lecturas en claro.
+- **E5 · Nombres reales.** A ya define `billing.payout_fee_pct`; V31 lo renombra a `billing.withdrawal_commission_pct`. `billing.contact_email` no existe y C lo añade. El portal no tiene capacidades propias (todo es `PLATFORM_ADMIN`) ni `audit_log`: C añade la tabla `withdrawal_event` como bitácora de transiciones y lecturas en claro.
 - **E6 · Cifrado.** La clase de cifrado es privada de `settings`: C expone un `SecretBox` público sobre la misma clave maestra, sin criptografía nueva.
 - **E7 · Referencia de pago.** `paid_reference` es única entre todos los retiros (no solo por solicitud); se añaden `paid_at` y `paid_by`.
 - **E8 · «Pagos» del portal** reutiliza la ruta ya existente de A en vez de crear otra.
@@ -118,12 +118,12 @@ Detectadas al contrastar la spec con el código real; el plan [[2026-10-14-cobro
 
 ## 11. Resoluciones del plan (2026-10-14)
 
-Resoluciones R1–R16 del plan [[2026-10-14-cobros-c-retiros]] (sección «Desviaciones respecto de la spec»), recogidas aquí al cerrar la implementación. Donde chocan con el texto de §1–§9, mandan junto con §10. Las desviaciones que aparecieron al implementar están en la sección final del ADR [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] y [[0066-secretbox-cifrado-de-datos-de-otros-modulos]].
+Resoluciones R1–R16 del plan [[2026-10-14-cobros-c-retiros]] (sección «Desviaciones respecto de la spec»), recogidas aquí al cerrar la implementación. Donde chocan con el texto de §1–§9, mandan junto con §10. Las desviaciones que aparecieron al implementar están en la sección final del ADR [[0068-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] y [[0069-secretbox-cifrado-de-datos-de-otros-modulos]].
 
 - **R1 · Módulo.** C es el módulo `withdrawal`; `billing` no puede alojarlo (B ya hace `membership → billing` y C necesita `membership.Ledger`: sería un ciclo).
-- **R2 · Ajuste de comisión.** `billing.payout_fee_pct` de A pasa a `billing.withdrawal_commission_pct` (V29 renombra la fila; rango 0–50 de A, por defecto 10).
+- **R2 · Ajuste de comisión.** `billing.payout_fee_pct` de A pasa a `billing.withdrawal_commission_pct` (V31 renombra la fila; rango 0–50 de A, por defecto 10).
 - **R3 · `billing.contact_email`.** No existía: se añade como ajuste opcional editable en «Planes»; `billing.withdrawal_min_cents` admite 100–10 000 000.
-- **R4 · Cifrado.** `SettingsCipher` es interno de `settings`: se publica `settings.SecretBox` sobre la misma clave maestra, con AAD prefijado `secretbox:` (ver [[0066-secretbox-cifrado-de-datos-de-otros-modulos]]).
+- **R4 · Cifrado.** `SettingsCipher` es interno de `settings`: se publica `settings.SecretBox` sobre la misma clave maestra, con AAD prefijado `secretbox:` (ver [[0069-secretbox-cifrado-de-datos-de-otros-modulos]]).
 - **R5 · Asientos.** `WITHDRAWAL = −neto` y `COMMISSION = −comisión` (suma = −bruto); aprobar y pagar no escriben asiento; solicitar, rechazar y cancelar sí.
 - **R6 · Escritura en `ledger_entry`.** B solo publica `Ledger.balance`; C inserta sus filas (siempre con `withdrawal_id`) desde `WithdrawalLedgerStore`; único parcial `(withdrawal_id, kind)`.
 - **R7 · `available_at` de los débitos = época.** Un débito nunca queda «pendiente» frente al `now()` de otra transacción.
@@ -154,7 +154,7 @@ Resoluciones R1–R16 del plan [[2026-10-14-cobros-c-retiros]] (sección «Desvi
 
 ### Puntos resueltos
 
-- **E5 / R10 (lecturas en claro).** E5 dice que `withdrawal_event` registra transiciones **y lecturas en claro**; R10 las mandaba solo a `platform_audit`. Resolución: **cada lectura descifrada del portal se registra en AMBAS**: `platform_audit` (`withdrawal.destination.read`, la que ve `/console/audit`) y `withdrawal_event` (acción `DESTINATION_READ`, que añade V29 al `CHECK`). Ninguna lleva datos del destino.
+- **E5 / R10 (lecturas en claro).** E5 dice que `withdrawal_event` registra transiciones **y lecturas en claro**; R10 las mandaba solo a `platform_audit`. Resolución: **cada lectura descifrada del portal se registra en AMBAS**: `platform_audit` (`withdrawal.destination.read`, la que ve `/console/audit`) y `withdrawal_event` (acción `DESTINATION_READ`, que añade V31 al `CHECK`). Ninguna lleva datos del destino.
 - **E9 (concurrencia).** La regla de una solicitud abierta impide que dos solicitudes lleguen al control del saldo, así que la carrera real no ejercita esa rama y no se añade ningún punto de inyección de pruebas en producción. E9 queda cubierta por las dos pruebas de `WithdrawalRequestTest`: `concurrentRequestsNeverExceedTheBalance` (4 hilos, exactamente una creada) y `theBalanceCheckDecidesAgainstTheLiveLedgerWhenNoRequestIsOpen` (más `theBalanceIsReadOnlyAfterTheTenantLockIsHeld`), que prueban que el saldo se calcula bajo el bloqueo de la institución sobre el libro mayor vigente: pedir más que lo disponible es `WITHDRAWAL_INSUFFICIENT`, pedir exactamente lo disponible se crea y los asientos posteriores no deshacen la reserva.
 - **Transiciones de plataforma y auditoría (Q9).** La entrada de `platform_audit` de aprobar, rechazar y pagar la escribe el controlador **después** del commit; `withdrawal_event` es la bitácora atómica y duradera con el actor real. Un fallo raro de inserción en `platform_audit` pierde esa fila y el reintento (no-op idempotente) no la repone. Arreglo previsto: llamar a `recordAudit` dentro de la transacción bloqueada del servicio (backlog).
 

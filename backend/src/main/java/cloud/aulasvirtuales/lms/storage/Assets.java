@@ -20,6 +20,16 @@ public interface Assets {
     /** Como {@link #downloadUrl(UUID, boolean)} pero con la vigencia dada (vídeo S3: 1 h, para no cortar una clase a los 10 min). */
     String downloadUrl(UUID assetId, boolean inline, java.time.Duration ttl);
     Optional<String> publicUrl(UUID assetId);
+    /** URL de reproducción y su caducidad: la misma {@code expiresAt} que lleva el token (un solo reloj). */
+    record StreamUrl(String url, java.time.Instant expiresAt) { }
+    /**
+     * URL de reproducción de un vídeo S3 ({@code COURSE_VIDEO}, 404 para cualquier otro propósito; 409 si no está READY): la del Worker
+     * de entrega por el borde (token HMAC) si está configurado, o el GET prefirmado {@code inline} de siempre. Vigencia
+     * {@code app.storage.edge.ttl} (1 h por omisión) en ambos casos.
+     */
+    StreamUrl streamUrl(UUID assetId);
+    /** ¿La entrega por el borde está configurada (base y clave)? Etiqueta de las métricas de reproducción. */
+    boolean edgeDeliveryActive();
     /** Bytes de los assets READY del propósito dado en la institución actual (cuotas). */
     long readyBytes(AssetPurpose purpose);
     /** Bytes DECLARADOS de los assets PENDING del propósito dado, creados desde {@code since} (los más viejos se consideran abandonados). */

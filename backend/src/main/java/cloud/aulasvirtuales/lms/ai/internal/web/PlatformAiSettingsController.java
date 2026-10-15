@@ -44,7 +44,8 @@ public class PlatformAiSettingsController {
     @GetMapping
     public AiSettingsView get() {
         AiConfig c = config.current();
-        return new AiSettingsView(settings.view(SettingKeys.AI), c.isConfigured(AiProvider.BEDROCK), c.isConfigured(AiProvider.DEEPINFRA));
+        return new AiSettingsView(settings.view(SettingKeys.AI), c.isConfigured(AiProvider.BEDROCK), c.isConfigured(AiProvider.DEEPINFRA),
+                c.isConfigured(AiProvider.ANTHROPIC));
     }
 
     /**
@@ -56,12 +57,17 @@ public class PlatformAiSettingsController {
         var values = body.toValues();
         values.forEach(settings::validate);
         AiConfig current = config.current();
-        boolean urlChanged = urlChanged(body, current);
-        if (urlChanged && !hasKey(body)) {
+        boolean urlChanged = urlChanged(body.deepInfraBaseUrl(), current.deepInfraBaseUrl());
+        if (urlChanged && !hasKey(body.deepInfraApiKey())) {
             throw new DomainException(ErrorCode.VALIDATION, "deepInfraBaseUrl: para cambiar la URL base indica también la clave API");
+        }
+        boolean anthropicUrlChanged = urlChanged(body.anthropicBaseUrl(), current.anthropicBaseUrl());
+        if (anthropicUrlChanged && !hasKey(body.anthropicApiKey())) {
+            throw new DomainException(ErrorCode.VALIDATION, "anthropicBaseUrl: para cambiar la URL base indica también la clave API");
         }
         settings.update(actor(), values);
         if (urlChanged) settings.recordAudit(actor(), "ai.settings.update", null, "host=" + hostOf(body.deepInfraBaseUrl()));
+        if (anthropicUrlChanged) settings.recordAudit(actor(), "ai.settings.update", null, "host=" + hostOf(body.anthropicBaseUrl()));
         return get();
     }
 
@@ -73,27 +79,32 @@ public class PlatformAiSettingsController {
         TestResult r = needsKeyForOtherUrl(provider, body, current)
                 ? new TestResult(false, "config", "Para probar otra URL indica también la clave API", 0)
                 : probe.test(provider, proposed);
-        String target = provider == AiProvider.BEDROCK ? " region=" + proposed.bedrockRegion() : " host=" + hostOf(proposed.deepInfraBaseUrl());
+        String target = switch (provider) {
+            case BEDROCK -> " region=" + proposed.bedrockRegion();
+            case DEEPINFRA -> " host=" + hostOf(proposed.deepInfraBaseUrl());
+            case ANTHROPIC -> " host=" + hostOf(proposed.anthropicBaseUrl());
+        };
         settings.recordAudit(actor(), "ai.test", null, "provider=" + provider + " ok=" + r.ok() + " step=" + r.step() + " ms=" + r.elapsedMs() + target);
         return r;
     }
 
     /** Evita que la clave guardada (solo escritura) viaje a un host propuesto: otra URL exige proponer también la clave. */
     private static boolean needsKeyForOtherUrl(AiProvider provider, AiSettingsUpdate body, AiConfig current) {
-        if (provider != AiProvider.DEEPINFRA || body == null) return false;
-        return urlChanged(body, current) && !hasKey(body);
+        if (body == null) return false;
+        return switch (provider) {
+            case DEEPINFRA -> urlChanged(body.deepInfraBaseUrl(), current.deepInfraBaseUrl()) && !hasKey(body.deepInfraApiKey());
+            case ANTHROPIC -> urlChanged(body.anthropicBaseUrl(), current.anthropicBaseUrl()) && !hasKey(body.anthropicApiKey());
+            case BEDROCK -> false;
+        };
     }
 
     /** URL base propuesta no vacía y distinta de la vigente (sin espacios ni barras finales). */
-    private static boolean urlChanged(AiSettingsUpdate body, AiConfig current) {
-        String url = body.deepInfraBaseUrl();
-        if (url == null || url.isBlank()) return false;
-        return !normalize(url).equals(normalize(current.deepInfraBaseUrl()));
+    private static boolean urlChanged(String proposed, String current) {
+        if (proposed == null || proposed.isBlank()) return false;
+        return !normalize(proposed).equals(normalize(current));
     }
 
-    private static boolean hasKey(AiSettingsUpdate body) {
-        return body.deepInfraApiKey() != null && !body.deepInfraApiKey().isBlank();
-    }
+    private static boolean hasKey(String key) { return key != null && !key.isBlank(); }
 
     private static String normalize(String url) {
         String u = url == null ? "" : url.trim();

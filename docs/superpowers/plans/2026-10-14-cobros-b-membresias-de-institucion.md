@@ -4,17 +4,17 @@
 
 **Goal:** Una institución con plan `COMMUNITY` fija el precio (≥ 0) de una membresía mensual de toda la institución y abre la venta; un visitante se inscribe solo desde `/unirse`, aprueba la suscripción en PayPal (o confirma su correo si es gratuita) y entra matriculado como estudiante en todos los cursos visibles; cada cobro, reembolso o disputa queda en un libro mayor de solo añadir por institución, y el administrador ve saldo, ingresos por mes, miembros y pagos.
 
-**Architecture:** Módulo Spring Modulith nuevo `membership` con tres tablas globales sin RLS (V28: `membership_offer`, `member_subscription`, `ledger_entry`) más la ampliación de `billing_payment`. `billing` no conoce `membership`: expone en su raíz `PayPalGateway`, `BillingTerms`, `PayPalStatus`, `MembershipPayments` y la SPI síncrona `PayPalSubscriptionHandler`, que `membership` implementa para recibir los eventos de webhook de suscripciones que no son de plataforma, los reembolsos de pagos de membresía y el barrido del repaso de A (mismo candado de sesión, sin transacción exterior). La matrícula la hace un método `MEMBERSHIP` por curso, sincronizado desde `enrollment` (que depende de `membership`, no al revés) con el evento `MembershipChanged` publicado tras el commit. Frontend: `/unirse` (+ retorno y confirmación), bloque de portada `membership`, «Membresía» e «Ingresos» en administración, «Mi membresía» en el perfil y el ajuste de retención en el portal.
+**Architecture:** Módulo Spring Modulith nuevo `membership` con tres tablas globales sin RLS (V30: `membership_offer`, `member_subscription`, `ledger_entry`) más la ampliación de `billing_payment`. `billing` no conoce `membership`: expone en su raíz `PayPalGateway`, `BillingTerms`, `PayPalStatus`, `MembershipPayments` y la SPI síncrona `PayPalSubscriptionHandler`, que `membership` implementa para recibir los eventos de webhook de suscripciones que no son de plataforma, los reembolsos de pagos de membresía y el barrido del repaso de A (mismo candado de sesión, sin transacción exterior). La matrícula la hace un método `MEMBERSHIP` por curso, sincronizado desde `enrollment` (que depende de `membership`, no al revés) con el evento `MembershipChanged` publicado tras el commit. Frontend: `/unirse` (+ retorno y confirmación), bloque de portada `membership`, «Membresía» e «Ingresos» en administración, «Mi membresía» en el perfil y el ajuste de retención en el portal.
 
 **Tech Stack:** Spring Boot 4 + Spring Modulith 2.1 + JdbcClient + JPA + Flyway (backend); Next.js 16 + React 19 + TanStack Query + react-hook-form + zod/mini + next-intl + Vitest/axe (frontend); PayPal REST v1 Subscriptions (vía `billing`); Testcontainers Postgres 17 + `FakePayPal`.
 
-**Spec:** `docs/superpowers/specs/2026-10-14-cobros-b-membresias-de-institucion-diseno.md` (aprobada, incluidos los supuestos de §9). ADR: `memory/decisions/0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor.md`. Base técnica: spec A con sus enmiendas §17 (`docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md`) y el código real de `billing`.
+**Spec:** `docs/superpowers/specs/2026-10-14-cobros-b-membresias-de-institucion-diseno.md` (aprobada, incluidos los supuestos de §9). ADR: `memory/decisions/0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor.md`. Base técnica: spec A con sus enmiendas §17 (`docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md`) y el código real de `billing`.
 
 ## Global Constraints
 
-- Migración única **`V28__membership.sql`**. Tablas **globales, sin RLS ni GRANT** (como V27); `tenant_id … REFERENCES tenant(id) ON DELETE CASCADE` (enmienda E1 de A). Las tres tablas con `tenant_id` (`membership_offer`, `member_subscription`, `ledger_entry`) se añaden a la exclusión de `RlsInvariantTest.tenantTables` y a `excluded` de `BackupFlowTest`; ninguna entra en `RlsInvariantTest.EXPECTED`.
-- Capability nueva **`membership:manage`** (`Capabilities.MEMBERSHIP_MANAGE`), en `Capabilities.ALL` (rol `admin` vía `DefaultRoles`) y rellenada en V28 para los roles de arquetipo `MANAGER`, como `billing:manage` en V27.
-- `COMMUNITY` pasa a `active = true` en V28 (las pruebas de A que asumían lo contrario se ajustan en la Tarea 1).
+- Migración única **`V30__membership.sql`**. Tablas **globales, sin RLS ni GRANT** (como V27); `tenant_id … REFERENCES tenant(id) ON DELETE CASCADE` (enmienda E1 de A). Las tres tablas con `tenant_id` (`membership_offer`, `member_subscription`, `ledger_entry`) se añaden a la exclusión de `RlsInvariantTest.tenantTables` y a `excluded` de `BackupFlowTest`; ninguna entra en `RlsInvariantTest.EXPECTED`.
+- Capability nueva **`membership:manage`** (`Capabilities.MEMBERSHIP_MANAGE`), en `Capabilities.ALL` (rol `admin` vía `DefaultRoles`) y rellenada en V30 para los roles de arquetipo `MANAGER`, como `billing:manage` en V27.
+- `COMMUNITY` pasa a `active = true` en V30 (las pruebas de A que asumían lo contrario se ajustan en la Tarea 1).
 - Precio de la membresía en **centavos USD, `0..100000`** (`CHECK` en BD y `@Min(0) @Max(100_000)` en la API); título ≤ 80, beneficios ≤ 600. Moneda única **USD**. Importes del libro mayor en **`long`/`bigint`**; nunca aritmética de dinero en `int` que pueda desbordar (sumas, conversiones de `amount.total`: `BigDecimal` → `intValueExact`/`longValueExact` con captura de `ArithmeticException`).
 - Ajuste nuevo **`billing.hold_days`** (`SettingKeys.BILLING_HOLD_DAYS`, entero `0..30`, por defecto **7**): un `SALE` cuenta como disponible en `paid_at + hold_days`. Gracia: `billing.grace_days` de A (por defecto 7).
 - **Orden de bloqueos:** institución → suscripción por id. Familias: `membership:sub:<id>` (xact, por suscripción de miembro); `membership:plan:<tenantId>` (**de sesión**, conexión propia, para crear el plan de PayPal) → `billing:paypal-product` (xact, de A), nunca al revés; el candado de sesión `billing:reconcile` del repaso de A envuelve el barrido de membresías y se toma antes que todos.
@@ -53,7 +53,7 @@ La spec manda salvo donde es imposible o contradice el código real; cada desvia
 - **R6 · Cuenta PENDING y enlace de confirmación.** `UserAccounts.create` no permite crear PENDING ni existe borrado: `identity` gana `createPending(NewUser)` y `deleteIfPending(UUID)`. El enlace reutiliza `password_reset_token` a través de la interfaz nueva `auth.AccountConfirmations` (implementada por `PasswordResetService`), con ruta `/unirse/confirmar?token=…` y TTL 24 h.
 - **R7 · Catálogo.** No hay evento de visibilidad ni portada de curso. Se añaden `catalog.CourseVisibilityChanged(courseId, visible)` (cambio de `visible` del **curso**; un cambio de visibilidad de **categoría** lo repara el repaso periódico de matrículas, cada ~10 min) y `Courses.visibleCourses()` (curso visible y sin categoría ancestro oculta, sin comprobar permisos). La lista pública de cursos lleva id, nombre y resumen (sin portada). Un curso que se oculta conserva sus matrículas de membresía (la visibilidad ya lo oculta a los estudiantes).
 - **R8 · Reanudar un alta abandonada.** El 409 por correo existente (supuesto 3) bloquearía 24 h a quien cerró PayPal sin aprobar. Excepción: si la cuenta sigue PENDING con una suscripción PENDING abierta **y la contraseña coincide**, `join` devuelve el mismo enlace de aprobación (o reenvía el correo si es gratuita). Cualquier otro caso: 409 `MEMBERSHIP_EXISTS`.
-- **R9 · Extras de V28.** Columna `member_subscription.expiring_notified_at` (aviso «a punto de vencer» una sola vez, §6), `ON DELETE CASCADE` en los `tenant_id` (E1 de A), trigger que rechaza `UPDATE` en `ledger_entry` (solo añadir, §3), índice único parcial `enrol_method_one_membership`, índices de barrido, y `billing.hold_days` acotado a `0..30`.
+- **R9 · Extras de V30.** Columna `member_subscription.expiring_notified_at` (aviso «a punto de vencer» una sola vez, §6), `ON DELETE CASCADE` en los `tenant_id` (E1 de A), trigger que rechaza `UPDATE` en `ledger_entry` (solo añadir, §3), índice único parcial `enrol_method_one_membership`, índices de barrido, y `billing.hold_days` acotado a `0..30`.
 - **R10 · Reembolsos parciales.** Un asiento `REFUND` y uno `REVERSAL` por pago (`UNIQUE(payment_id, kind)` de la spec); importe = `resource.amount.total` del reembolso, limitado al del pago (sin él, el pago entero). Un segundo reembolso parcial del mismo pago no genera asiento (queda como nota en `paypal_event`): limitación conocida, a registrar en el backlog.
 - **R11 · Pagos de membresía fuera de las vistas de A.** «Plan y pagos» de la institución y el historial de pagos del portal muestran solo `PLATFORM_PLAN`; el reembolso manual del portal rechaza un pago `MEMBERSHIP` (409 `BILLING_STATE`): los reembolsos de membresías solo entran por webhook para que el libro mayor no diverja.
 - **R12 · PENDING gratuita.** Una alta gratuita sin confirmar también se cierra a las 24 h (TTL del enlace) y su cuenta PENDING se borra.
@@ -68,7 +68,7 @@ Backend (`B` = `backend/src/main/java/cloud/aulasvirtuales/lms`, `T` = `backend/
 
 | Archivo | Responsabilidad |
 |---|---|
-| `backend/src/main/resources/db/migration/V28__membership.sql` | tablas, ampliaciones, capability, `COMMUNITY` activo |
+| `backend/src/main/resources/db/migration/V30__membership.sql` | tablas, ampliaciones, capability, `COMMUNITY` activo |
 | `B/billing/{PayPalGateway,BillingTerms,PayPalStatus,MembershipPayments,PayPalSubscriptionHandler}.java` | API de `billing` para B (R1, R2) |
 | `B/billing/internal/{PayPalGatewayImpl,MembershipPaymentsImpl}.java` | implementaciones |
 | `B/membership/package-info.java`, `B/membership/{MemberSource,Memberships,MembershipChanged,Ledger,LedgerBalance}.java` | módulo «Membresías» y su API |
@@ -96,10 +96,10 @@ Frontend (`F` = `frontend/src`):
 
 ---
 
-### Task 1: Migración V28, capability, códigos de error, ajuste de retención y método `MEMBERSHIP`
+### Task 1: Migración V30, capability, códigos de error, ajuste de retención y método `MEMBERSHIP`
 
 **Files:**
-- Create: `backend/src/main/resources/db/migration/V28__membership.sql`
+- Create: `backend/src/main/resources/db/migration/V30__membership.sql`
 - Modify: `B/access/Capabilities.java` (constante y `ALL`)
 - Modify: `B/shared/error/ErrorCode.java`
 - Modify: `B/settings/SettingKeys.java`, `B/settings/internal/SettingRegistry.java`
@@ -129,7 +129,7 @@ import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** V28: tablas globales sin RLS, restricciones de dinero, método MEMBERSHIP único por curso, capability y Comunidad activo. */
+/** V30: tablas globales sin RLS, restricciones de dinero, método MEMBERSHIP único por curso, capability y Comunidad activo. */
 class MembershipSchemaTest extends BillingTestSupport {
 
     private UUID memberRow(UUID user, String status) {
@@ -180,7 +180,7 @@ class MembershipSchemaTest extends BillingTestSupport {
 
     @Test
     void enrolMethodAcceptsOneMembershipMethodPerCourse() {
-        String course = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"V28-1\",\"fullName\":\"Curso V28\"}"), "$.id");
+        String course = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"V30-1\",\"fullName\":\"Curso V30\"}"), "$.id");
         String insert = "INSERT INTO enrol_method (id, tenant_id, course_id, type, role_code) VALUES ('%s', '" + t.tenantId() + "', '" + course + "', 'MEMBERSHIP', 'student')";
         superuser(insert.formatted(UUID.randomUUID()));
         assertThatThrownBy(() -> superuser(insert.formatted(UUID.randomUUID()))).hasStackTraceContaining("enrol_method_one_membership");
@@ -203,7 +203,7 @@ class MembershipSchemaTest extends BillingTestSupport {
 }
 ```
 
-> `fixtures.provision` usa `TenantProvisioning`, que concede al rol `admin` todas las capabilities de `Capabilities.ALL`: la comprobación de `membership:manage` cubre a la vez `ALL` y `DefaultRoles`. El relleno de V28 para instituciones previas se comprueba en el despliegue (§21.1).
+> `fixtures.provision` usa `TenantProvisioning`, que concede al rol `admin` todas las capabilities de `Capabilities.ALL`: la comprobación de `membership:manage` cubre a la vez `ALL` y `DefaultRoles`. El relleno de V30 para instituciones previas se comprueba en el despliegue (§21.1).
 
 - [ ] **Step 2: Ejecutar y ver que falla**
 
@@ -212,7 +212,7 @@ Expected: FAIL de compilación (`SettingKeys.BILLING_HOLD_DAYS` no existe).
 
 - [ ] **Step 3: Escribir la migración**
 
-`backend/src/main/resources/db/migration/V28__membership.sql`:
+`backend/src/main/resources/db/migration/V30__membership.sql`:
 
 ```sql
 -- Cobros, subproyecto B: membresía de la institución, alta pública y libro mayor.
@@ -364,11 +364,11 @@ error.membership.not-in-plan=Selling memberships requires the Community plan.
                 "membership_offer", "member_subscription", "ledger_entry", // cobros B: dinero global, nunca se restaura (spec cobros B §3)
 ```
 
-`BillingSchemaTest.java`: el método `seedsFivePlansWithFixedIdsAndOnlyFourActive` pasa a llamarse `seedsFivePlansWithFixedIdsAllActiveSinceV28` y su segunda aserción a `...isEqualTo(5);`.
+`BillingSchemaTest.java`: el método `seedsFivePlansWithFixedIdsAndOnlyFourActive` pasa a llamarse `seedsFivePlansWithFixedIdsAllActiveSinceV30` y su segunda aserción a `...isEqualTo(5);`.
 
 `PlanCatalogTest.java:54`: `.doesNotContain("\"code\":\"COMMUNITY\"");` → `.contains("\"code\":\"COMMUNITY\"");`.
 
-`SubscriptionFlowTest.java`: en `restoreCatalog` (líneas 26-31) el Javadoc pasa a «(Comunidad activo desde V28, sin ids de PayPal)» y la primera sentencia a `"UPDATE billing_plan SET active = true WHERE code = 'COMMUNITY'"`. En `checkoutValidatesPlanPeriodAndConfiguration` las cinco primeras líneas pasan a:
+`SubscriptionFlowTest.java`: en `restoreCatalog` (líneas 26-31) el Javadoc pasa a «(Comunidad activo desde V30, sin ids de PayPal)» y la primera sentencia a `"UPDATE billing_plan SET active = true WHERE code = 'COMMUNITY'"`. En `checkoutValidatesPlanPeriodAndConfiguration` las cinco primeras líneas pasan a:
 
 ```java
         platformPatch("/api/platform/billing/plans/" + plans.byCode("COMMUNITY").orElseThrow().id(), "{\"active\":false}");
@@ -388,8 +388,8 @@ Expected: PASS (las de A en verde con `COMMUNITY` activo).
 - [ ] **Step 7: Commit**
 
 ```bash
-git add backend/src/main/resources/db/migration/V28__membership.sql backend/src/main/java/cloud/aulasvirtuales/lms/access/Capabilities.java backend/src/main/java/cloud/aulasvirtuales/lms/shared/error/ErrorCode.java backend/src/main/java/cloud/aulasvirtuales/lms/settings backend/src/main/java/cloud/aulasvirtuales/lms/enrollment/internal/domain/EnrolMethod.java backend/src/main/resources/messages.properties backend/src/main/resources/messages_en.properties backend/src/test/java/cloud/aulasvirtuales/lms/membership/MembershipSchemaTest.java backend/src/test/java/cloud/aulasvirtuales/lms/RlsInvariantTest.java backend/src/test/java/cloud/aulasvirtuales/lms/backup/internal/BackupFlowTest.java backend/src/test/java/cloud/aulasvirtuales/lms/billing
-git commit -m "feat(membership): migración V28 con oferta, suscripciones de miembros y libro mayor; capability membership:manage; Comunidad activo; billing.hold_days
+git add backend/src/main/resources/db/migration/V30__membership.sql backend/src/main/java/cloud/aulasvirtuales/lms/access/Capabilities.java backend/src/main/java/cloud/aulasvirtuales/lms/shared/error/ErrorCode.java backend/src/main/java/cloud/aulasvirtuales/lms/settings backend/src/main/java/cloud/aulasvirtuales/lms/enrollment/internal/domain/EnrolMethod.java backend/src/main/resources/messages.properties backend/src/main/resources/messages_en.properties backend/src/test/java/cloud/aulasvirtuales/lms/membership/MembershipSchemaTest.java backend/src/test/java/cloud/aulasvirtuales/lms/RlsInvariantTest.java backend/src/test/java/cloud/aulasvirtuales/lms/backup/internal/BackupFlowTest.java backend/src/test/java/cloud/aulasvirtuales/lms/billing
+git commit -m "feat(membership): migración V30 con oferta, suscripciones de miembros y libro mayor; capability membership:manage; Comunidad activo; billing.hold_days
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ```
@@ -7055,7 +7055,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 - Modify: `infra/smoke-billing.sh` (público y tenant por el BFF; resuelve la entrada del backlog), `infra/docker-compose.api.yml:51`, `infra/docker-compose.prod.yml:69`, `infra/.env.example:52`
 - Modify: `docs/deploy.md` (§20.6 humo y nuevo `## 21`), `backend/README.md` (párrafo «Membresías»), `frontend/README.md` (rutas y `lib/membership`)
 - Create: `memory/decisions/0066-membresias-spi-de-paypal-matricula-desde-enrollment-y-candado-de-sesion.md`
-- Modify: `memory/decisions/0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor.md` (`estado: aceptada` y enlace al plan), `memory/decisions/README.md`, `memory/context/estado-actual.md`, `memory/knowledge/aprendizajes.md`, `memory/tasks/backlog.md`, `memory/00-index.md`
+- Modify: `memory/decisions/0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor.md` (`estado: aceptada` y enlace al plan), `memory/decisions/README.md`, `memory/context/estado-actual.md`, `memory/knowledge/aprendizajes.md`, `memory/tasks/backlog.md`, `memory/00-index.md`
 
 - [ ] **Step 1: Humo de membresías (por el BFF de una institución)**
 
@@ -7112,7 +7112,7 @@ fi
 En `infra/docker-compose.api.yml` (servicio `app`, tras `APP_RATE_LIMIT_CHECKOUT_PER_MINUTE`) y en `infra/docker-compose.prod.yml` (mismo sitio):
 
 ```yaml
-      # Alta pública de membresías (docs/deploy.md §21.2): por IP y minuto
+      # Alta pública de membresías (docs/deploy.md §24.2): por IP y minuto
       APP_RATE_LIMIT_MEMBERSHIP_JOIN_PER_MINUTE: ${APP_RATE_LIMIT_MEMBERSHIP_JOIN_PER_MINUTE:-5}
       APP_RATE_LIMIT_MEMBERSHIP_PUBLIC_PER_MINUTE: ${APP_RATE_LIMIT_MEMBERSHIP_PUBLIC_PER_MINUTE:-30}
 ```
@@ -7129,10 +7129,10 @@ APP_RATE_LIMIT_MEMBERSHIP_PUBLIC_PER_MINUTE=30
 
 `docs/deploy.md` §20.6: el comando de humo pasa a `TENANT=https://<slug>.aulasvirtuales.cloud API=https://api.aulasvirtuales.cloud ./infra/smoke-billing.sh` y se añade la frase «`public/plans` y `tenant/billing` se prueban por el BFF de una institución (el host `api.` no resuelve institución)».
 
-Nuevo `## 21. Cobros: membresía de la institución, alta pública y libro mayor (módulo membership, V28)`, con estas secciones en este orden (mismo nivel de detalle que §20):
+Nuevo `## 21. Cobros: membresía de la institución, alta pública y libro mayor (módulo membership, V30)`, con estas secciones en este orden (mismo nivel de detalle que §20):
 
-1. **Qué hace, spec y plan** (enlaces a la spec B y a este plan; rama `feat/cobros-b-membresias`). Migración aditiva `V28__membership.sql`: tres tablas **globales sin RLS a propósito** (`membership_offer`, `member_subscription`, `ledger_entry`), `billing_payment.kind` admite `MEMBERSHIP` y gana `member_subscription_id`, trigger de solo añadir en `ledger_entry`, `enrol_method` admite `MEMBERSHIP` (índice único por curso), `COMMUNITY` pasa a activo y capability `membership:manage` para los `admin`.
-2. **21.1 Respaldo y prueba de V28 sobre una copia**, con las consultas:
+1. **Qué hace, spec y plan** (enlaces a la spec B y a este plan; rama `feat/cobros-b-membresias`). Migración aditiva `V30__membership.sql`: tres tablas **globales sin RLS a propósito** (`membership_offer`, `member_subscription`, `ledger_entry`), `billing_payment.kind` admite `MEMBERSHIP` y gana `member_subscription_id`, trigger de solo añadir en `ledger_entry`, `enrol_method` admite `MEMBERSHIP` (índice único por curso), `COMMUNITY` pasa a activo y capability `membership:manage` para los `admin`.
+2. **21.1 Respaldo y prueba de V30 sobre una copia**, con las consultas:
 
    ```sql
    SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('membership_offer','member_subscription','ledger_entry');   -- las tres en false
@@ -7143,11 +7143,11 @@ Nuevo `## 21. Cobros: membresía de la institución, alta pública y libro mayor
    SELECT tgname FROM pg_trigger WHERE tgname = 'ledger_entry_no_update';
    ```
 3. **21.2 Variables**: tabla con `APP_RATE_LIMIT_MEMBERSHIP_JOIN_PER_MINUTE` (5) y `APP_RATE_LIMIT_MEMBERSHIP_PUBLIC_PER_MINUTE` (30); límites que **no** se configuran: 30 altas por institución y hora (contadas en BD); una PENDING sin aprobar o sin confirmar se cierra a las 24 h y su cuenta PENDING desaparece. Ajuste del portal nuevo: `billing.hold_days` (0–30, 7) en `/console/billing/plans`.
-4. **21.3 Reconstruir y desplegar**: `app` ×2 y `platform-app` (Flyway aplica V28), Workers público y admin. El barrido de membresías corre dentro del repaso de cobros (mismo candado de sesión: datasource directo, ver §20.3); el candado de sesión `membership:plan:<institución>` al crear el plan de PayPal tiene la misma exigencia.
+4. **21.3 Reconstruir y desplegar**: `app` ×2 y `platform-app` (Flyway aplica V30), Workers público y admin. El barrido de membresías corre dentro del repaso de cobros (mismo candado de sesión: datasource directo, ver §20.3); el candado de sesión `membership:plan:<institución>` al crear el plan de PayPal tiene la misma exigencia.
 5. **21.4 Prueba con sandbox**: en una institución de pruebas, dar el plan Comunidad (checkout de A o suscripción manual del portal); en `/admin/membership` fijar precio y abrir la venta; desde una ventana privada, `/unirse` con una cuenta *buyer* del sandbox; comprobar el retorno («¡Listo!»), el inicio de sesión, la matrícula en los cursos visibles, el pago en «Ingresos» (retenido 7 días) y que en `/console/billing/payments` NO aparece (R11). Probar también precio 0 con el correo de confirmación.
 6. **21.5 Vigilancia la primera semana**: `paypal_event` con `error IS NOT NULL` (la nota `unknown subscription` sobre una suscripción de miembro indica un fallo de enrutado), `member_subscription` PENDING de más de 24 h (no debería haber), y `SELECT tenant_id, sum(amount_cents) FROM ledger_entry GROUP BY 1` frente a los pagos `MEMBERSHIP` de `billing_payment`.
 7. **21.6 Comprobación**: `TENANT=https://<slug>.aulasvirtuales.cloud API=https://api.aulasvirtuales.cloud ./infra/smoke-membership.sh`.
-8. **21.7 Reversión** (solo si no hay pagos de membresía reales): parar `app` y `platform-app` y, con el rol dueño y en una transacción, deshacer V28 en orden inverso: libro mayor (tabla y función del trigger), matrículas `MEMBERSHIP` (primero sus asignaciones de rol con origen `enrol`, luego las matrículas y los métodos, después el índice `enrol_method_one_membership` y el `CHECK` original de `enrol_method`), pagos `MEMBERSHIP` y la columna `member_subscription_id` con el `CHECK` original de `billing_payment`, las tablas `member_subscription` y `membership_offer`, `COMMUNITY` a inactivo, la capability `membership:manage` (y sus filas de `role_capability`) y la fila 28 de `flyway_schema_history`. Escribir las sentencias SQL exactas, en ese orden, en el documento (como §20.7).
+8. **21.7 Reversión** (solo si no hay pagos de membresía reales): parar `app` y `platform-app` y, con el rol dueño y en una transacción, deshacer V30 en orden inverso: libro mayor (tabla y función del trigger), matrículas `MEMBERSHIP` (primero sus asignaciones de rol con origen `enrol`, luego las matrículas y los métodos, después el índice `enrol_method_one_membership` y el `CHECK` original de `enrol_method`), pagos `MEMBERSHIP` y la columna `member_subscription_id` con el `CHECK` original de `billing_payment`, las tablas `member_subscription` y `membership_offer`, `COMMUNITY` a inactivo, la capability `membership:manage` (y sus filas de `role_capability`) y la fila 28 de `flyway_schema_history`. Escribir las sentencias SQL exactas, en ese orden, en el documento (como §20.7).
 9. **21.8 Límites conocidos**: reembolsos parciales múltiples (R10), visibilidad de categorías reparada por el repaso periódico (R7), cuentas anónimas PENDING durante 24 h, `MANUAL` reservado (R13).
 
 `backend/README.md`, tras «Cobros (módulo billing)»: párrafo «Membresías (módulo `membership`)» con el modelo (oferta, `member_subscription`, libro mayor), la SPI `billing.PayPalSubscriptionHandler` (webhook, reembolsos y barrido), la matrícula `MEMBERSHIP` desde `enrollment`, `MembershipTestSupport` (hereda de `BillingTestSupport`: mismo contexto; ids de evento únicos) y el humo `../infra/smoke-membership.sh`.
@@ -7161,10 +7161,10 @@ Run (frontend, Node 24): `cd frontend && pnpm test && pnpm typecheck && pnpm lin
 
 - [ ] **Step 5: Memoria (obsidian-markdown: wikilinks y properties `tipo`, `estado`, `fecha`, `tags`)**
 
-- `memory/decisions/0066-membresias-spi-de-paypal-matricula-desde-enrollment-y-candado-de-sesion.md` (frontmatter `tipo: adr`, `estado: aceptada`, `fecha: <fecha de cierre>`, `tags: [decision, cobros, membresia, paypal, modulith]`): contexto (sin `event_publication`, `membership` no ve `billing.internal`, ciclo `enrollment ↔ membership`, HTTP fuera de transacciones), decisión (R1, R2, R3, R4, R5), alternativas descartadas (`@ApplicationModuleListener` con la tabla de publicaciones, `@NamedInterface` sobre `billing.internal.paypal`, `membership → enrollment`, candado de transacción con HTTP dentro), consecuencias; enlaces a [[0061-paypal-subscriptions-y-webhook]], [[0063-ciclo-de-vida-paypal-un-solo-plan-vivo-y-bajas-confirmadas]], [[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]].
+- `memory/decisions/0066-membresias-spi-de-paypal-matricula-desde-enrollment-y-candado-de-sesion.md` (frontmatter `tipo: adr`, `estado: aceptada`, `fecha: <fecha de cierre>`, `tags: [decision, cobros, membresia, paypal, modulith]`): contexto (sin `event_publication`, `membership` no ve `billing.internal`, ciclo `enrollment ↔ membership`, HTTP fuera de transacciones), decisión (R1, R2, R3, R4, R5), alternativas descartadas (`@ApplicationModuleListener` con la tabla de publicaciones, `@NamedInterface` sobre `billing.internal.paypal`, `membership → enrollment`, candado de transacción con HTTP dentro), consecuencias; enlaces a [[0061-paypal-subscriptions-y-webhook]], [[0063-ciclo-de-vida-paypal-un-solo-plan-vivo-y-bajas-confirmadas]], [[0067-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]].
 - `0064-…`: `estado: aceptada` y una línea «Plan: `docs/superpowers/plans/2026-10-14-cobros-b-membresias-de-institucion.md`; desviaciones en [[0066-membresias-spi-de-paypal-matricula-desde-enrollment-y-candado-de-sesion]]».
 - `memory/decisions/README.md`: actualizar la línea de 0064 (aceptada) y añadir la de 0066.
-- `estado-actual.md` (campo `actualizado`): primera viñeta «**Cobros B implementado** (fecha, rama, commits, V28; pendiente de revisión final, fusión y despliegue §21)» con qué entra, totales de verificación, qué NO se probó (PayPal real), siguiente paso (revisión, §21 con sandbox, luego plan de C).
+- `estado-actual.md` (campo `actualizado`): primera viñeta «**Cobros B implementado** (fecha, rama, commits, V30; pendiente de revisión final, fusión y despliegue §21)» con qué entra, totales de verificación, qué NO se probó (PayPal real), siguiente paso (revisión, §21 con sandbox, luego plan de C).
 - `aprendizajes.md`: sección «Cobros B» con (1) sin `event_publication` no hay oyentes transaccionales: SPI síncrona para lo que necesita respuesta y `afterCommit` + `REQUIRES_NEW` para lo demás; (2) en `afterCommit` una transacción `REQUIRED` se une a la ya terminada: los avisos y oyentes que escriben deben abrir `REQUIRES_NEW` bajo la institución; (3) candado de sesión para serializar entre réplicas un trabajo con HTTP sin transacción; (4) `paypal_event` es global: ids de evento únicos en las pruebas; (5) lo que se haya visto en la ejecución real.
 - `backlog.md`: «Cobros B: pendientes y diferidos» — reembolsos parciales múltiples (R10), evento de visibilidad de categoría (R7), niveles de membresía y anual (supuestos 2 y 6), cupones/prueba gratuita (supuesto 5), alta manual `MANUAL` (R13), aviso al miembro de cada cobro, C (retiros). Marcar como hecha la entrada de `infra/smoke-billing.sh` por el BFF.
 - `00-index.md`: añadir el plan B junto a la spec B en la línea de Cobros.
@@ -7203,7 +7203,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 | §2 reembolsos y disputas: asiento negativo, sin cancelar la membresía, saldo negativo posible | 2, 3, 7 |
 | §2 retención `billing.hold_days` (7) | 1, 2, 3, 16 |
 | §2 `COMMUNITY` activo y contratable con el checkout de A | 1 |
-| §3 V28: tablas, índice único de abierta, ampliación de `billing_payment`, `ledger_entry` con `UNIQUE(payment_id, kind)`, CHECK de `enrol_method`, capability | 1; R9 |
+| §3 V30: tablas, índice único de abierta, ampliación de `billing_payment`, `ledger_entry` con `UNIQUE(payment_id, kind)`, CHECK de `enrol_method`, capability | 1; R9 |
 | §3 libro mayor de solo añadir, saldo disponible y pendiente | 1 (trigger), 3 |
 | §4 módulo `membership`, `billing` sin depender de él, API `Memberships`, `Ledger.balance`, `MembershipChanged` | 2, 3, 7; R1, R2 |
 | §4.1 oferta GET/PUT con `membership:manage`; el cambio de precio solo afecta a los nuevos | 5 |
@@ -7223,6 +7223,6 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 
 **Review Focus → pruebas:** 1 → `MemberLifecycleTest.concurrentReconciliationsActivateOnceAndWelcomeOnce`; 2 → `MemberLifecycleTest.saleCreatesOneMembershipPaymentAndOneHeldSaleEntryEvenIfRepeated` y `LedgerServiceTest.aSaleIsRecordedOncePerPaymentAndHeldForTheHoldDays`; 3 → `MemberLifecycleTest.webhooksAreRoutedByThePayPalIdNeverByCustomId`; 4 → `MemberLifecycleTest.anAbandonedPendingIsClosedLocallyWithoutCancellingAtPayPalAndItsAccountIsDeleted`, `aLateApprovalOfAClosedPendingIsCancelledAtPayPal`, `memberCancellationKeepsAccessUntilThePeriodEndAndIsOnlyMarkedAfterPayPalConfirms`, `aPayPalFailureCreatingTheSubscriptionLeavesNothingBehind`; 5 → `MembershipEnrollmentTest.endingTheMembershipSuspendsTheEnrollmentsKeepingThemAndRejoiningRestoresThem` y `aManualEnrollmentOfTheSameUserIsUntouched`; 6 → `MembershipJoinTest.aCommunityThatLosesItsPlanClosesJoinsButKeepsMembers`; 7 → `MembershipJoinTest.theInstitutionLimitIsCountedInTheDatabase`, `anExistingEmailIs409ButAPendingJoinWithTheSamePasswordResumes`, `anInvalidPasswordOrNameCreatesNothing`, `RateLimitFilterTest.publicMembershipEndpointsAreRateLimitedPerIp`; 8 → `LedgerServiceTest.amountsAreLongAndTheLedgerIsAppendOnly`, `refundsAreNegativeAvailableAtOnceAndMayLeaveTheBalanceNegative`, `MembershipSchemaTest.theLedgerIsAppendOnlyAndHasOneEntryPerPaymentAndKind`.
 
-**Búsqueda de marcadores:** sin «TBD», «TODO», «similar a la Tarea N» ni pasos sin código. Las notas «>» señalan verificaciones contra el código existente (nombres de restricciones que genera Postgres, patrón de pruebas de `Select`, firmas ya comprobadas) o reglas de transacción, no trabajo sin especificar. La Tarea 17 fija el contenido de `docs/deploy.md` §21 por secciones con sus consultas; la prosa y las sentencias exactas de la reversión se redactan siguiendo §20.7.
+**Búsqueda de marcadores:** sin «TBD», «TODO», «similar a la Tarea N» ni pasos sin código. Las notas «>» señalan verificaciones contra el código existente (nombres de restricciones que genera Postgres, patrón de pruebas de `Select`, firmas ya comprobadas) o reglas de transacción, no trabajo sin especificar. La Tarea 17 fija el contenido de `docs/deploy.md` §24 por secciones con sus consultas; la prosa y las sentencias exactas de la reversión se redactan siguiendo §20.7.
 
 **Consistencia de tipos:** `MemberSubscriptionStore.MemberSub` (14 campos) se usa igual en las Tareas 3, 6, 7, 8, 9 (vía `Memberships`) y 10; `MembershipOfferStore.Offer` (8) en 3, 5 y 8; `LedgerStore.Entry` (9) y `MonthTotal` (3) en 3 y 10; `PayPalSubscriptionHandler.Event/Sale/Reversal/Result` en 2 y 7; `PayPalGateway.RemoteSubscription` (6 campos, los de `PayPalClient.Subscription`) en 2, 7 y 8; `MembershipOfferService.OfferView` (6) y `PayPalPlan` (2) en 5, 7 (pruebas) y 8, con su espejo TS `OfferView` en 11 y 14; `MembershipJoinService.PublicView/PublicCourse/JoinResult` en 8 con los espejos `PublicMembership/PublicCourse/JoinResponse` en 11–13 y 15; `MembershipDtos.MemberView/MyMembership/ReturnResponse/IncomeView/MonthView/MemberRow/PaymentRow` en 8 y 10 con los espejos `MemberView/MyMembership/ReturnResponse/IncomeView/MonthIncome/MemberRow/MembershipPaymentRow` en 11; `RateLimitProperties` (9 componentes) en 8 y en `RateLimitFilterTest`; `BillingSettingsView` (5) en 2 y 16. Las firmas de `UserAccounts.createPending/deleteIfPending`, `AccountConfirmations.sendConfirmation/consumeConfirmation` y `Courses.visibleCourses` son idénticas en 4, 7, 8 y 9. Los nombres de capability (`membership:manage`), ajuste (`billing.hold_days`), errores (`MEMBERSHIP_CLOSED|EXISTS|NOT_IN_PLAN`) y tipos de aviso (`membership.*`) coinciden entre backend, mensajes y frontend.

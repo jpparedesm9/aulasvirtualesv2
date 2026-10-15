@@ -20,10 +20,10 @@ class V16MigrationTest extends AbstractIntegrationTest {
     void createsTablesAndSeeds() {
         List<String> tables = jdbc.queryForList("""
                 SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name LIKE 'ai\\_%' ORDER BY 1""", String.class);
-        assertThat(tables).containsExactly("ai_assignment", "ai_call", "ai_chat_cache", "ai_embedding_cache", "ai_lease", "ai_model");
+        assertThat(tables).containsExactly("ai_assignment", "ai_assignment_model", "ai_call", "ai_chat_cache", "ai_embedding_cache", "ai_lease", "ai_model");
 
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_model WHERE active", Integer.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_model", Integer.class)).isEqualTo(8);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_model", Integer.class)).isEqualTo(11);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_model WHERE kind = 'EMBEDDING'", Integer.class)).isEqualTo(2);
         assertThat(jdbc.queryForList("SELECT slot FROM ai_assignment ORDER BY slot", String.class)).containsExactly("EMBEDDING", "STUDENT", "TEACHER");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM ai_assignment WHERE primary_model_id IS NOT NULL", Integer.class)).isZero();
@@ -37,10 +37,16 @@ class V16MigrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void assignmentRejectsSameModelAsPrimaryAndFallback() {
+    void chainRejectsSameModelTwiceAndPositionOutOfRange() {
         String model = jdbc.queryForObject("SELECT id::text FROM ai_model WHERE model_id = 'BAAI/bge-m3'", String.class);
-        assertThatThrownBy(() -> jdbc.update(
-                "UPDATE ai_assignment SET primary_model_id = ?::uuid, fallback_model_id = ?::uuid WHERE slot = 'EMBEDDING'", model, model))
-                .isInstanceOf(DataIntegrityViolationException.class);
+        try {
+            jdbc.update("INSERT INTO ai_assignment_model (slot, position, model_id) VALUES ('EMBEDDING', 1, ?::uuid)", model);
+            assertThatThrownBy(() -> jdbc.update("INSERT INTO ai_assignment_model (slot, position, model_id) VALUES ('EMBEDDING', 2, ?::uuid)", model))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            assertThatThrownBy(() -> jdbc.update("INSERT INTO ai_assignment_model (slot, position, model_id) VALUES ('EMBEDDING', 5, ?::uuid)", model))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        } finally {
+            jdbc.update("DELETE FROM ai_assignment_model");
+        }
     }
 }

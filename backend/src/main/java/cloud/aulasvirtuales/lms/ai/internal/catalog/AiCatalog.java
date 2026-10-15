@@ -11,8 +11,10 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -22,6 +24,8 @@ import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -33,7 +37,8 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 public class AiCatalog {
 
-    public record Assignment(AiSlot slot, UUID primaryId, UUID fallbackId, double temperature, Integer maxTokens) { }
+    /** Cadena = primario + hasta 4 respaldos en orden de prioridad. */
+    public record Assignment(AiSlot slot, UUID primaryId, List<UUID> fallbackIds, double temperature, Integer maxTokens) { }
 
     public record ModelInput(AiProvider provider, AiModelSpec.Kind kind, String modelId, String label, BigDecimal priceIn, BigDecimal priceOut,
                              BigDecimal priceCached, int maxConcurrency, boolean supportsJson, Integer dimensions, Map<String, Object> extraParams,
@@ -41,12 +46,15 @@ public class AiCatalog {
 
     private record State(List<AiModelSpec> models, Map<AiSlot, Assignment> assignments, Instant loadedAt, long generation) { }
 
+    /** Longitud máxima de la cadena de una sección: primario + 4 respaldos. */
+    public static final int MAX_CHAIN = 5;
     static final Duration TTL = Duration.ofSeconds(30);
     private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() { };
 
     private final JdbcClient jdbc;
     private final ObjectMapper json;
     private final Clock clock;
+    private final TransactionTemplate tx;
     private final AtomicLong generation = new AtomicLong();
     private final Object loadLock = new Object();
     private volatile State state;
@@ -60,6 +68,7 @@ public class AiCatalog {
         this.jdbc = JdbcClient.create(dataSource);
         this.json = json;
         this.clock = clock;
+        this.tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
     }
 
     public List<AiModelSpec> models() { return current().models(); }
@@ -102,9 +111,16 @@ public class AiCatalog {
                        extra_params::text, active, sort_order, notes, last_test_ok, last_test_at, last_test_ms
                   FROM ai_model ORDER BY sort_order, label""").query(this::model).list();
         Map<AiSlot, Assignment> assignments = new EnumMap<>(AiSlot.class);
-        jdbc.sql("SELECT slot, primary_model_id, fallback_model_id, temperature, max_tokens FROM ai_assignment")
-                .query((rs, i) -> new Assignment(AiSlot.valueOf(rs.getString(1)), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class),
-                        rs.getBigDecimal(4).doubleValue(), rs.getObject(5, Integer.class)))
+        Map<AiSlot, List<UUID>> chains = new EnumMap<>(AiSlot.class);
+        jdbc.sql("SELECT slot, model_id FROM ai_assignment_model ORDER BY slot, position")
+                .query((rs, i) -> Map.entry(AiSlot.valueOf(rs.getString(1)), rs.getObject(2, UUID.class))).list()
+                .forEach(e -> chains.computeIfAbsent(e.getKey(), k -> new ArrayList<>()).add(e.getValue()));
+        jdbc.sql("SELECT slot, primary_model_id, temperature, max_tokens FROM ai_assignment")
+                .query((rs, i) -> {
+                    AiSlot slot = AiSlot.valueOf(rs.getString(1));
+                    return new Assignment(slot, rs.getObject(2, UUID.class), List.copyOf(chains.getOrDefault(slot, List.of())),
+                            rs.getBigDecimal(3).doubleValue(), rs.getObject(4, Integer.class));
+                })
                 .list().forEach(a -> assignments.put(a.slot(), a));
         return new State(List.copyOf(models), Map.copyOf(assignments), clock.instant(), gen);
     }
@@ -121,7 +137,14 @@ public class AiCatalog {
 
     // ---------------------------------------------------------------- mutaciones (portal)
 
+    private static void requireSupported(ModelInput in) {
+        if (in.provider() == AiProvider.ANTHROPIC && in.kind() == AiModelSpec.Kind.EMBEDDING) {
+            throw new DomainException(ErrorCode.VALIDATION, "provider: Anthropic no ofrece embeddings");
+        }
+    }
+
     public UUID create(ModelInput in) {
+        requireSupported(in);
         UUID id = UUID.randomUUID();
         try {
             jdbc.sql("""
@@ -137,6 +160,7 @@ public class AiCatalog {
     }
 
     public void update(UUID id, ModelInput in) {
+        requireSupported(in);
         int n;
         try {
             n = jdbc.sql("""
@@ -163,30 +187,47 @@ public class AiCatalog {
     }
 
     public boolean isAssigned(UUID id) {
-        return assignments().values().stream().anyMatch(a -> id.equals(a.primaryId()) || id.equals(a.fallbackId()));
+        return assignments().values().stream().anyMatch(a -> id.equals(a.primaryId()) || a.fallbackIds().contains(id));
     }
 
-    /** Valida tipo (CHAT para TEACHER/STUDENT, EMBEDDING para EMBEDDING), modelo activo, primario ≠ respaldo y que Embeddings no lleve respaldo. */
-    public void assign(AiSlot slot, UUID primaryId, UUID fallbackId, double temperature, Integer maxTokens) {
+    /**
+     * Valida tipo (CHAT para TEACHER/STUDENT, EMBEDDING para EMBEDDING), modelos activos, sin repetidos, cadena de a lo sumo
+     * {@link #MAX_CHAIN} y que Embeddings no lleve respaldos; reemplaza primario y cadena en una sola transacción.
+     */
+    public void assign(AiSlot slot, UUID primaryId, List<UUID> fallbackIds, double temperature, Integer maxTokens) {
+        List<UUID> fallbacks = fallbackIds == null ? List.of() : fallbackIds;
         AiModelSpec.Kind kind = slot.isChat() ? AiModelSpec.Kind.CHAT : AiModelSpec.Kind.EMBEDDING;
         invalidate();
-        if (slot == AiSlot.EMBEDDING && fallbackId != null) {
-            throw new DomainException(ErrorCode.VALIDATION, "fallbackModelId: la sección Embeddings no admite respaldo (un índice usa un solo modelo)");
+        if (slot == AiSlot.EMBEDDING && !fallbacks.isEmpty()) {
+            throw new DomainException(ErrorCode.VALIDATION, "fallbackModelIds: la sección Embeddings no admite respaldo (un índice usa un solo modelo)");
+        }
+        if (!fallbacks.isEmpty() && primaryId == null) {
+            throw new DomainException(ErrorCode.VALIDATION, "fallbackModelIds: requiere un modelo primario");
+        }
+        if (fallbacks.size() + 1 > MAX_CHAIN) {
+            throw new DomainException(ErrorCode.VALIDATION, "fallbackModelIds: la cadena admite como máximo " + MAX_CHAIN + " modelos (primario + " + (MAX_CHAIN - 1) + " respaldos)");
         }
         if (primaryId != null) requireUsable(primaryId, kind, "primaryModelId");
-        if (fallbackId != null) requireUsable(fallbackId, kind, "fallbackModelId");
-        if (primaryId != null && primaryId.equals(fallbackId)) {
-            throw new DomainException(ErrorCode.VALIDATION, "fallbackModelId: debe ser distinto del primario");
+        HashSet<UUID> seen = new HashSet<>();
+        if (primaryId != null) seen.add(primaryId);
+        for (UUID f : fallbacks) {
+            if (f == null) throw new DomainException(ErrorCode.VALIDATION, "fallbackModelIds: contiene un valor vacío");
+            requireUsable(f, kind, "fallbackModelIds");
+            if (!seen.add(f)) throw new DomainException(ErrorCode.VALIDATION, "fallbackModelIds: no puede repetir modelos ni incluir el primario");
         }
         if (temperature < 0 || temperature > 2) throw new DomainException(ErrorCode.VALIDATION, "temperature: debe estar entre 0 y 2");
         if (maxTokens != null && (maxTokens < 16 || maxTokens > 65_536)) {
             throw new DomainException(ErrorCode.VALIDATION, "maxTokens: debe estar entre 16 y 65536");
         }
-        jdbc.sql("""
-                UPDATE ai_assignment SET primary_model_id = :p, fallback_model_id = :f, temperature = :t, max_tokens = :m, updated_at = now()
-                 WHERE slot = :slot""")
-                .param("p", primaryId).param("f", fallbackId).param("t", BigDecimal.valueOf(temperature)).param("m", maxTokens)
-                .param("slot", slot.name()).update();
+        tx.executeWithoutResult(st -> {
+            jdbc.sql("UPDATE ai_assignment SET primary_model_id = :p, temperature = :t, max_tokens = :m, updated_at = now() WHERE slot = :slot")
+                    .param("p", primaryId).param("t", BigDecimal.valueOf(temperature)).param("m", maxTokens).param("slot", slot.name()).update();
+            jdbc.sql("DELETE FROM ai_assignment_model WHERE slot = :slot").param("slot", slot.name()).update();
+            for (int i = 0; i < fallbacks.size(); i++) {
+                jdbc.sql("INSERT INTO ai_assignment_model (slot, position, model_id) VALUES (:slot, :pos, :model)")
+                        .param("slot", slot.name()).param("pos", i + 1).param("model", fallbacks.get(i)).update();
+            }
+        });
         invalidate();
     }
 

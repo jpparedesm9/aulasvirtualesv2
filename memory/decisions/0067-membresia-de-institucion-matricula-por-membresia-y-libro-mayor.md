@@ -5,9 +5,9 @@ fecha: 2026-10-14
 tags: [decision, cobros, membresia, libro-mayor, matricula, paypal]
 ---
 
-# ADR-0064 — Membresía de la institución: matrícula por membresía y libro mayor
+# ADR-0067 — Membresía de la institución: matrícula por membresía y libro mayor
 
-Plan: `docs/superpowers/plans/2026-10-14-cobros-b-membresias-de-institucion.md` (17 tareas, rama `feat/cobros-b-membresias`, migración V28). Desviaciones de la implementación: sección «Desviaciones al implementar» al final de esta nota. Despliegue: `docs/deploy.md` §21.
+Plan: `docs/superpowers/plans/2026-10-14-cobros-b-membresias-de-institucion.md` (17 tareas, rama `feat/cobros-b-membresias`, migración V30). Desviaciones de la implementación: sección «Desviaciones al implementar» al final de esta nota. Despliegue: `docs/deploy.md` §24.
 
 ## Contexto
 [[0060-modelo-de-negocio-dos-modos-de-institucion]] fija que una institución en modo comunidad vende una membresía mensual de toda la institución y que la plataforma gana en el retiro. Hoy no hay alta pública de usuarios, ni matrícula institucional, ni registro del dinero por institución. Spec: `docs/superpowers/specs/2026-10-14-cobros-b-membresias-de-institucion-diseno.md`.
@@ -52,8 +52,8 @@ Lo que se construyó difiere de la decisión original en estos puntos (plan: R1�
 - **`PAST_DUE` puede volver a `ACTIVE` durante los reintentos de PayPal (P7),** como en A: el miembro está dentro de la gracia y PayPal suspende la suscripción si fallan.
 - **Pagos de membresía fuera de las vistas de A (R11)** y reembolso manual del portal rechazado para `MEMBERSHIP`: los reembolsos entran solo por webhook.
 - **Reembolsos parciales múltiples (R10):** un `REFUND` y un `REVERSAL` por pago (único por pago y tipo); el segundo parcial queda como nota. Pendiente en [[backlog]].
-- **Extras de V28 (R9):** `expiring_notified_at`, `swept_at`, `created_account` y `client_ip_hash` (F4, F1), trigger de solo añadir en `ledger_entry`, `ON DELETE CASCADE` en los `tenant_id` y `billing.hold_days` acotado a 0..30.
+- **Extras de V30 (R9):** `expiring_notified_at`, `swept_at`, `created_account` y `client_ip_hash` (F4, F1), trigger de solo añadir en `ledger_entry`, `ON DELETE CASCADE` en los `tenant_id` y `billing.hold_days` acotado a 0..30.
 
 Aprendizajes en [[aprendizajes]] (sección «Cobros B»); estado en [[estado-actual]].
 
-Relacionado: [[0060-modelo-de-negocio-dos-modos-de-institucion]] · [[0061-paypal-subscriptions-y-webhook]] · [[0063-ciclo-de-vida-paypal-un-solo-plan-vivo-y-bajas-confirmadas]] · [[0023-matricula-metodos-roles-con-origen]] · [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]]
+Relacionado: [[0060-modelo-de-negocio-dos-modos-de-institucion]] · [[0061-paypal-subscriptions-y-webhook]] · [[0063-ciclo-de-vida-paypal-un-solo-plan-vivo-y-bajas-confirmadas]] · [[0023-matricula-metodos-roles-con-origen]] · [[0068-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]]

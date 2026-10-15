@@ -44,6 +44,8 @@ ya separa el ítem `VIDEO` del registro `media_video`, que admite varios proveed
 - Despliegue y comprobaciones: `docs/deploy.md` §10. Plan: `docs/superpowers/plans/2026-10-08-material-video-s3-por-defecto.md`; spec:
   `docs/superpowers/specs/2026-10-08-video-s3-por-defecto-diseno.md`.
 
+**Actualización 2026-10-15:** la entrega pasa por el borde de Cloudflare cuando está configurado ([[0065-video-s3-entrega-por-el-borde]]) y el navegador prepara el MP4 antes de subirlo ([[0066-video-s3-preparacion-en-el-navegador]]): un MP4 HEVC ya no se acepta y el `moov` se reordena.
+
 ## Alternativas descartadas
 - **Transcodificar con ffmpeg** (en el backend o en un trabajador): resolvería códecs y calidades, pero rompe la regla de que los bytes no pasan
   por la plataforma, exige CPU y disco temporal en el CT 103 y una cola de trabajos; es justo lo que Bunny ya vende.
