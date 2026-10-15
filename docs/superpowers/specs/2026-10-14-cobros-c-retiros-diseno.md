@@ -1,6 +1,6 @@
 # Cobros · Subproyecto C — Retiros, comisión y panel de pagos del portal
 
-Fecha: 2026-10-14 · Estado: spec para revisión · ADR: [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] · Migración prevista: `V29__withdrawals.sql` · Depende de: B ([[2026-10-14-cobros-b-membresias-de-institucion-diseno]], libro mayor `ledger_entry`) y A (portal, ajustes cifrados).
+Fecha: 2026-10-14 · Estado: implementada (rama `feat/cobros-b-membresias`, V29; ver §10 y §11) · ADR: [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] · Migración prevista: `V29__withdrawals.sql` · Depende de: B ([[2026-10-14-cobros-b-membresias-de-institucion-diseno]], libro mayor `ledger_entry`) y A (portal, ajustes cifrados).
 
 ## 1. Qué entrega C
 
@@ -115,3 +115,53 @@ Detectadas al contrastar la spec con el código real; el plan [[2026-10-14-cobro
 - **E7 · Referencia de pago.** `paid_reference` es única entre todos los retiros (no solo por solicitud); se añaden `paid_at` y `paid_by`.
 - **E8 · «Pagos» del portal** reutiliza la ruta ya existente de A en vez de crear otra.
 - **E9 · Concurrencia.** La regla de una solicitud abierta ya impide dos solicitudes simultáneas; la prueba de saldo se hace con la restricción relajada de forma controlada para aislar la comprobación del saldo bajo el bloqueo.
+
+## 11. Resoluciones del plan (2026-10-14)
+
+Resoluciones R1–R16 del plan [[2026-10-14-cobros-c-retiros]] (sección «Desviaciones respecto de la spec»), recogidas aquí al cerrar la implementación. Donde chocan con el texto de §1–§9, mandan junto con §10. Las desviaciones que aparecieron al implementar están en la sección final del ADR [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] y [[0066-secretbox-cifrado-de-datos-de-otros-modulos]].
+
+- **R1 · Módulo.** C es el módulo `withdrawal`; `billing` no puede alojarlo (B ya hace `membership → billing` y C necesita `membership.Ledger`: sería un ciclo).
+- **R2 · Ajuste de comisión.** `billing.payout_fee_pct` de A pasa a `billing.withdrawal_commission_pct` (V29 renombra la fila; rango 0–50 de A, por defecto 10).
+- **R3 · `billing.contact_email`.** No existía: se añade como ajuste opcional editable en «Planes»; `billing.withdrawal_min_cents` admite 100–10 000 000.
+- **R4 · Cifrado.** `SettingsCipher` es interno de `settings`: se publica `settings.SecretBox` sobre la misma clave maestra, con AAD prefijado `secretbox:` (ver [[0066-secretbox-cifrado-de-datos-de-otros-modulos]]).
+- **R5 · Asientos.** `WITHDRAWAL = −neto` y `COMMISSION = −comisión` (suma = −bruto); aprobar y pagar no escriben asiento; solicitar, rechazar y cancelar sí.
+- **R6 · Escritura en `ledger_entry`.** B solo publica `Ledger.balance`; C inserta sus filas (siempre con `withdrawal_id`) desde `WithdrawalLedgerStore`; único parcial `(withdrawal_id, kind)`.
+- **R7 · `available_at` de los débitos = época.** Un débito nunca queda «pendiente» frente al `now()` de otra transacción.
+- **R8 · Cascada.** `withdrawal.tenant_id`, `withdrawal_event.*` y `ledger_entry_withdrawal_fk` llevan `ON DELETE CASCADE` (nunca `SET NULL`: `ledger_entry_no_update` rechaza cualquier `UPDATE`); ningún flujo de producto borra un retiro.
+- **R9 · Capacidad del portal.** No hay capacidades de plataforma: «`billing:manage` de plataforma» es `hasAuthority('PLATFORM_ADMIN')`, como todo `/api/platform/**`.
+- **R10 · Auditoría.** No hay `audit_log` de institución y `platform_audit.actor` exige un `platform_user`: toda acción queda en `withdrawal_event` (solo añadir) y las del portal además en `platform_audit` (`withdrawal.approve|reject|paid|destination.read`).
+- **R11 · Columnas añadidas a §4.** `paid_by`, `paid_at`, FK de `decided_by`/`paid_by` a `platform_user`, `CHECK` de que `PAID` lleva referencia y fecha y `REJECTED` motivo, y `paid_reference` único entre todos los retiros.
+- **R12 · Límites.** 5 solicitudes por institución en 24 h (cuentan canceladas y rechazadas) más 10/min por IP (`app.rate-limit.withdrawal-request-per-minute`).
+- **R13 · «Pagos».** Se conserva `/console/billing/payments`, que pasa a `GET /api/platform/payments` (unificado, con totales); el reembolso manual de A queda solo en filas `PLATFORM_PLAN` completadas.
+- **R14 · Contador.** Píldora con las solicitudes `REQUESTED` (`GET /api/platform/withdrawals/counts`) y conteos en la cola.
+- **R15 · Ruta.** «Retiros» vive en `/admin/withdrawals`, en el grupo «Institución» junto a «Ingresos».
+- **R16 · Sin salto directo.** `REQUESTED → PAID` responde 409; el camino pasa por `APPROVED`.
+
+### Enmiendas ↔ resoluciones
+
+| Enmienda (§10) | Resolución del plan | Resolución final |
+|---|---|---|
+| E1 · Asientos de la reserva | R5 | `WITHDRAWAL = −neto`, `COMMISSION = −comisión` |
+| E2 · Fecha de los débitos | R7 | época, también en la devolución (ver abajo) |
+| E3 · Claves foráneas | R8 | cascada hacia `tenant` y desde `ledger_entry` |
+| E4 · Módulo propio | R1, R6 | módulo `withdrawal` |
+| E5 · Nombres reales y bitácora | R2, R3, R9, R10 | ver «E5/R10» |
+| E6 · Cifrado | R4 | `SecretBox` |
+| E7 · Referencia de pago | R11 | única entre retiros, con `paid_at` y `paid_by` |
+| E8 · «Pagos» reutiliza la ruta | R13 | `/console/billing/payments` unificado |
+| E9 · Concurrencia | (sin R propia) | ver «E9» |
+| (sin enmienda) | R12, R14, R15, R16 | límites, contador, ruta y estado |
+
+### Puntos resueltos
+
+- **E5 / R10 (lecturas en claro).** E5 dice que `withdrawal_event` registra transiciones **y lecturas en claro**; R10 las mandaba solo a `platform_audit`. Resolución: **cada lectura descifrada del portal se registra en AMBAS**: `platform_audit` (`withdrawal.destination.read`, la que ve `/console/audit`) y `withdrawal_event` (acción `DESTINATION_READ`, que añade V29 al `CHECK`). Ninguna lleva datos del destino.
+- **E9 (concurrencia).** La regla de una solicitud abierta impide que dos solicitudes lleguen al control del saldo, así que la carrera real no ejercita esa rama y no se añade ningún punto de inyección de pruebas en producción. E9 queda cubierta por las dos pruebas de `WithdrawalRequestTest`: `concurrentRequestsNeverExceedTheBalance` (4 hilos, exactamente una creada) y `theBalanceCheckDecidesAgainstTheLiveLedgerWhenNoRequestIsOpen` (más `theBalanceIsReadOnlyAfterTheTenantLockIsHeld`), que prueban que el saldo se calcula bajo el bloqueo de la institución sobre el libro mayor vigente: pedir más que lo disponible es `WITHDRAWAL_INSUFFICIENT`, pedir exactamente lo disponible se crea y los asientos posteriores no deshacen la reserva.
+- **Transiciones de plataforma y auditoría (Q9).** La entrada de `platform_audit` de aprobar, rechazar y pagar la escribe el controlador **después** del commit; `withdrawal_event` es la bitácora atómica y duradera con el actor real. Un fallo raro de inserción en `platform_audit` pierde esa fila y el reintento (no-op idempotente) no la repone. Arreglo previsto: llamar a `recordAudit` dentro de la transacción bloqueada del servicio (backlog).
+
+### Limitaciones documentadas
+
+- **Reembolsos parciales extra de B (C7).** Los reembolsos parciales adicionales de B se anotan manualmente como `ADJUSTMENT` y **no aparecen como `REFUND` en «Pagos»**: los totales los subestiman. El libro mayor sí los refleja.
+- **Reembolso simultáneo a un retiro (C9).** Las ventas y reembolsos de B no toman el bloqueo `withdrawal:tenant:`: «nunca supera el saldo» vale **entre retiros**; un reembolso confirmado a la vez que una solicitud puede dejar el saldo negativo (aceptado en §2).
+- **Sin rotación de la clave maestra (Q4).** `destination_enc` se cifra con `SETTINGS_MASTER_KEY` y un contexto (institución + retiro): cambiar la clave deja ilegibles los destinos ya guardados; no hay rotación. Sin la clave, solicitar responde `WITHDRAWAL_UNAVAILABLE` (503).
+- **El portal no debe estar en el host público (Q8).** `/api/platform/withdrawals[/{id}]` devuelve datos bancarios descifrados: `PLATFORM_ADMIN_API_ENABLED_APP` debe ser `false` en `app`, y `infra/smoke-withdrawals.sh` lo comprueba (401/404, nunca 200).
+- **«Pagos» sin columnas de A (Q12).** La fila unificada no lleva `planCode` ni `refundedAt`: el código de plan y la fecha del reembolso ya no son columnas (el reembolso se ve como fila `REFUND` aparte).

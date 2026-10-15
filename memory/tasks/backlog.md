@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-10-14
+actualizado: 2026-10-15
 tags: [tarea, backlog]
 ---
 
@@ -435,7 +435,7 @@ Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-b-membresi
 - [ ] Cupones y prueba gratuita de membresía (supuesto 5).
 - [ ] Alta manual `MANUAL` (R13): el `CHECK` lo admite y nada lo crea; definir quién concede y cómo se revoca.
 - [ ] Aviso al miembro de cada cobro (recibo por correo en cada `PAYMENT.SALE.COMPLETED`).
-- [ ] Subproyecto C (retiros, V29): plan `docs/superpowers/plans/2026-10-14-cobros-c-retiros.md`, [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]].
+- [x] Subproyecto C (retiros, V29): implementado en la rama `feat/cobros-b-membresias`; pendientes en «Cobros C: pendientes y diferidos» más abajo. [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]].
 
 **Libro mayor e ingresos (membership)**
 - [ ] Ningún `CHECK` liga el signo de `ledger_entry.amount_cents` con su `kind`; `LedgerService.recordSale/recordReversal` aceptan tenant y pago sin verificar que coinciden y aceptan importe 0.
@@ -503,5 +503,61 @@ Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-b-membresi
 **Frontend: sitio público**
 - [ ] `getPublicMembership` se pide en cada portada pública aunque no haya bloque `membership` ni `loginCard` (caché de 30 s): condicionarlo al contenido.
 - [ ] `/tenant/admin/site` tiene 3 KB de margen (307/310 KB): el próximo bloque del editor debe mover más a `lazyPiece` o subir la excepción a propósito; la prueba de precio de `membership.test` depende del formato `es` de `formatUsd`.
+
+### Cobros C: pendientes y diferidos
+Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-c-retiros.md` (menores diferidos de la revisión por tarea y rulings Q1–Q12). Decisiones: [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]] y [[0066-secretbox-cifrado-de-datos-de-otros-modulos]].
+
+**Producto y alcance diferido**
+- [ ] Payouts de PayPal automáticos sobre la misma máquina de estados (hoy el superadmin paga a mano y marca pagada).
+- [ ] KYC / verificación de titularidad del destino (hoy solo el criterio manual del superadmin).
+- [ ] Impuestos y retenciones sobre retiros y comisión.
+- [ ] Varios métodos de pago guardados por institución (hoy un destino por solicitud, sin perfil permanente).
+- [ ] Exportar a CSV «Pagos» y el libro mayor de una institución.
+- [ ] Revisión legal de la custodia y transferencia de fondos de terceros (fuera del código; spec C §8).
+- [ ] Q12: añadir `planCode` y `refundedAt` a la fila unificada de «Pagos» (el superadmin perdió la columna de código de plan y la fecha del reembolso de A).
+- [ ] Evento de institución suspendida (`tenant-suspended`): C no lo escucha; decidir qué pasa con una solicitud `REQUESTED`/`APPROVED` de una institución suspendida (bloquear aprobar/pagar o devolver el saldo).
+- [ ] C7: los reembolsos parciales extra de B (ADJUSTMENT manual) no salen como `REFUND` en «Pagos» y los totales los subestiman; registrarlos con tipo propio.
+- [ ] C9: las ventas y reembolsos de B no toman el bloqueo `withdrawal:tenant:`; un reembolso simultáneo a una solicitud puede dejar el saldo negativo (aceptado en spec §2): valorar tomarlo en el reembolso.
+
+**Auditoría y datos sensibles**
+- [ ] Q9: la auditoría de transición (`platform_audit`) de aprobar, rechazar y pagar se escribe en el controlador después del commit; moverla dentro de la transacción bloqueada del servicio (`platformSettings.recordAudit`) para que sea atómica.
+- [ ] Rotación de `SETTINGS_MASTER_KEY` (no existe): cambiarla deja ilegibles los destinos guardados; diseñar re-cifrado versionado de `destination_enc`.
+- [ ] El detalle descifrado se carga en el servidor (`page.tsx`): queda en el HTML/RSC, la caché del enrutador y bfcache; «atrás» puede mostrarlo sin una nueva lectura auditada. Valorar cargarlo desde el cliente tras una acción explícita o marcar la página `no-store`.
+- [ ] `clean()` del controlador no rechaza caracteres bidireccionales/de ancho cero (FORMAT); `@Size` va antes del recorte; el detalle lee el retiro 3 veces; sin prueba de fallo de la auditoría.
+- [ ] Los datos copiados al portapapeles del detalle permanecen en él.
+
+**Backend (libro mayor, pagos y retiros)**
+- [ ] `LedgerService.recordAdjustment` de B usa `Instant.now()` de la JVM para `available_at` (misma clase de desajuste de reloj que se corrigió en C): un ajuste positivo puede verse «pendiente» un instante; usar la época o `now()` de la base.
+- [ ] `ORDER BY moved_at DESC, id` de «Pagos» necesita desempate por `type` (un pago de plan reembolsado produce dos filas con el mismo `id`).
+- [ ] Pruebas de aislamiento entre instituciones para `payments` y `ledger` (lo contrario hoy solo está probado en ingresos de B); falta prueba de página 2, orden y filtro `to`; página y totales se leen en transacciones separadas.
+- [ ] `WithdrawalStore.page`: `(long) page * size` sin guarda de desbordamiento; el portal sin filtro (`page(null, null)`) sin prueba; `counts()` asertado como `>= 1`.
+- [ ] La detección de clave duplicada compara el nombre de la restricción por texto del mensaje (preferir `SQLState 23505` y el nombre de la restricción); `CHECK` de que `APPROVED`/`REJECTED` llevan `decided_by` y `PAID` lleva `paid_by`.
+- [ ] `Destinations`: la pista muestra el local completo de 1–2 caracteres y 4 dígitos; `accountType` sin pasar a mayúsculas; solo se valida el formato del país; `WithdrawalSettings.parseInt` sin valor por defecto y el valor por defecto duplicado en `BillingSettings`.
+- [ ] El texto de error de `SettingsCipher` dice «setting» también para `SecretBox`; el bloque de relleno de V29 sin prueba (igual que V27/V28); faltan `CHECK` de método y de acción del evento en pruebas.
+- [ ] `Long amountCents` acepta `5000.9` y `"5000"` por coerción de Jackson (desactivar `ACCEPT_FLOAT_AS_INT` en ese DTO si se quiere); sin prueba de 400/415 por enum o tipo de contenido inválidos.
+- [ ] La validación 422 del cuerpo corre antes de `@PreAuthorize` (pequeño oráculo, aceptado en el brief).
+- [ ] La prueba de bloqueo sondea con una conexión por vuelta (añadir `Thread.sleep(20)`); `retryAfterSeconds` con aserción débil; `WITHDRAWAL_UNAVAILABLE` sin prueba; `INSUFFICIENT` mezcla `max(0, available)` en el mensaje y el valor negativo en la propiedad.
+- [ ] `ofWithdrawal` del libro mayor expone `availableAt` de 1970 (época de los débitos): ninguna lista de la UI debe mostrarlo.
+- [ ] `awaitWaiters` de las pruebas sin filtrar por base de datos ni pids; referencias de pago fijas en pruebas bajo un único global (añadir sufijo UUID).
+
+**Pruebas inestables**
+- [ ] Q10: `BillingReconcilerTest` falla de forma intermitente («esperado EXPIRED pero ACTIVE tras el tick»; una vez en una suite de 2260 pruebas; pasa sola y al repetir). Causa desconocida: la hipótesis del `@Scheduled` es errónea (`app.scheduling.enabled=false` en pruebas); probable candado de sesión `billing:reconcile` retenido por otro proceso sobre la BD de pruebas compartida, de modo que `tick()` vuelve sin hacer nada. Arreglo previsto: que `tick()` devuelva si corrió y reintentar en el ayudante de la prueba; confirmar la causa en el próximo fallo con el log.
+- [ ] `MailDispatcherTest` figura como posible intermitente en la suite completa (visto en rondas anteriores): confirmar y estabilizar si reaparece.
+
+**Frontend: «Retiros» de la institución**
+- [ ] El historial en la página N>0 con error oculta la paginación (renderizarla si `page>0` o con `keepPreviousData`); el campo de correo de PayPal usa `autoComplete="email"` pisando `off` del formulario.
+- [ ] Códigos de error desconocidos muestran el detalle crudo del servidor y los errores `destination.<campo>` no se mapean a campos; la vista previa dice «Recibirás» aunque el porcentaje se congela en el servidor (aproximado); sin prueba de que la caché de mutación queda vacía tras un 422; separador de miles en el mensaje; el historial no se recarga con un 409 al cancelar.
+- [ ] Presupuesto de bundle justo: `/admin/withdrawals` entró con 287/300 KB; el siguiente cambio debe mover más a `dynamic()`.
+- [ ] Confirmar que el backend envía `minCents`/`availableCents` en las propiedades del problema (la UI las usa).
+- [ ] La prueba «rechaza mínimo bajo un dólar» de «Planes» no asegura que no hubo escritura; sin prueba de limpiar `contactEmail` ni de comisión > 50; `math.ts` con negativos no es idéntico al backend (inalcanzable).
+
+**Frontend: portal «Retiros», «Pagos» y «Libro mayor»**
+- [ ] La línea de tiempo del detalle se sintetiza y puede perder un evento de un admin concurrente; refrescar el libro mayor descarga la vista entera solo para leer `pendingCents`; faltan pruebas de `prefetch={false}` y del intervalo del contador; aserción débil del almacenamiento.
+- [ ] Los asientos `REVERSAL` llegan como tipo `REFUND` con estado `REVERSAL` y la UI no los distingue; la búsqueda de institución por slug usa `subscriptions?query=&size=50` con coincidencia exacta (solo activas y puede fallar pasados 50 resultados).
+- [ ] «Pagos» con página > 0 sin filas lee «Aún no hay pagos» (el libro mayor ya lo resuelve); la aserción de «lista releída» en la prueba de reembolso es débil.
+
+**Humo y operación**
+- [ ] `API` con barra final produce `//bff` y un 403 por `Origin` (igual que `smoke-membership.sh`); recomprobar los nombres de pantalla de `docs/deploy.md` §22.5 tras las tareas 10–11.
+- [ ] Humo local de Task 14 (solicitar, aprobar y pagar en el navegador, `/console/audit`) no ejecutado en esta verificación: ver [[estado-actual]].
 
 Volver a [[00-index]] · [[estado-actual]]

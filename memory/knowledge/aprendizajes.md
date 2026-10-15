@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-14
+actualizado: 2026-10-15
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -508,3 +508,14 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Un plazo de cierre y un enlace reutilizable chocan cerca del borde:** reanudar a las 23,9 h devolvía un enlace que el cierre de las 24 h dejaba sin cuenta; se corta antes (20 h) y se empieza de nuevo (F3).
 - **Borrar «si sigue PENDING» no basta:** el estado lo puede cambiar un admin; el borrado debe ir ligado a un hecho del propio registro (`created_account`: esta alta creó la cuenta) (F4).
 - **Presupuesto de bundle:** las rutas de membresía quedan entre 173 y 274 KB (`/unirse` 214, `/unirse/retorno` y `/unirse/confirmar` 173, `/admin/membership` 274, `/admin/income` 245, `/profile/membership` 237); `/tenant/admin/site` en 307/310 KB tiene su excepción casi agotada.
+
+## 2026-10-15 — Cobros C: retiros ([[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]], [[0066-secretbox-cifrado-de-datos-de-otros-modulos]])
+- **Un débito fechado con `now()` puede ser invisible para una transacción que empezó antes:** el saldo cuenta solo lo disponible a su propio `now()`; un `WITHDRAWAL` con `available_at = now()` no lo veía una solicitud concurrente y reservaba dos veces. Los débitos (y la devolución) se fechan en la época con **una sola constante**; la primera devolución usaba el reloj de la JVM frente al `now()` de la base y el dinero devuelto aparecía «pendiente» (y una prueba inestable). Regla: nunca mezclar el reloj de la JVM con el de la base en una comparación de disponibilidad.
+- **`SecretBox` con AAD ata el blob a su fila:** la primitiva interna se publicó como API con prefijo propio y el contexto (institución **y** retiro) entra en el AAD: un cifrado copiado a otra fila o institución no abre. Hay que comprobar `available()` antes de sellar y traducir «sin clave» a un error de dominio (503), no a un 500 por `IllegalStateException`; y no hay rotación de clave: cambiarla deja ilegible lo guardado.
+- **Un detalle descifrado cargado en el servidor se cachea fuera del control del cliente:** cargar el destino en `page.tsx` lo mete en el HTML/RSC, en la caché del enrutador y en bfcache; «atrás» lo vuelve a mostrar sin una nueva lectura auditada. Cada GET del detalle audita, así que sin `prefetch` ni refetch automático, y esa limitación se documenta.
+- **Error de carga no es lista vacía:** una página con error (o con página > 0 sin filas) que dice «Aún no hay retiros/pagos» engaña al superadmin; los estados de error, vacío y fin de lista se distinguen y se prueban (el libro mayor lo arregló en la ronda, «Pagos» quedó anotado en el backlog).
+- **El host `api.` no resuelve institución; el BFF sí:** el humo de la institución va por `https://<slug>.…/bff/...`, y el endpoint que devuelve datos bancarios descifrados debe sondearse en el host público (`app`) esperando 401/404, nunca 200, con y sin token de plataforma; un sondeo contra el host equivocado (404 del Worker) es vacuo.
+- **Unificar un endpoint puede degradar la pantalla de la que viene:** pasar «Pagos» de A al endpoint unificado dejó sin código de plan, insignia «Cobrado» y fecha de reembolso, y una reescritura de las pruebas aflojó las aserciones del flujo de reembolso de A (el revisor lo marcó como Important). Antes de reescribir una pantalla hay que listar lo que mostraba y lo que el nuevo contrato ya no trae.
+- **Un plan escrito antes de que existan sus dependencias necesita un barrido contra el código construido:** el plan de C se escribió antes de que B existiera; el barrido previo encontró 3 bloqueantes (`holdDays` borrado por reescribir un bloque, límite de peticiones codificado a mano, ancla que ya no era el último elemento) y 9 correcciones en la tarea. Se ejecuta antes de despachar, no durante.
+- **`useMarkRefunded` de A reescribe toda caché bajo `['platform','billing','payments']` como arreglos de `PaymentRow`:** las claves nuevas (pagos unificados, detalle de retiros) viven fuera de esa raíz.
+

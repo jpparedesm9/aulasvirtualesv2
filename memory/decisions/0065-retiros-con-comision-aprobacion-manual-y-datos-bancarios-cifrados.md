@@ -1,6 +1,6 @@
 ---
 tipo: adr
-estado: propuesta
+estado: aceptada
 fecha: 2026-10-14
 tags: [decision, cobros, retiros, comision, cifrado]
 ---
@@ -26,4 +26,20 @@ tags: [decision, cobros, retiros, comision, cifrado]
 - Riesgo operativo de doble pago humano (mitigado con referencia única) y riesgo legal por custodia de fondos de terceros: requiere revisión legal fuera del código.
 - El saldo puede quedar negativo tras reembolsos posteriores al retiro.
 
-Relacionado: [[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] · [[0060-modelo-de-negocio-dos-modos-de-institucion]] · [[0022-portal-superadmin-separado]]
+Relacionado: [[0066-secretbox-cifrado-de-datos-de-otros-modulos]] · [[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] · [[0060-modelo-de-negocio-dos-modos-de-institucion]] · [[0022-portal-superadmin-separado]]
+
+## Desviaciones al implementar
+Lo que se construyó difiere de la propuesta en estos puntos (rama `feat/cobros-b-membresias`, V29; spec §10 y §11 del diseño):
+
+- **Módulo propio `withdrawal`**: `billing` no puede alojarlo (ciclo con `membership`). Escribe sus propios asientos en `ledger_entry` (siempre con `withdrawal_id`) desde `WithdrawalLedgerStore`; B sigue siendo dueño de las filas con `payment_id`.
+- **Cifrado con `SecretBox`** sobre `SettingsCipher` ([[0066-secretbox-cifrado-de-datos-de-otros-modulos]]): el AAD enlaza **institución y retiro** (`withdrawal:{tenantId}:{withdrawalId}`), así un blob no se puede mover a otra fila. `SETTINGS_MASTER_KEY` es obligatoria en la aplicación y **no hay rotación**: cambiarla deja ilegibles los destinos guardados; sin clave, solicitar responde `WITHDRAWAL_UNAVAILABLE`.
+- **Asientos:** `WITHDRAWAL = −neto` y `COMMISSION = −comisión` (el texto original descontaba la comisión dos veces); devolver es un `ADJUSTMENT +bruto`. Aprobar y pagar no escriben asiento.
+- **Filas de reserva fechadas en la época** (`available_at = 1970-01-01`): una transacción que empezó antes del commit de otra solicitud sigue contando el débito como disponible. La **devolución usa la misma constante de época** (arreglo de un desajuste entre el reloj de la JVM y el de la base de datos que dejaba el dinero devuelto como «pendiente» y hacía inestable una prueba).
+- **Auditoría de lecturas en claro en dos sitios:** `platform_audit` (`withdrawal.destination.read`) y `withdrawal_event.DESTINATION_READ`. Las auditorías de transición de plataforma (aprobar, rechazar, pagar) las escribe el controlador **después** del commit; `withdrawal_event` es la bitácora atómica (pendiente: moverlas dentro de la transacción, ver [[backlog]]).
+- **Comisión congelada al solicitar** (porcentaje y comisión en la fila); cambiar `billing.withdrawal_commission_pct` (renombre del `billing.payout_fee_pct` de A, 0–50) no toca solicitudes existentes.
+- **Reglas de solicitud:** una solicitud abierta por institución (índice único parcial como respaldo del bloqueo), **tope de 5 solicitudes por institución en 24 h** (cuentan canceladas y rechazadas) más 10/min por IP configurable (`app.rate-limit.withdrawal-request-per-minute`).
+- **`paid_reference` única entre todas las instituciones** (índice único; la carrera responde 409 `error.withdrawal.reference-taken`), con `paid_at` y `paid_by`.
+- **«Pagos» unificado pierde `planCode` y `refundedAt`** (Q12): el endpoint unificado no los lleva; el reembolso se ve como fila `REFUND` aparte. Pendiente en [[backlog]].
+- **Detalle descifrado cargado en el servidor** (`page.tsx` del portal): los datos viajan en el HTML/RSC y pueden quedar en la caché del enrutador y en bfcache sin una nueva lectura auditada al volver con «atrás»; se mitiga sin `prefetch` ni refetch automático (ver [[aprendizajes]]).
+- **Portal solo en el host de plataforma:** `PLATFORM_ADMIN_API_ENABLED_APP` debe ser `false` en `app`; el humo (`infra/smoke-withdrawals.sh`) lo sondea.
+- **Limitaciones aceptadas:** los reembolsos parciales extra de B (ADJUSTMENT manual) no aparecen como `REFUND` en «Pagos»; las ventas y reembolsos de B no toman el bloqueo de retiros, así que un reembolso simultáneo puede dejar el saldo negativo.
