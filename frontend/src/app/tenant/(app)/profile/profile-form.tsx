@@ -5,15 +5,13 @@ import * as z from 'zod/mini';
 import { Alert, Button, Field, Input, Select, useToast } from '@/components/ui';
 import { useApiForm } from '@/components/forms/use-api-form';
 import { api } from '@/lib/api/client';
+import { isValidZone } from '@/lib/i18n/timezone';
 
-const validZone = (v: string) => {
-  if (!v) return true;
-  try { new Intl.DateTimeFormat(undefined, { timeZone: v }); return true; } catch { return false; }
-};
 const schema = z.object({
   displayName: z.string().check(z.trim(), z.minLength(1, 'required'), z.maxLength(120)),
   locale: z.enum(['es', 'en']),
-  timezone: z.string().check(z.trim(), z.refine(validZone, 'timezoneInvalid')),
+  // Vacío se admite (el backend deja la zona por defecto); si hay valor, Intl debe entenderlo.
+  timezone: z.string().check(z.trim(), z.refine((v) => !v || isValidZone(v), 'timezoneInvalid')),
 });
 
 export interface ProfileFormProps { userId: string; displayName: string; locale: 'es' | 'en'; timezone: string; locales: { value: string; label: string }[] }

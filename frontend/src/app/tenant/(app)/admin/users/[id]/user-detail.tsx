@@ -9,16 +9,14 @@ import { api } from '@/lib/api/client';
 import { ApiError, isApiError } from '@/lib/api/problem';
 import type { PatchUser, RoleView, UserWithRoles } from '@/lib/api/types';
 import { LOCALE_NAMES, SUPPORTED_LOCALES, isLocale } from '@/lib/i18n/locale';
+import { isValidZone } from '@/lib/i18n/timezone';
 import { USER_STATUS_TONE } from '../user-status';
 
-const validZone = (v: string) => {
-  if (!v) return true;
-  try { new Intl.DateTimeFormat(undefined, { timeZone: v }); return true; } catch { return false; }
-};
 const schema = z.object({
   displayName: z.string().check(z.trim(), z.minLength(2, 'required'), z.maxLength(200)),
   locale: z.enum(['es', 'en']),
-  timezone: z.string().check(z.trim(), z.refine(validZone, 'timezoneInvalid')),
+  // Vacío se admite (el backend deja la zona por defecto); si hay valor, Intl debe entenderlo.
+  timezone: z.string().check(z.trim(), z.refine((v) => !v || isValidZone(v), 'timezoneInvalid')),
   status: z.enum(['PENDING', 'ACTIVE', 'SUSPENDED']),
 });
 

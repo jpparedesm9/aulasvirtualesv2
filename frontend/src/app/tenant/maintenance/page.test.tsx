@@ -31,7 +31,7 @@ vi.mock('next-intl/server', async () => {
   return { getLocale: async () => 'es', getTranslations: async (ns: string) => (key: string) => get(ns)[key] ?? `${ns}.${key}` };
 });
 
-const me = (capabilities: string[]): MeResponse => ({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana', locale: 'es', roles: [], capabilities, entitlement: null });
+const me = (capabilities: string[]): MeResponse => ({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana', locale: 'es', timezone: 'UTC', roles: [], capabilities, entitlement: null });
 const run = async () => render(await MaintenancePage());
 
 beforeEach(() => {

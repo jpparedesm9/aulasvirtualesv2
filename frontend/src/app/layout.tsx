@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { getLocale, getMessages } from 'next-intl/server';
+import { getLocale, getMessages, getTimeZone } from 'next-intl/server';
 import '@/styles/tailwind.css';
 import { fontClassNames } from '@/lib/fonts';
 import { tenantRequest } from '@/lib/tenant/request';
@@ -32,6 +32,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const attrs = theme ? themeAttributes(theme.tokens) : DEFAULT_ATTRS;
   const locale = await getLocale();
   const messages = await getMessages();
+  const timeZone = await getTimeZone();
   const { nonce } = await tenantRequest();
   return (
     <html lang={locale} className={fontClassNames} {...attrs}>
@@ -43,7 +44,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         {/* Hoja externa del mismo origen (sin nonce): sobrevive a `router.refresh()`, que trae un nonce distinto al de la CSP del documento. */}
         {theme ? <link rel="stylesheet" href={`/theme.css?v=${theme.version}`} /> : null}
       </head>
-      <body className="min-h-dvh bg-bg-app text-fg-default"><Providers locale={locale} messages={messages}>{children}</Providers></body>
+      <body className="min-h-dvh bg-bg-app text-fg-default"><Providers locale={locale} messages={messages} timeZone={timeZone}>{children}</Providers></body>
     </html>
   );
 }

@@ -31,6 +31,8 @@ export interface MeResponse {
   email: string;
   displayName: string;
   locale: string;
+  /** Zona IANA del perfil ("UTC" por defecto); con ella se formatean las fechas (i18n/request.ts). */
+  timezone: string;
   roles: string[];
   capabilities: string[];
   /** Derecho del plan de la institución; nulo para usuarios de plataforma (no pertenecen a una institución). */
