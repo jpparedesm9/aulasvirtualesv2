@@ -1,15 +1,21 @@
 package cloud.aulasvirtuales.lms.withdrawal.internal.web;
 
+import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
+import cloud.aulasvirtuales.lms.withdrawal.internal.Destination;
 import cloud.aulasvirtuales.lms.withdrawal.internal.Destinations;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalMethod;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalStatus;
+import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalStore;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalStore.Withdrawal;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public final class WithdrawalDtos {
@@ -28,6 +34,39 @@ public final class WithdrawalDtos {
         @Override
         public String toString() { return "WithdrawalRequest[redacted]"; }
     }
+
+    // ---- portal (spec C §5)
+    public record PlatformWithdrawalRow(UUID id, WithdrawalStatus status, long grossCents, BigDecimal commissionPct, long commissionCents, long netCents,
+                                        WithdrawalMethod method, String destinationHint, Instant requestedAt, Instant decidedAt, Instant paidAt,
+                                        String paidReference, String rejectReason, UUID tenantId, String tenantSlug, String tenantName,
+                                        long tenantAvailableCents) { }
+
+    public record EventView(String action, String actorKind, UUID actorId, Instant at, String detail) { }
+
+    /**
+     * El único DTO con el destino en claro: solo lo devuelve GET /api/platform/withdrawals/{id}, que registra cada lectura y responde
+     * {@code Cache-Control: no-store}. {@link #toString()} está redactado (logs, excepciones).
+     */
+    public record PlatformWithdrawalDetail(PlatformWithdrawalRow withdrawal, Destination destination, long tenantPendingCents, List<EventView> events) {
+        @Override
+        public String toString() { return "PlatformWithdrawalDetail[" + (withdrawal == null ? null : withdrawal.id()) + ", redacted]"; }
+    }
+
+    public record WithdrawalCounts(int requested, int approved) { }
+
+    /** El controlador además recorta y rechaza caracteres de control y saltos de línea (Q7). */
+    public record RejectRequest(@NotBlank @Size(max = 500) String reason) { }
+
+    /** El controlador además recorta y rechaza caracteres de control y saltos de línea (Q7). */
+    public record PaidRequest(@NotBlank @Size(max = 120) String reference) { }
+
+    public static PlatformWithdrawalRow row(Withdrawal w, TenantInfo tenant, long tenantAvailableCents) {
+        return new PlatformWithdrawalRow(w.id(), w.status(), w.grossCents(), w.commissionPct(), w.commissionCents(), w.netCents(), w.method(),
+                w.destinationHint(), w.requestedAt(), w.decidedAt(), w.paidAt(), w.paidReference(), w.rejectReason(), w.tenantId(),
+                tenant == null ? null : tenant.slug(), tenant == null ? null : tenant.name(), tenantAvailableCents);
+    }
+
+    public static EventView event(WithdrawalStore.Event e) { return new EventView(e.action(), e.actorKind(), e.actorId(), e.at(), e.detail()); }
 
     public static WithdrawalView view(Withdrawal w) {
         if (w == null) return null;

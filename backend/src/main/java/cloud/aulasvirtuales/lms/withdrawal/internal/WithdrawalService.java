@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.withdrawal.internal;
 
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SecretBox;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -43,10 +44,12 @@ public class WithdrawalService {
     private final Destinations destinations;
     private final SecretBox box;
     private final WithdrawalNotifier notifier;
+    private final PlatformSettings platformSettings;
     private final TransactionTemplate tx;
 
     WithdrawalService(WithdrawalStore store, WithdrawalLedgerStore ledger, TenantBalance balance, WithdrawalSettings settings,
-                      Destinations destinations, SecretBox box, WithdrawalNotifier notifier, PlatformTransactionManager txManager) {
+                      Destinations destinations, SecretBox box, WithdrawalNotifier notifier, PlatformSettings platformSettings,
+                      PlatformTransactionManager txManager) {
         this.store = store;
         this.ledger = ledger;
         this.balance = balance;
@@ -54,6 +57,7 @@ public class WithdrawalService {
         this.destinations = destinations;
         this.box = box;
         this.notifier = notifier;
+        this.platformSettings = platformSettings;
         this.tx = new TransactionTemplate(txManager);
     }
 
@@ -199,14 +203,32 @@ public class WithdrawalService {
     }
 
     /**
-     * Destino descifrado para el portal (no es una ruta de la institución). Quien lo llama registra la lectura en la auditoría (Tarea 7).
-     * El contexto del cifrado incluye la institución y el retiro: un valor copiado a otra fila u otra institución no se abre.
+     * Destino descifrado, SIN auditar: de paquete a propósito para que la capa web solo llegue a él por {@link #readDestination}, que
+     * registra cada lectura. El contexto del cifrado incluye la institución y el retiro: un valor copiado a otra fila u otra institución
+     * no se abre.
      */
-    public Destination destination(UUID withdrawalId) {
+    Destination destination(UUID withdrawalId) {
         Withdrawal w = store.byId(withdrawalId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         byte[] sealed = store.destinationOf(withdrawalId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (!box.available()) throw new DomainException(ErrorCode.WITHDRAWAL_UNAVAILABLE);
         return destinations.fromJson(box.open(context(w.tenantId(), withdrawalId), sealed));
+    }
+
+    /**
+     * Lectura en claro del destino por una persona del portal (spec §10 E5, F7): descifra y, antes de devolverlo, deja la lectura en
+     * {@code withdrawal_event} (DESTINATION_READ) y en {@code platform_audit} en UNA transacción corta, sin el destino. Si cualquiera de
+     * las dos escrituras falla, el llamante recibe el error y nunca los datos. Solo para el portal (PLATFORM_ADMIN en el host de la
+     * plataforma); {@code actor} es siempre la persona autenticada.
+     */
+    public Destination readDestination(UUID withdrawalId, UUID actor) {
+        if (actor == null) throw new DomainException(ErrorCode.FORBIDDEN);
+        Withdrawal w = store.byId(withdrawalId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        Destination destination = destination(withdrawalId);
+        tx.executeWithoutResult(s -> {
+            store.event(w.id(), w.tenantId(), "DESTINATION_READ", PLATFORM_USER, actor, null);
+            platformSettings.recordAudit(actor, "withdrawal.destination.read", null, "withdrawal=" + w.id() + " tenant=" + w.tenantId());
+        });
+        return destination;
     }
 
     public TenantBalance.Snapshot balanceOf(UUID tenantId) { return balance.of(tenantId); }
