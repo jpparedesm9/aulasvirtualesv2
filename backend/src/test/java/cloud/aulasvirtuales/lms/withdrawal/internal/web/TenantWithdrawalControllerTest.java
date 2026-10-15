@@ -55,6 +55,18 @@ class TenantWithdrawalControllerTest extends WithdrawalTestSupport {
                 .doesNotContain(longAccount);
     }
 
+    /** F2: la dirección de PayPal válida más larga se acepta (antes, la pista violaba el CHECK ≤ 80 y salía un 409 genérico). */
+    @Test
+    void theLongestValidPayPalAddressIsAcceptedWithAShortHint(CapturedOutput output) {
+        credit(t.tenantId(), 10_000);
+        String email = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(53) + ".com";
+        MvcTestResult r = requestWithdrawal(5_000, "PAYPAL", "{\"paypalEmail\":\"" + email + "\"}");
+        assertThat(r.getResponse().getStatus()).isEqualTo(201);
+        assertThat(TenantApi.<String>json(r, "$.destinationHint").length()).isLessThanOrEqualTo(80);
+        assertThat(TenantApi.body(r)).doesNotContain(email);
+        assertThat(output.getAll()).doesNotContain(email).doesNotContain("Failing row contains");
+    }
+
     @Test
     void invalidBodiesAreUnprocessableAndWriteNothing() {
         credit(t.tenantId(), 10_000);

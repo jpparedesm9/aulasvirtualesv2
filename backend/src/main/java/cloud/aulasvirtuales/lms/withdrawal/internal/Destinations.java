@@ -57,12 +57,21 @@ public class Destinations {
         return new Destination(method, null, holder, bank, country, type, account, doc);
     }
 
-    /** «pa***@correo.com» o «···· 1234»: lo único del destino que la institución vuelve a ver. */
+    /** Tope de {@code withdrawal.destination_hint} (CHECK de V29). */
+    static final int HINT_MAX = 80;
+
+    /**
+     * «pa***@correo.com» o «···· 1234»: lo único del destino que la institución vuelve a ver. Una dirección válida puede llegar a 254
+     * caracteres: si la pista no cabe en {@link #HINT_MAX}, queda la primera letra, «…» y el final del dominio (F2).
+     */
     public static String hint(Destination d) {
         if (d.method() == WithdrawalMethod.PAYPAL) {
             String e = d.paypalEmail();
             int at = e.indexOf('@');
-            return e.substring(0, Math.min(2, at)) + "***" + e.substring(at);
+            String hint = e.substring(0, Math.min(2, at)) + "***" + e.substring(at);
+            if (hint.length() <= HINT_MAX) return hint;
+            String domain = e.substring(at);
+            return e.charAt(0) + "…" + domain.substring(domain.length() - (HINT_MAX - 2));
         }
         String a = d.accountNumber();
         return "···· " + a.substring(a.length() - 4);

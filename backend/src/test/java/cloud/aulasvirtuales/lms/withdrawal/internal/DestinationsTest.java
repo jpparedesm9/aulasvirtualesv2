@@ -28,6 +28,21 @@ class DestinationsTest {
         assertThat(Destinations.hint(destinations.normalize(WithdrawalMethod.PAYPAL, paypal("a@b.co")))).isEqualTo("a***@b.co");
     }
 
+    /** F2: la pista cabe siempre en la columna (≤ 80, CHECK de V29), también con la dirección válida más larga. */
+    @Test
+    void hintAlwaysFitsTheColumnEvenForTheLongestValidAddress() {
+        String email = "a".repeat(64) + "@" + "b".repeat(63) + "." + "c".repeat(63) + "." + "d".repeat(53) + ".com";
+        assertThat(email).hasSize(250);
+        Destination d = destinations.normalize(WithdrawalMethod.PAYPAL, paypal(email));
+        String hint = Destinations.hint(d);
+        assertThat(hint.length()).isBetween(1, 80);
+        assertThat(hint).startsWith("a…").endsWith("d".repeat(10) + ".com").doesNotContain("a".repeat(2));
+        // una dirección corta conserva la pista de siempre
+        assertThat(Destinations.hint(destinations.normalize(WithdrawalMethod.PAYPAL, paypal("pagos@instituto.test")))).isEqualTo("pa***@instituto.test");
+        String fits = "pagos@" + "e".repeat(60) + ".com";   // 5 + «***» + 65 = 73 caracteres: sin recortar
+        assertThat(Destinations.hint(destinations.normalize(WithdrawalMethod.PAYPAL, paypal(fits)))).isEqualTo("pa***@" + "e".repeat(60) + ".com");
+    }
+
     @Test
     void bankIsNormalizedAndOnlyTheLastFourCharactersAreHinted() {
         Destination d = destinations.normalize(WithdrawalMethod.BANK, bank("2201 3344-5566"));

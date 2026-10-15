@@ -54,10 +54,24 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
         return problem(ErrorCode.UNAUTHORIZED);
     }
 
-    /** Una restricción de unicidad/clave que escapó a las comprobaciones previas (carrera entre dos peticiones): conflicto, no 500. */
+    /**
+     * Una restricción de unicidad/clave que escapó a las comprobaciones previas (carrera entre dos peticiones): conflicto, no 500.
+     * El registro lleva solo la restricción y el SQLState: el mensaje de PostgreSQL copia la fila entera («Failing row contains (…)»),
+     * con datos de la persona o, en {@code withdrawal}, la pista y el destino cifrado (F2).
+     */
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
     public ProblemDetail handleIntegrity(org.springframework.dao.DataIntegrityViolationException ex) {
-        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+        java.sql.SQLException sql = null;
+        for (Throwable c = ex; c != null && sql == null; c = c.getCause() == c ? null : c.getCause()) {
+            if (c instanceof java.sql.SQLException e) sql = e;
+        }
+        if (sql == null) {
+            log.warn("Data integrity violation: {} (no driver detail)", ex.getClass().getSimpleName());
+        } else {
+            String constraint = sql instanceof org.postgresql.util.PSQLException pg && pg.getServerErrorMessage() != null
+                    ? pg.getServerErrorMessage().getConstraint() : null;
+            log.warn("Data integrity violation: constraint={} sqlState={}", constraint, sql.getSQLState());
+        }
         return problem(ErrorCode.CONFLICT);
     }
 
