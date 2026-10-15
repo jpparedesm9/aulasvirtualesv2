@@ -33,7 +33,10 @@ public class RecordingPayPalHandler implements PayPalSubscriptionHandler {
     }
 
     @Override
-    public void onPaymentReversed(Reversal reversal) { reversals.add(reversal); }
+    public String onPaymentReversed(Reversal reversal) {
+        reversals.add(reversal);
+        return null;
+    }
 
     @Override
     public void sweep() { sweeps.incrementAndGet(); }

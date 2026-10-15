@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Pagos recibidos ({@code billing_payment}, tabla global). */
@@ -90,6 +91,15 @@ public class PaymentStore {
     @Transactional(readOnly = true)
     public long membershipCount(UUID tenantId) {
         return jdbc.sql("SELECT count(*) FROM billing_payment WHERE tenant_id = :t AND kind = 'MEMBERSHIP'").param("t", tenantId).query(Long.class).single();
+    }
+
+    /**
+     * Bloquea la fila del pago hasta el fin de la transacción: serializa los reembolsos y reversiones del mismo pago para que la
+     * comprobación del asiento ya existente y su inserción no se crucen (P3).
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockForUpdate(UUID id) {
+        jdbc.sql("SELECT id FROM billing_payment WHERE id = :id FOR UPDATE").param("id", id).query(UUID.class).optional();
     }
 
     /**

@@ -36,6 +36,18 @@ public class MemberSubscriptionStore {
         }
     }
 
+    /**
+     * Dueño de un cobro de membresía: institución del pago ({@code billing_payment}, de billing; aquí solo se lee) y la suscripción de
+     * miembro a la que apunta con su institución (nulas si el pago no apunta a ninguna). El libro mayor exige que coincidan (P5).
+     */
+    public record PaymentOwner(UUID paymentId, UUID paymentTenantId, UUID memberSubscriptionId, UUID subscriptionTenantId) {
+        public boolean consistent(UUID tenantId) { return tenantId.equals(paymentTenantId) && tenantId.equals(subscriptionTenantId); }
+    }
+
+    private static final String OWNER = """
+            SELECT p.id, p.tenant_id AS payment_tenant, p.member_subscription_id, m.tenant_id AS sub_tenant
+              FROM billing_payment p LEFT JOIN member_subscription m ON m.id = p.member_subscription_id""";
+
     private static final String COLS = """
             id, tenant_id, user_id, price_cents, status, source, paypal_subscription_id, paypal_plan_id, current_period_start, current_period_end,
             cancel_at_period_end, expiring_notified_at, created_at, updated_at""";
@@ -151,6 +163,23 @@ public class MemberSubscriptionStore {
                 SELECT coalesce(sum(price_cents), 0) FROM member_subscription
                  WHERE tenant_id = :t AND source = 'PAYPAL' AND status IN ('ACTIVE','PAST_DUE') AND NOT cancel_at_period_end""")
                 .param("t", tenantId).query(Long.class).single();
+    }
+
+    /** Se une a la transacción del llamador (p. ej. la de billing que marca el pago reembolsado). */
+    @Transactional(readOnly = true)
+    public Optional<PaymentOwner> paymentOwner(UUID paymentId) {
+        return jdbc.sql(OWNER + " WHERE p.id = :id").param("id", paymentId).query(MemberSubscriptionStore::owner).optional();
+    }
+
+    /** Dueño del cobro de una venta de PayPal ya registrada (de cualquier tipo), si existe. */
+    @Transactional(readOnly = true)
+    public Optional<PaymentOwner> saleOwner(String paypalSaleId) {
+        return jdbc.sql(OWNER + " WHERE p.paypal_sale_id = :s").param("s", paypalSaleId).query(MemberSubscriptionStore::owner).optional();
+    }
+
+    private static PaymentOwner owner(ResultSet rs, int n) throws SQLException {
+        return new PaymentOwner(rs.getObject("id", UUID.class), rs.getObject("payment_tenant", UUID.class), rs.getObject("member_subscription_id", UUID.class),
+                rs.getObject("sub_tenant", UUID.class));
     }
 
     /** Serializa las escrituras sobre una suscripción de miembro (retorno, webhook, repaso, baja) hasta el fin de la transacción. */

@@ -1,0 +1,246 @@
+package cloud.aulasvirtuales.lms.membership.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import cloud.aulasvirtuales.lms.billing.internal.BillingReconciler;
+import cloud.aulasvirtuales.lms.billing.internal.PayPalEventStore;
+import cloud.aulasvirtuales.lms.identity.NewUser;
+import cloud.aulasvirtuales.lms.identity.UserAccount;
+import cloud.aulasvirtuales.lms.membership.LedgerBalance;
+import cloud.aulasvirtuales.lms.membership.MemberSource;
+import cloud.aulasvirtuales.lms.membership.Memberships;
+import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.support.FakePayPal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+
+/** El repaso recorre todas las instituciones: las aserciones filtran siempre por la institución o la suscripción de la prueba. */
+class MemberLifecycleTest extends MembershipTestSupport {
+
+    @Autowired BillingReconciler reconciler;
+    @Autowired LedgerService ledger;
+    @Autowired Memberships memberships;
+    @Autowired PayPalEventStore eventStore;
+
+    @BeforeEach
+    void openPaidOffer() {
+        community();
+        offers.upsert(t.tenantId(), true, 1500, "Comunidad", null);
+    }
+
+    private int login(String login, String password) {
+        return mvc.post().uri("/api/auth/login").header("Host", t.host()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"login\":\"%s\",\"password\":\"%s\"}".formatted(login, password)).exchange().getResponse().getStatus();
+    }
+
+    private MemberSub reload(MemberSub s) { return memberSubs.byId(s.id()).orElseThrow(); }
+
+    private String sale(MemberSub s, String saleId, String total) {
+        return "{\"id\":\"%s\",\"billing_agreement_id\":\"%s\",\"amount\":{\"total\":\"%s\",\"currency\":\"USD\"},\"create_time\":\"%s\"}"
+                .formatted(saleId, s.paypalSubscriptionId(), total, Instant.now());
+    }
+
+    @Test
+    void approvalActivatesTheMembershipAndThePendingAccount() {
+        MemberSub s = pendingPaid("socio1");
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().customId()).isEqualTo(s.id().toString());
+        assertThat(login("socio1@x.test", "ClaveSocio123")).isEqualTo(403);
+        assertThat(lifecycle.reconcile(s).status()).isEqualTo(SubscriptionStatus.PENDING);   // retorno antes de aprobar: sigue PENDING
+        FakePayPal.get().activate(s.paypalSubscriptionId());
+        assertThat(webhook("BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"" + s.paypalSubscriptionId() + "\"}").getResponse().getStatus()).isEqualTo(200);
+        lifecycle.reconcile(s);   // el retorno llega después: idempotente
+        MemberSub active = reload(s);
+        assertThat(active.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(active.currentPeriodEnd()).isAfter(Instant.now().plus(Duration.ofDays(29)));
+        assertThat(login("socio1@x.test", "ClaveSocio123")).isEqualTo(200);
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isTrue();
+        assertThat(memberships.activeMemberIds(t.tenantId())).containsExactly(s.userId());
+        assertThat(notices("membership.welcome")).isEqualTo(1);
+        assertThat(notices("membership.member-joined")).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentReconciliationsActivateOnceAndWelcomeOnce() throws Exception {
+        MemberSub s = pendingPaid("socio2");
+        FakePayPal.get().activate(s.paypalSubscriptionId());
+        ExecutorService pool = Executors.newFixedThreadPool(4);
+        CountDownLatch go = new CountDownLatch(1);
+        try {
+            List<Future<MemberSub>> results = new ArrayList<>();
+            for (int i = 0; i < 4; i++) results.add(pool.submit(() -> { go.await(); return lifecycle.reconcile(s); }));
+            go.countDown();
+            for (Future<MemberSub> f : results) assertThat(f.get(30, TimeUnit.SECONDS).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(notices("membership.welcome")).isEqualTo(1);
+    }
+
+    @Test
+    void saleCreatesOneMembershipPaymentAndOneHeldSaleEntryEvenIfRepeated() {
+        MemberSub s = activeMember("socio3");
+        String body = sale(s, "SALE-M-" + UUID.randomUUID(), "15.00");
+        String eventId = "WH-M-" + UUID.randomUUID();
+        assertThat(webhook(eventId, "PAYMENT.SALE.COMPLETED", body).getResponse().getStatus()).isEqualTo(200);
+        assertThat(webhook(eventId, "PAYMENT.SALE.COMPLETED", body).getResponse().getStatus()).isEqualTo(200);   // mismo evento: no se reprocesa
+        assertThat(webhook("PAYMENT.SALE.COMPLETED", body).getResponse().getStatus()).isEqualTo(200);            // otro evento, misma venta
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE member_subscription_id = '" + s.id() + "' AND kind = 'MEMBERSHIP' AND amount_cents = 1500")).isEqualTo(1);
+        assertThat(superuserCount("SELECT count(*) FROM ledger_entry WHERE tenant_id = '" + t.tenantId()
+                + "' AND kind = 'SALE' AND amount_cents = 1500 AND available_at > now() + interval '6 days'")).isEqualTo(1);
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(0, 1500));
+    }
+
+    @Test
+    void aRefundAddsANegativeEntryAndKeepsTheMembership() {
+        MemberSub s = activeMember("socio4");
+        String saleId = "SALE-M-" + UUID.randomUUID();
+        webhook("PAYMENT.SALE.COMPLETED", sale(s, saleId, "15.00"));
+        String refund = "{\"id\":\"REF-" + UUID.randomUUID() + "\",\"sale_id\":\"" + saleId + "\",\"amount\":{\"total\":\"15.00\"}}";
+        assertThat(webhook("PAYMENT.SALE.REFUNDED", refund).getResponse().getStatus()).isEqualTo(200);
+        assertThat(webhook("PAYMENT.SALE.REFUNDED", refund).getResponse().getStatus()).isEqualTo(200);   // reenvío con otro id de evento
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(-1500, 1500));
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.ACTIVE);   // la membresía no se cancela sola
+        assertThat(notices("membership.refund")).isEqualTo(1);
+    }
+
+    @Test
+    void aFailedPaymentGivesGraceAndTheSweepExpiresItAfterwards() {
+        MemberSub s = activeMember("socio5");
+        FakePayPal.get().suspend(s.paypalSubscriptionId());
+        webhook("BILLING.SUBSCRIPTION.PAYMENT.FAILED", "{\"id\":\"" + s.paypalSubscriptionId() + "\"}");
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.PAST_DUE);
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isTrue();   // dentro de la gracia
+        assertThat(notices("membership.payment-failed")).isEqualTo(1);
+        superuser("UPDATE member_subscription SET current_period_end = now() - interval '8 days' WHERE id = '" + s.id() + "'");
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isFalse();   // tope duro aunque el repaso no haya pasado
+        reconciler.tick();
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");   // baja confirmada antes de vencer
+        assertThat(notices("membership.expired")).isEqualTo(1);
+        assertThat(notices("membership.member-left")).isEqualTo(1);
+    }
+
+    @Test
+    void memberCancellationKeepsAccessUntilThePeriodEndAndIsOnlyMarkedAfterPayPalConfirms() {
+        MemberSub s = activeMember("socio6");
+        FakePayPal.get().failCancellation(true);
+        assertThatThrownBy(() -> lifecycle.cancelByMember(t.tenantId(), s.userId())).isInstanceOf(DomainException.class);
+        assertThat(reload(s).cancelAtPeriodEnd()).isFalse();
+        FakePayPal.get().failCancellation(false);
+        lifecycle.cancelByMember(t.tenantId(), s.userId());
+        MemberSub c = reload(s);
+        assertThat(c.status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(c.cancelAtPeriodEnd()).isTrue();
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isTrue();
+        assertThat(notices("membership.cancelled")).isEqualTo(1);
+        superuser("UPDATE member_subscription SET current_period_end = now() + interval '2 days' WHERE id = '" + s.id() + "'");
+        reconciler.tick();
+        assertThat(notices("membership.expiring")).isEqualTo(1);
+        superuser("UPDATE member_subscription SET current_period_end = now() - interval '1 minute' WHERE id = '" + s.id() + "'");
+        reconciler.tick();
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(notices("membership.expiring")).isEqualTo(1);   // una sola vez
+    }
+
+    @Test
+    void cancellingAtPayPalFlagsTheEndOfThePeriod() {
+        MemberSub s = activeMember("socio7");
+        FakePayPal.get().cancel(s.paypalSubscriptionId());
+        webhook("BILLING.SUBSCRIPTION.CANCELLED", "{\"id\":\"" + s.paypalSubscriptionId() + "\"}");
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.ACTIVE);
+        assertThat(reload(s).cancelAtPeriodEnd()).isTrue();
+        assertThat(notices("membership.cancelled")).isEqualTo(1);
+    }
+
+    @Test
+    void anAbandonedPendingIsClosedLocallyWithoutCancellingAtPayPalAndItsAccountIsDeleted() {
+        MemberSub s = pendingPaid("socio8");
+        superuser("UPDATE member_subscription SET created_at = now() - interval '25 hours' WHERE id = '" + s.id() + "'");
+        reconciler.tick();
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(FakePayPal.get().count("POST", "/v1/billing/subscriptions/" + s.paypalSubscriptionId() + "/cancel")).isZero();
+        assertThat(superuserCount("SELECT count(*) FROM app_user WHERE id = '" + s.userId() + "'")).isZero();
+    }
+
+    @Test
+    void aLateApprovalOfAClosedPendingIsCancelledAtPayPal() {
+        MemberSub s = pendingPaid("socio9");
+        superuser("UPDATE member_subscription SET created_at = now() - interval '25 hours' WHERE id = '" + s.id() + "'");
+        reconciler.tick();
+        FakePayPal.get().activate(s.paypalSubscriptionId());   // la persona aprueba tarde
+        assertThat(webhook("BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"" + s.paypalSubscriptionId() + "\"}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+    }
+
+    @Test
+    void webhooksAreRoutedByThePayPalIdNeverByCustomId() {
+        MemberSub s = pendingPaid("socio10");
+        FakePayPal.get().activate(s.paypalSubscriptionId());
+        String eventId = "WH-M-" + UUID.randomUUID();
+        assertThat(webhook(eventId, "BILLING.SUBSCRIPTION.ACTIVATED", "{\"id\":\"I-forged-" + UUID.randomUUID() + "\",\"custom_id\":\"" + s.id() + "\"}")
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(eventStore.errorOf(eventId)).contains("unknown subscription");
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.PENDING);
+    }
+
+    @Test
+    void aPayPalFailureCreatingTheSubscriptionLeavesNothingBehind() {
+        FakePayPal.get().respondWith("<html>proxy</html>");   // toda llamada a PayPal responde 200 con un cuerpo que no es JSON
+        UserAccount u = TenantContext.runAs(t.tenantId(),
+                () -> userAccounts.createPending(new NewUser("socio11", "socio11@x.test", "Socio 11", "ClaveSocio123", "es")));
+        MemberSub pending = MemberSub.pending(t.tenantId(), u.id(), 1500, MemberSource.PAYPAL);
+        memberSubs.insert(pending);
+        assertThatThrownBy(() -> lifecycle.attachPayPal(pending, "P-fixed", t.host())).isInstanceOf(DomainException.class);
+        assertThat(reload(pending).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(superuserCount("SELECT count(*) FROM app_user WHERE id = '" + u.id() + "'")).isZero();
+    }
+
+    /** P5: el libro mayor no casa pago e institución; el manejador lo verifica con la fila del pago y rehúsa con nota, sin asiento. */
+    @Test
+    void aRefundWhosePaymentAndMembershipBelongToDifferentInstitutionsIsNotRecorded() {
+        var other = provision("otra");
+        UUID foreignSub = UUID.randomUUID();
+        UUID pay = UUID.randomUUID();
+        String saleId = "SALE-X-" + pay;
+        superuser("INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source) VALUES ('%s', '%s', '%s', 1500, 'ACTIVE', 'PAYPAL')"
+                        .formatted(foreignSub, other.tenantId(), other.adminUserId()),
+                "INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at) VALUES ('%s', '%s', '%s', 'MEMBERSHIP', 1500, '%s', 'COMPLETED', now())"
+                        .formatted(pay, t.tenantId(), foreignSub, saleId));
+        String eventId = "WH-M-" + UUID.randomUUID();
+        assertThat(webhook(eventId, "PAYMENT.SALE.REFUNDED", "{\"id\":\"REF-" + UUID.randomUUID() + "\",\"sale_id\":\"" + saleId + "\",\"amount\":{\"total\":\"15.00\"}}")
+                .getResponse().getStatus()).isEqualTo(200);
+        assertThat(eventStore.errorOf(eventId)).contains(MemberSubscriptionService.TENANT_MISMATCH);
+        assertThat(superuserCount("SELECT count(*) FROM ledger_entry WHERE payment_id = '" + pay + "'")).isZero();
+        assertThat(notices("membership.refund")).isZero();
+    }
+
+    @Test
+    void aSaleAlreadyRecordedForAnotherSubscriptionIsNotRecordedAgainAndLeavesANote() {
+        MemberSub s = activeMember("socio12");
+        UUID otherSub = memberRow(t.adminUserId(), SubscriptionStatus.CANCELLED, MemberSource.PAYPAL, 1500);
+        UUID pay = payment(otherSub, 1500);
+        String saleId = "SALE-T-" + pay;   // la venta de ese cobro
+        String eventId = "WH-M-" + UUID.randomUUID();
+        assertThat(webhook(eventId, "PAYMENT.SALE.COMPLETED", sale(s, saleId, "15.00")).getResponse().getStatus()).isEqualTo(200);
+        assertThat(eventStore.errorOf(eventId)).contains(MemberSubscriptionService.SALE_OF_ANOTHER);
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE member_subscription_id = '" + s.id() + "'")).isZero();
+        assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(0, 0));
+    }
+}

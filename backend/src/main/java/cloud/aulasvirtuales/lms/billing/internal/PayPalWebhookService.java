@@ -84,7 +84,7 @@ public class PayPalWebhookService {
         String resourceId = resource.path("id").asString(null);
         try {
             if (!events.insertIfAbsent(id, type, resourceId) && events.isProcessed(id)) return 200;   // duplicado ya procesado
-            events.markDone(id, process(type, resource));
+            events.markDone(id, process(id, type, resource));
             return 200;
         } catch (RuntimeException e) {
             log.warn("Webhook PayPal {} ({}) falló: {}", id, type, e.getClass().getSimpleName());
@@ -98,7 +98,7 @@ public class PayPalWebhookService {
     }
 
     /** @return nota para guardar junto al evento ya procesado ({@code null} = sin nota) */
-    private String process(String type, JsonNode resource) {
+    private String process(String eventId, String type, JsonNode resource) {
         return switch (type) {
             case "BILLING.SUBSCRIPTION.ACTIVATED", "BILLING.SUBSCRIPTION.UPDATED", "BILLING.SUBSCRIPTION.RE-ACTIVATED",
                  "BILLING.SUBSCRIPTION.CANCELLED", "BILLING.SUBSCRIPTION.EXPIRED" -> {
@@ -114,7 +114,7 @@ public class PayPalWebhookService {
                 PayPalSubscriptionHandler.Sale sale = parseSale(resource);
                 yield withSub(paypalId, s -> saleCompleted(s, sale), new PayPalSubscriptionHandler.Event(type, paypalId, sale));
             }
-            case "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED" -> saleReversed(type, resource);
+            case "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED" -> saleReversed(eventId, type, resource);
             default -> null;   // otros tipos: se guardan y se marcan procesados sin acción
         };
     }
@@ -180,9 +180,12 @@ public class PayPalWebhookService {
      * Reembolso o reversión: el pago pasa a REFUNDED; el derecho no se toca (decisión humana). Un pago de membresía además se ofrece a
      * los manejadores dentro de la MISMA transacción (asiento negativo del libro mayor, R10): o entran los dos o ninguno, y un
      * reintento de PayPal vuelve a ofrecerlo (los manejadores son idempotentes). Si el libro ya tiene el asiento de ese tipo, es un
-     * segundo reembolso parcial: no se puede registrar y queda la nota en el evento (P2).
+     * segundo reembolso parcial (no se puede registrar y queda la nota en el evento, P2) o el reenvío de un reembolso ya procesado con
+     * otro id de evento (sin nota). La comprobación va DENTRO de la transacción y tras bloquear la fila del pago (P3): dos reembolsos
+     * parciales simultáneos no pasan los dos y el segundo deja su nota. Un manejador que rehúsa (p. ej. instituciones que no casan)
+     * devuelve la nota que se guarda.
      */
-    private String saleReversed(String type, JsonNode resource) {
+    private String saleReversed(String eventId, String type, JsonNode resource) {
         String saleId = resource.path("sale_id").asString(resource.path("id").asString(null));
         if (saleId == null || saleId.isBlank()) return "unknown payment";
         Optional<PaymentStore.Payment> found = payments.bySaleId(saleId);
@@ -194,12 +197,18 @@ public class PayPalWebhookService {
         }
         String kind = type.endsWith("REVERSED") ? "REVERSAL" : "REFUND";
         long amount = refundedCents(resource, p.amountCents());
-        if (payments.hasLedgerEntry(p.id(), kind)) return EXTRA_PARTIAL_REFUND;
-        tx.executeWithoutResult(st -> {
+        String resourceId = resource.path("id").asString(null);
+        return tx.execute(st -> {
+            payments.lockForUpdate(p.id());
+            if (payments.hasLedgerEntry(p.id(), kind)) return events.processedElsewhere(eventId, type, resourceId) ? null : EXTRA_PARTIAL_REFUND;
             payments.markRefunded(p.id());
-            handlers.orderedStream().forEach(h -> h.onPaymentReversed(new PayPalSubscriptionHandler.Reversal(p.id(), p.tenantId(), kind, amount)));
+            String note = null;
+            for (PayPalSubscriptionHandler h : handlers.orderedStream().toList()) {
+                String n = h.onPaymentReversed(new PayPalSubscriptionHandler.Reversal(p.id(), p.tenantId(), kind, amount));
+                if (note == null) note = n;
+            }
+            return note;
         });
-        return null;
     }
 
     /** Importe reembolsado ({@code amount.total} del reembolso) limitado al del pago; si falta o no es válido, el pago entero. */

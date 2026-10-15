@@ -1,0 +1,542 @@
+package cloud.aulasvirtuales.lms.membership.internal;
+
+import cloud.aulasvirtuales.lms.billing.BillingTerms;
+import cloud.aulasvirtuales.lms.billing.MembershipPayments;
+import cloud.aulasvirtuales.lms.billing.PayPalGateway;
+import cloud.aulasvirtuales.lms.billing.PayPalStatus;
+import cloud.aulasvirtuales.lms.billing.PayPalSubscriptionHandler;
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import cloud.aulasvirtuales.lms.identity.UserAccount;
+import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.membership.MemberSource;
+import cloud.aulasvirtuales.lms.membership.MembershipChanged;
+import cloud.aulasvirtuales.lms.membership.Memberships;
+import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.Period;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Ciclo de vida de la suscripción del miembro (spec B §4.3), con las reglas de A: PayPal se lee o se llama SIEMPRE fuera de la
+ * transacción; cada escritura relee la fila bajo su bloqueo ({@code membership:sub:<id>}) dentro de una transacción corta abierta
+ * bajo la institución de la fila (toca {@code app_user} con RLS); los avisos y {@link MembershipChanged} salen tras el commit. Una
+ * PENDING sin aprobar se cierra en local sin pedir la baja (PayPal solo cancela ACTIVE/SUSPENDED) y una baja solo cambia el estado
+ * local si PayPal la confirma o ya no cobra.
+ */
+@Service
+public class MemberSubscriptionService implements Memberships {
+
+    private static final Logger log = LoggerFactory.getLogger(MemberSubscriptionService.class);
+    static final Duration PENDING_MAX_AGE = Duration.ofHours(24);
+    static final Duration EXPIRING_LEAD = Duration.ofDays(3);
+    static final int MAX_PER_TICK = 200;
+    /** Notas que se guardan junto al evento de PayPal cuando un cobro no se puede asentar (P5). */
+    static final String TENANT_MISMATCH = "institución del pago y de la membresía no coinciden: no se asienta";
+    static final String SALE_OF_ANOTHER = "venta ya registrada para otra suscripción: no se asienta";
+
+    /** Resultado de una escritura: la fila resultante y el aviso (si procede) que se emite después del commit. */
+    private record Outcome(MemberSub sub, Runnable notice) { }
+
+    private final MemberSubscriptionStore subs;
+    private final PayPalGateway paypal;
+    private final BillingTerms terms;
+    private final MembershipPayments payments;
+    private final LedgerService ledger;
+    private final UserAccounts accounts;
+    private final MembershipNotifier notifier;
+    private final ApplicationEventPublisher events;
+    private final TransactionTemplate tx;
+    private final TransactionTemplate newTx;
+
+    MemberSubscriptionService(MemberSubscriptionStore subs, PayPalGateway paypal, BillingTerms terms, MembershipPayments payments, LedgerService ledger,
+                              UserAccounts accounts, MembershipNotifier notifier, ApplicationEventPublisher events, PlatformTransactionManager txManager) {
+        this.subs = subs; this.paypal = paypal; this.terms = terms; this.payments = payments; this.ledger = ledger;
+        this.accounts = accounts; this.notifier = notifier; this.events = events;
+        this.tx = new TransactionTemplate(txManager);
+        this.newTx = new TransactionTemplate(txManager);
+        this.newTx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    // ------------------------------------------------------------------ Memberships
+
+    @Override
+    public boolean isActiveMember(UUID tenantId, UUID userId) {
+        return subs.openOf(tenantId, userId).filter(s -> inForce(s, Instant.now(), grace())).isPresent();
+    }
+
+    @Override
+    public List<UUID> activeMemberIds(UUID tenantId) {
+        Instant now = Instant.now();
+        Duration grace = grace();
+        return subs.activeOrPastDue(tenantId).stream().filter(s -> inForce(s, now, grace)).map(MemberSub::userId).distinct().toList();
+    }
+
+    /**
+     * Vigencia con tope duro aunque el repaso se retrase (aprendizaje de A): FREE/MANUAL ACTIVE sin fin o hasta su fin; PAYPAL ACTIVE
+     * hasta el fin más la gracia (sin marca) o hasta el fin (marcada para terminar); PAST_DUE hasta el fin más la gracia.
+     */
+    static boolean inForce(MemberSub s, Instant now, Duration grace) {
+        Instant end = s.currentPeriodEnd();
+        return switch (s.status()) {
+            case ACTIVE -> {
+                if (end == null) yield true;
+                boolean renewable = s.source() == MemberSource.PAYPAL && !s.cancelAtPeriodEnd();
+                yield !now.isAfter(renewable ? end.plus(grace) : end);
+            }
+            case PAST_DUE -> end != null && !now.isAfter(end.plus(grace));
+            case PENDING, CANCELLED, EXPIRED -> false;
+        };
+    }
+
+    // ------------------------------------------------------------------ alta
+
+    /**
+     * Crea en PayPal la suscripción de una fila PENDING ya confirmada en BD ({@code custom_id} = id de la fila, solo informativo: el
+     * enrutado es por el id de PayPal). Si PayPal falla, la fila se cierra y la cuenta PENDING (si lo es) se borra antes de relanzar.
+     * Si la escritura del id fallara después, la suscripción queda APPROVAL_PENDING sin enlace entregado: no puede cobrar.
+     */
+    public PayPalGateway.RemoteSubscription attachPayPal(MemberSub pending, String planId, String hostname) {
+        String base = "https://" + hostname + "/unirse";
+        PayPalGateway.RemoteSubscription created;
+        try {
+            created = paypal.createSubscription(planId, pending.id().toString(), base + "/retorno?sub=" + pending.id(), base + "?cancelado=1");
+            if (created == null || created.id() == null || created.id().isBlank() || created.approveUrl() == null) {
+                log.warn("PayPal creó la suscripción de la membresía {} sin id o sin enlace de aprobación", pending.id());
+                throw new DomainException(ErrorCode.PAYPAL_ERROR);
+            }
+        } catch (RuntimeException e) {
+            try {
+                emit(write(pending.tenantId(), () -> {
+                    MemberSub fresh = locked(pending);
+                    return fresh.status() == SubscriptionStatus.PENDING ? closeNow(fresh) : new Outcome(fresh, null);
+                }));
+            } catch (RuntimeException cleanup) {   // el repaso la cerrará a las 24 h; se relanza el fallo original de PayPal
+                log.warn("No se pudo cerrar la membresía {} tras fallar PayPal ({})", pending.id(), cleanup.getClass().getSimpleName());
+                e.addSuppressed(cleanup);
+            }
+            throw e;
+        }
+        write(pending.tenantId(), () -> {
+            subs.lock(pending.id());
+            subs.attachPayPal(pending.id(), created.id(), planId);
+            return null;
+        });
+        return created;
+    }
+
+    /** Persona con sesión que se une a una membresía de precio 0: ACTIVE al instante (R15). 409 BILLING_STATE si ya tiene una abierta. */
+    public MemberSub grantFree(UUID tenantId, UUID userId) {
+        return emit(write(tenantId, () -> {
+            Instant now = Instant.now();
+            MemberSub s = new MemberSub(UUID.randomUUID(), tenantId, userId, 0, SubscriptionStatus.ACTIVE, MemberSource.FREE, null, null, now, null, false,
+                    null, now, now);
+            try {
+                subs.insert(s);
+            } catch (org.springframework.dao.DataIntegrityViolationException e) {
+                throw new DomainException(ErrorCode.BILLING_STATE);
+            }
+            changed(s);
+            return new Outcome(s, () -> { notifier.welcome(s); notifier.memberJoined(s); });
+        }));
+    }
+
+    /**
+     * Confirmación del correo de un alta gratuita: consume el enlace, activa la cuenta PENDING y la suscripción PENDING FREE en una sola
+     * transacción. Sin suscripción PENDING FREE abierta: 401 TOKEN_INVALID (y el consumo se deshace).
+     */
+    public MemberSub confirmFree(UUID tenantId, Supplier<UUID> consumeToken) {
+        return emit(write(tenantId, () -> {
+            UUID userId = consumeToken.get();
+            MemberSub s = subs.openOf(tenantId, userId).filter(x -> x.status() == SubscriptionStatus.PENDING && x.source() == MemberSource.FREE)
+                    .orElseThrow(() -> new DomainException(ErrorCode.TOKEN_INVALID));
+            MemberSub fresh = locked(s);
+            if (fresh.status() != SubscriptionStatus.PENDING) throw new DomainException(ErrorCode.TOKEN_INVALID);
+            MemberSub u = fresh.with(SubscriptionStatus.ACTIVE, Instant.now(), null, false);
+            subs.update(u);
+            activateAccount(u.userId());
+            changed(u);
+            return new Outcome(u, () -> { notifier.welcome(u); notifier.memberJoined(u); });
+        }));
+    }
+
+    // ------------------------------------------------------------------ conciliación
+
+    /** Lee PayPal (fuera de toda transacción) y aplica su estado. Idempotente. Una fila terminal también se lee: si PayPal cobra, se da de baja allí. */
+    public MemberSub reconcile(MemberSub s) {
+        MemberSub cur = subs.byId(s.id()).orElse(s);
+        if (cur.source() != MemberSource.PAYPAL || cur.paypalSubscriptionId() == null) return cur;
+        return apply(cur, paypal.getSubscription(cur.paypalSubscriptionId()));
+    }
+
+    MemberSub apply(MemberSub s, PayPalGateway.RemoteSubscription remote) {
+        PayPalStatus status = PayPalStatus.of(remote.status());
+        MemberSub cur = subs.byId(s.id()).orElse(s);
+        if (!cur.status().open()) {
+            if (status.cancellable()) retireStranded(cur);
+            return cur;
+        }
+        Outcome o = switch (status) {
+            case ACTIVE -> activate(cur, remote);
+            case SUSPENDED -> write(cur.tenantId(), () -> pastDue(cur));
+            case CANCELLED, EXPIRED -> write(cur.tenantId(), () -> remoteEnded(cur));
+            default -> new Outcome(cur, null);   // APPROVAL_PENDING, APPROVED y desconocidos: sigue como está
+        };
+        return emit(o);
+    }
+
+    /** Terminal aquí pero PayPal cobra (p. ej. una PENDING cerrada que se aprobó tarde): se da de baja allí (mejor esfuerzo, registrado). */
+    private void retireStranded(MemberSub cur) {
+        log.warn("La membresía {} no está vigente aquí pero PayPal la tiene activa: se cancela en PayPal", cur.id());
+        tryCancel(cur, "Membresía no vigente");
+    }
+
+    private Outcome activate(MemberSub s, PayPalGateway.RemoteSubscription remote) {
+        if (s.cancelAtPeriodEnd()) tryCancel(s, "Baja pedida por el miembro");   // marcada para terminar pero PayPal sigue cobrando: reintenta la baja
+        return write(s.tenantId(), () -> {
+            MemberSub fresh = locked(s);
+            if (!fresh.status().open()) return new Outcome(fresh, null);
+            Instant now = Instant.now();
+            Instant start = remote.startTime() != null ? remote.startTime() : fresh.currentPeriodStart() != null ? fresh.currentPeriodStart() : now;
+            Instant end = remote.nextBillingTime() != null ? remote.nextBillingTime() : plusMonth(start);
+            boolean first = fresh.status() == SubscriptionStatus.PENDING;
+            boolean recovered = fresh.status() == SubscriptionStatus.PAST_DUE;
+            MemberSub u = fresh.with(SubscriptionStatus.ACTIVE, start, end, fresh.cancelAtPeriodEnd());
+            subs.update(u);
+            if (first) activateAccount(u.userId());
+            if (first || recovered) changed(u);
+            return new Outcome(u, first ? () -> { notifier.welcome(u); notifier.memberJoined(u); } : null);
+        });
+    }
+
+    public MemberSub markPastDue(MemberSub s) { return emit(write(s.tenantId(), () -> pastDue(s))); }
+
+    private Outcome pastDue(MemberSub s) {
+        MemberSub fresh = locked(s);
+        if (fresh.status() != SubscriptionStatus.ACTIVE) return new Outcome(fresh, null);
+        MemberSub u = fresh.with(SubscriptionStatus.PAST_DUE, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), fresh.cancelAtPeriodEnd());
+        subs.update(u);
+        return new Outcome(u, () -> notifier.paymentFailed(u));
+    }
+
+    /** PayPal canceló o venció: con periodo pagado por delante conserva el acceso hasta su fin (marcada); si no, vence. Dentro de una transacción. */
+    private Outcome remoteEnded(MemberSub s) {
+        MemberSub fresh = locked(s);
+        if (!fresh.status().open()) return new Outcome(fresh, null);
+        if (fresh.status() == SubscriptionStatus.PENDING) return closeNow(fresh);
+        if (fresh.currentPeriodEnd() != null && fresh.currentPeriodEnd().isAfter(Instant.now())) {
+            if (fresh.cancelAtPeriodEnd()) return new Outcome(fresh, null);
+            MemberSub u = fresh.with(fresh.status(), fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
+            subs.update(u);
+            return new Outcome(u, () -> notifier.cancelled(u));
+        }
+        return expireNow(fresh);
+    }
+
+    /** Vence la fila (ya bajo su bloqueo): pierde el acceso y las matrículas se suspenden tras el commit. */
+    private Outcome expireNow(MemberSub fresh) {
+        MemberSub u = fresh.with(SubscriptionStatus.EXPIRED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), fresh.cancelAtPeriodEnd());
+        subs.update(u);
+        changed(u);
+        return new Outcome(u, () -> { notifier.expired(u); notifier.memberLeft(u); });
+    }
+
+    /**
+     * Cierra (CANCELLED) una PENDING que no cobra y borra su cuenta si sigue PENDING (nunca llegó a ser miembro). Bajo el bloqueo de la
+     * fila y SOLO sobre una suscripción PENDING abierta de ese mismo usuario: un admin puede poner cualquier cuenta en PENDING y esa
+     * cuenta no debe borrarse por otra vía.
+     */
+    private Outcome closeNow(MemberSub fresh) {
+        if (fresh.status() != SubscriptionStatus.PENDING) throw new IllegalStateException("closeNow sobre una suscripción no PENDING");
+        MemberSub u = fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), false);
+        subs.update(u);
+        accounts.deleteIfPending(fresh.userId());
+        return new Outcome(u, null);
+    }
+
+    // ------------------------------------------------------------------ cobros y reembolsos (spec B §4.5)
+
+    /**
+     * Pago de membresía y su asiento SALE en UNA transacción (la venta y el asiento son únicos: un reintento no duplica nada); después
+     * concilia (extiende el periodo; un PAST_DUE vuelve a ACTIVE). Si PayPal no responde al conciliar, se relanza: PayPal reintenta.
+     */
+    public String recordSale(MemberSub s, PayPalSubscriptionHandler.Sale sale) {
+        if (sale == null) {
+            log.warn("Venta de PayPal sin id o con importe no válido para la membresía {}", s.id());
+            reconcile(s);
+            return "invalid sale";
+        }
+        String note;
+        try {
+            note = write(s.tenantId(), () -> {
+                Optional<UUID> inserted = payments.recordSale(s.tenantId(), s.id(), sale.amountCents(), sale.saleId(), sale.paidAt());
+                if (inserted.isEmpty()) {
+                    // venta ya registrada: si es la de esta suscripción, su asiento entró con ella; si es de otra (o de un plan), no se toca nada
+                    return subs.saleOwner(sale.saleId()).filter(o -> !s.id().equals(o.memberSubscriptionId())).map(o -> {
+                        log.warn("Venta de PayPal de la membresía {} ya registrada en el pago {} de otra suscripción", s.id(), o.paymentId());
+                        return SALE_OF_ANOTHER;
+                    }).orElse(null);
+                }
+                UUID paymentId = inserted.get();
+                // P5: el libro mayor no comprueba que pago e institución casen; se verifica con la fila del pago antes de asentar
+                if (!subs.paymentOwner(paymentId).map(o -> o.consistent(s.tenantId())).orElse(false)) throw new TenantMismatch();
+                ledger.recordSale(s.tenantId(), paymentId, sale.amountCents(), sale.paidAt());
+                return null;
+            });
+        } catch (TenantMismatch e) {   // se deshizo el pago entero: ni cobro ni asiento
+            log.warn("Venta de PayPal de la membresía {}: la institución del pago no coincide; no se asienta", s.id());
+            return TENANT_MISMATCH;
+        }
+        reconcile(s);
+        return note;
+    }
+
+    /** Pago e institución no casan dentro de la transacción del cobro: deshace el pago recién insertado. */
+    private static final class TenantMismatch extends RuntimeException {
+        TenantMismatch() { super(null, null, false, false); }
+    }
+
+    /**
+     * Dentro de la transacción de billing que marca el pago REFUNDED: asiento negativo idempotente. El aviso sale tras ese commit y en una
+     * transacción NUEVA bajo la institución: en {@code afterCommit} los recursos de la transacción terminada siguen ligados y una REQUIRED
+     * se uniría a ella (sus escrituras se perderían).
+     */
+    public String recordReversal(PayPalSubscriptionHandler.Reversal r) {
+        // P5: la institución sale de la fila del pago y debe ser la de la membresía a la que apunta; si no, no se asienta (nota en el evento)
+        if (!subs.paymentOwner(r.paymentId()).map(o -> o.consistent(r.tenantId())).orElse(false)) {
+            log.warn("Reembolso del pago {}: la institución del pago no coincide con la de su membresía; no se asienta", r.paymentId());
+            return TENANT_MISMATCH;
+        }
+        if (!ledger.recordReversal(r.tenantId(), r.paymentId(), r.kind(), r.amountCents())) return null;
+        afterCommit(() -> {
+            try {
+                TenantContext.runAs(r.tenantId(), () -> newTx.executeWithoutResult(st -> notifier.refund(r.tenantId(), r.amountCents())));
+            } catch (RuntimeException e) {
+                log.warn("Aviso de reembolso no enviado para la institución {} ({})", r.tenantId(), e.getClass().getSimpleName());
+            }
+        });
+        return null;
+    }
+
+    // ------------------------------------------------------------------ baja del miembro
+
+    /**
+     * «Cancelar al fin del periodo»: PayPal primero; solo con la baja confirmada (o PayPal ya sin cobrar) se marca en local. Una
+     * gratuita (o sin periodo por delante) vence al instante.
+     */
+    public MemberSub cancelByMember(UUID tenantId, UUID userId) {
+        MemberSub s = subs.openOf(tenantId, userId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (s.status() == SubscriptionStatus.PENDING || s.cancelAtPeriodEnd()) throw new DomainException(ErrorCode.BILLING_STATE);
+        cancelStrict(s, "Baja pedida por el miembro");
+        return emit(write(tenantId, () -> {
+            MemberSub fresh = locked(s);
+            if (!fresh.status().open() || fresh.cancelAtPeriodEnd()) return new Outcome(fresh, null);
+            if (fresh.source() != MemberSource.PAYPAL || fresh.currentPeriodEnd() == null || !fresh.currentPeriodEnd().isAfter(Instant.now())) return expireNow(fresh);
+            MemberSub u = fresh.with(fresh.status(), fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
+            subs.update(u);
+            return new Outcome(u, () -> notifier.cancelled(u));
+        }));
+    }
+
+    // ------------------------------------------------------------------ repaso (bajo el candado de sesión de billing, sin transacción exterior)
+
+    public void sweep() {
+        Instant now = Instant.now();
+        Duration grace = grace();
+        for (MemberSub s : subs.openForSweep(MAX_PER_TICK)) {
+            try {
+                sweepOne(s, now, grace);
+            } catch (RuntimeException e) {
+                log.warn("Repaso de membresías: suscripción {} no procesada ({})", s.id(), e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    private void sweepOne(MemberSub s, Instant now, Duration grace) {
+        if (s.status() == SubscriptionStatus.PENDING) {
+            if (s.createdAt().isBefore(now.minus(PENDING_MAX_AGE))) abandonPending(s);
+            else if (s.paypalSubscriptionId() != null) reconcile(s);
+            return;
+        }
+        if (isDue(s, now, grace)) {
+            expireIfDue(s, grace);
+            return;
+        }
+        if (s.source() != MemberSource.PAYPAL) return;
+        if (s.cancelAtPeriodEnd() && s.expiringNotifiedAt() == null && s.currentPeriodEnd() != null && !s.currentPeriodEnd().isAfter(now.plus(EXPIRING_LEAD))) {
+            markExpiring(s);
+        }
+        reconcile(s);   // incluye las marcadas: reintenta su baja si PayPal sigue cobrando
+    }
+
+    /** ¿Le toca vencer? FREE/MANUAL solo si están marcadas y pasó el fin; PAYPAL marcada al pasar el fin, sin marca o PAST_DUE al pasar fin + gracia. */
+    static boolean isDue(MemberSub s, Instant now, Duration grace) {
+        if (s.currentPeriodEnd() == null || (s.status() != SubscriptionStatus.ACTIVE && s.status() != SubscriptionStatus.PAST_DUE)) return false;
+        if (s.source() != MemberSource.PAYPAL) return s.cancelAtPeriodEnd() && s.currentPeriodEnd().isBefore(now);
+        if (s.status() == SubscriptionStatus.ACTIVE && s.cancelAtPeriodEnd()) return s.currentPeriodEnd().isBefore(now);
+        return s.currentPeriodEnd().plus(grace).isBefore(now);
+    }
+
+    /**
+     * Vence si le toca, sin tocar el estado local hasta confirmar en PayPal: sin marca se lee PayPal primero (ACTIVE ⇒ se aplica, estaba
+     * renovada; SUSPENDED/CANCELLED/EXPIRED o desconocida ⇒ baja confirmada); con marca, baja confirmada. Sin confirmación, sigue abierta
+     * y marcada para que el repaso reintente.
+     */
+    public MemberSub expireIfDue(MemberSub s, Duration grace) {
+        MemberSub cur = subs.byId(s.id()).orElse(s);
+        if (!isDue(cur, Instant.now(), grace)) return cur;
+        if (cur.source() == MemberSource.PAYPAL && cur.paypalSubscriptionId() != null) {
+            if (!cur.cancelAtPeriodEnd()) {
+                PayPalGateway.RemoteSubscription remote = null;
+                try {
+                    remote = paypal.getSubscription(cur.paypalSubscriptionId());
+                } catch (DomainException e) {
+                    if (!notFound(e)) throw e;
+                }
+                if (remote != null) {
+                    PayPalStatus st = PayPalStatus.of(remote.status());
+                    if (st == PayPalStatus.ACTIVE) return apply(cur, remote);
+                    if (st != PayPalStatus.SUSPENDED && st != PayPalStatus.CANCELLED && st != PayPalStatus.EXPIRED) return cur;
+                }
+            }
+            if (!tryCancel(cur, "Membresía vencida")) return keepOpenFlagged(cur);
+        }
+        return emit(write(cur.tenantId(), () -> {
+            MemberSub fresh = locked(cur);
+            return isDue(fresh, Instant.now(), grace) ? expireNow(fresh) : new Outcome(fresh, null);
+        }));
+    }
+
+    private MemberSub keepOpenFlagged(MemberSub cur) {
+        return write(cur.tenantId(), () -> {
+            MemberSub fresh = locked(cur);
+            if (!fresh.status().open() || fresh.cancelAtPeriodEnd()) return fresh;
+            MemberSub u = fresh.with(fresh.status(), fresh.currentPeriodStart(), fresh.currentPeriodEnd(), true);
+            subs.update(u);
+            return u;
+        });
+    }
+
+    /** PENDING de más de 24 h: si PayPal ya la aprobó o cerró, se concilia; si sigue APPROVAL_PENDING o no existe, se cierra aquí sin baja (R12). */
+    public MemberSub abandonPending(MemberSub s) {
+        MemberSub cur = subs.byId(s.id()).orElse(s);
+        if (cur.status() != SubscriptionStatus.PENDING) return cur;
+        if (cur.source() == MemberSource.PAYPAL && cur.paypalSubscriptionId() != null) {
+            PayPalGateway.RemoteSubscription remote = null;
+            try {
+                remote = paypal.getSubscription(cur.paypalSubscriptionId());
+            } catch (DomainException e) {
+                if (!notFound(e)) throw e;   // si no se puede leer, no se cierra a ciegas
+            }
+            if (remote != null && PayPalStatus.of(remote.status()) != PayPalStatus.APPROVAL_PENDING) return apply(cur, remote);
+        }
+        return emit(write(cur.tenantId(), () -> {
+            MemberSub fresh = locked(cur);
+            return fresh.status() == SubscriptionStatus.PENDING ? closeNow(fresh) : new Outcome(fresh, null);
+        }));
+    }
+
+    /** Aviso único «termina el …» de una marcada para terminar; marca y avisa bajo el bloqueo para que dos nodos no lo dupliquen. */
+    public MemberSub markExpiring(MemberSub s) {
+        return emit(write(s.tenantId(), () -> {
+            MemberSub fresh = locked(s);
+            if (!fresh.status().open() || fresh.expiringNotifiedAt() != null) return new Outcome(fresh, null);
+            MemberSub u = fresh.withExpiringNotified(Instant.now());
+            subs.update(u);
+            return new Outcome(u, () -> notifier.expiring(u));
+        }));
+    }
+
+    // ------------------------------------------------------------------ utilidades
+
+    /** Transacción corta bajo la institución de la fila (app_user y matrícula tienen RLS; las tablas de cobros son globales). */
+    private <T> T write(UUID tenantId, Supplier<T> body) {
+        return TenantContext.runAs(tenantId, () -> tx.execute(st -> body.get()));
+    }
+
+    private MemberSub locked(MemberSub s) {
+        subs.lock(s.id());
+        return subs.byId(s.id()).orElse(s);
+    }
+
+    /** PENDING → ACTIVE de la cuenta del alta pública (sin plaza: PENDING ya cuenta). Una cuenta suspendida por el admin no se toca. */
+    private void activateAccount(UUID userId) {
+        accounts.findById(userId).filter(u -> u.status() == UserAccount.UserStatusView.PENDING)
+                .ifPresent(u -> accounts.update(userId, null, null, null, UserAccount.UserStatusView.ACTIVE));
+    }
+
+    /** Baja en PayPal que propaga el fallo; no es error que ya no cobre (CANCELLED, EXPIRED, APPROVAL_PENDING o desconocida). */
+    private void cancelStrict(MemberSub s, String reason) {
+        if (s.source() != MemberSource.PAYPAL || s.paypalSubscriptionId() == null) return;
+        try {
+            paypal.cancelSubscription(s.paypalSubscriptionId(), reason);
+        } catch (DomainException e) {
+            PayPalStatus remote;
+            try {
+                remote = PayPalStatus.of(paypal.getSubscription(s.paypalSubscriptionId()).status());
+            } catch (DomainException again) {
+                if (notFound(again)) return;
+                throw e;
+            }
+            if (!remote.notCharging()) throw e;
+        }
+    }
+
+    private boolean tryCancel(MemberSub s, String reason) {
+        try {
+            cancelStrict(s, reason);
+            return true;
+        } catch (DomainException e) {
+            log.warn("No se pudo cancelar en PayPal la membresía {}", s.id());
+            return false;
+        }
+    }
+
+    private static boolean notFound(DomainException e) { return Integer.valueOf(404).equals(e.properties().get("status")); }
+
+    private static Instant plusMonth(Instant start) { return start.atOffset(ZoneOffset.UTC).plus(Period.ofMonths(1)).toInstant(); }
+
+    private Duration grace() { return Duration.ofDays(terms.graceDays()); }
+
+    private MemberSub emit(Outcome o) {
+        if (o.notice() != null) {
+            try {
+                o.notice().run();
+            } catch (RuntimeException e) {
+                log.warn("No se pudo emitir el aviso de la membresía {} ({})", o.sub().id(), e.getClass().getSimpleName());
+            }
+        }
+        return o.sub();
+    }
+
+    /** {@link MembershipChanged} tras el commit (los oyentes leen lo confirmado en una transacción nueva); sin transacción, ya. */
+    private void changed(MemberSub s) {
+        MembershipChanged event = new MembershipChanged(s.tenantId(), s.userId());
+        afterCommit(() -> events.publishEvent(event));
+    }
+
+    private static void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { action.run(); }
+        });
+    }
+}

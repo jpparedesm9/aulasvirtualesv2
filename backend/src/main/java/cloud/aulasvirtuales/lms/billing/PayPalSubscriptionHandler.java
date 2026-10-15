@@ -31,8 +31,11 @@ public interface PayPalSubscriptionHandler {
 
     Result onEvent(Event event);
 
-    /** Se llama dentro de la transacción en la que billing marca el pago REFUNDED; debe ser idempotente (PayPal reenvía). */
-    void onPaymentReversed(Reversal reversal);
+    /**
+     * Se llama dentro de la transacción en la que billing marca el pago REFUNDED (con la fila del pago bloqueada); debe ser idempotente
+     * (PayPal reenvía). Devuelve la nota que se guarda junto al evento si el manejador rehúsa registrarlo ({@code null} = sin nota).
+     */
+    String onPaymentReversed(Reversal reversal);
 
     /** Barrido del repaso programado de billing, bajo su candado de sesión y sin transacción exterior. */
     void sweep();
