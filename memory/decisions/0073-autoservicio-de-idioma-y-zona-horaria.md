@@ -16,8 +16,16 @@ Con [[0072-calendario-de-eventos-fase-1]] todas las fechas de la plataforma pasa
 - **`/profile`:** quien no tiene `users:manage` ve el bloque «Idioma y zona horaria» (`PreferencesForm`, cargado aparte como los demás formularios) con sugerencias IANA (`<datalist>` de `Intl.supportedValuesOf('timeZone')`) y el botón «Usar la de este dispositivo». El administrador conserva su formulario completo. Cambiar el idioma sigue actualizando la cookie de la interfaz por `/bff/locale`.
 - **Aviso de UTC para todos:** se retiró la prop `canEditProfile` de `CalendarTab`, `CalendarView`, `CourseView` y sus páginas; el aviso con enlace al perfil sale a cualquier usuario cuya zona sea `UTC`.
 
+## Ajustes tras la revisión independiente (2026-10-15, mismo día)
+- **UTC elegido ≠ UTC sin fijar:** la columna es `NOT NULL DEFAULT 'UTC'`, así que no se distinguían sin migración. Elegir «UTC» a propósito se guarda como `Etc/UTC` (misma zona, ya fijada); en blanco sigue siendo `UTC`. `/profile` deja el campo vacío cuando la zona es `UTC`, para que guardar sin tocarla no la fije sin querer. El aviso del calendario (`timezone === 'UTC'`) desaparece para quien eligió.
+- **Idioma habilitado por la institución:** `UserAccountService.update` (las dos rutas) rechaza con 422 un idioma que no esté en `supportedLocales` (vía `SecurityPolicies.supportedLocales()`).
+- **Errores en su campo:** zona no IANA e idioma no habilitado responden `errors: [{ field, message }]`; el formulario los pinta bajo el campo.
+- **Hidratación:** las sugerencias IANA (`TimezoneField`, compartido por los dos formularios) se pintan solo tras hidratar; la lista de Node y la del navegador no coinciden. La lista con respaldo pasa a `lib/i18n/timezone.ts`.
+- **Cookie de idioma:** solo se toca si cambió el idioma del perfil; comparar con el de la interfaz devolvía al idioma del perfil a quien solo cambió la zona.
+- Pruebas añadidas: cuenta de plataforma ⇒ 403; render de servidor sin sugerencias.
+
 ## Consecuencias
 - Sin migración ni cambio de esquema: usa `app_user.locale` y `app_user.timezone`. Despliegue = backend y Workers, en ese orden (el formulario nuevo da 404 contra un backend viejo).
-- El idioma no se valida contra los idiomas habilitados por la institución (tampoco lo hace la ruta de administración); el selector solo ofrece los habilitados.
-- `isValidZone` del frontend admite offsets y alias que el backend rechaza: ese caso se ve como error general del formulario (422 sin campo), no en el campo.
+- Quien ya tenía `UTC` guardado a propósito antes de este cambio (indistinguible) sigue viendo el aviso hasta que vuelva a elegir.
+- Crear un usuario (`create`, alta pública de membresía) no valida el idioma contra la institución; solo `update`.
 - Pendientes en [[backlog]]; estado en [[estado-actual]]; aprendizaje en [[aprendizajes]].

@@ -605,7 +605,7 @@ Producción en `main` (Flyway 31). Lo desplegado y verificado está en [[estado-
 
 ### Técnicos
 - [ ] Recortar el bundle de `/tenant/courses/[id]` (302 KB) y `/tenant/design` (301 KB) y quitar sus excepciones de 305 KB en `frontend/scripts/check-bundle.mjs`.
-- [ ] Tests intermitentes: `BillingReconcilerTest` (causa desconocida) y `MailDispatcherTest.closeWaits…`; los 2 fallos conocidos de `forum.V18MigrationTest`.
+- [ ] Tests intermitentes: `BillingReconcilerTest` (causa desconocida) y `MailDispatcherTest.closeWaits…`; los 2 fallos conocidos de `forum.V18MigrationTest`. Nuevos el 2026-10-15 en la suite completa (pasan aislados, sin cambios en `membership`): `LedgerServiceTest.amountsAreLong…` y `.refundsAreNegative…` y `MemberLifecycleTest.aRefundAddsANegativeEntry…` con saldo 0 en vez del esperado; sospecha, orden de pruebas y un ajuste de plataforma compartido (`billing.hold_days`, que `theHoldComesFromTheSetting` pone a 0) o la caché de ajustes.
 - [ ] Commits de B y C con la línea «Claude Opus 5.5» en lugar de «Claude Sonnet 5.5» (cosmético; no reescribir historia en `main`).
 - [ ] Detalle de retiros descifrado cargado en servidor (residuo de caché del router/bfcache), auditoría Q9 tras el commit, Q12 «Pagos» unificado sin `planCode`/`refundedAt`, capacidad del barrido (200 filas/6 h), SALE perdida o desordenada sin reconciliar, reembolso parcial marca todo el pago `REFUNDED`, latencia de hasta 6 h al cancelar por institución suspendida, `client_ip_hash` es dato personal seudónimo.
 
@@ -638,7 +638,8 @@ Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` �
 - [ ] Recheck de cuota solo al pedir el ticket de portada; el tope por archivo de `EVENT_COVER` es el del material (`max_file_bytes`); claves de error de respaldo engañosas (duración y zona inválidas, inalcanzables desde los `Select`).
 - [ ] Aserciones de `AssetTypePolicyTest` para `EVENT_COVER`.
 - [x] Autoservicio de zona e idioma: hecho el 2026-10-15 en la rama `feat/zona-horaria-autoservicio` ([[0073-autoservicio-de-idioma-y-zona-horaria]]); fusionado en `main` (`cc5611fd`) y desplegado el mismo día (Workers `66c62e8a` y `3005bd9c`); falta probar el formulario con un alumno real en `testing`.
-- [ ] Tras [[0073-autoservicio-de-idioma-y-zona-horaria]]: el idioma no se valida contra los habilitados por la institución (ni en la ruta de administración); una zona que `Intl` acepta y el backend no (offset, alias) sale como error general del formulario, no en el campo; el formulario del administrador no tiene las sugerencias IANA ni «Usar la de este dispositivo».
+- [x] Tras [[0073-autoservicio-de-idioma-y-zona-horaria]]: idioma validado contra los de la institución, errores de zona e idioma en su campo, sugerencias y «Usar la de este dispositivo» también en el formulario del administrador, y los hallazgos de la revisión independiente (hidratación, cookie de idioma, UTC elegido como `Etc/UTC`) — hecho el 2026-10-15.
+- [ ] El alta de usuarios (`create` y la membresía pública) no valida el idioma contra los habilitados por la institución.
 
 ### Frontend
 - [x] Diferir el diálogo «Nuevo evento»/«Editar» con `React.lazy` (no se monta al cargar): `/tenant/courses/[id]` bajó de 362 a 319 KB; excepción 325.
