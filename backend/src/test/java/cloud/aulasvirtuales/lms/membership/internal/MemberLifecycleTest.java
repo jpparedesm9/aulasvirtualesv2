@@ -203,6 +203,47 @@ class MemberLifecycleTest extends MembershipTestSupport {
         assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.CANCELLED);
     }
 
+    private void suspendInstitution() {
+        assertThat(platformPost("/api/platform/tenants/" + t.tenantId() + "/suspend", "{}").getResponse().getStatus()).isEqualTo(200);
+    }
+
+    private long membershipPayments(MemberSub s) {
+        return superuserCount("SELECT count(*) FROM billing_payment WHERE member_subscription_id = '" + s.id() + "'");
+    }
+
+    /** F2: una institución suspendida no deja a PayPal cobrando a sus miembros: el repaso da de baja allí (confirmada) y cierra la fila. */
+    @Test
+    void aSuspendedInstitutionsPayPalMembershipsAreCancelledAtPayPalAndClosed() {
+        MemberSub s = activeMember("socio13");
+        webhook("PAYMENT.SALE.COMPLETED", sale(s, "SALE-M-" + UUID.randomUUID(), "15.00"));
+        assertThat(membershipPayments(s)).isEqualTo(1);
+        suspendInstitution();
+        reconciler.tick();
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(memberships.isActiveMember(t.tenantId(), s.userId())).isFalse();
+        reconciler.tick();   // ya cerrada: el repaso no la vuelve a tocar ni registra cobros
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(membershipPayments(s)).isEqualTo(1);
+        assertThat(FakePayPal.get().count("POST", "/v1/billing/subscriptions/" + s.paypalSubscriptionId() + "/cancel")).isEqualTo(1);
+    }
+
+    @Test
+    void aFailedCancellationForASuspendedInstitutionStaysOpenFlaggedAndIsRetried() {
+        MemberSub s = activeMember("socio14");
+        suspendInstitution();
+        FakePayPal.get().failCancellation(true);
+        reconciler.tick();
+        MemberSub flagged = reload(s);
+        assertThat(flagged.status()).isEqualTo(SubscriptionStatus.ACTIVE);   // nunca CANCELLED sin la baja confirmada
+        assertThat(flagged.cancelAtPeriodEnd()).isTrue();
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("ACTIVE");
+        FakePayPal.get().failCancellation(false);
+        reconciler.tick();
+        assertThat(FakePayPal.get().subscription(s.paypalSubscriptionId()).orElseThrow().status()).isEqualTo("CANCELLED");
+        assertThat(reload(s).status()).isEqualTo(SubscriptionStatus.CANCELLED);
+    }
+
     @Test
     void webhooksAreRoutedByThePayPalIdNeverByCustomId() {
         MemberSub s = pendingPaid("socio10");

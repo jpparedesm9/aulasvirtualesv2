@@ -15,6 +15,8 @@ import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.Memb
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import cloud.aulasvirtuales.lms.tenancy.TenantStatus;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
@@ -63,13 +65,15 @@ public class MemberSubscriptionService implements Memberships {
     private final UserAccounts accounts;
     private final MembershipNotifier notifier;
     private final ApplicationEventPublisher events;
+    private final TenantLookup tenants;
     private final TransactionTemplate tx;
     private final TransactionTemplate newTx;
 
     MemberSubscriptionService(MemberSubscriptionStore subs, PayPalGateway paypal, BillingTerms terms, MembershipPayments payments, LedgerService ledger,
-                              UserAccounts accounts, MembershipNotifier notifier, ApplicationEventPublisher events, PlatformTransactionManager txManager) {
+                              UserAccounts accounts, MembershipNotifier notifier, ApplicationEventPublisher events, TenantLookup tenants,
+                              PlatformTransactionManager txManager) {
         this.subs = subs; this.paypal = paypal; this.terms = terms; this.payments = payments; this.ledger = ledger;
-        this.accounts = accounts; this.notifier = notifier; this.events = events;
+        this.accounts = accounts; this.notifier = notifier; this.events = events; this.tenants = tenants;
         this.tx = new TransactionTemplate(txManager);
         this.newTx = new TransactionTemplate(txManager);
         this.newTx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -393,6 +397,10 @@ public class MemberSubscriptionService implements Memberships {
     }
 
     private void sweepStep(MemberSub s, Instant now, Duration grace) {
+        if (s.source() == MemberSource.PAYPAL && s.paypalSubscriptionId() != null && suspended(s.tenantId())) {
+            closeForSuspendedTenant(s);
+            return;
+        }
         if (s.status() == SubscriptionStatus.PENDING) {
             if (s.createdAt().isBefore(now.minus(PENDING_MAX_AGE))) abandonPending(s);
             else if (s.paypalSubscriptionId() != null) reconcile(s);
@@ -473,6 +481,33 @@ public class MemberSubscriptionService implements Memberships {
         return emit(write(cur.tenantId(), () -> {
             MemberSub fresh = locked(cur);
             return fresh.status() == SubscriptionStatus.PENDING ? closeNow(fresh) : new Outcome(fresh, null);
+        }));
+    }
+
+    /** Estado de la institución por la API pública de tenancy (membership → tenancy; nunca al revés). */
+    private boolean suspended(UUID tenantId) {
+        return tenants.byId(tenantId).map(t -> t.status() == TenantStatus.SUSPENDED).orElse(false);
+    }
+
+    /**
+     * Institución suspendida (F2): sus miembros no llegan al sitio, así que PayPal no debe seguir cobrándoles. Baja en PayPal primero
+     * (fuera de toda transacción); solo con la baja confirmada (o PayPal ya sin cobrar) la fila se cierra (CANCELLED; una PENDING, como
+     * en el repaso) y sus matrículas se suspenden tras el commit. Sin confirmación sigue abierta y marcada para terminar, y el repaso
+     * reintenta en cada pasada. Reactivar la institución no resucita la membresía: el miembro vuelve a unirse. Sin avisos (la
+     * institución está suspendida).
+     */
+    public MemberSub closeForSuspendedTenant(MemberSub s) {
+        MemberSub cur = subs.byId(s.id()).orElse(s);
+        if (!cur.status().open() || cur.source() != MemberSource.PAYPAL || cur.paypalSubscriptionId() == null) return cur;
+        if (!tryCancel(cur, "Institución suspendida")) return cur.status() == SubscriptionStatus.PENDING ? cur : keepOpenFlagged(cur);
+        return emit(write(cur.tenantId(), () -> {
+            MemberSub fresh = locked(cur);
+            if (!fresh.status().open()) return new Outcome(fresh, null);
+            if (fresh.status() == SubscriptionStatus.PENDING) return closeNow(fresh);
+            MemberSub u = fresh.with(SubscriptionStatus.CANCELLED, fresh.currentPeriodStart(), fresh.currentPeriodEnd(), fresh.cancelAtPeriodEnd());
+            subs.update(u);
+            changed(u);
+            return new Outcome(u, null);
         }));
     }
 
