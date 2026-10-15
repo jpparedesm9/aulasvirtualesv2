@@ -92,6 +92,7 @@ describe('WithdrawalDetail', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Marcar pagado' }));
     expect(await within(dialog).findByText('Este campo es obligatorio.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/No distingue mayúsculas de minúsculas/)).toBeInTheDocument();   // F4: el backend la normaliza
     await userEvent.type(within(dialog).getByLabelText('Referencia del pago'), 'PP-123');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Marcar pagado' }));
     await waitFor(() => expect(posts()).toEqual([{ url: 'platform/withdrawals/w-1/paid', method: 'POST', body: { reference: 'PP-123' } }]));

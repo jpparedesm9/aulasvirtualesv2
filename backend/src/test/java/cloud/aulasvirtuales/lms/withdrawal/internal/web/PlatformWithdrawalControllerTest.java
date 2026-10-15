@@ -156,9 +156,25 @@ class PlatformWithdrawalControllerTest extends WithdrawalTestSupport {
         assertThat(platformPost("/api/platform/withdrawals/" + id + "/paid", "{\"reference\":\"PP\\t1\"}").getResponse().getStatus()).isEqualTo(422);
         assertThat(platformPost("/api/platform/withdrawals/" + id + "/paid", "{\"reference\":\"" + "R".repeat(121) + "\"}").getResponse().getStatus()).isEqualTo(422);
         assertThat(withdrawals.byId(UUID.fromString(id)).orElseThrow().status().name()).isEqualTo("APPROVED");
-        String reference = ref("TRF");
+        String reference = ref("trf");
         MvcTestResult ok = platformPost("/api/platform/withdrawals/" + id + "/paid", "{\"reference\":\"  " + reference + "  \"}");
-        assertThat(TenantApi.<String>json(ok, "$.paidReference")).isEqualTo(reference);
+        assertThat(TenantApi.<String>json(ok, "$.paidReference")).isEqualTo(reference.toUpperCase(java.util.Locale.ROOT));   // F4: normalizada
+    }
+
+    /** F4: «abc-123» después de «ABC-123» en otro retiro es 409 reference-taken. */
+    @Test
+    void aReferenceDifferingOnlyInCaseIsAlreadyTaken() {
+        credit(t.tenantId(), 20_000);
+        String first = requestBank(5_000);
+        platformPost("/api/platform/withdrawals/" + first + "/approve", "{}");
+        String reference = ref("ABC");
+        assertThat(platformPost("/api/platform/withdrawals/" + first + "/paid", "{\"reference\":\"" + reference + "\"}").getResponse().getStatus()).isEqualTo(200);
+        String second = requestBank(5_000);
+        platformPost("/api/platform/withdrawals/" + second + "/approve", "{}");
+        MvcTestResult taken = platformPost("/api/platform/withdrawals/" + second + "/paid", "{\"reference\":\"" + reference.toLowerCase(java.util.Locale.ROOT) + "\"}");
+        assertThat(taken.getResponse().getStatus()).isEqualTo(409);
+        assertThat(TenantApi.<String>json(taken, "$.code")).isEqualTo("CONFLICT");
+        assertThat(withdrawals.byId(UUID.fromString(second)).orElseThrow().status().name()).isEqualTo("APPROVED");
     }
 
     @Test

@@ -2962,7 +2962,7 @@
     "paidTitle": "Marcar como pagado",
     "paidBody": "Registra la referencia del pago de {net} que hiciste en PayPal o en el banco. La institución la verá.",
     "reference": "Referencia del pago",
-    "referenceHelp": "Id de la transacción de PayPal o número de la transferencia. No se puede repetir en otro retiro.",
+    "referenceHelp": "Id de la transacción de PayPal o número de la transferencia. No distingue mayúsculas de minúsculas (se guarda en mayúsculas) y no se puede repetir en otro retiro.",
     "paid": "Retiro marcado como pagado.",
     "paidWith": "Pagado el {date} con la referencia {ref}.",
     "rejectedWith": "Rechazado: {reason}",

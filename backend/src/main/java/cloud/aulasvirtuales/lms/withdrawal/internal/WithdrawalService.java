@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Function;
 import org.slf4j.Logger;
@@ -167,10 +168,11 @@ public class WithdrawalService {
      * APPROVED → PAID con la referencia del pago externo; no toca el libro mayor (la reserva ya asentó WITHDRAWAL y COMMISSION). Repetir
      * con la misma referencia es un no-op; con otra, 409. Una referencia ya usada por otro retiro es 409 (el único global la respalda
      * entre instituciones, que no comparten bloqueo: si otra institución la confirma entre la consulta y el UPDATE, el único salta y
-     * también responde 409, F8).
+     * también responde 409, F8). La referencia se normaliza antes de validarla y compararla (recortada y en mayúsculas, F4): «abc-123» y
+     * «ABC-123» son la misma; se guarda normalizada.
      */
     public Result markPaid(UUID withdrawalId, UUID actor, String reference) {
-        String ref = reference == null ? "" : reference.strip();
+        String ref = reference == null ? "" : reference.strip().toUpperCase(Locale.ROOT);
         if (ref.isEmpty() || ref.length() > 120) throw new DomainException(ErrorCode.VALIDATION).withProperty("field", "reference");
         Result r;
         try {

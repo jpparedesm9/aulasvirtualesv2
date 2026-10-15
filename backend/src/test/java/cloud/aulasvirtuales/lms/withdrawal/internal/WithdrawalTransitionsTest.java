@@ -122,6 +122,27 @@ class WithdrawalTransitionsTest extends WithdrawalTestSupport {
         assertThat(withdrawals.byId(b.id()).orElseThrow().status()).isEqualTo(WithdrawalStatus.APPROVED);
     }
 
+    /** F4: la referencia se normaliza (recortada y en mayúsculas): «abc-123» después de «ABC-123» es la misma referencia. */
+    @Test
+    void paidReferencesAreTrimmedUppercasedAndComparedCaseInsensitively() {
+        TestFixtures.ProvisionedTenant other = provision("wdu");
+        credit(t.tenantId(), 10_000);
+        credit(other.tenantId(), 10_000);
+        Withdrawal a = request(t, 5_000);
+        Withdrawal b = request(other, 5_000);
+        service.approve(a.id(), rootId);
+        service.approve(b.id(), rootId);
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        WithdrawalService.Result paid = service.markPaid(a.id(), rootId, "  abc-" + suffix + "  ");
+        assertThat(paid.withdrawal().paidReference()).isEqualTo("ABC-" + suffix.toUpperCase(java.util.Locale.ROOT));
+        assertThat(service.markPaid(a.id(), rootId, "Abc-" + suffix).changed()).isFalse();   // misma referencia: no-op
+        assertThatThrownBy(() -> service.markPaid(b.id(), rootId, "ABC-" + suffix.toUpperCase(java.util.Locale.ROOT)))
+                .isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.messageKey()).isEqualTo("error.withdrawal.reference-taken"));
+        assertThatThrownBy(() -> service.markPaid(b.id(), rootId, "abc-" + suffix))
+                .isInstanceOfSatisfying(DomainException.class, e -> assertThat(e.messageKey()).isEqualTo("error.withdrawal.reference-taken"));
+        assertThat(withdrawals.byId(b.id()).orElseThrow().status()).isEqualTo(WithdrawalStatus.APPROVED);
+    }
+
     /**
      * F8: dos instituciones no comparten bloqueo, así que la consulta previa de la referencia no basta. Otra conexión deja sin confirmar
      * el pago del retiro de la otra institución con la referencia; markPaid no la ve, su UPDATE espera al único y, al confirmarse la otra,
@@ -136,7 +157,7 @@ class WithdrawalTransitionsTest extends WithdrawalTestSupport {
         Withdrawal b = request(other, 5_000);
         service.approve(a.id(), rootId);
         service.approve(b.id(), rootId);
-        String ref = "PP-RACE-" + UUID.randomUUID();
+        String ref = ("PP-RACE-" + UUID.randomUUID()).toUpperCase(java.util.Locale.ROOT);   // como la guarda markPaid (F4)
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try (Connection holder = superuserConnection()) {
             holder.setAutoCommit(false);

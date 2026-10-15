@@ -2962,7 +2962,7 @@
     "paidTitle": "Mark as paid",
     "paidBody": "Record the reference of the {net} payment you made in PayPal or at the bank. The institution will see it.",
     "reference": "Payment reference",
-    "referenceHelp": "PayPal transaction id or bank transfer number. It cannot be reused on another withdrawal.",
+    "referenceHelp": "PayPal transaction id or bank transfer number. It is case-insensitive (stored in uppercase) and cannot be reused on another withdrawal.",
     "paid": "Withdrawal marked as paid.",
     "paidWith": "Paid on {date} with reference {ref}.",
     "rejectedWith": "Rejected: {reason}",
