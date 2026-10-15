@@ -448,5 +448,6 @@ Contexto: [[0065-video-s3-entrega-por-el-borde]] · plan `docs/superpowers/plans
 - [ ] TTL del token ligado a la duración del vídeo (hoy 1 h fija; el reproductor renueva y reanuda).
 - [ ] Lectura adelantada de un trozo en el Worker si la latencia entre trozos se nota en vídeos de alto bitrate.
 - [ ] Medir en producción real el `startupMs` antes/después para una institución con vídeos S3.
+- [ ] **Fallos preexistentes de la suite del backend en `origin/main` (`4481cee`), verificados en este sandbox:** `SubscriptionFlowTest.reconcilingTwiceChangesNothingTheSecondTime` compara un `Instant` con nanosegundos contra el que vuelve de Postgres en microsegundos (truncar a micros al comparar o al guardar); `V18MigrationTest.{assetPurposeAcceptsForumAttachment,deletingCourseCascadesEverything}` y `V19MigrationTest.{deletingItemCascadesToActivityAndSpace,deletingSpaceCascadesToActivity}` cuentan filas globales (`count(*)` sin tenant) y fallan si otras clases ya dejaron filas: Surefire ordena por sistema de archivos y en este entorno las migraciones corren al final. Acotar los `count(*)` por tenant o por id.
 
 Volver a [[00-index]] · [[estado-actual]]
