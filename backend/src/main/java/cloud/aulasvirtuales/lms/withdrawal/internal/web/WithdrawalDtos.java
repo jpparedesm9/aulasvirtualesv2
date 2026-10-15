@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.withdrawal.internal.web;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.withdrawal.internal.Destination;
 import cloud.aulasvirtuales.lms.withdrawal.internal.Destinations;
+import cloud.aulasvirtuales.lms.withdrawal.internal.PlatformPaymentsQueries;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalMethod;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalStatus;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalStore;
@@ -53,6 +54,12 @@ public final class WithdrawalDtos {
     }
 
     public record WithdrawalCounts(int requested, int approved) { }
+
+    // ---- portal: pagos y libro mayor (spec C §5); solo agregados y asientos, nunca el destino
+    public record PaymentsPage(List<PlatformPaymentsQueries.PaymentRow> rows, PlatformPaymentsQueries.Totals totals) { }
+
+    public record TenantLedgerView(UUID tenantId, String slug, String name, long availableCents, long pendingCents,
+                                   List<PlatformPaymentsQueries.LedgerRow> entries) { }
 
     /** El controlador además recorta y rechaza caracteres de control y saltos de línea (Q7). */
     public record RejectRequest(@NotBlank @Size(max = 500) String reason) { }
