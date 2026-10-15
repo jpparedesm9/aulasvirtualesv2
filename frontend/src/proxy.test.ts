@@ -163,6 +163,17 @@ describe('proxy', () => {
     }
   });
 
+  it('addsEveryStorageOriginIncludingTheEdgeToMediaSrc', async () => {
+    try {
+      process.env.STORAGE_ORIGINS = 'https://s3.example https://media.example';
+      const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
+      expect(csp).toContain("media-src 'self' https://s3.example https://media.example;");
+      expect(csp).toContain("connect-src 'self' https://s3.example https://media.example https://video.bunnycdn.com;");
+    } finally {
+      delete process.env.STORAGE_ORIGINS;
+    }
+  });
+
   it('ignores malformed STORAGE_ORIGINS entries and keeps only the origin', async () => {
     try {
       process.env.STORAGE_ORIGINS = 'https://s3.example/path x;y';
