@@ -10,6 +10,9 @@ public interface AccountConfirmations {
      * enlace a {@code /unirse/confirmar?token=…} válido {@code ttl}. Invalida los enlaces anteriores. Otra cuenta no recibe nada.
      */
     void sendConfirmation(UUID userId, Duration ttl);
-    /** Consume el enlace dentro de la transacción del llamador y devuelve la cuenta. 401 {@code TOKEN_INVALID} si no existe, caducó o ya se usó. */
+    /**
+     * Consume el enlace dentro de la transacción del llamador y devuelve la cuenta. 401 {@code TOKEN_INVALID} si no existe, caducó, ya se
+     * usó o la cuenta ya no está PENDING (un enlace de recuperación de contraseña nunca confirma); el error deshace el consumo.
+     */
     UUID consumeConfirmation(String rawToken);
 }

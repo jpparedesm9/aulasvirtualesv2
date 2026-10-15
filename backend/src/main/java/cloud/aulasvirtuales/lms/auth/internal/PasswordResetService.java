@@ -98,7 +98,15 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
         Instant now = Instant.now();
         PasswordResetToken token = tokens.findByTokenHash(TokenService.hash(rawToken)).orElseThrow(() -> new DomainException(ErrorCode.TOKEN_INVALID));
         if (tokens.consume(token.getId(), now) != 1) throw new DomainException(ErrorCode.TOKEN_INVALID);
+        // El enlace comparte tabla con la recuperación de contraseña: solo confirma una cuenta que sigue PENDING. Un enlace de
+        // recuperación (cuentas ACTIVE) no activa nada; la excepción deshace el consumo y ese enlace sigue sirviendo para lo suyo.
+        requireStatus(token.getUserId(), UserAccount.UserStatusView.PENDING);
         return token.getUserId();
+    }
+
+    /** 401 {@code TOKEN_INVALID} (uniforme) si la cuenta del enlace no existe o no está en {@code status}. */
+    private void requireStatus(UUID userId, UserAccount.UserStatusView status) {
+        if (accounts.findById(userId).filter(u -> u.status() == status).isEmpty()) throw new DomainException(ErrorCode.TOKEN_INVALID);
     }
 
     /**
@@ -190,6 +198,8 @@ public class PasswordResetService implements cloud.aulasvirtuales.lms.auth.Accou
         PasswordResetToken token = tokens.findByTokenHash(TokenService.hash(rawToken))
                 .orElseThrow(() -> new DomainException(ErrorCode.TOKEN_INVALID));
         if (tokens.consume(token.getId(), now) != 1) throw new DomainException(ErrorCode.TOKEN_INVALID);
+        // Solo cuentas ACTIVE: un enlace de confirmación de membresía (cuenta PENDING) no fija contraseñas; deshace el consumo.
+        requireStatus(token.getUserId(), UserAccount.UserStatusView.ACTIVE);
         accounts.changePassword(token.getUserId(), newPassword);
         tokenService.revokeAllForUser(token.getUserId());
         notifyPasswordChanged(token.getUserId());

@@ -22,6 +22,8 @@ app:
     video-uploads-per-minute: 1000
     public-site-per-minute: 100000
     checkout-per-minute: 1000
+    membership-join-per-minute: 1000
+    membership-public-per-minute: 1000
   scheduling:
     enabled: false
   backup:

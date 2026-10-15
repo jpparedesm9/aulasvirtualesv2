@@ -189,6 +189,16 @@ public class MemberSubscriptionStore {
                 rs.getObject("sub_tenant", UUID.class));
     }
 
+    /**
+     * Serializa las altas de una institución hasta el fin de la transacción, para que el tope por hora se cuente y se respete de forma
+     * atómica. Candado de institución que se toma justo antes de recontar e insertar (después del de plazas de billing, si lo hubo, y
+     * nunca con un candado de suscripción ({@link #lock}) ya tomado), así que solo se retiene lo que dura ese recuento.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockJoins(UUID tenantId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('membership:join:' || :t, 0))").param("t", tenantId.toString()).query().singleRow();
+    }
+
     /** Serializa las escrituras sobre una suscripción de miembro (retorno, webhook, repaso, baja) hasta el fin de la transacción. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void lock(UUID id) {

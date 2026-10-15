@@ -160,6 +160,10 @@ app:
     public-site-per-minute: 300
     # POST /api/tenant/billing/checkout por IP y minuto: cada uno crea una suscripción en PayPal
     checkout-per-minute: 10
+    # POST /api/public/membership/join por IP y minuto: cada uno crea una cuenta y una suscripción de PayPal
+    membership-join-per-minute: 5
+    # POST /api/public/membership/return y /confirm por IP y minuto
+    membership-public-per-minute: 30
   platform:
     # false en la app pública: /api/platform/**, el login de plataforma y los tokens kind=platform quedan desactivados (los sirve platform-app).
     admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}
