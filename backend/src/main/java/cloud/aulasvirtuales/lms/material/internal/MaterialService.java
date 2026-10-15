@@ -124,6 +124,10 @@ public class MaterialService implements Materials {
     public QuotaView quota() { return quotas.current(); }
 
     @Override
+    @Transactional(readOnly = true)
+    public void checkFileUpload(long sizeBytes) { quotas.checkFileUpload(sizeBytes); }
+
+    @Override
     public UUID createActivityItem(UUID courseId, UUID sectionId, String title) {
         return createActivityItem(courseId, sectionId, title, ItemKind.FORUM);
     }

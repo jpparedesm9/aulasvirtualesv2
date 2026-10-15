@@ -13,6 +13,12 @@ public interface Materials {
     /** Cuota efectiva y uso de archivos de la institución actual. */
     QuotaView quota();
     /**
+     * Comprobación temprana de la cuota de archivos de la institución actual antes de firmar una subida de {@code sizeBytes} (la misma que
+     * el material: uso READY más lo declarado por los tickets PENDING recientes). 422 {@code UPLOAD_TOO_LARGE} si supera el máximo por
+     * archivo; 409 {@code QUOTA_EXCEEDED} si no cabe.
+     */
+    void checkFileUpload(long sizeBytes);
+    /**
      * Crea un ítem FORUM en borrador al final de la sección. Exige {@code course:update} (403); 404 si la sección no es del curso.
      * Publicar, programar, ordenar y borrar el ítem usan las rutas normales del material.
      * La fila queda escrita (flush) en la transacción en curso: quien llama puede referenciarla por SQL en la misma transacción.

@@ -1,7 +1,6 @@
 package cloud.aulasvirtuales.lms.calendar.internal;
 
 import cloud.aulasvirtuales.lms.material.Materials;
-import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.storage.AssetPurpose;
@@ -9,15 +8,14 @@ import cloud.aulasvirtuales.lms.storage.AssetView;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import cloud.aulasvirtuales.lms.storage.UploadRequest;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
-import java.text.NumberFormat;
 import java.util.UUID;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
 
 /**
  * Subida de la portada de un evento: ticket PUBLIC de propósito {@code EVENT_COVER} y cierre de la subida. Los tipos y el tope (los
  * de SITE_IMAGE) los impone el módulo de almacenamiento (422 {@code ASSET_INVALID}). Con curso, quien edita ese curso; sin curso,
- * {@code event:manage}. La portada cuenta en la cuota de archivos de la institución (comprobación temprana al pedir el ticket).
+ * {@code event:manage}. La portada cuenta en la cuota de archivos de la institución: al pedir el ticket, la misma comprobación temprana que el material
+ * ({@link Materials#checkFileUpload}, con los PENDING recientes).
  * Sin transacción propia: {@code Assets#complete} hace el HEAD a S3 fuera de ella.
  */
 @Service
@@ -35,13 +33,7 @@ public class EventUploadService {
 
     public UploadTicket requestUpload(UUID courseId, String filename, String contentType, long sizeBytes) {
         if (courseId == null) access.requireCreateInInstitution(); else access.requireCreateInCourse(courseId);
-        QuotaView q = materials.quota();
-        // Sin sumar (uso + tamaño podría desbordar long): uso ≥ 0 y límite ≥ 0, así que la resta no desborda.
-        if (sizeBytes > q.fileBytesLimit() - q.fileBytesUsed()) {
-            long available = Math.max(0, q.fileBytesLimit() - q.fileBytesUsed());
-            throw new DomainException(ErrorCode.QUOTA_EXCEEDED, NumberFormat.getIntegerInstance(LocaleContextHolder.getLocale()).format(available))
-                    .withProperty("availableBytes", available).withProperty("limitBytes", q.fileBytesLimit());
-        }
+        materials.checkFileUpload(sizeBytes);
         return assets.requestUpload(new UploadRequest(filename, contentType, sizeBytes, UploadRequest.Visibility.PUBLIC,
                 AssetPurpose.EVENT_COVER), access.currentUser());
     }

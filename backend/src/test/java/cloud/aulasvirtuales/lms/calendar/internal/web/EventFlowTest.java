@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,8 +26,11 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Import(EventFlowTest.MemoryStorage.class)
 class EventFlowTest extends AbstractIntegrationTest {
@@ -38,6 +42,7 @@ class EventFlowTest extends AbstractIntegrationTest {
     @Autowired MockMvcTester mvc;
     @Autowired InMemoryObjectStorage storage;
     @Autowired Assets assets;
+    @Autowired DataSource dataSource;
     @Autowired TestFixtures fixtures;
     @Autowired RecordingEmailSender mail;
     // Reloj fijo: las fechas de las pruebas (2026-11-03, 2031-11-03…) no caducan con el paso del tiempo real.
@@ -204,6 +209,32 @@ class EventFlowTest extends AbstractIntegrationTest {
         assertThat(api.post(teacher, base, withCover(EVENT, UUID.randomUUID().toString()))).hasStatus(422);
         String id = TenantApi.json(created, "$.id");
         assertThat(api.patch(teacher, "/api/tenant/events/" + id, "{\"coverAssetId\":\"" + forum + "\"}")).hasStatus(422);
+    }
+
+    @Test
+    void coverTicketsShareTheFileQuotaIncludingPendingUploads() {
+        setFileQuota(1_000L);
+        assertThat(api.post(teacher, "/api/tenant/events/cover", coverRequest(courseId, 600))).hasStatus(201); // PENDING: nunca se completa
+        var r = api.post(teacher, "/api/tenant/events/cover", coverRequest(courseId, 600));
+        assertThat(r).hasStatus(409);
+        assertThat(TenantApi.<String>json(r, "$.code")).isEqualTo("QUOTA_EXCEEDED");
+        assertThat(TenantApi.<Integer>json(r, "$.availableBytes")).isEqualTo(400);
+        // La portada pendiente también resta a la cuota del material del curso (una sola cuota de archivos).
+        var material = api.post(teacher, "/api/tenant/courses/" + courseId + "/material/uploads",
+                "{\"filename\":\"a.pdf\",\"contentType\":\"application/pdf\",\"sizeBytes\":600}");
+        assertThat(material).hasStatus(409);
+        assertThat(api.post(teacher, "/api/tenant/events/cover", coverRequest(courseId, 400))).hasStatus(201);
+    }
+
+    /** Cuota de archivos de la institución, como MaterialFlowSupport.setQuota (SQL con el rol de la aplicación y el tenant fijado). */
+    private void setFileQuota(long limit) {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
+            jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, t.tenantId().toString());
+            jdbc.update("""
+                    INSERT INTO tenant_quota(tenant_id, file_bytes_limit, max_file_bytes) VALUES (?, ?, NULL)
+                    ON CONFLICT (tenant_id) DO UPDATE SET file_bytes_limit = EXCLUDED.file_bytes_limit""", t.tenantId(), limit);
+        });
     }
 
     static final byte[] PNG = "imagen de portada".getBytes(StandardCharsets.UTF_8);
