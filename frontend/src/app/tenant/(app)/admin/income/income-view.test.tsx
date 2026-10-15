@@ -21,6 +21,20 @@ function mockApi(view: Income = income) {
   return urls;
 }
 
+type Resp = () => Response | Promise<Response>;
+const page = (content: unknown[]) => Response.json({ content, totalElements: content.length, page: 0, size: 20 });
+/** Cada consulta responde por separado (resumen, miembros, pagos) para probar carga, error, vacío y datos. */
+function mockRoutes(routes: { income?: Resp; members?: Resp; payments?: Resp }) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input);
+    const route = url.includes('/membership/members') ? routes.members : url.includes('/membership/payments') ? routes.payments : routes.income;
+    if (route) return route();
+    return url.includes('/membership/members') || url.includes('/membership/payments') ? page([]) : Response.json(income);
+  });
+}
+const failing = () => new Response(JSON.stringify({ status: 500, code: 'INTERNAL', detail: 'x' }), { status: 500, headers: { 'content-type': 'application/problem+json' } });
+const never: Resp = () => new Promise<Response>(() => undefined);
+
 describe('IncomeView', () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -67,5 +81,76 @@ describe('IncomeView', () => {
     await userEvent.click(screen.getByRole('combobox', { name: 'Estado' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Vencida' }));
     await vi.waitFor(() => expect(urls.some((u) => u.includes('/members?page=0&size=20&status=EXPIRED'))).toBe(true));
+  });
+
+  describe.each([
+    { name: 'members', table: 'Miembros', empty: 'Aún no hay miembros.', row: member, cell: 'Ana Pérez' },
+    { name: 'payments', table: 'Pagos', empty: 'Aún no hay pagos.', row: payment, cell: 'Reembolsado' },
+  ] as const)('$name list', ({ name, table, empty, row, cell }) => {
+    const key = name === 'members' ? 'members' : 'payments';
+
+    it('shows a busy state, not the empty text, while loading', () => {
+      mockRoutes({ [key]: never });
+      render(<IncomeView initial={income} locale="es" />);
+      expect(screen.getAllByRole('status', { busy: true }).length).toBeGreaterThan(0);
+      expect(screen.queryByText(empty)).not.toBeInTheDocument();
+      expect(screen.queryByRole('table', { name: table })).not.toBeInTheDocument();
+    });
+
+    it('shows an error with retry instead of the empty text', async () => {
+      let fail = true;
+      mockRoutes({ [key]: () => (fail ? failing() : page([row])) });
+      const { container } = render(<IncomeView initial={income} locale="es" />);
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('No pudimos cargar estos datos');
+      expect(screen.queryByText(empty)).not.toBeInTheDocument();
+      await expectNoA11yViolations(container);
+      fail = false;
+      await userEvent.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+      expect(await within(await screen.findByRole('table', { name: table })).findByText(cell)).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('shows the empty text only on a successful empty page', async () => {
+      mockRoutes({ [key]: () => page([]) });
+      render(<IncomeView initial={income} locale="es" />);
+      expect(await screen.findByText(empty)).toBeInTheDocument();
+    });
+
+    it('shows the rows when populated', async () => {
+      mockRoutes({ [key]: () => page([row]) });
+      render(<IncomeView initial={income} locale="es" />);
+      expect(await within(await screen.findByRole('table', { name: table })).findByText(cell)).toBeInTheDocument();
+    });
+  });
+
+  describe('summary', () => {
+    it('shows a busy state while loading and no figures', () => {
+      mockRoutes({ income: never });
+      render(<IncomeView locale="es" />);
+      expect(screen.getAllByRole('status', { busy: true }).length).toBeGreaterThan(0);
+      expect(screen.queryByText('Disponible')).not.toBeInTheDocument();
+    });
+
+    it('shows an error with retry and then the figures', async () => {
+      let fail = true;
+      mockRoutes({ income: () => (fail ? failing() : Response.json(income)) });
+      const { container } = render(<IncomeView locale="es" />);
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('No pudimos cargar estos datos');
+      expect(screen.queryByText('Disponible')).not.toBeInTheDocument();
+      await expectNoA11yViolations(container);
+      fail = false;
+      await userEvent.click(within(alert).getByRole('button', { name: 'Reintentar' }));
+      expect(await screen.findByText('Disponible')).toBeInTheDocument();
+    });
+
+    it('shows the figures when populated, including zero', async () => {
+      const zero = { ...income, availableCents: 0, pendingCents: 0, activeMembers: 0, mrrCents: 0 };
+      mockRoutes({ income: () => Response.json(zero) });
+      render(<IncomeView locale="es" />);
+      expect(await screen.findByText('Disponible')).toBeInTheDocument();
+      expect(screen.getByText('Miembros activos')).toBeInTheDocument();
+    });
   });
 });

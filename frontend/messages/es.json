@@ -638,6 +638,7 @@
       "benefits": "Beneficios",
       "benefitsHelp": "Uno por línea. Opcional.",
       "tooLong": "Es demasiado largo",
+      "lockedKeepOn": "Mientras la institución no tenga el plan Comunidad la venta no puede quedar abierta: desactívala para guardar los cambios.",
       "saved": "Membresía guardada"
     },
     "income": {
@@ -646,12 +647,13 @@
       "available": "Disponible",
       "pending": "En retención",
       "holdDays": "Disponible {days, plural, one {# día} other {# días}} después de cada cobro",
-      "negativeBalance": "Tu saldo disponible es negativo porque los reembolsos o disputas superan lo cobrado. No tienes que hacer nada: los próximos cobros lo irán compensando.",
+      "negativeBalance": "Tu saldo disponible es negativo porque los reembolsos o disputas superan lo cobrado. Se compensará con los próximos cobros cuando termine su retención.",
       "activeMembers": "Miembros activos",
       "mrr": "Ingreso mensual recurrente",
       "monthsTitle": "Ingresos netos por mes",
       "monthsDescription": "Cobros menos reembolsos y disputas de los últimos 12 meses.",
       "monthsCaption": "Neto por mes de la venta: un reembolso o una disputa se resta del mes en que se cobró, no del mes en que ocurre. Por eso un mes pasado puede bajar con el tiempo y la suma de los meses no coincide con el saldo.",
+      "loadError": "No pudimos cargar estos datos. Inténtalo de nuevo.",
       "colMonth": "Mes",
       "colNet": "Neto",
       "membersTitle": "Miembros",

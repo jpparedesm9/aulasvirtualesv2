@@ -9,14 +9,38 @@ const problem = (status: number, code: string) => new Response(JSON.stringify({ 
 describe('OfferForm', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('without the Community plan points to the plans and disables the form', async () => {
+  it('without the Community plan points to the plans and keeps a closed offer closed', async () => {
     const { container } = render(<main><OfferForm initial={{ ...base, sellingEnabled: false }} publicUrl="https://demo.test/unirse" /></main>);
     expect(screen.getByText('Necesitas el plan Comunidad')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ver planes' })).toHaveAttribute('href', '/admin/billing');
     expect(screen.getByRole('switch', { name: 'Venta abierta' })).toBeDisabled();
-    expect(screen.getByLabelText(/Precio mensual/)).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Guardar' })).toBeDisabled();
+    expect(screen.getByLabelText(/Precio mensual/)).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled();
     await expectNoA11yViolations(container);
+  });
+
+  it('after a plan lapse lets the admin close an open offer and edit the price, but never save it open', async () => {
+    const lapsed: OfferView = { ...base, enabled: true, sellingEnabled: false };
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
+      Response.json(init?.method === 'PUT' ? { ...lapsed, enabled: false, priceCents: 2000 } : lapsed));
+    render(<OfferForm initial={lapsed} publicUrl="https://demo.test/unirse" />);
+    const sw = screen.getByRole('switch', { name: 'Venta abierta' });
+    expect(sw).toBeEnabled();
+    expect(sw).toBeChecked();
+    const price = screen.getByLabelText(/Precio mensual/);
+    await userEvent.clear(price);
+    await userEvent.type(price, '20');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('desactívala para guardar los cambios');
+    expect(spy.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false);
+    await userEvent.click(sw);
+    expect(sw).not.toBeChecked();
+    await userEvent.click(sw);
+    expect(sw).not.toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Membresía guardada')).toBeInTheDocument();
+    const put = spy.mock.calls.find(([, init]) => init?.method === 'PUT')!;
+    expect(JSON.parse(String(put[1]?.body))).toEqual({ enabled: false, priceCents: 2000, title: 'Comunidad', benefits: 'Todo' });
   });
 
   it('saves the price in cents and opens the sale', async () => {

@@ -638,6 +638,7 @@
       "benefits": "Benefits",
       "benefitsHelp": "One per line. Optional.",
       "tooLong": "It is too long",
+      "lockedKeepOn": "While the institution does not have the Community plan, sign-ups cannot stay open: turn them off to save your changes.",
       "saved": "Membership saved"
     },
     "income": {
@@ -646,12 +647,13 @@
       "available": "Available",
       "pending": "On hold",
       "holdDays": "Available {days, plural, one {# day} other {# days}} after each payment",
-      "negativeBalance": "Your available balance is negative because refunds or disputes exceed what has been collected. You don't need to do anything: future payments will offset it.",
+      "negativeBalance": "Your available balance is negative because refunds or disputes exceed what has been collected. It will be offset by upcoming payments once their hold period ends.",
       "activeMembers": "Active members",
       "mrr": "Monthly recurring revenue",
       "monthsTitle": "Net income per month",
       "monthsDescription": "Payments minus refunds and disputes over the last 12 months.",
       "monthsCaption": "Net by month of the sale: a refund or dispute is subtracted from the month the payment was collected, not the month it happens. A past month can therefore shrink over time, and the months do not add up to the balance.",
+      "loadError": "We couldn't load this data. Try again.",
       "colMonth": "Month",
       "colNet": "Net",
       "membersTitle": "Members",

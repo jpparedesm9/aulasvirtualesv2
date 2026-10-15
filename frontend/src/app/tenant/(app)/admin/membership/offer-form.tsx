@@ -19,8 +19,8 @@ const schema = z.object({
 const defaults = (o: OfferView) => ({ enabled: o.enabled, price: centsToInput(o.priceCents), title: o.title ?? '', benefits: o.benefits ?? '' });
 
 /**
- * Oferta de la membresía (spec B §4.1, §5). Abrir la venta exige el plan Comunidad: sin él el formulario queda deshabilitado y se enlaza a
- * «Plan y pagos» (la lógica de cobro es de A, no se duplica). Un precio > 0 exige PayPal configurado.
+ * Oferta de la membresía (spec B §4.1, §5). Abrir la venta exige el plan Comunidad: sin él solo se puede APAGAR la venta (si estaba abierta) y editar
+ * precio/título, y se enlaza a «Plan y pagos» (la lógica de cobro es de A, no se duplica). Un precio > 0 exige PayPal configurado.
  */
 export function OfferForm({ initial, publicUrl }: { initial: OfferView; publicUrl: string }) {
   const t = useTranslations('admin.membership');
@@ -33,6 +33,8 @@ export function OfferForm({ initial, publicUrl }: { initial: OfferView; publicUr
   const { form, onSubmit, formError, pending } = useApiForm({
     schema, defaultValues: defaults(initial), fallbackError: te('network'),
     mutate: async (v) => {
+      // Sin plan el backend solo rechaza ABRIR la venta: se permite apagarla y editar precio/título, pero nunca enviar enabled=true.
+      if (locked && v.enabled) throw new ApiError(409, 'MEMBERSHIP_NOT_IN_PLAN', t('lockedKeepOn'));
       try {
         const saved = await save.mutateAsync({ enabled: v.enabled, priceCents: parseUsdToCents(v.price) ?? 0, title: v.title || null, benefits: v.benefits.trim() || null });
         form.reset(defaults(saved));
@@ -55,9 +57,10 @@ export function OfferForm({ initial, publicUrl }: { initial: OfferView; publicUr
       {data.enabled && !locked ? <Alert tone="success" title={t('openTitle')}>{t('openBody', { url: publicUrl })}</Alert> : null}
       <Card>
         <form onSubmit={onSubmit} noValidate>
-          <fieldset disabled={locked} className="m-0 grid min-w-0 max-w-xl gap-7 border-0 p-0">
+          <div className="grid max-w-xl gap-7">
             {formError ? <Alert tone="danger">{formError}</Alert> : null}
-            <Switch id="offer-enabled" checked={watch('enabled')} disabled={locked} onCheckedChange={(v) => setValue('enabled', v, { shouldDirty: true })} label={t('enabled')} />
+            <Switch id="offer-enabled" checked={watch('enabled')} disabled={locked && !data.enabled}
+              onCheckedChange={(v) => { if (!(locked && v)) setValue('enabled', v, { shouldDirty: true }); }} label={t('enabled')} />
             <Field htmlFor="offer-price" label={t('price')} help={t('priceHelp')} error={msg(errors.price?.message)}>
               <Input id="offer-price" inputMode="decimal" autoComplete="off" {...register('price')} />
             </Field>
@@ -67,8 +70,8 @@ export function OfferForm({ initial, publicUrl }: { initial: OfferView; publicUr
             <Field htmlFor="offer-benefits" label={t('benefits')} help={t('benefitsHelp')} error={msg(errors.benefits?.message)}>
               <Textarea id="offer-benefits" rows={5} maxLength={600} {...register('benefits')} />
             </Field>
-            <div><Button type="submit" loading={pending} disabled={locked}>{tc('save')}</Button></div>
-          </fieldset>
+            <div><Button type="submit" loading={pending}>{tc('save')}</Button></div>
+          </div>
         </form>
       </Card>
     </div>
