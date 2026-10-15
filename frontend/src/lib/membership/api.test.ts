@@ -22,4 +22,41 @@ describe('membershipApi', () => {
     await membershipApi.members({ page: 1, size: 20, status: 'ACTIVE' });
     expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/membership/members?page=1&size=20&status=ACTIVE');
   });
+
+  it('records the PayPal return anonymously', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 'ACTIVE', accountReady: true }));
+    const r = await membershipApi.afterReturn('s1');
+    expect(r.accountReady).toBe(true);
+    expect(spy.mock.calls[0]![0]).toBe('/bff/public/membership/return');
+    expect((spy.mock.calls[0]![1] as RequestInit).method).toBe('POST');
+    expect((spy.mock.calls[0]![1] as RequestInit).body).toBe(JSON.stringify({ subscriptionId: 's1' }));
+  });
+
+  it('joins with the current session', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ subscriptionId: 's1', approvalUrl: null, confirmationSent: false }));
+    await membershipApi.joinSignedIn();
+    expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/membership/join');
+    expect((spy.mock.calls[0]![1] as RequestInit).method).toBe('POST');
+  });
+
+  it('updates the offer with PUT', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({}));
+    const body = { enabled: true, priceCents: 1500, title: 'T', benefits: null };
+    await membershipApi.updateOffer(body);
+    expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/membership/offer');
+    expect((spy.mock.calls[0]![1] as RequestInit).method).toBe('PUT');
+    expect((spy.mock.calls[0]![1] as RequestInit).body).toBe(JSON.stringify(body));
+  });
+
+  it('builds the payments query', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ content: [], totalElements: 0, page: 2, size: 10 }));
+    await membershipApi.payments({ page: 2, size: 10 });
+    expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/membership/payments?page=2&size=10');
+  });
+
+  it('omits the status filter when none is given', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ content: [], totalElements: 0, page: 0, size: 20 }));
+    await membershipApi.members({ page: 0, size: 20 });
+    expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/membership/members?page=0&size=20');
+  });
 });

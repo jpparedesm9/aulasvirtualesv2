@@ -1482,6 +1482,7 @@
     "unenrolBody": "Perderá el acceso al curso.",
     "unenrolled": "Matrícula eliminada",
     "protectedHint": "Gestionada por la cohorte: cambia la cohorte para modificarla.",
+    "protectedMembershipHint": "La matrícula la gestiona la membresía de la institución.",
     "saved": "Matrícula actualizada",
     "import": "Importar CSV",
     "importBody": "Columnas: login, rol, inicio, fin (cabecera opcional; separador coma o punto y coma). Las fechas admiten 2026-03-01 o fecha-hora ISO.",

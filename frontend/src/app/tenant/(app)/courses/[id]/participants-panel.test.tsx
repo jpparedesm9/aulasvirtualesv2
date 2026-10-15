@@ -56,6 +56,23 @@ describe('ParticipantsPanel', () => {
     expect(screen.getByRole('button', { name: /Editar matrícula/ })).toBeInTheDocument();
   });
 
+  it('membership enrolments offer no edit or unenrol control and say who manages them', async () => {
+    mockApi([p({ methodType: 'MEMBERSHIP' })]);
+    render(<ParticipantsPanel courseId="c1" canManage />);
+    await screen.findByText('Ana Pérez');
+    expect(screen.queryByRole('button', { name: /Desmatricular/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Editar matrícula/ })).toBeNull();
+    expect(screen.getByText('La matrícula la gestiona la membresía de la institución.')).toBeInTheDocument();
+  });
+
+  it('cohort enrolments keep the cohort hint in the edit dialog', async () => {
+    mockApi([p({ methodType: 'COHORT' })]);
+    render(<ParticipantsPanel courseId="c1" canManage />);
+    await userEvent.click(await screen.findByRole('button', { name: /Editar matrícula: Ana Pérez/ }));
+    expect(await screen.findByText('Gestionada por la cohorte: cambia la cohorte para modificarla.')).toBeInTheDocument();
+    expect(screen.queryByText('La matrícula la gestiona la membresía de la institución.')).toBeNull();
+  });
+
   it('hides every management action without enrol:manage', async () => {
     mockApi([p({})]);
     render(<ParticipantsPanel courseId="c1" canManage={false} />);

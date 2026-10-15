@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { myMembershipKey } from './keys';
-import { useCancelMembership, useMyMembership } from './hooks';
+import { membershipKey } from './keys';
+import { useCancelMembership, useMyMembership, useUpdateOffer } from './hooks';
 import type { MyMembership } from './types';
 
 const mine: MyMembership = {
@@ -34,6 +34,18 @@ describe('membership hooks', () => {
     const { result } = renderHook(() => useCancelMembership(), { wrapper });
     await result.current.mutateAsync();
     expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/membership/me/cancel');
-    expect(invalidate.mock.calls.map((c) => c[0]?.queryKey)).toContainEqual([...myMembershipKey]);
+    expect(invalidate.mock.calls.map((c) => c[0]?.queryKey)).toContainEqual([...membershipKey]);
+  });
+
+  it('updating the offer refreshes everything under membership (my membership embeds the offer)', async () => {
+    const offer = { enabled: true, priceCents: 1500, title: null, benefits: null, sellingEnabled: true, paypalConfigured: true };
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json(offer));
+    const { qc, wrapper } = setup();
+    const invalidate = vi.spyOn(qc, 'invalidateQueries');
+    const { result } = renderHook(() => useUpdateOffer(), { wrapper });
+    await result.current.mutateAsync({ enabled: true, priceCents: 1500, title: null, benefits: null });
+    expect(spy.mock.calls[0]![0]).toBe('/bff/tenant/membership/offer');
+    expect((spy.mock.calls[0]![1] as RequestInit).method).toBe('PUT');
+    expect(invalidate.mock.calls.map((c) => c[0]?.queryKey)).toContainEqual([...membershipKey]);
   });
 });

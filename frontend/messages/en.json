@@ -1482,6 +1482,7 @@
     "unenrolBody": "They will lose access to the course.",
     "unenrolled": "Enrolment removed",
     "protectedHint": "Managed by the cohort: change the cohort to modify it.",
+    "protectedMembershipHint": "Managed by the institution membership.",
     "saved": "Enrolment updated",
     "import": "Import CSV",
     "importBody": "Columns: login, role, start, end (header optional; comma or semicolon separated). Dates accept 2026-03-01 or an ISO date-time.",
