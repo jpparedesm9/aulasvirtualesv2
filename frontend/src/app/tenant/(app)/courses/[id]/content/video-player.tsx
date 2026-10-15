@@ -69,7 +69,7 @@ export function VideoPlayer({ itemId, title, status, controlRef, initialTime, du
     return (
       <div className="grid gap-8">
         <NativeVideo key={itemId} src={data.url} title={t('videoTitle', { title })} unsupportedLabel={t('videoCannotPlay')} failedLabel={t('videoPlaybackError')} onExpired={() => { void reload(); }} controlRef={inner} initialTime={start}
-          onPlayback={(e) => (e.type === 'tick' ? beacon.onTick(e.time, e.duration) : beacon.onStop(e.time))} />
+          onPlayback={(e) => { if (e.type === 'report') return; if (e.type === 'tick') beacon.onTick(e.time, e.duration); else beacon.onStop(e.time); }} />
         {courseId ? <LazyVideoCommentsPanel courseId={courseId} itemId={itemId} control={control} /> : null}
       </div>
     );

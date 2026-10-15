@@ -1,5 +1,6 @@
 'use client';
-import { useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { PlaybackMeter, type PlaybackReport } from '@/lib/material/playback-meter';
 import { cn } from '@/lib/utils/cn';
 import { Alert } from './alert';
 
@@ -29,6 +30,8 @@ export interface NativeVideoControl {
   pause(): void;
 }
 
+export type NativeVideoPlaybackEvent = { type: 'tick' | 'stop'; time: number; duration: number } | ({ type: 'report' } & PlaybackReport);
+
 export interface NativeVideoProps {
   src: string;
   /** Nombre accesible del reproductor («Vídeo: …»). */
@@ -45,8 +48,11 @@ export interface NativeVideoProps {
   controlRef?: Ref<NativeVideoControl>;
   /** Segundo en el que queda posicionado al cargar los metadatos, sin reproducir (enlace `?t=`). Se aplica una sola vez por montaje. */
   initialTime?: number;
-  /** Medición de reproducción para el progreso: avance (`tick`, solo si reproduce) y parada (pausa, fin o salto). */
-  onPlayback?: (e: { type: 'tick' | 'stop'; time: number; duration: number }) => void;
+  /**
+   * Medición de reproducción: avance (`tick`, solo si reproduce) y parada (pausa, fin o salto) para el progreso; y `report`
+   * (arranque, cortes y segundos reproducidos) una sola vez por montaje, al terminar o al desmontar, solo si hubo `play`.
+   */
+  onPlayback?: (e: NativeVideoPlaybackEvent) => void;
   className?: string;
 }
 
@@ -60,7 +66,20 @@ export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks,
   const lastRetry = useRef(Number.NEGATIVE_INFINITY);
   const retries = useRef(0);
   const initialApplied = useRef(false);
+  const meter = useRef(new PlaybackMeter());
+  const reported = useRef(false);
+  // El informe sale al desmontar: se llama a la última `onPlayback` recibida, no a la del primer render (el ref se actualiza en un efecto, no en render).
+  const latestOnPlayback = useRef(onPlayback);
+  useEffect(() => { latestOnPlayback.current = onPlayback; });
   const [failed, setFailed] = useState<'format' | 'network' | null>(null);
+  const emitReport = () => {
+    if (reported.current) return;
+    const r = meter.current.report();
+    if (!r) return;
+    reported.current = true;
+    latestOnPlayback.current?.({ type: 'report', ...r });
+  };
+  useEffect(() => () => emitReport(), []);   // solo al desmontar
   useImperativeHandle(controlRef, () => ({
     currentTime: () => ref.current?.currentTime ?? 0,
     seek: (seconds, play) => {
@@ -117,7 +136,9 @@ export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks,
   return (
     <div className={cn('grid gap-4', className)}>
       <video ref={ref} src={src} controls preload="metadata" playsInline aria-label={title} onError={onError} onLoadedMetadata={onLoadedMetadata}
-        onTimeUpdate={() => { if (!ref.current?.paused) emit('tick'); }} onPause={() => emit('stop')} onEnded={() => emit('stop')} onSeeking={() => emit('stop')}
+        onTimeUpdate={() => { meter.current.onTimeUpdate(ref.current?.currentTime ?? 0); if (!ref.current?.paused) emit('tick'); }}
+        onPause={() => emit('stop')} onEnded={() => { emit('stop'); emitReport(); }} onSeeking={() => emit('stop')}
+        onPlay={() => meter.current.onPlay(Date.now())} onPlaying={() => meter.current.onPlaying(Date.now())} onWaiting={() => meter.current.onWaiting()}
         className="aspect-video w-full rounded-xl bg-bg-sunken animate-in fade-in-0 duration-200 ease-out motion-reduce:animate-none">
         {tracks?.filter((tr) => isHttpUrl(tr.src)).map((tr) => <track key={`${tr.srcLang}-${tr.src}`} kind="subtitles" src={tr.src} srcLang={tr.srcLang} label={tr.label} default={tr.default} />)}
       </video>
