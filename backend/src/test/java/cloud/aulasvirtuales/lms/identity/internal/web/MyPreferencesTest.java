@@ -21,12 +21,13 @@ class MyPreferencesTest extends AbstractIntegrationTest {
     @Autowired TestFixtures fixtures;
 
     TestFixtures.ProvisionedTenant t;
+    String admin;
     String student;
 
     @BeforeEach
     void seed() throws Exception {
         t = fixtures.provision("prefs");
-        String admin = login(t.adminEmail(), t.adminPassword());
+        admin = login(t.adminEmail(), t.adminPassword());
         assertThat(mvc.post().uri("/api/tenant/users").header("Host", t.host()).header("Authorization", "Bearer " + admin)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"alumno\",\"email\":\"alumno@%s.test\",\"displayName\":\"Alumno\",\"password\":\"ClaveUser123\",\"locale\":\"es\"}"
@@ -83,9 +84,48 @@ class MyPreferencesTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void zoneAndLocaleErrorsPointToTheirField() {
+        assertThat(patch(student, "{\"timezone\":\"GMT+5\"}")).hasStatus(422)
+                .bodyJson().extractingPath("$.errors[0].field").isEqualTo("timezone");
+        assertThat(patch(student, "{\"locale\":\"fr\"}")).hasStatus(422)
+                .bodyJson().extractingPath("$.errors[0].field").isEqualTo("locale");
+    }
+
+    @Test
+    void localeMustBeEnabledByTheInstitution() throws Exception {
+        assertThat(mvc.put().uri("/api/tenant/settings").header("Host", t.host()).header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"supportedLocales\":[\"es\"]}")).hasStatusOk();
+        var rejected = patch(student, "{\"locale\":\"en\"}");
+        assertThat(rejected).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        assertThat(rejected).bodyJson().extractingPath("$.errors[0].field").isEqualTo("locale");
+        // la ruta de administración aplica la misma regla
+        String id = JsonPath.read(me().getResponse().getContentAsString(), "$.id");
+        assertThat(mvc.patch().uri("/api/tenant/users/" + id).header("Host", t.host()).header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"locale\":\"en\"}")).hasStatus(422);
+        assertThat(patch(student, "{\"locale\":\"es\",\"timezone\":\"Europe/Madrid\"}")).hasStatusOk();
+        assertThat(me()).bodyJson().extractingPath("$.locale").isEqualTo("es");
+    }
+
+    @Test
     void otherProfileFieldsCannotBeChangedThroughPreferences() {
         assertThat(patch(student, "{\"displayName\":\"Otro\",\"status\":\"SUSPENDED\",\"timezone\":\"Europe/Madrid\"}")).hasStatusOk();
         assertThat(me()).hasStatusOk().bodyJson().extractingPath("$.displayName").isEqualTo("Alumno");
+    }
+
+    @Test
+    void choosingUtcOnPurposeIsStoredAsASetZone() {
+        // UTC a secas es el valor por defecto («sin fijar», el calendario avisa); elegirlo a propósito lo deja fijado como Etc/UTC
+        assertThat(patch(student, "{\"timezone\":\"UTC\"}")).hasStatusOk().bodyJson().extractingPath("$.timezone").isEqualTo("Etc/UTC");
+        assertThat(me()).bodyJson().extractingPath("$.timezone").isEqualTo("Etc/UTC");
+    }
+
+    @Test
+    void platformAccountsAreForbidden() throws Exception {
+        String root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", "aulasvirtuales.cloud").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange()
+                .getResponse().getContentAsString(), "$.accessToken");
+        assertThat(mvc.patch().uri(URI).header("Host", "aulasvirtuales.cloud").header("Authorization", "Bearer " + root)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"timezone\":\"Europe/Madrid\"}")).hasStatus(403);
     }
 
     @Test

@@ -1,8 +1,10 @@
 package cloud.aulasvirtuales.lms.identity.internal;
 
 import cloud.aulasvirtuales.lms.shared.security.PasswordPolicy;
+import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 
@@ -12,6 +14,8 @@ public class SecurityPolicies {
     public record LockoutRules(int threshold, Duration window, Duration duration) {
         public static final LockoutRules DEFAULT = new LockoutRules(5, Duration.ofMinutes(30), Duration.ofMinutes(30));
     }
+
+    private static final List<String> PLATFORM_LOCALES = List.of("es", "en");
 
     private final TenantLookup tenants;
 
@@ -27,6 +31,11 @@ public class SecurityPolicies {
                 boolOf(p, "requireDigit", d.requireDigit()),
                 boolOf(p, "requireUpper", d.requireUpper()),
                 boolOf(p, "requireSymbol", d.requireSymbol()));
+    }
+
+    /** Idiomas que la institución tiene habilitados (sin institución en contexto, los de la plataforma). */
+    public List<String> supportedLocales() {
+        return tenants.current().map(TenantInfo::supportedLocales).filter(l -> !l.isEmpty()).orElse(PLATFORM_LOCALES);
     }
 
     public LockoutRules lockoutRules() {

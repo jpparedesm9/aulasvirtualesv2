@@ -16,6 +16,7 @@ import cloud.aulasvirtuales.lms.identity.internal.domain.AppUser;
 import cloud.aulasvirtuales.lms.identity.internal.repo.AppUserRepository;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.i18n.Messages;
 import cloud.aulasvirtuales.lms.shared.security.PasswordHasher;
 import cloud.aulasvirtuales.lms.shared.security.PasswordPolicy;
 import java.util.Map;
@@ -40,7 +41,7 @@ class UserAccountSlotOrderTest {
         when(hasher.hash(anyString())).thenReturn("{argon2}hash");
         when(users.saveAndFlush(any(AppUser.class))).thenAnswer(inv -> inv.getArgument(0));
         service = new UserAccountService(users, hasher, mock(PasswordPolicy.class), mock(SecurityPolicies.class), mock(LoginAttemptService.class),
-                new StaticListableBeanFactory(Map.of("guard", guard)).getBeanProvider(UserSlotGuard.class));
+                new StaticListableBeanFactory(Map.of("guard", guard)).getBeanProvider(UserSlotGuard.class), mock(Messages.class));
     }
 
     @Test

@@ -9,12 +9,14 @@ import cloud.aulasvirtuales.lms.identity.internal.domain.UserStatus;
 import cloud.aulasvirtuales.lms.identity.internal.repo.AppUserRepository;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.i18n.Messages;
 import cloud.aulasvirtuales.lms.shared.security.PasswordHasher;
 import cloud.aulasvirtuales.lms.shared.security.PasswordPolicy;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
@@ -37,15 +39,18 @@ public class UserAccountService implements UserAccounts {
     private final SecurityPolicies policies;
     private final LoginAttemptService attempts;
     private final ObjectProvider<UserSlotGuard> slotGuard;
+    private final Messages messages;
 
     public UserAccountService(AppUserRepository users, PasswordHasher hasher, PasswordPolicy policy,
-                              SecurityPolicies policies, LoginAttemptService attempts, ObjectProvider<UserSlotGuard> slotGuard) {
+                              SecurityPolicies policies, LoginAttemptService attempts, ObjectProvider<UserSlotGuard> slotGuard,
+                              Messages messages) {
         this.users = users;
         this.hasher = hasher;
         this.policy = policy;
         this.policies = policies;
         this.attempts = attempts;
         this.slotGuard = slotGuard;
+        this.messages = messages;
     }
 
     @Override
@@ -137,7 +142,11 @@ public class UserAccountService implements UserAccounts {
     public UserAccount update(UUID id, String displayName, String locale, String timezone, UserAccount.UserStatusView status) {
         AppUser u = users.findById(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (displayName != null) u.setDisplayName(displayName.trim());
-        if (locale != null) u.setLocale(locale);
+        if (locale != null) {
+            // solo los idiomas que la institución tiene habilitados (el selector ya no ofrece otros)
+            if (!policies.supportedLocales().contains(locale)) throw invalid("locale", "error.locale.unsupported");
+            u.setLocale(locale);
+        }
         if (timezone != null) u.setTimezone(normalizeTimezone(timezone));
         // Toda salida de SUSPENDED (a ACTIVE o a PENDING) vuelve a ocupar plaza; PENDING -> ACTIVE no, porque PENDING ya cuenta (spec §8).
         if (u.getStatus() == UserStatus.SUSPENDED && status != null && status != UserAccount.UserStatusView.SUSPENDED) {
@@ -171,12 +180,23 @@ public class UserAccountService implements UserAccounts {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void recordSuccess(UUID userId) { attempts.success(userId); }
 
-    /** En blanco ⇒ UTC (así vacía el formulario la zona); lo que no es una zona IANA (p. ej. {@code GMT+5} o {@code Z}) ⇒ 422. */
-    private static String normalizeTimezone(String timezone) {
+    /**
+     * En blanco ⇒ {@code UTC}, que es también el valor por defecto de la columna: «sin zona fijada» (así vacía el formulario la zona y
+     * el calendario sigue avisando). Elegir UTC a propósito se guarda como {@code Etc/UTC}, la misma zona pero ya fijada, para que el
+     * aviso desaparezca. Lo que no es una zona IANA (p. ej. {@code GMT+5} o {@code Z}) ⇒ 422 con el error en el campo.
+     */
+    private String normalizeTimezone(String timezone) {
         String tz = timezone.strip();
         if (tz.isEmpty()) return "UTC";
-        if (!ZoneId.getAvailableZoneIds().contains(tz)) throw new DomainException(ErrorCode.VALIDATION);
+        if ("UTC".equals(tz)) return "Etc/UTC";
+        if (!ZoneId.getAvailableZoneIds().contains(tz)) throw invalid("timezone", "error.timezone.invalid");
         return tz;
+    }
+
+    /** 422 con el error en su campo: el formulario lo pinta bajo el campo y no como error general. */
+    private DomainException invalid(String field, String messageKey) {
+        return new DomainException(ErrorCode.VALIDATION)
+                .withProperty("errors", List.of(Map.of("field", field, "message", messages.get(messageKey))));
     }
 
     private UserAccount toView(AppUser u) {
