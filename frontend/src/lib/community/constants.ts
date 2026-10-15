@@ -16,6 +16,8 @@ export const ATTACHMENT_ACCEPT = '.png,.jpg,.jpeg,.webp,.gif,.pdf,.txt,image/png
 export const communityBase = (courseId: string) => `/courses/${encodeURIComponent(courseId)}/community`;
 /** Parámetro de la dirección que lleva el tema abierto en el diálogo (`?tema=ID`). */
 export const TOPIC_PARAM = 'tema';
+/** Parámetro de la dirección que lleva el evento del calendario abierto en el diálogo (`?evento=ID`). */
+export const EVENT_PARAM = 'evento';
 /** El muro: la pestaña Comunidad de la ficha del curso, opcionalmente con un tema abierto. */
 export const communityHref = (courseId: string, topicId?: string | null) =>
   `/courses/${encodeURIComponent(courseId)}?tab=community${topicId ? `&${TOPIC_PARAM}=${encodeURIComponent(topicId)}` : ''}`;

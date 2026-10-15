@@ -1,0 +1,238 @@
+import type { CalendarPage, EventView } from '@/lib/calendar/types';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { CalendarTab } from './calendar-tab';
+import { deadline, event } from './fixtures';
+
+// La dirección real del documento: el detalle se puede abrir al cargar con `?evento=`.
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), usePathname: () => '/courses/c1', useSearchParams: () => new URLSearchParams(window.location.search) }));
+
+let page: CalendarPage;
+let one: EventView;
+let calls: { url: string; method: string }[];
+let failRange: boolean;
+
+const OCT_20 = Date.parse('2026-10-20T12:00:00Z');
+const taller = () => event({ id: 'e2', title: 'Taller', startsAt: '2026-10-24T15:00:00Z', endsAt: '2026-10-24T17:00:00Z', durationMinutes: 120, locationKind: 'IN_PERSON', locationUrl: null, locationAddress: 'Aula 204' });
+const rangeCalls = () => calls.filter((c) => c.method === 'GET' && c.url.includes('/tenant/calendar?')).map((c) => new URL(c.url, 'http://x').searchParams);
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  window.history.replaceState(null, '', '/courses/c1?tab=calendar');
+  calls = [];
+  failRange = false;
+  one = event();
+  page = { events: [event(), taller()], deadlines: [deadline()] };
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input); const method = init?.method ?? 'GET';
+    calls.push({ url, method });
+    if (url.includes('/tenant/calendar?')) return failRange ? Response.json({ title: 'boom' }, { status: 500 }) : Response.json(page);
+    if (method === 'DELETE') return new Response(null, { status: 204 });
+    if (/\/tenant\/events\/e1$/.test(url)) return Response.json(one);
+    return Response.json({ title: 'not found' }, { status: 404 });
+  });
+});
+
+describe('CalendarTab', () => {
+  it('groups entries by day in the user zone and shows the zone label', async () => {
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+    const nov3 = await screen.findByRole('heading', { level: 3, name: 'martes, 3 de noviembre' });
+    expect(screen.getByRole('heading', { level: 2, name: 'Calendario' })).toBeInTheDocument();
+    expect(screen.getByText(/Hora de America\/Guayaquil \(GMT-5\)/)).toBeInTheDocument();
+    const day = nov3.closest('section') as HTMLElement;
+    expect(within(day).getByText('10:00')).toBeInTheDocument(); // 15:00Z
+    expect(within(day).getByText('60 min')).toBeInTheDocument();
+    // 04:59Z del 6 = 23:59 del 5.
+    const nov5 = screen.getByRole('heading', { level: 3, name: 'jueves, 5 de noviembre' }).closest('section') as HTMLElement;
+    expect(within(nov5).getByText('23:59')).toBeInTheDocument();
+    expect(within(nov5).getByText('Práctica 3')).toBeInTheDocument();
+    // Orden cronológico de los días; la fecha va en <time>.
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['sábado, 24 de octubre', 'martes, 3 de noviembre', 'jueves, 5 de noviembre']);
+    expect(nov3.querySelector('time')).toHaveAttribute('datetime', '2026-11-03');
+  });
+
+  it('asks the API for today 00:00 in the user zone up to 60 days later, for the course', async () => {
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+    await screen.findByText('Taller');
+    const [q] = rangeCalls();
+    expect(q?.get('from')).toBe('2026-10-20T05:00:00.000Z');
+    expect(q?.get('to')).toBe('2026-12-19T05:00:00.000Z');
+    expect(q?.get('courseId')).toBe('c1');
+  });
+
+  it('Ver anteriores extends the range 30 days back', async () => {
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+    await screen.findByText('Taller');
+    await userEvent.click(screen.getByRole('button', { name: 'Ver anteriores' }));
+    await waitFor(() => expect(rangeCalls()).toHaveLength(2));
+    expect(rangeCalls()[1]?.get('from')).toBe('2026-09-20T05:00:00.000Z');
+    expect(rangeCalls()[1]?.get('to')).toBe('2026-12-19T05:00:00.000Z');
+    expect(screen.queryByRole('button', { name: 'Ver anteriores' })).toBeNull();
+  });
+
+  it('the Entregas chip keeps only deadlines', async () => {
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+    await screen.findByText('Clase en vivo');
+    const chips = screen.getByRole('group', { name: 'Filtrar el calendario' });
+    expect(within(chips).getByRole('button', { name: 'Próximos' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(within(chips).getByRole('button', { name: 'Entregas' }));
+    expect(within(chips).getByRole('button', { name: 'Entregas' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Práctica 3')).toBeInTheDocument();
+    expect(screen.queryByText('Clase en vivo')).toBeNull();
+    expect(screen.queryByText('Taller')).toBeNull();
+  });
+
+  it('Unirse is a link only from 15 minutes before the start until the end', async () => {
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={Date.parse('2026-11-03T14:50:00Z')} />);
+    const join = await screen.findByRole('link', { name: 'Unirse' });
+    expect(join).toHaveAttribute('href', 'https://zoom.us/j/1');
+    expect(join).toHaveAttribute('target', '_blank');
+    expect(join).toHaveAttribute('rel', 'noopener');
+  });
+
+  it('shows the hour instead of Unirse before the window', async () => {
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={OCT_20} />);
+    expect(await screen.findByText('Clase en vivo')).toBeInTheDocument();
+    expect(screen.getAllByText('15:00').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('link', { name: 'Unirse' })).toBeNull();
+  });
+
+  it('never renders a join href that is not https', async () => {
+    page = { events: [event({ locationUrl: 'javascript:x' })], deadlines: [] };
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={Date.parse('2026-11-03T15:10:00Z')} />);
+    expect(await screen.findByText('Clase en vivo')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Unirse' })).toBeNull();
+    expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+  });
+
+  it('Añadir offers the .ics download and Google Calendar', async () => {
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+    const card = (await screen.findByRole('button', { name: 'Clase en vivo' })).closest('article') as HTMLElement;
+    await userEvent.click(within(card).getByRole('button', { name: 'Añadir' }));
+    const menu = await screen.findByRole('menu');
+    const ics = within(menu).getByRole('menuitem', { name: 'Descargar .ics' });
+    expect(ics).toHaveAttribute('href', '/bff/tenant/events/e1.ics');
+    expect(ics).toHaveAttribute('download');
+    const google = within(menu).getByRole('menuitem', { name: 'Google Calendar' });
+    expect(google.getAttribute('href')).toMatch(/^https:\/\/calendar\.google\.com\//);
+    expect(google).toHaveAttribute('target', '_blank');
+  });
+
+  it('opens the event detail with ?evento= and closes with back', async () => {
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Clase en vivo' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Clase en vivo' });
+    expect(window.location.search).toBe('?tab=calendar&evento=e1');
+    expect(await within(dialog).findByText('funciones')).toBeInTheDocument();
+    expect(within(dialog).getByText(/martes, 3 de noviembre de 2026/)).toBeInTheDocument();
+    // Misma zona que el evento: no repite la hora del evento.
+    expect(within(dialog).queryByText(/Hora del evento/)).toBeNull();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cerrar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(window.location.search).toBe('?tab=calendar'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clase en vivo' }));
+    await screen.findByRole('dialog');
+    window.history.back();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('the detail shows the event hour in its own zone when the user is elsewhere', async () => {
+    window.history.replaceState(null, '', '/courses/c1?tab=calendar&evento=e1');
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="Europe/Madrid" now={OCT_20} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Clase en vivo' });
+    expect(await within(dialog).findByText(/Hora del evento: .*10:00 \(America\/Guayaquil\)/)).toBeInTheDocument();
+  });
+
+  it('the detail of a missing event says so', async () => {
+    window.history.replaceState(null, '', '/courses/c1?tab=calendar&evento=zz');
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={OCT_20} />);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Este evento ya no existe o no tienes acceso.')).toBeInTheDocument();
+  });
+
+  it('shows the UTC hint with a link to the profile when the user has no zone', async () => {
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={OCT_20} />);
+    expect(await screen.findByText('Fija tu zona horaria para ver las horas correctas.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ir al perfil' })).toHaveAttribute('href', '/profile');
+  });
+
+  it('has no UTC hint when the user has a zone', async () => {
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+    await screen.findByText('Taller');
+    expect(screen.queryByText('Fija tu zona horaria para ver las horas correctas.')).toBeNull();
+  });
+
+  it('offers Nuevo evento only to editors', async () => {
+    const { unmount } = render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={OCT_20} />);
+    await screen.findByText('Taller');
+    expect(screen.queryByRole('button', { name: 'Nuevo evento' })).toBeNull();
+    unmount();
+    render(<CalendarTab courseId="c1" canEdit timezone="UTC" now={OCT_20} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Nuevo evento' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nuevo evento' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('Editar opens the event dialog for an editable event', async () => {
+    page = { events: [event({ canEdit: true })], deadlines: [] };
+    render(<CalendarTab courseId="c1" canEdit timezone="UTC" now={OCT_20} />);
+    const card = (await screen.findByRole('button', { name: 'Clase en vivo' })).closest('article') as HTMLElement;
+    await userEvent.click(within(card).getByRole('button', { name: 'Editar' }));
+    expect(await screen.findByRole('dialog', { name: 'Editar evento' })).toBeInTheDocument();
+  });
+
+  it('deletes an event after confirming', async () => {
+    page = { events: [event({ canEdit: true })], deadlines: [] };
+    render(<CalendarTab courseId="c1" canEdit timezone="UTC" now={OCT_20} />);
+    const card = (await screen.findByRole('button', { name: 'Clase en vivo' })).closest('article') as HTMLElement;
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    await userEvent.click(within(card).getByRole('button', { name: 'Borrar' }));
+    const confirm = await screen.findByRole('alertdialog', { name: /¿Borrar «Clase en vivo»\?/ });
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Borrar' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'DELETE')?.url).toBe('/bff/tenant/events/e1'));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('read-only events have no Editar nor Borrar', async () => {
+    render(<CalendarTab courseId="c1" canEdit timezone="UTC" now={OCT_20} />);
+    await screen.findByText('Taller');
+    expect(screen.queryByRole('button', { name: 'Editar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Borrar' })).toBeNull();
+  });
+
+  it('labels institution events and, with showCourseName, the course of each event', async () => {
+    page = { events: [event(), event({ id: 'e3', title: 'Feriado', courseId: null, courseName: null })], deadlines: [] };
+    const { unmount } = render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={OCT_20} />);
+    expect(await screen.findByText('Institución')).toBeInTheDocument();
+    expect(screen.queryByText('Matemática')).toBeNull();
+    unmount();
+    render(<CalendarTab canEdit={false} timezone="UTC" now={OCT_20} showCourseName />);
+    expect(await screen.findByText('Matemática')).toBeInTheDocument();
+    expect(screen.getByText('Institución')).toBeInTheDocument();
+    expect(rangeCalls().at(-1)?.has('courseId')).toBe(false);
+  });
+
+  it('shows an empty state when there is nothing scheduled', async () => {
+    page = { events: [], deadlines: [] };
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={OCT_20} />);
+    expect(await screen.findByRole('heading', { name: 'No hay eventos próximos' })).toBeInTheDocument();
+  });
+
+  it('shows an error with a retry button', async () => {
+    failRange = true;
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={OCT_20} />);
+    expect(await screen.findByText('No se pudo cargar el calendario.')).toBeInTheDocument();
+    failRange = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Taller')).toBeInTheDocument();
+  });
+
+  it('has no axe violations', async () => {
+    page = { events: [event({ canEdit: true, coverUrl: 'https://cdn.example/c.png' }), taller()], deadlines: [deadline(), deadline({ kind: 'ACTIVITY', itemId: 'i8', title: 'Debate', href: '/courses/c1/community/activities/i8' })] };
+    const { container } = render(<CalendarTab courseId="c1" canEdit timezone="UTC" now={Date.parse('2026-11-03T15:10:00Z')} />);
+    await screen.findByText('Taller');
+    await expectNoA11yViolations(container);
+  });
+});

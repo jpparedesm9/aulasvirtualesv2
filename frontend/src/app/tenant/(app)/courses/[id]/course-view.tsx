@@ -6,8 +6,9 @@ import { useState } from 'react';
 import { PageHeader } from '@/components/app/page-header';
 import { Badge, Breadcrumbs, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui';
 import type { CategoryDto, CourseAccess, CourseDto, SelfOption } from '@/lib/api/types';
-import { useApiQuery } from '@/lib/api/hooks';
+import { useApiQuery, useMe } from '@/lib/api/hooks';
 import type { SpaceInfo } from '@/lib/community/types';
+import { LazyCalendarTab } from './calendar/lazy';
 import { LazyWall } from './community/lazy';
 import { ContentTab } from './content/content-tab';
 import { CourseRail } from './course-rail';
@@ -16,7 +17,7 @@ import { Overview } from './overview';
 import { ParticipantsPanel } from './participants-panel';
 import { SettingsPanel } from './settings-panel';
 
-type Tab = 'community' | 'content' | 'participants' | 'overview';
+type Tab = 'community' | 'content' | 'calendar' | 'participants' | 'overview';
 type Manage = 'methods' | 'settings';
 
 /**
@@ -31,7 +32,9 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
   const { data: course = initial } = useApiQuery<CourseDto>(['course', initial.id], `tenant/courses/${initial.id}`, { initialData: initial });
   const showPeople = caps.canViewEnrolments;
   const showContent = caps.canUpdate || myRoles.length > 0;
-  const tabs = [space && 'community', showContent && 'content', showPeople && 'participants', 'overview'].filter((v): v is Tab => !!v);
+  // Zona del usuario para el calendario (sin zona en el perfil, UTC: la pestaña avisa de fijarla).
+  const timezone = useMe({ enabled: showContent }).data?.timezone ?? 'UTC';
+  const tabs = [space && 'community', showContent && 'content', showContent && 'calendar', showPeople && 'participants', 'overview'].filter((v): v is Tab => !!v);
   const manage = [showPeople && 'methods', caps.canUpdate && 'settings'].filter((v): v is Manage => !!v);
   const allowed: string[] = [...tabs, ...manage];
   const fallback = tabs[0]!;
@@ -60,6 +63,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
               <TabsList aria-label={t('tabsLabel')}>
                 {space ? <TabsTrigger value="community">{t('tabCommunity')}</TabsTrigger> : null}
                 {showContent ? <TabsTrigger value="content">{t('tabContent')}</TabsTrigger> : null}
+                {showContent ? <TabsTrigger value="calendar">{t('tabCalendar')}</TabsTrigger> : null}
                 {showPeople ? <TabsTrigger value="participants">{t('tabParticipants')}</TabsTrigger> : null}
                 <TabsTrigger value="overview">{t('tabOverview')}</TabsTrigger>
               </TabsList>
@@ -78,6 +82,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
             </div>
             {space ? <TabsContent value="community"><LazyWall courseId={course.id} initialSpace={space} /></TabsContent> : null}
             {showContent ? <TabsContent value="content"><ContentTab courseId={course.id} canEdit={caps.canUpdate} /></TabsContent> : null}
+            {showContent ? <TabsContent value="calendar"><LazyCalendarTab courseId={course.id} canEdit={caps.canUpdate} timezone={timezone} /></TabsContent> : null}
             {showPeople ? <TabsContent value="participants"><ParticipantsPanel courseId={course.id} canManage={caps.canManageEnrolments} /></TabsContent> : null}
             <TabsContent value="overview"><Overview course={course} selfOptions={selfOptions} myRoles={myRoles} /></TabsContent>
           </Tabs>

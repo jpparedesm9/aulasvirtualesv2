@@ -1,0 +1,133 @@
+'use client';
+import { Plus } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, Button, EmptyState, Link, Skeleton } from '@/components/ui';
+import { useCalendarRange } from '@/lib/calendar/hooks';
+import type { Deadline, EventView } from '@/lib/calendar/types';
+import { isoToZonedLocal, zoneOffsetLabel } from '@/lib/calendar/zoned';
+import { cn } from '@/lib/utils/cn';
+import { DeadlineCard } from './deadline-card';
+import { EventCard } from './event-card';
+import { EventDetailDialog } from './event-detail-dialog';
+import { addDays, dayHeading, dayKey, startOfDay } from './format';
+import { LazyEventDialog } from './lazy';
+import { useOpenEvent } from './use-open-event';
+
+type Filter = 'UPCOMING' | 'DEADLINES';
+const FILTERS: readonly Filter[] = ['UPCOMING', 'DEADLINES'];
+type Entry = { kind: 'EVENT'; at: string; e: EventView } | { kind: 'DEADLINE'; at: string; d: Deadline };
+
+/** Días hacia delante que cubre la lista y días hacia atrás que añade «Ver anteriores». */
+const AHEAD_DAYS = 60;
+const PAST_DAYS = 30;
+/** La ventana de «Unirse» se reevalúa cada minuto. */
+const TICK_MS = 60_000;
+
+export interface CalendarTabProps {
+  /** Sin curso: el calendario de toda la institución. */
+  courseId?: string;
+  /** Puede crear eventos («Nuevo evento»). */
+  canEdit: boolean;
+  /** Zona del usuario: agrupa por día y pinta las horas en ella (no en la del navegador). */
+  timezone: string;
+  /** Muestra el curso de cada evento (el calendario de la institución). */
+  showCourseName?: boolean;
+  /** Instante fijo de «ahora» (pruebas); sin él, el reloj real refrescado cada minuto. */
+  now?: number;
+}
+
+/** Chips de filtro, como los del muro. */
+function FilterChips({ value, onChange }: { value: Filter; onChange: (next: Filter) => void }) {
+  const t = useTranslations('calendar');
+  return (
+    <div role="group" aria-label={t('filterLabel')} className="flex gap-2">
+      {FILTERS.map((f) => (
+        <button key={f} type="button" aria-pressed={value === f} onClick={() => onChange(f)}
+          className={cn('inline-flex h-control-sm shrink-0 items-center whitespace-nowrap rounded-full border px-5 text-sm font-medium transition-colors duration-150 focus-visible:focus-ring',
+            value === f ? 'border-fill-strong bg-fill-strong text-fg-on-strong' : 'border-border-default bg-bg-surface text-fg-muted hover:bg-fill-subtle hover:text-fg-primary')}>
+          {t(f === 'UPCOMING' ? 'upcoming' : 'deadlines')}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Pestaña «Calendario» de la ficha del curso (y, sin `courseId`, el calendario de la institución): eventos y entregas desde hoy hasta 60
+ * días, agrupados por día en la zona del usuario; el detalle de un evento se abre en un diálogo con `?evento=ID`.
+ */
+export function CalendarTab({ courseId, canEdit, timezone, showCourseName = false, now: fixedNow }: CalendarTabProps) {
+  const t = useTranslations('calendar');
+  const locale = useLocale();
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (fixedNow !== undefined) return;
+    const id = window.setInterval(() => setTick(Date.now()), TICK_MS);
+    return () => window.clearInterval(id);
+  }, [fixedNow]);
+  const now = fixedNow ?? tick;
+  const [filter, setFilter] = useState<Filter>('UPCOMING');
+  const [past, setPast] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const detail = useOpenEvent();
+
+  const today = isoToZonedLocal(new Date(now).toISOString(), timezone).slice(0, 10);
+  const from = startOfDay(addDays(today, past ? -PAST_DAYS : 0), timezone);
+  const to = startOfDay(addDays(today, AHEAD_DAYS), timezone);
+  const range = useCalendarRange(from, to, courseId);
+
+  const days = useMemo(() => {
+    const data = range.data;
+    if (!data) return [];
+    const entries: Entry[] = [
+      ...(filter === 'DEADLINES' ? [] : data.events.map((e): Entry => ({ kind: 'EVENT', at: e.startsAt, e }))),
+      ...data.deadlines.map((d): Entry => ({ kind: 'DEADLINE', at: d.at, d })),
+    ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    const groups = new Map<string, Entry[]>();
+    for (const entry of entries) {
+      const key = dayKey(entry.at, timezone);
+      groups.set(key, [...(groups.get(key) ?? []), entry]);
+    }
+    return [...groups].map(([key, list]) => ({ key, heading: dayHeading(list[0]!.at, locale, timezone), list }));
+  }, [range.data, filter, timezone, locale]);
+
+  return (
+    <div className="grid gap-6">
+      <h2 className="sr-only">{t('title')}</h2>
+      {timezone === 'UTC' ? <Alert tone="info">{t('zoneHint')} <Link href="/profile">{t('zoneHintLink')}</Link></Alert> : null}
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <FilterChips value={filter} onChange={setFilter} />
+        {canEdit ? <Button leading={<Plus className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => setCreating(true)}>{t('newEvent')}</Button> : null}
+      </header>
+      <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-fg-muted">
+        <p>{t('zoneLabel', { zone: timezone, offset: zoneOffsetLabel(timezone, new Date(now), locale) })}</p>
+        {past ? null : <Button variant="ghost" size="sm" onClick={() => setPast(true)}>{t('pastLink')}</Button>}
+      </div>
+      {range.isPending ? (
+        <div className="grid gap-5" aria-hidden><Skeleton className="h-24" /><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
+      ) : range.isError && !range.data ? (
+        <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void range.refetch()}>{t('retry')}</Button>}>{t('loadError')}</Alert>
+      ) : days.length === 0 ? (
+        <EmptyState title={t('empty')} description={t('emptyBody')} />
+      ) : (
+        days.map((day) => (
+          <section key={day.key} aria-labelledby={`day-${day.key}`} className="grid gap-4">
+            <h3 id={`day-${day.key}`} className="text-sm font-semibold text-fg-primary first-letter:uppercase"><time dateTime={day.key}>{day.heading}</time></h3>
+            <ul className="grid gap-4">
+              {day.list.map((entry) => (
+                <li key={entry.kind === 'EVENT' ? `e-${entry.e.id}` : `d-${entry.d.kind}-${entry.d.itemId}`}>
+                  {entry.kind === 'EVENT'
+                    ? <EventCard event={entry.e} now={now} timezone={timezone} showCourseName={showCourseName} onOpen={detail.open} />
+                    : <DeadlineCard deadline={entry.d} timezone={timezone} />}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
+      {creating ? <LazyEventDialog courseId={courseId ?? null} defaultTimezone={timezone} onClose={() => setCreating(false)} onSaved={() => setCreating(false)} /> : null}
+      {detail.openId ? <EventDetailDialog id={detail.openId} timezone={timezone} now={now} showCourseName={showCourseName} onClose={detail.close} /> : null}
+    </div>
+  );
+}

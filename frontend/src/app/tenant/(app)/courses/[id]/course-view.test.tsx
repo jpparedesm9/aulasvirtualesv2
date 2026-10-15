@@ -9,6 +9,8 @@ const q = vi.hoisted(() => ({ search: '' }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams(q.search) }));
 // El muro va en su propio chunk: aquí basta con saber que la pestaña lo monta con el espacio leído en el servidor.
 vi.mock('./community/lazy', () => ({ LazyWall: ({ courseId, initialSpace }: { courseId: string; initialSpace?: SpaceInfo }) => <p>muro:{courseId}:{initialSpace?.spaceId ?? 'sin-espacio'}</p> }));
+// El calendario también va en su propio chunk: basta con saber que la pestaña lo monta con el curso, quién edita y la zona del usuario.
+vi.mock('./calendar/lazy', () => ({ LazyCalendarTab: ({ courseId, canEdit, timezone }: { courseId: string; canEdit: boolean; timezone: string }) => <p>calendario:{courseId}:{String(canEdit)}:{timezone}</p> }));
 
 const course: CourseDto = { id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: 'Álgebra y funciones.', visible: true, startAt: null, endAt: null };
 const caps = (over: Partial<CourseAccess>): CourseAccess => ({ canUpdate: false, canDelete: false, canViewEnrolments: false, canManageEnrolments: false, canConfigureEnrolments: false, ...over });
@@ -31,13 +33,39 @@ describe('CourseView tabs', () => {
     show(caps({}), ['student']);
     expect(tab('Comunidad')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('muro:c1:w1')).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Aula', 'Acerca de']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Aula', 'Calendario', 'Acerca de']);
   });
 
   it('opens on Comunidad for editors without enrolment', () => {
     show(caps({ canUpdate: true, canViewEnrolments: true }), []);
     expect(tab('Comunidad')).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Aula', 'Participantes', 'Acerca de']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Aula', 'Calendario', 'Participantes', 'Acerca de']);
+  });
+
+  it('shows the Calendario tab to course members, between Aula and Participantes, and opens it from ?tab=calendar', () => {
+    q.search = 'tab=calendar';
+    show(caps({ canUpdate: true, canViewEnrolments: true }), []);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Aula', 'Calendario', 'Participantes', 'Acerca de']);
+    expect(tab('Calendario')).toHaveAttribute('aria-selected', 'true');
+    // Sin zona en /auth/me, las horas van en UTC (la pestaña avisa de fijarla en el perfil).
+    expect(screen.getByText('calendario:c1:true:UTC')).toBeInTheDocument();
+  });
+
+  it('passes the zone of the user to the calendar and writes ?tab=calendar when chosen', async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async (input) => String(input).endsWith('/auth/me')
+      ? Response.json({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana', locale: 'es', timezone: 'America/Guayaquil', roles: [], capabilities: [], entitlement: null })
+      : api(input));
+    show(caps({}), ['student']);
+    await userEvent.click(tab('Calendario'));
+    expect(new URL(window.location.href).searchParams.get('tab')).toBe('calendar');
+    expect(await screen.findByText('calendario:c1:false:America/Guayaquil')).toBeInTheDocument();
+  });
+
+  it('outsiders have no Calendario tab', () => {
+    q.search = 'tab=calendar';
+    show(caps({}), [], null);
+    expect(screen.queryByRole('tab', { name: 'Calendario' })).toBeNull();
+    expect(tab('Acerca de')).toHaveAttribute('aria-selected', 'true');
   });
 
   it('has no Comunidad tab without a space and then opens on Aula', () => {

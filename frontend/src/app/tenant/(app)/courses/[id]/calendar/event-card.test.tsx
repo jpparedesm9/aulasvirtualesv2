@@ -1,0 +1,77 @@
+import { renderWithProviders as render, screen, userEvent } from '@/test/render';
+import { DeadlineCard } from './deadline-card';
+import { EventCard } from './event-card';
+import { deadline, event } from './fixtures';
+
+const at = (iso: string) => Date.parse(iso);
+const card = (over: Parameters<typeof event>[0] = {}, now = at('2026-10-20T12:00:00Z'), more: { showCourseName?: boolean; onOpen?: (id: string) => void } = {}) =>
+  render(<EventCard event={event(over)} now={now} timezone="America/Guayaquil" showCourseName={more.showCourseName ?? false} onOpen={more.onOpen ?? vi.fn()} />);
+
+describe('EventCard', () => {
+  it('shows the hour in the user zone, the duration, the place and the author', () => {
+    card();
+    expect(screen.getByRole('article')).toBeInTheDocument();
+    expect(screen.getByText('10:00').closest('time')).toHaveAttribute('datetime', '2026-11-03T15:00:00Z');
+    expect(screen.getByText('60 min')).toBeInTheDocument();
+    expect(screen.getByText(/En línea/)).toBeInTheDocument();
+    expect(screen.getByText('por Ana Pérez')).toBeInTheDocument();
+  });
+
+  it('the title opens the detail', async () => {
+    const onOpen = vi.fn();
+    card({}, undefined, { onOpen });
+    await userEvent.click(screen.getByRole('button', { name: 'Clase en vivo' }));
+    expect(onOpen).toHaveBeenCalledWith('e1');
+  });
+
+  it('an in-person event shows its address and never a join link', () => {
+    card({ locationKind: 'IN_PERSON', locationUrl: null, locationAddress: 'Aula 204' }, at('2026-11-03T15:10:00Z'));
+    expect(screen.getByText(/Aula 204/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Unirse' })).toBeNull();
+  });
+
+  it.each([
+    ['15 min before the start', '2026-11-03T14:45:00Z', true],
+    ['16 min before the start', '2026-11-03T14:44:00Z', false],
+    ['at the end', '2026-11-03T16:00:00Z', true],
+    ['after the end', '2026-11-03T16:01:00Z', false],
+  ])('Unirse %s: %s', (_label, now, shown) => {
+    card({}, at(now));
+    expect(!!screen.queryByRole('link', { name: 'Unirse' })).toBe(shown);
+  });
+
+  it('an online event with an http (not https) link has no join link', () => {
+    card({ locationUrl: 'http://zoom.us/j/1' }, at('2026-11-03T15:10:00Z'));
+    expect(screen.queryByRole('link', { name: 'Unirse' })).toBeNull();
+  });
+
+  it('the cover is decorative', () => {
+    const { container } = card({ coverUrl: 'https://cdn.example/c.png' });
+    expect(container.querySelector('img')).toHaveAttribute('alt', '');
+  });
+
+  it('names the course only with showCourseName, and always marks institution events', () => {
+    const { unmount } = card({}, undefined, { showCourseName: true });
+    expect(screen.getByText('Matemática')).toBeInTheDocument();
+    unmount();
+    card({ courseId: null, courseName: null });
+    expect(screen.getByText('Institución')).toBeInTheDocument();
+  });
+});
+
+describe('DeadlineCard', () => {
+  it('shows the Entrega chip, the hour, the kind and the link to the assignment', () => {
+    render(<DeadlineCard deadline={deadline()} timezone="America/Guayaquil" />);
+    expect(screen.getByText('Entrega')).toBeInTheDocument();
+    expect(screen.getByText('23:59').closest('time')).toHaveAttribute('datetime', '2026-11-06T04:59:00Z');
+    expect(screen.getByText('Práctica 3')).toBeInTheDocument();
+    expect(screen.getByText('Tarea del aula')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ir a la tarea' })).toHaveAttribute('href', '/courses/c1/learn?item=i9');
+  });
+
+  it('a forum activity links to the activity', () => {
+    render(<DeadlineCard deadline={deadline({ kind: 'ACTIVITY', href: '/courses/c1/community/activities/i8' })} timezone="UTC" />);
+    expect(screen.getByText('Actividad del foro')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ir a la actividad' })).toHaveAttribute('href', '/courses/c1/community/activities/i8');
+  });
+});
