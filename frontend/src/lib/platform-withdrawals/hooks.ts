@@ -9,7 +9,11 @@ import type { WithdrawalStatus } from '@/lib/withdrawals/types';
 const STALE = 30_000;
 /** La píldora del menú se refresca despacio y solo con la pestaña visible (React Query pausa el intervalo en segundo plano). */
 const COUNTS_REFETCH_MS = 120_000;
-/** El detalle lleva el destino en claro: sin observadores se descarta de la caché a los pocos segundos. */
+/**
+ * Solo descarta la copia de React Query a los pocos segundos de salir del detalle. No borra el destino en claro de todos lados:
+ * la página lo carga en el servidor (page.tsx), así que viaja en el HTML/RSC y queda en la caché del router de Next y en la caché
+ * de atrás/adelante del navegador; volver atrás puede mostrarlo de nuevo sin una nueva lectura auditada.
+ */
 const DETAIL_GC_MS = 5_000;
 
 export function useWithdrawalQueue(params: WithdrawalQueueParams, initialData?: PlatformWithdrawalRow[]) {

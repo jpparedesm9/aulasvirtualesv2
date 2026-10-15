@@ -1614,7 +1614,8 @@
   },
   "errors": {
     "generic": "Algo ha fallado. Inténtalo de nuevo.", "network": "No hay conexión con el servidor.", "notFoundTitle": "No encontramos esta página", "notFoundBody": "Esta dirección no corresponde a ninguna institución o la página no existe.",
-    "forbiddenTitle": "No tienes permiso", "forbiddenBody": "Pide acceso a un administrador de tu institución.", "sessionExpired": "Tu sesión ha caducado. Vuelve a entrar."
+    "forbiddenTitle": "No tienes permiso", "forbiddenBody": "Pide acceso a un administrador de tu institución.", "sessionExpired": "Tu sesión ha caducado. Vuelve a entrar.",
+    "rateLimited": "Demasiadas solicitudes: espera un minuto e inténtalo de nuevo."
   },
   "design": { "title": "Componentes", "description": "Catálogo vivo del design system con el tema activo.", "states": "Estados", "previewMode": "Vista previa del editor de tema" },
   "courses": {

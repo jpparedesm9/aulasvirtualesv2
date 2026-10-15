@@ -1,6 +1,6 @@
 'use client';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Alert, AlertDialog, AlertDialogContent, Badge, Button, Card, CardContent, CardDescription, CardHeader, CopyField, Dialog, DialogContent, DialogFooter,
   Field, Input, KeyValue, Link, Stat, Textarea, useToast,
@@ -18,8 +18,10 @@ type Action = 'approve' | 'reject' | 'paid';
 
 /**
  * Detalle de un retiro (spec C §6): datos para pagar (lectura auditada), saldo de la institución, acciones e historial.
- * El destino solo vive en la caché de React Query (se descarta a los segundos de salir) y nunca se escribe en el almacenamiento
- * del navegador, en registros ni en avisos; el único acceso es el botón «Copiar» de cada campo.
+ * El destino llega descifrado desde el servidor (page.tsx): viaja en el HTML/RSC y queda en la caché del router de Next y en la
+ * caché de atrás/adelante del navegador, de modo que volver atrás puede mostrarlo sin una nueva lectura auditada. Este componente
+ * no lo escribe en el almacenamiento del navegador, en registros ni en avisos (la copia de React Query se descarta a los segundos);
+ * el único acceso es el botón «Copiar» de cada campo.
  */
 export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
   const t = useTranslations('platformWithdrawals');
@@ -39,7 +41,11 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
   const d = data.destination;
   const usd = (cents: number) => formatUsd(cents, locale);
   const when = (iso: string | null) => (iso ? f.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' }) : '—');
-  const close = () => { setAction(null); setText(''); setTextError(null); };
+  // Cada apertura/cierre del diálogo es una «sesión»: el resultado de una petición de una sesión cerrada no toca el estado.
+  const session = useRef(0);
+  const pending = reject.isPending || paid.isPending;
+  const open = (next: Action) => { session.current += 1; setText(''); setTextError(null); setAction(next); };
+  const close = () => { session.current += 1; setAction(null); setText(''); setTextError(null); };
   const failed = (e: unknown) => {
     const title = !isApiError(e) ? te('generic')
       : e.status === 429 ? te('rateLimited')
@@ -55,6 +61,7 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
       return;
     }
     setTextError(null);
+    const mine = session.current;
     try {
       if (action === 'reject') {
         await reject.mutateAsync(check.value);
@@ -63,8 +70,9 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
         await paid.mutateAsync(check.value);
         toast({ title: t('paid'), tone: 'success' });
       }
-      close();
+      if (session.current === mine) close();
     } catch (e) {
+      if (session.current !== mine) { failed(e); return; }
       // La referencia repetida se corrige en el propio campo; un cambio de estado cierra el diálogo (la acción ya no aplica).
       if (isApiError(e) && e.status === 409 && e.code === 'CONFLICT' && action === 'paid') setTextError(t('errReferenceTaken'));
       else {
@@ -127,9 +135,9 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
       {w.status === 'REJECTED' ? <Alert tone="info">{t('rejectedWith', { reason: w.rejectReason ?? '' })}</Alert> : null}
       {w.status === 'REQUESTED' || w.status === 'APPROVED' ? (
         <div className="flex flex-wrap gap-4">
-          {w.status === 'REQUESTED' ? <Button onClick={() => setAction('approve')}>{t('approve')}</Button> : null}
-          {w.status === 'APPROVED' ? <Button onClick={() => setAction('paid')}>{t('markPaid')}</Button> : null}
-          <Button variant="secondary" onClick={() => setAction('reject')}>{t('reject')}</Button>
+          {w.status === 'REQUESTED' ? <Button onClick={() => open('approve')}>{t('approve')}</Button> : null}
+          {w.status === 'APPROVED' ? <Button onClick={() => open('paid')}>{t('markPaid')}</Button> : null}
+          <Button variant="secondary" onClick={() => open('reject')}>{t('reject')}</Button>
         </div>
       ) : null}
 
@@ -150,8 +158,9 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
         <AlertDialogContent title={t('approveTitle')} description={t('approveBody', { net: usd(w.netCents) })} confirmLabel={t('approve')}
           cancelLabel={tc('cancel')} onConfirm={confirmApprove} onError={(e) => { close(); failed(e); }} />
       </AlertDialog>
-      <Dialog open={action === 'reject' || action === 'paid'} onOpenChange={(o) => { if (!o) close(); }}>
+      <Dialog open={action === 'reject' || action === 'paid'} onOpenChange={(o) => { if (!o && !pending) close(); }}>
         <DialogContent title={action === 'reject' ? t('rejectTitle') : t('paidTitle')}
+          onEscapeKeyDown={(ev) => { if (pending) ev.preventDefault(); }} onInteractOutside={(ev) => { if (pending) ev.preventDefault(); }}
           description={action === 'reject' ? t('rejectBody', { amount: usd(w.grossCents) }) : t('paidBody', { net: usd(w.netCents) })}>
           <form noValidate onSubmit={(ev) => { ev.preventDefault(); void submitText(); }} className="grid gap-6">
             {action === 'reject' ? (
@@ -164,8 +173,8 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
               </Field>
             )}
             <DialogFooter className="mt-0">
-              <Button variant="secondary" onClick={close}>{tc('cancel')}</Button>
-              <Button type="submit" loading={reject.isPending || paid.isPending}>{action === 'reject' ? t('reject') : t('markPaid')}</Button>
+              <Button variant="secondary" disabled={pending} onClick={close}>{tc('cancel')}</Button>
+              <Button type="submit" loading={pending}>{action === 'reject' ? t('reject') : t('markPaid')}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

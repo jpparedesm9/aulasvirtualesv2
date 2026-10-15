@@ -146,6 +146,60 @@ describe('WithdrawalDetail', () => {
     expect(await screen.findByText('Rechazado: Cuenta no coincide')).toBeInTheDocument();
   });
 
+  const TOO_MANY = 'Demasiadas solicitudes: espera un minuto e inténtalo de nuevo.';
+
+  it('a 429 on approve explains the wait and closes the confirmation', async () => {
+    mockApi({ 'POST platform/withdrawals/w-1/approve': () => problem(429, 'RATE_LIMITED') });
+    render(<WithdrawalDetail id="w-1" initial={detail()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Aprobar' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Aprobar' }));
+    expect(await screen.findByText(TOO_MANY)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Aprobar' })).toBeEnabled();
+  });
+
+  it.each([['reject', 'Rechazar', 'Motivo', 'Cuenta no coincide', { reason: 'Cuenta no coincide' }, 'REQUESTED'],
+    ['paid', 'Marcar pagado', 'Referencia del pago', 'PP-1', { reference: 'PP-1' }, 'APPROVED']] as const)(
+    'a 429 on %s explains the wait and keeps the dialog open to retry', async (path, button, label, value, body, status) => {
+      mockApi({ [`POST platform/withdrawals/w-1/${path}`]: () => problem(429, 'RATE_LIMITED') });
+      render(<WithdrawalDetail id="w-1" initial={detail({ withdrawal: row({ status }) })} />);
+      await userEvent.click(screen.getByRole('button', { name: button }));
+      const dialog = await screen.findByRole('dialog');
+      await userEvent.type(within(dialog).getByLabelText(label), value);
+      await userEvent.click(within(dialog).getByRole('button', { name: button }));
+      expect(await screen.findByText(TOO_MANY)).toBeInTheDocument();
+      expect(posts()).toEqual([{ url: `platform/withdrawals/w-1/${path}`, method: 'POST', body }]);
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+    });
+
+  it('cannot be dismissed while the request is pending and a late conflict does not leak into the next opening', async () => {
+    calls = [];
+    let release!: (r: Response) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const method = init?.method ?? 'GET';
+      calls.push({ url: String(input).replace('/bff/', ''), method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (method === 'POST') return new Promise<Response>((resolve) => { release = resolve; });
+      return Response.json([]);
+    });
+    render(<WithdrawalDetail id="w-1" initial={detail({ withdrawal: row({ status: 'APPROVED' }) })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Marcar pagado' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText('Referencia del pago'), 'PP-1');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Marcar pagado' }));
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancelar' })).toBeDisabled());
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    release(problem(409, 'CONFLICT'));
+    expect(await within(dialog).findByText('Esa referencia ya se registró en otro retiro.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Marcar pagado' }));
+    const again = await screen.findByRole('dialog');
+    expect(within(again).queryByText('Esa referencia ya se registró en otro retiro.')).toBeNull();
+    expect(within(again).getByLabelText('Referencia del pago')).toHaveValue('');
+  });
+
   it('flags a negative balance and shows no actions on a closed withdrawal', () => {
     mockApi({});
     render(<WithdrawalDetail id="w-1" initial={detail({ withdrawal: row({ status: 'PAID', paidReference: 'PP-9', paidAt: '2026-10-15T10:00:00Z', tenantAvailableCents: -3_000 }) })} />);

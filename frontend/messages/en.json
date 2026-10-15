@@ -1614,7 +1614,8 @@
   },
   "errors": {
     "generic": "Something went wrong. Try again.", "network": "Cannot reach the server.", "notFoundTitle": "We could not find this page", "notFoundBody": "This address does not match any institution, or the page does not exist.",
-    "forbiddenTitle": "You do not have permission", "forbiddenBody": "Ask an administrator of your institution for access.", "sessionExpired": "Your session has expired. Sign in again."
+    "forbiddenTitle": "You do not have permission", "forbiddenBody": "Ask an administrator of your institution for access.", "sessionExpired": "Your session has expired. Sign in again.",
+    "rateLimited": "Too many requests: wait a minute and try again."
   },
   "design": { "title": "Components", "description": "Living catalog of the design system with the active theme.", "states": "States", "previewMode": "Theme editor preview" },
   "courses": {
