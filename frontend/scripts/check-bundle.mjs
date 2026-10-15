@@ -22,9 +22,13 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // /tenant/courses/[id] (panel de métodos de matrícula con MEMBERSHIP de B + preparación del vídeo en el navegador) y /tenant/design
 // (bloque «membership» de la portada) quedaron en 302 y 301 KB al unir las ramas de cobros y de vídeo: 305 hasta recortarlas (backlog).
 // La ficha al estilo de Skool (ADR-0070) monta el muro de la comunidad al cargar (pestaña por defecto), con sus diálogos de tema y de nuevo
-// tema en `next/dynamic`: 308 KB; el feed al estilo de Skool (ADR-0071: píldora, chips, tarjeta con avatares y miniatura) la deja en 309. 310 hasta
-// recortar la ficha (backlog); las demás rutas no cambian.
-const ROUTE_LIMITS_KB = { '/tenant/admin/site': 310, '/tenant/courses/[id]': 310, '/tenant/design': 305 };
+// tema en `next/dynamic`: 308 KB; el feed al estilo de Skool (ADR-0071: píldora, chips, tarjeta con avatares y miniatura) la deja en 309.
+// El calendario de eventos (ADR-0072) suma a la ficha la pestaña Calendario y sus diálogos (detalle, crear/editar con `zod`, `Composer`,
+// selector de zona y portada) en `next/dynamic`, y el widget «Próximos eventos» del rail en el inicial: 362 KB (255 inicial + 106 lazy).
+// Este script cuenta TODOS los chunks `next/dynamic` de la ruta aunque el diálogo solo se monte al pulsar «Nuevo evento»: el muro y el
+// calendario se montan legítimamente en la ficha. 365 hasta recortarla (backlog: ForumMarkdown duplicado en los chunks del muro y del
+// calendario ≈3,6 KB; `zod` ≈34 KB en el chunk del diálogo; panel de métodos con MEMBERSHIP; preparación del vídeo); las demás rutas no cambian.
+const ROUTE_LIMITS_KB = { '/tenant/admin/site': 310, '/tenant/courses/[id]': 365, '/tenant/design': 305 };
 const limitFor = (route) => (process.env.BUNDLE_LIMIT_KB ? LIMIT_KB : ROUTE_LIMITS_KB[route] ?? LIMIT_KB);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));

@@ -4,6 +4,10 @@ import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitF
 import { EventDialog } from './event-dialog';
 import { event } from './fixtures';
 
+// Cada prueba tipea en varios campos y abre Selects de Radix: 2,7–3,6 s en solitario, y bajo la
+// carga de la suite completa en paralelo superan los 5 s por defecto. Se amplía solo en este fichero.
+vi.setConfig({ testTimeout: 20_000 });
+
 let posted: Record<string, unknown>[];
 let postedUrls: string[];
 let patched: Record<string, unknown>[];
