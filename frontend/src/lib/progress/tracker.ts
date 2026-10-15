@@ -15,7 +15,8 @@ export class ProgressTracker {
   private lastSentPosition = -1;
   private ticked = false;
 
-  constructor(private readonly send: (b: Beat) => void, private readonly flushAt = 15) {}
+  /** 30 s por envío (antes 15): la mitad de peticiones al backend con la misma precisión; el servidor acepta hasta 30 s por latido. */
+  constructor(private readonly send: (b: Beat) => void, private readonly flushAt = 30) {}
 
   tick(time: number, duration?: number): void {
     if (typeof duration === 'number' && Number.isFinite(duration) && duration > 0) this.duration = Math.round(duration);
