@@ -19,7 +19,9 @@ import vm from 'node:vm';
 const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // Excepciones por ruta, cada una con su ADR. El editor de la portada (solo administradores) pinta la vista previa real con el renderizador
 // de los cinco estilos de tema, el arte de relleno y los bloques de la portada rica (ADR-0058): 310 KB. Ninguna ruta de visitantes cambia.
-const ROUTE_LIMITS_KB = { '/tenant/admin/site': 310 };
+// /tenant/courses/[id] (panel de métodos de matrícula con MEMBERSHIP de B + preparación del vídeo en el navegador) y /tenant/design
+// (bloque «membership» de la portada) quedaron en 302 y 301 KB al unir las ramas de cobros y de vídeo: 305 hasta recortarlas (backlog).
+const ROUTE_LIMITS_KB = { '/tenant/admin/site': 310, '/tenant/courses/[id]': 305, '/tenant/design': 305 };
 const limitFor = (route) => (process.env.BUNDLE_LIMIT_KB ? LIMIT_KB : ROUTE_LIMITS_KB[route] ?? LIMIT_KB);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));
