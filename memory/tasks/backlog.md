@@ -637,7 +637,7 @@ Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` �
 - [ ] Expresión del enlace del evento duplicada en `EventController` y `EventNotifier`; `produces=text/calendar` da 406 con `Accept: application/json`.
 - [ ] Recheck de cuota solo al pedir el ticket de portada; el tope por archivo de `EVENT_COVER` es el del material (`max_file_bytes`); claves de error de respaldo engañosas (duración y zona inválidas, inalcanzables desde los `Select`).
 - [ ] Aserciones de `AssetTypePolicyTest` para `EVENT_COVER`.
-- [x] Autoservicio de zona e idioma: hecho el 2026-10-15 en la rama `feat/zona-horaria-autoservicio` ([[0073-autoservicio-de-idioma-y-zona-horaria]]); pendiente de fusión y despliegue (backend antes que Workers, sin migración).
+- [x] Autoservicio de zona e idioma: hecho el 2026-10-15 en la rama `feat/zona-horaria-autoservicio` ([[0073-autoservicio-de-idioma-y-zona-horaria]]); fusionado en `main` (`cc5611fd`) y desplegado el mismo día (Workers `66c62e8a` y `3005bd9c`); falta probar el formulario con un alumno real en `testing`.
 - [ ] Tras [[0073-autoservicio-de-idioma-y-zona-horaria]]: el idioma no se valida contra los habilitados por la institución (ni en la ruta de administración); una zona que `Intl` acepta y el backend no (offset, alias) sale como error general del formulario, no en el campo; el formulario del administrador no tiene las sugerencias IANA ni «Usar la de este dispositivo».
 
 ### Frontend
