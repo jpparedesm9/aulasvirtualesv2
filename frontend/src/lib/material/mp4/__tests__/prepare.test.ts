@@ -69,6 +69,15 @@ describe('prepareVideoUpload', () => {
     expect(r.blocker).toBeUndefined();
   });
 
+  it('probeErrorIsTreatedAsUnknown', async () => {
+    const d = deps({ durationSeconds: undefined });
+    d.probe.mockRejectedValueOnce(new Error('createObjectURL'));
+    const r = await prepareVideoUpload(mb(1), d);
+    expect(r.blocker).toBeUndefined();
+    expect(r.durationSeconds).toBeUndefined();
+    expect(r.warnings).toEqual([]);
+  });
+
   it('webmOnlyProbes', async () => {
     const d = deps({}, { playability: 'ok', durationSeconds: 9 });
     const r = await prepareVideoUpload(new File(['x'], 'clase.webm', { type: 'video/webm' }), d);

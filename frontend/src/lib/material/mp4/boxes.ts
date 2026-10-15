@@ -4,6 +4,9 @@
  */
 export interface Box { type: string; offset: number; size: number; headerSize: number }
 
+/** Un `moov` mayor no se lee ni se reordena en el navegador (memoria): se sube tal cual con aviso. */
+export const MAX_MOOV_BYTES = 32 * 1024 * 1024;
+
 /** Contenedores cuyo interior se recorre al buscar `mvhd`, `tkhd`, `hdlr`, `stsd`, `stco`/`co64` y `cmov`. */
 export const CONTAINERS: ReadonlySet<string> = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl']);
 

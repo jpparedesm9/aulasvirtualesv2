@@ -173,6 +173,14 @@ describe('AddFileDialog — preparación del vídeo S3', () => {
     expect(await screen.findByText(/por minuto/)).toBeInTheDocument();
   });
 
+  it('uploadsTheOriginalWhenPreparationFails', async () => {
+    prepare.mockRejectedValue(new Error('inesperado'));
+    const uploadVideo = vi.fn(() => queuedTask());
+    await pickAndSubmit(uploadVideo);
+    await waitFor(() => expect(uploadVideo).toHaveBeenCalledWith('s1', expect.any(File), 'clase', { durationSeconds: undefined }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('skipsPreparationOnBunny', async () => {
     const uploadVideo = vi.fn(() => queuedTask());
     await pickAndSubmit(uploadVideo, 'BUNNY');

@@ -7,7 +7,7 @@ import type { MaterialQuotaDto } from '@/lib/api/types';
 import { materialErrorMessage, uploadErrorText } from '@/lib/material/errors';
 import { contentTypeOf, isAllowedMaterialType, isVideoFile, titleFromFilename } from '@/lib/material/files';
 import { useMaterialQuota, type MaterialActions } from '@/lib/material/hooks';
-import { prepareVideoUpload } from '@/lib/material/mp4';
+import { prepareVideoUpload, type PreparedVideo } from '@/lib/material/mp4';
 import { DIRECT_VIDEO_TYPES, isDirectVideoFile, type UploadTask } from '@/lib/material/upload-task';
 import { formatBytes } from '@/lib/utils/datetime';
 
@@ -105,9 +105,11 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
     const s3 = quota?.videoProvider === 'S3';
     if (s3) {
       setPreparing(true);
-      let prepared;
+      let prepared: PreparedVideo;
       try {
         prepared = await prepareVideoUpload(f);
+      } catch {
+        prepared = { file: f, warnings: [], remuxed: false };   // la preparación nunca impide subir
       } finally {
         setPreparing(false);
       }

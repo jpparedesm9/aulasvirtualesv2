@@ -57,7 +57,12 @@ export async function prepareVideoUpload(file: File, deps: PrepareDeps = {}): Pr
     }
     result.durationSeconds = validDuration(info.durationSeconds);
   }
-  const probed = await probe(file);
+  let probed: ProbeResult;
+  try {
+    probed = await probe(file);
+  } catch {
+    probed = { playability: 'unknown' };   // sin objectURL o sin <video>: no se sabe, no se bloquea
+  }
   if (probed.playability === 'unsupported') return { ...result, file, remuxed: false, blocker: 'codec' };
   if (result.durationSeconds === undefined) result.durationSeconds = validDuration(probed.durationSeconds);
   if (result.durationSeconds !== undefined && (file.size * 8) / result.durationSeconds > MAX_BITRATE_BPS) result.warnings.push('highBitrate');

@@ -1,4 +1,4 @@
-import { readBox, readBoxes, walk, type Box } from './boxes';
+import { MAX_MOOV_BYTES, readBox, readBoxes, walk, type Box } from './boxes';
 
 export interface Mp4Info {
   durationSeconds?: number;
@@ -19,10 +19,12 @@ const fourcc = (bytes: Uint8Array, at: number) => decoder.decode(bytes.subarray(
  * Lee el `moov` (solo él) y saca duración (`mvhd`), dimensiones (`tkhd` de la primera pista con anchura), códecs (`stsd` por
  * pista, según su `hdlr`) y si el índice precede al `mdat`. Lanza si no hay `moov`, si una caja es inválida o si el archivo está truncado.
  */
-export async function inspectMp4(file: Blob): Promise<Mp4Info> {
+export async function inspectMp4(file: Blob, opts: { maxMoovBytes?: number } = {}): Promise<Mp4Info> {
   const boxes = await readBoxes(file);
   const moovBox = boxes.find((b) => b.type === 'moov');
   if (!moovBox) throw new Error('mp4: sin moov');
+  // El tope se comprueba ANTES de materializar el moov: una cabecera corrupta o un `size = 0` podrían abarcar el archivo entero.
+  if (moovBox.size > (opts.maxMoovBytes ?? MAX_MOOV_BYTES)) throw new Error('mp4: moov demasiado grande');
   const mdat = boxes.find((b) => b.type === 'mdat');
   const bytes = await readBox(file, moovBox);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

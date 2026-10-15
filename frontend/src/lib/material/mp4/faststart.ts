@@ -1,13 +1,18 @@
-import { walk } from './boxes';
+import { MAX_MOOV_BYTES, walk } from './boxes';
 import type { Mp4Info } from './inspect';
 
-/** Un `moov` mayor no se reordena en el navegador (memoria): se sube tal cual con aviso. */
-export const MAX_MOOV_BYTES = 32 * 1024 * 1024;
+export { MAX_MOOV_BYTES };
 const MAX_U32 = 0xffff_ffff;
 
-/** Hay `moov`, va después del `mdat`, no está comprimido (`cmov`) y cabe en memoria. */
+/**
+ * Hay `moov`, va después del `mdat`, no está comprimido (`cmov`), cabe en memoria y ningún `mdat` lo sigue: mover el `moov` solo
+ * desplaza lo que estaba antes de él, así que con datos detrás (archivos concatenados) sumar el delta a todos los `stco` corrompería.
+ * Como `qt-faststart`, en ese caso no se toca.
+ */
 export function needsFaststart(info: Mp4Info): boolean {
-  return !!info.moov && !info.moovBeforeMdat && !info.moov.compressed && info.moov.size <= MAX_MOOV_BYTES;
+  const moov = info.moov;
+  if (!moov || info.moovBeforeMdat || moov.compressed || moov.size > MAX_MOOV_BYTES) return false;
+  return !info.boxes.some((b) => b.type === 'mdat' && b.offset > moov.offset);
 }
 
 /**

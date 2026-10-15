@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readBoxes } from '../boxes';
 import { MAX_MOOV_BYTES, faststart, needsFaststart } from '../faststart';
 import { inspectMp4 } from '../inspect';
-import { box, moov, mp4, toFile, trak } from './fixtures';
+import { box, ftyp, moov, mp4, toFile, trak } from './fixtures';
 
 const payload = () => Uint8Array.from({ length: 120 }, (_, i) => i % 251);
 const mdat = () => box('mdat', payload());
@@ -44,6 +44,15 @@ describe('faststart', () => {
     expect(needsFaststart(await inspectMp4(toFile(mp4({ moovFirst: false, moov: compressed, mdat: mdat() }))))).toBe(false);
     const info = await inspectMp4(toFile(mp4({ moovFirst: false, moov: m, mdat: mdat() })));
     expect(needsFaststart({ ...info, moov: { ...info.moov!, size: MAX_MOOV_BYTES + 1 } })).toBe(false);
+  });
+
+  it('skipsWhenAnMdatFollowsTheMoov', async () => {
+    // ftyp mdat moov mdat: mover el moov solo desplaza el primer mdat; sumar el delta a todos los stco apuntaría fuera del segundo.
+    const m = moov({ timescale: 1, duration: 1, tracks: [trak({ handler: 'vide', codec: 'avc1', offsets: [40, 400] })] });
+    const bytes = new Uint8Array([...ftyp(), ...mdat(), ...m, ...box('mdat', new Uint8Array(50))]);
+    const info = await inspectMp4(toFile(bytes));
+    expect(info.moovBeforeMdat).toBe(false);
+    expect(needsFaststart(info)).toBe(false);
   });
 
   it('throwsWhenAnOffsetWouldOverflow', async () => {

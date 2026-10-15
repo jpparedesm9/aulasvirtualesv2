@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { inspectMp4 } from '../inspect';
 import { box, moov, mp4, toFile, trak } from './fixtures';
 
@@ -35,6 +35,14 @@ describe('inspectMp4', () => {
     const info = await inspectMp4(toFile(mp4({ moovFirst: true, moov: moov({ timescale: 1, duration: 1, tracks: [video('avc1'), video('hvc1', 0, 0), audio('Opus')] }), mdat: mdat() })));
     expect(info.videoCodecs).toEqual(['avc1', 'hvc1']);
     expect(info.audioCodecs).toEqual(['Opus']);
+  });
+
+  it('refusesAMoovLargerThanTheCapWithoutReadingIt', async () => {
+    const m = moov({ timescale: 1, duration: 1, tracks: [video()] });
+    const file = toFile(mp4({ moovFirst: true, moov: m, mdat: mdat() }));
+    const slice = vi.spyOn(file, 'slice');
+    await expect(inspectMp4(file, { maxMoovBytes: m.byteLength - 1 })).rejects.toThrow(/demasiado grande/);
+    expect(slice.mock.calls.every(([start, end]) => (end as number) - (start as number) <= 16)).toBe(true);   // solo cabeceras
   });
 
   it('throwsWithoutMoovOrOnTruncatedFile', async () => {
