@@ -1701,3 +1701,91 @@ Si ya existe alguna fila en `withdrawal` **no revertir**: `withdrawal`, `withdra
 - **Referencias de pago sin distinguir mayúsculas:** se guardan normalizadas en mayúsculas (25.1); el índice único `withdrawal_paid_reference` compara el valor guardado, así que una referencia escrita a mano en SQL sin normalizar no la detectaría: escribir siempre por el portal.
 - **Una solicitud abierta por institución:** mientras haya una `REQUESTED` o `APPROVED`, otra solicitud responde 409 `WITHDRAWAL_OPEN`. Tope de 5 solicitudes por institución en 24 h (cuentan las canceladas y rechazadas).
 - **Sin rotación de la clave maestra:** ver 25.3.
+
+## 26. Calendario de eventos (módulo `calendar`, V32)
+
+Spec: `docs/superpowers/specs/2026-10-15-calendario-de-eventos-diseno.md`. Rama `worktree-calendario-eventos`. Fase 1 del calendario: no depende de cobros ni de la IA.
+
+**Qué hace:** el calendario reúne en una sola vista los eventos de los cursos del usuario, los de toda la institución y las fechas límite de tareas y actividades. El profesor (o quien tenga `event:manage`) crea eventos de un curso o de la institución con título, descripción en Markdown, inicio, duración, zona horaria, lugar (en línea con enlace o presencial con dirección) y portada opcional. Cada evento se descarga como `.ics` (`GET /api/tenant/events/{id}.ics`), avisa a su audiencia al crearse, al cambiar de fecha y al cancelarse (`event.created`, `event.cancelled`) y genera un recordatorio 24 h antes (`event.reminder`) que envía un trabajo programado. Los eventos entran en el respaldo por institución (orden 80, tras los cursos; la restauración devuelve también `reminder_sent_at`, así que no se repiten recordatorios ya enviados).
+
+**Cambio visible en toda la plataforma: las fechas pasan a mostrarse en la zona horaria del usuario.** `GET /api/auth/me` devuelve ahora `timezone` (la del perfil; `UTC` si no está fijada o para cuentas de plataforma) y las fechas y horas se muestran con ella. **Avisar a las instituciones** antes del despliegue: horas que antes se veían en UTC cambiarán de aspecto. Quien tenga `UTC` en su perfil verá un aviso para fijar su zona.
+
+**Migración aditiva:** `V32__calendar.sql` no borra ni reescribe datos de negocio. Crea la tabla `event` (con RLS `ENABLE` + `FORCE` y la política `tenant_isolation`, y los índices `event_tenant_starts_idx`, `event_course_starts_idx` y `event_reminder_idx`) y, sobre lo existente:
+
+- Amplía `asset_purpose_check` con el propósito `EVENT_COVER` (portada pública del evento).
+- Crea la capability `event:manage` y la concede al rol MANAGER de cada institución existente (las nuevas la reciben por `DefaultRoles`).
+
+Sin cambio de comportamiento hasta que alguien cree un evento, salvo el formato de fechas de arriba. **No hay migración inversa automática**: ver 26.6.
+
+### 26.1 Respaldo previo y prueba de V32 sobre una copia
+
+1. **Respaldo previo:** `pg_dump` en el CT 103 (`/root/backups/pre-v32-<fecha>.dump`) con `SELECT max(version::int) FROM flyway_schema_history WHERE success;` = 31.
+2. **Ensayar V32 sobre una copia** restaurada de ese respaldo, arrancando el backend nuevo contra ella, y comprobar **con el rol dueño** (con `aulas_app` la RLS oculta `role_capability` y `tenant`: las consultas darían 0 filas):
+
+   ```sql
+   -- la tabla con RLS forzada (relforcerowsecurity = true)
+   SELECT relname, relforcerowsecurity FROM pg_class WHERE relname = 'event';
+   -- event:manage en el rol MANAGER de todas las instituciones
+   SELECT count(*) AS instituciones FROM tenant;
+   SELECT count(*) AS con_event_manage FROM role_capability WHERE capability_code = 'event:manage';
+   ```
+
+   Esperado: `event` con `relforcerowsecurity = true`; el recuento de `role_capability` con `event:manage` **igual al número de instituciones** (un MANAGER por institución). Comprobar también que el recuento de `asset` no cambió y que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
+
+### 26.2 Variables
+
+Son propiedades de Spring con valor por defecto (`app.calendar.*` en `application.yml`): sin definirlas el comportamiento es el de la tabla. Para cambiarlas hay que pasarlas al contenedor `app` (`docker-compose.api.yml` aún no las lista: añadirlas a su bloque `environment` y a `/opt/aulasvirtuales/infra/.env`) y recrear los contenedores (`docker compose up -d`).
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `CALENDAR_TICK` | `PT15M` | Propiedad `app.calendar.tick`: cada cuánto el trabajo programado busca eventos cuyo recordatorio toca enviar. |
+| `CALENDAR_INITIAL_DELAY` | `PT1M` | Propiedad `app.calendar.initial-delay`: espera tras el arranque antes de la primera pasada. |
+| `CALENDAR_REMINDER_LEAD` | `PT24H` | Propiedad `app.calendar.reminder-lead`: antelación del recordatorio respecto al inicio del evento. |
+
+### 26.3 Reconstruir y desplegar
+
+1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V32 (con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers: el frontend nuevo llama a rutas y a un campo de `/api/auth/me` que el backend anterior no tiene.
+2. **Workers después:** reconstruir y redesplegar `aulasvirtuales-frontend` y `aulasvirtuales-admin` (`pnpm build` + `pnpm cf:build`, §3; Node 24).
+
+### 26.4 Humo
+
+En la institución `testing`:
+
+1. `GET /api/auth/me` incluye `timezone`.
+2. Con un profesor o administrador, crear un evento de curso (`POST /api/tenant/courses/{curso}/events`) con inicio en el futuro; un alumno matriculado lo ve en `GET /api/tenant/calendar` y en los próximos eventos del curso.
+3. `GET /api/tenant/events/{id}.ics` responde **200** con `Content-Type: text/calendar` y `Content-Disposition: attachment`.
+4. Al crearse, el aviso `event.created` aparece en la campana de los alumnos; para probar el recordatorio, crear un evento que empiece en menos de `CALENDAR_REMINDER_LEAD` y esperar a la siguiente pasada (`CALENDAR_TICK`): llega `event.reminder` a la campana.
+5. Hacer un respaldo de la institución y comprobar en el detalle del trabajo que `stats.event` es al menos 1.
+
+### 26.5 Vigilancia la primera semana
+
+```sql
+-- Eventos por institución y cuántos tienen ya el recordatorio enviado
+SELECT tenant_id, count(*) AS eventos, count(reminder_sent_at) AS con_recordatorio FROM event GROUP BY 1;
+-- Eventos que debieron avisar y no lo hicieron (empezaron hace menos de 1 día y sin marca)
+SELECT id, tenant_id, title, starts_at FROM event
+ WHERE reminder_sent_at IS NULL AND starts_at < now() AND starts_at > now() - interval '1 day' ORDER BY starts_at;
+```
+
+Revisar también el log del trabajo del recordatorio y las quejas de usuarios con horas «movidas»: casi siempre es un perfil con `UTC` (ver el aviso de arriba).
+
+### 26.6 Reversión (solo si no hay eventos)
+
+Si ya existe alguna fila en `event` **no revertir**: son datos de las instituciones. Comprobarlo: `SELECT count(*) FROM event;` debe dar 0. Si no hay filas, con el rol dueño y con `app` y `platform-app` parados, antes de desplegar el backend anterior (las guardas abortan la transacción completa si hay eventos o portadas):
+
+```sql
+BEGIN;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM event) THEN RAISE EXCEPTION 'hay eventos: no revertir'; END IF; END $$;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM asset WHERE purpose = 'EVENT_COVER') THEN RAISE EXCEPTION 'hay portadas: no revertir'; END IF; END $$;
+DROP TABLE event;
+DELETE FROM role_capability WHERE capability_code = 'event:manage';
+DELETE FROM capability WHERE code = 'event:manage';
+-- asset_purpose_check vuelve a la lista de V24 (sin EVENT_COVER)
+ALTER TABLE asset DROP CONSTRAINT asset_purpose_check;
+ALTER TABLE asset ADD CONSTRAINT asset_purpose_check
+  CHECK (purpose IN ('BRANDING','COURSE_MATERIAL','COURSE_VIDEO','SITE_IMAGE','FORUM_ATTACHMENT','ASSIGNMENT_SUBMISSION'));
+DELETE FROM flyway_schema_history WHERE version = '32';
+COMMIT;
+```
+
+Alternativa más simple: restaurar el `pg_dump` de 26.1 con el backend anterior (pierde lo ocurrido desde el respaldo).

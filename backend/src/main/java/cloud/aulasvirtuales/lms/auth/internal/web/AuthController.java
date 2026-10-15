@@ -89,10 +89,10 @@ public class AuthController {
         AuthenticatedPrincipal p = AuthenticatedPrincipal.current();
         if (p.kind() == AuthenticatedPrincipal.Kind.PLATFORM) {
             PlatformAccount acc = platformAccounts.findById(p.userId()).orElseThrow(() -> new DomainException(ErrorCode.UNAUTHORIZED));
-            return new AuthDtos.MeResponse(acc.id().toString(), "PLATFORM", acc.email(), acc.email(), "es", List.of("PLATFORM_ADMIN"), List.of("platform:*"), null);
+            return new AuthDtos.MeResponse(acc.id().toString(), "PLATFORM", acc.email(), acc.email(), "es", "UTC", List.of("PLATFORM_ADMIN"), List.of("platform:*"), null);
         }
         UserAccount u = accounts.findById(p.userId()).orElseThrow(() -> new DomainException(ErrorCode.UNAUTHORIZED));
-        return new AuthDtos.MeResponse(u.id().toString(), "USER", u.email(), u.displayName(), u.locale(), permissions.rolesOf(u.id()), permissions.capabilitiesOf(u.id()), entitlementOrNull());
+        return new AuthDtos.MeResponse(u.id().toString(), "USER", u.email(), u.displayName(), u.locale(), u.timezone() == null ? "UTC" : u.timezone(), permissions.rolesOf(u.id()), permissions.capabilitiesOf(u.id()), entitlementOrNull());
     }
 
     /** {@code /me} se carga en todas las páginas: si el cálculo del plan falla, se responde sin él (el frontend ya trata el nulo) y se registra. */
