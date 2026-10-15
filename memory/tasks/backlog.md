@@ -618,3 +618,39 @@ Producción en `main` (Flyway 31). Lo desplegado y verificado está en [[estado-
 - [ ] Contadores en la tarjeta del curso (miembros, activos esta semana, docentes) cuando exista endpoint; nada de «en línea» ([[0038-sondeo-en-lugar-de-tiempo-real]]).
 - [ ] Ocultar la barra lateral al estudiante dentro del curso (como ya hace `/learn`) o `topbar` por defecto para instituciones pequeñas.
 - [ ] Recortar `/tenant/courses/[id]` por debajo de 300 KB (308 hoy; excepción 310): candidatos, el panel de métodos con MEMBERSHIP y la preparación del vídeo (ya en backlog), y el chunk del muro con sus diálogos.
+
+## Calendario de eventos: pendientes tras la fase 1 (2026-10-15, [[0072-calendario-de-eventos-fase-1]])
+Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` §26). Estado en [[estado-actual]].
+
+### Antes de fusionar
+- [ ] Revisión a ojo contra el backend real (o el simulado de [[0070-ficha-del-curso-estilo-skool-comunidad-como-portada]]): pestaña, widget, diálogo y `/calendar` a 800 y 1440 px con `America/Guayaquil` y `UTC` (aviso); zona obsoleta en navegación suave tras login/logout sin `router.refresh`.
+- [ ] Desplegar según §26 (respaldo previo y ensayo de V32 sobre copia de producción; el relleno de `event:manage` para instituciones existentes no tiene prueba).
+
+### Backend
+- [ ] Quitar una portada guardada (hoy `PATCH` trata `null` como «sin cambio») y barrido de portadas `EVENT_COVER` huérfanas, que cuentan en la cuota (misma deuda que `SITE_IMAGE`); portada no ligada a su autor ni curso.
+- [ ] N+1 de audiencia (`isHiddenFor` por matriculado al avisar) y de entregas (lectura por curso en `DeadlineSource`): consultas en lote.
+- [ ] Título «Mañana: {0}» falso para recordatorios de eventos del mismo día (creados a menos de 24 h); cadenas en español en el bundle inglés de los avisos.
+- [ ] Editores sin matrícula no ven los eventos de curso en `/calendar`.
+- [ ] `PATCH` revalida la ventana con `startsAt` sin cambio; `ZoneId.of` admite offsets no IANA; campos incoherentes se descartan sin 422; solo se rechaza `\n` en el título; `canEdit` repetido en `view()`; código de `ADDRESS_MAX`.
+- [ ] Carrera: el `UPDATE` de `markReminded` no recomprueba `starts_at`; la rama sin transacción del notificador no tiene `try/catch`; `actorId` nulo en `event.created`; segunda conexión del pool en el `afterCommit` (`REQUIRES_NEW`).
+- [ ] `IcsWriter.escape`: neutralizar el `\r` suelto; expresión del enlace del evento duplicada en `EventController` y `EventNotifier`; `produces=text/calendar` da 406 con `Accept: application/json`.
+- [ ] Recheck de cuota solo al pedir el ticket de portada; el tope por archivo de `EVENT_COVER` es el del material (`max_file_bytes`); claves de error de respaldo engañosas (duración y zona inválidas, inalcanzables desde los `Select`).
+- [ ] Comentario de `AssetPurpose.EVENT_COVER` («cuenta en la cuota») y aserciones de `AssetTypePolicyTest` para `EVENT_COVER`.
+
+### Frontend
+- [ ] Recortar `/tenant/courses/[id]` (362 KB; excepción 365) hacia 310: diferir el diálogo «Nuevo evento» con `import()` (no se monta al cargar) o validar sin `zod` (≈34 KB); `ForumMarkdown` duplicado en los chunks del muro y del calendario (≈3,6 KB); panel de métodos con MEMBERSHIP; preparación del vídeo.
+- [ ] `zonedLocalToIso` acepta minutos 60–99 (validar o exigir ida y vuelta); zona inválida lanza `RangeError` en vez de `null` (un `/me` con zona mala rompería el formulario); horas inexistentes del hueco DST no uniformes; comentario del «primer offset» inexacto; `isValidZone` admite offsets y alias.
+- [ ] Sin `placeholderData` en `useCalendarRange` (parpadeo del esqueleto); esqueleto sin `role="status"`; salto de maquetación al aparecer el widget (sin esqueleto); la caja de día se lee «nov3» con lector de pantalla.
+- [ ] `?evento=` suelto sin `tab=calendar` queda en la URL; vacío de «Entregas» con el texto de eventos; `useDeleteEvent` instanciado por tarjeta; `size-4` frente a `size-icon-sm`; llamada extra a `/me` en rutas sin `getMe`.
+
+### Pruebas
+- [ ] Backend: `V32MigrationTest` sin filas (CHECKs y RLS sin prueba directa); `between` con lista de cursos y `upcoming` (cubiertos de forma indirecta); bordes de solapamiento y de la ventana del recordatorio; validación de `CalendarProperties`; reglas sin prueba (`clearReminder`, cambio de tipo, curso inexistente 404, curso oculto, docente frente a evento de institución); 422 sin asertar `$.code`; rollback y ventana del notificador; `contains` → `containsExactly`; `UTC` de cuentas de plataforma en `/me`; portada de otro tenant, `complete` con otro propósito, cambio de tipo en edición, descripción sola; X-ALT-DESC y plegado multibyte del `.ics`.
+- [ ] Frontend: cableado layout → `Providers` de la zona; TZ de las pruebas sin fijar (con `Asia/Tokyo` la prueba de agrupación sería real); `setInterval` de «Unirse»; `AlertDialogContent` y `onError` del borrado; prueba negativa del widget dependiente de tiempos; tapa de 3 del widget; fallback `null` de `timezone` en `page.test`; Feb 30, hueco DST, `IN_PERSON` en enlaces y claves de hooks en `lib/calendar`.
+- [ ] `event-dialog.test.tsx` necesita `testTimeout` de 20 s: acortar con `paste` en vez de `type` si la suite vuelve a acercarse.
+
+### Docs
+- [ ] `docs/deploy.md` §26: decir que con los valores por defecto no se toca compose ni `.env`; quitar el nombre de la rama; indicar el rol dueño para las consultas de 26.5. Las variables `CALENDAR_*` no están en `docker-compose.api.yml` ni en `.env.example` (son opcionales).
+
+### Fases siguientes
+- [ ] **Fase 2:** recurrencia (y editar «solo esta ocurrencia»).
+- [ ] **Fase 3:** vista de mes, RSVP/asistencia, feed de suscripción `.ics`, audiencia por cohorte, portada con recorte.
