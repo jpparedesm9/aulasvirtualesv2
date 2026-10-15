@@ -55,7 +55,7 @@ final class AssetTypePolicy {
             case BRANDING -> BRANDING;
             case COURSE_MATERIAL -> COURSE_MATERIAL;
             case COURSE_VIDEO -> COURSE_VIDEO;
-            case SITE_IMAGE -> SITE_IMAGE;
+            case SITE_IMAGE, EVENT_COVER -> SITE_IMAGE;
             case FORUM_ATTACHMENT -> FORUM_ATTACHMENT;
             case ASSIGNMENT_SUBMISSION -> ASSIGNMENT_SUBMISSION;
         };

@@ -64,7 +64,7 @@ public class AssetService implements Assets {
         if (!AssetTypePolicy.allows(purpose, r.contentType())) throw new DomainException(ErrorCode.ASSET_INVALID, r.contentType());
         long max = maxBytes(purpose, props);
         if (r.sizeBytes() > max) throw new DomainException(ErrorCode.ASSET_INVALID, "size > " + max);
-        if (purpose != AssetPurpose.BRANDING && purpose != AssetPurpose.SITE_IMAGE && r.visibility() != UploadRequest.Visibility.PRIVATE) {
+        if (purpose != AssetPurpose.BRANDING && purpose != AssetPurpose.SITE_IMAGE && purpose != AssetPurpose.EVENT_COVER && r.visibility() != UploadRequest.Visibility.PRIVATE) {
             throw new DomainException(ErrorCode.ASSET_INVALID, "visibility");
         }
         UUID id = UUID.randomUUID();
@@ -81,7 +81,7 @@ public class AssetService implements Assets {
     private long maxBytes(AssetPurpose purpose, StorageProperties props) {
         return switch (purpose) {
             case BRANDING -> props.maxUploadBytes();
-            case SITE_IMAGE -> Math.min(AssetTypePolicy.SITE_IMAGE_MAX_BYTES, material.maxUploadBytes());
+            case SITE_IMAGE, EVENT_COVER -> Math.min(AssetTypePolicy.SITE_IMAGE_MAX_BYTES, material.maxUploadBytes());
             case FORUM_ATTACHMENT -> Math.min(forum.maxAttachmentBytes(), material.maxUploadBytes());
             case ASSIGNMENT_SUBMISSION -> Math.min(assignment.maxUploadBytes(), material.maxUploadBytes());
             default -> material.maxUploadBytes();

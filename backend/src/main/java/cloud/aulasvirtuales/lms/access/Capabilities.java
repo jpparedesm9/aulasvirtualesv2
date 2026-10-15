@@ -32,6 +32,8 @@ public final class Capabilities {
     public static final String MEMBERSHIP_MANAGE = "membership:manage";
     /** Solicitar y cancelar retiros de la institución (cobros C). Solo el rol {@code admin}, no los roles MANAGER personalizados. */
     public static final String WITHDRAWAL_MANAGE = "withdrawal:manage";
+    /** Crear, editar y borrar eventos del calendario de toda la institución (los de un curso los gestiona quien edita el curso). */
+    public static final String EVENT_MANAGE = "event:manage";
     // portada y mantenimiento
     public static final String TENANT_SITE_MANAGE = "tenant:site:manage";
     public static final String TENANT_MAINTENANCE_MANAGE = "tenant:maintenance:manage";
@@ -50,5 +52,5 @@ public final class Capabilities {
             ENROL_VIEW, ENROL_MANAGE, ENROL_CONFIG, ENROL_SELF, COHORT_VIEW, COHORT_MANAGE, BACKUP_MANAGE,
             TENANT_SITE_MANAGE, TENANT_MAINTENANCE_MANAGE, TENANT_MAINTENANCE_BYPASS,
             FORUM_VIEW, FORUM_POST, FORUM_ANNOUNCE, FORUM_MODERATE, FORUM_REOPEN, BILLING_MANAGE, MEMBERSHIP_MANAGE,
-            WITHDRAWAL_MANAGE);
+            WITHDRAWAL_MANAGE, EVENT_MANAGE);
 }
