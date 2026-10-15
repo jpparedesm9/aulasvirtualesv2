@@ -1,10 +1,9 @@
 'use client';
-import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Alert, Button, Dialog, DialogContent, Field, Input, Select } from '@/components/ui';
 import { uploadForumAttachment } from '@/lib/community/attachments';
-import { COMMUNITY_CATEGORIES, communityBase } from '@/lib/community/constants';
+import { COMMUNITY_CATEGORIES } from '@/lib/community/constants';
 import { communityErrorMessage } from '@/lib/community/errors';
 import { useCreateTopic } from '@/lib/community/hooks';
 import type { ForumCategory, SpaceInfo } from '@/lib/community/types';
@@ -15,11 +14,14 @@ import { Composer } from './composer';
 const TITLE_MAX = 200;
 const BODY_MAX = 10_000;
 
-/** Se abre como un diálogo sobre el muro (como en Skool). `spaceId`/`basePath`: en una actividad el tema se crea en su espacio y la navegación posterior se queda en ella (sin categorías: siempre «General»). */
-export function NewTopic({ courseId, space, onClose, spaceId, basePath = communityBase(courseId) }: { courseId: string; space: SpaceInfo; onClose: () => void; spaceId?: string; basePath?: string }) {
+/**
+ * Se abre como un diálogo sobre el muro (como en Skool). `spaceId`: en una actividad el tema se crea en su espacio (sin categorías: siempre
+ * «General»). Al publicar no cambia de página: avisa con `onCreated(id)` y quien lo monta (muro o actividad) cierra el formulario y abre el
+ * tema en su propio diálogo (`?tema=`), así el usuario sigue donde estaba.
+ */
+export function NewTopic({ courseId, space, onClose, onCreated, spaceId }: { courseId: string; space: SpaceInfo; onClose: () => void; onCreated: (topicId: string) => void; spaceId?: string }) {
   const t = useTranslations('community');
   const tErr = useTranslations('community.errors');
-  const router = useRouter();
   const create = useCreateTopic(courseId, spaceId);
   const [category, setCategory] = useState<ForumCategory>('GENERAL');
   const [title, setTitle] = useState('');
@@ -56,7 +58,7 @@ export function NewTopic({ courseId, space, onClose, spaceId, basePath = communi
     const ac = new AbortController();
     controller.current = ac;
     const { signal } = ac;
-    let navigated = false;
+    let reported = false;
     setBusy(true);
     try {
       // Los adjuntos ya subidos (de un intento anterior) no se vuelven a subir.
@@ -78,13 +80,13 @@ export function NewTopic({ courseId, space, onClose, spaceId, basePath = communi
       if (signal.aborted) return;
       const created = await create.mutateAsync({ category, title: cleanTitle, body: cleanBody, attachmentIds: ids });
       if (signal.aborted) return;
-      router.push(`${basePath}/${encodeURIComponent(created.topic.id)}`);
-      navigated = true;
+      reported = true;
+      onCreated(created.topic.id);
     } catch (err) {
       if (!signal.aborted) setFormError(communityErrorMessage(err, tErr));
     } finally {
-      // Tras publicar el formulario sigue bloqueado hasta que la navegación lo desmonte (evita un segundo tema); solo un fallo lo libera.
-      if (!navigated && !signal.aborted) { locked.current = false; setBusy(false); }
+      // Tras publicar el formulario sigue bloqueado hasta que quien lo monta lo desmonte (evita un segundo tema); solo un fallo lo libera.
+      if (!reported && !signal.aborted) { locked.current = false; setBusy(false); }
     }
   };
 

@@ -78,7 +78,7 @@ export function Wall({ courseId, initialSpace }: { courseId: string; initialSpac
       </header>
       {info ? <ReadOnlyBanner courseId={courseId} info={info} /> : null}
       {canCompose ? <WriteSomething onOpen={() => setComposing(true)} /> : null}
-      {composing && info && canCompose ? <NewTopic courseId={courseId} space={info} onClose={() => setComposing(false)} /> : null}
+      {composing && info && canCompose ? <NewTopic courseId={courseId} space={info} onClose={() => setComposing(false)} onCreated={(id) => { setComposing(false); topic.open(id); }} /> : null}
       <CategoryChips value={filter} onChange={setFilter} />
       <TopicList key={filter} courseId={courseId} category={filter === 'ALL' ? null : filter} onOpen={topic.open} />
       {topic.openId ? <TopicDialog onClose={topic.close}><LazyTopic courseId={courseId} topicId={topic.openId} initialSpace={info} onClose={topic.close} /></TopicDialog> : null}

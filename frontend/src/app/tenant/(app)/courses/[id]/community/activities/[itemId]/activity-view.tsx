@@ -41,7 +41,7 @@ function Body({ courseId, activity, canEdit }: { courseId: string; activity: Act
         <h2 className="text-lg font-semibold text-fg-primary">{t('activity.topicsHeading')}</h2>
         {canCompose && !showComposer ? <Button leading={<Plus className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => setComposing(true)}>{t('wall.newTopic')}</Button> : null}
       </div>
-      {showComposer ? <NewTopic courseId={courseId} space={space} spaceId={activity.spaceId} basePath={activityBase(courseId, activity.itemId)} onClose={() => setComposing(false)} /> : null}
+      {showComposer ? <NewTopic courseId={courseId} space={space} spaceId={activity.spaceId} onClose={() => setComposing(false)} onCreated={(id) => { setComposing(false); topic.open(id); }} /> : null}
       <TopicList courseId={courseId} category={null} spaceId={activity.spaceId} basePath={activityBase(courseId, activity.itemId)} emptyBody={t('activity.emptyBody')} onOpen={topic.open} />
       {topic.openId ? <TopicDialog onClose={topic.close}><LazyThread courseId={courseId} topicId={topic.openId} activity={activity} onClose={topic.close} /></TopicDialog> : null}
     </div>

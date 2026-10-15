@@ -19,6 +19,7 @@ beforeEach(() => {
     calls.push({ url, method });
     if (method === 'PUT' && url.endsWith('/reopen')) return new Response(null, { status: 204 });
     if (url.includes('/auth/me')) return Response.json({ id: 'me', kind: 'USER', email: 'yo@x.test', displayName: 'Carla Soto', locale: 'es', roles: [], capabilities: [], entitlement: null });
+    if (method === 'POST' && url.endsWith('/forum/topics')) return Response.json({ topic: { id: 'new1' }, posts: [], nextCursor: null }, { status: 201 });
     if (url.includes('/forum/topics')) {
       const cat = new URL(url, 'http://x').searchParams.get('category') ?? 'ALL';
       const cursor = new URL(url, 'http://x').searchParams.get('cursor');
@@ -164,6 +165,20 @@ describe('Wall', () => {
     expect(screen.getByRole('link', { name: 'Buscar' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Moderación' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Escribe algo…' })).toBeInTheDocument();
+  });
+
+  it('publishing a new topic closes the form and opens the topic in the dialog, staying on the wall', async () => {
+    render(<Wall courseId="c1" initialSpace={space()} />);
+    await screen.findByText('Normas del curso');
+    await userEvent.click(screen.getByRole('button', { name: /Escribe algo|Nuevo tema/ }));
+    await userEvent.type(await screen.findByLabelText(/^Título/), 'Tema recién creado');
+    await userEvent.type(await screen.findByRole('textbox', { name: 'Mensaje' }), 'Hola');
+    await userEvent.click(screen.getByRole('button', { name: 'Publicar' }));
+    await waitFor(() => expect(new URL(window.location.href).searchParams.get('tema')).toBe('new1'));
+    expect(useRouter().push).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Nuevo tema' })).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    window.history.replaceState(null, '', '/');
   });
 
   it('wallPageUnchanged', async () => {

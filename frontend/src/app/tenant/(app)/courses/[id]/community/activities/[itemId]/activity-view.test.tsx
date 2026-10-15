@@ -19,6 +19,7 @@ beforeEach(() => {
     if (method === 'PUT' && url.endsWith('/forum/activities/s9')) { current = { ...current, ...(JSON.parse(String(init?.body)) as object) } as ActivityDto; return Response.json(current); }
     if (url.endsWith('/forum/activities/by-item/i1')) return Response.json(current);
     if (url.endsWith('/forum/spaces/s9/space')) return Response.json(current.space);
+    if (/\/forum\/spaces\/s9\/topics\/new1(\?|$)/.test(url)) return Response.json(topicView([post({ id: 'p9', body: 'Hola' })], { topic: topic({ id: 'new1', title: 'Mi tema' }) }));
     if (/\/forum\/spaces\/s9\/topics\/t1(\?|$)/.test(url)) return Response.json(topicView([post({ id: 'p0', body: 'Mi aporte completo' })], { topic: topic({ id: 't1', title: 'Mi aporte' }) }));
     if (url.endsWith('/auth/me')) return Response.json({ id: 'u1', kind: 'USER', email: 'a@b.c', displayName: 'Ana Pérez', locale: 'es', roles: [], capabilities: [], entitlement: null });
     if (url.includes('/forum/spaces/s9/topics')) return Response.json({ items, nextCursor: null });
@@ -100,7 +101,10 @@ describe('ActivityView', () => {
     await userEvent.type(await screen.findByLabelText(/^Título/), 'Mi tema');
     await userEvent.type(await screen.findByRole('textbox', { name: 'Mensaje' }), 'Hola');
     await userEvent.click(screen.getByRole('button', { name: 'Publicar' }));
-    await waitFor(() => expect(useRouter().push).toHaveBeenCalledWith('/courses/c1/community/activities/i1/new1'));
+    // El tema nuevo se abre en el diálogo de la actividad (`?tema=`), sin cambiar de página.
+    await waitFor(() => expect(new URL(window.location.href).searchParams.get('tema')).toBe('new1'));
+    expect(useRouter().push).not.toHaveBeenCalled();
+    window.history.replaceState(null, '', '/');
     expect(calls.find((c) => c.method === 'POST')?.url).toBe('/bff/tenant/courses/c1/forum/spaces/s9/topics');
     // Sin categoría para el estudiante: el tema de una actividad es siempre «General».
     expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({ category: 'GENERAL', title: 'Mi tema' });
