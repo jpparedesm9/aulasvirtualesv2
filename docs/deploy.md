@@ -1341,7 +1341,7 @@ rollback es quitar dos variables.
 ### 22.2 Clave compartida y Worker
 1. `openssl rand -hex 32` → la clave. Guárdala en el gestor de secretos; va en dos sitios y nunca en el repositorio.
 2. `cd media-worker && pnpm install && pnpm test && pnpm typecheck`.
-3. `pnpm wrangler login` (o `CLOUDFLARE_API_TOKEN`), `pnpm wrangler secret put MEDIA_SIGNING_KEY` (pega la clave) y `pnpm deploy`.
+3. `pnpm wrangler login` (o `CLOUDFLARE_API_TOKEN`), `pnpm wrangler secret put MEDIA_SIGNING_KEY` (pega la clave) y `pnpm wrangler deploy` (**no** `pnpm deploy`: es un comando propio de pnpm y falla fuera de un workspace).
    El primer despliegue crea `media.aulasvirtuales.cloud` (certificado incluido) y la ruta. Hasta cargar el secreto el Worker responde 503.
 
 ### 22.3 Backend
