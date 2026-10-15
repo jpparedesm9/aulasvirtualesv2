@@ -16,6 +16,8 @@ const { FakeUpload } = vi.hoisted(() => {
   return { FakeUpload };
 });
 vi.mock('tus-js-client', () => ({ Upload: FakeUpload }));
+// La preparación del MP4 (moov, códec, sonda) tiene sus propias pruebas en lib/material/mp4; aquí se deja pasar el archivo tal cual.
+vi.mock('@/lib/material/mp4', () => ({ prepareVideoUpload: async (file: File) => ({ file, warnings: [], remuxed: false }) }));
 const { put } = vi.hoisted(() => ({ put: vi.fn() }));
 vi.mock('@/lib/material/upload', async (original) => ({ ...(await original<typeof import('@/lib/material/upload')>()), putWithProgress: put }));
 

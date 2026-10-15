@@ -7,6 +7,7 @@ import type { MaterialQuotaDto } from '@/lib/api/types';
 import { materialErrorMessage, uploadErrorText } from '@/lib/material/errors';
 import { contentTypeOf, isAllowedMaterialType, isVideoFile, titleFromFilename } from '@/lib/material/files';
 import { useMaterialQuota, type MaterialActions } from '@/lib/material/hooks';
+import { prepareVideoUpload } from '@/lib/material/mp4';
 import { DIRECT_VIDEO_TYPES, isDirectVideoFile, type UploadTask } from '@/lib/material/upload-task';
 import { formatBytes } from '@/lib/utils/datetime';
 
@@ -60,6 +61,7 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
   const [notice, setNotice] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
+  const [preparing, setPreparing] = useState(false);
   const isVideo = file ? isVideoFile(file) : false;
 
   /** Comprobación antes de subir (spec §6: «comprobación antes de subir»; §7 para el vídeo); el backend vuelve a comprobarlo todo. */
@@ -90,12 +92,35 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
     if (f && !titleTouched) setTitle(titleFromFilename(f.name));
   };
 
-  /** El vídeo va directo a Bunny (TUS) y sigue subiendo con el diálogo cerrado; su progreso se ve en la fila del ítem. */
+  /**
+   * El vídeo va directo a Bunny (TUS) o a S3 (PUT) y sigue subiendo con el diálogo cerrado; su progreso se ve en la fila del ítem.
+   * En el camino S3 se prepara antes en el navegador (spec 2026-10-14 preparación): `moov` al principio, códec, bitrate y duración.
+   */
   const submitVideo = async (f: File) => {
     const controller = new AbortController();
-    abortRef.current = controller;                            // Cancelar o la X mientras se pide permiso: no se sube nada
+    abortRef.current = controller;                            // Cancelar o la X mientras se prepara o se pide permiso: no se sube nada
+    let upload = f;
+    let durationSeconds: number | undefined;
+    let description: string | undefined;
+    const s3 = quota?.videoProvider === 'S3';
+    if (s3) {
+      setPreparing(true);
+      let prepared;
+      try {
+        prepared = await prepareVideoUpload(f);
+      } finally {
+        setPreparing(false);
+      }
+      if (controller.signal.aborted) return;
+      if (prepared.blocker) { setError(t('videoCodecUnsupported')); return; }
+      upload = prepared.file;
+      durationSeconds = prepared.durationSeconds;
+      if (prepared.warnings.includes('highBitrate') && durationSeconds) description = t('videoBitrateHigh', { perMinute: formatBytes((upload.size / durationSeconds) * 60) });
+      else if (prepared.warnings.includes('slowStart')) description = t('videoSlowStart');
+      else if (prepared.remuxed) description = t('videoOptimized');
+    }
     setStarting(true);
-    const task = await started(actions.uploadVideo(sectionId, f, title));
+    const task = await started(s3 ? actions.uploadVideo(sectionId, upload, title, { durationSeconds }) : actions.uploadVideo(sectionId, f, title));
     setStarting(false);
     if (controller.signal.aborted) { task.cancel(); return; }
     if (task.state === 'failed') {
@@ -104,7 +129,8 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
       else setError(uploadErrorText(task.error, t));
       return;
     }
-    toast({ title: t('videoUploadStarted'), tone: 'success' });
+    // El diálogo se cierra al arrancar la subida: el aviso (bitrate, arranque lento) o la confirmación del reordenado van en el toast.
+    toast({ title: t('videoUploadStarted'), description, tone: description && !description.startsWith(t('videoOptimized')) ? 'info' : 'success' });
     onClose();
   };
 
@@ -130,7 +156,7 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
     }
   };
 
-  const busy = progress !== null || starting;
+  const busy = progress !== null || starting || preparing;
   useEffect(() => { onBusyChange(busy); return () => onBusyChange(false); }, [busy, onBusyChange]);
   useEffect(() => { onVideoChange(isVideo); return () => onVideoChange(false); }, [isVideo, onVideoChange]);
   return (
@@ -144,6 +170,7 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
         <Input id={titleId} value={title} maxLength={255} onChange={(e) => { setTitle(e.target.value); setTitleTouched(true); }} readOnly={busy} aria-busy={busy || undefined} />
       </Field>
       {progress !== null ? <ProgressBar value={progress} label={t('fileUploading')} showValue /> : null}
+      {preparing ? <p role="status" className="text-sm text-fg-muted">{t('videoPreparing')}</p> : null}
       <DialogFooter className="mt-0">
         <Button variant="secondary" onClick={onClose}>{tc('cancel')}</Button>
         <Button type="submit" loading={busy} leading={<Upload aria-hidden strokeWidth={1.75} />}>{t('upload')}</Button>

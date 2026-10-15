@@ -28,7 +28,7 @@ function emit() {
   for (const l of [...listeners]) l();
 }
 
-export function startVideoUpload(args: { courseId: string; sectionId: string; file: File; title?: string }): UploadTask {
+export function startVideoUpload(args: { courseId: string; sectionId: string; file: File; title?: string; durationSeconds?: number }): UploadTask {
   const task = createVideoUploadTask(args);
   tasks.set(task.id, task);
   task.subscribe((t) => {
