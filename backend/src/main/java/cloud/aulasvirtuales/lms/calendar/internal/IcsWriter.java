@@ -21,15 +21,19 @@ public final class IcsWriter {
         line(sb, "SEQUENCE:" + e.sequence());
         line(sb, "SUMMARY:" + escape(e.title()));
         if (e.description() != null && !e.description().isBlank()) line(sb, "DESCRIPTION:" + escape(e.description()));
-        if ("ONLINE".equals(e.locationKind())) { line(sb, "URL:" + e.locationUrl()); line(sb, "LOCATION:" + escape(e.locationUrl())); }
-        else line(sb, "LOCATION:" + escape(e.locationAddress()));
-        if (publicUrl != null) line(sb, "X-ALT-DESC;FMTTYPE=text/plain:" + escape(publicUrl));
+        boolean online = "ONLINE".equals(e.locationKind());
+        line(sb, "LOCATION:" + escape(online ? e.locationUrl() : e.locationAddress()));
+        // URL (RFC 5545 §3.8.4.6) admite un solo valor: la ficha del evento en la plataforma; sin ella, el enlace de la reunión.
+        String url = publicUrl != null ? publicUrl : (online ? e.locationUrl() : null);
+        if (url != null) line(sb, "URL:" + url);
         line(sb, "END:VEVENT"); line(sb, "END:VCALENDAR");
         return sb.toString();
     }
 
     static String escape(String s) {
-        return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\n").replace("\n", "\\n");
+        // CRLF y CR suelto pasan a LF antes del escape: un \r crudo cortaría la línea del contenido.
+        return s.replace("\r\n", "\n").replace("\r", "\n")
+                .replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n");
     }
 
     /** Plegado (RFC 5545 §3.1): líneas de 75 octetos como máximo; la continuación empieza con un espacio (que cuenta en los 75). */
