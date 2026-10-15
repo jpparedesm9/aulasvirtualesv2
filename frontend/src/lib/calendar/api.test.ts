@@ -1,0 +1,56 @@
+import { calendarApi } from './api';
+
+function stub(body: unknown = {}) {
+  const calls: Array<{ method: string; url: string; body: unknown }> = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    calls.push({ method: String(init?.method ?? 'GET'), url: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return new Response(JSON.stringify(body), { status: 200 });
+  });
+  return calls;
+}
+
+const input = { title: 'Clase', description: 'd', startsAt: '2026-11-03T15:00:00.000Z', durationMinutes: 60, timezone: 'America/Guayaquil', locationKind: 'ONLINE' as const, locationUrl: 'https://zoom.us/j/1' };
+
+describe('calendarApi', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('reads the range with from, to and the optional course', async () => {
+    const calls = stub({ events: [], deadlines: [] });
+    await calendarApi.range('2026-11-01T00:00:00Z', '2026-11-30T00:00:00Z', 'c1');
+    await calendarApi.range('2026-11-01T00:00:00Z', '2026-11-30T00:00:00Z');
+    expect(calls[0]).toMatchObject({ method: 'GET', url: '/bff/tenant/calendar?from=2026-11-01T00%3A00%3A00Z&to=2026-11-30T00%3A00%3A00Z&courseId=c1' });
+    expect(calls[1]!.url).toBe('/bff/tenant/calendar?from=2026-11-01T00%3A00%3A00Z&to=2026-11-30T00%3A00%3A00Z');
+  });
+
+  it('reads the upcoming events of a course', async () => {
+    const calls = stub({ events: [], deadlines: [] });
+    await calendarApi.upcoming('c1', 3);
+    expect(calls[0]).toMatchObject({ method: 'GET', url: '/bff/tenant/courses/c1/calendar/upcoming?limit=3' });
+  });
+
+  it('reads one event', async () => {
+    const calls = stub();
+    await calendarApi.get('e 1');
+    expect(calls[0]).toMatchObject({ method: 'GET', url: '/bff/tenant/events/e%201' });
+  });
+
+  it('creates in a course and in the institution', async () => {
+    const calls = stub();
+    await calendarApi.createInCourse('c1', input);
+    await calendarApi.createInInstitution(input);
+    expect(calls[0]).toMatchObject({ method: 'POST', url: '/bff/tenant/courses/c1/events', body: input });
+    expect(calls[1]).toMatchObject({ method: 'POST', url: '/bff/tenant/events', body: input });
+  });
+
+  it('updates partially with PATCH and removes with DELETE', async () => {
+    const calls = stub();
+    await calendarApi.update('e1', { title: 'Nuevo' });
+    await calendarApi.remove('e1');
+    expect(calls[0]).toMatchObject({ method: 'PATCH', url: '/bff/tenant/events/e1', body: { title: 'Nuevo' } });
+    expect(calls[1]).toMatchObject({ method: 'DELETE', url: '/bff/tenant/events/e1' });
+  });
+
+  it('builds the .ics href', () => {
+    expect(calendarApi.icsHref('e 1')).toBe('/bff/tenant/events/e%201.ics');
+  });
+});
