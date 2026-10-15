@@ -18,15 +18,23 @@ class WithdrawalSchemaTest extends BillingTestSupport {
 
     private JdbcClient jdbc() { return JdbcClient.create(dataSource); }
 
+    /** Fila coherente con el servicio: APPROVED/PAID/REJECTED con quién decidió; PAID además con quién pagó. */
     private UUID insert(String status, long gross, long commission, long net, String reference, String reason) {
+        boolean decided = status.equals("APPROVED") || status.equals("PAID") || status.equals("REJECTED");
+        return insert(status, gross, commission, net, reference, reason, decided ? rootId : null, status.equals("PAID") ? rootId : null);
+    }
+
+    private UUID insert(String status, long gross, long commission, long net, String reference, String reason, UUID decidedBy, UUID paidBy) {
         UUID id = UUID.randomUUID();
         jdbc().sql("""
                 INSERT INTO withdrawal (id, tenant_id, requested_by, status, gross_cents, commission_pct, commission_cents, net_cents, method,
-                                        destination_enc, destination_hint, paid_reference, paid_at, reject_reason)
+                                        destination_enc, destination_hint, paid_reference, paid_at, reject_reason, decided_by, decided_at, paid_by)
                 VALUES (:id, :t, :by, :s, :g, 10, :c, :n, 'PAYPAL', :enc, 'pa***@x.test', :ref,
-                        CASE WHEN :ref::text IS NULL THEN NULL ELSE now() END, :why)""")
+                        CASE WHEN :ref::text IS NULL THEN NULL ELSE now() END, :why,
+                        :dec, CASE WHEN :dec::uuid IS NULL THEN NULL ELSE now() END, :paid)""")
                 .param("id", id).param("t", t.tenantId()).param("by", t.adminUserId()).param("s", status).param("g", gross)
-                .param("c", commission).param("n", net).param("enc", new byte[] {1, 2, 3}).param("ref", reference).param("why", reason).update();
+                .param("c", commission).param("n", net).param("enc", new byte[] {1, 2, 3}).param("ref", reference).param("why", reason)
+                .param("dec", decidedBy).param("paid", paidBy).update();
         return id;
     }
 
@@ -45,6 +53,21 @@ class WithdrawalSchemaTest extends BillingTestSupport {
         insert("CANCELLED", 5_000, 500, 4_500, null, null);                                                                                 // cerrada: no es «abierta»
         insert("PAID", 5_000, 500, 4_500, "PP-SCHEMA-1", null);
         assertThatThrownBy(() -> insert("PAID", 5_000, 500, 4_500, "PP-SCHEMA-1", null)).isInstanceOf(DataIntegrityViolationException.class); // referencia única
+    }
+
+    /** F5: las decididas llevan quién y cuándo (aprobar y rechazar lo escriben; pagar conserva el de la aprobación) y la pagada, quién pagó. */
+    @Test
+    void decidedRowsCarryTheirDeciderAndPaidRowsTheirPayer() {
+        assertThatThrownBy(() -> insert("APPROVED", 5_000, 500, 4_500, null, null, null, null)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> insert("REJECTED", 5_000, 500, 4_500, null, "Motivo", null, null)).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> insert("PAID", 5_000, 500, 4_500, "PP-SCHEMA-" + UUID.randomUUID(), null, null, rootId))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> insert("PAID", 5_000, 500, 4_500, "PP-SCHEMA-" + UUID.randomUUID(), null, rootId, null))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        insert("REQUESTED", 5_000, 500, 4_500, null, null, null, null);   // ni solicitada ni cancelada llevan decisor
+        insert("CANCELLED", 5_000, 500, 4_500, null, null, null, null);
+        insert("REJECTED", 5_000, 500, 4_500, null, "Motivo", rootId, null);
+        insert("PAID", 5_000, 500, 4_500, "PP-SCHEMA-" + UUID.randomUUID(), null, rootId, rootId);
     }
 
     @Test

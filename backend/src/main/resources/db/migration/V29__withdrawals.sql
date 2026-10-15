@@ -24,7 +24,10 @@ CREATE TABLE withdrawal (
   updated_at       timestamptz NOT NULL DEFAULT now(),
   CHECK (gross_cents = commission_cents + net_cents),
   CHECK (status <> 'PAID' OR (paid_reference IS NOT NULL AND paid_at IS NOT NULL)),
-  CHECK (status <> 'REJECTED' OR reject_reason IS NOT NULL)
+  CHECK (status <> 'REJECTED' OR reject_reason IS NOT NULL),
+  -- Aprobar y rechazar escriben decided_by/decided_at; pagar (solo desde APPROVED) conserva los de la aprobación y escribe paid_by.
+  CHECK (status NOT IN ('APPROVED','PAID','REJECTED') OR (decided_by IS NOT NULL AND decided_at IS NOT NULL)),
+  CHECK (status <> 'PAID' OR paid_by IS NOT NULL)
 );
 CREATE UNIQUE INDEX withdrawal_one_open ON withdrawal (tenant_id) WHERE status IN ('REQUESTED','APPROVED');
 -- Mitigación del doble pago (spec §8): una referencia de pago externo identifica un solo retiro.
@@ -57,8 +60,10 @@ UPDATE platform_setting SET key = 'billing.withdrawal_commission_pct' WHERE key 
 UPDATE platform_setting_version SET version = version + 1 WHERE id = 1;
 
 -- ---------------------------------------------------------------- capability withdrawal:manage (solo el rol admin)
--- Solo el rol con code 'admin' (el «administrador principal» de la spec), no los roles MANAGER personalizados:
--- a diferencia de billing:manage y membership:manage, que van al arquetipo MANAGER.
+-- Solo el rol con code 'admin' (el «administrador principal» de la spec), no los roles MANAGER personalizados. Distinto de lo
+-- que hicieron V27 (billing:manage) y V28 (membership:manage): su relleno de las instituciones existentes recorre todos los roles
+-- con archetype = 'MANAGER' (pese a su título «solo el rol admin»). En las instituciones nuevas las tres capacidades llegan solo al
+-- rol admin por defecto (DefaultRoles, Capabilities.ALL).
 INSERT INTO capability(code, component, risk) VALUES ('withdrawal:manage', 'billing', 3);
 
 -- Mismo bloque que V27: las migraciones corren con el dueño, por eso cada consulta filtra por tenant_id.
