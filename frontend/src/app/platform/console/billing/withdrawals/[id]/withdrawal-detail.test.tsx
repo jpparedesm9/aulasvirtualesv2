@@ -14,6 +14,8 @@ const detail = (over: Partial<PlatformWithdrawalDetail> = {}): PlatformWithdrawa
   withdrawal: row(),
   destination: { method: 'BANK', paypalEmail: null, holderName: 'Instituto Andino', bankName: 'Banco del Pacífico', country: 'EC', accountType: 'SAVINGS',
     accountNumber: '220133445566', documentId: '1790012345001' },
+  destinationReadable: true,
+  destinationIssue: null,
   tenantPendingCents: 0,
   events: [{ action: 'REQUESTED', actorKind: 'TENANT_USER', actorId: 'u-1', at: '2026-10-14T10:00:00Z', detail: null }],
   ...over,
@@ -198,6 +200,31 @@ describe('WithdrawalDetail', () => {
     const again = await screen.findByRole('dialog');
     expect(within(again).queryByText('Esa referencia ya se registró en otro retiro.')).toBeNull();
     expect(within(again).getByLabelText('Referencia del pago')).toHaveValue('');
+  });
+
+  it.each([['REQUESTED', 'Aprobar'], ['APPROVED', 'Marcar pagado']] as const)(
+    'an unreadable destination on a %s withdrawal is explained, blocks %s and keeps reject available', async (status, blocked) => {
+      mockApi({ 'POST platform/withdrawals/w-1/reject': () => Response.json(row({ status: 'REJECTED', rejectReason: 'Destino ilegible' })) });
+      const { container } = render(<WithdrawalDetail id="w-1" initial={detail({ withdrawal: row({ status }), destination: null,
+        destinationReadable: false, destinationIssue: 'DESTINATION_UNREADABLE' })} />);
+      expect(screen.getByText('No se puede leer el destino (clave distinta o dato dañado).')).toBeInTheDocument();
+      expect(screen.queryAllByRole('button', { name: 'Copiar' })).toHaveLength(0);
+      expect(screen.getByRole('button', { name: blocked })).toBeDisabled();
+      await expectNoA11yViolations(container);
+      await userEvent.click(screen.getByRole('button', { name: 'Rechazar' }));
+      const dialog = await screen.findByRole('dialog');
+      await userEvent.type(within(dialog).getByLabelText('Motivo'), 'Destino ilegible');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Rechazar' }));
+      await waitFor(() => expect(posts()).toEqual([{ url: 'platform/withdrawals/w-1/reject', method: 'POST', body: { reason: 'Destino ilegible' } }]));
+      expect(await screen.findByText('Rechazado: Destino ilegible')).toBeInTheDocument();
+    });
+
+  it('a server without the master key says so instead of showing the data', () => {
+    mockApi({});
+    render(<WithdrawalDetail id="w-1" initial={detail({ destination: null, destinationReadable: false, destinationIssue: 'WITHDRAWAL_UNAVAILABLE' })} />);
+    expect(screen.getByText('No se puede leer el destino: este servidor no tiene la clave maestra configurada.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Aprobar' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Rechazar' })).toBeEnabled();
   });
 
   it('flags a negative balance and shows no actions on a closed withdrawal', () => {

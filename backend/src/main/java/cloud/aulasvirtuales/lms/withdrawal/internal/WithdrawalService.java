@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -25,6 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 public class WithdrawalService {
 
+    private static final Logger log = LoggerFactory.getLogger(WithdrawalService.class);
     /** Solicitudes por institución en 24 h, contando canceladas y rechazadas (R12). */
     static final int REQUESTS_PER_DAY = 5;
     /** Compromiso mostrado a la institución: «se procesa en hasta 24 h» (spec C §1). */
@@ -202,33 +205,61 @@ public class WithdrawalService {
         return new DomainException(ErrorCode.CONFLICT).withMessageKey("error.withdrawal.reference-taken");
     }
 
+    /** Por qué no hay destino en claro (F1). Nunca lleva el texto de la excepción. */
+    public enum DestinationIssue {
+        /** Este proceso no tiene {@code SETTINGS_MASTER_KEY}. */
+        WITHDRAWAL_UNAVAILABLE,
+        /** {@code open()} falló: otra clave maestra, otro contexto o el valor alterado. */
+        DESTINATION_UNREADABLE
+    }
+
+    /** Resultado de descifrar el destino: el destino o el motivo por el que no se pudo (uno de los dos es nulo). */
+    public record DestinationRead(Destination destination, DestinationIssue issue) {
+        public boolean readable() { return destination != null; }
+
+        @Override
+        public String toString() { return "DestinationRead[" + (issue == null ? "readable" : issue) + ", redacted]"; }
+    }
+
     /**
      * Destino descifrado, SIN auditar: de paquete a propósito para que la capa web solo llegue a él por {@link #readDestination}, que
      * registra cada lectura. El contexto del cifrado incluye la institución y el retiro: un valor copiado a otra fila u otra institución
-     * no se abre.
+     * no se abre. Un destino que no se puede abrir no es un 500 (F1): es un resultado tipado, para que el portal siga viendo el retiro y
+     * pueda rechazarlo y liberar el bruto. El registro solo nombra el retiro y la clase de la excepción, nunca su texto ni el dato.
      */
-    Destination destination(UUID withdrawalId) {
+    DestinationRead destination(UUID withdrawalId) {
         Withdrawal w = store.byId(withdrawalId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         byte[] sealed = store.destinationOf(withdrawalId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        if (!box.available()) throw new DomainException(ErrorCode.WITHDRAWAL_UNAVAILABLE);
-        return destinations.fromJson(box.open(context(w.tenantId(), withdrawalId), sealed));
+        if (!box.available()) {
+            log.warn("Withdrawal destination not readable: no master key (withdrawal={})", withdrawalId);
+            return new DestinationRead(null, DestinationIssue.WITHDRAWAL_UNAVAILABLE);
+        }
+        try {
+            return new DestinationRead(destinations.fromJson(box.open(context(w.tenantId(), withdrawalId), sealed)), null);
+        } catch (RuntimeException e) {   // GCM: IllegalStateException; un JSON inesperado: excepción de Jackson
+            log.warn("Withdrawal destination not readable (withdrawal={}, cause={})", withdrawalId, e.getClass().getSimpleName());
+            return new DestinationRead(null, DestinationIssue.DESTINATION_UNREADABLE);
+        }
     }
 
     /**
      * Lectura en claro del destino por una persona del portal (spec §10 E5, F7): descifra y, antes de devolverlo, deja la lectura en
      * {@code withdrawal_event} (DESTINATION_READ) y en {@code platform_audit} en UNA transacción corta, sin el destino. Si cualquiera de
-     * las dos escrituras falla, el llamante recibe el error y nunca los datos. Solo para el portal (PLATFORM_ADMIN en el host de la
-     * plataforma); {@code actor} es siempre la persona autenticada.
+     * las dos escrituras falla, el llamante recibe el error y nunca los datos. Un intento que no pudo descifrar también se registra, con
+     * detalle {@code unreadable} o {@code unavailable} (F1). Solo para el portal (PLATFORM_ADMIN en el host de la plataforma);
+     * {@code actor} es siempre la persona autenticada.
      */
-    public Destination readDestination(UUID withdrawalId, UUID actor) {
+    public DestinationRead readDestination(UUID withdrawalId, UUID actor) {
         if (actor == null) throw new DomainException(ErrorCode.FORBIDDEN);
         Withdrawal w = store.byId(withdrawalId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        Destination destination = destination(withdrawalId);
+        DestinationRead read = destination(withdrawalId);
+        String issue = read.issue() == null ? null : read.issue() == DestinationIssue.WITHDRAWAL_UNAVAILABLE ? "unavailable" : "unreadable";
         tx.executeWithoutResult(s -> {
-            store.event(w.id(), w.tenantId(), "DESTINATION_READ", PLATFORM_USER, actor, null);
-            platformSettings.recordAudit(actor, "withdrawal.destination.read", null, "withdrawal=" + w.id() + " tenant=" + w.tenantId());
+            store.event(w.id(), w.tenantId(), "DESTINATION_READ", PLATFORM_USER, actor, issue);
+            platformSettings.recordAudit(actor, "withdrawal.destination.read", null,
+                    "withdrawal=" + w.id() + " tenant=" + w.tenantId() + (issue == null ? "" : " " + issue));
         });
-        return destination;
+        return read;
     }
 
     public TenantBalance.Snapshot balanceOf(UUID tenantId) { return balance.of(tenantId); }

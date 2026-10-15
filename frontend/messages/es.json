@@ -2935,6 +2935,8 @@
     "negativeBalance": "El saldo de la institución es negativo ({amount}) por reembolsos posteriores. Revísalo antes de aprobar.",
     "destinationTitle": "Datos para pagar · {method}",
     "destinationAudited": "Datos sensibles: cada vez que se abre esta página queda registrado en la auditoría.",
+    "destinationUnreadable": "No se puede leer el destino (clave distinta o dato dañado).",
+    "destinationNoKey": "No se puede leer el destino: este servidor no tiene la clave maestra configurada.",
     "paypalEmail": "Correo de PayPal",
     "holderName": "Titular",
     "bankName": "Banco",

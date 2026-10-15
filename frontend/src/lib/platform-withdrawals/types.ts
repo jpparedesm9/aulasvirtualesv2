@@ -16,7 +16,14 @@ export interface WithdrawalEventView {
   action: WithdrawalStatus | 'DESTINATION_READ'; actorKind: 'TENANT_USER' | 'PLATFORM_USER'; actorId: string; at: string; detail: string | null;
 }
 
-export interface PlatformWithdrawalDetail { withdrawal: PlatformWithdrawalRow; destination: DestinationView; tenantPendingCents: number; events: WithdrawalEventView[] }
+/** Por qué el destino no llegó en claro: sin clave maestra en el servidor, o con otra clave / el dato alterado. */
+export type DestinationIssue = 'WITHDRAWAL_UNAVAILABLE' | 'DESTINATION_UNREADABLE';
+
+/** Si el destino no se pudo descifrar llega `destination: null` con `destinationReadable: false`: se puede rechazar, no aprobar ni pagar. */
+export interface PlatformWithdrawalDetail {
+  withdrawal: PlatformWithdrawalRow; destination: DestinationView | null; destinationReadable: boolean; destinationIssue: DestinationIssue | null;
+  tenantPendingCents: number; events: WithdrawalEventView[];
+}
 
 export interface WithdrawalCounts { requested: number; approved: number }
 

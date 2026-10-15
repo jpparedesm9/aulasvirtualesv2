@@ -6,7 +6,6 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
-import cloud.aulasvirtuales.lms.withdrawal.internal.Destination;
 import cloud.aulasvirtuales.lms.withdrawal.internal.TenantBalance;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalService;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalStatus;
@@ -80,15 +79,19 @@ public class PlatformWithdrawalController {
         return new WithdrawalCounts(c.requested(), c.approved());
     }
 
-    /** Descifra el destino: la lectura se registra antes de responder y la respuesta no se guarda en ninguna caché. */
+    /**
+     * Descifra el destino: la lectura se registra antes de responder y la respuesta no se guarda en ninguna caché. Si el destino no se
+     * puede descifrar responde igual la fila y el historial, con {@code destination: null} y el motivo, para poder rechazar (F1).
+     */
     @GetMapping("/{id}")
     public ResponseEntity<PlatformWithdrawalDetail> detail(@PathVariable UUID id) {
         UUID actor = actor();
         Withdrawal w = store.byId(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        Destination destination = service.readDestination(id, actor);
+        WithdrawalService.DestinationRead read = service.readDestination(id, actor);
         TenantBalance.Snapshot b = service.balanceOf(w.tenantId());
         PlatformWithdrawalDetail body = new PlatformWithdrawalDetail(WithdrawalDtos.row(w, tenants.byId(w.tenantId()).orElse(null), b.availableCents()),
-                destination, b.pendingCents(), store.events(id).stream().map(WithdrawalDtos::event).toList());
+                read.destination(), read.readable(), read.issue() == null ? null : read.issue().name(), b.pendingCents(),
+                store.events(id).stream().map(WithdrawalDtos::event).toList());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);
     }
 

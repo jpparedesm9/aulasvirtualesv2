@@ -25,11 +25,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
 
 class WithdrawalRequestTest extends WithdrawalTestSupport {
 
     @Autowired WithdrawalService service;
     @Autowired SecretBox box;
+    @Autowired WithdrawalSettings withdrawalSettings;
+    @Autowired Destinations destinations;
+    @Autowired WithdrawalNotifier notifier;
+    @Autowired PlatformTransactionManager txManager;
 
     private Withdrawal request(long cents) {
         return service.request(t.tenantId(), t.adminUserId(), cents, WithdrawalMethod.PAYPAL, DestinationsTest.paypal("pagos@instituto.test"));
@@ -240,7 +245,7 @@ class WithdrawalRequestTest extends WithdrawalTestSupport {
                 SELECT count(*) FROM withdrawal WHERE id = '%s' AND (position(convert_to('%s', 'UTF8') in destination_enc) > 0
                    OR position(convert_to('%s', 'UTF8') in destination_enc) > 0 OR destination_hint LIKE '%%%s%%')"""
                 .formatted(w.id(), ACCOUNT, DOCUMENT, ACCOUNT))).isZero();
-        Destination d = service.destination(w.id());
+        Destination d = service.destination(w.id()).destination();
         assertThat(d.accountNumber()).isEqualTo(ACCOUNT);
         assertThat(d.documentId()).isEqualTo(DOCUMENT);
     }
@@ -257,6 +262,37 @@ class WithdrawalRequestTest extends WithdrawalTestSupport {
         assertThatThrownBy(() -> box.open(WithdrawalService.context(t.tenantId(), UUID.randomUUID()), sealed)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> box.open("withdrawal:" + w.id(), sealed)).isInstanceOf(IllegalStateException.class);
         assertCode(() -> service.destination(UUID.randomUUID()), ErrorCode.NOT_FOUND);
+    }
+
+    /** F1: un destino que no abre es un resultado tipado (nunca el texto de la excepción) y la lectura queda registrada igual. */
+    @Test
+    void anUnreadableOrKeylessDestinationIsATypedOutcomeAndTheReadIsStillRecorded() {
+        credit(t.tenantId(), 10_000);
+        Withdrawal w = service.request(t.tenantId(), t.adminUserId(), 10_000, WithdrawalMethod.BANK, DestinationsTest.bank("2201 3344 5566"));
+        WithdrawalService.DestinationRead ok = service.destination(w.id());
+        assertThat(ok.readable()).isTrue();
+        assertThat(ok.destination().accountNumber()).isEqualTo(ACCOUNT);
+        // sin clave maestra en este proceso
+        SecretBox keyless = new SecretBox() {
+            @Override public boolean available() { return false; }
+            @Override public byte[] seal(String context, String plaintext) { throw new IllegalStateException("SETTINGS_MASTER_KEY is not configured"); }
+            @Override public String open(String context, byte[] sealed) { throw new IllegalStateException("SETTINGS_MASTER_KEY is not configured"); }
+        };
+        WithdrawalService noKey = new WithdrawalService(withdrawals, withdrawalLedger, tenantBalance, withdrawalSettings, destinations, keyless, notifier,
+                settings, txManager);
+        WithdrawalService.DestinationRead unavailable = noKey.readDestination(w.id(), rootId);
+        assertThat(unavailable.destination()).isNull();
+        assertThat(unavailable.issue()).isEqualTo(WithdrawalService.DestinationIssue.WITHDRAWAL_UNAVAILABLE);
+        // alterado: open() falla
+        byte[] tampered = withdrawals.destinationOf(w.id()).orElseThrow();
+        tampered[tampered.length - 1] ^= 1;
+        jdbc().sql("UPDATE withdrawal SET destination_enc = :e WHERE id = :id").param("e", tampered).param("id", w.id()).update();
+        WithdrawalService.DestinationRead unreadable = service.readDestination(w.id(), rootId);
+        assertThat(unreadable.destination()).isNull();
+        assertThat(unreadable.readable()).isFalse();
+        assertThat(unreadable.issue()).isEqualTo(WithdrawalService.DestinationIssue.DESTINATION_UNREADABLE);
+        assertThat(withdrawals.events(w.id())).filteredOn(e -> e.action().equals("DESTINATION_READ")).extracting(WithdrawalStore.Event::detail)
+                .containsExactly("unavailable", "unreadable");
     }
 
     @Test

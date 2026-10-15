@@ -2935,6 +2935,8 @@
     "negativeBalance": "The institution balance is negative ({amount}) because of later refunds. Check it before approving.",
     "destinationTitle": "Payment details · {method}",
     "destinationAudited": "Sensitive data: every time this page is opened it is recorded in the audit log.",
+    "destinationUnreadable": "The destination cannot be read (different key or damaged data).",
+    "destinationNoKey": "The destination cannot be read: this server has no master key configured.",
     "paypalEmail": "PayPal email",
     "holderName": "Holder",
     "bankName": "Bank",

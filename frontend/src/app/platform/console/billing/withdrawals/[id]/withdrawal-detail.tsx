@@ -39,6 +39,8 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
   const [textError, setTextError] = useState<string | null>(null);
   const w = data.withdrawal;
   const d = data.destination;
+  // Sin destino legible (otra clave, dato dañado o sin clave en el servidor) no se aprueba ni se paga: solo se puede rechazar (F1).
+  const readable = data.destinationReadable !== false && d !== null;
   const usd = (cents: number) => formatUsd(cents, locale);
   const when = (iso: string | null) => (iso ? f.dateTime(new Date(iso), { dateStyle: 'medium', timeStyle: 'short' }) : '—');
   // Cada apertura/cierre del diálogo es una «sesión»: el resultado de una petición de una sesión cerrada no toca el estado.
@@ -110,11 +112,13 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
 
       <Card>
         <CardHeader>
-          <h2 className="text-lg font-semibold tracking-tight text-fg-primary">{t('destinationTitle', { method: t(`method${d.method}`) })}</h2>
+          <h2 className="text-lg font-semibold tracking-tight text-fg-primary">{t('destinationTitle', { method: t(`method${w.method}`) })}</h2>
           <CardDescription>{t('destinationAudited')}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-6">
-          {d.method === 'PAYPAL' ? (
+          {!readable || !d ? (
+            <Alert tone="danger">{data.destinationIssue === 'WITHDRAWAL_UNAVAILABLE' ? t('destinationNoKey') : t('destinationUnreadable')}</Alert>
+          ) : d.method === 'PAYPAL' ? (
             <CopyField label={t('paypalEmail')} value={d.paypalEmail ?? ''} {...copy} />
           ) : (
             <>
@@ -135,8 +139,8 @@ export function WithdrawalDetail({ id, initial }: WithdrawalDetailProps) {
       {w.status === 'REJECTED' ? <Alert tone="info">{t('rejectedWith', { reason: w.rejectReason ?? '' })}</Alert> : null}
       {w.status === 'REQUESTED' || w.status === 'APPROVED' ? (
         <div className="flex flex-wrap gap-4">
-          {w.status === 'REQUESTED' ? <Button onClick={() => open('approve')}>{t('approve')}</Button> : null}
-          {w.status === 'APPROVED' ? <Button onClick={() => open('paid')}>{t('markPaid')}</Button> : null}
+          {w.status === 'REQUESTED' ? <Button disabled={!readable} onClick={() => open('approve')}>{t('approve')}</Button> : null}
+          {w.status === 'APPROVED' ? <Button disabled={!readable} onClick={() => open('paid')}>{t('markPaid')}</Button> : null}
           <Button variant="secondary" onClick={() => open('reject')}>{t('reject')}</Button>
         </div>
       ) : null}

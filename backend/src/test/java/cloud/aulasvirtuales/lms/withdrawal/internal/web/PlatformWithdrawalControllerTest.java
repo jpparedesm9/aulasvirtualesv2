@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.withdrawal.internal.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cloud.aulasvirtuales.lms.settings.SecretBox;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalTestSupport;
 import com.jayway.jsonpath.JsonPath;
@@ -9,9 +10,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 class PlatformWithdrawalControllerTest extends WithdrawalTestSupport {
+
+    @Autowired SecretBox box;
 
     private String requestBank(long cents) {
         MvcTestResult r = requestWithdrawal(cents, "BANK", BANK_DEST);
@@ -80,6 +84,38 @@ class PlatformWithdrawalControllerTest extends WithdrawalTestSupport {
         assertThat(platformGet("/api/platform/withdrawals/" + UUID.randomUUID()).getResponse().getStatus()).isEqualTo(404);
         // la vista de la institución sigue sin el destino en claro
         assertThat(TenantApi.body(api.get(admin, "/api/tenant/withdrawals"))).doesNotContain(ACCOUNT).doesNotContain(DOCUMENT);
+    }
+
+    /**
+     * F1: un destino que no se abre (otra clave, otro contexto, dato alterado) no bloquea el retiro: el detalle responde 200 sin el
+     * destino y con la marca, la lectura queda registrada como «unreadable» y el rechazo devuelve el bruto una sola vez.
+     */
+    @Test
+    void anUnreadableDestinationStillShowsTheDetailAndTheWithdrawalCanBeRejectedOnce() {
+        credit(t.tenantId(), 10_000);
+        String id = requestBank(10_000);
+        platformPost("/api/platform/withdrawals/" + id + "/approve", "{}");
+        // sellado con otro contexto (como con otra clave): open() falla
+        byte[] foreign = box.seal("withdrawal:" + UUID.randomUUID() + ":" + id, "{\"method\":\"BANK\",\"accountNumber\":\"" + ACCOUNT + "\"}");
+        jdbc().sql("UPDATE withdrawal SET destination_enc = :e WHERE id = :id").param("e", foreign).param("id", UUID.fromString(id)).update();
+        MvcTestResult d = platformGet("/api/platform/withdrawals/" + id);
+        assertThat(d.getResponse().getStatus()).isEqualTo(200);
+        assertThat(d.getResponse().getHeader("Cache-Control")).contains("no-store");
+        assertThat(TenantApi.body(d)).contains("\"destination\":null").contains("\"destinationReadable\":false")
+                .contains("\"destinationIssue\":\"DESTINATION_UNREADABLE\"").doesNotContain(ACCOUNT)
+                .doesNotContainIgnoringCase("decrypt").doesNotContainIgnoringCase("exception").doesNotContainIgnoringCase("tampered");
+        assertThat(TenantApi.<String>json(d, "$.withdrawal.status")).isEqualTo("APPROVED");
+        assertThat(TenantApi.<List<String>>json(d, "$.events[*].action")).contains("REQUESTED", "APPROVED");
+        assertThat(jdbc().sql("SELECT count(*) FROM withdrawal_event WHERE withdrawal_id = :w AND action = 'DESTINATION_READ' AND detail = 'unreadable'")
+                .param("w", UUID.fromString(id)).query(Long.class).single()).isEqualTo(1);
+        assertThat(audited("withdrawal.destination.read", id)).isEqualTo(1);
+        assertThat(TenantApi.body(platformGet("/api/platform/audit?limit=200"))).contains("withdrawal=" + id + " tenant=" + t.tenantId() + " unreadable");
+        // el rechazo libera el bruto exactamente una vez, también repetido
+        assertThat(TenantApi.<String>json(platformPost("/api/platform/withdrawals/" + id + "/reject", "{\"reason\":\"Destino ilegible\"}"), "$.status"))
+                .isEqualTo("REJECTED");
+        assertThat(platformPost("/api/platform/withdrawals/" + id + "/reject", "{\"reason\":\"Destino ilegible\"}").getResponse().getStatus()).isEqualTo(200);
+        assertThat(ledgerCount(UUID.fromString(id), "ADJUSTMENT")).isEqualTo(1);
+        assertThat(tenantBalance.of(t.tenantId()).availableCents()).isEqualTo(10_000);
     }
 
     @Test

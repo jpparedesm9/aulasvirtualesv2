@@ -46,9 +46,12 @@ public final class WithdrawalDtos {
 
     /**
      * El único DTO con el destino en claro: solo lo devuelve GET /api/platform/withdrawals/{id}, que registra cada lectura y responde
-     * {@code Cache-Control: no-store}. {@link #toString()} está redactado (logs, excepciones).
+     * {@code Cache-Control: no-store}. {@link #toString()} está redactado (logs, excepciones). Si no se pudo descifrar, {@code destination}
+     * es nulo, {@code destinationReadable} es falso y {@code destinationIssue} dice por qué ({@code WITHDRAWAL_UNAVAILABLE} sin clave
+     * maestra, {@code DESTINATION_UNREADABLE} con otra clave o el dato alterado), sin el texto de la excepción (F1).
      */
-    public record PlatformWithdrawalDetail(PlatformWithdrawalRow withdrawal, Destination destination, long tenantPendingCents, List<EventView> events) {
+    public record PlatformWithdrawalDetail(PlatformWithdrawalRow withdrawal, Destination destination, boolean destinationReadable, String destinationIssue,
+                                           long tenantPendingCents, List<EventView> events) {
         @Override
         public String toString() { return "PlatformWithdrawalDetail[" + (withdrawal == null ? null : withdrawal.id()) + ", redacted]"; }
     }
