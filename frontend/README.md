@@ -121,11 +121,18 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md
 | `/console/billing/subscriptions/[id]` | superadmin | detalle de cobros de una institución; concesión y revocación de planes manuales |
 | `/console/billing/payments` | superadmin | pagos con filtros y marcado de reembolso |
 | `/console/billing/coupons` | superadmin | alta y activación de cupones |
+| `/unirse` (`tenant/unirse`) | público | alta en la membresía de la institución: formulario de cuenta (o confirmación con sesión) y paso a PayPal; solo con la venta abierta |
+| `/unirse/retorno` | público | retorno de PayPal: sondeo hasta 30 s de la aprobación y entrada a la sesión |
+| `/unirse/confirmar` | público | confirmación del correo de una membresía gratuita (token del enlace) |
+| `/admin/membership` | administrador (`membership:manage`) | «Membresía»: precio, título, beneficios y apertura de la venta; aviso si la institución no tiene el plan Comunidad |
+| `/admin/income` | administrador (`membership:manage`) | «Ingresos»: saldo disponible y retenido, barras mensuales accesibles (neto por mes de la venta), miembros y pagos |
+| `/profile/membership` | cualquier usuario con sesión | «Mi membresía»: estado, próximo cobro y cancelación al fin del periodo |
 
 Módulos:
 
 - `src/lib/billing/` — lado institución: `api.ts` (cliente de `tenant/billing`), `hooks.ts` (`useBillingOverview`, `useCheckout`, `useAfterReturn`, `useCancelPlan`, `useRedeemCoupon`; toda mutación invalida también `['me']`), `keys.ts`, `types.ts` y `money.ts` (`formatUsd`, `monthlyEquivalent`).
 - `src/lib/platform-billing/` — lado portal: `api.ts`, `hooks.ts` (planes, ajustes, suscripciones, pagos, cupones; datos precargados por la página de servidor con `staleTime`), `keys.ts`, `query.ts` (`qs`, `pageOf`, `PAGE_SIZE`; módulo puro que usan también las páginas de servidor) y `format.ts` (dólares ↔ centavos).
+- `src/lib/membership/` — membresías (cobros B): `api.ts` (cliente de `public/membership` y `tenant/membership`), `hooks.ts` (React Query), `keys.ts`, `types.ts`, `money.ts` (centavos ↔ dólares) y `server.ts` (lecturas desde servidor); `approval.ts` valida la URL de aprobación de PayPal antes de redirigir.
 - `src/lib/landing/plans.ts` — `parsePublicPlans` valida `GET /api/public/plans` con zod, descarta los planes defectuosos y nunca lanza; alimenta los precios reales de la landing.
 
 El derecho del plan llega en `GET /api/auth/me` (`entitlement`, nulo si no aplica): de él salen el aviso al acercarse al tope de usuarios y el aviso de IA fuera de plan (`NOT_IN_PLAN`).

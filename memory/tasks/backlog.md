@@ -420,9 +420,76 @@ Fuente: libro de la ejecución (`.superpowers/sdd/2026-10-14-cobros-a-planes-de-
 
 ### Operaciones y documentación
 - [ ] `docs/deploy.md` §20: añadir consulta a `platform_audit`; cabecera `--max-time` y `need_code` en el humo; el humo del token puede dar OK con token vencido si falta `ADMIN_API`.
-- [ ] `infra/smoke-billing.sh` falla contra `https://api.…` (404 de tenant en `public/plans` y `tenant/billing`): ese host no resuelve institución. Hacer que pruebe `public/plans` y `tenant/billing` por el BFF de una institución (`https://<slug>.aulasvirtuales.cloud/bff/...`) y deje solo el webhook contra `api.`.
+- [x] (hecho en cobros B: el humo prueba `public/plans` y `tenant/billing` por `TENANT=https://<slug>…/bff/...` y deja el webhook contra `api.`; ver [[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]] y `docs/deploy.md` §20.6/§21.6) `infra/smoke-billing.sh` falla contra `https://api.…` (404 de tenant en `public/plans` y `tenant/billing`): ese host no resuelve institución. Hacer que pruebe `public/plans` y `tenant/billing` por el BFF de una institución (`https://<slug>.aulasvirtuales.cloud/bff/...`) y deje solo el webhook contra `api.`.
 - [ ] Cloudflare WAF debe permitir `POST /api/webhooks/paypal`; el webhook nunca pasa por el Worker/BFF y no se registra en `admin-api`.
 - [ ] Metadatos de `V27`: `contactUrl` admite credenciales en la URL; tono formal frente a tú en el paquete de mensajes; la FK adicional `coupon_redemption → subscription CASCADE`, `payment → subscription SET NULL` y el índice `tenant_subscription_open_idx` van más allá de la spec §4 (confirmar en la revisión final).
 - [ ] Proceso: el rojo de las pruebas de planes y suscripciones se mostró moviendo la vista aparte; en la siguiente ola ejecutar el rojo real.
+
+### Cobros B: pendientes y diferidos
+Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-b-membresias-de-institucion.md` (menores diferidos de la revisión por tarea y rulings P2b–P10). Decisión: [[0064-membresia-de-institucion-matricula-por-membresia-y-libro-mayor]].
+
+**Producto y alcance diferido**
+- [ ] Reembolsos parciales múltiples (R10): un segundo reembolso parcial del mismo pago no genera asiento (queda nota en `paypal_event`); permitir varios asientos por pago o un `ADJUSTMENT` guiado.
+- [ ] Evento de visibilidad de categoría (R7): hoy solo el repaso periódico (~10 min) recoge un cambio de visibilidad de categoría; publicar un evento como el de curso.
+- [ ] Niveles de membresía y plan anual (supuestos 2 y 6 de la spec): hoy una sola membresía mensual por institución.
+- [ ] Cupones y prueba gratuita de membresía (supuesto 5).
+- [ ] Alta manual `MANUAL` (R13): el `CHECK` lo admite y nada lo crea; definir quién concede y cómo se revoca.
+- [ ] Aviso al miembro de cada cobro (recibo por correo en cada `PAYMENT.SALE.COMPLETED`).
+- [ ] Subproyecto C (retiros, V29): plan `docs/superpowers/plans/2026-10-14-cobros-c-retiros.md`, [[0065-retiros-con-comision-aprobacion-manual-y-datos-bancarios-cifrados]].
+
+**Libro mayor e ingresos (membership)**
+- [ ] Ningún `CHECK` liga el signo de `ledger_entry.amount_cents` con su `kind`; `LedgerService.recordSale/recordReversal` aceptan tenant y pago sin verificar que coinciden y aceptan importe 0.
+- [ ] `billing_payment.member_subscription_id` no tiene índice (añadirlo si se consulta por él).
+- [ ] `months <= 0` y el tamaño de página sin guarda en `LedgerService`/`MemberSubscriptionStore` (solo el controlador acota); el resultado de `insertIfAbsent` se ignora; falta prueba de venta del mes anterior.
+- [ ] `MembershipOfferStore.get` se llama a sí mismo y salta el proxy de caché (inofensivo).
+- [ ] Ingresos: `recordAdjustment` no aparece nunca en la serie mensual (documentarlo y probarlo); sin prueba de regresión entre instituciones para income/members/payments; `payments()` hace `subs.byId` por fila (agrupar); `ORDER BY paid_at DESC` pone los NULL primero.
+
+**Webhook y reembolsos (billing, A)**
+- [ ] `PaymentStore.page(...)` sin filtrar solo lo usan las pruebas: borrarlo o filtrar por `kind`.
+- [ ] Una venta de plataforma con importe desbordado responde 200 con nota y no tiene prueba.
+- [ ] `SubscriptionStore.openPayPal` de A usa el mismo orden `cancel_at_period_end DESC, updated_at ASC LIMIT` (posible inanición de suscripciones de plataforma más allá del límite); aplicar la rotación por `swept_at` o equivalente.
+- [ ] `processedElsewhere` sin índice en `paypal_event (event_type, resource_id)`.
+
+**Ciclo de vida y barrido (membership)**
+- [ ] `grantFree` captura cualquier `DataIntegrityViolationException` (debería mirar el nombre `member_sub_one_open`); la moneda de las ventas nunca se lee (plan solo en USD).
+- [ ] Cobertura fina: `grantFree`, `confirmFree`, cancelar una FREE, barrido de `keepOpenFlagged` y publicación de `MembershipChanged`.
+- [ ] La prueba de justicia del barrido calcula las vueltas con sus 12 filas, pero el barrido es global y la BD de pruebas compartida: calcular con un recuento global o más margen.
+- [ ] P7: `PAST_DUE` vuelve a `ACTIVE` durante los reintentos de PayPal sin venta registrada (como en A): el estado y el aviso pueden oscilar; el fin del periodo puede tomar el `next_billing_time` de un reintento.
+- [ ] P8: ventana de carrera de la aprobación tardía (`apply` comprueba la fila terminal antes del candado; `abandonPending` confirma en medio); cura en el primer `PAYMENT.SALE.COMPLETED`, a costa de a lo sumo un ciclo de cobro antes de cancelar.
+- [ ] Avisos: la prueba de «nunca lanza» solo cubre bienvenida y reembolso; sin aserción de que `member-joined` y `member-left` no son obligatorios.
+
+**Alta pública y cuentas**
+- [ ] P9: reanudar un alta gratuita reenvía el correo sin enfriamiento (solo el límite de 5/min por IP), la reanudación filtra una señal de tiempo del hash y `grantFree` no va bajo `lockJoins`: bajo impacto, un buzón puede recibir correos molestos rotando IP.
+- [ ] `PasswordResetService`: extraer `claim()` (búsqueda y consumo del token duplicados); `Courses.visibleCourses` sin prueba de orden ni de ancestro oculto; el mapeo público debe ser siempre `PublicCourse(id, fullName, summary)`, nunca `CourseView`.
+- [ ] Javadoc de `publicView` contradice el código (una venta cerrada devuelve precio, título y beneficios).
+- [ ] Pruebas que faltan: `confirm` de una SUSPENDED, 403 del principal de plataforma en `/me`, `/join` y `/me/cancel`, `PLAN_LIMIT_REACHED` → `MEMBERSHIP_CLOSED` y que un `attachPayPal` fallido no deja cuenta; un GET duplicado en una prueba.
+
+**Candado de sesión (SessionAdvisoryLock)**
+- [ ] Si `pg_try_advisory_lock` tiene éxito y leer el resultado lanza, el candado puede quedar en la conexión del pool (marcar `locked` justo tras el `execute` o abortar la conexión).
+- [ ] El titular del candado usa 2 conexiones del pool de 8; el texto del error de espera dice `BILLING_STATE`; la prueba de 6 hilos duplica la de 4.
+
+**Matrícula por membresía (enrollment)**
+- [ ] El vencimiento abre una transacción con candado por cada método `MEMBERSHIP` (N cursos → N transacciones; una consulta bastaría).
+- [ ] La ruta `afterCommit` retiene 2 conexiones por petición (4 sincronías simultáneas de una institución pueden llenar el pool de 8): considerar `lock_timeout` o lotes más chicos.
+- [ ] `EnrollmentJobs` suelta el candado de intento antes de reparar (dos instancias pueden reparar a la vez; es idempotente).
+- [ ] `suspendFormerMembers` no relee a los usuarios de la foto (falla seguro); `isActiveMember` es O(miembros × cursos) por lote (una consulta «activos entre el lote»); `enrolPass/suspendPass/repair(Set)` son públicos solo para pruebas.
+- [ ] Pruebas que faltan: que el estudiante deje de ver el curso oculto, que el repaso recoja un cambio de visibilidad de categoría y un evento que corre contra el repaso; la segunda prueba de carrera ejercita una relectura preexistente.
+- [ ] P10: un curso que el admin oculta conserva la matrícula `MEMBERSHIP` del miembro (juzgado defendible: no ve el curso, como cohorte, y conserva el progreso).
+
+**Frontend: administración, ingresos y «Mi membresía»**
+- [ ] `centsToInput` trata mal negativos y no enteros (el backend exige ≥ 0).
+- [ ] Un mes negativo se ve como cero en las barras (falta marca o valor visible); las etiquetas del gráfico miden ~8–9 px en 320 px de ancho.
+- [ ] `/profile/membership` usa `serverApi`, que lanza con 403 para el principal de plataforma (usar `serverApiOrNull` con el aviso «no ofrecida» u ocultar el enlace); el aviso tras salir de inmediato aún dice «Renovación cancelada»; un 409 por estado viejo da un aviso genérico; `periodEnded` usa el reloj del cliente.
+- [ ] Ajustes de retención: sin prueba explícita de `holdDays` fuera de rango (31).
+
+**Frontend: alta pública (`/unirse`)**
+- [ ] `ReturnView` dispara un `afterReturn` extra tras desmontar (comprobar `mounted` tras el sueño y limpiar el temporizador); el sondeo de 2 s frente al límite de 30/min de `/return` (subir a 3 s).
+- [ ] `approval.ts` debería exigir `port === ''` y probar puerto, punto final y mayúsculas; el texto de error de `goToPayPal` es engañoso.
+- [ ] `SignedInJoin`: mapeo de errores (`PAYPAL_ERROR`, `RATE_LIMITED`) y «Ver mi membresía» en cualquier error; `ConfirmView` sin reintento en el estado de error; `aria-live` en un `<p>` ya presente al montar; el correo sin `maxLength(254)`.
+- [ ] Pruebas que faltan: `MEMBERSHIP_CLOSED`, `RATE_LIMITED`, red, `goToPayPal` que lanza y los estados de error.
+
+**Frontend: sitio público**
+- [ ] `getPublicMembership` se pide en cada portada pública aunque no haya bloque `membership` ni `loginCard` (caché de 30 s): condicionarlo al contenido.
+- [ ] `/tenant/admin/site` tiene 3 KB de margen (307/310 KB): el próximo bloque del editor debe mover más a `lazyPiece` o subir la excepción a propósito; la prueba de precio de `membership.test` depende del formato `es` de `formatUsd`.
 
 Volver a [[00-index]] · [[estado-actual]]

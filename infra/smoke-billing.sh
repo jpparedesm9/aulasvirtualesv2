@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Comprobaciones del módulo de cobros. Uso: API=https://api.aulasvirtuales.cloud [ADMIN_API=https://admin-api.aulasvirtuales.cloud] [PLATFORM_TOKEN=...] ./infra/smoke-billing.sh
+# Comprobaciones del módulo de cobros. Las rutas de institución (public/plans, tenant/billing) se prueban por el BFF del host de una
+# institución (el host api. no resuelve institución); el webhook y el portal, contra API/ADMIN_API. Uso:
+#   TENANT=https://<slug>.aulasvirtuales.cloud API=https://api.aulasvirtuales.cloud [ADMIN_API=https://admin-api.aulasvirtuales.cloud] [PLATFORM_TOKEN=...] ./infra/smoke-billing.sh
 set -euo pipefail
 API="${API:?API es obligatoria}"
+TENANT="${TENANT:?TENANT es obligatoria (https://<slug>.<dominio>)}"
 need_code() { [[ -n "$2" && "$2" != 000 ]] || fail "$1: sin respuesta (error de red o de TLS)"; }
 ok() { echo "OK    $*"; }
 fail() { echo "FALLO $*"; exit 1; }
 
-body=$(curl -s "$API/api/public/plans" || true)
+body=$(curl -s "$TENANT/bff/public/plans" || true)
 [[ "$body" == *'"code":"FREE"'* && "$body" == *'"code":"BASIC"'* && "$body" == *'"annualDiscountPct"'* ]] || fail "public/plans no devuelve los planes: $body"
 ok "public/plans devuelve FREE y BASIC con descuento anual"
 
@@ -15,10 +18,10 @@ need_code "webhook sin firma" "$code"
 [[ "$code" == 401 ]] || fail "webhook sin firma: HTTP $code (esperado 401)"
 ok "webhook sin firma responde 401"
 
-code=$(curl -s -o /dev/null -w '%{http_code}' "$API/api/tenant/billing" || true)
+code=$(curl -s -o /dev/null -w '%{http_code}' "$TENANT/bff/tenant/billing" || true)
 need_code "tenant/billing" "$code"
-[[ "$code" == 401 || "$code" == 404 ]] || fail "tenant/billing sin sesión: HTTP $code"
-ok "tenant/billing exige sesión (HTTP $code)"
+[[ "$code" == 401 ]] || fail "tenant/billing sin sesión: HTTP $code (esperado 401)"
+ok "tenant/billing exige sesión (401)"
 
 # Sin sesión, /api/platform/billing/** responde 401 tanto si la app pública lo sirve como si lo tiene cerrado (404 en perfil sin
 # admin-api): esta comprobación solo prueba que no hay acceso anónimo. Que el portal está cerrado en la app pública se comprueba
