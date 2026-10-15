@@ -1,5 +1,5 @@
 'use client';
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { Button, Switch, useToast } from '@/components/ui';
 import type { SiteContent, SiteHomeAdmin } from '@/lib/site/types';
@@ -37,6 +37,7 @@ export interface PublishBarProps {
 export function PublishBar({ dirty, valid, status, publishedAt, showToSignedIn, flush, settle, resume, getVersion, onConflict, onPublished, onDiscarded, onShowToSignedInChange }: PublishBarProps) {
   const t = useTranslations('admin.site.publish');
   const locale = useLocale();
+  const timeZone = useTimeZone(); // la del usuario (Providers), no la del navegador
   const { toast } = useToast();
   const [dialog, setDialog] = useState<'publish' | 'discard' | null>(null);
   const [settingBusy, setSettingBusy] = useState(false);
@@ -99,7 +100,7 @@ export function PublishBar({ dirty, valid, status, publishedAt, showToSignedIn, 
         {reason ? <span id="publish-reason" className="sr-only">{t(`reason.${reason}`)}</span> : null}
         {dirty ? null : <span id="publish-reason-clean" className="sr-only">{t('reason.clean')}</span>}
         <p ref={lineRef} tabIndex={-1} className="text-sm text-fg-muted focus-visible:focus-ring">
-          {publishedAt ? t('publishedAt', { date: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(publishedAt)) }) : t('unpublished')}
+          {publishedAt ? t('publishedAt', { date: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(new Date(publishedAt)) }) : t('unpublished')}
         </p>
         <Switch id="site-show-signed-in" checked={showToSignedIn} disabled={settingBusy} onCheckedChange={changeSetting} label={t('showToSignedIn')} />
       </div>

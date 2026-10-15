@@ -1,6 +1,6 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
-import { useLocale, useTranslations } from 'next-intl';
+import { useLocale, useTimeZone, useTranslations } from 'next-intl';
 import { useMemo, useRef, useState } from 'react';
 import { SiteRenderer } from '@/components/site/site-renderer';
 import { Button, Dialog, DialogContent, DialogFooter, FormMessage, RadioGroup, Spinner } from '@/components/ui';
@@ -44,6 +44,7 @@ export function HistoryDialog({ locale, defaultLocale, assets, courses, status, 
   const t = useTranslations('admin.site.history');
   const tc = useTranslations('common');
   const formatLocale = useLocale();
+  const timeZone = useTimeZone(); // la del usuario (Providers), no la del navegador
   const [selectedId, setSelectedId] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,7 +71,7 @@ export function HistoryDialog({ locale, defaultLocale, assets, courses, status, 
 
   const date = (iso: string) => {
     const d = new Date(iso);
-    return Number.isNaN(d.getTime()) ? iso : new Intl.DateTimeFormat(formatLocale, { dateStyle: 'medium', timeStyle: 'short' }).format(d);
+    return Number.isNaN(d.getTime()) ? iso : new Intl.DateTimeFormat(formatLocale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(d);
   };
   // Por qué no se puede restaurar (lo lee el lector de pantalla en el botón desactivado).
   const reason = !selected ? 'select' : status === 'conflict' ? 'conflict' : !valid ? 'invalid' : null;

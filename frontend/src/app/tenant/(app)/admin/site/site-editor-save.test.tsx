@@ -4,7 +4,9 @@ import { renderWithProviders as render, screen, userEvent as ue, waitFor, within
 import { siteStyleFor } from '@/lib/site/styles';
 import { buildTemplate } from '@/lib/site/templates';
 import type { SiteBlock, SiteContent, SiteHomeAdmin } from '@/lib/site/types';
+import { NextIntlClientProvider } from 'next-intl';
 import { useRouter } from 'next/navigation';
+import es from '../../../../../../messages/es.json';
 import { SiteEditor } from './site-editor';
 import { uuid } from './properties/test-courses';
 
@@ -269,6 +271,14 @@ describe('SiteEditor — publicar', () => {
   it('shows the publication date', async () => {
     await renderEditor(PUBLISHED);
     expect(screen.getByText(/^Publicado el /)).toHaveTextContent(/2026/);
+  });
+
+  it('formats the publication date in the zone of the user, not the one of the browser', async () => {
+    // 2026-10-09T15:30Z en Tokio es el 10 de octubre a las 0:30.
+    render(<NextIntlClientProvider locale="es" messages={es} timeZone="Asia/Tokyo">
+      <SiteEditor initial={PUBLISHED} defaultLocale="es" locales={['es', 'en']} tenantName="Instituto Demo" />
+    </NextIntlClientProvider>);
+    expect(screen.getByText(/^Publicado el /)).toHaveTextContent(/10 oct 2026, 0:30/);
   });
 
   it('is enabled when the server says dirty or after a local change', async () => {

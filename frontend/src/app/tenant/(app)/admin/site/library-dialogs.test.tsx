@@ -2,6 +2,8 @@ import { act } from '@testing-library/react';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, screen, userEvent as ue, waitFor, within } from '@/test/render';
 import type { SiteBlock, SiteContent, SiteHomeAdmin } from '@/lib/site/types';
+import { NextIntlClientProvider } from 'next-intl';
+import es from '../../../../../../messages/es.json';
 import { SiteEditor } from './site-editor';
 import { uuid } from './properties/test-courses';
 
@@ -199,6 +201,16 @@ describe('SiteEditor — historial', () => {
     const v1 = within(dialog).getByRole('radio', { name: /^Versión 1/ });
     expect(v1).not.toHaveAccessibleName(expect.stringContaining('por'));
     await axeReal(dialog);
+  });
+
+  it('formats the revision dates in the zone of the user, not the one of the browser', async () => {
+    const u = user();
+    // 2026-10-09T15:30Z en Tokio es el 10 de octubre a las 0:30.
+    render(<NextIntlClientProvider locale="es" messages={es} timeZone="Asia/Tokyo">
+      <SiteEditor initial={view()} defaultLocale="es" locales={['es', 'en']} tenantName="Instituto Demo" />
+    </NextIntlClientProvider>);
+    const dialog = await open(u);
+    expect(await within(dialog).findByRole('radio', { name: /^Versión 2/ })).toHaveAccessibleName(expect.stringContaining('10 oct 2026, 0:30'));
   });
 
   it('shows the empty state and the error state with a retry', async () => {
