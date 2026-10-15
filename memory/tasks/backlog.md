@@ -588,3 +588,24 @@ Contexto: [[0065-video-s3-entrega-por-el-borde]] · plan `docs/superpowers/plans
 
 Volver a [[00-index]] · [[estado-actual]]
 - [ ] Recortar el bundle de `/tenant/courses/[id]` (302 KB) y `/tenant/design` (301 KB) por debajo de 300 KB y quitar sus excepciones de 305 KB en `frontend/scripts/check-bundle.mjs` (el panel de métodos con MEMBERSHIP y la preparación del vídeo en el navegador, y el bloque «membership» de la portada, son candidatos a `next/dynamic`).
+
+## Pendientes tras el despliegue de IA + cobros B y C + Worker de media (2026-10-15)
+Producción en `main` (Flyway 31). Lo desplegado y verificado está en [[estado-actual]]; esto es solo lo que queda.
+
+### Manual del dueño (nada de esto lo puede hacer un agente)
+- [ ] **IA con Claude:** pegar la clave de Anthropic en el portal (Inteligencia artificial → Proveedores), «Probar» los 3 modelos Claude (inactivos), completar precios, activarlos y añadirlos a una cadena. La prueba con la API real nunca se ha hecho (`docs/deploy.md` §21).
+- [ ] **PayPal sandbox:** credenciales y webhook en `/console/settings/paypal`; probar A (§20.5), B (§24.4) y C (§25.5). Para probar retiros sin esperar, bajar `billing.hold_days` a 0 en el portal.
+- [ ] **Antes de dinero real:** revisión legal de los retiros (custodia de saldo de terceros, pago manual) y registrar webhook y credenciales **live** (distintos de sandbox).
+- [ ] **Primera semana:** vigilancia con las consultas de §20.6, §24.5 y §25.6 (suscripciones `PAST_DUE`, saldos negativos, webhooks sin procesar, log del repaso de cobros cada 6 h).
+- [ ] Borrar respaldos `/root/backups/pre-v27-20261014-2008.dump` y `pre-v28-20261015-1153.dump` pasados unos días estables (el segundo es el punto de retorno del despliegue).
+
+### Verificación pendiente
+- [ ] **Caché por trozos del Worker de media:** comparar operaciones de clase B en el panel de R2 tras varias reproducciones de la misma clase (la entrega por el borde y `delivery=edge` ya están verificadas; `startupMs=0` fue una sola muestra).
+- [ ] **Rollback de IA:** además del SQL inverso hay que borrar las filas de `ai_call` con proveedor `ANTHROPIC`; la nota de rollback de §21 aún no lo dice.
+
+### Técnicos
+- [ ] Recortar el bundle de `/tenant/courses/[id]` (302 KB) y `/tenant/design` (301 KB) y quitar sus excepciones de 305 KB en `frontend/scripts/check-bundle.mjs`.
+- [ ] Tests intermitentes: `BillingReconcilerTest` (causa desconocida) y `MailDispatcherTest.closeWaits…`; los 2 fallos conocidos de `forum.V18MigrationTest`.
+- [ ] Commits de B y C con la línea «Claude Opus 5.5» en lugar de «Claude Sonnet 5.5» (cosmético; no reescribir historia en `main`).
+- [ ] Detalle de retiros descifrado cargado en servidor (residuo de caché del router/bfcache), auditoría Q9 tras el commit, Q12 «Pagos» unificado sin `planCode`/`refundedAt`, capacidad del barrido (200 filas/6 h), SALE perdida o desordenada sin reconciliar, reembolso parcial marca todo el pago `REFUNDED`, latencia de hasta 6 h al cancelar por institución suspendida, `client_ip_hash` es dato personal seudónimo.
+
