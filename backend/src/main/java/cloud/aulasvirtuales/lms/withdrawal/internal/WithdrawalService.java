@@ -9,6 +9,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -110,6 +112,79 @@ public class WithdrawalService {
             store.event(w.id(), tenantId, "CANCELLED", TENANT_USER, userId, null);
             return new Result(store.byId(w.id()).orElseThrow(), true);
         });
+    }
+
+    /** REQUESTED → APPROVED. Aprobar no mueve saldo (R5): el bruto ya quedó reservado al solicitar. */
+    public Result approve(UUID withdrawalId, UUID actor) {
+        return locked(withdrawalId, w -> {
+            if (w.status() == WithdrawalStatus.APPROVED) return new Result(w, false);
+            if (w.status() != WithdrawalStatus.REQUESTED || !store.approve(w.id(), actor)) throw state();
+            store.event(w.id(), w.tenantId(), "APPROVED", PLATFORM_USER, actor, null);
+            return reread(w.id());
+        });
+    }
+
+    /**
+     * REQUESTED o APPROVED → REJECTED con motivo; devuelve el bruto congelado con un ADJUSTMENT (una sola vez: el estado se relee bajo el
+     * bloqueo, el UPDATE es condicionado y el único {@code (withdrawal_id, kind)} lo respalda). Desde APPROVED es el «fallo de pago».
+     */
+    public Result reject(UUID withdrawalId, UUID actor, String reason) {
+        String why = reason == null ? "" : reason.strip();
+        if (why.isEmpty() || why.length() > 500) throw new DomainException(ErrorCode.VALIDATION).withProperty("field", "reason");
+        return locked(withdrawalId, w -> {
+            if (w.status() == WithdrawalStatus.REJECTED) return new Result(w, false);
+            if (!w.status().open() || !store.reject(w.id(), actor, why)) throw state();
+            ledger.release(w, "rechazado");
+            store.event(w.id(), w.tenantId(), "REJECTED", PLATFORM_USER, actor, why);
+            return reread(w.id());
+        });
+    }
+
+    /**
+     * APPROVED → PAID con la referencia del pago externo; no toca el libro mayor (la reserva ya asentó WITHDRAWAL y COMMISSION). Repetir
+     * con la misma referencia es un no-op; con otra, 409. Una referencia ya usada por otro retiro es 409 (el único global la respalda
+     * entre instituciones, que no comparten bloqueo: si otra institución la confirma entre la consulta y el UPDATE, el único salta y
+     * también responde 409, F8).
+     */
+    public Result markPaid(UUID withdrawalId, UUID actor, String reference) {
+        String ref = reference == null ? "" : reference.strip();
+        if (ref.isEmpty() || ref.length() > 120) throw new DomainException(ErrorCode.VALIDATION).withProperty("field", "reference");
+        try {
+            return locked(withdrawalId, w -> {
+                if (w.status() == WithdrawalStatus.PAID) {
+                    if (ref.equals(w.paidReference())) return new Result(w, false);
+                    throw state();
+                }
+                if (w.status() != WithdrawalStatus.APPROVED) throw state();
+                if (store.referenceTaken(ref)) throw referenceTaken();
+                if (!store.markPaid(w.id(), actor, ref)) throw state();
+                store.event(w.id(), w.tenantId(), "PAID", PLATFORM_USER, actor, ref);
+                return reread(w.id());
+            });
+        } catch (DuplicateKeyException e) {
+            // Fuera de la transacción ya revertida: tras el error, la conexión no admite más sentencias en esa transacción.
+            if (String.valueOf(e.getMessage()).contains("withdrawal_paid_reference")) throw referenceTaken();
+            throw e;
+        }
+    }
+
+    /**
+     * Lee la institución sin bloqueo (solo para saber qué bloquear: un retiro nunca cambia de institución), abre la transacción, toma el
+     * bloqueo de la institución como primera sentencia y relee la fila ya bajo él antes de decidir. Así una cancelación de la institución
+     * y una transición del portal sobre el mismo retiro se serializan: la segunda ve el estado que dejó la primera.
+     */
+    private Result locked(UUID withdrawalId, Function<Withdrawal, Result> body) {
+        UUID tenantId = store.byId(withdrawalId).map(Withdrawal::tenantId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        return tx.execute(s -> {
+            store.lockTenant(tenantId);
+            return body.apply(store.byId(withdrawalId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
+        });
+    }
+
+    private Result reread(UUID withdrawalId) { return new Result(store.byId(withdrawalId).orElseThrow(), true); }
+
+    private static DomainException referenceTaken() {
+        return new DomainException(ErrorCode.CONFLICT).withMessageKey("error.withdrawal.reference-taken");
     }
 
     /**
