@@ -128,7 +128,11 @@ describe('VideoPlayer — informe de reproducción', () => {
     const init = sent[0]![1] as RequestInit;
     expect(init.method).toBe('POST');
     expect(init.keepalive).toBe(true);
-    expect(JSON.parse(String(init.body))).toEqual({ startupMs: 0, stalls: 0, playedSeconds: 0 });
+    const body = JSON.parse(String(init.body)) as { startupMs: number; stalls: number; playedSeconds: number };
+    // `startupMs` es reloj real entre `play` y `playing` (0 o 1 ms bajo carga): se acota, no se fija.
+    expect(body.startupMs).toBeGreaterThanOrEqual(0);
+    expect(body.startupMs).toBeLessThan(1000);
+    expect(body).toMatchObject({ stalls: 0, playedSeconds: 0 });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
