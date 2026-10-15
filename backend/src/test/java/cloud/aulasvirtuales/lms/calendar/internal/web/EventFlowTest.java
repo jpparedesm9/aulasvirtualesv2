@@ -1,19 +1,25 @@
 package cloud.aulasvirtuales.lms.calendar.internal.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.calendar.internal.CalendarClock;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 class EventFlowTest extends AbstractIntegrationTest {
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
+    // Reloj fijo: las fechas de las pruebas (2026-11-03, 2031-11-03…) no caducan con el paso del tiempo real.
+    @MockitoBean CalendarClock clock;
     TestFixtures.ProvisionedTenant t; TenantApi api; String admin, teacher, student, outsider, courseId;
 
     static final String EVENT = """
@@ -22,6 +28,7 @@ class EventFlowTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void seed() {
+        when(clock.now()).thenReturn(Instant.parse("2026-10-15T12:00:00Z"));
         t = fixtures.provision("ev");
         api = new TenantApi(mvc, t.host());
         admin = api.login(t.adminEmail(), t.adminPassword());

@@ -85,7 +85,7 @@ public class EventService {
     /** 404 si no existe o el usuario actual no puede verlo (no se distingue, como el resto de la plataforma). */
     public EventStore.Row require(UUID id) {
         EventStore.Row e = store.find(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        if (!access.canSee(e, access.currentUser())) throw new DomainException(ErrorCode.NOT_FOUND);
+        if (!access.canSee(e)) throw new DomainException(ErrorCode.NOT_FOUND);
         return e;
     }
 

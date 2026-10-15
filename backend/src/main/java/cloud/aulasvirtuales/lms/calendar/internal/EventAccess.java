@@ -17,12 +17,17 @@ class EventAccess {
     private final Courses courses; private final Materials materials; private final Enrollments enrollments; private final Permissions perms;
     EventAccess(Courses courses, Materials materials, Enrollments enrollments, Permissions perms) { this.courses = courses; this.materials = materials; this.enrollments = enrollments; this.perms = perms; }
 
-    boolean canSee(EventStore.Row e, UUID userId) {
+    /**
+     * ¿Puede el usuario ACTUAL ver el evento? Solo para el principal autenticado ({@code materials.canEdit} lo evalúa a él):
+     * no sirve para decidir la audiencia de terceros (avisos del planificador).
+     */
+    boolean canSee(EventStore.Row e) {
         if (e.courseId() == null) return true;
         if (courses.find(e.courseId()).isEmpty()) return false;
         if (materials.canEdit(e.courseId())) return true;
-        if (courses.isHiddenFor(e.courseId(), userId)) return false;
-        return enrollments.isEnrolled(userId, e.courseId());
+        UUID me = currentUser();
+        if (courses.isHiddenFor(e.courseId(), me)) return false;
+        return enrollments.isEnrolled(me, e.courseId());
     }
     boolean canEdit(EventStore.Row e) { return e.courseId() == null ? canManageInstitution() : materials.canEdit(e.courseId()); }
     void requireCreateInCourse(UUID courseId) {
