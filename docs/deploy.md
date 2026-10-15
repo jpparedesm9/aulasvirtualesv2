@@ -1454,7 +1454,7 @@ Si ya hay cobros reales de membresía **no revertir**: `member_subscription`, `b
 
 ## 22. Cobros C: retiros (módulo `withdrawal`, V29)
 
-Spec: `docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md` (§10 enmiendas). Plan: `docs/superpowers/plans/2026-10-14-cobros-c-retiros.md`. Rama `feat/cobros-b-membresias` (C continúa sobre B). Requiere A (§20) y B (§21) ya desplegados.
+Spec: `docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md` (§10 enmiendas). Plan: `docs/superpowers/plans/2026-10-14-cobros-c-retiros.md`. Rama `feat/cobros-b-membresias` (C continúa sobre B). Requiere A (§20) desplegado; B (§21) y C se despliegan **juntos** (22.1).
 
 **Qué hace:** el administrador principal de una institución con saldo disponible en el libro mayor de B (§21) solicita un retiro (por PayPal o por transferencia bancaria), con una comisión de plataforma (`billing.withdrawal_commission_pct`, 10 % por defecto) y un mínimo (`billing.withdrawal_min_cents`, 2000 centavos = 20 USD por defecto). Una institución tiene como máximo **una solicitud abierta** (`REQUESTED`/`APPROVED`) y 5 solicitudes cada 24 h. La solicitud reserva el importe bruto en el libro mayor; el superadmin la aprueba o rechaza en el portal («Cobros › Retiros»), **paga fuera del sistema** (PayPal o banco) y la marca pagada con una **referencia única**; el rechazo o la cancelación liberan la reserva. El destino (cuenta de PayPal o datos bancarios) se guarda **cifrado** (`withdrawal.destination_enc`, AES-256-GCM con `SETTINGS_MASTER_KEY`, contexto = institución + retiro) y solo el portal lo descifra, auditado. El portal ve además el historial unificado de cobros, reembolsos y retiros («Pagos») y el libro mayor de cada institución.
 
@@ -1463,16 +1463,29 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md` (§10 enmie
 - `ledger_entry` gana la clave foránea `ledger_entry_withdrawal_fk` (`ON DELETE CASCADE`; nunca `SET NULL`, porque el trigger `ledger_entry_no_update` rechaza cualquier `UPDATE`) y el índice único parcial `ledger_entry_withdrawal_kind` (un asiento por retiro y tipo).
 - El ajuste `billing.payout_fee_pct` de A se **renombra** a `billing.withdrawal_commission_pct` (mismo valor; el ajuste admite 0–50 en el portal, y la columna `withdrawal.commission_pct` solo acota 0–100); no se siembran claves nuevas: `billing.withdrawal_min_cents` y `billing.contact_email` toman su valor por defecto hasta que el superadmin las guarde.
 - Se concede la capability `withdrawal:manage` al rol con código `admin` de cada institución (solo ese rol: no a los roles MANAGER personalizados).
+- `withdrawal` lleva `CHECK`s de coherencia: `APPROVED`/`PAID`/`REJECTED` con `decided_by` y `decided_at`, `PAID` con `paid_by` y `paid_reference`, `REJECTED` con motivo, y la pista del destino de 1 a 80 caracteres.
 
 Sin cambio de comportamiento hasta que una institución con saldo disponible solicite un retiro. **No hay migración inversa automática**: ver 22.8.
 
-### 22.1 Requisito
+### 22.1 Requisito: despliegue conjunto de B y C
 
-B desplegado: V28 aplicada (`SELECT max(version::int) FROM flyway_schema_history WHERE success;` debe dar 28) y `membership.Ledger` en el backend en ejecución. C **no** se despliega antes que B: V29 referencia `ledger_entry`.
+Producción está en **V27** (A desplegado; B no llegó a producción). B y C salen **juntos, en un único despliegue**: Flyway aplica V28 y V29 en el mismo arranque. C no se puede desplegar sin B (V29 referencia `ledger_entry`, que crea V28), ni conviene desplegar B solo y C después (dos ventanas de corte y dos respaldos). Orden:
+
+1. **Un solo respaldo previo a V28:** `pg_dump` en el CT 103 (`/root/backups/pre-v28-<fecha>.dump`) con `SELECT max(version::int) FROM flyway_schema_history WHERE success;` = 27. Ese respaldo cubre también V29 (no hace falta un `pre-v29` aparte; el de 22.2 paso 1 es este mismo).
+2. **Ensayo sobre una copia** restaurada de ese respaldo, arrancando el backend nuevo contra ella (aplica V28 y V29): primero las comprobaciones de §21.1 y después las de 22.2. Las dos deben pasar antes de tocar producción.
+3. **Desplegar una vez:** backend primero (`app` ×2 y `platform-app`; con dos instancias, arrancar una, esperar el readiness y luego la otra) y, cuando todas estén sanas, los Workers (22.4). Luego §21.4 y 22.5 en sandbox y vigilancia de §21.5 y 22.6.
+
+**Entre el backend nuevo y los Workers nuevos** (minutos) conviven el backend nuevo y el Worker del portal anterior: el ajuste de A `payoutFeePct` ya no existe (V29 lo renombra a `withdrawalCommissionPct`), así que un `PUT /api/platform/billing/settings` del portal anterior con `payoutFeePct` responde 200 **sin guardar nada** (el campo se ignora) y su `GET` muestra la comisión vacía/indefinida. Se acepta: no guardar ajustes de cobros en el portal hasta que el Worker nuevo esté desplegado. El Worker de las instituciones anterior no tiene «Retiros», así que no llega a llamar a las rutas nuevas.
+
+**Contrato que cambia con C (para quien pruebe a mano o con scripts):**
+
+- `POST /api/tenant/withdrawals` exige `expectedCommissionPct` (la comisión que la vista previa mostró). Si el superadmin cambió la comisión entre la vista previa y la solicitud, responde **409 `WITHDRAWAL_TERMS_CHANGED`** con `commissionPct` y `minCents` vigentes y **no reserva nada**; el portal de la institución relee las condiciones y pide confirmar de nuevo. Sin el campo, 422.
+- La referencia de pago del portal se normaliza (recortada y **en mayúsculas**) antes de validarla y compararla: `abc-123` y `ABC-123` son la misma referencia (409 si ya está en otro retiro) y se guarda en mayúsculas.
+- Si el destino de un retiro no se puede descifrar (otra `SETTINGS_MASTER_KEY` en `platform-app`, clave cambiada o dato alterado), el detalle del portal responde igual con `destination: null`, `destinationReadable: false` y `destinationIssue` (`DESTINATION_UNREADABLE` o, sin clave, `WITHDRAWAL_UNAVAILABLE`); la lectura queda auditada con detalle `unreadable`/`unavailable`, aprobar y marcar pagado quedan deshabilitados y **rechazar** sigue disponible para liberar el bruto.
 
 ### 22.2 Respaldo y prueba de V29 sobre una copia
 
-1. **Respaldo previo a V29:** `pg_dump` en el CT 103 (`/root/backups/pre-v29-<fecha>.dump`), antes de arrancar ningún backend nuevo.
+1. **Respaldo previo:** el mismo `pre-v28-<fecha>.dump` de 22.1 (B y C se despliegan juntos), antes de arrancar ningún backend nuevo.
 2. **Ensayar V29 sobre una copia** de la base de producción (restaurar el respaldo en una base aparte y arrancar el backend contra ella, o aplicar el SQL con el rol dueño) y comprobar **con el rol dueño** (con `aulas_app` la RLS oculta `role_capability` y `tenant`: las consultas darían 0 filas):
 
    ```sql
@@ -1587,5 +1600,6 @@ Si ya existe alguna fila en `withdrawal` **no revertir**: `withdrawal`, `withdra
 - **Aviso legal y operativo:** custodiar y transferir fondos de terceros puede requerir licencia o contrato (spec §8). **No activar retiros reales sin la revisión legal del dueño.** Operativamente, el superadmin **paga fuera del sistema** (PayPal o banco) y solo después marca el retiro pagado con una **referencia única** (la del pago externo; una misma referencia no puede registrarse en dos retiros: 409). El sistema no mueve dinero ni verifica el pago externo.
 - **Los reembolsos de B no toman el candado de retiros (C9):** las escrituras `SALE`/`REFUND` de B no toman el candado `withdrawal:tenant:<institución>`. «Nunca supera el saldo» vale **entre retiros**; un reembolso o disputa confirmado al mismo tiempo que se solicita un retiro puede dejar el saldo **negativo** (aceptado por la spec §2: el reembolso resta al instante y sin tope). Ver la consulta de saldo negativo de 22.6.
 - **Reembolsos parciales adicionales (C7):** los reembolsos parciales extra de B que se registran a mano como asiento `ADJUSTMENT` (§21.8) **no aparecen como `REFUND` en «Pagos»**, por lo que los totales de reembolsos los subestiman; sí se ven en el libro mayor de la institución. Un pago de plan reembolsado aparece dos veces en «Pagos» (la fila del cobro y la fila `REFUND` negativa): el flujo neto de ese pago da 0.
+- **Referencias de pago sin distinguir mayúsculas:** se guardan normalizadas en mayúsculas (22.1); el índice único `withdrawal_paid_reference` compara el valor guardado, así que una referencia escrita a mano en SQL sin normalizar no la detectaría: escribir siempre por el portal.
 - **Una solicitud abierta por institución:** mientras haya una `REQUESTED` o `APPROVED`, otra solicitud responde 409 `WITHDRAWAL_OPEN`. Tope de 5 solicitudes por institución en 24 h (cuentan las canceladas y rechazadas).
 - **Sin rotación de la clave maestra:** ver 22.3.
