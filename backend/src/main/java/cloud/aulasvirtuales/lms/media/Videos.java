@@ -36,8 +36,11 @@ public interface Videos {
 
     /** Registra un vídeo que el navegador sube directo a S3/R2 (CREATED) reservando {@code declaredBytes} de cuota durante 24 h. */
     VideoView registerS3(UUID assetId, String title, long declaredBytes, UUID createdBy);
-    /** El objeto ya está en S3 con su tamaño comprobado: READY al instante. 404 si no es un vídeo S3 de la institución. Avisa con VideoStatusChanged si cambia. */
-    VideoView markS3Ready(UUID videoId, long sizeBytes);
+    /**
+     * El objeto ya está en S3 con su tamaño comprobado: READY al instante. 404 si no es un vídeo S3 de la institución. Avisa con
+     * VideoStatusChanged si cambia. {@code durationSeconds} (opcional) es la duración leída en el navegador al preparar el vídeo.
+     */
+    VideoView markS3Ready(UUID videoId, long sizeBytes, Integer durationSeconds);
     /** Vídeos S3 aún CREATED creados antes de {@code before} (subidas nunca completadas). */
     List<UUID> staleS3Uploads(Instant before);
     /** Vídeos de Bunny en CREATED/UPLOADING creados antes de {@code before} (subidas abandonadas, spec §5). */

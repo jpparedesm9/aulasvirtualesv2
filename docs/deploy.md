@@ -1378,3 +1378,26 @@ curl -sI "${URL%????}0000" | head -1                                      # 403 
 - Un objeto borrado puede seguir en caché hasta 30 días pero no hay forma de pedirlo: el backend no firma assets inexistentes.
 - El informe de reproducción no se guarda en base de datos: solo registro y contadores Micrometer por proceso (sin panel).
 - Pendiente (backlog): subproyecto 2 (preparación del vídeo en el navegador: `moov`, códec, bitrate, duración).
+
+## 23. Preparación del vídeo S3 en el navegador (moov, códec, bitrate, duración)
+
+Spec `docs/superpowers/specs/2026-10-14-video-s3-preparacion-en-el-navegador-diseno.md` · ADR [[0066-video-s3-preparacion-en-el-navegador]].
+Sin migración ni variables nuevas. Todo ocurre en el navegador del docente antes de pedir el ticket (solo camino S3, solo MP4; WebM
+solo lee la duración): el `moov` pasa al principio, HEVC y otros códecs irreproducibles se bloquean antes de subir, un bitrate > 5 Mbps
+avisa, y la duración se envía al completar (`POST …/video-upload/complete` con `{durationSeconds}`, cuerpo opcional).
+
+### 23.1 Orden de despliegue
+- Backend (`app` ×2) y los dos Workers del frontend, **en cualquier orden**: un frontend nuevo con backend viejo envía un cuerpo que el
+  backend viejo ignora (sigue dejando el vídeo READY sin duración); un frontend viejo con backend nuevo no envía cuerpo y el backend lo acepta.
+
+### 23.2 Comprobaciones
+- Subir un MP4 grabado con OBS (índice al final): el diálogo muestra «Preparando el vídeo…» un instante, el toast dice «Vídeo preparado»,
+  el ítem muestra la duración y, como alumno, el vídeo arranca con el primer `Range` (una sola petición `206` antes de reproducir).
+- Subir un MP4 HEVC (iPhone en «alta eficiencia»): error antes de subir con la indicación de exportar a H.264/AAC; no se crea ningún ítem.
+- Subir un MP4 de pantalla a 10 Mbps: la subida arranca y el toast avisa del peso por minuto.
+- Subir un WebM: sin inspección de cajas; la duración llega de la sonda del navegador si este lo decodifica.
+
+### 23.3 Límites conocidos
+- Los vídeos ya subidos no se reprocesan (sin duración y con el `moov` donde esté); resubirlos los prepara.
+- `stco` no se convierte a `co64` (imposible desbordar con el tope de 1 GiB); un `moov` comprimido (`cmov`) o mayor de 32 MiB se sube tal cual con aviso.
+- La sonda confirma solo lo que el navegador del docente decodifica: AV1/VP9 en MP4 pasan el filtro aunque un Safari antiguo del alumno no los reproduzca.

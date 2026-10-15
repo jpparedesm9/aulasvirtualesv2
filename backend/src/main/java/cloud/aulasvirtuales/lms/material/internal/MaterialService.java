@@ -585,7 +585,7 @@ public class MaterialService implements Materials {
      * no cabe, se borran ítem, vídeo y objeto y se responde QUOTA_EXCEEDED (como createFile). Idempotente si el vídeo ya está READY.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public ItemView completeVideoUpload(UUID itemId) {
+    public ItemView completeVideoUpload(UUID itemId, Integer durationSeconds) {
         VideoView pending = tx.execute(st -> {
             access.requireEdit(items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
             CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
@@ -599,7 +599,7 @@ public class MaterialService implements Materials {
             quotas.lockInstitution();
             AssetView a = assets.find(pending.assetId()).filter(x -> "READY".equals(x.status()))
                     .orElseThrow(() -> new DomainException(ErrorCode.CONFLICT));
-            videos.markS3Ready(pending.id(), a.sizeBytes());
+            videos.markS3Ready(pending.id(), a.sizeBytes(), durationSeconds);
             try {
                 quotas.checkVideoAfterUpload();
             } catch (DomainException e) {

@@ -236,10 +236,10 @@ public class MediaService implements Videos {
 
     /** Bajo FOR UPDATE de la fila (quien llama ya tiene el curso: orden curso → vídeo). El flush deja el uso de cuota al día. */
     @Override
-    public VideoView markS3Ready(UUID videoId, long sizeBytes) {
+    public VideoView markS3Ready(UUID videoId, long sizeBytes, Integer durationSeconds) {
         MediaVideo v = videos.lockById(videoId).filter(x -> x.getProvider() == MediaProvider.S3)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        if (v.markUploaded(sizeBytes)) {
+        if (v.markUploaded(sizeBytes, durationSeconds)) {
             videos.flush();
             events.publishEvent(new VideoStatusChanged(v.getId(), VideoStatus.READY));
         }

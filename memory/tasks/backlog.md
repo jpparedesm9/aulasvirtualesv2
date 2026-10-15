@@ -263,7 +263,7 @@ Rama `feature/comentarios-video` ([[0047-comentarios-de-video-sobre-el-motor-del
 - **Volver a comprobar S3/`READY` al crear un comentario** (defensa en profundidad en `declaredDuration`/`videoVisible`; hoy solo se comprueba la duración declarada).
 - **Mensaje específico del 422 por encima de la duración real** (hoy el frontend muestra un mensaje genérico).
 - **Comentarios en el respaldo:** hoy `forum_video` está excluida de `BackupFlowTest` y no se restauran (decisión de producto, igual que el resto del foro).
-- **Duración nula de algunos vídeos S3:** sin tope por duración; valorar rellenarla al terminar la transcodificación.
+- **Duración nula de algunos vídeos S3:** resuelto para los vídeos nuevos el 2026-10-15 ([[0066-video-s3-preparacion-en-el-navegador]]); los antiguos siguen sin duración hasta resubirse.
 
 **Backend**
 - Tarea 1: la prueba del índice afirma el texto de `pg_indexes.indexdef` (sensible a la versión de Postgres); el nombre de `deletingTheItemDeletes…` promete más de lo que hace (borra el espacio a mano).
@@ -441,13 +441,14 @@ Contexto en [[0064-gateway-ia-multiproveedor-cadena-y-desborde]].
 
 ## Vídeo S3 por el borde: fuera de alcance y pendientes (2026-10-15)
 Contexto: [[0065-video-s3-entrega-por-el-borde]] · plan `docs/superpowers/plans/2026-10-14-video-s3-entrega-por-el-borde.md` · despliegue `docs/deploy.md` §22.
-- [ ] **Subproyecto 2** (spec `docs/superpowers/specs/2026-10-14-video-s3-preparacion-en-el-navegador-diseno.md`): `moov` al principio, bloqueo de HEVC, aviso de bitrate y duración al completar.
 - [ ] Desplegar: Worker (`secret put` + `pnpm deploy`), `.env` del CT 103, `app` ×2 y los dos Workers del frontend (§22).
 - [ ] Guarda `s3.<dominio>/*` en el Worker (404 a `/prv/`) si algún día la regla WAF desapareciera; hoy la regla cubre el agujero.
 - [ ] Panel de métricas de reproducción (hoy registro y contadores por proceso); muestreo del informe si estorba.
 - [ ] TTL del token ligado a la duración del vídeo (hoy 1 h fija; el reproductor renueva y reanuda).
 - [ ] Lectura adelantada de un trozo en el Worker si la latencia entre trozos se nota en vídeos de alto bitrate.
 - [ ] Medir en producción real el `startupMs` antes/después para una institución con vídeos S3.
+- [ ] **Menores diferidos de la revisión de la preparación del vídeo (2026-10-15):** acotar el bucle `stco`/`co64` de `faststart` por el final de la caja; la sonda «no soportado» bloquea también un WebM que el Safari del docente no decodifica (texto pensado para MP4); con dos avisos solo se muestra el primero; tono del toast por comparación de cadenas; el `moov` se lee dos veces; `readBoxes` lee 16 bytes por caja (lento con miles de `moof`/`mdat`): ventanas de 64 KiB; probar a mano con un MP4 de OBS (clásico e híbrido) y uno HEVC de iPhone antes del despliegue.
+- [ ] **Preparación del vídeo, fuera de alcance (2026-10-15, [[0066-video-s3-preparacion-en-el-navegador]]):** pósteres y miniaturas (captura en canvas al preparar; permitiría `preload="none"`); subtítulos (`<track>` ya soportado en `NativeVideo`); reinspección o resubida guiada de los vídeos S3 ya subidos (sin duración, `moov` donde esté); conversión `stco`→`co64` si el tope por vídeo supera los 4 GiB; WebM: leer la duración de la cabecera EBML cuando la sonda falle; recordar el aviso de bitrate por ítem (hoy solo el toast).
 - [ ] **Menores diferidos de la revisión final (2026-10-15):** `Vary: Origin` siempre (hoy solo con origen permitido) y `Access-Control-Expose-Headers` para `<track>`; `strip()` de `signingKey` en `EdgeDeliveryProperties`; `useRef(new PlaybackMeter())` → inicialización perezosa; el `try` del 502 en `metadata()` del Worker debe cubrir solo `bucket.head`; constante compartida del «salto > 2,5 s» entre `PlaybackMeter` y `ProgressTracker`; `S3VideoEdgePlaybackFlowTest` con contexto propio (+10 conexiones); sin límite de tasa en `playback/report`.
 - [ ] **Fallos preexistentes de la suite del backend en `origin/main` (`4481cee`), verificados en este sandbox:** `SubscriptionFlowTest.reconcilingTwiceChangesNothingTheSecondTime` compara un `Instant` con nanosegundos contra el que vuelve de Postgres en microsegundos (truncar a micros al comparar o al guardar); `V18MigrationTest.{assetPurposeAcceptsForumAttachment,deletingCourseCascadesEverything}` y `V19MigrationTest.{deletingItemCascadesToActivityAndSpace,deletingSpaceCascadesToActivity}` cuentan filas globales (`count(*)` sin tenant) y fallan si otras clases ya dejaron filas: Surefire ordena por sistema de archivos y en este entorno las migraciones corren al final. Acotar los `count(*)` por tenant o por id.
 

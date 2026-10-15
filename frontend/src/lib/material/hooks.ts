@@ -92,8 +92,8 @@ export function useMaterialActions(courseId: string) {
         run(() => api.post<MaterialItemDto>(`${section(sectionId)}/items`, { kind: 'VIDEO', url, title: title?.trim() || null })),
       uploadFile: (sectionId: string, file: File, options: UploadOptions = {}) => runUpload(() => uploadMaterialFile({ courseId, sectionId, file, ...options })),
       /** Subida directa a Bunny (TUS). Devuelve la tarea al instante; la lista se refresca cuando el ítem existe y al terminar. */
-      uploadVideo: (sectionId: string, file: File, title?: string): UploadTask => {
-        const task = startVideoUpload({ courseId, sectionId, file, title });
+      uploadVideo: (sectionId: string, file: File, title?: string, options?: { durationSeconds?: number }): UploadTask => {
+        const task = startVideoUpload({ courseId, sectionId, file, title, durationSeconds: options?.durationSeconds });
         let last = task.state;
         task.subscribe((t) => {
           if (t.state === last) return;

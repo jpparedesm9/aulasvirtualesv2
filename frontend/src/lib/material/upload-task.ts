@@ -106,11 +106,14 @@ class VideoUploadTask implements UploadTask {
   #gen = 0;
   #pollTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #title: string;
+  /** Duración leída en el navegador al preparar el vídeo (S3); viaja en «completar». */
+  readonly #durationSeconds: number | undefined;
   readonly #listeners = new Set<(task: UploadTask) => void>();
 
-  constructor(private readonly courseId: string, private readonly sectionId: string, file: File, title?: string) {
+  constructor(private readonly courseId: string, private readonly sectionId: string, file: File, title?: string, durationSeconds?: number) {
     this.file = file;
     this.#title = title?.trim() || titleFromFilename(file.name);
+    this.#durationSeconds = durationSeconds;
     const gen = this.#gen;
     queueMicrotask(() => { void this.#begin(gen); });
   }
@@ -284,7 +287,7 @@ class VideoUploadTask implements UploadTask {
   /** «Completar»: el backend comprueba el objeto real y deja el vídeo READY. Se puede repetir sin volver a subir el archivo. */
   async #finishS3(gen: number, ticket: S3VideoUploadTicket) {
     try {
-      await api.post<unknown>(`tenant/items/${enc(ticket.itemId)}/video-upload/complete`);
+      await api.post<unknown>(`tenant/items/${enc(ticket.itemId)}/video-upload/complete`, this.#durationSeconds !== undefined ? { durationSeconds: this.#durationSeconds } : undefined);
       if (gen !== this.#gen) return;
       this.#s3 = null;
       this.#set({ state: 'done', progress: 1 });
@@ -379,6 +382,6 @@ class VideoUploadTask implements UploadTask {
   }
 }
 
-export function createVideoUploadTask(args: { courseId: string; sectionId: string; file: File; title?: string }): UploadTask {
-  return new VideoUploadTask(args.courseId, args.sectionId, args.file, args.title);
+export function createVideoUploadTask(args: { courseId: string; sectionId: string; file: File; title?: string; durationSeconds?: number }): UploadTask {
+  return new VideoUploadTask(args.courseId, args.sectionId, args.file, args.title, args.durationSeconds);
 }

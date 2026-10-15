@@ -158,4 +158,23 @@ describe('isDirectVideoFile', () => {
   it.each([['a.mov', 'video/quicktime'], ['a.mkv', ''], ['a.avi', ''], ['a.m4v', '']])('rejects %s (%s)', (name, type) => {
     expect(isDirectVideoFile({ name, type })).toBe(false);
   });
+
+  it('sendsTheDurationWhenCompleting', async () => {
+    put.mockImplementation(async () => undefined);
+    const calls = mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(s3Ticket(), { status: 201 })
+      : url.endsWith('/video-upload/complete') ? Response.json({ id: 'i1' }) : undefined));
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video(), durationSeconds: 754 });
+    await vi.waitFor(() => expect(task.state).toBe('done'));
+    const complete = calls.find((c) => c.url.endsWith('/video-upload/complete'))!;
+    expect(complete.body).toEqual({ durationSeconds: 754 });
+  });
+
+  it('completesWithoutBodyWhenThereIsNoDuration', async () => {
+    put.mockImplementation(async () => undefined);
+    const calls = mockFetch((url) => (url.endsWith('/material/video-uploads') ? Response.json(s3Ticket(), { status: 201 })
+      : url.endsWith('/video-upload/complete') ? Response.json({ id: 'i1' }) : undefined));
+    const task = createVideoUploadTask({ courseId: 'c1', sectionId: 's1', file: video() });
+    await vi.waitFor(() => expect(task.state).toBe('done'));
+    expect(calls.find((c) => c.url.endsWith('/video-upload/complete'))!.body).toBeUndefined();
+  });
 });

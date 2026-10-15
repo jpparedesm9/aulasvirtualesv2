@@ -162,4 +162,42 @@ class S3VideoUploadFlowTest extends MaterialFlowSupport {
         assertThat(mov).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VIDEO_FORMAT_UNSUPPORTED");
         assertThat(mov).bodyJson().extractingPath("$.detail").asString().contains("video/quicktime");
     }
+
+    // ------------------------------------------------------------------ duración declarada al completar (preparación en el navegador)
+
+    private String pendingS3Item(String sectionId, String filename, int bytes) {
+        var r = requestS3Video(teacher, sectionId, filename, "video/mp4", bytes);
+        assertThat(r).hasStatus(201);
+        storage.put(key(TenantApi.json(r, "$.assetId")), "video/mp4", new byte[bytes]);
+        return TenantApi.json(r, "$.itemId");
+    }
+
+    @Test
+    void completeStoresTheDeclaredDurationWhenValid() {
+        String item = pendingS3Item(section("Vídeos"), "clase.mp4", 10);
+        assertThat(api.post(teacher, "/api/tenant/items/" + item + "/video-upload/complete", "{\"durationSeconds\":754}")).hasStatusOk();
+        assertThat(itemVideo(item, "status")).isEqualTo("READY");
+        assertThat(itemVideo(item, "durationSeconds")).isEqualTo(754);
+    }
+
+    @Test
+    void completeWithoutBodyOrEmptyBodyLeavesDurationNull() {
+        String s = section("Vídeos");
+        String noBody = pendingS3Item(s, "a.mp4", 4);
+        // Cliente anterior: POST sin cuerpo ni Content-Type.
+        assertThat(mvc.post().uri("/api/tenant/items/" + noBody + "/video-upload/complete").header("Host", t.host()).header("Authorization", "Bearer " + teacher).exchange()).hasStatusOk();
+        assertThat(itemVideo(noBody, "durationSeconds")).isNull();
+        String empty = pendingS3Item(s, "b.mp4", 4);
+        assertThat(completeVideo(teacher, empty)).hasStatusOk();
+        assertThat(itemVideo(empty, "durationSeconds")).isNull();
+    }
+
+    @Test
+    void completeRejectsOutOfRangeDuration() {
+        String item = pendingS3Item(section("Vídeos"), "clase.mp4", 4);
+        assertThat(api.post(teacher, "/api/tenant/items/" + item + "/video-upload/complete", "{\"durationSeconds\":0}")).hasStatus(422)
+                .bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        assertThat(api.post(teacher, "/api/tenant/items/" + item + "/video-upload/complete", "{\"durationSeconds\":90000}")).hasStatus(422);
+        assertThat(itemVideo(item, "status")).isEqualTo("CREATED");
+    }
 }

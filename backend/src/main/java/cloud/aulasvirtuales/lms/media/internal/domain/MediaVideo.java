@@ -75,13 +75,14 @@ public class MediaVideo {
         return v;
     }
 
-    /** S3: el objeto ya está subido y comprobado (HEAD). READY al instante, sin codificación. True si cambió. */
-    public boolean markUploaded(long realSize) {
+    /** S3: el objeto ya está subido y comprobado (HEAD). READY al instante, sin codificación. True si cambió. La duración (opcional) viene del navegador. */
+    public boolean markUploaded(long realSize, Integer duration) {
         if (status == VideoStatus.READY) return false;
         updatedAt = Instant.now();
         status = VideoStatus.READY;
         encodeProgress = 100;
         sizeBytes = Math.max(0L, realSize);
+        if (duration != null && duration > 0) durationSeconds = duration;
         error = null;
         return true;
     }

@@ -53,8 +53,8 @@ miniaturas (siguen en [[backlog]]); subtítulos; vídeos ya subidos (no se repro
 - `inspect.ts`: `inspectMp4(file) → { durationSeconds?, width?, height?, videoCodecs: string[], audioCodecs: string[], moovBeforeMdat: boolean,
   moov: {offset, size, compressed} }`. `mvhd` (versión 0 y 1), `tkhd` (anchura/altura en 16.16), `stsd` (fourcc de cada entrada).
 - `faststart.ts`: `needsFaststart(info)` y `faststart(file, info) → File` (nuevo `File` con el mismo nombre y tipo; `moov` corregido en un
-  `Uint8Array`, resto por `file.slice`). Las entradas `stco` de 32 bits que desbordarían al sumar el desplazamiento convierten la caja a `co64`
-  (cambia el tamaño del `moov`: se calcula en dos pasadas, como `qt-faststart`).
+  `Uint8Array`, resto por `file.slice`). **Enmienda 2026-10-15 (plan y ADR-0066):** no se convierte `stco` a `co64`; con el tope de 1 GiB por vídeo ningún
+  desplazamiento puede desbordar 32 bits, y si ocurriera `faststart` lanza y el archivo se sube sin reordenar con `videoSlowStart`.
 - `probe.ts`: `probePlayable(file) → Promise<'ok' | 'unsupported' | 'unknown'>` con `<video>` oculto y `revokeObjectURL` siempre.
 - `prepare.ts`: `prepareVideoUpload(file) → { file, durationSeconds?, warnings: ('slowStart' | 'highBitrate')[], blocker?: 'codec' }` que compone lo anterior
   con el orden: inspección → códec (bloquea) → `faststart` → bitrate → duración (mvhd, luego sonda).
