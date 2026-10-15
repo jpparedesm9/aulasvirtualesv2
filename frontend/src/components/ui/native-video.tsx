@@ -50,7 +50,7 @@ export interface NativeVideoProps {
   initialTime?: number;
   /**
    * Medición de reproducción: avance (`tick`, solo si reproduce) y parada (pausa, fin o salto) para el progreso; y `report`
-   * (arranque, cortes y segundos reproducidos) una sola vez por montaje, al terminar o al desmontar, solo si hubo `play`.
+   * (arranque, cortes y segundos reproducidos) una sola vez por montaje, al terminar, al ocultarse la página o al desmontar, solo si hubo `play`.
    */
   onPlayback?: (e: NativeVideoPlaybackEvent) => void;
   className?: string;
@@ -79,7 +79,12 @@ export function NativeVideo({ src, title, unsupportedLabel, failedLabel, tracks,
     reported.current = true;
     latestOnPlayback.current?.({ type: 'report', ...r });
   };
-  useEffect(() => () => emitReport(), []);   // solo al desmontar
+  // Al desmontar y al ocultarse la página (cerrar pestaña, bloquear el móvil): la salida más común de un vídeo no desmonta nada.
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') emitReport(); };
+    document.addEventListener('visibilitychange', onHide);
+    return () => { document.removeEventListener('visibilitychange', onHide); emitReport(); };
+  }, []);   // una sola suscripción por montaje (emitReport solo lee refs)
   useImperativeHandle(controlRef, () => ({
     currentTime: () => ref.current?.currentTime ?? 0,
     seek: (seconds, play) => {

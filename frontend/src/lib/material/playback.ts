@@ -52,8 +52,8 @@ export function usePlayback(itemId: string, enabled = true) {
 }
 
 /**
- * Informe de arranque y cortes de una reproducción S3 (spec 2026-10-14 §3.3): una vez por montaje, con `keepalive` porque suele
- * salir al desmontar o cerrar la pestaña. Nunca interrumpe al usuario: cualquier error se descarta.
+ * Informe de arranque y cortes de una reproducción S3 (spec 2026-10-14 §3.3): una vez por montaje, con `keepalive` porque sale
+ * al terminar, al ocultarse la página (cerrar pestaña, bloquear el móvil) o al desmontar. Nunca interrumpe al usuario: cualquier error se descarta.
  */
 export async function sendPlaybackReport(itemId: string, report: PlaybackReport): Promise<void> {
   try {

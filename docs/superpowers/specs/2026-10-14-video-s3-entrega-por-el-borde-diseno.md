@@ -82,8 +82,9 @@ servir archivos (PDF, imágenes) por el borde; panel de métricas (solo registro
 
 ### 3.3 Frontend
 
-- `NativeVideo`: `onPlayback` gana el evento `{type: 'report', startupMs, stalls, playedSeconds}` emitido una sola vez por montaje al desmontar
-  o al terminar (`ended`); `startupMs` se mide del primer `play` al primer `playing`; `stalls` cuenta `waiting` después del primer `playing`.
+- `NativeVideo`: `onPlayback` gana el evento `{type: 'report', startupMs, stalls, playedSeconds}` emitido una sola vez por montaje al terminar
+  (`ended`), al ocultarse la página (`visibilitychange` → `hidden`: cerrar la pestaña o bloquear el móvil es la salida más común y no desmonta
+  nada; enmienda de la revisión final, 2026-10-15) o al desmontar; `startupMs` se mide del primer `play` al primer `playing`; `stalls` cuenta `waiting` después del primer `playing`.
   Sin primer `play` no hay informe.
 - `VideoPlayer` envía el informe con `fetch` y `keepalive` (como el latido) y descarta cualquier error en silencio. Vista previa del docente
   incluida (también reproduce desde el borde).

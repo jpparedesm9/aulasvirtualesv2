@@ -37,6 +37,19 @@ describe('NativeVideo report', () => {
     expect(reports(onPlayback)).toHaveLength(1);
   });
 
+  it('emitsOnceWhenThePageIsHiddenAfterPlay', () => {
+    const onPlayback = vi.fn<Handler>();
+    const { video } = mount(onPlayback);
+    fireEvent.play(video);
+    fireEvent.playing(video);
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(reports(onPlayback)).toHaveLength(1);
+    fireEvent.ended(video);
+    expect(reports(onPlayback)).toHaveLength(1);
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+  });
+
   it('noReportWithoutPlay', () => {
     const onPlayback = vi.fn<Handler>();
     const { unmount } = mount(onPlayback);
