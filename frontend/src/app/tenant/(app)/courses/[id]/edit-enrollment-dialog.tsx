@@ -14,7 +14,7 @@ export function EditEnrollmentDialog({ courseId, participant: p, roles, open, on
   const tc = useTranslations('common');
   const te = useTranslations('errors');
   const { toast } = useToast();
-  const protectedByMethod = p.methodType === 'COHORT';
+  const protectedByMethod = p.methodType === 'COHORT' || p.methodType === 'MEMBERSHIP';
   const [role, setRole] = useState(p.roleCode);
   const [suspended, setSuspended] = useState(p.status === 'SUSPENDED');
   const [startsAt, setStartsAt] = useState(toLocalInput(p.startsAt));

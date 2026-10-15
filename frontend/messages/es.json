@@ -1469,6 +1469,7 @@
     "methodMANUAL": "Manual",
     "methodSELF": "Autoservicio",
     "methodCOHORT": "Cohorte",
+    "methodMEMBERSHIP": "Membresía",
     "enrolled": "Matrícula guardada",
     "enrolledCount": "{count, plural, one {# persona matriculada} other {# personas matriculadas}}",
     "edit": "Editar matrícula",

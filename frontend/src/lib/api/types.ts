@@ -61,7 +61,7 @@ export interface AuditEntry { id: string; at: string; actor: string; actorEmail:
 export interface CategoryDto { id: string; parentId: string | null; name: string; idNumber: string | null; description: string; visible: boolean; sortOrder: number }
 export interface CourseDto { id: string; categoryId: string | null; shortName: string; fullName: string; idNumber: string | null; summary: string; visible: boolean; startAt: string | null; endAt: string | null }
 export interface CourseAccess { canUpdate: boolean; canDelete: boolean; canViewEnrolments: boolean; canManageEnrolments: boolean; canConfigureEnrolments: boolean }
-export type MethodType = 'MANUAL' | 'SELF' | 'COHORT';
+export type MethodType = 'MANUAL' | 'SELF' | 'COHORT' | 'MEMBERSHIP';
 export type ExpiryAction = 'SUSPEND' | 'UNENROL';
 export interface EnrolMethodDto {
   id: string; type: MethodType; name: string; enabled: boolean; roleCode: string; periodSeconds: number | null;

@@ -1469,6 +1469,7 @@
     "methodMANUAL": "Manual",
     "methodSELF": "Self enrolment",
     "methodCOHORT": "Cohort",
+    "methodMEMBERSHIP": "Membership",
     "enrolled": "Enrolment saved",
     "enrolledCount": "{count, plural, one {# person enrolled} other {# people enrolled}}",
     "edit": "Edit enrolment",

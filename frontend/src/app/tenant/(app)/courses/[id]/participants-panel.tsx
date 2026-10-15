@@ -99,7 +99,7 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
                   <TableCell>
                     <div className="flex justify-end gap-2">
                       <IconButton label={`${t('edit')}: ${p.user.displayName}`} variant="ghost" size="sm" onClick={() => setEditing(p)}><Pencil className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton>
-                      {p.methodType !== 'COHORT' ? (
+                      {p.methodType !== 'COHORT' && p.methodType !== 'MEMBERSHIP' ? (
                         <IconButton label={`${t('unenrol')}: ${p.user.displayName}`} variant="ghost" size="sm" onClick={() => setRemoving(p)}><Trash2 className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton>
                       ) : null}
                     </div>

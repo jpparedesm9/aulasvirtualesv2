@@ -69,9 +69,9 @@ export function MethodsPanel({ courseId, canConfigure }: { courseId: string; can
               </div>
               {canConfigure ? (
                 <div className="flex items-center gap-5">
-                  <Switch id={`mt-${m.id}`} checked={m.enabled} onCheckedChange={(v) => toggle(m, v)} label={<span className="sr-only">{`${m.name || t(`method${m.type}`)}: ${t('enabled')}`}</span>} />
-                  {m.type !== 'MANUAL' ? <IconButton label={`${t('editMethod')}: ${m.name || t(`method${m.type}`)}`} variant="ghost" size="sm" onClick={() => open(m)}><Settings2 className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton> : null}
-                  <IconButton label={`${t('removeMethod')}: ${m.name || t(`method${m.type}`)}`} variant="ghost" size="sm" onClick={() => setRemoving(m)}><Trash2 className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton>
+                  <Switch id={`mt-${m.id}`} checked={m.enabled} disabled={m.type === 'MEMBERSHIP'} onCheckedChange={(v) => toggle(m, v)} label={<span className="sr-only">{`${m.name || t(`method${m.type}`)}: ${t('enabled')}`}</span>} />
+                  {m.type !== 'MANUAL' && m.type !== 'MEMBERSHIP' ? <IconButton label={`${t('editMethod')}: ${m.name || t(`method${m.type}`)}`} variant="ghost" size="sm" onClick={() => open(m)}><Settings2 className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton> : null}
+                  {m.type !== 'MEMBERSHIP' ? <IconButton label={`${t('removeMethod')}: ${m.name || t(`method${m.type}`)}`} variant="ghost" size="sm" onClick={() => setRemoving(m)}><Trash2 className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton> : null}
                 </div>
               ) : null}
             </Card>
