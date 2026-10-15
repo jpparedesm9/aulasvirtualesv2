@@ -1,0 +1,96 @@
+package cloud.aulasvirtuales.lms.membership.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import cloud.aulasvirtuales.lms.membership.MemberSource;
+import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import java.time.Instant;
+import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+class MembershipIncomeTest extends MembershipTestSupport {
+
+    @Autowired LedgerService ledger;
+
+    @Test
+    void theAdminSeesBalanceMonthsMembersAndPayments() {
+        community();
+        offers.upsert(t.tenantId(), true, 1500, "Comunidad", null);
+        MemberSub s = activeMember("socio1");
+        String saleId = "SALE-I-" + UUID.randomUUID();
+        webhook("PAYMENT.SALE.COMPLETED", "{\"id\":\"%s\",\"billing_agreement_id\":\"%s\",\"amount\":{\"total\":\"15.00\"},\"create_time\":\"%s\"}"
+                .formatted(saleId, s.paypalSubscriptionId(), Instant.now()));
+        webhook("PAYMENT.SALE.REFUNDED", "{\"id\":\"REF-" + UUID.randomUUID() + "\",\"sale_id\":\"" + saleId + "\",\"amount\":{\"total\":\"5.00\"}}");
+
+        MvcTestResult income = api.get(admin, "/api/tenant/membership/income");
+        assertThat(income.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<Integer>json(income, "$.availableCents")).isEqualTo(-500);
+        assertThat(TenantApi.<Integer>json(income, "$.pendingCents")).isEqualTo(1500);
+        assertThat(TenantApi.<Integer>json(income, "$.activeMembers")).isEqualTo(1);
+        assertThat(TenantApi.<Integer>json(income, "$.mrrCents")).isEqualTo(1500);
+        assertThat(TenantApi.<Integer>json(income, "$.holdDays")).isEqualTo(7);
+        assertThat(TenantApi.<List<?>>json(income, "$.months")).hasSize(12);
+        assertThat(TenantApi.<String>json(income, "$.months[11].month")).isEqualTo(YearMonth.now(ZoneOffset.UTC).toString());
+        assertThat(TenantApi.<Integer>json(income, "$.months[11].grossCents")).isEqualTo(1500);
+        assertThat(TenantApi.<Integer>json(income, "$.months[11].refundsCents")).isEqualTo(500);
+
+        MvcTestResult members = api.get(admin, "/api/tenant/membership/members?page=0&size=20");
+        assertThat(TenantApi.<Integer>json(members, "$.totalElements")).isEqualTo(1);
+        assertThat(TenantApi.<String>json(members, "$.content[0].displayName")).isEqualTo("Socio socio1");
+        assertThat(TenantApi.<String>json(members, "$.content[0].status")).isEqualTo("ACTIVE");
+        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/membership/members?status=EXPIRED"), "$.totalElements")).isZero();
+
+        MvcTestResult payments = api.get(admin, "/api/tenant/membership/payments");
+        assertThat(TenantApi.<Integer>json(payments, "$.totalElements")).isEqualTo(1);
+        assertThat(TenantApi.<Integer>json(payments, "$.content[0].amountCents")).isEqualTo(1500);
+        assertThat(TenantApi.<String>json(payments, "$.content[0].status")).isEqualTo("REFUNDED");
+        assertThat(TenantApi.<String>json(payments, "$.content[0].memberName")).isEqualTo("Socio socio1");
+    }
+
+    @Test
+    void anInstitutionWithoutSalesSeesZerosAndOthersCannotLook() {
+        MvcTestResult income = api.get(admin, "/api/tenant/membership/income");
+        assertThat(TenantApi.<Integer>json(income, "$.availableCents")).isZero();
+        assertThat(TenantApi.<Integer>json(income, "$.activeMembers")).isZero();
+        api.createUser(admin, "alumno1");
+        String student = api.login("alumno1", "ClaveUser123");
+        assertThat(api.get(student, "/api/tenant/membership/income").getResponse().getStatus()).isEqualTo(403);
+        assertThat(api.get(student, "/api/tenant/membership/members").getResponse().getStatus()).isEqualTo(403);
+        assertThat(api.get(student, "/api/tenant/membership/payments").getResponse().getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void aSaleIsAttributedToTheMonthOfThePaymentEvenIfRecordedLate() {
+        YearMonth previous = YearMonth.now(ZoneOffset.UTC).minusMonths(1);
+        Instant paidLastMonth = previous.atDay(15).atTime(12, 0).toInstant(ZoneOffset.UTC);
+        UUID sub = memberRow(t.adminUserId(), SubscriptionStatus.ACTIVE, MemberSource.PAYPAL, 1500);
+        UUID pay = UUID.randomUUID();
+        superuser("INSERT INTO billing_payment (id, tenant_id, member_subscription_id, kind, amount_cents, paypal_sale_id, status, paid_at) VALUES ('%s', '%s', '%s', 'MEMBERSHIP', 1500, 'SALE-LATE-%s', 'COMPLETED', '%s')"
+                .formatted(pay, t.tenantId(), sub, pay, paidLastMonth));
+        ledger.recordSale(t.tenantId(), pay, 1500, paidLastMonth);   // se registra ahora (created_at = ahora)
+        ledger.recordReversal(t.tenantId(), pay, LedgerService.REFUND, 400);
+        ledger.recordAdjustment(t.tenantId(), 700, "ajuste manual");   // sin pago: usa created_at (este mes)
+
+        List<LedgerStore.MonthTotal> months = ledger.lastMonths(t.tenantId(), 12);
+        assertThat(months.get(10)).isEqualTo(new LedgerStore.MonthTotal(previous.toString(), 1500, 400));
+        assertThat(months.get(11)).isEqualTo(new LedgerStore.MonthTotal(YearMonth.now(ZoneOffset.UTC).toString(), 0, 0));
+    }
+
+    @Test
+    void pagingAndMonthBoundsAreClampedAtTheController() {
+        assertThat(TenantApi.<List<?>>json(api.get(admin, "/api/tenant/membership/income?months=0"), "$.months")).hasSize(1);
+        assertThat(TenantApi.<List<?>>json(api.get(admin, "/api/tenant/membership/income?months=999"), "$.months")).hasSize(24);
+        MvcTestResult members = api.get(admin, "/api/tenant/membership/members?page=-5&size=0");
+        assertThat(members.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<Integer>json(members, "$.page")).isZero();
+        assertThat(TenantApi.<Integer>json(members, "$.size")).isEqualTo(1);
+        assertThat(TenantApi.<Integer>json(api.get(admin, "/api/tenant/membership/payments?size=100000"), "$.size")).isEqualTo(100);
+    }
+}

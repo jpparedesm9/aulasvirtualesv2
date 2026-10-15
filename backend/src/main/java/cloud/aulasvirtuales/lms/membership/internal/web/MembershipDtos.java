@@ -12,6 +12,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /** Contrato HTTP de membresías (spec B §4). Las tareas siguientes añaden aquí sus records. */
@@ -38,4 +39,10 @@ public final class MembershipDtos {
         }
     }
     public record MyMembership(MembershipJoinService.PublicView offer, MemberView subscription) { }
+
+    public record MonthView(String month, long grossCents, long refundsCents) { }
+    public record IncomeView(long availableCents, long pendingCents, List<MonthView> months, int activeMembers, long mrrCents, int holdDays) { }
+    public record MemberRow(UUID subscriptionId, UUID userId, String displayName, String email, SubscriptionStatus status, MemberSource source,
+                            int priceCents, Instant currentPeriodEnd, boolean cancelAtPeriodEnd, Instant createdAt) { }
+    public record PaymentRow(UUID id, String memberName, int amountCents, String status, Instant paidAt, Instant refundedAt) { }
 }

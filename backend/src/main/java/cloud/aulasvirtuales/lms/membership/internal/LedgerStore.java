@@ -49,14 +49,19 @@ public class LedgerStore {
                 .param("t", tenantId).query((rs, n) -> new LedgerBalance(rs.getLong("available"), rs.getLong("pending"))).single();
     }
 
-    /** Ventas brutas y devoluciones (en positivo) por mes UTC desde {@code since}, solo los meses con asientos. */
+    /**
+     * Ventas brutas y devoluciones (en positivo) por mes UTC desde {@code since}, solo los meses con asientos. El mes es el del PAGO
+     * ({@code billing_payment.paid_at}): una venta registrada tarde por un reintento del webhook o el repaso cae en su mes real, y
+     * su reembolso se resta en ese mismo mes. Los asientos sin pago (ADJUSTMENT) usan {@code created_at}.
+     */
     @Transactional(readOnly = true)
     public List<MonthTotal> monthly(UUID tenantId, Instant since) {
         return jdbc.sql("""
-                SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM') AS month,
-                       coalesce(sum(amount_cents) FILTER (WHERE kind = 'SALE'), 0) AS gross,
-                       coalesce(-sum(amount_cents) FILTER (WHERE kind IN ('REFUND','REVERSAL')), 0) AS refunds
-                  FROM ledger_entry WHERE tenant_id = :t AND created_at >= :since GROUP BY 1 ORDER BY 1""")
+                SELECT to_char(coalesce(p.paid_at, e.created_at) AT TIME ZONE 'UTC', 'YYYY-MM') AS month,
+                       coalesce(sum(e.amount_cents) FILTER (WHERE e.kind = 'SALE'), 0) AS gross,
+                       coalesce(-sum(e.amount_cents) FILTER (WHERE e.kind IN ('REFUND','REVERSAL')), 0) AS refunds
+                  FROM ledger_entry e LEFT JOIN billing_payment p ON p.id = e.payment_id
+                 WHERE e.tenant_id = :t AND coalesce(p.paid_at, e.created_at) >= :since GROUP BY 1 ORDER BY 1""")
                 .param("t", tenantId).param("since", MembershipJdbc.odt(since))
                 .query((rs, n) -> new MonthTotal(rs.getString("month"), rs.getLong("gross"), rs.getLong("refunds"))).list();
     }
