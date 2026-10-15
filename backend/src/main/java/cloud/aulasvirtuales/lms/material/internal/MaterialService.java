@@ -474,7 +474,8 @@ public class MaterialService implements Materials {
         if (v.provider() == MediaProvider.S3) {
             if (v.status() != VideoStatus.READY || v.assetId() == null) throw new DomainException(ErrorCode.VIDEO_NOT_READY);
             Instant expiresAt = Instant.now().plus(S3_PLAYBACK_TTL).truncatedTo(ChronoUnit.SECONDS);
-            return PlaybackView.file(assets.downloadUrl(v.assetId(), true, S3_PLAYBACK_TTL), expiresAt);
+            // ADR-0028 + entrega por el borde (spec 2026-10-14): URL del Worker con token HMAC si está configurado; si no, GET prefirmado inline.
+            return PlaybackView.file(assets.streamUrl(v.assetId(), S3_PLAYBACK_TTL), expiresAt);
         }
         return PlaybackView.iframe(videos.playbackUrl(i.getVideoId()));
     }

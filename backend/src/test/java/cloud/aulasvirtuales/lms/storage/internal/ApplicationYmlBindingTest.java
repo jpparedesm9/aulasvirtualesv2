@@ -15,7 +15,8 @@ class ApplicationYmlBindingTest {
     @Configuration
     @EnableConfigurationProperties({StorageProperties.class, EdgeDeliveryProperties.class, MaterialUploadProperties.class,
             ForumUploadProperties.class, AssignmentUploadProperties.class,
-            cloud.aulasvirtuales.lms.media.internal.YouTubeProperties.class})
+            cloud.aulasvirtuales.lms.media.internal.YouTubeProperties.class,
+            cloud.aulasvirtuales.lms.tenancy.TenancyProperties.class})
     static class Config { }
 
     @Test
@@ -34,6 +35,7 @@ class ApplicationYmlBindingTest {
                     var yt = ctx.getBean(cloud.aulasvirtuales.lms.media.internal.YouTubeProperties.class);
                     assertThat(yt.oembedEnabled()).isTrue();
                     assertThat(yt.timeout()).isEqualTo(Duration.ofSeconds(3));
+                    assertThat(ctx.getBean(cloud.aulasvirtuales.lms.tenancy.TenancyProperties.class).reservedSlugs()).contains("media", "s3");
                     assertThat(ctx.getEnvironment().containsProperty("app.media.material.max-upload-bytes")).isFalse();
                     assertThat(ctx.getEnvironment().containsProperty("app.media.conditional-put")).isFalse();
                 });
