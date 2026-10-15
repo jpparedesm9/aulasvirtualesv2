@@ -28,11 +28,12 @@ CREATE TABLE member_subscription (
   current_period_end     timestamptz,
   cancel_at_period_end   boolean NOT NULL DEFAULT false,
   expiring_notified_at   timestamptz,                         -- aviso «a punto de vencer» ya enviado (R9)
+  swept_at               timestamptz,                         -- último paso del barrido (rotación justa; no es estado de cobro)
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX member_sub_one_open ON member_subscription (tenant_id, user_id) WHERE status IN ('PENDING','ACTIVE','PAST_DUE');
-CREATE INDEX member_sub_open_idx ON member_subscription (status, updated_at) WHERE status IN ('PENDING','ACTIVE','PAST_DUE');
+CREATE INDEX member_sub_open_idx ON member_subscription (swept_at NULLS FIRST, id) WHERE status IN ('PENDING','ACTIVE','PAST_DUE');
 CREATE INDEX member_sub_tenant_idx ON member_subscription (tenant_id, created_at DESC);
 
 ALTER TABLE billing_payment DROP CONSTRAINT billing_payment_kind_check;

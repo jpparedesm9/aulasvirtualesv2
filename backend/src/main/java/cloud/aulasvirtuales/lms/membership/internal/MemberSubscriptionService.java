@@ -46,6 +46,8 @@ public class MemberSubscriptionService implements Memberships {
     static final Duration PENDING_MAX_AGE = Duration.ofHours(24);
     static final Duration EXPIRING_LEAD = Duration.ofDays(3);
     static final int MAX_PER_TICK = 200;
+    /** Filas por pasada del barrido; solo las pruebas lo cambian (sin otro contexto de Spring). */
+    private volatile int sweepLimit = MAX_PER_TICK;
     /** Notas que se guardan junto al evento de PayPal cuando un cobro no se puede asentar (P5). */
     static final String TENANT_MISMATCH = "institución del pago y de la membresía no coinciden: no se asienta";
     static final String SALE_OF_ANOTHER = "venta ya registrada para otra suscripción: no se asienta";
@@ -317,7 +319,9 @@ public class MemberSubscriptionService implements Memberships {
      * se uniría a ella (sus escrituras se perderían).
      */
     public String recordReversal(PayPalSubscriptionHandler.Reversal r) {
-        // P5: la institución sale de la fila del pago y debe ser la de la membresía a la que apunta; si no, no se asienta (nota en el evento)
+        // P5: la institución sale de la fila del pago y debe ser la de la membresía a la que apunta; si no, no se asienta (nota en el evento).
+        // Ojo: billing ya marcó el pago REFUNDED en esta misma transacción y eso se mantiene (es un hecho de PayPal): el pago queda
+        // REFUNDED SIN asiento negativo en el libro mayor hasta que alguien lo revise y registre un ADJUSTMENT.
         if (!subs.paymentOwner(r.paymentId()).map(o -> o.consistent(r.tenantId())).orElse(false)) {
             log.warn("Reembolso del pago {}: la institución del pago no coincide con la de su membresía; no se asienta", r.paymentId());
             return TENANT_MISMATCH;
@@ -358,7 +362,7 @@ public class MemberSubscriptionService implements Memberships {
     public void sweep() {
         Instant now = Instant.now();
         Duration grace = grace();
-        for (MemberSub s : subs.openForSweep(MAX_PER_TICK)) {
+        for (MemberSub s : subs.openForSweep(sweepLimit)) {
             try {
                 sweepOne(s, now, grace);
             } catch (RuntimeException e) {
@@ -367,7 +371,28 @@ public class MemberSubscriptionService implements Memberships {
         }
     }
 
+    /** Solo para pruebas: límite de filas por pasada (≥ 1). */
+    void sweepLimit(int limit) { this.sweepLimit = Math.max(1, limit); }
+
+    /** Cada fila se marca barrida al final, cambie o no y aunque falle: la rotación avanza y ninguna acapara el límite. */
     private void sweepOne(MemberSub s, Instant now, Duration grace) {
+        try {
+            sweepStep(s, now, grace);
+        } finally {
+            markSwept(s);
+        }
+    }
+
+    /** Fuera de toda transacción y de toda llamada a PayPal, ya soltados los bloqueos del paso. Un fallo aquí solo se registra. */
+    private void markSwept(MemberSub s) {
+        try {
+            subs.markSwept(s.id());
+        } catch (RuntimeException e) {
+            log.warn("Repaso de membresías: no se pudo marcar barrida la suscripción {} ({})", s.id(), e.getClass().getSimpleName());
+        }
+    }
+
+    private void sweepStep(MemberSub s, Instant now, Duration grace) {
         if (s.status() == SubscriptionStatus.PENDING) {
             if (s.createdAt().isBefore(now.minus(PENDING_MAX_AGE))) abandonPending(s);
             else if (s.paypalSubscriptionId() != null) reconcile(s);

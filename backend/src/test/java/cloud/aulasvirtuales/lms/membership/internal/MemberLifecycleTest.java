@@ -228,6 +228,8 @@ class MemberLifecycleTest extends MembershipTestSupport {
                 .getResponse().getStatus()).isEqualTo(200);
         assertThat(eventStore.errorOf(eventId)).contains(MemberSubscriptionService.TENANT_MISMATCH);
         assertThat(superuserCount("SELECT count(*) FROM ledger_entry WHERE payment_id = '" + pay + "'")).isZero();
+        // comportamiento fijado: billing marca el pago REFUNDED (hecho de PayPal) aunque el manejador rehúse el asiento
+        assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE id = '" + pay + "' AND status = 'REFUNDED'")).isEqualTo(1);
         assertThat(notices("membership.refund")).isZero();
     }
 
@@ -242,5 +244,39 @@ class MemberLifecycleTest extends MembershipTestSupport {
         assertThat(eventStore.errorOf(eventId)).contains(MemberSubscriptionService.SALE_OF_ANOTHER);
         assertThat(superuserCount("SELECT count(*) FROM billing_payment WHERE member_subscription_id = '" + s.id() + "'")).isZero();
         assertThat(ledger.balance(t.tenantId())).isEqualTo(new LedgerBalance(0, 0));
+    }
+
+    /**
+     * Rotación justa del barrido: más filas barribles que el límite, la mayoría marcadas para terminar que nunca cambian (antes iban
+     * primero y, sin escribirse, acaparaban cada pasada). Una PENDING abandonada y una PAST_DUE fuera de la gracia se atienden en
+     * ceil(N / límite) pasadas.
+     */
+    @Test
+    void theSweepRotatesFairlySoRowsThatNeverChangeCannotStarveTheRest() {
+        int limit = 5;
+        int flagged = 10;
+        String open = "INSERT INTO member_subscription (id, tenant_id, user_id, price_cents, status, source, current_period_start, current_period_end, cancel_at_period_end, created_at)"
+                + " VALUES ('%s', '" + t.tenantId() + "', '%s', 1500, '%s', 'PAYPAL', %s, %s, %s, %s)";
+        List<String> rows = new ArrayList<>();
+        for (int i = 0; i < flagged; i++) {
+            rows.add(open.formatted(UUID.randomUUID(), UUID.randomUUID(), "ACTIVE", "now() - interval '10 days'", "now() + interval '20 days'", "true", "now()"));
+        }
+        UUID abandoned = UUID.randomUUID();
+        UUID overdue = UUID.randomUUID();
+        rows.add(open.formatted(abandoned, UUID.randomUUID(), "PENDING", "NULL", "NULL", "false", "now() - interval '25 hours'"));
+        rows.add(open.formatted(overdue, UUID.randomUUID(), "PAST_DUE", "now() - interval '38 days'", "now() - interval '8 days'", "false", "now()"));
+        superuser(rows.toArray(String[]::new));
+        String flaggedUpdatedAt = "SELECT count(*) FROM member_subscription WHERE tenant_id = '" + t.tenantId() + "' AND cancel_at_period_end AND status = 'ACTIVE'";
+        long ticks = (rows.size() + limit - 1) / limit;
+        lifecycle.sweepLimit(limit);
+        try {
+            for (int i = 0; i < ticks; i++) reconciler.tick();
+        } finally {
+            lifecycle.sweepLimit(MemberSubscriptionService.MAX_PER_TICK);
+        }
+        assertThat(memberSubs.byId(abandoned).orElseThrow().status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(memberSubs.byId(overdue).orElseThrow().status()).isEqualTo(SubscriptionStatus.EXPIRED);
+        assertThat(superuserCount(flaggedUpdatedAt)).isEqualTo(flagged);   // las marcadas siguen igual: el barrido no las toca
+        assertThat(superuserCount(flaggedUpdatedAt + " AND swept_at IS NOT NULL AND swept_at > updated_at")).isEqualTo(flagged);   // solo avanza su turno
     }
 }

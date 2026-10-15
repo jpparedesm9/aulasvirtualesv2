@@ -136,7 +136,8 @@ class MembershipBillingApiTest extends BillingTestSupport {
         assertThat(webhook(first, "PAYMENT.SALE.REFUNDED", "{\"id\":\"REF-A\",\"sale_id\":\"" + sale + "\",\"amount\":{\"total\":\"5.00\"}}").getResponse().getStatus()).isEqualTo(200);
         assertThat(eventStore.errorOf(first)).isEmpty();
         assertThat(recording.reversals()).hasSize(1);
-        // el manejador real de membresías deja su asiento REFUND en la misma transacción; el de prueba no, así que lo registramos aquí
+        // el manejador real de membresías ya dejó el asiento REFUND en la misma transacción; este INSERT (idempotente) solo garantiza que
+        // exista aunque la prueba corriera sin él
         superuser("INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id) VALUES ('%s', '%s', 'REFUND', -500, now(), '%s') ON CONFLICT DO NOTHING"
                 .formatted(UUID.randomUUID(), t.tenantId(), pay));
         String second = eventId();

@@ -125,14 +125,21 @@ public class MemberSubscriptionStore {
     }
 
     /**
-     * Candidatas del barrido (todas las instituciones): las PENDING, las de PayPal abiertas y las marcadas para terminar; primero las
-     * marcadas (bajas por confirmar) y después las menos recién tocadas.
+     * Candidatas del barrido (todas las instituciones): las PENDING, las de PayPal abiertas y las marcadas para terminar, en rotación
+     * justa: primero las nunca barridas y después las barridas hace más tiempo ({@code swept_at}, que el barrido marca tras cada fila,
+     * cambie o no). Sin prioridad para las marcadas: filas que no cambian nunca acapararían el límite y dejarían sin barrer al resto.
      */
     @Transactional(readOnly = true)
     public List<MemberSub> openForSweep(int limit) {
         return jdbc.sql("SELECT " + COLS + " FROM member_subscription WHERE status IN ('PENDING','ACTIVE','PAST_DUE')"
-                        + " AND (source = 'PAYPAL' OR status = 'PENDING' OR cancel_at_period_end) ORDER BY cancel_at_period_end DESC, updated_at ASC LIMIT :l")
+                        + " AND (source = 'PAYPAL' OR status = 'PENDING' OR cancel_at_period_end) ORDER BY swept_at ASC NULLS FIRST, id LIMIT :l")
                 .param("l", limit).query(MemberSubscriptionStore::map).list();
+    }
+
+    /** Fila ya barrida en esta pasada: solo mueve la rotación (no toca estado, {@code updated_at} ni bloqueos). Transacción corta propia. */
+    @Transactional
+    public void markSwept(UUID id) {
+        jdbc.sql("UPDATE member_subscription SET swept_at = now() WHERE id = :id").param("id", id).update();
     }
 
     /** Altas de la institución en la última hora (límite por institución, cuenta en BD: vale entre réplicas). */
