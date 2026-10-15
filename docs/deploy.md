@@ -1704,16 +1704,16 @@ Si ya existe alguna fila en `withdrawal` **no revertir**: `withdrawal`, `withdra
 
 ## 26. Calendario de eventos (módulo `calendar`, V32)
 
-Spec: `docs/superpowers/specs/2026-10-15-calendario-de-eventos-diseno.md`. Rama `worktree-calendario-eventos`. Fase 1 del calendario: no depende de cobros ni de la IA.
+Spec: `docs/superpowers/specs/2026-10-15-calendario-de-eventos-diseno.md`. Fase 1 del calendario: no depende de cobros ni de la IA.
 
 **Qué hace:** el calendario reúne en una sola vista los eventos de los cursos del usuario, los de toda la institución y las fechas límite de tareas y actividades. El profesor (o quien tenga `event:manage`) crea eventos de un curso o de la institución con título, descripción en Markdown, inicio, duración, zona horaria, lugar (en línea con enlace o presencial con dirección) y portada opcional. Cada evento se descarga como `.ics` (`GET /api/tenant/events/{id}.ics`), avisa a su audiencia al crearse y al cancelarse (`event.created`, `event.cancelled`) y genera un recordatorio 24 h antes (`event.reminder`) que envía un trabajo programado. Cambiar la hora no tiene aviso propio: si el recordatorio ya había salido, se desarma y se reenvía con la hora nueva (en la siguiente pasada si el evento queda dentro de las 24 h; si queda más lejos, por el camino normal). Los eventos entran en el respaldo por institución (orden 80, tras los cursos; la restauración devuelve también `reminder_sent_at`, así que no se repiten recordatorios ya enviados).
 
-**Cambio visible en toda la plataforma: las fechas pasan a mostrarse en la zona horaria del usuario.** `GET /api/auth/me` devuelve ahora `timezone` (la del perfil; `UTC` si no está fijada o para cuentas de plataforma) y las fechas y horas se muestran con ella. **Avisar a las instituciones** antes del despliegue: horas que antes se veían en UTC cambiarán de aspecto. Quien tenga `UTC` en su perfil verá un aviso para fijar su zona.
+**Cambio visible en toda la plataforma: las fechas pasan a mostrarse en la zona horaria del usuario.** `GET /api/auth/me` devuelve ahora `timezone` (la del perfil; `UTC` si no está fijada o para cuentas de plataforma) y las fechas y horas se muestran con ella. **Avisar a las instituciones** antes del despliegue: horas que antes se veían en UTC cambiarán de aspecto. Quien tenga `UTC` en su perfil y pueda editarlo (`users:manage`) verá en el calendario un aviso para fijar su zona; alumnos y docentes no pueden cambiarla por sí mismos (la fija un administrador en su ficha de usuario), así que no ven el aviso. Una zona vacía o que no sea IANA en el perfil se muestra como `UTC` (`/me`) y el `PATCH` de usuario la rechaza con 422 (vacía ⇒ `UTC`).
 
 **Migración aditiva:** `V32__calendar.sql` no borra ni reescribe datos de negocio. Crea la tabla `event` (con RLS `ENABLE` + `FORCE` y la política `tenant_isolation`, y los índices `event_tenant_starts_idx`, `event_course_starts_idx` y `event_reminder_idx`) y, sobre lo existente:
 
 - Amplía `asset_purpose_check` con el propósito `EVENT_COVER` (portada pública del evento).
-- Crea la capability `event:manage` y la concede al rol MANAGER de cada institución existente (las nuevas la reciben por `DefaultRoles`).
+- Crea la capability `event:manage` y la concede a todos los roles de arquetipo `MANAGER` de cada institución existente, incluidos los personalizados (las nuevas la reciben por `DefaultRoles`). Salta las instituciones sin nodo de alcance de nivel 10, como V27/V31.
 
 Sin cambio de comportamiento hasta que alguien cree un evento, salvo el formato de fechas de arriba. **No hay migración inversa automática**: ver 26.6.
 
@@ -1725,16 +1725,16 @@ Sin cambio de comportamiento hasta que alguien cree un evento, salvo el formato 
    ```sql
    -- la tabla con RLS forzada (relforcerowsecurity = true)
    SELECT relname, relforcerowsecurity FROM pg_class WHERE relname = 'event';
-   -- event:manage en el rol MANAGER de todas las instituciones
-   SELECT count(*) AS instituciones FROM tenant;
+   -- event:manage en todos los roles de arquetipo MANAGER (incluidos los personalizados)
+   SELECT count(*) AS roles_manager FROM role WHERE archetype = 'MANAGER';
    SELECT count(*) AS con_event_manage FROM role_capability WHERE capability_code = 'event:manage';
    ```
 
-   Esperado: `event` con `relforcerowsecurity = true`; el recuento de `role_capability` con `event:manage` **igual al número de instituciones** (un MANAGER por institución). Comprobar también que el recuento de `asset` no cambió y que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
+   Esperado: `event` con `relforcerowsecurity = true`; el recuento de `role_capability` con `event:manage` **igual al de roles `MANAGER`** (no al número de instituciones: V32 la concede a cada rol de ese arquetipo, también a los personalizados). Si sale menor, mirar si alguna institución no tiene nodo de alcance de nivel 10 (V32 la salta, como V27/V31): `SELECT count(*) FROM role r WHERE r.archetype = 'MANAGER' AND EXISTS (SELECT 1 FROM scope_node s WHERE s.tenant_id = r.tenant_id AND s.level = 10);` debe coincidir exactamente. Comprobar también que el recuento de `asset` no cambió y que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
 
 ### 26.2 Variables
 
-Son propiedades de Spring con valor por defecto (`app.calendar.*` en `application.yml`): sin definirlas el comportamiento es el de la tabla. Para cambiarlas hay que pasarlas al contenedor `app` (`docker-compose.api.yml` aún no las lista: añadirlas a su bloque `environment` y a `/opt/aulasvirtuales/infra/.env`) y recrear los contenedores (`docker compose up -d`).
+**Sin cambios en `docker-compose.api.yml` ni en `.env` para los valores por defecto.** Son propiedades de Spring con valor por defecto (`app.calendar.*` en `application.yml`): sin definirlas el comportamiento es el de la tabla. Para cambiarlas hay que pasarlas al contenedor `app` (`docker-compose.api.yml` aún no las lista: añadirlas a su bloque `environment` y a `/opt/aulasvirtuales/infra/.env`) y recrear los contenedores (`docker compose up -d`).
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
@@ -1758,6 +1758,8 @@ En la institución `testing`:
 5. Hacer un respaldo de la institución y comprobar en el detalle del trabajo que `stats.event` es al menos 1.
 
 ### 26.5 Vigilancia la primera semana
+
+Con el **rol dueño** (con `aulas_app` la RLS forzada de `event` oculta todas las filas fuera de una institución y las consultas darían 0):
 
 ```sql
 -- Eventos por institución y cuántos tienen ya el recordatorio enviado
