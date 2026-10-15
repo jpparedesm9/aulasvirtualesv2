@@ -1,5 +1,6 @@
 'use client';
 import dynamic from 'next/dynamic';
+import { type ComponentProps, Suspense, lazy } from 'react';
 import { DialogLoading } from '@/components/ui/dialog-loading';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -7,5 +8,12 @@ const loading = () => <div className="grid gap-5" aria-hidden><Skeleton classNam
 
 /** El calendario y su cliente de datos van en su propio chunk (presupuesto de bundle de la ficha del curso). */
 export const LazyCalendarTab = dynamic(() => import('./calendar-tab').then((m) => m.CalendarTab), { loading });
-/** El formulario de crear o editar un evento se descarga al abrirlo. */
-export const LazyEventDialog = dynamic(() => import('./event-dialog').then((m) => m.EventDialog), { loading: () => <DialogLoading /> });
+/**
+ * El formulario de crear o editar un evento se descarga al abrirlo. Va con `React.lazy` y no con `next/dynamic`: no se monta al cargar
+ * la ficha (solo al pulsar «Nuevo evento» o «Editar»), así que según la REGLA de `scripts/check-bundle.mjs` queda fuera del presupuesto
+ * de la ruta; con `next/dynamic` el script contaría su chunk (`zod`, `Composer`, selector de zona, portada) en `/tenant/courses/[id]`.
+ */
+const EventDialog = lazy(() => import('./event-dialog').then((m) => ({ default: m.EventDialog })));
+export function LazyEventDialog(props: ComponentProps<typeof EventDialog>) {
+  return <Suspense fallback={<DialogLoading />}><EventDialog {...props} /></Suspense>;
+}

@@ -638,7 +638,9 @@ Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` �
 - [ ] Comentario de `AssetPurpose.EVENT_COVER` («cuenta en la cuota») y aserciones de `AssetTypePolicyTest` para `EVENT_COVER`.
 
 ### Frontend
-- [ ] Recortar `/tenant/courses/[id]` (362 KB; excepción 365) hacia 310: diferir el diálogo «Nuevo evento» con `import()` (no se monta al cargar) o validar sin `zod` (≈34 KB); `ForumMarkdown` duplicado en los chunks del muro y del calendario (≈3,6 KB); panel de métodos con MEMBERSHIP; preparación del vídeo.
+- [x] Diferir el diálogo «Nuevo evento»/«Editar» con `React.lazy` (no se monta al cargar): `/tenant/courses/[id]` bajó de 362 a 319 KB; excepción 325.
+- [ ] Recortar `/tenant/courses/[id]` (319 KB; excepción 325) hacia 310: `ForumMarkdown` duplicado en los chunks del muro y del calendario (≈3,6 KB); panel de métodos con MEMBERSHIP; preparación del vídeo.
+- [ ] Validar el borrador del evento sin `zod` (≈34 KB que se descargan al abrir el diálogo; ya no cuentan en la ruta).
 - [ ] `zonedLocalToIso` acepta minutos 60–99 (validar o exigir ida y vuelta); zona inválida lanza `RangeError` en vez de `null` (un `/me` con zona mala rompería el formulario); horas inexistentes del hueco DST no uniformes; comentario del «primer offset» inexacto; `isValidZone` admite offsets y alias.
 - [ ] Sin `placeholderData` en `useCalendarRange` (parpadeo del esqueleto); esqueleto sin `role="status"`; salto de maquetación al aparecer el widget (sin esqueleto); la caja de día se lee «nov3» con lector de pantalla.
 - [ ] `?evento=` suelto sin `tab=calendar` queda en la URL; vacío de «Entregas» con el texto de eventos; `useDeleteEvent` instanciado por tarjeta; `size-4` frente a `size-icon-sm`; llamada extra a `/me` en rutas sin `getMe`.
@@ -646,7 +648,7 @@ Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` �
 ### Pruebas
 - [ ] Backend: `V32MigrationTest` sin filas (CHECKs y RLS sin prueba directa); `between` con lista de cursos y `upcoming` (cubiertos de forma indirecta); bordes de solapamiento y de la ventana del recordatorio; validación de `CalendarProperties`; reglas sin prueba (`clearReminder`, cambio de tipo, curso inexistente 404, curso oculto, docente frente a evento de institución); 422 sin asertar `$.code`; rollback y ventana del notificador; `contains` → `containsExactly`; `UTC` de cuentas de plataforma en `/me`; portada de otro tenant, `complete` con otro propósito, cambio de tipo en edición, descripción sola; X-ALT-DESC y plegado multibyte del `.ics`.
 - [ ] Frontend: cableado layout → `Providers` de la zona; TZ de las pruebas sin fijar (con `Asia/Tokyo` la prueba de agrupación sería real); `setInterval` de «Unirse»; `AlertDialogContent` y `onError` del borrado; prueba negativa del widget dependiente de tiempos; tapa de 3 del widget; fallback `null` de `timezone` en `page.test`; Feb 30, hueco DST, `IN_PERSON` en enlaces y claves de hooks en `lib/calendar`.
-- [ ] `event-dialog.test.tsx` necesita `testTimeout` de 20 s: acortar con `paste` en vez de `type` si la suite vuelve a acercarse.
+- [ ] `event-dialog.test.tsx` y `calendar-tab.test.tsx` necesitan `testTimeout` de 20 s: acortar con `paste` en vez de `type` si la suite vuelve a acercarse.
 
 ### Docs
 - [ ] `docs/deploy.md` §26: decir que con los valores por defecto no se toca compose ni `.env`; quitar el nombre de la rama; indicar el rol dueño para las consultas de 26.5. Las variables `CALENDAR_*` no están en `docker-compose.api.yml` ni en `.env.example` (son opcionales).

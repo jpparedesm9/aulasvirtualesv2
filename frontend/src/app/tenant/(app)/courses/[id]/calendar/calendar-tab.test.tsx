@@ -4,6 +4,10 @@ import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor, w
 import { CalendarTab } from './calendar-tab';
 import { deadline, event } from './fixtures';
 
+// La prueba de crear carga el diálogo diferido (primera importación en frío), tipea en él y abre el detalle: ronda los 5 s por
+// defecto incluso en solitario. Se amplía solo en este fichero, como en `event-dialog.test.tsx`.
+vi.setConfig({ testTimeout: 20_000 });
+
 // La dirección real del documento: el detalle se puede abrir al cargar con `?evento=`.
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), usePathname: () => '/courses/c1', useSearchParams: () => new URLSearchParams(window.location.search) }));
 
