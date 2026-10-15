@@ -166,6 +166,15 @@ class ActivityStore {
                 .query((rs, n) -> new Participation(rs.getInt("topics"), rs.getInt("replies"))).single();
     }
 
+    /** Actividades del curso cuya entrega (o, sin entrega, el cierre) cae en {@code [from, to)}, por esa fecha (calendario). */
+    @Transactional(readOnly = true)
+    List<Row> dueBetween(UUID courseId, Instant from, Instant to) {
+        return jdbc.sql(SELECT + " " + """
+                 WHERE s.course_id = :course AND COALESCE(a.due_at, a.close_at) >= :from AND COALESCE(a.due_at, a.close_at) < :to
+                 ORDER BY COALESCE(a.due_at, a.close_at)""")
+                .param("course", courseId).param("from", odt(from)).param("to", odt(to)).query(ActivityStore::map).list();
+    }
+
     /** Actividades cuyo recordatorio está pendiente en {@code now}: {@code due_at - lead <= now < due_at} y sin enviar. */
     @Transactional(readOnly = true)
     List<Row> reminderCandidates(Instant now, Duration lead) {

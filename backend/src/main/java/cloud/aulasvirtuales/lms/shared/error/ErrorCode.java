@@ -70,6 +70,7 @@ public enum ErrorCode {
     EVENT_LOCATION_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.location-invalid"),
     EVENT_LOCATION_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.location-required"),
     EVENT_TIMEZONE_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.timezone-invalid"),
+    CALENDAR_RANGE_INVALID(HttpStatus.BAD_REQUEST, "error.calendar.range-invalid"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

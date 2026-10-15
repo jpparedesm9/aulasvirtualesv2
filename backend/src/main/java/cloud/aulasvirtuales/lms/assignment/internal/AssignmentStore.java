@@ -115,6 +115,13 @@ class AssignmentStore {
                 .query(BigDecimal.class).optional().orElse(null);
     }
 
+    /** Tareas del curso con plazo en {@code [from, to)}, por plazo (calendario). */
+    @Transactional(readOnly = true)
+    List<Config> dueBetween(UUID courseId, Instant from, Instant to) {
+        return jdbc.sql(SELECT + " WHERE i.course_id = :course AND a.due_at >= :from AND a.due_at < :to ORDER BY a.due_at")
+                .param("course", courseId).param("from", odt(from)).param("to", odt(to)).query(AssignmentStore::map).list();
+    }
+
     /** Tareas con plazo dentro de {@code lead} y sin recordatorio enviado. */
     @Transactional(readOnly = true)
     List<Config> reminderCandidates(Instant now, Duration lead) {

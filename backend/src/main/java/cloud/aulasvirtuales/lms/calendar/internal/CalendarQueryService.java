@@ -1,0 +1,61 @@
+package cloud.aulasvirtuales.lms.calendar.internal;
+
+import cloud.aulasvirtuales.lms.calendar.Deadline;
+import cloud.aulasvirtuales.lms.calendar.DeadlineSource;
+import cloud.aulasvirtuales.lms.calendar.internal.EventViews.EventView;
+import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.material.Materials;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Lo que el usuario actual ve en el calendario: eventos de sus cursos visibles (y de institución sin curso concreto) más las
+ * fechas límite que aportan los {@link DeadlineSource}. Un curso que no ve no es un error: da listas vacías.
+ */
+@Service
+public class CalendarQueryService {
+    public record Page(List<EventView> events, List<Deadline> deadlines) { }
+    static final Duration MAX_RANGE = Duration.ofDays(92);
+
+    private final EventStore store; private final EventService events; private final EventAccess access; private final Enrollments enrollments;
+    private final Courses courses; private final Materials materials; private final List<DeadlineSource> sources; private final CalendarClock clock;
+
+    public CalendarQueryService(EventStore store, EventService events, EventAccess access, Enrollments enrollments, Courses courses,
+                                Materials materials, List<DeadlineSource> sources, CalendarClock clock) {
+        this.store = store; this.events = events; this.access = access; this.enrollments = enrollments; this.courses = courses;
+        this.materials = materials; this.sources = sources; this.clock = clock;
+    }
+
+    /** {@code [from, to)} de como mucho 92 días; si no, 400. Sin {@code courseId}: todos mis cursos y los eventos de institución. */
+    @Transactional(readOnly = true)
+    public Page range(Instant from, Instant to, UUID courseId) {
+        if (from == null || to == null || !to.isAfter(from) || Duration.between(from, to).compareTo(MAX_RANGE) > 0) {
+            throw new DomainException(ErrorCode.CALENDAR_RANGE_INVALID);
+        }
+        UUID me = access.currentUser();
+        List<UUID> candidates = courseId != null ? List.of(courseId) : enrollments.courseIdsOf(me);
+        List<UUID> visible = candidates.stream()
+                .filter(c -> courses.find(c).isPresent() && (materials.canEdit(c) || (!courses.isHiddenFor(c, me) && materials.canView(c))))
+                .toList();
+        List<EventView> ev = store.between(from, to, visible, courseId == null).stream().filter(access::canSee).map(events::view).toList();
+        List<Deadline> dl = visible.stream().flatMap(c -> sources.stream().flatMap(s -> s.upcoming(c, from, to).stream()))
+                .sorted(Comparator.comparing(Deadline::at)).toList();
+        return new Page(ev, dl);
+    }
+
+    /** Lo próximo del curso desde ahora (92 días), cada lista recortada a {@code limit}. */
+    @Transactional(readOnly = true)
+    public Page upcoming(UUID courseId, int limit) {
+        Instant now = clock.now();
+        Page p = range(now, now.plus(MAX_RANGE), courseId);
+        return new Page(p.events().stream().limit(limit).toList(), p.deadlines().stream().limit(limit).toList());
+    }
+}
