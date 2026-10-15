@@ -37,14 +37,6 @@ describe('/courses/[id]', () => {
     expect(mocks.requireSession).toHaveBeenCalledWith('/courses/c1');
   });
 
-  it('lets the calendar point to the profile only with users:manage (where the zone is edited)', async () => {
-    mocks.getTimeZone.mockResolvedValue('UTC');
-    session('UTC', ['users:manage']);
-    expect(await props()).toMatchObject({ canEditProfile: true });
-    session('UTC', []);
-    expect(await props()).toMatchObject({ canEditProfile: false });
-  });
-
   it.each([[''], ['Foo/Bar'], [null]])('renders with UTC when the profile zone is %j', async (zone) => {
     session(zone);
     mocks.getTimeZone.mockResolvedValue('UTC');

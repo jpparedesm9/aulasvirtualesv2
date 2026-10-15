@@ -10,7 +10,7 @@ import { hasCapability, requireSession } from '@/lib/auth/server';
 import { isLocale, LOCALE_NAMES, SUPPORTED_LOCALES } from '@/lib/i18n/locale';
 import { tenantRequest } from '@/lib/tenant/request';
 import { getTenant } from '@/lib/tenant/server';
-import { BadgesSection, ChangePasswordForm, ProfileForm } from './lazy-forms';
+import { BadgesSection, ChangePasswordForm, PreferencesForm, ProfileForm } from './lazy-forms';
 
 export default async function ProfilePage() {
   const t = await getTranslations('profile');
@@ -44,7 +44,13 @@ export default async function ProfilePage() {
             <ProfileForm userId={me.id} displayName={me.displayName} locale={meLocale ?? (isLocale(locale) ? locale : 'es')} timezone={timezone} locales={locales} />
           </Widget>
         ) : (
-          <Alert tone="info">{t('readOnly')}</Alert>
+          // Sin `users:manage`: el nombre lo cambia un administrador; el idioma y la zona, el propio usuario (`/api/tenant/me/preferences`).
+          <Widget title={t('preferences')}>
+            <div className="grid gap-6">
+              <Alert tone="info">{t('readOnly')}</Alert>
+              <PreferencesForm locale={meLocale ?? (isLocale(locale) ? locale : 'es')} timezone={timezone} locales={locales} />
+            </div>
+          </Widget>
         )}
         <div id="badges" className="scroll-mt-24"><BadgesSection /></div>
         <Link href="/profile/notifications">{tn('preferencesLink')}</Link>

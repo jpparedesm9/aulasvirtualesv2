@@ -13,7 +13,7 @@ vi.mock('@/lib/auth/server', () => ({
 }));
 vi.mock('@/lib/tenant/request', () => ({ tenantRequest: async () => ({ host: 'inst.localhost' }) }));
 vi.mock('@/lib/tenant/server', () => ({ getTenant: async () => ({ supportedLocales: ['es', 'en'] }) }));
-vi.mock('./lazy-forms', () => ({ ProfileForm: () => null, ChangePasswordForm: () => null, BadgesSection: () => null }));
+vi.mock('./lazy-forms', () => ({ ProfileForm: () => null, PreferencesForm: () => null, ChangePasswordForm: () => null, BadgesSection: () => null }));
 
 type Node = { props?: Record<string, unknown> } | Node[] | null | undefined | string;
 /** Recorre el árbol devuelto por el componente de servidor y junta las props de los elementos que cumplen `pick`. */
@@ -41,10 +41,18 @@ describe('tenant /profile', () => {
     expect(mocks.serverApi).not.toHaveBeenCalled();
   });
 
+  it('lets a user without users:manage edit their own language and zone (not their name)', async () => {
+    session([]);
+    const el = (await ProfilePage()) as Node;
+    expect(collect(el, (p) => 'locales' in p && !('userId' in p))[0]).toMatchObject({ locale: 'es', timezone: 'America/Guayaquil' });
+    expect(collect(el, (p) => p.userId === 'u1')).toHaveLength(0);
+  });
+
   it('shows the same zone, and preloads it in the form, for an administrator', async () => {
     session(['users:manage']);
     const el = (await ProfilePage()) as Node;
     expect(collect(el, (p) => Array.isArray(p.items))[0]!.items).toContainEqual({ label: 'timezone', value: 'America/Guayaquil' });
     expect(collect(el, (p) => p.userId === 'u1')[0]).toMatchObject({ timezone: 'America/Guayaquil' });
+    expect(collect(el, (p) => 'locales' in p && !('userId' in p))).toHaveLength(0);
   });
 });

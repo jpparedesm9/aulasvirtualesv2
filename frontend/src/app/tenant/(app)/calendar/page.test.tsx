@@ -13,20 +13,20 @@ type El = { props: { children: { props: Record<string, unknown> }[] } };
 const children = (el: unknown) => (el as El).props.children;
 
 describe('tenant /calendar', () => {
-  it('requires a session and passes canManage, canEditProfile and the user zone to the view', async () => {
-    mocks.requireSession.mockResolvedValue({ me: { timezone: 'America/Guayaquil', capabilities: ['event:manage', 'users:manage'] }, access: 'tok' });
+  it('requires a session and passes canManage and the user zone to the view', async () => {
+    mocks.requireSession.mockResolvedValue({ me: { timezone: 'America/Guayaquil', capabilities: ['event:manage'] }, access: 'tok' });
     mocks.getTimeZone.mockResolvedValue('America/Guayaquil');
     const [header, view] = children(await CalendarPage());
     expect(mocks.requireSession).toHaveBeenCalledWith('/calendar');
     expect(header!.props).toMatchObject({ title: 'title', description: 'pageDescription' });
-    expect(view!.props).toEqual({ canManage: true, canEditProfile: true, timezone: 'America/Guayaquil' });
+    expect(view!.props).toEqual({ canManage: true, timezone: 'America/Guayaquil' });
   });
 
-  it('a user without event:manage nor users:manage gets a read-only view without the profile hint', async () => {
+  it('a user without event:manage gets a read-only view', async () => {
     mocks.requireSession.mockResolvedValue({ me: { timezone: 'UTC', capabilities: ['course:browse'] }, access: 'tok' });
     mocks.getTimeZone.mockResolvedValue('UTC');
     const [, view] = children(await CalendarPage());
-    expect(view!.props).toEqual({ canManage: false, canEditProfile: false, timezone: 'UTC' });
+    expect(view!.props).toEqual({ canManage: false, timezone: 'UTC' });
   });
 
   it.each([[''], ['Foo/Bar']])('renders with UTC when the profile zone is %j', async (zone) => {

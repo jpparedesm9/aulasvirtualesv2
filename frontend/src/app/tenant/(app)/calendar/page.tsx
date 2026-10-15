@@ -12,7 +12,7 @@ export default async function CalendarPage() {
   return (
     <>
       <PageHeader title={t('title')} description={t('pageDescription')} />
-      <LazyCalendarView canManage={hasCapability(me, 'event:manage')} canEditProfile={hasCapability(me, 'users:manage')} timezone={timezone} />
+      <LazyCalendarView canManage={hasCapability(me, 'event:manage')} timezone={timezone} />
     </>
   );
 }

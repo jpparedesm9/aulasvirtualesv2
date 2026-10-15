@@ -25,7 +25,7 @@ type Manage = 'methods' | 'settings';
  * y lo administrativo (métodos de matrícula, ajustes) cuelga del menú «Gestionar» a la derecha, como paneles fuera de las pestañas.
  * La columna derecha lleva la tarjeta del curso con el progreso propio.
  */
-export function CourseView({ course: initial, caps, categories, selfOptions, myRoles, space, timezone, canEditProfile = false }: { course: CourseDto; caps: CourseAccess; categories: CategoryDto[]; selfOptions: SelfOption[]; myRoles: string[]; /** `null`: el usuario no puede ver la comunidad de este curso (no hay pestaña). */ space: SpaceInfo | null; /** Zona del usuario leída en el servidor (`UTC` si el perfil no tiene): el calendario pinta las horas en ella desde el primer render. */ timezone: string; /** `users:manage`: puede cambiar su zona en /profile (aviso de UTC). */ canEditProfile?: boolean }) {
+export function CourseView({ course: initial, caps, categories, selfOptions, myRoles, space, timezone }: { course: CourseDto; caps: CourseAccess; categories: CategoryDto[]; selfOptions: SelfOption[]; myRoles: string[]; /** `null`: el usuario no puede ver la comunidad de este curso (no hay pestaña). */ space: SpaceInfo | null; /** Zona del usuario leída en el servidor (`UTC` si el perfil no tiene): el calendario pinta las horas en ella desde el primer render. */ timezone: string }) {
   const t = useTranslations('courses');
   const tc = useTranslations('common');
   const tn = useTranslations('nav');
@@ -80,7 +80,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
             </div>
             {space ? <TabsContent value="community"><LazyWall courseId={course.id} initialSpace={space} /></TabsContent> : null}
             {showContent ? <TabsContent value="content"><ContentTab courseId={course.id} canEdit={caps.canUpdate} /></TabsContent> : null}
-            {showContent ? <TabsContent value="calendar"><LazyCalendarTab courseId={course.id} canEdit={caps.canUpdate} canEditProfile={canEditProfile} timezone={timezone} /></TabsContent> : null}
+            {showContent ? <TabsContent value="calendar"><LazyCalendarTab courseId={course.id} canEdit={caps.canUpdate} timezone={timezone} /></TabsContent> : null}
             {showPeople ? <TabsContent value="participants"><ParticipantsPanel courseId={course.id} canManage={caps.canManageEnrolments} /></TabsContent> : null}
             <TabsContent value="overview"><Overview course={course} selfOptions={selfOptions} myRoles={myRoles} /></TabsContent>
           </Tabs>

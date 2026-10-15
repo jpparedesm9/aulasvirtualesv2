@@ -10,6 +10,7 @@ const fallback = () => (
 );
 
 export const ProfileForm = dynamic(() => import('./profile-form').then((m) => m.ProfileForm), { loading: fallback });
+export const PreferencesForm = dynamic(() => import('./preferences-form').then((m) => m.PreferencesForm), { loading: fallback });
 export const ChangePasswordForm = dynamic(() => import('./change-password-form').then((m) => m.ChangePasswordForm), { loading: fallback });
 
 /** El bloque de insignias (TanStack Query + lucide) se carga aparte para no engordar el JS inicial de /profile; el servidor deja el hueco anclado en `#badges`. */

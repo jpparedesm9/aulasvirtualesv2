@@ -156,21 +156,14 @@ describe('CalendarTab', () => {
     expect(await within(dialog).findByText('Este evento ya no existe o no tienes acceso.')).toBeInTheDocument();
   });
 
-  it('shows the UTC hint with a link to the profile when the user has no zone and can edit the profile', async () => {
-    render(<CalendarTab courseId="c1" canEdit={false} canEditProfile timezone="UTC" now={OCT_20} />);
+  it('shows the UTC hint with a link to the profile (where everyone sets their zone) when the user has none', async () => {
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={OCT_20} />);
     expect(await screen.findByText('Fija tu zona horaria para ver las horas correctas.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Ir al perfil' })).toHaveAttribute('href', '/profile');
   });
 
-  it('has no UTC hint for a user who cannot change the profile (it would lead nowhere)', async () => {
-    render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={OCT_20} />);
-    await screen.findByText('Taller');
-    expect(screen.queryByText('Fija tu zona horaria para ver las horas correctas.')).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Ir al perfil' })).toBeNull();
-  });
-
   it('has no UTC hint when the user has a zone', async () => {
-    render(<CalendarTab courseId="c1" canEdit={false} canEditProfile timezone="America/Guayaquil" now={OCT_20} />);
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
     await screen.findByText('Taller');
     expect(screen.queryByText('Fija tu zona horaria para ver las horas correctas.')).toBeNull();
   });
