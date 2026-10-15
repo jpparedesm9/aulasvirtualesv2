@@ -21,6 +21,7 @@
 - Códigos del Worker: 400 (forma), 403 (firma/caducado, sin cuerpo), 404 (objeto o ruta), 405 (método), 416 (`Content-Range: bytes */size`), 502 (error del bucket, `Cache-Control: no-store`, nunca cacheado).
 - Informe de reproducción: `{startupMs: 0..600000, stalls: 0..1000, playedSeconds: 0..86400}`; 204; 404 si el ítem no es vídeo S3 visible; métricas `video.playback.reports{delivery}`, `video.playback.startup.ms{delivery}`, `video.playback.stalls{delivery}` con `delivery ∈ {edge, presigned}`; línea INFO `video.playback tenant=<id> item=<id> video=<id> delivery=<d> startupMs=<n> stalls=<n> playedSeconds=<n>`.
 - `app.tenancy.reserved-slugs` gana `media`.
+- Latido de progreso del cliente: **30 s** acumulados por envío (antes 15); el tope del servidor (`min(30, 2·transcurrido + 2)`) no cambia.
 - Sin dependencias nuevas en backend ni frontend. El Worker solo usa `wrangler`, `typescript` y `vitest` (dev).
 - Texto de interfaz: no hay textos nuevos en este subproyecto.
 - Cada commit termina con `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>` y `Claude-Session: https://claude.ai/code/session_01BYkDosDCak8LXXaCtUsygk`.
@@ -532,7 +533,43 @@ git commit -m "feat(video): envío del informe de reproducción y origen del bor
 
 ---
 
-### Task 11: Documentación, memoria y verificación completa
+### Task 11: Frontend — latido de progreso cada 30 s
+
+**Files:**
+- Modify: `frontend/src/lib/progress/tracker.ts` (valor por defecto de `flushAt`)
+- Test: `frontend/src/lib/progress/tracker.test.ts` (o el archivo de pruebas existente del tracker: `grep -rl "ProgressTracker" frontend/src --include=*.test.ts`)
+
+**Interfaces:**
+- Produces: `new ProgressTracker(send)` envía al acumular **30 s** reproducidos (antes 15); el tope del servidor es `min(30, 2·transcurrido + 2)` s por latido (`ProgressPolicy.MAX_BEAT_SECONDS = 30`), así que un latido de 30 s tras 30 s reales sigue contando entero.
+
+- [ ] **Step 1: Escribir la prueba**
+
+`flushesEveryThirtySecondsByDefault`: `tick(0)`, luego `tick` de 1 en 1 hasta 29 → `send` no llamada; `tick(30)` → una llamada con `deltaSeconds: 30` y `position: 30`. Mantener (o ajustar a 30) cualquier prueba existente que fije 15 como valor por defecto; las que pasan `flushAt` explícito no cambian.
+
+- [ ] **Step 2: Ejecutar y ver que falla**
+
+Run: `cd frontend && pnpm vitest run src/lib/progress`
+Expected: FAIL (envía a los 15 s).
+
+- [ ] **Step 3: Implementar**
+
+`constructor(private readonly send: (b: Beat) => void, private readonly flushAt = 30)` y actualizar el comentario de la clase y el de `useProgressBeacon` si cita los 15 s. En `memory/decisions/0050-progreso-del-estudiante-latido-y-servidor.md` añadir una línea «Actualización 2026-10-15: el cliente acumula 30 s por latido (antes 15) para reducir a la mitad las peticiones; el tope del servidor no cambia».
+
+- [ ] **Step 4: Ejecutar y ver que pasa**
+
+Run: `cd frontend && pnpm vitest run src/lib/progress`
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add frontend/src/lib/progress memory/decisions/0050-progreso-del-estudiante-latido-y-servidor.md
+git commit -m "perf(progreso): latido cada 30 s en lugar de 15 (mitad de peticiones al backend)"
+```
+
+---
+
+### Task 12: Documentación, memoria y verificación completa
 
 **Files:**
 - Modify: `docs/deploy.md` (nueva §22 «Vídeo S3 por el borde de Cloudflare (Worker `aulasvirtuales-media`)»: 22.1 generar la clave; 22.2 desplegar el Worker; 22.3 variables del backend y recreación de `app`; 22.4 `STORAGE_ORIGINS` y redespliegue de los Workers; 22.5 comprobaciones con `curl` (200/206, `cf-cache-status`, 400, 403) y la línea de arranque; 22.6 rollback y límites: caché 30 días de objetos borrados inalcanzable, rotación de clave, el informe de reproducción solo en registro)

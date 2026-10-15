@@ -35,6 +35,7 @@ servir archivos (PDF, imágenes) por el borde; panel de métricas (solo registro
 | Configuración | Entorno del backend (`MEDIA_EDGE_BASE_URL`, `MEDIA_EDGE_SIGNING_KEY`), **no** el portal: la clave vive también en el Worker (`wrangler secret`) y cambiarla exige redesplegarlo; no tiene sentido editarla en caliente. Sin ambas variables la entrega por el borde está apagada y nada cambia. |
 | Alcance de lo firmado | Solo assets `COURSE_VIDEO` `READY`; el Worker además exige que la clave tenga la forma `t/<uuid>/prv/<año>/<uuid>`. |
 | CSP | `media.<dominio>` se añade a `STORAGE_ORIGINS` de ambos Workers (entra en `media-src` y `connect-src`); sin cambios de código en la CSP. |
+| Latido de progreso | El cliente acumula **30 s** por latido (antes 15; `ProgressTracker.flushAt`), la mitad de peticiones al backend con mil alumnos simultáneos. El tope del servidor (`min(30, 2·transcurrido + 2)` s) ya lo admite; enmienda menor a [[0050-progreso-del-estudiante-latido-y-servidor]]. Decidido el 2026-10-15 al revisar la carga por alumno. |
 | Métricas | El reproductor nativo mide `startupMs` (de `play` a `playing`) y `stalls` (`waiting` tras el primer `playing`) y lo envía una vez por montaje al terminar; el backend registra una línea y alimenta contadores Micrometer. Sin tabla nueva. |
 
 ## 3. Comportamiento
