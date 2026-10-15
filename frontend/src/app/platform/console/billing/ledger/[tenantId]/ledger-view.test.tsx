@@ -1,5 +1,6 @@
 import { expectNoA11yViolations } from '@/test/a11y';
-import { renderWithProviders as render, screen, within } from '@/test/render';
+import { useRouter } from 'next/navigation';
+import { renderWithProviders as render, screen, userEvent, within } from '@/test/render';
 import type { TenantLedgerView } from '@/lib/platform-withdrawals/types';
 import { LedgerView } from './ledger-view';
 
@@ -40,5 +41,14 @@ describe('LedgerView', () => {
   it('shows the empty text only for a successfully loaded ledger without entries', () => {
     render(<LedgerView tenantId="t-1" initial={{ ...LEDGER, availableCents: 0, pendingCents: 0, entries: [] }} />);
     expect(screen.getByText('La institución aún no tiene asientos.')).toBeInTheDocument();
+  });
+
+  it('on a later page that comes back empty says there are no more entries (not «sin asientos») and keeps «Anterior» working', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ ...LEDGER, entries: [] }));
+    render(<LedgerView tenantId="t-1" initial={{ ...LEDGER, entries: [] }} page={2} />);
+    expect(screen.getByText('No hay más asientos.')).toBeInTheDocument();
+    expect(screen.queryByText('La institución aún no tiene asientos.')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Anterior' }));
+    expect(useRouter().replace).toHaveBeenLastCalledWith('/?page=1');
   });
 });

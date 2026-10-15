@@ -429,7 +429,6 @@
     "colReference": "Reference",
     "totalsNote": "Totals cover the whole filter, not just this page. Extra partial membership refunds that were recorded by hand as an adjustment do not appear as a refund, so the refunds total understates them.",
     "paymentsLoadError": "Payments could not be loaded.",
-    "refundedOn": "on {date}",
     "markRefunded": "Mark as refunded",
     "refundTitle": "Mark the payment as refunded?",
     "refundDetail": "{tenant} · {amount} · {date}",
@@ -2995,6 +2994,7 @@
     "kindCOMMISSION": "Fee",
     "kindADJUSTMENT": "Adjustment",
     "viewWithdrawal": "View withdrawal",
+    "ledgerNoMore": "There are no more entries.",
     "ledgerLoadError": "The ledger could not be loaded.",
     "ledgerNegative": "The institution's balance is negative ({amount}) because of refunds issued after its withdrawals."
   }

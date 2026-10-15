@@ -153,7 +153,8 @@ export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenant
                     <TableCell><Link href={`/console/billing/ledger/${p.tenantId}`} className="font-mono text-xs">{p.tenantSlug}</Link></TableCell>
                     <TableCell>
                       <Badge tone={TYPE_TONE[p.type]}>{t(`type${p.type}`)}</Badge>
-                      {p.status === 'REFUNDED' && p.type !== 'REFUND' ? <span className="block text-xs text-fg-muted">{t('paymentREFUNDED')}</span> : null}
+                      {(p.type === 'PLATFORM_PLAN' || p.type === 'MEMBERSHIP') && (p.status === 'COMPLETED' || p.status === 'REFUNDED')
+                        ? <span className="block text-xs text-fg-muted">{t(`payment${p.status}`)}</span> : null}
                     </TableCell>
                     <TableCell className="tabular-nums">{usd(p.amountCents)}</TableCell>
                     <TableCell className="tabular-nums">{p.commissionCents === null ? '—' : usd(p.commissionCents)}</TableCell>

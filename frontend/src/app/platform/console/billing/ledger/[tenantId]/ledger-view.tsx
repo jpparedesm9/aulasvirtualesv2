@@ -53,7 +53,10 @@ export function LedgerView({ tenantId, initial, page = 0 }: { tenantId: string; 
         <Stat label={t('ledgerPending')} value={usd(data.pendingCents)} />
       </div>
       {data.availableCents < 0 ? <Alert tone="warning">{t('ledgerNegative', { amount: usd(data.availableCents) })}</Alert> : null}
-      {data.entries.length === 0 ? <EmptyState illustration="empty" title={t('ledgerEmpty')} /> : (
+      {data.entries.length === 0 ? (
+        // En la primera página «sin asientos»; en una posterior solo es el final de la lista y «Anterior» sigue disponible.
+        page === 0 ? <EmptyState illustration="empty" title={t('ledgerEmpty')} /> : <EmptyState illustration="search" title={t('ledgerNoMore')} />
+      ) : (
         <Table>
           <TableHeader>
             <TableRow>

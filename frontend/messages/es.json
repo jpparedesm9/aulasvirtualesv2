@@ -429,7 +429,6 @@
     "colReference": "Referencia",
     "totalsNote": "Los totales cubren todo el filtro, no solo esta página. Los reembolsos parciales adicionales de membresías que se registraron a mano como ajuste no aparecen como reembolso, así que el total de reembolsos los subestima.",
     "paymentsLoadError": "No se pudieron cargar los pagos.",
-    "refundedOn": "el {date}",
     "markRefunded": "Marcar reembolsado",
     "refundTitle": "¿Marcar el pago como reembolsado?",
     "refundDetail": "{tenant} · {amount} · {date}",
@@ -2995,6 +2994,7 @@
     "kindCOMMISSION": "Comisión",
     "kindADJUSTMENT": "Ajuste",
     "viewWithdrawal": "Ver retiro",
+    "ledgerNoMore": "No hay más asientos.",
     "ledgerLoadError": "No se pudo cargar el libro mayor.",
     "ledgerNegative": "El saldo de la institución es negativo ({amount}) por reembolsos posteriores a sus retiros."
   }

@@ -1,3 +1,12 @@
+/*
+ * Cobertura heredada de A (payments-view.test.tsx previo a C): se conservan importe, institución, fecha, estado «Cobrado»/«Reembolsado»,
+ * el botón solo en cobros completados, la confirmación con la aclaración «solo marca», el POST, el cierre del diálogo, el botón oculto
+ * y la fila «Reembolsado» tras el reembolso, el 409 y el vacío por institución inexistente.
+ * NO se pueden conservar dos aserciones de A porque el endpoint unificado (`UnifiedPaymentRow`) no trae esos campos:
+ *  - el código del plan (`BASIC`): la fila unificada no tiene `planCode`;
+ *  - «Reembolsado el {fecha}» (`refundedOn`): la fila de plan no trae `refundedAt` (la fecha del reembolso viaja en su fila REFUND aparte).
+ * Limitación del contrato del backend, aparcada por el coordinador; no se inventan datos para cubrirla.
+ */
 import { useRouter } from 'next/navigation';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { renderWithProviders as render, fireEvent, screen, userEvent, waitFor, within } from '@/test/render';
@@ -38,6 +47,10 @@ describe('PaymentsView', () => {
     const { container } = render(<PaymentsView {...baseProps} />);
     const a = screen.getByRole('row', { name: /instituto-a/ });
     expect(within(a).getByText('Plan de plataforma')).toBeInTheDocument();
+    expect(within(a).getByText(usd(2_500))).toBeInTheDocument();
+    expect(within(a).getByText('Cobrado')).toBeInTheDocument();
+    expect(within(a).getByText(/2 oct 2026/)).toBeInTheDocument();
+    expect(within(a).getByText('SALE-1')).toBeInTheDocument();
     expect(within(a).getByRole('button', { name: /Marcar reembolsado/ })).toBeInTheDocument();
     const w = screen.getByRole('row', { name: /colegio-b/ });
     expect(within(w).getByText('Retiro')).toBeInTheDocument();
@@ -56,15 +69,70 @@ describe('PaymentsView', () => {
     expect(useRouter().replace).toHaveBeenLastCalledWith('/?type=WITHDRAWAL');
   });
 
-  it('marking a plan payment refunded confirms first, uses the A endpoint and refreshes the unified list', async () => {
-    render(<PaymentsView {...baseProps} />);
+  const REFUNDED_PAGE: PaymentsPage = { ...PAGE, rows: [mv({ status: 'REFUNDED' }), PAGE.rows[1]!] };
+  const openRefundDialog = async () => {
     await userEvent.click(within(screen.getByRole('row', { name: /instituto-a/ })).getByRole('button', { name: /Marcar reembolsado/ }));
-    const dialog = await screen.findByRole('alertdialog');
+    return screen.findByRole('alertdialog');
+  };
+
+  it('marking a plan payment refunded confirms first, uses the A endpoint, closes, hides the button and shows «Reembolsado»', async () => {
+    let refunded = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      calls.push({ url: String(input), method: init?.method ?? 'GET' });
+      if (init?.method === 'POST') { refunded = true; return new Response(null, { status: 200 }); }
+      return Response.json(refunded ? REFUNDED_PAGE : PAGE);
+    });
+    render(<PaymentsView {...baseProps} />);
+    const dialog = await openRefundDialog();
     expect(within(dialog).getByText('Esto solo marca el pago como reembolsado en la plataforma. El reembolso real se hace en PayPal.')).toBeInTheDocument();
     expect(writes()).toHaveLength(0);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Marcar reembolsado' }));
     await waitFor(() => expect(writes()).toEqual([{ url: '/bff/platform/billing/payments/pay-1/refunded', method: 'POST' }]));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(await screen.findByText('Pago marcado como reembolsado')).toBeInTheDocument();
+    // la lista unificada se volvió a pedir
+    expect(calls.filter((c) => c.method === 'GET' && c.url.startsWith('/bff/platform/payments')).length).toBeGreaterThan(0);
+    const a = screen.getByRole('row', { name: /instituto-a/ });
+    expect(within(a).queryByRole('button', { name: /Marcar reembolsado/ })).toBeNull();
+    expect(within(a).getByText('Reembolsado')).toBeInTheDocument();
+    expect(within(a).queryByText('Cobrado')).toBeNull();
+  });
+
+  it('marks the row as refunded at once, before the list is read again', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      calls.push({ url: String(input), method: init?.method ?? 'GET' });
+      if (init?.method === 'POST') return new Response(null, { status: 200 });
+      if (writes().length > 0) return new Promise<Response>(() => {});   // la relectura queda en vuelo
+      return Response.json(PAGE);
+    });
+    render(<PaymentsView {...baseProps} />);
+    const dialog = await openRefundDialog();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Marcar reembolsado' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    // con el diálogo abierto el resto de la página está oculto para la accesibilidad: se consulta con `hidden`
+    await waitFor(() => {
+      const a = screen.getByRole('row', { name: /instituto-a/, hidden: true });
+      expect(within(a).getByText('Reembolsado')).toBeInTheDocument();
+      expect(within(a).queryByRole('button', { name: /Marcar reembolsado/, hidden: true })).toBeNull();
+    });
+  });
+
+  it('a 409 on the refund closes the dialog, says it was already refunded, reads the list again and does not change the row', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      calls.push({ url: String(input), method: init?.method ?? 'GET' });
+      if (init?.method === 'POST') return Response.json({ status: 409, code: 'CONFLICT', title: 'Conflict' }, { status: 409 });
+      return Response.json(PAGE);
+    });
+    render(<PaymentsView {...baseProps} />);
+    const dialog = await openRefundDialog();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Marcar reembolsado' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(await screen.findByText('Este pago ya estaba marcado como reembolsado.')).toBeInTheDocument();
     await waitFor(() => expect(calls.some((c) => c.method === 'GET' && c.url.startsWith('/bff/platform/payments'))).toBe(true));
+    expect(screen.queryByText('Pago marcado como reembolsado')).toBeNull();
+    const a = screen.getByRole('row', { name: /instituto-a/ });
+    expect(within(a).getByText('Cobrado')).toBeInTheDocument();
+    expect(within(a).getByRole('button', { name: /Marcar reembolsado/ })).toBeInTheDocument();
   });
 
   it('writes the date range and the institution into the URL', async () => {
@@ -111,6 +179,7 @@ describe('PaymentsView', () => {
     render(<PaymentsView {...baseProps} initial={{ ...PAGE, rows }} />);
     expect(screen.queryByRole('button', { name: /Marcar reembolsado/ })).toBeNull();
     expect(within(screen.getByRole('row', { name: /membresia-x/ })).getByText('Membresía')).toBeInTheDocument();
+    expect(within(screen.getByRole('row', { name: /plan-z/ })).getByText('Reembolsado')).toBeInTheDocument();
   });
 
   it('shows a retryable error, not the empty state, when the list cannot be loaded', async () => {
