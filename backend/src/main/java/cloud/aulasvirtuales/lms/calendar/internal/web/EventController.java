@@ -2,8 +2,11 @@ package cloud.aulasvirtuales.lms.calendar.internal.web;
 
 import cloud.aulasvirtuales.lms.calendar.internal.EventService;
 import cloud.aulasvirtuales.lms.calendar.internal.EventStore;
+import cloud.aulasvirtuales.lms.calendar.internal.EventUploadService;
 import cloud.aulasvirtuales.lms.calendar.internal.IcsWriter;
 import cloud.aulasvirtuales.lms.calendar.internal.EventViews.EventView;
+import cloud.aulasvirtuales.lms.storage.AssetView;
+import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import jakarta.validation.Valid;
@@ -27,8 +30,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @PreAuthorize("hasRole('USER')")
 public class EventController {
-    private final EventService events; private final TenantLookup tenants;
-    public EventController(EventService events, TenantLookup tenants) { this.events = events; this.tenants = tenants; }
+    private final EventService events; private final EventUploadService uploads; private final TenantLookup tenants;
+    public EventController(EventService events, EventUploadService uploads, TenantLookup tenants) {
+        this.events = events; this.uploads = uploads; this.tenants = tenants;
+    }
 
     @PostMapping("/api/tenant/courses/{courseId}/events")
     public ResponseEntity<EventView> createInCourse(@PathVariable UUID courseId, @Valid @RequestBody EventRequests.Create body) {
@@ -37,6 +42,16 @@ public class EventController {
     @PostMapping("/api/tenant/events")
     public ResponseEntity<EventView> createInInstitution(@Valid @RequestBody EventRequests.Create body) {
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(events.create(body.toSpec(null)));
+    }
+    /** Ticket de subida de la portada (lleva una URL firmada: nunca se cachea). */
+    @PostMapping("/api/tenant/events/cover")
+    public ResponseEntity<UploadTicket> requestCover(@Valid @RequestBody EventRequests.CoverUpload body) {
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
+                .body(uploads.requestUpload(body.courseId(), body.filename(), body.contentType(), body.sizeBytes()));
+    }
+    @PostMapping("/api/tenant/events/cover/{assetId}/complete")
+    public ResponseEntity<AssetView> completeCover(@PathVariable UUID assetId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(uploads.complete(assetId));
     }
     @GetMapping("/api/tenant/events/{id}")
     public ResponseEntity<EventView> get(@PathVariable UUID id) { return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(events.get(id)); }

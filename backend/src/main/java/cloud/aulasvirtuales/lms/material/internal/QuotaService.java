@@ -29,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Cuotas de archivos y de vídeo (spec §7). Límite efectivo = tenant_quota > ajuste de plataforma > valor de fábrica. Uso de archivos
- * = bytes READY de COURSE_MATERIAL; uso de vídeo = S3 + Bunny ({@link Videos#videoBytesInUse()}): tamaño real de los READY más lo
+ * = bytes READY de COURSE_MATERIAL y EVENT_COVER (portadas de eventos); uso de vídeo = S3 + Bunny ({@link Videos#videoBytesInUse()}): tamaño real de los READY más lo
  * declarado de los pendientes, comprobado antes de llamar a Bunny y otra vez bajo {@link #lockInstitution()} antes de registrar.
  * Archivos: Se comprueba al pedir el ticket (uso + tamaño declarado de los PENDING de las últimas 24 h + tamaño pedido; es
  * una comprobación temprana, no una reserva atómica) y otra vez al completar (uso real, con el archivo ya READY). La garantía dura está en esa segunda
@@ -96,7 +96,7 @@ public class QuotaService implements VideoLimits {
         MediaProvider destination = destinationOf(o);
         // En S3 un vídeo es un único PUT: nunca más que su tope técnico. Bunny (TUS) admite lo configurado.
         if (destination == MediaProvider.S3) videoMax = Math.min(videoMax, assets.maxUploadBytes(AssetPurpose.COURSE_VIDEO));
-        return new QuotaView(assets.readyBytes(AssetPurpose.COURSE_MATERIAL), limit, max,
+        return new QuotaView(sum(assets.readyBytes(AssetPurpose.COURSE_MATERIAL), assets.readyBytes(AssetPurpose.EVENT_COVER)), limit, max,
                 videos.videoBytesInUse(), videoLimit, videoMax, destination);
     }
 
@@ -163,7 +163,8 @@ public class QuotaService implements VideoLimits {
             throw new DomainException(ErrorCode.UPLOAD_TOO_LARGE, formatted(q.maxFileBytes())).withProperty("maxBytes", q.maxFileBytes());
         }
         // El uso comparable incluye lo ya pedido y aún sin completar (PENDING recientes): pedir tickets en bucle topa con la cuota.
-        long pending = assets.pendingBytes(AssetPurpose.COURSE_MATERIAL, Instant.now().minus(pendingTtl));
+        Instant since = Instant.now().minus(pendingTtl);
+        long pending = sum(assets.pendingBytes(AssetPurpose.COURSE_MATERIAL, since), assets.pendingBytes(AssetPurpose.EVENT_COVER, since));
         long used = q.fileBytesUsed() > Long.MAX_VALUE - pending ? Long.MAX_VALUE : q.fileBytesUsed() + pending;
         // Sin sumar (uso + tamaño podría desbordar long): uso ≥ 0 y límite ≥ 0, así que la resta no desborda.
         if (sizeBytes > q.fileBytesLimit() - used) throw exceeded(q, used);
@@ -221,6 +222,9 @@ public class QuotaService implements VideoLimits {
     private static String formatted(long bytes) {
         return NumberFormat.getIntegerInstance(LocaleContextHolder.getLocale()).format(bytes);
     }
+
+    /** Suma de bytes que satura en {@code Long.MAX_VALUE} en vez de desbordar. */
+    private static long sum(long a, long b) { return a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b; }
 
     private static long positive(String raw, long fallback) {
         if (raw == null || raw.isBlank()) return fallback;

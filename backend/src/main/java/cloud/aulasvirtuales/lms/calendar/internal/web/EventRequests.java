@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.calendar.internal.web;
 
 import cloud.aulasvirtuales.lms.calendar.internal.EventService;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -18,4 +19,7 @@ public final class EventRequests {
                          @Size(max = 64) String timezone, String locationKind, @Size(max = 512) String locationUrl, @Size(max = 300) String locationAddress, UUID coverAssetId) {
         public EventService.Spec toSpec() { return new EventService.Spec(null, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId); }
     }
+    /** Ticket de la portada: {@code courseId} nulo = evento de institución. */
+    public record CoverUpload(UUID courseId, @NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
+                              @NotBlank(message = "{validation.required}") @Size(max = 255) String contentType, @Min(1) long sizeBytes) { }
 }

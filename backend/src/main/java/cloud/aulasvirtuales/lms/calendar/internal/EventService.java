@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import java.time.Instant;
 import java.util.Objects;
@@ -35,6 +36,7 @@ public class EventService {
         EventRules.requireWindow(s.startsAt(), now);
         EventRules.requireDuration(s.durationMinutes() == null ? -1 : s.durationMinutes());
         String[] loc = EventRules.requireLocation(s.locationKind(), s.locationUrl(), s.locationAddress());
+        requireCover(s.coverAssetId());
         var row = new EventStore.Row(null, s.courseId(), EventRules.requireTitle(s.title()), EventRules.description(s.description()), s.startsAt(),
                 s.durationMinutes(), EventRules.requireZone(s.timezone()), s.locationKind(), loc[0], loc[1], s.coverAssetId(), access.currentUser(),
                 null, null, 0, null);
@@ -58,6 +60,7 @@ public class EventService {
         EventRules.requireWindow(startsAt, now);
         EventRules.requireDuration(duration);
         String[] loc = EventRules.requireLocation(kind, url, address);
+        if (p.coverAssetId() != null && !p.coverAssetId().equals(e.coverAssetId())) requireCover(p.coverAssetId());
         boolean moved = !startsAt.equals(e.startsAt()) || duration != e.durationMinutes() || !sameKind
                 || !Objects.equals(loc[0], e.locationUrl()) || !Objects.equals(loc[1], e.locationAddress());
         var next = new EventStore.Row(e.id(), e.courseId(), p.title() != null ? EventRules.requireTitle(p.title()) : e.title(),
@@ -77,6 +80,14 @@ public class EventService {
         if (!access.canEdit(e)) throw new DomainException(ErrorCode.FORBIDDEN);
         store.delete(id);
         notifier.cancelled(e);
+    }
+
+    /** La portada, si la hay: un asset de esta institución (la RLS oculta los ajenos), READY y de propósito {@code EVENT_COVER}; si no, 422. */
+    private void requireCover(UUID assetId) {
+        if (assetId == null) return;
+        boolean ok = assets.find(assetId)
+                .filter(a -> "READY".equals(a.status()) && AssetPurpose.EVENT_COVER.name().equals(a.purpose())).isPresent();
+        if (!ok) throw new DomainException(ErrorCode.EVENT_COVER_INVALID);
     }
 
     @Transactional(readOnly = true)
