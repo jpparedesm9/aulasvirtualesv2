@@ -1,7 +1,7 @@
 ---
 tipo: index
 proyecto: "Aulas Virtuales v2"
-actualizado: 2026-10-14
+actualizado: 2026-10-15
 tags: [memoria, indice]
 ---
 
@@ -35,6 +35,7 @@ tags: [memoria, indice]
 - Comunidad del curso (módulo `forum`, V18): spec `docs/superpowers/specs/2026-10-12-comunidad-del-curso-diseno.md` · plan `docs/superpowers/plans/2026-10-12-comunidad-del-curso.md` · ADR [[0039-foro-motor-con-espacios]] [[0040-lectura-por-marca-de-agua]] [[0041-moderacion-posterior]] · despliegue: `docs/deploy.md` §15 · humo: `infra/smoke-forum.sh` · implementado en la rama `feature/foro-comunidad` (pendiente de revisión final, fusión y despliegue) · guion: [[0003-despliegue-comunidad]]
 - Foro académico (actividad del curso, V19): spec `docs/superpowers/specs/2026-10-12-foro-academico-diseno.md` (enmiendas en §14) · plan `docs/superpowers/plans/2026-10-12-foro-academico.md` · ADR [[0042-motor-del-foro-por-espacio-y-actividad]] [[0043-responde-primero-filtro-de-lectura]] [[0044-informe-de-participacion-y-csv]] [[0045-invariantes-del-ciclo-de-vida-de-la-actividad]] · despliegue: `docs/deploy.md` §16 · humo: `infra/smoke-forum.sh` · implementado en la rama `feature/foro-academico` (pendiente de revisión final, fusión y despliegue) · guion: [[0004-despliegue-foro-academico]]
 - Gamificación (insignias privadas del foro, V20): spec `docs/superpowers/specs/2026-10-12-gamificacion-diseno.md` (enmiendas en §13) · plan `docs/superpowers/plans/2026-10-12-gamificacion.md` · ADR [[0046-insignias-por-eventos-del-foro]] · despliegue: `docs/deploy.md` §17 · implementado en la rama `feature/gamificacion` (pendiente de revisión final, fusión y despliegue) · guion: [[0005-despliegue-gamificacion]]
+- Vídeo S3 por el borde de Cloudflare (Worker `media-worker/`, sin migración): spec `docs/superpowers/specs/2026-10-14-video-s3-entrega-por-el-borde-diseno.md` · plan `docs/superpowers/plans/2026-10-14-video-s3-entrega-por-el-borde.md` · ADR [[0065-video-s3-entrega-por-el-borde]] · despliegue: `docs/deploy.md` §22 · subproyecto 2 pendiente: spec `…-preparacion-en-el-navegador-diseno.md`
 - Comentarios en vídeo (anclados a un segundo del vídeo S3, V21): spec `docs/superpowers/specs/2026-10-13-comentarios-en-video-diseno.md` (enmiendas en §12) · plan `docs/superpowers/plans/2026-10-13-comentarios-en-video.md` · ADR [[0047-comentarios-de-video-sobre-el-motor-del-foro]] · despliegue: `docs/deploy.md` §18 · implementado en la rama `feature/comentarios-video` (pendiente de revisión final, fusión y despliegue) · guion: [[0006-despliegue-comentarios-video]]
 - Búsqueda semántica del foro (por significado, V22): spec `docs/superpowers/specs/2026-10-13-busqueda-semantica-diseno.md` (enmiendas en §12) · plan `docs/superpowers/plans/2026-10-13-busqueda-semantica.md` · ADR [[0048-busqueda-semantica-del-foro-sin-pgvector]] · despliegue: `docs/deploy.md` §19 · implementado en la rama `feature/busqueda-semantica` (pendiente de revisión final, fusión y despliegue) · guion: [[0007-despliegue-busqueda-semantica]]
 - Foro y comunidad (4 subproyectos, decisiones del usuario, subproyectos 2, 3, 4a, 4b y 4c hechos y fusionados en `main`; falta desplegar 4b): [[foro-hoja-de-ruta]]

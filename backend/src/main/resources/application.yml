@@ -122,7 +122,7 @@ app:
     base-domain: ${APP_BASE_DOMAIN:aulasvirtuales.cloud}
     platform-hosts: ${APP_PLATFORM_HOSTS:aulasvirtuales.cloud,www.aulasvirtuales.cloud}
     rls-guard: ${APP_RLS_GUARD:true}
-    reserved-slugs: www,api,app,admin,mail,static,cdn,assets,status,docs,auth,login,platform,internal,s3,admin-api
+    reserved-slugs: www,api,app,admin,mail,static,cdn,assets,status,docs,auth,login,platform,internal,s3,admin-api,media
   auth:
     issuer: ${AUTH_ISSUER:https://aulasvirtuales.cloud}
     access-token-ttl: 15m
@@ -198,6 +198,12 @@ app:
     path-style: ${S3_PATH_STYLE:true}
     public-base-url: ${S3_PUBLIC_BASE_URL:}
     max-upload-bytes: 10485760
+    # Entrega de vídeo S3 por el borde (Worker aulasvirtuales-media, docs/deploy.md §22). Sin base-url y signing-key, GET prefirmado de R2.
+    # ttl: vigencia de la URL de reproducción de un vídeo S3 (del token del borde y del GET prefirmado por igual).
+    edge:
+      base-url: ${MEDIA_EDGE_BASE_URL:}
+      signing-key: ${MEDIA_EDGE_SIGNING_KEY:}
+      ttl: ${MEDIA_EDGE_TTL:PT1H}
     material:
       # Tope técnico de un PUT de material de curso (los límites de negocio son las cuotas del módulo material).
       max-upload-bytes: ${S3_MATERIAL_MAX_UPLOAD_BYTES:1073741824}

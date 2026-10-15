@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { apiFetch } from '@/lib/api/client';
 import type { PlaybackDto } from '@/lib/api/types';
+import type { PlaybackReport } from './playback-meter';
 
 /** Una URL firmada a menos de esto de caducar no se usa para montar el reproductor (Bunny la rechazaría a mitad de carga). */
 export const PLAYBACK_MARGIN_MS = 60_000;
@@ -48,4 +49,16 @@ export function usePlayback(itemId: string, enabled = true) {
     setPinned(r.isError ? undefined : r.data);
   }, [refetch]);
   return { data: isError ? undefined : pinned, error: query.error, isError, isPending: !isError && !pinned, reload };
+}
+
+/**
+ * Informe de arranque y cortes de una reproducción S3 (spec 2026-10-14 §3.3): una vez por montaje, con `keepalive` porque sale
+ * al terminar, al ocultarse la página (cerrar pestaña, bloquear el móvil) o al desmontar. Nunca interrumpe al usuario: cualquier error se descarta.
+ */
+export async function sendPlaybackReport(itemId: string, report: PlaybackReport): Promise<void> {
+  try {
+    await apiFetch<void>(`tenant/items/${encodeURIComponent(itemId)}/playback/report`, { method: 'POST', body: report, keepalive: true, redirectOn401: false });
+  } catch {
+    // solo medición
+  }
 }

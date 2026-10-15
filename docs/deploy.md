@@ -125,6 +125,8 @@ devuelve 404. Resultado: el endpoint está protegido por token **y** no es alcan
   regla de ruta `/t/*/pub/*` (el resto responde 404) y fija `S3_PUBLIC_BASE_URL` al host del CDN. Configura también el CORS del bucket para las subidas prefirmadas.
   (c) **Cloudflare R2** (`S3_ENDPOINT=https://<account>.r2.cloudflarestorage.com`): la lectura pública es todo-o-nada por bucket y no hay política por prefijo. Sirve el
   bucket privado y expón solo `pub/` con un Worker (o dominio propio con regla) que limite las rutas a `/t/*/pub/*`, y apunta `S3_PUBLIC_BASE_URL` a ese host.
+  **En producción (2026-10-14)** esto se cumple con una regla WAF personalizada en la zona: `(http.host eq "s3.aulasvirtuales.cloud" and http.request.uri.path contains "/prv/")` → Bloquear.
+  Verifica tras cualquier cambio de dominio o bucket: `curl -sI https://s3.<dominio>/t/<tenant>/prv/<año>/<assetId>` debe dar `403` y un objeto `pub/` (logo) `200`.
   En todos los casos `S3_PUBLIC_BASE_URL` debe ser un origen distinto al de la app.
 - Despliegue:
 
@@ -1318,3 +1320,61 @@ Si ya hay pagos de PayPal reales **no revertir**: las tablas son el único regis
 - **V28/V29 NO son aditivas:** V28 siembra filas `ANTHROPIC` en `ai_model` y V29 elimina `ai_assignment.fallback_model_id` (pasa a `ai_assignment_model`). El backend anterior falla en cada carga del catálogo de IA (`AiProvider.valueOf` sobre todas las filas y `SELECT fallback_model_id`), así que no se pueden ejecutar versiones antigua y nueva a la vez tras migrar.
 - **Antes de desplegar:** tomar un `pg_dump`. **Durante el despliegue:** parar o reemplazar a la vez **todos** los contenedores `app` y `platform-app` (nada de convivencia de versiones tras la migración) o aceptar errores de IA durante el cambio.
 - **Rollback:** restaurar el `pg_dump` con el backend anterior, o ejecutar el SQL inverso: volver a crear `ai_assignment.fallback_model_id`, rellenarlo desde `ai_assignment_model` (posición 1) y borrar las filas `ANTHROPIC` de `ai_model` (y luego redesplegar la versión anterior).
+
+## 22. Vídeo S3 por el borde de Cloudflare (Worker `aulasvirtuales-media`)
+
+Spec `docs/superpowers/specs/2026-10-14-video-s3-entrega-por-el-borde-diseno.md` · ADR [[0065-video-s3-entrega-por-el-borde]] · paquete `media-worker/`.
+Sin migración. Sin configurar, la reproducción sigue siendo el GET prefirmado de R2 (§10): el despliegue es seguro en cualquier orden y el
+rollback es quitar dos variables.
+
+### 22.1 Requisitos
+- El bucket R2 (`aulasvirtualescloud`) y los Workers deben estar en la **misma cuenta** de Cloudflare (el Worker lee el bucket por binding).
+- Plan **Workers Paid** (cada `Range` del reproductor es una petición al Worker; el plan Free comparte 100 000/día con el frontend).
+- No debe existir un registro DNS `media` en la zona: `wrangler deploy` crea el dominio personalizado y la ruta (`media.<dominio>/*`, más
+  específica que el comodín del Worker público, igual que `admin`).
+- Ninguna institución con slug `media` (el Worker taparía su host): `SELECT slug FROM tenant WHERE slug = 'media';` debe devolver 0 filas
+  (a partir de esta versión el slug está reservado para altas y renombrados).
+- El dominio público de R2 (`s3.<dominio>`) **no** sirve `prv/` (regla WAF «Bloquear objetos privados de R2», §0): el Worker es la única vía
+  anónima a los vídeos y exige el token.
+
+### 22.2 Clave compartida y Worker
+1. `openssl rand -hex 32` → la clave. Guárdala en el gestor de secretos; va en dos sitios y nunca en el repositorio.
+2. `cd media-worker && pnpm install && pnpm test && pnpm typecheck`.
+3. `pnpm wrangler login` (o `CLOUDFLARE_API_TOKEN`), `pnpm wrangler secret put MEDIA_SIGNING_KEY` (pega la clave) y `pnpm deploy`.
+   El primer despliegue crea `media.aulasvirtuales.cloud` (certificado incluido) y la ruta. Hasta cargar el secreto el Worker responde 503.
+
+### 22.3 Backend
+1. En `/opt/aulasvirtuales/infra/.env`: `MEDIA_EDGE_BASE_URL=https://media.aulasvirtuales.cloud` y `MEDIA_EDGE_SIGNING_KEY=<la clave>`
+   (`MEDIA_EDGE_TTL`, opcional, `PT1H` por omisión: vigencia de la URL de reproducción, tanto del token del borde como del GET prefirmado
+   cuando el borde está apagado; `expiresAt` de la respuesta de `playback` es el mismo instante que lleva el token).
+2. Recrear `app` ×2 (`docker compose -f infra/docker-compose.api.yml up -d --force-recreate app`); `platform-app` también la lee pero no la usa.
+3. En el log de `app`: «Entrega de vídeo por el borde activa en https://media.aulasvirtuales.cloud».
+
+### 22.4 Workers del frontend (CSP)
+- `STORAGE_ORIGINS` de `frontend/wrangler.jsonc` y `wrangler.admin.jsonc` ya incluye `https://media.aulasvirtuales.cloud`: redesplegar ambos
+  (`pnpm cf:build && pnpm cf:deploy:public && pnpm cf:deploy:admin`). Sin esto la CSP bloquea `media-src` y el reproductor no carga.
+
+### 22.5 Comprobaciones
+Con la sesión de un alumno, `GET /bff/tenant/items/<itemId>/playback` de un vídeo S3 → `url` empieza por `https://media.aulasvirtuales.cloud/v/`.
+```bash
+URL='<url>'
+curl -sI "$URL" | grep -iE "^HTTP|accept-ranges|content-type"            # 200, bytes, video/mp4
+curl -sI -H 'Range: bytes=0-1023' "$URL" | grep -iE "^HTTP|content-range" # 206, bytes 0-1023/<tamaño>
+curl -sI "${URL%&sig=*}" | head -1                                        # 400 (sin firma)
+curl -sI "${URL%????}0000" | head -1                                      # 403 (firma distinta)
+```
+- Abrir el vídeo como alumno y saltar a mitad: peticiones `206` a `media.` en la pestaña Red; el segundo visionado en la misma zona arranca
+  más rápido (caché por trozos; en el panel de R2 las operaciones de clase B dejan de crecer con cada alumno).
+- Informe de reproducción: tras ver un vídeo, en el log de `app` una línea `video.playback tenant=… delivery=edge startupMs=… stalls=…`;
+  `/actuator/metrics/video.playback.reports` (si actuator está expuesto) suma uno.
+
+### 22.6 Rollback y límites conocidos
+- **Rollback:** vaciar `MEDIA_EDGE_BASE_URL` y `MEDIA_EDGE_SIGNING_KEY` y recrear `app`: vuelve el GET prefirmado sin tocar el Worker ni los
+  Workers del frontend. Las URL ya emitidas del borde siguen válidas hasta su hora.
+- **Rotar la clave:** `secret put` nuevo + `.env` + recrear `app`; mientras tanto las URL firmadas con la clave vieja fallan y el reproductor
+  pide otra (reanuda en el mismo segundo).
+- La caché del borde es por centro de datos y por trozo de 8 MiB; el primer alumno de cada zona paga la lectura de R2 (si 500 arrancan a la
+  vez la misma clase, ese primer trozo se lee 500 veces: aceptado, cuesta centavos).
+- Un objeto borrado puede seguir en caché hasta 30 días pero no hay forma de pedirlo: el backend no firma assets inexistentes.
+- El informe de reproducción no se guarda en base de datos: solo registro y contadores Micrometer por proceso (sin panel).
+- Pendiente (backlog): subproyecto 2 (preparación del vídeo en el navegador: `moov`, códec, bitrate, duración).

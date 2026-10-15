@@ -114,3 +114,25 @@ describe('VideoPlayer — reanudación', () => {
     expect(loaded(await video())).toBe(42);
   });
 });
+
+describe('VideoPlayer — informe de reproducción', () => {
+  it('sendsOnePlaybackReportWithKeepalive', async () => {
+    render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" />);
+    const video = (await screen.findByLabelText('Vídeo: Clase')) as HTMLVideoElement;
+    fireEvent.play(video);
+    fireEvent.playing(video);
+    fireEvent.ended(video);
+    await waitFor(() => expect(calls.some((u) => u.endsWith('/items/i1/playback/report'))).toBe(true));
+    const sent = vi.mocked(fetch).mock.calls.filter((c) => String(c[0]).endsWith('/items/i1/playback/report'));
+    expect(sent).toHaveLength(1);
+    const init = sent[0]![1] as RequestInit;
+    expect(init.method).toBe('POST');
+    expect(init.keepalive).toBe(true);
+    const body = JSON.parse(String(init.body)) as { startupMs: number; stalls: number; playedSeconds: number };
+    // `startupMs` es reloj real entre `play` y `playing` (0 o 1 ms bajo carga): se acota, no se fija.
+    expect(body.startupMs).toBeGreaterThanOrEqual(0);
+    expect(body.startupMs).toBeLessThan(1000);
+    expect(body).toMatchObject({ stalls: 0, playedSeconds: 0 });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});

@@ -17,6 +17,8 @@ El material del curso ([[0026-modelo-material-curso]]) no sabía qué había vis
 - **Participantes.** `GET progress/participants?userIds=` (máx. 100 ids de la página visible, requiere `ENROL_VIEW`, solo devuelve estudiantes matriculados); el panel muestra `—` a quien no tiene resultado, sin filtrar por rol en el cliente.
 - **Reproductores.** Nativo (S3) con eventos del `<video>`, que además es el único que reanuda en la última posición (desviación documentada de la spec §Frontend «Reanudar»: los embeds de YouTube y Bunny miden pero no reciben posición de inicio); YouTube y Bunny por `postMessage` directo, sin cargar la IFrame API ni `player.js` (sin cambios de CSP). `fetch` con `keepalive` en lugar de `sendBeacon` para llevar las cabeceras de sesión y CSRF del BFF.
 
+**Actualización 2026-10-15:** el cliente acumula **30 s** por latido (antes 15; `ProgressTracker.flushAt`) para reducir a la mitad las peticiones al backend con miles de alumnos simultáneos; el tope del servidor (`min(30, 2·transcurrido + 2)` s) no cambia. Decidido en la spec de entrega de vídeo por el borde (`docs/superpowers/specs/2026-10-14-video-s3-entrega-por-el-borde-diseno.md`).
+
 ## Consecuencias
 - `item_progress` **no entra en los respaldos de la institución en la v1**; falta el `BackupContributor` (ver [[backlog]] y [[aprendizajes]]).
 - Los adaptadores `postMessage` de YouTube y Bunny **no están verificados contra reproductores reales**; se apagan con `IFRAME_ADAPTERS_ENABLED` en `frontend/src/lib/progress/use-iframe-progress.ts`. Pendiente la comprobación manual en la pestaña Red.

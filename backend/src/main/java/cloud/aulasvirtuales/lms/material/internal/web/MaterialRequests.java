@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.material.internal.web;
 
 import cloud.aulasvirtuales.lms.material.ItemKind;
 import cloud.aulasvirtuales.lms.material.PublicationStatus;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -34,6 +35,9 @@ public final class MaterialRequests {
     public record RequestUpload(@NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
                                 @NotBlank(message = "{validation.required}") @Size(max = 255) String contentType,
                                 @Min(1) long sizeBytes) { }
+
+    /** Informe de una reproducción S3 medido por el reproductor nativo (spec 2026-10-14 §3.3). */
+    public record PlaybackReport(@Min(0) @Max(600_000) int startupMs, @Min(0) @Max(1000) int stalls, @Min(0) @Max(86_400) int playedSeconds) { }
 
     /** Subida de vídeo a Bunny: solo metadatos; el archivo va directo del navegador a Bunny por TUS. */
     public record CreateVideoUpload(@NotNull UUID sectionId,

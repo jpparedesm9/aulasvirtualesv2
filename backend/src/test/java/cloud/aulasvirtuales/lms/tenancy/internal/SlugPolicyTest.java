@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 class SlugPolicyTest {
 
     private final SlugPolicy policy = new SlugPolicy(new TenancyProperties(
-            "aulasvirtuales.cloud", List.of("aulasvirtuales.cloud"), List.of("www", "api", "admin")));
+            "aulasvirtuales.cloud", List.of("aulasvirtuales.cloud"), List.of("www", "api", "admin", "media")));
 
     @Test
     void acceptsValidSlugAndBuildsHostname() {
@@ -21,7 +21,7 @@ class SlugPolicyTest {
 
     @Test
     void rejectsShortUppercaseReservedAndEdgeHyphens() {
-        for (String bad : List.of("ab", "Colegio", "-abc", "abc-", "a_b", "www", "api", "a".repeat(64))) {
+        for (String bad : List.of("ab", "Colegio", "-abc", "abc-", "a_b", "www", "api", "media", "a".repeat(64))) {
             assertThatThrownBy(() -> policy.validate(bad))
                     .as(bad)
                     .isInstanceOf(DomainException.class);

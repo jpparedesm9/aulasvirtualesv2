@@ -57,3 +57,15 @@ describe('ProgressTracker', () => {
     expect(send).toHaveBeenCalledWith({ deltaSeconds: 1, position: 1, duration: undefined });
   });
 });
+
+describe('ProgressTracker — cadencia por defecto', () => {
+  it('flushesEveryThirtySecondsByDefault', () => {
+    const send = vi.fn();
+    const t = new ProgressTracker(send);
+    for (let s = 0; s <= 29; s++) t.tick(s, 100);
+    expect(send).not.toHaveBeenCalled();
+    t.tick(30, 100);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({ deltaSeconds: 30, position: 30, duration: 100 });
+  });
+});

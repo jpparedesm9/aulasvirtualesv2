@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-10-14
+actualizado: 2026-10-15
 tags: [tarea, backlog]
 ---
 
@@ -438,5 +438,17 @@ Contexto en [[0064-gateway-ia-multiproveedor-cadena-y-desborde]].
 - [ ] Auditoría: dos cambios de URL en un mismo PUT escriben dos filas `ai.settings.update` con `host=` sin prefijo de proveedor; la pista «us.» de `AiModelProbe` es de Bedrock y sale también con errores de Claude.
 - [ ] Anthropic, casos límite de `AnthropicClient`: contenido vacío de usuario/asistente se envía tal cual (400), mensajes solo de sistema dejan `messages` vacío (400), `extraParams` puede inyectar `stream:true`, `listModels` solo lee la primera página; faltan tests de cuerpo enorme, `embedding(ANTHROPIC)` y errores de `listModels`.
 - [ ] Prueba manual con Claude real (la hace el humano; clave solo en el portal).
+
+## Vídeo S3 por el borde: fuera de alcance y pendientes (2026-10-15)
+Contexto: [[0065-video-s3-entrega-por-el-borde]] · plan `docs/superpowers/plans/2026-10-14-video-s3-entrega-por-el-borde.md` · despliegue `docs/deploy.md` §22.
+- [ ] **Subproyecto 2** (spec `docs/superpowers/specs/2026-10-14-video-s3-preparacion-en-el-navegador-diseno.md`): `moov` al principio, bloqueo de HEVC, aviso de bitrate y duración al completar.
+- [ ] Desplegar: Worker (`secret put` + `pnpm deploy`), `.env` del CT 103, `app` ×2 y los dos Workers del frontend (§22).
+- [ ] Guarda `s3.<dominio>/*` en el Worker (404 a `/prv/`) si algún día la regla WAF desapareciera; hoy la regla cubre el agujero.
+- [ ] Panel de métricas de reproducción (hoy registro y contadores por proceso); muestreo del informe si estorba.
+- [ ] TTL del token ligado a la duración del vídeo (hoy 1 h fija; el reproductor renueva y reanuda).
+- [ ] Lectura adelantada de un trozo en el Worker si la latencia entre trozos se nota en vídeos de alto bitrate.
+- [ ] Medir en producción real el `startupMs` antes/después para una institución con vídeos S3.
+- [ ] **Menores diferidos de la revisión final (2026-10-15):** `Vary: Origin` siempre (hoy solo con origen permitido) y `Access-Control-Expose-Headers` para `<track>`; `strip()` de `signingKey` en `EdgeDeliveryProperties`; `useRef(new PlaybackMeter())` → inicialización perezosa; el `try` del 502 en `metadata()` del Worker debe cubrir solo `bucket.head`; constante compartida del «salto > 2,5 s» entre `PlaybackMeter` y `ProgressTracker`; `S3VideoEdgePlaybackFlowTest` con contexto propio (+10 conexiones); sin límite de tasa en `playback/report`.
+- [ ] **Fallos preexistentes de la suite del backend en `origin/main` (`4481cee`), verificados en este sandbox:** `SubscriptionFlowTest.reconcilingTwiceChangesNothingTheSecondTime` compara un `Instant` con nanosegundos contra el que vuelve de Postgres en microsegundos (truncar a micros al comparar o al guardar); `V18MigrationTest.{assetPurposeAcceptsForumAttachment,deletingCourseCascadesEverything}` y `V19MigrationTest.{deletingItemCascadesToActivityAndSpace,deletingSpaceCascadesToActivity}` cuentan filas globales (`count(*)` sin tenant) y fallan si otras clases ya dejaron filas: Surefire ordena por sistema de archivos y en este entorno las migraciones corren al final. Acotar los `count(*)` por tenant o por id.
 
 Volver a [[00-index]] · [[estado-actual]]

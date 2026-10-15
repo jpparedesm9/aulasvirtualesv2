@@ -7,7 +7,7 @@ import { isHttpsUrl } from '@/components/ui/video-frame';
 import type { VideoStatus } from '@/lib/api/types';
 import { isApiError } from '@/lib/api/problem';
 import { materialErrorMessage } from '@/lib/material/errors';
-import { usePlayback } from '@/lib/material/playback';
+import { sendPlaybackReport, usePlayback } from '@/lib/material/playback';
 import { useCourseProgress, useProgressBeacon } from '@/lib/progress/hooks';
 import { useIframeProgress } from '@/lib/progress/use-iframe-progress';
 import { LazyVideoCommentsPanel } from './video-comments/lazy';
@@ -69,7 +69,12 @@ export function VideoPlayer({ itemId, title, status, controlRef, initialTime, du
     return (
       <div className="grid gap-8">
         <NativeVideo key={itemId} src={data.url} title={t('videoTitle', { title })} unsupportedLabel={t('videoCannotPlay')} failedLabel={t('videoPlaybackError')} onExpired={() => { void reload(); }} controlRef={inner} initialTime={start}
-          onPlayback={(e) => (e.type === 'tick' ? beacon.onTick(e.time, e.duration) : beacon.onStop(e.time))} />
+          onPlayback={(e) => {
+            // El informe no depende de `tracked`: también la vista previa del docente reproduce desde el borde y cuenta.
+            if (e.type === 'report') void sendPlaybackReport(itemId, { startupMs: e.startupMs, stalls: e.stalls, playedSeconds: e.playedSeconds });
+            else if (e.type === 'tick') beacon.onTick(e.time, e.duration);
+            else beacon.onStop(e.time);
+          }} />
         {courseId ? <LazyVideoCommentsPanel courseId={courseId} itemId={itemId} control={control} /> : null}
       </div>
     );

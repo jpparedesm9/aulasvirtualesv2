@@ -49,7 +49,7 @@ Solo de servidor (nunca `NEXT_PUBLIC_*`); se validan con zod en `src/lib/env.ts`
 | `APP_BASE_DOMAIN` | `localhost` | Dominio base: distingue plataforma / subdominio de tenant / dominio propio |
 | `CLIENT_IP_HEADER` | `x-forwarded-for` | Cabecera con la IP real (`cf-connecting-ip` en Cloudflare) |
 | `COOKIE_SECURE` | `true` | `false` solo en dev por HTTP |
-| `STORAGE_ORIGINS` | vacío | Orígenes S3 admitidos en `img-src`/`connect-src` de la CSP; **debe ser el origen que emite el backend** (en prod `https://s3.<dominio-base>`) |
+| `STORAGE_ORIGINS` | vacío | Orígenes S3 admitidos en `img-src`/`connect-src`/`media-src` de la CSP; **deben ser los orígenes que emite el backend** (en prod el endpoint R2, `https://s3.<dominio-base>` y, con la entrega de vídeo por el borde, `https://media.<dominio-base>`; `docs/deploy.md` §22) |
 | `MEDIA_CDN_ORIGINS` | vacío | Origen del CDN de Bunny (`https://vz-….b-cdn.net`) en `img-src` para las miniaturas de vídeo; solo https; lo muestra el portal |
 
 ## Scripts

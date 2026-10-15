@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-14
+actualizado: 2026-10-15
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -497,3 +497,19 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Un `spy` de Mockito que se cuelga con hilos virtuales** probablemente no es Mockito sino `Object.wait` fijando (pinning) el hilo portador en Java 21.
 - **Entorno de pruebas sin Docker:** Postgres externo en 5433 con `-Dtest.external-db=jdbc:postgresql://127.0.0.1:5433/aulas` y `mvn` en lugar de `mvnw`; los tests que necesitan MinIO/S3 fallan en ese modo.
 
+## 2026-10-14 — Vídeo S3: análisis de la reproducción y exposición del dominio público de R2
+- **El dominio público de un bucket R2 (`s3.aulasvirtuales.cloud`) servía los objetos `prv/` sin firma.** `docs/deploy.md` §0 lo advertía («la lectura pública de R2 es todo-o-nada por bucket») y pedía limitar el host a `/t/*/pub/*`, pero nunca se hizo. Comprobación: clave de un GET prefirmado (`t/<tenant>/prv/<año>/<assetId>`) pedida por el dominio público → `200 video/mp4`. Cierre: regla WAF personalizada (plan Free, 5 por zona; en el panel nuevo está en **Security → Security rules → Create rule → Custom rule**, no en «WAF → Managed rules») con `http.request.uri.path contains "/prv/"` → Bloquear; después `403`. Lección: toda advertencia de «hazlo en el proveedor» de `deploy.md` necesita un paso verificable en el guion de despliegue y una línea en [[infra-produccion]]; si no, se queda en la intención.
+- **La reproducción de un vídeo S3 no pasa por el borde:** `S3ObjectStorage.presignGet` firma sobre `endpointOverride` (`<cuenta>.r2.cloudflarestorage.com`), así que cada `Range` de cada alumno va al origen sin caché. Diseño en `docs/superpowers/specs/2026-10-14-video-s3-entrega-por-el-borde-diseno.md` (Worker con binding R2, token HMAC, caché por trozos) y `…-preparacion-en-el-navegador-diseno.md` (`moov` al principio, códec, bitrate, duración).
+
+## 2026-10-15 — Vídeo S3 por el borde ([[0065-video-s3-entrega-por-el-borde]])
+- **Un Worker con binding R2 y Cache API puede servir `Range` sin tope de tamaño si cachea por trozos**: la clave de caché no debe llevar el token (si no, cada alumno tendría su copia) y el `ReadableStream` con `highWaterMark: 0` solo pide el trozo siguiente cuando el consumidor lo reclama, así que cancelar un `bytes=0-` no lee el resto del objeto.
+- **La ruta comodín del Worker público gana al dominio personalizado:** como `admin`, `media` necesita el dominio personalizado **y** la ruta `media.<dominio>/*` en `wrangler.jsonc`.
+- **`wrangler types` no incluye los secretos:** `MEDIA_SIGNING_KEY` se declara con `declare global { interface Env { … } }` en `index.ts`.
+- **El vector de prueba compartido** (misma clave, key y exp → mismo hex) en el test del Worker y en el del backend es lo que garantiza que las dos implementaciones del HMAC no se separen.
+- **`toEqual` de Vitest sobre un `Uint8Array` de 16 MiB tarda ~70 s**: comparar con un bucle o `Buffer.equals` (y sin `Buffer` si el `tsconfig` no carga tipos de Node).
+- **`react-hooks` prohíbe asignar un ref durante el render**: el «último callback» se guarda en un `useEffect` sin dependencias.
+- **pnpm 10 bloquea los scripts si `engines.node` no se cumple** (el sandbox tiene Node 22 y el frontend pide 24): `pnpm install --config.engine-strict=false` y ejecutar `node_modules/.bin/vitest` directamente.
+- **Testcontainers necesita el demonio de Docker en marcha**: en el sandbox se arranca con `dockerd --host=unix:///var/run/docker.sock &` y las imágenes se descargan por el proxy.
+- **Con miles de alumnos, el latido de progreso es la mayor carga que el vídeo genera en el backend** (240 peticiones por hora y alumno a 15 s): subirlo a 30 s, el tope que el servidor ya admitía, la reduce a la mitad sin perder precisión.
+- **Revisión final (2026-10-15):** (1) una caducidad calculada en dos sitios (`Instant.now()` en `MaterialService` y otro en `AssetService` tras una consulta) hace falso el contrato «`expiresAt` = `exp`» y vuelve intermitente la prueba que lo afirma: la URL y su caducidad salen juntas de un único cálculo (`Assets.StreamUrl`); (2) una propiedad que se enlaza y se documenta pero nadie lee (`app.storage.edge.ttl`) es peor que no tenerla: `grep` del *getter* antes de documentar una variable; (3) el desmontado de React no ocurre al cerrar la pestaña ni al bloquear el móvil, que es la salida más común de un vídeo: toda medición «al salir» necesita `visibilitychange → hidden` (y `keepalive`), como ya hacía el latido de progreso.
+- **La suite completa del backend en `origin/main` (`4481cee`) ya tenía 5 fallos en este entorno** (`SubscriptionFlowTest` por precisión de `Instant`; `V18`/`V19MigrationTest` por `count(*)` globales con el orden de Surefire por sistema de archivos): comparar siempre contra una línea base en el mismo entorno antes de atribuir fallos a una rama, y comprobar que la rama local `main` no esté por detrás de `origin/main` (aquí iba 169 commits atrás).

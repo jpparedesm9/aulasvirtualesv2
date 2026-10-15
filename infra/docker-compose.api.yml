@@ -61,6 +61,9 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-}
       S3_PATH_STYLE: ${S3_PATH_STYLE:-true}
       S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
+      # Entrega de vídeo S3 por el borde (docs/deploy.md §22): vacías = GET prefirmado de R2.
+      MEDIA_EDGE_BASE_URL: ${MEDIA_EDGE_BASE_URL:-}
+      MEDIA_EDGE_SIGNING_KEY: ${MEDIA_EDGE_SIGNING_KEY:-}
       SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-false}
       MAIL_LOG_BODY: ${MAIL_LOG_BODY:-false}
     deploy:
@@ -109,6 +112,9 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-}
       S3_PATH_STYLE: ${S3_PATH_STYLE:-true}
       S3_PUBLIC_BASE_URL: ${S3_PUBLIC_BASE_URL:-}
+      # Entrega de vídeo S3 por el borde (docs/deploy.md §22): vacías = GET prefirmado de R2.
+      MEDIA_EDGE_BASE_URL: ${MEDIA_EDGE_BASE_URL:-}
+      MEDIA_EDGE_SIGNING_KEY: ${MEDIA_EDGE_SIGNING_KEY:-}
       SPRINGDOC_ENABLED: "false"
     depends_on:
       app:
