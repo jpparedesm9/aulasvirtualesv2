@@ -1349,6 +1349,7 @@ Viajan por `infra/docker-compose.api.yml` y `infra/docker-compose.prod.yml` (con
 |---|---|---|
 | `APP_RATE_LIMIT_MEMBERSHIP_JOIN_PER_MINUTE` | `5` | Propiedad `app.rate-limit.membership-join-per-minute`: `POST /api/public/membership/join` por IP y minuto (cada alta crea una cuenta PENDING y una suscripción en PayPal). |
 | `APP_RATE_LIMIT_MEMBERSHIP_PUBLIC_PER_MINUTE` | `30` | Propiedad `app.rate-limit.membership-public-per-minute`: `POST /api/public/membership/return` y `/confirm` por IP y minuto (el retorno sondea mientras PayPal confirma). |
+| `APP_RATE_LIMIT_WITHDRAWAL_REQUEST_PER_MINUTE` | `10` | Propiedad `app.rate-limit.withdrawal-request-per-minute`: `POST /api/tenant/withdrawals` (solicitud de retiro) por IP y minuto; además del tope de 5 solicitudes por institución y día. Solo cuenta el POST de la ruta exacta (el historial y la cancelación no se limitan). |
 
 Límites que **no** se configuran (constantes en el código): **200 altas por institución y hora** y, en el alta pública, **10 por IP y hora** (contadas en BD, valen entre réplicas; la IP se guarda solo como huella SHA-256 salada con la institución, `member_subscription.client_ip_hash`), y una alta **PENDING sin aprobar o sin confirmar se cierra a las 24 h** y su cuenta PENDING se borra (solo si la creó el alta pública). El alta con sesión de una persona ya registrada usa el tope por IP del checkout (`APP_RATE_LIMIT_CHECKOUT_PER_MINUTE`); la lectura de la oferta pública usa el cupo de lecturas del sitio público.
 

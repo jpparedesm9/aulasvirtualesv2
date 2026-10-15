@@ -69,6 +69,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/public/membership/confirm", props.membershipPublicPerMinute()),
                 // Alta con sesión: crea una suscripción de PayPal, como el checkout
                 Map.entry("/api/tenant/membership/join", props.checkoutPerMinute()),
+                // Solicitud de retiro: además del límite por institución y día (WithdrawalService), un tope por IP.
+                // Solo cuenta el POST de la ruta exacta: el historial (GET) y /{id}/cancel no se limitan aquí.
+                Map.entry("/api/tenant/withdrawals", props.withdrawalRequestPerMinute()),
                 // Webhook de Bunny: holgado frente a las ráfagas legítimas (varios avisos por vídeo), pero acota el abuso por IP
                 Map.entry("/api/webhooks/bunny-stream", 300),
                 // Webhook de PayPal: cada llamada cuesta una verificación contra PayPal; el tráfico legítimo es de unas pocas por minuto

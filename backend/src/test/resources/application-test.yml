@@ -24,6 +24,7 @@ app:
     checkout-per-minute: 1000
     membership-join-per-minute: 1000
     membership-public-per-minute: 1000
+    withdrawal-request-per-minute: 1000
   scheduling:
     enabled: false
   backup:
