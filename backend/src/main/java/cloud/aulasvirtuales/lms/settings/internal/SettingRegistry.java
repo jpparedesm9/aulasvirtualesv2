@@ -81,7 +81,9 @@ final class SettingRegistry {
             def(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, false, range(0, 90)),
             def(SettingKeys.BILLING_GRACE_DAYS, false, range(0, 30)),
             def(SettingKeys.BILLING_SALES_CONTACT_URL, false, SettingRegistry::contactUrl),
-            def(SettingKeys.BILLING_PAYOUT_FEE_PCT, false, range(0, 50)),
+            def(SettingKeys.BILLING_WITHDRAWAL_COMMISSION_PCT, false, range(0, 50)),
+            def(SettingKeys.BILLING_WITHDRAWAL_MIN_CENTS, false, range(100, 10_000_000)),
+            def(SettingKeys.BILLING_CONTACT_EMAIL, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
             def(SettingKeys.BILLING_HOLD_DAYS, false, range(0, 30)));
 
     private static Map.Entry<String, Definition> def(String key, boolean secret, Function<String, String> validator) {

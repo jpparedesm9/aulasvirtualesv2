@@ -88,7 +88,8 @@ public class PlatformBillingController {
 
     @GetMapping("/settings")
     public BillingSettingsView getSettings() {
-        return new BillingSettingsView(settings.annualDiscountPct(), settings.graceDays(), settings.salesContactUrl().orElse(null), settings.payoutFeePct(), settings.holdDays());
+        return new BillingSettingsView(settings.annualDiscountPct(), settings.graceDays(), settings.salesContactUrl().orElse(null),
+                settings.withdrawalCommissionPct(), settings.withdrawalMinCents(), settings.contactEmail().orElse(null), settings.holdDays());
     }
 
     @PutMapping("/settings")

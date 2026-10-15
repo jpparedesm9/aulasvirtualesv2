@@ -52,16 +52,21 @@ public final class BillingDtos {
     public record PlanView(UUID id, String code, String name, PlanKind kind, Integer maxUsers, int monthlyPriceCents, int annualPriceCents,
                            boolean annualAllowed, boolean active, int sortOrder, String description, boolean paypalMonthlyReady, boolean paypalAnnualReady) { }
     public record PublicPlans(List<PlanCatalogService.PriceView> plans, int annualDiscountPct, String salesContactUrl) { }
-    public record BillingSettingsView(int annualDiscountPct, int graceDays, String salesContactUrl, int payoutFeePct, int holdDays) { }
+    public record BillingSettingsView(int annualDiscountPct, int graceDays, String salesContactUrl, int withdrawalCommissionPct, long withdrawalMinCents,
+                                      String contactEmail, int holdDays) { }
+    /** PUT parcial: null = sin cambio; texto vacío en {@code salesContactUrl}/{@code contactEmail} = borrar el ajuste. */
     public record BillingSettingsUpdate(@Min(0) @Max(90) Integer annualDiscountPct, @Min(0) @Max(30) Integer graceDays,
-                                        @Size(max = 300) String salesContactUrl, @Min(0) @Max(50) Integer payoutFeePct,
+                                        @Size(max = 300) String salesContactUrl, @Min(0) @Max(50) Integer withdrawalCommissionPct,
+                                        @Min(100) @Max(10_000_000) Long withdrawalMinCents, @Size(max = 254) String contactEmail,
                                         @Min(0) @Max(30) Integer holdDays) {
         public Map<String, String> toValues() {
             Map<String, String> m = new HashMap<>();
             if (annualDiscountPct != null) m.put(SettingKeys.BILLING_ANNUAL_DISCOUNT_PCT, annualDiscountPct.toString());
             if (graceDays != null) m.put(SettingKeys.BILLING_GRACE_DAYS, graceDays.toString());
             if (salesContactUrl != null) m.put(SettingKeys.BILLING_SALES_CONTACT_URL, salesContactUrl.trim());
-            if (payoutFeePct != null) m.put(SettingKeys.BILLING_PAYOUT_FEE_PCT, payoutFeePct.toString());
+            if (withdrawalCommissionPct != null) m.put(SettingKeys.BILLING_WITHDRAWAL_COMMISSION_PCT, withdrawalCommissionPct.toString());
+            if (withdrawalMinCents != null) m.put(SettingKeys.BILLING_WITHDRAWAL_MIN_CENTS, withdrawalMinCents.toString());
+            if (contactEmail != null) m.put(SettingKeys.BILLING_CONTACT_EMAIL, contactEmail.trim());
             if (holdDays != null) m.put(SettingKeys.BILLING_HOLD_DAYS, holdDays.toString());
             return m;
         }

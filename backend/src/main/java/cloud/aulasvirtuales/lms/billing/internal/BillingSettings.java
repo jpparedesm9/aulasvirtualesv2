@@ -24,7 +24,12 @@ public class BillingSettings implements cloud.aulasvirtuales.lms.billing.Billing
     public int graceDays() { return intOr(SettingKeys.BILLING_GRACE_DAYS, 7); }
     @Override
     public int holdDays() { return intOr(SettingKeys.BILLING_HOLD_DAYS, 7); }
-    public int payoutFeePct() { return intOr(SettingKeys.BILLING_PAYOUT_FEE_PCT, 10); }
+    public int withdrawalCommissionPct() { return intOr(SettingKeys.BILLING_WITHDRAWAL_COMMISSION_PCT, 10); }
+    public long withdrawalMinCents() {
+        String s = v().get(SettingKeys.BILLING_WITHDRAWAL_MIN_CENTS);
+        return s == null ? 2_000L : Long.parseLong(s);
+    }
+    public Optional<String> contactEmail() { return Optional.ofNullable(v().get(SettingKeys.BILLING_CONTACT_EMAIL)); }
     public Optional<String> salesContactUrl() { return Optional.ofNullable(v().get(SettingKeys.BILLING_SALES_CONTACT_URL)); }
 
     /** Precio anual: 12 meses con el descuento, redondeado a centavos (spec §5). Aritmética en long: 100_000_000 * 12 * 100 desborda int. */
