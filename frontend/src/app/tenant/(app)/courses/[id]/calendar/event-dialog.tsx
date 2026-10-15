@@ -94,6 +94,8 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
       saved = true;
       onSaved(view);
     } catch (err) {
+      // Una portada rechazada no se reenvía: el siguiente intento la sube de nuevo.
+      if (isApiError(err) && err.code === 'EVENT_COVER_INVALID') uploaded.current = null;
       if (!signal.aborted) setFormError(t(isApiError(err) && KNOWN_ERRORS.has(err.code) ? `errors.${err.code}` : 'errors.generic'));
     } finally {
       // Tras guardar el formulario sigue bloqueado hasta que quien lo monta lo desmonte; solo un fallo lo libera.

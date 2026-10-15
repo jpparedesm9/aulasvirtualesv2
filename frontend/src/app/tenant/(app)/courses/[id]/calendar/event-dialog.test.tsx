@@ -1,6 +1,6 @@
 import type { EventView } from '@/lib/calendar/types';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { EventDialog } from './event-dialog';
 import { event } from './fixtures';
 
@@ -209,6 +209,65 @@ describe('EventDialog', () => {
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).not.toHaveProperty('coverAssetId');
     expect(calls.some((c) => c.url.includes('/events/cover'))).toBe(false);
+  });
+
+  it('uploads the cover again after the server rejects it as invalid', async () => {
+    failWith = { status: 422, code: 'EVENT_COVER_INVALID' };
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await fillOnline();
+    await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['png'], 'portada.png', { type: 'image/png' }));
+    await screen.findByRole('img', { name: 'Vista previa de la portada' });
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent('La portada no es válida: súbela de nuevo');
+    failWith = null;
+    await save();
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(calls.filter((c) => c.url === '/bff/tenant/events/cover')).toHaveLength(2);
+    expect(posted[0]).toMatchObject({ coverAssetId: 'as1' });
+  });
+
+  describe('with a controllable FileReader', () => {
+    let readers: { file: File; onload: (() => void) | null; result: string | null; aborted: boolean }[];
+    const load = (i: number) => act(() => { const r = readers[i]!; r.result = `data:${r.file.type};name=${r.file.name}`; r.onload?.(); });
+    const preview = () => screen.queryByRole('img', { name: 'Vista previa de la portada' });
+    beforeEach(() => {
+      readers = [];
+      vi.stubGlobal('FileReader', class {
+        onload: (() => void) | null = null; result: string | null = null; aborted = false; file!: File;
+        readAsDataURL(file: File) { this.file = file; readers.push(this); }
+        abort() { this.aborted = true; }
+      });
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('ignores a file that finishes reading after a newer pick', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['a'], 'a.png', { type: 'image/png' }));
+      await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['b'], 'b.png', { type: 'image/png' }));
+      load(1);
+      expect(preview()).toHaveAttribute('src', 'data:image/png;name=b.png');
+      load(0);
+      expect(preview()).toHaveAttribute('src', 'data:image/png;name=b.png');
+      expect(readers[0]!.aborted).toBe(true);
+    });
+
+    it('Quitar discards a file still being read', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['a'], 'a.png', { type: 'image/png' }));
+      load(0);
+      await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['b'], 'b.png', { type: 'image/png' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Quitar' }));
+      load(1);
+      expect(preview()).toBeNull();
+      expect(readers[1]!.aborted).toBe(true);
+    });
+
+    it('aborts the read on unmount', async () => {
+      const { unmount } = render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['a'], 'a.png', { type: 'image/png' }));
+      unmount();
+      expect(readers[0]!.aborted).toBe(true);
+    });
   });
 
   it('shows the current cover of an edited event', () => {

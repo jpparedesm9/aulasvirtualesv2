@@ -1,6 +1,6 @@
 'use client';
 import { useTranslations } from 'next-intl';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Field } from '@/components/ui';
 import { COVER_TYPES, checkCover } from '@/lib/calendar/cover';
 
@@ -27,6 +27,10 @@ export function CoverPicker({ id, value, onChange, currentUrl, error, disabled }
   const t = useTranslations('calendar.form');
   const input = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // La lectura en curso: una elección nueva, «Quitar» o desmontar la cancelan, y una lectura que ya no es la actual se ignora.
+  const reading = useRef<FileReader | null>(null);
+  const cancelRead = () => { reading.current?.abort(); reading.current = null; };
+  useEffect(() => cancelRead, []);
 
   const pick = (file: File | undefined) => {
     // Se vacía para poder volver a elegir el mismo archivo tras quitarlo.
@@ -35,10 +39,17 @@ export function CoverPicker({ id, value, onChange, currentUrl, error, disabled }
     const invalid = checkCover(file);
     if (invalid) { setProblem(t(invalid === 'type' ? 'coverType' : 'coverSize')); return; }
     setProblem(null);
+    cancelRead();
     const reader = new FileReader();
-    reader.onload = () => { if (typeof reader.result === 'string') onChange({ file, preview: reader.result }); };
+    reading.current = reader;
+    reader.onload = () => {
+      if (reading.current !== reader) return;
+      reading.current = null;
+      if (typeof reader.result === 'string') onChange({ file, preview: reader.result });
+    };
     reader.readAsDataURL(file);
   };
+  const remove = () => { cancelRead(); onChange(null); };
 
   const src = value?.preview ?? currentUrl;
   return (
@@ -48,7 +59,7 @@ export function CoverPicker({ id, value, onChange, currentUrl, error, disabled }
       {src ? (
         <div className="flex items-end gap-4">
           <img src={src} alt={t('coverPreview')} className="aspect-[3/1] w-full max-w-sm rounded-lg border border-border-subtle object-cover" />
-          {value ? <Button variant="ghost" size="sm" onClick={() => onChange(null)} disabled={disabled}>{t('coverRemove')}</Button> : null}
+          {value ? <Button variant="ghost" size="sm" onClick={remove} disabled={disabled}>{t('coverRemove')}</Button> : null}
         </div>
       ) : null}
     </Field>
