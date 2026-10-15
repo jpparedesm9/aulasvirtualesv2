@@ -1,0 +1,105 @@
+package cloud.aulasvirtuales.lms.calendar.internal.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+
+class EventFlowTest extends AbstractIntegrationTest {
+    @Autowired MockMvcTester mvc;
+    @Autowired TestFixtures fixtures;
+    TestFixtures.ProvisionedTenant t; TenantApi api; String admin, teacher, student, outsider, courseId;
+
+    static final String EVENT = """
+            {"title":"Clase en vivo","description":"Traer **dudas**","startsAt":"2026-11-03T15:00:00Z","durationMinutes":60,
+             "timezone":"America/Guayaquil","locationKind":"ONLINE","locationUrl":"https://zoom.us/j/123"}""";
+
+    @BeforeEach
+    void seed() {
+        t = fixtures.provision("ev");
+        api = new TenantApi(mvc, t.host());
+        admin = api.login(t.adminEmail(), t.adminPassword());
+        courseId = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"EV1\",\"fullName\":\"Eventos 1\"}"), "$.id");
+        // Como ForumFlowSupport.seedCourse: alta, matrícula manual (teacher / student) y login; el outsider no se matricula.
+        UUID teacherId = UUID.fromString(api.createUser(admin, "profe"));
+        UUID studentId = UUID.fromString(api.createUser(admin, "alumna"));
+        api.createUser(admin, "ajeno");
+        enrol(teacherId, "teacher");
+        enrol(studentId, "student");
+        teacher = api.login("profe", "ClaveUser123");
+        student = api.login("alumna", "ClaveUser123");
+        outsider = api.login("ajeno", "ClaveUser123");
+    }
+
+    @Test
+    void teacherCreatesCourseEventAndStudentSeesItWithJoinLink() {
+        var r = api.post(teacher, "/api/tenant/courses/" + courseId + "/events", EVENT);
+        assertThat(r).hasStatus(201);
+        String id = TenantApi.json(r, "$.id");
+        assertThat(TenantApi.<String>json(r, "$.endsAt")).isEqualTo("2026-11-03T16:00:00Z");
+        assertThat(TenantApi.<String>json(r, "$.startsAt")).isEqualTo("2026-11-03T15:00:00Z"); // el servidor no convierte
+        assertThat(TenantApi.<Boolean>json(r, "$.canEdit")).isTrue();
+        var seen = api.get(student, "/api/tenant/events/" + id);
+        assertThat(seen).hasStatusOk();
+        assertThat(TenantApi.<String>json(seen, "$.locationUrl")).isEqualTo("https://zoom.us/j/123");
+        assertThat(TenantApi.<String>json(seen, "$.courseName")).isEqualTo("Eventos 1");
+        assertThat(TenantApi.<Boolean>json(seen, "$.canEdit")).isFalse();
+        assertThat(api.get(outsider, "/api/tenant/events/" + id)).hasStatus(404);
+    }
+
+    @Test
+    void studentCannotCreateAndOutsiderCannotEdit() {
+        assertThat(api.post(student, "/api/tenant/courses/" + courseId + "/events", EVENT)).hasStatus(403);
+        String id = TenantApi.json(api.post(teacher, "/api/tenant/courses/" + courseId + "/events", EVENT), "$.id");
+        assertThat(api.patch(student, "/api/tenant/events/" + id, "{\"title\":\"x\"}")).hasStatus(403);
+        assertThat(api.delete(outsider, "/api/tenant/events/" + id)).hasStatus(404);
+        assertThat(api.delete(teacher, "/api/tenant/events/" + id)).hasStatus(204);
+        assertThat(api.get(teacher, "/api/tenant/events/" + id)).hasStatus(404);
+    }
+
+    @Test
+    void institutionEventNeedsEventManage() {
+        assertThat(api.post(teacher, "/api/tenant/events", EVENT)).hasStatus(403);
+        var r = api.post(admin, "/api/tenant/events", EVENT);
+        assertThat(r).hasStatus(201);
+        assertThat(TenantApi.<Object>json(r, "$.courseId")).isNull();
+        assertThat(api.get(outsider, "/api/tenant/events/" + TenantApi.json(r, "$.id"))).hasStatusOk();
+    }
+
+    @Test
+    void validation() {
+        String base = "/api/tenant/courses/" + courseId + "/events";
+        assertThat(api.post(teacher, base, EVENT.replace("\"durationMinutes\":60", "\"durationMinutes\":15"))).hasStatus(422);
+        assertThat(api.post(teacher, base, EVENT.replace("https://zoom.us/j/123", "javascript:alert(1)"))).hasStatus(422);
+        assertThat(api.post(teacher, base, EVENT.replace("https://zoom.us/j/123", "http://zoom.us/j/1"))).hasStatus(422);
+        assertThat(api.post(teacher, base, EVENT.replace("https://zoom.us/j/123", "HTTPS://zoom.us/j/1"))).hasStatus(422);
+        assertThat(api.post(teacher, base, EVENT.replace("America/Guayaquil", "Marte/Olympus"))).hasStatus(422);
+        assertThat(api.post(teacher, base, EVENT.replace("2026-11-03", "2031-11-03"))).hasStatus(422);
+        String presencial = EVENT.replace("\"locationKind\":\"ONLINE\",\"locationUrl\":\"https://zoom.us/j/123\"", "\"locationKind\":\"IN_PERSON\"");
+        assertThat(api.post(teacher, base, presencial)).hasStatus(422); // falta la dirección
+        assertThat(api.post(teacher, base, presencial.replace("\"locationKind\":\"IN_PERSON\"", "\"locationKind\":\"IN_PERSON\",\"locationAddress\":\"Aula 204\""))).hasStatus(201);
+    }
+
+    @Test
+    void movingAnEventBumpsSequenceButRenamingDoesNot() {
+        String id = TenantApi.json(api.post(teacher, "/api/tenant/courses/" + courseId + "/events", EVENT), "$.id");
+        var moved = api.patch(teacher, "/api/tenant/events/" + id, "{\"startsAt\":\"2026-11-10T15:00:00Z\"}");
+        assertThat(moved).hasStatusOk();
+        assertThat(TenantApi.<Integer>json(moved, "$.sequence")).isEqualTo(1);
+        var renamed = api.patch(teacher, "/api/tenant/events/" + id, "{\"title\":\"Otro título\"}");
+        assertThat(TenantApi.<Integer>json(renamed, "$.sequence")).isEqualTo(1);
+        assertThat(TenantApi.<String>json(renamed, "$.title")).isEqualTo("Otro título");
+    }
+
+    /** Matrícula manual, literal de ForumFlowSupport.enrol (ruta y JSON). */
+    private void enrol(UUID userId, String roleCode) {
+        assertThat(api.post(admin, "/api/tenant/courses/" + courseId + "/enrollments",
+                "{\"userIds\":[\"%s\"],\"roleCode\":\"%s\"}".formatted(userId, roleCode))).hasStatus(201);
+    }
+}

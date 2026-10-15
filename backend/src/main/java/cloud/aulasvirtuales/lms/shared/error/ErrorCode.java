@@ -66,6 +66,10 @@ public enum ErrorCode {
     WITHDRAWAL_BELOW_MIN(HttpStatus.UNPROCESSABLE_CONTENT, "error.withdrawal.below-min"),
     WITHDRAWAL_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "error.withdrawal.unavailable"),
     WITHDRAWAL_TERMS_CHANGED(HttpStatus.CONFLICT, "error.withdrawal.terms-changed"),
+    EVENT_INVALID_WINDOW(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.invalid-window"),
+    EVENT_LOCATION_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.location-invalid"),
+    EVENT_LOCATION_REQUIRED(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.location-required"),
+    EVENT_TIMEZONE_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.timezone-invalid"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

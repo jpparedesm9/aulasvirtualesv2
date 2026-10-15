@@ -1,0 +1,56 @@
+package cloud.aulasvirtuales.lms.calendar.internal;
+
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import java.net.URI;
+import java.time.DateTimeException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+
+/** Validación de dominio (espejo de la del frontend). Lo que no cumple ⇒ 422 con un código propio. */
+final class EventRules {
+    static final int MIN_MINUTES = 30, MAX_MINUTES = 1440, TITLE_MAX = 200, DESCRIPTION_MAX = 5000, URL_MAX = 512, ADDRESS_MAX = 300;
+    static final Duration PAST_LIMIT = Duration.ofDays(365), FUTURE_LIMIT = Duration.ofDays(730);
+    private EventRules() { }
+
+    static void requireWindow(Instant startsAt, Instant now) {
+        if (startsAt == null || startsAt.isBefore(now.minus(PAST_LIMIT)) || startsAt.isAfter(now.plus(FUTURE_LIMIT))) throw new DomainException(ErrorCode.EVENT_INVALID_WINDOW);
+    }
+    static void requireDuration(int minutes) {
+        if (minutes < MIN_MINUTES || minutes > MAX_MINUTES) throw new DomainException(ErrorCode.EVENT_INVALID_WINDOW);
+    }
+    static String requireZone(String tz) {
+        try {
+            if (tz == null || tz.isBlank() || tz.length() > 64) throw new DateTimeException("tz");
+            return ZoneId.of(tz).getId();
+        } catch (DateTimeException e) { throw new DomainException(ErrorCode.EVENT_TIMEZONE_INVALID); }
+    }
+    /** ONLINE exige `https://` en minúsculas con host; IN_PERSON exige dirección. Devuelve {url, address} con el otro campo nulo. */
+    static String[] requireLocation(String kind, String url, String address) {
+        if ("ONLINE".equals(kind)) {
+            if (url == null || url.isBlank()) throw new DomainException(ErrorCode.EVENT_LOCATION_REQUIRED);
+            String raw = url.trim();
+            if (raw.length() > URL_MAX || !raw.startsWith("https://")) throw new DomainException(ErrorCode.EVENT_LOCATION_INVALID);
+            try {
+                URI u = URI.create(raw);
+                if (u.getHost() == null || u.getHost().isBlank()) throw new DomainException(ErrorCode.EVENT_LOCATION_INVALID);
+            } catch (IllegalArgumentException e) { throw new DomainException(ErrorCode.EVENT_LOCATION_INVALID); }
+            return new String[] { raw, null };
+        }
+        if ("IN_PERSON".equals(kind)) {
+            if (address == null || address.isBlank() || address.trim().length() > ADDRESS_MAX) throw new DomainException(ErrorCode.EVENT_LOCATION_REQUIRED);
+            return new String[] { null, address.trim() };
+        }
+        throw new DomainException(ErrorCode.EVENT_LOCATION_INVALID);
+    }
+    static String requireTitle(String t) {
+        if (t == null || t.isBlank() || t.trim().length() > TITLE_MAX || t.contains("\n")) throw new DomainException(ErrorCode.VALIDATION);
+        return t.trim();
+    }
+    static String description(String d) {
+        String v = d == null ? "" : d.strip();
+        if (v.length() > DESCRIPTION_MAX) throw new DomainException(ErrorCode.VALIDATION);
+        return v;
+    }
+}
