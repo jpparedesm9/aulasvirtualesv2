@@ -14,6 +14,7 @@ import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveSection;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PlaybackReport;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.RequestUpload;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublication;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublishWhenReady;
@@ -150,5 +151,12 @@ public class MaterialController {
     @GetMapping("/items/{itemId}/playback")
     public ResponseEntity<PlaybackView> playback(@PathVariable UUID itemId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(material.playback(itemId));
+    }
+
+    /** Arranque y cortes de una reproducción S3: registro y contadores (sin base de datos). */
+    @PostMapping("/items/{itemId}/playback/report")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void playbackReport(@PathVariable UUID itemId, @Valid @RequestBody PlaybackReport b) {
+        material.reportPlayback(itemId, b.startupMs(), b.stalls(), b.playedSeconds());
     }
 }
