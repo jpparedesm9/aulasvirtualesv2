@@ -85,14 +85,27 @@ public class MembershipEnrollmentSync {
      * abierta, bajo la institución; cada curso/grupo de miembros va en su lote. Devuelve cuántas matrículas cambió.
      */
     public int repair(UUID tenantId) {
+        try {
+            return repair(tenantId, new HashSet<>(memberships.activeMemberIds(tenantId)));
+        } catch (RuntimeException e) {
+            log.warn("Reparación de matrículas por membresía interrumpida en la institución {} ({})", tenantId, describe(e));
+            return 0;
+        }
+    }
+
+    /**
+     * Reparación con una foto de miembros vigentes ya tomada. La foto solo decide qué miembros se recorren: cada lote relee la vigencia
+     * de cada usuario DENTRO de su transacción, tras tomar el bloqueo, así que una foto vieja nunca matricula a quien ya venció ni
+     * suspende a quien ya volvió a ser miembro. Público para que las pruebas fijen la carrera sin hilos.
+     */
+    public int repair(UUID tenantId, Set<UUID> active) {
         int changed = 0;
         try {
-            Set<UUID> active = new HashSet<>(memberships.activeMemberIds(tenantId));
             List<UUID> sorted = active.stream().sorted().toList();
             if (!sorted.isEmpty()) {
                 for (CourseView c : visibleSorted()) {
                     for (List<UUID> chunk : chunks(sorted, MEMBER_CHUNK)) {
-                        changed += batch(tenantId, () -> enrollChunk(method(c), c, chunk));
+                        changed += batch(tenantId, () -> enrollChunk(tenantId, method(c), c, chunk));
                     }
                 }
             }
@@ -100,30 +113,47 @@ public class MembershipEnrollmentSync {
                 changed += batch(tenantId, () -> suspendFormerMembers(tenantId, m, active));
             }
         } catch (RuntimeException e) {
-            log.warn("Reparación de matrículas por membresía interrumpida en la institución {} ({})", tenantId, e.getClass().getSimpleName());
+            log.warn("Reparación de matrículas por membresía interrumpida en la institución {} ({})", tenantId, describe(e));
         }
         if (changed > 0) log.info("Matrículas por membresía reparadas: {}", changed);
         return changed;
     }
 
-    /** Alinea las matrículas de un usuario con su estado de miembro (bajo la institución del contexto). */
+    /**
+     * Alinea las matrículas de un usuario con su estado de miembro (bajo la institución del contexto). La lectura de aquí solo elige
+     * qué pasada recorrer; cada lote relee la vigencia dentro de su transacción y bajo el bloqueo (ver {@link #enrolPass}).
+     */
     void syncMember(UUID tenantId, UUID userId) {
-        if (memberships.isActiveMember(tenantId, userId)) {
-            for (List<CourseView> chunk : chunks(visibleSorted(), COURSE_CHUNK)) {
-                batch(tenantId, () -> {
-                    int n = 0;
-                    for (CourseView c : chunk) {
-                        EnrolMethod m = method(c);
-                        if (ensureEnrolled(m, c, userId, enrollments.findByMethodIdAndUserId(m.getId(), userId).orElse(null))) n++;
-                    }
-                    return n;
-                });
-            }
-        } else {
-            for (EnrolMethod m : methods.findByType(EnrolMethod.Type.MEMBERSHIP).stream().sorted(Comparator.comparing(EnrolMethod::getId)).toList()) {
-                batch(tenantId, () -> enrollments.findByMethodIdAndUserId(m.getId(), userId).map(en -> suspend(m, en) ? 1 : 0).orElse(0));
-            }
+        if (memberships.isActiveMember(tenantId, userId)) enrolPass(tenantId, userId); else suspendPass(tenantId, userId);
+    }
+
+    /** Matricula/reactiva al usuario en los cursos visibles; cada lote lo hace solo si SIGUE siendo miembro vigente en ese momento. */
+    public int enrolPass(UUID tenantId, UUID userId) {
+        int changed = 0;
+        for (List<CourseView> chunk : chunks(visibleSorted(), COURSE_CHUNK)) {
+            changed += batch(tenantId, () -> {
+                if (!memberships.isActiveMember(tenantId, userId)) return 0;   // venció tras la decisión: no se reactiva nada
+                int n = 0;
+                for (CourseView c : chunk) {
+                    EnrolMethod m = method(c);
+                    if (ensureEnrolled(m, c, userId, enrollments.findByMethodIdAndUserId(m.getId(), userId).orElse(null))) n++;
+                }
+                return n;
+            });
         }
+        return changed;
+    }
+
+    /** Suspende las matrículas MEMBERSHIP del usuario; cada lote lo hace solo si NO es miembro vigente en ese momento. */
+    public int suspendPass(UUID tenantId, UUID userId) {
+        int changed = 0;
+        for (EnrolMethod m : methods.findByType(EnrolMethod.Type.MEMBERSHIP).stream().sorted(Comparator.comparing(EnrolMethod::getId)).toList()) {
+            changed += batch(tenantId, () -> {
+                if (memberships.isActiveMember(tenantId, userId)) return 0;   // volvió a ser miembro tras la decisión: no se suspende
+                return enrollments.findByMethodIdAndUserId(m.getId(), userId).map(en -> suspend(m, en) ? 1 : 0).orElse(0);
+            });
+        }
+        return changed;
     }
 
     /** Matricula a los miembros vigentes en un curso (nuevo o que pasa a ser visible); no hace nada si el curso no es visible. */
@@ -132,17 +162,20 @@ public class MembershipEnrollmentSync {
         if (course.isEmpty()) return;
         List<UUID> members = memberships.activeMemberIds(tenantId).stream().sorted().toList();
         for (List<UUID> chunk : chunks(members, MEMBER_CHUNK)) {
-            batch(tenantId, () -> enrollChunk(method(course.get()), course.get(), chunk));
+            batch(tenantId, () -> enrollChunk(tenantId, method(course.get()), course.get(), chunk));
         }
     }
 
     // ------------------------------------------------------------------ lotes
 
-    private int enrollChunk(EnrolMethod m, CourseView c, List<UUID> userIds) {
-        Map<UUID, Enrollment> existing = enrollments.findByMethodIdAndUserIdIn(m.getId(), userIds).stream()
+    /** Solo matricula a quien es miembro vigente AHORA (lectura fresca dentro del lote, tras el bloqueo), no a quien lo era en la foto. */
+    private int enrollChunk(UUID tenantId, EnrolMethod m, CourseView c, List<UUID> userIds) {
+        List<UUID> current = userIds.stream().filter(u -> memberships.isActiveMember(tenantId, u)).toList();
+        if (current.isEmpty()) return 0;
+        Map<UUID, Enrollment> existing = enrollments.findByMethodIdAndUserIdIn(m.getId(), current).stream()
                 .collect(Collectors.toMap(Enrollment::getUserId, e -> e));
         int n = 0;
-        for (UUID userId : userIds) if (ensureEnrolled(m, c, userId, existing.get(userId))) n++;
+        for (UUID userId : current) if (ensureEnrolled(m, c, userId, existing.get(userId))) n++;
         return n;
     }
 
@@ -227,16 +260,21 @@ public class MembershipEnrollmentSync {
             }));
             return n == null ? 0 : n;
         } catch (RuntimeException e) {
-            log.warn("Lote de matrícula por membresía no sincronizado en la institución {} ({})", tenantId, e.getClass().getSimpleName());
+            log.warn("Lote de matrícula por membresía no sincronizado en la institución {} ({})", tenantId, describe(e));
             return 0;
         }
+    }
+
+    /** Clase de la excepción y de su causa (sin mensaje: puede llevar datos personales). */
+    private static String describe(RuntimeException e) {
+        return e.getClass().getSimpleName() + (e.getCause() == null ? "" : " <- " + e.getCause().getClass().getSimpleName());
     }
 
     private void guarded(UUID tenantId, Runnable work) {
         try {
             TenantContext.runAs(tenantId, work);
         } catch (RuntimeException e) {
-            log.warn("Matrícula por membresía no sincronizada en la institución {} ({})", tenantId, e.getClass().getSimpleName());
+            log.warn("Matrícula por membresía no sincronizada en la institución {} ({})", tenantId, describe(e));
         }
     }
 }

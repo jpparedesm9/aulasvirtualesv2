@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.membership.MemberSource;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -121,5 +122,36 @@ class MembershipEnrollmentTest extends MembershipTestSupport {
         api.patch(admin, "/api/tenant/courses/" + a, "{\"visible\":false}");
         assertThat(TenantContext.runAs(t.tenantId(), () -> sync.repair(t.tenantId()))).isZero();
         assertThat(membershipEnrollments(userId, "ACTIVE")).isEqualTo(1);   // ocultar el curso no desmatricula (R7)
+    }
+
+    @Test
+    void aStaleActiveDecisionCannotReactivateAMemberWhoExpiredBeforeTheBatchRan() {
+        course("MEM-I", true);
+        String token = member("socio7");
+        UUID userId = idOf(token);
+        api.post(token, "/api/tenant/membership/join", "{}");
+        lifecycle.cancelByMember(t.tenantId(), userId);   // vence: sus matrículas quedan SUSPENDED
+        assertThat(membershipEnrollments(userId, "SUSPENDED")).isEqualTo(1);
+        // el oyente de un alta anterior decidió «activo» y su lote corre ahora, con el miembro ya vencido
+        assertThat(TenantContext.runAs(t.tenantId(), () -> sync.enrolPass(t.tenantId(), userId))).isZero();
+        // y el repaso con una foto vieja que aún lo incluye
+        assertThat(TenantContext.runAs(t.tenantId(), () -> sync.repair(t.tenantId(), Set.of(userId)))).isZero();
+        assertThat(membershipEnrollments(userId, "ACTIVE")).isZero();
+        assertThat(membershipEnrollments(userId, "SUSPENDED")).isEqualTo(1);
+        assertThat(myCourses(token)).isEmpty();
+    }
+
+    @Test
+    void aStaleInactiveDecisionCannotSuspendAMemberWhoJoinedBeforeTheBatchRan() {
+        String a = course("MEM-J", true);
+        String token = member("socio8");
+        UUID userId = idOf(token);
+        api.post(token, "/api/tenant/membership/join", "{}");
+        assertThat(membershipEnrollments(userId, "ACTIVE")).isEqualTo(1);
+        // el oyente de una baja anterior decidió «inactivo» y su lote corre ahora, con el miembro ya de vuelta
+        assertThat(TenantContext.runAs(t.tenantId(), () -> sync.suspendPass(t.tenantId(), userId))).isZero();
+        assertThat(TenantContext.runAs(t.tenantId(), () -> sync.repair(t.tenantId(), Set.of()))).isZero();
+        assertThat(membershipEnrollments(userId, "ACTIVE")).isEqualTo(1);
+        assertThat(myCourses(token)).containsExactly(a);
     }
 }
