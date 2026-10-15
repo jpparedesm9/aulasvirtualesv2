@@ -14,7 +14,7 @@
     "groupInstitution": "Institution", "groupPeople": "People", "groupAppearance": "Appearance", "groupServices": "Services",
     "materialQuotas": "Material quotas",
     "categories": "Categories",
-    "courses": "Courses", "cohorts": "Cohorts", "billing": "Plan and billing", "backups": "Backups",
+    "courses": "Courses", "calendar": "Calendar", "cohorts": "Cohorts", "billing": "Plan and billing", "backups": "Backups",
     "workspace": "Workspace", "home": "Home", "profile": "My profile", "admin": "Administration", "settings": "Settings", "domains": "Domains",
     "users": "Users", "roles": "Roles", "theme": "Theme", "site": "Home page", "maintenance": "Maintenance", "design": "Components", "logout": "Sign out",
     "platform": "Platform", "tenants": "Institutions", "themes": "Themes", "language": "Language", "storage": "Storage", "bunny": "Video (Bunny)", "mail": "Email", "paypal": "PayPal", "audit": "Audit", "ai": "Artificial intelligence", "groupBilling": "Billing", "billingPlans": "Plans", "billingSubscriptions": "Subscriptions", "billingPayments": "Payments", "billingCoupons": "Coupons", "billingWithdrawals": "Withdrawals"
@@ -2188,6 +2188,8 @@
   },
   "calendar": {
     "title": "Calendar",
+    "pageDescription": "Live classes, workshops and due dates from your courses and the institution.",
+    "rail": { "title": "Upcoming events", "viewAll": "View calendar", "deadline": "due" },
     "filterLabel": "Filter the calendar",
     "upcoming": "Upcoming",
     "deadlines": "Due dates",

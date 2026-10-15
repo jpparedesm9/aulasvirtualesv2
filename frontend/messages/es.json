@@ -14,7 +14,7 @@
     "groupInstitution": "Institución", "groupPeople": "Personas", "groupAppearance": "Apariencia", "groupServices": "Servicios",
     "materialQuotas": "Cuotas de material",
     "categories": "Categorías",
-    "courses": "Cursos", "cohorts": "Cohortes", "billing": "Plan y pagos", "backups": "Respaldos",
+    "courses": "Cursos", "calendar": "Calendario", "cohorts": "Cohortes", "billing": "Plan y pagos", "backups": "Respaldos",
     "workspace": "Espacio", "home": "Inicio", "profile": "Mi perfil", "admin": "Administración", "settings": "Ajustes", "domains": "Dominios",
     "users": "Usuarios", "roles": "Roles", "theme": "Tema", "site": "Página principal", "maintenance": "Mantenimiento", "design": "Componentes", "logout": "Cerrar sesión",
     "platform": "Plataforma", "tenants": "Instituciones", "themes": "Temas", "language": "Idioma", "storage": "Almacenamiento", "bunny": "Vídeo (Bunny)", "mail": "Correo", "paypal": "PayPal", "audit": "Auditoría", "ai": "Inteligencia artificial", "groupBilling": "Cobros", "billingPlans": "Planes", "billingSubscriptions": "Suscripciones", "billingPayments": "Pagos", "billingCoupons": "Cupones", "billingWithdrawals": "Retiros"
@@ -2188,6 +2188,8 @@
   },
   "calendar": {
     "title": "Calendario",
+    "pageDescription": "Clases en vivo, talleres y entregas de tus cursos y de la institución.",
+    "rail": { "title": "Próximos eventos", "viewAll": "Ver calendario", "deadline": "entrega" },
     "filterLabel": "Filtrar el calendario",
     "upcoming": "Próximos",
     "deadlines": "Entregas",

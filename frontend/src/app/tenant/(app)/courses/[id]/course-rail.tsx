@@ -1,27 +1,31 @@
 'use client';
-import { useFormatter, useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useMemo } from 'react';
 import { Badge, Link, ProgressBar } from '@/components/ui';
 import type { CourseDto } from '@/lib/api/types';
+import { useUpcoming } from '@/lib/calendar/hooks';
+import type { CalendarPage } from '@/lib/calendar/types';
 import { COVER_CLASSES, coverFor } from '@/lib/courses/cover';
 import { continueTarget, learnHref } from '@/lib/material/classroom';
 import { useCourseMaterial } from '@/lib/material/hooks';
 import { flattenItems } from '@/lib/material/outline';
 import { useCourseProgress } from '@/lib/progress/hooks';
 import { cn } from '@/lib/utils/cn';
+import { formatTime } from './calendar/format';
 
 /**
  * Columna derecha de la ficha (como la tarjeta del grupo en Skool): portada, nombre corto, categoría, resumen, fechas y el rol propio.
- * Quien pertenece al curso ve además su progreso y «Continuar en el aula» (el docente sin matrícula, «Abrir el aula» en vista previa).
- * Para quien no pertenece no se pide nada al servidor (material y progreso exigen acceso). En pantallas menores que `xl` va encima de las
- * pestañas, sin portada.
+ * Quien pertenece al curso ve además los próximos eventos y entregas, su progreso y «Continuar en el aula» (el docente sin matrícula,
+ * «Abrir el aula» en vista previa). Para quien no pertenece no se pide nada al servidor (material, progreso y calendario exigen acceso).
+ * En pantallas menores que `xl` va encima de las pestañas, sin portada.
  */
-export function CourseRail({ course, categoryName, myRoles, canUpdate, className }: { course: CourseDto; categoryName: string | null; myRoles: string[]; canUpdate: boolean; className?: string }) {
+export function CourseRail({ course, categoryName, myRoles, canUpdate, timezone, className }: { course: CourseDto; categoryName: string | null; myRoles: string[]; canUpdate: boolean; /** Zona del usuario: los próximos eventos se pintan en ella. */ timezone: string; className?: string }) {
   const t = useTranslations('courses.rail');
   const tc = useTranslations('courses');
   const f = useFormatter();
   const member = myRoles.length > 0 || canUpdate;
   const material = useCourseMaterial(course.id, 'student', member);
+  const upcoming = useUpcoming(course.id, 3, member);
   const progressQuery = useCourseProgress(course.id, member);
   const progress = progressQuery.data;
   const flat = useMemo(() => (material.data ? flattenItems(material.data.sections) : []), [material.data]);
@@ -44,11 +48,47 @@ export function CourseRail({ course, categoryName, myRoles, canUpdate, className
           </dl>
         ) : null}
         {myRoles.length > 0 ? <p className="text-xs text-fg-muted">{tc('participantOf')} <Badge tone="accent">{myRoles.join(' · ')}</Badge></p> : null}
+        {upcoming.data ? <UpcomingList courseId={course.id} page={upcoming.data} timezone={timezone} /> : null}
         {member && progress?.tracked ? <ProgressBar value={progress.course.percent} label={t('progress')} showValue /> : null}
         {member && target ? (
           <Link variant="button" href={learnHref(course.id, { item: target.item.id, preview })} className="w-full">{preview ? t('open') : t('continue')}</Link>
         ) : null}
       </div>
     </aside>
+  );
+}
+
+type UpcomingEntry = { key: string; at: string; title: string; deadline: boolean };
+
+/** Hasta tres eventos y entregas mezclados por fecha, con la caja del día y la hora en la zona del usuario; nada si no hay ninguno. */
+function UpcomingList({ courseId, page, timezone }: { courseId: string; page: CalendarPage; timezone: string }) {
+  const t = useTranslations('calendar.rail');
+  const locale = useLocale();
+  const entries = useMemo<UpcomingEntry[]>(() => [
+    ...page.events.map((e) => ({ key: `e-${e.id}`, at: e.startsAt, title: e.title, deadline: false })),
+    ...page.deadlines.map((d) => ({ key: `d-${d.kind}-${d.itemId}`, at: d.at, title: d.title, deadline: true })),
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(0, 3), [page]);
+  if (entries.length === 0) return null;
+  const month = new Intl.DateTimeFormat(locale, { timeZone: timezone, month: 'short' });
+  const day = new Intl.DateTimeFormat(locale, { timeZone: timezone, day: 'numeric' });
+  return (
+    <section aria-labelledby="rail-upcoming" className="grid gap-3">
+      <h2 id="rail-upcoming" className="text-sm font-semibold text-fg-primary">{t('title')}</h2>
+      <ul className="grid gap-3">
+        {entries.map((e) => (
+          <li key={e.key} className="flex items-center gap-3">
+            <time dateTime={e.at} className="flex size-10 shrink-0 flex-col items-center justify-center rounded-lg bg-bg-sunken leading-none">
+              <span className="text-[0.625rem] font-medium uppercase text-fg-muted">{month.format(new Date(e.at))}</span>
+              <span className="mt-0.5 text-sm font-semibold tabular-nums text-fg-primary">{day.format(new Date(e.at))}</span>
+            </time>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-fg-primary">{e.title}</p>
+              <p className="text-xs tabular-nums text-fg-muted">{e.deadline ? t('deadline') : formatTime(e.at, locale, timezone)}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <Link href={`/courses/${courseId}?tab=calendar`} className="text-sm">{t('viewAll')}</Link>
+    </section>
   );
 }

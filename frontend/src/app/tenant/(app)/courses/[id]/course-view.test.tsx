@@ -22,6 +22,7 @@ const api = async (input: RequestInfo | URL) => {
   if (/\/courses\/c1$/.test(url)) return Response.json(course);
   if (url.includes('/material')) return Response.json({ courseId: 'c1', canEdit: false, sections: [] });
   if (url.endsWith('/progress')) return Response.json({ tracked: false, course: { done: 0, total: 0, percent: 0 }, sections: [], items: [] });
+  if (url.includes('/calendar/upcoming')) return Response.json({ events: [], deadlines: [] });
   return Response.json([]);
 };
 

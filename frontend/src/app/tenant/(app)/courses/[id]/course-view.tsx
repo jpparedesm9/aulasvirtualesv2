@@ -92,7 +92,7 @@ export function CourseView({ course: initial, caps, categories, selfOptions, myR
             </section>
           ) : null}
         </div>
-        <CourseRail course={course} categoryName={categoryName} myRoles={myRoles} canUpdate={caps.canUpdate} className="order-first xl:order-none xl:sticky xl:top-[calc(var(--topbar-height)+1.75rem)]" />
+        <CourseRail course={course} categoryName={categoryName} myRoles={myRoles} canUpdate={caps.canUpdate} timezone={timezone} className="order-first xl:order-none xl:sticky xl:top-[calc(var(--topbar-height)+1.75rem)]" />
       </div>
     </>
   );

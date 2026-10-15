@@ -60,6 +60,15 @@ describe('TenantShell navigation', () => {
     expect(screen.queryByText('Administración')).toBeNull();
   });
 
+  it('shows Calendario in the workspace menu linking to /calendar, right after Cursos, for every user', () => {
+    const { unmount } = render(shell(me([])));
+    expect(screen.getByRole('link', { name: 'Calendario', hidden: true })).toHaveAttribute('href', '/calendar');
+    unmount();
+    render(shell(me(['course:browse'])));
+    const names = linkNames();
+    expect(names.indexOf('Calendario')).toBe(names.indexOf('Cursos') + 1);
+  });
+
   it('builds the admin section from capabilities', () => {
     render(shell(me(['users:view', 'tenant:domains:manage'])));
     const names = linkNames();

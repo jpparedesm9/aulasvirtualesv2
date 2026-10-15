@@ -1,5 +1,5 @@
 'use client';
-import { BookOpen, Banknote, Building2, CreditCard, FolderTree, DatabaseBackup, Globe, Home, LayoutTemplate, Palette, Settings, Shapes, ShieldCheck, UserPlus, Users, UsersRound, Wallet, Wrench } from 'lucide-react';
+import { BookOpen, Banknote, Building2, CalendarDays, CreditCard, FolderTree, DatabaseBackup, Globe, Home, LayoutTemplate, Palette, Settings, Shapes, ShieldCheck, UserPlus, Users, UsersRound, Wallet, Wrench } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -76,6 +76,7 @@ function TenantShellContent({ me, brand, navStyle, supportedLocales, initialLoca
   ];
   const workspace: NavItemDef[] = [{ href: '/', label: t('home'), icon: Home, exact: true }];
   if (can(me, 'course:browse')) workspace.push({ href: '/courses', label: t('courses'), icon: BookOpen });
+  workspace.push({ href: '/calendar', label: t('calendar'), icon: CalendarDays });   // para todos: cada uno ve sus cursos y la institución
   const nav: NavSection[] = [{ id: 'workspace', label: t('workspace'), items: workspace }];
   if (admin.length) nav.push({ id: 'admin', label: t('admin'), items: admin, collapsible: true });
 
