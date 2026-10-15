@@ -19,6 +19,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -41,6 +42,11 @@ public class MembershipJoinService {
     static final int JOINS_PER_TENANT_PER_HOUR = 200;
     static final int JOINS_PER_IP_PER_HOUR = 10;
     static final Duration CONFIRM_TTL = Duration.ofHours(24);
+    /**
+     * Una PENDING más antigua no se retoma (F3): el repaso la cierra a las 24 h y borra su cuenta, así que un enlace entregado ahora podría
+     * cobrar a alguien sin cuenta. Se cierra por la misma vía que el repaso y empieza un alta nueva.
+     */
+    static final Duration RESUME_MAX_AGE = Duration.ofHours(20);
     static final int MAX_PUBLIC_COURSES = 50;
 
     public record PublicCourse(UUID id, String fullName, String summary) { }
@@ -87,7 +93,12 @@ public class MembershipJoinService {
         String mail = email.trim();
         String ipHash = ipHash(tenantId, clientIp);
         Optional<UserAccount> existing = TenantContext.runAs(tenantId, () -> accounts.findByLogin(mail));
-        if (existing.isPresent()) return resume(tenantId, existing.get(), password);
+        if (existing.isPresent()) {
+            Optional<JoinResult> resumed = resume(tenantId, existing.get(), password);
+            if (resumed.isPresent()) return resumed.get();
+            // PENDING vieja cerrada (F3): alta nueva solo si su cuenta se borró (si PayPal la había aprobado, ya es miembro)
+            if (TenantContext.runAs(tenantId, () -> accounts.findByLogin(mail)).isPresent()) throw new DomainException(ErrorCode.MEMBERSHIP_EXISTS);
+        }
         throttle(tenantId, ipHash);   // antes de PayPal: el recuento atómico se repite dentro de la transacción del alta
         boolean free = offer.priceCents() == 0;
         MembershipOfferService.PayPalPlan plan = free ? null : offers.ensurePayPalPlan(tenantId);
@@ -116,21 +127,27 @@ public class MembershipJoinService {
 
     /**
      * Correo ya registrado (R8): solo una cuenta PENDING con su alta PENDING abierta y la MISMA contraseña retoma el alta (mismo enlace
-     * de PayPal o reenvío del correo); todo lo demás es 409 MEMBERSHIP_EXISTS.
+     * de PayPal o reenvío del correo); todo lo demás es 409 MEMBERSHIP_EXISTS. Una PENDING de más de {@link #RESUME_MAX_AGE} se cierra
+     * con {@code abandonPending} (la vía del repaso: PayPal leído fuera de toda transacción, cierre bajo el bloqueo de la fila y borrado
+     * de la cuenta solo si la creó el alta) y devuelve vacío para que el llamador empiece un alta nueva (F3).
      */
-    private JoinResult resume(UUID tenantId, UserAccount u, String password) {
+    private Optional<JoinResult> resume(UUID tenantId, UserAccount u, String password) {
         Optional<MemberSub> open = subs.openOf(tenantId, u.id()).filter(s -> s.status() == SubscriptionStatus.PENDING);
         boolean resumable = u.status() == UserAccount.UserStatusView.PENDING && open.isPresent()
                 && TenantContext.runAs(tenantId, () -> accounts.verifyPassword(u.id(), password));
         if (!resumable) throw new DomainException(ErrorCode.MEMBERSHIP_EXISTS);
         MemberSub s = open.get();
+        if (s.createdAt().isBefore(Instant.now().minus(RESUME_MAX_AGE))) {
+            lifecycle.abandonPending(s);
+            return Optional.empty();
+        }
         if (s.source() == MemberSource.FREE) {
             TenantContext.runAs(tenantId, () -> tx.executeWithoutResult(st -> confirmations.sendConfirmation(u.id(), CONFIRM_TTL)));
-            return new JoinResult(s.id(), null, true);
+            return Optional.of(new JoinResult(s.id(), null, true));
         }
         String approval = pendingApproval(s);
         if (approval == null) throw new DomainException(ErrorCode.MEMBERSHIP_EXISTS);
-        return new JoinResult(s.id(), approval, false);
+        return Optional.of(new JoinResult(s.id(), approval, false));
     }
 
     /** Alta de una persona con sesión (sin crear cuenta). Con una PENDING de PayPal sin aprobar devuelve su enlace; con otra abierta, 409. */

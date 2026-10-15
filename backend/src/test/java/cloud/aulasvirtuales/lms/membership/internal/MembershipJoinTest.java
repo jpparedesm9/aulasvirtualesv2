@@ -147,6 +147,34 @@ class MembershipJoinTest extends MembershipTestSupport {
         assertThat(superuserCount("SELECT count(*) FROM member_subscription WHERE tenant_id = '" + t.tenantId() + "'")).isEqualTo(1);
     }
 
+    /**
+     * F3: retomar una PENDING a punto de cerrarse (a las 24 h el repaso la cierra y borra la cuenta) cobraría a alguien sin cuenta. Pasadas
+     * 20 h se cierra por la vía del repaso y empieza un alta nueva; antes, se retoma la misma.
+     */
+    @Test
+    void aResumeNearTheDeadlineClosesTheOldPendingAndStartsAFreshJoin() {
+        paidOffer();
+        MvcTestResult first = join("Ana", "ana5@x.test", "ClaveSocia123");
+        String oldId = TenantApi.json(first, "$.subscriptionId");
+        UUID oldUser = userIdOf("ana5@x.test");
+        superuser("UPDATE member_subscription SET created_at = now() - interval '1 hour' WHERE id = '" + oldId + "'");
+        MvcTestResult recent = join("Ana", "ana5@x.test", "ClaveSocia123");
+        assertThat(TenantApi.<String>json(recent, "$.subscriptionId")).isEqualTo(oldId);
+        assertThat(TenantApi.<String>json(recent, "$.approvalUrl")).isEqualTo(TenantApi.<String>json(first, "$.approvalUrl"));
+
+        superuser("UPDATE member_subscription SET created_at = now() - interval '21 hours' WHERE id = '" + oldId + "'");
+        MvcTestResult fresh = join("Ana", "ana5@x.test", "ClaveSocia123");
+        assertThat(fresh.getResponse().getStatus()).isEqualTo(200);
+        String newId = TenantApi.json(fresh, "$.subscriptionId");
+        assertThat(newId).isNotEqualTo(oldId);
+        assertThat(TenantApi.<String>json(fresh, "$.approvalUrl")).isNotEqualTo(TenantApi.<String>json(first, "$.approvalUrl"));
+        assertThat(memberSubs.byId(UUID.fromString(oldId)).orElseThrow().status()).isEqualTo(SubscriptionStatus.CANCELLED);
+        assertThat(memberSubs.byId(UUID.fromString(newId)).orElseThrow().status()).isEqualTo(SubscriptionStatus.PENDING);
+        assertThat(superuserCount("SELECT count(*) FROM app_user WHERE id = '" + oldUser + "'")).isZero();   // cerrada como en el repaso
+        assertThat(userIdOf("ana5@x.test")).isEqualTo(memberSubs.byId(UUID.fromString(newId)).orElseThrow().userId());
+        assertThat(FakePayPal.get().count("POST", "/v1/billing/subscriptions/" + memberSubs.byId(UUID.fromString(oldId)).orElseThrow().paypalSubscriptionId() + "/cancel")).isZero();
+    }
+
     @Test
     void aCommunityThatLosesItsPlanClosesJoinsButKeepsMembers() {
         MvcTestResult closed = join("Eva", "eva@x.test", "ClaveSocia123");
