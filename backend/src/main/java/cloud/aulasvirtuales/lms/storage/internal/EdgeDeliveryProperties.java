@@ -6,8 +6,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * Entrega de vídeo S3 por el borde (Worker {@code aulasvirtuales-media}, spec 2026-10-14): con {@code baseUrl} y {@code signingKey}
- * la reproducción firma URL del Worker; sin ellas, el GET prefirmado de R2 de siempre. La clave vive también en el Worker
- * ({@code MEDIA_SIGNING_KEY}): por eso es entorno y no un ajuste del portal.
+ * la reproducción firma URL del Worker; sin ellas, el GET prefirmado de R2 de siempre. {@code ttl} es la vigencia de la URL de
+ * reproducción en ambos casos (1 h por omisión). La clave vive también en el Worker ({@code MEDIA_SIGNING_KEY}): por eso es entorno y no
+ * un ajuste del portal.
  */
 @ConfigurationProperties("app.storage.edge")
 public record EdgeDeliveryProperties(String baseUrl, String signingKey, Duration ttl) {

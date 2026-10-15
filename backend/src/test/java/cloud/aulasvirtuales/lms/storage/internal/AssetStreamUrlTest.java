@@ -6,11 +6,14 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.storage.AssetPurpose;
+import cloud.aulasvirtuales.lms.storage.Assets;
 import cloud.aulasvirtuales.lms.storage.ObjectStorage;
 import cloud.aulasvirtuales.lms.storage.internal.domain.Asset;
 import cloud.aulasvirtuales.lms.storage.internal.repo.AssetRepository;
@@ -42,34 +45,47 @@ class AssetStreamUrlTest {
     }
 
     @Test
-    void fallsBackToPresignedInlineWhenEdgeIsOff() {
+    void fallsBackToPresignedInlineWithTheConfiguredTtlWhenEdgeIsOff() {
         asset(AssetPurpose.COURSE_VIDEO, true);
-        assertThat(service(new EdgeDeliveryProperties("", "", null)).streamUrl(id, Duration.ofHours(1)))
-                .isEqualTo("presigned://" + KEY + "?inline; filename=\"clase.mp4\"");
+        Assets.StreamUrl s = service(new EdgeDeliveryProperties("", "", Duration.ofMinutes(5))).streamUrl(id);
+        assertThat(s.url()).isEqualTo("presigned://" + KEY + "?inline; filename=\"clase.mp4\"");
+        long now = Instant.now().getEpochSecond();
+        assertThat(s.expiresAt().getEpochSecond()).isBetween(now + 300 - 5, now + 300 + 5);
+        verify(storage).presignGet(eq(KEY), eq(Duration.ofMinutes(5)), anyString());
+        verify(repo, times(1)).findById(id);   // una sola consulta, no dos
     }
 
     @Test
-    void signsAnEdgeUrlWhenEdgeIsOn() {
+    void signsAnEdgeUrlWhoseExpMatchesExpiresAt() {
         asset(AssetPurpose.COURSE_VIDEO, true);
-        String url = service(new EdgeDeliveryProperties("https://media.test", "test-signing-key", null)).streamUrl(id, Duration.ofHours(1));
-        assertThat(url).startsWith("https://media.test/v/" + KEY + "?exp=");
-        long exp = Long.parseLong(url.replaceAll(".*exp=(\\d+).*", "$1"));
+        Assets.StreamUrl s = service(new EdgeDeliveryProperties("https://media.test", "test-signing-key", Duration.ofMinutes(5))).streamUrl(id);
+        assertThat(s.url()).startsWith("https://media.test/v/" + KEY + "?exp=");
+        long exp = Long.parseLong(s.url().replaceAll(".*exp=(\\d+).*", "$1"));
+        assertThat(exp).isEqualTo(s.expiresAt().getEpochSecond());   // un solo reloj: la URL y la respuesta dicen lo mismo
         long now = Instant.now().getEpochSecond();
-        assertThat(exp).isBetween(now + 3600 - 5, now + 3600 + 5);
-        assertThat(url).endsWith("&sig=" + EdgeUrlSigner.sign("test-signing-key", KEY, exp));
+        assertThat(exp).isBetween(now + 300 - 5, now + 300 + 5);
+        assertThat(s.url()).endsWith("&sig=" + EdgeUrlSigner.sign("test-signing-key", KEY, exp));
+    }
+
+    @Test
+    void defaultTtlIsOneHour() {
+        asset(AssetPurpose.COURSE_VIDEO, true);
+        long now = Instant.now().getEpochSecond();
+        assertThat(service(new EdgeDeliveryProperties("https://media.test", "k", null)).streamUrl(id).expiresAt().getEpochSecond())
+                .isBetween(now + 3600 - 5, now + 3600 + 5);
     }
 
     @Test
     void rejectsNonVideoAssets() {
         asset(AssetPurpose.COURSE_MATERIAL, true);
-        assertThatThrownBy(() -> service(new EdgeDeliveryProperties("https://media.test", "k", null)).streamUrl(id, Duration.ofHours(1)))
+        assertThatThrownBy(() -> service(new EdgeDeliveryProperties("https://media.test", "k", null)).streamUrl(id))
                 .isInstanceOf(DomainException.class).extracting("code").isEqualTo(ErrorCode.NOT_FOUND);
     }
 
     @Test
     void rejectsPendingAssets() {
         asset(AssetPurpose.COURSE_VIDEO, false);
-        assertThatThrownBy(() -> service(new EdgeDeliveryProperties("https://media.test", "k", null)).streamUrl(id, Duration.ofHours(1)))
+        assertThatThrownBy(() -> service(new EdgeDeliveryProperties("https://media.test", "k", null)).streamUrl(id))
                 .isInstanceOf(DomainException.class).extracting("code").isEqualTo(ErrorCode.CONFLICT);
     }
 

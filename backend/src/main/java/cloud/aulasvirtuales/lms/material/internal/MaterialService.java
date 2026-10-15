@@ -75,7 +75,6 @@ public class MaterialService implements Materials {
 
     static final int MAX_TITLE = 255;
     /** Una clase dura más de 10 min: la URL del vídeo S3 vale 1 h y el reproductor pide otra si caduca. */
-    static final Duration S3_PLAYBACK_TTL = Duration.ofHours(1);
     /** Tipos que se suben directos a S3 (ADR-0028): los navegadores los reproducen sin codificar. */
     static final Set<String> DIRECT_VIDEO_TYPES = Set.of("video/mp4", "video/webm");
 
@@ -487,9 +486,10 @@ public class MaterialService implements Materials {
         VideoView v = vv.video();
         if (v.provider() == MediaProvider.S3) {
             if (v.status() != VideoStatus.READY || v.assetId() == null) throw new DomainException(ErrorCode.VIDEO_NOT_READY);
-            Instant expiresAt = Instant.now().plus(S3_PLAYBACK_TTL).truncatedTo(ChronoUnit.SECONDS);
-            // ADR-0028 + entrega por el borde (spec 2026-10-14): URL del Worker con token HMAC si está configurado; si no, GET prefirmado inline.
-            return PlaybackView.file(assets.streamUrl(v.assetId(), S3_PLAYBACK_TTL), expiresAt);
+            // ADR-0028 + entrega por el borde (spec 2026-10-14): URL del Worker con token HMAC si está configurado; si no, GET prefirmado
+            // inline. La caducidad sale del mismo cálculo que el token (app.storage.edge.ttl, 1 h por omisión).
+            Assets.StreamUrl s = assets.streamUrl(v.assetId());
+            return PlaybackView.file(s.url(), s.expiresAt());
         }
         return PlaybackView.iframe(videos.playbackUrl(i.getVideoId()));
     }

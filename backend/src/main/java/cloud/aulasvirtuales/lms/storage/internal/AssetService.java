@@ -162,13 +162,17 @@ public class AssetService implements Assets {
 
     @Override
     @Transactional(readOnly = true)
-    public String streamUrl(UUID assetId, Duration ttl) {
+    public StreamUrl streamUrl(UUID assetId) {
         Asset a = assets.findById(assetId).filter(x -> x.getPurpose() == AssetPurpose.COURSE_VIDEO)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (a.getStatus() != Asset.Status.READY) throw new DomainException(ErrorCode.CONFLICT);
-        if (!edge.enabled()) return downloadUrl(assetId, true, ttl);
+        Duration ttl = edge.ttl();
         Instant expiresAt = Instant.now().plus(ttl).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
-        return EdgeUrlSigner.url(edge.baseUrl(), edge.signingKey(), a.getStorageKey(), expiresAt);
+        if (!edge.enabled()) {
+            boolean asInline = AssetTypePolicy.isInlineSafe(a.getContentType());
+            return new StreamUrl(storage.presignGet(a.getStorageKey(), ttl, AssetTypePolicy.contentDisposition(asInline, a.getOriginalFilename())), expiresAt);
+        }
+        return new StreamUrl(EdgeUrlSigner.url(edge.baseUrl(), edge.signingKey(), a.getStorageKey(), expiresAt), expiresAt);
     }
 
     @Override
