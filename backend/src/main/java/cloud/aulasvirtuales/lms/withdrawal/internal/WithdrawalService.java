@@ -18,7 +18,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Ciclo de vida de un retiro (spec C §3). Cada escritura es una transacción corta cuya primera sentencia es el bloqueo de la
  * institución; relee el estado bajo el bloqueo, decide y escribe la fila, sus asientos y su evento a la vez. Lo que no es de base de
- * datos (validar y cifrar el destino) va antes de abrirla; los avisos, después del commit (Tarea 5). Una transición repetida es un no-op.
+ * datos (validar y cifrar el destino) va antes de abrirla; los avisos, después del commit y sin lanzar nunca (WithdrawalNotifier). Una transición repetida es un no-op.
  * Las rutas de la institución comprueban que el retiro sea suyo (los métodos del almacén filtran solo por id) y responden 404 si no.
  */
 @Service
@@ -42,16 +42,18 @@ public class WithdrawalService {
     private final WithdrawalSettings settings;
     private final Destinations destinations;
     private final SecretBox box;
+    private final WithdrawalNotifier notifier;
     private final TransactionTemplate tx;
 
     WithdrawalService(WithdrawalStore store, WithdrawalLedgerStore ledger, TenantBalance balance, WithdrawalSettings settings,
-                      Destinations destinations, SecretBox box, PlatformTransactionManager txManager) {
+                      Destinations destinations, SecretBox box, WithdrawalNotifier notifier, PlatformTransactionManager txManager) {
         this.store = store;
         this.ledger = ledger;
         this.balance = balance;
         this.settings = settings;
         this.destinations = destinations;
         this.box = box;
+        this.notifier = notifier;
         this.tx = new TransactionTemplate(txManager);
     }
 
@@ -79,7 +81,7 @@ public class WithdrawalService {
         byte[] sealed = box.seal(context(tenantId, id), destinations.toJson(destination));   // CPU, fuera de la transacción
         Withdrawal draft = new Withdrawal(id, tenantId, userId, WithdrawalStatus.REQUESTED, split.grossCents(), BigDecimal.valueOf(split.commissionPct()),
                 split.commissionCents(), split.netCents(), method, Destinations.hint(destination), null, null, null, null, null, null, null, null);
-        return tx.execute(s -> {
+        Withdrawal created = tx.execute(s -> {
             store.lockTenant(tenantId);
             if (store.openOf(tenantId).isPresent()) throw new DomainException(ErrorCode.WITHDRAWAL_OPEN);
             Instant now = Instant.now();
@@ -98,6 +100,8 @@ public class WithdrawalService {
             store.event(id, tenantId, "REQUESTED", TENANT_USER, userId, null);
             return store.byId(id).orElseThrow();
         });
+        notifier.requested(created);   // tras el commit: un aviso nunca deshace la reserva
+        return created;
     }
 
     /** Solo desde REQUESTED (spec §3); devuelve el bruto con un ADJUSTMENT. Una ya cancelada es un no-op; la de otra institución, 404. */
@@ -116,12 +120,14 @@ public class WithdrawalService {
 
     /** REQUESTED → APPROVED. Aprobar no mueve saldo (R5): el bruto ya quedó reservado al solicitar. */
     public Result approve(UUID withdrawalId, UUID actor) {
-        return locked(withdrawalId, w -> {
+        Result r = locked(withdrawalId, w -> {
             if (w.status() == WithdrawalStatus.APPROVED) return new Result(w, false);
             if (w.status() != WithdrawalStatus.REQUESTED || !store.approve(w.id(), actor)) throw state();
             store.event(w.id(), w.tenantId(), "APPROVED", PLATFORM_USER, actor, null);
             return reread(w.id());
         });
+        if (r.changed()) notifier.approved(r.withdrawal());
+        return r;
     }
 
     /**
@@ -131,13 +137,15 @@ public class WithdrawalService {
     public Result reject(UUID withdrawalId, UUID actor, String reason) {
         String why = reason == null ? "" : reason.strip();
         if (why.isEmpty() || why.length() > 500) throw new DomainException(ErrorCode.VALIDATION).withProperty("field", "reason");
-        return locked(withdrawalId, w -> {
+        Result r = locked(withdrawalId, w -> {
             if (w.status() == WithdrawalStatus.REJECTED) return new Result(w, false);
             if (!w.status().open() || !store.reject(w.id(), actor, why)) throw state();
             ledger.release(w, "rechazado");
             store.event(w.id(), w.tenantId(), "REJECTED", PLATFORM_USER, actor, why);
             return reread(w.id());
         });
+        if (r.changed()) notifier.rejected(r.withdrawal());
+        return r;
     }
 
     /**
@@ -149,8 +157,9 @@ public class WithdrawalService {
     public Result markPaid(UUID withdrawalId, UUID actor, String reference) {
         String ref = reference == null ? "" : reference.strip();
         if (ref.isEmpty() || ref.length() > 120) throw new DomainException(ErrorCode.VALIDATION).withProperty("field", "reference");
+        Result r;
         try {
-            return locked(withdrawalId, w -> {
+            r = locked(withdrawalId, w -> {
                 if (w.status() == WithdrawalStatus.PAID) {
                     if (ref.equals(w.paidReference())) return new Result(w, false);
                     throw state();
@@ -166,6 +175,8 @@ public class WithdrawalService {
             if (String.valueOf(e.getMessage()).contains("withdrawal_paid_reference")) throw referenceTaken();
             throw e;
         }
+        if (r.changed()) notifier.paid(r.withdrawal());
+        return r;
     }
 
     /**
