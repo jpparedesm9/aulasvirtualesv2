@@ -1,5 +1,6 @@
 /** Instante UTC de una hora de pared («2026-11-03T10:00») en una zona IANA, sin librerías: se parte de la hora como si fuera UTC, se mide el
- *  desfase real de la zona en ese instante y se corrige; dos pasadas cubren los cambios de horario (en la hora ambigua se elige el primer desfase). */
+ *  desfase real de la zona en ese instante y se corrige; dos pasadas cubren los cambios de horario (en la hora ambigua se elige el segundo desfase, el de después del cambio: las 02:30 de Madrid
+ *  del día en que se retrasa la hora dan 01:30Z, CET). */
 export function zonedLocalToIso(local: string, zone: string): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(local);
   if (!m) return null;
