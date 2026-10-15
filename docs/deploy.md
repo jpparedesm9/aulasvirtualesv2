@@ -1401,7 +1401,7 @@ Humo: `TENANT=https://<slug>.aulasvirtuales.cloud API=https://api.aulasvirtuales
 Si ya hay cobros reales de membresía **no revertir**: `member_subscription`, `billing_payment` y `ledger_entry` son el único registro de lo cobrado y de lo adeudado a las instituciones. Si no:
 
 1. Cancelar en PayPal las suscripciones de prueba de miembros que sigan abiertas y, en `/admin/membership`, cerrar la venta.
-2. Si el subproyecto C (retiros) ya se aplicó (su migración, previsiblemente V29), revertir C antes con su propia reversión: sus retiros referencian `ledger_entry`. Si C no se aplicó, saltar este paso.
+2. Si el subproyecto C (retiros, V29) ya se aplicó, revertir C antes con su propia reversión (§22.8): sus retiros referencian `ledger_entry`. Si C no se aplicó, saltar este paso.
 3. **Parar `app` y `platform-app`** y ejecutar, con el rol dueño (superusuario en producción, para saltar la RLS de `role_assignment`, `enrollment`, `enrol_method` y `role_capability`), **antes** de desplegar el backend anterior. Deshace V28 en orden inverso:
 
    ```sql
@@ -1451,3 +1451,139 @@ Si ya hay cobros reales de membresía **no revertir**: `member_subscription`, `b
 - **`MANUAL` reservado (R13):** el `CHECK` de `member_subscription.source` admite `MANUAL`, pero nada lo crea en B.
 - **Solo mensual y solo USD:** sin niveles, anual, cupones ni prueba gratuita (supuestos 2, 5 y 6 de la spec); los planes de PayPal se crean en USD.
 - **El saldo puede quedar negativo:** reembolsos y disputas restan al instante y sin tope; la retención solo protege lo que aún no es retirable.
+
+## 22. Cobros C: retiros (módulo `withdrawal`, V29)
+
+Spec: `docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md` (§10 enmiendas). Plan: `docs/superpowers/plans/2026-10-14-cobros-c-retiros.md`. Rama `feat/cobros-b-membresias` (C continúa sobre B). Requiere A (§20) y B (§21) ya desplegados.
+
+**Qué hace:** el administrador principal de una institución con saldo disponible en el libro mayor de B (§21) solicita un retiro (por PayPal o por transferencia bancaria), con una comisión de plataforma (`billing.withdrawal_commission_pct`, 10 % por defecto) y un mínimo (`billing.withdrawal_min_cents`, 2000 centavos = 20 USD por defecto). Una institución tiene como máximo **una solicitud abierta** (`REQUESTED`/`APPROVED`) y 5 solicitudes cada 24 h. La solicitud reserva el importe bruto en el libro mayor; el superadmin la aprueba o rechaza en el portal («Cobros › Retiros»), **paga fuera del sistema** (PayPal o banco) y la marca pagada con una **referencia única**; el rechazo o la cancelación liberan la reserva. El destino (cuenta de PayPal o datos bancarios) se guarda **cifrado** (`withdrawal.destination_enc`, AES-256-GCM con `SETTINGS_MASTER_KEY`, contexto = institución + retiro) y solo el portal lo descifra, auditado. El portal ve además el historial unificado de cobros, reembolsos y retiros («Pagos») y el libro mayor de cada institución.
+
+**Migración aditiva:** `V29__withdrawals.sql` no borra ni reescribe datos de negocio. Crea dos tablas **globales y sin RLS a propósito** (`withdrawal`, `withdrawal_event`: registros de dinero que lista el portal entre instituciones y que no entran en el respaldo por institución) y, sobre lo existente:
+
+- `ledger_entry` gana la clave foránea `ledger_entry_withdrawal_fk` (`ON DELETE CASCADE`; nunca `SET NULL`, porque el trigger `ledger_entry_no_update` rechaza cualquier `UPDATE`) y el índice único parcial `ledger_entry_withdrawal_kind` (un asiento por retiro y tipo).
+- El ajuste `billing.payout_fee_pct` de A se **renombra** a `billing.withdrawal_commission_pct` (mismo valor y rango 0–100); no se siembran claves nuevas: `billing.withdrawal_min_cents` y `billing.contact_email` toman su valor por defecto hasta que el superadmin las guarde.
+- Se concede la capability `withdrawal:manage` al rol con código `admin` de cada institución (solo ese rol: no a los roles MANAGER personalizados).
+
+Sin cambio de comportamiento hasta que una institución con saldo disponible solicite un retiro. **No hay migración inversa automática**: ver 22.8.
+
+### 22.1 Requisito
+
+B desplegado: V28 aplicada (`SELECT max(version::int) FROM flyway_schema_history WHERE success;` debe dar 28) y `membership.Ledger` en el backend en ejecución. C **no** se despliega antes que B: V29 referencia `ledger_entry`.
+
+### 22.2 Respaldo y prueba de V29 sobre una copia
+
+1. **Respaldo previo a V29:** `pg_dump` en el CT 103 (`/root/backups/pre-v29-<fecha>.dump`), antes de arrancar ningún backend nuevo.
+2. **Ensayar V29 sobre una copia** de la base de producción (restaurar el respaldo en una base aparte y arrancar el backend contra ella, o aplicar el SQL con el rol dueño) y comprobar:
+
+   ```sql
+   -- las dos tablas SIN RLS a propósito (relrowsecurity = false): una RLS rompería el listado del portal
+   SELECT relname, relrowsecurity FROM pg_class WHERE relname IN ('withdrawal','withdrawal_event');
+   -- restricción e índices de V29 (nombres exactos)
+   SELECT conname FROM pg_constraint WHERE conname = 'ledger_entry_withdrawal_fk';
+   SELECT indexname FROM pg_indexes
+    WHERE indexname IN ('withdrawal_one_open','withdrawal_paid_reference','withdrawal_tenant_idx','withdrawal_status_idx',
+                        'withdrawal_event_withdrawal_idx','ledger_entry_withdrawal_kind');
+   -- withdrawal:manage en todos los admin (instituciones = con_withdrawal_manage)
+   SELECT count(DISTINCT t.id) AS instituciones, count(DISTINCT rc.tenant_id) AS con_withdrawal_manage
+     FROM tenant t LEFT JOIN role_capability rc ON rc.tenant_id = t.id AND rc.capability_code = 'withdrawal:manage';
+   SELECT count(*) FROM role_capability WHERE capability_code = 'withdrawal:manage';
+   -- el ajuste renombrado: payout_fee_pct ya no existe y withdrawal_commission_pct conserva el valor que hubiera
+   SELECT key, value_plain FROM platform_setting WHERE key LIKE 'billing.%' ORDER BY key;
+   ```
+
+   Esperado: las dos tablas con `relrowsecurity = false` (no es un olvido); la clave foránea y los seis índices presentes; `instituciones = con_withdrawal_manage` y el recuento de `role_capability` igual al número de instituciones (un `admin` por institución); ninguna fila `billing.payout_fee_pct` y, si A tenía un valor guardado, el mismo en `billing.withdrawal_commission_pct`. Comprobar también que los recuentos de `ledger_entry`, `billing_payment` y `member_subscription` no cambiaron y que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
+
+### 22.3 Variables
+
+Viajan por `infra/docker-compose.api.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`).
+
+| Variable | Valor por defecto | Uso |
+|---|---|---|
+| `SETTINGS_MASTER_KEY` | (obligatoria) | **Desde C es obligatoria también en `app`** (el compose falla al arrancar sin ella): la app pública cifra el destino al solicitar el retiro; sin clave los retiros responden 503 `WITHDRAWAL_UNAVAILABLE`. Debe ser **la misma** en `app` y en `platform-app` (este último descifra el destino). |
+| `APP_RATE_LIMIT_WITHDRAWAL_REQUEST_PER_MINUTE` | `10` | Propiedad `app.rate-limit.withdrawal-request-per-minute`: `POST /api/tenant/withdrawals` por IP y minuto (ya listada en §21.2). Solo `app`. |
+
+> **No hay rotación de `SETTINGS_MASTER_KEY`.** Cambiarla deja **ilegibles** los destinos guardados de los retiros (`destination_enc`): el portal no podrá mostrarlos ni pagarlos. No hay re-cifrado automático ni interfaz de rotación (como en §6). Guardar una copia de la clave fuera del servidor; si hubiera que cambiarla, hacerlo sin ningún retiro abierto (`REQUESTED`/`APPROVED`: rechazarlos o pagarlos antes) y pedir a las instituciones que los soliciten de nuevo.
+>
+> `infra/docker-compose.prod.yml` (despliegue de un solo host) no pasa `SETTINGS_MASTER_KEY` a `app`: con ese compose los retiros responden 503. El despliegue de producción de Aulas Virtuales usa `docker-compose.api.yml` (§6).
+
+**El portal nunca debe servirse en la app pública:** `GET /api/platform/withdrawals/{id}` devuelve el destino **descifrado**. `PLATFORM_ADMIN_API_ENABLED_APP` **debe ser `false` en `app`** (§6) y el humo de 22.7 lo comprueba también con un token de plataforma válido. Con `true` (solo antes del corte de §6) cualquier token de plataforma podría leer cuentas bancarias desde el host público. Las rutas del portal limitan el tamaño de página a 100 (el frontend nunca debe pedir más).
+
+### 22.4 Reconstruir y desplegar
+
+1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V29 (con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers: el frontend nuevo llama a rutas que el backend anterior no tiene.
+2. **Workers después:** reconstruir y redesplegar `aulasvirtuales-frontend` y `aulasvirtuales-admin` (`pnpm build` + `pnpm cf:build`, §3; Node 24).
+3. El webhook de PayPal no cambia: C no recibe eventos de PayPal; el pago del retiro ocurre fuera del sistema.
+
+### 22.5 Configuración y prueba en el portal
+
+1. En «Cobros › Planes» revisar **«Comisión de retiros»** (10 %) y **«Retiro mínimo»** (20 USD) y poner el **«Contacto de cobros»** (`billing.contact_email`, el correo que recibe el aviso de cada solicitud).
+2. Con una institución de pruebas en modo comunidad y saldo disponible (una venta de B con la retención vencida o `billing.hold_days` en 0), solicitar un retiro pequeño desde «Ingresos › Retiros», **aprobarlo** en el portal, **marcarlo pagado** con una referencia y comprobar: el aviso en la institución en cada paso, el correo al contacto de cobros, la fila en «Pagos» y la auditoría (`withdrawal.destination.read` al abrir el detalle).
+3. Repetir con un retiro **rechazado** (motivo obligatorio) y uno **cancelado** por la institución: el importe vuelve a estar disponible.
+
+### 22.6 Vigilancia la primera semana
+
+```sql
+-- Retiros por estado; los REQUESTED/APPROVED de más de 24 h incumplen el compromiso «se procesa en hasta 24 h»
+SELECT status, count(*) FROM withdrawal GROUP BY status;
+SELECT id, tenant_id, status, gross_cents, requested_at FROM withdrawal
+ WHERE status IN ('REQUESTED','APPROVED') AND requested_at < now() - interval '24 hours' ORDER BY requested_at;
+-- Auditoría del portal: aprobar, rechazar, pagar y cada lectura del destino en claro
+SELECT at, actor, action, detail FROM platform_audit WHERE action LIKE 'withdrawal.%' ORDER BY at DESC LIMIT 100;
+-- Lecturas del destino registradas también en el historial del retiro
+SELECT withdrawal_id, actor_id, at FROM withdrawal_event WHERE action = 'DESTINATION_READ' ORDER BY at DESC LIMIT 50;
+-- Asientos de cada retiro en el libro mayor (un asiento por retiro y tipo)
+SELECT w.id, w.status, w.gross_cents, w.commission_cents, w.net_cents,
+       coalesce(string_agg(e.kind || ':' || e.amount_cents, ', ' ORDER BY e.kind), '') AS asientos
+  FROM withdrawal w LEFT JOIN ledger_entry e ON e.withdrawal_id = w.id GROUP BY w.id ORDER BY w.requested_at DESC LIMIT 50;
+-- Saldo negativo por institución (puede ocurrir: ver 22.9)
+SELECT tenant_id, sum(amount_cents) AS saldo FROM ledger_entry GROUP BY 1 HAVING sum(amount_cents) < 0;
+```
+
+Revisar también el log por avisos fallidos (el aviso o el correo nunca deshacen el cambio de estado: se envían tras el commit y no lanzan) y que `platform_audit` tenga una fila por cada aprobación, rechazo y pago.
+
+### 22.7 Humo
+
+```bash
+API=https://<slug>.aulasvirtuales.cloud \
+PUBLIC_API=https://api.aulasvirtuales.cloud \
+ADMIN_API=https://admin-api.aulasvirtuales.cloud PLATFORM_TOKEN=<token de plataforma> \
+./infra/smoke-withdrawals.sh
+```
+
+`API` es el host de una institución (BFF): el host `api.` no resuelve institución y `/api/tenant/**` responde 404 allí. Comprueba que `tenant/withdrawals/summary` y `POST tenant/withdrawals` exigen sesión (401); que `/api/platform/withdrawals` y `/api/platform/withdrawals/{id}` responden 401/403/404 (**nunca 200**) en la app pública, sin token y con el token de plataforma (con `PUBLIC_API`, también contra `api.`); y, con `ADMIN_API` y `PLATFORM_TOKEN`, que `platform/withdrawals/counts` y `platform/payments` (con totales) responden en `admin-api.`. Un 200 en la app pública significa que `PLATFORM_ADMIN_API_ENABLED_APP` sigue en `true` (§6): **cerrarlo antes de habilitar retiros reales**.
+
+### 22.8 Reversión (solo si no hay retiros)
+
+Si ya existe alguna fila en `withdrawal` **no revertir**: `withdrawal`, `withdrawal_event` y sus asientos en `ledger_entry` son el único registro de lo pagado y reservado a las instituciones, y el dinero pagado fuera del sistema no se deshace con SQL. Comprobarlo: `SELECT count(*) FROM withdrawal;` y `SELECT count(*) FROM ledger_entry WHERE withdrawal_id IS NOT NULL;` deben dar 0. Si no hay filas:
+
+1. **Parar `app` y `platform-app`** y ejecutar, con el rol dueño (superusuario en producción, para saltar la RLS de `role_capability`), **antes** de desplegar el backend anterior. Deshace V29 en orden inverso de dependencias:
+
+   ```sql
+   BEGIN;
+   -- libro mayor: la clave foránea y el índice que V29 añadió
+   ALTER TABLE ledger_entry DROP CONSTRAINT ledger_entry_withdrawal_fk;
+   DROP INDEX ledger_entry_withdrawal_kind;
+   -- historial y retiros (withdrawal_event depende de withdrawal)
+   DROP TABLE withdrawal_event;
+   DROP TABLE withdrawal;
+   -- capability
+   DELETE FROM role_capability WHERE capability_code = 'withdrawal:manage';
+   DELETE FROM capability WHERE code = 'withdrawal:manage';
+   -- ajustes: el renombrado vuelve al nombre de A y se borran los nuevos
+   UPDATE platform_setting SET key = 'billing.payout_fee_pct' WHERE key = 'billing.withdrawal_commission_pct';
+   DELETE FROM platform_setting WHERE key IN ('billing.withdrawal_min_cents', 'billing.contact_email');
+   UPDATE platform_setting_version SET version = version + 1 WHERE id = 1;
+   DELETE FROM flyway_schema_history WHERE version = '29';
+   COMMIT;
+   ```
+
+2. Desplegar el backend anterior (V28) y los Workers anteriores.
+3. Alternativa más simple: restaurar el `pg_dump` del paso 22.2 con el backend anterior (pierde lo ocurrido desde el respaldo). Para revertir también B, seguir §21.7 después de este paso.
+
+### 22.9 Límites y consecuencias conocidas
+
+- **Aviso legal y operativo:** custodiar y transferir fondos de terceros puede requerir licencia o contrato (spec §8). **No activar retiros reales sin la revisión legal del dueño.** Operativamente, el superadmin **paga fuera del sistema** (PayPal o banco) y solo después marca el retiro pagado con una **referencia única** (la del pago externo; una misma referencia no puede registrarse en dos retiros: 409). El sistema no mueve dinero ni verifica el pago externo.
+- **Los reembolsos de B no toman el candado de retiros (C9):** las escrituras `SALE`/`REFUND` de B no toman el candado `withdrawal:tenant:<institución>`. «Nunca supera el saldo» vale **entre retiros**; un reembolso o disputa confirmado al mismo tiempo que se solicita un retiro puede dejar el saldo **negativo** (aceptado por la spec §2: el reembolso resta al instante y sin tope). Ver la consulta de saldo negativo de 22.6.
+- **Reembolsos parciales adicionales (C7):** los reembolsos parciales extra de B que se registran a mano como asiento `ADJUSTMENT` (§21.8) **no aparecen como `REFUND` en «Pagos»**, por lo que los totales de reembolsos los subestiman; sí se ven en el libro mayor de la institución. Un pago de plan reembolsado aparece dos veces en «Pagos» (la fila del cobro y la fila `REFUND` negativa): el flujo neto de ese pago da 0.
+- **Una solicitud abierta por institución:** mientras haya una `REQUESTED` o `APPROVED`, otra solicitud responde 409 `WITHDRAWAL_OPEN`. Tope de 5 solicitudes por institución en 24 h (cuentan las canceladas y rechazadas).
+- **Sin rotación de la clave maestra:** ver 22.3.

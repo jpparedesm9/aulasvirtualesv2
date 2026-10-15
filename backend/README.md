@@ -34,3 +34,13 @@ Una institución en modo comunidad vende una membresía mensual de toda la insti
 - **Alta pública:** `/api/public/membership` (oferta pública), `join`, `return` y `confirm`, con cuenta PENDING hasta que PayPal aprueba (precio > 0) o el correo se confirma (precio 0). Límites: `app.rate-limit.membership-join-per-minute` (5) y `membership-public-per-minute` (30) por IP, y 30 altas por institución y hora (contadas en BD).
 - **Pruebas:** `MembershipTestSupport` hereda de `BillingTestSupport` (mismo contexto de Spring: no se añaden contextos) y `paypal_event` es global, así que cada prueba usa ids de evento únicos y limpia lo que crea.
 - Humo contra un despliegue: `TENANT=https://<slug>.aulasvirtuales.cloud API=https://api.aulasvirtuales.cloud ../infra/smoke-membership.sh`.
+
+## Retiros (módulo `withdrawal`)
+
+La institución en modo comunidad retira su saldo disponible del libro mayor de B (spec `../docs/superpowers/specs/2026-10-14-cobros-c-retiros-diseno.md`; despliegue: `../docs/deploy.md` §22). El modelo (V29, tablas globales y sin RLS a propósito): `withdrawal` (una solicitud abierta por institución, bruto = comisión + neto) y `withdrawal_event` (historial de solo añadir); los asientos van en `ledger_entry` de B (`withdrawal_id`, un asiento por retiro y tipo).
+
+- **Depende de `membership.Ledger`:** el saldo y los asientos se leen y escriben con el libro mayor de B; toda transición es una transacción corta cuya primera sentencia es el candado `withdrawal:tenant:<institución>`. Las escrituras `SALE`/`REFUND` de B no toman ese candado: un reembolso simultáneo puede dejar el saldo negativo (aceptado por la spec).
+- **Destinos cifrados:** el destino (PayPal o banco) se cifra con `SecretBox` y `SETTINGS_MASTER_KEY` (contexto = institución + retiro) antes de abrir la transacción; sin clave, `WITHDRAWAL_UNAVAILABLE` (503). Solo el portal (`PLATFORM_ADMIN`, host de plataforma) lo descifra y cada lectura queda en `platform_audit` y en `withdrawal_event`. Cambiar la clave deja los destinos ilegibles (sin rotación).
+- **Pago fuera del sistema:** el portal aprueba, rechaza o marca pagado con una referencia única; el sistema no mueve dinero.
+- **Pruebas:** `WithdrawalTestSupport` hereda de `BillingTestSupport` (mismo contexto de Spring: no se añaden contextos); cada prueba limpia lo que crea (tablas globales compartidas).
+- Humo contra un despliegue: `API=https://<slug>.aulasvirtuales.cloud [PUBLIC_API=https://api.aulasvirtuales.cloud] [ADMIN_API=… PLATFORM_TOKEN=…] ../infra/smoke-withdrawals.sh` (comprueba que el portal de retiros no se sirve nunca en la app pública).
