@@ -14,7 +14,7 @@ const plan = (over: Partial<BillingPlanView>): BillingPlanView => ({
 const FREE = plan({ id: 'p-free', code: 'FREE', name: 'Gratuito', kind: 'FREE', maxUsers: 5, monthlyPriceCents: 0, annualPriceCents: 0, annualAllowed: false, sortOrder: 0 });
 const BASIC = plan({});
 const COMMUNITY = plan({ id: 'p-com', code: 'COMUNIDAD', name: 'Comunidad', kind: 'COMMUNITY', maxUsers: null, monthlyPriceCents: 9900, annualPriceCents: 100980, sortOrder: 20 });
-const settings: BillingSettingsView = { annualDiscountPct: 15, graceDays: 7, salesContactUrl: 'https://ventas.example.com', payoutFeePct: 5 };
+const settings: BillingSettingsView = { annualDiscountPct: 15, graceDays: 7, salesContactUrl: 'https://ventas.example.com', payoutFeePct: 5, holdDays: 7 };
 
 interface Call { url: string; method: string; body: Record<string, unknown> | null }
 let calls: Call[];
@@ -131,6 +131,17 @@ describe('PlansView', () => {
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toEqual({ url: '/bff/platform/billing/settings', method: 'PUT', body: { annualDiscountPct: 20 } });
     expect(screen.getByText(/se usa en los retiros de las instituciones/i)).toBeInTheDocument();
+  });
+
+  it('sends only the changed hold days', async () => {
+    render(<PlansView initialPlans={[FREE, BASIC]} initialSettings={settings} />);
+    const hold = screen.getByLabelText(/Días de retención/);
+    expect(hold).toHaveValue(7);
+    await userEvent.clear(hold);
+    await userEvent.type(hold, '3');
+    await userEvent.click(within(hold.closest('form')!).getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({ url: '/bff/platform/billing/settings', method: 'PUT', body: { holdDays: 3 } });
   });
 
   it('rejects an out-of-range discount', async () => {

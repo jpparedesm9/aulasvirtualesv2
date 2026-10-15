@@ -234,15 +234,18 @@ const settingsSchema = z.object({
   graceDays: z.string().check(z.trim()),
   salesContactUrl: z.string().check(z.trim(), z.maxLength(300)),
   payoutFeePct: z.string().check(z.trim()),
+  holdDays: z.string().check(z.trim()),
 }).check(
   z.refine((v) => { const n = parseInteger(v.annualDiscountPct); return n !== null && n <= 90; }, { path: ['annualDiscountPct'], error: 'pctInvalid' }),
   z.refine((v) => { const n = parseInteger(v.graceDays); return n !== null && n <= 30; }, { path: ['graceDays'], error: 'daysInvalid' }),
   z.refine((v) => v.salesContactUrl === '' || /^(https:\/\/|mailto:)\S+$/i.test(v.salesContactUrl), { path: ['salesContactUrl'], error: 'urlInvalid' }),
   z.refine((v) => { const n = parseInteger(v.payoutFeePct); return n !== null && n <= 50; }, { path: ['payoutFeePct'], error: 'feeInvalid' }),
+  z.refine((v) => { const n = parseInteger(v.holdDays); return n !== null && n <= 30; }, { path: ['holdDays'], error: 'daysInvalid' }),
 );
 
 const settingsDefaults = (s: BillingSettingsView) => ({
   annualDiscountPct: String(s.annualDiscountPct), graceDays: String(s.graceDays), salesContactUrl: s.salesContactUrl ?? '', payoutFeePct: String(s.payoutFeePct),
+  holdDays: String(s.holdDays),
 });
 
 /** Ajustes generales de cobros. Solo viaja lo que cambió; el backend conserva lo omitido. */
@@ -264,10 +267,12 @@ function SettingsCard({ settings }: { settings: BillingSettingsView }) {
       const discount = parseInteger(v.annualDiscountPct) ?? settings.annualDiscountPct;
       const grace = parseInteger(v.graceDays) ?? settings.graceDays;
       const fee = parseInteger(v.payoutFeePct) ?? settings.payoutFeePct;
+      const hold = parseInteger(v.holdDays) ?? settings.holdDays;
       if (discount !== settings.annualDiscountPct) body.annualDiscountPct = discount;
       if (grace !== settings.graceDays) body.graceDays = grace;
       if (v.salesContactUrl !== (settings.salesContactUrl ?? '')) body.salesContactUrl = v.salesContactUrl;
       if (fee !== settings.payoutFeePct) body.payoutFeePct = fee;
+      if (hold !== settings.holdDays) body.holdDays = hold;
       if (Object.keys(body).length === 0) { noChanges.current = true; return; }
       discountChanged.current = body.annualDiscountPct !== undefined;
       const saved = await save.mutateAsync(body);
@@ -292,6 +297,9 @@ function SettingsCard({ settings }: { settings: BillingSettingsView }) {
           </Field>
           <Field htmlFor="bs-grace" label={t('graceDays')} help={t('graceDaysHelp')} error={msg(errors.graceDays?.message)}>
             <Input id="bs-grace" type="number" inputMode="numeric" min={0} max={30} step={1} {...register('graceDays')} />
+          </Field>
+          <Field htmlFor="bs-hold" label={t('holdDays')} help={t('holdDaysHelp')} error={msg(errors.holdDays?.message)}>
+            <Input id="bs-hold" type="number" inputMode="numeric" min={0} max={30} step={1} {...register('holdDays')} />
           </Field>
           <Field htmlFor="bs-sales" label={t('salesContactUrl')} help={t('salesContactHelp')} error={msg(errors.salesContactUrl?.message)}>
             <Input id="bs-sales" autoComplete="off" spellCheck={false} placeholder="https://" {...register('salesContactUrl')} />
