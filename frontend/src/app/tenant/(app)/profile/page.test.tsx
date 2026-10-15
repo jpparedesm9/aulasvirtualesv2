@@ -48,6 +48,12 @@ describe('tenant /profile', () => {
     expect(collect(el, (p) => p.userId === 'u1')).toHaveLength(0);
   });
 
+  it('a zone that was never set (UTC) shows as UTC but leaves the form field empty', async () => {
+    mocks.requireSession.mockResolvedValue({ me: { id: 'u1', displayName: 'Ana', email: 'ana@x.test', locale: 'es', timezone: 'UTC', capabilities: [] }, access: 'tok' });
+    expect(await zoneShown()).toBe('UTC');
+    expect(collect((await ProfilePage()) as Node, (p) => 'locales' in p && !('userId' in p))[0]).toMatchObject({ timezone: '' });
+  });
+
   it('shows the same zone, and preloads it in the form, for an administrator', async () => {
     session(['users:manage']);
     const el = (await ProfilePage()) as Node;

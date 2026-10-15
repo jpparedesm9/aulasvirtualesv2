@@ -25,6 +25,9 @@ export default async function ProfilePage() {
   const canEdit = hasCapability(me, 'users:manage');
   // La de /auth/me, para todos (ya es UTC si el perfil no tiene una válida); el detalle de /users/{id} solo lo lee quien administra.
   const timezone = me.timezone ?? '';
+  // `UTC` a secas es «sin zona fijada» (elegirla a propósito se guarda como Etc/UTC): el formulario arranca vacío para que guardar sin
+  // tocar la zona no la fije sin querer y el calendario siga avisando.
+  const formZone = timezone === 'UTC' ? '' : timezone;
   const meLocale = isLocale(me.locale) ? me.locale : null;
   const locales = SUPPORTED_LOCALES.filter((l) => tenant.supportedLocales.includes(l)).map((l) => ({ value: l, label: LOCALE_NAMES[l] }));
   return (
@@ -41,14 +44,14 @@ export default async function ProfilePage() {
         </Card>
         {canEdit ? (
           <Widget title={tc('edit')}>
-            <ProfileForm userId={me.id} displayName={me.displayName} locale={meLocale ?? (isLocale(locale) ? locale : 'es')} timezone={timezone} locales={locales} />
+            <ProfileForm userId={me.id} displayName={me.displayName} locale={meLocale ?? (isLocale(locale) ? locale : 'es')} timezone={formZone} locales={locales} />
           </Widget>
         ) : (
           // Sin `users:manage`: el nombre lo cambia un administrador; el idioma y la zona, el propio usuario (`/api/tenant/me/preferences`).
           <Widget title={t('preferences')}>
             <div className="grid gap-6">
               <Alert tone="info">{t('readOnly')}</Alert>
-              <PreferencesForm locale={meLocale ?? (isLocale(locale) ? locale : 'es')} timezone={timezone} locales={locales} />
+              <PreferencesForm locale={meLocale ?? (isLocale(locale) ? locale : 'es')} timezone={formZone} locales={locales} />
             </div>
           </Widget>
         )}

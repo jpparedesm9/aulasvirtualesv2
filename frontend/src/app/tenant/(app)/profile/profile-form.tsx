@@ -1,11 +1,12 @@
 'use client';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import * as z from 'zod/mini';
 import { Alert, Button, Field, Input, Select, useToast } from '@/components/ui';
 import { useApiForm } from '@/components/forms/use-api-form';
 import { api } from '@/lib/api/client';
 import { isValidZone } from '@/lib/i18n/timezone';
+import { TimezoneField } from './timezone-field';
 
 const schema = z.object({
   displayName: z.string().check(z.trim(), z.minLength(1, 'required'), z.maxLength(120)),
@@ -23,15 +24,15 @@ export function ProfileForm({ userId, displayName, locale, timezone, locales }: 
   const ta = useTranslations('auth');
   const { toast } = useToast();
   const router = useRouter();
-  const current = useLocale();
   const { form, onSubmit, formError, pending } = useApiForm({
     schema, defaultValues: { displayName, locale, timezone }, fallbackError: te('network'),
     mutate: async (v) => {
       // `timezone: ''` (campo vacío) también se envía: es la forma de borrar la zona horaria guardada.
       await api.patch(`tenant/users/${userId}`, { displayName: v.displayName, locale: v.locale, timezone: v.timezone });
-      // El idioma elegido se aplica a la interfaz de inmediato (cookie). El perfil ya está guardado: si esto falla no se
-      // reporta error (la cookie se vuelve a sembrar con el idioma del usuario en la próxima sesión).
-      if (v.locale !== current) await api.post('locale', { locale: v.locale }).catch(() => undefined);
+      // Si se cambió el idioma del perfil, se aplica también a la interfaz de inmediato (cookie); con el de la interfaz como referencia,
+      // cambiar solo la zona devolvería la interfaz al idioma del perfil. El perfil ya está guardado: si esto falla no se reporta error
+      // (la cookie se vuelve a sembrar con el idioma del usuario en la próxima sesión).
+      if (v.locale !== locale) await api.post('locale', { locale: v.locale }).catch(() => undefined);
     },
     onSuccess: () => { toast({ title: t('saved'), tone: 'success' }); router.refresh(); },
   });
@@ -46,9 +47,8 @@ export function ProfileForm({ userId, displayName, locale, timezone, locales }: 
       <Field htmlFor="locale" label={t('locale')} error={msg(errors.locale?.message)}>
         <Select id="locale" value={watch('locale')} onValueChange={(v) => setValue('locale', v as 'es' | 'en', { shouldDirty: true })} options={locales} />
       </Field>
-      <Field htmlFor="timezone" label={t('timezone')} help={t('timezoneHelp')} error={msg(errors.timezone?.message)}>
-        <Input id="timezone" autoComplete="off" {...register('timezone')} />
-      </Field>
+      <TimezoneField error={msg(errors.timezone?.message)} input={register('timezone')}
+        onUseDevice={(zone) => setValue('timezone', zone, { shouldDirty: true, shouldValidate: true })} />
       <div><Button type="submit" loading={pending}>{tc('save')}</Button></div>
     </form>
   );

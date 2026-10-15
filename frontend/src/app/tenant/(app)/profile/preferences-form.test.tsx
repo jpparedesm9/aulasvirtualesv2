@@ -3,7 +3,7 @@ import { PreferencesForm } from './preferences-form';
 import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 
 const locales = [{ value: 'es', label: 'Español' }, { value: 'en', label: 'English' }];
-const props = { locale: 'es' as const, timezone: 'UTC', locales };
+const props = { locale: 'es' as 'es' | 'en', timezone: '', locales };
 const body = (spy: ReturnType<typeof vi.spyOn>, i = 0) => JSON.parse(String((spy.mock.calls[i]![1] as RequestInit | undefined)?.body));
 
 describe('PreferencesForm', () => {
@@ -31,11 +31,24 @@ describe('PreferencesForm', () => {
     expect(screen.getByLabelText(/^Zona horaria/)).toHaveValue('Europe/Madrid');
   });
 
-  it('suggests IANA zones while typing', () => {
+  it('changing only the zone keeps the UI language, even when it differs from the profile one', async () => {
+    // perfil en inglés, interfaz en español (la del proveedor de pruebas): guardar solo la zona no toca la cookie
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ locale: 'en', timezone: 'Europe/Madrid' }));
+    render(<PreferencesForm {...props} locale="en" />);
+    await userEvent.type(screen.getByLabelText(/^Zona horaria/), 'Europe/Madrid');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Preferencias guardadas')).toBeInTheDocument();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(body(spy)).toEqual({ locale: 'en', timezone: 'Europe/Madrid' });
+  });
+
+  it('puts the backend rejection of the zone on the field', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ status: 422, code: 'VALIDATION', errors: [{ field: 'timezone', message: 'Usa una zona IANA' }] }), { status: 422, headers: { 'content-type': 'application/problem+json' } }));
     render(<PreferencesForm {...props} />);
-    const tz = screen.getByLabelText(/^Zona horaria/);
-    const list = document.getElementById(tz.getAttribute('list')!);
-    expect(list?.querySelector('option[value="America/Guayaquil"]')).not.toBeNull();
+    await userEvent.type(screen.getByLabelText(/^Zona horaria/), 'Etc/GMT+5');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Usa una zona IANA')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Zona horaria/)).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('changing the language also updates the UI cookie through /bff/locale', async () => {
