@@ -78,4 +78,21 @@ class EventStoreTest extends AbstractIntegrationTest {
             assertThat(store.between(from, to, List.of(), true)).hasSize(2);
         });
     }
+
+    /** La cota inferior sargable (starts_at > from − 1440 min) no pierde los eventos de un día que siguen en curso al empezar el rango. */
+    @Test
+    void betweenKeepsAFullDayEventStillRunningAtFromAndDropsOneThatAlreadyEnded() {
+        var t = fixtures.provision("calb3");
+        Instant from = Instant.parse("2026-11-10T00:00:00Z"), to = Instant.parse("2026-11-11T00:00:00Z");
+        TenantContext.runAs(t.tenantId(), () -> {
+            UUID running = store.insert(day(from.minus(Duration.ofMinutes(1439)), t.adminUserId())); // termina a las 00:01 del día 10
+            store.insert(day(from.minus(Duration.ofMinutes(1440)), t.adminUserId()));                  // termina justo en from: no solapa
+            store.insert(day(from.minus(Duration.ofDays(3)), t.adminUserId()));
+            assertThat(store.between(from, to, List.of(), true)).extracting(EventStore.Row::id).containsExactly(running);
+        });
+    }
+
+    private static EventStore.Row day(Instant startsAt, UUID by) {
+        return new EventStore.Row(null, null, "Jornada", "", startsAt, 1440, "UTC", "IN_PERSON", null, "Aula 1", null, by, null, null, 0, null);
+    }
 }

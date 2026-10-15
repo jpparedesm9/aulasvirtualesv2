@@ -70,21 +70,19 @@ public class EventStore {
     @Transactional
     public boolean delete(UUID id) { return jdbc.sql("DELETE FROM event WHERE id = :id").param("id", id).update() == 1; }
 
-    /** Eventos que solapan [from, to): los de los cursos dados y, si se pide, los de institución (course_id nulo). */
+    /**
+     * Eventos que solapan [from, to): los de los cursos dados y, si se pide, los de institución (course_id nulo). La cota
+     * {@code starts_at > from − 1440 min} (la duración máxima) acota el índice por abajo; la del final exacto no es sargable.
+     */
     @Transactional(readOnly = true)
     public List<Row> between(Instant from, Instant to, Collection<UUID> courseIds, boolean includeInstitution) {
         String courseClause = courseIds.isEmpty() ? "FALSE" : "course_id IN (:courses)";
-        var q = jdbc.sql(SELECT + " WHERE starts_at < :to AND starts_at + make_interval(mins => duration_minutes) > :from"
+        var q = jdbc.sql(SELECT + " WHERE starts_at < :to AND starts_at > :from - interval '1440 minutes'"
+                        + " AND starts_at + make_interval(mins => duration_minutes) > :from"
                         + " AND ((:inst AND course_id IS NULL) OR (" + courseClause + ")) ORDER BY starts_at, id")
                 .param("from", odt(from)).param("to", odt(to)).param("inst", includeInstitution);
         if (!courseIds.isEmpty()) q = q.param("courses", List.copyOf(courseIds));
         return q.query(EventStore::map).list();
-    }
-
-    @Transactional(readOnly = true)
-    public List<Row> upcoming(UUID courseId, Instant from, int limit) {
-        return jdbc.sql(SELECT + " WHERE (course_id = :course OR course_id IS NULL) AND starts_at + make_interval(mins => duration_minutes) > :from ORDER BY starts_at, id LIMIT :limit")
-                .param("course", courseId).param("from", odt(from)).param("limit", limit).query(EventStore::map).list();
     }
 
     @Transactional(readOnly = true)
