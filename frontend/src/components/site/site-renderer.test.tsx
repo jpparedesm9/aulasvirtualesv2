@@ -98,7 +98,28 @@ describe('SiteRenderer', () => {
     ] });
     const { container } = render(<SiteRenderer content={content} {...props} courses={courses} />);
     expect(container.querySelector('iframe')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
-    expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/login', `/courses/${C2}`, `/courses/${C1}`]);
+    expect(screen.getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['/unirse', '/login', `/courses/${C2}`, `/courses/${C1}`]);
+  });
+  describe('membership block', () => {
+    const content = () => parse({ schemaVersion: 1, blocks: [{ id: 'mb', type: 'membership', props: {} }] });
+    const offer = { enabled: true, priceCents: 1500, title: 'Comunidad Pro', benefits: 'Cursos', courses: [] };
+    it('is painted with the open offer and links to /unirse', () => {
+      const { container } = render(<SiteRenderer content={content()} {...props} membership={offer} />);
+      expect(container.querySelector('[data-block="membership"]')).not.toBeNull();
+      expect(screen.getByRole('heading', { name: 'Comunidad Pro' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Unirme' })).toHaveAttribute('href', '/unirse');
+    });
+    it('shows the example preview in the editor (membership undefined)', () => {
+      render(<SiteRenderer content={content()} {...props} />);
+      expect(screen.getByText('Precio de tu membresía')).toBeInTheDocument();
+    });
+    it('is not painted when sales are closed, unknown or the visitor is signed in', () => {
+      for (const extra of [{ membership: null }, { membership: { ...offer, enabled: false } }, { membership: offer, signedIn: true }]) {
+        const { container, unmount } = render(<SiteRenderer content={content()} {...props} {...extra} />);
+        expect(container.querySelector('[data-block]')).toBeNull();
+        unmount();
+      }
+    });
   });
   it('signed-in visitors do not see the login card', () => {
     const content = parse({ schemaVersion: 1, blocks: [{ id: 'lc', type: 'loginCard', props: {} }] });

@@ -84,7 +84,7 @@ public class PlanCatalogService {
      * relee (sin caché) y solo si sigue vacío se crea, de modo que dos planes o dos periodos nunca crean dos productos. Se guarda en
      * su propia transacción (REQUIRES_NEW) para que un fallo posterior del plan no deje el producto huérfano.
      */
-    private String productId(PayPalConfig c) {
+    String productId(PayPalConfig c) {
         if (c.productId() != null && !c.productId().isBlank()) return c.productId();
         return productTx.execute(status -> {
             jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended('billing:paypal-product', 0))").query().singleRow();

@@ -14,7 +14,7 @@ const plan = (over: Partial<BillingPlanView>): BillingPlanView => ({
 const FREE = plan({ id: 'p-free', code: 'FREE', name: 'Gratuito', kind: 'FREE', maxUsers: 5, monthlyPriceCents: 0, annualPriceCents: 0, annualAllowed: false, sortOrder: 0 });
 const BASIC = plan({});
 const COMMUNITY = plan({ id: 'p-com', code: 'COMUNIDAD', name: 'Comunidad', kind: 'COMMUNITY', maxUsers: null, monthlyPriceCents: 9900, annualPriceCents: 100980, sortOrder: 20 });
-const settings: BillingSettingsView = { annualDiscountPct: 15, graceDays: 7, salesContactUrl: 'https://ventas.example.com', payoutFeePct: 5 };
+const settings: BillingSettingsView = { annualDiscountPct: 15, graceDays: 7, salesContactUrl: 'https://ventas.example.com', withdrawalCommissionPct: 5, withdrawalMinCents: 2000, contactEmail: null, holdDays: 7 };
 
 interface Call { url: string; method: string; body: Record<string, unknown> | null }
 let calls: Call[];
@@ -130,7 +130,49 @@ describe('PlansView', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0]).toEqual({ url: '/bff/platform/billing/settings', method: 'PUT', body: { annualDiscountPct: 20 } });
-    expect(screen.getByText(/se usa en los retiros de las instituciones/i)).toBeInTheDocument();
+    expect(screen.getByText(/se descuenta de cada retiro/i)).toBeInTheDocument();
+  });
+
+  it('sends the withdrawal settings in cents and validates the billing contact', async () => {
+    render(<PlansView initialPlans={[FREE, BASIC]} initialSettings={settings} />);
+    const fee = screen.getByLabelText(/Comisión de retiros/);
+    await userEvent.clear(fee);
+    await userEvent.type(fee, '12');
+    const min = screen.getByLabelText(/Retiro mínimo/);
+    expect(min).toHaveValue('20.00');
+    await userEvent.clear(min);
+    await userEvent.type(min, '25');
+    const contact = screen.getByLabelText(/Contacto de cobros/);
+    await userEvent.type(contact, 'Cobros <x@y.test>');
+    const form = fee.closest('form')!;
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Escribe un correo válido, sin nombre ni ángulos.')).toBeInTheDocument();
+    expect(writes()).toHaveLength(0);
+    await userEvent.clear(contact);
+    await userEvent.type(contact, 'cobros@plataforma.test');
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]!.body).toEqual({ withdrawalCommissionPct: 12, withdrawalMinCents: 2500, contactEmail: 'cobros@plataforma.test' });
+  });
+
+  it('rejects a withdrawal minimum below one dollar', async () => {
+    render(<PlansView initialPlans={[FREE, BASIC]} initialSettings={settings} />);
+    const min = screen.getByLabelText(/Retiro mínimo/);
+    await userEvent.clear(min);
+    await userEvent.type(min, '0.50');
+    await userEvent.click(within(min.closest('form')!).getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByText('Indica un importe en USD entre 1 y 100000.')).toBeInTheDocument();
+  });
+
+  it('sends only the changed hold days', async () => {
+    render(<PlansView initialPlans={[FREE, BASIC]} initialSettings={settings} />);
+    const hold = screen.getByLabelText(/Días de retención/);
+    expect(hold).toHaveValue(7);
+    await userEvent.clear(hold);
+    await userEvent.type(hold, '3');
+    await userEvent.click(within(hold.closest('form')!).getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0]).toEqual({ url: '/bff/platform/billing/settings', method: 'PUT', body: { holdDays: 3 } });
   });
 
   it('rejects an out-of-range discount', async () => {

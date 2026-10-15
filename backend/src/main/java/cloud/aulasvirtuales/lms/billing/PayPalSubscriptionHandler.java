@@ -1,0 +1,42 @@
+package cloud.aulasvirtuales.lms.billing;
+
+import java.time.Instant;
+import java.util.UUID;
+
+/**
+ * SPI para las suscripciones de PayPal que no son planes de plataforma (membresías, cobros B, R1). La implementa otro módulo;
+ * billing la consulta sin depender de él. Todo corre en la hebra del webhook o del repaso, sin transacción abierta salvo
+ * {@link #onPaymentReversed}; una excepción hace que el webhook responda 500 y PayPal reintente.
+ */
+public interface PayPalSubscriptionHandler {
+
+    /** Venta ya validada: id, importe en centavos (cabe en int) e instante del cobro. */
+    record Sale(String saleId, int amountCents, Instant paidAt) { }
+
+    /**
+     * Evento de una suscripción que billing no conoce. {@code subscriptionId} es el id de PayPal verificado ({@code resource.id} o
+     * {@code billing_agreement_id}), nunca {@code custom_id}. {@code sale} solo en PAYMENT.SALE.COMPLETED y nula si la venta no
+     * traía id o un importe válido.
+     */
+    record Event(String type, String subscriptionId, Sale sale) { }
+
+    /** Reembolso ({@code REFUND}) o reversión ({@code REVERSAL}) de un pago de membresía; importe positivo en centavos. */
+    record Reversal(UUID paymentId, UUID tenantId, String kind, long amountCents) { }
+
+    /** {@code handled=false}: la suscripción no es de este manejador. {@code note} se guarda junto al evento (null = sin nota). */
+    record Result(boolean handled, String note) {
+        public static final Result NOT_MINE = new Result(false, null);
+        public static Result handled(String note) { return new Result(true, note); }
+    }
+
+    Result onEvent(Event event);
+
+    /**
+     * Se llama dentro de la transacción en la que billing marca el pago REFUNDED (con la fila del pago bloqueada); debe ser idempotente
+     * (PayPal reenvía). Devuelve la nota que se guarda junto al evento si el manejador rehúsa registrarlo ({@code null} = sin nota).
+     */
+    String onPaymentReversed(Reversal reversal);
+
+    /** Barrido del repaso programado de billing, bajo su candado de sesión y sin transacción exterior. */
+    void sweep();
+}

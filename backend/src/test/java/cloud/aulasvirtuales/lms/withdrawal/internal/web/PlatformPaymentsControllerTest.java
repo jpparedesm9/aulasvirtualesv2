@@ -1,0 +1,103 @@
+package cloud.aulasvirtuales.lms.withdrawal.internal.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.billing.internal.PaymentStore;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import cloud.aulasvirtuales.lms.withdrawal.internal.Destinations;
+import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalMethod;
+import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalService;
+import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalStore.Withdrawal;
+import cloud.aulasvirtuales.lms.withdrawal.internal.WithdrawalTestSupport;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+class PlatformPaymentsControllerTest extends WithdrawalTestSupport {
+
+    @Autowired PaymentStore payments;
+    @Autowired WithdrawalService service;
+
+    private Withdrawal request(long cents) {
+        return service.request(t.tenantId(), t.adminUserId(), cents, currentPct(), WithdrawalMethod.PAYPAL, new Destinations.Input("pagos@instituto.test", null, null, null, null, null, null));
+    }
+
+    private Withdrawal paidWithdrawal(long cents) {
+        Withdrawal w = request(cents);
+        service.approve(w.id(), rootId);
+        return service.markPaid(w.id(), rootId, "PP-T8-" + w.id()).withdrawal();
+    }
+
+    @Test
+    void unifiedHistoryHasEveryKindOfMovementWithTotalsAndFilters() {
+        UUID plan = UUID.randomUUID();
+        payments.insertIfAbsent(new PaymentStore.Payment(plan, t.tenantId(), null, "PLATFORM_PLAN", 5_000, "SALE-C8-" + plan, "COMPLETED",
+                Instant.now().minusSeconds(3_600), null));
+        payments.markRefunded(plan);
+        UUID member = UUID.randomUUID();
+        payments.insertIfAbsent(new PaymentStore.Payment(member, t.tenantId(), null, "MEMBERSHIP", 3_000, "SALE-C8-" + member, "COMPLETED",
+                Instant.now().minusSeconds(1_800), null));
+        jdbc().sql("INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id, note) VALUES (:id, :t, 'REFUND', -1000, now(), :p, 'reembolso parcial')")
+                .param("id", UUID.randomUUID()).param("t", t.tenantId()).param("p", member).update();
+        credit(t.tenantId(), 13_000);   // F3: el REFUND de -1 000 ya cuenta como disponible
+        paidWithdrawal(10_000);
+        request(2_000);   // abierta: no es un movimiento todavía
+
+        MvcTestResult r = platformGet("/api/platform/payments?tenantId=" + t.tenantId());
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<List<String>>json(r, "$.rows[*].type")).containsExactlyInAnyOrder("PLATFORM_PLAN", "REFUND", "MEMBERSHIP", "REFUND", "WITHDRAWAL");
+        assertThat(TenantApi.<Integer>json(r, "$.totals.platformPlanCents")).isEqualTo(5_000);
+        assertThat(TenantApi.<Integer>json(r, "$.totals.membershipCents")).isEqualTo(3_000);
+        assertThat(TenantApi.<Integer>json(r, "$.totals.refundCents")).isEqualTo(-6_000);
+        assertThat(TenantApi.<Integer>json(r, "$.totals.withdrawalCents")).isEqualTo(-9_000);
+        assertThat(TenantApi.<Integer>json(r, "$.totals.commissionCents")).isEqualTo(1_000);
+        assertThat(TenantApi.<Integer>json(r, "$.totals.cashFlowCents")).isEqualTo(-7_000);
+        assertThat(TenantApi.body(r)).contains("\"tenantSlug\":\"" + t.slug() + "\"");
+
+        MvcTestResult onlyW = platformGet("/api/platform/payments?type=WITHDRAWAL&tenantId=" + t.tenantId());
+        assertThat(TenantApi.<List<String>>json(onlyW, "$.rows[*].type")).containsExactly("WITHDRAWAL");
+        assertThat(TenantApi.<Integer>json(onlyW, "$.rows[0].commissionCents")).isEqualTo(1_000);
+        assertThat(TenantApi.<Integer>json(onlyW, "$.totals.cashFlowCents")).isEqualTo(-9_000);
+        assertThat(TenantApi.<List<Object>>json(platformGet("/api/platform/payments?tenantId=" + t.tenantId() + "&from=2099-01-01T00:00:00Z"), "$.rows")).isEmpty();
+        assertThat(platformGet("/api/platform/payments?type=NOPE").getResponse().getStatus()).isEqualTo(422);
+    }
+
+    @Test
+    void ledgerOfATenantListsItsEntriesWithTheBalance() {
+        credit(t.tenantId(), 10_000);
+        Withdrawal w = request(10_000);
+        MvcTestResult r = platformGet("/api/platform/ledger/" + t.tenantId());
+        assertThat(r.getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<String>json(r, "$.slug")).isEqualTo(t.slug());
+        assertThat(TenantApi.<Integer>json(r, "$.availableCents")).isZero();
+        assertThat(TenantApi.<List<String>>json(r, "$.entries[*].kind")).containsExactlyInAnyOrder("ADJUSTMENT", "WITHDRAWAL", "COMMISSION");
+        assertThat(TenantApi.body(r)).contains(w.id().toString());
+        assertThat(platformGet("/api/platform/ledger/" + UUID.randomUUID()).getResponse().getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void pagingIsBoundedAndNothingExposesTheDestination() {
+        credit(t.tenantId(), 10_000);
+        MvcTestResult w = requestWithdrawal(10_000, "BANK", BANK_DEST);
+        assertThat(w.getResponse().getStatus()).isEqualTo(201);
+        String base = "/api/platform/payments?tenantId=" + t.tenantId();
+        assertThat(platformGet(base + "&page=-5&size=0").getResponse().getStatus()).isEqualTo(200);
+        assertThat(platformGet(base + "&page=2147483647&size=100000").getResponse().getStatus()).isEqualTo(200);
+        assertThat(TenantApi.<List<Object>>json(platformGet("/api/platform/payments?size=100000"), "$.rows").size()).isLessThanOrEqualTo(100);
+        assertThat(platformGet("/api/platform/ledger/" + t.tenantId() + "?page=2147483647&size=100000").getResponse().getStatus()).isEqualTo(200);
+        String all = TenantApi.body(platformGet(base)) + TenantApi.body(platformGet("/api/platform/ledger/" + t.tenantId()));
+        assertThat(all).doesNotContain(ACCOUNT).doesNotContain(DOCUMENT).doesNotContain("destination");
+    }
+
+    @Test
+    void onlyThePlatformAdminCanReadThem() {
+        int status = mvc.get().uri("/api/platform/payments").header("Host", PLATFORM_HOST).header("Authorization", "Bearer " + admin)
+                .exchange().getResponse().getStatus();
+        assertThat(status).isIn(401, 403);
+        assertThat(api.get(admin, "/api/platform/payments").getResponse().getStatus()).isIn(401, 403);
+        assertThat(api.get(admin, "/api/platform/ledger/" + t.tenantId()).getResponse().getStatus()).isIn(401, 403);
+    }
+}

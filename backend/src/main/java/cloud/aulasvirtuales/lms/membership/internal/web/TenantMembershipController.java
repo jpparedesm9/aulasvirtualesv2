@@ -1,0 +1,158 @@
+package cloud.aulasvirtuales.lms.membership.internal.web;
+
+import cloud.aulasvirtuales.lms.billing.BillingTerms;
+import cloud.aulasvirtuales.lms.billing.MembershipPayments;
+import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
+import cloud.aulasvirtuales.lms.identity.UserAccount;
+import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.membership.LedgerBalance;
+import cloud.aulasvirtuales.lms.membership.Memberships;
+import cloud.aulasvirtuales.lms.membership.internal.LedgerService;
+import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionService;
+import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore;
+import cloud.aulasvirtuales.lms.membership.internal.MemberSubscriptionStore.MemberSub;
+import cloud.aulasvirtuales.lms.membership.internal.MembershipJoinService;
+import cloud.aulasvirtuales.lms.membership.internal.MembershipOfferService;
+import cloud.aulasvirtuales.lms.membership.internal.MembershipOfferService.OfferView;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.IncomeView;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.JoinResponse;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MemberRow;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MemberView;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MonthView;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.MyMembership;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.OfferUpdate;
+import cloud.aulasvirtuales.lms.membership.internal.web.MembershipDtos.PaymentRow;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.shared.web.PageResponse;
+import jakarta.validation.Valid;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Membresía de la institución: oferta e ingresos ({@code membership:manage}) y «Mi membresía» (cualquier usuario con sesión). */
+@RestController
+@RequestMapping("/api/tenant/membership")
+public class TenantMembershipController {
+
+    private final MembershipOfferService offers;
+    private final MembershipJoinService join;
+    private final MemberSubscriptionService lifecycle;
+    private final LedgerService ledger;
+    private final MemberSubscriptionStore subs;
+    private final MembershipPayments payments;
+    private final UserAccounts accounts;
+    private final BillingTerms terms;
+    private final Memberships memberships;
+
+    public TenantMembershipController(MembershipOfferService offers, MembershipJoinService join, MemberSubscriptionService lifecycle, LedgerService ledger,
+                                      MemberSubscriptionStore subs, MembershipPayments payments, UserAccounts accounts, BillingTerms terms,
+                                      Memberships memberships) {
+        this.offers = offers;
+        this.join = join;
+        this.lifecycle = lifecycle;
+        this.ledger = ledger;
+        this.subs = subs;
+        this.payments = payments;
+        this.accounts = accounts;
+        this.terms = terms;
+        this.memberships = memberships;
+    }
+
+    @GetMapping("/offer")
+    @PreAuthorize("@perm.has('membership:manage')")
+    public OfferView offer() { return offers.view(TenantContext.require()); }
+
+    @PutMapping("/offer")
+    @PreAuthorize("@perm.has('membership:manage')")
+    public OfferView updateOffer(@Valid @RequestBody OfferUpdate body) {
+        return offers.update(TenantContext.require(), body.enabled(), body.priceCents(), body.title(), body.benefits());
+    }
+
+    /** Saldo disponible y retenido, ingresos por mes (UTC, el del pago; el actual el último) y cifras de miembros. */
+    @GetMapping("/income")
+    @PreAuthorize("@perm.has('membership:manage')")
+    public IncomeView income(@RequestParam(defaultValue = "12") int months) {
+        UUID tenantId = TenantContext.require();
+        int m = Math.max(1, Math.min(months, 24));
+        LedgerBalance b = ledger.balance(tenantId);
+        List<MonthView> series = ledger.lastMonths(tenantId, m).stream().map(x -> new MonthView(x.month(), x.grossCents(), x.refundsCents())).toList();
+        return new IncomeView(b.availableCents(), b.pendingCents(), series, memberships.activeMemberIds(tenantId).size(), subs.mrrCents(tenantId), terms.holdDays());
+    }
+
+    @GetMapping("/members")
+    @PreAuthorize("@perm.has('membership:manage')")
+    public PageResponse<MemberRow> members(@RequestParam(required = false) SubscriptionStatus status, @RequestParam(defaultValue = "0") int page,
+                                           @RequestParam(defaultValue = "20") int size) {
+        UUID tenantId = TenantContext.require();
+        int s = Math.max(1, Math.min(size, 100));
+        int p = Math.max(0, page);
+        List<MemberSub> rows = subs.page(tenantId, status, p, s);
+        Map<UUID, UserAccount> users = accounts.findAllById(rows.stream().map(MemberSub::userId).distinct().toList()).stream()
+                .collect(Collectors.toMap(UserAccount::id, Function.identity(), (a, b) -> a));
+        List<MemberRow> content = rows.stream().map(r -> {
+            UserAccount u = users.get(r.userId());
+            return new MemberRow(r.id(), r.userId(), u == null ? null : u.displayName(), u == null ? null : u.email(), r.status(), r.source(), r.priceCents(),
+                    r.currentPeriodEnd(), r.cancelAtPeriodEnd(), r.createdAt());
+        }).toList();
+        return new PageResponse<>(content, subs.count(tenantId, status), p, s);
+    }
+
+    @GetMapping("/payments")
+    @PreAuthorize("@perm.has('membership:manage')")
+    public PageResponse<PaymentRow> payments(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        UUID tenantId = TenantContext.require();
+        int s = Math.max(1, Math.min(size, 100));
+        int p = Math.max(0, page);
+        List<MembershipPayments.MembershipPayment> rows = payments.page(tenantId, p, s);
+        Map<UUID, UUID> userBySub = new HashMap<>();   // computeIfAbsent con null no guarda: miembro borrado, la fila sale sin nombre
+        for (MembershipPayments.MembershipPayment r : rows) {
+            if (r.memberSubscriptionId() != null) {
+                userBySub.computeIfAbsent(r.memberSubscriptionId(), id -> subs.byId(id).filter(x -> tenantId.equals(x.tenantId())).map(MemberSub::userId).orElse(null));
+            }
+        }
+        Map<UUID, String> names = accounts.findAllById(userBySub.values().stream().filter(Objects::nonNull).distinct().toList()).stream()
+                .collect(Collectors.toMap(UserAccount::id, UserAccount::displayName, (a, b) -> a));
+        List<PaymentRow> content = rows.stream().map(r -> {
+            UUID userId = r.memberSubscriptionId() == null ? null : userBySub.get(r.memberSubscriptionId());
+            return new PaymentRow(r.id(), userId == null ? null : names.get(userId), r.amountCents(), r.status(), r.paidAt(), r.refundedAt());
+        }).toList();
+        return new PageResponse<>(content, payments.count(tenantId), p, s);
+    }
+
+    @GetMapping("/me")
+    public MyMembership me() {
+        UUID tenantId = TenantContext.require();
+        UUID userId = userId();
+        return new MyMembership(join.publicView(tenantId, false), join.mine(tenantId, userId).map(MemberView::of).orElse(null));
+    }
+
+    @PostMapping("/join")
+    public JoinResponse joinSignedIn() { return JoinResponse.of(join.joinSignedIn(TenantContext.require(), userId())); }
+
+    @PostMapping("/me/cancel")
+    public MyMembership cancel() {
+        lifecycle.cancelByMember(TenantContext.require(), userId());
+        return me();
+    }
+
+    private static UUID userId() {
+        AuthenticatedPrincipal p = AuthenticatedPrincipal.current();
+        if (p.kind() != AuthenticatedPrincipal.Kind.USER) throw new DomainException(ErrorCode.FORBIDDEN);
+        return p.userId();
+    }
+}

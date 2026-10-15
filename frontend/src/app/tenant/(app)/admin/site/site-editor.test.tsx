@@ -63,7 +63,7 @@ describe('SiteEditor — paleta y lienzo', () => {
     expect(names.some((n) => n.startsWith('Imagen'))).toBe(true);
     expect(names.some((n) => n.startsWith('Cursos destacados'))).toBe(true);
     for (const name of ['Cifras', 'Programas', 'Texto e imagen', 'Testimonios']) expect(names.some((n) => n.startsWith(name)), name).toBe(true);
-    expect(names).toHaveLength(16);
+    expect(names).toHaveLength(17);
   });
 
   describe('video seed dialog', () => {

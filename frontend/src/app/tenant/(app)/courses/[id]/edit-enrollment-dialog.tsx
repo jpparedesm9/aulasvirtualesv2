@@ -14,7 +14,8 @@ export function EditEnrollmentDialog({ courseId, participant: p, roles, open, on
   const tc = useTranslations('common');
   const te = useTranslations('errors');
   const { toast } = useToast();
-  const protectedByMethod = p.methodType === 'COHORT';
+  const isMembership = p.methodType === 'MEMBERSHIP';
+  const protectedByMethod = p.methodType === 'COHORT' || isMembership;
   const [role, setRole] = useState(p.roleCode);
   const [suspended, setSuspended] = useState(p.status === 'SUSPENDED');
   const [startsAt, setStartsAt] = useState(toLocalInput(p.startsAt));
@@ -44,18 +45,18 @@ export function EditEnrollmentDialog({ courseId, participant: p, roles, open, on
       <DialogContent title={`${t('edit')} — ${p.user.displayName}`} description={t('editBody')} closeLabel={tc('close')}>
         <form onSubmit={submit} noValidate className="grid gap-7">
           {error ? <Alert tone="danger">{error}</Alert> : null}
-          {protectedByMethod ? <Alert tone="info">{t('protectedHint')}</Alert> : null}
+          {protectedByMethod ? <Alert tone="info">{t(isMembership ? 'protectedMembershipHint' : 'protectedHint')}</Alert> : null}
           <Field htmlFor="ee-role" label={t('role')}>
             <Select id="ee-role" value={role} onValueChange={setRole} disabled={protectedByMethod} options={roles.map((r) => ({ value: r.code, label: r.name }))} />
           </Field>
-          <Checkbox id="ee-suspended" checked={suspended} onCheckedChange={setSuspended} label={t('suspended')} />
+          <Checkbox id="ee-suspended" checked={suspended} onCheckedChange={setSuspended} disabled={isMembership} label={t('suspended')} />
           <div className="grid gap-7 sm:grid-cols-2">
-            <Field htmlFor="ee-start" label={t('startsAt')}><Input id="ee-start" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} /></Field>
-            <Field htmlFor="ee-end" label={t('endsAt')}><Input id="ee-end" type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} /></Field>
+            <Field htmlFor="ee-start" label={t('startsAt')}><Input id="ee-start" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} disabled={isMembership} /></Field>
+            <Field htmlFor="ee-end" label={t('endsAt')}><Input id="ee-end" type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} disabled={isMembership} /></Field>
           </div>
           <DialogFooter className="mt-0">
             <Button variant="secondary" onClick={() => onOpenChange(false)}>{tc('cancel')}</Button>
-            <Button type="submit" loading={pending}>{tc('save')}</Button>
+            <Button type="submit" loading={pending} disabled={isMembership}>{tc('save')}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

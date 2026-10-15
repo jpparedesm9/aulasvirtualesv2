@@ -554,7 +554,7 @@ public class SubscriptionService {
 
     /** Estados de PayPal en los que la suscripción no cobra ni puede cobrar sin una nueva aprobación. APPROVED (transitorio) sí cuenta como viva. */
     private static boolean notCharging(String remoteStatus) {
-        return "CANCELLED".equals(remoteStatus) || "EXPIRED".equals(remoteStatus) || "APPROVAL_PENDING".equals(remoteStatus);
+        return cloud.aulasvirtuales.lms.billing.PayPalStatus.of(remoteStatus).notCharging();
     }
 
     private static boolean notFound(DomainException e) { return Integer.valueOf(404).equals(e.properties().get("status")); }

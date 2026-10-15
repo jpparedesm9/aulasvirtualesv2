@@ -88,7 +88,10 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
                   </div>
                 </TableCell>
                 <TableCell>{roleName(p.roleCode)}</TableCell>
-                <TableCell>{p.methodType ? t(`method${p.methodType}`) : '—'}</TableCell>
+                <TableCell>
+                  {p.methodType ? t(`method${p.methodType}`) : '—'}
+                  {p.methodType === 'MEMBERSHIP' ? <span className="mt-1 block text-xs text-fg-muted">{t('protectedMembershipHint')}</span> : null}
+                </TableCell>
                 <TableCell>
                   {p.status === 'SUSPENDED' ? <Badge tone="warning" dot>{t('statusSUSPENDED')}</Badge>
                     : p.effective ? <Badge tone="success" dot>{t('statusACTIVE')}</Badge> : <Badge tone="neutral" dot>{t('notCurrent')}</Badge>}
@@ -98,8 +101,10 @@ export function ParticipantsPanel({ courseId, canManage }: { courseId: string; c
                 {canManage ? (
                   <TableCell>
                     <div className="flex justify-end gap-2">
-                      <IconButton label={`${t('edit')}: ${p.user.displayName}`} variant="ghost" size="sm" onClick={() => setEditing(p)}><Pencil className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton>
-                      {p.methodType !== 'COHORT' ? (
+                      {p.methodType !== 'MEMBERSHIP' ? (
+                        <IconButton label={`${t('edit')}: ${p.user.displayName}`} variant="ghost" size="sm" onClick={() => setEditing(p)}><Pencil className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton>
+                      ) : null}
+                      {p.methodType !== 'COHORT' && p.methodType !== 'MEMBERSHIP' ? (
                         <IconButton label={`${t('unenrol')}: ${p.user.displayName}`} variant="ghost" size="sm" onClick={() => setRemoving(p)}><Trash2 className="size-icon" strokeWidth={1.75} aria-hidden /></IconButton>
                       ) : null}
                     </div>

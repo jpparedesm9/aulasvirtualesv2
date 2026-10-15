@@ -1,0 +1,74 @@
+package cloud.aulasvirtuales.lms.membership.internal;
+
+import cloud.aulasvirtuales.lms.membership.LedgerBalance;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Libro mayor ({@code ledger_entry}, tabla global de solo añadir: no hay UPDATE ni DELETE aquí). */
+@Component
+public class LedgerStore {
+
+    public record Entry(UUID id, UUID tenantId, String kind, long amountCents, Instant availableAt, UUID paymentId, UUID withdrawalId, String note,
+                        Instant createdAt) { }
+    public record MonthTotal(String month, long grossCents, long refundsCents) { }
+
+    private final JdbcClient jdbc;
+
+    LedgerStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
+
+    static Entry map(ResultSet rs, int n) throws SQLException {
+        return new Entry(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class), rs.getString("kind"), rs.getLong("amount_cents"),
+                MembershipJdbc.ts(rs, "available_at"), rs.getObject("payment_id", UUID.class), rs.getObject("withdrawal_id", UUID.class),
+                rs.getString("note"), MembershipJdbc.ts(rs, "created_at"));
+    }
+
+    /** {@code true} si se insertó; un asiento con pago es único por (pago, tipo). Se une a la transacción del llamador. */
+    @Transactional
+    public boolean insertIfAbsent(Entry e) {
+        return jdbc.sql("""
+                INSERT INTO ledger_entry (id, tenant_id, kind, amount_cents, available_at, payment_id, withdrawal_id, note)
+                VALUES (:id, :t, :kind, :amount, :available, :payment, :withdrawal, :note) ON CONFLICT (payment_id, kind) DO NOTHING""")
+                .param("id", e.id()).param("t", e.tenantId()).param("kind", e.kind()).param("amount", e.amountCents())
+                .param("available", MembershipJdbc.odt(e.availableAt())).param("payment", e.paymentId()).param("withdrawal", e.withdrawalId())
+                .param("note", e.note()).update() == 1;
+    }
+
+    @Transactional(readOnly = true)
+    public LedgerBalance balance(UUID tenantId) {
+        return jdbc.sql("""
+                SELECT coalesce(sum(amount_cents) FILTER (WHERE available_at <= now()), 0) AS available,
+                       coalesce(sum(amount_cents) FILTER (WHERE available_at > now()), 0) AS pending
+                  FROM ledger_entry WHERE tenant_id = :t""")
+                .param("t", tenantId).query((rs, n) -> new LedgerBalance(rs.getLong("available"), rs.getLong("pending"))).single();
+    }
+
+    /**
+     * Ventas brutas y devoluciones (en positivo) por mes UTC desde {@code since}, solo los meses con asientos. El mes es el del PAGO
+     * ({@code billing_payment.paid_at}): una venta registrada tarde por un reintento del webhook o el repaso cae en su mes real, y
+     * su reembolso se resta en ese mismo mes. Los asientos sin pago (ADJUSTMENT) usan {@code created_at}.
+     */
+    @Transactional(readOnly = true)
+    public List<MonthTotal> monthly(UUID tenantId, Instant since) {
+        return jdbc.sql("""
+                SELECT to_char(coalesce(p.paid_at, e.created_at) AT TIME ZONE 'UTC', 'YYYY-MM') AS month,
+                       coalesce(sum(e.amount_cents) FILTER (WHERE e.kind = 'SALE'), 0) AS gross,
+                       coalesce(-sum(e.amount_cents) FILTER (WHERE e.kind IN ('REFUND','REVERSAL')), 0) AS refunds
+                  FROM ledger_entry e LEFT JOIN billing_payment p ON p.id = e.payment_id
+                 WHERE e.tenant_id = :t AND coalesce(p.paid_at, e.created_at) >= :since GROUP BY 1 ORDER BY 1""")
+                .param("t", tenantId).param("since", MembershipJdbc.odt(since))
+                .query((rs, n) -> new MonthTotal(rs.getString("month"), rs.getLong("gross"), rs.getLong("refunds"))).list();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Entry> ofPayment(UUID paymentId) {
+        return jdbc.sql("SELECT id, tenant_id, kind, amount_cents, available_at, payment_id, withdrawal_id, note, created_at FROM ledger_entry WHERE payment_id = :p ORDER BY created_at")
+                .param("p", paymentId).query(LedgerStore::map).list();
+    }
+}

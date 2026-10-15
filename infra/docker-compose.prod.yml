@@ -65,11 +65,18 @@ services:
       # Correo: sin un EmailSender real (bean @Primary, ver docs/deploy.md §0.3) los correos SOLO se registran en el log.
       # El cuerpo (enlaces de restablecimiento) no se escribe salvo MAIL_LOG_BODY=true.
       MAIL_LOG_BODY: ${MAIL_LOG_BODY:-false}
+      # Clave maestra: cifra el destino de los retiros y las credenciales guardadas (docs/deploy.md §25.3). Sin ella los retiros responden 503.
+      SETTINGS_MASTER_KEY: ${SETTINGS_MASTER_KEY:-}
       # Base pública de la API: de ella sale la URL del webhook de PayPal (docs/deploy.md §20).
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-https://api.${APP_BASE_DOMAIN}}
       # Cobros (docs/deploy.md §20.2). ENFORCE_PLAN=false desactiva TODOS los límites del plan: nunca en producción.
       APP_BILLING_ENFORCE_PLAN: ${APP_BILLING_ENFORCE_PLAN:-true}
       APP_RATE_LIMIT_CHECKOUT_PER_MINUTE: ${APP_RATE_LIMIT_CHECKOUT_PER_MINUTE:-10}
+      # Alta pública de membresías (docs/deploy.md §24.2): por IP y minuto
+      APP_RATE_LIMIT_MEMBERSHIP_JOIN_PER_MINUTE: ${APP_RATE_LIMIT_MEMBERSHIP_JOIN_PER_MINUTE:-5}
+      APP_RATE_LIMIT_MEMBERSHIP_PUBLIC_PER_MINUTE: ${APP_RATE_LIMIT_MEMBERSHIP_PUBLIC_PER_MINUTE:-30}
+      # Solicitud de retiro (cobros C): por IP y minuto
+      APP_RATE_LIMIT_WITHDRAWAL_REQUEST_PER_MINUTE: ${APP_RATE_LIMIT_WITHDRAWAL_REQUEST_PER_MINUTE:-10}
       APP_BILLING_RECONCILE_DELAY: ${APP_BILLING_RECONCILE_DELAY:-PT6H}
       APP_BILLING_RECONCILE_INITIAL_DELAY: ${APP_BILLING_RECONCILE_INITIAL_DELAY:-PT5M}
     deploy:

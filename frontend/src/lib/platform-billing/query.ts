@@ -9,10 +9,13 @@ export function qs(params: object): string {
   return s ? `?${s}` : '';
 }
 
-/** Página 0-based de un parámetro de URL (cualquier valor no entero o negativo es la primera). */
+/** Página máxima que se pide (el backend la acota igual: más allá desbordaría el `int` del OFFSET). */
+export const MAX_PAGE = 1_000_000;
+
+/** Página 0-based de un parámetro de URL (cualquier valor no entero o negativo es la primera; el tope es {@link MAX_PAGE}). */
 export function pageOf(raw: string | undefined): number {
   const n = Number(raw);
-  return Number.isInteger(n) && n > 0 ? n : 0;
+  return Number.isInteger(n) && n > 0 ? Math.min(n, MAX_PAGE) : 0;
 }
 
 /** Estados por los que filtra el backend; `FREE` = instituciones sin suscripción de pago. */

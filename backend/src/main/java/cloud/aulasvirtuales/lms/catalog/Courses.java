@@ -12,4 +12,6 @@ public interface Courses {
     /** ¿Está el curso oculto para el usuario (curso o categoría ocultos y sin {@code course:viewhidden})? */
     boolean isHiddenFor(UUID courseId, UUID userId);
     List<CourseView> findAll(Collection<UUID> courseIds);
+    /** Cursos que ve un visitante: visibles y sin categoría ancestro oculta, por nombre. No comprueba permisos (institución del contexto). */
+    List<CourseView> visibleCourses();
 }

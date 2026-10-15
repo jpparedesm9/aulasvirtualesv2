@@ -38,6 +38,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /** Lecturas públicas de la portada y del mantenimiento: un solo contador por IP para todo el prefijo (solo GET). */
     private static final String PUBLIC_SITE_PREFIX = "/api/public/site/";
     private static final String PUBLIC_SITE_KEY = PUBLIC_SITE_PREFIX + "*";
+    /** Oferta pública de la membresía (GET): consulta la oferta, el plan y los cursos visibles; mismo cupo que la portada, contador propio. */
+    private static final String PUBLIC_MEMBERSHIP = "/api/public/membership";
+    private static final String PUBLIC_MEMBERSHIP_KEY = "GET " + PUBLIC_MEMBERSHIP;
 
     private final Cache<String, AtomicInteger> counters = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(1)).maximumSize(200_000).build();
@@ -60,6 +63,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/platform/settings/paypal/test", 10),
                 // Checkout de PayPal: crea una suscripción en PayPal por llamada
                 Map.entry("/api/tenant/billing/checkout", props.checkoutPerMinute()),
+                // Alta pública de miembros: crea una cuenta y una suscripción de PayPal por llamada (cobros B)
+                Map.entry("/api/public/membership/join", props.membershipJoinPerMinute()),
+                Map.entry("/api/public/membership/return", props.membershipPublicPerMinute()),
+                Map.entry("/api/public/membership/confirm", props.membershipPublicPerMinute()),
+                // Alta con sesión: crea una suscripción de PayPal, como el checkout
+                Map.entry("/api/tenant/membership/join", props.checkoutPerMinute()),
+                // Solicitud de retiro: además del límite por institución y día (WithdrawalService), un tope por IP.
+                // Solo cuenta el POST de la ruta exacta: el historial (GET) y /{id}/cancel no se limitan aquí.
+                Map.entry("/api/tenant/withdrawals", props.withdrawalRequestPerMinute()),
                 // Webhook de Bunny: holgado frente a las ráfagas legítimas (varios avisos por vídeo), pero acota el abuso por IP
                 Map.entry("/api/webhooks/bunny-stream", 300),
                 // Webhook de PayPal: cada llamada cuesta una verificación contra PayPal; el tráfico legítimo es de unas pocas por minuto
@@ -73,14 +85,17 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     /** Clave de límite de la ruta (el path exacto o la plantilla de una ruta con id), o nulo si no está limitada. */
     private String routeKey(String method, String path) {
-        if ("GET".equals(method)) return path.startsWith(PUBLIC_SITE_PREFIX) ? PUBLIC_SITE_KEY : null;
+        if ("GET".equals(method)) {
+            if (PUBLIC_MEMBERSHIP.equals(path)) return PUBLIC_MEMBERSHIP_KEY;
+            return path.startsWith(PUBLIC_SITE_PREFIX) ? PUBLIC_SITE_KEY : null;
+        }
         if (!"POST".equals(method)) return null;
         if (limits.containsKey(path)) return path;
         return VIDEO_UPLOADS.matcher(path).matches() ? VIDEO_UPLOADS_KEY : null;
     }
 
     private int limitOf(String key) {
-        if (PUBLIC_SITE_KEY.equals(key)) return publicSitePerMinute;
+        if (PUBLIC_SITE_KEY.equals(key) || PUBLIC_MEMBERSHIP_KEY.equals(key)) return publicSitePerMinute;
         return VIDEO_UPLOADS_KEY.equals(key) ? videoUploadsPerMinute : limits.get(key);
     }
 

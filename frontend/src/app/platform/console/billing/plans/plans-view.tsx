@@ -18,7 +18,7 @@ const CODE_RE = /^[A-Z][A-Z0-9_]{1,31}$/;
 /** Mensajes de validación (claves de `platformBilling`): el esquema devuelve la clave y la vista la traduce. */
 const ERR = {
   required: 'errRequired', codeInvalid: 'errCode', maxUsersInvalid: 'errMaxUsers', priceInvalid: 'errPrice', sortInvalid: 'errSort',
-  pctInvalid: 'errPct', daysInvalid: 'errDays', feeInvalid: 'errFee', urlInvalid: 'errUrl',
+  pctInvalid: 'errPct', daysInvalid: 'errDays', feeInvalid: 'errFee', urlInvalid: 'errUrl', minInvalid: 'errWithdrawalMin', emailInvalid: 'errEmail',
 } as const;
 type ErrKey = keyof typeof ERR;
 const isErrKey = (m: string | undefined): m is ErrKey => m !== undefined && m in ERR;
@@ -229,20 +229,31 @@ function PlanDialog({ plan, onClose }: { plan: BillingPlanView | null; onClose: 
   );
 }
 
+/** Correo simple: sin nombre ni ángulos (el backend lo valida de nuevo). */
+const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[A-Za-z]{2,}$/;
+
 const settingsSchema = z.object({
   annualDiscountPct: z.string().check(z.trim()),
   graceDays: z.string().check(z.trim()),
   salesContactUrl: z.string().check(z.trim(), z.maxLength(300)),
-  payoutFeePct: z.string().check(z.trim()),
+  withdrawalCommissionPct: z.string().check(z.trim()),
+  withdrawalMinUsd: z.string().check(z.trim()),
+  contactEmail: z.string().check(z.trim(), z.maxLength(254)),
+  holdDays: z.string().check(z.trim()),
 }).check(
   z.refine((v) => { const n = parseInteger(v.annualDiscountPct); return n !== null && n <= 90; }, { path: ['annualDiscountPct'], error: 'pctInvalid' }),
   z.refine((v) => { const n = parseInteger(v.graceDays); return n !== null && n <= 30; }, { path: ['graceDays'], error: 'daysInvalid' }),
   z.refine((v) => v.salesContactUrl === '' || /^(https:\/\/|mailto:)\S+$/i.test(v.salesContactUrl), { path: ['salesContactUrl'], error: 'urlInvalid' }),
-  z.refine((v) => { const n = parseInteger(v.payoutFeePct); return n !== null && n <= 50; }, { path: ['payoutFeePct'], error: 'feeInvalid' }),
+  z.refine((v) => { const n = parseInteger(v.withdrawalCommissionPct); return n !== null && n <= 50; }, { path: ['withdrawalCommissionPct'], error: 'feeInvalid' }),
+  z.refine((v) => { const c = usdToCents(v.withdrawalMinUsd); return c !== null && c >= 100 && c <= 10_000_000; }, { path: ['withdrawalMinUsd'], error: 'minInvalid' }),
+  z.refine((v) => v.contactEmail === '' || EMAIL_RE.test(v.contactEmail), { path: ['contactEmail'], error: 'emailInvalid' }),
+  z.refine((v) => { const n = parseInteger(v.holdDays); return n !== null && n <= 30; }, { path: ['holdDays'], error: 'daysInvalid' }),
 );
 
 const settingsDefaults = (s: BillingSettingsView) => ({
-  annualDiscountPct: String(s.annualDiscountPct), graceDays: String(s.graceDays), salesContactUrl: s.salesContactUrl ?? '', payoutFeePct: String(s.payoutFeePct),
+  annualDiscountPct: String(s.annualDiscountPct), graceDays: String(s.graceDays), salesContactUrl: s.salesContactUrl ?? '',
+  withdrawalCommissionPct: String(s.withdrawalCommissionPct), withdrawalMinUsd: centsToUsd(s.withdrawalMinCents), contactEmail: s.contactEmail ?? '',
+  holdDays: String(s.holdDays),
 });
 
 /** Ajustes generales de cobros. Solo viaja lo que cambió; el backend conserva lo omitido. */
@@ -263,11 +274,16 @@ function SettingsCard({ settings }: { settings: BillingSettingsView }) {
       const body: SettingsUpdateBody = {};
       const discount = parseInteger(v.annualDiscountPct) ?? settings.annualDiscountPct;
       const grace = parseInteger(v.graceDays) ?? settings.graceDays;
-      const fee = parseInteger(v.payoutFeePct) ?? settings.payoutFeePct;
+      const fee = parseInteger(v.withdrawalCommissionPct) ?? settings.withdrawalCommissionPct;
+      const min = usdToCents(v.withdrawalMinUsd) ?? settings.withdrawalMinCents;
+      const hold = parseInteger(v.holdDays) ?? settings.holdDays;
       if (discount !== settings.annualDiscountPct) body.annualDiscountPct = discount;
       if (grace !== settings.graceDays) body.graceDays = grace;
       if (v.salesContactUrl !== (settings.salesContactUrl ?? '')) body.salesContactUrl = v.salesContactUrl;
-      if (fee !== settings.payoutFeePct) body.payoutFeePct = fee;
+      if (fee !== settings.withdrawalCommissionPct) body.withdrawalCommissionPct = fee;
+      if (min !== settings.withdrawalMinCents) body.withdrawalMinCents = min;
+      if (v.contactEmail !== (settings.contactEmail ?? '')) body.contactEmail = v.contactEmail;
+      if (hold !== settings.holdDays) body.holdDays = hold;
       if (Object.keys(body).length === 0) { noChanges.current = true; return; }
       discountChanged.current = body.annualDiscountPct !== undefined;
       const saved = await save.mutateAsync(body);
@@ -293,11 +309,20 @@ function SettingsCard({ settings }: { settings: BillingSettingsView }) {
           <Field htmlFor="bs-grace" label={t('graceDays')} help={t('graceDaysHelp')} error={msg(errors.graceDays?.message)}>
             <Input id="bs-grace" type="number" inputMode="numeric" min={0} max={30} step={1} {...register('graceDays')} />
           </Field>
+          <Field htmlFor="bs-hold" label={t('holdDays')} help={t('holdDaysHelp')} error={msg(errors.holdDays?.message)}>
+            <Input id="bs-hold" type="number" inputMode="numeric" min={0} max={30} step={1} {...register('holdDays')} />
+          </Field>
           <Field htmlFor="bs-sales" label={t('salesContactUrl')} help={t('salesContactHelp')} error={msg(errors.salesContactUrl?.message)}>
             <Input id="bs-sales" autoComplete="off" spellCheck={false} placeholder="https://" {...register('salesContactUrl')} />
           </Field>
-          <Field htmlFor="bs-fee" label={t('payoutFeePct')} help={t('payoutFeeHelp')} error={msg(errors.payoutFeePct?.message)}>
-            <Input id="bs-fee" type="number" inputMode="numeric" min={0} max={50} step={1} {...register('payoutFeePct')} />
+          <Field htmlFor="bs-fee" label={t('withdrawalCommissionPct')} help={t('withdrawalCommissionHelp')} error={msg(errors.withdrawalCommissionPct?.message)}>
+            <Input id="bs-fee" type="number" inputMode="numeric" min={0} max={50} step={1} {...register('withdrawalCommissionPct')} />
+          </Field>
+          <Field htmlFor="bs-min" label={t('withdrawalMinUsd')} help={t('withdrawalMinHelp')} error={msg(errors.withdrawalMinUsd?.message)}>
+            <Input id="bs-min" inputMode="decimal" autoComplete="off" {...register('withdrawalMinUsd')} />
+          </Field>
+          <Field htmlFor="bs-contact" label={t('contactEmail')} help={t('contactEmailHelp')} error={msg(errors.contactEmail?.message)}>
+            <Input id="bs-contact" type="email" autoComplete="off" spellCheck={false} {...register('contactEmail')} />
           </Field>
           <div><Button type="submit" loading={pending}>{tc('save')}</Button></div>
         </form>

@@ -5,11 +5,11 @@ import java.time.Instant;
 import java.util.UUID;
 import org.hibernate.annotations.TenantId;
 
-/** Método de matrícula de un curso (≈ {@code enrol} de Moodle): manual, autoservicio con clave opcional o sincronizado con una cohorte. */
+/** Método de matrícula de un curso (≈ {@code enrol} de Moodle): manual, autoservicio con clave opcional, sincronizado con una cohorte o con la membresía de la institución. */
 @Entity
 @Table(name = "enrol_method")
 public class EnrolMethod {
-    public enum Type { MANUAL, SELF, COHORT }
+    public enum Type { MANUAL, SELF, COHORT, MEMBERSHIP }
     public enum Status { ENABLED, DISABLED }
     public enum Action { SUSPEND, UNENROL }
 

@@ -119,13 +119,26 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md
 | `/console/billing/plans` | superadmin | catálogo de planes (precio, tope, activo) y descuento anual |
 | `/console/billing/subscriptions` | superadmin | suscripciones por institución, filtradas por estado |
 | `/console/billing/subscriptions/[id]` | superadmin | detalle de cobros de una institución; concesión y revocación de planes manuales |
-| `/console/billing/payments` | superadmin | pagos con filtros y marcado de reembolso |
+| `/console/billing/payments` | superadmin | «Pagos» unificado (`GET /api/platform/payments`): cobros de planes y de membresías, reembolsos y retiros pagados, con totales y filtros por tipo, institución y fechas; el reembolso manual de A solo en filas de plan completadas (sin código de plan ni fecha de reembolso: ver `docs/deploy.md` §22) |
+| `/console/billing/withdrawals` | superadmin | «Retiros»: cola por estado con contador, institución y marca de saldo negativo |
+| `/console/billing/withdrawals/[id]` | superadmin | detalle con datos para pagar (descifrados y auditados al abrir), línea de tiempo y acciones aprobar, rechazar con motivo y marcar pagada con referencia |
+| `/console/billing/ledger/[tenantId]` | superadmin | libro mayor de una institución (asientos, saldo disponible y retenido) |
 | `/console/billing/coupons` | superadmin | alta y activación de cupones |
+| `/unirse` (`tenant/unirse`) | público | alta en la membresía de la institución: formulario de cuenta (o confirmación con sesión) y paso a PayPal; solo con la venta abierta |
+| `/unirse/retorno` | público | retorno de PayPal: sondeo hasta 30 s de la aprobación y entrada a la sesión |
+| `/unirse/confirmar` | público | confirmación del correo de una membresía gratuita (token del enlace) |
+| `/admin/membership` | administrador (`membership:manage`) | «Membresía»: precio, título, beneficios y apertura de la venta; aviso si la institución no tiene el plan Comunidad |
+| `/admin/income` | administrador (`membership:manage`) | «Ingresos»: saldo disponible y retenido, barras mensuales accesibles (neto por mes de la venta), miembros y pagos |
+| `/profile/membership` | cualquier usuario con sesión | «Mi membresía»: estado, próximo cobro y cancelación al fin del periodo |
+| `/admin/withdrawals` | administrador (`withdrawal:manage`) | «Retiros»: saldo, formulario PayPal o banco con vista previa de comisión y neto, aviso de hasta 24 h, solicitud, cancelación e historial (el destino solo se ve enmascarado) |
 
 Módulos:
 
 - `src/lib/billing/` — lado institución: `api.ts` (cliente de `tenant/billing`), `hooks.ts` (`useBillingOverview`, `useCheckout`, `useAfterReturn`, `useCancelPlan`, `useRedeemCoupon`; toda mutación invalida también `['me']`), `keys.ts`, `types.ts` y `money.ts` (`formatUsd`, `monthlyEquivalent`).
 - `src/lib/platform-billing/` — lado portal: `api.ts`, `hooks.ts` (planes, ajustes, suscripciones, pagos, cupones; datos precargados por la página de servidor con `staleTime`), `keys.ts`, `query.ts` (`qs`, `pageOf`, `PAGE_SIZE`; módulo puro que usan también las páginas de servidor) y `format.ts` (dólares ↔ centavos).
+- `src/lib/membership/` — membresías (cobros B): `api.ts` (cliente de `public/membership` y `tenant/membership`), `hooks.ts` (React Query), `keys.ts`, `types.ts`, `money.ts` (centavos ↔ dólares) y `server.ts` (lecturas desde servidor); `approval.ts` valida la URL de aprobación de PayPal antes de redirigir.
+- `src/lib/withdrawals/` — retiros de la institución (cobros C): `api.ts`, `hooks.ts`, `keys.ts`, `types.ts` y `math.ts` (vista previa de comisión, mismo redondeo que el backend).
+- `src/lib/platform-withdrawals/` — lado portal de retiros, «Pagos» unificado y libro mayor: `api.ts` (tamaño de página acotado a 100), `hooks.ts`, `keys.ts` (fuera de la raíz `['platform','billing','payments']` que reescribe `useMarkRefunded`) y `validate.ts` (referencia y motivo). El detalle descifrado se carga en el servidor y no se prefetchea ni se refresca solo: cada lectura queda auditada.
 - `src/lib/landing/plans.ts` — `parsePublicPlans` valida `GET /api/public/plans` con zod, descarta los planes defectuosos y nunca lanza; alimenta los precios reales de la landing.
 
 El derecho del plan llega en `GET /api/auth/me` (`entitlement`, nulo si no aplica): de él salen el aviso al acercarse al tope de usuarios y el aviso de IA fuera de plan (`NOT_IN_PLAN`).

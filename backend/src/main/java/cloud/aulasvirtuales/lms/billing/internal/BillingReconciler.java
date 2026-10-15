@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.billing.internal;
 
+import cloud.aulasvirtuales.lms.billing.PayPalSubscriptionHandler;
 import cloud.aulasvirtuales.lms.billing.SubscriptionSource;
 import cloud.aulasvirtuales.lms.billing.SubscriptionStatus;
 import cloud.aulasvirtuales.lms.billing.internal.SubscriptionStore.Sub;
@@ -12,6 +13,7 @@ import java.time.Instant;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -35,9 +37,11 @@ public class BillingReconciler {
     private final SubscriptionService service;
     private final BillingSettings settings;
     private final DataSource dataSource;
+    private final ObjectProvider<PayPalSubscriptionHandler> handlers;
 
-    BillingReconciler(SubscriptionStore subs, SubscriptionService service, BillingSettings settings, DataSource dataSource) {
-        this.subs = subs; this.service = service; this.settings = settings; this.dataSource = dataSource;
+    BillingReconciler(SubscriptionStore subs, SubscriptionService service, BillingSettings settings, DataSource dataSource,
+                      ObjectProvider<PayPalSubscriptionHandler> handlers) {
+        this.subs = subs; this.service = service; this.settings = settings; this.dataSource = dataSource; this.handlers = handlers;
     }
 
     @Scheduled(fixedDelayString = "${app.billing.reconcile-delay:PT6H}", initialDelayString = "${app.billing.reconcile-initial-delay:PT5M}")
@@ -105,6 +109,14 @@ public class BillingReconciler {
                 sweepPayPal(s, now, grace);
             } catch (RuntimeException e) {
                 log.warn("Repaso de cobros: suscripción {} no conciliada ({})", s.id(), e.getClass().getSimpleName());
+            }
+        }
+        // Membresías y demás suscripciones ajenas (cobros B, R4): bajo el mismo candado de sesión y sin transacción exterior.
+        for (PayPalSubscriptionHandler h : handlers.orderedStream().toList()) {
+            try {
+                h.sweep();
+            } catch (RuntimeException e) {
+                log.warn("Repaso de cobros: barrido de {} fallido ({})", h.getClass().getSimpleName(), e.getClass().getSimpleName());
             }
         }
     }

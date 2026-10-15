@@ -73,8 +73,14 @@ public final class SettingKeys {
     public static final String BILLING_ANNUAL_DISCOUNT_PCT = "billing.annual_discount_pct";
     public static final String BILLING_GRACE_DAYS = "billing.grace_days";
     public static final String BILLING_SALES_CONTACT_URL = "billing.sales_contact_url";
-    public static final String BILLING_PAYOUT_FEE_PCT = "billing.payout_fee_pct";
-    public static final List<String> BILLING = List.of(BILLING_ANNUAL_DISCOUNT_PCT, BILLING_GRACE_DAYS, BILLING_SALES_CONTACT_URL, BILLING_PAYOUT_FEE_PCT);
+    /** Comisión de la plataforma sobre cada retiro (antes {@code billing.payout_fee_pct}; V31 renombra la fila). */
+    public static final String BILLING_WITHDRAWAL_COMMISSION_PCT = "billing.withdrawal_commission_pct";
+    public static final String BILLING_WITHDRAWAL_MIN_CENTS = "billing.withdrawal_min_cents";
+    /** Correo del superadmin que recibe las solicitudes de retiro nuevas (opcional). */
+    public static final String BILLING_CONTACT_EMAIL = "billing.contact_email";
+    public static final String BILLING_HOLD_DAYS = "billing.hold_days";
+    public static final List<String> BILLING = List.of(BILLING_ANNUAL_DISCOUNT_PCT, BILLING_GRACE_DAYS, BILLING_SALES_CONTACT_URL,
+            BILLING_WITHDRAWAL_COMMISSION_PCT, BILLING_WITHDRAWAL_MIN_CENTS, BILLING_CONTACT_EMAIL, BILLING_HOLD_DAYS);
 
     private SettingKeys() { }
 }

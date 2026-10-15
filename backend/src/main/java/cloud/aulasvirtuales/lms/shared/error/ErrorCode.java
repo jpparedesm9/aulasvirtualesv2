@@ -57,6 +57,15 @@ public enum ErrorCode {
     COUPON_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.billing.coupon-invalid"),
     COUPON_NOT_APPLICABLE(HttpStatus.CONFLICT, "error.billing.coupon-not-applicable"),
     BILLING_STATE(HttpStatus.CONFLICT, "error.billing.state"),
+    MEMBERSHIP_CLOSED(HttpStatus.CONFLICT, "error.membership.closed"),
+    MEMBERSHIP_EXISTS(HttpStatus.CONFLICT, "error.membership.exists"),
+    MEMBERSHIP_NOT_IN_PLAN(HttpStatus.CONFLICT, "error.membership.not-in-plan"),
+    WITHDRAWAL_STATE(HttpStatus.CONFLICT, "error.withdrawal.state"),
+    WITHDRAWAL_OPEN(HttpStatus.CONFLICT, "error.withdrawal.open"),
+    WITHDRAWAL_INSUFFICIENT(HttpStatus.CONFLICT, "error.withdrawal.insufficient"),
+    WITHDRAWAL_BELOW_MIN(HttpStatus.UNPROCESSABLE_CONTENT, "error.withdrawal.below-min"),
+    WITHDRAWAL_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "error.withdrawal.unavailable"),
+    WITHDRAWAL_TERMS_CHANGED(HttpStatus.CONFLICT, "error.withdrawal.terms-changed"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

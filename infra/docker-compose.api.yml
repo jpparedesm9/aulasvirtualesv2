@@ -43,12 +43,18 @@ services:
       PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:?PLATFORM_ADMIN_PASSWORD es obligatoria}
       # true hasta el corte (docs/deploy.md §6): con false la app pública deja de servir /api/platform/** y el login de plataforma.
       PLATFORM_ADMIN_API_ENABLED: ${PLATFORM_ADMIN_API_ENABLED_APP:-true}
-      SETTINGS_MASTER_KEY: ${SETTINGS_MASTER_KEY:-}
+      # Obligatoria (docs/deploy.md §25): la app pública cifra el destino del retiro al solicitarlo; sin clave, los retiros responden 503 WITHDRAWAL_UNAVAILABLE.
+      SETTINGS_MASTER_KEY: ${SETTINGS_MASTER_KEY:?SETTINGS_MASTER_KEY es obligatoria}
       # Base pública de la API: de ella sale la URL del webhook de PayPal (docs/deploy.md §20).
       PUBLIC_API_BASE_URL: ${PUBLIC_API_BASE_URL:-https://api.${APP_BASE_DOMAIN}}
       # Cobros (docs/deploy.md §20.2). ENFORCE_PLAN=false desactiva TODOS los límites del plan: nunca en producción.
       APP_BILLING_ENFORCE_PLAN: ${APP_BILLING_ENFORCE_PLAN:-true}
       APP_RATE_LIMIT_CHECKOUT_PER_MINUTE: ${APP_RATE_LIMIT_CHECKOUT_PER_MINUTE:-10}
+      # Alta pública de membresías (docs/deploy.md §24.2): por IP y minuto
+      APP_RATE_LIMIT_MEMBERSHIP_JOIN_PER_MINUTE: ${APP_RATE_LIMIT_MEMBERSHIP_JOIN_PER_MINUTE:-5}
+      APP_RATE_LIMIT_MEMBERSHIP_PUBLIC_PER_MINUTE: ${APP_RATE_LIMIT_MEMBERSHIP_PUBLIC_PER_MINUTE:-30}
+      # Solicitud de retiro (cobros C): por IP y minuto
+      APP_RATE_LIMIT_WITHDRAWAL_REQUEST_PER_MINUTE: ${APP_RATE_LIMIT_WITHDRAWAL_REQUEST_PER_MINUTE:-10}
       APP_BILLING_RECONCILE_DELAY: ${APP_BILLING_RECONCILE_DELAY:-PT6H}
       APP_BILLING_RECONCILE_INITIAL_DELAY: ${APP_BILLING_RECONCILE_INITIAL_DELAY:-PT5M}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?INTERNAL_TOKEN es obligatoria en producción}

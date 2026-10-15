@@ -1,9 +1,10 @@
 'use client';
-import { Building2, Clapperboard, CreditCard, Gauge, HardDrive, Layers, Mail, Palette, Receipt, ScrollText, Server, Shapes, Sparkles, Ticket } from 'lucide-react';
+import { Banknote, Building2, Clapperboard, CreditCard, Gauge, HardDrive, Layers, Mail, Palette, Receipt, ScrollText, Server, Shapes, Sparkles, Ticket } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { NavigateProvider, useNavigate } from '@/lib/nav/use-navigate';
+import { useWithdrawalCounts } from '@/lib/platform-withdrawals/hooks';
 import { AppShell } from './app-shell';
 import { group, type NavSection } from './nav-config';
 import { useLocaleSeed } from './use-locale-seed';
@@ -31,6 +32,9 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
   const router = useRouter();
   const navigate = useNavigate();
   useLocaleSeed(initialLocale, me.id);
+  // Contador del portal (spec C §7, R14): solicitudes por revisar; si la petición falla no hay píldora.
+  const { data: counts } = useWithdrawalCounts();
+  const pendingWithdrawals = counts?.requested ?? 0;
 
   const nav: NavSection[] = [{
     id: 'platform',
@@ -53,6 +57,7 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
         { href: '/console/billing/plans', label: t('billingPlans'), icon: Layers },
         { href: '/console/billing/subscriptions', label: t('billingSubscriptions'), icon: Building2 },
         { href: '/console/billing/payments', label: t('billingPayments'), icon: Receipt },
+        { href: '/console/billing/withdrawals', label: t('billingWithdrawals'), icon: Banknote, pill: pendingWithdrawals > 0 ? String(pendingWithdrawals) : undefined },
         { href: '/console/billing/coupons', label: t('billingCoupons'), icon: Ticket },
       ]),
       { href: '/console/audit', label: t('audit'), icon: ScrollText },

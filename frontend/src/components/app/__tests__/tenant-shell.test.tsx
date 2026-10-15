@@ -92,6 +92,16 @@ describe('TenantShell billing entry', () => {
   });
 });
 
+describe('TenantShell withdrawals entry', () => {
+  it('shows «Retiros» only with withdrawal:manage and links to /admin/withdrawals', () => {
+    const { unmount } = render(shell(me(['billing:manage'])));
+    expect(linkNames()).not.toContain('Retiros');
+    unmount();
+    render(shell(me(['withdrawal:manage'])));
+    expect(screen.getByRole('link', { name: 'Retiros', hidden: true })).toHaveAttribute('href', '/admin/withdrawals');
+  });
+});
+
 describe('TenantShell collapsible admin menu', () => {
   const adminCaps = ['tenant:settings:manage', 'tenant:domains:manage', 'users:view', 'cohort:view', 'tenant:theme:manage', 'category:manage'];
   const sidebar = () => within(screen.getAllByTestId('sidebar')[0]!);

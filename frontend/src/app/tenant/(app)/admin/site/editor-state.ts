@@ -286,6 +286,7 @@ export function newBlock(
       return { id, type, props: { youtubeId: s.youtubeId, title: t('video.title') } };
     }
     case 'loginCard':
+    case 'membership':
       return { id, type, props: {} };
     case 'footer':
       return { id, type, props: { text: t('footer.text'), links: [] } };

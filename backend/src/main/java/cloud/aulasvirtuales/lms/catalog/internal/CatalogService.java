@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.access.ScopeLevels;
 import cloud.aulasvirtuales.lms.catalog.CourseCreated;
 import cloud.aulasvirtuales.lms.catalog.CourseDeleted;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
+import cloud.aulasvirtuales.lms.catalog.CourseVisibilityChanged;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.catalog.internal.domain.Course;
 import cloud.aulasvirtuales.lms.catalog.internal.domain.CourseCategory;
@@ -140,6 +141,7 @@ public class CatalogService implements Courses {
                                Instant startAt, Instant endAt, boolean datesGiven, UUID newCategoryId, boolean moveToRoot) {
         UUID me = userId();
         Course c = course(id);
+        boolean wasVisible = c.isVisible();
         requireCapability(me, Capabilities.COURSE_UPDATE, c.getNodeId());
         if (shortName != null && !shortName.trim().equalsIgnoreCase(c.getShortName())) {
             if (courses.existsByShortNameIgnoreCase(shortName.trim())) throw new DomainException(ErrorCode.CONFLICT);
@@ -165,11 +167,14 @@ public class CatalogService implements Courses {
             permissions.moveNode(c.getNodeId(), parentNode);
             c.setCategoryId(newCategoryId);
         }
+        Course saved;
         try {
-            return courses.saveAndFlush(c);
+            saved = courses.saveAndFlush(c);
         } catch (DataIntegrityViolationException e) {
             throw new DomainException(ErrorCode.CONFLICT);
         }
+        if (saved.isVisible() != wasVisible) events.publishEvent(new CourseVisibilityChanged(id, saved.isVisible()));
+        return saved;
     }
 
     public void deleteCourse(UUID id) {
@@ -248,6 +253,14 @@ public class CatalogService implements Courses {
     @Transactional(readOnly = true)
     public List<CourseView> findAll(Collection<UUID> courseIds) {
         return coursesByIds(courseIds).stream().map(CatalogService::view).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CourseView> visibleCourses() {
+        Set<UUID> hidden = hiddenCategoryIds(categories.findAllByOrderBySortOrderAscNameAsc());
+        return courses.findByVisibleTrueOrderByFullNameAsc().stream()
+                .filter(c -> c.getCategoryId() == null || !hidden.contains(c.getCategoryId())).map(CatalogService::view).toList();
     }
 
     // ------------------------------------------------------------------ helpers

@@ -15,7 +15,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class RateLimitFilterTest {
 
     private final Messages messages = mock(Messages.class);
-    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 300, 10), new TrustedProxyResolver(new ProxyProperties(1, "")));
+    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 300, 10, 1, 1, 10), new TrustedProxyResolver(new ProxyProperties(1, "")));
 
     private int post(String requestUri, String servletPath) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", requestUri);
@@ -161,8 +161,17 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void thePublicMembershipOfferIsLimitedLikeTheSiteWithItsOwnCounter() throws Exception {
+        String ip = "203.0.113.60";
+        for (int i = 0; i < 300; i++) assertThat(request("GET", "/api/public/membership", ip)).isEqualTo(200);
+        assertThat(request("GET", "/api/public/membership", ip)).isEqualTo(429);
+        assertThat(request("GET", "/api/public/membership", "203.0.113.61")).isEqualTo(200);   // por IP
+        assertThat(request("GET", "/api/public/site/home", ip)).isEqualTo(200);               // contador propio, no el de la portada
+    }
+
+    @Test
     void publicSiteLimitAnswers429WithRetryAfter() throws Exception {
-        RateLimitFilter tight = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 2, 10),
+        RateLimitFilter tight = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 2, 10, 5, 30, 10),
                 new TrustedProxyResolver(new ProxyProperties(1, "")));
         MockHttpServletResponse last = null;
         for (int i = 0; i < 3; i++) {
@@ -174,5 +183,28 @@ class RateLimitFilterTest {
         }
         assertThat(last.getStatus()).isEqualTo(429);
         assertThat(last.getHeader("Retry-After")).isEqualTo("60");
+    }
+
+    @Test
+    void withdrawalRequestIsLimitedToTenPerMinutePerIpAndOnlyOnTheExactPost() throws Exception {
+        String path = "/api/tenant/withdrawals";
+        for (int i = 0; i < 10; i++) assertThat(request("POST", path, "203.0.113.70")).isEqualTo(200);
+        assertThat(request("POST", path, "203.0.113.70")).isEqualTo(429);
+        assertThat(request("POST", path, "203.0.113.71")).isEqualTo(200);                         // por IP
+        assertThat(request("GET", path, "203.0.113.70")).isEqualTo(200);                          // el historial no cuenta
+        assertThat(request("POST", path + "/summary", "203.0.113.70")).isEqualTo(200);            // otras rutas, sin este límite
+        assertThat(request("POST", path + "/" + java.util.UUID.randomUUID() + "/cancel", "203.0.113.70")).isEqualTo(200);
+    }
+
+    @Test
+    void publicMembershipEndpointsAreRateLimitedPerIp() throws Exception {
+        assertThat(post("/api/public/membership/join", "/api/public/membership/join")).isEqualTo(200);
+        assertThat(post("/api/public/membership/join", "/api/public/membership/join")).isEqualTo(429);
+        assertThat(post("/api/public/membership/confirm", "/api/public/membership/confirm")).isEqualTo(200);
+        assertThat(post("/api/public/membership/confirm", "/api/public/membership/confirm")).isEqualTo(429);
+        assertThat(post("/api/public/membership/return", "/api/public/membership/return")).isEqualTo(200);
+        assertThat(post("/api/public/membership/return", "/api/public/membership/return")).isEqualTo(429);
+        assertThat(post("/api/tenant/membership/join", "/api/tenant/membership/join")).isEqualTo(200);   // usa el cupo del checkout (10)
+        assertThat(post("/api/tenant/membership/join", "/api/tenant/membership/join")).isEqualTo(200);
     }
 }

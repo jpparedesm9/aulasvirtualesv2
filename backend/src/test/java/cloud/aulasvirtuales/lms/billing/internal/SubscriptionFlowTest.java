@@ -23,10 +23,10 @@ class SubscriptionFlowTest extends BillingTestSupport {
     @Autowired SubscriptionService service;
     @Autowired BillingReconciler reconciler;
 
-    /** El catálogo es global: cada prueba lo deja como lo sembró la migración (Comunidad inactivo, sin ids de PayPal). */
+    /** El catálogo es global: cada prueba lo deja como lo sembró la migración (Comunidad activo desde V30, sin ids de PayPal). */
     @AfterEach
     void restoreCatalog() {
-        superuser("UPDATE billing_plan SET active = false WHERE code = 'COMMUNITY'",
+        superuser("UPDATE billing_plan SET active = true WHERE code = 'COMMUNITY'",
                 "UPDATE billing_plan SET paypal_plan_monthly_id = NULL, paypal_plan_annual_id = NULL");
     }
 
@@ -158,11 +158,11 @@ class SubscriptionFlowTest extends BillingTestSupport {
 
     @Test
     void checkoutValidatesPlanPeriodAndConfiguration() {
+        platformPatch("/api/platform/billing/plans/" + plans.byCode("COMMUNITY").orElseThrow().id(), "{\"active\":false}");
         assertThat(api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"COMMUNITY\",\"period\":\"MONTHLY\"}").getResponse().getStatus()).isEqualTo(422);   // inactivo
         assertThat(api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"FREE\",\"period\":\"MONTHLY\"}").getResponse().getStatus()).isEqualTo(422);
         platformPatch("/api/platform/billing/plans/" + plans.byCode("COMMUNITY").orElseThrow().id(), "{\"active\":true}");
         assertThat(api.post(admin, "/api/tenant/billing/checkout", "{\"planCode\":\"COMMUNITY\",\"period\":\"ANNUAL\"}").getResponse().getStatus()).isEqualTo(422);   // solo mensual
-        platformPatch("/api/platform/billing/plans/" + plans.byCode("COMMUNITY").orElseThrow().id(), "{\"active\":false}");
         String first = checkout("BASIC", "MONTHLY");
         assertThat(checkout("BASIC", "MONTHLY")).isEqualTo(first);   // PENDING reciente del mismo plan: se reutiliza
         settings.clear(rootId, SettingKeys.PAYPAL_CLIENT_SECRET);

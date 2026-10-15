@@ -78,6 +78,12 @@ public final class FakePayPal {
     public void respondWith(String rawBody) { forcedBody = rawBody; }
     public Optional<FakeSub> subscription(String id) { return Optional.ofNullable(subs.get(id)); }
     public int planCount() { return plans.size(); }
+
+    /** Precio («15.00») con el que se creó el plan de facturación, o vacío si no existe. */
+    public Optional<String> planPrice(String planId) {
+        return Optional.ofNullable(plans.get(planId))
+                .map(n -> n.path("billing_cycles").path(0).path("pricing_scheme").path("fixed_price").path("value").asString(null));
+    }
     public long count(String method, String pathPrefix) {
         return requests.stream().filter(r -> r.method().equals(method) && r.path().startsWith(pathPrefix)).count();
     }

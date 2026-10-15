@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { Brand } from '@/components/app/brand';
 import { SiteRenderer, blockAnchor } from '@/components/site/site-renderer';
 import { Link } from '@/components/ui';
+import { getPublicMembership } from '@/lib/membership/server';
 import { defaultHome } from '@/lib/site/default-home';
 import { homeNav } from '@/lib/site/nav';
 import { getSiteHome } from '@/lib/site/server';
@@ -30,8 +31,9 @@ export async function PublicHome() {
   const { host } = await tenantRequest();
   const tenant = await getTenant(host);
   if (!tenant) notFound();
-  const [theme, home, locale, td, tc, tn] = await Promise.all([
+  const [theme, home, locale, td, tc, tn, membership] = await Promise.all([
     getTheme(host), loadHome(host, tenant), getLocale(), getTranslations('site.default'), getTranslations('common'), getTranslations('site.nav'),
+    getPublicMembership(host),
   ]);
   const style = siteStyleFor(theme.themeCode);
   const content = home.content ?? defaultHome(tenant.name, { defaultLocale: tenant.defaultLocale, locales: tenant.supportedLocales, style });
@@ -55,7 +57,7 @@ export async function PublicHome() {
         </div>
       </header>
       <main id="main">
-        <SiteRenderer content={content} locale={locale} defaultLocale={tenant.defaultLocale} assets={home.assets} courses={home.courses} signedIn={false} registrationOpen={false} pageTitle={tenant.name} style={style} />
+        <SiteRenderer content={content} locale={locale} defaultLocale={tenant.defaultLocale} assets={home.assets} courses={home.courses} signedIn={false} registrationOpen={membership?.enabled === true} membership={membership} pageTitle={tenant.name} style={style} />
       </main>
     </div>
   );
