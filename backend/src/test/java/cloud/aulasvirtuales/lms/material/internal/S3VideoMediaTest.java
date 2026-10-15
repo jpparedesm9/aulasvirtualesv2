@@ -54,13 +54,13 @@ class S3VideoMediaTest extends MaterialFlowSupport {
     void markingReadyStoresTheRealSizeAndAnnouncesItOnce() {
         UUID asset = videoAsset(10);
         UUID id = as(() -> videos.registerS3(asset, "Clase", 10, t.adminUserId())).id();
-        VideoView ready = as(() -> videos.markS3Ready(id, 10));
+        VideoView ready = as(() -> videos.markS3Ready(id, 10, null));
         assertThat(ready.status()).isEqualTo(VideoStatus.READY);
         assertThat(ready.sizeBytes()).isEqualTo(10L);
-        as(() -> videos.markS3Ready(id, 10));                                       // doble «completar»: sin segundo aviso
+        as(() -> videos.markS3Ready(id, 10, null));                                       // doble «completar»: sin segundo aviso
         assertThat(events.stream(VideoStatusChanged.class).filter(e -> e.videoId().equals(id))).hasSize(1);
         UUID yt = UUID.fromString((String) itemVideo(youtube(section("YT"), "https://youtu.be/dQw4w9WgXcQ"), "videoId"));
-        assertThatThrownBy(() -> as(() -> videos.markS3Ready(yt, 10)))
+        assertThatThrownBy(() -> as(() -> videos.markS3Ready(yt, 10, null)))
                 .satisfies(e -> assertThat(((DomainException) e).code()).isEqualTo(ErrorCode.NOT_FOUND));
         assertThatThrownBy(() -> as(() -> videos.playbackUrl(id)))
                 .satisfies(e -> assertThat(((DomainException) e).code()).isEqualTo(ErrorCode.NOT_FOUND));
@@ -70,7 +70,7 @@ class S3VideoMediaTest extends MaterialFlowSupport {
     void videoUsageCountsReadyAndRecentPendingS3VideosButNotStaleOnes() {
         UUID a1 = videoAsset(300);
         UUID ready = as(() -> videos.registerS3(a1, "Lista", 300, t.adminUserId())).id();
-        as(() -> videos.markS3Ready(ready, 300));
+        as(() -> videos.markS3Ready(ready, 300, null));
         UUID a2 = videoAsset(100);
         as(() -> videos.registerS3(a2, "Subiendo", 100, t.adminUserId()));
         UUID a3 = videoAsset(5000);

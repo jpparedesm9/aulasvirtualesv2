@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoUploadTicket;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateSection;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CompleteVideoUpload;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateVideoUpload;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveSection;
@@ -133,8 +134,8 @@ public class MaterialController {
 
     /** Camino S3: el navegador terminó el PUT; el backend comprueba el objeto real y deja el vídeo READY (ADR-0028). */
     @PostMapping("/items/{itemId}/video-upload/complete")
-    public ResponseEntity<ItemView> completeVideoUpload(@PathVariable UUID itemId) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(material.completeVideoUpload(itemId));
+    public ResponseEntity<ItemView> completeVideoUpload(@PathVariable UUID itemId, @RequestBody(required = false) @Valid CompleteVideoUpload b) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(material.completeVideoUpload(itemId, b == null ? null : b.durationSeconds()));
     }
 
     @PostMapping("/items/{itemId}/video-upload/renew")
