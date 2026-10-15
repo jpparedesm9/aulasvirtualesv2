@@ -5,6 +5,7 @@ Plataforma de educación virtual multi-tenant. Monorepo:
 - `backend/` — Spring Boot (Java 21), PostgreSQL, S3. Ver `backend/README.md`.
 - `frontend/` — Next.js 16 (BFF, i18n es/en, design system). Ver `frontend/README.md`.
 - `infra/` — Docker Compose (dev y servidor único), Caddy.
+- `media-worker/` — Worker de Cloudflare que entrega los vídeos S3 desde el borde (token HMAC, caché por trozos). Ver `media-worker/README.md`.
 - `docs/` — especificaciones y planes.
 - `memory/` — memoria del proyecto (Obsidian).
 
