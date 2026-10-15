@@ -49,6 +49,9 @@ export interface Problem {
   availableBytes?: number;
   limitBytes?: number;
   maxBytes?: number;
+  /** Retiros (WITHDRAWAL_INSUFFICIENT, WITHDRAWAL_BELOW_MIN). */
+  availableCents?: number;
+  minCents?: number;
   /** Propiedades de dominio de PLAN_LIMIT_REACHED (tope de usuarios del plan, al crear un usuario). */
   maxUsers?: number;
   used?: number;

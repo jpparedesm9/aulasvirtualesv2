@@ -192,7 +192,11 @@ export interface BillingPlanView {
   id: string; code: string; name: string; kind: BillingPlanKind; maxUsers: number | null; monthlyPriceCents: number; annualPriceCents: number;
   annualAllowed: boolean; active: boolean; sortOrder: number; description: string | null; paypalMonthlyReady: boolean; paypalAnnualReady: boolean;
 }
-export interface BillingSettingsView { annualDiscountPct: number; graceDays: number; salesContactUrl: string | null; payoutFeePct: number; holdDays: number }
+/** `withdrawalCommissionPct` entero (0–50), `withdrawalMinCents` en céntimos y `contactEmail` nulo si no hay correo de cobros. */
+export interface BillingSettingsView {
+  annualDiscountPct: number; graceDays: number; salesContactUrl: string | null; withdrawalCommissionPct: number; withdrawalMinCents: number;
+  contactEmail: string | null; holdDays: number;
+}
 export interface CouponView {
   id: string; code: string; planCode: string | null; period: BillingPeriod; maxRedemptions: number; redeemedCount: number;
   expiresAt: string | null; active: boolean; note: string | null; createdAt: string;
