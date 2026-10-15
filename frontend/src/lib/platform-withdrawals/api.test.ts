@@ -17,4 +17,13 @@ describe('platformWithdrawalsApi', () => {
     await platformWithdrawalsApi.payments({ size: 20, page: 2 });
     expect(lastUrl()).toContain('size=20');
   });
+
+  it('pages the ledger entries (the balance always comes whole) and caps the page size at 100', async () => {
+    await platformWithdrawalsApi.ledger('t-1');
+    expect(lastUrl()).toBe('/bff/platform/ledger/t-1');
+    await platformWithdrawalsApi.ledger('t-1', 3);
+    expect(lastUrl()).toBe('/bff/platform/ledger/t-1?page=3');
+    await platformWithdrawalsApi.ledger('t-1', 0, 5_000);
+    expect(lastUrl()).toBe('/bff/platform/ledger/t-1?size=100');
+  });
 });

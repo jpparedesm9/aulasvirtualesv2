@@ -9,4 +9,7 @@ export const withdrawalDetailKey = (id: string) => [...platformWithdrawalsKey, '
 export const unifiedPaymentsKey = (params?: UnifiedPaymentsParams) => (params ? ['platform', 'payments', params] as const : ['platform', 'payments'] as const);
 /** Raíz de todas las cachés del libro mayor (se invalida junta tras una transición). */
 export const ledgerRootKey = ['platform', 'ledger'] as const;
-export const ledgerKey = (tenantId: string) => ['platform', 'ledger', tenantId] as const;
+export const ledgerKey = (tenantId: string, page = 0) => ['platform', 'ledger', tenantId, page] as const;
+
+/** Asientos por página del libro mayor (tope del backend). */
+export const LEDGER_PAGE_SIZE = 100;

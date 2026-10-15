@@ -69,6 +69,6 @@ export function useUnifiedPayments(params: UnifiedPaymentsParams, initialData?: 
   return useQuery({ queryKey: unifiedPaymentsKey(params), queryFn: () => platformWithdrawalsApi.payments(params), initialData, staleTime: STALE, enabled });
 }
 
-export function useTenantLedger(tenantId: string, initialData?: TenantLedgerView) {
-  return useQuery({ queryKey: ledgerKey(tenantId), queryFn: () => platformWithdrawalsApi.ledger(tenantId), initialData, staleTime: STALE });
+export function useTenantLedger(tenantId: string, initialData?: TenantLedgerView, page = 0) {
+  return useQuery({ queryKey: ledgerKey(tenantId, page), queryFn: () => platformWithdrawalsApi.ledger(tenantId, page), initialData, staleTime: STALE });
 }

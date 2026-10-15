@@ -1,49 +1,61 @@
 'use client';
+import { useQueryClient } from '@tanstack/react-query';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import {
-  AlertDialog, AlertDialogContent, Badge, Button, EmptyState, Field, Input, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, useToast,
+  Alert, AlertDialog, AlertDialogContent, Badge, Button, EmptyState, Field, Input, Link, Select, Skeleton, Stat, Table, TableBody, TableCell, TableHead,
+  TableHeader, TableRow, useToast,
 } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
-import type { PaymentRow } from '@/lib/api/types';
 import { formatUsd } from '@/lib/billing/money';
 import { useNavigate } from '@/lib/nav/use-navigate';
 import { dateToIso } from '@/lib/platform-billing/format';
-import { useMarkRefunded, usePayments } from '@/lib/platform-billing/hooks';
+import { useMarkRefunded } from '@/lib/platform-billing/hooks';
 import { PAGE_SIZE, qs } from '@/lib/platform-billing/query';
+import { useUnifiedPayments } from '@/lib/platform-withdrawals/hooks';
+import { unifiedPaymentsKey } from '@/lib/platform-withdrawals/keys';
+import { PAYMENT_TYPES, type PaymentType, type PaymentsPage, type UnifiedPaymentRow } from '@/lib/platform-withdrawals/types';
 import { BillingPager } from '../billing-pager';
 
 const SEARCH_DELAY_MS = 350;
+const TYPE_TONE: Record<PaymentType, 'success' | 'info' | 'warning' | 'neutral'> = { PLATFORM_PLAN: 'success', MEMBERSHIP: 'info', REFUND: 'warning', WITHDRAWAL: 'neutral' };
 
 export interface PaymentsViewProps {
-  initial: PaymentRow[];
-  /** Filtros ya validados por la página (`YYYY-MM-DD`, identificador de institución y su id resuelto). */
-  from: string; to: string; tenant: string; tenantId: string;
+  initial: PaymentsPage;
+  /** Filtros ya validados por la página (tipo, `YYYY-MM-DD`, identificador de institución y su id resuelto). */
+  type: PaymentType | ''; from: string; to: string; tenant: string; tenantId: string;
   /** Hay un identificador pero no corresponde a ninguna institución activa: no se pide nada. */
   tenantUnresolved: boolean;
   page: number;
 }
 
-/** Pagos de todas las instituciones, con filtros en la URL y el marcado manual de reembolsos (spec §6.6). */
-export function PaymentsView({ initial, from, to, tenant, tenantId, tenantUnresolved, page }: PaymentsViewProps) {
+/**
+ * «Pagos» (spec C §5–§6, R13): cobros de planes y de membresías, reembolsos y retiros pagados, con totales del filtro.
+ * El reembolso manual de A solo se ofrece en cobros de plan completados (en las membresías el backend responde 409).
+ * Un fallo de carga muestra el error con reintento, nunca el texto de «sin pagos».
+ */
+export function PaymentsView({ initial, type, from, to, tenant, tenantId, tenantUnresolved, page }: PaymentsViewProps) {
   const t = useTranslations('platformBilling');
   const tc = useTranslations('common');
   const te = useTranslations('errors');
   const f = useFormatter();
   const locale = useLocale();
   const { toast } = useToast();
+  const qc = useQueryClient();
   const navigate = useNavigate();
   const pathname = usePathname();
   const [text, setText] = useState(tenant);
-  const [target, setTarget] = useState<PaymentRow | null>(null);
-  const params = { from: dateToIso(from), to: dateToIso(to, true), tenantId: tenantId || undefined, page, size: PAGE_SIZE };
-  const { data: rows = initial } = usePayments(params, initial, !tenantUnresolved);
+  const [target, setTarget] = useState<UnifiedPaymentRow | null>(null);
+  const params = { type: type || undefined, from: dateToIso(from), to: dateToIso(to, true), tenantId: tenantId || undefined, page, size: PAGE_SIZE };
+  const query = useUnifiedPayments(params, initial, !tenantUnresolved);
+  const data = query.data;
   const refund = useMarkRefunded();
+  const usd = (cents: number) => formatUsd(cents, locale);
 
-  const go = (next: Partial<{ from: string; to: string; tenant: string; page: number }>) => {
-    const n = { from, to, tenant, page: 0, ...next };
-    navigate.replace(`${pathname}${qs({ from: n.from, to: n.to, tenant: n.tenant, page: n.page || undefined })}`);
+  const go = (next: Partial<{ type: string; from: string; to: string; tenant: string; page: number }>) => {
+    const n = { type, from, to, tenant, page: 0, ...next };
+    navigate.replace(`${pathname}${qs({ type: n.type, from: n.from, to: n.to, tenant: n.tenant, page: n.page || undefined })}`);
   };
   // El identificador espera a que se deje de escribir antes de reescribir la URL.
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -56,24 +68,37 @@ export function PaymentsView({ initial, from, to, tenant, tenantId, tenantUnreso
 
   const confirmRefund = async () => {
     if (!target) return;
-    await refund.mutateAsync(target.id);
+    const { id } = target;
+    await refund.mutateAsync(id);
+    // Se oculta el botón al instante; la relectura trae también los totales corregidos.
+    qc.setQueriesData<PaymentsPage>({ queryKey: unifiedPaymentsKey() }, (old) => old && {
+      ...old, rows: old.rows.map((r) => (r.type === 'PLATFORM_PLAN' && r.id === id ? { ...r, status: 'REFUNDED' } : r)),
+    });
+    await qc.invalidateQueries({ queryKey: unifiedPaymentsKey() });
     toast({ title: t('refunded'), tone: 'success' });
     setTarget(null);
   };
   const onRefundError = (e: unknown) => {
-    // 409: otra persona ya lo marcó; se cierra y la lista (invalidada) se corrige sola.
+    // 409: otra persona ya lo marcó; se cierra y la lista se corrige sola.
     if (isApiError(e) && e.status === 409) {
       setTarget(null);
+      void qc.invalidateQueries({ queryKey: unifiedPaymentsKey() });
       toast({ title: t('errRefundDone'), tone: 'danger' });
       return;
     }
     toast({ title: te('generic'), tone: 'danger' });
   };
 
-  const filtered = Boolean(from || to || tenant);
+  const filtered = Boolean(type || from || to || tenant);
+  const rateLimited = isApiError(query.error) && (query.error.status === 429 || query.error.code === 'RATE_LIMITED');
+  const totals = data?.totals;
   return (
     <div className="grid gap-7">
-      <div className="grid gap-6 sm:grid-cols-3 lg:max-w-3xl">
+      <div className="grid gap-6 sm:grid-cols-2 lg:max-w-4xl lg:grid-cols-4">
+        <Field htmlFor="pay-type" label={t('filterType')}>
+          <Select id="pay-type" value={type || 'ALL'} onValueChange={(v) => go({ type: v === 'ALL' ? '' : v })}
+            options={[{ value: 'ALL', label: t('typeALL') }, ...PAYMENT_TYPES.map((p) => ({ value: p, label: t(`type${p}`) }))]} />
+        </Field>
         <Field htmlFor="pay-from" label={t('filterFrom')}>
           <Input id="pay-from" type="date" value={from} max={to || undefined} onChange={(e) => go({ from: e.target.value, page: 0 })} />
         </Field>
@@ -87,43 +112,70 @@ export function PaymentsView({ initial, from, to, tenant, tenantId, tenantUnreso
 
       {tenantUnresolved ? (
         <EmptyState illustration="search" title={t('tenantNotFoundTitle')} description={t('tenantNotFound', { slug: tenant })} />
-      ) : rows.length === 0 ? (
-        <EmptyState illustration={filtered ? 'search' : 'empty'} title={filtered ? t('paymentsEmptyFiltered') : t('paymentsEmpty')} />
+      ) : query.isError ? (
+        <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => { void query.refetch(); }}>{tc('retry')}</Button>}>
+          {rateLimited ? te('rateLimited') : t('paymentsLoadError')}
+        </Alert>
+      ) : !data || !totals ? (
+        <div role="status" aria-busy="true" className="grid gap-4">
+          <span className="sr-only">{tc('loading')}</span>
+          {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} variant="rect" className="h-11" />)}
+        </div>
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t('colDate')}</TableHead><TableHead>{t('colTenant')}</TableHead><TableHead>{t('colPlan')}</TableHead>
-              <TableHead>{t('colAmount')}</TableHead><TableHead>{t('colStatus')}</TableHead><TableHead><span className="sr-only">{t('colActions')}</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((p) => (
-              <TableRow key={p.id}>
-                <TableCell>{f.dateTime(new Date(p.paidAt), { dateStyle: 'medium' })}</TableCell>
-                <TableCell className="font-mono text-xs">{p.tenantSlug}</TableCell>
-                <TableCell className="font-mono text-xs">{p.planCode ?? '—'}</TableCell>
-                <TableCell className="tabular-nums">{formatUsd(p.amountCents, locale)}</TableCell>
-                <TableCell>
-                  <Badge tone={p.status === 'REFUNDED' ? 'neutral' : 'success'} dot>{t(`payment${p.status}`)}</Badge>
-                  {p.status === 'REFUNDED' && p.refundedAt ? <span className="block text-xs text-fg-muted">{t('refundedOn', { date: f.dateTime(new Date(p.refundedAt), { dateStyle: 'medium' }) })}</span> : null}
-                </TableCell>
-                <TableCell className="text-right">
-                  {p.status === 'COMPLETED' ? (
-                    <Button variant="secondary" size="sm" onClick={() => setTarget(p)}>{t('markRefunded')}<span className="sr-only"> {p.tenantSlug}</span></Button>
-                  ) : null}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <>
+          <section aria-label={t('totalsTitle')} className="grid gap-4">
+            <div className="grid gap-6 sm:grid-cols-3">
+              <Stat label={t('totalPlans')} value={usd(totals.platformPlanCents)} />
+              <Stat label={t('totalMemberships')} value={usd(totals.membershipCents)} />
+              <Stat label={t('totalRefunds')} value={usd(totals.refundCents)} />
+              <Stat label={t('totalWithdrawals')} value={usd(totals.withdrawalCents)} />
+              <Stat label={t('totalCommissions')} value={usd(totals.commissionCents)} tone="success" />
+              <Stat label={t('totalCashFlow')} value={usd(totals.cashFlowCents)} tone="accent" />
+            </div>
+            <p className="text-sm text-fg-muted">{t('totalsNote')}</p>
+          </section>
+
+          {data.rows.length === 0 ? (
+            <EmptyState illustration={filtered ? 'search' : 'empty'} title={filtered ? t('paymentsEmptyFiltered') : t('paymentsEmpty')} />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('colDate')}</TableHead><TableHead>{t('colTenant')}</TableHead><TableHead>{t('colType')}</TableHead>
+                  <TableHead>{t('colAmount')}</TableHead><TableHead>{t('colCommission')}</TableHead><TableHead>{t('colReference')}</TableHead>
+                  <TableHead><span className="sr-only">{t('colActions')}</span></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.rows.map((p) => (
+                  <TableRow key={`${p.type}-${p.id}`}>
+                    <TableCell>{f.dateTime(new Date(p.at), { dateStyle: 'medium' })}</TableCell>
+                    <TableCell><Link href={`/console/billing/ledger/${p.tenantId}`} className="font-mono text-xs">{p.tenantSlug}</Link></TableCell>
+                    <TableCell>
+                      <Badge tone={TYPE_TONE[p.type]}>{t(`type${p.type}`)}</Badge>
+                      {p.status === 'REFUNDED' && p.type !== 'REFUND' ? <span className="block text-xs text-fg-muted">{t('paymentREFUNDED')}</span> : null}
+                    </TableCell>
+                    <TableCell className="tabular-nums">{usd(p.amountCents)}</TableCell>
+                    <TableCell className="tabular-nums">{p.commissionCents === null ? '—' : usd(p.commissionCents)}</TableCell>
+                    <TableCell className="font-mono text-xs">{p.reference ?? '—'}</TableCell>
+                    <TableCell className="text-right">
+                      {p.type === 'PLATFORM_PLAN' && p.status === 'COMPLETED' ? (
+                        <Button variant="secondary" size="sm" onClick={() => setTarget(p)}>{t('markRefunded')}<span className="sr-only"> {p.tenantSlug}</span></Button>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+          <BillingPager page={page} count={data.rows.length} size={PAGE_SIZE} onPageChange={(p) => go({ page: p })} />
+        </>
       )}
-      {tenantUnresolved ? null : <BillingPager page={page} count={rows.length} size={PAGE_SIZE} onPageChange={(p) => go({ page: p })} />}
 
       <AlertDialog open={target !== null} onOpenChange={(o) => { if (!o) setTarget(null); }}>
         {target ? (
           <AlertDialogContent tone="danger" title={t('refundTitle')}
-            description={<><span className="block font-medium text-fg-primary">{t('refundDetail', { tenant: target.tenantSlug, amount: formatUsd(target.amountCents, locale), date: f.dateTime(new Date(target.paidAt), { dateStyle: 'medium' }) })}</span>{t('refundBody')}</>}
+            description={<><span className="block font-medium text-fg-primary">{t('refundDetail', { tenant: target.tenantSlug, amount: usd(target.amountCents), date: f.dateTime(new Date(target.at), { dateStyle: 'medium' }) })}</span>{t('refundBody')}</>}
             confirmLabel={t('markRefunded')} cancelLabel={tc('cancel')} onConfirm={confirmRefund} onError={onRefundError} />
         ) : null}
       </AlertDialog>
