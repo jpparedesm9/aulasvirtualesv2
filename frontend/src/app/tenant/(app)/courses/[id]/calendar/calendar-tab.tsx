@@ -29,6 +29,8 @@ export interface CalendarTabProps {
   courseId?: string;
   /** Puede crear eventos («Nuevo evento»). */
   canEdit: boolean;
+  /** Puede cambiar su zona en /profile (`users:manage`): solo a él se le avisa de que está viendo las horas en UTC. */
+  canEditProfile?: boolean;
   /** Zona del usuario: agrupa por día y pinta las horas en ella (no en la del navegador). */
   timezone: string;
   /** Muestra el curso de cada evento (el calendario de la institución). */
@@ -57,7 +59,7 @@ function FilterChips({ value, onChange }: { value: Filter; onChange: (next: Filt
  * Pestaña «Calendario» de la ficha del curso (y, sin `courseId`, el calendario de la institución): eventos y entregas desde hoy hasta 60
  * días, agrupados por día en la zona del usuario; el detalle de un evento se abre en un diálogo con `?evento=ID`.
  */
-export function CalendarTab({ courseId, canEdit, timezone, showCourseName = false, now: fixedNow }: CalendarTabProps) {
+export function CalendarTab({ courseId, canEdit, canEditProfile = false, timezone, showCourseName = false, now: fixedNow }: CalendarTabProps) {
   const t = useTranslations('calendar');
   const locale = useLocale();
   const [tick, setTick] = useState(() => Date.now());
@@ -95,7 +97,7 @@ export function CalendarTab({ courseId, canEdit, timezone, showCourseName = fals
   return (
     <div className="grid gap-6">
       <h2 className="sr-only">{t('title')}</h2>
-      {timezone === 'UTC' ? <Alert tone="info">{t('zoneHint')} <Link href="/profile">{t('zoneHintLink')}</Link></Alert> : null}
+      {timezone === 'UTC' && canEditProfile ? <Alert tone="info">{t('zoneHint')} <Link href="/profile">{t('zoneHintLink')}</Link></Alert> : null}
       <header className="flex flex-wrap items-center justify-between gap-4">
         <FilterChips value={filter} onChange={setFilter} />
         {canEdit ? <Button leading={<Plus className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => setCreating(true)}>{t('newEvent')}</Button> : null}

@@ -10,11 +10,11 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn(), push: 
 // El muro va en su propio chunk: aquí basta con saber que la pestaña lo monta con el espacio leído en el servidor.
 vi.mock('./community/lazy', () => ({ LazyWall: ({ courseId, initialSpace }: { courseId: string; initialSpace?: SpaceInfo }) => <p>muro:{courseId}:{initialSpace?.spaceId ?? 'sin-espacio'}</p> }));
 // El calendario también va en su propio chunk: basta con saber que la pestaña lo monta con el curso, quién edita y la zona del usuario.
-vi.mock('./calendar/lazy', () => ({ LazyCalendarTab: ({ courseId, canEdit, timezone }: { courseId: string; canEdit: boolean; timezone: string }) => <p>calendario:{courseId}:{String(canEdit)}:{timezone}</p> }));
+vi.mock('./calendar/lazy', () => ({ LazyCalendarTab: ({ courseId, canEdit, canEditProfile, timezone }: { courseId: string; canEdit: boolean; canEditProfile: boolean; timezone: string }) => <p>calendario:{courseId}:{String(canEdit)}:{String(canEditProfile)}:{timezone}</p> }));
 
 const course: CourseDto = { id: 'c1', categoryId: null, shortName: 'MAT', fullName: 'Matemática', idNumber: null, summary: 'Álgebra y funciones.', visible: true, startAt: null, endAt: null };
 const caps = (over: Partial<CourseAccess>): CourseAccess => ({ canUpdate: false, canDelete: false, canViewEnrolments: false, canManageEnrolments: false, canConfigureEnrolments: false, ...over });
-const show = (c: CourseAccess, myRoles: string[], sp: SpaceInfo | null = space()) => render(<CourseView course={course} caps={c} categories={[]} selfOptions={[]} myRoles={myRoles} space={sp} timezone="America/Guayaquil" />);
+const show = (c: CourseAccess, myRoles: string[], sp: SpaceInfo | null = space(), canEditProfile = false) => render(<CourseView course={course} caps={c} categories={[]} selfOptions={[]} myRoles={myRoles} space={sp} timezone="America/Guayaquil" canEditProfile={canEditProfile} />);
 const tab = (name: string) => screen.getByRole('tab', { name });
 // Material sin secciones, progreso sin seguimiento, y listas vacías para lo demás (métodos, automatrícula, participantes).
 const api = async (input: RequestInfo | URL) => {
@@ -45,18 +45,18 @@ describe('CourseView tabs', () => {
 
   it('shows the Calendario tab to course members, between Aula and Participantes, and opens it from ?tab=calendar', () => {
     q.search = 'tab=calendar';
-    show(caps({ canUpdate: true, canViewEnrolments: true }), []);
+    show(caps({ canUpdate: true, canViewEnrolments: true }), [], space(), true);
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Comunidad', 'Aula', 'Calendario', 'Participantes', 'Acerca de']);
     expect(tab('Calendario')).toHaveAttribute('aria-selected', 'true');
-    // La zona del usuario llega del servidor: el calendario la recibe desde el primer render.
-    expect(screen.getByText('calendario:c1:true:America/Guayaquil')).toBeInTheDocument();
+    // La zona del usuario llega del servidor: el calendario la recibe desde el primer render (y si puede cambiarla en el perfil).
+    expect(screen.getByText('calendario:c1:true:true:America/Guayaquil')).toBeInTheDocument();
   });
 
   it('writes ?tab=calendar when chosen and mounts the calendar with the zone of the user', async () => {
     show(caps({}), ['student']);
     await userEvent.click(tab('Calendario'));
     expect(new URL(window.location.href).searchParams.get('tab')).toBe('calendar');
-    expect(screen.getByText('calendario:c1:false:America/Guayaquil')).toBeInTheDocument();
+    expect(screen.getByText('calendario:c1:false:false:America/Guayaquil')).toBeInTheDocument();
   });
 
   it('outsiders have no Calendario tab', () => {

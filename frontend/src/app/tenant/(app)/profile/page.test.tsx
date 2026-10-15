@@ -1,0 +1,50 @@
+// @vitest-environment node
+import ProfilePage from './page';
+
+vi.mock('server-only', () => ({}));
+
+const mocks = vi.hoisted(() => ({ requireSession: vi.fn(), serverApi: vi.fn() }));
+vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('NEXT_NOT_FOUND'); } }));
+vi.mock('next-intl/server', () => ({ getTranslations: async () => (key: string) => key, getLocale: async () => 'es' }));
+vi.mock('@/lib/auth/server', () => ({
+  requireSession: mocks.requireSession,
+  serverApi: mocks.serverApi,
+  hasCapability: (me: { capabilities: string[] }, c: string) => me.capabilities.includes(c),
+}));
+vi.mock('@/lib/tenant/request', () => ({ tenantRequest: async () => ({ host: 'inst.localhost' }) }));
+vi.mock('@/lib/tenant/server', () => ({ getTenant: async () => ({ supportedLocales: ['es', 'en'] }) }));
+vi.mock('./lazy-forms', () => ({ ProfileForm: () => null, ChangePasswordForm: () => null, BadgesSection: () => null }));
+
+type Node = { props?: Record<string, unknown> } | Node[] | null | undefined | string;
+/** Recorre el árbol devuelto por el componente de servidor y junta las props de los elementos que cumplen `pick`. */
+function collect(node: Node, pick: (p: Record<string, unknown>) => boolean, out: Record<string, unknown>[] = []): Record<string, unknown>[] {
+  if (Array.isArray(node)) { node.forEach((n) => collect(n, pick, out)); return out; }
+  if (!node || typeof node !== 'object' || !node.props) return out;
+  if (pick(node.props)) out.push(node.props);
+  collect(node.props.children as Node, pick, out);
+  return out;
+}
+const zoneShown = async () => {
+  const items = collect((await ProfilePage()) as Node, (p) => Array.isArray(p.items))[0]!.items as { label: string; value: string }[];
+  return items.find((i) => i.label === 'timezone')!.value;
+};
+const session = (capabilities: string[]) => mocks.requireSession.mockResolvedValue({
+  me: { id: 'u1', displayName: 'Ana', email: 'ana@x.test', locale: 'es', timezone: 'America/Guayaquil', capabilities }, access: 'tok',
+});
+
+describe('tenant /profile', () => {
+  beforeEach(() => mocks.serverApi.mockReset());
+
+  it('shows the zone of /me to a user without users:manage (no admin-only call)', async () => {
+    session([]);
+    expect(await zoneShown()).toBe('America/Guayaquil');
+    expect(mocks.serverApi).not.toHaveBeenCalled();
+  });
+
+  it('shows the same zone, and preloads it in the form, for an administrator', async () => {
+    session(['users:manage']);
+    const el = (await ProfilePage()) as Node;
+    expect(collect(el, (p) => Array.isArray(p.items))[0]!.items).toContainEqual({ label: 'timezone', value: 'America/Guayaquil' });
+    expect(collect(el, (p) => p.userId === 'u1')[0]).toMatchObject({ timezone: 'America/Guayaquil' });
+  });
+});
