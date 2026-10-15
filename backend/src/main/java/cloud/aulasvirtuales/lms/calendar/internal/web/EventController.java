@@ -1,11 +1,18 @@
 package cloud.aulasvirtuales.lms.calendar.internal.web;
 
 import cloud.aulasvirtuales.lms.calendar.internal.EventService;
+import cloud.aulasvirtuales.lms.calendar.internal.EventStore;
+import cloud.aulasvirtuales.lms.calendar.internal.IcsWriter;
 import cloud.aulasvirtuales.lms.calendar.internal.EventViews.EventView;
+import cloud.aulasvirtuales.lms.tenancy.TenantInfo;
+import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -20,8 +27,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @PreAuthorize("hasRole('USER')")
 public class EventController {
-    private final EventService events;
-    public EventController(EventService events) { this.events = events; }
+    private final EventService events; private final TenantLookup tenants;
+    public EventController(EventService events, TenantLookup tenants) { this.events = events; this.tenants = tenants; }
 
     @PostMapping("/api/tenant/courses/{courseId}/events")
     public ResponseEntity<EventView> createInCourse(@PathVariable UUID courseId, @Valid @RequestBody EventRequests.Create body) {
@@ -39,4 +46,15 @@ public class EventController {
     }
     @DeleteMapping("/api/tenant/events/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id) { events.delete(id); return ResponseEntity.noContent().build(); }
+
+    /** Descarga `.ics` (se importa en Google Calendar, Outlook o Apple Calendar). 404 si el evento no existe o el usuario no puede verlo. */
+    @GetMapping(path = "/api/tenant/events/{id:[0-9a-fA-F-]{36}}.ics", produces = "text/calendar")
+    public ResponseEntity<String> ics(@PathVariable UUID id) {
+        EventStore.Row e = events.require(id);
+        TenantInfo tenant = tenants.require();
+        String link = e.courseId() == null ? "/calendar?evento=" + e.id() : "/courses/" + e.courseId() + "?tab=calendar&evento=" + e.id();
+        String body = IcsWriter.write(e, tenant.primaryHostname(), "https://" + tenant.primaryHostname() + link);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType("text/calendar;charset=utf-8"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("evento-" + e.id() + ".ics").build().toString()).body(body);
+    }
 }

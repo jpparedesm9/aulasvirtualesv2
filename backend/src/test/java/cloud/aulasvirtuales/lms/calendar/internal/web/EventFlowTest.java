@@ -64,6 +64,20 @@ class EventFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void studentDownloadsIcsAndOutsiderGets404() {
+        String id = TenantApi.json(api.post(teacher, "/api/tenant/courses/" + courseId + "/events", EVENT), "$.id");
+        var ics = api.get(student, "/api/tenant/events/" + id + ".ics");
+        assertThat(ics).hasStatusOk();
+        assertThat(ics.getResponse().getContentType()).startsWith("text/calendar");
+        assertThat(ics.getResponse().getHeader("Content-Disposition")).isEqualTo("attachment; filename=\"evento-" + id + ".ics\"");
+        assertThat(ics.getResponse().getHeader("Cache-Control")).contains("no-store");
+        String unfolded = TenantApi.body(ics).replace("\r\n ", ""); // las líneas largas van plegadas a 75 octetos
+        assertThat(unfolded).contains("DTSTART:20261103T150000Z").contains("UID:" + id + "@").contains("SEQUENCE:0")
+                .contains("/courses/" + courseId + "?tab=calendar&evento=" + id);
+        assertThat(api.get(outsider, "/api/tenant/events/" + id + ".ics")).hasStatus(404);
+    }
+
+    @Test
     void studentCannotCreateAndOutsiderCannotEdit() {
         assertThat(api.post(student, "/api/tenant/courses/" + courseId + "/events", EVENT)).hasStatus(403);
         String id = TenantApi.json(api.post(teacher, "/api/tenant/courses/" + courseId + "/events", EVENT), "$.id");
