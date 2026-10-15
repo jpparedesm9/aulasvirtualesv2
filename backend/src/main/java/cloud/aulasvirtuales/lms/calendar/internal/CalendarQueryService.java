@@ -17,7 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Lo que el usuario actual ve en el calendario: eventos de sus cursos visibles (y de institución sin curso concreto) más las
+ * Lo que el usuario actual ve en el calendario: eventos de sus cursos visibles y de institución más las
  * fechas límite que aportan los {@link DeadlineSource}. Un curso que no ve no es un error: da listas vacías.
  */
 @Service
@@ -34,7 +34,10 @@ public class CalendarQueryService {
         this.materials = materials; this.sources = sources; this.clock = clock;
     }
 
-    /** {@code [from, to)} de como mucho 92 días; si no, 400. Sin {@code courseId}: todos mis cursos y los eventos de institución. */
+    /**
+     * {@code [from, to)} de como mucho 92 días; si no, 400. Sin {@code courseId}: todos mis cursos; con él, solo ese curso. En ambos
+     * casos con los eventos de institución, salvo un curso que no veo (listas vacías).
+     */
     @Transactional(readOnly = true)
     public Page range(Instant from, Instant to, UUID courseId) {
         if (from == null || to == null || !to.isAfter(from) || Duration.between(from, to).compareTo(MAX_RANGE) > 0) {
@@ -45,9 +48,11 @@ public class CalendarQueryService {
         List<UUID> visible = candidates.stream()
                 .filter(c -> courses.find(c).isPresent() && (materials.canEdit(c) || (!courses.isHiddenFor(c, me) && materials.canView(c))))
                 .toList();
-        List<EventView> ev = store.between(from, to, visible, courseId == null).stream().filter(access::canSee).map(events::view).toList();
+        // Los de institución van siempre, salvo cuando se pidió un curso que el usuario no ve (listas vacías).
+        boolean includeInstitution = courseId == null || !visible.isEmpty();
+        List<EventView> ev = store.between(from, to, visible, includeInstitution).stream().filter(access::canSee).map(events::view).toList();
         List<Deadline> dl = visible.stream().flatMap(c -> sources.stream().flatMap(s -> s.upcoming(c, from, to).stream()))
-                .sorted(Comparator.comparing(Deadline::at)).toList();
+                .sorted(Comparator.comparing(Deadline::at).thenComparing(Deadline::kind).thenComparing(Deadline::itemId)).toList();
         return new Page(ev, dl);
     }
 
