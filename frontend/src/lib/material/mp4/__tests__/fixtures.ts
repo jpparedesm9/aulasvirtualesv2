@@ -66,4 +66,4 @@ export function mp4({ moovFirst, moov: m, mdat, free, largeMdat = false }:
   return concat(parts);
 }
 
-export const toFile = (bytes: Uint8Array, name = 'clase.mp4', type = 'video/mp4'): File => new File([bytes], name, { type });
+export const toFile = (bytes: Uint8Array, name = 'clase.mp4', type = 'video/mp4'): File => new File([bytes as BlobPart], name, { type });
