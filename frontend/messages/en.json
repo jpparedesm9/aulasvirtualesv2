@@ -1390,6 +1390,59 @@
     "aiNotInPlan": "This platform includes artificial intelligence. It is turned on with a paid plan.",
     "seePlans": "See plans"
   },
+  "membership": {
+    "join": {
+      "title": "Join {name}",
+      "free": "Free",
+      "perMonth": "{price} per month",
+      "benefits": "What's included",
+      "courses": "{count, plural, one {# course included} other {# courses included}}",
+      "closed": "Sign-ups are not open right now.",
+      "paypalCancelled": "You cancelled the payment in PayPal. You can try again whenever you want.",
+      "haveAccount": "Already have an account? Sign in",
+      "goHome": "Back to home",
+      "name": "Full name",
+      "email": "Email",
+      "password": "Password",
+      "passwordHelp": "At least 8 characters. Your institution may require more.",
+      "submitPaid": "Continue to PayPal",
+      "submitFree": "Create my account",
+      "paypalNote": "You will approve the monthly payment in PayPal and come back here. You can cancel anytime.",
+      "checkEmailTitle": "Check your email",
+      "checkEmail": "We sent you a link to confirm your email and activate your account. It expires in 24 hours.",
+      "exists": "You already have an account at this institution.",
+      "signIn": "Sign in",
+      "tooMany": "Too many attempts. Wait a little and try again.",
+      "paypalError": "PayPal did not respond. Try again in a few minutes.",
+      "signedInAs": "You are signed in as {name}.",
+      "alreadyMember": "You already have a membership at this institution.",
+      "seeMine": "See my membership",
+      "errors": { "required": "This field is required", "tooLong": "It is too long", "emailInvalid": "Enter a valid email", "passwordShort": "Use at least 8 characters" }
+    },
+    "return": {
+      "title": "Activating your membership",
+      "checking": "Checking the payment with PayPal…",
+      "readyTitle": "All set!",
+      "ready": "Your membership is active. Sign in to reach your courses.",
+      "signIn": "Sign in",
+      "pending": "PayPal has not confirmed the payment yet. It usually takes a few seconds.",
+      "failed": "The subscription was not completed in PayPal.",
+      "again": "Try again",
+      "error": "We could not check the payment."
+    },
+    "confirm": {
+      "title": "Confirm your email",
+      "confirming": "Confirming your email…",
+      "readyTitle": "Account activated",
+      "ready": "Your email is confirmed and your membership is active.",
+      "signIn": "Sign in",
+      "invalid": "The link is not valid or has expired. Sign up again to get a new one.",
+      "again": "Sign up again",
+      "error": "We could not confirm your email. Try again."
+    },
+    "status": { "PENDING": "Pending", "ACTIVE": "Active", "PAST_DUE": "Payment due", "CANCELLED": "Cancelled", "EXPIRED": "Expired" },
+    "source": { "PAYPAL": "PayPal", "FREE": "Free", "MANUAL": "Assigned" }
+  },
   "errors": {
     "generic": "Something went wrong. Try again.", "network": "Cannot reach the server.", "notFoundTitle": "We could not find this page", "notFoundBody": "This address does not match any institution, or the page does not exist.",
     "forbiddenTitle": "You do not have permission", "forbiddenBody": "Ask an administrator of your institution for access.", "sessionExpired": "Your session has expired. Sign in again."

@@ -1390,6 +1390,59 @@
     "aiNotInPlan": "Esta plataforma incluye inteligencia artificial. Se activa con un plan de pago.",
     "seePlans": "Ver planes"
   },
+  "membership": {
+    "join": {
+      "title": "Únete a {name}",
+      "free": "Gratis",
+      "perMonth": "{price} al mes",
+      "benefits": "Qué incluye",
+      "courses": "{count, plural, one {# curso incluido} other {# cursos incluidos}}",
+      "closed": "Las inscripciones no están abiertas en este momento.",
+      "paypalCancelled": "Cancelaste el pago en PayPal. Puedes intentarlo de nuevo cuando quieras.",
+      "haveAccount": "¿Ya tienes cuenta? Inicia sesión",
+      "goHome": "Volver al inicio",
+      "name": "Nombre completo",
+      "email": "Correo electrónico",
+      "password": "Contraseña",
+      "passwordHelp": "Al menos 8 caracteres. Tu institución puede pedir más requisitos.",
+      "submitPaid": "Continuar a PayPal",
+      "submitFree": "Crear mi cuenta",
+      "paypalNote": "Aprobarás el pago mensual en PayPal y volverás aquí. Puedes cancelar cuando quieras.",
+      "checkEmailTitle": "Revisa tu correo",
+      "checkEmail": "Te enviamos un enlace para confirmar tu correo y activar tu cuenta. Vence en 24 horas.",
+      "exists": "Ya tienes una cuenta en esta institución.",
+      "signIn": "Iniciar sesión",
+      "tooMany": "Demasiados intentos. Espera un poco e inténtalo de nuevo.",
+      "paypalError": "PayPal no respondió. Inténtalo de nuevo en unos minutos.",
+      "signedInAs": "Estás conectado como {name}.",
+      "alreadyMember": "Ya tienes una membresía en esta institución.",
+      "seeMine": "Ver mi membresía",
+      "errors": { "required": "Este campo es obligatorio", "tooLong": "Es demasiado largo", "emailInvalid": "Introduce un correo válido", "passwordShort": "Usa al menos 8 caracteres" }
+    },
+    "return": {
+      "title": "Activando tu membresía",
+      "checking": "Comprobando el pago con PayPal…",
+      "readyTitle": "¡Listo!",
+      "ready": "Tu membresía está activa. Inicia sesión para entrar a tus cursos.",
+      "signIn": "Iniciar sesión",
+      "pending": "PayPal aún no confirma el pago. Suele tardar unos segundos.",
+      "failed": "La suscripción no se completó en PayPal.",
+      "again": "Intentarlo de nuevo",
+      "error": "No pudimos comprobar el pago."
+    },
+    "confirm": {
+      "title": "Confirmar tu correo",
+      "confirming": "Confirmando tu correo…",
+      "readyTitle": "Cuenta activada",
+      "ready": "Tu correo quedó confirmado y tu membresía está activa.",
+      "signIn": "Iniciar sesión",
+      "invalid": "El enlace no es válido o ya caducó. Vuelve a inscribirte para recibir uno nuevo.",
+      "again": "Volver a inscribirme",
+      "error": "No pudimos confirmar tu correo. Inténtalo de nuevo."
+    },
+    "status": { "PENDING": "Pendiente", "ACTIVE": "Activa", "PAST_DUE": "Pago pendiente", "CANCELLED": "Cancelada", "EXPIRED": "Vencida" },
+    "source": { "PAYPAL": "PayPal", "FREE": "Gratuita", "MANUAL": "Asignada" }
+  },
   "errors": {
     "generic": "Algo ha fallado. Inténtalo de nuevo.", "network": "No hay conexión con el servidor.", "notFoundTitle": "No encontramos esta página", "notFoundBody": "Esta dirección no corresponde a ninguna institución o la página no existe.",
     "forbiddenTitle": "No tienes permiso", "forbiddenBody": "Pide acceso a un administrador de tu institución.", "sessionExpired": "Tu sesión ha caducado. Vuelve a entrar."
