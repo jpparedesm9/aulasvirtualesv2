@@ -622,9 +622,10 @@ Producción en `main` (Flyway 31). Lo desplegado y verificado está en [[estado-
 ## Calendario de eventos: pendientes tras la fase 1 (2026-10-15, [[0072-calendario-de-eventos-fase-1]])
 Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` §26). Estado en [[estado-actual]].
 
-### Antes de fusionar
+### Tras el despliegue (fusionado y desplegado el 2026-10-15)
+- [ ] Humo autenticado de `docs/deploy.md` §26.4, puntos 2–5, en el tenant `testing` (crear evento, verlo como alumno, `.ics`, aviso en la campana, respaldo con `stats.event` ≥ 1) y vigilancia de §26.5 la primera semana.
 - [ ] Revisión a ojo contra el backend real (o el simulado de [[0070-ficha-del-curso-estilo-skool-comunidad-como-portada]]): pestaña, widget, diálogo y `/calendar` a 800 y 1440 px con un usuario en `America/Guayaquil`, otro en `UTC` (aviso solo si tiene `users:manage`) y otro con la zona vacía; zona obsoleta en navegación suave tras login/logout sin `router.refresh`.
-- [ ] Desplegar según §26 (respaldo previo y ensayo de V32 sobre copia de producción; el relleno de `event:manage` para instituciones existentes no tiene prueba).
+- [x] Desplegar según §26 (hecho: respaldo `pre-v32-20261015-2156.dump`, ensayo sobre copia y Flyway 32 en producción; el relleno de `event:manage` dio 2 de 2 roles `MANAGER`).
 
 ### Backend
 - [ ] Quitar una portada guardada (hoy `PATCH` trata `null` como «sin cambio») y barrido de portadas `EVENT_COVER` huérfanas, que cuentan en la cuota (misma deuda que `SITE_IMAGE`); portada no ligada a su autor ni curso. Ojo: la portada sustituida o la de un evento borrado **sigue accesible en su URL `pub/`** indefinidamente y sigue contando en la cuota.
