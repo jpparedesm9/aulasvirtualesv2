@@ -1204,7 +1204,7 @@ Humo opcional con la sesión de un matriculado (a través del BFF del tenant): `
 
 Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md` (§14 pruebas, §15 despliegue, enmiendas en §17). Plan: `docs/superpowers/plans/2026-10-14-cobros-a-planes-de-plataforma.md`. Rama `feat/cobros-a-planes`.
 
-**Qué hace:** cada institución tiene un plan (Gratis con tope de 5 usuarios y sin IA; Básico, Estándar y Pro de pago por tramos de usuarios; Comunidad sin tope, no contratable por la institución). El plan limita el alta de usuarios y la IA (búsqueda semántica del foro e indexado). La institución contrata y cambia de plan con una suscripción de PayPal (mensual o anual con descuento), o el superadmin le regala un periodo con un cupón o una suscripción manual. Un repaso programado vence, avisa y concilia con PayPal. El portal gestiona planes, cupones, suscripciones, pagos y el reembolso manual, y la configuración de PayPal.
+**Qué hace:** cada institución tiene un plan (Gratis con tope de 5 usuarios y sin IA; Básico, Estándar y Pro de pago por tramos de usuarios; Comunidad sin tope, no contratable por la institución en V27; **desde V28, COMMUNITY es contratable: ver §21**). El plan limita el alta de usuarios y la IA (búsqueda semántica del foro e indexado). La institución contrata y cambia de plan con una suscripción de PayPal (mensual o anual con descuento), o el superadmin le regala un periodo con un cupón o una suscripción manual. Un repaso programado vence, avisa y concilia con PayPal. El portal gestiona planes, cupones, suscripciones, pagos y el reembolso manual, y la configuración de PayPal.
 
 **Migración aditiva:** `V27__billing_plans.sql` crea seis tablas **globales y sin RLS a propósito** (`billing_plan`, `billing_coupon`, `tenant_subscription`, `billing_coupon_redemption`, `billing_payment`, `paypal_event`: son registros de dinero que el portal lista entre instituciones y no entran en el respaldo por institución), siembra el catálogo y concede la capability `billing:manage` al rol `admin` de cada institución. **No hay migración inversa automática**: ver 20.7.
 
@@ -1214,7 +1214,7 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md
 2. Probar **V27 sobre una copia de la base de producción** y comprobar:
 
    ```sql
-   -- 5 planes, 4 activos (COMMUNITY existe pero inactivo)
+   -- 5 planes, 4 activos (COMMUNITY existe pero inactivo). Tras V28: 5 activos (desde V28, COMMUNITY es contratable: ver §21)
    SELECT code, kind, max_users, monthly_price_cents, active FROM billing_plan ORDER BY sort_order;
    SELECT count(*) AS planes, count(*) FILTER (WHERE active) AS activos FROM billing_plan;
    -- billing:manage en todos los admin
@@ -1225,7 +1225,7 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md
     WHERE relname IN ('billing_plan','billing_coupon','tenant_subscription','billing_coupon_redemption','billing_payment','paypal_event');
    SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname IN ('aulas', 'aulas_app');
    ```
-   `billing_plan` con 5 filas (4 activas); `billing:manage` en todos los `admin`; las seis tablas con `relrowsecurity = false` (no es un olvido: una RLS aquí rompería el listado del portal); `aulas_app` ni superusuario ni `bypassrls`, con acceso por los privilegios por defecto. Las instituciones existentes no tienen suscripción: su plan efectivo es Gratis (tope de 5 usuarios, **también para las que ya tienen más**: no se les quita nada, pero no pueden añadir usuarios hasta contratar o recibir un plan; avisar antes de desplegar).
+   `billing_plan` con 5 filas (4 activas en V27; 5 una vez aplicada V28, que activa COMMUNITY: ver §21); `billing:manage` en todos los `admin`; las seis tablas con `relrowsecurity = false` (no es un olvido: una RLS aquí rompería el listado del portal); `aulas_app` ni superusuario ni `bypassrls`, con acceso por los privilegios por defecto. Las instituciones existentes no tienen suscripción: su plan efectivo es Gratis (tope de 5 usuarios, **también para las que ya tienen más**: no se les quita nada, pero no pueden añadir usuarios hasta contratar o recibir un plan; avisar antes de desplegar).
 
 ### 20.2 Variables
 
@@ -1303,6 +1303,7 @@ Si ya hay pagos de PayPal reales **no revertir**: las tablas son el único regis
 - **Gracia:** una suscripción de PayPal `ACTIVE` (sin marca de baja) o `PAST_DUE` sigue concediendo el plan hasta el fin del periodo más los días de gracia (`billing.grace_days`, 7 por defecto); una `ACTIVE` marcada para cancelar al fin del periodo concede solo hasta `current_period_end`, sin gracia; cupones y suscripciones manuales, hasta `current_period_end`.
 - **Cancelar un cambio programado:** la suscripción vigente ya estaba marcada para terminar al fin del periodo, así que la institución pasa a Gratis al terminar salvo que vuelva a contratar.
 - **Cambios de plan:** mientras exista un cambio programado aprobado, un nuevo checkout responde 409 `BILLING_STATE`.
+- **Comunidad:** en V27 existe pero inactivo (solo por asignación del superadmin); **desde V28, COMMUNITY es contratable: ver §21**.
 
 ## 21. Cobros: membresía de la institución, alta pública y libro mayor (módulo `membership`, V28)
 
@@ -1312,7 +1313,7 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-b-membresias-de-institucion-dise
 
 **Migración aditiva:** `V28__membership.sql` no borra ni reescribe datos de negocio. Crea tres tablas **globales y sin RLS a propósito** (`membership_offer`, `member_subscription`, `ledger_entry`: registros de dinero que lista el portal y que no entran en el respaldo por institución) y, sobre lo existente:
 
-- `member_subscription` lleva `swept_at` (rotación justa del barrido) y `expiring_notified_at`; `billing_payment` gana `member_subscription_id` y su `CHECK` de `kind` pasa a admitir `MEMBERSHIP`.
+- `member_subscription` lleva `swept_at` (rotación justa del barrido), `expiring_notified_at`, `created_account` (el alta pública creó la cuenta: solo entonces su cierre la borra) y `client_ip_hash` (huella de la IP del alta pública para el tope por IP); `billing_payment` gana `member_subscription_id` y su `CHECK` de `kind` pasa a admitir `MEMBERSHIP`.
 - `enrol_method.type` admite `MEMBERSHIP` (reescritura del `CHECK`; índice único parcial `enrol_method_one_membership`: un método por curso).
 - `ledger_entry` tiene un trigger que rechaza `UPDATE` (solo añadir; una corrección es un asiento `ADJUSTMENT`) y `UNIQUE (payment_id, kind)`.
 - Se concede la capability `membership:manage` al rol `admin` de cada institución (relleno sobre las existentes) y el plan **`COMMUNITY` pasa a `active = true`**.
@@ -1333,7 +1334,7 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-b-membresias-de-institucion-dise
    SELECT count(DISTINCT t.id) AS instituciones, count(DISTINCT rc.tenant_id) AS con_membership_manage
      FROM tenant t LEFT JOIN role_capability rc ON rc.tenant_id = t.id AND rc.capability_code = 'membership:manage';
    -- los CHECK reescritos admiten MEMBERSHIP
-   SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname IN ('enrol_method_type_check','billing_payment_kind_check');
+   SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint WHERE conname IN ('enrol_method_type_check','billing_payment_kind_check');
    -- el trigger de solo añadir
    SELECT tgname FROM pg_trigger WHERE tgname = 'ledger_entry_no_update';
    ```
@@ -1364,7 +1365,7 @@ Ajuste del portal nuevo: `billing.hold_days` (0–30, por defecto 7) en `/consol
 
 1. En una institución de pruebas, darle el plan Comunidad (checkout de A con una cuenta *buyer* del sandbox, o suscripción manual del portal). Sin Comunidad la venta no se abre (aviso en «Membresía»).
 2. En `/admin/membership` fijar el precio (p. ej. 5 USD), título y beneficios, y abrir la venta.
-3. Desde una ventana privada, abrir `/unirse` y unirse con otra cuenta *buyer* del sandbox. Comprobar: el retorno de PayPal («¡Listo!»), el inicio de sesión automático, la matrícula en los cursos visibles, el aviso de bienvenida, el cobro en «Ingresos» (retenido 7 días) y que ese pago **no** aparece en `/console/billing/payments` ni en «Plan y pagos» (los pagos de membresía no se mezclan con los de plataforma, R11).
+3. Desde una ventana privada, abrir `/unirse` y unirse con otra cuenta *buyer* del sandbox. Comprobar: el retorno de PayPal («¡Listo!»), pulsar «Iniciar sesión» y entrar con la cuenta creada, la matrícula en los cursos visibles, el aviso de bienvenida, el cobro en «Ingresos» (retenido 7 días) y que ese pago **no** aparece en `/console/billing/payments` ni en «Plan y pagos» (los pagos de membresía no se mezclan con los de plataforma, R11).
 4. Probar también el precio 0: alta con correo y contraseña, correo de confirmación, `/unirse/confirmar` y acceso.
 5. Reembolsar desde PayPal el cobro de prueba: debe aparecer un asiento negativo en el libro mayor (saldo reducido al instante) sin que la membresía se cancele. En «Mi membresía», cancelar: el acceso sigue hasta el fin del periodo.
 
@@ -1375,9 +1376,10 @@ Ajuste del portal nuevo: `billing.hold_days` (0–30, por defecto 7) en `/consol
 -- indica un fallo de enrutado
 SELECT id, event_type, resource_id, received_at, processed_at, error FROM paypal_event
  WHERE error IS NOT NULL OR processed_at IS NULL ORDER BY received_at DESC LIMIT 50;
--- Altas PENDING de más de 24 h (no debería haber: el repaso las cierra)
+-- Altas PENDING de más de 36 h (no debería haber). El cierre a las 24 h lo hace el barrido, que pasa cada 6 h: filas de 24–30 h son
+-- normales; más de 36 h indica que el barrido no corre o no avanza (lote por rotación)
 SELECT id, tenant_id, user_id, source, created_at FROM member_subscription
- WHERE status = 'PENDING' AND created_at < now() - interval '24 hours' ORDER BY created_at;
+ WHERE status = 'PENDING' AND created_at < now() - interval '36 hours' ORDER BY created_at;
 -- Cuadre: las ventas del libro mayor por institución deben igualar los pagos de membresía
 SELECT tenant_id, sum(amount_cents) FILTER (WHERE kind = 'SALE') AS ventas, sum(amount_cents) AS saldo_total
   FROM ledger_entry GROUP BY 1;
@@ -1398,7 +1400,7 @@ Humo: `TENANT=https://<slug>.aulasvirtuales.cloud API=https://api.aulasvirtuales
 Si ya hay cobros reales de membresía **no revertir**: `member_subscription`, `billing_payment` y `ledger_entry` son el único registro de lo cobrado y de lo adeudado a las instituciones. Si no:
 
 1. Cancelar en PayPal las suscripciones de prueba de miembros que sigan abiertas y, en `/admin/membership`, cerrar la venta.
-2. Si C (V29) ya se aplicó, revertir C antes (tiene su propia reversión): `ledger_entry` queda referenciada por los retiros.
+2. Si el subproyecto C (retiros) ya se aplicó (su migración, previsiblemente V29), revertir C antes con su propia reversión: sus retiros referencian `ledger_entry`. Si C no se aplicó, saltar este paso.
 3. **Parar `app` y `platform-app`** y ejecutar, con el rol dueño (superusuario en producción, para saltar la RLS de `role_assignment`, `enrollment`, `enrol_method` y `role_capability`), **antes** de desplegar el backend anterior. Deshace V28 en orden inverso:
 
    ```sql
@@ -1441,7 +1443,7 @@ Si ya hay cobros reales de membresía **no revertir**: `member_subscription`, `b
 - **Reembolsos parciales múltiples (R10):** un pago admite un asiento `REFUND` y uno `REVERSAL` (único por pago y tipo). Un segundo reembolso parcial del mismo pago no genera asiento: queda como nota en `paypal_event` («reembolso parcial adicional no registrado: ajustar a mano») y exige un asiento `ADJUSTMENT` manual.
 - **Reembolsos por mes de la venta:** los ingresos por mes atribuyen un reembolso al mes de la venta original (neto por mes de la venta), no al mes en que se reembolsó.
 - **Visibilidad de categorías (R7):** el cambio de visibilidad de un **curso** matricula o retira al instante; el de una **categoría** lo repara el repaso periódico de matrículas (~10 min). Un curso que se oculta conserva las matrículas de membresía (los estudiantes ya no lo ven).
-- **Cuentas anónimas PENDING durante 24 h:** el alta pública crea la cuenta antes de la aprobación de PayPal; una alta abandonada deja una cuenta PENDING hasta que el repaso la cierra a las 24 h (y la borra). Quien reintenta con el mismo correo y la misma contraseña reanuda el alta; en cualquier otro caso recibe 409 `MEMBERSHIP_EXISTS`.
+- **Cuentas anónimas PENDING durante 24 h:** el alta pública crea la cuenta antes de la aprobación de PayPal; una alta abandonada deja una cuenta PENDING hasta que el repaso la cierra a las 24 h (y la borra). Quien reintenta con el mismo correo y la misma contraseña reanuda el alta (pasadas 20 h no se reanuda: la PENDING se cierra como en el barrido y empieza un alta nueva, para no entregar un enlace que el cierre de las 24 h dejaría sin cuenta); en cualquier otro caso recibe 409 `MEMBERSHIP_EXISTS`. Una cuenta que ya existía (alta con sesión abandonada) nunca se borra.
 - **Suspender una institución da de baja sus membresías de PayPal:** al suspenderla (`POST /api/platform/tenants/{id}/suspend`) sus miembros dejan de llegar al sitio, así que el barrido siguiente (repaso de cobros, cada 6 h) cancela en PayPal cada suscripción de miembro abierta y, solo con la baja confirmada, la cierra (`CANCELLED`, matrículas `MEMBERSHIP` suspendidas); si PayPal no confirma, la deja abierta y marcada para terminar y reintenta en cada pasada. Lo ya cobrado sigue en el libro mayor. **Reactivar la institución no resucita esas membresías:** cada miembro debe volver a unirse desde `/unirse`.
 - **`PAST_DUE` puede volver a `ACTIVE`** durante los reintentos de cobro de PayPal sin que haya una venta registrada, igual que en A (el miembro sigue dentro de la gracia y PayPal suspende la suscripción si los reintentos fallan).
 - **Los pagos de membresía no están en las vistas de A (R11):** «Plan y pagos» y `/console/billing/payments` muestran solo `PLATFORM_PLAN`, y el reembolso manual del portal rechaza un pago `MEMBERSHIP` (409): los reembolsos de membresías entran solo por webhook para que el libro mayor no diverja.

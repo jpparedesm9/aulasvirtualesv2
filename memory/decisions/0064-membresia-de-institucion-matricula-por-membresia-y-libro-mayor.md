@@ -21,14 +21,22 @@ Plan: `docs/superpowers/plans/2026-10-14-cobros-b-membresias-de-institucion.md` 
 - El plan `COMMUNITY` pasa a `active=true`.
 
 ## Alternativas descartadas
-- Rol de miembro en el nodo raíz (abre cursos ocultos y borradores).
+- Rol de miembro en el nodo raíz (abre cursos ocultos y borradores; además el rol no tiene ciclo de vida propio para suspender sin borrar progreso).
 - Comisión al vender o PayPal Commerce Platform con reparto automático (onboarding por institución).
 - Tablas con RLS para los registros de dinero (el portal las lista entre instituciones).
+- `@ApplicationModuleListener` para recibir los eventos de PayPal: no existe la tabla `event_publication` de Spring Modulith, y un oyente asíncrono no puede devolver la nota ni propagar el fallo para que PayPal reintente (se usa la SPI síncrona `billing.PayPalSubscriptionHandler`).
+- Sincronizar la matrícula desde `membership` hacia `enrollment`: crearía un ciclo de módulos (`enrollment` ya consulta `membership`); la sincronía vive en `enrollment` y escucha `MembershipChanged`.
+- Candado asesor `pg_advisory_lock` *bloqueante* retenido durante cada llamada (p. ej. al crear el plan de PayPal): con el pool de 8 conexiones, los hilos en espera retendrían conexiones y agotarían el pool; `SessionAdvisoryLock` intenta, suelta la conexión, duerme y reintenta.
 
 ## Consecuencias
 - Reembolsos y disputas pueden dejar el saldo negativo.
 - Una institución que vence su plan no corta a sus miembros: solo cierra altas nuevas.
-- El alta pública abre una superficie de abuso (cuentas anónimas): límites por IP e institución.
+- El alta pública abre una superficie de abuso (cuentas anónimas): límites contados en BD de **10 altas por IP y hora** (huella SHA-256 salada con la institución, `client_ip_hash`; nunca la IP) y **200 por institución y hora**, además de 5 por IP y minuto en el filtro.
+- `billing` lee `ledger_entry` solo para consultar (acoplamiento de datos aceptado, P2b); nunca escribe en él.
+- Las cuentas PENDING de miembros solo existen bajo `COMMUNITY`, que no tiene tope de usuarios: el alta pública no compite con el tope del plan.
+- Los reembolsos se atribuyen al mes de la venta; un pago admite un reembolso por tipo (`REFUND`, `REVERSAL`).
+- **Suspender una institución da de baja en PayPal sus membresías** (barrido; estado local `CANCELLED` solo con la baja confirmada, abierta y marcada si no); reactivarla no las resucita: los miembros vuelven a unirse.
+- Ola final de la revisión (F1–F4): tope por IP y cupo de 200/h (F1); baja de membresías de instituciones suspendidas (F2); una PENDING de más de 20 h no se reanuda, se cierra por la vía del barrido y empieza otra alta, para no cobrar a quien el cierre de las 24 h dejaría sin cuenta (F3); `member_subscription.created_account` hace que el cierre de una PENDING solo borre la cuenta que creó el alta pública, nunca la de una persona que ya existía (F4).
 
 ## Desviaciones al implementar
 Lo que se construyó difiere de la decisión original en estos puntos (plan: R1–R16 y rulings de la revisión por tarea):
@@ -44,7 +52,7 @@ Lo que se construyó difiere de la decisión original en estos puntos (plan: R1�
 - **`PAST_DUE` puede volver a `ACTIVE` durante los reintentos de PayPal (P7),** como en A: el miembro está dentro de la gracia y PayPal suspende la suscripción si fallan.
 - **Pagos de membresía fuera de las vistas de A (R11)** y reembolso manual del portal rechazado para `MEMBERSHIP`: los reembolsos entran solo por webhook.
 - **Reembolsos parciales múltiples (R10):** un `REFUND` y un `REVERSAL` por pago (único por pago y tipo); el segundo parcial queda como nota. Pendiente en [[backlog]].
-- **Extras de V28 (R9):** `expiring_notified_at`, `swept_at`, trigger de solo añadir en `ledger_entry`, `ON DELETE CASCADE` en los `tenant_id` y `billing.hold_days` acotado a 0..30.
+- **Extras de V28 (R9):** `expiring_notified_at`, `swept_at`, `created_account` y `client_ip_hash` (F4, F1), trigger de solo añadir en `ledger_entry`, `ON DELETE CASCADE` en los `tenant_id` y `billing.hold_days` acotado a 0..30.
 
 Aprendizajes en [[aprendizajes]] (sección «Cobros B»); estado en [[estado-actual]].
 

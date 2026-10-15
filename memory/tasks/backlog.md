@@ -442,7 +442,7 @@ Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-b-membresi
 - [ ] `billing_payment.member_subscription_id` no tiene índice (añadirlo si se consulta por él).
 - [ ] `months <= 0` y el tamaño de página sin guarda en `LedgerService`/`MemberSubscriptionStore` (solo el controlador acota); el resultado de `insertIfAbsent` se ignora; falta prueba de venta del mes anterior.
 - [ ] `MembershipOfferStore.get` se llama a sí mismo y salta el proxy de caché (inofensivo).
-- [ ] Ingresos: `recordAdjustment` no aparece nunca en la serie mensual (documentarlo y probarlo); sin prueba de regresión entre instituciones para income/members/payments; `payments()` hace `subs.byId` por fila (agrupar); `ORDER BY paid_at DESC` pone los NULL primero.
+- [ ] Ingresos: `recordAdjustment` no aparece nunca en la serie mensual (documentarlo y probarlo); `payments()` hace `subs.byId` por fila (agrupar); `ORDER BY paid_at DESC` pone los NULL primero. (Hecho en la ola final F5: prueba de regresión entre instituciones para income/members/payments.)
 
 **Webhook y reembolsos (billing, A)**
 - [ ] `PaymentStore.page(...)` sin filtrar solo lo usan las pruebas: borrarlo o filtrar por `kind`.
@@ -452,8 +452,8 @@ Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-b-membresi
 
 **Ciclo de vida y barrido (membership)**
 - [ ] `grantFree` captura cualquier `DataIntegrityViolationException` (debería mirar el nombre `member_sub_one_open`); la moneda de las ventas nunca se lee (plan solo en USD).
-- [ ] Cobertura fina: `grantFree`, `confirmFree`, cancelar una FREE, barrido de `keepOpenFlagged` y publicación de `MembershipChanged`.
-- [ ] La prueba de justicia del barrido calcula las vueltas con sus 12 filas, pero el barrido es global y la BD de pruebas compartida: calcular con un recuento global o más margen.
+- [ ] Cobertura fina: `grantFree`, barrido de `keepOpenFlagged` y publicación de `MembershipChanged`. (Hecho en F5: `confirmFree` y cancelar una FREE.)
+- [x] (hecho en F5: recuento global de filas barribles) La prueba de justicia del barrido calcula las vueltas con sus 12 filas, pero el barrido es global y la BD de pruebas compartida: calcular con un recuento global o más margen.
 - [ ] P7: `PAST_DUE` vuelve a `ACTIVE` durante los reintentos de PayPal sin venta registrada (como en A): el estado y el aviso pueden oscilar; el fin del periodo puede tomar el `next_billing_time` de un reintento.
 - [ ] P8: ventana de carrera de la aprobación tardía (`apply` comprueba la fila terminal antes del candado; `abandonPending` confirma en medio); cura en el primer `PAYMENT.SALE.COMPLETED`, a costa de a lo sumo un ciclo de cobro antes de cancelar.
 - [ ] Avisos: la prueba de «nunca lanza» solo cubre bienvenida y reembolso; sin aserción de que `member-joined` y `member-left` no son obligatorios.
@@ -463,6 +463,18 @@ Origen: ejecución del plan `docs/superpowers/plans/2026-10-14-cobros-b-membresi
 - [ ] `PasswordResetService`: extraer `claim()` (búsqueda y consumo del token duplicados); `Courses.visibleCourses` sin prueba de orden ni de ancestro oculto; el mapeo público debe ser siempre `PublicCourse(id, fullName, summary)`, nunca `CourseView`.
 - [ ] Javadoc de `publicView` contradice el código (una venta cerrada devuelve precio, título y beneficios).
 - [ ] Pruebas que faltan: `confirm` de una SUSPENDED, 403 del principal de plataforma en `/me`, `/join` y `/me/cancel`, `PLAN_LIMIT_REACHED` → `MEMBERSHIP_CLOSED` y que un `attachPayPal` fallido no deja cuenta; un GET duplicado en una prueba.
+
+**Menores aparcados de la revisión final de la rama**
+- [ ] Capacidad del barrido: 200 filas por vuelta de 6 h compartidas por todas las instituciones (~800/día); atender primero las filas que vencen antes de la rotación o acortar el intervalo.
+- [ ] Una `PAYMENT.SALE.COMPLETED` perdida o fuera de orden nunca se recupera: conciliar con `/v1/billing/subscriptions/{id}/transactions`.
+- [ ] Un reembolso parcial marca el pago entero `REFUNDED` (el asiento sí lleva el importe parcial).
+- [ ] Crear un curso matricula a todos los miembros en el hilo de la petición: pasarlo a asíncrono.
+- [ ] Límite del webhook: 60/min por IP (PayPal envía en ráfagas desde pocas IP).
+- [ ] La página de retorno pide «Iniciar sesión» también a quien ya tiene sesión (alta con sesión).
+- [ ] Tarea 15: `/profile/membership` responde 403 a un principal de plataforma (debería ocultarse o explicar).
+- [ ] Un profesor que se une a la membresía recibe una matrícula de estudiante en los cursos que imparte.
+- [ ] Lista de minucias de la Tarea 10 (panel de ingresos y miembros) sin resolver.
+- [ ] `Cache-Control: public` en GET públicos que dependen del host (patrón existente, también en la oferta pública): un caché compartido debe variar por `Host`.
 
 **Candado de sesión (SessionAdvisoryLock)**
 - [ ] Si `pg_try_advisory_lock` tiene éxito y leer el resultado lanza, el candado puede quedar en la conexión del pool (marcar `locked` justo tras el `execute` o abortar la conexión).
