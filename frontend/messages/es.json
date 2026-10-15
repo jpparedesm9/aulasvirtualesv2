@@ -1447,12 +1447,39 @@
       }
     }
   },
-  "profile": { "title": "Mi perfil", "description": "Tus datos y tu contraseña.", "displayName": "Nombre", "locale": "Idioma", "timezone": "Zona horaria", "readOnly": "Pide a un administrador que cambie estos datos.", "timezoneHelp": "Por ejemplo, America/Guayaquil", "timezoneInvalid": "Zona horaria no válida", "saved": "Perfil guardado" },
+  "profile": { "title": "Mi perfil", "description": "Tus datos y tu contraseña.", "displayName": "Nombre", "locale": "Idioma", "timezone": "Zona horaria", "readOnly": "Pide a un administrador que cambie estos datos.", "timezoneHelp": "Por ejemplo, America/Guayaquil", "timezoneInvalid": "Zona horaria no válida", "saved": "Perfil guardado", "membershipLink": "Mi membresía" },
   "billing": {
     "aiNotInPlan": "Esta plataforma incluye inteligencia artificial. Se activa con un plan de pago.",
     "seePlans": "Ver planes"
   },
   "membership": {
+    "me": {
+      "title": "Mi membresía",
+      "description": "El estado de tu membresía en la institución y su renovación.",
+      "status": "Estado",
+      "price": "Precio",
+      "perMonth": "{price} al mes",
+      "free": "Gratuita",
+      "nextCharge": "Próximo cobro",
+      "endsOn": "Termina el",
+      "none": "No tienes una membresía activa.",
+      "joinCta": "Unirme",
+      "ended": "Tu membresía ya no está activa. Tu progreso se conserva y puedes volver a inscribirte.",
+      "rejoin": "Volver a inscribirme",
+      "notOffered": "Esta institución no ofrece membresías por ahora.",
+      "pending": "Tu alta está esperando la confirmación de PayPal. Si cerraste PayPal sin aprobar, vuelve a la página de inscripción para retomarla.",
+      "resume": "Retomar mi alta",
+      "pastDue": "PayPal no pudo cobrar la renovación. Revisa tu método de pago en PayPal: conservas el acceso unos días.",
+      "cancelling": "No se renovará: conservas el acceso hasta la fecha de fin.",
+      "cancel": "Cancelar la renovación",
+      "cancelFree": "Darme de baja",
+      "cancelTitle": "¿Cancelar la renovación?",
+      "cancelBody": "No se te volverá a cobrar. Conservas el acceso hasta el {date}; después tus cursos quedarán suspendidos y tu progreso se conservará.",
+      "cancelFreeBody": "Perderás el acceso a los cursos ahora mismo. Tu progreso se conserva y puedes volver a unirte cuando quieras.",
+      "cancelConfirm": "Sí, cancelar",
+      "cancelled": "Renovación cancelada",
+      "loadError": "No pudimos actualizar el estado de tu membresía."
+    },
     "join": {
       "title": "Únete a {name}",
       "free": "Gratis",

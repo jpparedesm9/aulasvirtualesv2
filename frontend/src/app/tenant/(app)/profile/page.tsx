@@ -51,6 +51,7 @@ export default async function ProfilePage() {
         )}
         <div id="badges" className="scroll-mt-24"><BadgesSection /></div>
         <Link href="/profile/notifications">{tn('preferencesLink')}</Link>
+        <Link href="/profile/membership">{t('membershipLink')}</Link>
         <Widget title={ta('changePassword')}>
           <ChangePasswordForm />
         </Widget>

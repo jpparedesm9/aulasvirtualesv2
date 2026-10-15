@@ -1447,12 +1447,39 @@
       }
     }
   },
-  "profile": { "title": "My profile", "description": "Your details and your password.", "displayName": "Name", "locale": "Language", "timezone": "Time zone", "readOnly": "Ask an administrator to change these details.", "timezoneHelp": "For example, America/Guayaquil", "timezoneInvalid": "Invalid time zone", "saved": "Profile saved" },
+  "profile": { "title": "My profile", "description": "Your details and your password.", "displayName": "Name", "locale": "Language", "timezone": "Time zone", "readOnly": "Ask an administrator to change these details.", "timezoneHelp": "For example, America/Guayaquil", "timezoneInvalid": "Invalid time zone", "saved": "Profile saved", "membershipLink": "My membership" },
   "billing": {
     "aiNotInPlan": "This platform includes artificial intelligence. It is turned on with a paid plan.",
     "seePlans": "See plans"
   },
   "membership": {
+    "me": {
+      "title": "My membership",
+      "description": "The status of your membership at the institution and its renewal.",
+      "status": "Status",
+      "price": "Price",
+      "perMonth": "{price} per month",
+      "free": "Free",
+      "nextCharge": "Next charge",
+      "endsOn": "Ends on",
+      "none": "You do not have an active membership.",
+      "joinCta": "Join",
+      "ended": "Your membership is no longer active. Your progress is kept and you can sign up again.",
+      "rejoin": "Sign up again",
+      "notOffered": "This institution does not offer memberships right now.",
+      "pending": "Your sign-up is waiting for PayPal's confirmation. If you closed PayPal without approving, go back to the sign-up page to resume it.",
+      "resume": "Resume my sign-up",
+      "pastDue": "PayPal could not charge the renewal. Check your payment method in PayPal: you keep access for a few days.",
+      "cancelling": "It will not renew: you keep access until the end date.",
+      "cancel": "Cancel renewal",
+      "cancelFree": "Leave",
+      "cancelTitle": "Cancel the renewal?",
+      "cancelBody": "You will not be charged again. You keep access until {date}; after that your courses will be suspended and your progress kept.",
+      "cancelFreeBody": "You will lose access to the courses right away. Your progress is kept and you can join again anytime.",
+      "cancelConfirm": "Yes, cancel",
+      "cancelled": "Renewal cancelled",
+      "loadError": "We could not refresh the status of your membership."
+    },
     "join": {
       "title": "Join {name}",
       "free": "Free",
