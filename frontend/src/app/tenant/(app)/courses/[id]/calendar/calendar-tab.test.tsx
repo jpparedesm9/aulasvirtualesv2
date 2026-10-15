@@ -1,6 +1,6 @@
 import type { CalendarPage, EventView } from '@/lib/calendar/types';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { CalendarTab } from './calendar-tab';
 import { deadline, event } from './fixtures';
 
@@ -28,6 +28,7 @@ beforeEach(() => {
     calls.push({ url, method });
     if (url.includes('/tenant/calendar?')) return failRange ? Response.json({ title: 'boom' }, { status: 500 }) : Response.json(page);
     if (method === 'DELETE') return new Response(null, { status: 204 });
+    if (method === 'POST' && url.endsWith('/tenant/courses/c1/events')) return Response.json(one, { status: 201 });
     if (/\/tenant\/events\/e1$/.test(url)) return Response.json(one);
     return Response.json({ title: 'not found' }, { status: 404 });
   });
@@ -173,6 +174,20 @@ describe('CalendarTab', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Nuevo evento' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('after creating an event closes the form and opens the detail of the new event', async () => {
+    render(<CalendarTab courseId="c1" canEdit timezone="America/Guayaquil" now={OCT_20} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Nuevo evento' }));
+    const form = await screen.findByRole('dialog', { name: 'Nuevo evento' });
+    await userEvent.type(within(form).getByLabelText(/^Título/), 'Clase en vivo');
+    fireEvent.change(within(form).getByLabelText(/^Fecha y hora/), { target: { value: '2026-11-03T10:00' } });
+    await userEvent.type(within(form).getByLabelText(/^Enlace de la reunión/), 'https://zoom.us/j/1');
+    await userEvent.click(within(form).getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByRole('dialog', { name: 'Clase en vivo' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Nuevo evento' })).toBeNull();
+    expect(window.location.search).toBe('?tab=calendar&evento=e1');
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.url)).toEqual(['/bff/tenant/courses/c1/events']);
   });
 
   it('Editar opens the event dialog for an editable event', async () => {

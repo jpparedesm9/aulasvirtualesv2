@@ -1,0 +1,233 @@
+import type { EventView } from '@/lib/calendar/types';
+import { expectNoA11yViolations } from '@/test/a11y';
+import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { EventDialog } from './event-dialog';
+import { event } from './fixtures';
+
+let posted: Record<string, unknown>[];
+let postedUrls: string[];
+let patched: Record<string, unknown>[];
+let calls: { url: string; method: string; body?: unknown; headers?: HeadersInit }[];
+let failWith: { status: number; code: string } | null;
+let onSaved: ReturnType<typeof vi.fn<(e: EventView) => void>>;
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  posted = []; postedUrls = []; patched = []; calls = []; failWith = null;
+  onSaved = vi.fn<(e: EventView) => void>();
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input); const method = init?.method ?? 'GET';
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
+    calls.push({ url, method, body, headers: init?.headers });
+    if (url === '/bff/tenant/events/cover' && method === 'POST') {
+      return Response.json({ assetId: 'as1', uploadUrl: 'https://s3.example/put/as1', headers: { 'Content-Type': 'image/png' }, expiresAt: '2026-10-15T12:10:00Z' }, { status: 201 });
+    }
+    if (url === 'https://s3.example/put/as1' && method === 'PUT') return new Response(null, { status: 200 });
+    if (url === '/bff/tenant/events/cover/as1/complete') return Response.json({ id: 'as1', status: 'READY', visibility: 'PUBLIC' });
+    if (failWith) return Response.json({ status: failWith.status, code: failWith.code, title: 'x' }, { status: failWith.status });
+    if (method === 'POST') { posted.push(body); postedUrls.push(url); return Response.json(event({ id: 'new1', ...body }), { status: 201 }); }
+    if (method === 'PATCH') { patched.push(body); return Response.json(event({ ...body })); }
+    return Response.json({ title: 'not found' }, { status: 404 });
+  });
+});
+
+const title = () => screen.getByLabelText(/^Título/);
+const when = () => screen.getByLabelText(/^Fecha y hora/) as HTMLInputElement;
+const save = () => userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+/** Elige una opción de un `Select` (Radix: combobox + listbox). */
+const pick = async (label: RegExp, option: string) => {
+  await userEvent.click(screen.getByRole('combobox', { name: label }));
+  await userEvent.click(await screen.findByRole('option', { name: option }));
+};
+const fillOnline = async () => {
+  await userEvent.type(title(), 'Clase en vivo');
+  fireEvent.change(when(), { target: { value: '2026-11-03T10:00' } });
+  await userEvent.type(screen.getByLabelText(/^Enlace de la reunión/), 'https://zoom.us/j/1');
+};
+
+describe('EventDialog', () => {
+  it('creates an online event converting the wall-clock time in the chosen zone', async () => {
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    expect(screen.getByRole('dialog', { name: 'Nuevo evento' })).toBeInTheDocument();
+    await fillOnline();
+    await pick(/^Duración/, '1 h 30 min');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Descripción' }), 'Traer dudas');
+    await save();
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toEqual({ title: 'Clase en vivo', description: 'Traer dudas', startsAt: '2026-11-03T15:00:00.000Z', durationMinutes: 90,
+      timezone: 'America/Guayaquil', locationKind: 'ONLINE', locationUrl: 'https://zoom.us/j/1' });
+    expect(postedUrls[0]).toBe('/bff/tenant/courses/c1/events');
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'new1' })));
+  });
+
+  it('converts with another zone picked in the time zone select', async () => {
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await fillOnline();
+    await pick(/^Zona horaria/, 'Europe/Madrid');
+    await save();
+    await waitFor(() => expect(posted[0]).toMatchObject({ startsAt: '2026-11-03T09:00:00.000Z', timezone: 'Europe/Madrid', durationMinutes: 60 }));
+  });
+
+  it('offers the user zone first in the time zone select', async () => {
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await userEvent.click(screen.getByRole('combobox', { name: /^Zona horaria/ }));
+    const options = await screen.findAllByRole('option');
+    expect(options[0]).toHaveTextContent('America/Guayaquil');
+    expect(options.map((o) => o.textContent)).toContain('UTC');
+  });
+
+  it('posts institution events to /events when courseId is null', async () => {
+    render(<EventDialog courseId={null} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await fillOnline();
+    await save();
+    await waitFor(() => expect(postedUrls).toEqual(['/bff/tenant/events']));
+  });
+
+  it('switching to in-person asks for an address and drops the url', async () => {
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await fillOnline();
+    await pick(/^Modalidad/, 'Presencial');
+    expect(screen.queryByLabelText(/^Enlace de la reunión/)).toBeNull();
+    await save();
+    expect(await screen.findByText('Indica la dirección o el aula.')).toBeInTheDocument();
+    expect(posted).toHaveLength(0);
+    await userEvent.type(screen.getByLabelText(/^Dirección/), 'Aula 204');
+    await save();
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ locationKind: 'IN_PERSON', locationAddress: 'Aula 204' });
+    expect(posted[0]).not.toHaveProperty('locationUrl');
+  });
+
+  it('rejects a non-https url before sending', async () => {
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await userEvent.type(title(), 'Clase');
+    fireEvent.change(when(), { target: { value: '2026-11-03T10:00' } });
+    await userEvent.type(screen.getByLabelText(/^Enlace de la reunión/), 'http://zoom.us/j/1');
+    await save();
+    expect(await screen.findByText('Debe empezar por https://')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Enlace de la reunión/)).toHaveAttribute('aria-invalid', 'true');
+    expect(posted).toHaveLength(0);
+  });
+
+  it('requires a date, a title and the meeting link', async () => {
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await save();
+    expect(await screen.findByText('Escribe un título.')).toBeInTheDocument();
+    expect(screen.getByText('Indica la fecha y la hora.')).toBeInTheDocument();
+    expect(screen.getByText('Pega el enlace de la reunión.')).toBeInTheDocument();
+    expect(title()).toHaveAttribute('aria-invalid', 'true');
+    expect(when()).toHaveAttribute('aria-invalid', 'true');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('edits an existing event prefilled in its zone and sends only the changed fields', async () => {
+    render(<EventDialog courseId="c1" event={event({ timezone: 'America/Guayaquil' })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+    expect(screen.getByRole('dialog', { name: 'Editar evento' })).toBeInTheDocument();
+    expect(when()).toHaveValue('2026-11-03T10:00');
+    expect(screen.getByRole('combobox', { name: /^Zona horaria/ })).toHaveTextContent('America/Guayaquil');
+    expect(screen.getByLabelText(/^Enlace de la reunión/)).toHaveValue('https://zoom.us/j/1');
+    await userEvent.clear(title());
+    await userEvent.type(title(), 'Otro');
+    await save();
+    await waitFor(() => expect(patched[0]).toEqual({ title: 'Otro' }));
+    expect(calls[0]).toMatchObject({ method: 'PATCH', url: '/bff/tenant/events/e1' });
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ title: 'Otro' })));
+  });
+
+  it('compares the start by instant: the same instant in another zone only changes the zone', async () => {
+    render(<EventDialog courseId="c1" event={event({ timezone: 'America/Guayaquil' })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+    await pick(/^Zona horaria/, 'UTC');
+    fireEvent.change(when(), { target: { value: '2026-11-03T15:00' } });
+    await save();
+    await waitFor(() => expect(patched[0]).toEqual({ timezone: 'UTC' }));
+  });
+
+  it('sends the new start and duration when they change', async () => {
+    render(<EventDialog courseId="c1" event={event()} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+    fireEvent.change(when(), { target: { value: '2026-11-10T10:00' } });
+    await pick(/^Duración/, '2 h');
+    await save();
+    await waitFor(() => expect(patched[0]).toEqual({ startsAt: '2026-11-10T15:00:00.000Z', durationMinutes: 120 }));
+  });
+
+  it('shows the translated server error and keeps the draft', async () => {
+    failWith = { status: 422, code: 'EVENT_INVALID_WINDOW' };
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await fillOnline();
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent('La fecha debe estar entre hace un año y dentro de dos');
+    expect(title()).toHaveValue('Clase en vivo');
+    expect(when()).toHaveValue('2026-11-03T10:00');
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Guardar' })).toBeEnabled();
+  });
+
+  it('falls back to a generic message for unknown server errors', async () => {
+    failWith = { status: 500, code: 'INTERNAL_ERROR' };
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await fillOnline();
+    await save();
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo guardar el evento. Inténtalo de nuevo.');
+  });
+
+  it('saves only once on a double click', async () => {
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await fillOnline();
+    await userEvent.dblClick(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(posted).toHaveLength(1);
+  });
+
+  it('uploads a cover and sends its assetId', async () => {
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await fillOnline();
+    const file = new File(['png'], 'portada.png', { type: 'image/png' });
+    await userEvent.upload(screen.getByLabelText(/^Portada/), file);
+    expect(await screen.findByRole('img', { name: 'Vista previa de la portada' })).toHaveAttribute('src', expect.stringMatching(/^data:image\/png/));
+    await save();
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ coverAssetId: 'as1' });
+    const ticket = calls.find((c) => c.url === '/bff/tenant/events/cover');
+    expect(ticket?.body).toEqual({ courseId: 'c1', filename: 'portada.png', contentType: 'image/png', sizeBytes: 3 });
+    const put = calls.find((c) => c.method === 'PUT');
+    expect(put).toMatchObject({ url: 'https://s3.example/put/as1', headers: { 'Content-Type': 'image/png' } });
+    expect(calls.map((c) => c.url)).toEqual(['/bff/tenant/events/cover', 'https://s3.example/put/as1', '/bff/tenant/events/cover/as1/complete', '/bff/tenant/courses/c1/events']);
+  });
+
+  it('removes a picked cover with Quitar and rejects one over 5 MB', async () => {
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await userEvent.upload(screen.getByLabelText(/^Portada/), new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'grande.png', { type: 'image/png' }));
+    expect(await screen.findByText('La portada supera los 5 MB.')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Vista previa de la portada' })).toBeNull();
+    await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['png'], 'portada.png', { type: 'image/png' }));
+    expect(await screen.findByRole('img', { name: 'Vista previa de la portada' })).toBeInTheDocument();
+    expect(screen.queryByText('La portada supera los 5 MB.')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar' }));
+    expect(screen.queryByRole('img', { name: 'Vista previa de la portada' })).toBeNull();
+    await fillOnline();
+    await save();
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).not.toHaveProperty('coverAssetId');
+    expect(calls.some((c) => c.url.includes('/events/cover'))).toBe(false);
+  });
+
+  it('shows the current cover of an edited event', () => {
+    render(<EventDialog courseId="c1" event={event({ coverUrl: 'https://cdn.example/c.png' })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+    expect(screen.getByRole('img', { name: 'Vista previa de la portada' })).toHaveAttribute('src', 'https://cdn.example/c.png');
+  });
+
+  it('Cancelar closes without saving', async () => {
+    const onClose = vi.fn();
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={onClose} onSaved={onSaved} />);
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
+    expect(onClose).toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('has no axe violations', async () => {
+    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    await save();
+    await screen.findByText('Escribe un título.');
+    await expectNoA11yViolations(document.body);
+  });
+});

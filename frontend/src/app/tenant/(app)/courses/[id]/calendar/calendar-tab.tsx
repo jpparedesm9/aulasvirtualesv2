@@ -126,7 +126,8 @@ export function CalendarTab({ courseId, canEdit, timezone, showCourseName = fals
           </section>
         ))
       )}
-      {creating ? <LazyEventDialog courseId={courseId ?? null} defaultTimezone={timezone} onClose={() => setCreating(false)} onSaved={() => setCreating(false)} /> : null}
+      {creating ? <LazyEventDialog courseId={courseId ?? null} defaultTimezone={timezone} onClose={() => setCreating(false)}
+        onSaved={(saved) => { setCreating(false); detail.open(saved.id); }} /> : null}
       {detail.openId ? <EventDetailDialog id={detail.openId} timezone={timezone} now={now} showCourseName={showCourseName} onClose={detail.close} /> : null}
     </div>
   );
