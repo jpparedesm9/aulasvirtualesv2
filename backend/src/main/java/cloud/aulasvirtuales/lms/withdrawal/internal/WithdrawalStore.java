@@ -86,7 +86,7 @@ public class WithdrawalStore {
     @Transactional(readOnly = true)
     public List<Withdrawal> ofTenant(UUID tenantId, int page, int size) {
         return jdbc.sql("SELECT " + COLS + " FROM withdrawal WHERE tenant_id = :t ORDER BY requested_at DESC, id OFFSET :off LIMIT :size")
-                .param("t", tenantId).param("off", page * size).param("size", size).query(WithdrawalStore::map).list();
+                .param("t", tenantId).param("off", (long) page * size).param("size", size).query(WithdrawalStore::map).list();
     }
 
     /** Cola del portal: las abiertas de la más antigua a la más nueva (orden de atención); el resto, de la más nueva a la más antigua. */
@@ -96,7 +96,7 @@ public class WithdrawalStore {
         return jdbc.sql("""
                 SELECT %s FROM withdrawal WHERE (:s::text IS NULL OR status = :s) AND (:t::uuid IS NULL OR tenant_id = :t)
                  ORDER BY requested_at %s, id OFFSET :off LIMIT :size""".formatted(COLS, order))
-                .param("s", status == null ? null : status.name()).param("t", tenantId).param("off", page * size).param("size", size)
+                .param("s", status == null ? null : status.name()).param("t", tenantId).param("off", (long) page * size).param("size", size)
                 .query(WithdrawalStore::map).list();
     }
 
