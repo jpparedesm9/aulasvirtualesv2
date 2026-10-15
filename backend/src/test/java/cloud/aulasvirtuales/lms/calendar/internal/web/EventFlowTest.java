@@ -128,6 +128,9 @@ class EventFlowTest extends AbstractIntegrationTest {
         assertThat(api.post(teacher, base, EVENT.replace("https://zoom.us/j/123", "http://zoom.us/j/1"))).hasStatus(422);
         assertThat(api.post(teacher, base, EVENT.replace("https://zoom.us/j/123", "HTTPS://zoom.us/j/1"))).hasStatus(422);
         assertThat(api.post(teacher, base, EVENT.replace("America/Guayaquil", "Marte/Olympus"))).hasStatus(422);
+        var offset = api.post(teacher, base, EVENT.replace("America/Guayaquil", "GMT+5")); // java.time lo acepta; Intl no
+        assertThat(offset).hasStatus(422);
+        assertThat(TenantApi.<String>json(offset, "$.code")).isEqualTo("EVENT_TIMEZONE_INVALID");
         assertThat(api.post(teacher, base, EVENT.replace("2026-11-03", "2031-11-03"))).hasStatus(422);
         String presencial = EVENT.replace("\"locationKind\":\"ONLINE\",\"locationUrl\":\"https://zoom.us/j/123\"", "\"locationKind\":\"IN_PERSON\"");
         assertThat(api.post(teacher, base, presencial)).hasStatus(422); // falta la dirección

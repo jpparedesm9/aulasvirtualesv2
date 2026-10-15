@@ -3,7 +3,6 @@ package cloud.aulasvirtuales.lms.calendar.internal;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.net.URI;
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -20,11 +19,10 @@ final class EventRules {
     static void requireDuration(int minutes) {
         if (minutes < MIN_MINUTES || minutes > MAX_MINUTES) throw new DomainException(ErrorCode.EVENT_INVALID_WINDOW);
     }
+    /** Solo zonas IANA: {@code Z}, {@code GMT+5} o {@code UTC+05:00} los acepta java.time pero no Intl del navegador. */
     static String requireZone(String tz) {
-        try {
-            if (tz == null || tz.isBlank() || tz.length() > 64) throw new DateTimeException("tz");
-            return ZoneId.of(tz).getId();
-        } catch (DateTimeException e) { throw new DomainException(ErrorCode.EVENT_TIMEZONE_INVALID); }
+        if (tz == null || tz.length() > 64 || !ZoneId.getAvailableZoneIds().contains(tz)) throw new DomainException(ErrorCode.EVENT_TIMEZONE_INVALID);
+        return tz;
     }
     /** ONLINE exige `https://` en minúsculas con host; IN_PERSON exige dirección. Devuelve {url, address} con el otro campo nulo. */
     static String[] requireLocation(String kind, String url, String address) {
@@ -45,7 +43,7 @@ final class EventRules {
         throw new DomainException(ErrorCode.EVENT_LOCATION_INVALID);
     }
     static String requireTitle(String t) {
-        if (t == null || t.isBlank() || t.trim().length() > TITLE_MAX || t.contains("\n")) throw new DomainException(ErrorCode.VALIDATION);
+        if (t == null || t.isBlank() || t.trim().length() > TITLE_MAX || t.contains("\n") || t.contains("\r")) throw new DomainException(ErrorCode.VALIDATION);
         return t.trim();
     }
     static String description(String d) {
