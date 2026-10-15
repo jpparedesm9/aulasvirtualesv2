@@ -19,6 +19,7 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.shared.web.TrustedProxyResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.time.ZoneId;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -92,7 +93,12 @@ public class AuthController {
             return new AuthDtos.MeResponse(acc.id().toString(), "PLATFORM", acc.email(), acc.email(), "es", "UTC", List.of("PLATFORM_ADMIN"), List.of("platform:*"), null);
         }
         UserAccount u = accounts.findById(p.userId()).orElseThrow(() -> new DomainException(ErrorCode.UNAUTHORIZED));
-        return new AuthDtos.MeResponse(u.id().toString(), "USER", u.email(), u.displayName(), u.locale(), u.timezone() == null ? "UTC" : u.timezone(), permissions.rolesOf(u.id()), permissions.capabilitiesOf(u.id()), entitlementOrNull());
+        return new AuthDtos.MeResponse(u.id().toString(), "USER", u.email(), u.displayName(), u.locale(), zoneOrUtc(u.timezone()), permissions.rolesOf(u.id()), permissions.capabilitiesOf(u.id()), entitlementOrNull());
+    }
+
+    /** La zona del perfil si es una zona IANA; si no (nula, en blanco o p. ej. {@code GMT+5} de datos antiguos), UTC: el frontend formatea con ella. */
+    private static String zoneOrUtc(String tz) {
+        return tz != null && ZoneId.getAvailableZoneIds().contains(tz) ? tz : "UTC";
     }
 
     /** {@code /me} se carga en todas las páginas: si el cálculo del plan falla, se responde sin él (el frontend ya trata el nulo) y se registra. */

@@ -12,6 +12,7 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.PasswordHasher;
 import cloud.aulasvirtuales.lms.shared.security.PasswordPolicy;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -137,7 +138,7 @@ public class UserAccountService implements UserAccounts {
         AppUser u = users.findById(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (displayName != null) u.setDisplayName(displayName.trim());
         if (locale != null) u.setLocale(locale);
-        if (timezone != null) u.setTimezone(timezone);
+        if (timezone != null) u.setTimezone(normalizeTimezone(timezone));
         // Toda salida de SUSPENDED (a ACTIVE o a PENDING) vuelve a ocupar plaza; PENDING -> ACTIVE no, porque PENDING ya cuenta (spec §8).
         if (u.getStatus() == UserStatus.SUSPENDED && status != null && status != UserAccount.UserStatusView.SUSPENDED) {
             slotGuard.ifAvailable(UserSlotGuard::requireSlot);
@@ -169,6 +170,14 @@ public class UserAccountService implements UserAccounts {
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void recordSuccess(UUID userId) { attempts.success(userId); }
+
+    /** En blanco ⇒ UTC (así vacía el formulario la zona); lo que no es una zona IANA (p. ej. {@code GMT+5} o {@code Z}) ⇒ 422. */
+    private static String normalizeTimezone(String timezone) {
+        String tz = timezone.strip();
+        if (tz.isEmpty()) return "UTC";
+        if (!ZoneId.getAvailableZoneIds().contains(tz)) throw new DomainException(ErrorCode.VALIDATION);
+        return tz;
+    }
 
     private UserAccount toView(AppUser u) {
         return new UserAccount(u.getId(), u.getTenantId(), u.getUsername(), u.getEmail(), u.getDisplayName(),
