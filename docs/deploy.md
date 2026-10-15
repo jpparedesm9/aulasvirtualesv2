@@ -1481,7 +1481,7 @@ Producción está en **V27** (A desplegado; B no llegó a producción). B y C sa
 
 - `POST /api/tenant/withdrawals` exige `expectedCommissionPct` (la comisión que la vista previa mostró). Si el superadmin cambió la comisión entre la vista previa y la solicitud, responde **409 `WITHDRAWAL_TERMS_CHANGED`** con `commissionPct` y `minCents` vigentes y **no reserva nada**; el portal de la institución relee las condiciones y pide confirmar de nuevo. Sin el campo, 422.
 - La referencia de pago del portal se normaliza (recortada y **en mayúsculas**) antes de validarla y compararla: `abc-123` y `ABC-123` son la misma referencia (409 si ya está en otro retiro) y se guarda en mayúsculas.
-- Si el destino de un retiro no se puede descifrar (otra `SETTINGS_MASTER_KEY` en `platform-app`, clave cambiada o dato alterado), el detalle del portal responde igual con `destination: null`, `destinationReadable: false` y `destinationIssue` (`DESTINATION_UNREADABLE` o, sin clave, `WITHDRAWAL_UNAVAILABLE`); la lectura queda auditada con detalle `unreadable`/`unavailable`, aprobar y marcar pagado quedan deshabilitados y **rechazar** sigue disponible para liberar el bruto.
+- Si el destino de un retiro no se puede descifrar (otra `SETTINGS_MASTER_KEY` en `platform-app`, clave cambiada o dato alterado), el detalle del portal responde igual con `destination: null`, `destinationReadable: false` y `destinationIssue` (`DESTINATION_UNREADABLE` o, sin clave, `WITHDRAWAL_UNAVAILABLE`); la lectura queda auditada con detalle `unreadable`/`unavailable`. Aprobar y marcar pagado se deshabilitan **solo en la interfaz del portal** (la API los sigue admitiendo); **rechazar** funciona siempre y libera el bruto.
 
 ### 22.2 Respaldo y prueba de V29 sobre una copia
 

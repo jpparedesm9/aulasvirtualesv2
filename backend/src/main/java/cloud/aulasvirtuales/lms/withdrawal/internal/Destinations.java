@@ -70,8 +70,8 @@ public class Destinations {
             int at = e.indexOf('@');
             String hint = e.substring(0, Math.min(2, at)) + "***" + e.substring(at);
             if (hint.length() <= HINT_MAX) return hint;
-            String domain = e.substring(at);
-            return e.charAt(0) + "…" + domain.substring(domain.length() - (HINT_MAX - 2));
+            String domain = e.substring(at);   // «@dominio»: aquí mide al menos 76 (la pista sin recortar pasa de 80)
+            return e.charAt(0) + "…" + domain.substring(domain.length() - Math.min(domain.length(), HINT_MAX - 2));
         }
         String a = d.accountNumber();
         return "···· " + a.substring(a.length() - 4);

@@ -43,6 +43,43 @@ class DestinationsTest {
         assertThat(Destinations.hint(destinations.normalize(WithdrawalMethod.PAYPAL, paypal(fits)))).isEqualTo("pa***@" + "e".repeat(60) + ".com");
     }
 
+    /**
+     * F2 (reparación): la pista nunca lanza y siempre cabe en 80 para cualquier división válida entre parte local y dominio, en
+     * particular con «@dominio» de 74 a 80 caracteres (antes, con 76 o 77, el recorte salía del rango: 500).
+     */
+    @Test
+    void hintNeverThrowsAndAlwaysFitsForEveryLocalAndDomainSplit() {
+        for (int domainLen = 74; domainLen <= 80; domainLen++) {          // longitud de «@dominio»
+            for (int localLen = 1; localLen <= 64; localLen++) {
+                String email = "a".repeat(localLen) + "@" + domain(domainLen - 1);
+                Destination d = destinations.normalize(WithdrawalMethod.PAYPAL, paypal(email));
+                String hint = Destinations.hint(d);
+                assertThat(hint.length()).as(email).isBetween(1, 80);
+            }
+        }
+        String reported = "ab@" + "a".repeat(61) + "." + "b".repeat(10) + ".com";   // caso del revisor: «@dominio» de 77
+        assertThat(Destinations.hint(destinations.normalize(WithdrawalMethod.PAYPAL, paypal(reported)))).hasSizeLessThanOrEqualTo(80).startsWith("a…");
+        assertThat(Destinations.hint(destinations.normalize(WithdrawalMethod.PAYPAL, paypal("a@b.co")))).isEqualTo("a***@b.co");   // la más corta (6)
+        for (int total = 7; total <= 254; total++) {                       // toda longitud válida, con el dominio más largo posible
+            int localLen = Math.min(64, Math.max(1, total - 6));
+            String email = "a".repeat(localLen) + "@" + domain(total - localLen - 1);
+            assertThat(email).hasSize(total);
+            assertThat(Destinations.hint(destinations.normalize(WithdrawalMethod.PAYPAL, paypal(email))).length()).as(email).isBetween(1, 80);
+        }
+    }
+
+    /** Dominio válido de exactamente {@code len} (≥ 5) caracteres: etiquetas de hasta 63 separadas por puntos y TLD «com». */
+    private static String domain(int len) {
+        int n = len - 4;                                                   // sin «.com»
+        StringBuilder sb = new StringBuilder();
+        while (n > 63) {
+            int take = n - 63 == 1 ? 61 : 62;                              // la última etiqueta nunca queda vacía
+            sb.append("b".repeat(take)).append('.');
+            n -= take + 1;
+        }
+        return sb.append("b".repeat(n)).append(".com").toString();
+    }
+
     @Test
     void bankIsNormalizedAndOnlyTheLastFourCharactersAreHinted() {
         Destination d = destinations.normalize(WithdrawalMethod.BANK, bank("2201 3344-5566"));
