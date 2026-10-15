@@ -10,5 +10,6 @@ public interface EnrolMethodRepository extends JpaRepository<EnrolMethod, UUID> 
     List<EnrolMethod> findByCourseIdOrderBySortOrderAscCreatedAtAsc(UUID courseId);
     List<EnrolMethod> findByCourseIdAndType(UUID courseId, EnrolMethod.Type type);
     List<EnrolMethod> findByCohortId(UUID cohortId);
+    List<EnrolMethod> findByType(EnrolMethod.Type type);
     Optional<EnrolMethod> findByIdAndCourseId(UUID id, UUID courseId);
 }

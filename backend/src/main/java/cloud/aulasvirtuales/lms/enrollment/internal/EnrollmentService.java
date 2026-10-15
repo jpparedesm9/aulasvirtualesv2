@@ -116,6 +116,7 @@ public class EnrollmentService implements Enrollments {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_CONFIG, c);
         if (spec.type() == null) throw new DomainException(ErrorCode.VALIDATION);
+        if (spec.type() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.VALIDATION);   // lo crea solo la sincronización de membresías
         String role = spec.roleCode() == null ? DEFAULT_ROLE : spec.roleCode();
         requireCourseRole(role);
         EnrolMethod m = new EnrolMethod(courseId, spec.type(), role);
@@ -141,6 +142,7 @@ public class EnrollmentService implements Enrollments {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_CONFIG, c);
         EnrolMethod m = methods.findByIdAndCourseId(methodId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
         if (spec.type() != null && spec.type() != m.getType()) throw new DomainException(ErrorCode.VALIDATION);
         if (spec.cohortId() != null && !spec.cohortId().equals(m.getCohortId())) throw new DomainException(ErrorCode.VALIDATION);
         if (spec.roleCode() != null) requireCourseRole(spec.roleCode());
@@ -157,6 +159,7 @@ public class EnrollmentService implements Enrollments {
         CourseView c = courses.require(courseId);
         require(Capabilities.ENROL_CONFIG, c);
         EnrolMethod m = methods.findByIdAndCourseId(methodId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        if (m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
         removeMethod(m, c.nodeId());
     }
 
@@ -266,6 +269,7 @@ public class EnrollmentService implements Enrollments {
         require(Capabilities.ENROL_MANAGE, c);
         Enrollment e = enrollments.findByIdAndCourseId(enrollmentId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
+        if (m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
         boolean roleChanged = false;
         if (roleCode != null && !roleCode.equals(e.getRoleCode())) {
             if (m.getType() == EnrolMethod.Type.COHORT) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
@@ -288,7 +292,7 @@ public class EnrollmentService implements Enrollments {
         require(Capabilities.ENROL_MANAGE, c);
         Enrollment e = enrollments.findByIdAndCourseId(enrollmentId, courseId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         EnrolMethod m = methods.findById(e.getMethodId()).orElseThrow();
-        if (m.getType() == EnrolMethod.Type.COHORT) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
+        if (m.getType() == EnrolMethod.Type.COHORT || m.getType() == EnrolMethod.Type.MEMBERSHIP) throw new DomainException(ErrorCode.ENROLMENT_PROTECTED);
         remove(e, c.nodeId());
     }
 
@@ -565,7 +569,7 @@ public class EnrollmentService implements Enrollments {
 
     // ================================================================== helpers
 
-    private void syncRoles(Enrollment e, EnrolMethod m, long courseNodeId, boolean roleChanged) {
+    void syncRoles(Enrollment e, EnrolMethod m, long courseNodeId, boolean roleChanged) {
         boolean should = isEffective(e, m, Instant.now());
         if (e.isEffective() && (!should || roleChanged)) {
             permissions.unassignRole(e.getUserId(), courseNodeId, SOURCE, e.getId().toString());
