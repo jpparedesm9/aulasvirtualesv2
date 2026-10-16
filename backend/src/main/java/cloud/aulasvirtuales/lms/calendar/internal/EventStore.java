@@ -28,6 +28,7 @@ public class EventStore {
         public Row withTitle(String v) { return new Row(id, courseId, v, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached); }
         public Row withStartsAt(Instant v) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached); }
         public Row withSequence(int v) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, v, reminderSentAt, seriesId, seriesDate, detached); }
+        public Row withSeries(UUID sid, LocalDate date, boolean det) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, sid, date, det); }
         public Row withSchedule(Instant v, int seq) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, seq, reminderSentAt, seriesId, seriesDate, detached); }
     }
 
@@ -72,6 +73,13 @@ public class EventStore {
                 .param("duration", r.durationMinutes()).param("tz", r.timezone()).param("kind", r.locationKind()).param("url", r.locationUrl())
                 .param("address", r.locationAddress()).param("cover", r.coverAssetId()).param("sequence", r.sequence())
                 .param("detached", r.detached()).param("sdate", r.seriesDate()).update() == 1;
+    }
+
+    /** Une un evento suelto a una serie; 0 filas si ya tenía una (otra conversión concurrente ganó) o ya no existe. */
+    @Transactional
+    public boolean attachToSeries(UUID id, UUID seriesId, LocalDate seriesDate) {
+        return jdbc.sql("UPDATE event SET series_id = :s, series_date = :d, updated_at = now() WHERE id = :id AND series_id IS NULL")
+                .param("id", id).param("s", seriesId).param("d", seriesDate).update() == 1;
     }
 
     @Transactional

@@ -10,6 +10,7 @@ import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -127,6 +128,93 @@ class EventSeriesFlowTest extends AbstractIntegrationTest {
         assertThat(api.post(admin, "/api/tenant/events", body)).hasStatus(201);
         var cal = api.get(admin, "/api/tenant/calendar?from=2027-01-01T00:00:00Z&to=2027-04-01T00:00:00Z");
         assertThat(TenantApi.<List<String>>json(cal, "$.events[*].startsAt")).containsExactly("2027-01-31T14:00:00Z", "2027-03-31T14:00:00Z");
+    }
+
+    @Test
+    void aWeeklyRuleWithoutWeekdaysIsRejected() {
+        String body = WEEKLY.replace("\"weekdays\":[\"TU\",\"TH\"],\"count\":6", "\"count\":3");
+        assertThat(api.post(teacher, "/api/tenant/courses/" + courseId + "/events", body)).hasStatus(422)
+                .bodyJson().extractingPath("$.code").isEqualTo("EVENT_RECURRENCE_INVALID");
+        assertThat(occurrences()).isEmpty();
+    }
+
+    private String createWeekly() { return TenantApi.json(api.post(teacher, "/api/tenant/courses/" + courseId + "/events", WEEKLY), "$.id"); }
+    private List<Map<String, Object>> occurrences() {
+        return TenantApi.json(api.get(teacher, "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-12-15T00:00:00Z&courseId=" + courseId), "$.events");
+    }
+    private String idAt(String startsAt) {
+        return occurrences().stream().filter(e -> startsAt.equals(e.get("startsAt"))).map(e -> (String) e.get("id")).findFirst().orElseThrow();
+    }
+
+    @Test
+    void editingOnlyThisOccurrenceDetachesItAndLeavesTheRest() {
+        createWeekly();
+        String second = idAt("2026-11-05T15:00:00Z");
+        assertThat(api.patch(teacher, "/api/tenant/events/" + second, "{\"title\":\"Clase especial\",\"startsAt\":\"2026-11-06T15:00:00Z\"}")).hasStatusOk()
+                .bodyJson().extractingPath("$.detached").isEqualTo(true);
+        assertThat(occurrences()).extracting(e -> e.get("title")).containsOnly("Clase semanal", "Clase especial");
+        assertThat(occurrences()).filteredOn(e -> "Clase especial".equals(e.get("title"))).extracting(e -> e.get("startsAt")).containsExactly("2026-11-06T15:00:00Z");
+    }
+
+    @Test
+    void recurrenceCannotChangeForOnlyThisOccurrence() {
+        String first = createWeekly();
+        assertThat(api.patch(teacher, "/api/tenant/events/" + first, "{\"recurrence\":{\"freq\":\"DAILY\",\"interval\":1,\"count\":3}}")).hasStatus(422)
+                .bodyJson().extractingPath("$.code").isEqualTo("EVENT_SCOPE_INVALID");
+        assertThat(api.patch(teacher, "/api/tenant/events/" + first + "?scope=SOME", "{\"title\":\"x\"}")).hasStatus(422);
+    }
+
+    @Test
+    void editingAllMovesFutureAttachedOccurrencesAndKeepsIds() {
+        createWeekly();
+        when(clock.now()).thenReturn(Instant.parse("2026-11-08T12:00:00Z"));          // ya pasaron el 3 y el 5
+        String twelfth = idAt("2026-11-12T15:00:00Z");
+        api.patch(teacher, "/api/tenant/events/" + twelfth, "{\"title\":\"Suelta\"}");   // desprendida
+        String tenth = idAt("2026-11-10T15:00:00Z");
+        List<Object> idsBefore = occurrences().stream().map(e -> e.get("id")).toList();
+        assertThat(api.patch(teacher, "/api/tenant/events/" + tenth + "?scope=ALL",
+                "{\"title\":\"Clase movida\",\"startsAt\":\"2026-11-10T17:00:00Z\"}")).hasStatusOk();   // mismo día local, 2 h más tarde
+        var after = occurrences();
+        assertThat(after.stream().map(e -> e.get("id")).toList()).containsExactlyInAnyOrderElementsOf(idsBefore);
+        assertThat(after).extracting(e -> e.get("startsAt") + " " + e.get("title")).containsExactly(
+                "2026-11-03T15:00:00Z Clase semanal",
+                "2026-11-05T15:00:00Z Clase semanal",
+                "2026-11-10T17:00:00Z Clase movida",
+                "2026-11-12T15:00:00Z Suelta",
+                "2026-11-17T17:00:00Z Clase movida",
+                "2026-11-19T17:00:00Z Clase movida");
+    }
+
+    @Test
+    void anInvalidNewRuleDeletesNothing() {
+        String first = createWeekly();
+        assertThat(api.patch(teacher, "/api/tenant/events/" + first + "?scope=ALL",
+                "{\"recurrence\":{\"freq\":\"DAILY\",\"interval\":1,\"until\":\"2027-09-01\"}}")).hasStatus(422);
+        assertThat(occurrences()).hasSize(6);
+    }
+
+    @Test
+    void aSingleEventBecomesASeries() {
+        String id = TenantApi.json(api.post(teacher, "/api/tenant/courses/" + courseId + "/events", SINGLE), "$.id");
+        assertThat(api.patch(teacher, "/api/tenant/events/" + id + "?scope=ALL", "{\"recurrence\":{\"freq\":\"DAILY\",\"interval\":1,\"count\":3}}")).hasStatusOk()
+                .bodyJson().extractingPath("$.series.freq").isEqualTo("DAILY");
+        assertThat(occurrences()).extracting(e -> e.get("startsAt")).containsExactly("2026-11-03T15:00:00Z", "2026-11-04T15:00:00Z", "2026-11-05T15:00:00Z");
+        assertThat(occurrences().get(0).get("id")).isEqualTo(id);
+    }
+
+    @Test
+    void concurrentRuleChangesDoNotDuplicateOccurrences() throws Exception {
+        String first = createWeekly();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        String body = "{\"recurrence\":{\"freq\":\"DAILY\",\"interval\":1,\"count\":10}}";
+        var a = pool.submit(() -> { start.await(); return api.patch(teacher, "/api/tenant/events/" + first + "?scope=ALL", body); });
+        var b = pool.submit(() -> { start.await(); return api.patch(teacher, "/api/tenant/events/" + first + "?scope=ALL", body); });
+        start.countDown();
+        assertThat(a.get()).hasStatusOk();
+        assertThat(b.get()).hasStatusOk();
+        pool.shutdown();
+        assertThat(occurrences()).hasSize(10);
     }
 
     private void enrol(UUID userId, String roleCode) {

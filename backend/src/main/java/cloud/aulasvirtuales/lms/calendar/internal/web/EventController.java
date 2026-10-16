@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** Eventos del calendario: de curso (quien edita el curso) y de institución (`event:manage`). Las reglas viven en el servicio. */
@@ -56,8 +57,10 @@ public class EventController {
     @GetMapping("/api/tenant/events/{id}")
     public ResponseEntity<EventView> get(@PathVariable UUID id) { return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(events.get(id)); }
     @PatchMapping("/api/tenant/events/{id}")
-    public ResponseEntity<EventView> update(@PathVariable UUID id, @Valid @RequestBody EventRequests.Update body) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(events.update(id, body.toSpec()));
+    public ResponseEntity<EventView> update(@PathVariable UUID id, @RequestParam(defaultValue = "THIS") String scope,
+                                            @Valid @RequestBody EventRequests.Update body) {
+        EventService.Scope s = EventService.Scope.parse(scope);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(events.update(id, body.toSpec(), s));
     }
     @DeleteMapping("/api/tenant/events/{id}")
     public ResponseEntity<Void> delete(@PathVariable UUID id) { events.delete(id); return ResponseEntity.noContent().build(); }

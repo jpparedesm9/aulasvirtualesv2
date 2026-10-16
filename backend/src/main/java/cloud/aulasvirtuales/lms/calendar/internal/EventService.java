@@ -14,11 +14,13 @@ import cloud.aulasvirtuales.lms.storage.Assets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -38,6 +40,7 @@ public class EventService {
     @Transactional
     public EventView create(Spec s) {
         if (s.courseId() == null) access.requireCreateInInstitution(); else access.requireCreateInCourse(s.courseId());
+        requireWeekdays(s.recurrence());
         Instant now = clock.now();
         EventRules.requireWindow(s.startsAt(), now);
         EventRules.requireDuration(s.durationMinutes() == null ? -1 : s.durationMinutes());
@@ -68,9 +71,7 @@ public class EventService {
         UUID seriesId = seriesStore.insert(s.courseId(), rule, row.timezone(), row.createdBy());
         UUID firstId = null;
         for (LocalDate d : days) {
-            UUID id = store.insert(new EventStore.Row(null, row.courseId(), row.title(), row.description(), OccurrenceGenerator.at(d, local.toLocalTime(), zone),
-                    row.durationMinutes(), row.timezone(), row.locationKind(), row.locationUrl(), row.locationAddress(), row.coverAssetId(), row.createdBy(),
-                    null, null, 0, null, seriesId, d, false));
+            UUID id = insertOccurrence(row, seriesId, d, local.toLocalTime(), zone);
             if (firstId == null) firstId = id;
         }
         EventStore.Row first = store.find(firstId).orElseThrow();
@@ -83,11 +84,112 @@ public class EventService {
         return r.freq() == Recurrence.Freq.MONTHLY ? t + " (día " + start.getDayOfMonth() + ")" : t;
     }
 
+    /** Alcance de una edición de una ocurrencia: solo esa fila, o toda la serie (sus ocurrencias futuras y no desprendidas). */
+    public enum Scope {
+        THIS, ALL;
+        /** Desconocido ⇒ 422 {@code EVENT_SCOPE_INVALID}. */
+        public static Scope parse(String v) {
+            for (Scope s : values()) if (s.name().equals(v)) return s;
+            throw new DomainException(ErrorCode.EVENT_SCOPE_INVALID);
+        }
+    }
+
+    /**
+     * Edita un evento. {@code THIS}: esa fila (si es de una serie, queda desprendida); la regla no se puede cambiar así. {@code ALL} sin serie:
+     * igual que THIS, o lo convierte en serie si trae regla. {@code ALL} con serie: desplaza o regenera (ver {@link #updateSeries}). Editar no avisa.
+     */
     @Transactional
-    public EventView update(UUID id, Spec p) {
+    public EventView update(UUID id, Spec p, Scope scope) {
         EventStore.Row e = require(id);
         if (!access.canEdit(e)) throw new DomainException(ErrorCode.FORBIDDEN);
+        if (scope == Scope.THIS && p.recurrence() != null) throw new DomainException(ErrorCode.EVENT_SCOPE_INVALID);
+        requireWeekdays(p.recurrence());
         Instant now = clock.now();
+        if (e.seriesId() == null) return p.recurrence() != null ? convertToSeries(e, p, now) : save(e, applyChanges(e, p, now), now);
+        // Toda edición de una ocurrencia bloquea antes su serie: las de toda la serie se serializan entre sí y con las de una sola. La fila
+        // se relee bajo el bloqueo, porque otra edición pudo moverla o borrarla mientras se esperaba.
+        SeriesStore.SeriesRow series = seriesStore.lockForUpdate(e.seriesId()).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        e = require(id);
+        if (scope == Scope.THIS) {
+            EventStore.Row next = applyChanges(e, p, now);
+            return save(e, next.withSeries(next.seriesId(), next.seriesDate(), true), now);
+        }
+        return updateSeries(e, p, series, now);
+    }
+
+    /** Evento suelto ⇒ primera ocurrencia de una serie nueva anclada en su día local; se añaden los días siguientes que aún no pasaron. */
+    private EventView convertToSeries(EventStore.Row e, Spec p, Instant now) {
+        EventStore.Row next = applyChanges(e, p, now);
+        ZoneId zone = ZoneId.of(next.timezone());
+        LocalDateTime local = LocalDateTime.ofInstant(next.startsAt(), zone);
+        LocalDate anchor = local.toLocalDate();
+        Recurrence rule = p.recurrence().withStartDay(anchor);
+        List<LocalDate> days = upcoming(OccurrenceGenerator.dates(rule, anchor, Set.of()), anchor, local.toLocalTime(), zone, now);
+        UUID seriesId = seriesStore.insert(e.courseId(), rule, next.timezone(), e.createdBy());
+        write(e, next, now);
+        // Dos conversiones simultáneas del mismo evento: la segunda espera el bloqueo de la fila, ya no la encuentra suelta y se deshace entera.
+        if (!store.attachToSeries(e.id(), seriesId, anchor)) throw new DomainException(ErrorCode.CONFLICT);
+        for (LocalDate d : days) insertOccurrence(next, seriesId, d, local.toLocalTime(), zone);
+        return view(store.find(e.id()).orElseThrow());
+    }
+
+    /**
+     * Toda la serie, con la serie ya bloqueada. Se regenera si cambia la regla (comparada ya normalizada con el día original), el día local
+     * del evento editado o la zona de la serie; si no, solo se desplaza la hora de pared y se copia el contenido, conservando los ids.
+     */
+    private EventView updateSeries(EventStore.Row e, Spec p, SeriesStore.SeriesRow series, Instant now) {
+        EventStore.Row next = applyChanges(e, p, now);
+        LocalDate originalDay = LocalDate.ofInstant(e.startsAt(), ZoneId.of(e.timezone()));
+        ZoneId zone = ZoneId.of(next.timezone());
+        LocalDateTime local = LocalDateTime.ofInstant(next.startsAt(), zone);
+        boolean ruleChanged = p.recurrence() != null && !p.recurrence().withStartDay(originalDay).equals(series.rule());
+        boolean regenerate = ruleChanged || !local.toLocalDate().equals(originalDay) || !next.timezone().equals(series.timezone());
+        return regenerate ? regenerate(e, next, p, series, local, zone, now) : shift(e, next, p, local.toLocalTime(), zone, now);
+    }
+
+    /** Misma regla y mismo día: cada ocurrencia futura no desprendida pasa a la hora nueva en su propio día y recibe los campos editados. */
+    private EventView shift(EventStore.Row e, EventStore.Row next, Spec p, LocalTime time, ZoneId zone, Instant now) {
+        write(e, next, now);
+        for (EventStore.Row o : store.futureOfSeries(next.seriesId(), now)) {
+            if (o.detached() || o.id().equals(e.id())) continue;
+            EventStore.Row moved = copyEdited(o, next, p, OccurrenceGenerator.at(o.seriesDate(), time, zone));
+            EventRules.requireWindow(moved.startsAt(), now);
+            write(o, visibleChange(o, moved) ? moved.withSequence(o.sequence() + 1) : moved, now);
+        }
+        return view(store.find(e.id()).orElseThrow());
+    }
+
+    /**
+     * El evento editado es el ancla nueva. La regla y los huecos se calculan y validan antes de escribir (una regla inválida no borra
+     * nada); luego se borran las futuras no desprendidas y se insertan los días generados que no ocupe ya una fila que queda.
+     */
+    private EventView regenerate(EventStore.Row e, EventStore.Row next, Spec p, SeriesStore.SeriesRow series, LocalDateTime local, ZoneId zone, Instant now) {
+        LocalDate anchor = local.toLocalDate();
+        Recurrence rule = (p.recurrence() != null ? p.recurrence() : series.rule()).withStartDay(anchor);
+        List<LocalDate> days = upcoming(OccurrenceGenerator.dates(rule, anchor, series.excludedDates()), anchor, local.toLocalTime(), zone, now);
+        seriesStore.updateRule(series.id(), rule, next.timezone());
+        write(e, next.withSeries(series.id(), anchor, next.detached()), now);
+        store.deleteFutureOfSeries(series.id(), now, true, e.id());
+        Set<LocalDate> taken = store.allOfSeries(series.id()).stream().map(EventStore.Row::seriesDate).collect(Collectors.toSet());
+        for (LocalDate d : days) if (!taken.contains(d)) insertOccurrence(next, series.id(), d, local.toLocalTime(), zone);
+        return view(store.find(e.id()).orElseThrow());
+    }
+
+    /** Los días posteriores al ancla cuyo hueco aún no pasó, cada uno dentro de la ventana de la fase 1 (si no, 422). */
+    private static List<LocalDate> upcoming(List<LocalDate> days, LocalDate anchor, LocalTime time, ZoneId zone, Instant now) {
+        List<LocalDate> out = days.stream().filter(d -> d.isAfter(anchor) && !OccurrenceGenerator.at(d, time, zone).isBefore(now)).toList();
+        for (LocalDate d : out) EventRules.requireWindow(OccurrenceGenerator.at(d, time, zone), now);
+        return out;
+    }
+
+    private UUID insertOccurrence(EventStore.Row content, UUID seriesId, LocalDate day, LocalTime time, ZoneId zone) {
+        return store.insert(new EventStore.Row(null, content.courseId(), content.title(), content.description(), OccurrenceGenerator.at(day, time, zone),
+                content.durationMinutes(), content.timezone(), content.locationKind(), content.locationUrl(), content.locationAddress(), content.coverAssetId(),
+                content.createdBy(), null, null, 0, null, seriesId, day, false));
+    }
+
+    /** La fila {@code e} con los cambios de {@code p} validados, sin escribir; {@code sequence + 1} si el cambio es visible. */
+    private EventStore.Row applyChanges(EventStore.Row e, Spec p, Instant now) {
         Instant startsAt = p.startsAt() != null ? p.startsAt() : e.startsAt();
         int duration = p.durationMinutes() != null ? p.durationMinutes() : e.durationMinutes();
         String kind = p.locationKind() != null ? p.locationKind() : e.locationKind();
@@ -98,18 +200,49 @@ public class EventService {
         EventRules.requireDuration(duration);
         String[] loc = EventRules.requireLocation(kind, url, address);
         if (p.coverAssetId() != null && !p.coverAssetId().equals(e.coverAssetId())) requireCover(p.coverAssetId());
-        boolean moved = !startsAt.equals(e.startsAt()) || duration != e.durationMinutes() || !sameKind
-                || !Objects.equals(loc[0], e.locationUrl()) || !Objects.equals(loc[1], e.locationAddress());
         var next = new EventStore.Row(e.id(), e.courseId(), p.title() != null ? EventRules.requireTitle(p.title()) : e.title(),
                 p.description() != null ? EventRules.description(p.description()) : e.description(), startsAt, duration,
                 p.timezone() != null ? EventRules.requireZone(p.timezone()) : e.timezone(), kind, loc[0], loc[1],
                 p.coverAssetId() != null ? p.coverAssetId() : e.coverAssetId(), e.createdBy(), e.createdAt(), e.updatedAt(),
-                moved ? e.sequence() + 1 : e.sequence(), e.reminderSentAt(), e.seriesId(), e.seriesDate(), e.detached());
-        store.update(next);
-        // Cambió la hora de un evento ya recordado que sigue en el futuro: se desarma el recordatorio. Si queda dentro del aviso
-        // previo, la siguiente pasada lo reenvía con la hora nueva; si queda más lejos, saldrá por el camino normal.
-        if (!startsAt.equals(e.startsAt()) && e.reminderSentAt() != null && startsAt.isAfter(now)) store.clearReminder(id);
-        return view(store.find(id).orElseThrow());
+                e.sequence(), e.reminderSentAt(), e.seriesId(), e.seriesDate(), e.detached());
+        return visibleChange(e, next) ? next.withSequence(e.sequence() + 1) : next;
+    }
+
+    /** {@code o} con los campos que vinieron en {@code p}, tal como quedaron validados en {@code next}, y el inicio {@code startsAt}. */
+    private static EventStore.Row copyEdited(EventStore.Row o, EventStore.Row next, Spec p, Instant startsAt) {
+        boolean location = p.locationKind() != null || p.locationUrl() != null || p.locationAddress() != null;
+        return new EventStore.Row(o.id(), o.courseId(), p.title() != null ? next.title() : o.title(), p.description() != null ? next.description() : o.description(),
+                startsAt, p.durationMinutes() != null ? next.durationMinutes() : o.durationMinutes(), next.timezone(),
+                location ? next.locationKind() : o.locationKind(), location ? next.locationUrl() : o.locationUrl(),
+                location ? next.locationAddress() : o.locationAddress(), p.coverAssetId() != null ? next.coverAssetId() : o.coverAssetId(),
+                o.createdBy(), o.createdAt(), o.updatedAt(), o.sequence(), o.reminderSentAt(), o.seriesId(), o.seriesDate(), o.detached());
+    }
+
+    /** Cambio que el calendario personal debe ver (hora, duración o lugar): sube {@code sequence} del {@code .ics}. */
+    private static boolean visibleChange(EventStore.Row before, EventStore.Row after) {
+        return !after.startsAt().equals(before.startsAt()) || after.durationMinutes() != before.durationMinutes()
+                || !after.locationKind().equals(before.locationKind()) || !Objects.equals(after.locationUrl(), before.locationUrl())
+                || !Objects.equals(after.locationAddress(), before.locationAddress());
+    }
+
+    private EventView save(EventStore.Row before, EventStore.Row next, Instant now) {
+        write(before, next, now);
+        return view(store.find(next.id()).orElseThrow());
+    }
+
+    /**
+     * Escribe la fila (404 si otra transacción la borró mientras tanto). Si cambió la hora de un evento ya recordado que sigue en el
+     * futuro, se desarma el recordatorio: si queda dentro del aviso previo, la siguiente pasada lo reenvía con la hora nueva; si queda
+     * más lejos, saldrá por el camino normal.
+     */
+    private void write(EventStore.Row before, EventStore.Row next, Instant now) {
+        if (!store.update(next)) throw new DomainException(ErrorCode.NOT_FOUND);
+        if (!next.startsAt().equals(before.startsAt()) && before.reminderSentAt() != null && next.startsAt().isAfter(now)) store.clearReminder(next.id());
+    }
+
+    /** «Semanal sin días» ⇒ 422; se comprueba con la regla tal como llega, antes de añadirle el día de inicio. */
+    private static void requireWeekdays(Recurrence r) {
+        if (r != null && r.freq() == Recurrence.Freq.WEEKLY && r.weekdays().isEmpty()) throw new DomainException(ErrorCode.EVENT_RECURRENCE_INVALID);
     }
 
     @Transactional
