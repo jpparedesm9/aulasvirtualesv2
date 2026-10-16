@@ -74,6 +74,7 @@ public enum ErrorCode {
     EVENT_RECURRENCE_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.recurrence-invalid"),
     EVENT_SCOPE_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.scope-invalid"),
     EVENT_ATTENDANCE_CLOSED(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.attendance-closed"),
+    EVENT_COHORT_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.cohort-invalid"),
     CALENDAR_RANGE_INVALID(HttpStatus.BAD_REQUEST, "error.calendar.range-invalid"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 

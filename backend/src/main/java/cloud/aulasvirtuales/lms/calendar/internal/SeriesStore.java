@@ -18,21 +18,27 @@ import org.springframework.transaction.annotation.Transactional;
 /** Filas de `event_series` (la regla de una serie). La RLS acota al tenant actual. */
 @Component
 public class SeriesStore {
-    /** {@code startDate}: día local del ancla de la regla, desde el que cuentan sus huecos (y {@code count}). */
-    public record SeriesRow(UUID id, UUID courseId, Recurrence rule, String timezone, LocalDate startDate, Set<LocalDate> excludedDates, UUID createdBy) { }
+    /**
+     * {@code startDate}: día local del ancla de la regla, desde el que cuentan sus huecos (y {@code count}). {@code cohortId}: la cohorte a la
+     * que se limita (nula = todo el ámbito); se copia a cada ocurrencia nueva.
+     */
+    public record SeriesRow(UUID id, UUID courseId, Recurrence rule, String timezone, LocalDate startDate, Set<LocalDate> excludedDates, UUID createdBy,
+                            UUID cohortId) { }
 
-    private static final String SELECT = "SELECT id, course_id, freq, interval_n, weekdays, until_date, occurrence_count, timezone, start_date, excluded_dates, created_by FROM event_series";
+    private static final String SELECT = "SELECT id, course_id, freq, interval_n, weekdays, until_date, occurrence_count, timezone, start_date, excluded_dates, created_by, cohort_id FROM event_series";
     private final JdbcClient jdbc;
     public SeriesStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
 
     @Transactional
-    public UUID insert(UUID courseId, Recurrence rule, String timezone, LocalDate startDate, UUID createdBy) {
+    public UUID insert(UUID courseId, Recurrence rule, String timezone, LocalDate startDate, UUID createdBy, UUID cohortId) {
         return jdbc.sql("""
-                INSERT INTO event_series (tenant_id, course_id, freq, interval_n, weekdays, until_date, occurrence_count, timezone, start_date, created_by)
-                VALUES (:tenant, :course, :freq, :interval, :weekdays, :until, :count, :tz, :start, :by) RETURNING id""")
+                INSERT INTO event_series (tenant_id, course_id, freq, interval_n, weekdays, until_date, occurrence_count, timezone, start_date, created_by,
+                                          cohort_id)
+                VALUES (:tenant, :course, :freq, :interval, :weekdays, :until, :count, :tz, :start, :by, :cohort) RETURNING id""")
                 .param("tenant", TenantContext.require()).param("course", courseId).param("freq", rule.freq().name())
                 .param("interval", rule.interval()).param("weekdays", Recurrence.mask(rule.weekdays())).param("until", rule.until())
-                .param("count", rule.count()).param("tz", timezone).param("start", startDate).param("by", createdBy).query(UUID.class).single();
+                .param("count", rule.count()).param("tz", timezone).param("start", startDate).param("by", createdBy).param("cohort", cohortId)
+                .query(UUID.class).single();
     }
 
     @Transactional(readOnly = true)
@@ -49,6 +55,11 @@ public class SeriesStore {
                        occurrence_count = :count, timezone = :tz, start_date = :start, updated_at = now() WHERE id = :id""")
                 .param("id", id).param("freq", rule.freq().name()).param("interval", rule.interval()).param("weekdays", Recurrence.mask(rule.weekdays()))
                 .param("until", rule.until()).param("count", rule.count()).param("tz", timezone).param("start", startDate).update();
+    }
+
+    @Transactional
+    public void setCohort(UUID id, UUID cohortId) {
+        jdbc.sql("UPDATE event_series SET cohort_id = :c, updated_at = now() WHERE id = :id").param("id", id).param("c", cohortId).update();
     }
 
     @Transactional
@@ -74,6 +85,6 @@ public class SeriesStore {
         Set<LocalDate> excluded = new LinkedHashSet<>();
         if (arr != null) for (Object o : (Object[]) arr.getArray()) excluded.add(((java.sql.Date) o).toLocalDate());
         return new SeriesRow(rs.getObject("id", UUID.class), rs.getObject("course_id", UUID.class), rule, rs.getString("timezone"),
-                rs.getObject("start_date", LocalDate.class), excluded, rs.getObject("created_by", UUID.class));
+                rs.getObject("start_date", LocalDate.class), excluded, rs.getObject("created_by", UUID.class), rs.getObject("cohort_id", UUID.class));
     }
 }

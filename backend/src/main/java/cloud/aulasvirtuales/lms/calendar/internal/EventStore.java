@@ -23,19 +23,20 @@ public class EventStore {
     public record Row(UUID id, UUID courseId, String title, String description, Instant startsAt, int durationMinutes, String timezone,
                       String locationKind, String locationUrl, String locationAddress, UUID coverAssetId, UUID createdBy,
                       Instant createdAt, Instant updatedAt, int sequence, Instant reminderSentAt,
-                      UUID seriesId, LocalDate seriesDate, boolean detached) {
+                      UUID seriesId, LocalDate seriesDate, boolean detached, UUID cohortId) {
         public Instant endsAt() { return startsAt.plus(Duration.ofMinutes(durationMinutes)); }
-        public Row withTitle(String v) { return new Row(id, courseId, v, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached); }
-        public Row withStartsAt(Instant v) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached); }
-        public Row withSequence(int v) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, v, reminderSentAt, seriesId, seriesDate, detached); }
-        public Row withSeries(UUID sid, LocalDate date, boolean det) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, sid, date, det); }
-        public Row withSchedule(Instant v, int seq) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, seq, reminderSentAt, seriesId, seriesDate, detached); }
+        public Row withTitle(String v) { return new Row(id, courseId, v, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached, cohortId); }
+        public Row withStartsAt(Instant v) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached, cohortId); }
+        public Row withSequence(int v) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, v, reminderSentAt, seriesId, seriesDate, detached, cohortId); }
+        public Row withSeries(UUID sid, LocalDate date, boolean det) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, sid, date, det, cohortId); }
+        public Row withCohort(UUID v) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached, v); }
+        public Row withSchedule(Instant v, int seq) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, seq, reminderSentAt, seriesId, seriesDate, detached, cohortId); }
     }
 
     private static final String SELECT = """
             SELECT id, course_id, title, description, starts_at, duration_minutes, timezone, location_kind, location_url,
                    location_address, cover_asset_id, created_by, created_at, updated_at, sequence, reminder_sent_at,
-                   series_id, series_date, detached
+                   series_id, series_date, detached, cohort_id
               FROM event""";
 
     private final JdbcClient jdbc;
@@ -45,16 +46,16 @@ public class EventStore {
     public UUID insert(Row r) {
         return jdbc.sql("""
                 INSERT INTO event (tenant_id, course_id, title, description, starts_at, duration_minutes, timezone, location_kind,
-                                   location_url, location_address, cover_asset_id, created_by, series_id, series_date, detached)
+                                   location_url, location_address, cover_asset_id, created_by, series_id, series_date, detached, cohort_id)
                 VALUES (:tenant, :course, :title, :description, :starts, :duration, :tz, :kind, :url, :address, :cover, :by,
-                        :series, :sdate, :detached)
+                        :series, :sdate, :detached, :cohort)
                 RETURNING id""")
                 .param("tenant", TenantContext.require()).param("course", r.courseId()).param("title", r.title())
                 .param("description", r.description()).param("starts", odt(r.startsAt())).param("duration", r.durationMinutes())
                 .param("tz", r.timezone()).param("kind", r.locationKind()).param("url", r.locationUrl())
                 .param("address", r.locationAddress()).param("cover", r.coverAssetId()).param("by", r.createdBy())
                 .param("series", r.seriesId()).param("sdate", r.seriesDate()).param("detached", r.detached())
-                .query(UUID.class).single();
+                .param("cohort", r.cohortId()).query(UUID.class).single();
     }
 
     @Transactional(readOnly = true)
@@ -67,12 +68,13 @@ public class EventStore {
         return jdbc.sql("""
                 UPDATE event SET title = :title, description = :description, starts_at = :starts, duration_minutes = :duration,
                        timezone = :tz, location_kind = :kind, location_url = :url, location_address = :address,
-                       cover_asset_id = :cover, sequence = :sequence, detached = :detached, series_date = :sdate, updated_at = now()
+                       cover_asset_id = :cover, sequence = :sequence, detached = :detached, series_date = :sdate,
+                       cohort_id = :cohort, updated_at = now()
                  WHERE id = :id""")
                 .param("id", r.id()).param("title", r.title()).param("description", r.description()).param("starts", odt(r.startsAt()))
                 .param("duration", r.durationMinutes()).param("tz", r.timezone()).param("kind", r.locationKind()).param("url", r.locationUrl())
                 .param("address", r.locationAddress()).param("cover", r.coverAssetId()).param("sequence", r.sequence())
-                .param("detached", r.detached()).param("sdate", r.seriesDate()).update() == 1;
+                .param("detached", r.detached()).param("sdate", r.seriesDate()).param("cohort", r.cohortId()).update() == 1;
     }
 
     /** Une un evento suelto a una serie; 0 filas si ya tenía una (otra conversión concurrente ganó) o ya no existe. */
@@ -142,6 +144,16 @@ public class EventStore {
         return q.update();
     }
 
+    /**
+     * La cohorte de las ocurrencias de la serie que empiezan en {@code from} o después, desprendidas incluidas (la audiencia de una serie es
+     * una sola; las pasadas conservan la suya). Devuelve cuántas.
+     */
+    @Transactional
+    public int setCohortFrom(UUID seriesId, Instant from, UUID cohortId) {
+        return jdbc.sql("UPDATE event SET cohort_id = :c, updated_at = now() WHERE series_id = :s AND starts_at >= :from")
+                .param("s", seriesId).param("from", odt(from)).param("c", cohortId).update();
+    }
+
     @Transactional(readOnly = true)
     public Optional<Row> lastOfSeries(UUID seriesId) {
         return jdbc.sql(SELECT + " WHERE series_id = :s ORDER BY starts_at DESC, id DESC LIMIT 1").param("s", seriesId).query(EventStore::map).optional();
@@ -161,6 +173,6 @@ public class EventStore {
                 rs.getString("location_url"), rs.getString("location_address"), rs.getObject("cover_asset_id", UUID.class),
                 rs.getObject("created_by", UUID.class), instant(rs, "created_at"), instant(rs, "updated_at"), rs.getInt("sequence"),
                 instant(rs, "reminder_sent_at"), rs.getObject("series_id", UUID.class), rs.getObject("series_date", LocalDate.class),
-                rs.getBoolean("detached"));
+                rs.getBoolean("detached"), rs.getObject("cohort_id", UUID.class));
     }
 }

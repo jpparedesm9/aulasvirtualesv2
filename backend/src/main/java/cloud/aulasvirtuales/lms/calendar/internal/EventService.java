@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.calendar.internal.EventViews.EventView;
 import cloud.aulasvirtuales.lms.calendar.internal.EventViews.SeriesView;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.enrollment.Cohorts;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
@@ -29,16 +30,20 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class EventService {
+    /** {@code cohort}: nulo = sin cambio (al crear, sin cohorte). */
     public record Spec(UUID courseId, String title, String description, Instant startsAt, Integer durationMinutes, String timezone,
-                       String locationKind, String locationUrl, String locationAddress, UUID coverAssetId, Recurrence recurrence) { }
+                       String locationKind, String locationUrl, String locationAddress, UUID coverAssetId, Recurrence recurrence, CohortChange cohort) { }
+    /** La cohorte pedida: {@code cohortId} nulo = sin cohorte (todo el curso o toda la institución). */
+    public record CohortChange(UUID cohortId) { }
 
     private final EventStore store; private final SeriesStore seriesStore; private final EventAccess access; private final Courses courses; private final UserAccounts users;
     private final Assets assets; private final CalendarClock clock; private final EventNotifier notifier; private final AttendanceStore attendance;
+    private final EventCohorts eventCohorts; private final Cohorts cohorts;
 
     public EventService(EventStore store, SeriesStore seriesStore, EventAccess access, Courses courses, UserAccounts users, Assets assets, CalendarClock clock,
-                        EventNotifier notifier, AttendanceStore attendance) {
+                        EventNotifier notifier, AttendanceStore attendance, EventCohorts eventCohorts, Cohorts cohorts) {
         this.store = store; this.seriesStore = seriesStore; this.access = access; this.courses = courses; this.users = users; this.assets = assets; this.clock = clock; this.notifier = notifier;
-        this.attendance = attendance;
+        this.attendance = attendance; this.eventCohorts = eventCohorts; this.cohorts = cohorts;
     }
 
     @Transactional
@@ -50,9 +55,10 @@ public class EventService {
         EventRules.requireDuration(s.durationMinutes() == null ? -1 : s.durationMinutes());
         String[] loc = EventRules.requireLocation(s.locationKind(), s.locationUrl(), s.locationAddress());
         requireCover(s.coverAssetId());
+        UUID cohort = s.cohort() == null ? null : eventCohorts.requireValid(s.courseId(), s.cohort().cohortId());
         var row = new EventStore.Row(null, s.courseId(), EventRules.requireTitle(s.title()), EventRules.description(s.description()), s.startsAt(),
                 s.durationMinutes(), EventRules.requireZone(s.timezone()), s.locationKind(), loc[0], loc[1], s.coverAssetId(), access.currentUser(),
-                null, null, 0, null, null, null, false);
+                null, null, 0, null, null, null, false, cohort);
         if (s.recurrence() == null) {
             UUID id = store.insert(row);
             EventStore.Row saved = store.find(id).orElseThrow();
@@ -72,7 +78,7 @@ public class EventService {
         Recurrence rule = s.recurrence().withStartDay(local.toLocalDate());
         List<LocalDate> days = OccurrenceGenerator.dates(rule, local.toLocalDate(), Set.of());
         for (LocalDate d : days) EventRules.requireWindow(OccurrenceGenerator.at(d, local.toLocalTime(), zone), now);
-        UUID seriesId = seriesStore.insert(s.courseId(), rule, row.timezone(), local.toLocalDate(), row.createdBy());
+        UUID seriesId = seriesStore.insert(s.courseId(), rule, row.timezone(), local.toLocalDate(), row.createdBy(), row.cohortId());
         UUID firstId = null;
         for (LocalDate d : days) {
             UUID id = insertOccurrence(row, seriesId, d, local.toLocalTime(), zone);
@@ -99,7 +105,7 @@ public class EventService {
     }
 
     /**
-     * Edita un evento. {@code THIS}: esa fila (si es de una serie, queda desprendida); la regla no se puede cambiar así. {@code ALL} sin serie:
+     * Edita un evento. {@code THIS}: esa fila (si es de una serie, queda desprendida); ni la regla ni la cohorte de una serie se cambian así. {@code ALL} sin serie:
      * igual que THIS, o lo convierte en serie si trae regla. {@code ALL} con serie: desplaza o regenera (ver {@link #updateSeries}). Editar no avisa.
      */
     @Transactional
@@ -115,6 +121,8 @@ public class EventService {
         SeriesStore.SeriesRow series = seriesStore.lockForUpdate(e.seriesId()).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         e = require(id);
         if (scope == Scope.THIS) {
+            // La audiencia de una serie es una sola: la cohorte de una ocurrencia solo cambia con «Todos» (R1).
+            if (p.cohort() != null) throw new DomainException(ErrorCode.EVENT_SCOPE_INVALID);
             EventStore.Row next = applyChanges(e, p, now);
             return save(e, next.withSeries(next.seriesId(), next.seriesDate(), true), now);
         }
@@ -129,7 +137,7 @@ public class EventService {
         LocalDate anchor = local.toLocalDate();
         Recurrence rule = p.recurrence().withStartDay(anchor);
         List<LocalDate> days = upcoming(OccurrenceGenerator.dates(rule, anchor, Set.of()), anchor, local.toLocalTime(), zone, now);
-        UUID seriesId = seriesStore.insert(e.courseId(), rule, next.timezone(), anchor, e.createdBy());
+        UUID seriesId = seriesStore.insert(e.courseId(), rule, next.timezone(), anchor, e.createdBy(), next.cohortId());
         write(e, next, now);
         // Dos conversiones simultáneas del mismo evento: la segunda espera el bloqueo de la fila, ya no la encuentra suelta y se deshace entera.
         if (!store.attachToSeries(e.id(), seriesId, anchor)) throw new DomainException(ErrorCode.CONFLICT);
@@ -141,9 +149,18 @@ public class EventService {
      * Toda la serie, con la serie ya bloqueada. La fila editada vuelve a la serie aunque estuviera desprendida. Se regenera si cambia la
      * regla (comparada ya normalizada con el día original), el día local del evento editado o la zona (la que venga en el PATCH frente a la
      * de la serie: una edición «solo este» pudo cambiar la de la fila); si no, se copia el contenido conservando los ids (ver {@link #shift}).
+     * Una cohorte pedida se escribe antes en la serie y en todas sus ocurrencias desde ahora, desprendidas incluidas (R2): no regenera, y
+     * las pasadas conservan la suya; la editada la recibe por {@link #applyChanges}.
      */
     private EventView updateSeries(EventStore.Row e, Spec p, SeriesStore.SeriesRow series, Instant now) {
         EventStore.Row next = applyChanges(e, p, now).withSeries(e.seriesId(), e.seriesDate(), false);
+        if (p.cohort() != null) {
+            UUID cohort = next.cohortId();
+            // applyChanges ya la validó si cambiaba respecto de la editada; si solo cambia respecto de la serie, se valida aquí (R3).
+            if (Objects.equals(cohort, e.cohortId()) && !Objects.equals(cohort, series.cohortId())) eventCohorts.requireValid(e.courseId(), cohort);
+            seriesStore.setCohort(series.id(), cohort);
+            store.setCohortFrom(series.id(), now, cohort);
+        }
         LocalDate originalDay = LocalDate.ofInstant(e.startsAt(), ZoneId.of(e.timezone()));
         ZoneId zone = ZoneId.of(next.timezone());
         LocalDateTime local = LocalDateTime.ofInstant(next.startsAt(), zone);
@@ -221,10 +238,13 @@ public class EventService {
     private UUID insertOccurrence(EventStore.Row content, UUID seriesId, LocalDate day, LocalTime time, ZoneId zone) {
         return store.insert(new EventStore.Row(null, content.courseId(), content.title(), content.description(), OccurrenceGenerator.at(day, time, zone),
                 content.durationMinutes(), content.timezone(), content.locationKind(), content.locationUrl(), content.locationAddress(), content.coverAssetId(),
-                content.createdBy(), null, null, 0, null, seriesId, day, false));
+                content.createdBy(), null, null, 0, null, seriesId, day, false, content.cohortId()));
     }
 
-    /** La fila {@code e} con los cambios de {@code p} validados, sin escribir; {@code sequence + 1} si el cambio es visible. */
+    /**
+     * La fila {@code e} con los cambios de {@code p} validados, sin escribir; {@code sequence + 1} si el cambio es visible. La cohorte solo
+     * se valida si cambia (R3): una que dejó de ser elegible se conserva mientras no se toque.
+     */
     private EventStore.Row applyChanges(EventStore.Row e, Spec p, Instant now) {
         Instant startsAt = p.startsAt() != null ? p.startsAt() : e.startsAt();
         int duration = p.durationMinutes() != null ? p.durationMinutes() : e.durationMinutes();
@@ -236,11 +256,13 @@ public class EventService {
         EventRules.requireDuration(duration);
         String[] loc = EventRules.requireLocation(kind, url, address);
         if (p.coverAssetId() != null && !p.coverAssetId().equals(e.coverAssetId())) requireCover(p.coverAssetId());
+        UUID cohort = p.cohort() == null || Objects.equals(p.cohort().cohortId(), e.cohortId()) ? e.cohortId()
+                : eventCohorts.requireValid(e.courseId(), p.cohort().cohortId());
         var next = new EventStore.Row(e.id(), e.courseId(), p.title() != null ? EventRules.requireTitle(p.title()) : e.title(),
                 p.description() != null ? EventRules.description(p.description()) : e.description(), startsAt, duration,
                 p.timezone() != null ? EventRules.requireZone(p.timezone()) : e.timezone(), kind, loc[0], loc[1],
                 p.coverAssetId() != null ? p.coverAssetId() : e.coverAssetId(), e.createdBy(), e.createdAt(), e.updatedAt(),
-                e.sequence(), e.reminderSentAt(), e.seriesId(), e.seriesDate(), e.detached());
+                e.sequence(), e.reminderSentAt(), e.seriesId(), e.seriesDate(), e.detached(), cohort);
         return visibleChange(e, next) ? next.withSequence(e.sequence() + 1) : next;
     }
 
@@ -251,7 +273,8 @@ public class EventService {
                 startsAt, p.durationMinutes() != null ? next.durationMinutes() : o.durationMinutes(), p.timezone() != null ? next.timezone() : o.timezone(),
                 location ? next.locationKind() : o.locationKind(), location ? next.locationUrl() : o.locationUrl(),
                 location ? next.locationAddress() : o.locationAddress(), p.coverAssetId() != null ? next.coverAssetId() : o.coverAssetId(),
-                o.createdBy(), o.createdAt(), o.updatedAt(), o.sequence(), o.reminderSentAt(), o.seriesId(), o.seriesDate(), o.detached());
+                o.createdBy(), o.createdAt(), o.updatedAt(), o.sequence(), o.reminderSentAt(), o.seriesId(), o.seriesDate(), o.detached(),
+                p.cohort() != null ? next.cohortId() : o.cohortId());
     }
 
     /** Cambio que el calendario personal debe ver (hora, duración o lugar): sube {@code sequence} del {@code .ics}. */
@@ -350,23 +373,26 @@ public class EventService {
     public EventView view(EventStore.Row e) { return views(List.of(e)).get(0); }
 
     /**
-     * Vistas de una lista: cada serie se lee una sola vez, la asistencia de todos los eventos sale de UNA consulta y la audiencia se
-     * calcula una vez por curso (la clave {@code null} es la institución).
+     * Vistas de una lista: cada serie se lee una sola vez, la asistencia de todos los eventos y los nombres de sus cohortes salen de UNA
+     * consulta cada uno y la audiencia se calcula una vez por curso (la clave {@code null} es la institución).
      */
     public List<EventView> views(List<EventStore.Row> rows) {
         if (rows.isEmpty()) return List.of();
         Map<UUID, SeriesView> seriesById = new HashMap<>();
         Map<UUID, AttendanceStore.Summary> summaries = attendance.summaries(rows.stream().map(EventStore.Row::id).toList(), access.currentUser());
+        Map<UUID, String> cohortNames = cohorts.names(rows.stream().map(EventStore.Row::cohortId).filter(Objects::nonNull).collect(Collectors.toSet()));
         Map<UUID, Boolean> audienceByCourse = new HashMap<>();
         Instant now = clock.now();
         return rows.stream().map(r -> {
             AttendanceStore.Summary s = summaries.getOrDefault(r.id(), AttendanceStore.Summary.NONE);
             boolean member = audienceByCourse.computeIfAbsent(r.courseId(), c -> access.isAudience(r));
-            return view(r, seriesById, new EventViews.Attendance(s.going(), s.notGoing(), s.mine(), member && now.isBefore(r.endsAt())));
+            String cohortName = r.cohortId() == null ? null : cohortNames.get(r.cohortId());
+            EventViews.CohortView cohort = cohortName == null ? null : new EventViews.CohortView(r.cohortId(), cohortName);
+            return view(r, seriesById, new EventViews.Attendance(s.going(), s.notGoing(), s.mine(), member && now.isBefore(r.endsAt())), cohort);
         }).toList();
     }
 
-    private EventView view(EventStore.Row e, Map<UUID, SeriesView> seriesById, EventViews.Attendance attendance) {
+    private EventView view(EventStore.Row e, Map<UUID, SeriesView> seriesById, EventViews.Attendance attendance, EventViews.CohortView cohort) {
         String courseName = e.courseId() == null ? null : courses.find(e.courseId()).map(CourseView::fullName).orElse(null);
         String author = users.findById(e.createdBy()).map(UserAccount::displayName).orElse("");
         String cover = e.coverAssetId() == null ? null : assets.publicUrl(e.coverAssetId()).orElse(null);
@@ -376,6 +402,6 @@ public class EventService {
                 .orElse(null));
         return new EventView(e.id(), e.courseId(), courseName, e.title(), e.description(), e.startsAt(), e.endsAt(), e.durationMinutes(), e.timezone(),
                 e.locationKind(), e.locationUrl(), e.locationAddress(), cover, new Author(e.createdBy(), author), access.canEdit(e), e.sequence(),
-                series, e.detached(), attendance);
+                series, e.detached(), attendance, cohort);
     }
 }

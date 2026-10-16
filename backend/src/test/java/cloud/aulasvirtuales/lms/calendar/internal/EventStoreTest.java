@@ -18,7 +18,7 @@ class EventStoreTest extends AbstractIntegrationTest {
 
     private static EventStore.Row row(Instant startsAt, UUID by) {
         return new EventStore.Row(null, null, "Clase en vivo", "", startsAt, 60, "America/Guayaquil", "ONLINE",
-                "https://zoom.us/j/1", null, null, by, null, null, 0, null, null, null, false);
+                "https://zoom.us/j/1", null, null, by, null, null, 0, null, null, null, false, null);
     }
 
     @Test
@@ -74,7 +74,7 @@ class EventStoreTest extends AbstractIntegrationTest {
             assertThat(store.between(from, to, List.of(), true)).extracting(EventStore.Row::id).containsExactly(inst);
             assertThat(store.between(from, to, List.of(), false)).isEmpty();
             // un evento que empieza antes del rango pero termina dentro también cuenta
-            store.insert(new EventStore.Row(null, null, "Larga", "", Instant.parse("2026-10-31T23:30:00Z"), 60, "UTC", "IN_PERSON", null, "Aula 1", null, t.adminUserId(), null, null, 0, null, null, null, false));
+            store.insert(new EventStore.Row(null, null, "Larga", "", Instant.parse("2026-10-31T23:30:00Z"), 60, "UTC", "IN_PERSON", null, "Aula 1", null, t.adminUserId(), null, null, 0, null, null, null, false, null));
             assertThat(store.between(from, to, List.of(), true)).hasSize(2);
         });
     }
@@ -93,6 +93,6 @@ class EventStoreTest extends AbstractIntegrationTest {
     }
 
     private static EventStore.Row day(Instant startsAt, UUID by) {
-        return new EventStore.Row(null, null, "Jornada", "", startsAt, 1440, "UTC", "IN_PERSON", null, "Aula 1", null, by, null, null, 0, null, null, null, false);
+        return new EventStore.Row(null, null, "Jornada", "", startsAt, 1440, "UTC", "IN_PERSON", null, "Aula 1", null, by, null, null, 0, null, null, null, false, null);
     }
 }

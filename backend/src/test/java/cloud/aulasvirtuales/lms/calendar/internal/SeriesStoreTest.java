@@ -22,7 +22,7 @@ class SeriesStoreTest extends AbstractIntegrationTest {
 
     private EventStore.Row occurrence(UUID seriesId, String startsAt, String day, boolean detached) {
         return new EventStore.Row(null, null, "Clase", "", Instant.parse(startsAt), 60, "America/Guayaquil", "ONLINE", "https://zoom.us/j/1", null,
-                null, UUID.randomUUID(), null, null, 0, null, seriesId, LocalDate.parse(day), detached);
+                null, UUID.randomUUID(), null, null, 0, null, seriesId, LocalDate.parse(day), detached, null);
     }
 
     @Test
@@ -30,7 +30,7 @@ class SeriesStoreTest extends AbstractIntegrationTest {
         var t = fixtures.provision("ser");
         TenantContext.runAs(t.tenantId(), () -> tx.executeWithoutResult(s -> {
             var rule = new Recurrence(Recurrence.Freq.WEEKLY, 2, EnumSet.of(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY), null, 6);
-            UUID id = series.insert(null, rule, "America/Guayaquil", LocalDate.parse("2026-11-03"), UUID.randomUUID());
+            UUID id = series.insert(null, rule, "America/Guayaquil", LocalDate.parse("2026-11-03"), UUID.randomUUID(), null);
             var saved = series.find(id).orElseThrow();
             assertThat(saved.rule()).isEqualTo(rule);
             assertThat(saved.startDate()).isEqualTo(LocalDate.parse("2026-11-03"));

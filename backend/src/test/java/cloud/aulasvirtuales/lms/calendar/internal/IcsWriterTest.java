@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class IcsWriterTest {
     private static EventStore.Row row(String title, String description, String kind, String url, String address) {
         return new EventStore.Row(UUID.fromString("00000000-0000-0000-0000-000000000001"), null, title, description, Instant.parse("2026-11-03T15:00:00Z"),
-                90, "America/Guayaquil", kind, url, address, null, UUID.randomUUID(), Instant.parse("2026-10-15T00:00:00Z"), Instant.parse("2026-10-16T00:00:00Z"), 2, null, null, null, false);
+                90, "America/Guayaquil", kind, url, address, null, UUID.randomUUID(), Instant.parse("2026-10-15T00:00:00Z"), Instant.parse("2026-10-16T00:00:00Z"), 2, null, null, null, false, null);
     }
 
     @Test
@@ -69,7 +69,7 @@ class IcsWriterTest {
     void writeAllPutsOneVeventPerRowInOneCalendar() {
         var a = row("Clase", "", "ONLINE", "https://zoom.us/j/1", null);
         var b = new EventStore.Row(UUID.fromString("00000000-0000-0000-0000-000000000002"), null, "Clase", "", Instant.parse("2026-11-10T15:00:00Z"),
-                90, "America/Guayaquil", "ONLINE", "https://zoom.us/j/1", null, null, a.createdBy(), a.createdAt(), a.updatedAt(), 0, null, null, null, false);
+                90, "America/Guayaquil", "ONLINE", "https://zoom.us/j/1", null, null, a.createdBy(), a.createdAt(), a.updatedAt(), 0, null, null, null, false, null);
         String ics = IcsWriter.writeAll(List.of(a, b), "x.test", r -> "https://x.test/calendar?evento=" + r.id());
         assertThat(ics).startsWith("BEGIN:VCALENDAR\r\n").endsWith("END:VCALENDAR\r\n");
         assertThat(ics.split("BEGIN:VEVENT", -1)).hasSize(3);
