@@ -53,7 +53,7 @@ describe('PricingSection', () => {
 
   it('every plan points to the hero launcher and the sales card uses the contact link', () => {
     render(<PricingSection plans={plans} locale="en" />);
-    const ctas = screen.getAllByRole('link', { name: 'Crear mi institución' });
+    const ctas = screen.getAllByRole('link', { name: 'Crear mi aula' });
     expect(ctas).toHaveLength(3);
     for (const a of ctas) expect(a).toHaveAttribute('href', '#crear');
     expect(screen.getByText('¿Más de 20 usuarios?')).toBeInTheDocument();

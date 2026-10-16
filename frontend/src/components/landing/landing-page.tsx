@@ -1,15 +1,19 @@
 import { ChevronDown } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { getTranslations } from 'next-intl/server';
 import { DirectorySection } from './directory-section';
 import { HeroStudio } from './hero-studio';
 import { InstitutionFinder } from './institution-finder';
-import { FocusLink, LandingNav, LocaleButtons } from './landing-nav';
+import { LandingNav, LocaleButtons } from './landing-nav';
 import { PricingSection } from './pricing-section';
+import { ProofStrip } from './proof-strip';
+import { QuickStart } from './quick-start';
 import { SegmentsTabs } from './segments-tabs';
 import { formatUsd } from '@/lib/billing/money';
 import type { PublicPlans } from '@/lib/billing/types';
 import type { DirectoryResult } from '@/lib/landing/server';
 import { CONTACT_EMAIL, LANDING_IMAGES, TESTIMONIAL, type Photo } from '@/lib/landing/media';
+import { cn } from '@/lib/utils/cn';
 
 interface Props {
   baseDomain: string;
@@ -22,11 +26,12 @@ interface Props {
   accessHref: string | null;
 }
 
-const WRAP = 'mx-auto w-full max-w-7xl px-6 sm:px-9 lg:px-10';
-const H2 = 'font-display text-3xl font-semibold leading-[1.1] tracking-tighter text-fg-primary text-balance sm:text-4xl lg:text-5xl';
-const CHECK = (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-);
+export const WRAP = 'mx-auto w-full max-w-7xl px-6 sm:px-9 lg:px-10';
+/** Titulares de sección: la voz serif de la landing (Fraunces), distinta de la interfaz de la app. */
+export const H2 = 'font-serif text-3xl font-medium leading-[1.08] tracking-tight text-fg-primary text-balance sm:text-4xl lg:text-5xl';
+const H3 = 'font-serif text-2xl font-medium leading-tight tracking-tight text-fg-primary text-balance sm:text-3xl';
+const CHIP = 'shrink-0 rounded-full px-4 py-1 text-2xs font-medium';
+const SECTION = 'py-12 lg:py-13';
 
 /** Imagen con proporción fija; si no hay imagen devuelve null para que el bloque pase a su versión de solo texto. */
 function Shot({ photo, ratio, alt = '', className = '' }: { photo: Photo | null; ratio: string; alt?: string; className?: string }) {
@@ -34,6 +39,19 @@ function Shot({ photo, ratio, alt = '', className = '' }: { photo: Photo | null;
   return (
     <div className={`overflow-hidden bg-fill-subtle ${ratio} ${className}`}>
       <img src={photo.src} alt={alt} width={photo.width} height={photo.height} loading="lazy" className="size-full object-cover" />
+    </div>
+  );
+}
+
+/** Marco de los fragmentos de interfaz de «Funciones»: una pieza real de la app en pequeño, no una captura. */
+function Fragment({ title, aside, children }: { title: string; aside?: string; children: ReactNode }) {
+  return (
+    <div aria-hidden className="grid gap-4 rounded-xl bg-bg-surface p-6 shadow-md ring-1 ring-inset ring-border-subtle">
+      <div className="flex items-baseline justify-between gap-4 border-b border-border-subtle pb-4">
+        <span className="truncate text-sm font-semibold text-fg-primary">{title}</span>
+        {aside ? <span className="shrink-0 text-xs text-fg-muted">{aside}</span> : null}
+      </div>
+      {children}
     </div>
   );
 }
@@ -55,140 +73,197 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
   ];
 
   const steps = [
-    { n: 1, photo: I.stepName, time: t('step1Time'), title: t('step1Title'), body: t('step1Body') },
-    { n: 2, photo: I.stepTheme, time: t('step2Time'), title: t('step2Title'), body: t('step2Body') },
-    { n: 3, photo: I.stepInvite, time: t('step3Time'), title: t('step3Title'), body: t('step3Body') },
+    { n: 1, time: t('step1Time'), title: t('step1Title'), body: t('step1Body') },
+    { n: 2, time: t('step2Time'), title: t('step2Title'), body: t('step2Body') },
+    { n: 3, time: t('step3Time'), title: t('step3Title'), body: t('step3Body') },
   ];
-  const benefits = [
-    { k: 'ben1', photo: I.benefitCourse, alt: t('benImageAlt1'), points: ['ben1P1', 'ben1P2', 'ben1P3'] as const },
-    { k: 'ben2', photo: I.benefitEnroll, alt: t('benImageAlt2'), points: ['ben2P1', 'ben2P2', 'ben2P3'] as const },
-    { k: 'ben3', photo: I.benefitCatalog, alt: t('benImageAlt3'), points: null },
-  ] as const;
-  const anyBenefitPhoto = benefits.some((b) => b.photo);
   const trust = ['trust1', 'trust2', 'trust3', 'trust4'] as const;
   const faqs = ['1', '2', '3', '4', '5', '6'] as const;
   const mailto = CONTACT_EMAIL ? `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(t('priceMailSubject'))}` : null;
 
-  // Respuesta de «¿Cuánto cuesta?»: con planes, los datos reales (tramo gratuito y plan de pago más barato); sin ellos, un texto general veraz.
+  // Datos reales de los planes para la nota del hero y para «¿Cuánto cuesta?»; sin planes, un texto general veraz.
   const freePlan = plans?.plans.find((p) => p.kind === 'FREE' && p.maxUsers !== null);
   const paidPlans = (plans?.plans ?? []).filter((p) => p.kind !== 'FREE' && p.monthlyPriceCents > 0);
   const cheapest = paidPlans.length > 0 ? Math.min(...paidPlans.map((p) => p.monthlyPriceCents)) : null;
   const priceAnswer = freePlan && cheapest !== null
     ? t('a6', { free: freePlan.maxUsers ?? 0, price: formatUsd(cheapest, locale) })
     : CONTACT_EMAIL ? t('a6Contact') : t('a6NoContact');
+  const heroNote = freePlan ? t('heroNoteFree', { n: freePlan.maxUsers ?? 0 }) : t('heroNote');
+
+  const sections = [
+    { title: t('frag1S1'), chip: t('miniPublished'), tone: 'bg-status-success-soft text-status-success-fg' },
+    { title: t('frag1S2'), chip: t('frag1Scheduled'), tone: 'bg-status-info-soft text-status-info-fg' },
+    { title: t('frag1S3'), chip: t('miniDraft'), tone: 'bg-fill-subtle text-fg-muted' },
+  ];
+  const methods = [
+    { label: t('frag2Manual'), detail: null, count: 12 },
+    { label: t('frag2Key'), detail: 'MAT-2026', count: 118 },
+    { label: t('frag2Cohort'), detail: t('frag2CohortName'), count: 32 },
+    { label: t('frag2Csv'), detail: t('frag2CsvFile'), count: 250 },
+  ];
 
   return (
     <div className="min-h-dvh overflow-x-clip bg-bg-app text-fg-default">
       <LandingNav links={links} />
 
       <main id="top">
-        {/* HERO */}
-        <section id="crear" className="scroll-mt-16 py-11 lg:py-13">
+        {/* HERO: titular, lanzador y el campus de muestra */}
+        <section id="crear" className="scroll-mt-16 pb-12 pt-10 lg:pb-13 lg:pt-12">
           <div className={WRAP}>
             <HeroStudio
               baseDomain={baseDomain}
               directoryEnabled={directory.enabled}
-              image={I.heroPortrait}
+              cover={I.previewCover}
+              note={heroNote}
               intro={(
-                <div className="grid gap-5">
-                  <h1 className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both font-display text-4xl font-semibold leading-[1.04] tracking-tighter text-fg-primary text-balance duration-500 sm:text-5xl lg:text-6xl">{t('heroTitle')}</h1>
-                  <p className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both text-lg leading-relaxed text-fg-muted text-pretty delay-100 duration-500">{t('heroSub')}</p>
+                <div className="grid gap-6">
+                  <h1 className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both font-serif text-4xl font-medium leading-[1.04] tracking-tight text-fg-primary text-balance duration-500 sm:text-5xl lg:text-6xl">{t('heroTitle')}</h1>
+                  <p className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both max-w-[44ch] text-lg leading-relaxed text-fg-muted text-pretty delay-100 duration-500">{t('heroSub')}</p>
                 </div>
               )}
             />
           </div>
         </section>
 
-        {/* CAPTURA REAL DEL PRODUCTO: solo con imagen */}
-        {I.productCatalog ? (
-          <section className="border-y border-border-subtle bg-bg-surface">
-            <div className={`${WRAP} grid gap-9 py-12 lg:py-13`}>
-              <div className="flex flex-wrap items-end justify-between gap-x-12 gap-y-5">
-                <h2 className={`${H2} max-w-2xl`}>{t('shotTitle')}</h2>
-                <p className="max-w-sm text-base leading-relaxed text-fg-muted text-pretty">{t('shotText')}</p>
-              </div>
-              <figure className="overflow-hidden rounded-xl bg-bg-sunken shadow-lg ring-1 ring-inset ring-border-default">
-                <div className="flex h-11 items-center gap-4 border-b border-border-default px-6">
-                  {[0, 1, 2].map((n) => <span key={n} aria-hidden className="size-4 rounded-full bg-neutral-300" />)}
-                  <span className="mx-auto max-w-[60%] truncate rounded-full bg-bg-surface px-6 py-1 font-mono text-xs text-fg-muted ring-1 ring-inset ring-border-default">tu-institucion.{baseDomain}/cursos</span>
-                </div>
-                <img src={I.productCatalog.src} alt={t('shotImageAlt')} width={I.productCatalog.width} height={I.productCatalog.height} loading="lazy" className="aspect-[16/10] w-full object-cover" />
-              </figure>
-              <div className="grid gap-x-10 gap-y-7 sm:grid-cols-2 lg:grid-cols-3">
-                {(['shotF1', 'shotF2', 'shotF3'] as const).map((k, i) => (
-                  <div key={k} className={`grid gap-2 border-t-2 pt-5 ${i === 0 ? 'border-fg-primary' : 'border-border-default'}`}>
-                    <span className="text-base font-semibold text-fg-primary">{t(`${k}T`)}</span>
-                    <span className="text-sm leading-relaxed text-fg-muted">{t(`${k}D`)}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+        {/* PRUEBA: quién enseña ya aquí (solo con directorio y con instituciones) */}
+        {directory.enabled && directory.items.length > 0 ? (
+          <section className="border-y border-border-subtle">
+            <div className={`${WRAP} py-7`}><ProofStrip items={directory.items} /></div>
           </section>
         ) : null}
 
-        {/* CÓMO FUNCIONA */}
-        <section id="como-funciona" className="scroll-mt-16 py-12 lg:py-13">
-          <div className={`${WRAP} grid gap-11`}>
-            <h2 className={`${H2} max-w-2xl`}>{t('howTitle')}</h2>
-            <ol className="grid gap-x-8 gap-y-11 md:grid-cols-3">
-              {steps.map((s) => (
-                <li key={s.n} className="grid content-start gap-5">
-                  <Shot photo={s.photo} ratio="aspect-[4/3]" className="rounded-xl" />
-                  <div className="flex items-baseline gap-5">
-                    <span className="font-serif text-4xl font-medium leading-none tracking-tight text-fg-primary">{s.time}</span>
+        {/* CÓMO FUNCIONA: una secuencia real, como línea de tiempo */}
+        <section id="como-funciona" className={`scroll-mt-16 ${SECTION}`}>
+          <div className={`${WRAP} grid gap-10`}>
+            <div className="grid max-w-2xl gap-4">
+              <h2 className={H2}>{t('howTitle')}</h2>
+              <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('howText')}</p>
+            </div>
+            <ol className="grid gap-x-8 gap-y-9 md:grid-cols-3">
+              {steps.map((s, i) => (
+                <li key={s.n} className="relative grid content-start gap-4 pt-7">
+                  {/* Línea de tiempo: la regla y el punto; la regla sigue hasta el paso siguiente. */}
+                  <span aria-hidden className={cn('absolute left-0 top-2 h-px bg-border-default', i === steps.length - 1 ? 'w-6' : 'right-0 md:-right-8')} />
+                  <span aria-hidden className="absolute left-0 top-0 size-4 rounded-full bg-accent ring-4 ring-bg-app" />
+                  <div className="flex items-baseline gap-4">
+                    <span className="font-serif text-3xl font-medium leading-none tracking-tight text-fg-primary">{s.time}</span>
                     <span className="text-sm text-fg-subtle">{t('stepLabel', { n: s.n })}</span>
                   </div>
-                  <h3 className="text-xl font-semibold tracking-tight text-fg-primary">{s.title}</h3>
-                  <p className="text-base leading-relaxed text-fg-muted text-pretty">{s.body}</p>
+                  <h3 className="text-lg font-semibold tracking-tight text-fg-primary">{s.title}</h3>
+                  <p className="max-w-[40ch] text-base leading-relaxed text-fg-muted text-pretty">{s.body}</p>
                 </li>
               ))}
             </ol>
           </div>
         </section>
 
-        {/* FUNCIONES */}
+        {/* FUNCIONES: tres fragmentos de la interfaz real */}
         <section id="funciones" className="scroll-mt-16 border-y border-border-subtle bg-bg-surface">
-          <div className={`${WRAP} grid gap-12 py-12 lg:gap-13 lg:py-13`}>
+          <div className={`${WRAP} grid gap-11 ${SECTION} lg:gap-12`}>
             <h2 className={`${H2} max-w-3xl`}>{t('benTitle')}</h2>
-            <div className={anyBenefitPhoto ? 'grid gap-12 lg:gap-13' : 'grid gap-x-10 gap-y-11 md:grid-cols-3'}>
-              {benefits.map((b, i) => (
-                <div key={b.k} className={anyBenefitPhoto ? `grid items-center gap-9 lg:gap-12 ${b.photo ? 'lg:grid-cols-2' : ''}` : 'grid content-start'}>
-                  <div className={`grid max-w-xl content-start gap-5 ${b.photo && i % 2 === 1 ? 'lg:order-2' : ''}`}>
-                    <h3 className="font-display text-2xl font-semibold leading-tight tracking-tight text-fg-primary text-balance sm:text-3xl">{t(`${b.k}Title`)}</h3>
-                    <p className="text-base leading-relaxed text-fg-muted text-pretty">{t(`${b.k}Body`)}</p>
-                    {b.points ? (
-                      <ul className="mt-2 grid gap-4 text-base text-fg-default">
-                        {b.points.map((p) => (
-                          <li key={p} className="flex items-start gap-5"><span className="mt-1 text-status-success-fg">{CHECK}</span>{t(p)}</li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <div className="mt-2 rounded-lg bg-bg-sunken p-6 font-mono text-sm leading-loose text-fg-default" aria-hidden>
-                        <div>{t('ben3Root')}</div>
-                        <div className="pl-7 text-fg-muted">└ {t('ben3Mid')}</div>
-                        <div className="pl-12 text-fg-muted">└ {t('ben3Leaf')}</div>
-                      </div>
-                    )}
-                  </div>
-                  <Shot photo={b.photo} ratio="aspect-[5/4]" alt={b.alt} className="rounded-2xl" />
-                </div>
-              ))}
+
+            <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-13">
+              <div className="grid max-w-xl content-start gap-5">
+                <h3 className={H3}>{t('ben1Title')}</h3>
+                <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('ben1Body')}</p>
+              </div>
+              <Fragment title={t('frag1Course')} aside={t('frag1Aside')}>
+                <ul className="grid gap-3">
+                  {sections.map((s) => (
+                    <li key={s.title} className="flex items-center gap-4 rounded-md bg-bg-sunken px-5 py-4">
+                      <span className="min-w-0 flex-1 truncate text-sm text-fg-primary">{s.title}</span>
+                      <span className={cn(CHIP, s.tone)}>{s.chip}</span>
+                    </li>
+                  ))}
+                </ul>
+                <ul className="flex flex-wrap gap-x-6 gap-y-3 text-xs text-fg-muted">
+                  <li>{t('frag1File1')}</li><li>{t('frag1File2')}</li><li>{t('frag1File3')}</li>
+                </ul>
+              </Fragment>
+            </div>
+
+            <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-13">
+              <div className="grid max-w-xl content-start gap-5 lg:order-2">
+                <h3 className={H3}>{t('ben2Title')}</h3>
+                <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('ben2Body')}</p>
+              </div>
+              <Fragment title={t('frag2Title')} aside={t('frag2Aside', { n: methods.reduce((a, m) => a + m.count, 0) })}>
+                <ul className="grid">
+                  {methods.map((m) => (
+                    <li key={m.label} className="flex items-center gap-4 border-b border-border-subtle py-4 last:border-b-0">
+                      <span className="text-sm text-fg-primary">{m.label}</span>
+                      {m.detail ? <span className="truncate text-xs text-fg-muted">{m.detail}</span> : null}
+                      <span className="ml-auto ds-numeral text-base text-fg-primary">{m.count}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Fragment>
+            </div>
+
+            <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-13">
+              <div className="grid max-w-xl content-start gap-5">
+                <h3 className={H3}>{t('ben3Title')}</h3>
+                <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('ben3Body')}</p>
+              </div>
+              <Fragment title={t('frag3Title')} aside={t('frag3Aside')}>
+                <ul className="grid gap-2 text-sm">
+                  <li className="flex items-center gap-4 py-2 font-medium text-fg-primary">{t('ben3Root')}<span className={cn(CHIP, 'bg-fill-subtle text-fg-muted')}>{t('frag3Visible')}</span></li>
+                  <li className="ml-4 border-l border-border-default pl-6">
+                    <div className="flex items-center gap-4 py-2 text-fg-primary">{t('ben3Mid')}<span className={cn(CHIP, 'bg-status-info-soft text-status-info-fg')}>{t('frag3From')}</span></div>
+                    <ul className="ml-4 grid border-l border-border-default pl-6 text-fg-muted">
+                      {[t('ben3Leaf1'), t('ben3Leaf2'), t('ben3Leaf3')].map((l) => <li key={l} className="py-2">{l}</li>)}
+                    </ul>
+                  </li>
+                </ul>
+              </Fragment>
             </div>
           </div>
         </section>
 
         {/* PARA QUIÉN */}
-        <section className="py-12 lg:py-13">
+        <section className={SECTION}>
           <div className={`${WRAP} grid gap-9`}>
             <h2 className={`${H2} max-w-3xl`}>{t('segTitle')}</h2>
             <SegmentsTabs images={{ Colegios: I.segColegios, Universidades: I.segUniversidades, Empresas: I.segEmpresas, Academias: I.segAcademias }} />
           </div>
         </section>
 
+        {/* CONFIANZA: la ficha de la institución, abierta sobre el papel */}
+        <section className="border-t border-border-subtle">
+          <div className={`${WRAP} grid gap-10 ${SECTION} lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-13`}>
+            <h2 className={`${H2} max-w-md`}>{t('trustTitle')}</h2>
+            <dl className="grid gap-x-10 sm:grid-cols-2">
+              {trust.map((k) => (
+                <div key={k} className="grid content-start gap-3 border-t border-border-default py-6">
+                  <dt className="text-base font-semibold text-fg-primary">{t(`${k}Title`)}</dt>
+                  <dd className="max-w-[38ch] text-base leading-relaxed text-fg-muted text-pretty">{t(`${k}Text`)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </section>
+
+        {/* PRECIOS: planes reales; sin planes, el contacto por correo como respaldo (solo con correo) */}
+        {hasPlans ? <PricingSection plans={plans} locale={locale} /> : null}
+        {!hasPlans && mailto ? (
+          <section id="precios" className={`scroll-mt-16 border-t border-border-subtle ${SECTION}`}>
+            <div className={`${WRAP} grid items-start gap-9 lg:grid-cols-2 lg:gap-12`}>
+              <div className="grid max-w-xl gap-5">
+                <h2 className={H2}>{t('priceTitle')}</h2>
+                <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('priceText')}</p>
+              </div>
+              <div className="grid justify-items-start gap-4">
+                <a href={mailto} className="inline-flex h-control-lg items-center rounded-lg bg-fill-strong px-8 text-sm font-medium text-fg-on-strong transition-colors hover:bg-fill-strong-hover focus-visible:focus-ring active:scale-[0.97]">{t('priceCta')}</a>
+                <span className="text-sm text-fg-subtle">{t('priceNote')}</span>
+              </div>
+            </div>
+          </section>
+        ) : null}
+
         {/* DIRECTORIO */}
         {showDirectory ? (
           <section id="instituciones" className="scroll-mt-16 border-y border-border-subtle bg-bg-sunken">
-            <div className={`${WRAP} grid gap-9 py-12 lg:py-13`}>
+            <div className={`${WRAP} grid gap-9 ${SECTION}`}>
               <div className="grid max-w-2xl gap-3">
                 <h2 className={H2}>{t('dirTitle')}</h2>
                 <p className="text-base leading-relaxed text-fg-muted">{t('dirText')}</p>
@@ -200,93 +275,57 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
 
         {/* TESTIMONIO: solo con testimonio real */}
         {TESTIMONIAL ? (
-          <section className="py-12 lg:py-13">
+          <section className={SECTION}>
             <figure className={`${WRAP} grid items-center gap-9 lg:gap-12 ${TESTIMONIAL.photo ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]' : ''}`}>
               <Shot photo={TESTIMONIAL.photo} ratio="aspect-square" className="max-w-md rounded-2xl" />
               <div className="grid gap-6">
                 <blockquote className="font-serif text-2xl leading-snug tracking-tight text-fg-primary text-pretty sm:text-3xl">“{TESTIMONIAL.quote}”</blockquote>
                 <figcaption className="grid gap-1">
                   <span className="text-base font-semibold text-fg-primary">{TESTIMONIAL.name}</span>
-                  <span className="text-sm text-fg-muted">{TESTIMONIAL.role} · {TESTIMONIAL.organization}</span>
+                  <span className="text-sm text-fg-muted">{TESTIMONIAL.role}, {TESTIMONIAL.organization}</span>
                 </figcaption>
               </div>
             </figure>
           </section>
         ) : null}
 
-        {/* CONFIANZA */}
-        <section className="bg-neutral-900 text-white">
-          <div className={`${WRAP} grid gap-11 py-12 lg:py-13`}>
-            <h2 className={`${H2} max-w-2xl !text-white`}>{t('trustTitle')}</h2>
-            <div className="grid gap-x-10 gap-y-9 sm:grid-cols-2 lg:grid-cols-4">
-              {trust.map((k) => (
-                <div key={k} className="grid content-start gap-3">
-                  <span className="font-mono text-xs text-iris-200">{t(`${k}Tag`)}</span>
-                  <span className="text-lg font-semibold">{t(`${k}Title`)}</span>
-                  <span className="text-base leading-relaxed text-neutral-300">{t(`${k}Text`)}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* PRECIOS: planes reales; sin planes, el contacto por correo como respaldo (solo con correo) */}
-        {hasPlans ? <PricingSection plans={plans} locale={locale} /> : null}
-        {!hasPlans && mailto ? (
-          <section id="precios" className="scroll-mt-16 py-12 lg:py-13">
-            <div className={`${WRAP} grid items-start gap-9 lg:grid-cols-2 lg:gap-12`}>
-              <div className="grid max-w-xl gap-5">
-                <h2 className={H2}>{t('priceTitle')}</h2>
-                <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('priceText')}</p>
-              </div>
-              <div className="grid justify-items-start gap-4 rounded-xl bg-bg-surface p-8 shadow-sm ring-1 ring-inset ring-border-subtle">
-                <a href={mailto} className="inline-flex h-control-lg items-center rounded-lg bg-fill-strong px-8 text-sm font-medium text-fg-on-strong transition-colors hover:bg-fill-strong-hover focus-visible:focus-ring active:scale-[0.97]">{t('priceCta')}</a>
-                <span className="text-sm text-fg-subtle">{t('priceNote')}</span>
-              </div>
-            </div>
-          </section>
-        ) : null}
-
-        {/* ENTRAR A MI AULA */}
-        <section id="entrar" className="scroll-mt-16 border-y border-border-subtle bg-bg-surface">
-          <div className={`${WRAP} grid items-center gap-8 py-11 lg:grid-cols-2 lg:gap-12 lg:py-12`}>
-            <div className="grid gap-3">
-              <h2 className="font-display text-2xl font-semibold leading-tight tracking-tight text-fg-primary sm:text-3xl">{t('findTitle')}</h2>
-              <p className="text-base text-fg-muted">{t('findBody')}</p>
-            </div>
-            <InstitutionFinder baseDomain={baseDomain} />
-          </div>
-        </section>
-
         {/* PREGUNTAS FRECUENTES */}
-        <section className="py-12 lg:py-13">
-          <div className="mx-auto grid w-full max-w-4xl gap-7 px-6 sm:px-9 lg:px-10">
-            <h2 className={H2}>{t('faqTitle')}</h2>
+        <section className={SECTION}>
+          <div className={`${WRAP} grid gap-10 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-13`}>
+            <h2 className={`${H2} max-w-md`}>{t('faqTitle')}</h2>
             <div>
               {faqs.map((n) => (
-                <details key={n} className="group border-t border-border-subtle last:border-b">
+                <details key={n} className="group border-t border-border-default last:border-b">
                   <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-6 rounded-sm py-5 text-lg font-medium text-fg-primary focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
                     {t(`q${n}`)}
                     <ChevronDown aria-hidden className="size-icon-lg shrink-0 text-fg-subtle transition-transform duration-200 ease-out group-open:rotate-180" />
                   </summary>
-                  <p className="max-w-2xl pb-6 text-base leading-relaxed text-fg-muted text-pretty">{n === '6' ? priceAnswer : t(`a${n}`)}</p>
+                  <p className="max-w-[64ch] pb-6 text-base leading-relaxed text-fg-muted text-pretty">{n === '6' ? priceAnswer : t(`a${n}`)}</p>
                 </details>
               ))}
             </div>
           </div>
         </section>
 
-        {/* CTA FINAL */}
-        <section className="pb-12 lg:pb-13">
-          <div className={WRAP}>
-            <div className={`grid overflow-hidden rounded-2xl bg-accent ${I.ctaTeam ? 'md:grid-cols-2' : ''}`}>
-              <div className="grid content-center justify-items-start gap-5 p-8 sm:p-11 lg:p-12">
-                <h2 className="font-display text-3xl font-semibold leading-[1.08] tracking-tighter text-fg-on-brand text-balance sm:text-4xl lg:text-5xl">{t('finalTitle')}</h2>
-                <p className="text-base leading-relaxed text-iris-50">{t('finalText')}</p>
-                <FocusLink className="mt-2 inline-flex h-control-lg items-center rounded-lg bg-white px-8 text-sm font-semibold text-iris-700 transition-colors hover:bg-iris-50 focus-visible:focus-ring active:scale-[0.97]">{t('finalCta')}</FocusLink>
-              </div>
-              {I.ctaTeam ? <Shot photo={I.ctaTeam} ratio="min-h-72" className="bg-iris-600" /> : null}
+        {/* CIERRE: el mismo lanzador, para empezar sin volver arriba */}
+        <section className="border-t border-border-subtle bg-bg-surface">
+          <div className={`${WRAP} grid items-center gap-9 ${SECTION} lg:grid-cols-2 lg:gap-13`}>
+            <div className="grid max-w-xl gap-5">
+              <h2 className={H2}>{t('finalTitle')}</h2>
+              <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('finalText')}</p>
             </div>
+            <QuickStart baseDomain={baseDomain} directoryEnabled={directory.enabled} />
+          </div>
+        </section>
+
+        {/* ENTRAR A MI AULA: para quien ya tiene una */}
+        <section id="entrar" className="scroll-mt-16 border-t border-border-subtle bg-bg-sunken">
+          <div className={`${WRAP} grid items-center gap-7 py-10 lg:grid-cols-2 lg:gap-13`}>
+            <div className="grid gap-2">
+              <h2 className="text-xl font-semibold tracking-tight text-fg-primary">{t('findTitle')}</h2>
+              <p className="text-base text-fg-muted">{t('findBody')}</p>
+            </div>
+            <InstitutionFinder baseDomain={baseDomain} />
           </div>
         </section>
       </main>
@@ -310,7 +349,7 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
                 <span className="py-3 font-semibold text-fg-primary">{t('footerInstitutions')}</span>
                 {showDirectory ? <a className="py-3 text-fg-muted hover:text-fg-primary" href="#instituciones">{t('footerDirectory')}</a> : null}
                 <a className="py-3 text-fg-muted hover:text-fg-primary" href="#entrar">{t('navEnter')}</a>
-                <FocusLink className="py-3 text-fg-muted hover:text-fg-primary">{t('cta')}</FocusLink>
+                <a className="py-3 text-fg-muted hover:text-fg-primary" href="#crear">{t('cta')}</a>
               </div>
               <div className="grid content-start gap-1 text-sm">
                 <span className="py-3 font-semibold text-fg-primary">{t('footerContact')}</span>

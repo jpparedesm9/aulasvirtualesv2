@@ -148,13 +148,6 @@ button[role='checkbox'] ~ input[aria-hidden='true'],
 button[role='switch'] ~ input[aria-hidden='true'],
 button[role='combobox'] ~ select[aria-hidden='true'] { @apply sr-only; }
 
-/* Landing del apex: franja de instituciones. Un único marquee por página; se detiene con movimiento reducido. */
-@keyframes av-marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-.av-marquee { animation: av-marquee 70s linear infinite; }
-.av-marquee:hover { animation-play-state: paused; }
-@media (prefers-reduced-motion: reduce) { .av-marquee { animation: none; } }
-
-
 /* Color de marca de la vista previa de la landing (solo demostración): reasigna el acento en el subárbol. Contraste de texto blanco >= 4,5:1. */
 [data-brand='iris'] { --accent: #5d54e8; --accent-soft: #f0effe; }
 [data-brand='sky'] { --accent: #175cd3; --accent-soft: #eff8ff; }
