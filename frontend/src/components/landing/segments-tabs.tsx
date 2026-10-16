@@ -44,11 +44,11 @@ export function SegmentsTabs({ images }: { images: Record<SegmentId, Photo | nul
           </div>
         ) : null}
         <div className="grid max-w-xl gap-5">
-          <h3 className="font-display text-2xl font-semibold leading-tight tracking-tight text-fg-primary text-balance sm:text-3xl">{t(`seg${id}Title`)}</h3>
+          <h3 className="font-serif text-2xl font-medium leading-tight tracking-tight text-fg-primary text-balance sm:text-3xl">{t(`seg${id}Title`)}</h3>
           <p className="text-base leading-relaxed text-fg-muted text-pretty">{t(`seg${id}Lead`)}</p>
           <dl className="mt-3 grid">
             {(['1', '2', '3'] as const).map((n) => (
-              <div key={n} className="grid gap-4 border-t border-border-subtle py-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+              <div key={n} className="grid gap-4 border-t border-border-default py-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
                 <dt className="text-sm font-semibold text-fg-primary">{t(`seg${id}K${n}`)}</dt>
                 <dd className="text-sm leading-relaxed text-fg-muted">{t(`seg${id}V${n}`)}</dd>
               </div>
