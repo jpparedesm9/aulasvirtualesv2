@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-10-15
+actualizado: 2026-10-16
 tags: [tarea, backlog]
 ---
 
@@ -660,7 +660,7 @@ Fase 1 fusionada y desplegada (`docs/deploy.md` §26). Estado en [[estado-actual
 
 ### Fases siguientes
 - [x] **Fase 2:** recurrencia (y editar «solo esta ocurrencia»): implementada en la rama `feat/calendario-fase-2-recurrencia` (V33), fusionada y desplegada el 2026-10-16; ver [[0074-calendario-fase-2-eventos-que-se-repiten]] y la sección «Calendario fase 2» más abajo.
-- [ ] **Fase 3** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [x] RSVP/asistencia (3B, V34, rama `feat/calendario-fase-3b`, fusionada y desplegada el 2026-10-16; [[0076-calendario-fase-3b-asistencia]], `docs/deploy.md` §29; menores en la sección «Calendario fase 3B»), [x] audiencia por cohorte (3C, V35, rama `feat/calendario-fase-3c`, fusionada y desplegada el 2026-10-16; [[0079-calendario-fase-3c-audiencia-por-cohorte]], `docs/deploy.md` §31; menores en la sección «Calendario fase 3C»), [ ] feed de suscripción `.ics` (3D, V36).
+- [x] **Fase 3 (cerrada con 3D, implementada en la rama y pendiente de fusión y despliegue)** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [x] RSVP/asistencia (3B, V34, rama `feat/calendario-fase-3b`, fusionada y desplegada el 2026-10-16; [[0076-calendario-fase-3b-asistencia]], `docs/deploy.md` §29; menores en la sección «Calendario fase 3B»), [x] audiencia por cohorte (3C, V35, rama `feat/calendario-fase-3c`, fusionada y desplegada el 2026-10-16; [[0079-calendario-fase-3c-audiencia-por-cohorte]], `docs/deploy.md` §31; menores en la sección «Calendario fase 3C»), [x] feed de suscripción `.ics` (3D, V36, rama `feat/calendario-fase-3d`, **implementada, sin fusionar ni desplegar**; [[0080-calendario-fase-3d-suscripcion]], `docs/deploy.md` §32; R3 y menores en la sección «Calendario fase 3D»).
 
 ## Calendario fase 2: pendientes y menores diferidos (2026-10-15, [[0074-calendario-fase-2-eventos-que-se-repiten]])
 - [ ] **Tras el despliegue (2026-10-16, `main` `ca83ccad`, Flyway 33):** humo autenticado de `docs/deploy.md` §27.3 en `testing` (serie semanal de 3, verla como alumno con un solo aviso, borrar una, mover la hora de toda la serie, `.ics?scope=ALL`, limpiar) y vigilancia de §27.5 la primera semana. Borrar `/root/backups/pre-v33-20261016-0835.dump` pasados unos días estables.
@@ -828,3 +828,37 @@ Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con se
 - [ ] **Javadoc del contribuidor de respaldo y ida y vuelta (Minor 6):** el contribuidor de respaldo de eventos no menciona `cohort_id` y falta una prueba de respaldo y restauración de un evento con cohorte.
 - [ ] **Pulido del frontend (Minor 7):** marcador «—» sin i18n, salto de diseño al aparecer «Para» y etiqueta de cohorte sin truncar.
 - [ ] La vista de cada evento llama `access.canEdit` por evento en `EventService.views` (un `Materials.canEdit` por evento para un docente): memorizable por curso en el mismo `views`; previo a 3C.
+
+## Calendario fase 3D: pendientes y menores diferidos (2026-10-16, [[0080-calendario-fase-3d-suscripcion]])
+
+### Antes de fusionar y desplegar
+- [ ] Revisión final de la rama `feat/calendario-fase-3d`, fusión y despliegue según `docs/deploy.md` §32 (respaldo `pre-v36`, ensayo de V36 en `aulas_v36test`, backend primero y Workers después, humo de §32.3). El feed solo funciona con los dos desplegados.
+- [ ] La revisión final debe mirar la maquetación y el foco de vuelta del diálogo «Suscribirse» (no se revisaron en la tarea 5).
+
+### R3: gobierno y detección del enlace (decisión del controlador, fuera de la spec)
+- [ ] **Interruptor por institución** para permitir o prohibir los feeds de suscripción (hoy cualquier usuario `USER` puede crear el suyo).
+- [ ] **Aviso por correo** al usuario cuando su enlace se genera, rota o desactiva (hoy solo queda `last_used_at`).
+
+### Backend
+- [ ] `touch` tras construir el cuerpo puede convertir un feed válido en 500 si falla: envolverlo y registrar sin el token.
+- [ ] Las lecturas del feed van en tres transacciones de solo lectura, no en una.
+- [ ] `link(Row)` está triplicado (`EventController`, `EventNotifier`, `FeedService`) y `IcsWriter.writeFeed` duplica la estructura de `writeAll`: extraer lo común.
+- [ ] `FeedService` denso en pocas líneas (legibilidad).
+- [ ] `hash(null)` lanza `NPE`: quien llama debe comprobar `FeedTokens.wellFormed` antes (la ruta pública lo hace); considerar que `hash` lo rechace con claridad.
+- [ ] `FeedStore.replace` acepta cualquier `userId` (la RLS lo acota): quien llama debe pasar solo el usuario autenticado.
+- [ ] Índice `calendar_feed_tenant_idx` extra (sirve a la cascada de `tenant`) y `UNIQUE` en línea de `user_id` junto a la clave primaria (índice duplicado, aceptado): pulido.
+- [ ] **Vigilar el límite de 60/min por IP** (R9): los rastreadores compartidos de Google y Microsoft podrían quedarse cortos en instituciones grandes.
+
+### Frontend
+- [ ] Sin guarda de `..` / `.` en `file` de la ruta de Next (el BFF tiene `isAllowedPath`); solo alcanzaría rutas públicas del backend. Además la query entrante se reenvía sin necesidad y `if-none-match` se reenvía sin devolver `ETag`.
+- [ ] **Cerrar el diálogo durante crear o rotar pierde el enlace nuevo** (en rotar, el viejo ya está revocado): candidato a la ola final.
+- [ ] El fallo del portapapeles es silencioso (sin pista de copia manual).
+- [ ] El `aria-label` del campo del enlace repite el título del diálogo: falta una clave «Enlace de suscripción».
+- [ ] `status.isError` sin reintento y cast `createdAt as string`.
+
+### Pruebas
+- [ ] Sin prueba de 403 para un principal de plataforma en `/api/tenant/calendar/feed`; el ayudante `token(url)` de la prueba corta por longitud sin comprobar el prefijo.
+- [ ] `RateLimitFilterTest` sin prueba de que dos tokens de la misma IP comparten contador ni de que `HEAD` cuenta.
+- [ ] Review Focus 3 (perder la matrícula) solo probado con la salida de una cohorte.
+- [ ] Frontera exacta de 1 h de `touch` sin probar; «una sola fila» inferido y no contado; `OLD`/`NEW` como campos en estilo constante en `FeedStoreTest`.
+- [ ] La prueba de la ruta de Next no fija el `Accept` forzado, ni los `204`/`304`, ni la ausencia de cabeceras; la de 502 solo vigila `console.error`. La de «olvida el enlace» no comprueba `MutationCache` con un cliente compartido.

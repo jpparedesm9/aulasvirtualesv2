@@ -2093,3 +2093,93 @@ COMMIT;
 ```
 
 Al quitar las columnas desaparecen también sus FK e índices. Alternativa más simple: restaurar el `pg_dump` de 31.1 con el backend anterior (pierde lo ocurrido desde el respaldo).
+
+## 32. Calendario fase 3D: suscripción al calendario por enlace secreto (V36)
+
+Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3D). ADR: `memory/decisions/0080-calendario-fase-3d-suscripcion.md`. Cuarto y último subproyecto de la fase 3 del calendario (§26 a §29 y §31). Implementada en la rama `feat/calendario-fase-3d` (base `main` `31a67ef5`, plan en `9e9f6ae8`, commits `6bb78361`, `f6617104`, `d30e51e5`, `0d5873e7`, `069b1931`, `c496e1d3` más el de documentación) y **sin fusionar ni desplegar**: pendiente de revisión final de la rama, fusión y despliegue. Requiere V35 (§31) ya aplicada: Flyway 35 → 36. **Sin variables nuevas** (la propiedad `app.rate-limit.calendar-feed-per-minute` tiene valor por defecto 60).
+
+**Qué hace:** cada usuario de una institución puede suscribir su calendario externo (Google Calendar, Outlook, Apple) a un enlace secreto que se refresca solo: `https://<institución>/api/public/calendar/feed/<token>.ics` (y su forma `webcal://`). El feed trae los eventos **que ese usuario ve** (mismas reglas que `/calendar`, con la audiencia por cohorte de 3C) desde 30 días atrás hasta 180 adelante, como mucho 500, con el mismo `VEVENT` del `.ics` actual y sin entregas. El usuario gestiona su enlace desde `/calendar` → «Suscribirse» (copiar, instrucciones para Google, Outlook y Apple, «Generar un enlace nuevo», que invalida el anterior, y «Desactivar»). Un solo enlace por usuario; no caduca solo. En la base solo está el hash SHA-256 del token, que no entra en el respaldo por institución ni se registra en logs.
+
+**Migración aditiva:** `V36__calendar_feed.sql` crea la tabla `calendar_feed(tenant_id, user_id, token_hash, created_at, last_used_at)` con `user_id` clave primaria y único (FK a `app_user` `ON DELETE CASCADE`), `tenant_id` FK a `tenant` `ON DELETE CASCADE`, `token_hash` único global con `CHECK (char_length(token_hash) = 64)`, el índice `calendar_feed_tenant_idx` y **RLS forzada** con la política `tenant_isolation`. No toca ninguna fila existente. **El feed solo funciona con backend y Workers desplegados**: la URL pública es una ruta de Next en el Worker de la institución que reenvía al backend sin cookies.
+
+### 32.1 Respaldo previo y prueba de V36 sobre una copia
+
+1. **Respaldo previo:** anotar antes el recuento con el rol dueño (`SELECT count(*) AS eventos FROM event;`, el número que se compara en el paso 2) y hacer el `pg_dump -Fc` en el CT 103 (`/root/backups/pre-v36-<fecha>.dump`) con `SELECT max(version::int) FROM flyway_schema_history WHERE success;` = 35.
+2. **Ensayar V36 sobre una copia** del respaldo (por ejemplo `aulas_v36test`, creada con `createdb` y `pg_restore`): aplicar el script **con el rol dueño** y `psql -v ON_ERROR_STOP=1 -f V36__calendar_feed.sql`, y comprobar también con el rol dueño (con `aulas_app` la RLS oculta las filas):
+
+   ```sql
+   -- la tabla y sus columnas
+   SELECT column_name, data_type, is_nullable FROM information_schema.columns
+     WHERE table_name = 'calendar_feed' ORDER BY ordinal_position;
+   -- RLS activada y forzada, y la política
+   SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = 'calendar_feed'::regclass;
+   SELECT polname, pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid) FROM pg_policy
+     WHERE polrelid = 'calendar_feed'::regclass;
+   -- clave primaria, únicos, CHECK y claves foráneas
+   SELECT conname, contype::text, pg_get_constraintdef(oid) FROM pg_constraint
+     WHERE conrelid = 'calendar_feed'::regclass ORDER BY contype, conname;
+   -- las FK en cascada (confdeltype = 'c')
+   SELECT conrelid::regclass, confrelid::regclass, confdeltype::text FROM pg_constraint
+     WHERE contype = 'f' AND conrelid = 'calendar_feed'::regclass ORDER BY 2;
+   -- el índice
+   SELECT indexname FROM pg_indexes WHERE tablename = 'calendar_feed' ORDER BY 1;
+   -- la tabla nace vacía y el recuento de eventos no cambia
+   SELECT count(*) FROM calendar_feed;   -- 0
+   SELECT count(*) FROM event;           -- igual al anotado antes
+   ```
+
+   Esperado: columnas `tenant_id`, `user_id`, `token_hash`, `created_at`, `last_used_at` (`last_used_at` nulable, el resto `NOT NULL`); `relrowsecurity` y `relforcerowsecurity` en `true`; la política `tenant_isolation` con `tenant_id = app_current_tenant()` en `USING` y en `WITH CHECK`; la clave primaria sobre `user_id`, los únicos de `user_id` y de `token_hash`, el `CHECK` `calendar_feed_token_hash_ck` (`char_length(token_hash) = 64`) y dos FK (a `app_user` y a `tenant`) con `confdeltype = c`; el índice `calendar_feed_tenant_idx`; `calendar_feed` vacía y el recuento de `event` **igual al anotado en el paso 1**. Comprobar también que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
+3. **Borrar la copia** (`dropdb aulas_v36test`) al terminar las comprobaciones.
+
+### 32.2 Despliegue
+
+**Sin variables nuevas**: ni `docker-compose.api.yml` ni `.env` cambian.
+
+1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V36 (35 → 36; con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers: la ruta de Next del feed y el diálogo «Suscribirse» llaman a `/api/public/calendar/feed/…` y a `/api/tenant/calendar/feed`, que el backend anterior no tiene.
+2. **Workers después:** desde `frontend/`, con Node 24 (`nvm use 24`), `pnpm build` debe terminar con «✔ Presupuesto OK»; luego construir el bundle de OpenNext y desplegar los dos Workers con la cuenta indicada en cada comando (como en §28.1):
+
+   ```bash
+   pnpm cf:build
+   ```
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 pnpm cf:deploy:public
+   ```
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 pnpm cf:deploy:admin
+   ```
+
+   Si el token OAuth de wrangler caducó, `npx wrangler whoami` lo refresca.
+
+**El feed solo funciona con los dos desplegados:** el backend sin el Worker nuevo no tiene la URL pública en el host de la institución, y el Worker nuevo sin el backend nuevo reenvía a una ruta que el backend no tiene y no devuelve ningún feed. Presupuesto de bundle: `/tenant/calendar` en **250 KB** y `/tenant/courses/[id]` en **314 KB** frente a la excepción de **315 KB** (3D no lo cambia: el diálogo va con `React.lazy`). `wrangler.jsonc` no tiene `observability`: los Workers Logs no capturan URLs, así que el token no queda en ellos; **no activarla** sin quitar antes las URL del feed de lo que registra.
+
+### 32.3 Humo
+
+En la institución `testing`, con un usuario de prueba que vea al menos un evento. **No anotar ni pegar el enlace en ningún sitio compartido**: es un secreto; al terminar se desactiva.
+
+1. Como el usuario, abrir `/calendar` → «Suscribirse»: se muestra el enlace y «Copiar»; el diálogo avisa de que quien lo tenga ve los eventos.
+2. Abrir el enlace con `curl` (sin cookies): `curl -si 'https://testing.aulasvirtuales.cloud/api/public/calendar/feed/<token>.ics'` debe dar `200`, `Content-Type: text/calendar` y `Cache-Control: private, max-age=900`, sin `Set-Cookie`, y un `VCALENDAR` con `X-WR-CALNAME` (el nombre de la institución) y los `VEVENT` del usuario.
+3. Con un evento de una cohorte a la que el usuario no pertenece, comprobar que **no** sale en el feed (y sí en el de un miembro de la cohorte).
+4. Pegar el enlace en un Google Calendar de prueba («Otros calendarios» → «Desde URL») y comprobar que aparecen los eventos (Google tarda en refrescar).
+5. «Generar un enlace nuevo»: el enlace viejo da `404` con `curl` y el nuevo funciona. Dos rotaciones seguidas dejan solo el último.
+6. «Desactivar»: el enlace da `404`; el diálogo vuelve a ofrecer generar uno. Un token inventado (43 caracteres) y uno malformado también dan `404`.
+7. Limpiar: quitar la suscripción del Google Calendar de prueba y comprobar que no queda ningún enlace activo.
+
+### 32.4 Reversión
+
+**Revertir solo el código** (backend y Workers anteriores sobre el esquema V36, sin tocar la base) es seguro: el cambio es aditivo y el código anterior no lee `calendar_feed`. Flyway del backend anterior no se queja de una versión aplicada más nueva que las suyas. Mientras tanto los enlaces ya entregados dejan de funcionar pero las filas se conservan, y vuelven a servir al redesplegar 3D. Es la vía cuando ya hay enlaces creados.
+
+**Orden al revertir solo el código: primero los Workers anteriores y después el backend.** Así el frontend nuevo nunca llama a rutas que el backend ya no tiene.
+
+**Reversión de esquema solo si `calendar_feed` está vacía** (`SELECT count(*) FROM calendar_feed;` debe dar 0; si hay filas **no revertir**: son enlaces de los usuarios, que habría que volver a generar). Con el rol dueño y con `app` y `platform-app` parados, antes de desplegar el backend anterior:
+
+```sql
+BEGIN;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM calendar_feed) THEN RAISE EXCEPTION 'hay enlaces de suscripción: no revertir'; END IF; END $$;
+DROP TABLE calendar_feed;
+DELETE FROM flyway_schema_history WHERE version = '36';
+COMMIT;
+```
+
+Al borrar la tabla desaparecen también sus índices, restricciones y política de RLS. Alternativa más simple: restaurar el `pg_dump` de 32.1 con el backend anterior (pierde lo ocurrido desde el respaldo).
