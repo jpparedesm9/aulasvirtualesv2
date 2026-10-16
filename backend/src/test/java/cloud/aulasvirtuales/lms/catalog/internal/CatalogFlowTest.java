@@ -3,8 +3,11 @@ package cloud.aulasvirtuales.lms.catalog.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.catalog.Courses;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +17,7 @@ class CatalogFlowTest extends AbstractIntegrationTest {
 
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
+    @Autowired Courses courses;
 
     TestFixtures.ProvisionedTenant t;
     TenantApi api;
@@ -94,6 +98,24 @@ class CatalogFlowTest extends AbstractIntegrationTest {
         assertThat(api.get(alumno, "/api/tenant/courses/" + open)).hasStatusOk();
         assertThat(api.get(admin, "/api/tenant/courses/" + inHidden)).hasStatusOk();
         assertThat(api.get(admin, "/api/tenant/courses?includeHidden=true")).hasStatusOk().bodyJson().extractingPath("$.totalElements").isEqualTo(2);
+    }
+
+    @Test
+    void isHiddenIsStructuralAndIgnoresPermissions() {
+        String hiddenCat = TenantApi.json(api.post(admin, "/api/tenant/categories", "{\"name\":\"Oculta\",\"visible\":false}"), "$.id");
+        String childOfHidden = category("Hija", hiddenCat);
+        String inHidden = course("OCULTOC", childOfHidden);
+        String open = course("ABIERTOC", null);
+        String hiddenCourse = TenantApi.json(api.post(admin, "/api/tenant/courses",
+                "{\"shortName\":\"OCULTOV\",\"fullName\":\"Curso OCULTOV\",\"visible\":false}"), "$.id");
+
+        TenantContext.runAs(t.tenantId(), () -> {
+            assertThat(courses.isHidden(UUID.fromString(inHidden))).isTrue();
+            assertThat(courses.isHidden(UUID.fromString(hiddenCourse))).isTrue();
+            assertThat(courses.isHidden(UUID.fromString(open))).isFalse();
+            assertThat(courses.isHidden(UUID.randomUUID())).isFalse();
+            return null;
+        });
     }
 
     @Test

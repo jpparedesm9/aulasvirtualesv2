@@ -251,6 +251,12 @@ public class CatalogService implements Courses {
 
     @Override
     @Transactional(readOnly = true)
+    public boolean isHidden(UUID courseId) {
+        return courses.findById(courseId).map(this::isStructurallyHidden).orElse(false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<CourseView> findAll(Collection<UUID> courseIds) {
         return coursesByIds(courseIds).stream().map(CatalogService::view).toList();
     }
@@ -267,6 +273,11 @@ public class CatalogService implements Courses {
 
     public boolean isHiddenFor(Course c, UUID userId) {
         if (permissions.has(userId, Capabilities.COURSE_VIEW_HIDDEN, c.getNodeId())) return false;
+        return isStructurallyHidden(c);
+    }
+
+    /** Curso no visible o bajo una categoría oculta, sin mirar permisos. */
+    private boolean isStructurallyHidden(Course c) {
         if (!c.isVisible()) return true;
         if (c.getCategoryId() == null) return false;
         return hiddenCategoryIds(categories.findAllByOrderBySortOrderAscNameAsc()).contains(c.getCategoryId());
