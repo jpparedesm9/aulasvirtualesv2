@@ -11,7 +11,9 @@ import { DeadlineCard } from './deadline-card';
 import { EventCard } from './event-card';
 import { EventDetailDialog } from './event-detail-dialog';
 import { addDays, dayHeading, dayKey, startOfDay } from './format';
-import { LazyEventDialog } from './lazy';
+import { LazyEventDialog, LazyMonthView } from './lazy';
+import { gridRange, monthOf } from './month';
+import { type CalendarView, useCalendarView } from './use-calendar-view';
 import { useOpenEvent } from './use-open-event';
 
 type Filter = 'UPCOMING' | 'DEADLINES';
@@ -37,16 +39,33 @@ export interface CalendarTabProps {
   now?: number;
 }
 
+const VIEWS: readonly CalendarView[] = ['agenda', 'month'];
+
+const chipClass = (active: boolean) => cn('inline-flex h-control-sm shrink-0 items-center whitespace-nowrap rounded-full border px-5 text-sm font-medium transition-colors duration-150 focus-visible:focus-ring',
+  active ? 'border-fill-strong bg-fill-strong text-fg-on-strong' : 'border-border-default bg-bg-surface text-fg-muted hover:bg-fill-subtle hover:text-fg-primary');
+
 /** Chips de filtro, como los del muro. */
 function FilterChips({ value, onChange }: { value: Filter; onChange: (next: Filter) => void }) {
   const t = useTranslations('calendar');
   return (
     <div role="group" aria-label={t('filterLabel')} className="flex gap-2">
       {FILTERS.map((f) => (
-        <button key={f} type="button" aria-pressed={value === f} onClick={() => onChange(f)}
-          className={cn('inline-flex h-control-sm shrink-0 items-center whitespace-nowrap rounded-full border px-5 text-sm font-medium transition-colors duration-150 focus-visible:focus-ring',
-            value === f ? 'border-fill-strong bg-fill-strong text-fg-on-strong' : 'border-border-default bg-bg-surface text-fg-muted hover:bg-fill-subtle hover:text-fg-primary')}>
+        <button key={f} type="button" aria-pressed={value === f} onClick={() => onChange(f)} className={chipClass(value === f)}>
           {t(f === 'UPCOMING' ? 'upcoming' : 'deadlines')}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Conmutador «Agenda / Mes», con el mismo aspecto que los chips de filtro. */
+function ViewToggle({ value, onChange }: { value: CalendarView; onChange: (next: CalendarView) => void }) {
+  const t = useTranslations('calendar.view');
+  return (
+    <div role="group" aria-label={t('label')} className="flex gap-2">
+      {VIEWS.map((v) => (
+        <button key={v} type="button" aria-pressed={value === v} onClick={() => onChange(v)} className={chipClass(value === v)}>
+          {t(v === 'agenda' ? 'agenda' : 'month')}
         </button>
       ))}
     </div>
@@ -71,11 +90,19 @@ export function CalendarTab({ courseId, canEdit, timezone, showCourseName = fals
   const [past, setPast] = useState(false);
   const [creating, setCreating] = useState(false);
   const detail = useOpenEvent();
+  const { view, setView } = useCalendarView();
 
   const today = isoToZonedLocal(new Date(now).toISOString(), timezone).slice(0, 10);
-  const from = startOfDay(addDays(today, past ? -PAST_DAYS : 0), timezone);
-  const to = startOfDay(addDays(today, AHEAD_DAYS), timezone);
+  // El mes visible vive aquí (no en la dirección) y arranca en el de hoy; la vista de mes lo mueve con sus botones.
+  const [month, setMonth] = useState(() => monthOf(today));
+  const isMonth = view === 'month';
+  const grid = gridRange(month, timezone);
+  const from = isMonth ? grid.from : startOfDay(addDays(today, past ? -PAST_DAYS : 0), timezone);
+  const to = isMonth ? grid.to : startOfDay(addDays(today, AHEAD_DAYS), timezone);
   const range = useCalendarRange(from, to, courseId);
+  // En el mes, el mismo filtro que en la agenda: «Entregas» deja solo las entregas.
+  const monthEvents = useMemo(() => (filter === 'DEADLINES' ? [] : range.data?.events ?? []), [range.data, filter]);
+  const monthDeadlines = range.data?.deadlines ?? [];
 
   const days = useMemo(() => {
     const data = range.data;
@@ -97,14 +124,21 @@ export function CalendarTab({ courseId, canEdit, timezone, showCourseName = fals
       <h2 className="sr-only">{t('title')}</h2>
       {timezone === 'UTC' ? <Alert tone="info">{t('zoneHint')} <Link href="/profile">{t('zoneHintLink')}</Link></Alert> : null}
       <header className="flex flex-wrap items-center justify-between gap-4">
-        <FilterChips value={filter} onChange={setFilter} />
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <ViewToggle value={view} onChange={setView} />
+          <FilterChips value={filter} onChange={setFilter} />
+        </div>
         {canEdit ? <Button leading={<Plus className="size-icon" aria-hidden strokeWidth={1.75} />} onClick={() => setCreating(true)}>{t('newEvent')}</Button> : null}
       </header>
       <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-fg-muted">
         <p>{t('zoneLabel', { zone: timezone, offset: zoneOffsetLabel(timezone, new Date(now), locale) })}</p>
-        {past ? null : <Button variant="ghost" size="sm" onClick={() => setPast(true)}>{t('pastLink')}</Button>}
+        {past || isMonth ? null : <Button variant="ghost" size="sm" onClick={() => setPast(true)}>{t('pastLink')}</Button>}
       </div>
-      {range.isPending ? (
+      {isMonth && !(range.isError && !range.data) ? (
+        // Siempre montada (con su propio esqueleto al cargar) para que cambiar de mes no pierda el foco ni el día elegido.
+        <LazyMonthView month={month} onMonthChange={setMonth} today={today} timezone={timezone} events={monthEvents} deadlines={monthDeadlines}
+          loading={range.isPending} now={now} showCourseName={showCourseName} onOpenEvent={detail.open} />
+      ) : range.isPending ? (
         <div className="grid gap-5" aria-hidden><Skeleton className="h-24" /><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
       ) : range.isError && !range.data ? (
         <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void range.refetch()}>{t('retry')}</Button>}>{t('loadError')}</Alert>

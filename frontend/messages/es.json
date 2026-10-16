@@ -2191,6 +2191,7 @@
     "pageDescription": "Clases en vivo, talleres y entregas de tus cursos y de la institución.",
     "rail": { "title": "Próximos eventos", "viewAll": "Ver calendario", "deadline": "entrega" },
     "month": { "prev": "Mes anterior", "next": "Mes siguiente", "today": "Hoy", "more": "+{n} más", "count": "{n, plural, =0 {sin eventos} one {# evento} other {# eventos}}", "emptyDay": "Sin eventos este día", "deadline": "Entrega" },
+    "view": { "label": "Vista", "agenda": "Agenda", "month": "Mes" },
     "filterLabel": "Filtrar el calendario",
     "upcoming": "Próximos",
     "deadlines": "Entregas",

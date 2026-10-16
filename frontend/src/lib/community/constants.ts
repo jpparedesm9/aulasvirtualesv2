@@ -18,6 +18,8 @@ export const communityBase = (courseId: string) => `/courses/${encodeURIComponen
 export const TOPIC_PARAM = 'tema';
 /** Parámetro de la dirección que lleva el evento del calendario abierto en el diálogo (`?evento=ID`). */
 export const EVENT_PARAM = 'evento';
+/** Parámetro de la dirección que lleva la vista del calendario (`?vista=mes`; sin él, la agenda). */
+export const VIEW_PARAM = 'vista';
 /** El muro: la pestaña Comunidad de la ficha del curso, opcionalmente con un tema abierto. */
 export const communityHref = (courseId: string, topicId?: string | null) =>
   `/courses/${encodeURIComponent(courseId)}?tab=community${topicId ? `&${TOPIC_PARAM}=${encodeURIComponent(topicId)}` : ''}`;

@@ -3,6 +3,7 @@ import { expectNoA11yViolations } from '@/test/a11y';
 import { fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { CalendarTab } from './calendar-tab';
 import { deadline, event } from './fixtures';
+import { gridRange } from './month';
 
 // La prueba de crear carga el diálogo diferido (primera importación en frío), tipea en él y abre el detalle: ronda los 5 s por
 // defecto incluso en solitario. Se amplía solo en este fichero, como en `event-dialog.test.tsx`.
@@ -246,6 +247,97 @@ describe('CalendarTab', () => {
     failRange = false;
     await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByText('Taller')).toBeInTheDocument();
+  });
+
+  describe('Agenda / Mes toggle', () => {
+    const toggle = () => screen.getByRole('group', { name: 'Vista' });
+
+    it('switches to Mes, writes ?vista=mes and asks for the grid range in the user zone', async () => {
+      render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+      await screen.findByText('Taller');
+      expect(within(toggle()).getByRole('button', { name: 'Agenda' })).toHaveAttribute('aria-pressed', 'true');
+      await userEvent.click(within(toggle()).getByRole('button', { name: 'Mes' }));
+      expect(await screen.findByRole('grid', { name: 'octubre de 2026' })).toBeInTheDocument();
+      expect(within(toggle()).getByRole('button', { name: 'Mes' })).toHaveAttribute('aria-pressed', 'true');
+      expect(window.location.search).toBe('?tab=calendar&vista=mes');
+      const { from, to } = gridRange('2026-10', 'America/Guayaquil');
+      expect(from).toBe('2026-09-28T05:00:00.000Z');
+      await waitFor(() => expect(rangeCalls().at(-1)?.get('from')).toBe(from));
+      expect(rangeCalls().at(-1)?.get('to')).toBe(to);
+      expect(rangeCalls().at(-1)?.get('courseId')).toBe('c1');
+      // La lista de la agenda y «Ver anteriores» ya no están.
+      expect(screen.queryByRole('heading', { level: 3, name: 'sábado, 24 de octubre' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Ver anteriores' })).toBeNull();
+      // El evento del 24 de octubre está en su celda.
+      expect(await within(screen.getByRole('gridcell', { name: /^sábado, 24 de octubre/ })).findByRole('button', { name: /Taller/ })).toBeInTheDocument();
+    });
+
+    it('moving to another month asks for the range of that month', async () => {
+      render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Mes' }));
+      await screen.findByRole('grid', { name: 'octubre de 2026' });
+      await userEvent.click(screen.getByRole('button', { name: 'Mes siguiente' }));
+      const { from, to } = gridRange('2026-11', 'America/Guayaquil');
+      await waitFor(() => expect(rangeCalls().at(-1)?.get('from')).toBe(from));
+      expect(rangeCalls().at(-1)?.get('to')).toBe(to);
+    });
+
+    it('reloading with ?vista=mes&evento=ID opens the month view and the event detail', async () => {
+      window.history.replaceState(null, '', '/courses/c1?tab=calendar&vista=mes&evento=e1');
+      render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+      expect(await screen.findByRole('dialog', { name: 'Clase en vivo' })).toBeInTheDocument();
+      // Con el diálogo modal abierto, el resto de la página queda oculto al árbol de accesibilidad.
+      expect(await screen.findByRole('grid', { name: 'octubre de 2026', hidden: true })).toBeInTheDocument();
+      expect(within(screen.getByRole('group', { name: 'Vista', hidden: true })).getByRole('button', { name: 'Mes', hidden: true })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('opening an event from a month cell shows the detail and keeps the month view', async () => {
+      page = { events: [event({ startsAt: '2026-10-22T15:00:00Z', endsAt: '2026-10-22T16:00:00Z' })], deadlines: [] };
+      render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+      await userEvent.click(await screen.findByRole('button', { name: 'Mes' }));
+      const cellEvent = await within(await screen.findByRole('gridcell', { name: /^jueves, 22 de octubre/ })).findByRole('button', { name: /Clase en vivo/ });
+      await userEvent.click(cellEvent);
+      expect(await screen.findByRole('dialog', { name: 'Clase en vivo' })).toBeInTheDocument();
+      expect(window.location.search).toBe('?tab=calendar&vista=mes&evento=e1');
+      expect(screen.getByRole('grid', { name: 'octubre de 2026', hidden: true })).toBeInTheDocument();
+    });
+
+    it('going back to Agenda removes ?vista= and shows the usual list', async () => {
+      window.history.replaceState(null, '', '/courses/c1?tab=calendar&vista=mes');
+      render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+      await screen.findByRole('grid', { name: 'octubre de 2026' });
+      await userEvent.click(within(toggle()).getByRole('button', { name: 'Agenda' }));
+      expect(await screen.findByRole('heading', { level: 3, name: 'sábado, 24 de octubre' })).toBeInTheDocument();
+      expect(screen.queryByRole('grid')).toBeNull();
+      expect(window.location.search).toBe('?tab=calendar');
+      await waitFor(() => expect(rangeCalls().at(-1)?.get('from')).toBe('2026-10-20T05:00:00.000Z'));
+    });
+
+    it('the Entregas chip also filters the month view', async () => {
+      page = { events: [taller()], deadlines: [deadline({ at: '2026-10-28T20:00:00Z' })] };
+      window.history.replaceState(null, '', '/courses/c1?tab=calendar&vista=mes');
+      render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+      const grid = await screen.findByRole('grid', { name: 'octubre de 2026' });
+      expect(await within(grid).findByRole('button', { name: /Taller/ })).toBeInTheDocument();
+      expect(within(grid).getByText('Práctica 3')).toBeInTheDocument();
+      await userEvent.click(within(screen.getByRole('group', { name: 'Filtrar el calendario' })).getByRole('button', { name: 'Entregas' }));
+      expect(within(grid).queryByRole('button', { name: /Taller/ })).toBeNull();
+      expect(within(grid).getByText('Práctica 3')).toBeInTheDocument();
+    });
+
+    it('keeps Nuevo evento available in the month view', async () => {
+      window.history.replaceState(null, '', '/courses/c1?tab=calendar&vista=mes');
+      render(<CalendarTab courseId="c1" canEdit timezone="America/Guayaquil" now={OCT_20} />);
+      await screen.findByRole('grid', { name: 'octubre de 2026' });
+      expect(screen.getByRole('button', { name: 'Nuevo evento' })).toBeInTheDocument();
+    });
+
+    it('has no axe violations in the month view', async () => {
+      window.history.replaceState(null, '', '/courses/c1?tab=calendar&vista=mes');
+      const { container } = render(<CalendarTab courseId="c1" canEdit timezone="America/Guayaquil" now={OCT_20} />);
+      await within(await screen.findByRole('grid', { name: 'octubre de 2026' })).findByRole('button', { name: /Taller/ });
+      await expectNoA11yViolations(container);
+    });
   });
 
   it('has no axe violations', async () => {

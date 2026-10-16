@@ -17,3 +17,16 @@ const EventDialog = lazy(() => import('./event-dialog').then((m) => ({ default: 
 export function LazyEventDialog(props: ComponentProps<typeof EventDialog>) {
   return <Suspense fallback={<DialogLoading />}><EventDialog {...props} /></Suspense>;
 }
+
+/**
+ * La vista de mes solo se monta al elegir «Mes» (la agenda es la vista por defecto), así que, igual que el diálogo, va con `React.lazy`
+ * y queda fuera del presupuesto de la ruta; con `next/dynamic` el script contaría su chunk en `/tenant/courses/[id]`.
+ */
+const MonthView = lazy(() => import('./month-view').then((m) => ({ default: m.MonthView })));
+export function LazyMonthView(props: ComponentProps<typeof MonthView>) {
+  return (
+    <Suspense fallback={<div className="grid gap-5" aria-hidden><Skeleton className="h-8 w-48" /><Skeleton className="h-96" /></div>}>
+      <MonthView {...props} />
+    </Suspense>
+  );
+}

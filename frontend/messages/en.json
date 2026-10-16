@@ -2191,6 +2191,7 @@
     "pageDescription": "Live classes, workshops and due dates from your courses and the institution.",
     "rail": { "title": "Upcoming events", "viewAll": "View calendar", "deadline": "due" },
     "month": { "prev": "Previous month", "next": "Next month", "today": "Today", "more": "+{n} more", "count": "{n, plural, =0 {no events} one {# event} other {# events}}", "emptyDay": "No events this day", "deadline": "Due" },
+    "view": { "label": "View", "agenda": "Agenda", "month": "Month" },
     "filterLabel": "Filter the calendar",
     "upcoming": "Upcoming",
     "deadlines": "Due dates",
