@@ -16,7 +16,8 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 /** V36: calendar_feed con RLS forzada, un enlace por usuario, hash único de 64 caracteres y cascada desde app_user y tenant. */
 class V36MigrationTest extends AbstractIntegrationTest {
-    private static final String HASH_A = "a".repeat(64), HASH_B = "b".repeat(64);
+    /** El hash es único en toda la base y las pruebas comparten base sin limpiar: uno nuevo (64 hex) en cada uso. */
+    private static String hash() { return UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", ""); }
 
     @Autowired JdbcTemplate jdbc;
     @Autowired TestFixtures fixtures;
@@ -61,11 +62,12 @@ class V36MigrationTest extends AbstractIntegrationTest {
         var t = fixtures.provision("v36a");
         owner(t.tenantId(), j -> {
             UUID other = newUser(j, t.tenantId(), "otra");
-            feed(j, t.tenantId(), t.adminUserId(), HASH_A);
+            String used = hash();
+            feed(j, t.tenantId(), t.adminUserId(), used);
             assertThat(j.queryForObject("SELECT created_at IS NOT NULL AND last_used_at IS NULL FROM calendar_feed WHERE tenant_id = ? AND user_id = ?",
                     Boolean.class, t.tenantId(), t.adminUserId())).isTrue();
-            assertThatThrownBy(() -> feed(j, t.tenantId(), t.adminUserId(), HASH_B)).isInstanceOf(DataIntegrityViolationException.class); // user_id único
-            assertThatThrownBy(() -> feed(j, t.tenantId(), other, HASH_A)).isInstanceOf(DataIntegrityViolationException.class);           // token_hash único
+            assertThatThrownBy(() -> feed(j, t.tenantId(), t.adminUserId(), hash())).isInstanceOf(DataIntegrityViolationException.class); // user_id único
+            assertThatThrownBy(() -> feed(j, t.tenantId(), other, used)).isInstanceOf(DataIntegrityViolationException.class);              // token_hash único
             assertThatThrownBy(() -> feed(j, t.tenantId(), other, "corto0123x")).isInstanceOf(DataIntegrityViolationException.class);     // CHECK de 64
             return null;
         });
@@ -76,7 +78,7 @@ class V36MigrationTest extends AbstractIntegrationTest {
         var t = fixtures.provision("v36b");
         owner(t.tenantId(), j -> {
             UUID other = newUser(j, t.tenantId(), "borrable");
-            feed(j, t.tenantId(), other, HASH_A);
+            feed(j, t.tenantId(), other, hash());
             j.update("DELETE FROM app_user WHERE id = ?", other);
             assertThat(j.queryForObject("SELECT count(*) FROM calendar_feed WHERE tenant_id = ? AND user_id = ?", Integer.class, t.tenantId(), other)).isZero();
             return null;
