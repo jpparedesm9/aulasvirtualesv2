@@ -660,7 +660,7 @@ Fase 1 fusionada y desplegada (`docs/deploy.md` §26). Estado en [[estado-actual
 
 ### Fases siguientes
 - [x] **Fase 2:** recurrencia (y editar «solo esta ocurrencia»): implementada en la rama `feat/calendario-fase-2-recurrencia` (V33), fusionada y desplegada el 2026-10-16; ver [[0074-calendario-fase-2-eventos-que-se-repiten]] y la sección «Calendario fase 2» más abajo.
-- [ ] **Fase 3** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [ ] RSVP/asistencia (3B, V34), [ ] audiencia por cohorte (3C, V35), [ ] feed de suscripción `.ics` (3D, V36).
+- [ ] **Fase 3** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [x] RSVP/asistencia (3B, V34, rama `feat/calendario-fase-3b`, implementada, sin fusionar ni desplegar; [[0076-calendario-fase-3b-asistencia]], `docs/deploy.md` §29; menores en la sección «Calendario fase 3B»), [ ] audiencia por cohorte (3C, V35), [ ] feed de suscripción `.ics` (3D, V36).
 
 ## Calendario fase 2: pendientes y menores diferidos (2026-10-15, [[0074-calendario-fase-2-eventos-que-se-repiten]])
 - [ ] **Tras el despliegue (2026-10-16, `main` `ca83ccad`, Flyway 33):** humo autenticado de `docs/deploy.md` §27.3 en `testing` (serie semanal de 3, verla como alumno con un solo aviso, borrar una, mover la hora de toda la serie, `.ics?scope=ALL`, limpiar) y vigilancia de §27.5 la primera semana. Borrar `/root/backups/pre-v33-20261016-0835.dump` pasados unos días estables.
@@ -735,3 +735,43 @@ Fase 3A fusionada a `main` y desplegada en producción el 2026-10-16 (Workers fr
 - [ ] El paso de teclado es de 10 px de la fuente, sin acelerador.
 - [ ] El `FileReader` de la codificación no se aborta al desmontar.
 - [ ] Pruebas: el zoom se prueba con `change` y no con teclas, el mock del PUT usa `image/png` y no hay caso con alfa.
+
+## Calendario fase 3B: pendientes y menores diferidos (2026-10-16, [[0076-calendario-fase-3b-asistencia]])
+Fase 3B implementada en la rama `feat/calendario-fase-3b`, **sin fusionar ni desplegar** (`docs/deploy.md` §29). Salen de las revisiones por tarea del registro de la ejecución (`.superpowers/sdd/2026-10-16-calendario-fase-3b-asistencia/progress.md`). Estado en [[estado-actual]].
+
+### Antes de fusionar y desplegar
+- [ ] Revisión final de la rama, fusión a `main` y despliegue (backend con Flyway 33 → 34 y luego Workers), con el humo de `docs/deploy.md` §29.3 en `testing` y un backend real.
+- [ ] **Presupuesto de bundle:** `/tenant/courses/[id]` en 314 KB frente a 315 (1 KB de margen); cualquier cosa nueva montada al cargar la ruta obliga a recortar antes de subir la excepción.
+
+### Tarea 1: V34 y respaldo
+- [ ] La prueba de restauración solo compara `status` (no `user_id` ni `responded_at`).
+- [ ] `V34MigrationTest` no prueba el aislamiento entre instituciones con un rol no dueño (`RlsInvariantTest` cubre la política).
+- [ ] El `created_by` aleatorio de las pruebas depende de que `event.created_by` no tenga FK.
+
+### Tarea 2: `AttendanceStore` y `EventView.attendance`
+- [ ] `canRespond` sin prueba para evento terminado, de institución o curso oculto en esa tarea (la Tarea 3 cubre el fin).
+- [ ] `upsert` en bucle en vez de `batchUpdate`.
+- [ ] El parámetro `attendance` sombrea el campo en el `EventService.view` privado.
+- [ ] `view(e)` individual añade una consulta de agregado más `isHiddenFor`/`isEnrolled`.
+
+### Tarea 3: servicio y API
+- [ ] `clock.now()` se lee hasta tres veces por petición: `respond` puede dar 200 sin escribir si el evento termina entre `requireOpen` y `targets`.
+- [ ] `EventStore.seriesFrom` duplica `futureOfSeries`.
+- [ ] Un evento borrado entre la comprobación y la escritura da 409 (FK → `CONFLICT`); documentado en el ADR, sin prueba.
+- [ ] Huecos de prueba: nombre no vacío, orden alfabético, `Cache-Control` de `/attendees` y 404 en `DELETE` para un evento ajeno.
+- [ ] `attendees` de una institución carga todos los ids activos para contar `noResponse`.
+
+### Tarea 4: botones en la tarjeta y el detalle
+- [ ] `disabled` durante la petición pierde el foco del botón.
+- [ ] «También para las siguientes» sigue marcado tras responder: el siguiente clic repite `ALL`, también al retirar.
+- [ ] Los totales no llevan `aria-live`.
+- [ ] Sin prueba del toast genérico, del estado pendiente ni de pulsar `NOT_GOING`.
+- [ ] Plural redundante en el `totals` de es (`# no` en ambas ramas).
+- [ ] `useRespond` tipado `unknown`.
+- [ ] El montaje de los botones en el detalle no tiene prueba propia.
+
+### Tarea 5: lista de asistentes
+- [ ] El botón «Ver asistentes» sin `aria-controls` ni `id` del panel.
+- [ ] `showAttendees` no está ligado a `event.id` (teórico).
+- [ ] Sin error boundary en el chunk diferido (igual que `LazyEventDialog` y `LazyMonthView`).
+- [ ] El panel sin prueba del esqueleto ni de `noResponse = 0`.

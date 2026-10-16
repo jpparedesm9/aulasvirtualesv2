@@ -1911,3 +1911,80 @@ En la institución `testing`, con un usuario docente y uno alumno:
 4. Teclado: Tab entra a la cuadrícula **una sola vez** (no recorre cada celda), flechas mueven entre días, RePág/AvPág cambian de mes e Intro abre la lista del día.
 5. Como docente, «Nuevo evento» → elegir una imagen de portada: aparece el recortador 3:1; mover y hacer zoom, «Aplicar» y guardar el evento; la portada se ve encuadrada a 3:1 en el detalle del evento; en la tarjeta, la miniatura. Cancelar el recorte deja el evento sin portada nueva. Con el recortador abierto, «Guardar» no envía y pide aplicar o cancelar el recorte, y Escape cancela el recorte sin cerrar el diálogo.
 6. Limpiar el evento de prueba.
+
+## 29. Calendario fase 3B: asistencia (V34)
+
+Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3B). ADR: `memory/decisions/0076-calendario-fase-3b-asistencia.md`. Segundo subproyecto de la fase 3 del calendario (§26, §27 y §28). Implementada en la rama `feat/calendario-fase-3b`, **sin fusionar ni desplegar**; esta cabecera se actualizará al fusionar y desplegar. Requiere V33 (§27) ya aplicada: Flyway 33 → 34. Sin variables nuevas.
+
+**Qué hace:** quien ve un evento y es de su audiencia (de curso: matrícula vigente y curso no oculto para él; de institución: cualquier usuario de la institución) responde «Asistiré» o «No asistiré» desde la tarjeta o el detalle, y puede cambiar o retirar la respuesta mientras el evento no haya terminado (después, 422 `EVENT_ATTENDANCE_CLOSED`). La respuesta es por ocurrencia; en una serie, «También para las siguientes de la serie» (`scope=ALL`) la escribe en esa ocurrencia y en las siguientes que aún no hayan terminado. Todos ven los totales; quien puede editar el evento ve además, tras «Ver asistentes», quién asistirá, quién no y cuántos de la audiencia no han respondido. Responder no avisa a nadie. La tabla entra en el respaldo por institución tras `event`.
+
+**Migración aditiva:** `V34__event_attendance.sql` no toca filas existentes. Crea la tabla `event_attendance` (`tenant_id`, `event_id`, `user_id`, `status`, `responded_at`; PK `(event_id, user_id)`; tres FK —institución, evento y usuario— con `ON DELETE CASCADE`), el `CHECK` `event_attendance_status_ck` (`GOING` o `NOT_GOING`), los índices `event_attendance_tenant_idx` y `event_attendance_user_idx`, y RLS `ENABLE` + `FORCE` con la política `tenant_isolation`. Sin cambio de comportamiento hasta que alguien responda. **Reversión de esquema manual solo si `event_attendance` está vacía**: ver 29.4.
+
+### 29.1 Respaldo previo y prueba de V34 sobre una copia
+
+1. **Respaldo previo:** anotar antes el recuento de eventos con el rol dueño (`SELECT count(*) FROM event;`, el número que se compara en el paso 2) y hacer el `pg_dump -Fc` en el CT 103 (`/root/backups/pre-v34-<fecha>.dump`) con `SELECT max(version::int) FROM flyway_schema_history WHERE success;` = 33.
+2. **Ensayar V34 sobre una copia** del respaldo (por ejemplo `aulas_v34test`, creada con `createdb` y `pg_restore`): aplicar el script con `psql -v ON_ERROR_STOP=1 -f V34__event_attendance.sql` y comprobar **con el rol dueño** (con `aulas_app` la RLS oculta las filas y las consultas darían 0):
+
+   ```sql
+   -- la tabla con RLS forzada (relforcerowsecurity = true) y su política
+   SELECT relname, relforcerowsecurity FROM pg_class WHERE relname = 'event_attendance';
+   SELECT policyname FROM pg_policies WHERE tablename = 'event_attendance';
+   -- la PK, el CHECK y las FK
+   SELECT conname FROM pg_constraint WHERE conrelid = 'event_attendance'::regclass ORDER BY 1;
+   SELECT confrelid::regclass, confdeltype FROM pg_constraint WHERE conrelid = 'event_attendance'::regclass AND contype = 'f' ORDER BY 1;
+   -- los eventos existentes conservan su recuento
+   SELECT count(*) FROM event;   -- igual al anotado antes
+   ```
+
+   Esperado: `event_attendance` con `relforcerowsecurity = true`; la política `tenant_isolation`; la PK, el `CHECK` `event_attendance_status_ck` y las tres FK (a `app_user`, `event` y `tenant`) con `confdeltype = c` (cascada); el recuento de `event` **igual al anotado en el paso 1**. Comprobar también que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
+3. **Borrar la copia** (`dropdb aulas_v34test`) al terminar las comprobaciones.
+
+### 29.2 Despliegue
+
+**Sin variables nuevas**: ni `docker-compose.api.yml` ni `.env` cambian.
+
+1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V34 (33 → 34; con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers: el frontend nuevo llama a `/attendance` y espera `attendance` en cada evento, que el backend anterior no tiene.
+2. **Workers después:** desde `frontend/`, con Node 24 (`nvm use 24`), `pnpm build` debe terminar con «✔ Presupuesto OK»; luego construir el bundle de OpenNext y desplegar los dos Workers con la cuenta indicada en cada comando (como en §28.1):
+
+   ```bash
+   pnpm cf:build
+   ```
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 pnpm cf:deploy:public
+   ```
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 pnpm cf:deploy:admin
+   ```
+
+   Si el token OAuth de wrangler caducó, `npx wrangler whoami` lo refresca.
+
+El presupuesto de bundle de `/tenant/courses/[id]` queda en **314 KB** (256 inicial + 57/58 diferidos) frente a la excepción de **315 KB** (eran 313 KB antes de 3B): **solo 1 KB de margen**. La lista de asistentes va con `React.lazy` y se monta al pulsar «Ver asistentes», así que no cuenta. Si `pnpm build` falla por el presupuesto, ver el pendiente de recorte de esa ruta en `memory/tasks/backlog.md` antes de subir la excepción.
+
+### 29.3 Humo
+
+En la institución `testing`, con un usuario docente y uno alumno matriculado en un curso con un evento futuro (una serie semanal de 3 ocurrencias sirve para todo):
+
+1. Como alumno, pulsar «Asistiré» en la tarjeta del evento: el botón queda pulsado y se ve «1 asistirá · 0 no».
+2. Pulsar «No asistiré»: cambia la respuesta y los totales («0 asistirán · 1 no»). Pulsar el botón activo la retira.
+3. En una serie, marcar «También para las siguientes de la serie» y responder: la respuesta aparece en esa ocurrencia y en las siguientes, no en las anteriores.
+4. Como docente, abrir el detalle y pulsar «Ver asistentes»: aparece el nombre del alumno bajo «Asistirán (1)» y el recuento de las personas «sin responder».
+5. Un evento ya terminado muestra solo los totales, sin botones, y `PUT /api/tenant/events/{id}/attendance` responde 422 `EVENT_ATTENDANCE_CLOSED`.
+6. Limpiar: borrar el evento o la serie de prueba (las respuestas se borran en cascada).
+
+### 29.4 Reversión
+
+**Revertir solo el código** (backend y Workers anteriores sobre el esquema V34, sin tocar la base) es seguro: el cambio es aditivo y el código anterior no lee `event_attendance`. Flyway del backend anterior no se queja de una versión aplicada más nueva que las suyas. Es la vía cuando ya existen respuestas.
+
+**Reversión de esquema solo si `event_attendance` está vacía** (`SELECT count(*) FROM event_attendance;` debe dar 0; si hay respuestas **no revertir**: son datos de las instituciones). Con el rol dueño y con `app` y `platform-app` parados, antes de desplegar el backend anterior:
+
+```sql
+BEGIN;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM event_attendance) THEN RAISE EXCEPTION 'hay respuestas: no revertir'; END IF; END $$;
+DROP TABLE event_attendance;
+DELETE FROM flyway_schema_history WHERE version = '34';
+COMMIT;
+```
+
+Alternativa más simple: restaurar el `pg_dump` de 29.1 con el backend anterior (pierde lo ocurrido desde el respaldo).

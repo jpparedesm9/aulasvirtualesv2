@@ -109,7 +109,7 @@ class V34MigrationTest extends AbstractIntegrationTest {
 
     @Test
     void everyForeignKeyCascades() {
-        assertThat(jdbc.queryForList("SELECT confrelid::regclass::text || ':' || confdeltype FROM pg_constraint "
+        assertThat(jdbc.queryForList("SELECT confrelid::regclass::text || ':' || confdeltype::text FROM pg_constraint "
                 + "WHERE conrelid = 'event_attendance'::regclass AND contype = 'f' ORDER BY 1", String.class))
                 .containsExactly("app_user:c", "event:c", "tenant:c");
     }
