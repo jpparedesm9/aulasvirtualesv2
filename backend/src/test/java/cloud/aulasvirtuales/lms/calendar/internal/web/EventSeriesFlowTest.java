@@ -186,6 +186,58 @@ class EventSeriesFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void movingAllFromTuesdayToThursdayRegeneratesFromTheNewAnchor() {
+        createWeekly();
+        when(clock.now()).thenReturn(Instant.parse("2026-11-08T12:00:00Z"));          // ya pasaron el 3 y el 5
+        String tenth = idAt("2026-11-10T15:00:00Z");
+        String seriesId = TenantApi.json(api.get(teacher, "/api/tenant/events/" + tenth), "$.series.id");
+        var before = occurrences();
+        assertThat(api.patch(teacher, "/api/tenant/events/" + tenth + "?scope=ALL", "{\"startsAt\":\"2026-11-12T15:00:00Z\"}")).hasStatusOk();
+        var after = occurrences();
+        // Las pasadas (3 y 5) no se tocan. El editado conserva su id y es el ancla nueva (jueves 12). La regla guardada (ma y ju, 6 veces)
+        // cuenta desde el ancla: 12, 17, 19, 24, 26 y 1 de diciembre. Las futuras viejas (12, 17, 19) se borraron y se generan de nuevo.
+        assertThat(after).extracting(e -> e.get("startsAt")).containsExactly(
+                "2026-11-03T15:00:00Z", "2026-11-05T15:00:00Z", "2026-11-12T15:00:00Z", "2026-11-17T15:00:00Z", "2026-11-19T15:00:00Z",
+                "2026-11-24T15:00:00Z", "2026-11-26T15:00:00Z", "2026-12-01T15:00:00Z");
+        assertThat(after.subList(0, 2)).isEqualTo(before.subList(0, 2));
+        assertThat(after.get(2).get("id")).isEqualTo(tenth);
+        var edited = api.get(teacher, "/api/tenant/events/" + tenth);
+        assertThat(TenantApi.<String>json(edited, "$.startsAt")).isEqualTo("2026-11-12T15:00:00Z");
+        assertThat(TenantApi.<String>json(edited, "$.series.id")).isEqualTo(seriesId);
+    }
+
+    @Test
+    void aDetachedOccurrenceSurvivesRegeneration() {
+        createWeekly();
+        when(clock.now()).thenReturn(Instant.parse("2026-11-08T12:00:00Z"));
+        String twelfth = idAt("2026-11-12T15:00:00Z");
+        assertThat(api.patch(teacher, "/api/tenant/events/" + twelfth, "{\"title\":\"Suelta\"}")).hasStatusOk();
+        String tenth = idAt("2026-11-10T15:00:00Z");
+        assertThat(api.patch(teacher, "/api/tenant/events/" + tenth + "?scope=ALL",
+                "{\"recurrence\":{\"freq\":\"WEEKLY\",\"interval\":1,\"weekdays\":[\"TU\",\"TH\"],\"count\":4}}")).hasStatusOk();
+        // Desde el 10, 4 veces: 10, 12, 17 y 19. El 12 lo ocupa la desprendida, que se queda tal cual y no se duplica.
+        assertThat(occurrences()).extracting(e -> e.get("startsAt") + " " + e.get("title")).containsExactly(
+                "2026-11-03T15:00:00Z Clase semanal",
+                "2026-11-05T15:00:00Z Clase semanal",
+                "2026-11-10T15:00:00Z Clase semanal",
+                "2026-11-12T15:00:00Z Suelta",
+                "2026-11-17T15:00:00Z Clase semanal",
+                "2026-11-19T15:00:00Z Clase semanal");
+        assertThat(idAt("2026-11-12T15:00:00Z")).isEqualTo(twelfth);
+    }
+
+    @Test
+    void movingTheAnchorOntoAKeptDetachedDayIsAConflict() {
+        createWeekly();
+        when(clock.now()).thenReturn(Instant.parse("2026-11-08T12:00:00Z"));
+        assertThat(api.patch(teacher, "/api/tenant/events/" + idAt("2026-11-12T15:00:00Z"), "{\"title\":\"Suelta\"}")).hasStatusOk();
+        String tenth = idAt("2026-11-10T15:00:00Z");
+        var before = occurrences();
+        assertThat(api.patch(teacher, "/api/tenant/events/" + tenth + "?scope=ALL", "{\"startsAt\":\"2026-11-12T15:00:00Z\"}")).hasStatus(409);
+        assertThat(occurrences()).isEqualTo(before);
+    }
+
+    @Test
     void anInvalidNewRuleDeletesNothing() {
         String first = createWeekly();
         assertThat(api.patch(teacher, "/api/tenant/events/" + first + "?scope=ALL",

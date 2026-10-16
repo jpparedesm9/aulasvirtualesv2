@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -161,16 +162,21 @@ public class EventService {
 
     /**
      * El evento editado es el ancla nueva. La regla y los huecos se calculan y validan antes de escribir (una regla inválida no borra
-     * nada); luego se borran las futuras no desprendidas y se insertan los días generados que no ocupe ya una fila que queda.
+     * nada). Las futuras no desprendidas se borran antes de escribir el editado, para que su día nuevo no choque con la ocurrencia que
+     * lo ocupaba (UNIQUE (series_id, series_date)); si ese día lo sigue ocupando una fila que se queda (desprendida o pasada), 409 y la
+     * transacción se deshace. Después se insertan los días generados que no ocupe ya una fila que queda.
      */
     private EventView regenerate(EventStore.Row e, EventStore.Row next, Spec p, SeriesStore.SeriesRow series, LocalDateTime local, ZoneId zone, Instant now) {
         LocalDate anchor = local.toLocalDate();
         Recurrence rule = (p.recurrence() != null ? p.recurrence() : series.rule()).withStartDay(anchor);
         List<LocalDate> days = upcoming(OccurrenceGenerator.dates(rule, anchor, series.excludedDates()), anchor, local.toLocalTime(), zone, now);
+        store.deleteFutureOfSeries(series.id(), now, true, e.id());
+        Set<LocalDate> taken = store.allOfSeries(series.id()).stream().filter(r -> !r.id().equals(e.id()))
+                .map(EventStore.Row::seriesDate).collect(Collectors.toCollection(HashSet::new));
+        if (taken.contains(anchor)) throw new DomainException(ErrorCode.CONFLICT);
+        taken.add(anchor);
         seriesStore.updateRule(series.id(), rule, next.timezone());
         write(e, next.withSeries(series.id(), anchor, next.detached()), now);
-        store.deleteFutureOfSeries(series.id(), now, true, e.id());
-        Set<LocalDate> taken = store.allOfSeries(series.id()).stream().map(EventStore.Row::seriesDate).collect(Collectors.toSet());
         for (LocalDate d : days) if (!taken.contains(d)) insertOccurrence(next, series.id(), d, local.toLocalTime(), zone);
         return view(store.find(e.id()).orElseThrow());
     }
