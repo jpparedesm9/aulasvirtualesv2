@@ -2314,7 +2314,7 @@
       "generic": "The event could not be saved. Try again."
     },
     "attendance": {
-      "label": "Attendance",
+      "label": "Attendance: {title}",
       "going": "I'm going",
       "notGoing": "Not going",
       "totals": "{going} going · {notGoing} not going",

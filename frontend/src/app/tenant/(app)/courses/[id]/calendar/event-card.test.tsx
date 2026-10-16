@@ -62,13 +62,13 @@ describe('EventCard', () => {
 describe('EventCard attendance', () => {
   it('shows the attendance buttons when the viewer can answer', () => {
     card({ attendance: { going: 1, notGoing: 0, mine: null, canRespond: true } });
-    expect(screen.getByRole('group', { name: 'Asistencia' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Asistencia: Clase en vivo' })).toBeInTheDocument();
     expect(screen.getByText('1 asistirá · 0 no')).toBeInTheDocument();
   });
 
   it('shows nothing about attendance when there are no answers and the viewer cannot answer', () => {
     card();
-    expect(screen.queryByRole('group', { name: 'Asistencia' })).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Asistencia: Clase en vivo' })).toBeNull();
     expect(screen.queryByText(/asistirá/)).toBeNull();
   });
 });

@@ -109,6 +109,25 @@ class AttendanceFlowTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void canRespondIsTrueForAnyoneOnAnInstitutionEvent() {
+        String inst = TenantApi.json(api.post(admin, "/api/tenant/events", EVENT), "$.id");
+        for (String who : List.of(student, outsider, admin))
+            assertThat(TenantApi.<Boolean>json(api.get(who, "/api/tenant/events/" + inst), "$.attendance.canRespond")).isTrue();
+    }
+
+    /** Un curso oculto para el alumno matriculado: el evento deja de existir para él (404, ni lista ni respuesta); el profesor sigue pudiendo responder. */
+    @Test
+    void anEnrolledStudentOfAHiddenCourseCannotSeeNorAnswerItsEvents() {
+        String id = create(EVENT);
+        assertThat(TenantApi.<Boolean>json(api.get(student, "/api/tenant/events/" + id), "$.attendance.canRespond")).isTrue();
+        api.patch(admin, "/api/tenant/courses/" + courseId, "{\"visible\":false}");
+        assertThat(api.get(student, "/api/tenant/events/" + id)).hasStatus(404);
+        assertThat(api.put(student, attendance(id, "THIS"), GOING)).hasStatus(404);
+        assertThat(TenantApi.<List<Object>>json(api.get(student, "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z"), "$.events")).isEmpty();
+        assertThat(TenantApi.<Boolean>json(api.get(teacher, "/api/tenant/events/" + id), "$.attendance.canRespond")).isTrue();
+    }
+
+    @Test
     void answersCloseWhenTheEventEnds() {
         String id = create(EVENT);
         when(clock.now()).thenReturn(Instant.parse("2026-11-03T15:30:00Z"));               // en curso: aún se responde

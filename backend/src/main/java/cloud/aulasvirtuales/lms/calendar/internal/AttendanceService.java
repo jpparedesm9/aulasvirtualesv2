@@ -88,6 +88,6 @@ public class AttendanceService {
     private List<UUID> targets(EventStore.Row e, EventService.Scope scope) {
         if (scope == EventService.Scope.THIS || e.seriesId() == null) return List.of(e.id());
         Instant now = clock.now();
-        return store.seriesFrom(e.seriesId(), e.startsAt()).stream().filter(o -> o.endsAt().isAfter(now)).map(EventStore.Row::id).toList();
+        return store.futureOfSeries(e.seriesId(), e.startsAt()).stream().filter(o -> o.endsAt().isAfter(now)).map(EventStore.Row::id).toList();
     }
 }
