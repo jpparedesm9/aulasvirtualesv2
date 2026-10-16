@@ -141,8 +141,8 @@ class AssignmentMigrationTest extends AbstractIntegrationTest {
         activity(item);
         submission(item, user, null);
         j.update("DELETE FROM course_item WHERE id = ?", item);
-        assertThat(j.queryForObject("SELECT count(*) FROM assignment_activity", Integer.class)).isZero();
-        assertThat(j.queryForObject("SELECT count(*) FROM assignment_submission", Integer.class)).isZero();
+        assertThat(j.queryForObject("SELECT count(*) FROM assignment_activity WHERE tenant_id = ?", Integer.class, tenant)).isZero();
+        assertThat(j.queryForObject("SELECT count(*) FROM assignment_submission WHERE tenant_id = ?", Integer.class, tenant)).isZero();
     }
 
     @Test

@@ -35,7 +35,8 @@ class V18MigrationTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void seed() {
-        // una sola conexión con app.tenant_id fijado: la RLS forzada se cumple también para el dueño
+        // Una sola conexión con app.tenant_id fijado. OJO: el usuario de Flyway de Testcontainers es superusuario y se salta la RLS
+        // aunque esté forzada, así que ve las filas que dejan otras pruebas en la base compartida: todo conteo filtra por `tenant`.
         ds = new SingleConnectionDataSource(env.getRequiredProperty("spring.flyway.url"),
                 env.getRequiredProperty("spring.flyway.user"), env.getRequiredProperty("spring.flyway.password"), true);
         j = new JdbcTemplate(ds);
@@ -79,8 +80,9 @@ class V18MigrationTest extends AbstractIntegrationTest {
         return id;
     }
 
+    /** Filas de la institución de la prueba (no de toda la base: ver la nota de la conexión en {@link #seed()}). */
     private void count(String table, int expected) {
-        assertThat(j.queryForObject("SELECT count(*) FROM " + table, Integer.class)).as(table).isEqualTo(expected);
+        assertThat(j.queryForObject("SELECT count(*) FROM " + table + " WHERE tenant_id = ?", Integer.class, tenant)).as(table).isEqualTo(expected);
     }
 
     @Test
@@ -163,7 +165,8 @@ class V18MigrationTest extends AbstractIntegrationTest {
     @Test
     void bodySearchMatchesSpanishStemming() {
         newPost(topic, root, 1, "Corriendo ejercicios", user);
-        assertThat(j.queryForObject("SELECT count(*) FROM forum_post WHERE body_search @@ plainto_tsquery('spanish', 'ejercicio')", Integer.class))
+        assertThat(j.queryForObject("SELECT count(*) FROM forum_post WHERE tenant_id = ? AND body_search @@ plainto_tsquery('spanish', 'ejercicio')",
+                Integer.class, tenant))
                 .isEqualTo(1);
         UUID t2 = newTopic("QUESTIONS", "Preguntas frecuentes", user);
         assertThat(j.queryForObject("SELECT count(*) FROM forum_topic WHERE id = ? AND title_search @@ plainto_tsquery('spanish', 'pregunta')",
@@ -200,7 +203,7 @@ class V18MigrationTest extends AbstractIntegrationTest {
         UUID asset = UUID.randomUUID();
         j.update("INSERT INTO asset(id, tenant_id, storage_key, content_type, size_bytes, original_filename, visibility, status, owner_user_id, purpose) "
                 + "VALUES (?, ?, ?, 'image/png', 1, 'a.png', 'PRIVATE', 'READY', ?, 'FORUM_ATTACHMENT')", asset, tenant, "k/" + asset, user);
-        assertThat(j.queryForObject("SELECT count(*) FROM asset WHERE purpose = 'FORUM_ATTACHMENT'", Integer.class)).isEqualTo(1);
+        assertThat(j.queryForObject("SELECT count(*) FROM asset WHERE tenant_id = ? AND purpose = 'FORUM_ATTACHMENT'", Integer.class, tenant)).isEqualTo(1);
     }
 
     @Test

@@ -147,7 +147,7 @@ class V19MigrationTest extends AbstractIntegrationTest {
         UUID t = topic(sp, true);
         post(t, 0, null);
         j.update("DELETE FROM course_item WHERE id = ?", item);
-        assertThat(j.queryForObject("SELECT count(*) FROM forum_activity", Integer.class)).isZero();
+        assertThat(j.queryForObject("SELECT count(*) FROM forum_activity WHERE tenant_id = ?", Integer.class, tenant)).isZero();
         // el ítem solo arrastra la actividad; el espacio lo borra el módulo forum al oír ItemDeleted
         assertThat(j.queryForObject("SELECT count(*) FROM forum_space WHERE id = ?", Integer.class, sp)).isEqualTo(1);
         j.update("DELETE FROM forum_space WHERE id = ?", sp);
@@ -159,7 +159,7 @@ class V19MigrationTest extends AbstractIntegrationTest {
         UUID sp = space("ACTIVITY");
         activity(sp, item("FORUM", null), "OPEN", null, null);
         j.update("DELETE FROM forum_space WHERE id = ?", sp);
-        assertThat(j.queryForObject("SELECT count(*) FROM forum_activity", Integer.class)).isZero();
+        assertThat(j.queryForObject("SELECT count(*) FROM forum_activity WHERE tenant_id = ?", Integer.class, tenant)).isZero();
     }
 
     @Test
