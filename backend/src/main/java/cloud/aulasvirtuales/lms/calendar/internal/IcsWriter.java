@@ -3,6 +3,8 @@ package cloud.aulasvirtuales.lms.calendar.internal;
 import java.nio.charset.StandardCharsets;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.function.Function;
 
 /** RFC 5545 mínimo: un VEVENT con inicio en UTC, duración, SEQUENCE para que los calendarios actualicen el evento al reimportar, y plegado a 75 octetos. */
 public final class IcsWriter {
@@ -11,8 +13,27 @@ public final class IcsWriter {
 
     public static String write(EventStore.Row e, String uidDomain, String publicUrl) {
         StringBuilder sb = new StringBuilder();
+        header(sb, e.timezone());
+        vevent(sb, e, uidDomain, publicUrl);
+        line(sb, "END:VCALENDAR");
+        return sb.toString();
+    }
+
+    /** Un solo calendario con un VEVENT por fila (la serie): {@code publicUrl} da la ficha de cada una; la zona de cabecera es la de la primera. */
+    public static String writeAll(List<EventStore.Row> rows, String uidDomain, Function<EventStore.Row, String> publicUrl) {
+        StringBuilder sb = new StringBuilder();
+        header(sb, rows.get(0).timezone());
+        for (EventStore.Row e : rows) vevent(sb, e, uidDomain, publicUrl.apply(e));
+        line(sb, "END:VCALENDAR");
+        return sb.toString();
+    }
+
+    private static void header(StringBuilder sb, String timezone) {
         line(sb, "BEGIN:VCALENDAR"); line(sb, "VERSION:2.0"); line(sb, "PRODID:-//Aulas Virtuales//Calendario//ES"); line(sb, "CALSCALE:GREGORIAN");
-        line(sb, "METHOD:PUBLISH"); line(sb, "X-WR-TIMEZONE:" + e.timezone());
+        line(sb, "METHOD:PUBLISH"); line(sb, "X-WR-TIMEZONE:" + timezone);
+    }
+
+    private static void vevent(StringBuilder sb, EventStore.Row e, String uidDomain, String publicUrl) {
         line(sb, "BEGIN:VEVENT");
         line(sb, "UID:" + e.id() + "@" + uidDomain);
         line(sb, "DTSTAMP:" + UTC.format(e.updatedAt() != null ? e.updatedAt() : e.startsAt()));
@@ -26,8 +47,7 @@ public final class IcsWriter {
         // URL (RFC 5545 §3.8.4.6) admite un solo valor: la ficha del evento en la plataforma; sin ella, el enlace de la reunión.
         String url = publicUrl != null ? publicUrl : (online ? e.locationUrl() : null);
         if (url != null) line(sb, "URL:" + url);
-        line(sb, "END:VEVENT"); line(sb, "END:VCALENDAR");
-        return sb.toString();
+        line(sb, "END:VEVENT");
     }
 
     static String escape(String s) {

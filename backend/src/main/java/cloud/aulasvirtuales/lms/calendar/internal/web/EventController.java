@@ -63,16 +63,33 @@ public class EventController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(events.update(id, body.toSpec(), s));
     }
     @DeleteMapping("/api/tenant/events/{id}")
-    public ResponseEntity<Void> delete(@PathVariable UUID id) { events.delete(id); return ResponseEntity.noContent().build(); }
+    public ResponseEntity<Void> delete(@PathVariable UUID id, @RequestParam(defaultValue = "THIS") String scope) {
+        events.delete(id, EventService.Scope.parse(scope));
+        return ResponseEntity.noContent().build();
+    }
 
-    /** Descarga `.ics` (se importa en Google Calendar, Outlook o Apple Calendar). 404 si el evento no existe o el usuario no puede verlo. */
+    /**
+     * Descarga `.ics` (se importa en Google Calendar, Outlook o Apple Calendar). 404 si el evento no existe o el usuario no puede verlo.
+     * `scope=ALL` baja las ocurrencias futuras de la serie en un solo archivo; por defecto, solo ese evento.
+     */
     @GetMapping(path = "/api/tenant/events/{id:[0-9a-fA-F-]{36}}.ics", produces = "text/calendar")
-    public ResponseEntity<String> ics(@PathVariable UUID id) {
+    public ResponseEntity<String> ics(@PathVariable UUID id, @RequestParam(defaultValue = "THIS") String scope) {
+        EventService.Scope s = EventService.Scope.parse(scope);
         EventStore.Row e = events.require(id);
-        TenantInfo tenant = tenants.require();
-        String link = e.courseId() == null ? "/calendar?evento=" + e.id() : "/courses/" + e.courseId() + "?tab=calendar&evento=" + e.id();
-        String body = IcsWriter.write(e, tenant.primaryHostname(), "https://" + tenant.primaryHostname() + link);
+        String host = tenants.require().primaryHostname();
+        String body; String filename;
+        if (s == EventService.Scope.ALL && e.seriesId() != null) {
+            body = IcsWriter.writeAll(events.seriesForIcs(id), host, row -> "https://" + host + link(row));
+            filename = "serie-" + e.seriesId() + ".ics";
+        } else {
+            body = IcsWriter.write(e, host, "https://" + host + link(e));
+            filename = "evento-" + e.id() + ".ics";
+        }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.parseMediaType("text/calendar;charset=utf-8"))
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("evento-" + e.id() + ".ics").build().toString()).body(body);
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(filename).build().toString()).body(body);
+    }
+
+    private static String link(EventStore.Row e) {
+        return e.courseId() == null ? "/calendar?evento=" + e.id() : "/courses/" + e.courseId() + "?tab=calendar&evento=" + e.id();
     }
 }

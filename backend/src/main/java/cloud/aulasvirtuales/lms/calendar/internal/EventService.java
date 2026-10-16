@@ -251,12 +251,51 @@ public class EventService {
         if (r != null && r.freq() == Recurrence.Freq.WEEKLY && r.weekdays().isEmpty()) throw new DomainException(ErrorCode.EVENT_RECURRENCE_INVALID);
     }
 
+    /**
+     * Borra un evento. {@code THIS}: esa fila; si era de una serie, su día queda excluido para que una regeneración no lo resucite, y si
+     * era la última la serie desaparece. {@code ALL} con serie: todas las ocurrencias futuras (también las desprendidas); las pasadas se
+     * quedan y la serie termina en la última, o desaparece si no queda ninguna. {@code ALL} sin serie es lo mismo que {@code THIS}. Una fila
+     * de serie bloquea antes su serie, como las ediciones. Avisa una sola vez, tras el commit, y solo si lo borrado era futuro.
+     */
     @Transactional
-    public void delete(UUID id) {
+    public void delete(UUID id, Scope scope) {
         EventStore.Row e = require(id);
         if (!access.canEdit(e)) throw new DomainException(ErrorCode.FORBIDDEN);
-        store.delete(id);
-        notifier.cancelled(e);
+        Instant now = clock.now();
+        if (e.seriesId() == null) {
+            deleteRow(e);
+            if (!e.startsAt().isBefore(now)) notifier.cancelled(e);
+            return;
+        }
+        UUID seriesId = e.seriesId();
+        // Se relee la fila bajo el bloqueo: otro borrado o edición pudo adelantarse mientras se esperaba.
+        seriesStore.lockForUpdate(seriesId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        e = require(id);
+        if (scope == Scope.THIS) {
+            deleteRow(e);
+            seriesStore.addExcluded(seriesId, e.seriesDate());
+            if (store.countOfSeries(seriesId) == 0) seriesStore.delete(seriesId);
+            if (!e.startsAt().isBefore(now)) notifier.cancelled(e);
+            return;
+        }
+        List<EventStore.Row> future = store.futureOfSeries(seriesId, now);
+        store.deleteFutureOfSeries(seriesId, now, false, null);
+        if (store.countOfSeries(seriesId) == 0) seriesStore.delete(seriesId);
+        else seriesStore.endAt(seriesId, store.lastOfSeries(seriesId).orElseThrow().seriesDate());
+        if (!future.isEmpty()) notifier.cancelled(future.get(0));
+    }
+
+    private void deleteRow(EventStore.Row e) {
+        if (!store.delete(e.id())) throw new DomainException(ErrorCode.NOT_FOUND);
+    }
+
+    /** Lo que baja el {@code .ics} de «toda la serie»: sus ocurrencias futuras; sin serie o sin futuras, solo el evento. 404 si no se puede ver. */
+    @Transactional(readOnly = true)
+    public List<EventStore.Row> seriesForIcs(UUID id) {
+        EventStore.Row e = require(id);
+        if (e.seriesId() == null) return List.of(e);
+        List<EventStore.Row> future = store.futureOfSeries(e.seriesId(), clock.now());
+        return future.isEmpty() ? List.of(e) : future;
     }
 
     /** La portada, si la hay: un asset de esta institución (la RLS oculta los ajenos), READY y de propósito {@code EVENT_COVER}; si no, 422. */

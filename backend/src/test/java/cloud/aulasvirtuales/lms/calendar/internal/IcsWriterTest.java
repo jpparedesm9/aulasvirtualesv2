@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.calendar.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -62,5 +63,22 @@ class IcsWriterTest {
     void foldsLinesLongerThan75Octets() {
         String ics = IcsWriter.write(row("T".repeat(200), "", "IN_PERSON", null, "Aula"), "d", null);
         assertThat(ics).contains("SUMMARY:" + "T".repeat(67) + "\r\n " + "T".repeat(74) + "\r\n ");
+    }
+
+    @Test
+    void writeAllPutsOneVeventPerRowInOneCalendar() {
+        var a = row("Clase", "", "ONLINE", "https://zoom.us/j/1", null);
+        var b = new EventStore.Row(UUID.fromString("00000000-0000-0000-0000-000000000002"), null, "Clase", "", Instant.parse("2026-11-10T15:00:00Z"),
+                90, "America/Guayaquil", "ONLINE", "https://zoom.us/j/1", null, null, a.createdBy(), a.createdAt(), a.updatedAt(), 0, null, null, null, false);
+        String ics = IcsWriter.writeAll(List.of(a, b), "x.test", r -> "https://x.test/calendar?evento=" + r.id());
+        assertThat(ics).startsWith("BEGIN:VCALENDAR\r\n").endsWith("END:VCALENDAR\r\n");
+        assertThat(ics.split("BEGIN:VEVENT", -1)).hasSize(3);
+        assertThat(ics.split("BEGIN:VCALENDAR", -1)).hasSize(2);
+        assertThat(ics).contains("DTSTART:20261103T150000Z").contains("DTSTART:20261110T150000Z")
+                .contains("UID:00000000-0000-0000-0000-000000000001@x.test").contains("UID:00000000-0000-0000-0000-000000000002@x.test")
+                .contains("URL:https://x.test/calendar?evento=00000000-0000-0000-0000-000000000002");
+        // Un solo evento sale igual que con write.
+        assertThat(IcsWriter.writeAll(List.of(a), "x.test", r -> "https://x.test/calendar?evento=" + r.id()))
+                .isEqualTo(IcsWriter.write(a, "x.test", "https://x.test/calendar?evento=" + a.id()));
     }
 }
