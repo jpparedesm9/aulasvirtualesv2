@@ -43,7 +43,7 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
   const [eventDay] = useState(() => draftFrom(event, defaultTimezone).local.slice(0, 10));
   const series = event?.series ?? null;
   const [scope, setScope] = useState<EditScope>('THIS');
-  const cohortsQuery = useEligibleCohorts(courseId, true);
+  const cohortsQuery = useEligibleCohorts(courseId);
   const [rec, setRec] = useState<RecurrenceDraft>(() => recurrenceDraftFrom(series, eventDay));
   const [recSubmitted, setRecSubmitted] = useState(false);
   const [cover, setCover] = useState<PickedCover | null>(null);

@@ -56,7 +56,7 @@ public class CalendarQueryService {
 
     /**
      * Filas visibles (ya ordenadas por inicio) y fechas límite ordenadas, sin construir aún las vistas de los eventos. La visibilidad de
-     * cada evento la decide {@link EventAccess#canSee} con el mismo {@code viewer} (sus cohortes se leen una vez por petición, R7).
+     * cada evento la decide {@link EventAccess#canSee} con el mismo {@code viewer} (sus cohortes se leen una vez por petición, R7), memorizada por (curso, cohorte).
      */
     private record Rows(List<EventStore.Row> events, List<Deadline> deadlines) { }
 
@@ -71,7 +71,7 @@ public class CalendarQueryService {
                 .toList();
         // Los de institución van siempre, salvo cuando se pidió un curso que el usuario no ve (listas vacías).
         boolean includeInstitution = courseId == null || !visible.isEmpty();
-        List<EventStore.Row> ev = store.between(from, to, visible, includeInstitution).stream().filter(e -> access.canSee(e, viewer)).toList();
+        List<EventStore.Row> ev = store.between(from, to, visible, includeInstitution).stream().filter(access.visibleTo(viewer)).toList();
         List<Deadline> dl = visible.stream().flatMap(c -> sources.stream().flatMap(s -> s.upcoming(c, from, to).stream()))
                 .sorted(Comparator.comparing(Deadline::at).thenComparing(Deadline::kind).thenComparing(Deadline::itemId)).toList();
         return new Rows(ev, dl);

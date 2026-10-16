@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.enrollment.Cohorts;
+import cloud.aulasvirtuales.lms.enrollment.Enrollments;
+import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.notification.NotificationRequest;
 import cloud.aulasvirtuales.lms.notification.Notifications;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
@@ -24,6 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -44,6 +47,8 @@ class CohortAudienceFlowTest extends AbstractIntegrationTest {
     @MockitoBean Notifications notifications;
     @MockitoBean CalendarClock clock;
     @MockitoSpyBean Cohorts cohorts;
+    @MockitoSpyBean Enrollments enrollments;
+    @MockitoSpyBean Materials materials;
     TestFixtures.ProvisionedTenant t; TenantApi api;
     String admin, teacher, student, student2, outsider, courseId, night;
     UUID teacherId, studentId, student2Id, outsiderId;
@@ -249,5 +254,60 @@ class CohortAudienceFlowTest extends AbstractIntegrationTest {
         assertThat(listed(teacher)).hasSize(3);
         verify(cohorts, times(1)).cohortIdsOf(any());
         verify(cohorts, times(1)).names(any());
+    }
+
+    /** El filtro de visibilidad se decide una vez por (curso, cohorte): más eventos del mismo curso y cohorte no cuestan más consultas. */
+    @Test
+    void visibilityFilterCostDoesNotGrowWithEvents() {
+        for (String day : List.of("2026-11-03", "2026-11-04", "2026-11-05")) createInCourse(EVENT.replace("2026-11-03", day).formatted(audience(night)));
+        clearInvocations(enrollments, materials);
+        assertThat(listed(student)).hasSize(3);
+        int enrolledChecks = Mockito.mockingDetails(enrollments).getInvocations().stream().filter(i -> i.getMethod().getName().equals("isEnrolled")).toList().size();
+        clearInvocations(enrollments, materials);
+        assertThat(listed(teacher)).hasSize(3);
+        int editChecks = Mockito.mockingDetails(materials).getInvocations().stream().filter(i -> i.getMethod().getName().equals("canEdit")).toList().size();
+
+        for (String day : List.of("2026-11-06", "2026-11-07", "2026-11-09")) createInCourse(EVENT.replace("2026-11-03", day).formatted(audience(night)));
+        clearInvocations(enrollments, materials);
+        assertThat(listed(student)).hasSize(6);
+        assertThat(Mockito.mockingDetails(enrollments).getInvocations().stream().filter(i -> i.getMethod().getName().equals("isEnrolled")).toList())
+                .hasSize(enrolledChecks);
+        clearInvocations(enrollments, materials);
+        assertThat(listed(teacher)).hasSize(6);
+        // Un editor que no es de la cohorte: el filtro cuesta un canEdit por (curso, cohorte); lo único que crece es el canEdit de la vista (uno por evento).
+        assertThat(Mockito.mockingDetails(materials).getInvocations().stream().filter(i -> i.getMethod().getName().equals("canEdit")).toList())
+                .hasSize(editChecks + 3);
+    }
+
+    /** Lo mismo para el {@code .ics} de «toda la serie»: una consulta de audiencia por (curso, cohorte), no por ocurrencia. */
+    @Test
+    void seriesIcsCostDoesNotGrowWithOccurrences() {
+        String four = createInCourse(WEEKLY.formatted(audience(night)));
+        clearInvocations(enrollments);
+        assertThat(api.get(student, event(four) + ".ics?scope=ALL")).hasStatusOk();
+        int withFour = Mockito.mockingDetails(enrollments).getInvocations().stream().filter(i -> i.getMethod().getName().equals("isEnrolled")).toList().size();
+
+        String eight = createInCourse(WEEKLY.replace("\"count\":4", "\"count\":8").formatted(audience(night)));
+        clearInvocations(enrollments);
+        assertThat(api.get(student, event(eight) + ".ics?scope=ALL")).hasStatusOk();
+        assertThat(Mockito.mockingDetails(enrollments).getInvocations().stream().filter(i -> i.getMethod().getName().equals("isEnrolled")).toList())
+                .hasSize(withFour);
+    }
+
+    /** Asistencia {@code ALL}: solo las ocurrencias destino que el alumno ve; las que pasaron a otra cohorte no reciben su respuesta. */
+    @Test
+    void attendanceAllSkipsOccurrencesOfAnotherCohort() {
+        String day = cohort("Turno día", student2Id);
+        createInCourse(WEEKLY.formatted(audience(night)));
+        List<String> ids = TenantApi.json(api.get(teacher, RANGE), "$.events[?(@.title == 'Clase semanal')].id");
+        assertThat(ids).hasSize(4);
+        when(clock.now()).thenReturn(Instant.parse("2026-11-03T15:30:00Z"));   // la primera está en curso: conserva su cohorte
+        assertThat(api.patch(teacher, event(ids.get(1)) + "?scope=ALL", "{" + audience(day).substring(1) + "}")).hasStatusOk();
+
+        assertThat(api.put(student, event(ids.get(0)) + "/attendance?scope=ALL", GOING)).hasStatusOk();
+        superuser(j -> {
+            assertThat(j.queryForObject("SELECT count(*) FROM event_attendance WHERE event_id = ?", Integer.class, UUID.fromString(ids.get(0)))).isEqualTo(1);
+            assertThat(j.queryForObject("SELECT count(*) FROM event_attendance WHERE tenant_id = ?", Integer.class, t.tenantId())).isEqualTo(1);
+        });
     }
 }

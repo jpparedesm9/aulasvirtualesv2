@@ -366,7 +366,7 @@ public class EventService {
         EventAudience.Viewer v = access.viewer();
         EventStore.Row e = require(id, v);
         if (e.seriesId() == null) return List.of(e);
-        List<EventStore.Row> future = store.futureOfSeries(e.seriesId(), clock.now()).stream().filter(o -> access.canSee(o, v)).toList();
+        List<EventStore.Row> future = store.futureOfSeries(e.seriesId(), clock.now()).stream().filter(access.visibleTo(v)).toList();
         return future.isEmpty() ? List.of(e) : future;
     }
 
@@ -399,9 +399,6 @@ public class EventService {
     /** {@link #views(List, EventAudience.Viewer)} calculando el {@code viewer} (caminos de un solo evento). */
     public List<EventView> views(List<EventStore.Row> rows) { return rows.isEmpty() ? List.of() : views(rows, access.viewer()); }
 
-    /** La audiencia de un evento para un mismo {@code viewer} solo depende de su curso y su cohorte. */
-    private record AudienceKey(UUID courseId, UUID cohortId) { }
-
     /**
      * Vistas de una lista para el {@code viewer} de la petición: cada serie se lee una sola vez, la asistencia de todos los eventos y los
      * nombres de sus cohortes salen de UNA consulta cada uno y la audiencia se calcula una vez por curso y cohorte (curso {@code null} es la
@@ -412,11 +409,11 @@ public class EventService {
         Map<UUID, SeriesView> seriesById = new HashMap<>();
         Map<UUID, AttendanceStore.Summary> summaries = attendance.summaries(rows.stream().map(EventStore.Row::id).toList(), viewer.userId());
         Map<UUID, String> cohortNames = cohorts.names(rows.stream().map(EventStore.Row::cohortId).filter(Objects::nonNull).collect(Collectors.toSet()));
-        Map<AudienceKey, Boolean> audience = new HashMap<>();
+        Map<EventAccess.AudienceKey, Boolean> audience = new HashMap<>();
         Instant now = clock.now();
         return rows.stream().map(r -> {
             AttendanceStore.Summary s = summaries.getOrDefault(r.id(), AttendanceStore.Summary.NONE);
-            boolean member = audience.computeIfAbsent(new AudienceKey(r.courseId(), r.cohortId()), k -> access.isAudience(r, viewer));
+            boolean member = audience.computeIfAbsent(new EventAccess.AudienceKey(r.courseId(), r.cohortId()), k -> access.isAudience(r, viewer));
             String cohortName = r.cohortId() == null ? null : cohortNames.get(r.cohortId());
             EventViews.CohortView cohort = cohortName == null ? null : new EventViews.CohortView(r.cohortId(), cohortName);
             return view(r, seriesById, new EventViews.Attendance(s.going(), s.notGoing(), s.mine(), member && now.isBefore(r.endsAt())), cohort);

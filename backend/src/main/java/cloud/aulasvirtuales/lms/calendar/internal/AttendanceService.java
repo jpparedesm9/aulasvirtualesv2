@@ -9,6 +9,7 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,7 +49,7 @@ public class AttendanceService {
     public EventView respond(UUID eventId, Status status, EventService.Scope scope) {
         EventAudience.Viewer v = access.viewer();
         EventStore.Row e = requireOpen(eventId, v);
-        attendance.upsert(targets(e, scope), v.userId(), status.name(), clock.now());
+        attendance.upsert(targets(e, scope, v), v.userId(), status.name(), clock.now());
         return events.views(List.of(e), v).get(0);
     }
 
@@ -56,7 +57,7 @@ public class AttendanceService {
     public void withdraw(UUID eventId, EventService.Scope scope) {
         EventAudience.Viewer v = access.viewer();
         EventStore.Row e = requireOpen(eventId, v);
-        attendance.delete(targets(e, scope), v.userId());
+        attendance.delete(targets(e, scope, v), v.userId());
     }
 
     /** Lista para quien edita el evento (si no, 403): nombres por orden alfabético y cuántos de la audiencia actual no respondieron. */
@@ -86,10 +87,16 @@ public class AttendanceService {
         return e;
     }
 
-    /** {@code THIS} o evento suelto: solo él. {@code ALL} en una serie: él y las siguientes ocurrencias que aún no terminaron. */
-    private List<UUID> targets(EventStore.Row e, EventService.Scope scope) {
+    /**
+     * {@code THIS} o evento suelto: solo él. {@code ALL} en una serie: él y las siguientes ocurrencias que aún no terminaron y de las que
+     * {@code v} es audiencia (una posterior que pasó a otra cohorte no recibe su respuesta).
+     */
+    private List<UUID> targets(EventStore.Row e, EventService.Scope scope, EventAudience.Viewer v) {
         if (scope == EventService.Scope.THIS || e.seriesId() == null) return List.of(e.id());
         Instant now = clock.now();
-        return store.futureOfSeries(e.seriesId(), e.startsAt()).stream().filter(o -> o.endsAt().isAfter(now)).map(EventStore.Row::id).toList();
+        Map<EventAccess.AudienceKey, Boolean> member = new HashMap<>();
+        return store.futureOfSeries(e.seriesId(), e.startsAt()).stream()
+                .filter(o -> o.endsAt().isAfter(now) && member.computeIfAbsent(new EventAccess.AudienceKey(o.courseId(), o.cohortId()), k -> audience.includes(o, v)))
+                .map(EventStore.Row::id).toList();
     }
 }

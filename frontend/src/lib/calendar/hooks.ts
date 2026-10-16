@@ -18,9 +18,9 @@ export function useEvent(id: string | null) {
   return useQuery<EventView>({ queryKey: calendarKey('event', id), queryFn: () => calendarApi.get(id as string), enabled: id !== null });
 }
 
-/** Cohortes elegibles para un evento del curso (`courseId`) o de la institución (`null`); solo se piden con `enabled`. */
-export function useEligibleCohorts(courseId: string | null, enabled: boolean) {
-  return useQuery<CohortOption[]>({ queryKey: calendarKey('cohorts', courseId), queryFn: () => calendarApi.eligibleCohorts(courseId), enabled });
+/** Cohortes elegibles para un evento del curso (`courseId`) o de la institución (`null`). */
+export function useEligibleCohorts(courseId: string | null) {
+  return useQuery<CohortOption[]>({ queryKey: calendarKey('cohorts', courseId), queryFn: () => calendarApi.eligibleCohorts(courseId) });
 }
 
 /** Crea el evento en el curso, o en la institución con `courseId = null`. */
