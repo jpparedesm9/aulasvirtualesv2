@@ -59,6 +59,18 @@ describe('EventCard', () => {
   });
 });
 
+describe('EventCard cohort', () => {
+  it('labels an event limited to a cohort', () => {
+    card({ cohort: { id: 'k1', name: 'Turno noche' } });
+    expect(screen.getByText('Solo para Turno noche')).toBeInTheDocument();
+  });
+
+  it('an event without a cohort has no label', () => {
+    card();
+    expect(screen.queryByText(/Solo para/)).toBeNull();
+  });
+});
+
 describe('EventCard attendance', () => {
   it('shows the attendance buttons when the viewer can answer', () => {
     card({ attendance: { going: 1, notGoing: 0, mine: null, canRespond: true } });

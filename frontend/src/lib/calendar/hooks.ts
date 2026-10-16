@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { calendarApi } from './api';
 import { calendarKey } from './keys';
-import type { AttendanceStatus, Attendees, CalendarPage, EditScope, EventInput, EventView } from './types';
+import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView } from './types';
 
 /** Eventos y fechas límite del rango [from, to); con `courseId`, solo los de ese curso (y los de la institución). */
 export function useCalendarRange(from: string, to: string, courseId?: string) {
@@ -16,6 +16,11 @@ export function useUpcoming(courseId: string, limit = 3, enabled = true) {
 
 export function useEvent(id: string | null) {
   return useQuery<EventView>({ queryKey: calendarKey('event', id), queryFn: () => calendarApi.get(id as string), enabled: id !== null });
+}
+
+/** Cohortes elegibles para un evento del curso (`courseId`) o de la institución (`null`); solo se piden con `enabled`. */
+export function useEligibleCohorts(courseId: string | null, enabled: boolean) {
+  return useQuery<CohortOption[]>({ queryKey: calendarKey('cohorts', courseId), queryFn: () => calendarApi.eligibleCohorts(courseId), enabled });
 }
 
 /** Crea el evento en el curso, o en la institución con `courseId = null`. */

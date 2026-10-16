@@ -1,5 +1,5 @@
 import { api } from '@/lib/api/client';
-import type { AttendanceStatus, Attendees, CalendarPage, EditScope, EventInput, EventView } from './types';
+import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView } from './types';
 
 const enc = encodeURIComponent;
 
@@ -11,6 +11,8 @@ export const calendarApi = {
     return api.get<CalendarPage>(`tenant/calendar?${q.toString()}`);
   },
   upcoming: (courseId: string, limit: number) => api.get<CalendarPage>(`tenant/courses/${enc(courseId)}/calendar/upcoming?limit=${limit}`),
+  /** Cohortes que se pueden elegir al crear un evento: las del curso con matriculados (con `courseId`) o todas las de la institución. */
+  eligibleCohorts: (courseId: string | null) => api.get<CohortOption[]>(`tenant/calendar/cohorts${courseId ? `?courseId=${enc(courseId)}` : ''}`),
   get: (id: string) => api.get<EventView>(`tenant/events/${enc(id)}`),
   createInCourse: (courseId: string, input: EventInput) => api.post<EventView>(`tenant/courses/${enc(courseId)}/events`, input),
   createInInstitution: (input: EventInput) => api.post<EventView>('tenant/events', input),

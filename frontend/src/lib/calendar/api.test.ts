@@ -28,6 +28,14 @@ describe('calendarApi', () => {
     expect(calls[0]).toMatchObject({ method: 'GET', url: '/bff/tenant/courses/c1/calendar/upcoming?limit=3' });
   });
 
+  it('lists the eligible cohorts of a course and of the institution', async () => {
+    const calls = stub([]);
+    await calendarApi.eligibleCohorts('c1');
+    await calendarApi.eligibleCohorts(null);
+    expect(calls[0]).toMatchObject({ method: 'GET', url: '/bff/tenant/calendar/cohorts?courseId=c1' });
+    expect(calls[1]).toMatchObject({ method: 'GET', url: '/bff/tenant/calendar/cohorts' });
+  });
+
   it('reads one event', async () => {
     const calls = stub();
     await calendarApi.get('e 1');

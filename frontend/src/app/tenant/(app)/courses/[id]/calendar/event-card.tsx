@@ -37,11 +37,12 @@ export function EventRepeat({ event }: { event: EventView }) {
   );
 }
 
-/** Curso del evento (con `showCourseName`) o «Institución» si es de la institución. */
+/** Curso del evento (con `showCourseName`) o «Institución» si es de la institución, y «Solo para {cohorte}» si se limita a una. */
 export function EventOrigin({ event, showCourseName }: { event: EventView; showCourseName: boolean }) {
   const t = useTranslations('calendar');
-  if (event.courseId === null) return <Badge size="sm" tone="accent">{t('institution')}</Badge>;
-  return showCourseName && event.courseName ? <Badge size="sm">{event.courseName}</Badge> : null;
+  const origin = event.courseId === null ? <Badge size="sm" tone="accent">{t('institution')}</Badge> : showCourseName && event.courseName ? <Badge size="sm">{event.courseName}</Badge> : null;
+  if (!event.cohort) return origin;
+  return <>{origin}<Badge size="sm">{t('cohortOnly', { name: event.cohort.name })}</Badge></>;
 }
 
 /**

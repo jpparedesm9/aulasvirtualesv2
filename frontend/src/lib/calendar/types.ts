@@ -47,6 +47,12 @@ export interface Attendees {
   noResponse: number;
 }
 
+/** Cohorte de la institución a la que se puede limitar un evento. */
+export interface CohortOption {
+  id: string;
+  name: string;
+}
+
 /** Evento del calendario tal como lo entrega el backend (`courseId`/`courseName` nulos = evento de la institución). */
 export interface EventView {
   id: string;
@@ -69,6 +75,8 @@ export interface EventView {
   /** La ocurrencia se editó por separado y la serie ya no la mueve. */
   detached: boolean;
   attendance: AttendanceSummary;
+  /** Cohorte a la que se limita el evento; nula = todo el curso (o toda la institución). */
+  cohort: CohortOption | null;
 }
 
 /** Fecha límite de una tarea o actividad, de solo lectura en el calendario. */
@@ -97,4 +105,6 @@ export interface EventInput {
   locationAddress?: string;
   coverAssetId?: string;
   recurrence?: RecurrenceInput;
+  /** Ausente en un PATCH = sin cambio; `cohortId: null` quita la cohorte. */
+  audience?: { cohortId: string | null };
 }
