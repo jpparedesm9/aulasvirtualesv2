@@ -8,11 +8,11 @@
 export interface Photo { src: string; width: number; height: number }
 
 export type LandingSlot =
-  | 'previewCover' // portada del campus de muestra del hero; se recorta a 3:1 (la cara, en el cuarto superior)
+  | 'previewCover' // portada del campus de muestra del hero, 3:1; con null se pinta el arte del tema del producto (cambia con el color de marca)
   | 'segColegios' | 'segUniversidades' | 'segEmpresas' | 'segAcademias'; // 4:3, 1600×1200 · fotos por tipo de institución
 
 export const LANDING_IMAGES: Record<LandingSlot, Photo | null> = {
-  previewCover: { src: '/landing/hero.webp', width: 752, height: 1152 },
+  previewCover: null,
   segColegios: null,
   segUniversidades: null,
   segEmpresas: null,

@@ -19,7 +19,11 @@ La cuarta pasada ([[0077-landing-del-apex-cuarta-pasada-campus-de-muestra]]) pus
 - **Cierre sobre el acento suave** (panel redondeado con el `QuickStart`), franja de prueba acotada a cuatro instituciones en pantallas pequeñas (`max-sm:hidden`), y una sola etiqueta por intención: el buscador de aula dice «Entrar a mi aula» como el menú.
 - Sin fuentes ni colores nuevos, sin estilos en línea (CSP), mismas anclas (`#crear`, `#como-funciona`, `#funciones`, `#instituciones`, `#precios`, `#entrar`) y los mismos contratos (`useSlugAvailability`, `/register?name&slug&listed`).
 
+## Enmienda (2026-10-16, misma tarde): la portada del campus de muestra es el arte del tema, no una foto
+El retrato de stock recortado a 3:1 (`hero.webp`) quedaba pegado a la cara y no decía nada de la institución. La portada del campus de muestra pasa a ser el **arte de portada real del producto** (`SiteArt`, el mismo SVG que ve una institución que todavía no sube su foto), y cada color de marca de la demostración lleva el motivo de un tema del producto: índigo → cuaderno (`aulas`, recorte centrado), verde → claustro (`campus`, centrado), coral → taller (`sunset`, recorte por abajo) y azul → institucional (`aurora`, por abajo). `SiteArt` gana la prop `align` (`center` | `bottom`) para elegir la franja visible en marcos apaisados. La ranura `previewCover` sigue existiendo: con una foto real vuelve a mostrarla. Se borra `frontend/public/landing/hero.webp`. Ventajas: sin foto ajena ni licencias, la portada cambia con el color (una cosa más que reacciona al clic) y lo que se enseña es literalmente lo que la persona recibe el primer día.
+
 ## Alternativas descartadas
+- Otra foto de stock o generada: cualquier foto en una banda de 3:1 con el nombre encima vuelve a ser un banner genérico y obliga a gestionar derechos; se deja la ranura por si llega una foto propia.
 - Mantener Fraunces y solo reordenar: el serif era la principal causa de la sensación «editorial/plantilla» y choca con la interfaz del producto que la propia landing enseña.
 - Franja oscura de confianza de página completa: ya se retiró en la cuarta pasada; el único bloque inverso queda dentro del bento (la celda de categorías), que basta como contraste.
 - Marquee de instituciones: movimiento sin acción de la persona; la franja estática sigue.

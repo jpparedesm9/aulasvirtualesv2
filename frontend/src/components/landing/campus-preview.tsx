@@ -1,16 +1,22 @@
 'use client';
 import { Lock } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { SiteArt } from '@/components/site/art';
 import type { Photo } from '@/lib/landing/media';
+import type { SiteStyle } from '@/lib/site/styles';
 import { initials } from '@/lib/landing/slug';
 import { cn } from '@/lib/utils/cn';
 
+/**
+ * Los cuatro temas de la demostración: cada uno es un color de marca y el motivo de portada de ese tema del producto (`SiteArt`), como en
+ * una institución real que todavía no subió su foto. Así la portada del campus de muestra cambia con el color y nunca es una foto ajena.
+ */
 export const BRANDS = [
-  { id: 'iris', label: 'colorIris' },
-  { id: 'leaf', label: 'colorGreen' },
-  { id: 'coral', label: 'colorCoral' },
-  { id: 'sky', label: 'colorBlue' },
-] as const;
+  { id: 'iris', label: 'colorIris', art: 'aulas', align: 'center' },
+  { id: 'leaf', label: 'colorGreen', art: 'campus', align: 'center' },
+  { id: 'coral', label: 'colorCoral', art: 'sunset', align: 'bottom' },
+  { id: 'sky', label: 'colorBlue', art: 'aurora', align: 'bottom' },
+] as const satisfies readonly { id: string; label: string; art: SiteStyle; align: 'center' | 'bottom' }[];
 export type Brand = (typeof BRANDS)[number]['id'];
 
 interface Props {
@@ -26,13 +32,14 @@ interface Props {
 
 /**
  * El campus de muestra del hero sobre un escenario con el color de marca: una ventana de navegador con la portada pública tal como
- * quedaría (cabecera con el monograma y el nombre, portada, catálogo con tres cursos) que se arma con lo que la persona escribe y con
- * el color elegido. Es una demostración: nada es interactivo salvo el selector de color. El acento se reasigna con `data-brand`
+ * quedaría (cabecera con el monograma y el nombre, portada con el arte del tema o la foto real, catálogo con tres cursos) que se arma con
+ * lo que la persona escribe y con el color elegido. Es una demostración: nada es interactivo salvo el selector de color. El acento se reasigna con `data-brand`
  * (tailwind.css) y tiñe también el escenario.
  */
 export function CampusPreview({ name, host, brand, onBrandChange, cover, className }: Props) {
   const t = useTranslations('landing');
   const shown = name.trim() || t('previewFallbackName');
+  const theme = BRANDS.find((b) => b.id === brand) ?? BRANDS[0];
   const courses = [
     { title: t('miniCourse1'), label: t('miniPublished'), tone: 'bg-status-success-soft text-status-success-fg' },
     { title: t('miniCourse2'), label: t('miniScheduled'), tone: 'bg-status-info-soft text-status-info-fg' },
@@ -69,11 +76,7 @@ export function CampusPreview({ name, host, brand, onBrandChange, cover, classNa
           {cover ? (
             <img src={cover.src} alt="" width={cover.width} height={cover.height} fetchPriority="high" className="size-full object-cover object-[50%_30%]" />
           ) : (
-            <svg aria-hidden viewBox="0 0 600 200" preserveAspectRatio="xMidYMid slice" className="size-full">
-              {Array.from({ length: 7 }, (_, i) => <line key={i} x1="0" x2="600" y1={28 + i * 28} y2={28 + i * 28} className="stroke-accent/20" strokeWidth="1.5" />)}
-              <line x1="64" x2="64" y1="0" y2="200" className="stroke-accent/45" strokeWidth="2" />
-              <circle cx="500" cy="70" r="40" className="fill-accent" />
-            </svg>
+            <SiteArt style={theme.art} seed="campus-de-muestra" align={theme.align} className="transition-colors duration-300" />
           )}
           <div className="absolute inset-x-0 bottom-0 grid gap-1 bg-linear-to-t from-black/65 to-transparent px-5 pb-5 pt-10 text-white sm:px-6">
             <span className="truncate font-display text-xl font-semibold leading-tight tracking-tight sm:text-2xl">{shown}</span>
