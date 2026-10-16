@@ -15,7 +15,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class RateLimitFilterTest {
 
     private final Messages messages = mock(Messages.class);
-    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 300, 10, 1, 1, 10), new TrustedProxyResolver(new ProxyProperties(1, "")));
+    private final RateLimitFilter filter = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 300, 10, 1, 1, 10, 60), new TrustedProxyResolver(new ProxyProperties(1, "")));
 
     private int post(String requestUri, String servletPath) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("POST", requestUri);
@@ -171,7 +171,7 @@ class RateLimitFilterTest {
 
     @Test
     void publicSiteLimitAnswers429WithRetryAfter() throws Exception {
-        RateLimitFilter tight = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 2, 10, 5, 30, 10),
+        RateLimitFilter tight = new RateLimitFilter(new ProblemAdvice(messages), new RateLimitProperties(1, 1, 1, 1, 30, 2, 10, 5, 30, 10, 60),
                 new TrustedProxyResolver(new ProxyProperties(1, "")));
         MockHttpServletResponse last = null;
         for (int i = 0; i < 3; i++) {

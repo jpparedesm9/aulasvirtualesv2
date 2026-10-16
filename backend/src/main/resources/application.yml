@@ -171,6 +171,8 @@ app:
     membership-public-per-minute: 30
     # POST /api/tenant/withdrawals por IP y minuto (solicitud de retiro; además del tope diario por institución)
     withdrawal-request-per-minute: 10
+    # GET /api/public/calendar/feed/* (feed de suscripción al calendario) por IP y minuto
+    calendar-feed-per-minute: 60
   platform:
     # false en la app pública: /api/platform/**, el login de plataforma y los tokens kind=platform quedan desactivados (los sirve platform-app).
     admin-api-enabled: ${PLATFORM_ADMIN_API_ENABLED:true}

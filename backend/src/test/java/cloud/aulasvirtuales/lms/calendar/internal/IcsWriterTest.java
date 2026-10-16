@@ -81,4 +81,28 @@ class IcsWriterTest {
         assertThat(IcsWriter.writeAll(List.of(a), "x.test", r -> "https://x.test/calendar?evento=" + r.id()))
                 .isEqualTo(IcsWriter.write(a, "x.test", "https://x.test/calendar?evento=" + a.id()));
     }
+
+    @Test
+    void writeFeedNamesTheCalendarAndKeepsEachVevent() {
+        var a = row("Clase", "", "ONLINE", "https://zoom.us/j/1", null);
+        var b = new EventStore.Row(UUID.fromString("00000000-0000-0000-0000-000000000002"), null, "Taller", "", Instant.parse("2026-11-10T15:00:00Z"),
+                60, "UTC", "IN_PERSON", null, "Aula 1", null, a.createdBy(), a.createdAt(), a.updatedAt(), 0, null, null, null, false, null);
+        String ics = IcsWriter.writeFeed(List.of(a, b), "x.test", "Colegio San José, sede; norte", "Europe/Madrid",
+                r -> "https://x.test/calendar?evento=" + r.id());
+        assertThat(ics).startsWith("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n").endsWith("END:VEVENT\r\nEND:VCALENDAR\r\n")
+                .contains("X-WR-CALNAME:Colegio San José\\, sede\\; norte\r\n").contains("X-WR-TIMEZONE:Europe/Madrid\r\n");
+        assertThat(ics.split("BEGIN:VEVENT", -1)).hasSize(3);
+        assertThat(ics).contains("UID:00000000-0000-0000-0000-000000000001@x.test\r\n").contains("UID:00000000-0000-0000-0000-000000000002@x.test\r\n")
+                .contains("SEQUENCE:2\r\n").contains("SEQUENCE:0\r\n");
+        // El VEVENT es el mismo que el del .ics de un evento.
+        String single = IcsWriter.write(a, "x.test", "https://x.test/calendar?evento=" + a.id());
+        assertThat(ics).contains(single.substring(single.indexOf("BEGIN:VEVENT"), single.indexOf("END:VCALENDAR")));
+    }
+
+    @Test
+    void writeFeedWithoutRowsIsAnEmptyCalendar() {
+        String ics = IcsWriter.writeFeed(List.of(), "x.test", "Demo", "UTC", r -> "https://x.test/calendar?evento=" + r.id());
+        assertThat(ics).startsWith("BEGIN:VCALENDAR\r\n").contains("X-WR-CALNAME:Demo\r\n").contains("X-WR-TIMEZONE:UTC\r\n")
+                .doesNotContain("BEGIN:VEVENT").endsWith("END:VCALENDAR\r\n");
+    }
 }

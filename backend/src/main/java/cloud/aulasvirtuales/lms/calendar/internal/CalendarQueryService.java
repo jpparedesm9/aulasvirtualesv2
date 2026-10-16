@@ -11,7 +11,9 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +26,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class CalendarQueryService {
     public record Page(List<EventView> events, List<Deadline> deadlines) { }
     static final Duration MAX_RANGE = Duration.ofDays(92);
+    /** Ventana y tope del feed de suscripción. */
+    static final Duration FEED_BEHIND = Duration.ofDays(30), FEED_AHEAD = Duration.ofDays(180);
+    static final int FEED_MAX = 500;
 
     private final EventStore store; private final EventService events; private final EventAccess access; private final Enrollments enrollments;
     private final Courses courses; private final Materials materials; private final List<DeadlineSource> sources; private final CalendarClock clock;
@@ -65,15 +70,39 @@ public class CalendarQueryService {
             throw new DomainException(ErrorCode.CALENDAR_RANGE_INVALID);
         }
         UUID me = viewer.userId();
-        List<UUID> candidates = courseId != null ? List.of(courseId) : enrollments.courseIdsOf(me);
-        List<UUID> visible = candidates.stream()
-                .filter(c -> courses.find(c).isPresent() && (materials.canEdit(c) || (!courses.isHiddenFor(c, me) && materials.canView(c))))
-                .toList();
+        List<UUID> visible = visibleCourses(courseId != null ? List.of(courseId) : enrollments.courseIdsOf(me), me);
         // Los de institución van siempre, salvo cuando se pidió un curso que el usuario no ve (listas vacías).
         boolean includeInstitution = courseId == null || !visible.isEmpty();
         List<EventStore.Row> ev = store.between(from, to, visible, includeInstitution).stream().filter(access.visibleTo(viewer)).toList();
         List<Deadline> dl = visible.stream().flatMap(c -> sources.stream().flatMap(s -> s.upcoming(c, from, to).stream()))
                 .sorted(Comparator.comparing(Deadline::at).thenComparing(Deadline::kind).thenComparing(Deadline::itemId)).toList();
         return new Rows(ev, dl);
+    }
+
+    /** De los cursos candidatos, los que el usuario ve (existen y los edita, o no están ocultos para él y puede ver su material). */
+    private List<UUID> visibleCourses(List<UUID> candidates, UUID me) {
+        return candidates.stream()
+                .filter(c -> courses.find(c).isPresent() && (materials.canEdit(c) || (!courses.isHiddenFor(c, me) && materials.canView(c))))
+                .toList();
+    }
+
+    /**
+     * Lo que el usuario ACTUAL ve para el feed de suscripción: sus eventos (de sus cursos visibles y de institución, con las mismas reglas
+     * que {@link #range}) en {@code [now − 30 d, now + 180 d)}, sin fechas límite ni el tope de 92 días. Si hay más de {@value #FEED_MAX}
+     * se quedan los que aún no han terminado y, con el cupo restante, los pasados más recientes (R4); la salida va en orden cronológico.
+     */
+    @Transactional(readOnly = true)
+    public List<EventStore.Row> feedRows(Instant now) {
+        EventAudience.Viewer viewer = access.viewer();
+        List<UUID> visible = visibleCourses(enrollments.courseIdsOf(viewer.userId()), viewer.userId());
+        List<EventStore.Row> all = store.between(now.minus(FEED_BEHIND), now.plus(FEED_AHEAD), visible, true).stream()
+                .filter(access.visibleTo(viewer)).toList();
+        if (all.size() <= FEED_MAX) return all;
+        List<EventStore.Row> ahead = all.stream().filter(e -> e.endsAt().isAfter(now)).limit(FEED_MAX).toList();
+        List<EventStore.Row> past = all.stream().filter(e -> !e.endsAt().isAfter(now)).toList();
+        Set<UUID> keep = new HashSet<>();
+        ahead.forEach(e -> keep.add(e.id()));
+        past.subList(Math.max(0, past.size() - (FEED_MAX - ahead.size())), past.size()).forEach(e -> keep.add(e.id()));
+        return all.stream().filter(e -> keep.contains(e.id())).toList();
     }
 }

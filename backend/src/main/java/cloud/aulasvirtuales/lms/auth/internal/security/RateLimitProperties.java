@@ -9,9 +9,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * {@code membershipJoinPerMinute}: POST {@code /api/public/membership/join} por IP y minuto (crea una cuenta y una suscripción de PayPal).
  * {@code membershipPublicPerMinute}: POST {@code /api/public/membership/return} y {@code /confirm} por IP y minuto.
  * {@code withdrawalRequestPerMinute}: POST {@code /api/tenant/withdrawals} (solicitud de retiro) por IP y minuto, además del límite diario por institución.
+ * {@code calendarFeedPerMinute}: GET (y HEAD) {@code /api/public/calendar/feed/*} (feed de suscripción al calendario) por IP y minuto.
  */
 @ConfigurationProperties("app.rate-limit")
 public record RateLimitProperties(int loginPerMinute, int refreshPerMinute, int registrationsPerMinute, int passwordResetPerMinute,
                                 int videoUploadsPerMinute, @DefaultValue("300") int publicSitePerMinute, @DefaultValue("10") int checkoutPerMinute,
                                 @DefaultValue("5") int membershipJoinPerMinute, @DefaultValue("30") int membershipPublicPerMinute,
-                                @DefaultValue("10") int withdrawalRequestPerMinute) { }
+                                @DefaultValue("10") int withdrawalRequestPerMinute, @DefaultValue("60") int calendarFeedPerMinute) { }

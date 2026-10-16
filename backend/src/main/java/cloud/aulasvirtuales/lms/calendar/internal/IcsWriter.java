@@ -28,6 +28,20 @@ public final class IcsWriter {
         return sb.toString();
     }
 
+    /**
+     * El feed de suscripción: la cabecera de {@link #write} con la zona del usuario y el nombre del calendario, y un VEVENT por fila con el
+     * mismo formato. Sin filas es un calendario válido y vacío.
+     */
+    public static String writeFeed(List<EventStore.Row> rows, String uidDomain, String calendarName, String timezone,
+                                   Function<EventStore.Row, String> publicUrl) {
+        StringBuilder sb = new StringBuilder();
+        header(sb, timezone);
+        line(sb, "X-WR-CALNAME:" + escape(calendarName));
+        for (EventStore.Row e : rows) vevent(sb, e, uidDomain, publicUrl.apply(e));
+        line(sb, "END:VCALENDAR");
+        return sb.toString();
+    }
+
     private static void header(StringBuilder sb, String timezone) {
         line(sb, "BEGIN:VCALENDAR"); line(sb, "VERSION:2.0"); line(sb, "PRODID:-//Aulas Virtuales//Calendario//ES"); line(sb, "CALSCALE:GREGORIAN");
         line(sb, "METHOD:PUBLISH"); line(sb, "X-WR-TIMEZONE:" + timezone);
