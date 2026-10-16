@@ -666,7 +666,6 @@ Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` �
 Rama `feat/calendario-fase-2-recurrencia` sin fusionar ni desplegar (`docs/deploy.md` §27). Salen de las revisiones por tarea; el resto de pendientes de la fase 1 sigue en la sección anterior. Estado en [[estado-actual]].
 
 ### Antes de fusionar y desplegar
-- [ ] **Revisión final de la rama completa** (pendiente; solo se han hecho las revisiones por tarea).
 - [ ] Respaldo previo, ensayo de V33 sobre copia y humo autenticado de `docs/deploy.md` §27.1 y §27.3 en el tenant `testing`; vigilancia de §27.5 la primera semana.
 - [ ] Ver el diálogo «Repetir», la elección de alcance y la tarjeta con un backend real a 800 y 1440 px, con un usuario cuya zona difiera de la del evento.
 - [ ] **Presupuesto de bundle:** `/tenant/courses/[id]` en 323 KB frente a 325 (2 KB de margen). Recortar antes de tocar esa ruta (ver el pendiente de recorte de la sección de la fase 1).
@@ -679,12 +678,13 @@ Rama `feat/calendario-fase-2-recurrencia` sin fusionar ni desplegar (`docs/deplo
 - [ ] `SeriesStoreTest` solo prueba la ida y vuelta de `WEEKLY` con `count` (falta `DAILY` y `MONTHLY` con `weekdays` nulos, y `until`); local `keep` vestigial; el mapeo de `excluded_dates` no protege un elemento nulo (inalcanzable hoy).
 
 ### Backend: crear, editar y borrar
-- [ ] `view()` hace `seriesStore.find` por evento (N+1 en las listas, como los de la fase 1): cargar las series en lote en `range` y `upcoming`.
 - [ ] Faltan pruebas de ocurrencia tardía fuera de la ventana, `freq` nula, `interval` ausente y formato `yyyy-mm-dd` de `until`; `YEARLY` y `XX` solo asertan el estado.
 - [ ] La ruta del evento suelto no bloquea ni relee: una carrera con una conversión a serie da 500 por `event_series_pair_ck`.
 - [ ] `Scope.parse(null)` da 422 para llamadas Java directas; `copyEdited` copia el lugar en bloque; `EventService` crece a unas 285 líneas (valorar extraer un colaborador de edición de series).
 - [ ] Faltan aserciones de `sequence` y `clearReminder`, del código `EVENT_SCOPE_INVALID` con `scope=SOME`, de `series_date` intacto con `THIS` y del 200 del `PATCH` preparatorio; la prueba de concurrencia no cubre el bloqueo explícito.
-- [ ] El 409 de «el día ancla nuevo lo ocupa una ocurrencia que se queda» es un `CONFLICT` genérico, sin código propio para que el frontend lo explique.
+- [ ] El 409 de «el día ancla nuevo lo ocupa una ocurrencia que se queda» sigue siendo `CONFLICT` genérico (el diálogo ya lo explica con `calendar.errors.CONFLICT`, que también saldría en la carrera de dos conversiones a serie): un código propio lo distinguiría.
+- [ ] Una desprendida movida a otro día que vuelve a la serie con «Todos» conserva su `series_date` original: un cambio de hora posterior de toda la serie la devuelve a su día de la regla (decisión de la ola final, ver el ADR).
+- [ ] El diálogo con «Todos» que mueve una serie semanal hacia atrás envía la regla con las veces que quedaban desde el día original; el backend solo reescala cuando no llega regla nueva. `remainingCount` tampoco descuenta los días excluidos.
 - [ ] `.ics` de la serie: `endAt` usa `lastOfSeries` por `starts_at` y no el mayor `series_date` (raro: una desprendida pasada movida antes); doble `require` fuera de transacción; `writeAll` sin precondición documentada de lista no vacía.
 - [ ] Con `scope=ALL` sobre una ocurrencia pasada solo se borran las futuras: la interfaz debe decirlo.
 - [ ] Borrar un evento pasado ya no avisa `event.cancelled` (decisión de T6, ver el ADR): confirmar con el usuario si quiere el aviso.
@@ -692,6 +692,6 @@ Rama `feat/calendario-fase-2-recurrencia` sin fusionar ni desplegar (`docs/deplo
 ### Frontend
 - [ ] `countOccurrences` se exporta sin guardia de `interval` ≤ 0 (bucle infinito si se llama directo); el clamp de `interval` es silencioso; una fecha inválida cae en un jueves de 1970.
 - [ ] Pruebas de `lib/calendar/recurrence`: semanal y mensual con intervalo > 1, `sameRecurrence` no semanal, idioma `en` y la zona de la prueba de zona sin fijar.
-- [ ] Diálogo: en la creación, cambiar la fecha tras elegir «Cada semana» deja pulsado el día de inicio viejo y no mueve `until` (visible y corregible por el usuario); sin prueba de cambio solo de hora (sin aviso); «Repetir» deshabilitado con «Solo este evento» sin explicar por qué; radios de fin con nombres «El» y «Tras»; clave `recurrence.times` sin uso; `draftFrom` duplicado al montar.
+- [ ] Diálogo: sin prueba de cambio solo de hora (sin aviso); «Repetir» deshabilitado con «Solo este evento» sin explicar por qué; radios de fin con nombres «El» y «Tras»; clave `recurrence.times` sin uso; `draftFrom` duplicado al montar.
 - [ ] `AlertDialog` compartido pinta ahora la descripción en un `div` (`asChild`): seguro para los unos 27 usos, pero un lector de pantalla lee las radios dos veces (están en `aria-describedby`); el alcance se reinicia en el clic y no en `onOpenChange`.
 - [ ] Faltan pruebas de zona del evento distinta de la del visitante y del resumen de la serie en el detalle.

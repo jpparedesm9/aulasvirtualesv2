@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-15
+actualizado: 2026-10-16
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -592,3 +592,6 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **«Tras N veces» se valida con la fecha de la `count`-ésima ocurrencia, no con una ventana recortada:** recortar la ventana a inicio + 366 días trunca la serie en silencio (el usuario pide 100 y recibe menos). Calcular la fecha de la última y responder 422 `EVENT_RECURRENCE_INVALID` si pasa de 366 días.
 - **Al regenerar una serie, borrar las futuras antes de escribir el ancla movido:** con `UNIQUE (series_id, series_date)` no diferible, escribir primero el ancla en un día que aún ocupa una futura vieja viola la restricción. Borrar con `keepId` = la editada y, si el día lo ocupa una fila que se queda (desprendida o pasada), responder 409; la violación salió como 409 por `ProblemAdvice`, no como 500.
 - **El filtro del worktree bloquea los scripts de `superpowers` para subagentes** (`sdd-workspace`, `task-brief`, `review-package`): se extraen los briefs con la misma lógica de `awk` y se arman los paquetes de revisión con `git log`, `git diff --stat` y `git diff -U10` en comandos separados (el guardia también rechaza los comandos compuestos que nombran `git`).
+- **Una ocurrencia desprendida no habla por la serie ([[0074-calendario-fase-2-eventos-que-se-repiten]], revisión final F1):** al editar «Todos» desde ella, su hora, su día y su zona ya difieren de los de la serie por una edición anterior; compararlos con los suyos propios (no con los de la serie) hacía que cambiar solo el enlace moviera toda la serie a su hora o la regenerara. Comparar «cambió» contra lo que trae el PATCH y contra la serie, y en el frontend normalizar la regla de la serie con el mismo día de inicio que el borrador antes de decidir si se tocó.
+- **Una suite completa encuentra lo que las pruebas por clase no ven:** `RlsInvariantTest` tiene una lista cerrada de tablas con tenant y solo falla al añadir una tabla nueva si se ejecuta; en una rama con migración nueva, correr la suite entera antes de la revisión final, no solo las clases del módulo.
+- **Guardar el día del ancla de la regla (`start_date`)** permite reescalar «tras N veces» y precargar las que quedan sin consultar las filas: sin él, el total planificado y el resumen dependían de qué ocurrencia se abriera.

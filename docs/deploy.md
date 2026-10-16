@@ -1794,15 +1794,15 @@ Alternativa más simple: restaurar el `pg_dump` de 26.1 con el backend anterior 
 
 ## 27. Calendario fase 2: eventos que se repiten (V33)
 
-Spec: `docs/superpowers/specs/2026-10-15-calendario-fase-2-recurrencia-diseno.md`. ADR: `memory/decisions/0074-calendario-fase-2-eventos-que-se-repiten.md`. Fase 2 del calendario de §26: no depende de cobros ni de la IA. **Implementada en la rama `feat/calendario-fase-2-recurrencia`; todavía no fusionada ni desplegada, y la revisión final de la rama completa sigue pendiente.** Requiere V32 (§26) ya aplicada: Flyway 32 → 33.
+Spec: `docs/superpowers/specs/2026-10-15-calendario-fase-2-recurrencia-diseno.md`. ADR: `memory/decisions/0074-calendario-fase-2-eventos-que-se-repiten.md`. Fase 2 del calendario de §26: no depende de cobros ni de la IA. **Implementada en la rama `feat/calendario-fase-2-recurrencia`, sin fusionar ni desplegar.** Requiere V32 (§26) ya aplicada: Flyway 32 → 33.
 
 **Qué hace:** el docente (o quien tenga `event:manage`, para los de institución) crea un evento que se repite: cada día, cada semana (con los días elegidos) o cada mes, con intervalo de 1 a 4 y fin obligatorio (en una fecha o tras N veces; como mucho 100 ocurrencias y 366 días). Cada ocurrencia es una fila normal de `event`, así que la consulta por rango, el recordatorio de 24 h, el `.ics`, el enlace `?evento=` y el respaldo funcionan como en la fase 1. Editar y borrar ofrecen el alcance «Solo este evento» (`scope=THIS`, por defecto) o «Todos los eventos de la serie» (`scope=ALL`). Crear una serie avisa **una vez** (`event.created` de la primera ocurrencia); `GET /api/tenant/events/{id}.ics?scope=ALL` descarga todas las ocurrencias futuras en un archivo. La serie entra en el respaldo por institución antes que los eventos.
 
-**Migración aditiva:** `V33__event_series.sql` no borra ni reescribe datos. Crea la tabla `event_series` (regla, zona y `excluded_dates date[]`; RLS `ENABLE` + `FORCE` con la política `tenant_isolation`; los `CHECK` `event_series_weekdays_ck` y `event_series_end_ck`; el índice `event_series_tenant_idx`) y añade a `event` las columnas `series_id` (FK con `ON DELETE CASCADE`), `series_date` (día local del hueco) y `detached`, con `event_series_pair_ck`, `UNIQUE (series_id, series_date)` (`event_series_date_uq`) y el índice parcial `event_series_starts_idx`. Los eventos existentes quedan sin serie. Sin cambio de comportamiento hasta que alguien cree una serie. **Reversión manual solo si `event_series` está vacía**: ver 27.4.
+**Migración aditiva:** `V33__event_series.sql` no borra ni reescribe datos. Crea la tabla `event_series` (regla, zona, `start_date` —día local del ancla de la regla, `NOT NULL`— y `excluded_dates date[]`; RLS `ENABLE` + `FORCE` con la política `tenant_isolation`; los `CHECK` `event_series_weekdays_ck` y `event_series_end_ck`; el índice `event_series_tenant_idx`) y añade a `event` las columnas `series_id` (FK con `ON DELETE CASCADE`), `series_date` (día local del hueco) y `detached`, con `event_series_pair_ck`, `UNIQUE (series_id, series_date)` (`event_series_date_uq`) y el índice parcial `event_series_starts_idx`. Los eventos existentes quedan sin serie. Sin cambio de comportamiento hasta que alguien cree una serie. **Reversión manual solo si `event_series` está vacía**: ver 27.4.
 
 ### 27.1 Respaldo previo y prueba de V33 sobre una copia
 
-1. **Respaldo previo:** `pg_dump -Fc` en el CT 103 (`/root/backups/pre-v33-<fecha>.dump`) con `SELECT max(version::int) FROM flyway_schema_history WHERE success;` = 32.
+1. **Respaldo previo:** anotar antes el recuento original de eventos con el rol dueño (`SELECT count(*) FROM event;`, el número que se compara en el paso 2) y hacer el `pg_dump -Fc` en el CT 103 (`/root/backups/pre-v33-<fecha>.dump`) con `SELECT max(version::int) FROM flyway_schema_history WHERE success;` = 32.
 2. **Ensayar V33 sobre una copia** del respaldo (por ejemplo `aulas_v33test`, creada con `createdb` y `pg_restore`): aplicar el script con `psql -v ON_ERROR_STOP=1 -f V33__event_series.sql` y comprobar **con el rol dueño** (con `aulas_app` la RLS oculta las filas y las consultas darían 0):
 
    ```sql
@@ -1812,11 +1812,13 @@ Spec: `docs/superpowers/specs/2026-10-15-calendario-fase-2-recurrencia-diseno.md
    -- los CHECK y el UNIQUE
    SELECT conname FROM pg_constraint
     WHERE conname IN ('event_series_end_ck', 'event_series_weekdays_ck', 'event_series_pair_ck', 'event_series_date_uq');
+   -- el día del ancla de la regla, obligatorio
+   SELECT data_type, is_nullable FROM information_schema.columns WHERE table_name = 'event_series' AND column_name = 'start_date';
    -- los eventos existentes conservan su recuento (todos sin serie)
    SELECT count(*) AS eventos, count(series_id) AS con_serie FROM event;
    ```
 
-   Esperado: `event_series` con `relforcerowsecurity = true`; la política `tenant_isolation`; las cuatro restricciones; el recuento de `event` **igual al del respaldo** y `con_serie` = 0. Comprobar también que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
+   Esperado: `event_series` con `relforcerowsecurity = true`; la política `tenant_isolation`; las cuatro restricciones; `start_date` de tipo `date` con `is_nullable = NO`; el recuento de `event` **igual al anotado en el paso 1** y `con_serie` = 0. Comprobar también que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
 3. **Borrar la copia** (`dropdb aulas_v33test`) al terminar las comprobaciones.
 
 ### 27.2 Despliegue
@@ -1854,6 +1856,8 @@ COMMIT;
 
 El `DROP COLUMN` arrastra `event_series_pair_ck`, `event_series_date_uq` y `event_series_starts_idx`. Alternativa más simple: restaurar el `pg_dump` de 27.1 con el backend anterior (pierde lo ocurrido desde el respaldo).
 
+**Revertir solo el código** (backend y Workers anteriores sobre el esquema V33, sin tocar la base) es seguro: el cambio es aditivo y el código anterior no lee `event_series` ni las columnas nuevas de `event`, así que sus ocurrencias quedan como eventos sueltos. Es la vía cuando ya existen series; Flyway del backend anterior no se queja de una versión aplicada más nueva que las suyas (`spring.flyway.ignore-migration-patterns` por defecto ignora las futuras). Al volver a desplegar la fase 2 las series siguen ahí.
+
 ### 27.5 Vigilancia la primera semana
 
 Con el rol dueño: series por institución y cuántas ocurrencias tiene cada una, para detectar series vacías o desproporcionadas.
@@ -1864,4 +1868,4 @@ SELECT s.tenant_id, s.id, s.freq, count(e.id) AS ocurrencias, count(*) FILTER (W
  GROUP BY 1, 2, 3 ORDER BY ocurrencias DESC;
 ```
 
-Ninguna serie debería pasar de 100 ocurrencias.
+Revisar las que pasen de 100 ocurrencias: una serie nueva tiene como mucho 100, pero regenerar con «Todos» desde una ocurrencia intermedia conserva las anteriores (pasadas y futuras) y suma las nuevas, así que una serie editada puede superarlas sin ser un error.
