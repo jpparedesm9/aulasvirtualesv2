@@ -152,6 +152,16 @@ describe('MonthView', () => {
     expect(cell(/^miércoles, 11 de noviembre/)).toHaveFocus();
   });
 
+  it('clicking a dimmed day outside the month makes it the roving day (tabIndex 0) instead of leaving a focused cell at -1', async () => {
+    render(<MonthView {...props()} />);
+    const outside = cell(/^lunes, 26 de octubre/);
+    await userEvent.click(outside);
+    expect(outside).toHaveFocus();
+    expect(outside.tabIndex).toBe(0);
+    expect(cell(/^martes, 3 de noviembre/).tabIndex).toBe(-1);
+    expect(screen.getAllByRole('gridcell').filter((c) => c.tabIndex === 0)).toHaveLength(1);
+  });
+
   it('ArrowRight on November 30 asks for December and keeps the focus on the day', async () => {
     const onMonthChange = vi.fn();
     render(<Harness onMonthChange={onMonthChange} />);

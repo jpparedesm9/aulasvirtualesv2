@@ -2263,6 +2263,7 @@
       "cropCancel": "Cancel",
       "cropFailed": "The image could not be opened. Try another one.",
       "cropEncodeFailed": "The image could not be cropped. Try again.",
+      "cropPending": "Apply or cancel the cover crop.",
       "save": "Save",
       "saving": "Saving…"
     },

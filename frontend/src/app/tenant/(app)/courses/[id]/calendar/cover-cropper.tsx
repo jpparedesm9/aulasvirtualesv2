@@ -32,7 +32,7 @@ const renamed = (name: string, type: string) => `${name.replace(/\.[^./\\]+$/, '
 
 /**
  * Recorte 3:1 de la portada en el navegador, sin librerías: la imagen se mueve dentro de un marco 3:1 (puntero o flechas), un zoom de 1 a 4
- * y «Aplicar» dibuja el rectángulo en un `canvas` (a lo sumo 1600 px de ancho, sin agrandar) y lo codifica en WebP (JPEG si el navegador no puede).
+ * y «Aplicar» dibuja el rectángulo en un `canvas` (a lo sumo 1600 px de ancho, sin agrandar) y lo codifica en WebP (JPEG sobre fondo blanco si el navegador no puede).
  */
 export function CoverCropper({ file, onDone, onCancel }: CoverCropperProps) {
   const t = useTranslations('calendar.form');
@@ -116,7 +116,13 @@ export function CoverCropper({ file, onDone, onCancel }: CoverCropperProps) {
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, rect.x, rect.y, rect.width, rect.height, 0, 0, out.width, out.height);
       let blob = await encode(canvas, 'image/webp');
-      if (!blob || blob.type !== 'image/webp') blob = await encode(canvas, 'image/jpeg');
+      if (!blob || blob.type !== 'image/webp') {
+        // JPEG no tiene transparencia: sin un fondo, los píxeles transparentes de un PNG saldrían negros. Se pinta blanco detrás de la imagen.
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, out.width, out.height);
+        blob = await encode(canvas, 'image/jpeg');
+      }
       if (!blob) throw new Error('no blob');
       const cropped = new File([blob], renamed(file.name, blob.type), { type: blob.type });
       const preview = await new Promise<string>((resolve, reject) => {

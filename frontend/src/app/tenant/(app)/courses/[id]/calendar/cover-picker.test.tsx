@@ -6,9 +6,9 @@ import { CoverPicker, type PickedCover } from './cover-picker';
 const png = (name = 'portada.png') => new File(['png'], name, { type: 'image/png' });
 
 /** Controlado como en el diálogo; `onChange` registra cada cambio. */
-function Harness({ initial = null, onChange }: { initial?: PickedCover | null; onChange: (next: PickedCover | null) => void }) {
+function Harness({ initial = null, onChange, onCroppingChange }: { initial?: PickedCover | null; onChange: (next: PickedCover | null) => void; onCroppingChange?: (c: boolean) => void }) {
   const [value, setValue] = useState<PickedCover | null>(initial);
-  return <CoverPicker id="cover" value={value} onChange={(next) => { setValue(next); onChange(next); }} currentUrl={null} />;
+  return <CoverPicker id="cover" value={value} onChange={(next) => { setValue(next); onChange(next); }} currentUrl={null} onCroppingChange={onCroppingChange} />;
 }
 const upload = (file: File) => userEvent.upload(screen.getByLabelText(/^Portada/), file);
 const cropperImage = () => screen.findByRole('img', { name: 'Imagen que se recorta' });
@@ -74,5 +74,31 @@ describe('CoverPicker', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Quitar' }));
     expect(onChange).toHaveBeenLastCalledWith(null);
     expect(preview()).toBeNull();
+  });
+
+  it('reports when the cropper opens and closes (cancel and apply)', async () => {
+    const onCroppingChange = vi.fn();
+    render(<Harness onChange={() => {}} onCroppingChange={onCroppingChange} />);
+    expect(onCroppingChange).not.toHaveBeenCalledWith(true);
+    await upload(png());
+    expect(onCroppingChange).toHaveBeenLastCalledWith(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(onCroppingChange).toHaveBeenLastCalledWith(false);
+    await upload(png());
+    expect(onCroppingChange).toHaveBeenLastCalledWith(true);
+    fireEvent.load(await cropperImage());
+    await userEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await waitFor(() => expect(onCroppingChange).toHaveBeenLastCalledWith(false));
+  });
+
+  it('moves the focus to Quitar after Aplicar and to the file input after Cancelar', async () => {
+    render(<Harness onChange={() => {}} />);
+    await upload(png());
+    fireEvent.load(await cropperImage());
+    await userEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Quitar' })).toHaveFocus());
+    await upload(png('otra.png'));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await waitFor(() => expect(screen.getByLabelText(/^Portada/)).toHaveFocus());
   });
 });

@@ -8,7 +8,7 @@ import { useCreateEvent, useUpdateEvent } from '@/lib/calendar/hooks';
 import { followStartDate, recurrenceDraftFrom, remainingCount, sameRecurrence, seriesFromHere, validateRecurrence, type RecurrenceDraft } from '@/lib/calendar/recurrence';
 import type { EditScope, EventView, LocationKind } from '@/lib/calendar/types';
 import { Composer } from '../community/composer';
-import { CoverPicker, type PickedCover } from './cover-picker';
+import { CoverPicker, type CoverPickerHandle, type PickedCover } from './cover-picker';
 import { ADDRESS_MAX, DESCRIPTION_MAX, DURATIONS, TITLE_MAX, changedFields, draftFrom, validateDraft, type DraftErrors, type EventDraft } from './event-form';
 import { RecurrenceFields } from './recurrence-fields';
 import { TimezoneSelect } from './timezone-select';
@@ -46,6 +46,9 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
   const [rec, setRec] = useState<RecurrenceDraft>(() => recurrenceDraftFrom(series, eventDay));
   const [recSubmitted, setRecSubmitted] = useState(false);
   const [cover, setCover] = useState<PickedCover | null>(null);
+  // Mientras se recorta la portada, «Guardar» no envía y Escape cancela el recorte en vez de cerrar el diálogo.
+  const picker = useRef<CoverPickerHandle>(null);
+  const cropping = useRef(false);
   // La portada ya subida en un intento anterior (el guardado falló después) no se vuelve a subir.
   const uploaded = useRef<{ file: File; assetId: string } | null>(null);
   const [errors, setErrors] = useState<DraftErrors>({});
@@ -75,6 +78,7 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (locked.current) return;
+    if (cropping.current) { setCoverError(t('form.cropPending')); return; }
     const { errors: next, input } = validateDraft(draft, durations);
     setErrors(next);
     setRecSubmitted(true);
@@ -148,7 +152,8 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
   const online = draft.locationKind === 'ONLINE';
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <DialogContent title={event ? t('editEvent') : t('newEvent')} size="lg" closeLabel={tc('close')} onInteractOutside={(e) => e.preventDefault()}>
+      <DialogContent title={event ? t('editEvent') : t('newEvent')} size="lg" closeLabel={tc('close')} onInteractOutside={(e) => e.preventDefault()}
+        onEscapeKeyDown={(e) => { if (cropping.current) { e.preventDefault(); picker.current?.cancelCrop(); } }}>
         <form onSubmit={submit} noValidate className="grid gap-6">
           {formError ? <Alert tone="danger">{formError}</Alert> : null}
           <Field htmlFor="event-title" label={t('form.title')} error={fieldError('title')} required>
@@ -190,7 +195,8 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
               describedBy={errors.description ? 'event-description-error' : undefined} />
             {errors.description ? <p id="event-description-error" role="alert" className="px-2 text-sm text-status-danger-fg">{fieldError('description')}</p> : null}
           </div>
-          <CoverPicker id="event-cover" value={cover} onChange={(next) => { setCover(next); setCoverError(undefined); }} currentUrl={event?.coverUrl ?? null}
+          <CoverPicker ref={picker} id="event-cover" value={cover} onCroppingChange={(c) => { cropping.current = c; if (!c) setCoverError(undefined); }}
+            onChange={(next) => { setCover(next); setCoverError(undefined); }} currentUrl={event?.coverUrl ?? null}
             error={coverError} disabled={busy} />
           {series ? (
             <div className="grid gap-4">

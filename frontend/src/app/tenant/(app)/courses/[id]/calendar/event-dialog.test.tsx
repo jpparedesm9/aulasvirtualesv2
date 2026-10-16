@@ -242,6 +242,41 @@ describe('EventDialog', () => {
     expect(posted[0]).toMatchObject({ coverAssetId: 'as1' });
   });
 
+  describe('while the cover is being cropped', () => {
+    const startCrop = async () => {
+      await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['png'], 'portada.png', { type: 'image/png' }));
+      fireEvent.load(await screen.findByRole('img', { name: 'Imagen que se recorta' }));
+    };
+
+    it('Guardar does not submit: it asks to apply or cancel the crop, and saves once that is done', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await startCrop();
+      await save();
+      expect(await screen.findByText('Aplica o cancela el recorte de la portada.')).toBeInTheDocument();
+      expect(calls).toEqual([]);
+      expect(onSaved).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+      await screen.findByRole('img', { name: 'Vista previa de la portada' });
+      expect(screen.queryByText('Aplica o cancela el recorte de la portada.')).toBeNull();
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+    });
+
+    it('Escape cancels the crop and keeps the dialog open; a second Escape closes it', async () => {
+      const onClose = vi.fn();
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={onClose} onSaved={onSaved} />);
+      await startCrop();
+      await userEvent.keyboard('{Escape}');
+      expect(screen.queryByRole('group', { name: 'Encuadra la portada' })).toBeNull();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByLabelText(/^Portada/)).toHaveFocus();
+      await userEvent.keyboard('{Escape}');
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('with a controllable FileReader', () => {
     let readers: { file: File; onload: (() => void) | null; result: string | null; aborted: boolean }[];
     const load = (i: number) => act(() => { const r = readers[i]!; r.result = `data:${r.file.type};name=${r.file.name}`; r.onload?.(); });

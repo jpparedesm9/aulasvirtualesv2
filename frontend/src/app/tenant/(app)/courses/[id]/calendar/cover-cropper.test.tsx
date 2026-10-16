@@ -45,6 +45,23 @@ describe('CoverCropper', () => {
     expect(requested).toEqual(['image/webp:1600x533', 'image/jpeg:1600x533']);
   });
 
+  it('paints white behind the image before encoding the JPEG fallback (a transparent PNG would turn black) and not for WebP', async () => {
+    const { order, filled } = mockCoverCrop({ webp: false });
+    await ready();
+    await apply();
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(order).toEqual(['toBlob:image/webp', 'fillRect', 'toBlob:image/jpeg']);
+    expect(filled).toEqual([{ fillStyle: '#fff', operation: 'destination-over', rect: [0, 0, 1600, 533] }]);
+  });
+
+  it('keeps the transparency (no fill) when WebP is available', async () => {
+    const { order } = mockCoverCrop();
+    await ready();
+    await apply();
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(order).toEqual(['toBlob:image/webp']);
+  });
+
   it('never enlarges an image smaller than the output (800x200 is drawn at 600x200)', async () => {
     const { drawImage, requested } = mockCoverCrop({ width: 800, height: 200 });
     await ready();

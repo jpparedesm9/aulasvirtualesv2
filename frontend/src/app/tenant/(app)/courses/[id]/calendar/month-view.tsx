@@ -80,8 +80,9 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
     return Array.from({ length: 7 }, (_, i) => ({ short: short.format(new Date(noon(addDays(A_MONDAY, i)))), long: long.format(new Date(noon(addDays(A_MONDAY, i)))) }));
   }, [locale]);
 
-  // El día con el foco itinerante tiene que estar en la cuadrícula visible; si no (otro mes), el de hoy o el día 1.
-  const rovingDay = monthOf(focus) === month ? focus : monthOf(today) === month ? today : `${month}-01`;
+  // El día con el foco itinerante tiene que estar en la cuadrícula visible (también un día atenuado de fuera del mes, si se hizo clic en él);
+  // si no (otro mes), el de hoy o el día 1.
+  const rovingDay = weeks.some((w) => w.some((c) => c.date === focus)) ? focus : monthOf(today) === month ? today : `${month}-01`;
 
   // Tras mover el foco con el teclado, el DOM lo sigue una vez pintada la celda (puede ser de otro mes).
   useEffect(() => {

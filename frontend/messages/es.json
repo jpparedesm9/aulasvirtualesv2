@@ -2263,6 +2263,7 @@
       "cropCancel": "Cancelar",
       "cropFailed": "No se pudo abrir la imagen. Prueba con otra.",
       "cropEncodeFailed": "No se pudo recortar la imagen. Inténtalo de nuevo.",
+      "cropPending": "Aplica o cancela el recorte de la portada.",
       "save": "Guardar",
       "saving": "Guardando…"
     },
