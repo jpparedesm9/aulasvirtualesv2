@@ -23,6 +23,10 @@ export interface EventDraft {
   locationUrl: string;
   locationAddress: string;
   description: string;
+  /** «Para»: todo el ámbito del evento (el curso o la institución) o una cohorte. */
+  audience: 'ALL' | 'COHORT';
+  /** La cohorte elegida con `audience: 'COHORT'`; `''` = sin elegir. */
+  cohortId: string;
 }
 
 /** Error por campo: clave relativa a `calendar` («form.titleRequired», «errors.EVENT_TIMEZONE_INVALID»). */
@@ -37,14 +41,17 @@ const schema = z.object({
   locationUrl: z.string(),
   locationAddress: z.string(),
   description: z.string().max(DESCRIPTION_MAX, 'form.descriptionTooLong'),
+  audience: z.enum(['ALL', 'COHORT']),
+  cohortId: z.string(),
 });
 
 /** Borrador inicial: el del evento (hora de pared en SU zona) o uno vacío en la zona del usuario. */
 export function draftFrom(event: EventView | undefined, defaultTimezone: string): EventDraft {
-  if (!event) return { title: '', local: '', durationMinutes: 60, timezone: defaultTimezone, locationKind: 'ONLINE', locationUrl: '', locationAddress: '', description: '' };
+  if (!event) return { title: '', local: '', durationMinutes: 60, timezone: defaultTimezone, locationKind: 'ONLINE', locationUrl: '', locationAddress: '', description: '', audience: 'ALL', cohortId: '' };
   return {
     title: event.title, local: isoToZonedLocal(event.startsAt, event.timezone), durationMinutes: event.durationMinutes, timezone: event.timezone,
     locationKind: event.locationKind, locationUrl: event.locationUrl ?? '', locationAddress: event.locationAddress ?? '', description: event.description,
+    audience: event.cohort ? 'COHORT' : 'ALL', cohortId: event.cohort?.id ?? '',
   };
 }
 
@@ -62,6 +69,7 @@ export function validateDraft(d: EventDraft, durations: readonly number[] = DURA
     }
   }
   if (!durations.includes(d.durationMinutes)) errors.durationMinutes ??= 'errors.EVENT_INVALID_WINDOW';
+  if (d.audience === 'COHORT' && !d.cohortId) errors.cohortId = 'form.cohortRequired';
   const url = d.locationUrl.trim();
   const address = d.locationAddress.trim();
   if (d.locationKind === 'ONLINE') {
@@ -76,6 +84,7 @@ export function validateDraft(d: EventDraft, durations: readonly number[] = DURA
     errors,
     input: {
       title: d.title.trim(), description: d.description.trim(), startsAt, durationMinutes: d.durationMinutes, timezone: d.timezone, locationKind: d.locationKind,
+      audience: { cohortId: d.audience === 'COHORT' ? d.cohortId : null },
       ...(d.locationKind === 'ONLINE' ? { locationUrl: url } : { locationAddress: address }),
     },
   };
@@ -93,6 +102,9 @@ export function changedFields(event: EventView, input: EventInput): Partial<Even
   if (kindChanged) out.locationKind = input.locationKind;
   if (input.locationKind === 'ONLINE' && (kindChanged || input.locationUrl !== event.locationUrl)) out.locationUrl = input.locationUrl;
   if (input.locationKind === 'IN_PERSON' && (kindChanged || input.locationAddress !== event.locationAddress)) out.locationAddress = input.locationAddress;
+  // La audiencia solo viaja si cambió (ausente = sin cambio; `cohortId: null` quita la cohorte).
+  const cohortId = input.audience?.cohortId ?? null;
+  if (cohortId !== (event.cohort?.id ?? null)) out.audience = { cohortId };
   if (input.coverAssetId) out.coverAssetId = input.coverAssetId;
   return out;
 }

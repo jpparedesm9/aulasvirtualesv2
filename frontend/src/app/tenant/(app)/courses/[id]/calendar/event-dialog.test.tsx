@@ -14,15 +14,20 @@ let postedUrls: string[];
 let patched: Record<string, unknown>[];
 let calls: { url: string; method: string; body?: unknown; headers?: HeadersInit }[];
 let failWith: { status: number; code: string } | null;
+let cohorts: { id: string; name: string }[];
+let cohortsUrls: string[];
 let onSaved: ReturnType<typeof vi.fn<(e: EventView) => void>>;
 
 beforeEach(() => {
   vi.restoreAllMocks();
   mockCoverCrop();
   posted = []; postedUrls = []; patched = []; calls = []; failWith = null;
+  cohorts = [{ id: 'k1', name: 'Turno noche' }]; cohortsUrls = [];
   onSaved = vi.fn<(e: EventView) => void>();
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input); const method = init?.method ?? 'GET';
+    // Las cohortes elegibles no cuentan como llamada del guardado: lo que se mira en `calls` es lo que escribe el diálogo.
+    if (url.startsWith('/bff/tenant/calendar/cohorts')) { cohortsUrls.push(url); return Response.json(cohorts); }
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
     calls.push({ url, method, body, headers: init?.headers });
     if (url === '/bff/tenant/events/cover' && method === 'POST') {
@@ -66,7 +71,7 @@ describe('EventDialog', () => {
     await save();
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).toEqual({ title: 'Clase en vivo', description: 'Traer dudas', startsAt: '2026-11-03T15:00:00.000Z', durationMinutes: 90,
-      timezone: 'America/Guayaquil', locationKind: 'ONLINE', locationUrl: 'https://zoom.us/j/1' });
+      timezone: 'America/Guayaquil', locationKind: 'ONLINE', locationUrl: 'https://zoom.us/j/1', audience: { cohortId: null } });
     expect(postedUrls[0]).toBe('/bff/tenant/courses/c1/events');
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 'new1' })));
   });
@@ -548,6 +553,143 @@ describe('EventDialog', () => {
       render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
       await userEvent.click(screen.getByRole('button', { name: /lunes/i }));
+      await expectNoA11yViolations(document.body);
+    });
+  });
+
+  describe('audience (Para)', () => {
+    const cohortRadio = () => screen.findByRole('radio', { name: 'Una cohorte' });
+    const cohortSelect = () => screen.getByRole('combobox', { name: /^Cohorte/ });
+    const nightShift = { id: 'k1', name: 'Turno noche' };
+
+    it('creates an event limited to a cohort and sends its id', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      expect(await screen.findByRole('radio', { name: 'Todo el curso' })).toBeChecked();
+      expect(screen.queryByRole('combobox', { name: /^Cohorte/ })).toBeNull();
+      await userEvent.click(await cohortRadio());
+      await pick(/^Cohorte/, 'Turno noche');
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]!.audience).toEqual({ cohortId: 'k1' });
+      // Guardar invalida el calendario (también esta lista), así que puede pedirse otra vez; siempre la del mismo curso.
+      expect(new Set(cohortsUrls)).toEqual(new Set(['/bff/tenant/calendar/cohorts?courseId=c1']));
+    });
+
+    it('sends a null cohort for the whole course', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await screen.findByRole('radio', { name: 'Todo el curso' });
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]!.audience).toEqual({ cohortId: null });
+    });
+
+    it('asks for a cohort when "Una cohorte" has none chosen and sends nothing', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await userEvent.click(await cohortRadio());
+      await save();
+      expect(await screen.findByText('Elige una cohorte')).toBeInTheDocument();
+      expect(cohortSelect()).toHaveAttribute('aria-invalid', 'true');
+      expect(posted).toHaveLength(0);
+      expect(calls).toHaveLength(0);
+    });
+
+    it('does not show "Para" when there are no eligible cohorts', async () => {
+      cohorts = [];
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await waitFor(() => expect(cohortsUrls).toHaveLength(1));
+      expect(screen.queryByText('Para')).toBeNull();
+      expect(screen.queryByRole('radio', { name: 'Todo el curso' })).toBeNull();
+    });
+
+    it('names the first option after the institution for an institution event', async () => {
+      render(<EventDialog courseId={null} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      expect(await screen.findByRole('radio', { name: 'Toda la institución' })).toBeChecked();
+      expect(screen.queryByRole('radio', { name: 'Todo el curso' })).toBeNull();
+      expect(cohortsUrls).toEqual(['/bff/tenant/calendar/cohorts']);
+    });
+
+    it('editing without touching the cohort does not send the audience; changing it does', async () => {
+      const { unmount } = render(<EventDialog courseId="c1" event={event({ cohort: nightShift })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      expect(await cohortRadio()).toBeChecked();
+      expect(cohortSelect()).toHaveTextContent('Turno noche');
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Otro');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ title: 'Otro' });
+      unmount();
+      render(<EventDialog courseId="c1" event={event({ cohort: nightShift })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.click(await screen.findByRole('radio', { name: 'Todo el curso' }));
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(2));
+      expect(patched[1]).toEqual({ audience: { cohortId: null } });
+    });
+
+    it('limits a whole-course event to a cohort when editing', async () => {
+      render(<EventDialog courseId="c1" event={event()} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.click(await cohortRadio());
+      await pick(/^Cohorte/, 'Turno noche');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ audience: { cohortId: 'k1' } });
+    });
+
+    it('shows the cohort of the event as selected even if it is no longer eligible', async () => {
+      render(<EventDialog courseId="c1" event={event({ cohort: { id: 'k9', name: 'Turno mañana' } })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      expect(await cohortRadio()).toBeChecked();
+      expect(cohortSelect()).toHaveTextContent('Turno mañana');
+      await userEvent.click(cohortSelect());
+      expect(await screen.findByRole('option', { name: 'Turno mañana' })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Turno noche' })).toBeInTheDocument();
+    });
+
+    it('in a series occurrence the audience is disabled with "Solo este evento" and enabled with "Todos"', async () => {
+      render(<EventDialog courseId="c1" event={weeklyOccurrence({ cohort: nightShift })} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      expect(await cohortRadio()).toBeDisabled();
+      expect(screen.getByRole('radio', { name: 'Todo el curso' })).toBeDisabled();
+      expect(cohortSelect()).toBeDisabled();
+      await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
+      expect(await cohortRadio()).toBeEnabled();
+      expect(cohortSelect()).toBeEnabled();
+      await userEvent.click(screen.getByRole('radio', { name: 'Todo el curso' }));
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(calls[0]!.url).toContain('scope=ALL');
+      expect(patched[0]).toEqual({ audience: { cohortId: null } });
+    });
+
+    it('never sends the audience with "Solo este evento", even if it was changed under "Todos"', async () => {
+      render(<EventDialog courseId="c1" event={weeklyOccurrence({ cohort: nightShift })} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
+      await userEvent.click(await screen.findByRole('radio', { name: 'Todo el curso' }));
+      await userEvent.click(screen.getByRole('radio', { name: 'Solo este evento' }));
+      expect(await cohortRadio()).toBeChecked();
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Solo el título');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(calls[0]!.url).toContain('scope=THIS');
+      expect(patched[0]).toEqual({ title: 'Solo el título' });
+    });
+
+    it('shows the translated server error for an invalid cohort', async () => {
+      failWith = { status: 422, code: 'EVENT_COHORT_INVALID' };
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await userEvent.click(await cohortRadio());
+      await pick(/^Cohorte/, 'Turno noche');
+      await save();
+      expect(await screen.findByRole('alert')).toHaveTextContent('La cohorte no es válida para este evento.');
+    });
+
+    it('has no axe violations with the cohort selector open', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.click(await cohortRadio());
+      await save();
+      await screen.findByText('Elige una cohorte');
       await expectNoA11yViolations(document.body);
     });
   });

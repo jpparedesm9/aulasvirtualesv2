@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Dialog, DialogContent, Field, Input, RadioGroup, Select } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { uploadEventCover } from '@/lib/calendar/cover';
-import { useCreateEvent, useUpdateEvent } from '@/lib/calendar/hooks';
+import { useCreateEvent, useEligibleCohorts, useUpdateEvent } from '@/lib/calendar/hooks';
 import { followStartDate, recurrenceDraftFrom, remainingCount, sameRecurrence, seriesFromHere, validateRecurrence, type RecurrenceDraft } from '@/lib/calendar/recurrence';
 import type { EditScope, EventView, LocationKind } from '@/lib/calendar/types';
 import { Composer } from '../community/composer';
@@ -26,7 +26,7 @@ export interface EventDialogProps {
 
 /** Códigos del backend con mensaje propio en `calendar.errors`; el resto, el genérico. */
 const KNOWN_ERRORS = new Set(['EVENT_INVALID_WINDOW', 'EVENT_LOCATION_INVALID', 'EVENT_LOCATION_REQUIRED', 'EVENT_TIMEZONE_INVALID', 'EVENT_COVER_INVALID',
-  'EVENT_RECURRENCE_INVALID', 'EVENT_SCOPE_INVALID', 'CONFLICT', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND']);
+  'EVENT_RECURRENCE_INVALID', 'EVENT_SCOPE_INVALID', 'EVENT_COHORT_INVALID', 'CONFLICT', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND']);
 const MAX: Partial<Record<keyof EventDraft, number>> = { title: TITLE_MAX, locationAddress: ADDRESS_MAX, description: DESCRIPTION_MAX };
 
 /**
@@ -43,6 +43,7 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
   const [eventDay] = useState(() => draftFrom(event, defaultTimezone).local.slice(0, 10));
   const series = event?.series ?? null;
   const [scope, setScope] = useState<EditScope>('THIS');
+  const cohortsQuery = useEligibleCohorts(courseId, true);
   const [rec, setRec] = useState<RecurrenceDraft>(() => recurrenceDraftFrom(series, eventDay));
   const [recSubmitted, setRecSubmitted] = useState(false);
   const [cover, setCover] = useState<PickedCover | null>(null);
@@ -73,6 +74,13 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
   const seriesHere = series ? seriesFromHere(series, eventDay, startDay) : null;
   const regenerates = !!series && scope === 'ALL'
     && (startDay !== eventDay || draft.timezone !== event?.timezone || (recCheck.value !== null && !sameRecurrence(recCheck.value, seriesHere)));
+  // «Para» solo se ofrece si hay cohortes que elegir (o el evento ya tiene una: sin permiso para listarlas, se ve la suya). Una cohorte del
+  // evento que ya no es elegible se añade a las opciones para que siga seleccionada.
+  const cohortOptions = [...(cohortsQuery.data ?? [])];
+  if (event?.cohort && !cohortOptions.some((c) => c.id === event.cohort?.id)) cohortOptions.unshift(event.cohort);
+  const showAudience = cohortOptions.length > 0;
+  // La audiencia de una serie es una sola: con «Solo este evento» no se cambia (el backend lo rechazaría), igual que la repetición.
+  const audienceLocked = busy || (!!series && scope === 'THIS');
   const durationLabel = (m: number) => (m < 60 ? t('minutes', { count: m }) : m % 60 ? t('form.hoursMinutes', { hours: Math.floor(m / 60), minutes: m % 60 }) : t('form.hours', { count: m / 60 }));
 
   const submit = async (e: React.FormEvent) => {
@@ -108,6 +116,8 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
       let view: EventView;
       if (event) {
         const diff = changedFields(event, input);
+        // Con «Solo este evento» en una serie la audiencia nunca viaja (422 EVENT_SCOPE_INVALID).
+        if (series && scope === 'THIS') delete diff.audience;
         // Solo con «Todos» (o al convertir un evento suelto en serie) viaja la regla, y solo si cambió; con «Solo este evento» nunca.
         if (recCheck.value && !sameRecurrence(recCheck.value, seriesHere)) diff.recurrence = recCheck.value;
         view = Object.keys(diff).length === 0 ? event : await update.mutateAsync({ partial: diff, scope: series ? scope : diff.recurrence ? 'ALL' : 'THIS' });
@@ -148,6 +158,8 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
     setRecSubmitted(false);
     // Cada alcance parte de la regla de la serie: «Solo este evento» la muestra tal cual y descarta lo que se hubiera tocado.
     setRec(next === 'THIS' ? recurrenceDraftFrom(series, eventDay) : allDraft());
+    // La audiencia, igual: «Solo este evento» vuelve a la del evento y descarta lo que se hubiera tocado.
+    if (next === 'THIS') setDraft((d) => ({ ...d, audience: event?.cohort ? 'COHORT' : 'ALL', cohortId: event?.cohort?.id ?? '' }));
   };
   const online = draft.locationKind === 'ONLINE';
   return (
@@ -173,6 +185,21 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
           </Field>
           <RecurrenceFields draft={rec} onChange={(d) => { setRec(d); setRecSubmitted(false); }} startLocalDate={startDay} allowNone={!series}
             disabled={busy || (!!series && scope === 'THIS')} error={recSubmitted ? recCheck.error : null} fromHere={!!series && scope === 'ALL'} />
+          {showAudience ? (
+            <div className="grid gap-4">
+              <span id="event-audience-label" className="text-sm font-medium text-fg-default">{t('form.audience')}</span>
+              <RadioGroup aria-labelledby="event-audience-label" value={draft.audience} orientation="horizontal"
+                onValueChange={(v) => { set('audience', v as EventDraft['audience']); setErrors((e) => ({ ...e, cohortId: undefined })); }}
+                options={[{ value: 'ALL', label: courseId ? t('form.audienceCourse') : t('form.audienceInstitution'), disabled: audienceLocked },
+                  { value: 'COHORT', label: t('form.audienceCohort'), disabled: audienceLocked }]} />
+              {draft.audience === 'COHORT' ? (
+                <Field htmlFor="event-cohort" label={t('form.cohort')} error={fieldError('cohortId')} required>
+                  <Select id="event-cohort" value={draft.cohortId} onValueChange={(v) => { set('cohortId', v); setErrors((e) => ({ ...e, cohortId: undefined })); }}
+                    disabled={audienceLocked} invalid={!!errors.cohortId} placeholder="—" options={cohortOptions.map((c) => ({ value: c.id, label: c.name }))} />
+                </Field>
+              ) : null}
+            </div>
+          ) : null}
           <div className="grid gap-6 sm:grid-cols-2">
             <Field htmlFor="event-kind" label={t('form.locationKind')}>
               <Select id="event-kind" value={draft.locationKind} onValueChange={(v) => set('locationKind', v as LocationKind)} disabled={busy}
