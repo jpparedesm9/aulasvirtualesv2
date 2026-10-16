@@ -40,33 +40,38 @@ public class CalendarQueryService {
      */
     @Transactional(readOnly = true)
     public Page range(Instant from, Instant to, UUID courseId) {
-        Rows r = rows(from, to, courseId);
-        return new Page(events.views(r.events()), r.deadlines());
+        EventAudience.Viewer viewer = access.viewer();
+        Rows r = rows(from, to, courseId, viewer);
+        return new Page(events.views(r.events(), viewer), r.deadlines());
     }
 
     /** Lo próximo del curso desde ahora (92 días), cada lista recortada a {@code limit}; solo se construye la vista de lo que se devuelve. */
     @Transactional(readOnly = true)
     public Page upcoming(UUID courseId, int limit) {
         Instant now = clock.now();
-        Rows r = rows(now, now.plus(MAX_RANGE), courseId);
-        return new Page(events.views(r.events().stream().limit(limit).toList()), r.deadlines().stream().limit(limit).toList());
+        EventAudience.Viewer viewer = access.viewer();
+        Rows r = rows(now, now.plus(MAX_RANGE), courseId, viewer);
+        return new Page(events.views(r.events().stream().limit(limit).toList(), viewer), r.deadlines().stream().limit(limit).toList());
     }
 
-    /** Filas visibles (ya ordenadas por inicio) y fechas límite ordenadas, sin construir aún las vistas de los eventos. */
+    /**
+     * Filas visibles (ya ordenadas por inicio) y fechas límite ordenadas, sin construir aún las vistas de los eventos. La visibilidad de
+     * cada evento la decide {@link EventAccess#canSee} con el mismo {@code viewer} (sus cohortes se leen una vez por petición, R7).
+     */
     private record Rows(List<EventStore.Row> events, List<Deadline> deadlines) { }
 
-    private Rows rows(Instant from, Instant to, UUID courseId) {
+    private Rows rows(Instant from, Instant to, UUID courseId, EventAudience.Viewer viewer) {
         if (from == null || to == null || !to.isAfter(from) || Duration.between(from, to).compareTo(MAX_RANGE) > 0) {
             throw new DomainException(ErrorCode.CALENDAR_RANGE_INVALID);
         }
-        UUID me = access.currentUser();
+        UUID me = viewer.userId();
         List<UUID> candidates = courseId != null ? List.of(courseId) : enrollments.courseIdsOf(me);
         List<UUID> visible = candidates.stream()
                 .filter(c -> courses.find(c).isPresent() && (materials.canEdit(c) || (!courses.isHiddenFor(c, me) && materials.canView(c))))
                 .toList();
         // Los de institución van siempre, salvo cuando se pidió un curso que el usuario no ve (listas vacías).
         boolean includeInstitution = courseId == null || !visible.isEmpty();
-        List<EventStore.Row> ev = store.between(from, to, visible, includeInstitution).stream().filter(access::canSee).toList();
+        List<EventStore.Row> ev = store.between(from, to, visible, includeInstitution).stream().filter(e -> access.canSee(e, viewer)).toList();
         List<Deadline> dl = visible.stream().flatMap(c -> sources.stream().flatMap(s -> s.upcoming(c, from, to).stream()))
                 .sorted(Comparator.comparing(Deadline::at).thenComparing(Deadline::kind).thenComparing(Deadline::itemId)).toList();
         return new Rows(ev, dl);

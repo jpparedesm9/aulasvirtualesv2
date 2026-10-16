@@ -19,7 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Asistencia a un evento («Asistiré» / «No asistiré»), por ocurrencia. Responde quien ve el evento (si no, 404) y es de su audiencia
- * (si no, 403; ver {@link EventAccess#isAudience}) mientras no haya terminado (si no, 422 {@code EVENT_ATTENDANCE_CLOSED}). {@code ALL} en
+ * (si no, 403; ver {@link EventAudience#includes}) mientras no haya terminado (si no, 422 {@code EVENT_ATTENDANCE_CLOSED}). {@code ALL} en
  * una serie: esta ocurrencia y las siguientes que aún no terminaron. Responder no avisa a nadie.
  */
 @Service
@@ -46,15 +46,17 @@ public class AttendanceService {
 
     @Transactional
     public EventView respond(UUID eventId, Status status, EventService.Scope scope) {
-        EventStore.Row e = requireOpen(eventId);
-        attendance.upsert(targets(e, scope), access.currentUser(), status.name(), clock.now());
-        return events.view(e);
+        EventAudience.Viewer v = access.viewer();
+        EventStore.Row e = requireOpen(eventId, v);
+        attendance.upsert(targets(e, scope), v.userId(), status.name(), clock.now());
+        return events.views(List.of(e), v).get(0);
     }
 
     @Transactional
     public void withdraw(UUID eventId, EventService.Scope scope) {
-        EventStore.Row e = requireOpen(eventId);
-        attendance.delete(targets(e, scope), access.currentUser());
+        EventAudience.Viewer v = access.viewer();
+        EventStore.Row e = requireOpen(eventId, v);
+        attendance.delete(targets(e, scope), v.userId());
     }
 
     /** Lista para quien edita el evento (si no, 403): nombres por orden alfabético y cuántos de la audiencia actual no respondieron. */
@@ -76,10 +78,10 @@ public class AttendanceService {
                 .map(r -> new Attendee(r.userId(), names.getOrDefault(r.userId(), ""))).sorted(BY_NAME).toList();
     }
 
-    /** 404 si no lo ve, 403 si no es de la audiencia, 422 si ya terminó. */
-    private EventStore.Row requireOpen(UUID eventId) {
-        EventStore.Row e = events.require(eventId);
-        if (!access.isAudience(e)) throw new DomainException(ErrorCode.FORBIDDEN);
+    /** 404 si no lo ve, 403 si no es de la audiencia (un editor fuera de la cohorte lo ve pero no lo es, R4), 422 si ya terminó. */
+    private EventStore.Row requireOpen(UUID eventId, EventAudience.Viewer v) {
+        EventStore.Row e = events.require(eventId, v);
+        if (!access.isAudience(e, v)) throw new DomainException(ErrorCode.FORBIDDEN);
         if (!clock.now().isBefore(e.endsAt())) throw new DomainException(ErrorCode.EVENT_ATTENDANCE_CLOSED);
         return e;
     }

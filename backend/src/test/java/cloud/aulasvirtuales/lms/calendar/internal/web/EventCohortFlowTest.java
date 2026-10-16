@@ -29,7 +29,7 @@ class EventCohortFlowTest extends AbstractIntegrationTest {
     @Autowired Environment env;
     @MockitoBean CalendarClock clock;
     final List<UUID> tenants = new ArrayList<>();
-    TestFixtures.ProvisionedTenant t; TenantApi api; String admin, teacher, student, outsider, courseId, night, empty;
+    TestFixtures.ProvisionedTenant t; TenantApi api; String admin, teacher, student, outsider, courseId, night, empty; UUID student2Id;
 
     static final String EVENT = """
             {"title":"Clase en vivo","startsAt":"2026-11-03T15:00:00Z","durationMinutes":60,
@@ -50,7 +50,7 @@ class EventCohortFlowTest extends AbstractIntegrationTest {
         courseId = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"EC1\",\"fullName\":\"Cohortes 1\"}"), "$.id");
         UUID teacherId = UUID.fromString(api.createUser(admin, "profe"));
         UUID studentId = UUID.fromString(api.createUser(admin, "alumna"));
-        UUID student2Id = UUID.fromString(api.createUser(admin, "alumno"));
+        student2Id = UUID.fromString(api.createUser(admin, "alumno"));
         UUID outsiderId = UUID.fromString(api.createUser(admin, "ajeno"));
         enrol(teacherId, "teacher");
         enrol(studentId, "student");
@@ -194,5 +194,48 @@ class EventCohortFlowTest extends AbstractIntegrationTest {
         assertThat(api.get(outsider, "/api/tenant/calendar/cohorts?courseId=" + courseId)).hasStatus(404);
         assertThat(TenantApi.<List<String>>json(api.get(admin, "/api/tenant/calendar/cohorts"), "$[*].name")).containsExactly("Turno noche", "Vacía");
         assertThat(api.get(teacher, "/api/tenant/calendar/cohorts")).hasStatus(403);
+    }
+
+    /** Serie con la cohorte noche; con la primera ya pasada, «Todos» desde la segunda la cambia a {@code other}: noche, other, other, other. */
+    private List<String> seriesWithCohortChangedFromTheSecond(String other) {
+        String first = TenantApi.json(api.post(teacher, events(), WEEKLY.formatted(audience(night))), "$.id");
+        List<String> ids = TenantApi.json(api.get(teacher, RANGE), "$.events[*].id");
+        assertThat(ids).hasSize(4).startsWith(first);
+        when(clock.now()).thenReturn(Instant.parse("2026-11-04T12:00:00Z"));                                           // la primera ya pasó
+        assertThat(api.patch(teacher, event(ids.get(1)) + "?scope=ALL", "{" + audience(other).substring(1) + "}")).hasStatusOk();
+        assertThat(cohortsOfSeries(first)).containsExactly(night, other, other, other);
+        return ids;
+    }
+
+    /** Regenerar con «Todos» desde la primera (pasada, aún noche) sin audiencia: lo regenerado lleva la cohorte de la SERIE. */
+    @Test
+    void regeneratingFromAPastOccurrenceKeepsTheSeriesCohort() {
+        String day = cohort(api, admin, "Turno día", student2Id);
+        List<String> ids = seriesWithCohortChangedFromTheSecond(day);
+        assertThat(api.patch(teacher, event(ids.get(0)) + "?scope=ALL", "{\"startsAt\":\"2026-11-05T15:00:00Z\"}")).hasStatusOk();
+        assertThat(cohortsOfSeries(ids.get(0))).hasSize(4).containsOnly(day);
+    }
+
+    /** Lo mismo con audiencia en el PATCH: lo regenerado lleva la pedida. */
+    @Test
+    void regeneratingWithAudienceUsesTheRequestedCohort() {
+        String day = cohort(api, admin, "Turno día", student2Id);
+        List<String> ids = seriesWithCohortChangedFromTheSecond(day);
+        assertThat(api.patch(teacher, event(ids.get(0)) + "?scope=ALL",
+                "{\"startsAt\":\"2026-11-05T15:00:00Z\"" + audience(night) + "}")).hasStatusOk();
+        assertThat(cohortsOfSeries(ids.get(0))).hasSize(4).containsOnly(night);
+        superuser(j -> assertThat(j.queryForObject("SELECT cohort_id::text FROM event_series WHERE id = (SELECT series_id FROM event WHERE id = ?::uuid)",
+                String.class, ids.get(0))).isEqualTo(night));
+    }
+
+    /** R3: pedir la cohorte que ya tiene la serie no la revalida aunque haya dejado de ser elegible (la editada tenía otra). */
+    @Test
+    void requestingTheSeriesCohortIsNotRevalidated() {
+        String day = cohort(api, admin, "Turno día", student2Id);
+        List<String> ids = seriesWithCohortChangedFromTheSecond(day);
+        assertThat(api.delete(admin, "/api/tenant/cohorts/" + day + "/members/" + student2Id)).hasStatus2xxSuccessful();   // ya no es elegible
+        assertThat(api.patch(teacher, event(ids.get(0)) + "?scope=ALL",
+                "{\"startsAt\":\"2026-11-05T15:00:00Z\"" + audience(day) + "}")).hasStatusOk();
+        assertThat(cohortsOfSeries(ids.get(0))).hasSize(4).containsOnly(day);
     }
 }

@@ -150,16 +150,20 @@ public class EventService {
      * regla (comparada ya normalizada con el día original), el día local del evento editado o la zona (la que venga en el PATCH frente a la
      * de la serie: una edición «solo este» pudo cambiar la de la fila); si no, se copia el contenido conservando los ids (ver {@link #shift}).
      * Una cohorte pedida se escribe antes en la serie y en todas sus ocurrencias desde ahora, desprendidas incluidas (R2): no regenera, y
-     * las pasadas conservan la suya; la editada la recibe por {@link #applyChanges}.
+     * las pasadas conservan la suya; la editada también la recibe. Solo se valida si cambia la de la SERIE (R3): pedir la que ya tiene no se
+     * revalida aunque la editada (p. ej. una pasada) tenga otra.
+     * Sin cohorte pedida, la de la serie es la que manda: lo que se regenere nace con ella, no con la de la editada (una pasada puede
+     * conservar una anterior).
      */
     private EventView updateSeries(EventStore.Row e, Spec p, SeriesStore.SeriesRow series, Instant now) {
-        EventStore.Row next = applyChanges(e, p, now).withSeries(e.seriesId(), e.seriesDate(), false);
+        EventStore.Row next = applyChanges(e, withoutCohort(p), now).withSeries(e.seriesId(), e.seriesDate(), false);
+        UUID seriesCohort = series.cohortId();
         if (p.cohort() != null) {
-            UUID cohort = next.cohortId();
-            // applyChanges ya la validó si cambiaba respecto de la editada; si solo cambia respecto de la serie, se valida aquí (R3).
-            if (Objects.equals(cohort, e.cohortId()) && !Objects.equals(cohort, series.cohortId())) eventCohorts.requireValid(e.courseId(), cohort);
-            seriesStore.setCohort(series.id(), cohort);
-            store.setCohortFrom(series.id(), now, cohort);
+            seriesCohort = p.cohort().cohortId();
+            if (!Objects.equals(seriesCohort, series.cohortId())) eventCohorts.requireValid(e.courseId(), seriesCohort);
+            next = next.withCohort(seriesCohort);
+            seriesStore.setCohort(series.id(), seriesCohort);
+            store.setCohortFrom(series.id(), now, seriesCohort);
         }
         LocalDate originalDay = LocalDate.ofInstant(e.startsAt(), ZoneId.of(e.timezone()));
         ZoneId zone = ZoneId.of(next.timezone());
@@ -167,7 +171,14 @@ public class EventService {
         boolean ruleChanged = p.recurrence() != null && !p.recurrence().withStartDay(originalDay).equals(series.rule());
         boolean zoneChanged = p.timezone() != null && !next.timezone().equals(series.timezone());
         boolean regenerate = ruleChanged || !local.toLocalDate().equals(originalDay) || zoneChanged;
-        return regenerate ? regenerate(e, next, ruleChanged ? p.recurrence() : null, series, originalDay, local, zone, now) : shift(e, next, p, series, now);
+        return regenerate ? regenerate(e, next, ruleChanged ? p.recurrence() : null, series, seriesCohort, originalDay, local, zone, now)
+                : shift(e, next, p, series, now);
+    }
+
+    /** {@code p} sin cohorte: la de una serie la resuelve {@link #updateSeries} frente a la serie, no frente a la fila editada. */
+    private static Spec withoutCohort(Spec p) {
+        return p.cohort() == null ? p : new Spec(p.courseId(), p.title(), p.description(), p.startsAt(), p.durationMinutes(), p.timezone(),
+                p.locationKind(), p.locationUrl(), p.locationAddress(), p.coverAssetId(), p.recurrence(), null);
     }
 
     /**
@@ -196,10 +207,12 @@ public class EventService {
      * {@code count} cuenta desde el ancla. Las futuras no desprendidas desde la editada (o desde su hora nueva, si es anterior) se borran
      * antes de escribirla, para que su día nuevo no choque con la ocurrencia que lo ocupaba (UNIQUE (series_id, series_date)); si ese día
      * lo sigue ocupando una fila que se queda (anterior, desprendida o pasada), 409 y la transacción se deshace. Después se insertan los
-     * días generados que no ocupe ya una fila que queda.
+     * días generados que no ocupe ya una fila que queda. Lo regenerado nace con {@code seriesCohort} (la de la serie tras la edición), y el
+     * ancla también si queda en el futuro; un ancla que sigue en el pasado conserva la suya (R2).
      */
-    private EventView regenerate(EventStore.Row e, EventStore.Row next, Recurrence newRule, SeriesStore.SeriesRow series, LocalDate originalDay,
-                                 LocalDateTime local, ZoneId zone, Instant now) {
+    private EventView regenerate(EventStore.Row e, EventStore.Row next, Recurrence newRule, SeriesStore.SeriesRow series, UUID seriesCohort,
+                                 LocalDate originalDay, LocalDateTime local, ZoneId zone, Instant now) {
+        if (!next.startsAt().isBefore(now)) next = next.withCohort(seriesCohort);
         LocalDate anchor = local.toLocalDate();
         Recurrence rule = (newRule != null ? newRule : rescaled(series, originalDay, anchor)).withStartDay(anchor);
         List<LocalDate> days = upcoming(OccurrenceGenerator.dates(rule, anchor, series.excludedDates()), anchor, local.toLocalTime(), zone, now);
@@ -211,7 +224,8 @@ public class EventService {
         taken.add(anchor);
         seriesStore.updateRule(series.id(), rule, next.timezone(), anchor);
         write(e, next.withSeries(series.id(), anchor, false), now);
-        for (LocalDate d : days) if (!taken.contains(d)) insertOccurrence(next, series.id(), d, local.toLocalTime(), zone);
+        EventStore.Row content = next.withCohort(seriesCohort);
+        for (LocalDate d : days) if (!taken.contains(d)) insertOccurrence(content, series.id(), d, local.toLocalTime(), zone);
         return view(store.find(e.id()).orElseThrow());
     }
 
@@ -343,12 +357,16 @@ public class EventService {
         if (!store.delete(e.id())) throw new DomainException(ErrorCode.NOT_FOUND);
     }
 
-    /** Lo que baja el {@code .ics} de «toda la serie»: sus ocurrencias futuras; sin serie o sin futuras, solo el evento. 404 si no se puede ver. */
+    /**
+     * Lo que baja el {@code .ics} de «toda la serie»: sus ocurrencias futuras que el usuario ve (una pasada puede conservar otra cohorte que
+     * las futuras, R2); sin serie o sin futuras visibles, solo el evento. 404 si no se puede ver.
+     */
     @Transactional(readOnly = true)
     public List<EventStore.Row> seriesForIcs(UUID id) {
-        EventStore.Row e = require(id);
+        EventAudience.Viewer v = access.viewer();
+        EventStore.Row e = require(id, v);
         if (e.seriesId() == null) return List.of(e);
-        List<EventStore.Row> future = store.futureOfSeries(e.seriesId(), clock.now());
+        List<EventStore.Row> future = store.futureOfSeries(e.seriesId(), clock.now()).stream().filter(o -> access.canSee(o, v)).toList();
         return future.isEmpty() ? List.of(e) : future;
     }
 
@@ -361,31 +379,44 @@ public class EventService {
     }
 
     @Transactional(readOnly = true)
-    public EventView get(UUID id) { return view(require(id)); }
+    public EventView get(UUID id) {
+        EventAudience.Viewer v = access.viewer();
+        return views(List.of(require(id, v)), v).get(0);
+    }
 
     /** 404 si no existe o el usuario actual no puede verlo (no se distingue, como el resto de la plataforma). */
-    public EventStore.Row require(UUID id) {
+    public EventStore.Row require(UUID id) { return require(id, access.viewer()); }
+
+    /** {@link #require(UUID)} con el {@code viewer} ya calculado en la petición. */
+    EventStore.Row require(UUID id, EventAudience.Viewer v) {
         EventStore.Row e = store.find(id).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        if (!access.canSee(e)) throw new DomainException(ErrorCode.NOT_FOUND);
+        if (!access.canSee(e, v)) throw new DomainException(ErrorCode.NOT_FOUND);
         return e;
     }
 
     public EventView view(EventStore.Row e) { return views(List.of(e)).get(0); }
 
+    /** {@link #views(List, EventAudience.Viewer)} calculando el {@code viewer} (caminos de un solo evento). */
+    public List<EventView> views(List<EventStore.Row> rows) { return rows.isEmpty() ? List.of() : views(rows, access.viewer()); }
+
+    /** La audiencia de un evento para un mismo {@code viewer} solo depende de su curso y su cohorte. */
+    private record AudienceKey(UUID courseId, UUID cohortId) { }
+
     /**
-     * Vistas de una lista: cada serie se lee una sola vez, la asistencia de todos los eventos y los nombres de sus cohortes salen de UNA
-     * consulta cada uno y la audiencia se calcula una vez por curso (la clave {@code null} es la institución).
+     * Vistas de una lista para el {@code viewer} de la petición: cada serie se lee una sola vez, la asistencia de todos los eventos y los
+     * nombres de sus cohortes salen de UNA consulta cada uno y la audiencia se calcula una vez por curso y cohorte (curso {@code null} es la
+     * institución).
      */
-    public List<EventView> views(List<EventStore.Row> rows) {
+    List<EventView> views(List<EventStore.Row> rows, EventAudience.Viewer viewer) {
         if (rows.isEmpty()) return List.of();
         Map<UUID, SeriesView> seriesById = new HashMap<>();
-        Map<UUID, AttendanceStore.Summary> summaries = attendance.summaries(rows.stream().map(EventStore.Row::id).toList(), access.currentUser());
+        Map<UUID, AttendanceStore.Summary> summaries = attendance.summaries(rows.stream().map(EventStore.Row::id).toList(), viewer.userId());
         Map<UUID, String> cohortNames = cohorts.names(rows.stream().map(EventStore.Row::cohortId).filter(Objects::nonNull).collect(Collectors.toSet()));
-        Map<UUID, Boolean> audienceByCourse = new HashMap<>();
+        Map<AudienceKey, Boolean> audience = new HashMap<>();
         Instant now = clock.now();
         return rows.stream().map(r -> {
             AttendanceStore.Summary s = summaries.getOrDefault(r.id(), AttendanceStore.Summary.NONE);
-            boolean member = audienceByCourse.computeIfAbsent(r.courseId(), c -> access.isAudience(r));
+            boolean member = audience.computeIfAbsent(new AudienceKey(r.courseId(), r.cohortId()), k -> access.isAudience(r, viewer));
             String cohortName = r.cohortId() == null ? null : cohortNames.get(r.cohortId());
             EventViews.CohortView cohort = cohortName == null ? null : new EventViews.CohortView(r.cohortId(), cohortName);
             return view(r, seriesById, new EventViews.Attendance(s.going(), s.notGoing(), s.mine(), member && now.isBefore(r.endsAt())), cohort);
