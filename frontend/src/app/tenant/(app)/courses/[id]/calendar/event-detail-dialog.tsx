@@ -4,6 +4,7 @@ import { Alert, Dialog, DialogContent, Skeleton } from '@/components/ui';
 import { useEvent } from '@/lib/calendar/hooks';
 import { isoToZonedLocal } from '@/lib/calendar/zoned';
 import { LazyForumMarkdown } from '@/lib/community/lazy-forum-markdown';
+import { AttendanceButtons } from './attendance';
 import { AddMenu, JoinLink, OwnerActions } from './event-actions';
 import { EventOrigin, EventPlace, EventRepeat } from './event-card';
 import { formatTime } from './format';
@@ -47,6 +48,7 @@ export function EventDetailDialog({ id, timezone, now, showCourseName, onClose }
               </div>
             </div>
             {event.description ? <LazyForumMarkdown source={event.description} className="text-sm text-fg-default" /> : null}
+            <AttendanceButtons event={event} />
             <div className="flex flex-wrap items-center gap-3">
               <JoinLink event={event} now={now} />
               <AddMenu event={event} />

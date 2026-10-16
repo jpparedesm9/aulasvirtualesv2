@@ -63,3 +63,22 @@ describe('calendarApi', () => {
     expect(calendarApi.icsHref('e1', 'ALL')).toBe('/bff/tenant/events/e1.ics?scope=ALL');
   });
 });
+
+describe('attendance', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('answers with PUT and the scope, withdraws with DELETE and lists attendees', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({}));
+    await calendarApi.respond('e1', 'GOING', 'ALL');
+    expect(String(spy.mock.calls[0]![0])).toBe('/bff/tenant/events/e1/attendance?scope=ALL');
+    expect(spy.mock.calls[0]![1]).toMatchObject({ method: 'PUT' });
+    expect(JSON.parse(String(spy.mock.calls[0]![1]!.body))).toEqual({ status: 'GOING' });
+    spy.mockImplementation(async () => new Response(null, { status: 204 }));
+    await calendarApi.withdraw('e1', 'THIS');
+    expect(String(spy.mock.calls[1]![0])).toBe('/bff/tenant/events/e1/attendance?scope=THIS');
+    expect(spy.mock.calls[1]![1]).toMatchObject({ method: 'DELETE' });
+    spy.mockImplementation(async () => Response.json({ going: [], notGoing: [], noResponse: 0 }));
+    await calendarApi.attendees('e1');
+    expect(String(spy.mock.calls[2]![0])).toBe('/bff/tenant/events/e1/attendees');
+  });
+});

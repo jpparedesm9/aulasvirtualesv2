@@ -1,6 +1,6 @@
 import { googleCalendarHref } from './links';
 
-const base = { id: 'e1', courseId: null, courseName: null, description: 'Traer dudas', durationMinutes: 60, timezone: 'UTC', locationKind: 'ONLINE' as const, locationAddress: null, coverUrl: null, createdBy: { id: 'u', name: 'Luis' }, canEdit: false, sequence: 0, series: null, detached: false };
+const base = { id: 'e1', courseId: null, courseName: null, description: 'Traer dudas', durationMinutes: 60, timezone: 'UTC', locationKind: 'ONLINE' as const, locationAddress: null, coverUrl: null, createdBy: { id: 'u', name: 'Luis' }, canEdit: false, sequence: 0, series: null, detached: false, attendance: { going: 0, notGoing: 0, mine: null, canRespond: false } };
 
 it('builds a Google Calendar link with UTC dates and the join url', () => {
   const u = new URL(googleCalendarHref({ ...base, title: 'Clase & más', startsAt: '2026-11-03T15:00:00Z', endsAt: '2026-11-03T16:00:00Z', locationUrl: 'https://zoom.us/j/1' }));

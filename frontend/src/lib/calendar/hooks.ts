@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { calendarApi } from './api';
 import { calendarKey } from './keys';
-import type { CalendarPage, EditScope, EventInput, EventView } from './types';
+import type { AttendanceStatus, Attendees, CalendarPage, EditScope, EventInput, EventView } from './types';
 
 /** Eventos y fechas límite del rango [from, to); con `courseId`, solo los de ese curso (y los de la institución). */
 export function useCalendarRange(from: string, to: string, courseId?: string) {
@@ -41,4 +41,19 @@ export function useDeleteEvent() {
     mutationFn: ({ id, scope }) => calendarApi.remove(id, scope),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['calendar'] }),
   });
+}
+
+/** «Asistiré» / «No asistiré» (`status`) o retirar la respuesta (`status: null`); `ALL` también para las siguientes de la serie. */
+export function useRespond() {
+  const qc = useQueryClient();
+  return useMutation<unknown, Error, { id: string; status: AttendanceStatus | null; scope: EditScope }>({
+    mutationFn: ({ id, status, scope }) => (status === null ? calendarApi.withdraw(id, scope) : calendarApi.respond(id, status, scope)),
+    // también tras un error (p. ej. el evento terminó entretanto): la lista vuelve a mostrar lo que hay en el servidor
+    onSettled: () => qc.invalidateQueries({ queryKey: ['calendar'] }),
+  });
+}
+
+/** Lista de asistentes de un evento (solo para quien puede editarlo). */
+export function useAttendees(id: string) {
+  return useQuery<Attendees>({ queryKey: calendarKey('attendees', id), queryFn: () => calendarApi.attendees(id) });
 }

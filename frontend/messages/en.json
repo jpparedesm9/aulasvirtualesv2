@@ -2312,6 +2312,21 @@
       "FORBIDDEN": "You are not allowed to manage this event.",
       "NOT_FOUND": "This event no longer exists.",
       "generic": "The event could not be saved. Try again."
+    },
+    "attendance": {
+      "label": "Attendance",
+      "going": "I'm going",
+      "notGoing": "Not going",
+      "totals": "{going} going · {notGoing} not going",
+      "alsoNext": "Also for the next ones in the series",
+      "closed": "The event is over: attendance can no longer be changed.",
+      "show": "Show attendees",
+      "hide": "Hide attendees",
+      "listGoing": "Going ({count})",
+      "listNotGoing": "Not going ({count})",
+      "nobody": "Nobody yet",
+      "noResponse": "{count, plural, =0 {Everyone answered} one {# person has not answered} other {# people have not answered}}",
+      "loadError": "The attendee list could not be loaded."
     }
   },
   "community": {

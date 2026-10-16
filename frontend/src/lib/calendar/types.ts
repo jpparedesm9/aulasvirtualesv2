@@ -25,6 +25,28 @@ export interface EventSeries {
   startDate: string;
 }
 
+export type AttendanceStatus = 'GOING' | 'NOT_GOING';
+
+/** Totales de asistencia, la respuesta propia y si quien mira puede responder ahora (es de la audiencia y el evento no terminó). */
+export interface AttendanceSummary {
+  going: number;
+  notGoing: number;
+  mine: AttendanceStatus | null;
+  canRespond: boolean;
+}
+
+export interface Attendee {
+  id: string;
+  name: string;
+}
+
+/** Lista para quien edita el evento: quién asistirá, quién no y cuántos de la audiencia no respondieron. */
+export interface Attendees {
+  going: Attendee[];
+  notGoing: Attendee[];
+  noResponse: number;
+}
+
 /** Evento del calendario tal como lo entrega el backend (`courseId`/`courseName` nulos = evento de la institución). */
 export interface EventView {
   id: string;
@@ -46,6 +68,7 @@ export interface EventView {
   series: EventSeries | null;
   /** La ocurrencia se editó por separado y la serie ya no la mueve. */
   detached: boolean;
+  attendance: AttendanceSummary;
 }
 
 /** Fecha límite de una tarea o actividad, de solo lectura en el calendario. */

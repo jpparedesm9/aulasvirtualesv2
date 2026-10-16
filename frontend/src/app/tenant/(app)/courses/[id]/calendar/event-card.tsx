@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Badge } from '@/components/ui';
 import { recurrenceSummary } from '@/lib/calendar/recurrence';
 import type { EventView } from '@/lib/calendar/types';
+import { AttendanceButtons } from './attendance';
 import { AddMenu, JoinLink, OwnerActions } from './event-actions';
 import { formatTime } from './format';
 
@@ -66,6 +67,7 @@ export function EventCard({ event, now, timezone, showCourseName, onOpen }: { ev
         <EventPlace event={event} />
         <EventRepeat event={event} />
         <p className="text-xs text-fg-muted">{t('by', { name: event.createdBy.name })}</p>
+        <AttendanceButtons event={event} />
         <div className="flex flex-wrap items-center gap-3">
           <JoinLink event={event} now={now} />
           <AddMenu event={event} />

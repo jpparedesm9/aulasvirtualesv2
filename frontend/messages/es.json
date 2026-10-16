@@ -2312,6 +2312,21 @@
       "FORBIDDEN": "No tienes permiso para gestionar este evento.",
       "NOT_FOUND": "Este evento ya no existe.",
       "generic": "No se pudo guardar el evento. Inténtalo de nuevo."
+    },
+    "attendance": {
+      "label": "Asistencia",
+      "going": "Asistiré",
+      "notGoing": "No asistiré",
+      "totals": "{going, plural, one {# asistirá} other {# asistirán}} · {notGoing, plural, one {# no} other {# no}}",
+      "alsoNext": "También para las siguientes de la serie",
+      "closed": "El evento ya terminó: la asistencia no se puede cambiar.",
+      "show": "Ver asistentes",
+      "hide": "Ocultar asistentes",
+      "listGoing": "Asistirán ({count})",
+      "listNotGoing": "No asistirán ({count})",
+      "nobody": "Nadie todavía",
+      "noResponse": "{count, plural, =0 {Todos respondieron} one {# persona sin responder} other {# personas sin responder}}",
+      "loadError": "No se pudo cargar la lista de asistentes."
     }
   },
   "community": {
