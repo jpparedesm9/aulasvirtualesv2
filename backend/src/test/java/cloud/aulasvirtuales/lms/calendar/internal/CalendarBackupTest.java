@@ -69,8 +69,8 @@ class CalendarBackupTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void seriesAreBackedUpBeforeTheirOccurrences() {
-        assertThat(new CalendarBackupContributor().tables()).extracting(t -> t.name()).containsExactly("event_series", "event");
+    void seriesThenOccurrencesThenAttendanceAreBackedUp() {
+        assertThat(new CalendarBackupContributor().tables()).extracting(t -> t.name()).containsExactly("event_series", "event", "event_attendance");
     }
 
     @Test
@@ -146,5 +146,34 @@ class CalendarBackupTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<Integer>json(back, "$.sequence")).isEqualTo(1);
         superuser(jdbc -> assertThat(jdbc.queryForObject("SELECT reminder_sent_at FROM event WHERE id = ?", Timestamp.class, UUID.fromString(id)))
                 .isEqualTo(sent));
+    }
+
+    @Test
+    void restoreBringsBackTheAttendanceOfAnEvent() {
+        UUID tenant = t.tenantId();
+        Instant start = Instant.now().plus(30, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        UUID eventId = UUID.randomUUID();
+        superuser(jdbc -> {
+            jdbc.update("""
+                    INSERT INTO event (id, tenant_id, title, starts_at, duration_minutes, timezone, location_kind, location_url, created_by)
+                    VALUES (?, ?, 'Clase', ?, 60, 'UTC', 'ONLINE', 'https://zoom.us/j/1', ?)""", eventId, tenant, Timestamp.from(start), t.adminUserId());
+            jdbc.update("INSERT INTO event_attendance (tenant_id, event_id, user_id, status) VALUES (?, ?, ?, 'GOING')", tenant, eventId, t.adminUserId());
+        });
+
+        var backup = api.post(admin, "/api/tenant/backups", "{\"includeFiles\":false}");
+        assertThat(backup).hasStatus(202);
+        String backupId = TenantApi.json(backup, "$.id");
+        assertThat(api.get(admin, "/api/tenant/backups/" + backupId)).hasStatusOk().bodyJson().extractingPath("$.stats.event_attendance").isEqualTo(1);
+
+        superuser(jdbc -> jdbc.update("DELETE FROM event WHERE id = ?", eventId));   // la cascada se lleva la respuesta
+        superuser(jdbc -> assertThat(jdbc.queryForObject("SELECT count(*) FROM event_attendance WHERE tenant_id = ?", Integer.class, tenant)).isZero());
+
+        var restore = api.post(admin, "/api/tenant/backups/" + backupId + "/restore", "{\"confirm\":\"%s\"}".formatted(t.slug()));
+        assertThat(restore).hasStatus(202);
+        assertThat(api.get(admin, "/api/tenant/backups/" + TenantApi.json(restore, "$.id"))).hasStatusOk()
+                .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+
+        superuser(jdbc -> assertThat(jdbc.queryForObject("SELECT status FROM event_attendance WHERE event_id = ? AND tenant_id = ?", String.class, eventId, tenant))
+                .isEqualTo("GOING"));
     }
 }

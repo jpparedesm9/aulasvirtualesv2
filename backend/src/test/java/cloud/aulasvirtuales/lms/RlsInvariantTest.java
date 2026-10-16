@@ -28,7 +28,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
             "forum_space", "forum_topic", "forum_post", "forum_reaction", "forum_read", "forum_report", "forum_attachment", "forum_activity", "forum_video", "forum_post_embedding",
             "badge_award", "activity_mark", "item_progress",
             "assignment_activity", "assignment_submission", "assignment_submission_file",
-            "event", "event_series"));
+            "event", "event_series", "event_attendance"));
 
     @Autowired Environment env;
 
