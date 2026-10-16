@@ -46,11 +46,20 @@ describe('calendarApi', () => {
     const calls = stub();
     await calendarApi.update('e1', { title: 'Nuevo' });
     await calendarApi.remove('e1');
-    expect(calls[0]).toMatchObject({ method: 'PATCH', url: '/bff/tenant/events/e1', body: { title: 'Nuevo' } });
-    expect(calls[1]).toMatchObject({ method: 'DELETE', url: '/bff/tenant/events/e1' });
+    expect(calls[0]).toMatchObject({ method: 'PATCH', url: '/bff/tenant/events/e1?scope=THIS', body: { title: 'Nuevo' } });
+    expect(calls[1]).toMatchObject({ method: 'DELETE', url: '/bff/tenant/events/e1?scope=THIS' });
+  });
+
+  it('sends the scope when editing or removing a whole series', async () => {
+    const calls = stub();
+    await calendarApi.update('e1', { title: 'Nuevo' }, 'ALL');
+    await calendarApi.remove('e1', 'ALL');
+    expect(calls[0]).toMatchObject({ method: 'PATCH', url: '/bff/tenant/events/e1?scope=ALL' });
+    expect(calls[1]).toMatchObject({ method: 'DELETE', url: '/bff/tenant/events/e1?scope=ALL' });
   });
 
   it('builds the .ics href', () => {
     expect(calendarApi.icsHref('e 1')).toBe('/bff/tenant/events/e%201.ics');
+    expect(calendarApi.icsHref('e1', 'ALL')).toBe('/bff/tenant/events/e1.ics?scope=ALL');
   });
 });

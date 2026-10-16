@@ -52,7 +52,7 @@ export function OwnerActions({ event, timezone, onDeleted }: { event: EventView;
   const [deleting, setDeleting] = useState(false);
   if (!event.canEdit) return null;
   const confirmDelete = async () => {
-    await remove.mutateAsync(event.id);
+    await remove.mutateAsync({ id: event.id, scope: 'THIS' });
     setDeleting(false);
     onDeleted?.();
   };

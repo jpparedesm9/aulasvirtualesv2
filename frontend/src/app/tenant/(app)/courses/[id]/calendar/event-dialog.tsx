@@ -86,7 +86,7 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
       let view: EventView;
       if (event) {
         const diff = changedFields(event, input);
-        view = Object.keys(diff).length === 0 ? event : await update.mutateAsync(diff);
+        view = Object.keys(diff).length === 0 ? event : await update.mutateAsync({ partial: diff, scope: 'THIS' });
       } else {
         view = await create.mutateAsync(input);
       }

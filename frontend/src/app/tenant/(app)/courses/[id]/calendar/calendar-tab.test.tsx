@@ -210,7 +210,7 @@ describe('CalendarTab', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Borrar' }));
     const confirm = await screen.findByRole('alertdialog', { name: /¿Borrar «Clase en vivo»\?/ });
     await userEvent.click(within(confirm).getByRole('button', { name: 'Borrar' }));
-    await waitFor(() => expect(calls.find((c) => c.method === 'DELETE')?.url).toBe('/bff/tenant/events/e1'));
+    await waitFor(() => expect(calls.find((c) => c.method === 'DELETE')?.url).toBe('/bff/tenant/events/e1?scope=THIS'));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 

@@ -1,4 +1,27 @@
 export type LocationKind = 'ONLINE' | 'IN_PERSON';
+export type Freq = 'DAILY' | 'WEEKLY' | 'MONTHLY';
+export type Weekday = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU';
+/** Alcance de editar o borrar un evento de una serie: solo esta ocurrencia o toda la serie (desde ella hacia adelante). */
+export type EditScope = 'THIS' | 'ALL';
+
+/** Regla de repetición que se envía al crear o regenerar una serie (`until` es 'yyyy-mm-dd'; exactamente uno de `until`/`count`). */
+export interface RecurrenceInput {
+  freq: Freq;
+  interval: number;
+  weekdays?: Weekday[];
+  until?: string;
+  count?: number;
+}
+
+/** Serie a la que pertenece una ocurrencia, tal como la entrega el backend (`weekdays` en orden de lunes a domingo). */
+export interface EventSeries {
+  id: string;
+  freq: Freq;
+  interval: number;
+  weekdays: Weekday[];
+  until: string | null;
+  count: number | null;
+}
 
 /** Evento del calendario tal como lo entrega el backend (`courseId`/`courseName` nulos = evento de la institución). */
 export interface EventView {
@@ -18,6 +41,9 @@ export interface EventView {
   createdBy: { id: string; name: string };
   canEdit: boolean;
   sequence: number;
+  series: EventSeries | null;
+  /** La ocurrencia se editó por separado y la serie ya no la mueve. */
+  detached: boolean;
 }
 
 /** Fecha límite de una tarea o actividad, de solo lectura en el calendario. */
@@ -45,4 +71,5 @@ export interface EventInput {
   locationUrl?: string;
   locationAddress?: string;
   coverAssetId?: string;
+  recurrence?: RecurrenceInput;
 }

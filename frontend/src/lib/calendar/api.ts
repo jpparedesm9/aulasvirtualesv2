@@ -1,5 +1,5 @@
 import { api } from '@/lib/api/client';
-import type { CalendarPage, EventInput, EventView } from './types';
+import type { CalendarPage, EditScope, EventInput, EventView } from './types';
 
 const enc = encodeURIComponent;
 
@@ -14,8 +14,8 @@ export const calendarApi = {
   get: (id: string) => api.get<EventView>(`tenant/events/${enc(id)}`),
   createInCourse: (courseId: string, input: EventInput) => api.post<EventView>(`tenant/courses/${enc(courseId)}/events`, input),
   createInInstitution: (input: EventInput) => api.post<EventView>('tenant/events', input),
-  update: (id: string, partial: Partial<EventInput>) => api.patch<EventView>(`tenant/events/${enc(id)}`, partial),
-  remove: (id: string) => api.delete<void>(`tenant/events/${enc(id)}`),
-  /** Enlace directo (navegación del navegador, no `fetch`) a la descarga `.ics` del evento. */
-  icsHref: (id: string) => `/bff/tenant/events/${enc(id)}.ics`,
+  update: (id: string, partial: Partial<EventInput>, scope: EditScope = 'THIS') => api.patch<EventView>(`tenant/events/${enc(id)}?scope=${scope}`, partial),
+  remove: (id: string, scope: EditScope = 'THIS') => api.delete<void>(`tenant/events/${enc(id)}?scope=${scope}`),
+  /** Enlace directo (navegación del navegador, no `fetch`) a la descarga `.ics` del evento; con `ALL`, todas las ocurrencias futuras de la serie. */
+  icsHref: (id: string, scope: EditScope = 'THIS') => `/bff/tenant/events/${enc(id)}.ics${scope === 'ALL' ? '?scope=ALL' : ''}`,
 };

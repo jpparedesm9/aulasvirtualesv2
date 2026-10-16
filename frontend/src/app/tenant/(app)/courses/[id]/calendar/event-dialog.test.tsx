@@ -134,7 +134,7 @@ describe('EventDialog', () => {
     await userEvent.type(title(), 'Otro');
     await save();
     await waitFor(() => expect(patched[0]).toEqual({ title: 'Otro' }));
-    expect(calls[0]).toMatchObject({ method: 'PATCH', url: '/bff/tenant/events/e1' });
+    expect(calls[0]).toMatchObject({ method: 'PATCH', url: '/bff/tenant/events/e1?scope=THIS' });
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ title: 'Otro' })));
   });
 

@@ -4,7 +4,12 @@ import type { Deadline, EventView } from '@/lib/calendar/types';
 export const event = (over: Partial<EventView> = {}): EventView => ({
   id: 'e1', courseId: 'c1', courseName: 'Matemática', title: 'Clase en vivo', description: 'Repaso de **funciones**', startsAt: '2026-11-03T15:00:00Z',
   endsAt: '2026-11-03T16:00:00Z', durationMinutes: 60, timezone: 'America/Guayaquil', locationKind: 'ONLINE', locationUrl: 'https://zoom.us/j/1',
-  locationAddress: null, coverUrl: null, createdBy: { id: 'u1', name: 'Ana Pérez' }, canEdit: false, sequence: 0, ...over,
+  locationAddress: null, coverUrl: null, createdBy: { id: 'u1', name: 'Ana Pérez' }, canEdit: false, sequence: 0, series: null, detached: false, ...over,
+});
+
+/** Una ocurrencia de «Clase en vivo» que se repite martes y jueves, 6 veces (martes 3 de noviembre de 2026, 10:00 de Guayaquil). */
+export const weeklyOccurrence = (over: Partial<EventView> = {}): EventView => event({
+  series: { id: 's1', freq: 'WEEKLY', interval: 1, weekdays: ['TU', 'TH'], until: null, count: 6 }, detached: false, ...over,
 });
 
 /** Entrega de una tarea del aula: 04:59Z del viernes 6 = 23:59 del jueves 5 en Guayaquil. */

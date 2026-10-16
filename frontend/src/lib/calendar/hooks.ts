@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { calendarApi } from './api';
 import { calendarKey } from './keys';
-import type { CalendarPage, EventInput, EventView } from './types';
+import type { CalendarPage, EditScope, EventInput, EventView } from './types';
 
 /** Eventos y fechas límite del rango [from, to); con `courseId`, solo los de ese curso (y los de la institución). */
 export function useCalendarRange(from: string, to: string, courseId?: string) {
@@ -29,16 +29,16 @@ export function useCreateEvent(courseId: string | null) {
 
 export function useUpdateEvent(id: string) {
   const qc = useQueryClient();
-  return useMutation<EventView, Error, Partial<EventInput>>({
-    mutationFn: (partial) => calendarApi.update(id, partial),
+  return useMutation<EventView, Error, { partial: Partial<EventInput>; scope: EditScope }>({
+    mutationFn: ({ partial, scope }) => calendarApi.update(id, partial, scope),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['calendar'] }),
   });
 }
 
 export function useDeleteEvent() {
   const qc = useQueryClient();
-  return useMutation<void, Error, string>({
-    mutationFn: (id) => calendarApi.remove(id),
+  return useMutation<void, Error, { id: string; scope: EditScope }>({
+    mutationFn: ({ id, scope }) => calendarApi.remove(id, scope),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['calendar'] }),
   });
 }
