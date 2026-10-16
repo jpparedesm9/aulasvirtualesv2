@@ -1791,3 +1791,77 @@ COMMIT;
 ```
 
 Alternativa más simple: restaurar el `pg_dump` de 26.1 con el backend anterior (pierde lo ocurrido desde el respaldo).
+
+## 27. Calendario fase 2: eventos que se repiten (V33)
+
+Spec: `docs/superpowers/specs/2026-10-15-calendario-fase-2-recurrencia-diseno.md`. ADR: `memory/decisions/0074-calendario-fase-2-eventos-que-se-repiten.md`. Fase 2 del calendario de §26: no depende de cobros ni de la IA. **Implementada en la rama `feat/calendario-fase-2-recurrencia`; todavía no fusionada ni desplegada, y la revisión final de la rama completa sigue pendiente.** Requiere V32 (§26) ya aplicada: Flyway 32 → 33.
+
+**Qué hace:** el docente (o quien tenga `event:manage`, para los de institución) crea un evento que se repite: cada día, cada semana (con los días elegidos) o cada mes, con intervalo de 1 a 4 y fin obligatorio (en una fecha o tras N veces; como mucho 100 ocurrencias y 366 días). Cada ocurrencia es una fila normal de `event`, así que la consulta por rango, el recordatorio de 24 h, el `.ics`, el enlace `?evento=` y el respaldo funcionan como en la fase 1. Editar y borrar ofrecen el alcance «Solo este evento» (`scope=THIS`, por defecto) o «Todos los eventos de la serie» (`scope=ALL`). Crear una serie avisa **una vez** (`event.created` de la primera ocurrencia); `GET /api/tenant/events/{id}.ics?scope=ALL` descarga todas las ocurrencias futuras en un archivo. La serie entra en el respaldo por institución antes que los eventos.
+
+**Migración aditiva:** `V33__event_series.sql` no borra ni reescribe datos. Crea la tabla `event_series` (regla, zona y `excluded_dates date[]`; RLS `ENABLE` + `FORCE` con la política `tenant_isolation`; los `CHECK` `event_series_weekdays_ck` y `event_series_end_ck`; el índice `event_series_tenant_idx`) y añade a `event` las columnas `series_id` (FK con `ON DELETE CASCADE`), `series_date` (día local del hueco) y `detached`, con `event_series_pair_ck`, `UNIQUE (series_id, series_date)` (`event_series_date_uq`) y el índice parcial `event_series_starts_idx`. Los eventos existentes quedan sin serie. Sin cambio de comportamiento hasta que alguien cree una serie. **Reversión manual solo si `event_series` está vacía**: ver 27.4.
+
+### 27.1 Respaldo previo y prueba de V33 sobre una copia
+
+1. **Respaldo previo:** `pg_dump -Fc` en el CT 103 (`/root/backups/pre-v33-<fecha>.dump`) con `SELECT max(version::int) FROM flyway_schema_history WHERE success;` = 32.
+2. **Ensayar V33 sobre una copia** del respaldo (por ejemplo `aulas_v33test`, creada con `createdb` y `pg_restore`): aplicar el script con `psql -v ON_ERROR_STOP=1 -f V33__event_series.sql` y comprobar **con el rol dueño** (con `aulas_app` la RLS oculta las filas y las consultas darían 0):
+
+   ```sql
+   -- la tabla con RLS forzada (relforcerowsecurity = true) y su política
+   SELECT relname, relforcerowsecurity FROM pg_class WHERE relname = 'event_series';
+   SELECT policyname FROM pg_policies WHERE tablename = 'event_series';
+   -- los CHECK y el UNIQUE
+   SELECT conname FROM pg_constraint
+    WHERE conname IN ('event_series_end_ck', 'event_series_weekdays_ck', 'event_series_pair_ck', 'event_series_date_uq');
+   -- los eventos existentes conservan su recuento (todos sin serie)
+   SELECT count(*) AS eventos, count(series_id) AS con_serie FROM event;
+   ```
+
+   Esperado: `event_series` con `relforcerowsecurity = true`; la política `tenant_isolation`; las cuatro restricciones; el recuento de `event` **igual al del respaldo** y `con_serie` = 0. Comprobar también que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
+3. **Borrar la copia** (`dropdb aulas_v33test`) al terminar las comprobaciones.
+
+### 27.2 Despliegue
+
+**Sin variables nuevas**: ni `docker-compose.api.yml` ni `.env` cambian (siguen valiendo las `CALENDAR_*` opcionales de §26.2).
+
+1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V33 (32 → 33; con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers.
+2. **Workers después:** reconstruir y redesplegar `aulasvirtuales-frontend` y `aulasvirtuales-admin` (`pnpm build` + `pnpm cf:build`, §3; Node 24). El frontend nuevo manda `recurrence` y `scope`, que el backend anterior ignoraría (crearía un evento suelto en vez de una serie) o rechazaría.
+
+El presupuesto de bundle de `/tenant/courses/[id]` queda en 323 KB frente a la excepción de 325 KB (la fase 1 dejó 319): **solo 2 KB de margen**. Si `npm run build` falla por el presupuesto, ver el pendiente de recorte de esa ruta en `memory/tasks/backlog.md` antes de subir la excepción.
+
+### 27.3 Humo
+
+En la institución `testing`:
+
+1. Crear una serie semanal de 3 ocurrencias en un curso (`POST /api/tenant/courses/{curso}/events` con `recurrence: {"freq":"WEEKLY","interval":1,"weekdays":["TU"],"count":3}`, o con «Repetir» en el diálogo): responde la primera ocurrencia (201) y `GET /api/tenant/calendar` devuelve las 3, cada una con su `series`.
+2. Verla como alumno matriculado: las 3 ocurrencias en la pestaña Calendario y **un solo** aviso `event.created` en la campana.
+3. Borrar una ocurrencia (`DELETE /api/tenant/events/{id}?scope=THIS`): quedan 2 y el alumno recibe `event.cancelled` de esa ocurrencia.
+4. Cambiar la hora de toda la serie (`PATCH /api/tenant/events/{id}?scope=ALL` con otra `startsAt` el mismo día): las ocurrencias futuras pasan a la hora nueva y conservan sus ids.
+5. `GET /api/tenant/events/{id}.ics?scope=ALL` responde **200** con `Content-Type: text/calendar` y un `VEVENT` por ocurrencia futura.
+6. Limpiar: borrar el resto de la serie con `?scope=ALL`.
+
+### 27.4 Reversión (solo si `event_series` está vacía)
+
+Si ya existe alguna fila en `event_series` **no revertir**: son datos de las instituciones y sus ocurrencias dependen de ella. Comprobarlo: `SELECT count(*) FROM event_series;` debe dar 0. Si está vacía, con el rol dueño y con `app` y `platform-app` parados, antes de desplegar el backend anterior:
+
+```sql
+BEGIN;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM event_series) THEN RAISE EXCEPTION 'hay series: no revertir'; END IF; END $$;
+ALTER TABLE event DROP COLUMN detached, DROP COLUMN series_date, DROP COLUMN series_id;
+DROP TABLE event_series;
+DELETE FROM flyway_schema_history WHERE version = '33';
+COMMIT;
+```
+
+El `DROP COLUMN` arrastra `event_series_pair_ck`, `event_series_date_uq` y `event_series_starts_idx`. Alternativa más simple: restaurar el `pg_dump` de 27.1 con el backend anterior (pierde lo ocurrido desde el respaldo).
+
+### 27.5 Vigilancia la primera semana
+
+Con el rol dueño: series por institución y cuántas ocurrencias tiene cada una, para detectar series vacías o desproporcionadas.
+
+```sql
+SELECT s.tenant_id, s.id, s.freq, count(e.id) AS ocurrencias, count(*) FILTER (WHERE e.detached) AS desprendidas
+  FROM event_series s LEFT JOIN event e ON e.series_id = s.id
+ GROUP BY 1, 2, 3 ORDER BY ocurrencias DESC;
+```
+
+Ninguna serie debería pasar de 100 ocurrencias.
