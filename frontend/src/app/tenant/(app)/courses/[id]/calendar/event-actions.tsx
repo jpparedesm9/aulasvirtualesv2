@@ -2,11 +2,11 @@
 import { CalendarPlus, ExternalLink, Video } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { AlertDialog, AlertDialogContent, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Link, useToast } from '@/components/ui';
+import { AlertDialog, AlertDialogContent, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Link, RadioGroup, useToast } from '@/components/ui';
 import { calendarApi } from '@/lib/calendar/api';
 import { useDeleteEvent } from '@/lib/calendar/hooks';
 import { googleCalendarHref } from '@/lib/calendar/links';
-import type { EventView } from '@/lib/calendar/types';
+import type { EditScope, EventView } from '@/lib/calendar/types';
 import { canJoin } from './format';
 import { LazyEventDialog } from './lazy';
 
@@ -33,6 +33,7 @@ export function AddMenu({ event }: { event: EventView }) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem asChild><a href={calendarApi.icsHref(event.id)} download>{t('addIcs')}</a></DropdownMenuItem>
+        {event.series ? <DropdownMenuItem asChild><a href={calendarApi.icsHref(event.id, 'ALL')} download>{t('recurrence.addSeriesIcs')}</a></DropdownMenuItem> : null}
         <DropdownMenuItem asChild>
           <a href={googleCalendarHref(event)} target="_blank" rel="noopener">{t('addGoogle')}<ExternalLink aria-hidden strokeWidth={1.75} /></a>
         </DropdownMenuItem>
@@ -50,19 +51,27 @@ export function OwnerActions({ event, timezone, onDeleted }: { event: EventView;
   const remove = useDeleteEvent();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [scope, setScope] = useState<EditScope>('THIS');
   if (!event.canEdit) return null;
   const confirmDelete = async () => {
-    await remove.mutateAsync({ id: event.id, scope: 'THIS' });
+    await remove.mutateAsync({ id: event.id, scope: event.series ? scope : 'THIS' });
     setDeleting(false);
     onDeleted?.();
   };
   return (
     <>
       <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>{t('edit')}</Button>
-      <Button variant="ghost" size="sm" className="text-status-danger-fg" onClick={() => setDeleting(true)}>{t('delete')}</Button>
+      <Button variant="ghost" size="sm" className="text-status-danger-fg" onClick={() => { setScope('THIS'); setDeleting(true); }}>{t('delete')}</Button>
       {editing ? <LazyEventDialog courseId={event.courseId} event={event} defaultTimezone={timezone} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} /> : null}
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         {deleting ? <AlertDialogContent title={t('deleteConfirm', { title: event.title })} confirmLabel={t('delete')} cancelLabel={tc('cancel')} tone="danger"
+          description={event.series ? (
+            <div className="grid gap-4">
+              <RadioGroup aria-label={t('recurrence.scope')} value={scope} onValueChange={(v) => setScope(v as EditScope)}
+                options={[{ value: 'THIS', label: t('recurrence.scopeThis') }, { value: 'ALL', label: t('recurrence.deleteScopeAll') }]} />
+              <p>{t('recurrence.pastKept')}</p>
+            </div>
+          ) : undefined}
           onConfirm={confirmDelete} onError={() => toast({ title: te('generic'), tone: 'danger' })} /> : null}
       </AlertDialog>
     </>

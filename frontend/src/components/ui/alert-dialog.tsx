@@ -30,7 +30,8 @@ export function AlertDialogContent({ title, description, confirmLabel, cancelLab
       <A.Overlay className={overlayClassName} />
       <A.Content className={cn('fixed left-1/2 top-1/2 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2', panelClassName, className)} onEscapeKeyDown={(e) => { if (pending) e.preventDefault(); else onEscapeKeyDown?.(e); }} {...props}>
         <A.Title className="text-lg font-semibold tracking-tight text-fg-primary">{title}</A.Title>
-        {description ? <A.Description className="mt-4 text-sm text-fg-muted">{description}</A.Description> : null}
+        {/* `div`, no `p`: la descripción puede llevar bloques (p. ej. un grupo de radio). */}
+        {description ? <A.Description asChild><div className="mt-4 text-sm text-fg-muted">{description}</div></A.Description> : null}
         <div className="mt-9 flex flex-col-reverse gap-4 sm:flex-row sm:justify-end">
           <A.Cancel asChild><Button variant="secondary" disabled={pending}>{cancelLabel}</Button></A.Cancel>
           <A.Action asChild onClick={async (e) => { e.preventDefault(); setBusy(true); try { await onConfirm(); } catch (err) { onError?.(err); } finally { setBusy(false); } }}>

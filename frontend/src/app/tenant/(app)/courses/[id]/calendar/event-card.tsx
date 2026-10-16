@@ -1,8 +1,10 @@
 'use client';
-import { MapPin, Video } from 'lucide-react';
+import { MapPin, Repeat, Video } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Badge } from '@/components/ui';
+import { recurrenceSummary } from '@/lib/calendar/recurrence';
 import type { EventView } from '@/lib/calendar/types';
+import { isoToZonedLocal } from '@/lib/calendar/zoned';
 import { AddMenu, JoinLink, OwnerActions } from './event-actions';
 import { formatTime } from './format';
 
@@ -15,6 +17,22 @@ export function EventPlace({ event }: { event: EventView }) {
     <p className="flex min-w-0 items-center gap-2 text-sm text-fg-muted">
       <Icon className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
       <span className="min-w-0 break-words">{online ? t('online') : [t('inPerson'), event.locationAddress].filter(Boolean).join(' · ')}</span>
+    </p>
+  );
+}
+
+/** «Se repite cada semana los martes…» (y «Modificado» si esta ocurrencia se editó aparte) de un evento con serie; nada si es suelto. */
+export function EventRepeat({ event }: { event: EventView }) {
+  const t = useTranslations('calendar');
+  const locale = useLocale();
+  if (!event.series) return null;
+  // La regla cuenta los días en la zona del evento, no en la del usuario.
+  const startDay = isoToZonedLocal(event.startsAt, event.timezone).slice(0, 10);
+  return (
+    <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-muted">
+      <Repeat className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />
+      <span className="min-w-0 break-words">{recurrenceSummary(event.series, startDay, t, locale)}</span>
+      {event.detached ? <Badge size="sm">{t('recurrence.edited')}</Badge> : null}
     </p>
   );
 }
@@ -47,6 +65,7 @@ export function EventCard({ event, now, timezone, showCourseName, onOpen }: { ev
           <EventOrigin event={event} showCourseName={showCourseName} />
         </div>
         <EventPlace event={event} />
+        <EventRepeat event={event} />
         <p className="text-xs text-fg-muted">{t('by', { name: event.createdBy.name })}</p>
         <div className="flex flex-wrap items-center gap-3">
           <JoinLink event={event} now={now} />

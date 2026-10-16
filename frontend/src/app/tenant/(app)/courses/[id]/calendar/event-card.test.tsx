@@ -1,7 +1,7 @@
 import { renderWithProviders as render, screen, userEvent } from '@/test/render';
 import { DeadlineCard } from './deadline-card';
 import { EventCard } from './event-card';
-import { deadline, event } from './fixtures';
+import { deadline, event, weeklyOccurrence } from './fixtures';
 
 const at = (iso: string) => Date.parse(iso);
 const card = (over: Parameters<typeof event>[0] = {}, now = at('2026-10-20T12:00:00Z'), more: { showCourseName?: boolean; onOpen?: (id: string) => void } = {}) =>
@@ -56,6 +56,24 @@ describe('EventCard', () => {
     unmount();
     card({ courseId: null, courseName: null });
     expect(screen.getByText('Institución')).toBeInTheDocument();
+  });
+});
+
+describe('EventCard repeat', () => {
+  it('shows the repeat summary of a series occurrence', () => {
+    render(<EventCard event={weeklyOccurrence()} now={at('2026-10-20T12:00:00Z')} timezone="America/Guayaquil" showCourseName={false} onOpen={vi.fn()} />);
+    expect(screen.getByText(/Se repite cada semana los martes y jueves, 6 veces/)).toBeInTheDocument();
+    expect(screen.queryByText('Modificado')).toBeNull();
+  });
+
+  it('marks a detached occurrence as Modificado', () => {
+    render(<EventCard event={weeklyOccurrence({ detached: true })} now={at('2026-10-20T12:00:00Z')} timezone="America/Guayaquil" showCourseName={false} onOpen={vi.fn()} />);
+    expect(screen.getByText('Modificado')).toBeInTheDocument();
+  });
+
+  it('a one-off event shows no repeat summary', () => {
+    card();
+    expect(screen.queryByText(/Se repite/)).toBeNull();
   });
 });
 

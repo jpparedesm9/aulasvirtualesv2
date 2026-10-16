@@ -5,7 +5,7 @@ import { useEvent } from '@/lib/calendar/hooks';
 import { isoToZonedLocal } from '@/lib/calendar/zoned';
 import { ForumMarkdown } from '@/lib/community/forum-markdown';
 import { AddMenu, JoinLink, OwnerActions } from './event-actions';
-import { EventOrigin, EventPlace } from './event-card';
+import { EventOrigin, EventPlace, EventRepeat } from './event-card';
 import { formatTime } from './format';
 
 /**
@@ -40,6 +40,7 @@ export function EventDetailDialog({ id, timezone, now, showCourseName, onClose }
             </div>
             <div className="grid gap-2">
               <EventPlace event={event} />
+              <EventRepeat event={event} />
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-xs text-fg-muted">{t('by', { name: event.createdBy.name })}</span>
                 <EventOrigin event={event} showCourseName={showCourseName} />
