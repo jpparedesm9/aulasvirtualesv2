@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils/cn';
 import { FocusLink } from './landing-nav';
 
 const WRAP = 'mx-auto w-full max-w-7xl px-6 sm:px-9 lg:px-10';
-const H2 = 'font-serif text-3xl font-medium leading-[1.08] tracking-tight text-fg-primary text-balance sm:text-4xl lg:text-5xl';
+const H2 = 'font-display text-3xl font-semibold leading-[1.05] tracking-tighter text-fg-primary text-balance sm:text-4xl lg:text-5xl';
 const BUTTON = 'inline-flex h-control-lg items-center justify-center rounded-lg px-8 text-sm font-medium transition-colors focus-visible:focus-ring active:scale-[0.97]';
 
 /**
@@ -60,12 +60,12 @@ export function PricingSection({ plans, locale }: { plans: PublicPlans | null; l
               <div key={p.code} data-plan={p.code}
                 className={cn('grid content-start gap-6 rounded-xl p-8 ring-1 ring-inset', isFree ? 'bg-bg-sunken ring-border-subtle' : 'bg-bg-surface shadow-sm ring-border-default')}>
                 <div className="grid gap-1">
-                  <h3 className="font-serif text-2xl font-medium tracking-tight text-fg-primary">{p.name}</h3>
+                  <h3 className="font-display text-2xl font-semibold tracking-tight text-fg-primary">{p.name}</h3>
                   <p className="text-sm text-fg-muted">{p.maxUsers === null ? t('pricingUnlimited') : t('pricingUpTo', { n: p.maxUsers })}</p>
                 </div>
                 <div className="grid gap-1">
                   <p className="text-fg-primary">
-                    <span className="ds-numeral text-4xl">{formatUsd(cents, locale)}</span>
+                    <span className="font-display text-4xl font-semibold tabular-nums tracking-tighter">{formatUsd(cents, locale)}</span>
                     <span className="ml-2 text-sm text-fg-muted">{showAnnual ? t('pricingPerYear') : t('pricingPerMonth')}</span>
                   </p>
                   {showAnnual && p.annualPriceCents > 0 ? <p className="text-xs text-fg-muted">{t('pricingEquivalent', { price: formatUsd(monthlyEquivalent(p.annualPriceCents), locale) })}</p> : null}

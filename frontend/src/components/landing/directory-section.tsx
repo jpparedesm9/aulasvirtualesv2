@@ -43,7 +43,7 @@ export function DirectorySection({ items, error }: { items: DirectoryItem[]; err
     return (
       <div className={cn(BOX, 'grid items-center gap-8 p-8 sm:p-10 lg:grid-cols-2')}>
         <div className="grid justify-items-start gap-4">
-          <span className="font-serif text-2xl font-medium tracking-tight text-fg-primary">{t('dirEmptyTitle')}</span>
+          <span className="font-display text-2xl font-semibold tracking-tight text-fg-primary">{t('dirEmptyTitle')}</span>
           <span className="text-base leading-relaxed text-fg-muted">{t('dirEmptyText')}</span>
           <FocusLink className="mt-3 inline-flex h-control-lg items-center rounded-lg bg-accent px-7 text-sm font-medium text-fg-on-brand hover:bg-accent-hover focus-visible:focus-ring">{t('cta')}</FocusLink>
         </div>
@@ -97,7 +97,7 @@ export function DirectorySection({ items, error }: { items: DirectoryItem[]; err
                   ) : i.logoUrl ? (
                     <span className="grid size-avatar-xl place-items-center rounded-lg bg-bg-surface shadow-sm"><img src={i.logoUrl} alt="" loading="lazy" className="size-icon-lg object-contain" /></span>
                   ) : (
-                    <span aria-hidden className="font-serif text-4xl font-medium tracking-tight text-accent">{initials(i.name)}</span>
+                    <span aria-hidden className="font-display text-4xl font-semibold tracking-tighter text-accent">{initials(i.name)}</span>
                   )}
                 </div>
                 <div className="flex flex-1 flex-col gap-3 p-6">

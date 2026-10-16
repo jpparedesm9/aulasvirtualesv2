@@ -22,9 +22,9 @@ interface Props {
 }
 
 /**
- * Hero: titular, formulario de alta (nombre → dirección con disponibilidad real) y el campus de muestra, que se arma con lo escrito y
- * con el color de marca elegido. Al enviar, lleva al asistente de registro con los datos cargados.
- * El interruptor del directorio solo aparece si el backend expone el directorio (`directoryEnabled`).
+ * Hero partido: a la izquierda el titular y el formulario de alta (nombre → dirección con disponibilidad real); a la derecha el campus
+ * de muestra sobre su escenario de color, que se arma con lo escrito y con el color de marca elegido. Al enviar, lleva al asistente
+ * de registro con los datos cargados. El interruptor del directorio solo aparece si el backend expone el directorio (`directoryEnabled`).
  */
 export function HeroStudio({ baseDomain, directoryEnabled, cover, intro, note }: Props) {
   const t = useTranslations('landing');
@@ -46,13 +46,13 @@ export function HeroStudio({ baseDomain, directoryEnabled, cover, intro, note }:
   };
 
   return (
-    <div className="grid items-start gap-10 lg:grid-cols-12 lg:gap-12">
+    <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
       <div className="grid max-w-xl gap-8 lg:col-span-5">
         {intro}
         <form onSubmit={submit} noValidate className="grid gap-5">
           <label htmlFor="landing-name" className="text-sm font-medium text-fg-primary">{t('formName')}</label>
           <Input id="landing-name" ref={input} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('formNamePlaceholder')}
-            autoComplete="organization" maxLength={200} aria-describedby="slug-status" className="h-control-lg text-base" />
+            autoComplete="organization" maxLength={200} aria-describedby="slug-status" className="h-control-lg rounded-lg border-border-default text-base" />
           <div id="slug-status" aria-live="polite" className="flex min-h-10 items-start gap-4 text-sm">
             <span aria-hidden className={cn('mt-3 size-4 shrink-0 rounded-full', DOT[status])} />
             <span className="grid min-w-0 gap-1">

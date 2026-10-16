@@ -1,5 +1,4 @@
-import { ChevronDown } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ChevronDown, DatabaseBackup, Globe, Languages, ShieldCheck } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 import { DirectorySection } from './directory-section';
 import { HeroStudio } from './hero-studio';
@@ -9,6 +8,7 @@ import { PricingSection } from './pricing-section';
 import { ProofStrip } from './proof-strip';
 import { QuickStart } from './quick-start';
 import { SegmentsTabs } from './segments-tabs';
+import { CategoryTree, CHIP, Fragment } from './ui-fragment';
 import { formatUsd } from '@/lib/billing/money';
 import type { PublicPlans } from '@/lib/billing/types';
 import type { DirectoryResult } from '@/lib/landing/server';
@@ -27,11 +27,11 @@ interface Props {
 }
 
 export const WRAP = 'mx-auto w-full max-w-7xl px-6 sm:px-9 lg:px-10';
-/** Titulares de sección: la voz serif de la landing (Fraunces), distinta de la interfaz de la app. */
-export const H2 = 'font-serif text-3xl font-medium leading-[1.08] tracking-tight text-fg-primary text-balance sm:text-4xl lg:text-5xl';
-const H3 = 'font-serif text-2xl font-medium leading-tight tracking-tight text-fg-primary text-balance sm:text-3xl';
-const CHIP = 'shrink-0 rounded-full px-4 py-1 text-2xs font-medium';
+/** Titulares de sección: Geist a peso 600 con interletraje apretado, la misma voz de la app pero en grande. */
+export const H2 = 'font-display text-3xl font-semibold leading-[1.05] tracking-tighter text-fg-primary text-balance sm:text-4xl lg:text-5xl';
+const H3 = 'font-display text-2xl font-semibold leading-tight tracking-tight text-fg-primary text-balance sm:text-3xl';
 const SECTION = 'py-12 lg:py-13';
+const TRUST_ICONS = { trust1: ShieldCheck, trust2: DatabaseBackup, trust3: Globe, trust4: Languages } as const;
 
 /** Imagen con proporción fija; si no hay imagen devuelve null para que el bloque pase a su versión de solo texto. */
 function Shot({ photo, ratio, alt = '', className = '' }: { photo: Photo | null; ratio: string; alt?: string; className?: string }) {
@@ -39,19 +39,6 @@ function Shot({ photo, ratio, alt = '', className = '' }: { photo: Photo | null;
   return (
     <div className={`overflow-hidden bg-fill-subtle ${ratio} ${className}`}>
       <img src={photo.src} alt={alt} width={photo.width} height={photo.height} loading="lazy" className="size-full object-cover" />
-    </div>
-  );
-}
-
-/** Marco de los fragmentos de interfaz de «Funciones»: una pieza real de la app en pequeño, no una captura. */
-function Fragment({ title, aside, children }: { title: string; aside?: string; children: ReactNode }) {
-  return (
-    <div aria-hidden className="grid gap-4 rounded-xl bg-bg-surface p-6 shadow-md ring-1 ring-inset ring-border-subtle">
-      <div className="flex items-baseline justify-between gap-4 border-b border-border-subtle pb-4">
-        <span className="truncate text-sm font-semibold text-fg-primary">{title}</span>
-        {aside ? <span className="shrink-0 text-xs text-fg-muted">{aside}</span> : null}
-      </div>
-      {children}
     </div>
   );
 }
@@ -107,8 +94,8 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
       <LandingNav links={links} />
 
       <main id="top">
-        {/* HERO: titular, lanzador y el campus de muestra */}
-        <section id="crear" className="scroll-mt-16 pb-12 pt-10 lg:pb-13 lg:pt-12">
+        {/* HERO: titular y lanzador a la izquierda; el campus de muestra sobre su escenario a la derecha */}
+        <section id="crear" className="scroll-mt-16 pb-12 pt-9 lg:pb-13 lg:pt-11">
           <div className={WRAP}>
             <HeroStudio
               baseDomain={baseDomain}
@@ -117,8 +104,8 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
               note={heroNote}
               intro={(
                 <div className="grid gap-6">
-                  <h1 className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both font-serif text-4xl font-medium leading-[1.04] tracking-tight text-fg-primary text-balance duration-500 sm:text-5xl lg:text-6xl">{t('heroTitle')}</h1>
-                  <p className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both max-w-[44ch] text-lg leading-relaxed text-fg-muted text-pretty delay-100 duration-500">{t('heroSub')}</p>
+                  <h1 className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both font-display text-4xl font-semibold leading-[1.02] tracking-tighter text-fg-primary text-balance duration-500 sm:text-5xl lg:text-[3.4rem]">{t('heroTitle')}</h1>
+                  <p className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both max-w-[42ch] text-lg leading-relaxed text-fg-muted text-pretty delay-100 duration-500">{t('heroSub')}</p>
                 </div>
               )}
             />
@@ -127,7 +114,7 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
 
         {/* PRUEBA: quién enseña ya aquí (solo con directorio y con instituciones) */}
         {directory.enabled && directory.items.length > 0 ? (
-          <section className="border-y border-border-subtle">
+          <section className="border-y border-border-subtle bg-bg-surface">
             <div className={`${WRAP} py-7`}><ProofStrip items={directory.items} /></div>
           </section>
         ) : null}
@@ -146,7 +133,7 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
                   <span aria-hidden className={cn('absolute left-0 top-2 h-px bg-border-default', i === steps.length - 1 ? 'w-6' : 'right-0 md:-right-8')} />
                   <span aria-hidden className="absolute left-0 top-0 size-4 rounded-full bg-accent ring-4 ring-bg-app" />
                   <div className="flex items-baseline gap-4">
-                    <span className="font-serif text-3xl font-medium leading-none tracking-tight text-fg-primary">{s.time}</span>
+                    <span className="font-display text-3xl font-semibold leading-none tracking-tighter text-fg-primary">{s.time}</span>
                     <span className="text-sm text-fg-subtle">{t('stepLabel', { n: s.n })}</span>
                   </div>
                   <h3 className="text-lg font-semibold tracking-tight text-fg-primary">{s.title}</h3>
@@ -157,70 +144,63 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
           </div>
         </section>
 
-        {/* FUNCIONES: tres fragmentos de la interfaz real */}
+        {/* FUNCIONES: tres celdas con fondo propio (7 + 5 arriba, una ancha abajo), cada una con un fragmento de la interfaz real */}
         <section id="funciones" className="scroll-mt-16 border-y border-border-subtle bg-bg-surface">
-          <div className={`${WRAP} grid gap-11 ${SECTION} lg:gap-12`}>
+          <div className={`${WRAP} grid gap-10 ${SECTION}`}>
             <h2 className={`${H2} max-w-3xl`}>{t('benTitle')}</h2>
-
-            <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-13">
-              <div className="grid max-w-xl content-start gap-5">
-                <h3 className={H3}>{t('ben1Title')}</h3>
-                <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('ben1Body')}</p>
+            <div className="grid gap-6 lg:grid-cols-12">
+              <div className="grid content-start gap-8 rounded-2xl bg-accent-soft p-7 sm:p-9 lg:col-span-7">
+                <div className="grid max-w-md gap-4">
+                  <h3 className={H3}>{t('ben1Title')}</h3>
+                  <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('ben1Body')}</p>
+                </div>
+                <Fragment title={t('frag1Course')} aside={t('frag1Aside')}>
+                  <ul className="grid gap-3">
+                    {sections.map((s) => (
+                      <li key={s.title} className="flex items-center gap-4 rounded-md bg-bg-sunken px-5 py-4">
+                        <span className="min-w-0 flex-1 truncate text-sm text-fg-primary">{s.title}</span>
+                        <span className={cn(CHIP, s.tone)}>{s.chip}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <ul className="flex flex-wrap gap-x-6 gap-y-3 text-xs text-fg-muted">
+                    <li>{t('frag1File1')}</li><li>{t('frag1File2')}</li><li>{t('frag1File3')}</li>
+                  </ul>
+                </Fragment>
               </div>
-              <Fragment title={t('frag1Course')} aside={t('frag1Aside')}>
-                <ul className="grid gap-3">
-                  {sections.map((s) => (
-                    <li key={s.title} className="flex items-center gap-4 rounded-md bg-bg-sunken px-5 py-4">
-                      <span className="min-w-0 flex-1 truncate text-sm text-fg-primary">{s.title}</span>
-                      <span className={cn(CHIP, s.tone)}>{s.chip}</span>
-                    </li>
-                  ))}
-                </ul>
-                <ul className="flex flex-wrap gap-x-6 gap-y-3 text-xs text-fg-muted">
-                  <li>{t('frag1File1')}</li><li>{t('frag1File2')}</li><li>{t('frag1File3')}</li>
-                </ul>
-              </Fragment>
-            </div>
 
-            <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-13">
-              <div className="grid max-w-xl content-start gap-5 lg:order-2">
-                <h3 className={H3}>{t('ben2Title')}</h3>
-                <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('ben2Body')}</p>
+              <div className="grid content-start gap-8 rounded-2xl bg-bg-sunken p-7 ring-1 ring-inset ring-border-subtle sm:p-9 lg:col-span-5">
+                <div className="grid gap-4">
+                  <h3 className={H3}>{t('ben2Title')}</h3>
+                  <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('ben2Body')}</p>
+                </div>
+                <Fragment title={t('frag2Title')} aside={t('frag2Aside', { n: methods.reduce((a, m) => a + m.count, 0) })}>
+                  <ul className="grid">
+                    {methods.map((m) => (
+                      <li key={m.label} className="flex items-center gap-4 border-b border-border-subtle py-4 last:border-b-0">
+                        <span className="text-sm text-fg-primary">{m.label}</span>
+                        {m.detail ? <span className="truncate text-xs text-fg-muted">{m.detail}</span> : null}
+                        <span className="ml-auto font-display text-base font-semibold tabular-nums tracking-tight text-fg-primary">{m.count}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </Fragment>
               </div>
-              <Fragment title={t('frag2Title')} aside={t('frag2Aside', { n: methods.reduce((a, m) => a + m.count, 0) })}>
-                <ul className="grid">
-                  {methods.map((m) => (
-                    <li key={m.label} className="flex items-center gap-4 border-b border-border-subtle py-4 last:border-b-0">
-                      <span className="text-sm text-fg-primary">{m.label}</span>
-                      {m.detail ? <span className="truncate text-xs text-fg-muted">{m.detail}</span> : null}
-                      <span className="ml-auto ds-numeral text-base text-fg-primary">{m.count}</span>
-                    </li>
-                  ))}
-                </ul>
-              </Fragment>
-            </div>
 
-            <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-13">
-              <div className="grid max-w-xl content-start gap-5">
-                <h3 className={H3}>{t('ben3Title')}</h3>
-                <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('ben3Body')}</p>
+              <div className="grid items-center gap-8 rounded-2xl bg-bg-inverse p-7 text-fg-on-strong sm:p-9 lg:col-span-12 lg:grid-cols-2 lg:gap-12">
+                <div className="grid max-w-md gap-4">
+                  <h3 className={cn(H3, 'text-fg-on-strong')}>{t('ben3Title')}</h3>
+                  <p className="text-base leading-relaxed text-neutral-300 text-pretty">{t('ben3Body')}</p>
+                </div>
+                <Fragment title={t('frag3Title')} aside={t('frag3Aside')} className="shadow-xl ring-0">
+                  <CategoryTree root={t('ben3Root')} rootChip={t('frag3Visible')} mid={t('ben3Mid')} midChip={t('frag3From')} leaves={[t('ben3Leaf1'), t('ben3Leaf2'), t('ben3Leaf3')]} />
+                </Fragment>
               </div>
-              <Fragment title={t('frag3Title')} aside={t('frag3Aside')}>
-                <ul className="grid gap-2 text-sm">
-                  <li className="flex items-center gap-4 py-2 font-medium text-fg-primary">{t('ben3Root')}<span className={cn(CHIP, 'bg-fill-subtle text-fg-muted')}>{t('frag3Visible')}</span></li>
-                  <li className="ml-4 border-l border-border-default pl-6">
-                    <div className="flex items-center gap-4 py-2 text-fg-primary">{t('ben3Mid')}<span className={cn(CHIP, 'bg-status-info-soft text-status-info-fg')}>{t('frag3From')}</span></div>
-                    <ul className="ml-4 grid border-l border-border-default pl-6 text-fg-muted">
-                      {[t('ben3Leaf1'), t('ben3Leaf2'), t('ben3Leaf3')].map((l) => <li key={l} className="py-2">{l}</li>)}
-                    </ul>
-                  </li>
-                </ul>
-              </Fragment>
             </div>
           </div>
         </section>
 
-        {/* PARA QUIÉN */}
+        {/* PARA QUIÉN: pestañas por tipo de institución, con la estructura de cada una como fragmento */}
         <section className={SECTION}>
           <div className={`${WRAP} grid gap-9`}>
             <h2 className={`${H2} max-w-3xl`}>{t('segTitle')}</h2>
@@ -228,17 +208,21 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
           </div>
         </section>
 
-        {/* CONFIANZA: la ficha de la institución, abierta sobre el papel */}
-        <section className="border-t border-border-subtle">
-          <div className={`${WRAP} grid gap-10 ${SECTION} lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-13`}>
-            <h2 className={`${H2} max-w-md`}>{t('trustTitle')}</h2>
-            <dl className="grid gap-x-10 sm:grid-cols-2">
-              {trust.map((k) => (
-                <div key={k} className="grid content-start gap-3 border-t border-border-default py-6">
-                  <dt className="text-base font-semibold text-fg-primary">{t(`${k}Title`)}</dt>
-                  <dd className="max-w-[38ch] text-base leading-relaxed text-fg-muted text-pretty">{t(`${k}Text`)}</dd>
-                </div>
-              ))}
+        {/* CONFIANZA: las cuatro garantías de la institución en una fila, con un icono cada una */}
+        <section className="border-t border-border-subtle bg-bg-surface">
+          <div className={`${WRAP} grid gap-10 ${SECTION}`}>
+            <h2 className={`${H2} max-w-2xl`}>{t('trustTitle')}</h2>
+            <dl className="grid gap-x-8 gap-y-9 sm:grid-cols-2 lg:grid-cols-4">
+              {trust.map((k) => {
+                const Icon = TRUST_ICONS[k];
+                return (
+                  <div key={k} className="grid content-start gap-4 border-t border-border-default pt-6">
+                    <span aria-hidden className="grid size-10 place-items-center rounded-md bg-accent-soft text-accent"><Icon className="size-icon-lg" /></span>
+                    <dt className="text-base font-semibold text-fg-primary">{t(`${k}Title`)}</dt>
+                    <dd className="text-base leading-relaxed text-fg-muted text-pretty">{t(`${k}Text`)}</dd>
+                  </div>
+                );
+              })}
             </dl>
           </div>
         </section>
@@ -279,7 +263,7 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
             <figure className={`${WRAP} grid items-center gap-9 lg:gap-12 ${TESTIMONIAL.photo ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]' : ''}`}>
               <Shot photo={TESTIMONIAL.photo} ratio="aspect-square" className="max-w-md rounded-2xl" />
               <div className="grid gap-6">
-                <blockquote className="font-serif text-2xl leading-snug tracking-tight text-fg-primary text-pretty sm:text-3xl">“{TESTIMONIAL.quote}”</blockquote>
+                <blockquote className="font-display text-2xl font-medium leading-snug tracking-tight text-fg-primary text-pretty sm:text-3xl">“{TESTIMONIAL.quote}”</blockquote>
                 <figcaption className="grid gap-1">
                   <span className="text-base font-semibold text-fg-primary">{TESTIMONIAL.name}</span>
                   <span className="text-sm text-fg-muted">{TESTIMONIAL.role}, {TESTIMONIAL.organization}</span>
@@ -307,14 +291,16 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
           </div>
         </section>
 
-        {/* CIERRE: el mismo lanzador, para empezar sin volver arriba */}
-        <section className="border-t border-border-subtle bg-bg-surface">
-          <div className={`${WRAP} grid items-center gap-9 ${SECTION} lg:grid-cols-2 lg:gap-13`}>
-            <div className="grid max-w-xl gap-5">
-              <h2 className={H2}>{t('finalTitle')}</h2>
-              <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('finalText')}</p>
+        {/* CIERRE: el mismo lanzador, sobre el color de marca, para empezar sin volver arriba */}
+        <section className="pb-12 lg:pb-13">
+          <div className={WRAP}>
+            <div className="grid items-center gap-9 rounded-2xl bg-accent-soft p-8 sm:p-11 lg:grid-cols-2 lg:gap-13 lg:p-12">
+              <div className="grid max-w-xl gap-5">
+                <h2 className={H2}>{t('finalTitle')}</h2>
+                <p className="text-base leading-relaxed text-fg-muted text-pretty">{t('finalText')}</p>
+              </div>
+              <QuickStart baseDomain={baseDomain} directoryEnabled={directory.enabled} />
             </div>
-            <QuickStart baseDomain={baseDomain} directoryEnabled={directory.enabled} />
           </div>
         </section>
 

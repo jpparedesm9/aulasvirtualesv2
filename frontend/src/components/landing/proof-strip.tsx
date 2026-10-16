@@ -1,8 +1,11 @@
 import { getTranslations } from 'next-intl/server';
 import type { DirectoryItem } from '@/lib/landing/directory';
 import { initials } from '@/lib/landing/slug';
+import { cn } from '@/lib/utils/cn';
 
 const MAX = 8;
+/** En pantallas pequeñas la franja se acorta a las primeras cuatro para que no se vuelva una lista. */
+const MOBILE_MAX = 4;
 const TONES = ['iris', 'leaf', 'coral', 'sky'] as const;
 
 /** Franja de prueba bajo el hero: las instituciones públicas del directorio (logo o monograma y nombre) con enlace al directorio completo. */
@@ -16,7 +19,7 @@ export async function ProofStrip({ items }: { items: DirectoryItem[] }) {
       <ul className="flex flex-wrap items-center gap-x-7 gap-y-4">
         {shown.map((i, n) => (
           <li key={i.hostname}>
-            <a href={`https://${i.hostname}`} rel="noopener" className="flex items-center gap-4 rounded-sm text-sm font-medium text-fg-primary hover:text-fg-link focus-visible:focus-ring">
+            <a href={`https://${i.hostname}`} rel="noopener" className={cn('flex items-center gap-4 rounded-sm text-sm font-medium text-fg-primary hover:text-fg-link focus-visible:focus-ring', n >= MOBILE_MAX && 'max-sm:hidden')}>
               {i.logoUrl ? (
                 <img src={i.logoUrl} alt="" loading="lazy" className="size-icon-lg rounded-sm object-contain" />
               ) : (
