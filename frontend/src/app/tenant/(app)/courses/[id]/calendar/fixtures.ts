@@ -9,7 +9,7 @@ export const event = (over: Partial<EventView> = {}): EventView => ({
 
 /** Una ocurrencia de «Clase en vivo» que se repite martes y jueves, 6 veces (martes 3 de noviembre de 2026, 10:00 de Guayaquil). */
 export const weeklyOccurrence = (over: Partial<EventView> = {}): EventView => event({
-  series: { id: 's1', freq: 'WEEKLY', interval: 1, weekdays: ['TU', 'TH'], until: null, count: 6 }, detached: false, ...over,
+  series: { id: 's1', freq: 'WEEKLY', interval: 1, weekdays: ['TU', 'TH'], until: null, count: 6, startDate: '2026-11-03' }, detached: false, ...over,
 });
 
 /** Entrega de una tarea del aula: 04:59Z del viernes 6 = 23:59 del jueves 5 en Guayaquil. */

@@ -71,6 +71,13 @@ describe('EventCard repeat', () => {
     expect(screen.getByText('Modificado')).toBeInTheDocument();
   });
 
+  it('summarises the rule from the series start, not from a detached occurrence moved to another day', () => {
+    render(<EventCard event={weeklyOccurrence({ detached: true, startsAt: '2026-11-06T15:00:00Z', endsAt: '2026-11-06T16:00:00Z' })} now={at('2026-10-20T12:00:00Z')}
+      timezone="America/Guayaquil" showCourseName={false} onOpen={vi.fn()} />);
+    expect(screen.getByText(/Se repite cada semana los martes y jueves, 6 veces/)).toBeInTheDocument();
+    expect(screen.queryByText(/viernes/)).toBeNull();
+  });
+
   it('a one-off event shows no repeat summary', () => {
     card();
     expect(screen.queryByText(/Se repite/)).toBeNull();

@@ -4,7 +4,6 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Badge } from '@/components/ui';
 import { recurrenceSummary } from '@/lib/calendar/recurrence';
 import type { EventView } from '@/lib/calendar/types';
-import { isoToZonedLocal } from '@/lib/calendar/zoned';
 import { AddMenu, JoinLink, OwnerActions } from './event-actions';
 import { formatTime } from './format';
 
@@ -26,8 +25,8 @@ export function EventRepeat({ event }: { event: EventView }) {
   const t = useTranslations('calendar');
   const locale = useLocale();
   if (!event.series) return null;
-  // La regla cuenta los días en la zona del evento, no en la del usuario.
-  const startDay = isoToZonedLocal(event.startsAt, event.timezone).slice(0, 10);
+  // El día de inicio de la regla es el de la serie (en su zona), no el de esta ocurrencia: una desprendida en otro día no lo cambia.
+  const startDay = event.series.startDate;
   return (
     <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-fg-muted">
       <Repeat className="size-4 shrink-0" aria-hidden strokeWidth={1.75} />

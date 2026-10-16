@@ -21,6 +21,8 @@ export interface EventSeries {
   weekdays: Weekday[];
   until: string | null;
   count: number | null;
+  /** 'yyyy-mm-dd': día local del ancla de la regla, desde el que cuentan sus huecos (y `count`). */
+  startDate: string;
 }
 
 /** Evento del calendario tal como lo entrega el backend (`courseId`/`courseName` nulos = evento de la institución). */

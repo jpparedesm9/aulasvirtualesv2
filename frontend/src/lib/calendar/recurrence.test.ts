@@ -1,4 +1,7 @@
-import { countOccurrences, recurrenceDraftFrom, recurrenceSummary, sameRecurrence, validateRecurrence, weekdayOf } from './recurrence';
+import { countOccurrences, followStartDate, recurrenceDraftFrom, recurrenceSummary, remainingCount, sameRecurrence, seriesFromHere, validateRecurrence, weekdayOf } from './recurrence';
+import type { EventSeries } from './types';
+
+const weekly: EventSeries = { id: 's', freq: 'WEEKLY', interval: 1, weekdays: ['TU', 'TH'], until: null, count: 6, startDate: '2026-11-03' };
 
 const t = (key: string, v?: Record<string, string | number>) => `${key}${v ? JSON.stringify(v) : ''}`;
 
@@ -13,7 +16,7 @@ describe('recurrence', () => {
   });
 
   it('loads an existing series', () => {
-    const d = recurrenceDraftFrom({ id: 's', freq: 'WEEKLY', interval: 2, weekdays: ['TU', 'TH'], until: '2027-03-31', count: null }, '2026-11-03');
+    const d = recurrenceDraftFrom({ id: 's', freq: 'WEEKLY', interval: 2, weekdays: ['TU', 'TH'], until: '2027-03-31', count: null, startDate: '2026-11-03' }, '2026-11-03');
     expect(d).toMatchObject({ kind: 'WEEKLY', interval: 2, weekdays: ['TU', 'TH'], endKind: 'UNTIL', until: '2027-03-31' });
   });
 
@@ -43,10 +46,39 @@ describe('recurrence', () => {
   });
 
   it('compares a draft with the stored series', () => {
-    const s = { id: 's', freq: 'WEEKLY' as const, interval: 1, weekdays: ['TU' as const, 'TH' as const], until: null, count: 6 };
+    const s = weekly;
     expect(sameRecurrence({ freq: 'WEEKLY', interval: 1, weekdays: ['TH', 'TU'], count: 6 }, s)).toBe(true);
     expect(sameRecurrence({ freq: 'WEEKLY', interval: 1, weekdays: ['TU'], count: 6 }, s)).toBe(false);
     expect(sameRecurrence(null, s)).toBe(false);
+  });
+
+  it('counts the occurrences left from one of them, as the backend does when regenerating', () => {
+    // 3, 5, 10, 12, 17 y 19 de noviembre: desde el 10 quedan 4 (incluido el 10).
+    expect(remainingCount(weekly, '2026-11-03')).toBe(6);
+    expect(remainingCount(weekly, '2026-11-10')).toBe(4);
+    expect(remainingCount(weekly, '2026-11-19')).toBe(1);
+    expect(remainingCount(weekly, '2026-12-31')).toBe(1);
+    // Una desprendida movida al viernes 6: antes de ella hay dos huecos (3 y 5).
+    expect(remainingCount(weekly, '2026-11-06')).toBe(4);
+    expect(remainingCount({ ...weekly, count: null, until: '2026-11-30' }, '2026-11-10')).toBeNull();
+    expect(remainingCount({ ...weekly, freq: 'MONTHLY', weekdays: [], count: 4, startDate: '2027-01-31' }, '2027-05-31')).toBe(2);
+  });
+
+  it('describes the series as seen from an occurrence: its start day counts and the count is what is left', () => {
+    expect(seriesFromHere(weekly, '2026-11-10', '2026-11-10')).toMatchObject({ weekdays: ['TU', 'TH'], count: 4 });
+    expect(seriesFromHere(weekly, '2026-11-06', '2026-11-06')).toMatchObject({ weekdays: ['TU', 'TH', 'FR'], count: 4 });
+    expect(seriesFromHere({ ...weekly, count: null, until: '2026-11-30' }, '2026-11-10', '2026-11-10')).toMatchObject({ count: null, until: '2026-11-30' });
+  });
+
+  it('follows a new start date: the old start weekday is replaced and, on creation, an until before it moves', () => {
+    const d = { ...recurrenceDraftFrom(null, '2026-11-03'), kind: 'WEEKLY' as const, weekdays: ['TU' as const, 'TH' as const] };
+    expect(followStartDate(d, '2026-11-03', '2026-11-04').weekdays).toEqual(['WE', 'TH']);
+    expect(followStartDate(d, '2026-11-03', '2026-11-05').weekdays).toEqual(['TH']);
+    // Si el día viejo no estaba elegido, los días no cambian.
+    expect(followStartDate({ ...d, weekdays: ['TH'] }, '2026-11-03', '2026-11-04').weekdays).toEqual(['TH']);
+    expect(followStartDate({ ...d, until: '2026-11-10' }, '2026-11-03', '2026-11-20').until).toBe('2027-02-20');
+    expect(followStartDate({ ...d, until: '2026-12-10' }, '2026-11-03', '2026-11-20').until).toBe('2026-12-10');
+    expect(followStartDate({ ...d, until: '2026-11-10' }, '2026-11-03', '2026-11-20', { keepUntil: true }).until).toBe('2026-11-10');
   });
 
   it('summarises the rule', () => {

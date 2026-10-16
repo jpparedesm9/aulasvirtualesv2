@@ -384,7 +384,7 @@ describe('EventDialog', () => {
 
     it('warns that future events are recreated when the rule, the day or the zone changes, but not for a title change', async () => {
       render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
-      const warning = /Los eventos futuros de la serie se vuelven a crear/;
+      const warning = /La nueva repetición se aplica desde este evento; los anteriores no cambian/;
       expect(screen.queryByText(warning)).toBeNull();
       await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
       await userEvent.clear(title());
@@ -405,7 +405,7 @@ describe('EventDialog', () => {
     it('does not warn with the "this event" scope even if the day changes', async () => {
       render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       fireEvent.change(when(), { target: { value: '2026-11-04T10:00' } });
-      expect(screen.queryByText(/se vuelven a crear/)).toBeNull();
+      expect(screen.queryByText(/La nueva repetición se aplica desde este evento/)).toBeNull();
     });
 
     it('turns an event without series into a series with scope ALL', async () => {
@@ -425,6 +425,68 @@ describe('EventDialog', () => {
       await pick(/Repetir/, 'Cada día');
       await save();
       expect(await screen.findByRole('alert')).toHaveTextContent('La repetición no es válida');
+    });
+
+    it('with "all events" from an occurrence detached to another day, a title change sends no recurrence', async () => {
+      const friday = weeklyOccurrence({ detached: true, startsAt: '2026-11-06T15:00:00Z', endsAt: '2026-11-06T16:00:00Z' });
+      render(<EventDialog courseId="c1" event={friday} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
+      expect(screen.queryByText(/La nueva repetición se aplica/)).toBeNull();
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Nuevo nombre');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(calls[0]!.url).toContain('scope=ALL');
+      expect(body()).toEqual({ title: 'Nuevo nombre' });
+    });
+
+    it('with "all events" the count starts with the occurrences left from this one', async () => {
+      const tenth = weeklyOccurrence({ startsAt: '2026-11-10T15:00:00Z', endsAt: '2026-11-10T16:00:00Z' });
+      render(<EventDialog courseId="c1" event={tenth} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      // «Solo este evento» muestra la serie tal cual (6 veces); «Todos», las que quedan desde el 10 (10, 12, 17 y 19).
+      expect(screen.getByLabelText(/veces/)).toHaveValue(6);
+      await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
+      expect(screen.getByLabelText(/veces/)).toHaveValue(4);
+      expect(screen.queryByText(/La nueva repetición se aplica/)).toBeNull();
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Nuevo nombre');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(body()).toEqual({ title: 'Nuevo nombre' });
+    });
+
+    it('creating a weekly series and then changing the date replaces the start weekday and moves an until that falls before it', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await pick(/Repetir/, 'Cada semana');
+      await userEvent.click(screen.getByRole('button', { name: /jueves/i }));
+      await userEvent.click(screen.getByRole('radio', { name: 'El' }));
+      fireEvent.change(screen.getByLabelText(/Termina el/i), { target: { value: '2026-11-10' } });
+      fireEvent.change(when(), { target: { value: '2026-11-18T10:00' } });   // miércoles
+      expect(screen.getByRole('button', { name: /martes/i })).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: /miércoles/i })).toHaveAttribute('aria-pressed', 'true');
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]!.recurrence).toEqual({ freq: 'WEEKLY', interval: 1, weekdays: ['WE', 'TH'], until: '2027-02-18' });
+    });
+
+    it('with "all events" changing the date replaces the start weekday of the rule', async () => {
+      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
+      fireEvent.change(when(), { target: { value: '2026-11-04T10:00' } });   // miércoles
+      expect(screen.getByRole('button', { name: /martes/i })).toHaveAttribute('aria-pressed', 'false');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(body()).toEqual({ startsAt: '2026-11-04T15:00:00.000Z', recurrence: { freq: 'WEEKLY', interval: 1, weekdays: ['WE', 'TH'], count: 6 } });
+    });
+
+    it('explains a day already taken by another occurrence of the series', async () => {
+      failWith = { status: 409, code: 'CONFLICT' };
+      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
+      fireEvent.change(when(), { target: { value: '2026-11-05T10:00' } });
+      await save();
+      expect(await screen.findByRole('alert')).toHaveTextContent('Ese día ya lo ocupa otra ocurrencia de la serie.');
     });
 
     it('has no axe violations with the weekly block open', async () => {

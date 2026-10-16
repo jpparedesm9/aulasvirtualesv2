@@ -116,6 +116,44 @@ function occurrenceDays(value: RecurrenceInput, start: number): number[] {
   return until === null ? [] : candidates(value, start, until);
 }
 
+/**
+ * Las que quedan de una serie por número de veces desde una de sus ocurrencias (incluida): `count` menos los huecos de la regla desde
+ * `startDate` anteriores a `occurrenceLocalDate`, como hace el backend al regenerar; mínimo 1. El frontend no conoce los días excluidos,
+ * así que no los descuenta (el backend sí, porque cuenta los huecos y no las filas). `null` si la serie termina en una fecha.
+ */
+export function remainingCount(series: EventSeries, occurrenceLocalDate: string): number | null {
+  if (series.count === null) return null;
+  const start = parseDay(series.startDate);
+  const day = parseDay(occurrenceLocalDate);
+  if (start === null || day === null || day <= start) return series.count;
+  const rule: RecurrenceInput = { freq: series.freq, interval: Math.max(1, series.interval), weekdays: series.weekdays, count: series.count };
+  return Math.max(1, series.count - candidates(rule, start, day - 1).length);
+}
+
+/**
+ * La regla de la serie tal como la ve el diálogo con «Todos» desde una ocurrencia: con el día de inicio del borrador entre sus días y,
+ * si termina tras N veces, las que quedan desde esa ocurrencia. Con ella se compara el borrador para no enviar una regla que no se tocó.
+ */
+export function seriesFromHere(series: EventSeries, occurrenceLocalDate: string, startLocalDate: string): EventSeries {
+  return {
+    ...series,
+    weekdays: series.freq === 'WEEKLY' ? withStartWeekday(series.weekdays, startLocalDate) : series.weekdays,
+    count: remainingCount(series, occurrenceLocalDate),
+  };
+}
+
+/**
+ * El borrador tras cambiar la fecha de inicio de `from` a `to`: si el día de la semana viejo estaba elegido, se sustituye por el nuevo
+ * (los demás se quedan); y, salvo `keepUntil`, un fin por fecha que quede antes del nuevo inicio pasa a tres meses después de él.
+ */
+export function followStartDate(d: RecurrenceDraft, from: string, to: string, { keepUntil = false }: { keepUntil?: boolean } = {}): RecurrenceDraft {
+  if (parseDay(from) === null || parseDay(to) === null) return d;
+  const old = weekdayOf(from);
+  const weekdays = d.weekdays.includes(old) ? WEEKDAYS.filter((w) => w === weekdayOf(to) || (w !== old && d.weekdays.includes(w))) : d.weekdays;
+  const until = !keepUntil && (parseDay(d.until) ?? Infinity) < (parseDay(to) as number) ? threeMonthsLater(to) : d.until;
+  return { ...d, weekdays, until };
+}
+
 /** Cuántas ocurrencias da la regla desde el día de inicio (sin excluidos): espejo del generador del backend. */
 export function countOccurrences(value: RecurrenceInput, startLocalDate: string): number {
   const start = parseDay(startLocalDate);

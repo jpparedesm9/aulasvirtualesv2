@@ -5,7 +5,7 @@ import { Alert, Button, Dialog, DialogContent, Field, Input, RadioGroup, Select 
 import { isApiError } from '@/lib/api/problem';
 import { uploadEventCover } from '@/lib/calendar/cover';
 import { useCreateEvent, useUpdateEvent } from '@/lib/calendar/hooks';
-import { recurrenceDraftFrom, sameRecurrence, validateRecurrence, type RecurrenceDraft } from '@/lib/calendar/recurrence';
+import { followStartDate, recurrenceDraftFrom, remainingCount, sameRecurrence, seriesFromHere, validateRecurrence, type RecurrenceDraft } from '@/lib/calendar/recurrence';
 import type { EditScope, EventView, LocationKind } from '@/lib/calendar/types';
 import { Composer } from '../community/composer';
 import { CoverPicker, type PickedCover } from './cover-picker';
@@ -26,7 +26,7 @@ export interface EventDialogProps {
 
 /** Códigos del backend con mensaje propio en `calendar.errors`; el resto, el genérico. */
 const KNOWN_ERRORS = new Set(['EVENT_INVALID_WINDOW', 'EVENT_LOCATION_INVALID', 'EVENT_LOCATION_REQUIRED', 'EVENT_TIMEZONE_INVALID', 'EVENT_COVER_INVALID',
-  'EVENT_RECURRENCE_INVALID', 'EVENT_SCOPE_INVALID', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND']);
+  'EVENT_RECURRENCE_INVALID', 'EVENT_SCOPE_INVALID', 'CONFLICT', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND']);
 const MAX: Partial<Record<keyof EventDraft, number>> = { title: TITLE_MAX, locationAddress: ADDRESS_MAX, description: DESCRIPTION_MAX };
 
 /**
@@ -65,8 +65,11 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
   // La regla cuenta al crear, al convertir un evento suelto en serie y, en una serie, solo con «Todos los eventos».
   const recActive = series ? scope === 'ALL' : rec.kind !== 'NONE';
   const recCheck = recActive ? validateRecurrence(rec, startDay) : { error: null, value: null };
+  // La regla de la serie normalizada con el MISMO día de inicio que el borrador (y las veces que quedan desde este evento): si el usuario no
+  // tocó la regla, el borrador coincide con ella y no se envía, aunque esta ocurrencia esté desprendida en otro día de la semana.
+  const seriesHere = series ? seriesFromHere(series, eventDay, startDay) : null;
   const regenerates = !!series && scope === 'ALL'
-    && (startDay !== eventDay || draft.timezone !== event?.timezone || (recCheck.value !== null && !sameRecurrence(recCheck.value, series)));
+    && (startDay !== eventDay || draft.timezone !== event?.timezone || (recCheck.value !== null && !sameRecurrence(recCheck.value, seriesHere)));
   const durationLabel = (m: number) => (m < 60 ? t('minutes', { count: m }) : m % 60 ? t('form.hoursMinutes', { hours: Math.floor(m / 60), minutes: m % 60 }) : t('form.hours', { count: m / 60 }));
 
   const submit = async (e: React.FormEvent) => {
@@ -102,7 +105,7 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
       if (event) {
         const diff = changedFields(event, input);
         // Solo con «Todos» (o al convertir un evento suelto en serie) viaja la regla, y solo si cambió; con «Solo este evento» nunca.
-        if (recCheck.value && !sameRecurrence(recCheck.value, series)) diff.recurrence = recCheck.value;
+        if (recCheck.value && !sameRecurrence(recCheck.value, seriesHere)) diff.recurrence = recCheck.value;
         view = Object.keys(diff).length === 0 ? event : await update.mutateAsync({ partial: diff, scope: series ? scope : diff.recurrence ? 'ALL' : 'THIS' });
       } else {
         if (recCheck.value) input.recurrence = recCheck.value;
@@ -123,14 +126,24 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
 
   const onWhen = (local: string) => {
     set('local', local);
-    // Sin repetición elegida, los valores por defecto (día de inicio, fin a tres meses) siguen a la fecha.
-    if (!series && rec.kind === 'NONE' && local) setRec(recurrenceDraftFrom(null, local.slice(0, 10)));
+    if (!local) return;
+    const nextDay = local.slice(0, 10);
+    // Sin repetición elegida, los valores por defecto (día de inicio, fin a tres meses) siguen a la fecha. Con una regla en juego (al crear o
+    // con «Todos»), el día de inicio viejo se sustituye por el nuevo; al crear, un fin por fecha que quede antes del inicio se corre.
+    if (!series && rec.kind === 'NONE') setRec(recurrenceDraftFrom(null, nextDay));
+    else if (recActive && startDay && nextDay !== startDay) setRec((d) => followStartDate(d, startDay, nextDay, { keepUntil: !!series }));
+  };
+  /** La regla de la serie con «Todos»: «tras N veces» cuenta desde este evento y el día de inicio es el de la fecha del borrador. */
+  const allDraft = (): RecurrenceDraft => {
+    const d = recurrenceDraftFrom(series, eventDay);
+    const left = series ? remainingCount(series, eventDay) : null;
+    return followStartDate(left === null ? d : { ...d, count: left }, eventDay, startDay, { keepUntil: true });
   };
   const changeScope = (next: EditScope) => {
     setScope(next);
     setRecSubmitted(false);
-    // Volver a «Solo este evento» descarta lo que se hubiera tocado en la regla de la serie.
-    if (next === 'THIS') setRec(recurrenceDraftFrom(series, eventDay));
+    // Cada alcance parte de la regla de la serie: «Solo este evento» la muestra tal cual y descarta lo que se hubiera tocado.
+    setRec(next === 'THIS' ? recurrenceDraftFrom(series, eventDay) : allDraft());
   };
   const online = draft.locationKind === 'ONLINE';
   return (

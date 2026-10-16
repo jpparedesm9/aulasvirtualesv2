@@ -2286,7 +2286,7 @@
       "pastKept": "Past occurrences are kept.",
       "addSeriesIcs": "Add the series (.ics)",
       "edited": "Modified",
-      "regenerateWarning": "The future events in the series are recreated from this event."
+      "regenerateWarning": "The new repetition applies from this event on; earlier events do not change."
     },
     "errors": {
       "EVENT_INVALID_WINDOW": "The date must be between one year ago and two years from now",
@@ -2296,6 +2296,7 @@
       "EVENT_COVER_INVALID": "The cover is not valid: upload it again",
       "EVENT_RECURRENCE_INVALID": "The repetition is not valid: check the days and the end.",
       "EVENT_SCOPE_INVALID": "The change cannot be applied to that part of the series.",
+      "CONFLICT": "That day is already taken by another occurrence in the series.",
       "QUOTA_EXCEEDED": "There is no space left in the institution's file quota for the cover.",
       "FORBIDDEN": "You are not allowed to manage this event.",
       "NOT_FOUND": "This event no longer exists.",
