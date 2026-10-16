@@ -207,4 +207,32 @@ class RateLimitFilterTest {
         assertThat(post("/api/tenant/membership/join", "/api/tenant/membership/join")).isEqualTo(200);   // usa el cupo del checkout (10)
         assertThat(post("/api/tenant/membership/join", "/api/tenant/membership/join")).isEqualTo(200);
     }
+
+    @Test
+    void calendarFeedTokensFromTheSameIpShareOneCounterAndHeadCountsLikeGet() throws Exception {
+        String ip = "203.0.113.80";
+        String a = "/api/public/calendar/feed/" + "A".repeat(43) + ".ics";
+        String b = "/api/public/calendar/feed/" + "B".repeat(43) + ".ics";
+        for (int i = 0; i < 30; i++) {
+            assertThat(request("GET", a, ip)).isEqualTo(200);
+            assertThat(request("GET", b, ip)).isEqualTo(200);
+        }
+        // 60 entre dos tokens distintos: el 61 es 429, sea cual sea el token o el método
+        assertThat(request("GET", a, ip)).isEqualTo(429);
+        assertThat(request("GET", b, ip)).isEqualTo(429);
+        assertThat(request("HEAD", a, ip)).isEqualTo(429);
+        assertThat(request("GET", a, "203.0.113.81")).isEqualTo(200);   // por IP
+        assertThat(request("POST", a, ip)).isEqualTo(200);              // solo GET y HEAD
+    }
+
+    @Test
+    void calendarFeedHeadSharesTheCounterWithGet() throws Exception {
+        String ip = "203.0.113.82";
+        String path = "/api/public/calendar/feed/" + "C".repeat(43) + ".ics";
+        for (int i = 0; i < 30; i++) {
+            assertThat(request("GET", path, ip)).isEqualTo(200);
+            assertThat(request("HEAD", path, ip)).isEqualTo(200);
+        }
+        assertThat(request("GET", path, ip)).isEqualTo(429);
+    }
 }

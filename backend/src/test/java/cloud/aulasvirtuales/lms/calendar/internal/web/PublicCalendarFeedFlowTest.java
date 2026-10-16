@@ -87,9 +87,11 @@ class PublicCalendarFeedFlowTest extends AbstractIntegrationTest {
         try { work.accept(new JdbcTemplate(ds)); } finally { ds.destroy(); }
     }
 
-    private void enrol(UUID userId, String roleCode) {
-        assertThat(api.post(admin, "/api/tenant/courses/" + courseId + "/enrollments",
-                "{\"userIds\":[\"%s\"],\"roleCode\":\"%s\"}".formatted(userId, roleCode))).hasStatus(201);
+    private String enrol(UUID userId, String roleCode) {
+        var r = api.post(admin, "/api/tenant/courses/" + courseId + "/enrollments",
+                "{\"userIds\":[\"%s\"],\"roleCode\":\"%s\"}".formatted(userId, roleCode));
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$[0].id");
     }
 
     private String createInCourse(String title, String extra) {
@@ -263,6 +265,40 @@ class PublicCalendarFeedFlowTest extends AbstractIntegrationTest {
         assertThat(fetch(old)).hasStatus(404);
         assertThat(fetch(malformed)).hasStatus(404);
         assertThat(output.getAll()).doesNotContain(token(old)).doesNotContain(token(current));
+    }
+
+    @Test
+    void rotatingTwiceLeavesOnlyTheLastLinkWorking() {
+        String a = subscribe(student);
+        String b = subscribe(student);
+        String c = subscribe(student);
+        assertThat(fetch(a)).hasStatus(404);
+        assertThat(fetch(b)).hasStatus(404);
+        assertThat(fetch(c)).hasStatusOk();
+    }
+
+    @Test
+    void pendingOwnerTokenIs404() {
+        String path = subscribe(student);
+        assertThat(fetch(path)).hasStatusOk();
+        superuser(j -> j.update("UPDATE app_user SET status = 'PENDING' WHERE id = ? AND tenant_id = ?", studentId, t.tenantId()));
+        var gone = fetch(path);
+        assertThat(gone).hasStatus(404);
+        assertThat(body(gone)).doesNotContain(token(path));
+    }
+
+    @Test
+    void losingTheCourseEnrolmentDropsItsEventsOnNextRefresh() {
+        createInCourse("Clase del curso", "");
+        UUID leaverId = UUID.fromString(api.createUser(admin, "egresada"));
+        String enrollmentId = enrol(leaverId, "student");
+        String path = subscribe(api.login("egresada", "ClaveUser123"));
+        assertThat(body(fetch(path))).contains("SUMMARY:Clase del curso\r\n");
+
+        assertThat(api.delete(admin, "/api/tenant/courses/" + courseId + "/enrollments/" + enrollmentId)).hasStatus(204);
+        var r = fetch(path);
+        assertThat(r).hasStatusOk();
+        assertThat(body(r)).doesNotContain("Clase del curso");
     }
 
     /** Sección y tarea publicadas con la fecha de entrega dada (como CalendarQueryFlowTest). */

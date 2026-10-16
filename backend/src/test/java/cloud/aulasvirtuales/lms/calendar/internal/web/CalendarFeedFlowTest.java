@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
@@ -127,5 +128,17 @@ class CalendarFeedFlowTest extends AbstractIntegrationTest {
         assertThat(mvc.post().uri(URI).header("Host", t.host())).hasStatus(401);
         assertThat(mvc.get().uri(URI).header("Host", t.host())).hasStatus(401);
         assertThat(mvc.delete().uri(URI).header("Host", t.host())).hasStatus(401);
+    }
+
+    /** R11: la cuenta de plataforma no es un usuario de la institución; su token en el host de plataforma no entra al enlace. */
+    @Test
+    void aPlatformAccountCannotManageTheLink() {
+        String host = "aulasvirtuales.cloud";
+        String root = TenantApi.json(mvc.post().uri("/api/auth/login").header("Host", host).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange(), "$.accessToken");
+        assertThat(mvc.post().uri(URI).header("Host", host).header("Authorization", "Bearer " + root)).hasStatus(403);
+        assertThat(mvc.get().uri(URI).header("Host", host).header("Authorization", "Bearer " + root)).hasStatus(403);
+        assertThat(mvc.delete().uri(URI).header("Host", host).header("Authorization", "Bearer " + root)).hasStatus(403);
+        assertThat(rows()).isEmpty();
     }
 }
