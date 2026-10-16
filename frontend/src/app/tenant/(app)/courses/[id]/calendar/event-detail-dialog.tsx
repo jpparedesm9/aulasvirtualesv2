@@ -1,6 +1,7 @@
 'use client';
 import { useLocale, useTranslations } from 'next-intl';
-import { Alert, Dialog, DialogContent, Skeleton } from '@/components/ui';
+import { useState } from 'react';
+import { Alert, Button, Dialog, DialogContent, Skeleton } from '@/components/ui';
 import { useEvent } from '@/lib/calendar/hooks';
 import { isoToZonedLocal } from '@/lib/calendar/zoned';
 import { LazyForumMarkdown } from '@/lib/community/lazy-forum-markdown';
@@ -8,6 +9,7 @@ import { AttendanceButtons } from './attendance';
 import { AddMenu, JoinLink, OwnerActions } from './event-actions';
 import { EventOrigin, EventPlace, EventRepeat } from './event-card';
 import { formatTime } from './format';
+import { LazyAttendeesPanel } from './lazy';
 
 /**
  * Detalle de un evento sobre la lista (`?evento=ID`): fecha completa en la zona del usuario y, si allí la hora es otra, la del evento en su
@@ -18,6 +20,7 @@ export function EventDetailDialog({ id, timezone, now, showCourseName, onClose }
   const tc = useTranslations('common');
   const locale = useLocale();
   const { data: event, isPending, isError } = useEvent(id);
+  const [showAttendees, setShowAttendees] = useState(false);
   const elsewhere = !!event && isoToZonedLocal(event.startsAt, event.timezone) !== isoToZonedLocal(event.startsAt, timezone);
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -49,6 +52,14 @@ export function EventDetailDialog({ id, timezone, now, showCourseName, onClose }
             </div>
             {event.description ? <LazyForumMarkdown source={event.description} className="text-sm text-fg-default" /> : null}
             <AttendanceButtons event={event} />
+            {event.canEdit ? (
+              <div className="grid gap-3">
+                <Button variant="ghost" size="sm" className="justify-self-start" aria-expanded={showAttendees} onClick={() => setShowAttendees((v) => !v)}>
+                  {showAttendees ? t('attendance.hide') : t('attendance.show')}
+                </Button>
+                {showAttendees ? <LazyAttendeesPanel eventId={event.id} /> : null}
+              </div>
+            ) : null}
             <div className="flex flex-wrap items-center gap-3">
               <JoinLink event={event} now={now} />
               <AddMenu event={event} />

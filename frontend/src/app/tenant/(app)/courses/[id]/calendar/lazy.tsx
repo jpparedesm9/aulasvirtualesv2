@@ -19,6 +19,15 @@ export function LazyEventDialog(props: ComponentProps<typeof EventDialog>) {
 }
 
 /**
+ * La lista de asistentes se descarga al pulsar «Ver asistentes» en el detalle (solo editores). Va con `React.lazy`: no se monta al cargar
+ * la ficha ni con el enlace `?evento=`, así que queda fuera del presupuesto de la ruta según la REGLA de `scripts/check-bundle.mjs`.
+ */
+const AttendeesPanel = lazy(() => import('./attendees-panel').then((m) => ({ default: m.AttendeesPanel })));
+export function LazyAttendeesPanel(props: ComponentProps<typeof AttendeesPanel>) {
+  return <Suspense fallback={<Skeleton className="h-16" />}><AttendeesPanel {...props} /></Suspense>;
+}
+
+/**
  * La vista de mes se monta al elegir «Mes» (la agenda es la vista por defecto) o al abrir un enlace directo con `?vista=mes`. Va con `React.lazy`
  * y no cuenta en el presupuesto de la ruta: lo que mide es la carga por defecto, y el enlace directo es la excepción que fija la spec de la
  * fase 3 (§3A «Presupuesto»; ver la EXCEPCIÓN en `scripts/check-bundle.mjs`). Con `next/dynamic` el script contaría su chunk en `/tenant/courses/[id]`.

@@ -34,6 +34,7 @@ beforeEach(() => {
     if (url.includes('/tenant/calendar?')) return failRange ? Response.json({ title: 'boom' }, { status: 500 }) : Response.json(page);
     if (method === 'DELETE') return new Response(null, { status: 204 });
     if (method === 'POST' && url.endsWith('/tenant/courses/c1/events')) return Response.json(one, { status: 201 });
+    if (/\/tenant\/events\/e1\/attendees$/.test(url)) return Response.json({ going: [{ id: 'u2', name: 'Beto Ruiz' }], notGoing: [], noResponse: 4 });
     if (/\/tenant\/events\/e1$/.test(url)) return Response.json(one);
     return Response.json({ title: 'not found' }, { status: 404 });
   });
@@ -141,6 +142,32 @@ describe('CalendarTab', () => {
     await screen.findByRole('dialog');
     window.history.back();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('an editor sees Ver asistentes in the detail and the list is only requested after pressing it', async () => {
+    one = event({ canEdit: true });
+    window.history.replaceState(null, '', '/courses/c1?tab=calendar&evento=e1');
+    render(<CalendarTab courseId="c1" canEdit timezone="America/Guayaquil" now={OCT_20} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Clase en vivo' });
+    const toggle = await within(dialog).findByRole('button', { name: 'Ver asistentes' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(calls.some((c) => c.url.endsWith('/attendees'))).toBe(false);
+    await userEvent.click(toggle);
+    expect(await within(dialog).findByRole('heading', { name: 'Asistirán (1)' })).toBeInTheDocument();
+    expect(within(dialog).getByText('Beto Ruiz')).toBeInTheDocument();
+    expect(within(dialog).getByText('4 personas sin responder')).toBeInTheDocument();
+    expect(calls.some((c) => c.url === '/bff/tenant/events/e1/attendees')).toBe(true);
+    expect(within(dialog).getByRole('button', { name: 'Ocultar asistentes' })).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Ocultar asistentes' }));
+    expect(within(dialog).queryByRole('heading', { name: 'Asistirán (1)' })).toBeNull();
+  });
+
+  it('the detail has no Ver asistentes for someone who cannot edit the event', async () => {
+    window.history.replaceState(null, '', '/courses/c1?tab=calendar&evento=e1');
+    render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
+    const dialog = await screen.findByRole('dialog', { name: 'Clase en vivo' });
+    expect(await within(dialog).findByText('funciones')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /asistentes/ })).toBeNull();
   });
 
   it('the detail shows the event hour in its own zone when the user is elsewhere', async () => {
