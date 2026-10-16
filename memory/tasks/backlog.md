@@ -821,7 +821,9 @@ Fase 3C implementada en la rama `feat/calendario-fase-3c`, sin fusionar ni despl
 - [ ] El marcador «—» no está en i18n.
 
 ### Revisión final de la rama (ola única, 2026-10-16)
-- [x] Memo de `canSee` por (curso, cohorte) en listas y `.ics` (Important 1); asistencia `ALL` filtra destinos (Minor 1); texto genérico de `EVENT_SCOPE_INVALID` (Minor 2); Javadoc de `regenerate` (Minor 3); código muerto `EventAccess.canSee(Row)` y parámetro `enabled` de `useEligibleCohorts` (Minor 4); §30.3 paso 4 de `docs/deploy.md` sin condicional.
+- [x] Memo de `canSee` por (curso, cohorte) en listas y `.ics` (Important 1); asistencia `ALL` filtra destinos (Minor 1); texto genérico de `EVENT_SCOPE_INVALID` (Minor 2); código muerto `EventAccess.canSee(Row)` y parámetro `enabled` de `useEligibleCohorts` (Minor 4); §30.3 paso 4 de `docs/deploy.md` sin condicional.
+- [ ] **Javadoc de `regenerate` (Minor 3, NO hecho en la ola aunque se marcó):** `EventService.java:211` dice que un ancla que sigue en el pasado conserva su cohorte; solo es así cuando el PATCH no trae `audience` (con `audience`, `updateSeries` ya la puso en `next`, como dicen R2 y el ADR-0077).
+- [ ] **Retirar con `scope=ALL` filtra por audiencia:** las respuestas guardadas en ocurrencias que pasaron a otra cohorte ya no se retiran desde una ocurrencia de la cohorte vieja y siguen contando en los totales (aceptado en la revisión final; sin prueba ni nota en el ADR).
 - [ ] **Elegibilidad con una lista `IN` grande (Minor 5):** lo natural sería un `JOIN` `withMembersEnrolledIn(courseId)` en `Cohorts` en vez de pasar todos los matriculados; solo importa en cursos con decenas de miles de matrículas.
 - [ ] **Javadoc del contribuidor de respaldo y ida y vuelta (Minor 6):** el contribuidor de respaldo de eventos no menciona `cohort_id` y falta una prueba de respaldo y restauración de un evento con cohorte.
 - [ ] **Pulido del frontend (Minor 7):** marcador «—» sin i18n, salto de diseño al aparecer «Para» y etiqueta de cohorte sin truncar.
