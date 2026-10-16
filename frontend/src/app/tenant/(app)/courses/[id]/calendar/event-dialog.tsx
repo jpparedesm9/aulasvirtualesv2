@@ -1,14 +1,16 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Dialog, DialogContent, Field, Input, Select } from '@/components/ui';
+import { Alert, Button, Dialog, DialogContent, Field, Input, RadioGroup, Select } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { uploadEventCover } from '@/lib/calendar/cover';
 import { useCreateEvent, useUpdateEvent } from '@/lib/calendar/hooks';
-import type { EventView, LocationKind } from '@/lib/calendar/types';
+import { recurrenceDraftFrom, sameRecurrence, validateRecurrence, type RecurrenceDraft } from '@/lib/calendar/recurrence';
+import type { EditScope, EventView, LocationKind } from '@/lib/calendar/types';
 import { Composer } from '../community/composer';
 import { CoverPicker, type PickedCover } from './cover-picker';
 import { ADDRESS_MAX, DESCRIPTION_MAX, DURATIONS, TITLE_MAX, changedFields, draftFrom, validateDraft, type DraftErrors, type EventDraft } from './event-form';
+import { RecurrenceFields } from './recurrence-fields';
 import { TimezoneSelect } from './timezone-select';
 
 export interface EventDialogProps {
@@ -24,7 +26,7 @@ export interface EventDialogProps {
 
 /** Códigos del backend con mensaje propio en `calendar.errors`; el resto, el genérico. */
 const KNOWN_ERRORS = new Set(['EVENT_INVALID_WINDOW', 'EVENT_LOCATION_INVALID', 'EVENT_LOCATION_REQUIRED', 'EVENT_TIMEZONE_INVALID', 'EVENT_COVER_INVALID',
-  'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND']);
+  'EVENT_RECURRENCE_INVALID', 'EVENT_SCOPE_INVALID', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND']);
 const MAX: Partial<Record<keyof EventDraft, number>> = { title: TITLE_MAX, locationAddress: ADDRESS_MAX, description: DESCRIPTION_MAX };
 
 /**
@@ -37,6 +39,12 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
   const create = useCreateEvent(courseId);
   const update = useUpdateEvent(event?.id ?? '');
   const [draft, setDraft] = useState<EventDraft>(() => draftFrom(event, defaultTimezone));
+  // Día del evento tal como se abrió (en su zona): con una serie, cambiarlo regenera las ocurrencias futuras.
+  const [eventDay] = useState(() => draftFrom(event, defaultTimezone).local.slice(0, 10));
+  const series = event?.series ?? null;
+  const [scope, setScope] = useState<EditScope>('THIS');
+  const [rec, setRec] = useState<RecurrenceDraft>(() => recurrenceDraftFrom(series, eventDay));
+  const [recSubmitted, setRecSubmitted] = useState(false);
   const [cover, setCover] = useState<PickedCover | null>(null);
   // La portada ya subida en un intento anterior (el guardado falló después) no se vuelve a subir.
   const uploaded = useRef<{ file: File; assetId: string } | null>(null);
@@ -53,6 +61,12 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
   const fieldError = (key: keyof EventDraft) => (errors[key] ? t(errors[key], { max: MAX[key] ?? 0 }) : undefined);
   // La duración que ya tuviera el evento (creada por la API con otro valor) sigue siendo elegible.
   const durations = event && !DURATIONS.includes(event.durationMinutes) ? [...DURATIONS, event.durationMinutes].sort((a, b) => a - b) : DURATIONS;
+  const startDay = draft.local.slice(0, 10);
+  // La regla cuenta al crear, al convertir un evento suelto en serie y, en una serie, solo con «Todos los eventos».
+  const recActive = series ? scope === 'ALL' : rec.kind !== 'NONE';
+  const recCheck = recActive ? validateRecurrence(rec, startDay) : { error: null, value: null };
+  const regenerates = !!series && scope === 'ALL'
+    && (startDay !== eventDay || draft.timezone !== event?.timezone || (recCheck.value !== null && !sameRecurrence(recCheck.value, series)));
   const durationLabel = (m: number) => (m < 60 ? t('minutes', { count: m }) : m % 60 ? t('form.hoursMinutes', { hours: Math.floor(m / 60), minutes: m % 60 }) : t('form.hours', { count: m / 60 }));
 
   const submit = async (e: React.FormEvent) => {
@@ -60,9 +74,10 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
     if (locked.current) return;
     const { errors: next, input } = validateDraft(draft, durations);
     setErrors(next);
+    setRecSubmitted(true);
     setFormError(null);
     setCoverError(undefined);
-    if (!input) return;
+    if (!input || recCheck.error) return;
     locked.current = true;
     const ac = new AbortController();
     controller.current = ac;
@@ -86,8 +101,11 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
       let view: EventView;
       if (event) {
         const diff = changedFields(event, input);
-        view = Object.keys(diff).length === 0 ? event : await update.mutateAsync({ partial: diff, scope: 'THIS' });
+        // Solo con «Todos» (o al convertir un evento suelto en serie) viaja la regla, y solo si cambió; con «Solo este evento» nunca.
+        if (recCheck.value && !sameRecurrence(recCheck.value, series)) diff.recurrence = recCheck.value;
+        view = Object.keys(diff).length === 0 ? event : await update.mutateAsync({ partial: diff, scope: series ? scope : diff.recurrence ? 'ALL' : 'THIS' });
       } else {
+        if (recCheck.value) input.recurrence = recCheck.value;
         view = await create.mutateAsync(input);
       }
       if (signal.aborted) return;
@@ -103,6 +121,17 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
     }
   };
 
+  const onWhen = (local: string) => {
+    set('local', local);
+    // Sin repetición elegida, los valores por defecto (día de inicio, fin a tres meses) siguen a la fecha.
+    if (!series && rec.kind === 'NONE' && local) setRec(recurrenceDraftFrom(null, local.slice(0, 10)));
+  };
+  const changeScope = (next: EditScope) => {
+    setScope(next);
+    setRecSubmitted(false);
+    // Volver a «Solo este evento» descarta lo que se hubiera tocado en la regla de la serie.
+    if (next === 'THIS') setRec(recurrenceDraftFrom(series, eventDay));
+  };
   const online = draft.locationKind === 'ONLINE';
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
@@ -114,7 +143,7 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
           </Field>
           <div className="grid gap-6 sm:grid-cols-2">
             <Field htmlFor="event-when" label={t('form.when')} help={t('form.whenHelp')} error={fieldError('local')} required>
-              <Input id="event-when" type="datetime-local" value={draft.local} onChange={(e) => set('local', e.target.value)} disabled={busy} />
+              <Input id="event-when" type="datetime-local" value={draft.local} onChange={(e) => onWhen(e.target.value)} disabled={busy} />
             </Field>
             <Field htmlFor="event-duration" label={t('form.duration')} error={fieldError('durationMinutes')}>
               <Select id="event-duration" value={String(draft.durationMinutes)} onValueChange={(v) => set('durationMinutes', Number(v))} disabled={busy}
@@ -124,6 +153,8 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
           <Field htmlFor="event-timezone" label={t('form.timezone')} error={fieldError('timezone')}>
             <TimezoneSelect id="event-timezone" value={draft.timezone} onValueChange={(v) => set('timezone', v)} userZone={defaultTimezone} disabled={busy} />
           </Field>
+          <RecurrenceFields draft={rec} onChange={(d) => { setRec(d); setRecSubmitted(false); }} startLocalDate={startDay} allowNone={!series}
+            disabled={busy || (!!series && scope === 'THIS')} error={recSubmitted ? recCheck.error : null} fromHere={!!series && scope === 'ALL'} />
           <div className="grid gap-6 sm:grid-cols-2">
             <Field htmlFor="event-kind" label={t('form.locationKind')}>
               <Select id="event-kind" value={draft.locationKind} onValueChange={(v) => set('locationKind', v as LocationKind)} disabled={busy}
@@ -148,6 +179,14 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
           </div>
           <CoverPicker id="event-cover" value={cover} onChange={(next) => { setCover(next); setCoverError(undefined); }} currentUrl={event?.coverUrl ?? null}
             error={coverError} disabled={busy} />
+          {series ? (
+            <div className="grid gap-4">
+              <span id="event-scope-label" className="text-sm font-medium text-fg-default">{t('recurrence.scope')}</span>
+              <RadioGroup aria-labelledby="event-scope-label" value={scope} onValueChange={(v) => changeScope(v as EditScope)}
+                options={[{ value: 'THIS', label: t('recurrence.scopeThis'), disabled: busy }, { value: 'ALL', label: t('recurrence.scopeAll'), disabled: busy }]} />
+              {regenerates ? <Alert tone="info">{t('recurrence.regenerateWarning')}</Alert> : null}
+            </div>
+          ) : null}
           <div className="flex justify-end gap-4">
             <Button variant="ghost" onClick={onClose} disabled={busy}>{tc('cancel')}</Button>
             <Button type="submit" loading={busy}>{busy ? t('form.saving') : t('form.save')}</Button>

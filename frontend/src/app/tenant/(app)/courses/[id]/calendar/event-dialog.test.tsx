@@ -2,7 +2,7 @@ import type { EventView } from '@/lib/calendar/types';
 import { expectNoA11yViolations } from '@/test/a11y';
 import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { EventDialog } from './event-dialog';
-import { event } from './fixtures';
+import { event, weeklyOccurrence } from './fixtures';
 
 // Cada prueba tipea en varios campos y abre Selects de Radix: 2,7–3,6 s en solitario, y bajo la
 // carga de la suite completa en paralelo superan los 5 s por defecto. Se amplía solo en este fichero.
@@ -285,6 +285,154 @@ describe('EventDialog', () => {
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
     expect(onClose).toHaveBeenCalled();
     expect(calls).toHaveLength(0);
+  });
+
+  describe('recurrence', () => {
+    const body = (i = 0) => patched[i] as Record<string, unknown>;
+
+    it('creates a weekly series with the start day and a count', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await pick(/Repetir/, 'Cada semana');
+      await userEvent.click(screen.getByRole('button', { name: /jueves/i }));
+      expect(screen.getByText(/martes y jueves/)).toBeInTheDocument();
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]!.recurrence).toEqual({ freq: 'WEEKLY', interval: 1, weekdays: ['TU', 'TH'], count: 10 });
+    });
+
+    it('shows the block disabled until the date is picked', () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      expect(screen.getByRole('combobox', { name: /Repetir/ })).toBeDisabled();
+      expect(screen.getByText('Elige primero la fecha')).toBeInTheDocument();
+    });
+
+    it('does not send recurrence when the event does not repeat', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]).not.toHaveProperty('recurrence');
+    });
+
+    it('the start weekday chip is pressed and disabled', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await pick(/Repetir/, 'Cada semana');
+      const tuesday = screen.getByRole('button', { name: /martes/i });
+      expect(tuesday).toHaveAttribute('aria-pressed', 'true');
+      expect(tuesday).toBeDisabled();
+      expect(screen.getByRole('button', { name: /jueves/i })).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('ends on a date when the until radio is chosen', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await pick(/Repetir/, 'Cada día');
+      await userEvent.click(screen.getByRole('radio', { name: 'El' }));
+      fireEvent.change(screen.getByLabelText(/Termina el/i), { target: { value: '2026-11-10' } });
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]!.recurrence).toEqual({ freq: 'DAILY', interval: 1, until: '2026-11-10' });
+    });
+
+    it('shows the count error and does not submit', async () => {
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await pick(/Repetir/, 'Cada día');
+      await userEvent.clear(screen.getByLabelText(/veces/));
+      await userEvent.type(screen.getByLabelText(/veces/), '150');
+      await save();
+      expect(await screen.findByRole('alert')).toHaveTextContent(/entre 1 y 100/);
+      expect(posted).toHaveLength(0);
+    });
+
+    it('editing an occurrence asks for the scope and sends THIS by default without recurrence', async () => {
+      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      expect(screen.getByRole('radio', { name: 'Solo este evento' })).toBeChecked();
+      expect(screen.getByRole('combobox', { name: /Repetir/ })).toBeDisabled();
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Clase especial');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(calls[0]!.url).toContain('scope=THIS');
+      expect(body()).toEqual({ title: 'Clase especial' });
+    });
+
+    it('with "all events" a changed rule is sent with scope ALL', async () => {
+      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
+      expect(screen.getByText(/a partir de este evento/)).toBeInTheDocument();
+      expect(screen.getByRole('combobox', { name: /Repetir/ })).toBeEnabled();
+      await userEvent.click(screen.getByRole('button', { name: /lunes/i }));
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(calls[0]!.url).toContain('scope=ALL');
+      expect((body().recurrence as { weekdays: string[] }).weekdays).toEqual(['MO', 'TU', 'TH']);
+    });
+
+    it('with "all events" and an unchanged rule it sends no recurrence', async () => {
+      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Nuevo nombre');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(calls[0]!.url).toContain('scope=ALL');
+      expect(body()).toEqual({ title: 'Nuevo nombre' });
+    });
+
+    it('warns that future events are recreated when the rule, the day or the zone changes, but not for a title change', async () => {
+      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      const warning = /Los eventos futuros de la serie se vuelven a crear/;
+      expect(screen.queryByText(warning)).toBeNull();
+      await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Solo el título');
+      expect(screen.queryByText(warning)).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: /lunes/i }));
+      expect(screen.getByText(warning)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: /lunes/i }));
+      expect(screen.queryByText(warning)).toBeNull();
+      fireEvent.change(when(), { target: { value: '2026-11-04T10:00' } });
+      expect(screen.getByText(warning)).toBeInTheDocument();
+      fireEvent.change(when(), { target: { value: '2026-11-03T10:00' } });
+      expect(screen.queryByText(warning)).toBeNull();
+      await pick(/^Zona horaria/, 'Europe/Madrid');
+      expect(screen.getByText(warning)).toBeInTheDocument();
+    });
+
+    it('does not warn with the "this event" scope even if the day changes', async () => {
+      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      fireEvent.change(when(), { target: { value: '2026-11-04T10:00' } });
+      expect(screen.queryByText(/se vuelven a crear/)).toBeNull();
+    });
+
+    it('turns an event without series into a series with scope ALL', async () => {
+      render(<EventDialog courseId="c1" event={event()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      expect(screen.queryByRole('radio', { name: 'Solo este evento' })).toBeNull();
+      await pick(/Repetir/, 'Cada día');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(calls[0]!.url).toContain('scope=ALL');
+      expect(body().recurrence).toEqual({ freq: 'DAILY', interval: 1, count: 10 });
+    });
+
+    it('shows the translated server error for an invalid recurrence', async () => {
+      failWith = { status: 422, code: 'EVENT_RECURRENCE_INVALID' };
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await fillOnline();
+      await pick(/Repetir/, 'Cada día');
+      await save();
+      expect(await screen.findByRole('alert')).toHaveTextContent('La repetición no es válida');
+    });
+
+    it('has no axe violations with the weekly block open', async () => {
+      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
+      await userEvent.click(screen.getByRole('button', { name: /lunes/i }));
+      await expectNoA11yViolations(document.body);
+    });
   });
 
   it('has no axe violations', async () => {
