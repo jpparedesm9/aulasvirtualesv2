@@ -638,7 +638,7 @@ Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` �
 - [ ] Recheck de cuota solo al pedir el ticket de portada; el tope por archivo de `EVENT_COVER` es el del material (`max_file_bytes`); claves de error de respaldo engañosas (duración y zona inválidas, inalcanzables desde los `Select`).
 - [ ] Aserciones de `AssetTypePolicyTest` para `EVENT_COVER`.
 - [x] Autoservicio de zona e idioma: hecho el 2026-10-15 en la rama `feat/zona-horaria-autoservicio` ([[0073-autoservicio-de-idioma-y-zona-horaria]]); fusionado en `main` (`cc5611fd`) y desplegado el mismo día (Workers `66c62e8a` y `3005bd9c`); falta probar el formulario con un alumno real en `testing`.
-- [x] Tras [[0073-autoservicio-de-idioma-y-zona-horaria]]: idioma validado contra los de la institución, errores de zona e idioma en su campo, sugerencias y «Usar la de este dispositivo» también en el formulario del administrador, y los hallazgos de la revisión independiente (hidratación, cookie de idioma, UTC elegido como `Etc/UTC`) — hecho el 2026-10-15.
+- [x] Tras [[0073-autoservicio-de-idioma-y-zona-horaria]]: idioma validado contra los de la institución, errores de zona e idioma en su campo, sugerencias y «Usar la de este dispositivo» también en el formulario del administrador, y los hallazgos de la revisión independiente (hidratación, cookie de idioma, UTC elegido como `Etc/UTC`) — hecho y desplegado el 2026-10-15 (`main` `9d64a6dc`).
 - [ ] El alta de usuarios (`create` y la membresía pública) no valida el idioma contra los habilitados por la institución.
 
 ### Frontend
