@@ -802,9 +802,9 @@ Fase 3C implementada en la rama `feat/calendario-fase-3c`, sin fusionar ni despl
 - [ ] **Elegibilidad con una lista `IN` grande:** un curso con decenas de miles de matrículas chocaría con el límite de parámetros de PostgreSQL (ruling previo, aplazado).
 
 ### Tarea 4: predicado único de audiencia
-- [ ] **La asistencia `scope=ALL` no filtra los destinos por audiencia** (una ocurrencia en curso con cohorte antigua puede escribir respuestas en futuras que ya no ve): filtrar los destinos con `includes` (arreglo barato, integridad de datos).
-- [ ] `seriesForIcs` filtrado sin prueba.
-- [ ] El filtrado de listas hace consultas por evento (`courses.find`, `isHiddenFor`, `isEnrolled`) y los editores pagan `isHiddenFor` + `isEnrolled` antes de `canEdit`: memorizar por (curso, cohorte).
+- [x] **La asistencia `scope=ALL` no filtra los destinos por audiencia**: hecho en la ola de la revisión final, `AttendanceService.targets` filtra con `includes` (memorizado por (curso, cohorte)); prueba `attendanceAllSkipsOccurrencesOfAnotherCohort`.
+- [x] `seriesForIcs` filtrado sin prueba: hecho, `seriesIcsCostDoesNotGrowWithOccurrences`.
+- [x] El filtrado de listas hace consultas por evento: hecho en la ola de la revisión final, `EventAccess.visibleTo(viewer)` memoriza `canSee` por (curso, cohorte) en las listas y en `seriesForIcs`; prueba `visibilityFilterCostDoesNotGrowWithEvents`.
 - [ ] La prueba del aviso `CREATED` no demuestra que el editor se excluye por cohorte (es el actor).
 - [ ] El `Viewer` se calcula dos veces en algunas rutas de un solo evento.
 - [ ] La aserción del espía depende del nombre del método `views`.
@@ -812,10 +812,17 @@ Fase 3C implementada en la rama `feat/calendario-fase-3c`, sin fusionar ni despl
 ### Tarea 5: tipos, cliente y etiqueta
 - [ ] Ternaria anidada en `EventOrigin` (`event-card.tsx`, ~línea 44).
 - [ ] La etiqueta de cohorte no lleva `title` ni se trunca (igual que `courseName`).
-- [ ] Sin prueba de la etiqueta en el detalle ni del hook `useEligibleCohorts`.
+- [ ] Sin prueba de la etiqueta en el detalle ni del hook `useEligibleCohorts` (ya sin el parámetro `enabled`, borrado en la ola de la revisión final).
 
 ### Tarea 6: selector «Para» en el diálogo
 - [ ] La prueba «sin cohortes elegibles no hay Para» puede pasar antes de que llegue la respuesta.
 - [ ] Sin prueba del 403 en `/calendar/cohorts` (evento con y sin cohorte).
 - [ ] «Para» aparece al cargar la lista (salto de diseño).
 - [ ] El marcador «—» no está en i18n.
+
+### Revisión final de la rama (ola única, 2026-10-16)
+- [x] Memo de `canSee` por (curso, cohorte) en listas y `.ics` (Important 1); asistencia `ALL` filtra destinos (Minor 1); texto genérico de `EVENT_SCOPE_INVALID` (Minor 2); Javadoc de `regenerate` (Minor 3); código muerto `EventAccess.canSee(Row)` y parámetro `enabled` de `useEligibleCohorts` (Minor 4); §30.3 paso 4 de `docs/deploy.md` sin condicional.
+- [ ] **Elegibilidad con una lista `IN` grande (Minor 5):** lo natural sería un `JOIN` `withMembersEnrolledIn(courseId)` en `Cohorts` en vez de pasar todos los matriculados; solo importa en cursos con decenas de miles de matrículas.
+- [ ] **Javadoc del contribuidor de respaldo y ida y vuelta (Minor 6):** el contribuidor de respaldo de eventos no menciona `cohort_id` y falta una prueba de respaldo y restauración de un evento con cohorte.
+- [ ] **Pulido del frontend (Minor 7):** marcador «—» sin i18n, salto de diseño al aparecer «Para» y etiqueta de cohorte sin truncar.
+- [ ] La vista de cada evento llama `access.canEdit` por evento en `EventService.views` (un `Materials.canEdit` por evento para un docente): memorizable por curso en el mismo `views`; previo a 3C.

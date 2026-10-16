@@ -2050,10 +2050,10 @@ El presupuesto de bundle de `/tenant/courses/[id]` sigue en **314 KB** frente a 
 
 En la institución `testing`, con un docente y dos alumnos matriculados en un curso de prueba. **Crear una cohorte propia para el humo** (p. ej. «Humo 3C») con solo el primer alumno como miembro; el segundo alumno no pertenece a ella. No usar una cohorte existente: el paso 5 la borra.
 
-1. Como docente, crear un evento del curso con «Para: Una cohorte» y elegir «Humo 3C» (solo salen las cohortes que tienen algún miembro matriculado en el curso). La tarjeta muestra «Solo para Humo 3C».
+1. Como docente, crear un evento del curso que se repita cada semana, 3 veces, con «Para: Una cohorte» y elegir «Humo 3C» (solo salen las cohortes que tienen algún miembro matriculado en el curso). La tarjeta muestra «Solo para Humo 3C». Desprender la tercera ocurrencia editándola con «Solo este evento» (p. ej. cambiando su título).
 2. Como el primer alumno (de la cohorte), ver el evento en el calendario y en la lista del curso, y recibir el aviso de creación.
 3. Como el segundo alumno, **no** ver el evento (ni en el calendario, ni en próximos, ni abriendo su enlace: 404) y no recibir el aviso.
-4. Como docente, comprobar que sigue viendo el evento aunque no sea de la cohorte. Si es una serie semanal de 3 con una ocurrencia desprendida («Solo este evento»), cambiar su cohorte a «Todo el curso» con «Todos»: las ocurrencias futuras, también la desprendida, quedan abiertas al segundo alumno. Volver a elegir «Humo 3C» con «Todos» antes del paso 5.
+4. Como docente, comprobar que sigue viendo el evento aunque no sea de la cohorte. Editar la **primera** ocurrencia (no la desprendida) con «Todos» y cambiar «Para» a «Todo el curso»: las ocurrencias futuras, también la desprendida, quedan abiertas al segundo alumno. Volver a elegir «Humo 3C» con «Todos» desde esa misma ocurrencia antes del paso 5.
 5. Borrar la cohorte «Humo 3C» y comprobar que el evento queda **abierto** a todo el curso y sin etiqueta.
 6. Limpiar: borrar el evento o la serie de prueba (la cohorte «Humo 3C» ya se borró en el paso 5).
 
