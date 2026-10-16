@@ -1872,7 +1872,7 @@ Revisar las que pasen de 100 ocurrencias: una serie nueva tiene como mucho 100, 
 
 ## 28. Calendario fase 3A: vista de mes y recorte de portada (solo frontend)
 
-Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3A). ADR: `memory/decisions/0075-calendario-fase-3a-vista-de-mes-y-recorte.md`. Primer subproyecto de la fase 3 del calendario (§26 y §27): **solo frontend, sin migración ni variables** (Flyway sigue en 33; `docker-compose.api.yml` y `.env` no cambian). Implementada en la rama `feat/calendario-fase-3`, **sin fusionar ni desplegar**; la revisión final de la rama sigue pendiente.
+Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3A). ADR: `memory/decisions/0075-calendario-fase-3a-vista-de-mes-y-recorte.md`. Primer subproyecto de la fase 3 del calendario (§26 y §27): **solo frontend, sin migración ni variables** (Flyway sigue en 33; `docker-compose.api.yml` y `.env` no cambian). Implementada en la rama `feat/calendario-fase-3`, **sin fusionar ni desplegar** (revisión final hecha y su ola de correcciones aplicada el 2026-10-16); esta cabecera se actualizará al fusionar y desplegar.
 
 **Qué hace:** la pestaña Calendario del curso y `/calendar` ganan un conmutador «Agenda / Mes» (`?vista=mes` en la URL, Agenda por defecto) con una cuadrícula de mes en la zona del usuario (lunes primero, «+N más», lista del día, teclado); y el diálogo del evento recorta la portada a 3:1 en el navegador antes de subirla. Usa el mismo `GET /api/tenant/calendar` de siempre (una consulta por mes, ≤ 42 días). Además baja la ruta `/tenant/courses/[id]` de 323 a 312 KB y su excepción de bundle de 325 a 315 KB (queda en 313 KB con la vista de mes y el recortador, que son diferidos).
 
@@ -1881,7 +1881,7 @@ Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3A). AD
 Solo Workers: **no hace falta reconstruir el backend ni aplicar migración** (un backend de la fase 2 ya sirve; Flyway sigue en 33). Desde `frontend/`, con Node 24 (`nvm use 24`):
 
 1. Comprobar el presupuesto: `pnpm build` debe terminar con «✔ Presupuesto OK» (`/tenant/courses/[id]` en 313 KB frente a 315).
-2. Construir el bundle de OpenNext y desplegar los dos Workers, con la cuenta exportada (wrangler ve varias, §3):
+2. Construir el bundle de OpenNext y desplegar los dos Workers, con la cuenta indicada en cada comando (wrangler ve varias, §3):
 
    ```bash
    pnpm cf:build
@@ -1909,5 +1909,5 @@ En la institución `testing`, con un usuario docente y uno alumno:
 2. Navegar con «‹», «›» y «Hoy»: el título cambia de mes en el idioma del usuario y se ven los eventos del mes (hasta 3 por día y «+N más»).
 3. Pulsar un día: debajo aparece la lista de ese día. Pulsar un evento: se abre el detalle (`?evento=ID`).
 4. Teclado: Tab entra a la cuadrícula **una sola vez** (no recorre cada celda), flechas mueven entre días, RePág/AvPág cambian de mes e Intro abre la lista del día.
-5. Como docente, «Nuevo evento» → elegir una imagen de portada: aparece el recortador 3:1; mover y hacer zoom, «Aplicar» y guardar el evento; la portada se ve encuadrada a 3:1 en el detalle del evento; en la tarjeta, la miniatura. Cancelar el recorte deja el evento sin portada nueva.
+5. Como docente, «Nuevo evento» → elegir una imagen de portada: aparece el recortador 3:1; mover y hacer zoom, «Aplicar» y guardar el evento; la portada se ve encuadrada a 3:1 en el detalle del evento; en la tarjeta, la miniatura. Cancelar el recorte deja el evento sin portada nueva. Con el recortador abierto, «Guardar» no envía y pide aplicar o cancelar el recorte, y Escape cancela el recorte sin cerrar el diálogo.
 6. Limpiar el evento de prueba.

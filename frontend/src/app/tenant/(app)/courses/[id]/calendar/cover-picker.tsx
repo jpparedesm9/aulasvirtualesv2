@@ -47,14 +47,13 @@ export function CoverPicker({ id, value, onChange, currentUrl, error, disabled, 
   const focusRemove = useRef(false);
 
   const isCropping = cropping !== null;
-  const notify = useRef(onCroppingChange);
-  notify.current = onCroppingChange;
+  // Solo avisa de los cambios (la función del padre puede ser nueva en cada render).
   const announced = useRef(false);
   useEffect(() => {
     if (announced.current === isCropping) return;
     announced.current = isCropping;
-    notify.current?.(isCropping);
-  }, [isCropping]);
+    onCroppingChange?.(isCropping);
+  }, [isCropping, onCroppingChange]);
   useEffect(() => {
     if (focusRemove.current && value) { focusRemove.current = false; removeButton.current?.focus(); }
   }, [value]);

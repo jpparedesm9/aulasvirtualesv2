@@ -11,6 +11,9 @@
 // se monta al cargar la página (barra de estado, botones, interruptores...) es JS usable de la ruta aunque sea `React.lazy`/`import()`
 // y cuenta en el presupuesto: no se usa para esconderla de este script. Solo se difiere lo que NO se monta al cargar (diálogos, el panel
 // de un bloque que aún no está seleccionado...).
+// EXCEPCIÓN (spec de la fase 3, §3A «Presupuesto»): los enlaces directos que el usuario elige y comparte, `?tab=calendar&vista=mes` y
+// `?tab=calendar&evento=ID`, montan al cargar piezas con `React.lazy` (la vista de mes ≈ 2,5 KB y el Markdown del detalle ≈ 2,7 KB) y quedan
+// FUERA del presupuesto por decisión de la spec. El presupuesto mide la carga por defecto de la ruta (agenda, sin evento abierto).
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
@@ -26,7 +29,7 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // El calendario de eventos (ADR-0072) suma a la ficha la pestaña Calendario (se monta al cargar con `?tab=calendar`, así que va en
 // `next/dynamic` y cuenta) con su detalle, y el widget «Próximos eventos» del rail en el inicial: 319 KB (256 inicial + 64 lazy). El diálogo
 // de crear/editar (`zod`, `Composer`, selector de zona, portada; ≈43 KB) solo se monta al pulsar «Nuevo evento» o «Editar»: va con
-// `React.lazy` según la REGLA de arriba y no cuenta. Quedó en 325 hasta recortarla; el recorte de la fase 3 del calendario la deja en 312
+// `React.lazy` según la REGLA de arriba y no cuenta. Quedó en 325 hasta recortarla; el recorte de la fase 3 del calendario la deja en 313
 // (256 inicial + 57 lazy) sin sacar nada de lo que se monta al cargar: el Markdown del foro del detalle de un evento (solo al abrirlo) en su
 // propio chunk con `React.lazy` (−2,7 KB), los cuatro diálogos de matrícula (métodos y participantes; solo al pulsar su botón) con
 // `React.lazy` (−6,9 KB) y la preparación del MP4 con `import()` al elegir un vídeo (−1,9 KB). 315; las demás rutas no cambian.

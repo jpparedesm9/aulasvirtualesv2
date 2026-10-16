@@ -700,11 +700,9 @@ Rama `feat/calendario-fase-2-recurrencia` sin fusionar ni desplegar (`docs/deplo
 - [ ] Faltan pruebas de zona del evento distinta de la del visitante y del resumen de la serie en el detalle.
 
 ## Calendario fase 3A: pendientes y menores diferidos (2026-10-16, [[0075-calendario-fase-3a-vista-de-mes-y-recorte]])
-Rama `feat/calendario-fase-3` sin fusionar ni desplegar (`docs/deploy.md` §28). Salen de las revisiones por tarea del registro de la ejecución; la revisión final de la rama sigue pendiente. Estado en [[estado-actual]].
+Rama `feat/calendario-fase-3` sin fusionar ni desplegar (`docs/deploy.md` §28). Salen de las revisiones por tarea del registro de la ejecución; la revisión final de la rama ya se hizo y su ola de correcciones está aplicada (queda fusionar y desplegar). Estado en [[estado-actual]].
 
 ### Antes de fusionar y desplegar
-- [ ] Revisión final de toda la rama y su ola de correcciones.
-- [ ] `check-bundle.mjs`: añadir la línea que documenta que el enlace `?tab=calendar&evento=ID` no viola la REGLA (ninguna vista por defecto monta el detalle, el diálogo es usable sin la descripción y el chunk de `ForumMarkdown` llega tras el `GET`; coste si es incorrecto: unos 2,7 KB no contados) y actualizar el comentario de la ruta (dice 312 KB; con las tareas 4 y 5 son 313 KB).
 - [ ] Humo de `docs/deploy.md` §28.3 en `testing` (vista de mes con `?vista=mes`, navegación, teclado, recorte de una portada) y ver la cuadrícula y el recortador con un backend real a 800 y 1440 px y en móvil.
 - [ ] **Presupuesto de bundle:** `/tenant/courses/[id]` en 313 KB frente a 315 (2 KB de margen): 3B gastará ese margen con los botones de asistencia; recortar (panel de métodos con MEMBERSHIP) antes de subir la excepción.
 
@@ -734,9 +732,6 @@ Rama `feat/calendario-fase-3` sin fusionar ni desplegar (`docs/deploy.md` §28).
 
 ### Tarea 5: recorte de portada
 - [ ] Un arrastre lento se atasca en imágenes pequeñas porque el centro se redondea en cada movimiento.
-- [ ] Un PNG transparente sale con fondo negro en el respaldo JPEG.
 - [ ] El paso de teclado es de 10 px de la fuente, sin acelerador.
-- [ ] El foco cae al contenedor del diálogo tras Aplicar o Cancelar.
-- [ ] Escape cierra todo el diálogo del evento, y «Guardar» con el recortador abierto descarta la imagen elegida sin avisar.
 - [ ] El `FileReader` de la codificación no se aborta al desmontar.
 - [ ] Pruebas: el zoom se prueba con `change` y no con teclas, el mock del PUT usa `image/png` y no hay caso con alfa.

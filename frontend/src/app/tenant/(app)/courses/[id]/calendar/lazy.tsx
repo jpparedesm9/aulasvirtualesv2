@@ -19,8 +19,9 @@ export function LazyEventDialog(props: ComponentProps<typeof EventDialog>) {
 }
 
 /**
- * La vista de mes solo se monta al elegir «Mes» (la agenda es la vista por defecto), así que, igual que el diálogo, va con `React.lazy`
- * y queda fuera del presupuesto de la ruta; con `next/dynamic` el script contaría su chunk en `/tenant/courses/[id]`.
+ * La vista de mes se monta al elegir «Mes» (la agenda es la vista por defecto) o al abrir un enlace directo con `?vista=mes`. Va con `React.lazy`
+ * y no cuenta en el presupuesto de la ruta: lo que mide es la carga por defecto, y el enlace directo es la excepción que fija la spec de la
+ * fase 3 (§3A «Presupuesto»; ver la EXCEPCIÓN en `scripts/check-bundle.mjs`). Con `next/dynamic` el script contaría su chunk en `/tenant/courses/[id]`.
  */
 const MonthView = lazy(() => import('./month-view').then((m) => ({ default: m.MonthView })));
 export function LazyMonthView(props: ComponentProps<typeof MonthView>) {
