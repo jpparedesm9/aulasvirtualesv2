@@ -69,6 +69,52 @@ class CalendarBackupTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void seriesAreBackedUpBeforeTheirOccurrences() {
+        assertThat(new CalendarBackupContributor().tables()).extracting(t -> t.name()).containsExactly("event_series", "event");
+    }
+
+    @Test
+    void restoreBringsBackASeriesWithItsOccurrences() {
+        UUID tenant = t.tenantId();
+        Instant start = Instant.now().plus(30, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+        UUID seriesId = UUID.randomUUID();
+        superuser(jdbc -> {
+            jdbc.update("""
+                    INSERT INTO event_series (id, tenant_id, freq, interval_n, occurrence_count, timezone, created_by)
+                    VALUES (?, ?, 'DAILY', 1, 2, 'UTC', ?)""", seriesId, tenant, t.adminUserId());
+            for (int d = 0; d < 2; d++) {
+                Instant at = start.plus(d, ChronoUnit.DAYS);
+                jdbc.update("""
+                        INSERT INTO event (tenant_id, title, starts_at, duration_minutes, timezone, location_kind, location_url, created_by,
+                                           series_id, series_date, detached)
+                        VALUES (?, 'Diaria', ?, 60, 'UTC', 'ONLINE', 'https://zoom.us/j/1', ?, ?, ?, ?)""",
+                        tenant, Timestamp.from(at), t.adminUserId(), seriesId, java.sql.Date.valueOf(at.atZone(java.time.ZoneOffset.UTC).toLocalDate()), d == 1);
+            }
+        });
+
+        var backup = api.post(admin, "/api/tenant/backups", "{\"includeFiles\":false}");
+        assertThat(backup).hasStatus(202);
+        String backupId = TenantApi.json(backup, "$.id");
+        var done = api.get(admin, "/api/tenant/backups/" + backupId);
+        assertThat(done).hasStatusOk().bodyJson().extractingPath("$.stats.event_series").isEqualTo(1);
+        assertThat(done).hasStatusOk().bodyJson().extractingPath("$.stats.event").isEqualTo(2);
+
+        superuser(jdbc -> jdbc.update("DELETE FROM event_series WHERE id = ?", seriesId));   // la cascada se lleva las ocurrencias
+        superuser(jdbc -> assertThat(jdbc.queryForObject("SELECT count(*) FROM event WHERE tenant_id = ?", Integer.class, tenant)).isZero());
+
+        var restore = api.post(admin, "/api/tenant/backups/" + backupId + "/restore", "{\"confirm\":\"%s\"}".formatted(t.slug()));
+        assertThat(restore).hasStatus(202);
+        assertThat(api.get(admin, "/api/tenant/backups/" + TenantApi.json(restore, "$.id"))).hasStatusOk()
+                .bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
+
+        superuser(jdbc -> {
+            assertThat(jdbc.queryForObject("SELECT occurrence_count FROM event_series WHERE id = ? AND tenant_id = ?", Integer.class, seriesId, tenant)).isEqualTo(2);
+            assertThat(jdbc.queryForList("SELECT detached FROM event WHERE series_id = ? AND tenant_id = ? ORDER BY series_date", Boolean.class, seriesId, tenant))
+                    .containsExactly(false, true);
+        });
+    }
+
+    @Test
     void backupIncludesEventAndRestoreBringsItBack() {
         // Reloj real: el evento debe caer en la ventana válida (hasta dos años adelante) y lejos del recordatorio de 24 h.
         Instant start = Instant.now().plus(30, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);

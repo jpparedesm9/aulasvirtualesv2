@@ -39,7 +39,7 @@ public class EventService {
         requireCover(s.coverAssetId());
         var row = new EventStore.Row(null, s.courseId(), EventRules.requireTitle(s.title()), EventRules.description(s.description()), s.startsAt(),
                 s.durationMinutes(), EventRules.requireZone(s.timezone()), s.locationKind(), loc[0], loc[1], s.coverAssetId(), access.currentUser(),
-                null, null, 0, null);
+                null, null, 0, null, null, null, false);
         UUID id = store.insert(row);
         EventStore.Row saved = store.find(id).orElseThrow();
         notifier.created(saved);
@@ -67,7 +67,7 @@ public class EventService {
                 p.description() != null ? EventRules.description(p.description()) : e.description(), startsAt, duration,
                 p.timezone() != null ? EventRules.requireZone(p.timezone()) : e.timezone(), kind, loc[0], loc[1],
                 p.coverAssetId() != null ? p.coverAssetId() : e.coverAssetId(), e.createdBy(), e.createdAt(), e.updatedAt(),
-                moved ? e.sequence() + 1 : e.sequence(), e.reminderSentAt());
+                moved ? e.sequence() + 1 : e.sequence(), e.reminderSentAt(), e.seriesId(), e.seriesDate(), e.detached());
         store.update(next);
         // Cambió la hora de un evento ya recordado que sigue en el futuro: se desarma el recordatorio. Si queda dentro del aviso
         // previo, la siguiente pasada lo reenvía con la hora nueva; si queda más lejos, saldrá por el camino normal.

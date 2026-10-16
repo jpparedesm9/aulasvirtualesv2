@@ -5,13 +5,13 @@ import cloud.aulasvirtuales.lms.shared.backup.BackupTable;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
-/** Los eventos entran en el respaldo de la institución tras los cursos (course_id es FK). */
+/** Las series y luego los eventos entran en el respaldo tras los cursos (course_id es FK; event.series_id apunta a event_series). */
 @Component
 class CalendarBackupContributor implements BackupContributor {
     @Override public int getOrder() { return 80; }
 
     @Override
     public List<BackupTable> tables() {
-        return List.of(BackupTable.of("event", "t.starts_at, t.id"));
+        return List.of(BackupTable.of("event_series", "t.created_at, t.id"), BackupTable.of("event", "t.starts_at, t.id"));
     }
 }

@@ -5,6 +5,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Collection;
@@ -21,16 +22,19 @@ import org.springframework.transaction.annotation.Transactional;
 public class EventStore {
     public record Row(UUID id, UUID courseId, String title, String description, Instant startsAt, int durationMinutes, String timezone,
                       String locationKind, String locationUrl, String locationAddress, UUID coverAssetId, UUID createdBy,
-                      Instant createdAt, Instant updatedAt, int sequence, Instant reminderSentAt) {
+                      Instant createdAt, Instant updatedAt, int sequence, Instant reminderSentAt,
+                      UUID seriesId, LocalDate seriesDate, boolean detached) {
         public Instant endsAt() { return startsAt.plus(Duration.ofMinutes(durationMinutes)); }
-        public Row withTitle(String v) { return new Row(id, courseId, v, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt); }
-        public Row withStartsAt(Instant v) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt); }
-        public Row withSequence(int v) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, v, reminderSentAt); }
+        public Row withTitle(String v) { return new Row(id, courseId, v, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached); }
+        public Row withStartsAt(Instant v) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached); }
+        public Row withSequence(int v) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, v, reminderSentAt, seriesId, seriesDate, detached); }
+        public Row withSchedule(Instant v, int seq) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, seq, reminderSentAt, seriesId, seriesDate, detached); }
     }
 
     private static final String SELECT = """
             SELECT id, course_id, title, description, starts_at, duration_minutes, timezone, location_kind, location_url,
-                   location_address, cover_asset_id, created_by, created_at, updated_at, sequence, reminder_sent_at
+                   location_address, cover_asset_id, created_by, created_at, updated_at, sequence, reminder_sent_at,
+                   series_id, series_date, detached
               FROM event""";
 
     private final JdbcClient jdbc;
@@ -40,13 +44,15 @@ public class EventStore {
     public UUID insert(Row r) {
         return jdbc.sql("""
                 INSERT INTO event (tenant_id, course_id, title, description, starts_at, duration_minutes, timezone, location_kind,
-                                   location_url, location_address, cover_asset_id, created_by)
-                VALUES (:tenant, :course, :title, :description, :starts, :duration, :tz, :kind, :url, :address, :cover, :by)
+                                   location_url, location_address, cover_asset_id, created_by, series_id, series_date, detached)
+                VALUES (:tenant, :course, :title, :description, :starts, :duration, :tz, :kind, :url, :address, :cover, :by,
+                        :series, :sdate, :detached)
                 RETURNING id""")
                 .param("tenant", TenantContext.require()).param("course", r.courseId()).param("title", r.title())
                 .param("description", r.description()).param("starts", odt(r.startsAt())).param("duration", r.durationMinutes())
                 .param("tz", r.timezone()).param("kind", r.locationKind()).param("url", r.locationUrl())
                 .param("address", r.locationAddress()).param("cover", r.coverAssetId()).param("by", r.createdBy())
+                .param("series", r.seriesId()).param("sdate", r.seriesDate()).param("detached", r.detached())
                 .query(UUID.class).single();
     }
 
@@ -60,11 +66,12 @@ public class EventStore {
         return jdbc.sql("""
                 UPDATE event SET title = :title, description = :description, starts_at = :starts, duration_minutes = :duration,
                        timezone = :tz, location_kind = :kind, location_url = :url, location_address = :address,
-                       cover_asset_id = :cover, sequence = :sequence, updated_at = now()
+                       cover_asset_id = :cover, sequence = :sequence, detached = :detached, series_date = :sdate, updated_at = now()
                  WHERE id = :id""")
                 .param("id", r.id()).param("title", r.title()).param("description", r.description()).param("starts", odt(r.startsAt()))
                 .param("duration", r.durationMinutes()).param("tz", r.timezone()).param("kind", r.locationKind()).param("url", r.locationUrl())
-                .param("address", r.locationAddress()).param("cover", r.coverAssetId()).param("sequence", r.sequence()).update() == 1;
+                .param("address", r.locationAddress()).param("cover", r.coverAssetId()).param("sequence", r.sequence())
+                .param("detached", r.detached()).param("sdate", r.seriesDate()).update() == 1;
     }
 
     @Transactional
@@ -103,6 +110,37 @@ public class EventStore {
         return jdbc.sql("UPDATE event SET reminder_sent_at = NULL WHERE id = :id AND reminder_sent_at IS NOT NULL").param("id", id).update() == 1;
     }
 
+    @Transactional(readOnly = true)
+    public List<Row> futureOfSeries(UUID seriesId, Instant now) {
+        return jdbc.sql(SELECT + " WHERE series_id = :s AND starts_at >= :now ORDER BY starts_at, id")
+                .param("s", seriesId).param("now", odt(now)).query(EventStore::map).list();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Row> allOfSeries(UUID seriesId) {
+        return jdbc.sql(SELECT + " WHERE series_id = :s ORDER BY starts_at, id").param("s", seriesId).query(EventStore::map).list();
+    }
+
+    /** Borra las futuras de la serie (solo las no desprendidas si {@code onlyAttached}; nunca {@code keepId}); devuelve cuántas. */
+    @Transactional
+    public int deleteFutureOfSeries(UUID seriesId, Instant now, boolean onlyAttached, UUID keepId) {
+        String sql = "DELETE FROM event WHERE series_id = :s AND starts_at >= :now" + (onlyAttached ? " AND NOT detached" : "")
+                + (keepId != null ? " AND id <> :keep" : "");
+        var q = jdbc.sql(sql).param("s", seriesId).param("now", odt(now));
+        if (keepId != null) q = q.param("keep", keepId);
+        return q.update();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Row> lastOfSeries(UUID seriesId) {
+        return jdbc.sql(SELECT + " WHERE series_id = :s ORDER BY starts_at DESC, id DESC LIMIT 1").param("s", seriesId).query(EventStore::map).optional();
+    }
+
+    @Transactional(readOnly = true)
+    public int countOfSeries(UUID seriesId) {
+        return jdbc.sql("SELECT count(*) FROM event WHERE series_id = :s").param("s", seriesId).query(Integer.class).single();
+    }
+
     private static OffsetDateTime odt(Instant i) { return i == null ? null : i.atOffset(ZoneOffset.UTC); }
     private static Instant instant(ResultSet rs, String col) throws SQLException { var v = rs.getObject(col, OffsetDateTime.class); return v == null ? null : v.toInstant(); }
 
@@ -111,6 +149,7 @@ public class EventStore {
                 instant(rs, "starts_at"), rs.getInt("duration_minutes"), rs.getString("timezone"), rs.getString("location_kind"),
                 rs.getString("location_url"), rs.getString("location_address"), rs.getObject("cover_asset_id", UUID.class),
                 rs.getObject("created_by", UUID.class), instant(rs, "created_at"), instant(rs, "updated_at"), rs.getInt("sequence"),
-                instant(rs, "reminder_sent_at"));
+                instant(rs, "reminder_sent_at"), rs.getObject("series_id", UUID.class), rs.getObject("series_date", LocalDate.class),
+                rs.getBoolean("detached"));
     }
 }

@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 class IcsWriterTest {
     private static EventStore.Row row(String title, String description, String kind, String url, String address) {
         return new EventStore.Row(UUID.fromString("00000000-0000-0000-0000-000000000001"), null, title, description, Instant.parse("2026-11-03T15:00:00Z"),
-                90, "America/Guayaquil", kind, url, address, null, UUID.randomUUID(), Instant.parse("2026-10-15T00:00:00Z"), Instant.parse("2026-10-16T00:00:00Z"), 2, null);
+                90, "America/Guayaquil", kind, url, address, null, UUID.randomUUID(), Instant.parse("2026-10-15T00:00:00Z"), Instant.parse("2026-10-16T00:00:00Z"), 2, null, null, null, false);
     }
 
     @Test
