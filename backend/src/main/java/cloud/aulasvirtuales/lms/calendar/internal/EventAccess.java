@@ -30,6 +30,15 @@ class EventAccess {
         return enrollments.isEnrolled(me, e.courseId());
     }
     boolean canEdit(EventStore.Row e) { return e.courseId() == null ? canManageInstitution() : materials.canEdit(e.courseId()); }
+    /**
+     * ¿Es el usuario ACTUAL de la audiencia del evento (puede responder a la asistencia)? De institución: cualquiera de la institución.
+     * De curso: matrícula vigente y curso no oculto para él (un editor sin matrícula lo ve pero no es de la audiencia).
+     */
+    boolean isAudience(EventStore.Row e) {
+        if (e.courseId() == null) return true;
+        UUID me = currentUser();
+        return !courses.isHiddenFor(e.courseId(), me) && enrollments.isEnrolled(me, e.courseId());
+    }
     void requireCreateInCourse(UUID courseId) {
         if (courses.find(courseId).isEmpty() || !materials.canView(courseId)) throw new DomainException(ErrorCode.NOT_FOUND);
         if (!materials.canEdit(courseId)) throw new DomainException(ErrorCode.FORBIDDEN);

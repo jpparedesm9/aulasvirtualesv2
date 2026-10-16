@@ -33,11 +33,12 @@ public class EventService {
                        String locationKind, String locationUrl, String locationAddress, UUID coverAssetId, Recurrence recurrence) { }
 
     private final EventStore store; private final SeriesStore seriesStore; private final EventAccess access; private final Courses courses; private final UserAccounts users;
-    private final Assets assets; private final CalendarClock clock; private final EventNotifier notifier;
+    private final Assets assets; private final CalendarClock clock; private final EventNotifier notifier; private final AttendanceStore attendance;
 
     public EventService(EventStore store, SeriesStore seriesStore, EventAccess access, Courses courses, UserAccounts users, Assets assets, CalendarClock clock,
-                        EventNotifier notifier) {
+                        EventNotifier notifier, AttendanceStore attendance) {
         this.store = store; this.seriesStore = seriesStore; this.access = access; this.courses = courses; this.users = users; this.assets = assets; this.clock = clock; this.notifier = notifier;
+        this.attendance = attendance;
     }
 
     @Transactional
@@ -346,15 +347,26 @@ public class EventService {
         return e;
     }
 
-    public EventView view(EventStore.Row e) { return view(e, new HashMap<>()); }
+    public EventView view(EventStore.Row e) { return views(List.of(e)).get(0); }
 
-    /** Vistas de una lista: cada serie se lee una sola vez aunque tenga muchas ocurrencias en la lista. */
+    /**
+     * Vistas de una lista: cada serie se lee una sola vez, la asistencia de todos los eventos sale de UNA consulta y la audiencia se
+     * calcula una vez por curso (la clave {@code null} es la institución).
+     */
     public List<EventView> views(List<EventStore.Row> rows) {
+        if (rows.isEmpty()) return List.of();
         Map<UUID, SeriesView> seriesById = new HashMap<>();
-        return rows.stream().map(r -> view(r, seriesById)).toList();
+        Map<UUID, AttendanceStore.Summary> summaries = attendance.summaries(rows.stream().map(EventStore.Row::id).toList(), access.currentUser());
+        Map<UUID, Boolean> audienceByCourse = new HashMap<>();
+        Instant now = clock.now();
+        return rows.stream().map(r -> {
+            AttendanceStore.Summary s = summaries.getOrDefault(r.id(), AttendanceStore.Summary.NONE);
+            boolean member = audienceByCourse.computeIfAbsent(r.courseId(), c -> access.isAudience(r));
+            return view(r, seriesById, new EventViews.Attendance(s.going(), s.notGoing(), s.mine(), member && now.isBefore(r.endsAt())));
+        }).toList();
     }
 
-    private EventView view(EventStore.Row e, Map<UUID, SeriesView> seriesById) {
+    private EventView view(EventStore.Row e, Map<UUID, SeriesView> seriesById, EventViews.Attendance attendance) {
         String courseName = e.courseId() == null ? null : courses.find(e.courseId()).map(CourseView::fullName).orElse(null);
         String author = users.findById(e.createdBy()).map(UserAccount::displayName).orElse("");
         String cover = e.coverAssetId() == null ? null : assets.publicUrl(e.coverAssetId()).orElse(null);
@@ -364,6 +376,6 @@ public class EventService {
                 .orElse(null));
         return new EventView(e.id(), e.courseId(), courseName, e.title(), e.description(), e.startsAt(), e.endsAt(), e.durationMinutes(), e.timezone(),
                 e.locationKind(), e.locationUrl(), e.locationAddress(), cover, new Author(e.createdBy(), author), access.canEdit(e), e.sequence(),
-                series, e.detached());
+                series, e.detached(), attendance);
     }
 }

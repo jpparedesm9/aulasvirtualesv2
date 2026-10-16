@@ -1,13 +1,17 @@
 package cloud.aulasvirtuales.lms.calendar.internal.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.calendar.internal.AttendanceStore;
 import cloud.aulasvirtuales.lms.calendar.internal.CalendarClock;
 import cloud.aulasvirtuales.lms.calendar.internal.EventService;
 import cloud.aulasvirtuales.lms.support.TenantApi;
@@ -15,6 +19,7 @@ import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +39,8 @@ class CalendarQueryFlowTest extends AbstractIntegrationTest {
     @MockitoBean CalendarClock clock;
     // Para contar cuántas vistas de evento (≈7 consultas cada una) se construyen.
     @MockitoSpyBean EventService events;
+    // Para comprobar que la asistencia de una lista sale de UNA consulta agregada y nunca de la lista de respuestas.
+    @MockitoSpyBean AttendanceStore attendance;
     TestFixtures.ProvisionedTenant t; TenantApi api; String admin, teacher, student, outsider, courseId; UUID teacherId, studentId;
 
     static final String EVENT = """
@@ -65,10 +72,15 @@ class CalendarQueryFlowTest extends AbstractIntegrationTest {
     @AfterEach
     void cleanUp() {
         if (t == null) return; // el seed falló antes de crear la institución
+        superuser(jdbc -> jdbc.update("DELETE FROM tenant WHERE id = ?", t.tenantId()));
+    }
+
+    /** Conexión de Flyway (superusuario, sin RLS): para sembrar filas directamente y para el borrado de la institución. */
+    private void superuser(Consumer<JdbcTemplate> work) {
         var ds = new SingleConnectionDataSource(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
                 env.getRequiredProperty("spring.flyway.password"), true);
         try {
-            new JdbcTemplate(ds).update("DELETE FROM tenant WHERE id = ?", t.tenantId());
+            work.accept(new JdbcTemplate(ds));
         } finally {
             ds.destroy();
         }
@@ -123,6 +135,27 @@ class CalendarQueryFlowTest extends AbstractIntegrationTest {
         assertThat(one).hasStatusOk();
         assertThat(TenantApi.<List<String>>json(one, "$.events[*].title")).containsExactly("Clase en vivo", "Acto general");
         assertThat(TenantApi.<List<String>>json(one, "$.deadlines[*].courseId")).containsExactly(courseId);
+    }
+
+    @Test
+    void theRangeCarriesAttendanceWithOneAggregateQuery() {
+        for (int d = 3; d <= 5; d++) api.post(teacher, "/api/tenant/courses/" + courseId + "/events", EVENT.replace("2026-11-03", "2026-11-0" + d));
+        String first = TenantApi.<List<String>>json(api.get(student, "/api/tenant/calendar?" + NOVEMBER), "$.events[*].id").get(0);
+        superuser(jdbc -> jdbc.update("INSERT INTO event_attendance (tenant_id, event_id, user_id, status) VALUES (?, ?, ?, 'GOING')",
+                t.tenantId(), UUID.fromString(first), studentId));
+        clearInvocations(attendance);
+        var r = api.get(student, "/api/tenant/calendar?" + NOVEMBER);
+        assertThat(r).hasStatusOk();
+        verify(attendance, times(1)).summaries(argThat(ids -> ids.size() == 3), eq(studentId));
+        verify(attendance, never()).responses(any());
+        assertThat(TenantApi.<Integer>json(r, "$.events[0].attendance.going")).isEqualTo(1);
+        assertThat(TenantApi.<String>json(r, "$.events[0].attendance.mine")).isEqualTo("GOING");
+        assertThat(TenantApi.<Boolean>json(r, "$.events[0].attendance.canRespond")).isTrue();
+        assertThat(TenantApi.<Integer>json(r, "$.events[1].attendance.going")).isZero();
+        assertThat(TenantApi.<Object>json(r, "$.events[1].attendance.mine")).isNull();
+        // el profesor matriculado también es de la audiencia; un administrador que no es del curso lo ve pero no responde (R2)
+        assertThat(TenantApi.<Boolean>json(api.get(teacher, "/api/tenant/calendar?" + NOVEMBER), "$.events[0].attendance.canRespond")).isTrue();
+        assertThat(TenantApi.<Boolean>json(api.get(admin, "/api/tenant/calendar?" + NOVEMBER + "&courseId=" + courseId), "$.events[0].attendance.canRespond")).isFalse();
     }
 
     @Test

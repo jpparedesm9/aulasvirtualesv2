@@ -10,8 +10,16 @@ public final class EventViews {
     public record EventView(UUID id, UUID courseId, String courseName, String title, String description, Instant startsAt, Instant endsAt,
                             int durationMinutes, String timezone, String locationKind, String locationUrl, String locationAddress,
                             String coverUrl, Author createdBy, boolean canEdit, int sequence,
-                            SeriesView series, boolean detached) { }
+                            SeriesView series, boolean detached, Attendance attendance) { }
     /** {@code startDate}: día local del ancla de la regla (el resumen y «tras N veces» cuentan desde él). */
     public record SeriesView(UUID id, String freq, int interval, List<String> weekdays, LocalDate until, Integer count, LocalDate startDate) { }
+    /**
+     * Totales de asistencia (todas las respuestas guardadas), la respuesta propia ({@code GOING}, {@code NOT_GOING} o nula) y si quien
+     * consulta puede responder ahora: es de la audiencia y el evento no terminó.
+     */
+    public record Attendance(int going, int notGoing, String mine, boolean canRespond) { }
+    public record Attendee(UUID id, String name) { }
+    /** Lista para quien edita el evento: quién asistirá, quién no y cuántos de la audiencia actual no respondieron. */
+    public record Attendees(List<Attendee> going, List<Attendee> notGoing, int noResponse) { }
     private EventViews() { }
 }
