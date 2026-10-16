@@ -620,7 +620,7 @@ Producción en `main` (Flyway 31). Lo desplegado y verificado está en [[estado-
 - [ ] Recortar `/tenant/courses/[id]` por debajo de 300 KB (319 hoy; excepción 325, subida por el calendario en [[0072-calendario-de-eventos-fase-1]]): candidatos, el panel de métodos con MEMBERSHIP y la preparación del vídeo (ya en backlog), y el chunk del muro con sus diálogos.
 
 ## Calendario de eventos: pendientes tras la fase 1 (2026-10-15, [[0072-calendario-de-eventos-fase-1]])
-Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` §26). Estado en [[estado-actual]].
+Fase 1 fusionada y desplegada (`docs/deploy.md` §26). Estado en [[estado-actual]].
 
 ### Tras el despliegue (fusionado y desplegado el 2026-10-15)
 - [ ] Humo autenticado de `docs/deploy.md` §26.4, puntos 2–5, en el tenant `testing` (crear evento, verlo como alumno, `.ics`, aviso en la campana, respaldo con `stats.event` ≥ 1) y vigilancia de §26.5 la primera semana.
@@ -659,14 +659,14 @@ Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` �
 - [x] `docs/deploy.md` §26 (hecho en la ola final): decir que con los valores por defecto no se toca compose ni `.env`; quitar el nombre de la rama; indicar el rol dueño para las consultas de 26.5. Las variables `CALENDAR_*` no están en `docker-compose.api.yml` ni en `.env.example` (son opcionales).
 
 ### Fases siguientes
-- [x] **Fase 2:** recurrencia (y editar «solo esta ocurrencia»): implementada en la rama `feat/calendario-fase-2-recurrencia` (V33), sin fusionar ni desplegar; ver [[0074-calendario-fase-2-eventos-que-se-repiten]] y la sección «Calendario fase 2» más abajo.
-- [ ] **Fase 3** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, sin fusionar ni desplegar; [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [ ] RSVP/asistencia (3B, V34), [ ] audiencia por cohorte (3C, V35), [ ] feed de suscripción `.ics` (3D, V36).
+- [x] **Fase 2:** recurrencia (y editar «solo esta ocurrencia»): implementada en la rama `feat/calendario-fase-2-recurrencia` (V33), fusionada y desplegada el 2026-10-16; ver [[0074-calendario-fase-2-eventos-que-se-repiten]] y la sección «Calendario fase 2» más abajo.
+- [ ] **Fase 3** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [ ] RSVP/asistencia (3B, V34), [ ] audiencia por cohorte (3C, V35), [ ] feed de suscripción `.ics` (3D, V36).
 
 ## Calendario fase 2: pendientes y menores diferidos (2026-10-15, [[0074-calendario-fase-2-eventos-que-se-repiten]])
 - [ ] **Tras el despliegue (2026-10-16, `main` `ca83ccad`, Flyway 33):** humo autenticado de `docs/deploy.md` §27.3 en `testing` (serie semanal de 3, verla como alumno con un solo aviso, borrar una, mover la hora de toda la serie, `.ics?scope=ALL`, limpiar) y vigilancia de §27.5 la primera semana. Borrar `/root/backups/pre-v33-20261016-0835.dump` pasados unos días estables.
 - [ ] **Antes de fusionar o justo después (re-revisión de la ola final, 2026-10-16):** mover «Todos» a un día ANTERIOR a una hora más tardía que la ocurrencia conservada de ese día da un 409 espurio («Ese día ya lo ocupa…»): el borrado de F5 empieza en `min(e.startsAt, next.startsAt)` y deja la fila de ese mismo día. Arreglo: borrar desde `min(e.startsAt, inicio del día local del ancla en la zona de la serie)` (o por `series_date >= primer día regenerado`) y una prueba con hora distinta. Rechazo seguro, sin pérdida de datos.
 - [ ] La base del reescalado de «tras N veces» es el día actual de la fila editada y no su `series_date` (desprendida movida de día: el total pasa de 6 a 5; editar «Todos» desde una ocurrencia anterior a `start_date` borra filas conservadas sin descontarlas); precarga del frontend distinta del resultado del backend en movimientos hacia atrás sin regla nueva; el aviso de regeneración compara con la zona del evento y no con la de la serie; el mensaje de `CONFLICT` también sale en la carrera de dos conversiones.
-Rama `feat/calendario-fase-2-recurrencia` sin fusionar ni desplegar (`docs/deploy.md` §27). Salen de las revisiones por tarea; el resto de pendientes de la fase 1 sigue en la sección anterior. Estado en [[estado-actual]].
+Fase 2 fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §27). Salen de las revisiones por tarea; el resto de pendientes de la fase 1 sigue en la sección anterior. Estado en [[estado-actual]].
 
 ### Antes de fusionar y desplegar
 - [ ] Respaldo previo, ensayo de V33 sobre copia y humo autenticado de `docs/deploy.md` §27.1 y §27.3 en el tenant `testing`; vigilancia de §27.5 la primera semana.
@@ -700,7 +700,7 @@ Rama `feat/calendario-fase-2-recurrencia` sin fusionar ni desplegar (`docs/deplo
 - [ ] Faltan pruebas de zona del evento distinta de la del visitante y del resumen de la serie en el detalle.
 
 ## Calendario fase 3A: pendientes y menores diferidos (2026-10-16, [[0075-calendario-fase-3a-vista-de-mes-y-recorte]])
-Rama `feat/calendario-fase-3` sin fusionar ni desplegar (`docs/deploy.md` §28). Salen de las revisiones por tarea del registro de la ejecución; la revisión final de la rama ya se hizo y su ola de correcciones está aplicada (queda fusionar y desplegar). Estado en [[estado-actual]].
+Fase 3A fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`) (`docs/deploy.md` §28). Salen de las revisiones por tarea del registro de la ejecución; la revisión final de la rama ya se hizo y su ola de correcciones está aplicada (fusionada y desplegada). Estado en [[estado-actual]].
 
 ### Antes de fusionar y desplegar
 - [ ] Humo de `docs/deploy.md` §28.3 en `testing` (vista de mes con `?vista=mes`, navegación, teclado, recorte de una portada) y ver la cuadrícula y el recortador con un backend real a 800 y 1440 px y en móvil.
