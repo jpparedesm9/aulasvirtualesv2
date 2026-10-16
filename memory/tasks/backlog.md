@@ -660,7 +660,7 @@ Fase 1 fusionada y desplegada (`docs/deploy.md` §26). Estado en [[estado-actual
 
 ### Fases siguientes
 - [x] **Fase 2:** recurrencia (y editar «solo esta ocurrencia»): implementada en la rama `feat/calendario-fase-2-recurrencia` (V33), fusionada y desplegada el 2026-10-16; ver [[0074-calendario-fase-2-eventos-que-se-repiten]] y la sección «Calendario fase 2» más abajo.
-- [ ] **Fase 3** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [x] RSVP/asistencia (3B, V34, rama `feat/calendario-fase-3b`, implementada, sin fusionar ni desplegar; [[0076-calendario-fase-3b-asistencia]], `docs/deploy.md` §29; menores en la sección «Calendario fase 3B»), [ ] audiencia por cohorte (3C, V35), [ ] feed de suscripción `.ics` (3D, V36).
+- [ ] **Fase 3** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [x] RSVP/asistencia (3B, V34, rama `feat/calendario-fase-3b`, fusionada y desplegada el 2026-10-16; [[0076-calendario-fase-3b-asistencia]], `docs/deploy.md` §29; menores en la sección «Calendario fase 3B»), [ ] audiencia por cohorte (3C, V35), [ ] feed de suscripción `.ics` (3D, V36).
 
 ## Calendario fase 2: pendientes y menores diferidos (2026-10-15, [[0074-calendario-fase-2-eventos-que-se-repiten]])
 - [ ] **Tras el despliegue (2026-10-16, `main` `ca83ccad`, Flyway 33):** humo autenticado de `docs/deploy.md` §27.3 en `testing` (serie semanal de 3, verla como alumno con un solo aviso, borrar una, mover la hora de toda la serie, `.ics?scope=ALL`, limpiar) y vigilancia de §27.5 la primera semana. Borrar `/root/backups/pre-v33-20261016-0835.dump` pasados unos días estables.
@@ -737,7 +737,7 @@ Fase 3A fusionada a `main` y desplegada en producción el 2026-10-16 (Workers fr
 - [ ] Pruebas: el zoom se prueba con `change` y no con teclas, el mock del PUT usa `image/png` y no hay caso con alfa.
 
 ## Calendario fase 3B: pendientes y menores diferidos (2026-10-16, [[0076-calendario-fase-3b-asistencia]])
-Fase 3B implementada en la rama `feat/calendario-fase-3b`, **sin fusionar ni desplegar** (`docs/deploy.md` §29). Salen de las revisiones por tarea del registro de la ejecución (`.superpowers/sdd/2026-10-16-calendario-fase-3b-asistencia/progress.md`). Estado en [[estado-actual]].
+Fase 3B fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §29; humo con sesión pendiente). Salen de las revisiones por tarea del registro de la ejecución (`.superpowers/sdd/2026-10-16-calendario-fase-3b-asistencia/progress.md`). Estado en [[estado-actual]].
 
 ### Antes de 3C
 - [ ] Antes de 3C: coste por usuario de `EventAudience.recipients` en `/attendees` de un curso oculto (Minor 3 de la revisión final): con la audiencia por cohorte, medirlo y, si hace falta, resolverlo en lote.
