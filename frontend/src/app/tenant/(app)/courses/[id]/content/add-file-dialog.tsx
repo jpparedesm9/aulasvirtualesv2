@@ -7,11 +7,14 @@ import type { MaterialQuotaDto } from '@/lib/api/types';
 import { materialErrorMessage, uploadErrorText } from '@/lib/material/errors';
 import { contentTypeOf, isAllowedMaterialType, isVideoFile, titleFromFilename } from '@/lib/material/files';
 import { useMaterialQuota, type MaterialActions } from '@/lib/material/hooks';
-import { prepareVideoUpload, type PreparedVideo } from '@/lib/material/mp4';
+import type { PreparedVideo } from '@/lib/material/mp4';
 import { DIRECT_VIDEO_TYPES, isDirectVideoFile, type UploadTask } from '@/lib/material/upload-task';
 import { formatBytes } from '@/lib/utils/datetime';
 
 export type AddFileMode = 'file' | 'video';
+
+/** La preparación del MP4 (moov, códec, sonda; solo camino S3) se descarga al elegir un vídeo, no con el diálogo: los demás archivos no la usan. */
+const loadVideoPrep = () => import('@/lib/material/mp4');
 
 /** Lo que ofrece el selector en modo vídeo: por S3 solo los formatos directos (ADR-0028); con Bunny, cualquier vídeo. */
 const S3_VIDEO_ACCEPT = [...DIRECT_VIDEO_TYPES, '.mp4', '.webm'].join(',');
@@ -90,6 +93,7 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
     setError(f ? problem(f) : null);
     // No se pisa un título que la persona ya escribió.
     if (f && !titleTouched) setTitle(titleFromFilename(f.name));
+    if (f && isVideoFile(f) && quota?.videoProvider === 'S3') void loadVideoPrep().catch(() => undefined);   // adelanta la descarga
   };
 
   /**
@@ -107,7 +111,7 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
       setPreparing(true);
       let prepared: PreparedVideo;
       try {
-        prepared = await prepareVideoUpload(f);
+        prepared = await (await loadVideoPrep()).prepareVideoUpload(f);
       } catch {
         prepared = { file: f, warnings: [], remuxed: false };   // la preparación nunca impide subir
       } finally {

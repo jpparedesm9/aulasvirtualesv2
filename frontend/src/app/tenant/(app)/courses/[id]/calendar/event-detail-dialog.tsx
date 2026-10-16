@@ -3,7 +3,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Alert, Dialog, DialogContent, Skeleton } from '@/components/ui';
 import { useEvent } from '@/lib/calendar/hooks';
 import { isoToZonedLocal } from '@/lib/calendar/zoned';
-import { ForumMarkdown } from '@/lib/community/forum-markdown';
+import { LazyForumMarkdown } from '@/lib/community/lazy-forum-markdown';
 import { AddMenu, JoinLink, OwnerActions } from './event-actions';
 import { EventOrigin, EventPlace, EventRepeat } from './event-card';
 import { formatTime } from './format';
@@ -46,7 +46,7 @@ export function EventDetailDialog({ id, timezone, now, showCourseName, onClose }
                 <EventOrigin event={event} showCourseName={showCourseName} />
               </div>
             </div>
-            {event.description ? <ForumMarkdown source={event.description} className="text-sm text-fg-default" /> : null}
+            {event.description ? <LazyForumMarkdown source={event.description} className="text-sm text-fg-default" /> : null}
             <div className="flex flex-wrap items-center gap-3">
               <JoinLink event={event} now={now} />
               <AddMenu event={event} />

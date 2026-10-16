@@ -26,9 +26,11 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // El calendario de eventos (ADR-0072) suma a la ficha la pestaña Calendario (se monta al cargar con `?tab=calendar`, así que va en
 // `next/dynamic` y cuenta) con su detalle, y el widget «Próximos eventos» del rail en el inicial: 319 KB (256 inicial + 64 lazy). El diálogo
 // de crear/editar (`zod`, `Composer`, selector de zona, portada; ≈43 KB) solo se monta al pulsar «Nuevo evento» o «Editar»: va con
-// `React.lazy` según la REGLA de arriba y no cuenta. 325 hasta recortarla (backlog: ForumMarkdown duplicado en los chunks del muro y del
-// calendario ≈3,6 KB; panel de métodos con MEMBERSHIP; preparación del vídeo); las demás rutas no cambian.
-const ROUTE_LIMITS_KB = { '/tenant/admin/site': 310, '/tenant/courses/[id]': 325, '/tenant/design': 305 };
+// `React.lazy` según la REGLA de arriba y no cuenta. Quedó en 325 hasta recortarla; el recorte de la fase 3 del calendario la deja en 312
+// (256 inicial + 57 lazy) sin sacar nada de lo que se monta al cargar: el Markdown del foro del detalle de un evento (solo al abrirlo) en su
+// propio chunk con `React.lazy` (−2,7 KB), los cuatro diálogos de matrícula (métodos y participantes; solo al pulsar su botón) con
+// `React.lazy` (−6,9 KB) y la preparación del MP4 con `import()` al elegir un vídeo (−1,9 KB). 315; las demás rutas no cambian.
+const ROUTE_LIMITS_KB = { '/tenant/admin/site': 310, '/tenant/courses/[id]': 315, '/tenant/design': 305 };
 const limitFor = (route) => (process.env.BUNDLE_LIMIT_KB ? LIMIT_KB : ROUTE_LIMITS_KB[route] ?? LIMIT_KB);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));
