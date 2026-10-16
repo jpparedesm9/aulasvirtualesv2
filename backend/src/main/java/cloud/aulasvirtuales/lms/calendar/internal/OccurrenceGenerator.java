@@ -45,6 +45,14 @@ final class OccurrenceGenerator {
         return out;
     }
 
+    /**
+     * Huecos de la regla desde {@code start} anteriores a {@code day}, contando los excluidos (los mismos candidatos que {@link #dates}). Sirve
+     * para que una regeneración sin regla nueva conserve el total planificado de una regla por {@code count}.
+     */
+    static int slotsBefore(Recurrence r, LocalDate start, LocalDate day) {
+        return day.isAfter(start) ? candidates(r, start, day.minusDays(1)).size() : 0;
+    }
+
     /** La hora de pared {@code time} del día {@code date} en {@code zone}; una hora inexistente (salto de verano) se corre hacia delante. */
     static Instant at(LocalDate date, LocalTime time, ZoneId zone) {
         return ZonedDateTime.of(date, time, zone).toInstant();

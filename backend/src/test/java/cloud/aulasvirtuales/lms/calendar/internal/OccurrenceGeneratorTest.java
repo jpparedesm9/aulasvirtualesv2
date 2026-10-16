@@ -105,6 +105,15 @@ class OccurrenceGeneratorTest {
         assertThat(daily.withStartDay(d("2027-01-05"))).isEqualTo(daily);
     }
 
+    @Test void slotsBeforeADayCountTheRuleCandidatesIncludingExcludedOnes() {
+        var weekly = new Recurrence(Freq.WEEKLY, 1, EnumSet.of(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY), null, 6);   // desde el martes 3 de nov. de 2026
+        assertThat(OccurrenceGenerator.slotsBefore(weekly, d("2026-11-03"), d("2026-11-03"))).isZero();
+        assertThat(OccurrenceGenerator.slotsBefore(weekly, d("2026-11-03"), d("2026-11-10"))).isEqualTo(2);       // 3 y 5
+        assertThat(OccurrenceGenerator.slotsBefore(weekly, d("2026-11-03"), d("2026-11-11"))).isEqualTo(3);       // y el 10
+        assertThat(OccurrenceGenerator.slotsBefore(weekly, d("2026-11-03"), d("2026-11-01"))).isZero();
+        assertThat(OccurrenceGenerator.slotsBefore(new Recurrence(Freq.MONTHLY, 1, Set.of(), null, 4), d("2027-01-31"), d("2027-05-31"))).isEqualTo(2);   // ene y mar
+    }
+
     @Test void dayCodesRoundTrip() {
         assertThat(Recurrence.parseDays(List.of("MO", "TH"))).containsExactlyInAnyOrder(DayOfWeek.MONDAY, DayOfWeek.THURSDAY);
         assertThat(Recurrence.mask(EnumSet.of(DayOfWeek.MONDAY, DayOfWeek.SUNDAY))).isEqualTo(65);

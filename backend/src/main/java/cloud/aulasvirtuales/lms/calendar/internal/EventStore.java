@@ -129,12 +129,15 @@ public class EventStore {
         return jdbc.sql(SELECT + " WHERE series_id = :s ORDER BY starts_at, id").param("s", seriesId).query(EventStore::map).list();
     }
 
-    /** Borra las futuras de la serie (solo las no desprendidas si {@code onlyAttached}; nunca {@code keepId}); devuelve cuántas. */
+    /**
+     * Borra las de la serie que empiezan en {@code from} o después (ahora, o un instante posterior al regenerar desde una ocurrencia); solo
+     * las no desprendidas si {@code onlyAttached}; nunca {@code keepId}. Devuelve cuántas.
+     */
     @Transactional
-    public int deleteFutureOfSeries(UUID seriesId, Instant now, boolean onlyAttached, UUID keepId) {
-        String sql = "DELETE FROM event WHERE series_id = :s AND starts_at >= :now" + (onlyAttached ? " AND NOT detached" : "")
+    public int deleteFutureOfSeries(UUID seriesId, Instant from, boolean onlyAttached, UUID keepId) {
+        String sql = "DELETE FROM event WHERE series_id = :s AND starts_at >= :from" + (onlyAttached ? " AND NOT detached" : "")
                 + (keepId != null ? " AND id <> :keep" : "");
-        var q = jdbc.sql(sql).param("s", seriesId).param("now", odt(now));
+        var q = jdbc.sql(sql).param("s", seriesId).param("from", odt(from));
         if (keepId != null) q = q.param("keep", keepId);
         return q.update();
     }

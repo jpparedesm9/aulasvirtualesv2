@@ -10,6 +10,7 @@ CREATE TABLE event_series (
   until_date       date,
   occurrence_count smallint CHECK (occurrence_count BETWEEN 1 AND 100),
   timezone         text NOT NULL CHECK (char_length(timezone) BETWEEN 1 AND 64),
+  start_date       date NOT NULL,                                         -- día local del ancla de la regla (desde él cuenta occurrence_count)
   excluded_dates   date[] NOT NULL DEFAULT '{}',                          -- días locales borrados con «solo este»
   created_by       uuid NOT NULL,
   created_at       timestamptz NOT NULL DEFAULT now(),

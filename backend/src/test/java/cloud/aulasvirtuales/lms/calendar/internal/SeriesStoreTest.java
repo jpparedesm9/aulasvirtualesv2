@@ -30,10 +30,20 @@ class SeriesStoreTest extends AbstractIntegrationTest {
         var t = fixtures.provision("ser");
         TenantContext.runAs(t.tenantId(), () -> tx.executeWithoutResult(s -> {
             var rule = new Recurrence(Recurrence.Freq.WEEKLY, 2, EnumSet.of(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY), null, 6);
-            UUID id = series.insert(null, rule, "America/Guayaquil", UUID.randomUUID());
+            UUID id = series.insert(null, rule, "America/Guayaquil", LocalDate.parse("2026-11-03"), UUID.randomUUID());
             var saved = series.find(id).orElseThrow();
             assertThat(saved.rule()).isEqualTo(rule);
+            assertThat(saved.startDate()).isEqualTo(LocalDate.parse("2026-11-03"));
             assertThat(saved.excludedDates()).isEmpty();
+
+            // Regenerar cambia la regla, la zona y el día del ancla.
+            var daily = new Recurrence(Recurrence.Freq.DAILY, 1, null, LocalDate.parse("2026-11-30"), null);
+            series.updateRule(id, daily, "Europe/Madrid", LocalDate.parse("2026-11-10"));
+            var regenerated = series.find(id).orElseThrow();
+            assertThat(regenerated.rule()).isEqualTo(daily);
+            assertThat(regenerated.timezone()).isEqualTo("Europe/Madrid");
+            assertThat(regenerated.startDate()).isEqualTo(LocalDate.parse("2026-11-10"));
+            series.updateRule(id, rule, "America/Guayaquil", LocalDate.parse("2026-11-03"));
 
             events.insert(occurrence(id, "2026-11-03T15:00:00Z", "2026-11-03", false));
             UUID keep = events.insert(occurrence(id, "2026-11-05T15:00:00Z", "2026-11-05", true));

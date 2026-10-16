@@ -35,22 +35,26 @@ class EventNotifier {
 
     /** Evento nuevo (o primera ocurrencia de una serie, con {@code repeats}): a la audiencia salvo quien lo creó, tras el commit. */
     void created(EventStore.Row e, String repeats) {
-        afterCommit(e, () -> publish(CalendarNotificationTypes.CREATED, e, audience.recipients(e, e.createdBy()), repeats));
+        String suffix = repeats == null ? null : " · se repite " + repeats;
+        afterCommit(e, () -> publish(CalendarNotificationTypes.CREATED, e, audience.recipients(e, e.createdBy()), suffix));
     }
 
     /** Recordatorio: a toda la audiencia, en la transacción del job (que ya marcó el evento como recordado). */
     void reminder(EventStore.Row e) { publish(CalendarNotificationTypes.REMINDER, e, audience.recipients(e, null), null); }
 
-    /** Cancelación: recibe la fila previa al borrado; los destinatarios se calculan ya y el aviso sale tras el commit. */
-    void cancelled(EventStore.Row e) {
+    /**
+     * Cancelación: recibe la fila previa al borrado; los destinatarios se calculan ya y el aviso sale tras el commit. {@code suffix} (o nulo)
+     * va tras la fecha en {1}: al borrar toda la serie, cuántas siguientes caen con ella.
+     */
+    void cancelled(EventStore.Row e, String suffix) {
         List<UUID> to = audience.recipients(e, null);
-        afterCommit(e, () -> publish(CalendarNotificationTypes.CANCELLED, e, to, null));
+        afterCommit(e, () -> publish(CalendarNotificationTypes.CANCELLED, e, to, suffix));
     }
 
-    private void publish(String type, EventStore.Row e, List<UUID> recipients, String repeats) {
+    /** {@code suffix}: texto que sigue a la fecha en {1} («· se repite …», «· se cancelan también …»), o nulo. */
+    private void publish(String type, EventStore.Row e, List<UUID> recipients, String suffix) {
         if (recipients.isEmpty()) return;
-        String when = WHEN.format(e.startsAt().atZone(ZoneId.of(e.timezone()))) + " (" + e.timezone() + ")"
-                + (repeats == null ? "" : " · se repite " + repeats);
+        String when = WHEN.format(e.startsAt().atZone(ZoneId.of(e.timezone()))) + " (" + e.timezone() + ")" + (suffix == null ? "" : suffix);
         String where = "ONLINE".equals(e.locationKind()) ? "en línea" : e.locationAddress();
         String link = e.courseId() == null ? "/calendar?evento=" + e.id() : "/courses/" + e.courseId() + "?tab=calendar&evento=" + e.id();
         notifications.publish(new NotificationRequest(type, recipients, null, e.courseId(),

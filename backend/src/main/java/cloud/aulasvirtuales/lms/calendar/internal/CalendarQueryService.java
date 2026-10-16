@@ -41,7 +41,7 @@ public class CalendarQueryService {
     @Transactional(readOnly = true)
     public Page range(Instant from, Instant to, UUID courseId) {
         Rows r = rows(from, to, courseId);
-        return new Page(r.events().stream().map(events::view).toList(), r.deadlines());
+        return new Page(events.views(r.events()), r.deadlines());
     }
 
     /** Lo próximo del curso desde ahora (92 días), cada lista recortada a {@code limit}; solo se construye la vista de lo que se devuelve. */
@@ -49,7 +49,7 @@ public class CalendarQueryService {
     public Page upcoming(UUID courseId, int limit) {
         Instant now = clock.now();
         Rows r = rows(now, now.plus(MAX_RANGE), courseId);
-        return new Page(r.events().stream().limit(limit).map(events::view).toList(), r.deadlines().stream().limit(limit).toList());
+        return new Page(events.views(r.events().stream().limit(limit).toList()), r.deadlines().stream().limit(limit).toList());
     }
 
     /** Filas visibles (ya ordenadas por inicio) y fechas límite ordenadas, sin construir aún las vistas de los eventos. */

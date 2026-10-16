@@ -1,7 +1,7 @@
 package cloud.aulasvirtuales.lms.calendar.internal.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -142,7 +142,8 @@ class CalendarQueryFlowTest extends AbstractIntegrationTest {
         clearInvocations(events); // las altas también construyen vistas
         var r = api.get(student, "/api/tenant/courses/" + courseId + "/calendar/upcoming?limit=3");
         assertThat(r).hasStatusOk();
-        verify(events, times(3)).view(any()); // 5 eventos visibles, límite 3: se recorta antes de construir las vistas
+        // 5 eventos visibles, límite 3: se recorta antes de construir las vistas (en lote, con cada serie leída una vez)
+        verify(events, times(1)).views(argThat(rows -> rows.size() == 3));
         assertThat(r).headers().hasValue("Cache-Control", "no-store");
         assertThat(TenantApi.<List<String>>json(r, "$.events[*].startsAt")).containsExactly("2026-11-03T15:00:00Z", "2026-11-04T15:00:00Z", "2026-11-04T17:00:00Z");
         assertThat(TenantApi.<List<String>>json(r, "$.events[*].title")).containsExactly("Clase en vivo", "Clase en vivo", "Acto general");

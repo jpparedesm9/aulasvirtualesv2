@@ -80,8 +80,8 @@ class CalendarBackupTest extends AbstractIntegrationTest {
         UUID seriesId = UUID.randomUUID();
         superuser(jdbc -> {
             jdbc.update("""
-                    INSERT INTO event_series (id, tenant_id, freq, interval_n, occurrence_count, timezone, created_by)
-                    VALUES (?, ?, 'DAILY', 1, 2, 'UTC', ?)""", seriesId, tenant, t.adminUserId());
+                    INSERT INTO event_series (id, tenant_id, freq, interval_n, occurrence_count, timezone, start_date, created_by)
+                    VALUES (?, ?, 'DAILY', 1, 2, 'UTC', ?, ?)""", seriesId, tenant, java.sql.Date.valueOf(start.atZone(java.time.ZoneOffset.UTC).toLocalDate()), t.adminUserId());
             for (int d = 0; d < 2; d++) {
                 Instant at = start.plus(d, ChronoUnit.DAYS);
                 jdbc.update("""

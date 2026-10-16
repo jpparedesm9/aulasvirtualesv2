@@ -11,6 +11,7 @@ public final class EventViews {
                             int durationMinutes, String timezone, String locationKind, String locationUrl, String locationAddress,
                             String coverUrl, Author createdBy, boolean canEdit, int sequence,
                             SeriesView series, boolean detached) { }
-    public record SeriesView(UUID id, String freq, int interval, List<String> weekdays, LocalDate until, Integer count) { }
+    /** {@code startDate}: día local del ancla de la regla (el resumen y «tras N veces» cuentan desde él). */
+    public record SeriesView(UUID id, String freq, int interval, List<String> weekdays, LocalDate until, Integer count, LocalDate startDate) { }
     private EventViews() { }
 }

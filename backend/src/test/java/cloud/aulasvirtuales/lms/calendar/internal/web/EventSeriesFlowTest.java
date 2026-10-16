@@ -5,6 +5,7 @@ import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.calendar.internal.CalendarClock;
+import cloud.aulasvirtuales.lms.calendar.internal.EventStore;
 import cloud.aulasvirtuales.lms.calendar.internal.SeriesStore;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
@@ -36,6 +37,7 @@ class EventSeriesFlowTest extends AbstractIntegrationTest {
     @Autowired MockMvcTester mvc;
     @Autowired TestFixtures fixtures;
     @Autowired SeriesStore seriesStore;
+    @Autowired EventStore eventStore;
     @Autowired TransactionTemplate tx;
     // Reloj fijo: las fechas de las pruebas no caducan con el paso del tiempo real.
     @MockitoBean CalendarClock clock;
@@ -74,6 +76,7 @@ class EventSeriesFlowTest extends AbstractIntegrationTest {
         assertThat(TenantApi.<String>json(r, "$.series.freq")).isEqualTo("WEEKLY");
         assertThat(TenantApi.<List<String>>json(r, "$.series.weekdays")).containsExactly("TU", "TH");
         assertThat(TenantApi.<Integer>json(r, "$.series.count")).isEqualTo(6);
+        assertThat(TenantApi.<String>json(r, "$.series.startDate")).isEqualTo("2026-11-03");
         assertThat(TenantApi.<Boolean>json(r, "$.detached")).isFalse();
         var cal = api.get(student, "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&courseId=" + courseId);
         assertThat(TenantApi.<List<String>>json(cal, "$.events[*].startsAt")).containsExactly(
@@ -200,14 +203,17 @@ class EventSeriesFlowTest extends AbstractIntegrationTest {
         String tenth = idAt("2026-11-10T15:00:00Z");
         String seriesId = TenantApi.json(api.get(teacher, "/api/tenant/events/" + tenth), "$.series.id");
         var before = occurrences();
-        assertThat(api.patch(teacher, "/api/tenant/events/" + tenth + "?scope=ALL", "{\"startsAt\":\"2026-11-12T15:00:00Z\"}")).hasStatusOk();
+        var moved = api.patch(teacher, "/api/tenant/events/" + tenth + "?scope=ALL", "{\"startsAt\":\"2026-11-12T15:00:00Z\"}");
+        assertThat(moved).hasStatusOk();
+        assertThat(TenantApi.<Integer>json(moved, "$.series.count")).isEqualTo(4);
+        assertThat(TenantApi.<String>json(moved, "$.series.startDate")).isEqualTo("2026-11-12");
         var after = occurrences();
-        // Las pasadas (3 y 5) no se tocan. El editado conserva su id y es el ancla nueva (jueves 12). La regla guardada (ma y ju, 6 veces)
-        // cuenta desde el ancla: 12, 17, 19, 24, 26 y 1 de diciembre. Las futuras viejas (12, 17, 19) se borraron y se generan de nuevo.
+        // Las pasadas (3 y 5) no se tocan. El editado conserva su id y es el ancla nueva (jueves 12). Sin regla nueva, el total planificado
+        // (6) se conserva: antes del 10 había 2 huecos, así que quedan 4 desde el ancla (12, 17, 19 y 24). Las futuras viejas se generan de nuevo.
         assertThat(after).extracting(e -> e.get("startsAt")).containsExactly(
                 "2026-11-03T15:00:00Z", "2026-11-05T15:00:00Z", "2026-11-12T15:00:00Z", "2026-11-17T15:00:00Z", "2026-11-19T15:00:00Z",
-                "2026-11-24T15:00:00Z", "2026-11-26T15:00:00Z", "2026-12-01T15:00:00Z");
-        assertThat(after.subList(0, 2)).isEqualTo(before.subList(0, 2));
+                "2026-11-24T15:00:00Z");
+        assertThat(idStartSequence(after.subList(0, 2))).isEqualTo(idStartSequence(before.subList(0, 2)));
         assertThat(after.get(2).get("id")).isEqualTo(tenth);
         var edited = api.get(teacher, "/api/tenant/events/" + tenth);
         assertThat(TenantApi.<String>json(edited, "$.startsAt")).isEqualTo("2026-11-12T15:00:00Z");
@@ -260,6 +266,7 @@ class EventSeriesFlowTest extends AbstractIntegrationTest {
                 .bodyJson().extractingPath("$.series.freq").isEqualTo("DAILY");
         assertThat(occurrences()).extracting(e -> e.get("startsAt")).containsExactly("2026-11-03T15:00:00Z", "2026-11-04T15:00:00Z", "2026-11-05T15:00:00Z");
         assertThat(occurrences().get(0).get("id")).isEqualTo(id);
+        assertThat(api.get(teacher, "/api/tenant/events/" + id)).bodyJson().extractingPath("$.series.startDate").isEqualTo("2026-11-03");
     }
 
     @Test
@@ -281,6 +288,9 @@ class EventSeriesFlowTest extends AbstractIntegrationTest {
         return Boolean.TRUE.equals(TenantContext.runAs(t.tenantId(), () -> tx.execute(s -> seriesStore.find(UUID.fromString(seriesId)).isPresent())));
     }
     private List<String> bell(String token) { return TenantApi.json(api.get(token, "/api/tenant/notifications"), "$.items[*].type"); }
+    private List<String> cancelledBodies(String token) {
+        return TenantApi.json(api.get(token, "/api/tenant/notifications"), "$.items[?(@.type == 'event.cancelled')].body");
+    }
 
     @Test
     void deletingOnlyThisRemovesOneOccurrence() {
@@ -288,6 +298,7 @@ class EventSeriesFlowTest extends AbstractIntegrationTest {
         assertThat(api.delete(teacher, "/api/tenant/events/" + idAt("2026-11-05T15:00:00Z"))).hasStatus(204);
         assertThat(occurrences()).hasSize(5);
         assertThat(bell(student)).containsExactlyInAnyOrder("event.created", "event.cancelled");
+        assertThat(cancelledBodies(student)).singleElement().asString().doesNotContain("se cancelan también");
     }
 
     @Test
@@ -298,8 +309,10 @@ class EventSeriesFlowTest extends AbstractIntegrationTest {
         assertThat(api.delete(teacher, "/api/tenant/events/" + tenth + "?scope=ALL")).hasStatus(204);
         assertThat(occurrences()).extracting(e -> e.get("startsAt")).containsExactly("2026-11-03T15:00:00Z", "2026-11-05T15:00:00Z");
         assertThat(api.get(teacher, "/api/tenant/events/" + idAt("2026-11-03T15:00:00Z"))).bodyJson().extractingPath("$.series.until").isEqualTo("2026-11-05");
-        // Se borraron cuatro ocurrencias futuras y el alumno recibe un solo event.cancelled.
+        // Se borraron cuatro ocurrencias futuras y el alumno recibe un solo event.cancelled, que dice que caen también las otras tres.
         assertThat(bell(student)).containsExactlyInAnyOrder("event.created", "event.cancelled");
+        assertThat(cancelledBodies(student)).singleElement().asString().contains("Clase semanal").contains("10 nov 2026")
+                .contains(" · se cancelan también las siguientes de la serie (3)");
     }
 
     @Test
@@ -378,6 +391,104 @@ class EventSeriesFlowTest extends AbstractIntegrationTest {
         assertThat(r).hasStatusOk();
         assertThat(r.getResponse().getHeader("Content-Disposition")).isEqualTo("attachment; filename=\"evento-" + id + ".ics\"");
         assertThat(r.getResponse().getContentAsString(StandardCharsets.UTF_8).split("BEGIN:VEVENT", -1)).hasSize(2);
+    }
+
+    private EventStore.Row row(String id) {
+        return TenantContext.runAs(t.tenantId(), () -> tx.execute(s -> eventStore.find(UUID.fromString(id)).orElseThrow()));
+    }
+    private void remind(String id) {
+        TenantContext.runAs(t.tenantId(), () -> tx.execute(s -> eventStore.markReminded(UUID.fromString(id), Instant.parse("2026-10-15T12:00:00Z"))));
+    }
+    private static List<String> idStartSequence(List<Map<String, Object>> events) {
+        return events.stream().map(e -> e.get("id") + " " + e.get("startsAt") + " " + e.get("sequence")).toList();
+    }
+
+    @Test
+    void editingAllFromAnOccurrenceMovedInTimeKeepsTheOtherTimesAndReattachesIt() {
+        createWeekly();
+        String twelfth = idAt("2026-11-12T15:00:00Z");
+        assertThat(api.patch(teacher, "/api/tenant/events/" + twelfth, "{\"startsAt\":\"2026-11-12T17:00:00Z\"}")).hasStatusOk();   // solo esta, 2 h más tarde
+        String seventeenth = idAt("2026-11-17T15:00:00Z");
+        String nineteenth = idAt("2026-11-19T15:00:00Z");
+        remind(seventeenth);
+        remind(nineteenth);
+        var before = occurrences();
+        assertThat(api.patch(teacher, "/api/tenant/events/" + twelfth + "?scope=ALL", "{\"locationUrl\":\"https://zoom.us/j/999\"}")).hasStatusOk()
+                .bodyJson().extractingPath("$.detached").isEqualTo(false);
+        var after = occurrences();
+        // Solo cambió el enlace: ninguna ocurrencia se mueve a la hora de la editada; todas reciben el enlace y conservan su id.
+        assertThat(after).extracting(e -> e.get("id") + " " + e.get("startsAt") + " " + e.get("locationUrl")).containsExactly(
+                before.get(0).get("id") + " 2026-11-03T15:00:00Z https://zoom.us/j/999",
+                before.get(1).get("id") + " 2026-11-05T15:00:00Z https://zoom.us/j/999",
+                before.get(2).get("id") + " 2026-11-10T15:00:00Z https://zoom.us/j/999",
+                twelfth + " 2026-11-12T17:00:00Z https://zoom.us/j/999",
+                seventeenth + " 2026-11-17T15:00:00Z https://zoom.us/j/999",
+                nineteenth + " 2026-11-19T15:00:00Z https://zoom.us/j/999");
+        // El enlace es un cambio visible (sequence sube una sola vez); como ninguna se movió, ningún recordatorio se desarma.
+        for (int i : new int[] {0, 1, 2, 4, 5}) assertThat(after.get(i).get("sequence")).isEqualTo((Integer) before.get(i).get("sequence") + 1);
+        assertThat(row(seventeenth).reminderSentAt()).isNotNull();
+        assertThat(row(nineteenth).reminderSentAt()).isNotNull();
+        assertThat(row(twelfth).detached()).isFalse();
+    }
+
+    @Test
+    void editingAllFromAnOccurrenceMovedToAnotherDayDoesNotRegenerate() {
+        createWeekly();
+        String twelfth = idAt("2026-11-12T15:00:00Z");
+        assertThat(api.patch(teacher, "/api/tenant/events/" + twelfth, "{\"startsAt\":\"2026-11-13T15:00:00Z\"}")).hasStatusOk();   // solo esta, al viernes
+        var before = occurrences();
+        assertThat(api.patch(teacher, "/api/tenant/events/" + twelfth + "?scope=ALL", "{\"title\":\"Algebra\"}")).hasStatusOk()
+                .bodyJson().extractingPath("$.detached").isEqualTo(false);
+        var after = occurrences();
+        // Mismos ids, días, horas y sequence (el título no es un cambio visible); solo cambia el título.
+        assertThat(idStartSequence(after)).containsExactlyElementsOf(idStartSequence(before));
+        assertThat(after).extracting(e -> e.get("title")).containsOnly("Algebra");
+    }
+
+    @Test
+    void editingAllFromAnOccurrenceInAnotherZoneComparesWithTheSeriesZone() {
+        createWeekly();
+        String twelfth = idAt("2026-11-12T15:00:00Z");
+        // Solo esta pasa a Bogotá (mismo instante y día); después, «Todos» sin zona en el PATCH no es un cambio de zona de la serie.
+        assertThat(api.patch(teacher, "/api/tenant/events/" + twelfth, "{\"timezone\":\"America/Bogota\"}")).hasStatusOk();
+        var before = occurrences();
+        assertThat(api.patch(teacher, "/api/tenant/events/" + twelfth + "?scope=ALL", "{\"title\":\"Algebra\"}")).hasStatusOk();
+        var after = occurrences();
+        assertThat(idStartSequence(after)).containsExactlyElementsOf(idStartSequence(before));
+        assertThat(after).filteredOn(e -> !twelfth.equals(e.get("id"))).extracting(e -> e.get("timezone")).containsOnly("America/Guayaquil");
+    }
+
+    @Test
+    void movingTheDayOfADailySeriesBackwardsKeepsThePlannedTotal() {
+        String daily = WEEKLY.replace("\"freq\":\"WEEKLY\",\"interval\":1,\"weekdays\":[\"TU\",\"TH\"]", "\"freq\":\"DAILY\",\"interval\":1");
+        assertThat(api.post(teacher, "/api/tenant/courses/" + courseId + "/events", daily)).hasStatus(201);   // del 3 al 8 de noviembre
+        String first = idAt("2026-11-03T15:00:00Z");
+        String third = idAt("2026-11-05T15:00:00Z");
+        var moved = api.patch(teacher, "/api/tenant/events/" + third + "?scope=ALL", "{\"startsAt\":\"2026-11-04T15:00:00Z\"}");
+        assertThat(moved).hasStatusOk();
+        assertThat(TenantApi.<Integer>json(moved, "$.series.count")).isEqualTo(5);
+        assertThat(TenantApi.<String>json(moved, "$.series.startDate")).isEqualTo("2026-11-04");
+        // La 1ª (anterior al ancla nuevo) se queda; desde el 4 se generan las 5 que faltan: siguen siendo 6 en total.
+        assertThat(occurrences()).extracting(e -> e.get("startsAt")).containsExactly("2026-11-03T15:00:00Z", "2026-11-04T15:00:00Z",
+                "2026-11-05T15:00:00Z", "2026-11-06T15:00:00Z", "2026-11-07T15:00:00Z", "2026-11-08T15:00:00Z");
+        assertThat(idAt("2026-11-03T15:00:00Z")).isEqualTo(first);
+        assertThat(idAt("2026-11-04T15:00:00Z")).isEqualTo(third);
+    }
+
+    @Test
+    void regeneratingFromALaterOccurrenceKeepsTheEarlierOnes() {
+        createWeekly();   // el reloj (15 de octubre) va antes de todas
+        var before = occurrences();
+        String fourth = idAt("2026-11-12T15:00:00Z");
+        assertThat(api.patch(teacher, "/api/tenant/events/" + fourth + "?scope=ALL",
+                "{\"recurrence\":{\"freq\":\"WEEKLY\",\"interval\":1,\"weekdays\":[\"TH\",\"FR\"],\"count\":4}}")).hasStatusOk()
+                .bodyJson().extractingPath("$.series.startDate").isEqualTo("2026-11-12");
+        var after = occurrences();
+        // Las tres primeras (3, 5 y 10) no cambian; desde la 4ª (jueves 12) rige la regla nueva: 12, 13, 19 y 20.
+        assertThat(idStartSequence(after.subList(0, 3))).isEqualTo(idStartSequence(before.subList(0, 3)));
+        assertThat(after).extracting(e -> e.get("startsAt")).containsExactly("2026-11-03T15:00:00Z", "2026-11-05T15:00:00Z", "2026-11-10T15:00:00Z",
+                "2026-11-12T15:00:00Z", "2026-11-13T15:00:00Z", "2026-11-19T15:00:00Z", "2026-11-20T15:00:00Z");
+        assertThat(after.get(3).get("id")).isEqualTo(fourth);
     }
 
     private void enrol(UUID userId, String roleCode) {

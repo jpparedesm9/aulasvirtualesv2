@@ -16,8 +16,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -69,7 +71,7 @@ public class EventService {
         Recurrence rule = s.recurrence().withStartDay(local.toLocalDate());
         List<LocalDate> days = OccurrenceGenerator.dates(rule, local.toLocalDate(), Set.of());
         for (LocalDate d : days) EventRules.requireWindow(OccurrenceGenerator.at(d, local.toLocalTime(), zone), now);
-        UUID seriesId = seriesStore.insert(s.courseId(), rule, row.timezone(), row.createdBy());
+        UUID seriesId = seriesStore.insert(s.courseId(), rule, row.timezone(), local.toLocalDate(), row.createdBy());
         UUID firstId = null;
         for (LocalDate d : days) {
             UUID id = insertOccurrence(row, seriesId, d, local.toLocalTime(), zone);
@@ -126,7 +128,7 @@ public class EventService {
         LocalDate anchor = local.toLocalDate();
         Recurrence rule = p.recurrence().withStartDay(anchor);
         List<LocalDate> days = upcoming(OccurrenceGenerator.dates(rule, anchor, Set.of()), anchor, local.toLocalTime(), zone, now);
-        UUID seriesId = seriesStore.insert(e.courseId(), rule, next.timezone(), e.createdBy());
+        UUID seriesId = seriesStore.insert(e.courseId(), rule, next.timezone(), anchor, e.createdBy());
         write(e, next, now);
         // Dos conversiones simultáneas del mismo evento: la segunda espera el bloqueo de la fila, ya no la encuentra suelta y se deshace entera.
         if (!store.attachToSeries(e.id(), seriesId, anchor)) throw new DomainException(ErrorCode.CONFLICT);
@@ -135,25 +137,34 @@ public class EventService {
     }
 
     /**
-     * Toda la serie, con la serie ya bloqueada. Se regenera si cambia la regla (comparada ya normalizada con el día original), el día local
-     * del evento editado o la zona de la serie; si no, solo se desplaza la hora de pared y se copia el contenido, conservando los ids.
+     * Toda la serie, con la serie ya bloqueada. La fila editada vuelve a la serie aunque estuviera desprendida. Se regenera si cambia la
+     * regla (comparada ya normalizada con el día original), el día local del evento editado o la zona (la que venga en el PATCH frente a la
+     * de la serie: una edición «solo este» pudo cambiar la de la fila); si no, se copia el contenido conservando los ids (ver {@link #shift}).
      */
     private EventView updateSeries(EventStore.Row e, Spec p, SeriesStore.SeriesRow series, Instant now) {
-        EventStore.Row next = applyChanges(e, p, now);
+        EventStore.Row next = applyChanges(e, p, now).withSeries(e.seriesId(), e.seriesDate(), false);
         LocalDate originalDay = LocalDate.ofInstant(e.startsAt(), ZoneId.of(e.timezone()));
         ZoneId zone = ZoneId.of(next.timezone());
         LocalDateTime local = LocalDateTime.ofInstant(next.startsAt(), zone);
         boolean ruleChanged = p.recurrence() != null && !p.recurrence().withStartDay(originalDay).equals(series.rule());
-        boolean regenerate = ruleChanged || !local.toLocalDate().equals(originalDay) || !next.timezone().equals(series.timezone());
-        return regenerate ? regenerate(e, next, p, series, local, zone, now) : shift(e, next, p, local.toLocalTime(), zone, now);
+        boolean zoneChanged = p.timezone() != null && !next.timezone().equals(series.timezone());
+        boolean regenerate = ruleChanged || !local.toLocalDate().equals(originalDay) || zoneChanged;
+        return regenerate ? regenerate(e, next, ruleChanged ? p.recurrence() : null, series, originalDay, local, zone, now) : shift(e, next, p, series, now);
     }
 
-    /** Misma regla y mismo día: cada ocurrencia futura no desprendida pasa a la hora nueva en su propio día y recibe los campos editados. */
-    private EventView shift(EventStore.Row e, EventStore.Row next, Spec p, LocalTime time, ZoneId zone, Instant now) {
+    /**
+     * Misma regla, mismo día y misma zona: cada ocurrencia futura no desprendida recibe los campos editados. Solo si la hora del evento
+     * editado cambió de verdad pasan todas a esa hora de pared (en la zona de la serie) en su propio día; si no, cada una conserva su
+     * inicio (una desprendida que ya estaba a otra hora no arrastra a las demás).
+     */
+    private EventView shift(EventStore.Row e, EventStore.Row next, Spec p, SeriesStore.SeriesRow series, Instant now) {
         write(e, next, now);
-        for (EventStore.Row o : store.futureOfSeries(next.seriesId(), now)) {
+        boolean timeChanged = !next.startsAt().equals(e.startsAt());
+        ZoneId zone = ZoneId.of(series.timezone());
+        LocalTime time = LocalDateTime.ofInstant(next.startsAt(), zone).toLocalTime();
+        for (EventStore.Row o : store.futureOfSeries(series.id(), now)) {
             if (o.detached() || o.id().equals(e.id())) continue;
-            EventStore.Row moved = copyEdited(o, next, p, OccurrenceGenerator.at(o.seriesDate(), time, zone));
+            EventStore.Row moved = copyEdited(o, next, p, timeChanged ? OccurrenceGenerator.at(o.seriesDate(), time, zone) : o.startsAt());
             EventRules.requireWindow(moved.startsAt(), now);
             write(o, visibleChange(o, moved) ? moved.withSequence(o.sequence() + 1) : moved, now);
         }
@@ -161,24 +172,42 @@ public class EventService {
     }
 
     /**
-     * El evento editado es el ancla nueva. La regla y los huecos se calculan y validan antes de escribir (una regla inválida no borra
-     * nada). Las futuras no desprendidas se borran antes de escribir el editado, para que su día nuevo no choque con la ocurrencia que
-     * lo ocupaba (UNIQUE (series_id, series_date)); si ese día lo sigue ocupando una fila que se queda (desprendida o pasada), 409 y la
-     * transacción se deshace. Después se insertan los días generados que no ocupe ya una fila que queda.
+     * El evento editado es el ancla nueva y la regeneración se aplica desde él: las ocurrencias anteriores (pasadas o futuras) se quedan.
+     * La regla y los huecos se calculan y validan antes de escribir (una regla inválida no borra nada). Sin regla nueva ({@code newRule}
+     * nulo), una regla por {@code count} se reescala para que el total planificado no cambie (ver {@link #rescaled}); con regla nueva,
+     * {@code count} cuenta desde el ancla. Las futuras no desprendidas desde la editada (o desde su hora nueva, si es anterior) se borran
+     * antes de escribirla, para que su día nuevo no choque con la ocurrencia que lo ocupaba (UNIQUE (series_id, series_date)); si ese día
+     * lo sigue ocupando una fila que se queda (anterior, desprendida o pasada), 409 y la transacción se deshace. Después se insertan los
+     * días generados que no ocupe ya una fila que queda.
      */
-    private EventView regenerate(EventStore.Row e, EventStore.Row next, Spec p, SeriesStore.SeriesRow series, LocalDateTime local, ZoneId zone, Instant now) {
+    private EventView regenerate(EventStore.Row e, EventStore.Row next, Recurrence newRule, SeriesStore.SeriesRow series, LocalDate originalDay,
+                                 LocalDateTime local, ZoneId zone, Instant now) {
         LocalDate anchor = local.toLocalDate();
-        Recurrence rule = (p.recurrence() != null ? p.recurrence() : series.rule()).withStartDay(anchor);
+        Recurrence rule = (newRule != null ? newRule : rescaled(series, originalDay, anchor)).withStartDay(anchor);
         List<LocalDate> days = upcoming(OccurrenceGenerator.dates(rule, anchor, series.excludedDates()), anchor, local.toLocalTime(), zone, now);
-        store.deleteFutureOfSeries(series.id(), now, true, e.id());
+        Instant from = e.startsAt().isBefore(next.startsAt()) ? e.startsAt() : next.startsAt();
+        store.deleteFutureOfSeries(series.id(), from.isAfter(now) ? from : now, true, e.id());
         Set<LocalDate> taken = store.allOfSeries(series.id()).stream().filter(r -> !r.id().equals(e.id()))
                 .map(EventStore.Row::seriesDate).collect(Collectors.toCollection(HashSet::new));
         if (taken.contains(anchor)) throw new DomainException(ErrorCode.CONFLICT);
         taken.add(anchor);
-        seriesStore.updateRule(series.id(), rule, next.timezone());
-        write(e, next.withSeries(series.id(), anchor, next.detached()), now);
+        seriesStore.updateRule(series.id(), rule, next.timezone(), anchor);
+        write(e, next.withSeries(series.id(), anchor, false), now);
         for (LocalDate d : days) if (!taken.contains(d)) insertOccurrence(next, series.id(), d, local.toLocalTime(), zone);
         return view(store.find(e.id()).orElseThrow());
+    }
+
+    /**
+     * La regla de la serie para regenerar sin regla nueva (solo cambió el día o la zona). Con fin por {@code count}, este pasa a contar desde
+     * el ancla nuevo descontando los huecos de la regla vieja (desde su {@code start_date}, excluidos incluidos) anteriores al primer día que
+     * se regenera, el original o el nuevo si es anterior (los que se quedan); mínimo 1. Así el total planificado no cambia.
+     */
+    private static Recurrence rescaled(SeriesStore.SeriesRow series, LocalDate originalDay, LocalDate anchor) {
+        Recurrence r = series.rule();
+        if (r.count() == null) return r;
+        LocalDate firstRegenerated = anchor.isBefore(originalDay) ? anchor : originalDay;
+        int before = OccurrenceGenerator.slotsBefore(r, series.startDate(), firstRegenerated);
+        return new Recurrence(r.freq(), r.interval(), r.weekdays(), r.until(), Math.max(1, r.count() - before));
     }
 
     /** Los días posteriores al ancla cuyo hueco aún no pasó, cada uno dentro de la ventana de la fase 1 (si no, 422). */
@@ -218,7 +247,7 @@ public class EventService {
     private static EventStore.Row copyEdited(EventStore.Row o, EventStore.Row next, Spec p, Instant startsAt) {
         boolean location = p.locationKind() != null || p.locationUrl() != null || p.locationAddress() != null;
         return new EventStore.Row(o.id(), o.courseId(), p.title() != null ? next.title() : o.title(), p.description() != null ? next.description() : o.description(),
-                startsAt, p.durationMinutes() != null ? next.durationMinutes() : o.durationMinutes(), next.timezone(),
+                startsAt, p.durationMinutes() != null ? next.durationMinutes() : o.durationMinutes(), p.timezone() != null ? next.timezone() : o.timezone(),
                 location ? next.locationKind() : o.locationKind(), location ? next.locationUrl() : o.locationUrl(),
                 location ? next.locationAddress() : o.locationAddress(), p.coverAssetId() != null ? next.coverAssetId() : o.coverAssetId(),
                 o.createdBy(), o.createdAt(), o.updatedAt(), o.sequence(), o.reminderSentAt(), o.seriesId(), o.seriesDate(), o.detached());
@@ -264,7 +293,7 @@ public class EventService {
         Instant now = clock.now();
         if (e.seriesId() == null) {
             deleteRow(e);
-            if (!e.startsAt().isBefore(now)) notifier.cancelled(e);
+            if (!e.startsAt().isBefore(now)) notifier.cancelled(e, null);
             return;
         }
         UUID seriesId = e.seriesId();
@@ -275,14 +304,15 @@ public class EventService {
             deleteRow(e);
             seriesStore.addExcluded(seriesId, e.seriesDate());
             if (store.countOfSeries(seriesId) == 0) seriesStore.delete(seriesId);
-            if (!e.startsAt().isBefore(now)) notifier.cancelled(e);
+            if (!e.startsAt().isBefore(now)) notifier.cancelled(e, null);
             return;
         }
         List<EventStore.Row> future = store.futureOfSeries(seriesId, now);
         store.deleteFutureOfSeries(seriesId, now, false, null);
         if (store.countOfSeries(seriesId) == 0) seriesStore.delete(seriesId);
         else seriesStore.endAt(seriesId, store.lastOfSeries(seriesId).orElseThrow().seriesDate());
-        if (!future.isEmpty()) notifier.cancelled(future.get(0));
+        // Un solo aviso, el de la primera futura; si caen más, {1} lo dice para que no parezca una sola clase.
+        if (!future.isEmpty()) notifier.cancelled(future.get(0), future.size() > 1 ? " · se cancelan también las siguientes de la serie (" + (future.size() - 1) + ")" : null);
     }
 
     private void deleteRow(EventStore.Row e) {
@@ -316,13 +346,22 @@ public class EventService {
         return e;
     }
 
-    public EventView view(EventStore.Row e) {
+    public EventView view(EventStore.Row e) { return view(e, new HashMap<>()); }
+
+    /** Vistas de una lista: cada serie se lee una sola vez aunque tenga muchas ocurrencias en la lista. */
+    public List<EventView> views(List<EventStore.Row> rows) {
+        Map<UUID, SeriesView> seriesById = new HashMap<>();
+        return rows.stream().map(r -> view(r, seriesById)).toList();
+    }
+
+    private EventView view(EventStore.Row e, Map<UUID, SeriesView> seriesById) {
         String courseName = e.courseId() == null ? null : courses.find(e.courseId()).map(CourseView::fullName).orElse(null);
         String author = users.findById(e.createdBy()).map(UserAccount::displayName).orElse("");
         String cover = e.coverAssetId() == null ? null : assets.publicUrl(e.coverAssetId()).orElse(null);
-        SeriesView series = e.seriesId() == null ? null : seriesStore.find(e.seriesId())
-                .map(sr -> new SeriesView(sr.id(), sr.rule().freq().name(), sr.rule().interval(), sr.rule().dayCodes(), sr.rule().until(), sr.rule().count()))
-                .orElse(null);
+        SeriesView series = e.seriesId() == null ? null : seriesById.computeIfAbsent(e.seriesId(), id -> seriesStore.find(id)
+                .map(sr -> new SeriesView(sr.id(), sr.rule().freq().name(), sr.rule().interval(), sr.rule().dayCodes(), sr.rule().until(), sr.rule().count(),
+                        sr.startDate()))
+                .orElse(null));
         return new EventView(e.id(), e.courseId(), courseName, e.title(), e.description(), e.startsAt(), e.endsAt(), e.durationMinutes(), e.timezone(),
                 e.locationKind(), e.locationUrl(), e.locationAddress(), cover, new Author(e.createdBy(), author), access.canEdit(e), e.sequence(),
                 series, e.detached());

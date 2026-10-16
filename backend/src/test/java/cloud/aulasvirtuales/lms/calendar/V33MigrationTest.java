@@ -14,7 +14,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
-/** V33: event_series con RLS forzada, CHECK de la regla y del fin, y huecos únicos por serie y día. */
+/** V33: event_series con RLS forzada, CHECK de la regla y del fin, día de inicio obligatorio y huecos únicos por serie y día. */
 class V33MigrationTest extends AbstractIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired TestFixtures fixtures;
@@ -32,8 +32,8 @@ class V33MigrationTest extends AbstractIntegrationTest {
 
     private UUID series(JdbcTemplate j, UUID tenant, String freq, Integer weekdays, String until, Integer count) {
         UUID id = UUID.randomUUID();
-        j.update("INSERT INTO event_series(id, tenant_id, freq, interval_n, weekdays, until_date, occurrence_count, timezone, created_by) "
-                + "VALUES (?, ?, ?, 1, ?, ?::date, ?, 'America/Guayaquil', ?)", id, tenant, freq, weekdays, until, count, UUID.randomUUID());
+        j.update("INSERT INTO event_series(id, tenant_id, freq, interval_n, weekdays, until_date, occurrence_count, timezone, start_date, created_by) "
+                + "VALUES (?, ?, ?, 1, ?, ?::date, ?, 'America/Guayaquil', '2027-01-04', ?)", id, tenant, freq, weekdays, until, count, UUID.randomUUID());
         return id;
     }
 
@@ -46,6 +46,18 @@ class V33MigrationTest extends AbstractIntegrationTest {
     void seriesTableHasForcedRls() {
         assertThat(jdbc.queryForObject("SELECT relforcerowsecurity FROM pg_class WHERE relname = 'event_series'", Boolean.class)).isTrue();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM pg_policies WHERE tablename = 'event_series' AND policyname = 'tenant_isolation'", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void theRuleKeepsItsAnchorDay() {
+        assertThat(jdbc.queryForObject("SELECT data_type || ' ' || is_nullable FROM information_schema.columns "
+                + "WHERE table_name = 'event_series' AND column_name = 'start_date'", String.class)).isEqualTo("date NO");
+        var t = fixtures.provision("v33c");
+        owner(t.tenantId(), j -> {
+            assertThatThrownBy(() -> j.update("INSERT INTO event_series(tenant_id, freq, interval_n, occurrence_count, timezone, created_by) "
+                    + "VALUES (?, 'DAILY', 1, 3, 'UTC', ?)", t.tenantId(), UUID.randomUUID())).isInstanceOf(DataIntegrityViolationException.class);
+            return null;
+        });
     }
 
     @Test
