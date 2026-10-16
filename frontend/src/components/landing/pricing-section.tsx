@@ -9,7 +9,7 @@ import { FocusLink } from './landing-nav';
 
 const WRAP = 'mx-auto w-full max-w-7xl px-6 sm:px-9 lg:px-10';
 const H2 = 'font-display text-3xl font-semibold leading-[1.05] tracking-tighter text-fg-primary text-balance sm:text-4xl lg:text-5xl';
-const BUTTON = 'inline-flex h-control-lg items-center justify-center rounded-lg px-8 text-sm font-medium transition-colors focus-visible:focus-ring active:scale-[0.97]';
+const BUTTON = 'inline-flex h-control-lg items-center justify-center rounded-lg px-8 text-sm font-medium transition-[color,background-color,transform] duration-150 ease-out-strong focus-visible:focus-ring active:scale-[0.98]';
 
 /**
  * Sección «Precios» del apex con los planes reales del backend. Es cliente solo por el conmutador mensual/anual.

@@ -104,8 +104,8 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
               note={heroNote}
               intro={(
                 <div className="grid gap-6">
-                  <h1 className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both font-display text-4xl font-semibold leading-[1.02] tracking-tighter text-fg-primary text-balance duration-500 sm:text-5xl lg:text-[3.4rem]">{t('heroTitle')}</h1>
-                  <p className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both max-w-[42ch] text-lg leading-relaxed text-fg-muted text-pretty delay-100 duration-500">{t('heroSub')}</p>
+                  <h1 className="animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both font-display text-4xl font-semibold leading-[1.02] tracking-tighter text-fg-primary text-balance duration-400 ease-out-strong sm:text-5xl lg:text-[3.4rem]">{t('heroTitle')}</h1>
+                  <p className="animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both max-w-[42ch] text-lg leading-relaxed text-fg-muted text-pretty delay-75 duration-400 ease-out-strong">{t('heroSub')}</p>
                 </div>
               )}
             />
@@ -279,7 +279,7 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
             <h2 className={`${H2} max-w-md`}>{t('faqTitle')}</h2>
             <div>
               {faqs.map((n) => (
-                <details key={n} className="group border-t border-border-default last:border-b">
+                <details key={n} className="av-faq group border-t border-border-default last:border-b">
                   <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-6 rounded-sm py-5 text-lg font-medium text-fg-primary focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
                     {t(`q${n}`)}
                     <ChevronDown aria-hidden className="size-icon-lg shrink-0 text-fg-subtle transition-transform duration-200 ease-out group-open:rotate-180" />

@@ -64,6 +64,10 @@
   --tracking-tight: -0.02em; --tracking-tighter: -0.035em; --tracking-caps: 0.08em;
 
   --breakpoint-sidebar: 64rem; /* 1024px: el sidebar se oculta por debajo */
+
+  /* Curvas con más empuje que las de CSS: salida rápida para entradas y respuestas; se usan con `ease-out-strong` (también en animaciones de tw-animate). */
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 /* Tokens semánticos: referencian variables que el tema define en :root → requieren `inline`. */
@@ -147,6 +151,12 @@ body { background: var(--bg-app); color: var(--fg-default); font-family: var(--f
 button[role='checkbox'] ~ input[aria-hidden='true'],
 button[role='switch'] ~ input[aria-hidden='true'],
 button[role='combobox'] ~ select[aria-hidden='true'] { @apply sr-only; }
+
+/* Preguntas frecuentes de la landing: el contenido de <details> se despliega con una transición de altura donde el navegador lo soporta
+   (`interpolate-size` + `::details-content`, Chrome 131+); en los demás abre de golpe como siempre. Con movimiento reducido, la regla global anula la duración. */
+.av-faq { interpolate-size: allow-keywords; }
+.av-faq::details-content { height: 0; overflow: clip; transition: height 220ms var(--ease-out-strong), content-visibility 220ms allow-discrete; }
+.av-faq[open]::details-content { height: auto; }
 
 /* Color de marca de la vista previa de la landing (solo demostración): reasigna el acento en el subárbol. Contraste de texto blanco >= 4,5:1. */
 [data-brand='iris'] { --accent: #5d54e8; --accent-soft: #f0effe; }

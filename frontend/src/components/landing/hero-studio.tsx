@@ -65,7 +65,7 @@ export function HeroStudio({ baseDomain, directoryEnabled, cover, intro, note }:
           </div>
           {directoryEnabled ? <Switch id="landing-listed" checked={listed} onCheckedChange={setListed} label={t('listedLabel')} /> : null}
           <div className="flex flex-wrap items-center gap-x-6 gap-y-5 pt-2">
-            <Button type="submit" size="lg" className="active:scale-[0.97]">{t('submit')}</Button>
+            <Button type="submit" size="lg">{t('submit')}</Button>
             <a href="#entrar" className="rounded-sm text-sm font-medium text-fg-link underline-offset-4 hover:text-fg-link-hover hover:underline focus-visible:focus-ring">{t('haveClassroom')}</a>
           </div>
           <p className="text-sm text-fg-subtle">{note}</p>
@@ -73,7 +73,7 @@ export function HeroStudio({ baseDomain, directoryEnabled, cover, intro, note }:
       </div>
 
       <CampusPreview name={name} host={host} brand={brand} onBrandChange={setBrand} cover={cover}
-        className="animate-in fade-in-0 slide-in-from-bottom-6 fill-mode-both delay-150 duration-700 lg:col-span-7" />
+        className="animate-in fade-in-0 slide-in-from-bottom-4 fill-mode-both delay-100 duration-500 ease-out-strong lg:col-span-7" />
     </div>
   );
 }

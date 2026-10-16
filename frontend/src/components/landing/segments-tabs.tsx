@@ -42,7 +42,7 @@ export function SegmentsTabs({ images }: { images: Record<SegmentId, Photo | nul
         ))}
       </div>
 
-      <div id="seg-panel" role="tabpanel" aria-labelledby={`seg-tab-${active}`} className="grid items-center gap-9 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-13">
+      <div key={id} id="seg-panel" role="tabpanel" aria-labelledby={`seg-tab-${active}`} className="grid animate-in fade-in-0 items-center gap-9 fill-mode-both duration-200 ease-out-strong lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-13">
         <div className="grid max-w-xl gap-5">
           <h3 className="font-display text-2xl font-semibold leading-tight tracking-tight text-fg-primary text-balance sm:text-3xl">{t(`seg${id}Title`)}</h3>
           <p className="text-base leading-relaxed text-fg-muted text-pretty">{t(`seg${id}Lead`)}</p>

@@ -35,7 +35,7 @@ export function QuickStart({ baseDomain, directoryEnabled }: { baseDomain: strin
           <input ref={input} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('formNamePlaceholder')} autoComplete="organization" maxLength={200}
             aria-describedby="quick-status" className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-fg-subtle" />
         </label>
-        <Button type="submit" size="lg" className="active:scale-[0.97]">{t('submit')}</Button>
+        <Button type="submit" size="lg">{t('submit')}</Button>
       </div>
       <div id="quick-status" aria-live="polite" className="flex min-h-10 items-start gap-4 text-sm">
         <span aria-hidden className={cn('mt-3 size-4 shrink-0 rounded-full', DOT[status])} />

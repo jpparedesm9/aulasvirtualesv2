@@ -72,7 +72,7 @@ export function LandingNav({ links }: { links: NavLink[] }) {
             {LOCALE_NAMES[other]}
           </button>
           <a href="#entrar" className={cn(linkCls, 'hidden font-medium text-fg-default lg:inline-flex')}>{t('navEnter')}</a>
-          <FocusLink className={cn(buttonVariants({ size: 'md' }), 'active:scale-[0.97]')}>{t('cta')}</FocusLink>
+          <FocusLink className={buttonVariants({ size: 'md' })}>{t('cta')}</FocusLink>
           <button type="button" aria-expanded={open} aria-controls="landing-menu" aria-label={open ? t('closeMenu') : t('menu')} onClick={() => setOpen((v) => !v)}
             className="grid size-control place-items-center rounded-md bg-fill-subtle focus-visible:focus-ring lg:hidden">
             {open ? <X aria-hidden className="size-icon-lg" /> : <Menu aria-hidden className="size-icon-lg" />}
