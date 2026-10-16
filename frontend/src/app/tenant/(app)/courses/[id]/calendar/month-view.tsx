@@ -175,7 +175,7 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
                         {shown.map((entry) => (
                           <li key={entryKey(entry)} className="min-w-0">
                             {entry.kind === 'EVENT' ? (
-                              <button type="button" onClick={(ev) => { ev.stopPropagation(); onOpenEvent(entry.e.id); }}
+                              <button type="button" tabIndex={c.date === rovingDay ? 0 : -1} onClick={(ev) => { ev.stopPropagation(); onOpenEvent(entry.e.id); }}
                                 className="flex w-full min-w-0 gap-1 rounded-sm bg-fill-subtle px-1 py-0.5 text-start text-xs text-fg-primary hover:underline focus-visible:focus-ring">
                                 <span className="shrink-0 tabular-nums text-fg-muted">{formatTime(entry.e.startsAt, locale, timezone)}</span>
                                 {' '}
@@ -192,7 +192,7 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
                         ))}
                       </ul>
                       {hidden > 0 ? (
-                        <button type="button" onClick={(ev) => { ev.stopPropagation(); setSelected(c.date); setFocus(c.date); }}
+                        <button type="button" tabIndex={c.date === rovingDay ? 0 : -1} onClick={(ev) => { ev.stopPropagation(); setSelected(c.date); setFocus(c.date); }}
                           className="hidden self-start rounded-sm px-1 text-xs font-medium text-fg-muted hover:text-fg-primary hover:underline focus-visible:focus-ring sm:block">
                           {t('more', { n: hidden })}
                         </button>

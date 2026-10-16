@@ -125,6 +125,22 @@ describe('MonthView', () => {
     expect(stops[0]).toBe(cell(/^martes, 3 de noviembre/));
   });
 
+  it('Tab goes from the focused cell to its own buttons; the buttons of other cells are out of the tab order', async () => {
+    render(<MonthView {...props({ events: [...fiveOnTheThird(), event({ id: 'x', title: 'Taller', startsAt: '2026-11-04T15:00:00Z' })] })} />);
+    const other = within(cell(/^miércoles, 4 de noviembre/)).getByRole('button', { name: /Taller/ });
+    expect(other.tabIndex).toBe(-1);
+    cell(/^martes, 3 de noviembre/).focus();
+    await userEvent.tab();
+    expect(screen.getByRole('button', { name: '10:00 Clase 1' })).toHaveFocus();
+    await userEvent.tab();
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(screen.getByRole('button', { name: '+2 más' })).toHaveFocus();
+    // Todo el resto de botones de la cuadrícula está fuera del orden de tabulación.
+    const stops = within(screen.getByRole('grid')).getAllByRole('button').filter((b) => b.tabIndex === 0);
+    expect(stops).toHaveLength(4);
+  });
+
   it('arrow keys move the focus between days', async () => {
     render(<MonthView {...props()} />);
     cell(/^martes, 3 de noviembre/).focus();
