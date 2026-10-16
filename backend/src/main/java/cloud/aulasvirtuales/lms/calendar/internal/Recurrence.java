@@ -48,6 +48,14 @@ public record Recurrence(Freq freq, int interval, Set<DayOfWeek> weekdays, Local
         return out;
     }
 
+    /** Semanal: la regla con el día de inicio entre sus días (así la máscara guardada siempre lo contiene); diaria y mensual no cambian. */
+    public Recurrence withStartDay(LocalDate start) {
+        if (freq != Freq.WEEKLY) return this;
+        EnumSet<DayOfWeek> days = weekdays.isEmpty() ? EnumSet.noneOf(DayOfWeek.class) : EnumSet.copyOf(weekdays);
+        days.add(start.getDayOfWeek());
+        return new Recurrence(freq, interval, days, until, count);
+    }
+
     /** Días en orden de lunes a domingo, como códigos ("MO", "TH"). */
     public List<String> dayCodes() {
         return weekdays.stream().sorted().map(d -> CODES.get(d.getValue() - 1)).toList();

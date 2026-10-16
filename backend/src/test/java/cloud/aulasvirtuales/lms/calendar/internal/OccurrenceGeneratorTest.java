@@ -84,6 +84,27 @@ class OccurrenceGeneratorTest {
         assertThat(gen(new Recurrence(Freq.DAILY, 1, Set.of(), null, 100), "2027-01-04")).hasSize(100);
     }
 
+    @Test void countEndingPastTheYearIsRejected() {
+        invalid(new Recurrence(Freq.MONTHLY, 1, Set.of(), null, 24), "2027-01-15");
+        invalid(new Recurrence(Freq.WEEKLY, 2, EnumSet.of(DayOfWeek.MONDAY), null, 30), "2027-01-04");
+        invalid(new Recurrence(Freq.WEEKLY, 2, EnumSet.of(DayOfWeek.WEDNESDAY), null, 55), "2027-01-04");              // la 55.ª cae en el día 378
+    }
+
+    @Test void countEndingExactlyOnDay366IsAccepted() {
+        // lunes 2027-01-04 + 366 días = miércoles 2028-01-05; cada 2 semanas (lunes de inicio + miércoles): la 54.ª ocurrencia es ese día
+        var r = new Recurrence(Freq.WEEKLY, 2, EnumSet.of(DayOfWeek.WEDNESDAY), null, 54);
+        List<LocalDate> dates = gen(r, "2027-01-04");
+        assertThat(dates).hasSize(54);
+        assertThat(dates.get(53)).isEqualTo(d("2028-01-05"));
+    }
+
+    @Test void withStartDayAddsTheStartWeekdayOnlyToWeekly() {
+        var weekly = new Recurrence(Freq.WEEKLY, 1, EnumSet.of(DayOfWeek.THURSDAY), null, 4).withStartDay(d("2027-01-05"));   // martes
+        assertThat(weekly.weekdays()).containsExactlyInAnyOrder(DayOfWeek.TUESDAY, DayOfWeek.THURSDAY);
+        var daily = new Recurrence(Freq.DAILY, 1, Set.of(), null, 4);
+        assertThat(daily.withStartDay(d("2027-01-05"))).isEqualTo(daily);
+    }
+
     @Test void dayCodesRoundTrip() {
         assertThat(Recurrence.parseDays(List.of("MO", "TH"))).containsExactlyInAnyOrder(DayOfWeek.MONDAY, DayOfWeek.THURSDAY);
         assertThat(Recurrence.mask(EnumSet.of(DayOfWeek.MONDAY, DayOfWeek.SUNDAY))).isEqualTo(65);

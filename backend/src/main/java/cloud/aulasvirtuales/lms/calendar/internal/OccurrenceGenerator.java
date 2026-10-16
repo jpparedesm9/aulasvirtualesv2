@@ -27,16 +27,21 @@ final class OccurrenceGenerator {
 
     static List<LocalDate> dates(Recurrence r, LocalDate start, Set<LocalDate> excluded) {
         validate(r, start);
-        LocalDate last = r.until() != null ? r.until() : start.plusDays(MAX_DAYS);
-        int target = r.count() != null ? r.count() : Integer.MAX_VALUE;
+        boolean byCount = r.count() != null;
+        LocalDate limit = start.plusDays(MAX_DAYS);
+        // Con fecha de fin se recorre hasta ella; con número de veces, hasta 10 años (count <= 100 ya acota el trabajo) y se rechaza si la última cae pasado el tope.
+        LocalDate last = byCount ? start.plusYears(10) : r.until();
+        int target = byCount ? r.count() : Integer.MAX_VALUE;
         List<LocalDate> out = new ArrayList<>();
         int produced = 0;
         for (LocalDate day : candidates(r, start, last)) {
             if (produced >= target) break;
+            if (byCount && day.isAfter(limit)) throw new DomainException(ErrorCode.EVENT_RECURRENCE_INVALID);
             produced++;
             if (produced > MAX_OCCURRENCES) throw new DomainException(ErrorCode.EVENT_RECURRENCE_INVALID);
             if (!excluded.contains(day)) out.add(day);
         }
+        if (byCount && produced < target) throw new DomainException(ErrorCode.EVENT_RECURRENCE_INVALID);
         return out;
     }
 
