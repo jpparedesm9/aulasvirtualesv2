@@ -660,7 +660,7 @@ Fase 1 fusionada y desplegada (`docs/deploy.md` §26). Estado en [[estado-actual
 
 ### Fases siguientes
 - [x] **Fase 2:** recurrencia (y editar «solo esta ocurrencia»): implementada en la rama `feat/calendario-fase-2-recurrencia` (V33), fusionada y desplegada el 2026-10-16; ver [[0074-calendario-fase-2-eventos-que-se-repiten]] y la sección «Calendario fase 2» más abajo.
-- [ ] **Fase 3** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [x] RSVP/asistencia (3B, V34, rama `feat/calendario-fase-3b`, fusionada y desplegada el 2026-10-16; [[0076-calendario-fase-3b-asistencia]], `docs/deploy.md` §29; menores en la sección «Calendario fase 3B»), [ ] audiencia por cohorte (3C, V35), [ ] feed de suscripción `.ics` (3D, V36).
+- [ ] **Fase 3** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [x] RSVP/asistencia (3B, V34, rama `feat/calendario-fase-3b`, fusionada y desplegada el 2026-10-16; [[0076-calendario-fase-3b-asistencia]], `docs/deploy.md` §29; menores en la sección «Calendario fase 3B»), [x] audiencia por cohorte (3C, V35, rama `feat/calendario-fase-3c`, implementada y **sin fusionar ni desplegar**; [[0077-calendario-fase-3c-audiencia-por-cohorte]], `docs/deploy.md` §30; menores en la sección «Calendario fase 3C»), [ ] feed de suscripción `.ics` (3D, V36).
 
 ## Calendario fase 2: pendientes y menores diferidos (2026-10-15, [[0074-calendario-fase-2-eventos-que-se-repiten]])
 - [ ] **Tras el despliegue (2026-10-16, `main` `ca83ccad`, Flyway 33):** humo autenticado de `docs/deploy.md` §27.3 en `testing` (serie semanal de 3, verla como alumno con un solo aviso, borrar una, mover la hora de toda la serie, `.ics?scope=ALL`, limpiar) y vigilancia de §27.5 la primera semana. Borrar `/root/backups/pre-v33-20261016-0835.dump` pasados unos días estables.
@@ -740,7 +740,7 @@ Fase 3A fusionada a `main` y desplegada en producción el 2026-10-16 (Workers fr
 Fase 3B fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §29; humo con sesión pendiente). Salen de las revisiones por tarea del registro de la ejecución (`.superpowers/sdd/2026-10-16-calendario-fase-3b-asistencia/progress.md`). Estado en [[estado-actual]].
 
 ### Antes de 3C
-- [ ] Antes de 3C: coste por usuario de `EventAudience.recipients` en `/attendees` de un curso oculto (Minor 3 de la revisión final): con la audiencia por cohorte, medirlo y, si hace falta, resolverlo en lote.
+- [x] Antes de 3C (hecho en la Tarea 1 de 3C, `6e8bc163`: `Courses.isHidden` y `isHiddenFor` por usuario solo con el curso oculto): coste por usuario de `EventAudience.recipients` en `/attendees` de un curso oculto (Minor 3 de la revisión final): con la audiencia por cohorte, medirlo y, si hace falta, resolverlo en lote.
 
 ### Antes de fusionar y desplegar
 - [ ] Revisión final de la rama, fusión a `main` y despliegue (backend con Flyway 33 → 34 y luego Workers), con el humo de `docs/deploy.md` §29.3 en `testing` y un backend real.
@@ -778,3 +778,44 @@ Fase 3B fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §29; humo con se
 - [ ] `showAttendees` no está ligado a `event.id` (teórico).
 - [ ] Sin error boundary en el chunk diferido (igual que `LazyEventDialog` y `LazyMonthView`).
 - [ ] El panel sin prueba del esqueleto ni de `noResponse = 0`.
+
+## Calendario fase 3C: pendientes y menores diferidos (2026-10-16, [[0077-calendario-fase-3c-audiencia-por-cohorte]])
+Fase 3C implementada en la rama `feat/calendario-fase-3c`, sin fusionar ni desplegar (`docs/deploy.md` §30). Salen de las revisiones por tarea del registro de la ejecución (`.superpowers/sdd/2026-10-16-calendario-fase-3c-cohorte/progress.md`). Estado en [[estado-actual]].
+
+### Antes de fusionar y desplegar
+- [ ] Revisión final de la rama, fusión a `main` y despliegue (backend con Flyway 34 → 35 y luego Workers), con el humo de `docs/deploy.md` §30.3 en `testing` y un backend real.
+- [ ] **Presupuesto de bundle:** `/tenant/courses/[id]` en 314 KB frente a 315 (1 KB de margen); cualquier cosa nueva montada al cargar la ruta obliga a recortar antes de subir la excepción.
+
+### Tarea 1: arreglo previo de `EventAudience`
+- [ ] El nombre `isHiddenIsStructuralAndIgnoresPermissions` no contrasta con `isHiddenFor` de un administrador con `viewhidden`.
+- [ ] `Courses.isHidden` da `false` para un curso inexistente (cambia un `NOT_FOUND` por una lista vacía; inocuo).
+
+### Tarea 2: V35 e interfaz `Cohorts`
+- [ ] El mapeador de `CohortRef` está repetido cuatro veces en `CohortQueries` y `names()` crea `CohortRef` intermedios.
+- [ ] Nombres de `java.util` calificados en `CohortQueriesTest`.
+- [ ] `V35MigrationTest` no prueba la RLS con el rol de la app (`CohortQueriesTest` cubre `cohort`).
+
+### Tarea 3: escritura de la cohorte
+- [ ] Con «Todos», la ocurrencia editada recibe la cohorte nueva aunque sea pasada (mandado por el plan; documentado en el ADR).
+- [ ] Faltan pruebas de `convertToSeries` con `audience` y de `$.events[*].cohort` en el rango.
+- [ ] El comentario «(R3)» en `EventService` (~línea 160) y su condición son difíciles de leer.
+- [ ] **Elegibilidad con una lista `IN` grande:** un curso con decenas de miles de matrículas chocaría con el límite de parámetros de PostgreSQL (ruling previo, aplazado).
+
+### Tarea 4: predicado único de audiencia
+- [ ] **La asistencia `scope=ALL` no filtra los destinos por audiencia** (una ocurrencia en curso con cohorte antigua puede escribir respuestas en futuras que ya no ve): filtrar los destinos con `includes` (arreglo barato, integridad de datos).
+- [ ] `seriesForIcs` filtrado sin prueba.
+- [ ] El filtrado de listas hace consultas por evento (`courses.find`, `isHiddenFor`, `isEnrolled`) y los editores pagan `isHiddenFor` + `isEnrolled` antes de `canEdit`: memorizar por (curso, cohorte).
+- [ ] La prueba del aviso `CREATED` no demuestra que el editor se excluye por cohorte (es el actor).
+- [ ] El `Viewer` se calcula dos veces en algunas rutas de un solo evento.
+- [ ] La aserción del espía depende del nombre del método `views`.
+
+### Tarea 5: tipos, cliente y etiqueta
+- [ ] Ternaria anidada en `EventOrigin` (`event-card.tsx`, ~línea 44).
+- [ ] La etiqueta de cohorte no lleva `title` ni se trunca (igual que `courseName`).
+- [ ] Sin prueba de la etiqueta en el detalle ni del hook `useEligibleCohorts`.
+
+### Tarea 6: selector «Para» en el diálogo
+- [ ] La prueba «sin cohortes elegibles no hay Para» puede pasar antes de que llegue la respuesta.
+- [ ] Sin prueba del 403 en `/calendar/cohorts` (evento con y sin cohorte).
+- [ ] «Para» aparece al cargar la lista (salto de diseño).
+- [ ] El marcador «—» no está en i18n.

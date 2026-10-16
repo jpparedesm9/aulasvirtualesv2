@@ -1990,3 +1990,88 @@ COMMIT;
 ```
 
 Alternativa más simple: restaurar el `pg_dump` de 29.1 con el backend anterior (pierde lo ocurrido desde el respaldo).
+
+## 30. Calendario fase 3C: audiencia por cohorte (V35)
+
+Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3C). ADR: `memory/decisions/0077-calendario-fase-3c-audiencia-por-cohorte.md`. Tercer subproyecto de la fase 3 del calendario (§26 a §29). Implementada en la rama `feat/calendario-fase-3c` (base `main` `756557df`), **sin fusionar ni desplegar**. Requiere V34 (§29) ya aplicada: Flyway 34 → 35. Sin variables nuevas.
+
+**Qué hace:** un evento, o una serie, se puede limitar a **una cohorte** de la institución. Un evento de curso con cohorte lo ven los miembros con matrícula vigente del curso que además son de la cohorte; uno de institución con cohorte, los miembros de la cohorte; quien puede editar el evento lo ve siempre. La audiencia decide la visibilidad (calendario, próximos eventos, lista del curso, `.ics`), los avisos (creado, recordatorio, cancelado) y la asistencia de 3B (`canRespond`, «sin responder»). Se calcula al consultar: entrar o salir de la cohorte cambia lo que se ve al momento; los avisos ya enviados no se retiran. El diálogo del evento ofrece «Para: Todo el curso / Una cohorte» con las cohortes elegibles (`GET /api/tenant/calendar/cohorts?courseId=`: en un curso, las que tienen algún miembro matriculado en él; en la institución, todas) y la tarjeta y el detalle muestran «Solo para {nombre}». **Borrar una cohorte no borra eventos:** quedan sin cohorte y vuelven a verse en todo su ámbito (la cohorte acota relevancia, no es un permiso de confidencialidad; ver el ADR).
+
+**Migración aditiva:** `V35__event_cohort.sql` no toca filas existentes. Añade `event_series.cohort_id` y `event.cohort_id` (`uuid`, nulables, FK a `cohort(id)` con `ON DELETE SET NULL`) y los índices parciales `event_series_cohort_idx` y `event_cohort_idx` (`WHERE cohort_id IS NOT NULL`). Sin cambio de comportamiento hasta que alguien elija una cohorte. **Reversión de esquema manual solo si ninguna fila tiene `cohort_id`**: ver 30.4.
+
+### 30.1 Respaldo previo y prueba de V35 sobre una copia
+
+1. **Respaldo previo:** anotar antes los recuentos con el rol dueño (`SELECT (SELECT count(*) FROM event) AS eventos, (SELECT count(*) FROM event_series) AS series;`, los números que se comparan en el paso 2) y hacer el `pg_dump -Fc` en el CT 103 (`/root/backups/pre-v35-<fecha>.dump`) con `SELECT max(version::int) FROM flyway_schema_history WHERE success;` = 34.
+2. **Ensayar V35 sobre una copia** del respaldo (por ejemplo `aulas_v35test`, creada con `createdb` y `pg_restore`): aplicar el script con `psql -v ON_ERROR_STOP=1 -f V35__event_cohort.sql` y comprobar **con el rol dueño** (con `aulas_app` la RLS oculta las filas y las consultas darían 0):
+
+   ```sql
+   -- las dos columnas: uuid y nulables
+   SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns
+     WHERE column_name = 'cohort_id' AND table_name IN ('event', 'event_series') ORDER BY 1;
+   -- las FK a cohort con ON DELETE SET NULL (confdeltype = 'n')
+   SELECT conrelid::regclass, confrelid::regclass, confdeltype::text FROM pg_constraint
+     WHERE contype = 'f' AND confrelid = 'cohort'::regclass AND conrelid IN ('event'::regclass, 'event_series'::regclass) ORDER BY 1;
+   -- los dos índices
+   SELECT indexname FROM pg_indexes WHERE indexname IN ('event_cohort_idx', 'event_series_cohort_idx') ORDER BY 1;
+   -- los recuentos no cambian y ninguna fila tiene cohorte
+   SELECT count(*) FROM event;                 -- igual al anotado antes
+   SELECT count(*) FROM event_series;          -- igual al anotado antes
+   SELECT count(cohort_id) FROM event;         -- 0
+   SELECT count(cohort_id) FROM event_series;  -- 0
+   ```
+
+   Esperado: `event.cohort_id` y `event_series.cohort_id` de tipo `uuid` y `is_nullable = YES`; dos FK a `cohort` con `confdeltype = n`; los índices `event_cohort_idx` y `event_series_cohort_idx`; los recuentos de `event` y `event_series` **iguales a los anotados en el paso 1** y `count(cohort_id)` = 0 en ambas tablas. Comprobar también que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
+3. **Borrar la copia** (`dropdb aulas_v35test`) al terminar las comprobaciones.
+
+### 30.2 Despliegue
+
+**Sin variables nuevas**: ni `docker-compose.api.yml` ni `.env` cambian.
+
+1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V35 (34 → 35; con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers: el frontend nuevo llama a `/api/tenant/calendar/cohorts`, manda `audience` al crear y espera `cohort` en cada evento, que el backend anterior no tiene.
+2. **Workers después:** desde `frontend/`, con Node 24 (`nvm use 24`), `pnpm build` debe terminar con «✔ Presupuesto OK»; luego construir el bundle de OpenNext y desplegar los dos Workers con la cuenta indicada en cada comando (como en §28.1):
+
+   ```bash
+   pnpm cf:build
+   ```
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 pnpm cf:deploy:public
+   ```
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 pnpm cf:deploy:admin
+   ```
+
+   Si el token OAuth de wrangler caducó, `npx wrangler whoami` lo refresca.
+
+El presupuesto de bundle de `/tenant/courses/[id]` sigue en **314 KB** frente a la excepción de **315 KB** (3C no lo cambia: el diálogo va con `React.lazy`): **1 KB de margen**. Si `pnpm build` falla por el presupuesto, ver el pendiente de recorte de esa ruta en `memory/tasks/backlog.md` antes de subir la excepción.
+
+### 30.3 Humo
+
+En la institución `testing`, con un docente, un alumno de una cohorte matriculado en un curso y otro alumno matriculado que no es de esa cohorte:
+
+1. Como docente, crear un evento del curso con «Para: Una cohorte» y elegir la cohorte (solo salen las que tienen algún miembro matriculado en el curso). La tarjeta muestra «Solo para {cohorte}».
+2. Como alumno de la cohorte, ver el evento en el calendario y en la lista del curso, y recibir el aviso de creación.
+3. Como el otro alumno, **no** ver el evento (ni en el calendario, ni en próximos, ni abriendo su enlace: 404) y no recibir el aviso.
+4. Como docente, comprobar que sigue viendo el evento aunque no sea de la cohorte; si es una serie, cambiar la cohorte con «Todos» y ver que las futuras la toman y las pasadas conservan la suya.
+5. Borrar la cohorte y comprobar que el evento queda **abierto** a todo el curso y sin etiqueta.
+6. Limpiar: borrar el evento o la serie de prueba y, si se creó para el humo, la cohorte.
+
+### 30.4 Reversión
+
+**Revertir solo el código** (backend y Workers anteriores sobre el esquema V35, sin tocar la base) es seguro: el cambio es aditivo y el código anterior no lee `cohort_id`. Flyway del backend anterior no se queja de una versión aplicada más nueva que las suyas. Ojo: mientras tanto los eventos que ya tengan cohorte **se verán en todo su ámbito**. Es la vía cuando ya existen eventos con cohorte.
+
+**Orden al revertir solo el código: primero los Workers anteriores y después el backend.** Así el frontend nuevo nunca habla con un backend sin `cohort` en las vistas de evento ni sin `/calendar/cohorts`.
+
+**Reversión de esquema solo si ninguna fila tiene `cohort_id`** (`SELECT count(cohort_id) FROM event;` y `SELECT count(cohort_id) FROM event_series;` deben dar 0; si hay filas con cohorte **no revertir**: son decisiones de las instituciones). Con el rol dueño y con `app` y `platform-app` parados, antes de desplegar el backend anterior:
+
+```sql
+BEGIN;
+DO $$ BEGIN IF EXISTS (SELECT 1 FROM event WHERE cohort_id IS NOT NULL) OR EXISTS (SELECT 1 FROM event_series WHERE cohort_id IS NOT NULL) THEN RAISE EXCEPTION 'hay eventos con cohorte: no revertir'; END IF; END $$;
+ALTER TABLE event DROP COLUMN cohort_id;
+ALTER TABLE event_series DROP COLUMN cohort_id;
+DELETE FROM flyway_schema_history WHERE version = '35';
+COMMIT;
+```
+
+Al quitar las columnas desaparecen también sus FK e índices. Alternativa más simple: restaurar el `pg_dump` de 30.1 con el backend anterior (pierde lo ocurrido desde el respaldo).
