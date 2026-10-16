@@ -660,7 +660,7 @@ Fase 1 fusionada y desplegada (`docs/deploy.md` §26). Estado en [[estado-actual
 
 ### Fases siguientes
 - [x] **Fase 2:** recurrencia (y editar «solo esta ocurrencia»): implementada en la rama `feat/calendario-fase-2-recurrencia` (V33), fusionada y desplegada el 2026-10-16; ver [[0074-calendario-fase-2-eventos-que-se-repiten]] y la sección «Calendario fase 2» más abajo.
-- [ ] **Fase 3** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [x] RSVP/asistencia (3B, V34, rama `feat/calendario-fase-3b`, fusionada y desplegada el 2026-10-16; [[0076-calendario-fase-3b-asistencia]], `docs/deploy.md` §29; menores en la sección «Calendario fase 3B»), [x] audiencia por cohorte (3C, V35, rama `feat/calendario-fase-3c`, implementada y **sin fusionar ni desplegar**; [[0079-calendario-fase-3c-audiencia-por-cohorte]], `docs/deploy.md` §31; menores en la sección «Calendario fase 3C»), [ ] feed de suscripción `.ics` (3D, V36).
+- [ ] **Fase 3** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [x] RSVP/asistencia (3B, V34, rama `feat/calendario-fase-3b`, fusionada y desplegada el 2026-10-16; [[0076-calendario-fase-3b-asistencia]], `docs/deploy.md` §29; menores en la sección «Calendario fase 3B»), [x] audiencia por cohorte (3C, V35, rama `feat/calendario-fase-3c`, fusionada y desplegada el 2026-10-16; [[0079-calendario-fase-3c-audiencia-por-cohorte]], `docs/deploy.md` §31; menores en la sección «Calendario fase 3C»), [ ] feed de suscripción `.ics` (3D, V36).
 
 ## Calendario fase 2: pendientes y menores diferidos (2026-10-15, [[0074-calendario-fase-2-eventos-que-se-repiten]])
 - [ ] **Tras el despliegue (2026-10-16, `main` `ca83ccad`, Flyway 33):** humo autenticado de `docs/deploy.md` §27.3 en `testing` (serie semanal de 3, verla como alumno con un solo aviso, borrar una, mover la hora de toda la serie, `.ics?scope=ALL`, limpiar) y vigilancia de §27.5 la primera semana. Borrar `/root/backups/pre-v33-20261016-0835.dump` pasados unos días estables.
@@ -743,7 +743,7 @@ Fase 3B fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §29; humo con se
 - [x] Antes de 3C (hecho en la Tarea 1 de 3C, `6e8bc163`: `Courses.isHidden` y `isHiddenFor` por usuario solo con el curso oculto): coste por usuario de `EventAudience.recipients` en `/attendees` de un curso oculto (Minor 3 de la revisión final): con la audiencia por cohorte, medirlo y, si hace falta, resolverlo en lote.
 
 ### Antes de fusionar y desplegar
-- [ ] Revisión final de la rama, fusión a `main` y despliegue (backend con Flyway 33 → 34 y luego Workers), con el humo de `docs/deploy.md` §29.3 en `testing` y un backend real.
+- [x] Revisión final de la rama, fusión a `main` y despliegue (backend con Flyway 33 → 34 y luego Workers), con el humo de `docs/deploy.md` §29.3 en `testing` y un backend real.
 - [ ] **Presupuesto de bundle:** `/tenant/courses/[id]` en 314 KB frente a 315 (1 KB de margen); cualquier cosa nueva montada al cargar la ruta obliga a recortar antes de subir la excepción.
 
 ### Tarea 1: V34 y respaldo
@@ -780,7 +780,7 @@ Fase 3B fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §29; humo con se
 - [ ] El panel sin prueba del esqueleto ni de `noResponse = 0`.
 
 ## Calendario fase 3C: pendientes y menores diferidos (2026-10-16, [[0079-calendario-fase-3c-audiencia-por-cohorte]])
-Fase 3C implementada en la rama `feat/calendario-fase-3c`, sin fusionar ni desplegar (`docs/deploy.md` §31). Salen de las revisiones por tarea del registro de la ejecución (`.superpowers/sdd/2026-10-16-calendario-fase-3c-cohorte/progress.md`). Estado en [[estado-actual]].
+Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con sesión pendiente). Salen de las revisiones por tarea del registro de la ejecución (`.superpowers/sdd/2026-10-16-calendario-fase-3c-cohorte/progress.md`). Estado en [[estado-actual]].
 
 ### Antes de fusionar y desplegar
 - [ ] Revisión final de la rama, fusión a `main` y despliegue (backend con Flyway 34 → 35 y luego Workers), con el humo de `docs/deploy.md` §31.3 en `testing` y un backend real.
