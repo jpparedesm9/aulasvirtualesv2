@@ -1990,3 +1990,21 @@ COMMIT;
 ```
 
 Alternativa más simple: restaurar el `pg_dump` de 29.1 con el backend anterior (pierde lo ocurrido desde el respaldo).
+
+## 30. Landing del apex, quinta pasada (solo frontend)
+
+ADR: `memory/decisions/0078-landing-del-apex-quinta-pasada-geist-escenario-bento.md`. Rediseño visual de `aulasvirtuales.cloud` (`frontend/src/components/landing/` y `messages/*.json`): **solo el Worker público, sin backend, migración ni variables** (Flyway sigue en 34). Fusionada a `main` (`40b6c32e`) y **desplegada el 2026-10-16: Worker `aulasvirtuales-frontend` versión `f3a15913` (anterior `9a824140`, para rollback)**. El Worker `admin` no cambia (la landing no se sirve en modo `admin`).
+
+### 30.1 Despliegue
+
+Desde `frontend/`, con Node 24: `pnpm build` («✔ Presupuesto OK»), `pnpm cf:build` y `CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 pnpm cf:deploy:public` (§28.1).
+
+### 30.2 Reversión
+
+Redesplegar la versión anterior del Worker público (`wrangler rollback` o `wrangler versions deploy` a `9a824140`). No hay datos que deshacer.
+
+### 30.3 Humo (hecho el 2026-10-16)
+
+- `https://aulasvirtuales.cloud/` 200 con el titular «Tu campus virtual, listo esta tarde.» y sin `font-serif`; `/register` 200; `/login` y `/console/tenants` del apex 404 (portal cerrado); `testing.aulasvirtuales.cloud/` y `/login` 200; `/landing/hero.webp` y `/brand/logo-lockup.svg` 200.
+- `GET /bff/public/slugs/testing/availability` responde `{"available":false}` (el lanzador del hero comprueba direcciones reales).
+- En el navegador a 1440 px: hero con el campus de muestra sobre el escenario, bento de «Funciones», precios con los planes reales; sin errores de consola. La sección «Instituciones» no aparece porque el backend no expone el directorio público (comportamiento esperado, §ADR-0035).
