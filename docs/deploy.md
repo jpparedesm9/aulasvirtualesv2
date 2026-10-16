@@ -1970,12 +1970,14 @@ En la institución `testing`, con un usuario docente y uno alumno matriculado en
 2. Pulsar «No asistiré»: cambia la respuesta y los totales («0 asistirán · 1 no»). Pulsar el botón activo la retira.
 3. En una serie, marcar «También para las siguientes de la serie» y responder: la respuesta aparece en esa ocurrencia y en las siguientes, no en las anteriores.
 4. Como docente, abrir el detalle y pulsar «Ver asistentes»: aparece el nombre del alumno bajo «Asistirán (1)» y el recuento de las personas «sin responder».
-5. Un evento ya terminado muestra solo los totales, sin botones, y `PUT /api/tenant/events/{id}/attendance` responde 422 `EVENT_ATTENDANCE_CLOSED`.
+5. Un evento ya terminado **con respuestas previas** muestra los totales sin botones (p. ej. la primera ocurrencia de la serie del paso 3, respondida antes de que terminara); sin respuestas no muestra nada. En ambos casos `PUT /api/tenant/events/{id}/attendance` responde 422 `EVENT_ATTENDANCE_CLOSED`.
 6. Limpiar: borrar el evento o la serie de prueba (las respuestas se borran en cascada).
 
 ### 29.4 Reversión
 
 **Revertir solo el código** (backend y Workers anteriores sobre el esquema V34, sin tocar la base) es seguro: el cambio es aditivo y el código anterior no lee `event_attendance`. Flyway del backend anterior no se queja de una versión aplicada más nueva que las suyas. Es la vía cuando ya existen respuestas.
+
+**Orden al revertir solo el código: primero los Workers anteriores y después el backend.** Así el frontend nuevo nunca habla con un backend sin `attendance` en las vistas de evento: aunque ahora lo tolera (no pinta botones ni totales), no es un estado que se deba dejar a propósito.
 
 **Reversión de esquema solo si `event_attendance` está vacía** (`SELECT count(*) FROM event_attendance;` debe dar 0; si hay respuestas **no revertir**: son datos de las instituciones). Con el rol dueño y con `app` y `platform-app` parados, antes de desplegar el backend anterior:
 

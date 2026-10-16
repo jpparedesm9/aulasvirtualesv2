@@ -739,6 +739,9 @@ Fase 3A fusionada a `main` y desplegada en producción el 2026-10-16 (Workers fr
 ## Calendario fase 3B: pendientes y menores diferidos (2026-10-16, [[0076-calendario-fase-3b-asistencia]])
 Fase 3B implementada en la rama `feat/calendario-fase-3b`, **sin fusionar ni desplegar** (`docs/deploy.md` §29). Salen de las revisiones por tarea del registro de la ejecución (`.superpowers/sdd/2026-10-16-calendario-fase-3b-asistencia/progress.md`). Estado en [[estado-actual]].
 
+### Antes de 3C
+- [ ] Antes de 3C: coste por usuario de `EventAudience.recipients` en `/attendees` de un curso oculto (Minor 3 de la revisión final): con la audiencia por cohorte, medirlo y, si hace falta, resolverlo en lote.
+
 ### Antes de fusionar y desplegar
 - [ ] Revisión final de la rama, fusión a `main` y despliegue (backend con Flyway 33 → 34 y luego Workers), con el humo de `docs/deploy.md` §29.3 en `testing` y un backend real.
 - [ ] **Presupuesto de bundle:** `/tenant/courses/[id]` en 314 KB frente a 315 (1 KB de margen); cualquier cosa nueva montada al cargar la ruta obliga a recortar antes de subir la excepción.
@@ -749,24 +752,24 @@ Fase 3B implementada en la rama `feat/calendario-fase-3b`, **sin fusionar ni des
 - [ ] El `created_by` aleatorio de las pruebas depende de que `event.created_by` no tenga FK.
 
 ### Tarea 2: `AttendanceStore` y `EventView.attendance`
-- [ ] `canRespond` sin prueba para evento terminado, de institución o curso oculto en esa tarea (la Tarea 3 cubre el fin).
+- [x] `canRespond` sin prueba para evento terminado, de institución o curso oculto en esa tarea (el fin lo cubrió la Tarea 3; institución y curso oculto, la ola de la revisión final en `AttendanceFlowTest`).
 - [ ] `upsert` en bucle en vez de `batchUpdate`.
 - [ ] El parámetro `attendance` sombrea el campo en el `EventService.view` privado.
 - [ ] `view(e)` individual añade una consulta de agregado más `isHiddenFor`/`isEnrolled`.
 
 ### Tarea 3: servicio y API
 - [ ] `clock.now()` se lee hasta tres veces por petición: `respond` puede dar 200 sin escribir si el evento termina entre `requireOpen` y `targets`.
-- [ ] `EventStore.seriesFrom` duplica `futureOfSeries`.
+- [x] `EventStore.seriesFrom` duplica `futureOfSeries` (borrado; `AttendanceService.targets` usa `futureOfSeries`).
 - [ ] Un evento borrado entre la comprobación y la escritura da 409 (FK → `CONFLICT`); documentado en el ADR, sin prueba.
 - [ ] Huecos de prueba: nombre no vacío, orden alfabético, `Cache-Control` de `/attendees` y 404 en `DELETE` para un evento ajeno.
 - [ ] `attendees` de una institución carga todos los ids activos para contar `noResponse`.
 
 ### Tarea 4: botones en la tarjeta y el detalle
-- [ ] `disabled` durante la petición pierde el foco del botón.
-- [ ] «También para las siguientes» sigue marcado tras responder: el siguiente clic repite `ALL`, también al retirar.
+- [x] `disabled` durante la petición pierde el foco del botón (ahora `aria-disabled` y se ignoran los clics mientras está pendiente).
+- [x] «También para las siguientes» sigue marcado tras responder: el siguiente clic repite `ALL`, también al retirar (se desmarca tras una respuesta con éxito).
 - [ ] Los totales no llevan `aria-live`.
 - [ ] Sin prueba del toast genérico, del estado pendiente ni de pulsar `NOT_GOING`.
-- [ ] Plural redundante en el `totals` de es (`# no` en ambas ramas).
+- [x] Plural redundante en el `totals` de es (`# no` en ambas ramas).
 - [ ] `useRespond` tipado `unknown`.
 - [ ] El montaje de los botones en el detalle no tiene prueba propia.
 
