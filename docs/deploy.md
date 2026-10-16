@@ -2096,7 +2096,7 @@ Al quitar las columnas desaparecen también sus FK e índices. Alternativa más 
 
 ## 32. Calendario fase 3D: suscripción al calendario por enlace secreto (V36)
 
-Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3D). ADR: `memory/decisions/0080-calendario-fase-3d-suscripcion.md`. Cuarto y último subproyecto de la fase 3 del calendario (§26 a §29 y §31). Implementada en la rama `feat/calendario-fase-3d` (base `main` `31a67ef5`, plan en `9e9f6ae8`, commits `6bb78361`, `f6617104`, `d30e51e5`, `0d5873e7`, `069b1931`, `c496e1d3` más el de documentación) y **sin fusionar ni desplegar**: pendiente de revisión final de la rama, fusión y despliegue. Requiere V35 (§31) ya aplicada: Flyway 35 → 36. **Sin variables nuevas** (la propiedad `app.rate-limit.calendar-feed-per-minute` tiene valor por defecto 60).
+Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3D). ADR: `memory/decisions/0080-calendario-fase-3d-suscripcion.md`. Cuarto y último subproyecto de la fase 3 del calendario (§26 a §29 y §31). Implementada en la rama `feat/calendario-fase-3d` (base `main` `9e9f6ae8`, el commit del plan, hijo de `31a67ef5`; commits `6bb78361`, `f6617104`, `d30e51e5`, `0d5873e7`, `069b1931`, `c496e1d3` más el de documentación) y **sin fusionar ni desplegar**: pendiente de revisión final de la rama, fusión y despliegue. Requiere V35 (§31) ya aplicada: Flyway 35 → 36. **Sin variables nuevas** (la propiedad `app.rate-limit.calendar-feed-per-minute` tiene valor por defecto 60).
 
 **Qué hace:** cada usuario de una institución puede suscribir su calendario externo (Google Calendar, Outlook, Apple) a un enlace secreto que se refresca solo: `https://<institución>/api/public/calendar/feed/<token>.ics` (y su forma `webcal://`). El feed trae los eventos **que ese usuario ve** (mismas reglas que `/calendar`, con la audiencia por cohorte de 3C) desde 30 días atrás hasta 180 adelante, como mucho 500, con el mismo `VEVENT` del `.ics` actual y sin entregas. El usuario gestiona su enlace desde `/calendar` → «Suscribirse» (copiar, instrucciones para Google, Outlook y Apple, «Generar un enlace nuevo», que invalida el anterior, y «Desactivar»). Un solo enlace por usuario; no caduca solo. En la base solo está el hash SHA-256 del token, que no entra en el respaldo por institución ni se registra en logs.
 
@@ -2128,7 +2128,7 @@ Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3D). AD
    SELECT count(*) FROM event;           -- igual al anotado antes
    ```
 
-   Esperado: columnas `tenant_id`, `user_id`, `token_hash`, `created_at`, `last_used_at` (`last_used_at` nulable, el resto `NOT NULL`); `relrowsecurity` y `relforcerowsecurity` en `true`; la política `tenant_isolation` con `tenant_id = app_current_tenant()` en `USING` y en `WITH CHECK`; la clave primaria sobre `user_id`, los únicos de `user_id` y de `token_hash`, el `CHECK` `calendar_feed_token_hash_ck` (`char_length(token_hash) = 64`) y dos FK (a `app_user` y a `tenant`) con `confdeltype = c`; el índice `calendar_feed_tenant_idx`; `calendar_feed` vacía y el recuento de `event` **igual al anotado en el paso 1**. Comprobar también que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
+   Esperado: columnas `tenant_id`, `user_id`, `token_hash`, `created_at`, `last_used_at` (`last_used_at` nulable, el resto `NOT NULL`); `relrowsecurity` y `relforcerowsecurity` en `true`; la política `tenant_isolation` con `tenant_id = app_current_tenant()` en `USING` y en `WITH CHECK`; la clave primaria sobre `user_id`, los únicos de `user_id` y de `token_hash`, el `CHECK` `calendar_feed_token_hash_ck` (`char_length(token_hash) = 64`) y dos FK (a `app_user` y a `tenant`) con `confdeltype = c`; los cuatro índices `calendar_feed_pkey`, `calendar_feed_user_id_key`, `calendar_feed_token_hash_key` y `calendar_feed_tenant_idx`; `calendar_feed` vacía y el recuento de `event` **igual al anotado en el paso 1**. Comprobar también que `aulas_app` sigue sin superusuario ni `bypassrls` (consulta de §20.1).
 3. **Borrar la copia** (`dropdb aulas_v36test`) al terminar las comprobaciones.
 
 ### 32.2 Despliegue
@@ -2166,13 +2166,15 @@ En la institución `testing`, con un usuario de prueba que vea al menos un event
 6. «Desactivar»: el enlace da `404`; el diálogo vuelve a ofrecer generar uno. Un token inventado (43 caracteres) y uno malformado también dan `404`.
 7. Limpiar: quitar la suscripción del Google Calendar de prueba y comprobar que no queda ningún enlace activo.
 
+**Vigilar tras desplegar:** los `429` de la clave de límite del feed del calendario (`GET /api/public/calendar/feed/*`, 60 por minuto e IP, un solo contador por IP para todos los tokens). Los rastreadores compartidos de Google y Microsoft (misma IP para muchos usuarios) y la NAT de una escuela grande pueden toparse con el tope. Si ocurre, seguimiento posible: un tope por IP más generoso más un tope por token (ver `memory/tasks/backlog.md`).
+
 ### 32.4 Reversión
 
 **Revertir solo el código** (backend y Workers anteriores sobre el esquema V36, sin tocar la base) es seguro: el cambio es aditivo y el código anterior no lee `calendar_feed`. Flyway del backend anterior no se queja de una versión aplicada más nueva que las suyas. Mientras tanto los enlaces ya entregados dejan de funcionar pero las filas se conservan, y vuelven a servir al redesplegar 3D. Es la vía cuando ya hay enlaces creados.
 
 **Orden al revertir solo el código: primero los Workers anteriores y después el backend.** Así el frontend nuevo nunca llama a rutas que el backend ya no tiene.
 
-**Reversión de esquema solo si `calendar_feed` está vacía** (`SELECT count(*) FROM calendar_feed;` debe dar 0; si hay filas **no revertir**: son enlaces de los usuarios, que habría que volver a generar). Con el rol dueño y con `app` y `platform-app` parados, antes de desplegar el backend anterior:
+**Reversión de esquema solo si `calendar_feed` está vacía** (`SELECT count(*) FROM calendar_feed;` debe dar 0; si hay filas **no revertir**: son enlaces de los usuarios, que habría que volver a generar). Con el rol dueño y con `app` y `platform-app` parados, antes de desplegar el backend anterior. La guarda `DO` supone que el rol dueño es `SUPERUSER` o tiene `BYPASSRLS` (con `FORCE ROW LEVEL SECURITY` y un dueño normal el recuento daría 0 aunque haya enlaces): comprobarlo antes con `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user;` (al menos uno en `true`):
 
 ```sql
 BEGIN;

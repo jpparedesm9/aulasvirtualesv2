@@ -847,7 +847,7 @@ Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con se
 - [ ] `hash(null)` lanza `NPE`: quien llama debe comprobar `FeedTokens.wellFormed` antes (la ruta pública lo hace); considerar que `hash` lo rechace con claridad.
 - [ ] `FeedStore.replace` acepta cualquier `userId` (la RLS lo acota): quien llama debe pasar solo el usuario autenticado.
 - [ ] Índice `calendar_feed_tenant_idx` extra (sirve a la cascada de `tenant`) y `UNIQUE` en línea de `user_id` junto a la clave primaria (índice duplicado, aceptado): pulido.
-- [ ] **Vigilar el límite de 60/min por IP** (R9): los rastreadores compartidos de Google y Microsoft podrían quedarse cortos en instituciones grandes.
+- [ ] **Vigilar los `429` del feed tras desplegar** (R9; `docs/deploy.md` §32.3): el límite es de 60/min por IP con un solo contador para todos los tokens, y los rastreadores compartidos de Google y Microsoft (misma IP) o la NAT de una escuela grande podrían topar con él. Seguimiento posible: un tope por IP más generoso más un tope por token.
 
 ### Frontend
 - [ ] Sin guarda de `..` / `.` en `file` de la ruta de Next (el BFF tiene `isAllowedPath`); solo alcanzaría rutas públicas del backend. Además la query entrante se reenvía sin necesidad y `if-none-match` se reenvía sin devolver `ETag`.
@@ -857,8 +857,6 @@ Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con se
 - [ ] `status.isError` sin reintento y cast `createdAt as string`.
 
 ### Pruebas
-- [ ] Sin prueba de 403 para un principal de plataforma en `/api/tenant/calendar/feed`; el ayudante `token(url)` de la prueba corta por longitud sin comprobar el prefijo.
-- [ ] `RateLimitFilterTest` sin prueba de que dos tokens de la misma IP comparten contador ni de que `HEAD` cuenta.
-- [ ] Review Focus 3 (perder la matrícula) solo probado con la salida de una cohorte.
+- [ ] El ayudante `token(url)` de `CalendarFeedFlowTest` corta por longitud sin comprobar el prefijo.
 - [ ] Frontera exacta de 1 h de `touch` sin probar; «una sola fila» inferido y no contado; `OLD`/`NEW` como campos en estilo constante en `FeedStoreTest`.
 - [ ] La prueba de la ruta de Next no fija el `Accept` forzado, ni los `204`/`304`, ni la ausencia de cabeceras; la de 502 solo vigila `console.error`. La de «olvida el enlace» no comprueba `MutationCache` con un cliente compartido.
