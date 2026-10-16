@@ -124,6 +124,13 @@ public class EventStore {
                 .param("s", seriesId).param("now", odt(now)).query(EventStore::map).list();
     }
 
+    /** Ocurrencias de la serie que empiezan en {@code from} o después (también las desprendidas), por inicio. */
+    @Transactional(readOnly = true)
+    public List<Row> seriesFrom(UUID seriesId, Instant from) {
+        return jdbc.sql(SELECT + " WHERE series_id = :s AND starts_at >= :from ORDER BY starts_at, id")
+                .param("s", seriesId).param("from", odt(from)).query(EventStore::map).list();
+    }
+
     @Transactional(readOnly = true)
     public List<Row> allOfSeries(UUID seriesId) {
         return jdbc.sql(SELECT + " WHERE series_id = :s ORDER BY starts_at, id").param("s", seriesId).query(EventStore::map).list();
