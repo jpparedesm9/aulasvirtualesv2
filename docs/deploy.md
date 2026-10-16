@@ -1878,7 +1878,24 @@ Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3A). AD
 
 ### 28.1 Despliegue
 
-Solo Workers, sin tocar el backend (un backend de la fase 2 ya sirve): reconstruir y redesplegar `aulasvirtuales-frontend` y `aulasvirtuales-admin` (`pnpm build` + `pnpm cf:build`, §3; Node 24). Antes, `npm run build` debe terminar con «✔ Presupuesto OK» (`/tenant/courses/[id]` en 313 KB frente a 315).
+Solo Workers: **no hace falta reconstruir el backend ni aplicar migración** (un backend de la fase 2 ya sirve; Flyway sigue en 33). Desde `frontend/`, con Node 24 (`nvm use 24`):
+
+1. Comprobar el presupuesto: `pnpm build` debe terminar con «✔ Presupuesto OK» (`/tenant/courses/[id]` en 313 KB frente a 315).
+2. Construir el bundle de OpenNext y desplegar los dos Workers, con la cuenta exportada (wrangler ve varias, §3):
+
+   ```bash
+   pnpm cf:build
+   ```
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 pnpm cf:deploy:public
+   ```
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 pnpm cf:deploy:admin
+   ```
+
+   Si el token OAuth de wrangler caducó, `npx wrangler whoami` lo refresca.
 
 ### 28.2 Reversión
 
@@ -1892,5 +1909,5 @@ En la institución `testing`, con un usuario docente y uno alumno:
 2. Navegar con «‹», «›» y «Hoy»: el título cambia de mes en el idioma del usuario y se ven los eventos del mes (hasta 3 por día y «+N más»).
 3. Pulsar un día: debajo aparece la lista de ese día. Pulsar un evento: se abre el detalle (`?evento=ID`).
 4. Teclado: Tab entra a la cuadrícula **una sola vez** (no recorre cada celda), flechas mueven entre días, RePág/AvPág cambian de mes e Intro abre la lista del día.
-5. Como docente, «Nuevo evento» → elegir una imagen de portada: aparece el recortador 3:1; mover y hacer zoom, «Aplicar» y guardar el evento; la portada se ve encuadrada en la tarjeta y en el detalle. Cancelar el recorte deja el evento sin portada nueva.
+5. Como docente, «Nuevo evento» → elegir una imagen de portada: aparece el recortador 3:1; mover y hacer zoom, «Aplicar» y guardar el evento; la portada se ve encuadrada a 3:1 en el detalle del evento; en la tarjeta, la miniatura. Cancelar el recorte deja el evento sin portada nueva.
 6. Limpiar el evento de prueba.
