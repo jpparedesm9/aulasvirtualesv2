@@ -1,23 +1,45 @@
 package cloud.aulasvirtuales.lms.calendar.internal.web;
 
 import cloud.aulasvirtuales.lms.calendar.internal.EventService;
+import cloud.aulasvirtuales.lms.calendar.internal.Recurrence;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 public final class EventRequests {
     private EventRequests() { }
     public record Create(@NotBlank(message = "{validation.required}") @Size(max = 200) String title, @Size(max = 5000) String description,
                          @NotNull Instant startsAt, @NotNull Integer durationMinutes, @NotBlank @Size(max = 64) String timezone,
-                         @NotBlank String locationKind, @Size(max = 512) String locationUrl, @Size(max = 300) String locationAddress, UUID coverAssetId) {
-        public EventService.Spec toSpec(UUID courseId) { return new EventService.Spec(courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId); }
+                         @NotBlank String locationKind, @Size(max = 512) String locationUrl, @Size(max = 300) String locationAddress, UUID coverAssetId,
+                         RecurrenceBody recurrence) {
+        public EventService.Spec toSpec(UUID courseId) {
+            return new EventService.Spec(courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId,
+                    recurrence == null ? null : recurrence.toRecurrence());
+        }
     }
     public record Update(@Size(max = 200) String title, @Size(max = 5000) String description, Instant startsAt, Integer durationMinutes,
-                         @Size(max = 64) String timezone, String locationKind, @Size(max = 512) String locationUrl, @Size(max = 300) String locationAddress, UUID coverAssetId) {
-        public EventService.Spec toSpec() { return new EventService.Spec(null, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId); }
+                         @Size(max = 64) String timezone, String locationKind, @Size(max = 512) String locationUrl, @Size(max = 300) String locationAddress, UUID coverAssetId,
+                         RecurrenceBody recurrence) {
+        public EventService.Spec toSpec() {
+            return new EventService.Spec(null, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId,
+                    recurrence == null ? null : recurrence.toRecurrence());
+        }
+    }
+    /** Regla de repetición tal como llega; {@link #toRecurrence()} la pasa a {@link Recurrence} (la semántica la valida el generador). */
+    public record RecurrenceBody(String freq, Integer interval, List<String> weekdays, LocalDate until, Integer count) {
+        public Recurrence toRecurrence() {
+            Recurrence.Freq f;
+            try { f = Recurrence.Freq.valueOf(freq); } catch (RuntimeException e) { throw new DomainException(ErrorCode.EVENT_RECURRENCE_INVALID); }
+            if (interval == null) throw new DomainException(ErrorCode.EVENT_RECURRENCE_INVALID);
+            return new Recurrence(f, interval, Recurrence.parseDays(weekdays), until, count);
+        }
     }
     /** Ticket de la portada: {@code courseId} nulo = evento de institución. */
     public record CoverUpload(UUID courseId, @NotBlank(message = "{validation.required}") @Size(max = 255) String filename,

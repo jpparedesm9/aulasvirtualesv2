@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.calendar.internal;
 
 import cloud.aulasvirtuales.lms.calendar.internal.EventViews.Author;
 import cloud.aulasvirtuales.lms.calendar.internal.EventViews.EventView;
+import cloud.aulasvirtuales.lms.calendar.internal.EventViews.SeriesView;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
@@ -11,7 +12,12 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.Assets;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,14 +25,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class EventService {
     public record Spec(UUID courseId, String title, String description, Instant startsAt, Integer durationMinutes, String timezone,
-                       String locationKind, String locationUrl, String locationAddress, UUID coverAssetId) { }
+                       String locationKind, String locationUrl, String locationAddress, UUID coverAssetId, Recurrence recurrence) { }
 
-    private final EventStore store; private final EventAccess access; private final Courses courses; private final UserAccounts users;
+    private final EventStore store; private final SeriesStore seriesStore; private final EventAccess access; private final Courses courses; private final UserAccounts users;
     private final Assets assets; private final CalendarClock clock; private final EventNotifier notifier;
 
-    public EventService(EventStore store, EventAccess access, Courses courses, UserAccounts users, Assets assets, CalendarClock clock,
+    public EventService(EventStore store, SeriesStore seriesStore, EventAccess access, Courses courses, UserAccounts users, Assets assets, CalendarClock clock,
                         EventNotifier notifier) {
-        this.store = store; this.access = access; this.courses = courses; this.users = users; this.assets = assets; this.clock = clock; this.notifier = notifier;
+        this.store = store; this.seriesStore = seriesStore; this.access = access; this.courses = courses; this.users = users; this.assets = assets; this.clock = clock; this.notifier = notifier;
     }
 
     @Transactional
@@ -40,10 +46,41 @@ public class EventService {
         var row = new EventStore.Row(null, s.courseId(), EventRules.requireTitle(s.title()), EventRules.description(s.description()), s.startsAt(),
                 s.durationMinutes(), EventRules.requireZone(s.timezone()), s.locationKind(), loc[0], loc[1], s.coverAssetId(), access.currentUser(),
                 null, null, 0, null, null, null, false);
-        UUID id = store.insert(row);
-        EventStore.Row saved = store.find(id).orElseThrow();
-        notifier.created(saved);
-        return view(saved);
+        if (s.recurrence() == null) {
+            UUID id = store.insert(row);
+            EventStore.Row saved = store.find(id).orElseThrow();
+            notifier.created(saved, null);
+            return view(saved);
+        }
+        return createSeries(s, row, now);
+    }
+
+    /**
+     * Serie nueva: las fechas se calculan y se validan todas (regla, tope de ocurrencias y ventana de la fase 1) antes de escribir
+     * nada, así un 422 no deja filas a medias. La regla se guarda con el día de inicio ya incluido; el aviso es uno solo, de la primera.
+     */
+    private EventView createSeries(Spec s, EventStore.Row row, Instant now) {
+        ZoneId zone = ZoneId.of(row.timezone());
+        LocalDateTime local = LocalDateTime.ofInstant(row.startsAt(), zone);
+        Recurrence rule = s.recurrence().withStartDay(local.toLocalDate());
+        List<LocalDate> days = OccurrenceGenerator.dates(rule, local.toLocalDate(), Set.of());
+        for (LocalDate d : days) EventRules.requireWindow(OccurrenceGenerator.at(d, local.toLocalTime(), zone), now);
+        UUID seriesId = seriesStore.insert(s.courseId(), rule, row.timezone(), row.createdBy());
+        UUID firstId = null;
+        for (LocalDate d : days) {
+            UUID id = store.insert(new EventStore.Row(null, row.courseId(), row.title(), row.description(), OccurrenceGenerator.at(d, local.toLocalTime(), zone),
+                    row.durationMinutes(), row.timezone(), row.locationKind(), row.locationUrl(), row.locationAddress(), row.coverAssetId(), row.createdBy(),
+                    null, null, 0, null, seriesId, d, false));
+            if (firstId == null) firstId = id;
+        }
+        EventStore.Row first = store.find(firstId).orElseThrow();
+        notifier.created(first, repeatsText(rule, local.toLocalDate()));
+        return view(first);
+    }
+
+    private static String repeatsText(Recurrence r, LocalDate start) {
+        String t = RecurrenceText.es(r);
+        return r.freq() == Recurrence.Freq.MONTHLY ? t + " (día " + start.getDayOfMonth() + ")" : t;
     }
 
     @Transactional
@@ -105,7 +142,11 @@ public class EventService {
         String courseName = e.courseId() == null ? null : courses.find(e.courseId()).map(CourseView::fullName).orElse(null);
         String author = users.findById(e.createdBy()).map(UserAccount::displayName).orElse("");
         String cover = e.coverAssetId() == null ? null : assets.publicUrl(e.coverAssetId()).orElse(null);
+        SeriesView series = e.seriesId() == null ? null : seriesStore.find(e.seriesId())
+                .map(sr -> new SeriesView(sr.id(), sr.rule().freq().name(), sr.rule().interval(), sr.rule().dayCodes(), sr.rule().until(), sr.rule().count()))
+                .orElse(null);
         return new EventView(e.id(), e.courseId(), courseName, e.title(), e.description(), e.startsAt(), e.endsAt(), e.durationMinutes(), e.timezone(),
-                e.locationKind(), e.locationUrl(), e.locationAddress(), cover, new Author(e.createdBy(), author), access.canEdit(e), e.sequence());
+                e.locationKind(), e.locationUrl(), e.locationAddress(), cover, new Author(e.createdBy(), author), access.canEdit(e), e.sequence(),
+                series, e.detached());
     }
 }

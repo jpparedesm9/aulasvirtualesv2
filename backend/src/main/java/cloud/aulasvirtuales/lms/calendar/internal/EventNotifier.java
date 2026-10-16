@@ -33,21 +33,24 @@ class EventNotifier {
         this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    /** Evento nuevo: a la audiencia salvo quien lo creó, tras el commit. */
-    void created(EventStore.Row e) { afterCommit(e, () -> publish(CalendarNotificationTypes.CREATED, e, audience.recipients(e, e.createdBy()))); }
+    /** Evento nuevo (o primera ocurrencia de una serie, con {@code repeats}): a la audiencia salvo quien lo creó, tras el commit. */
+    void created(EventStore.Row e, String repeats) {
+        afterCommit(e, () -> publish(CalendarNotificationTypes.CREATED, e, audience.recipients(e, e.createdBy()), repeats));
+    }
 
     /** Recordatorio: a toda la audiencia, en la transacción del job (que ya marcó el evento como recordado). */
-    void reminder(EventStore.Row e) { publish(CalendarNotificationTypes.REMINDER, e, audience.recipients(e, null)); }
+    void reminder(EventStore.Row e) { publish(CalendarNotificationTypes.REMINDER, e, audience.recipients(e, null), null); }
 
     /** Cancelación: recibe la fila previa al borrado; los destinatarios se calculan ya y el aviso sale tras el commit. */
     void cancelled(EventStore.Row e) {
         List<UUID> to = audience.recipients(e, null);
-        afterCommit(e, () -> publish(CalendarNotificationTypes.CANCELLED, e, to));
+        afterCommit(e, () -> publish(CalendarNotificationTypes.CANCELLED, e, to, null));
     }
 
-    private void publish(String type, EventStore.Row e, List<UUID> recipients) {
+    private void publish(String type, EventStore.Row e, List<UUID> recipients, String repeats) {
         if (recipients.isEmpty()) return;
-        String when = WHEN.format(e.startsAt().atZone(ZoneId.of(e.timezone()))) + " (" + e.timezone() + ")";
+        String when = WHEN.format(e.startsAt().atZone(ZoneId.of(e.timezone()))) + " (" + e.timezone() + ")"
+                + (repeats == null ? "" : " · se repite " + repeats);
         String where = "ONLINE".equals(e.locationKind()) ? "en línea" : e.locationAddress();
         String link = e.courseId() == null ? "/calendar?evento=" + e.id() : "/courses/" + e.courseId() + "?tab=calendar&evento=" + e.id();
         notifications.publish(new NotificationRequest(type, recipients, null, e.courseId(),
