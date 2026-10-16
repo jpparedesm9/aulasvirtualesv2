@@ -643,7 +643,7 @@ Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` �
 
 ### Frontend
 - [x] Diferir el diálogo «Nuevo evento»/«Editar» con `React.lazy` (no se monta al cargar): `/tenant/courses/[id]` bajó de 362 a 319 KB; excepción 325.
-- [ ] Recortar `/tenant/courses/[id]` (319 KB; excepción 325) hacia 310: `ForumMarkdown` duplicado en los chunks del muro y del calendario (≈3,6 KB); panel de métodos con MEMBERSHIP; preparación del vídeo.
+- [x] Recortar `/tenant/courses/[id]` (319 KB; excepción 325): hecho en la fase 3A ([[0075-calendario-fase-3a-vista-de-mes-y-recorte]]): 323 → 312 KB y excepción 315 (313 KB con la vista de mes y el recortador), difiriendo `ForumMarkdown` del detalle, los diálogos de matrícula y la preparación del MP4. Queda el panel de métodos con MEMBERSHIP si hace falta más margen para 3B.
 - [ ] Validar el borrador del evento sin `zod` (≈34 KB que se descargan al abrir el diálogo; ya no cuentan en la ruta).
 - [ ] `zonedLocalToIso` acepta minutos 60–99 (validar o exigir ida y vuelta); zona inválida lanza `RangeError` en vez de `null` (ya no llega: la zona del usuario sale de `getTimeZone()` y la del evento es IANA); horas inexistentes del hueco DST no uniformes; `isValidZone` admite offsets y alias.
 - [ ] Los inputs de fecha de `lib/utils/datetime.ts` (tareas, horario, matrícula, fechas del curso) convierten con la zona del **navegador**, no con la del perfil: quien tenga una zona distinta en el perfil teclea una hora y ve otra en las listas.
@@ -660,7 +660,7 @@ Rama `worktree-calendario-eventos` sin fusionar ni desplegar (`docs/deploy.md` �
 
 ### Fases siguientes
 - [x] **Fase 2:** recurrencia (y editar «solo esta ocurrencia»): implementada en la rama `feat/calendario-fase-2-recurrencia` (V33), sin fusionar ni desplegar; ver [[0074-calendario-fase-2-eventos-que-se-repiten]] y la sección «Calendario fase 2» más abajo.
-- [ ] **Fase 3:** vista de mes, RSVP/asistencia, feed de suscripción `.ics`, audiencia por cohorte, portada con recorte.
+- [ ] **Fase 3** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, sin fusionar ni desplegar; [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [ ] RSVP/asistencia (3B, V34), [ ] audiencia por cohorte (3C, V35), [ ] feed de suscripción `.ics` (3D, V36).
 
 ## Calendario fase 2: pendientes y menores diferidos (2026-10-15, [[0074-calendario-fase-2-eventos-que-se-repiten]])
 - [ ] **Tras el despliegue (2026-10-16, `main` `ca83ccad`, Flyway 33):** humo autenticado de `docs/deploy.md` §27.3 en `testing` (serie semanal de 3, verla como alumno con un solo aviso, borrar una, mover la hora de toda la serie, `.ics?scope=ALL`, limpiar) y vigilancia de §27.5 la primera semana. Borrar `/root/backups/pre-v33-20261016-0835.dump` pasados unos días estables.
@@ -698,3 +698,45 @@ Rama `feat/calendario-fase-2-recurrencia` sin fusionar ni desplegar (`docs/deplo
 - [ ] Diálogo: sin prueba de cambio solo de hora (sin aviso); «Repetir» deshabilitado con «Solo este evento» sin explicar por qué; radios de fin con nombres «El» y «Tras»; clave `recurrence.times` sin uso; `draftFrom` duplicado al montar.
 - [ ] `AlertDialog` compartido pinta ahora la descripción en un `div` (`asChild`): seguro para los unos 27 usos, pero un lector de pantalla lee las radios dos veces (están en `aria-describedby`); el alcance se reinicia en el clic y no en `onOpenChange`.
 - [ ] Faltan pruebas de zona del evento distinta de la del visitante y del resumen de la serie en el detalle.
+
+## Calendario fase 3A: pendientes y menores diferidos (2026-10-16, [[0075-calendario-fase-3a-vista-de-mes-y-recorte]])
+Rama `feat/calendario-fase-3` sin fusionar ni desplegar (`docs/deploy.md` §28). Salen de las revisiones por tarea del registro de la ejecución; la revisión final de la rama sigue pendiente. Estado en [[estado-actual]].
+
+### Antes de fusionar y desplegar
+- [ ] Revisión final de toda la rama y su ola de correcciones.
+- [ ] `check-bundle.mjs`: añadir la línea que documenta que el enlace `?tab=calendar&evento=ID` no viola la REGLA (ninguna vista por defecto monta el detalle, el diálogo es usable sin la descripción y el chunk de `ForumMarkdown` llega tras el `GET`; coste si es incorrecto: unos 2,7 KB no contados) y actualizar el comentario de la ruta (dice 312 KB; con las tareas 4 y 5 son 313 KB).
+- [ ] Humo de `docs/deploy.md` §28.3 en `testing` (vista de mes con `?vista=mes`, navegación, teclado, recorte de una portada) y ver la cuadrícula y el recortador con un backend real a 800 y 1440 px y en móvil.
+- [ ] **Presupuesto de bundle:** `/tenant/courses/[id]` en 313 KB frente a 315 (2 KB de margen): 3B gastará ese margen con los botones de asistencia; recortar (panel de métodos con MEMBERSHIP) antes de subir la excepción.
+
+### Tarea 1: recorte de la ruta
+- [ ] Un fallo al cargar el chunk de preparación del MP4 salta la comprobación de códec (el vídeo se sube tal cual).
+- [ ] El comentario de `dialog-loading.tsx` aún habla solo de `next/dynamic`.
+- [ ] Un `import()` rechazado de los diálogos de matrícula queda cacheado hasta recargar la página (igual que antes).
+
+### Tarea 2: cuadrícula y teclado (`month.ts`)
+- [ ] Faltan pruebas de un mes de 5 filas, del bisiesto en RePág/AvPág, de RePág cruzando año, de Inicio/Fin en los extremos y cruzando mes, de `byDay` estable y vacío.
+- [ ] `Date.parse` que da `NaN` no se filtra.
+
+### Tarea 3: vista de mes (`MonthView`)
+- [ ] El id fijo `month-day-heading`: usar `useId`.
+- [ ] Un cambio de mes externo no limpia el día seleccionado.
+- [ ] La bandera `moveDomFocus` puede quedar colgada.
+- [ ] El foco de la cuadrícula se pierde al volver al estado de carga.
+- [ ] Los títulos son `h3`; el del mes podría ser `h2`.
+- [ ] `onClick` duplicado (`selectDay`).
+- [ ] Faltan pruebas de los puntos `aria-hidden`, de los días atenuados, de Inicio/Fin/RePág dentro de la vista y la zona (TZ) sin fijar.
+
+### Tarea 4: conmutador y URL
+- [ ] `replaceState(null)` en lugar de `window.history.state` (como `course-view`).
+- [ ] Cambiar de pestaña deja `vista=mes` en la URL.
+- [ ] Sin pruebas del error y el reintento en Mes ni del `popstate` a nivel de `CalendarTab`.
+- [ ] Recargar vuelve al mes actual: el mes visible no va en la URL.
+
+### Tarea 5: recorte de portada
+- [ ] Un arrastre lento se atasca en imágenes pequeñas porque el centro se redondea en cada movimiento.
+- [ ] Un PNG transparente sale con fondo negro en el respaldo JPEG.
+- [ ] El paso de teclado es de 10 px de la fuente, sin acelerador.
+- [ ] El foco cae al contenedor del diálogo tras Aplicar o Cancelar.
+- [ ] Escape cierra todo el diálogo del evento, y «Guardar» con el recortador abierto descarta la imagen elegida sin avisar.
+- [ ] El `FileReader` de la codificación no se aborta al desmontar.
+- [ ] Pruebas: el zoom se prueba con `change` y no con teclas, el mock del PUT usa `image/png` y no hay caso con alfa.

@@ -1869,3 +1869,28 @@ SELECT s.tenant_id, s.id, s.freq, count(e.id) AS ocurrencias, count(*) FILTER (W
 ```
 
 Revisar las que pasen de 100 ocurrencias: una serie nueva tiene como mucho 100, pero regenerar con «Todos» desde una ocurrencia intermedia conserva las anteriores (pasadas y futuras) y suma las nuevas, así que una serie editada puede superarlas sin ser un error.
+
+## 28. Calendario fase 3A: vista de mes y recorte de portada (solo frontend)
+
+Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3A). ADR: `memory/decisions/0075-calendario-fase-3a-vista-de-mes-y-recorte.md`. Primer subproyecto de la fase 3 del calendario (§26 y §27): **solo frontend, sin migración ni variables** (Flyway sigue en 33; `docker-compose.api.yml` y `.env` no cambian). Implementada en la rama `feat/calendario-fase-3`, **sin fusionar ni desplegar**; la revisión final de la rama sigue pendiente.
+
+**Qué hace:** la pestaña Calendario del curso y `/calendar` ganan un conmutador «Agenda / Mes» (`?vista=mes` en la URL, Agenda por defecto) con una cuadrícula de mes en la zona del usuario (lunes primero, «+N más», lista del día, teclado); y el diálogo del evento recorta la portada a 3:1 en el navegador antes de subirla. Usa el mismo `GET /api/tenant/calendar` de siempre (una consulta por mes, ≤ 42 días). Además baja la ruta `/tenant/courses/[id]` de 323 a 312 KB y su excepción de bundle de 325 a 315 KB (queda en 313 KB con la vista de mes y el recortador, que son diferidos).
+
+### 28.1 Despliegue
+
+Solo Workers, sin tocar el backend (un backend de la fase 2 ya sirve): reconstruir y redesplegar `aulasvirtuales-frontend` y `aulasvirtuales-admin` (`pnpm build` + `pnpm cf:build`, §3; Node 24). Antes, `npm run build` debe terminar con «✔ Presupuesto OK» (`/tenant/courses/[id]` en 313 KB frente a 315).
+
+### 28.2 Reversión
+
+Redesplegar la versión anterior de los Workers. No hay esquema ni datos que deshacer; las portadas ya subidas son imágenes normales.
+
+### 28.3 Humo
+
+En la institución `testing`, con un usuario docente y uno alumno:
+
+1. Abrir `/calendar` (o la pestaña Calendario de un curso) y elegir «Mes»: la URL pasa a `?vista=mes`; recargar la página conserva la vista de mes y quitar el parámetro vuelve a la Agenda.
+2. Navegar con «‹», «›» y «Hoy»: el título cambia de mes en el idioma del usuario y se ven los eventos del mes (hasta 3 por día y «+N más»).
+3. Pulsar un día: debajo aparece la lista de ese día. Pulsar un evento: se abre el detalle (`?evento=ID`).
+4. Teclado: Tab entra a la cuadrícula **una sola vez** (no recorre cada celda), flechas mueven entre días, RePág/AvPág cambian de mes e Intro abre la lista del día.
+5. Como docente, «Nuevo evento» → elegir una imagen de portada: aparece el recortador 3:1; mover y hacer zoom, «Aplicar» y guardar el evento; la portada se ve encuadrada en la tarjeta y en el detalle. Cancelar el recorte deja el evento sin portada nueva.
+6. Limpiar el evento de prueba.
