@@ -136,11 +136,14 @@ function Sunset({ v }: ArtProps) {
 
 const ART: Record<SiteStyle, (p: ArtProps) => ReactNode> = { aulas: Aulas, aurora: Aurora, campus: Campus, slate: Slate, sunset: Sunset };
 
-/** Ilustración decorativa del tema que llena su contenedor. Oculta a lectores de pantalla. */
-export function SiteArt({ style, seed, className }: { style: SiteStyle; seed: string; className?: string }) {
+/**
+ * Ilustración decorativa del tema que llena su contenedor. Oculta a lectores de pantalla. `align` elige qué franja se ve cuando el marco es
+ * más ancho que el arte (`bottom` para marcos apaisados en los que importa el suelo del motivo, como la portada 3:1 del campus de muestra).
+ */
+export function SiteArt({ style, seed, className, align = 'center' }: { style: SiteStyle; seed: string; className?: string; align?: 'center' | 'bottom' }) {
   const Art = ART[style];
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice" aria-hidden focusable="false" data-site-art={style} className={cn('block size-full', className)}>
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio={align === 'bottom' ? 'xMidYMax slice' : 'xMidYMid slice'} aria-hidden focusable="false" data-site-art={style} className={cn('block size-full', className)}>
       {/* Una de cada dos semillas se dibuja en espejo: más variedad entre tarjetas vecinas con el mismo motivo. */}
       {(hash(seed) >> 3) % 2 === 1 ? <g transform={`translate(${W} 0) scale(-1 1)`}><Art v={hash(seed) % 3} /></g> : <Art v={hash(seed) % 3} />}
     </svg>

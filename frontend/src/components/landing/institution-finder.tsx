@@ -46,7 +46,7 @@ export function InstitutionFinder({ baseDomain }: { baseDomain: string }) {
             aria-describedby="find-status" className="h-full min-w-0 flex-1 bg-transparent font-mono text-sm text-fg-primary outline-none placeholder:text-fg-subtle" />
           <span className="shrink-0 pr-4">.{baseDomain}</span>
         </label>
-        <Button type="submit" size="lg" variant="strong" loading={state === 'checking'} className="active:scale-[0.97]">
+        <Button type="submit" size="lg" variant="strong" loading={state === 'checking'}>
           {state === 'checking' ? t('findBusy') : t('findSubmit')}
         </Button>
       </div>

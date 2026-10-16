@@ -68,11 +68,11 @@ export function LandingNav({ links }: { links: NavLink[] }) {
         </ul>
         <div className="ml-auto flex items-center gap-3">
           <button type="button" disabled={pending} onClick={() => change(other)} aria-label={`${t('langLabel')}: ${LOCALE_NAMES[other]}`}
-            className="h-control min-w-control rounded-md px-4 font-mono text-xs font-medium uppercase text-fg-muted transition-colors hover:bg-fill-subtle focus-visible:focus-ring">
-            {other}
+            className="h-control min-w-control rounded-md px-4 text-sm font-medium text-fg-muted transition-colors hover:bg-fill-subtle focus-visible:focus-ring">
+            {LOCALE_NAMES[other]}
           </button>
           <a href="#entrar" className={cn(linkCls, 'hidden font-medium text-fg-default lg:inline-flex')}>{t('navEnter')}</a>
-          <FocusLink className={cn(buttonVariants({ size: 'md' }), 'active:scale-[0.97]')}>{t('cta')}</FocusLink>
+          <FocusLink className={buttonVariants({ size: 'md' })}>{t('cta')}</FocusLink>
           <button type="button" aria-expanded={open} aria-controls="landing-menu" aria-label={open ? t('closeMenu') : t('menu')} onClick={() => setOpen((v) => !v)}
             className="grid size-control place-items-center rounded-md bg-fill-subtle focus-visible:focus-ring lg:hidden">
             {open ? <X aria-hidden className="size-icon-lg" /> : <Menu aria-hidden className="size-icon-lg" />}

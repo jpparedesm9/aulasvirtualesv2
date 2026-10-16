@@ -213,13 +213,13 @@ CREATE INDEX event_cohort_idx ON event (cohort_id) WHERE cohort_id IS NOT NULL;
 
 ---
 
-### Task 7: Documentación — ADR-0077, despliegue §30 y memoria
+### Task 7: Documentación — ADR-0079, despliegue §31 y memoria
 
 **Files:**
-- Create: `memory/decisions/0077-calendario-fase-3c-audiencia-por-cohorte.md`
-- Modify: `memory/decisions/README.md`, `memory/00-index.md`, `memory/context/estado-actual.md`, `memory/knowledge/aprendizajes.md`, `memory/tasks/backlog.md` (marcar el «Antes de 3C» y `[x]` 3C), `docs/deploy.md` (§30)
+- Create: `memory/decisions/0079-calendario-fase-3c-audiencia-por-cohorte.md`
+- Modify: `memory/decisions/README.md`, `memory/00-index.md`, `memory/context/estado-actual.md`, `memory/knowledge/aprendizajes.md`, `memory/tasks/backlog.md` (marcar el «Antes de 3C» y `[x]` 3C), `docs/deploy.md` (§31)
 
-- [ ] **Step 1: ADR-0077** (properties `tipo: adr`, `estado: aceptada`, `fecha`, `tags`; estructura de ADR-0076; wikilinks a 0072, 0074, 0075, 0076): V35 y el SET NULL; `Cohorts`; `EventAudience` como único predicado y el `Viewer`; R1–R7 con su coste; el riesgo de confidencialidad de la spec (si una institución usa cohortes como límite de confidencialidad, cambiar a `ON DELETE CASCADE` o bloquear el borrado); cifras de pruebas y presupuesto.
-- [ ] **Step 2: §30** con la estructura de §29: cabecera «sin fusionar ni desplegar» (Flyway 34 → 35); 30.1 respaldo `pre-v35-<fecha>.dump` y ensayo en `aulas_v35test` comprobando con el rol dueño las dos columnas, sus FK con `confdeltype = 'n'`, los dos índices y que el recuento de `event` y `event_series` no cambia y ninguna fila tiene cohorte; 30.2 backend primero y Workers después (comandos de §28.1); 30.3 humo (crear para una cohorte, ver como miembro y no verlo como ajeno, aviso solo a la cohorte, borrar la cohorte y verlo abierto); 30.4 reversión (solo código: Workers primero; esquema solo si ninguna fila tiene `cohort_id`: `ALTER TABLE event DROP COLUMN cohort_id; ALTER TABLE event_series DROP COLUMN cohort_id; DELETE FROM flyway_schema_history WHERE version = '35';` en una transacción con la guarda `DO $$ … RAISE EXCEPTION`).
+- [ ] **Step 1: ADR-0079** (properties `tipo: adr`, `estado: aceptada`, `fecha`, `tags`; estructura de ADR-0076; wikilinks a 0072, 0074, 0075, 0076): V35 y el SET NULL; `Cohorts`; `EventAudience` como único predicado y el `Viewer`; R1–R7 con su coste; el riesgo de confidencialidad de la spec (si una institución usa cohortes como límite de confidencialidad, cambiar a `ON DELETE CASCADE` o bloquear el borrado); cifras de pruebas y presupuesto.
+- [ ] **Step 2: §31** con la estructura de §29: cabecera «sin fusionar ni desplegar» (Flyway 34 → 35); 30.1 respaldo `pre-v35-<fecha>.dump` y ensayo en `aulas_v35test` comprobando con el rol dueño las dos columnas, sus FK con `confdeltype = 'n'`, los dos índices y que el recuento de `event` y `event_series` no cambia y ninguna fila tiene cohorte; 30.2 backend primero y Workers después (comandos de §28.1); 30.3 humo (crear para una cohorte, ver como miembro y no verlo como ajeno, aviso solo a la cohorte, borrar la cohorte y verlo abierto); 30.4 reversión (solo código: Workers primero; esquema solo si ninguna fila tiene `cohort_id`: `ALTER TABLE event DROP COLUMN cohort_id; ALTER TABLE event_series DROP COLUMN cohort_id; DELETE FROM flyway_schema_history WHERE version = '35';` en una transacción con la guarda `DO $$ … RAISE EXCEPTION`).
 - [ ] **Step 3: Memoria** como en 3B (estado-actual con `actualizado`, índice, aprendizajes, backlog con los menores que dejen las revisiones).
-- [ ] **Step 4: Commit** `docs(calendar): fase 3C (audiencia por cohorte), ADR-0077 y despliegue §30`.
+- [ ] **Step 4: Commit** `docs(calendar): fase 3C (audiencia por cohorte), ADR-0079 y despliegue §31`.

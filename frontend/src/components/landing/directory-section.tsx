@@ -70,7 +70,7 @@ export function DirectorySection({ items, error }: { items: DirectoryItem[]; err
         <div role="group" aria-label={t('dirFilterLabel')} className="flex flex-wrap gap-3">
           {FILTERS.map((f) => (
             <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => { setFilter(f.id); setShown(PAGE); }}
-              className={cn('h-control rounded-full px-6 text-sm font-medium transition-[background-color,transform] duration-150 focus-visible:focus-ring active:scale-[0.97]',
+              className={cn('h-control rounded-full px-6 text-sm font-medium transition-[background-color,transform] duration-150 ease-out-strong focus-visible:focus-ring active:scale-[0.97]',
                 filter === f.id ? 'bg-fill-strong text-fg-on-strong' : 'bg-bg-surface text-fg-default ring-1 ring-inset ring-border-default hover:bg-fill-subtle')}>
               {t(f.key)}
             </button>
@@ -90,7 +90,7 @@ export function DirectorySection({ items, error }: { items: DirectoryItem[]; err
           {visible.map((i, n) => (
             <li key={i.hostname}>
               <a href={`https://${i.hostname}`} rel="noopener"
-                className="flex h-full flex-col overflow-hidden rounded-xl bg-bg-surface shadow-sm ring-1 ring-inset ring-border-subtle transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-1 hover:shadow-md focus-visible:focus-ring active:scale-[0.98]">
+                className="flex h-full flex-col overflow-hidden rounded-xl bg-bg-surface shadow-sm ring-1 ring-inset ring-border-subtle transition-[transform,box-shadow] duration-150 ease-out-strong hover:-translate-y-0.5 hover:shadow-lg focus-visible:focus-ring active:scale-[0.98] motion-reduce:hover:translate-y-0">
                 <div data-brand={TONES[n % TONES.length]} className="grid h-32 place-items-center bg-accent-soft">
                   {i.coverUrl ? (
                     <img src={i.coverUrl} alt="" loading="lazy" className="size-full object-cover" />
@@ -103,7 +103,7 @@ export function DirectorySection({ items, error }: { items: DirectoryItem[]; err
                 <div className="flex flex-1 flex-col gap-3 p-6">
                   <span className="text-base font-semibold leading-snug text-fg-primary">{i.name}</span>
                   <span className="text-sm text-fg-muted">
-                    {[t(`dirKind${i.kind}`), i.city, i.courseCount != null ? t('dirCourses', { count: i.courseCount }) : null].filter(Boolean).join(' · ')}
+                    {[t(`dirKind${i.kind}`), i.city, i.courseCount != null ? t('dirCourses', { count: i.courseCount }) : null].filter(Boolean).join(', ')}
                   </span>
                   <span className="mt-auto truncate pt-3 font-mono text-xs text-fg-subtle">{i.hostname}</span>
                 </div>
@@ -116,7 +116,7 @@ export function DirectorySection({ items, error }: { items: DirectoryItem[]; err
       {results.length > shown ? (
         <div className="flex justify-center">
           <button type="button" onClick={() => setShown((n) => n + PAGE)}
-            className="h-control-lg rounded-lg bg-bg-surface px-7 text-sm font-medium text-fg-primary ring-1 ring-inset ring-border-default transition-colors hover:bg-fill-subtle focus-visible:focus-ring active:scale-[0.97]">
+            className="h-control-lg rounded-lg bg-bg-surface px-7 text-sm font-medium text-fg-primary ring-1 ring-inset ring-border-default transition-[background-color,transform] duration-150 ease-out-strong hover:bg-fill-subtle focus-visible:focus-ring active:scale-[0.97]">
             {t('dirMore')}
           </button>
         </div>
