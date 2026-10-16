@@ -660,7 +660,7 @@ Fase 1 fusionada y desplegada (`docs/deploy.md` §26). Estado en [[estado-actual
 
 ### Fases siguientes
 - [x] **Fase 2:** recurrencia (y editar «solo esta ocurrencia»): implementada en la rama `feat/calendario-fase-2-recurrencia` (V33), fusionada y desplegada el 2026-10-16; ver [[0074-calendario-fase-2-eventos-que-se-repiten]] y la sección «Calendario fase 2» más abajo.
-- [x] **Fase 3 (cerrada con 3D, implementada en la rama y pendiente de fusión y despliegue)** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [x] RSVP/asistencia (3B, V34, rama `feat/calendario-fase-3b`, fusionada y desplegada el 2026-10-16; [[0076-calendario-fase-3b-asistencia]], `docs/deploy.md` §29; menores en la sección «Calendario fase 3B»), [x] audiencia por cohorte (3C, V35, rama `feat/calendario-fase-3c`, fusionada y desplegada el 2026-10-16; [[0079-calendario-fase-3c-audiencia-por-cohorte]], `docs/deploy.md` §31; menores en la sección «Calendario fase 3C»), [x] feed de suscripción `.ics` (3D, V36, rama `feat/calendario-fase-3d`, **implementada, sin fusionar ni desplegar**; [[0080-calendario-fase-3d-suscripcion]], `docs/deploy.md` §32; R3 y menores en la sección «Calendario fase 3D»).
+- [x] **Fase 3 (cerrada con 3D; las cuatro partes fusionadas y desplegadas el 2026-10-16)** (spec `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md`): [x] vista de mes y [x] portada con recorte (3A, rama `feat/calendario-fase-3`, fusionada a `main` y desplegada en producción el 2026-10-16 (Workers frontend `e1036eee`, admin `c7834dea`); [[0075-calendario-fase-3a-vista-de-mes-y-recorte]]); [x] RSVP/asistencia (3B, V34, rama `feat/calendario-fase-3b`, fusionada y desplegada el 2026-10-16; [[0076-calendario-fase-3b-asistencia]], `docs/deploy.md` §29; menores en la sección «Calendario fase 3B»), [x] audiencia por cohorte (3C, V35, rama `feat/calendario-fase-3c`, fusionada y desplegada el 2026-10-16; [[0079-calendario-fase-3c-audiencia-por-cohorte]], `docs/deploy.md` §31; menores en la sección «Calendario fase 3C»), [x] feed de suscripción `.ics` (3D, V36, rama `feat/calendario-fase-3d`, fusionada y desplegada el 2026-10-16, Workers `0e44626c` y `b5301cab`; [[0080-calendario-fase-3d-suscripcion]], `docs/deploy.md` §32; R3 y menores en la sección «Calendario fase 3D»).
 
 ## Calendario fase 2: pendientes y menores diferidos (2026-10-15, [[0074-calendario-fase-2-eventos-que-se-repiten]])
 - [ ] **Tras el despliegue (2026-10-16, `main` `ca83ccad`, Flyway 33):** humo autenticado de `docs/deploy.md` §27.3 en `testing` (serie semanal de 3, verla como alumno con un solo aviso, borrar una, mover la hora de toda la serie, `.ics?scope=ALL`, limpiar) y vigilancia de §27.5 la primera semana. Borrar `/root/backups/pre-v33-20261016-0835.dump` pasados unos días estables.
@@ -832,7 +832,8 @@ Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con se
 ## Calendario fase 3D: pendientes y menores diferidos (2026-10-16, [[0080-calendario-fase-3d-suscripcion]])
 
 ### Antes de fusionar y desplegar
-- [ ] Revisión final de la rama `feat/calendario-fase-3d`, fusión y despliegue según `docs/deploy.md` §32 (respaldo `pre-v36`, ensayo de V36 en `aulas_v36test`, backend primero y Workers después, humo de §32.3). El feed solo funciona con los dos desplegados.
+- [x] Revisión final de la rama `feat/calendario-fase-3d`, fusión (`4611329c`) y despliegue según `docs/deploy.md` §32 (respaldo `pre-v36-20261016-2023`, ensayo de V36 en `aulas_v36test`, Flyway 36, Workers `0e44626c` y `b5301cab`), 2026-10-16.
+- [ ] Humo con sesión de `docs/deploy.md` §32.3 (crear, `curl`, cohorte, Google Calendar, rotar, desactivar): pendiente de un usuario de prueba.
 - [ ] La revisión final debe mirar la maquetación y el foco de vuelta del diálogo «Suscribirse» (no se revisaron en la tarea 5).
 
 ### R3: gobierno y detección del enlace (decisión del controlador, fuera de la spec)
@@ -846,7 +847,7 @@ Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con se
 - [ ] `FeedService` denso en pocas líneas (legibilidad).
 - [ ] `hash(null)` lanza `NPE`: quien llama debe comprobar `FeedTokens.wellFormed` antes (la ruta pública lo hace); considerar que `hash` lo rechace con claridad.
 - [ ] `FeedStore.replace` acepta cualquier `userId` (la RLS lo acota): quien llama debe pasar solo el usuario autenticado.
-- [ ] Índice `calendar_feed_tenant_idx` extra (sirve a la cascada de `tenant`) y `UNIQUE` en línea de `user_id` junto a la clave primaria (índice duplicado, aceptado): pulido.
+- [ ] Índice `calendar_feed_tenant_idx` extra (sirve a la cascada de `tenant`) y `UNIQUE` en línea de `user_id` junto a la clave primaria (PostgreSQL lo descarta al crear la tabla, así que no hay índice duplicado; quitarlo del SQL es solo limpieza): pulido.
 - [ ] **Vigilar los `429` del feed tras desplegar** (R9; `docs/deploy.md` §32.3): el límite es de 60/min por IP con un solo contador para todos los tokens, y los rastreadores compartidos de Google y Microsoft (misma IP) o la NAT de una escuela grande podrían topar con él. Seguimiento posible: un tope por IP más generoso más un tope por token.
 
 ### Frontend
