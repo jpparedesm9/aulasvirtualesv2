@@ -1,5 +1,6 @@
 import type { EventView } from '@/lib/calendar/types';
 import { expectNoA11yViolations } from '@/test/a11y';
+import { mockCoverCrop } from '@/test/cover-crop';
 import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { EventDialog } from './event-dialog';
 import { event, weeklyOccurrence } from './fixtures';
@@ -17,6 +18,7 @@ let onSaved: ReturnType<typeof vi.fn<(e: EventView) => void>>;
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  mockCoverCrop();
   posted = []; postedUrls = []; patched = []; calls = []; failWith = null;
   onSaved = vi.fn<(e: EventView) => void>();
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -37,6 +39,11 @@ beforeEach(() => {
 
 const title = () => screen.getByLabelText(/^Título/);
 const when = () => screen.getByLabelText(/^Fecha y hora/) as HTMLInputElement;
+/** Encuadra la portada elegida: simula la carga de la imagen en el recortador (jsdom no decodifica) y pulsa «Aplicar». */
+const applyCrop = async () => {
+  fireEvent.load(await screen.findByRole('img', { name: 'Imagen que se recorta' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+};
 const save = () => userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
 /** Elige una opción de un `Select` (Radix: combobox + listbox). */
 const pick = async (label: RegExp, option: string) => {
@@ -187,14 +194,17 @@ describe('EventDialog', () => {
     await fillOnline();
     const file = new File(['png'], 'portada.png', { type: 'image/png' });
     await userEvent.upload(screen.getByLabelText(/^Portada/), file);
-    expect(await screen.findByRole('img', { name: 'Vista previa de la portada' })).toHaveAttribute('src', expect.stringMatching(/^data:image\/png/));
+    expect(screen.queryByRole('img', { name: 'Vista previa de la portada' })).toBeNull();
+    await applyCrop();
+    expect(await screen.findByRole('img', { name: 'Vista previa de la portada' })).toHaveAttribute('src', expect.stringMatching(/^data:image\/webp/));
     await save();
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).toMatchObject({ coverAssetId: 'as1' });
     const ticket = calls.find((c) => c.url === '/bff/tenant/events/cover');
-    expect(ticket?.body).toEqual({ courseId: 'c1', filename: 'portada.png', contentType: 'image/png', sizeBytes: 3 });
+    expect(ticket?.body).toEqual({ courseId: 'c1', filename: 'portada.webp', contentType: 'image/webp', sizeBytes: 'cropped'.length });
     const put = calls.find((c) => c.method === 'PUT');
     expect(put).toMatchObject({ url: 'https://s3.example/put/as1', headers: { 'Content-Type': 'image/png' } });
+    expect((put?.body as File).type).toBe('image/webp');
     expect(calls.map((c) => c.url)).toEqual(['/bff/tenant/events/cover', 'https://s3.example/put/as1', '/bff/tenant/events/cover/as1/complete', '/bff/tenant/courses/c1/events']);
   });
 
@@ -204,6 +214,7 @@ describe('EventDialog', () => {
     expect(await screen.findByText('La portada supera los 5 MB.')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Vista previa de la portada' })).toBeNull();
     await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['png'], 'portada.png', { type: 'image/png' }));
+    await applyCrop();
     expect(await screen.findByRole('img', { name: 'Vista previa de la portada' })).toBeInTheDocument();
     expect(screen.queryByText('La portada supera los 5 MB.')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Quitar' }));
@@ -220,6 +231,7 @@ describe('EventDialog', () => {
     render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await fillOnline();
     await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['png'], 'portada.png', { type: 'image/png' }));
+    await applyCrop();
     await screen.findByRole('img', { name: 'Vista previa de la portada' });
     await save();
     expect(await screen.findByRole('alert')).toHaveTextContent('La portada no es válida: súbela de nuevo');
@@ -234,6 +246,7 @@ describe('EventDialog', () => {
     let readers: { file: File; onload: (() => void) | null; result: string | null; aborted: boolean }[];
     const load = (i: number) => act(() => { const r = readers[i]!; r.result = `data:${r.file.type};name=${r.file.name}`; r.onload?.(); });
     const preview = () => screen.queryByRole('img', { name: 'Vista previa de la portada' });
+    const cropperImage = () => screen.queryByRole('img', { name: 'Imagen que se recorta' });
     beforeEach(() => {
       readers = [];
       vi.stubGlobal('FileReader', class {
@@ -249,21 +262,28 @@ describe('EventDialog', () => {
       await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['a'], 'a.png', { type: 'image/png' }));
       await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['b'], 'b.png', { type: 'image/png' }));
       load(1);
-      expect(preview()).toHaveAttribute('src', 'data:image/png;name=b.png');
+      expect(cropperImage()).toHaveAttribute('src', 'data:image/png;name=b.png');
       load(0);
-      expect(preview()).toHaveAttribute('src', 'data:image/png;name=b.png');
+      expect(cropperImage()).toHaveAttribute('src', 'data:image/png;name=b.png');
       expect(readers[0]!.aborted).toBe(true);
+      expect(preview()).toBeNull();
     });
 
     it('Quitar discards a file still being read', async () => {
       render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['a'], 'a.png', { type: 'image/png' }));
       load(0);
+      fireEvent.load(screen.getByRole('img', { name: 'Imagen que se recorta' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Aplicar' }));
+      await waitFor(() => expect(readers).toHaveLength(2));
+      load(1);
+      expect(await screen.findByRole('img', { name: 'Vista previa de la portada' })).toHaveAttribute('src', 'data:image/webp;name=a.webp');
       await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['b'], 'b.png', { type: 'image/png' }));
       await userEvent.click(screen.getByRole('button', { name: 'Quitar' }));
-      load(1);
+      load(2);
       expect(preview()).toBeNull();
-      expect(readers[1]!.aborted).toBe(true);
+      expect(cropperImage()).toBeNull();
+      expect(readers[2]!.aborted).toBe(true);
     });
 
     it('aborts the read on unmount', async () => {
