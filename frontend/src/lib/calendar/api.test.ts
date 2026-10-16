@@ -90,3 +90,17 @@ describe('attendance', () => {
     expect(String(spy.mock.calls[2]![0])).toBe('/bff/tenant/events/e1/attendees');
   });
 });
+
+describe('subscription feed', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('creates with POST, reads the status with GET and revokes with DELETE on the same route', async () => {
+    const calls = stub({ url: 'https://x/api/public/calendar/feed/t.ics', webcalUrl: 'webcal://x/api/public/calendar/feed/t.ics', createdAt: '2026-10-15T12:00:00Z' });
+    await calendarApi.createFeed();
+    await calendarApi.feedStatus();
+    await calendarApi.revokeFeed();
+    expect(calls[0]).toMatchObject({ method: 'POST', url: '/bff/tenant/calendar/feed' });
+    expect(calls[1]).toMatchObject({ method: 'GET', url: '/bff/tenant/calendar/feed' });
+    expect(calls[2]).toMatchObject({ method: 'DELETE', url: '/bff/tenant/calendar/feed' });
+  });
+});

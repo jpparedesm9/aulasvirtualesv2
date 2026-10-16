@@ -1,6 +1,6 @@
 import type { CalendarPage } from '@/lib/calendar/types';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { renderWithProviders as render, screen } from '@/test/render';
+import { renderWithProviders as render, screen, userEvent, waitFor } from '@/test/render';
 import { deadline, event } from '../courses/[id]/calendar/fixtures';
 import { CalendarView } from './calendar-view';
 
@@ -42,6 +42,15 @@ describe('CalendarView', () => {
     unmount();
     render(<CalendarView canManage timezone="UTC" />);
     expect(await screen.findByRole('button', { name: 'Nuevo evento' })).toBeInTheDocument();
+  });
+
+  it('offers Suscribirse and loads the dialog only on click', async () => {
+    render(<CalendarView canManage={false} timezone="UTC" />);
+    await screen.findByText('Feriado');
+    expect(urls.some((u) => u.includes('/calendar/feed'))).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Suscribirse' }));
+    expect(await screen.findByRole('dialog', { name: 'Suscribirse al calendario' })).toBeInTheDocument();
+    await waitFor(() => expect(urls.some((u) => u.includes('/calendar/feed'))).toBe(true));
   });
 
   it('has no axe violations', async () => {

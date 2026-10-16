@@ -1,5 +1,5 @@
 import { api } from '@/lib/api/client';
-import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView } from './types';
+import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView, FeedCreated, FeedStatus } from './types';
 
 const enc = encodeURIComponent;
 
@@ -22,6 +22,12 @@ export const calendarApi = {
     api.put<EventView>(`tenant/events/${enc(id)}/attendance?scope=${scope}`, { status }),
   withdraw: (id: string, scope: EditScope = 'THIS') => api.delete<void>(`tenant/events/${enc(id)}/attendance?scope=${scope}`),
   attendees: (id: string) => api.get<Attendees>(`tenant/events/${enc(id)}/attendees`),
+  /** Si hay un enlace de suscripción activo y cuándo se usó por última vez (nunca el enlace). */
+  feedStatus: () => api.get<FeedStatus>('tenant/calendar/feed'),
+  /** Crea el enlace de suscripción o, si ya había uno, lo rota (el anterior deja de funcionar). Es la única respuesta que lleva el enlace. */
+  createFeed: () => api.post<FeedCreated>('tenant/calendar/feed'),
+  /** Desactiva el enlace de suscripción (idempotente). */
+  revokeFeed: () => api.delete<void>('tenant/calendar/feed'),
   /** Enlace directo (navegación del navegador, no `fetch`) a la descarga `.ics` del evento; con `ALL`, todas las ocurrencias futuras de la serie. */
   icsHref: (id: string, scope: EditScope = 'THIS') => `/bff/tenant/events/${enc(id)}.ics${scope === 'ALL' ? '?scope=ALL' : ''}`,
 };

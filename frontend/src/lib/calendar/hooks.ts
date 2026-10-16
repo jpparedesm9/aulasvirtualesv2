@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { calendarApi } from './api';
 import { calendarKey } from './keys';
-import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView } from './types';
+import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView, FeedCreated, FeedStatus } from './types';
 
 /** Eventos y fechas límite del rango [from, to); con `courseId`, solo los de ese curso (y los de la institución). */
 export function useCalendarRange(from: string, to: string, courseId?: string) {
@@ -61,4 +61,31 @@ export function useRespond() {
 /** Lista de asistentes de un evento (solo para quien puede editarlo). */
 export function useAttendees(id: string) {
   return useQuery<Attendees>({ queryKey: calendarKey('attendees', id), queryFn: () => calendarApi.attendees(id) });
+}
+
+/** Estado del enlace de suscripción (si existe y cuándo se usó); nunca trae el enlace. */
+export function useFeedStatus(enabled: boolean) {
+  return useQuery<FeedStatus>({ queryKey: calendarKey('feed'), queryFn: () => calendarApi.feedStatus(), enabled });
+}
+
+/**
+ * Crea el enlace de suscripción o lo rota. La respuesta lleva el enlace, que solo debe vivir en el estado del diálogo que lo creó:
+ * `gcTime: 0` lo saca de la caché de mutaciones en cuanto el diálogo se desmonta y no se guarda en ninguna caché de consultas.
+ */
+export function useCreateFeed() {
+  const qc = useQueryClient();
+  return useMutation<FeedCreated, Error, void>({
+    mutationFn: () => calendarApi.createFeed(),
+    gcTime: 0,
+    onSuccess: () => qc.invalidateQueries({ queryKey: calendarKey('feed') }),
+  });
+}
+
+/** Desactiva el enlace de suscripción. */
+export function useRevokeFeed() {
+  const qc = useQueryClient();
+  return useMutation<void, Error, void>({
+    mutationFn: () => calendarApi.revokeFeed(),
+    onSuccess: () => qc.invalidateQueries({ queryKey: calendarKey('feed') }),
+  });
 }

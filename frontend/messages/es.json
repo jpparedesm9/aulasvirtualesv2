@@ -2274,6 +2274,28 @@
       "save": "Guardar",
       "saving": "Guardando…"
     },
+    "feed": {
+      "subscribe": "Suscribirse",
+      "title": "Suscribirse al calendario",
+      "intro": "Pega este enlace una vez en tu calendario y los eventos se actualizarán solos.",
+      "warning": "Quien tenga este enlace ve tus eventos. No lo compartas; si se filtra, genera uno nuevo.",
+      "create": "Crear enlace",
+      "copy": "Copiar",
+      "copied": "Enlace copiado",
+      "openWebcal": "Abrir en mi calendario",
+      "onlyOnce": "Copia el enlace ahora: por seguridad no se vuelve a mostrar.",
+      "active": "Tienes un enlace activo desde {date}.",
+      "lastUsed": "Último uso: {date}.",
+      "rotate": "Generar un enlace nuevo",
+      "rotateConfirm": "El enlace anterior dejará de funcionar en los calendarios donde lo pegaste.",
+      "revoke": "Desactivar",
+      "revokeConfirm": "Los calendarios donde lo pegaste dejarán de recibir eventos.",
+      "howGoogle": "Google Calendar: Otros calendarios → Desde URL, pega el enlace.",
+      "howOutlook": "Outlook: Agregar calendario → Suscribirse desde la web.",
+      "howApple": "Apple Calendar: Archivo → Nueva suscripción a calendario.",
+      "delay": "Cada aplicación refresca a su ritmo: un cambio puede tardar unas horas en verse.",
+      "error": "No se pudo completar. Inténtalo de nuevo."
+    },
     "recurrence": {
       "repeat": "Repetir",
       "none": "No se repite",

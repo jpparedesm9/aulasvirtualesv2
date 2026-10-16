@@ -2274,6 +2274,28 @@
       "save": "Save",
       "saving": "Saving…"
     },
+    "feed": {
+      "subscribe": "Subscribe",
+      "title": "Subscribe to the calendar",
+      "intro": "Paste this link once in your calendar app and events will update on their own.",
+      "warning": "Anyone with this link sees your events. Don't share it; if it leaks, generate a new one.",
+      "create": "Create link",
+      "copy": "Copy",
+      "copied": "Link copied",
+      "openWebcal": "Open in my calendar",
+      "onlyOnce": "Copy the link now: for security it won't be shown again.",
+      "active": "You have an active link since {date}.",
+      "lastUsed": "Last used: {date}.",
+      "rotate": "Generate a new link",
+      "rotateConfirm": "The previous link will stop working in the calendars where you pasted it.",
+      "revoke": "Turn off",
+      "revokeConfirm": "Calendars where you pasted it will stop receiving events.",
+      "howGoogle": "Google Calendar: Other calendars → From URL, paste the link.",
+      "howOutlook": "Outlook: Add calendar → Subscribe from web.",
+      "howApple": "Apple Calendar: File → New Calendar Subscription.",
+      "delay": "Each app refreshes at its own pace: a change may take a few hours to show.",
+      "error": "Couldn't complete that. Please try again."
+    },
     "recurrence": {
       "repeat": "Repeat",
       "none": "Does not repeat",

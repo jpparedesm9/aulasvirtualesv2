@@ -89,6 +89,20 @@ export interface Deadline {
   href: string;
 }
 
+/** Estado del enlace de suscripción del usuario; nunca incluye el enlace (solo se entrega al crearlo). */
+export interface FeedStatus {
+  active: boolean;
+  createdAt: string | null;
+  lastUsedAt: string | null;
+}
+
+/** Enlace recién creado o rotado: es la única vez que el backend lo entrega. */
+export interface FeedCreated {
+  url: string;
+  webcalUrl: string;
+  createdAt: string;
+}
+
 export interface CalendarPage {
   events: EventView[];
   deadlines: Deadline[];
