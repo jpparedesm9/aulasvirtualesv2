@@ -834,7 +834,8 @@ Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con se
 ### Antes de fusionar y desplegar
 - [x] Revisión final de la rama `feat/calendario-fase-3d`, fusión (`4611329c`) y despliegue según `docs/deploy.md` §32 (respaldo `pre-v36-20261016-2023`, ensayo de V36 en `aulas_v36test`, Flyway 36, Workers `0e44626c` y `b5301cab`), 2026-10-16.
 - [ ] Humo con sesión de `docs/deploy.md` §32.3 (crear, `curl`, cohorte, Google Calendar, rotar, desactivar): pendiente de un usuario de prueba.
-- [ ] La revisión final debe mirar la maquetación y el foco de vuelta del diálogo «Suscribirse» (no se revisaron en la tarea 5).
+- [ ] Mirar a ojo en el navegador la maquetación y el foco de vuelta del diálogo «Suscribirse»: ni la revisión de la tarea 5 ni la final de la rama lo vieron en pantalla.
+- [ ] **Idea del usuario (2026-10-16, no pedida aún):** en el detalle de un evento, un botón para copiar el enlace de la reunión en línea.
 
 ### R3: gobierno y detección del enlace (decisión del controlador, fuera de la spec)
 - [ ] **Interruptor por institución** para permitir o prohibir los feeds de suscripción (hoy cualquier usuario `USER` puede crear el suyo).
@@ -848,7 +849,7 @@ Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con se
 - [ ] `hash(null)` lanza `NPE`: quien llama debe comprobar `FeedTokens.wellFormed` antes (la ruta pública lo hace); considerar que `hash` lo rechace con claridad.
 - [ ] `FeedStore.replace` acepta cualquier `userId` (la RLS lo acota): quien llama debe pasar solo el usuario autenticado.
 - [ ] Índice `calendar_feed_tenant_idx` extra (sirve a la cascada de `tenant`) y `UNIQUE` en línea de `user_id` junto a la clave primaria (PostgreSQL lo descarta al crear la tabla, así que no hay índice duplicado; quitarlo del SQL es solo limpieza): pulido.
-- [ ] **Vigilar los `429` del feed tras desplegar** (R9; `docs/deploy.md` §32.3): el límite es de 60/min por IP con un solo contador para todos los tokens, y los rastreadores compartidos de Google y Microsoft (misma IP) o la NAT de una escuela grande podrían topar con él. Seguimiento posible: un tope por IP más generoso más un tope por token.
+- [ ] **Vigilar los `429` del feed tras desplegar** (el usuario aceptó 60/min el 2026-10-16: actuar solo si alguien reporta que su calendario externo no se actualiza; R9; `docs/deploy.md` §32.3): el límite es de 60/min por IP con un solo contador para todos los tokens, y los rastreadores compartidos de Google y Microsoft (misma IP) o la NAT de una escuela grande podrían topar con él. Seguimiento posible: un tope por IP más generoso más un tope por token.
 
 ### Frontend
 - [ ] Sin guarda de `..` / `.` en `file` de la ruta de Next (el BFF tiene `isAllowedPath`); solo alcanzaría rutas públicas del backend. Además la query entrante se reenvía sin necesidad y `if-none-match` se reenvía sin devolver `ETag`.
