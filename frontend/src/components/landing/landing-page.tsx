@@ -1,4 +1,4 @@
-import { ChevronDown, DatabaseBackup, Globe, Languages, ShieldCheck } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 import { DirectorySection } from './directory-section';
 import { HeroStudio } from './hero-studio';
@@ -31,7 +31,6 @@ export const WRAP = 'mx-auto w-full max-w-7xl px-6 sm:px-9 lg:px-10';
 export const H2 = 'font-display text-3xl font-semibold leading-[1.05] tracking-tighter text-fg-primary text-balance sm:text-4xl lg:text-5xl';
 const H3 = 'font-display text-2xl font-semibold leading-tight tracking-tight text-fg-primary text-balance sm:text-3xl';
 const SECTION = 'py-12 lg:py-13';
-const TRUST_ICONS = { trust1: ShieldCheck, trust2: DatabaseBackup, trust3: Globe, trust4: Languages } as const;
 
 /** Imagen con proporción fija; si no hay imagen devuelve null para que el bloque pase a su versión de solo texto. */
 function Shot({ photo, ratio, alt = '', className = '' }: { photo: Photo | null; ratio: string; alt?: string; className?: string }) {
@@ -104,8 +103,8 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
               note={heroNote}
               intro={(
                 <div className="grid gap-6">
-                  <h1 className="animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both font-display text-4xl font-semibold leading-[1.02] tracking-tighter text-fg-primary text-balance duration-400 ease-out-strong sm:text-5xl lg:text-[3.4rem]">{t('heroTitle')}</h1>
-                  <p className="animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both max-w-[42ch] text-lg leading-relaxed text-fg-muted text-pretty delay-75 duration-400 ease-out-strong">{t('heroSub')}</p>
+                  <h1 className="animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both max-sm:animate-none font-display text-4xl font-semibold leading-[1.02] tracking-tighter text-fg-primary text-balance duration-400 ease-out-strong sm:text-5xl lg:text-[3.4rem]">{t('heroTitle')}</h1>
+                  <p className="animate-in fade-in-0 slide-in-from-bottom-3 fill-mode-both max-sm:animate-none max-w-[42ch] text-lg leading-relaxed text-fg-muted text-pretty delay-75 duration-400 ease-out-strong">{t('heroSub')}</p>
                 </div>
               )}
             />
@@ -134,7 +133,7 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
                   <span aria-hidden className="absolute left-0 top-0 size-4 rounded-full bg-accent ring-4 ring-bg-app" />
                   <div className="flex items-baseline gap-4">
                     <span className="font-display text-3xl font-semibold leading-none tracking-tighter text-fg-primary">{s.time}</span>
-                    <span className="text-sm text-fg-subtle">{t('stepLabel', { n: s.n })}</span>
+                    <span className="text-sm text-fg-muted">{t('stepLabel', { n: s.n })}</span>
                   </div>
                   <h3 className="text-lg font-semibold tracking-tight text-fg-primary">{s.title}</h3>
                   <p className="max-w-[40ch] text-base leading-relaxed text-fg-muted text-pretty">{s.body}</p>
@@ -208,22 +207,44 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
           </div>
         </section>
 
-        {/* CONFIANZA: las cuatro garantías de la institución en una fila, con un icono cada una */}
+        {/* CONFIANZA: las garantías como lista y, al lado, las dos piezas reales que las sostienen (respaldo y dominios), en la voz de «Funciones» */}
         <section className="border-t border-border-subtle bg-bg-surface">
           <div className={`${WRAP} grid gap-10 ${SECTION}`}>
             <h2 className={`${H2} max-w-2xl`}>{t('trustTitle')}</h2>
-            <dl className="grid gap-x-8 gap-y-9 sm:grid-cols-2 lg:grid-cols-4">
-              {trust.map((k) => {
-                const Icon = TRUST_ICONS[k];
-                return (
-                  <div key={k} className="grid content-start gap-4 border-t border-border-default pt-6">
-                    <span aria-hidden className="grid size-10 place-items-center rounded-md bg-accent-soft text-accent"><Icon className="size-icon-lg" /></span>
+            <div className="grid items-start gap-10 lg:grid-cols-12 lg:gap-10">
+              <dl className="grid min-w-0 gap-x-8 gap-y-8 sm:grid-cols-2 lg:col-span-7">
+                {trust.map((k) => (
+                  <div key={k} className="grid content-start gap-3 border-t border-border-default pt-6">
                     <dt className="text-base font-semibold text-fg-primary">{t(`${k}Title`)}</dt>
                     <dd className="text-base leading-relaxed text-fg-muted text-pretty">{t(`${k}Text`)}</dd>
                   </div>
-                );
-              })}
-            </dl>
+                ))}
+              </dl>
+              <div className="grid min-w-0 gap-6 lg:col-span-5">
+                <Fragment title={t('trustFragBackup')} aside={t('trustFragBackupAside')}>
+                  <ul className="grid">
+                    {[t('trustFragUsers'), t('trustFragCourses'), t('trustFragFiles')].map((row) => (
+                      <li key={row} className="flex items-center gap-4 border-b border-border-subtle py-4 text-sm text-fg-primary last:border-b-0">
+                        {row}<span className={cn(CHIP, 'ml-auto bg-status-success-soft text-status-success-fg')}>{t('trustFragIncluded')}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <span className="inline-flex h-control items-center justify-self-start rounded-md bg-fill-strong px-6 text-sm font-medium text-fg-on-strong">{t('trustFragDownload')}</span>
+                </Fragment>
+                <Fragment title={t('trustFragDomain')}>
+                  <ul className="grid">
+                    <li className="flex items-center gap-4 border-b border-border-subtle py-4">
+                      <span className="grid min-w-0 gap-1"><span className="text-xs text-fg-muted">{t('trustFragSub')}</span><span className="truncate font-mono text-sm text-fg-primary">{t('trustFragSubHost')}</span></span>
+                      <span className={cn(CHIP, 'ml-auto bg-fill-subtle text-fg-muted')}>{t('trustFragActive')}</span>
+                    </li>
+                    <li className="flex items-center gap-4 py-4">
+                      <span className="grid min-w-0 gap-1"><span className="text-xs text-fg-muted">{t('trustFragCustom')}</span><span className="truncate font-mono text-sm text-fg-primary">{t('trustFragCustomHost')}</span></span>
+                      <span className={cn(CHIP, 'ml-auto bg-status-success-soft text-status-success-fg')}>{t('trustFragVerified')}</span>
+                    </li>
+                  </ul>
+                </Fragment>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -238,7 +259,7 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
               </div>
               <div className="grid justify-items-start gap-4">
                 <a href={mailto} className="inline-flex h-control-lg items-center rounded-lg bg-fill-strong px-8 text-sm font-medium text-fg-on-strong transition-colors hover:bg-fill-strong-hover focus-visible:focus-ring active:scale-[0.97]">{t('priceCta')}</a>
-                <span className="text-sm text-fg-subtle">{t('priceNote')}</span>
+                <span className="text-sm text-fg-muted">{t('priceNote')}</span>
               </div>
             </div>
           </section>
@@ -282,7 +303,7 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
                 <details key={n} className="av-faq group border-t border-border-default last:border-b">
                   <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-6 rounded-sm py-5 text-lg font-medium text-fg-primary focus-visible:focus-ring [&::-webkit-details-marker]:hidden">
                     {t(`q${n}`)}
-                    <ChevronDown aria-hidden className="size-icon-lg shrink-0 text-fg-subtle transition-transform duration-200 ease-out group-open:rotate-180" />
+                    <ChevronDown aria-hidden className="size-icon-lg shrink-0 text-fg-muted transition-transform duration-200 ease-out group-open:rotate-180" />
                   </summary>
                   <p className="max-w-[64ch] pb-6 text-base leading-relaxed text-fg-muted text-pretty">{n === '6' ? priceAnswer : t(`a${n}`)}</p>
                 </details>
@@ -291,8 +312,19 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
           </div>
         </section>
 
+        {/* ENTRAR A MI AULA: para quien ya tiene una; antes del cierre para que la página termine en el alta */}
+        <section id="entrar" className="scroll-mt-16 border-y border-border-subtle bg-bg-sunken">
+          <div className={`${WRAP} grid items-center gap-7 py-10 lg:grid-cols-2 lg:gap-13`}>
+            <div className="grid gap-2">
+              <h2 className="text-xl font-semibold tracking-tight text-fg-primary">{t('findTitle')}</h2>
+              <p className="text-base text-fg-muted">{t('findBody')}</p>
+            </div>
+            <InstitutionFinder baseDomain={baseDomain} />
+          </div>
+        </section>
+
         {/* CIERRE: el mismo lanzador, sobre el color de marca, para empezar sin volver arriba */}
-        <section className="pb-12 lg:pb-13">
+        <section className="py-12 lg:py-13">
           <div className={WRAP}>
             <div className="grid items-center gap-9 rounded-2xl bg-accent-soft p-8 sm:p-11 lg:grid-cols-2 lg:gap-13 lg:p-12">
               <div className="grid max-w-xl gap-5">
@@ -301,17 +333,6 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
               </div>
               <QuickStart baseDomain={baseDomain} directoryEnabled={directory.enabled} />
             </div>
-          </div>
-        </section>
-
-        {/* ENTRAR A MI AULA: para quien ya tiene una */}
-        <section id="entrar" className="scroll-mt-16 border-t border-border-subtle bg-bg-sunken">
-          <div className={`${WRAP} grid items-center gap-7 py-10 lg:grid-cols-2 lg:gap-13`}>
-            <div className="grid gap-2">
-              <h2 className="text-xl font-semibold tracking-tight text-fg-primary">{t('findTitle')}</h2>
-              <p className="text-base text-fg-muted">{t('findBody')}</p>
-            </div>
-            <InstitutionFinder baseDomain={baseDomain} />
           </div>
         </section>
       </main>
@@ -344,7 +365,7 @@ export async function LandingPage({ baseDomain, directory, plans, locale, access
               </div>
             </nav>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t border-border-default pt-6 text-sm text-fg-subtle">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t border-border-default pt-6 text-sm text-fg-muted">
             <span>{t('footerRights', { year: new Date().getFullYear() })}</span>
             <LocaleButtons />
           </div>

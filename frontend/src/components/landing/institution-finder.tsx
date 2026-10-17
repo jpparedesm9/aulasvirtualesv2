@@ -12,7 +12,7 @@ const TEXT: Record<State, string> = { idle: 'text-fg-muted', invalid: 'text-stat
  * «¿Ya tienes un aula?»: comprueba con el servidor que la dirección exista (la disponibilidad ocupada significa «existe») y lleva
  * al inicio de sesión. Solo acepta un slug o `slug.dominio`, nunca una URL libre.
  */
-export function InstitutionFinder({ baseDomain }: { baseDomain: string }) {
+export function InstitutionFinder({ baseDomain, idPrefix = 'find' }: { baseDomain: string; idPrefix?: string }) {
   const t = useTranslations('landing');
   const [value, setValue] = useState('');
   const [state, setState] = useState<State>('idle');
@@ -43,14 +43,14 @@ export function InstitutionFinder({ baseDomain }: { baseDomain: string }) {
         <label className="flex h-control-lg min-w-0 flex-1 basis-64 items-center rounded-lg border border-border-strong bg-bg-surface pl-6 pr-3 font-mono text-sm text-fg-muted focus-within:border-border-focus focus-within:shadow-focus">
           <span className="sr-only">{t('findLabel')}</span>
           <input value={value} onChange={(e) => { setValue(e.target.value); setState('idle'); }} placeholder={t('findPlaceholder')} autoComplete="off" autoCapitalize="none" spellCheck={false}
-            aria-describedby="find-status" className="h-full min-w-0 flex-1 bg-transparent font-mono text-sm text-fg-primary outline-none placeholder:text-fg-subtle" />
+            aria-describedby={`${idPrefix}-status`} className="h-full min-w-0 flex-1 bg-transparent font-mono text-sm text-fg-primary outline-none placeholder:text-fg-muted" />
           <span className="shrink-0 pr-4">.{baseDomain}</span>
         </label>
         <Button type="submit" size="lg" variant="strong" loading={state === 'checking'}>
           {state === 'checking' ? t('findBusy') : t('findSubmit')}
         </Button>
       </div>
-      <p id="find-status" aria-live="polite" className={`min-h-5 text-sm ${TEXT[state]}`}>{message}</p>
+      <p id={`${idPrefix}-status`} aria-live="polite" className={`min-h-5 text-sm ${TEXT[state]}`}>{message}</p>
     </form>
   );
 }

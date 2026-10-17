@@ -31,7 +31,11 @@ describe('HeroStudio', () => {
     render(<HeroStudio baseDomain="aulasvirtuales.cloud" directoryEnabled={false} cover={null} intro={intro} note="Nota" />);
     const preview = screen.getByRole('group', { name: 'Vista previa de tu campus' });
     expect(preview.closest('[data-brand]')).toHaveAttribute('data-brand', 'iris');
-    await userEvent.click(screen.getByRole('radio', { name: 'Verde' }));
+    // dos selectores (móvil bajo `lg` y el del campus completo); jsdom no aplica las clases responsive, así que hay uno de cada
+    const [compact, full] = screen.getAllByRole('radio', { name: 'Verde' });
+    await userEvent.click(compact!);
+    expect(preview.closest('[data-brand]')).toHaveAttribute('data-brand', 'leaf');
+    await userEvent.click(full!);
     expect(preview.closest('[data-brand]')).toHaveAttribute('data-brand', 'leaf');
     expect(screen.queryByLabelText('Mostrar mi institución en el directorio público')).toBeNull();
   });

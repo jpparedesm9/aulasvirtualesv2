@@ -54,7 +54,7 @@ export function CampusPreview({ name, host, brand, onBrandChange, cover, classNa
         {/* Barra de direcciones: la dirección real que tendrá el campus. */}
         <div className="flex h-10 items-center gap-4 border-b border-border-subtle bg-bg-sunken px-5">
           <span className="mx-auto flex min-w-0 items-center gap-3 rounded-full bg-bg-surface px-5 py-1 ring-1 ring-inset ring-border-subtle">
-            <Lock aria-hidden className="size-3 shrink-0 text-fg-subtle" />
+            <Lock aria-hidden className="size-3 shrink-0 text-fg-muted" />
             <span className="truncate font-mono text-xs text-fg-muted">{host}</span>
           </span>
         </div>
@@ -108,7 +108,7 @@ export function CampusPreview({ name, host, brand, onBrandChange, cover, classNa
       </div>
 
       {/* Color de marca: el único control de la demostración. */}
-      <div className="flex items-center gap-5">
+      <div className="flex items-center gap-5 max-lg:hidden">
         <span id="brand-color-label" className="text-sm font-medium text-fg-primary">{t('brandColor')}</span>
         <div role="radiogroup" aria-labelledby="brand-color-label" className="ml-auto flex">
           {BRANDS.map((b) => (

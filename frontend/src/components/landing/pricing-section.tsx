@@ -75,7 +75,7 @@ export function PricingSection({ plans, locale }: { plans: PublicPlans | null; l
                   <p className="text-sm font-medium text-fg-default">{isFree ? t('pricingNoAi') : t('pricingIncludesAi')}</p>
                   {p.description ? <p className="text-sm leading-relaxed text-fg-muted text-pretty">{p.description}</p> : null}
                 </div>
-                <FocusLink className={`${BUTTON} mt-auto ${isFree ? 'bg-bg-surface text-fg-primary ring-1 ring-inset ring-border-default hover:bg-fill-subtle' : 'bg-fill-strong text-fg-on-strong hover:bg-fill-strong-hover'}`}>{t('pricingCta')}</FocusLink>
+                <FocusLink className={`${BUTTON} mt-auto ${isFree ? 'bg-accent text-fg-on-brand hover:bg-accent-hover' : 'bg-bg-surface text-fg-primary ring-1 ring-inset ring-border-default hover:bg-fill-subtle'}`}>{isFree ? t('pricingCta') : t('pricingCtaPlan', { name: p.name })}</FocusLink>
               </div>
             );
           })}

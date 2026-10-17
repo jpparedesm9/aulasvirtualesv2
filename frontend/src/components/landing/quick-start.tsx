@@ -33,7 +33,7 @@ export function QuickStart({ baseDomain, directoryEnabled }: { baseDomain: strin
         <label className="flex h-control-lg min-w-0 flex-1 basis-64 items-center rounded-lg border border-border-strong bg-bg-surface px-6 text-base text-fg-primary focus-within:border-border-focus focus-within:shadow-focus">
           <span className="sr-only">{t('formName')}</span>
           <input ref={input} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('formNamePlaceholder')} autoComplete="organization" maxLength={200}
-            aria-describedby="quick-status" className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-fg-subtle" />
+            aria-describedby="quick-status" className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-fg-muted" />
         </label>
         <Button type="submit" size="lg">{t('submit')}</Button>
       </div>

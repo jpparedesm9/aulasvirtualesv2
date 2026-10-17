@@ -53,8 +53,12 @@ describe('PricingSection', () => {
 
   it('every plan points to the hero launcher and the sales card uses the contact link', () => {
     render(<PricingSection plans={plans} locale="en" />);
-    const ctas = screen.getAllByRole('link', { name: 'Crear mi aula' });
-    expect(ctas).toHaveLength(3);
+    // el gratuito es la entrada (primario); los de pago nombran el plan
+    const ctas = [
+      screen.getByRole('link', { name: 'Crear mi aula' }),
+      screen.getByRole('link', { name: 'Empezar con Básico' }),
+      screen.getByRole('link', { name: 'Empezar con Comunidad' }),
+    ];
     for (const a of ctas) expect(a).toHaveAttribute('href', '#crear');
     expect(screen.getByText('¿Más de 20 usuarios?')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Contactar ventas' })).toHaveAttribute('href', 'mailto:ventas@x.test');

@@ -62,10 +62,10 @@ export function DirectorySection({ items, error }: { items: DirectoryItem[]; err
     <div className="grid gap-8">
       <div className="flex flex-wrap items-center gap-5">
         <div className="relative min-w-64 max-w-md flex-1 basis-72">
-          <Search aria-hidden className="pointer-events-none absolute left-5 top-1/2 size-icon -translate-y-1/2 text-fg-subtle" />
+          <Search aria-hidden className="pointer-events-none absolute left-5 top-1/2 size-icon -translate-y-1/2 text-fg-muted" />
           <input type="search" aria-label={t('dirSearch')} placeholder={t('dirSearchPlaceholder')} value={query} autoComplete="off"
             onChange={(e) => { setQuery(e.target.value); setShown(PAGE); }}
-            className="h-control-lg w-full rounded-lg border border-border-strong bg-bg-surface pl-9 pr-5 text-sm text-fg-primary placeholder:text-fg-subtle focus-visible:focus-ring" />
+            className="h-control-lg w-full rounded-lg border border-border-strong bg-bg-surface pl-9 pr-5 text-sm text-fg-primary placeholder:text-fg-muted focus-visible:focus-ring" />
         </div>
         <div role="group" aria-label={t('dirFilterLabel')} className="flex flex-wrap gap-3">
           {FILTERS.map((f) => (
@@ -105,7 +105,7 @@ export function DirectorySection({ items, error }: { items: DirectoryItem[]; err
                   <span className="text-sm text-fg-muted">
                     {[t(`dirKind${i.kind}`), i.city, i.courseCount != null ? t('dirCourses', { count: i.courseCount }) : null].filter(Boolean).join(', ')}
                   </span>
-                  <span className="mt-auto truncate pt-3 font-mono text-xs text-fg-subtle">{i.hostname}</span>
+                  <span className="mt-auto truncate pt-3 font-mono text-xs text-fg-muted">{i.hostname}</span>
                 </div>
               </a>
             </li>

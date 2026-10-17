@@ -54,7 +54,7 @@ export function SegmentsTabs({ images }: { images: Record<SegmentId, Photo | nul
               </div>
             ))}
           </dl>
-          {id === 'Academias' ? <p className="text-sm text-fg-subtle">{t('segAcademiasNote')}</p> : null}
+          {id === 'Academias' ? <p className="text-sm text-fg-muted">{t('segAcademiasNote')}</p> : null}
         </div>
 
         {image ? (
