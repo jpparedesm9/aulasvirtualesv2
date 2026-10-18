@@ -1,0 +1,4 @@
+# Activos con hash en el nombre: un año sin revalidar (Workers Static Assets sirve max-age=0 por defecto).
+# Ver memory/knowledge/rendimiento-frontend-diagnostico.md y docs/deploy.md §3.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable

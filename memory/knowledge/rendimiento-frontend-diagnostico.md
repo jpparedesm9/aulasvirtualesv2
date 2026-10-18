@@ -1,0 +1,124 @@
+---
+tipo: conocimiento
+estado: propuesta
+fecha: 2026-10-17
+actualizado: 2026-10-17
+tags: [conocimiento, rendimiento, frontend, cloudflare, workers, bff, latencia]
+---
+
+# Rendimiento del frontend: diagnóstico y estrategia (2026-10-17)
+
+> [!abstract] Resumen
+> El landing (`aulasvirtuales.cloud`) es rápido porque **no llama al backend** en la ruta crítica. Las páginas de institución (`testing.aulasvirtuales.cloud`) son lentas porque cada petición SSR encadena **3 a 6 viajes secuenciales** desde el Worker (colo MIA) al backend en Hetzner (Alemania, ~130 ms por viaje), y además **los chunks de JS y las fuentes se revalidan en cada navegación** (`Cache-Control: max-age=0`). Ninguna de las dos causas es el bundle (está dentro del presupuesto de [[0010-frontend-accesibilidad-presupuesto]]).
+
+## 1. Medidas (desde Ecuador, colo Cloudflare MIA, 2026-10-17)
+
+| Página | TTFB `curl` (8 muestras) | TTFB navegador | DOMContentLoaded | Load |
+|---|---|---|---|---|
+| `aulasvirtuales.cloud/` (landing) | 0,44–0,52 s | 0,61 s | 1,0 s | 1,7 s |
+| `testing…/` (portada pública) | 0,70–1,54 s | 1,32 s | 2,0 s | 2,7 s |
+| `testing…/login` | 0,58–0,89 s | 0,41 s (recursos ya en caché) | 0,85 s | 0,95 s |
+
+Referencias de red:
+- `api.aulasvirtuales.cloud` es **DNS-only** (resuelve a `188.40.169.110`, sin `cf-ray`): el Worker sale a Internet hacia Hetzner. Readiness desde Ecuador: 0,54 s (3 RTT de ~180 ms: TCP, TLS, petición).
+- Un `GET /bff/...` desde el navegador (Ecuador → MIA → Alemania → vuelta) tarda **0,41–0,55 s** incluso con respuesta trivial (404).
+- Chunks `/_next/static/chunks/*.js`: `cache-control: public, max-age=0, must-revalidate`, `cf-cache-status: MISS`. Primera carga de la portada: 20 scripts, 269 KB, todos empiezan a 1,32 s y tardan 0,9–1,4 s cada uno. En la segunda navegación cada uno vuelve como 304 (300 bytes) pero cuesta 90–216 ms de ida y vuelta.
+- Las tres fuentes precargadas (Geist, Geist Mono, Fraunces, ~120 KB) tienen el mismo `max-age=0`.
+- Sin cabecera `cf-placement`: Smart Placement no está activo.
+
+## 2. Causas raíz
+
+### 2.1 Cascada de llamadas al backend por petición SSR
+
+Con `dynamic = 'force-dynamic'` en el layout raíz, toda navegación es SSR y recorre esta cadena **secuencial** (cada flecha ≈ 1 viaje MIA ↔ Alemania, 120–250 ms):
+
+```mermaid
+graph TD
+    A["app/layout.tsx: getTenant(host)"] --> B["getTheme(host)"]
+    B --> C["i18n/request.ts: getMe() (con sesión)"]
+    C --> D["TenantFrame: requireSession → getMaintenance ‖ /me (dedup)"]
+    D --> E["page.tsx: datos propios (p.ej. /courses/{id})"]
+    E --> F["Promise.all de 5 llamadas (access, categories, self-enrol, me/courses, forum/space)"]
+```
+
+- Portada pública sin sesión: `getTenant → getTheme → getMaintenance → (site/home ‖ membership)` = **4 saltos** → 0,5–1,0 s por encima del landing. Coincide con la medida.
+- Página autenticada (ficha del curso): `tenant → theme → me → curso → 5 en paralelo` = **5 saltos** antes del primer byte, más las ~40 `useApiQuery` del cliente que luego pasan por el BFF a 0,4–0,5 s cada una.
+- El landing (`kind = platform`) salta todo esto: `resolveTheme` devuelve al instante, `i18n/request.ts` no llama ni a `getTenant` ni a `getMe`, y `directory`/`plans` van en paralelo con `revalidate: 300`.
+
+### 2.2 La caché de datos (`revalidate: 60`) no existe en producción
+
+`open-next.config.ts` está vacío: sin caché incremental, `fetch` con `next.revalidate` vive **en memoria de cada isolate** (ver nota en `docs/deploy.md` §3 y [[0018-frontend-bff-cloudflare]]). Los isolates de Workers se reciclan continuamente, así que `tenant`, `theme`, `maintenance` y `site/home` se piden al backend casi en cada petición. Efecto colateral ya documentado: el tema tarda hasta 60 s en propagarse y `revalidateTag` es un no-op.
+
+### 2.3 Activos estáticos sin `immutable`
+
+Workers Static Assets sirve por defecto `public, max-age=0, must-revalidate` y el `headers` de `next.config.ts` no se aplica a los activos (el Worker no los ve). Faltan las reglas de `public/_headers`. Es la causa de que **cada navegación completa revalide 20–30 archivos** y de que la primera carga tarde 1,3 s solo en scripts.
+
+### 2.4 Geografía
+
+Usuarios en Ecuador, Worker en MIA, backend en Alemania. El Worker está en el peor sitio posible para una app que encadena llamadas: cerca del usuario pero lejos del backend. Cloudflare resuelve justo esto con **Smart Placement** (mueve el Worker junto al backend cuando hace varias subpeticiones al mismo origen).
+
+### 2.5 Lo que NO es el problema
+
+- Bundle: 256 KB inicial en la ruta más pesada, dentro del presupuesto ([[0010-frontend-accesibilidad-presupuesto]]).
+- HTML: 55–65 KB comprimidos en todas las páginas.
+- Backend: readiness estable en ~1 RTT; no hay señal de lentitud de Postgres en estas medidas (sí conviene medir con `observability` del Worker, ver fase 1).
+
+## 3. Estrategia, por fases
+
+> [!tip] Orden
+> Las fases 1 y 2 son cambios de configuración de minutos y atacan >70 % del problema. La 3 toca código. La 4 es infraestructura y queda como decisión aparte.
+
+### Fase 1 — Configuración de Cloudflare (sin tocar código de la app)
+
+1. **`frontend/public/_headers`** (lo copia `next build` a `.open-next/assets`):
+   ```
+   /_next/static/*
+     Cache-Control: public, max-age=31536000, immutable
+   ```
+   Efecto: la segunda navegación deja de hacer 20–30 revalidaciones; el edge cachea los chunks (`cf-cache-status: HIT`). Verificar con `curl -D - …/_next/static/chunks/<x>.js`.
+2. **Smart Placement** en `wrangler.jsonc` y `wrangler.admin.jsonc`:
+   ```jsonc
+   "placement": { "mode": "smart" }
+   ```
+   Efecto esperado: cada salto Worker → backend pasa de ~130 ms a ~5–10 ms; el TTFB de una página de institución baja de 0,8–1,5 s a ~0,4–0,5 s (un solo RTT Ecuador ↔ Alemania). Coste: el landing sube ~100 ms (mismo Worker). Tarda hasta 15 min en activarse y necesita tráfico; verificar con la cabecera `cf-placement: remote-FRA` (o similar). Si no se mueve solo, usar un *placement hint* hacia el host del backend (comprobar la sintaxis vigente en la documentación de Cloudflare).
+3. **`observability: { enabled: true }`** en ambos Workers para ver duración, CPU y subpeticiones por ruta antes/después.
+
+### Fase 2 — Caché incremental compartida (R2 + caché regional)
+
+`open-next.config.ts`:
+```ts
+import { defineCloudflareConfig } from '@opennextjs/cloudflare';
+import r2IncrementalCache from '@opennextjs/cloudflare/overrides/incremental-cache/r2-incremental-cache';
+import { withRegionalCache } from '@opennextjs/cloudflare/overrides/incremental-cache/regional-cache';
+
+export default defineCloudflareConfig({
+  incrementalCache: withRegionalCache(r2IncrementalCache, { mode: 'long-lived' }),
+});
+```
+más el binding `NEXT_INC_CACHE_R2_BUCKET` en los dos `wrangler*.jsonc` (bucket propio, no el de medios). Con esto los `fetch` con `revalidate` de `tenant`, `theme`, `maintenance`, `site/home`, `membership`, `directory` y `plans` se comparten entre isolates y colos, y `revalidateTag` de `/bff/revalidate` empieza a funcionar de verdad (cierra el desfase de 60 s del tema). Requiere pruebas con `pnpm cf:preview` y un ADR que enmiende [[0018-frontend-bff-cloudflare]]. Confirmar en la documentación de OpenNext que el *data cache* de `fetch` usa el `incrementalCache` (la página de caché habla de SSG/ISR y «data cache»; verificar con `cf:preview`).
+
+### Fase 3 — Aplanar la cascada en el código
+
+1. `app/layout.tsx`: `Promise.all([getTenant, getTheme])` y lanzar `getMe()` en paralelo (hoy tenant → theme → me son tres `await` seguidos).
+2. `i18n/request.ts` se ejecuta en `getLocale()` después de `resolveTheme`; mover la resolución de tenant/me a un helper con `cache` que arranque al principio del layout y que `request.ts` reutilice.
+3. `(home)/dashboard.tsx`: `domains` se pide después de `/me`; lanzarlo en paralelo (con `catch` si no hay permiso) o moverlo a cliente.
+4. Páginas que hacen `await` de un recurso antes del `Promise.all` (ficha del curso: `course` antes de las 5 llamadas): pedir todo a la vez y manejar el 404 después.
+5. Cliente: revisar las ~40 `useApiQuery` en busca de cascadas (`useMe` → consulta dependiente) y subir `staleTime` donde el dato cambia poco; sembrar `initialData` desde el servidor donde la página ya trae el dato.
+6. Streaming: la política sin `loading.tsx` (`no-segment-loading.test.ts`) se mantiene, pero se puede envolver en `<Suspense>` el contenido bajo el shell del tenant para que el shell pinte mientras llegan los datos de la página (el layout raíz sigue necesitando tenant y tema para `<html>`).
+
+### Fase 4 — Infraestructura (decisión aparte)
+
+- Mover el backend a una región americana (Hetzner Ashburn o Cloud Run `us-east`/`southamerica-east`): recorta ~100 ms de **cada** salto y del propio RTT del usuario. Es el cambio de mayor impacto absoluto, pero implica migración de Postgres y R2, y choca con el plan del CT 103 ([[0021-produccion-ct103-aulasvirtualescloud]], [[infra-produccion]]).
+- Alternativa menor: poner `api.aulasvirtuales.cloud` detrás de Cloudflare (orange cloud) para que el Worker use la red de Cloudflare hasta Alemania; beneficio incierto frente a Smart Placement, medir antes.
+
+## 4. Cómo medir el antes y el después
+
+```bash
+for i in 1 2 3 4 5 6 7 8; do curl -sS -o /dev/null --compressed -w "%{time_starttransfer} " https://testing.aulasvirtuales.cloud/; done; echo
+```
+- `curl -D -` sobre un chunk: esperar `immutable` y `cf-cache-status: HIT`.
+- Cabecera `cf-placement` en cualquier respuesta del Worker.
+- En el navegador: `performance.getEntriesByType('navigation')[0].responseStart` y el número de 304 en `/_next/static`.
+- Pendiente: medir con **sesión** (ficha del curso, `/courses`, panel) en `testing`; hoy no hay usuario de prueba y las cifras autenticadas son estimación a partir del código.
+
+Relacionado: [[0018-frontend-bff-cloudflare]] · [[0010-frontend-accesibilidad-presupuesto]] · [[infra-produccion]] · [[estado-actual]]

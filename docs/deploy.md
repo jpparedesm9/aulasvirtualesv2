@@ -205,6 +205,8 @@ wrangler deploy                            # o: pnpm cf:deploy (build + deploy)
 - **Los dominios propios de las instituciones requieren Cloudflare for SaaS** (custom hostnames hacia el Worker); está fuera del alcance de esta fase.
 - Sin R2/KV como caché incremental (`open-next.config.ts` usa la configuración por defecto) la revalidación del tema es por isolate: tras guardar un tema, otros isolates
   pueden servir la versión anterior hasta 60 s (`revalidate: 60`).
+- **Activos estáticos:** `frontend/public/_headers` fija `Cache-Control: public, max-age=31536000, immutable` para `/_next/static/*` (Workers Static Assets sirve `max-age=0, must-revalidate` por defecto y el `headers` de `next.config.ts` no llega a los activos). Cambiarlo exige redesplegar. Ver ADR-0081.
+- **Smart Placement y observability** (`placement.mode = smart`, `observability.enabled = true` en los dos `wrangler*.jsonc`): el Worker encadena varias subpeticiones al backend (Alemania) y Cloudflare lo ejecuta cerca de él; comprobar con la cabecera `cf-placement` (p. ej. `remote-FRA`; tarda hasta 15 min tras el despliegue). Ver ADR-0081.
 - `pnpm cf:build` avisa de que el middleware Node de Next 16 (`proxy.ts`) es «experimental» en OpenNext/Cloudflare: valida con `pnpm cf:preview` antes del primer despliegue.
 - `initOpenNextCloudflareForDev()` solo se llama en `next dev`: en `next build` arrancaría `workerd` (binario glibc), que no existe en Alpine y rompe el build de la imagen.
 

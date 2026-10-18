@@ -15,6 +15,7 @@ tags: [memoria, indice]
 - [[decisions/README|Decisiones (ADR)]]
 - [[backlog]] — tareas pendientes
 - [[aprendizajes]] — conocimiento acumulado
+- [[rendimiento-frontend-diagnostico]] — por qué las páginas de institución son lentas y la estrategia por fases (2026-10-17)
 - [[dashboard.base|Dashboard]] — decisiones y tareas
 - Base backend: spec `docs/superpowers/specs/2026-10-06-base-plataforma-multitenant-diseno.md` · plan `docs/superpowers/plans/2026-10-06-base-plataforma-multitenant.md` · ADR [[0013-multitenancy-rls]] [[0014-resolucion-host-dominios]] [[0015-auth-jwt-stateless]] [[0016-temas-tokens]] [[0017-almacenamiento-s3]]
 - Producción: [[0021-produccion-ct103-aulasvirtualescloud]] · [[infra-produccion]] (CT 103, DNS, Cloudflare)
