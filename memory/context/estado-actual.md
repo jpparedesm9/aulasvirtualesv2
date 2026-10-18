@@ -2,7 +2,7 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-10-17
+actualizado: 2026-10-18
 tags: [contexto, estado, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
@@ -13,6 +13,8 @@ tags: [contexto, estado, portada, landing, tareas, cloudflare-email, portal-supe
 Diagnóstico hecho y estrategia propuesta en [[rendimiento-frontend-diagnostico]]: las páginas de institución encadenan 3–6 viajes secuenciales Worker (MIA) → backend (Alemania) por petición SSR, la caché `revalidate` no existe sin caché incremental y los chunks de `/_next/static` van con `max-age=0`. Fases: 1) `public/_headers` + Smart Placement + observability; 2) caché incremental R2 + regional; 3) aplanar la cascada en el código; 4) región del backend. 
 
 **Fase 1 DESPLEGADA (2026-10-17, [[0081-rendimiento-fase-1-headers-smart-placement]]; Workers `aulasvirtuales-frontend` `037eb4d8` y `aulasvirtuales-admin` `473e4932`; humo 200 en apex y `testing./login`, 302 en `admin.`, readiness 200):** `frontend/public/_headers` con `immutable` para `/_next/static/*` (verificado: `cache-control: public, max-age=31536000, immutable`, `cf-cache-status: HIT`, y en el navegador los 19 recursos estáticos de `/login` salen de caché sin revalidar, antes 20 revalidaciones de 90–216 ms), Smart Placement y observability en los dos `wrangler*.jsonc`. **Smart Placement todavía no actúa:** 15 min después, con 375 peticiones desde Ecuador, `cf-placement: local-MIA` en todas las rutas (el algoritmo necesita tráfico de varias ubicaciones y solo considera colos donde el Worker ya corrió); el TTFB SSR sigue igual (`testing./` 0,67–0,77 s, `/login` 0,54–0,63 s, apex 0,43–0,51 s). **Pendiente:** volver a mirar `cf-placement` en 1–2 días con tráfico real; si sigue en MIA, probar un *placement hint* (ver ADR-0081) o pasar a la fase 2 (caché incremental R2). Commit local sin push.
+
+**Fase 2 DESPLEGADA (2026-10-18, [[0082-rendimiento-fase-2-cache-incremental-por-colo]]; Workers `aulasvirtuales-frontend` `64f89708` y `aulasvirtuales-admin` `3396400b`; humo 200 en apex, `testing./`, `/login` y `theme.css`, 302 en `admin.`, readiness 200):** caché incremental de OpenNext en la Cache API del colo (`withRegionalCache` sobre un almacén nulo, `open-next-cache-store.ts`), sin bindings, sin `tagCache` ni `queue`. TTFB de `testing./` de 0,69–0,85 s a **0,30–0,37 s** en acierto (ruta fría tras 60 s: 0,76–1,13 s, como antes) y `/login` de 0,55–0,61 s a 0,31–0,40 s; el landing igual (0,43–0,52 s). **R2 probado y descartado:** cada lectura 150–200 ms desde MIA y hasta seis por petición fría (1,5–2 s). **Pendientes:** borrar el bucket `aulasvirtuales-next-cache` a partir del 2026-10-20 (regla de ciclo de vida de 1 día; no se pudo borrar lleno); fase 2b (`tagCache` + `cachePurge` para que `/bff/revalidate` funcione y poder alargar `revalidate`) y el 404 de `/api/public/directory` en el apex (Next no cachea respuestas no-ok) en [[backlog]]; fase 3 (aplanar la cascada en el código) sin empezar. Commit local sin push.
 
 
 ## Para retomar (calendario, 2026-10-16)
