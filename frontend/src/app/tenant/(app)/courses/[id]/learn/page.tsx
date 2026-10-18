@@ -1,6 +1,6 @@
-import { notFound, redirect } from 'next/navigation';
+import { redirect } from 'next/navigation';
 import type { CourseAccess, CourseDto, MyCourse } from '@/lib/api/types';
-import { requireSession, serverApi, serverApiOrNull } from '@/lib/auth/server';
+import { loadWithPrimary, requireSession, serverApi, serverApiOrNull } from '@/lib/auth/server';
 import { firstParam } from '@/lib/material/classroom';
 import { tenantRequest } from '@/lib/tenant/request';
 import { getTenant, getTheme } from '@/lib/tenant/server';
@@ -15,18 +15,19 @@ export default async function LearnPage({ params, searchParams }: { params: Prom
   const q = new URLSearchParams();
   for (const k of ['item', 't', 'preview'] as const) { const v = firstParam(sp[k]); if (v) q.set(k, v); }
   const qs = q.toString();
-  const { access } = await requireSession(`/courses/${id}/learn${qs ? `?${qs}` : ''}`);
   const enc = encodeURIComponent(id);
-  const course = await serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc}`, access);
-  if (!course) notFound();
   const { host } = await tenantRequest();
-  // La marca de la cabecera del aula (sin shell): las mismas lecturas en caché que hace el marco del tenant.
-  const [caps, mine, tenant, theme] = await Promise.all([
-    serverApi<CourseAccess>(`/api/tenant/courses/${enc}/access`, access),
-    serverApi<MyCourse[]>('/api/tenant/me/courses', access),
-    getTenant(host),
-    getTheme(host),
-  ]);
+  // Ficha, permisos, mis cursos y la marca de la cabecera del aula (las mismas lecturas en caché que hace el marco) salen a la vez que /me
+  // (antes: /me → ficha → el resto). Sin ficha (no existe o sin permiso) loadWithPrimary responde 404.
+  const { data: [course, caps, mine, tenant, theme] } = await requireSession(`/courses/${id}/learn${qs ? `?${qs}` : ''}`, (access) => loadWithPrimary(
+    serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc}`, access),
+    [
+      serverApi<CourseAccess>(`/api/tenant/courses/${enc}/access`, access),
+      serverApi<MyCourse[]>('/api/tenant/me/courses', access),
+      getTenant(host),
+      getTheme(host),
+    ],
+  ));
   const roles = mine.find((m) => m.course.id === id)?.roles ?? [];
   // Mismo criterio que la pestaña Contenido de la ficha: quien no ve contenido vuelve a la ficha.
   if (!caps.canUpdate && roles.length === 0) redirect(`/courses/${enc}`);

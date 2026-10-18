@@ -1,4 +1,5 @@
 import 'server-only';
+import { unstable_cache } from 'next/cache';
 import type { PublicPlans } from '@/lib/billing/types';
 import { fetchBackend } from '@/lib/tenant/server';
 import { parseDirectory, SAMPLE_DIRECTORY, type DirectoryItem } from './directory';
@@ -17,7 +18,11 @@ export interface DirectoryResult {
  * 404/501 = el backend aún no implementa el directorio: la landing lo oculta. Otro fallo = estado de error con reintento.
  * En `next dev`, sin directorio, se usan datos de muestra para poder ver el diseño.
  */
-export async function getPublicDirectory(host: string): Promise<DirectoryResult> {
+// Resultado completo en la caché de datos (5 min, etiqueta `directory`), incluido el «no disponible»: Next no cachea las respuestas no-ok de
+// `fetch`, y mientras el backend no implemente el directorio (404) cada carga del landing volvía a preguntárselo.
+export const getPublicDirectory = unstable_cache(loadPublicDirectory, ['public-directory'], { revalidate: 300, tags: ['directory'] });
+
+async function loadPublicDirectory(host: string): Promise<DirectoryResult> {
   let error = false;
   try {
     const res = await fetchBackend('/api/public/directory', { host, next: { revalidate: 300, tags: ['directory'] } });

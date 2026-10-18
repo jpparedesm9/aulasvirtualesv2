@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
+// La caché de datos de Next no existe en las pruebas: el envoltorio devuelve la función tal cual.
+vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }));
 const fetchBackend = vi.fn();
 vi.mock('@/lib/tenant/server', () => ({ fetchBackend: (...a: unknown[]) => fetchBackend(...a) }));
 

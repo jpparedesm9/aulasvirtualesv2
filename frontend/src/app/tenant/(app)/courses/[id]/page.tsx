@@ -1,26 +1,28 @@
 import { getTimeZone } from 'next-intl/server';
-import { notFound, redirect } from 'next/navigation';
+import { redirect } from 'next/navigation';
 import type { CategoryDto, CourseAccess, CourseDto, MyCourse, SelfOption } from '@/lib/api/types';
 import type { SpaceInfo } from '@/lib/community/types';
-import { requireSession, serverApi, serverApiOrNull } from '@/lib/auth/server';
+import { loadWithPrimary, requireSession, serverApi, serverApiOrNull } from '@/lib/auth/server';
 import { classroomRedirect, firstParam } from '@/lib/material/classroom';
 import { CourseView } from './course-view';
 
 export default async function CoursePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { access } = await requireSession(`/courses/${id}`);
   const enc = encodeURIComponent(id);
-  const course = await serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc}`, access);
-  if (!course) notFound();
+  // Las seis lecturas salen a la vez que /me (antes: /me → ficha → las otras cinco, tres viajes en serie al backend). Si la ficha no existe
+  // o no se puede ver, loadWithPrimary responde 404 e ignora los fallos en cascada de las demás.
   // El espacio del muro (`null` si no puede ver la comunidad: sin pestaña) viaja con la ficha para que la pestaña Comunidad abra sin esperar.
-  const [caps, categories, selfOptions, mine, space] = await Promise.all([
-    serverApi<CourseAccess>(`/api/tenant/courses/${enc}/access`, access),
-    serverApi<CategoryDto[]>('/api/tenant/categories', access),
-    serverApi<SelfOption[]>(`/api/tenant/courses/${enc}/self-enrol`, access),
-    serverApi<MyCourse[]>('/api/tenant/me/courses', access),
-    serverApiOrNull<SpaceInfo>(`/api/tenant/courses/${enc}/forum/space`, access),
-  ]);
+  const { data: [course, caps, categories, selfOptions, mine, space] } = await requireSession(`/courses/${id}`, (access) => loadWithPrimary(
+    serverApiOrNull<CourseDto>(`/api/tenant/courses/${enc}`, access),
+    [
+      serverApi<CourseAccess>(`/api/tenant/courses/${enc}/access`, access),
+      serverApi<CategoryDto[]>('/api/tenant/categories', access),
+      serverApi<SelfOption[]>(`/api/tenant/courses/${enc}/self-enrol`, access),
+      serverApi<MyCourse[]>('/api/tenant/me/courses', access),
+      serverApiOrNull<SpaceInfo>(`/api/tenant/courses/${enc}/forum/space`, access),
+    ],
+  ));
   const roles = mine.find((m) => m.course.id === id)?.roles ?? [];
   // Enlaces antiguos `?item=` (p. ej. de una notificación): el estudiante matriculado va directo al aula.
   const target = classroomRedirect(id, { item: firstParam(sp.item), t: firstParam(sp.t) }, caps.canUpdate);

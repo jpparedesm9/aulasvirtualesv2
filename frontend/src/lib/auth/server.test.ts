@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { getMe, hasCapability, requireCapability, requireSession, serverApi, serverApiOrNull } from './server';
+import { getMe, hasCapability, loadWithPrimary, requireCapability, requireSession, serverApi, serverApiOrNull } from './server';
 import type { MeResponse } from '@/lib/tenant/types';
 
 vi.mock('server-only', () => ({}));
@@ -15,6 +15,7 @@ vi.mock('next/headers', () => ({
 }));
 vi.mock('next/navigation', () => ({
   redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); },
+  notFound: () => { throw new Error('NEXT_NOT_FOUND'); },
 }));
 vi.mock('@/lib/tenant/request', () => ({ tenantRequest: async () => ({ host: 'inst.localhost', kind: ctx.kind, nonce: 'n' }) }));
 vi.mock('@/lib/site/maintenance', () => ({ getMaintenance: (...a: unknown[]) => maint.getMaintenance(...a) }));
@@ -257,5 +258,21 @@ describe('loading page data in parallel with /me', () => {
   it('an authorised user still sees the load error (error boundary), as before', async () => {
     backend.fetchBackend.mockResolvedValue(Response.json(me(['users:view'])));
     await expect(requireCapability('/admin/users', 'users:view', async () => { throw new Error('boom'); })).rejects.toThrow('boom');
+  });
+});
+
+describe('loadWithPrimary', () => {
+  it('devuelve el principal y el resto en orden cuando todo responde', async () => {
+    await expect(loadWithPrimary(Promise.resolve({ id: 'c1' }), [Promise.resolve([1, 2]), Promise.resolve('x')])).resolves.toEqual([{ id: 'c1' }, [1, 2], 'x']);
+  });
+  it('responde 404 si el principal es null e ignora los fallos en cascada del resto', async () => {
+    const rest = Promise.reject(new Error('/access → 404'));
+    await expect(loadWithPrimary(Promise.resolve(null), [rest])).rejects.toThrow('NEXT_NOT_FOUND');
+  });
+  it('relanza el fallo del principal tal cual', async () => {
+    await expect(loadWithPrimary(Promise.reject(new Error('boom')), [Promise.resolve(1)])).rejects.toThrow('boom');
+  });
+  it('con principal presente, un fallo del resto se relanza (error.tsx, como antes)', async () => {
+    await expect(loadWithPrimary(Promise.resolve({ id: 'c1' }), [Promise.resolve(1), Promise.reject(new Error('/categories → 500'))])).rejects.toThrow('/categories → 500');
   });
 });

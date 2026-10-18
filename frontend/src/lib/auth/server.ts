@@ -1,7 +1,7 @@
 import 'server-only';
 import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { COOKIE } from './cookies';
 import { isExpired } from './jwt';
 import { hasRetryMark, markRetry, stripRetryMark } from './retry-mark';
@@ -117,4 +117,18 @@ export async function serverApiOrNull<T>(path: string, access: string): Promise<
   await redirectOnMaintenance(res);
   if (!res.ok) throw new Error(`${path} → ${res.status}`);
   return (await res.json()) as T;
+}
+
+/**
+ * Carga en paralelo un recurso principal (`null` = no existe o sin permiso → `notFound()`) y los que dependen de él, en vez de esperar al
+ * principal y pedir los demás después (un viaje menos al backend por navegación). Si el principal existe, un fallo de los demás se relanza
+ * tal cual (la página cae en error.tsx, como antes); si no existe, los fallos de los demás (404/403 en cascada) se ignoran.
+ * Pensada para `requireSession(path, (access) => loadWithPrimary(...))`.
+ */
+export async function loadWithPrimary<P, R extends unknown[]>(primary: Promise<P | null>, rest: [...{ [K in keyof R]: Promise<R[K]> }]): Promise<[P, ...R]> {
+  const [first, ...others] = await Promise.allSettled([primary, ...rest]);
+  if (first.status === 'rejected') throw first.reason;
+  if (first.value == null) notFound();
+  const values = others.map((r) => { if (r.status === 'rejected') throw r.reason; return r.value; }) as unknown as R;
+  return [first.value, ...values];
 }

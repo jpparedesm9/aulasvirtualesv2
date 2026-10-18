@@ -865,7 +865,6 @@ Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con se
 
 ## Rendimiento del frontend (2026-10-18)
 - Fase 2b: `tagCache` (D1 o Durable Object) y `cachePurge` (token de zona) en `open-next.config.ts` para que `POST /bff/revalidate` purgue de verdad y se pueda alargar `revalidate` de tenant/tema/portada; al hacerlo, reconsiderar R2 como almacén de fondo midiendo la ruta fría ([[0082-rendimiento-fase-2-cache-incremental-por-colo]]).
-- `GET /api/public/directory` responde 404 en el apex y Next no cachea respuestas no-ok: el landing lo pide al backend en cada petición. Devolver 200 con lista vacía desde el backend o no usar `revalidate` en `src/lib/landing/server.ts` hasta que exista.
 - Borrar el bucket R2 `aulasvirtuales-next-cache` a partir del 2026-10-20 (`wrangler r2 bucket delete`), cuando la regla `caducar-todo` haya vaciado los objetos.
-- Fase 3 de [[rendimiento-frontend-diagnostico]]: aplanar la cascada de llamadas en `app/layout.tsx`, `i18n/request.ts`, `(home)/dashboard.tsx` y la ficha del curso; revisar cascadas de `useApiQuery` en el cliente.
-- Revisar `cf-placement` en 1–2 días; si sigue `local-MIA`, probar `"placement": { "hostname": "api.aulasvirtuales.cloud" }` ([[0081-rendimiento-fase-1-headers-smart-placement]]).
+- Comprobar en 1–2 días que `cf-placement` ya es `remote-…` con el *placement hint* `hostname: api.aulasvirtuales.cloud` ([[0083-rendimiento-fase-3-cascada-ssr-y-placement-hint]]); si sigue `local-MIA`, revisar la documentación de Cloudflare (el hint hace `HEAD` contra el host) o quitar el hint.
+- Fase 4 de [[rendimiento-frontend-diagnostico]] (región del backend) y cascadas de `useApiQuery` en el cliente: sin empezar.

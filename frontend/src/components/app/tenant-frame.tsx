@@ -18,8 +18,12 @@ export async function TenantFrame({ path, children }: { path: string; children: 
   const { host } = await tenantRequest();
   // Mismos argumentos que la guardia de requireSession: `cache` los une en una sola petición, que corre a la vez que /me.
   const maintenance = getMaintenance(host);
+  // Tenant y tema arrancan antes de esperar a /me (en caché regional casi siempre; antes se pedían después). El `catch` vacío evita un
+  // rechazo sin manejar si requireSession redirige; el error real se vuelve a lanzar abajo al esperar la promesa original.
+  const tenantP = getTenant(host); tenantP.catch(() => undefined);
+  const themeP = getTheme(host); themeP.catch(() => undefined);
   const { me } = await requireSession(path);
-  const [tenant, theme, state] = await Promise.all([getTenant(host), getTheme(host), maintenance]);
+  const [tenant, theme, state] = await Promise.all([tenantP, themeP, maintenance]);
   if (!tenant) notFound();
   // Vista previa del editor de tema (iframe): solo contenido, sin shell. Únicamente en /design: en cualquier otra ruta `?preview=1` se ignora.
   if ((await headers()).get('x-preview') === '1' && /^\/design(\/|\?|$)/.test(path)) return <>{children}</>;
