@@ -868,3 +868,13 @@ Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con se
 - Borrar el bucket R2 `aulasvirtuales-next-cache` a partir del 2026-10-20 (`wrangler r2 bucket delete`), cuando la regla `caducar-todo` haya vaciado los objetos.
 - Comprobar en 1–2 días que `cf-placement` ya es `remote-…` con el *placement hint* `hostname: api.aulasvirtuales.cloud` ([[0083-rendimiento-fase-3-cascada-ssr-y-placement-hint]]); si sigue `local-MIA`, revisar la documentación de Cloudflare (el hint hace `HEAD` contra el host) o quitar el hint.
 - Fase 4 de [[rendimiento-frontend-diagnostico]] (región del backend) y cascadas de `useApiQuery` en el cliente: sin empezar.
+
+## Proveedor de vídeo propio `VIDEO_SERVICE` (2026-10-27, documentado, sin implementar)
+Spec `docs/superpowers/specs/2026-10-27-proveedor-video-service-diseno.md` §13 · [[0084-proveedor-de-video-propio-video-service]] · guion [[0008-despliegue-proveedor-video-service]].
+- Subir el tope de `allowedOrigins` del servicio (50) o `PUT` incremental (cambio en `VideoProcessor`); hasta entonces AV envía los 50 primeros y audita `videoservice.origins.overflow`.
+- Póster firmado en la lista de ítems (`poster.jpg` con token corto o endpoint de AV); hoy `thumbnail_url` nulo para `VIDEO_SERVICE`.
+- Subtítulos: WebVTT desde `transcript.json` y que el embed del servicio los acepte, o `<vp-player>` en la página de AV con `tracks`.
+- Tutor de IA con contexto del vídeo: consumir `Materials.videoKnowledge/searchVideoChunks` desde el módulo `ai`.
+- Migración de vídeos S3/Bunny existentes al servicio (`source: {profile, key}` del mismo bucket, sin volver a subir).
+- Edición del conocimiento por el docente (ocultar capítulos, corregir títulos) y visibilidad por ítem; reanálisis desde la consola de la institución con control de coste.
+- Subida multiparte reanudable cuando el servicio la ofrezca.

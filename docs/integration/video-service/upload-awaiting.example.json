@@ -1,0 +1,30 @@
+{
+  "id": "vid_01JC4R8M2N6P0Q7S9T1V3W5X7Z",
+  "status": "awaiting_upload",
+  "reprocessing": false,
+  "externalId": "curso-42-leccion-7",
+  "collection": "curso-42",
+  "title": "Lección 7",
+  "source": {
+    "kind": "profile",
+    "profile": "r2-prod",
+    "key": "vp/vid_01JC4R8M2N6P0Q7S9T1V3W5X7Z/source/original.mp4"
+  },
+  "currentRevision": null,
+  "durationSec": null,
+  "renditions": null,
+  "bytes": null,
+  "error": null,
+  "metadata": {
+    "lessonId": 7,
+    "communityId": "comunidad-42"
+  },
+  "createdAt": "2026-10-26T13:00:00Z",
+  "readyAt": null,
+  "analysis": null,
+  "upload": {
+    "expiresAt": "2026-10-27T13:00:00Z",
+    "sizeBytes": 734003200,
+    "filename": "leccion-7.mp4"
+  }
+}

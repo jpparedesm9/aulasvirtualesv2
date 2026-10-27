@@ -1,0 +1,40 @@
+{
+  "event": "video.analysis_ready",
+  "arev": 1,
+  "analysis": {
+    "id": "van_01JB3V8Q2M7K4R9T5X6N0P1S2D",
+    "status": "ready",
+    "stage": "publish",
+    "arev": 1,
+    "readyAt": "2026-10-25T16:42:10Z",
+    "error": null
+  },
+  "video": {
+    "id": "vid_01J9ZX4Y7Q8R2K5M3N6P0T1V2W",
+    "status": "ready",
+    "reprocessing": false,
+    "externalId": "curso-42-leccion-7",
+    "collection": "curso-42",
+    "title": "Lección 7: Derivadas",
+    "source": { "kind": "profile", "profile": "r2-prod", "key": "uploads/abc.mp4" },
+    "currentRevision": 1,
+    "durationSec": 3480.2,
+    "renditions": [
+      { "name": "1080p", "width": 1920, "height": 1080, "fps": 30, "avgBitrateKbps": 910, "bytes": 396000000, "segments": 580 },
+      { "name": "720p", "width": 1280, "height": 720, "fps": 30, "avgBitrateKbps": 560, "bytes": 243000000, "segments": 580 }
+    ],
+    "bytes": 639000000,
+    "error": null,
+    "metadata": { "lessonId": 7 },
+    "createdAt": "2026-10-25T13:00:00Z",
+    "readyAt": "2026-10-25T13:06:12Z",
+    "analysis": {
+      "status": "ready",
+      "stage": "publish",
+      "arev": 1,
+      "readyAt": "2026-10-25T16:42:10Z",
+      "error": null
+    },
+    "upload": null
+  }
+}
