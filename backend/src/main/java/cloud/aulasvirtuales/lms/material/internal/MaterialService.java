@@ -583,12 +583,12 @@ public class MaterialService implements Materials {
     /** Título del ítem y Markdown del análisis. */
     public record KnowledgeMarkdown(String title, String markdown) { }
 
-    /** Markdown del análisis del vídeo del ítem, solo para editores del curso (403); 404 si no existe el ítem o no hay Markdown. */
+    /** Markdown del análisis del vídeo del ítem, solo para editores del curso (403 si ve el curso; 404 si ni lo ve); 404 si no existe el ítem o no hay Markdown. */
     @Transactional(readOnly = true)
     public KnowledgeMarkdown knowledgeMarkdown(UUID itemId) {
         CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO && x.getVideoId() != null)
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        access.requireEdit(i.getCourseId());
+        if (!access.canEdit(access.requireView(i.getCourseId()))) throw new DomainException(ErrorCode.FORBIDDEN);   // curso oculto → 404; visible sin edición → 403
         return knowledge.markdown(i.getVideoId()).map(md -> new KnowledgeMarkdown(i.getTitle(), md))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
     }

@@ -36,7 +36,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
      */
     private static final Pattern VIDEO_UPLOADS = Pattern.compile("^/api/tenant/courses/[^/]+/material/video-uploads$");
     private static final String VIDEO_UPLOADS_KEY = "/api/tenant/courses/{courseId}/material/video-uploads";
-    /** Búsqueda por significado en los vídeos del curso (GET): cada una puede costar un embedding; 30 por minuto e IP en todos los cursos. */
+    /** Búsqueda por significado en los vídeos del curso (GET y HEAD): cada una puede costar un embedding; 30 por minuto e IP en todos los cursos. */
     private static final Pattern VIDEO_SEARCH = Pattern.compile("^/api/tenant/courses/[^/]+/videos/search$");
     private static final String VIDEO_SEARCH_KEY = "GET /api/tenant/courses/{courseId}/videos/search";
     static final int VIDEO_SEARCH_PER_MINUTE = 30;
@@ -102,9 +102,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /** Clave de límite de la ruta (el path exacto o la plantilla de una ruta con id), o nulo si no está limitada. */
     private String routeKey(String method, String path) {
         if (("GET".equals(method) || "HEAD".equals(method)) && path.startsWith(CALENDAR_FEED_PREFIX)) return CALENDAR_FEED_KEY;
+        // HEAD entra por el mismo @GetMapping (búsqueda y embed completos): cuenta en el mismo contador
+        if (("GET".equals(method) || "HEAD".equals(method)) && VIDEO_SEARCH.matcher(path).matches()) return VIDEO_SEARCH_KEY;
         if ("GET".equals(method)) {
             if (PUBLIC_MEMBERSHIP.equals(path)) return PUBLIC_MEMBERSHIP_KEY;
-            if (VIDEO_SEARCH.matcher(path).matches()) return VIDEO_SEARCH_KEY;
             return path.startsWith(PUBLIC_SITE_PREFIX) ? PUBLIC_SITE_KEY : null;
         }
         if (!"POST".equals(method)) return null;

@@ -157,10 +157,12 @@ class RateLimitFilterTest {
     @Test
     void videoSearchIsLimitedToThirtyPerMinutePerIpAcrossCourses() throws Exception {
         String ip = "203.0.113.60";
-        for (int i = 0; i < 30; i++) {
+        for (int i = 0; i < 29; i++) {
             assertThat(request("GET", "/api/tenant/courses/" + java.util.UUID.randomUUID() + "/videos/search", ip)).isEqualTo(200);
         }
+        assertThat(request("HEAD", "/api/tenant/courses/c2/videos/search", ip)).isEqualTo(200);               // HEAD cuenta en el mismo contador
         assertThat(request("GET", "/api/tenant/courses/c1/videos/search", ip)).isEqualTo(429);                // otro curso, mismo contador
+        assertThat(request("HEAD", "/api/tenant/courses/c1/videos/search", ip)).isEqualTo(429);               // HEAD también se limita
         assertThat(request("GET", "/api/tenant/courses/c1/videos/search", "203.0.113.61")).isEqualTo(200);   // por IP
         assertThat(request("GET", "/api/tenant/courses/c1/material", ip)).isEqualTo(200);                     // otras rutas, sin límite
         assertThat(request("GET", "/api/tenant/courses/c1/x/videos/search", ip)).isEqualTo(200);              // el id es un solo segmento

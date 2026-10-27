@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
@@ -9,6 +10,8 @@ import cloud.aulasvirtuales.lms.ai.AiGateway;
 import cloud.aulasvirtuales.lms.ai.AiStatus;
 import cloud.aulasvirtuales.lms.ai.EmbeddingRequest;
 import cloud.aulasvirtuales.lms.ai.EmbeddingResponse;
+import cloud.aulasvirtuales.lms.billing.Entitlement;
+import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.material.VideoChunkMatch;
 import cloud.aulasvirtuales.lms.material.VideoKnowledgeSummary;
@@ -33,6 +36,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -50,6 +54,8 @@ class VideoSearchFlowTest extends VideoServiceFlowSupport {
     @MockitoBean AiGateway ai;
     @Autowired VideoChunkIndexJobs indexJobs;
     @Autowired Materials materials;
+    /** Espía del real: solo la prueba del plan cambia {@code current()} (Spring lo restablece tras cada prueba). */
+    @MockitoSpyBean Entitlements entitlements;
 
     volatile boolean embeddingOn;
     final List<List<String>> calls = new CopyOnWriteArrayList<>();
@@ -201,6 +207,22 @@ class VideoSearchFlowTest extends VideoServiceFlowSupport {
         embeddingOn = true;
         doThrow(new DomainException(ErrorCode.AI_BUSY)).when(ai).embed(any());
         assertThat(search(student, "fotosintesis")).hasStatus(503).bodyJson().extractingPath("$.code").isEqualTo("VIDEO_SEARCH_NOT_READY");
+    }
+
+    /** Puerta del plan (como NOT_IN_PLAN del foro): el perfil de test no aplica el plan, así que se fuerza aquí un plan sin IA. */
+    @Test
+    void search503WhenThePlanHasNoAi() {
+        Fixture f = fixture();
+        Entitlement real = TenantContext.runAs(t.tenantId(), () -> entitlements.current());
+        Entitlement noAi = new Entitlement(real.planCode(), real.kind(), real.maxUsers(), real.usedUsers(), false, real.sellingEnabled(),
+                real.status(), real.periodEnd(), real.cancelAtPeriodEnd());
+        doReturn(noAi).when(entitlements).current();
+
+        assertThat(search(student, "fotosintesis")).hasStatus(503).bodyJson().extractingPath("$.code").isEqualTo("VIDEO_SEARCH_NOT_READY");
+        assertThat(calls).as("sin plan con IA no se gasta embedding").isEmpty();
+
+        doReturn(real).when(entitlements).current();
+        assertThat(TenantApi.<List<String>>json(search(student, "fotosintesis"), "$[*].itemId")).containsOnly(f.visible());
     }
 
     @Test
