@@ -148,9 +148,19 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         assertThat(other).bodyJson().extractingPath("$.detail").asString().contains("proyecto").contains("vídeos");
         assertThat(get()).bodyJson().extractingPath("$.fields[?(@.key=='media.videoservice.project_id')].value")
                 .isEqualTo(List.of(FakeVideoService.PROJECT_ID));
+        // dejarlo en blanco tampoco: el proyecto original no se podría restaurar
+        assertThat(send("PUT", BASE, "{\"projectId\":\"\"}")).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        assertThat(get()).bodyJson().extractingPath("$.fields[?(@.key=='media.videoservice.project_id')].value")
+                .isEqualTo(List.of(FakeVideoService.PROJECT_ID));
         // la misma sí; y cambiar la clave API no bloquea
         assertThat(send("PUT", BASE, "{\"projectId\":\"" + FakeVideoService.PROJECT_ID + "\"}")).hasStatusOk();
         assertThat(send("PUT", BASE, "{\"apiKey\":\"vp_otra_clave_distinta_BBBBBBBBBBBB\"}")).hasStatusOk();
+    }
+
+    @Test
+    void blankingTheProjectWithoutVideosIsAllowed() {
+        assertThat(send("PUT", BASE, all())).hasStatusOk();
+        assertThat(send("PUT", BASE, "{\"projectId\":\"\"}")).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
     }
 
     @Test

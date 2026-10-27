@@ -72,15 +72,15 @@ public class PlatformVideoServiceController {
     }
 
     /**
-     * Cambiar {@code project_id} con vídeos VIDEO_SERVICE ya creados se rechaza (422): los tokens de reproducción llevan el id y los vídeos
-     * pertenecen a ese proyecto. Dejarlo en blanco o volver al mismo sí se permite; la clave API nunca bloquea (solo autentica).
+     * Cualquier cambio de {@code project_id} (también dejarlo en blanco) con vídeos VIDEO_SERVICE ya creados se rechaza (422): los tokens de
+     * reproducción llevan el id y los vídeos pertenecen a ese proyecto. Enviar el mismo valor es un no-op permitido; la clave API nunca
+     * bloquea (solo autentica).
      */
     @PutMapping
     public VideoServiceView update(@Valid @RequestBody VideoServiceUpdate body) {
         Map<String, String> values = body.toValues();
         values.forEach(settings::validate);
-        String project = body.projectId() == null ? "" : body.projectId().trim();
-        if (!project.isEmpty() && !project.equals(config.current().projectId()) && media.hasVideoServiceVideos()) {
+        if (body.projectId() != null && !body.projectId().trim().equals(config.current().projectId()) && media.hasVideoServiceVideos()) {
             throw new DomainException(ErrorCode.VALIDATION).withMessageKey("error.media.project-in-use");
         }
         settings.update(actor(), values);

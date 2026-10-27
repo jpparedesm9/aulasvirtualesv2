@@ -242,6 +242,19 @@ class VideoServiceHttpClientTest {
     }
 
     @Test
+    void headStatusReturnsTheRedirectStatusWithoutFollowingItNorSendingCredentials() {
+        server.createContext("/assets/player.js", ex -> {
+            auth.set(String.valueOf(ex.getRequestHeaders().getFirst("Authorization")));
+            ex.getResponseHeaders().add("Location", "https://evil.example/");
+            ex.sendResponseHeaders(302, -1);
+            ex.close();
+        });
+        server.start();
+        assertThat(client(Duration.ofSeconds(3)).headStatus(base + "/assets/player.js")).isEqualTo(302);
+        assertThat(auth.get()).isEqualTo("null");
+    }
+
+    @Test
     void rejectsAnOversizedResponseWithAFixedMessage() {
         String huge = "{\"pad\":\"" + "x".repeat(300 * 1024) + "\"}";
         server.createContext("/v1/videos/" + VID, ex -> reply(ex, 200, huge));
