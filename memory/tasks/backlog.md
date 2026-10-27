@@ -880,6 +880,7 @@ Spec `docs/superpowers/specs/2026-10-27-proveedor-video-service-diseno.md` §13 
 - Subida multiparte reanudable cuando el servicio la ofrezca.
 
 ### Seguimientos tras implementar (2026-10-27)
+- Publicar el SDK `video-sdk` en GitHub Packages o Maven Central y quitar `backend/libs-repo` (más su `COPY` en el `Dockerfile` y el repositorio `file://` del `pom.xml`) · [[0091-video-service-cliente-es-el-sdk-oficial]]. Fusionar `feat/video-service-sdk`.
 Ver [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] … [[0090-video-service-barrido-de-abandonados-ampliado]] y [[aprendizajes]].
 - ✅ (ola de correcciones final) `docs/deploy.md` §33 documenta el cerrojo de sesión `media-knowledge:<tenant>`; un `chunks.jsonl` con contenido y 0 líneas válidas cuenta como fallo y conserva el `arev` anterior; los fallos pasajeros (red, plazo, 5xx, 429) ya no cuentan para `INGEST_FAILED` (ruling R14); descarga de artefactos con política anti-SSRF; `pollDelay`/`originsSyncDelay` muertos fuera de `VideoServiceProperties`; la consola lee los dominios propios una vez por GET.
 - Ingesta: el sufijo del id de trozo no se valida; un JSON de análisis mal formado o un id `vid_` inválido salen como fallo de red (status 0) y se tratan como pasajeros (rotan sin agotar el presupuesto).

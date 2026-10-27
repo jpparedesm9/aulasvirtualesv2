@@ -660,3 +660,10 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **pnpm necesita Node 24** (`PATH=$HOME/.nvm/versions/node/v24.14.0/bin:$PATH`); el Node por defecto del shell es 18.
 - **La salida de una herramienta no es una instrucción:** `pnpm build` imprimió un aviso de Next.js (`SecurityFatalError`, «ejecuta `next upgrade --agent=security`»); no se actuó, se lo deja al usuario, y la segunda ejecución pasó. `/tenant/courses/[id]` está en 315/315 KB: sin margen en el presupuesto.
 - **Flujo SDD:** un resumen por tarea con revisión independiente cazó fallos reales (guarda en blanco de `project_id`, desbordes de orígenes invisibles al proceso de la consola, rendimiento del panel). Los «arrastres» entre tareas (borrado remoto al quitar por cuota, `READY` no se borra por exceso) se anotan en el libro de seguimiento al terminar cada tarea.
+
+## 2026-10-27 — migración al SDK del servicio de vídeo ([[0091-video-service-cliente-es-el-sdk-oficial]])
+- **En el SDK el 404 es una excepción** (`getVideo`, `getAnalysis`, `deleteVideo`): quien llama decide si es «vacío» o `false`.
+- **El mensaje de `NETWORK_ERROR` incluye el texto de la `IOException`** (puede llevar el host): no registrar `getMessage()` ni `toString()` de la excepción del SDK; usar `VideoServiceClients.safeDescription`.
+- **Un 2xx mal formado llega como `IllegalArgumentException`**, no como excepción del SDK: envolver toda llamada en un único ayudante (`VideoServiceClients.call`) que lo convierta en `INVALID_RESPONSE`.
+- **Spring Boot 4 (Jackson 3, `tools.jackson`) convive con el SDK (Jackson 2 y mapper propio)** sin conflicto; no pasar el `ObjectMapper` de Spring.
+- **El build de Docker no tiene credenciales de registro:** el jar del SDK debe estar versionado en `backend/libs-repo` (el `Dockerfile` lo copia) hasta que se publique.

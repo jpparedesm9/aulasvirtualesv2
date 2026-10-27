@@ -16,6 +16,14 @@ Las 20 tareas del plan están hechas en la rama `feat/video-service-provider` (d
 
 **Falta (ver [[0008-despliegue-proveedor-video-service]] y [[backlog]]):** revisión final de la rama y fusión; los pasos manuales del operador en el panel del servicio (proyecto, perfil R2, clave API, secretos, webhook, CORS); volcado previo y ensayo de V37; despliegue (backend ×2 + Workers) y humo. Los secretos se pegan solo en la consola, nunca en `.env`.
 
+## Migración al SDK del servicio de vídeo (2026-10-27) — en `feat/video-service-sdk`, sin fusionar
+
+El backend usa el SDK oficial `com.kiwikoders.video:video-sdk:0.1.1` en lugar del cliente HTTP propio: [[0091-video-service-cliente-es-el-sdk-oficial]]. Commits `12d79679` (dependencia desde `backend/libs-repo`), `0de890a5` (firmas), `bfc0c373` (transporte propio para HEAD y descargas), `8314ccc2` (migración) y `6ebb13c0` (higiene de errores, `INVALID_RESPONSE`), más el de memoria.
+
+**Verificación:** backend 2733 pruebas en verde; frontend 3635 pruebas, typecheck, lint y build en verde (presupuesto 294/300 KB). e2e: `material-video-service` pasa 3/3; `material-video` (Bunny), `material-video-s3` y `material-flows` fallaron en el entorno de verificación en la página de secciones del curso («Todavía no hay temas aquí») y **no se comprobó si también fallan en `main`**; la rama no toca nada de eso fuera de vídeo, `pom.xml`, `Dockerfile` y `ProblemAdvice`.
+
+**Pendiente:** publicar el SDK en GitHub Packages o Maven Central y quitar `backend/libs-repo`; revisar a qué se deben los fallos de e2e; fusionar la rama (sobre `feat/video-service-provider`, que sigue pendiente de fusión y despliegue).
+
 ## Didáctica analítica y alcance para Freddy (2026-10-20)
 
 Tras la reunión del 2026-10-19 con Jessica Tipantuña se redactó el borrador `docs/didactica-analitica-alcance-y-hoja-de-ruta.docx` (contexto de la reunión, línea base de la plataforma, **Sección 1** alcance de la entrega a Freddy, **Sección 2** hoja de ruta de los 6 componentes en 4 fases). Detalle en [[didactica-analitica]]. **Pendiente:** validarlo con Jessica y Freddy, decidir qué piezas condicionadas entran, y luego el plan de construcción de la Fase 1 (cuestionarios, libro de calificaciones y reglas de acceso condicional no existen aún). Sin cambios de código.
