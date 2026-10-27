@@ -24,13 +24,29 @@ async function platform<T = unknown>(method: string, path: string, body?: unknow
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-/** Bunny solo con permiso (ADR-0028): el superadmin lo activa para la institución del test. */
-async function enableBunnyFor(t: Tenant) {
+/** Destino de vídeo de la institución del test (`null` = por defecto de la plataforma; spec VIDEO_SERVICE §3.2). */
+async function setVideoProvider(t: Tenant, videoProvider: 'BUNNY' | null) {
   const page = await platform<{ content: { id: string; slug: string }[] }>('GET', '/api/platform/tenants?size=200');
   const id = page.content.find((x) => x.slug === t.slug)?.id;
   if (!id) throw new Error(`institución ${t.slug} no encontrada`);
-  await platform('PUT', `/api/platform/tenants/${id}/video-provider`, { bunnyEnabled: true });
+  await platform('PUT', `/api/platform/tenants/${id}/video-provider`, { videoProvider });
 }
+
+/** Institución a la que este spec asignó Bunny (la del worker, que comparten otros specs): vuelve al destino por defecto al terminar. */
+let bunnyTenant: Tenant | undefined;
+
+/** Bunny solo con permiso (ADR-0028): el superadmin se lo asigna a la institución del test. */
+async function enableBunnyFor(t: Tenant) {
+  bunnyTenant = t;
+  await setVideoProvider(t, 'BUNNY');
+}
+
+test.afterEach(async () => {
+  if (!bunnyTenant) return;
+  const t = bunnyTenant;
+  bunnyTenant = undefined;
+  await setVideoProvider(t, null);
+});
 
 test.beforeAll(async () => {
   bunny = await startFakeBunnyApi();
