@@ -1,7 +1,7 @@
 ---
 tipo: index
 proyecto: "Aulas Virtuales v2"
-actualizado: 2026-10-16
+actualizado: 2026-10-27
 tags: [memoria, indice]
 ---
 
@@ -15,6 +15,7 @@ tags: [memoria, indice]
 - [[decisions/README|Decisiones (ADR)]]
 - [[backlog]] — tareas pendientes
 - [[aprendizajes]] — conocimiento acumulado
+- [[didactica-analitica]] — reunión con Jessica (2026-10-19): marco de 6 componentes, alcance propuesto para Freddy y hoja de ruta; documento `docs/didactica-analitica-alcance-y-hoja-de-ruta.docx`
 - [[rendimiento-frontend-diagnostico]] — por qué las páginas de institución son lentas y la estrategia por fases (2026-10-17)
 - [[dashboard.base|Dashboard]] — decisiones y tareas
 - Base backend: spec `docs/superpowers/specs/2026-10-06-base-plataforma-multitenant-diseno.md` · plan `docs/superpowers/plans/2026-10-06-base-plataforma-multitenant.md` · ADR [[0013-multitenancy-rls]] [[0014-resolucion-host-dominios]] [[0015-auth-jwt-stateless]] [[0016-temas-tokens]] [[0017-almacenamiento-s3]]
@@ -40,6 +41,7 @@ tags: [memoria, indice]
 - Preparación del vídeo S3 en el navegador (moov, códec, bitrate, duración; sin migración): spec `docs/superpowers/specs/2026-10-14-video-s3-preparacion-en-el-navegador-diseno.md` · plan `docs/superpowers/plans/2026-10-15-video-s3-preparacion-en-el-navegador.md` · ADR [[0066-video-s3-preparacion-en-el-navegador]] · despliegue: `docs/deploy.md` §23
 - Vídeo S3 por el borde de Cloudflare (Worker `media-worker/`, sin migración): spec `docs/superpowers/specs/2026-10-14-video-s3-entrega-por-el-borde-diseno.md` · plan `docs/superpowers/plans/2026-10-14-video-s3-entrega-por-el-borde.md` · ADR [[0065-video-s3-entrega-por-el-borde]] · despliegue: `docs/deploy.md` §22 · subproyecto 2 pendiente: spec `…-preparacion-en-el-navegador-diseno.md`
 - Comentarios en vídeo (anclados a un segundo del vídeo S3, V21): spec `docs/superpowers/specs/2026-10-13-comentarios-en-video-diseno.md` (enmiendas en §12) · plan `docs/superpowers/plans/2026-10-13-comentarios-en-video.md` · ADR [[0047-comentarios-de-video-sobre-el-motor-del-foro]] · despliegue: `docs/deploy.md` §18 · implementado en la rama `feature/comentarios-video` (pendiente de revisión final, fusión y despliegue) · guion: [[0006-despliegue-comentarios-video]]
+- Proveedor de vídeo propio `VIDEO_SERVICE` (servicio de vídeo de Kiwikoders, predeterminado; subida por PUT prefirmado, webhook + sondeo, embed con token local, transcripción y conocimiento en tablas con RLS; V37): spec `docs/superpowers/specs/2026-10-27-proveedor-video-service-diseno.md` · plan `docs/superpowers/plans/2026-10-27-proveedor-video-service.md` · ADR [[0084-proveedor-de-video-propio-video-service]] · guion: [[0008-despliegue-proveedor-video-service]] · **implementado en la rama `feat/video-service-provider` (2026-10-27), pendiente de fusión y despliegue** · ADR de detalle [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] [[0086-video-service-project-id-inmutable-con-videos]] [[0087-video-service-sincronizacion-de-origenes-y-cors-automatico]] [[0088-video-service-herencia-de-embeddings-por-text-hash]] [[0089-video-service-busqueda-en-videos-con-puerta-de-ia]] [[0090-video-service-barrido-de-abandonados-ampliado]]
 - Búsqueda semántica del foro (por significado, V22): spec `docs/superpowers/specs/2026-10-13-busqueda-semantica-diseno.md` (enmiendas en §12) · plan `docs/superpowers/plans/2026-10-13-busqueda-semantica.md` · ADR [[0048-busqueda-semantica-del-foro-sin-pgvector]] · despliegue: `docs/deploy.md` §19 · implementado en la rama `feature/busqueda-semantica` (pendiente de revisión final, fusión y despliegue) · guion: [[0007-despliegue-busqueda-semantica]]
 - Foro y comunidad (4 subproyectos, decisiones del usuario, subproyectos 2, 3, 4a, 4b y 4c hechos y fusionados en `main`; falta desplegar 4b): [[foro-hoja-de-ruta]]
 - [[moodle-00-mapa]] — conocimiento de Moodle 5 (96 notas: lectura, pase profundo, validación en vivo, fuentes oficiales y fixtures) · [[moodle-requisitos-verificados-y-cobertura]] · [[moodle-sintesis-nueva-plataforma]]

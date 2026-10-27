@@ -2,11 +2,23 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-10-18
-tags: [contexto, estado, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
+actualizado: 2026-10-27
+tags: [contexto, estado, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
+
+## Proveedor de vídeo propio `VIDEO_SERVICE` (2026-10-27) — IMPLEMENTADO en `feat/video-service-provider`, pendiente de revisión final, fusión y despliegue
+
+Las 20 tareas del plan están hechas en la rama `feat/video-service-provider` (desde `main` `b9dbbe94`; sin fusionar, sin desplegar). Spec `docs/superpowers/specs/2026-10-27-proveedor-video-service-diseno.md`, plan `docs/superpowers/plans/2026-10-27-proveedor-video-service.md`, ADR [[0084-proveedor-de-video-propio-video-service]] (+ [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]], [[0086-video-service-project-id-inmutable-con-videos]], [[0087-video-service-sincronizacion-de-origenes-y-cors-automatico]], [[0088-video-service-herencia-de-embeddings-por-text-hash]], [[0089-video-service-busqueda-en-videos-con-puerta-de-ia]], [[0090-video-service-barrido-de-abandonados-ampliado]]), guion [[0008-despliegue-proveedor-video-service]].
+
+**Qué hay:** V37 (proveedor `VIDEO_SERVICE`, `tenant_quota.video_provider` en lugar de `bunny_enabled`, tablas de conocimiento con RLS); consola `/console/settings/video-service` (ajustes, probar conexión, sincronizar orígenes) y selector de proveedor por institución; subida por PUT prefirmado vía la API del servicio; webhook firmado + sondeo; reproducción por iframe con token HMAC local y renovación sin recargar; sincronización de orígenes y CORS del bucket; ingesta de `knowledge.json`/`chunks.jsonl`, embeddings, `GET /api/tenant/items/{id}/knowledge`, búsqueda `…/courses/{id}/videos/search` y panel de conocimiento + «Buscar en los vídeos» en el frontend; `docs/deploy.md` §33. Predeterminado: `video_provider NULL` = servicio si está configurado, si no S3.
+
+**Falta (ver [[0008-despliegue-proveedor-video-service]] y [[backlog]]):** revisión final de la rama y fusión; los pasos manuales del operador en el panel del servicio (proyecto, perfil R2, clave API, secretos, webhook, CORS); volcado previo y ensayo de V37; despliegue (backend ×2 + Workers) y humo. Los secretos se pegan solo en la consola, nunca en `.env`.
+
+## Didáctica analítica y alcance para Freddy (2026-10-20)
+
+Tras la reunión del 2026-10-19 con Jessica Tipantuña se redactó el borrador `docs/didactica-analitica-alcance-y-hoja-de-ruta.docx` (contexto de la reunión, línea base de la plataforma, **Sección 1** alcance de la entrega a Freddy, **Sección 2** hoja de ruta de los 6 componentes en 4 fases). Detalle en [[didactica-analitica]]. **Pendiente:** validarlo con Jessica y Freddy, decidir qué piezas condicionadas entran, y luego el plan de construcción de la Fase 1 (cuestionarios, libro de calificaciones y reglas de acceso condicional no existen aún). Sin cambios de código.
 
 ## Rendimiento del frontend (2026-10-17)
 
