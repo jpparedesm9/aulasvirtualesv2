@@ -49,7 +49,7 @@ class ForumVideoSpaceFlowTest extends ForumFlowSupport {
 
     private MvcTestResult byItem(String token, String itemId) { return api.get(token, byItemUrl(itemId)); }
 
-    private void bunnyEnabled(boolean enabled) {
+    private void bunnyProvider(boolean enabled) {
         tenantSql(j -> j.update("""
                 INSERT INTO tenant_quota(tenant_id, video_provider) VALUES (?, ?)
                 ON CONFLICT (tenant_id) DO UPDATE SET video_provider = EXCLUDED.video_provider""", t.tenantId(), enabled ? "BUNNY" : null));
@@ -69,7 +69,7 @@ class ForumVideoSpaceFlowTest extends ForumFlowSupport {
 
     /** Vídeo S3 listo (ticket, PUT en memoria, completar), en borrador. */
     private String s3Video(String sectionId) {
-        bunnyEnabled(false);
+        bunnyProvider(false);
         var r = api.post(teacher, "/api/tenant/courses/" + courseId + "/material/video-uploads",
                 "{\"sectionId\":\"%s\",\"filename\":\"clase.mp4\",\"sizeBytes\":3,\"contentType\":\"video/mp4\"}".formatted(sectionId));
         assertThat(r).hasStatus(201).bodyJson().extractingPath("$.provider").isEqualTo("S3");
@@ -191,7 +191,7 @@ class ForumVideoSpaceFlowTest extends ForumFlowSupport {
         rootId = BunnyTestSettings.rootId(dataSource);
         BunnyTestSettings.configure(settings, rootId);
         FakeBunny.get().reset();
-        bunnyEnabled(true);
+        bunnyProvider(true);
         var b = api.post(teacher, "/api/tenant/courses/" + courseId + "/material/video-uploads",
                 "{\"sectionId\":\"%s\",\"filename\":\"b.mp4\",\"sizeBytes\":1000,\"contentType\":\"video/mp4\"}".formatted(sec));
         assertThat(b).hasStatus(201);
@@ -247,7 +247,7 @@ class ForumVideoSpaceFlowTest extends ForumFlowSupport {
 
     @Test
     void videoNotReadyIs404() {
-        bunnyEnabled(false);
+        bunnyProvider(false);
         String sec = section(true);
         var r = api.post(teacher, "/api/tenant/courses/" + courseId + "/material/video-uploads",
                 "{\"sectionId\":\"%s\",\"filename\":\"clase.mp4\",\"sizeBytes\":3,\"contentType\":\"video/mp4\"}".formatted(sec));

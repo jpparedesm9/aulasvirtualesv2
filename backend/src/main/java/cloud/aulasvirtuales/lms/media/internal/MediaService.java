@@ -10,6 +10,7 @@ import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
 import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.media.YouTubeLink;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfigProvider;
 import cloud.aulasvirtuales.lms.media.internal.domain.MediaCollection;
 import cloud.aulasvirtuales.lms.media.internal.domain.MediaVideo;
 import cloud.aulasvirtuales.lms.media.internal.repo.MediaCollectionRepository;
@@ -84,6 +85,7 @@ public class MediaService implements Videos {
     private final YouTubeTitles titles;
     private final MediaCollectionRepository collections;
     private final BunnyConfigProvider bunnyConfig;
+    private final VideoServiceConfigProvider videoServiceConfig;
     private final BunnyHttpClient bunny;
     private final BunnyProperties bunnyProps;
     private final RemoteDeletions deletions;
@@ -95,7 +97,7 @@ public class MediaService implements Videos {
     private final Duration s3PendingTtl;
 
     public MediaService(MediaVideoRepository videos, YouTubeTitles titles, MediaCollectionRepository collections, BunnyConfigProvider bunnyConfig,
-                        BunnyHttpClient bunny, BunnyProperties bunnyProps, RemoteDeletions deletions,
+                        VideoServiceConfigProvider videoServiceConfig, BunnyHttpClient bunny, BunnyProperties bunnyProps, RemoteDeletions deletions,
                         JdbcTemplate jdbc, ApplicationEventPublisher events, PlatformTransactionManager txManager,
                         ObjectProvider<VideoLimits> limits,
                         @Value("${app.material.orphan-asset-age:PT24H}") Duration s3PendingTtl) {
@@ -104,6 +106,7 @@ public class MediaService implements Videos {
         this.titles = titles;
         this.collections = collections;
         this.bunnyConfig = bunnyConfig;
+        this.videoServiceConfig = videoServiceConfig;
         this.bunny = bunny;
         this.bunnyProps = bunnyProps;
         this.deletions = deletions;
@@ -180,6 +183,10 @@ public class MediaService implements Videos {
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public boolean bunnyConfigured() { return bunnyConfig.current().isConfigured(); }
+
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public boolean videoServiceConfigured() { return videoServiceConfig.current().isConfigured(); }
 
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)

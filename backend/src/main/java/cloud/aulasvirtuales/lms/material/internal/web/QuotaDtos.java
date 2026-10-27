@@ -28,9 +28,13 @@ public final class QuotaDtos {
                                  Long videoBytesLimit, Long maxVideoBytes, long effectiveVideoBytesLimit,
                                  long effectiveMaxVideoBytes, long videoBytesUsed) { }
 
-    /** Permiso de Bunny de una institución (ADR-0028). Obligatorio: un PUT vacío no apaga nada por accidente. */
-    public record VideoProviderUpdate(@NotNull Boolean bunnyEnabled) { }
+    /** Proveedor de vídeo asignado a la institución. Nulo = defecto de la plataforma; YOUTUBE se rechaza (422). */
+    public record VideoProviderUpdate(MediaProvider videoProvider) { }
 
-    /** {@code videoProvider}: destino real de los vídeos nuevos (BUNNY solo con permiso y Bunny configurado). {@code s3MaxVideoBytes}: tope técnico de un vídeo en S3. */
-    public record VideoProviderDto(UUID tenantId, boolean bunnyEnabled, boolean bunnyConfigured, MediaProvider videoProvider, long s3MaxVideoBytes) { }
+    /**
+     * {@code videoProvider}: lo asignado (nulo = defecto). {@code effectiveProvider}: destino real de los vídeos nuevos (spec §3.2).
+     * {@code s3MaxVideoBytes} / {@code videoServiceMaxVideoBytes}: tope por vídeo en cada destino.
+     */
+    public record VideoProviderDto(UUID tenantId, MediaProvider videoProvider, MediaProvider effectiveProvider, boolean bunnyConfigured,
+                                   boolean videoServiceConfigured, long s3MaxVideoBytes, long videoServiceMaxVideoBytes) { }
 }

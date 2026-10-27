@@ -86,15 +86,16 @@ public class PlatformQuotaController {
     public VideoProviderDto updateVideoProvider(@PathVariable UUID tenantId, @Valid @RequestBody VideoProviderUpdate body) {
         requireTenant(tenantId);
         VideoProviderDto out = TenantContext.runAs(tenantId, () -> {
-            quotas.setBunnyEnabled(body.bunnyEnabled());
+            quotas.setVideoProvider(body.videoProvider());
             return videoProviderView(tenantId);
         });
-        settings.recordAudit(actor(), "material.video_provider.update", null, "tenant=" + tenantId + " bunnyEnabled=" + body.bunnyEnabled());
+        settings.recordAudit(actor(), "material.video_provider.update", null, "tenant=" + tenantId + " provider=" + (body.videoProvider() == null ? "default" : body.videoProvider()));
         return out;
     }
 
     private VideoProviderDto videoProviderView(UUID tenantId) {
-        return new VideoProviderDto(tenantId, quotas.bunnyEnabled(), quotas.bunnyConfigured(), quotas.videoDestination(), quotas.s3MaxVideoBytes());
+        return new VideoProviderDto(tenantId, quotas.videoProviderOverride().orElse(null), quotas.videoDestination(), quotas.bunnyConfigured(),
+                quotas.videoServiceConfigured(), quotas.s3MaxVideoBytes(), quotas.videoServiceMaxVideoBytes());
     }
 
     private TenantQuotaDto view(UUID tenantId) {

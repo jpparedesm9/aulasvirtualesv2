@@ -23,6 +23,8 @@ public interface Videos {
 
     /** ¿Hay biblioteca y clave API de Bunny? Sin ellas los docentes siguen con archivos, enlaces y YouTube. */
     boolean bunnyConfigured();
+    /** ¿Está configurado el servicio de vídeo (URL, proyecto, clave y secretos)? Sin él, VIDEO_SERVICE no es un destino posible. */
+    boolean videoServiceConfigured();
     /** Crea el vídeo en Bunny (y la colección de la institución si aún no existe). Sin transacción. 409 MEDIA_NOT_CONFIGURED, 502 MEDIA_PROVIDER_ERROR. */
     RemoteVideo createRemote(String title);
     /** Registra un vídeo ya creado en Bunny (CREATED) reservando {@code declaredBytes} de cuota hasta que Bunny dé su tamaño real. */

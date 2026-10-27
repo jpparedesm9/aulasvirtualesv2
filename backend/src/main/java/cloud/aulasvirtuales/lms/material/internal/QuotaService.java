@@ -47,6 +47,7 @@ public class QuotaService implements VideoLimits {
     public static final long BUILTIN_MAX_FILE_BYTES = 209_715_200L;       // 200 MiB por archivo
     public static final long BUILTIN_VIDEO_BYTES_LIMIT = 21_474_836_480L; // 20 GiB de vídeo por institución (S3 + Bunny, ADR-0028)
     public static final long BUILTIN_MAX_VIDEO_BYTES = 1_073_741_824L;    // 1 GiB por vídeo
+    static final long VIDEO_SERVICE_MAX_VIDEO_BYTES = 5_000_000_000L;      // corte del servicio de vídeo (5 GB decimales, spec §3.2)
     static final long BUILTIN_BUNNY_CUT_MAX_BYTES = 5_368_709_120L;       // base del corte anti-coste de Bunny sin valor propio (el de antes de V13)
 
     /**
@@ -94,8 +95,9 @@ public class QuotaService implements VideoLimits {
         long videoLimit = o.map(TenantQuota::getVideoBytesLimit).orElse(d.videoBytesLimit());
         long videoMax = o.map(TenantQuota::getMaxVideoBytes).orElse(d.maxVideoBytes());
         MediaProvider destination = destinationOf(o);
-        // En S3 un vídeo es un único PUT: nunca más que su tope técnico. Bunny (TUS) admite lo configurado.
+        // En S3 un vídeo es un único PUT: nunca más que su tope técnico. Bunny (TUS) admite lo configurado; el servicio de vídeo corta a 5 GB.
         if (destination == MediaProvider.S3) videoMax = Math.min(videoMax, assets.maxUploadBytes(AssetPurpose.COURSE_VIDEO));
+        else if (destination == MediaProvider.VIDEO_SERVICE) videoMax = Math.min(videoMax, VIDEO_SERVICE_MAX_VIDEO_BYTES);
         return new QuotaView(sum(assets.readyBytes(AssetPurpose.COURSE_MATERIAL), assets.readyBytes(AssetPurpose.EVENT_COVER)), limit, max,
                 videos.videoBytesInUse(), videoLimit, videoMax, destination);
     }
@@ -111,32 +113,47 @@ public class QuotaService implements VideoLimits {
                 .orElseGet(() -> positive(settings.snapshot().values().get(SettingKeys.MATERIAL_DEFAULT_MAX_VIDEO_BYTES), BUILTIN_BUNNY_CUT_MAX_BYTES));
     }
 
-    /** ¿Tiene la institución actual permiso de Bunny? (ADR-0028; falso si no hay fila de cuota). */
-    public boolean bunnyEnabled() {
-        return override().map(q -> q.getVideoProvider() == MediaProvider.BUNNY).orElse(false);
+    /** Proveedor asignado a la institución actual por el superadmin; vacío = el defecto de la plataforma (spec §3.2). */
+    public Optional<MediaProvider> videoProviderOverride() {
+        return override().map(TenantQuota::getVideoProvider);
     }
 
     public boolean bunnyConfigured() { return videos.bunnyConfigured(); }
 
-    /** Destino de los vídeos nuevos: Bunny solo con permiso Y Bunny configurado (biblioteca + clave API); si no, S3. */
+    public boolean videoServiceConfigured() { return videos.videoServiceConfigured(); }
+
+    /** Destino de los vídeos nuevos según la tabla de la spec §3.2. */
     public MediaProvider videoDestination() {
         return destinationOf(override());
     }
 
-    /** Con la fila de cuota ya cargada (evita releerla en `current()`); Bunny solo se consulta si hay permiso. */
+    /** Con la fila de cuota ya cargada (evita releerla en `current()`); cada proveedor se consulta solo si hace falta. */
     private MediaProvider destinationOf(Optional<TenantQuota> quota) {
-        return quota.map(q -> q.getVideoProvider() == MediaProvider.BUNNY).orElse(false) && videos.bunnyConfigured() ? MediaProvider.BUNNY : MediaProvider.S3;
+        MediaProvider assigned = quota.map(TenantQuota::getVideoProvider).orElse(null);
+        if (assigned == null) return videos.videoServiceConfigured() ? MediaProvider.VIDEO_SERVICE : MediaProvider.S3;
+        return switch (assigned) {
+            case VIDEO_SERVICE -> videos.videoServiceConfigured() ? MediaProvider.VIDEO_SERVICE : MediaProvider.S3;
+            case BUNNY -> videos.bunnyConfigured() ? MediaProvider.BUNNY : MediaProvider.S3;
+            default -> MediaProvider.S3;
+        };
+    }
+
+    /** Máximo por vídeo efectivo de la institución (tenant > ajuste > de fábrica) acotado al corte del servicio de vídeo. */
+    public long videoServiceMaxVideoBytes() {
+        Defaults d = defaults();
+        return Math.min(override().map(TenantQuota::getMaxVideoBytes).orElse(d.maxVideoBytes()), VIDEO_SERVICE_MAX_VIDEO_BYTES);
     }
 
     /** Tope técnico de un vídeo subido a S3 (un único PUT): lo máximo que admite el destino S3, sea cual sea el máximo configurado. */
     public long s3MaxVideoBytes() { return assets.maxUploadBytes(AssetPurpose.COURSE_VIDEO); }
 
-    /** Solo la API de plataforma. No toca los cuatro límites (el PUT de cuotas tampoco toca este permiso). */
+    /** Solo la API de plataforma. No toca los cuatro límites. Nulo = defecto de la plataforma; YOUTUBE no es un destino de institución. */
     @Transactional
-    public TenantQuota setBunnyEnabled(boolean enabled) {
+    public TenantQuota setVideoProvider(MediaProvider provider) {
+        if (provider == MediaProvider.YOUTUBE) throw new DomainException(ErrorCode.VALIDATION);
         UUID tenantId = TenantContext.require();
         TenantQuota q = quotas.findById(tenantId).orElseGet(() -> new TenantQuota(tenantId));
-        q.setVideoProvider(enabled ? MediaProvider.BUNNY : null);   // provisional hasta la tarea 4 (destino completo)
+        q.setVideoProvider(provider);
         return quotas.save(q);
     }
 
