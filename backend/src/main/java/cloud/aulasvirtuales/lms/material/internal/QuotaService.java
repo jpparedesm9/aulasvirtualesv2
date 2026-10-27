@@ -113,7 +113,7 @@ public class QuotaService implements VideoLimits {
 
     /** ¿Tiene la institución actual permiso de Bunny? (ADR-0028; falso si no hay fila de cuota). */
     public boolean bunnyEnabled() {
-        return override().map(TenantQuota::isBunnyEnabled).orElse(false);
+        return override().map(q -> q.getVideoProvider() == MediaProvider.BUNNY).orElse(false);
     }
 
     public boolean bunnyConfigured() { return videos.bunnyConfigured(); }
@@ -125,7 +125,7 @@ public class QuotaService implements VideoLimits {
 
     /** Con la fila de cuota ya cargada (evita releerla en `current()`); Bunny solo se consulta si hay permiso. */
     private MediaProvider destinationOf(Optional<TenantQuota> quota) {
-        return quota.map(TenantQuota::isBunnyEnabled).orElse(false) && videos.bunnyConfigured() ? MediaProvider.BUNNY : MediaProvider.S3;
+        return quota.map(q -> q.getVideoProvider() == MediaProvider.BUNNY).orElse(false) && videos.bunnyConfigured() ? MediaProvider.BUNNY : MediaProvider.S3;
     }
 
     /** Tope técnico de un vídeo subido a S3 (un único PUT): lo máximo que admite el destino S3, sea cual sea el máximo configurado. */
@@ -136,7 +136,7 @@ public class QuotaService implements VideoLimits {
     public TenantQuota setBunnyEnabled(boolean enabled) {
         UUID tenantId = TenantContext.require();
         TenantQuota q = quotas.findById(tenantId).orElseGet(() -> new TenantQuota(tenantId));
-        q.setBunnyEnabled(enabled);
+        q.setVideoProvider(enabled ? MediaProvider.BUNNY : null);   // provisional hasta la tarea 4 (destino completo)
         return quotas.save(q);
     }
 

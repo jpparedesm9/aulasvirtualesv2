@@ -51,8 +51,8 @@ class ForumVideoSpaceFlowTest extends ForumFlowSupport {
 
     private void bunnyEnabled(boolean enabled) {
         tenantSql(j -> j.update("""
-                INSERT INTO tenant_quota(tenant_id, bunny_enabled) VALUES (?, ?)
-                ON CONFLICT (tenant_id) DO UPDATE SET bunny_enabled = EXCLUDED.bunny_enabled""", t.tenantId(), enabled));
+                INSERT INTO tenant_quota(tenant_id, video_provider) VALUES (?, ?)
+                ON CONFLICT (tenant_id) DO UPDATE SET video_provider = EXCLUDED.video_provider""", t.tenantId(), enabled ? "BUNNY" : null));
     }
 
     private String section(boolean published) {

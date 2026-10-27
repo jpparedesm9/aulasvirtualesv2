@@ -73,6 +73,6 @@ class VideoS3SchemaTest extends AbstractIntegrationTest {
     @Test
     void bunnyPermissionIsOffByDefault() {
         owner.update("INSERT INTO tenant_quota(tenant_id) VALUES (?) ON CONFLICT (tenant_id) DO NOTHING", tenant);
-        assertThat(owner.queryForObject("SELECT bunny_enabled FROM tenant_quota WHERE tenant_id = ?", Boolean.class, tenant)).isFalse();
+        assertThat(owner.queryForObject("SELECT video_provider FROM tenant_quota WHERE tenant_id = ?", String.class, tenant)).isNull();
     }
 }

@@ -173,8 +173,8 @@ abstract class MaterialFlowSupport extends AbstractIntegrationTest {
 
     void setBunnyEnabled(UUID tenantId, boolean enabled) {
         tenantSql(tenantId, jdbc -> jdbc.update("""
-                INSERT INTO tenant_quota(tenant_id, bunny_enabled) VALUES (?, ?)
-                ON CONFLICT (tenant_id) DO UPDATE SET bunny_enabled = EXCLUDED.bunny_enabled""", tenantId, enabled));
+                INSERT INTO tenant_quota(tenant_id, video_provider) VALUES (?, ?)
+                ON CONFLICT (tenant_id) DO UPDATE SET video_provider = EXCLUDED.video_provider""", tenantId, enabled ? "BUNNY" : null));
     }
 
     void setVideoQuota(Long limit, Long max) {

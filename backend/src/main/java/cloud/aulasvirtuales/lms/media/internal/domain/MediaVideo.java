@@ -14,6 +14,8 @@ import org.hibernate.annotations.TenantId;
 public class MediaVideo {
     /** Error de un vídeo cuyo tamaño real en Bunny supera con mucho lo permitido (I-1). */
     public static final String OVER_QUOTA = "over-quota";
+    /** Error de análisis: la ingesta del conocimiento de ese {@code arev} se dio por imposible (spec VIDEO_SERVICE §3.4/§3.9). */
+    public static final String INGEST_FAILED = "INGEST_FAILED";
 
     @Id private UUID id;
     @TenantId @Column(name = "tenant_id", nullable = false) private UUID tenantId;
@@ -28,6 +30,11 @@ public class MediaVideo {
     @Column(name = "declared_size_bytes") private Long declaredSizeBytes;
     @Column(name = "asset_id") private UUID assetId;
     private String error;
+    @Column(name = "upload_expires_at") private Instant uploadExpiresAt;
+    @Column(name = "analysis_status", nullable = false) private String analysisStatus = "none";
+    @Column(name = "analysis_arev") private Integer analysisArev;
+    @Column(name = "analysis_error") private String analysisError;
+    @Column(name = "analysis_ingest_failures", nullable = false) private int analysisIngestFailures;
     @Column(name = "created_by") private UUID createdBy;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
     @Column(name = "updated_at", nullable = false) private Instant updatedAt = Instant.now();
@@ -75,6 +82,21 @@ public class MediaVideo {
         return v;
     }
 
+    /** Vídeo del servicio propio: external_id = id remoto (vid_…), sin asset; el navegador sube directo al bucket con una URL prefirmada. */
+    public static MediaVideo videoService(UUID id, String externalId, String title, long declaredBytes, UUID createdBy, Instant uploadExpiresAt) {
+        MediaVideo v = new MediaVideo();
+        v.id = id;
+        v.provider = MediaProvider.VIDEO_SERVICE;
+        v.externalId = externalId;
+        v.title = title;
+        v.status = VideoStatus.CREATED;
+        v.encodeProgress = 0;
+        v.declaredSizeBytes = declaredBytes;
+        v.uploadExpiresAt = uploadExpiresAt;
+        v.createdBy = createdBy;
+        return v;
+    }
+
     /** S3: el objeto ya está subido y comprobado (HEAD). READY al instante, sin codificación. True si cambió. La duración (opcional) viene del navegador. */
     public boolean markUploaded(long realSize, Integer duration) {
         if (status == VideoStatus.READY) return false;
@@ -111,6 +133,59 @@ public class MediaVideo {
         return changed;
     }
 
+    /**
+     * Aplica la vista del servicio de vídeo (spec VIDEO_SERVICE §3.4) y devuelve true si algo cambió. {@code next} ya viene mapeado
+     * (awaiting_upload/created → CREATED, processing → PROCESSING, ready → READY, failed/deleted → FAILED; para {@code deleted} el
+     * llamador pasa {@code errorCode = "remote-deleted"}). READY es terminal: un estado posterior no lo degrada ni toca el vídeo, pero el
+     * análisis sí sigue avanzando. CREATED no retrocede desde PROCESSING/UPLOADING. El análisis de un mismo {@code arev} que ya se dio
+     * por fallido en la ingesta ({@link #INGEST_FAILED}) se conserva; un {@code arev} distinto lo sobrescribe y reinicia el contador.
+     */
+    public boolean applyRemoteVideoService(VideoStatus next, Double durationSec, Long bytes, String errorCode,
+                                           String analysisStatus, Integer analysisArev, String analysisError) {
+        boolean wasReady = status == VideoStatus.READY;
+        boolean changed = false;
+        if (!wasReady && !(next == VideoStatus.CREATED && status != VideoStatus.CREATED)) {
+            int p = switch (next) { case READY -> 100; case PROCESSING -> 50; default -> next == status ? encodeProgress : 0; };
+            Integer duration = next == VideoStatus.READY && durationSec != null ? Integer.valueOf((int) Math.max(0L, Math.round(durationSec))) : durationSeconds;
+            Long size = next == VideoStatus.READY && bytes != null ? Long.valueOf(Math.max(0L, bytes)) : sizeBytes;
+            String thumb = next == VideoStatus.READY ? null : thumbnailUrl;
+            String err = next == VideoStatus.FAILED ? (errorCode == null || errorCode.isBlank() ? "remote-failed" : errorCode) : null;
+            changed = next != status || p != encodeProgress || !Objects.equals(duration, durationSeconds)
+                    || !Objects.equals(size, sizeBytes) || !Objects.equals(thumb, thumbnailUrl) || !Objects.equals(err, error);
+            status = next;
+            encodeProgress = p;
+            durationSeconds = duration;
+            sizeBytes = size;
+            thumbnailUrl = thumb;
+            error = err;
+        }
+        String nextAnalysis = analysisStatus == null ? "none" : analysisStatus;
+        boolean sameFailedIngest = INGEST_FAILED.equals(this.analysisError) && Objects.equals(analysisArev, this.analysisArev);
+        if (!sameFailedIngest) {
+            int failures = Objects.equals(analysisArev, this.analysisArev) ? analysisIngestFailures : 0;
+            changed |= !nextAnalysis.equals(this.analysisStatus) || !Objects.equals(analysisArev, this.analysisArev)
+                    || !Objects.equals(analysisError, this.analysisError) || failures != analysisIngestFailures;
+            this.analysisStatus = nextAnalysis;
+            this.analysisArev = analysisArev;
+            this.analysisError = analysisError;
+            this.analysisIngestFailures = failures;
+        }
+        if (!wasReady || changed) updatedAt = Instant.now();
+        return changed;
+    }
+
+    /** Un intento de ingesta del conocimiento falló: devuelve el total de fallos seguidos de este {@code arev}. */
+    public int recordIngestFailure() {
+        updatedAt = Instant.now();
+        return ++analysisIngestFailures;
+    }
+
+    public void resetIngestFailures() {
+        if (analysisIngestFailures == 0) return;
+        updatedAt = Instant.now();
+        analysisIngestFailures = 0;
+    }
+
     /** Fallo detectado aquí (p. ej. Bunny ya no lo conoce). Un vídeo READY no se degrada. Devuelve true si algo cambió. */
     public boolean markFailed(String reason) {
         if (status == VideoStatus.READY) return false;
@@ -145,6 +220,11 @@ public class MediaVideo {
     public Long getDeclaredSizeBytes() { return declaredSizeBytes; }
     public UUID getAssetId() { return assetId; }
     public String getError() { return error; }
+    public Instant getUploadExpiresAt() { return uploadExpiresAt; }
+    public String getAnalysisStatus() { return analysisStatus; }
+    public Integer getAnalysisArev() { return analysisArev; }
+    public String getAnalysisError() { return analysisError; }
+    public int getAnalysisIngestFailures() { return analysisIngestFailures; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

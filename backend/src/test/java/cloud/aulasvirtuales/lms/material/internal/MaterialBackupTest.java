@@ -76,7 +76,7 @@ class MaterialBackupTest extends MaterialFlowSupport {
         assertThat(api.get(teacherAgain, "/api/tenant/items/" + item + "/playback")).hasStatusOk().bodyJson().extractingPath("$.type").isEqualTo("file");
         tenantSql(jdbc -> {
             assertThat(jdbc.queryForObject("SELECT asset_id::text FROM media_video WHERE provider = 'S3'", String.class)).isEqualTo(assetId);
-            assertThat(jdbc.queryForObject("SELECT bunny_enabled FROM tenant_quota", Boolean.class)).isFalse();
+            assertThat(jdbc.queryForObject("SELECT video_provider FROM tenant_quota", String.class)).isNull();
         });
     }
 

@@ -171,7 +171,7 @@ public class MediaService implements Videos {
             // ni biblioteca configurada ni colección conocida: queda rastro para borrarlo a mano
             log.warn("Bunny sin configurar: el vídeo remoto {} no se pudo encolar para borrado", guid);
         } else {
-            deletions.enqueue(library, guid);
+            deletions.enqueue("BUNNY", library, guid);
         }
     }
 
@@ -222,7 +222,7 @@ public class MediaService implements Videos {
 
     @Override
     public void discardRemote(RemoteVideo remote) {
-        deletions.enqueue(remote.libraryId(), remote.guid());
+        deletions.enqueue("BUNNY", remote.libraryId(), remote.guid());
     }
 
     @Override
@@ -395,7 +395,7 @@ public class MediaService implements Videos {
         if (next.isEmpty()) return false;
         if ((next.get() == VideoStatus.PROCESSING || next.get() == VideoStatus.READY) && overQuota(v, r.storageSize())) {
             if (!v.markOverQuota()) return false;
-            deletions.enqueue(c.libraryId(), v.getExternalId());
+            deletions.enqueue("BUNNY", c.libraryId(), v.getExternalId());
             log.warn("Vídeo {} marcado FAILED (over-quota): Bunny informa {} bytes, declarados {}; borrado remoto encolado",
                     v.getId(), r.storageSize(), v.getDeclaredSizeBytes());
             return true;

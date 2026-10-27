@@ -6,7 +6,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Cola global de borrados en Bunny (tabla media_remote_deletion, sin RLS: solo biblioteca y GUID). La procesa MediaJobs. */
+/**
+ * Cola global de borrados remotos (tabla media_remote_deletion, sin RLS: solo proveedor, biblioteca/proyecto e id). La procesa MediaJobs.
+ * Para Bunny library_id es la biblioteca; para VIDEO_SERVICE es el project_id (prj_…).
+ */
 @Component
 public class RemoteDeletions {
 
@@ -17,13 +20,13 @@ public class RemoteDeletions {
     }
 
     /** Idempotente; participa en la transacción en curso (si se deshace, no queda nada encolado). */
-    public void enqueue(String libraryId, String externalId) {
-        if (libraryId == null || libraryId.isBlank() || externalId == null || externalId.isBlank()) return;
-        jdbc.update("INSERT INTO media_remote_deletion(id, library_id, external_id) VALUES (?, ?, ?) ON CONFLICT (library_id, external_id) DO NOTHING",
-                UUID.randomUUID(), libraryId, externalId);
+    public void enqueue(String provider, String libraryId, String externalId) {
+        if (provider == null || provider.isBlank() || libraryId == null || libraryId.isBlank() || externalId == null || externalId.isBlank()) return;
+        jdbc.update("INSERT INTO media_remote_deletion(id, provider, library_id, external_id) VALUES (?, ?, ?, ?) ON CONFLICT (library_id, external_id) DO NOTHING",
+                UUID.randomUUID(), provider, libraryId, externalId);
     }
 
-    public record Due(UUID id, String libraryId, String externalId, int attempts) { }
+    public record Due(UUID id, String provider, String libraryId, String externalId, int attempts) { }
 
     /**
      * Reclama hasta {@code limit} borrados vencidos (FOR UPDATE SKIP LOCKED: varias réplicas se los reparten) y programa ya el
@@ -39,8 +42,8 @@ public class RemoteDeletions {
                        next_attempt_at = now() + least(interval '6 hours', interval '1 minute' * power(2, least(d.attempts, 10)))
                  WHERE d.id IN (SELECT id FROM media_remote_deletion WHERE next_attempt_at <= now()
                                 ORDER BY next_attempt_at LIMIT ? FOR UPDATE SKIP LOCKED)
-                RETURNING d.id, d.library_id, d.external_id, d.attempts""",
-                (rs, i) -> new Due(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getInt(4)), limit);
+                RETURNING d.id, d.provider, d.library_id, d.external_id, d.attempts""",
+                (rs, i) -> new Due(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getString(4), rs.getInt(5)), limit);
     }
 
     public void done(UUID id) { jdbc.update("DELETE FROM media_remote_deletion WHERE id = ?", id); }

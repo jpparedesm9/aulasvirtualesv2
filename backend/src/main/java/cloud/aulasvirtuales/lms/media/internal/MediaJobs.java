@@ -75,6 +75,7 @@ public class MediaJobs {
         if (!c.isConfigured()) return 0;
         int done = 0;
         for (RemoteDeletions.Due d : deletions.claim(DELETE_BATCH)) {
+            if (!"BUNNY".equals(d.provider())) continue;   // los de VIDEO_SERVICE los despacha su propio proceso (se reintentan por backoff)
             if (!d.libraryId().equals(c.libraryId())) {
                 deletions.failed(d.id(), "pertenece a otra biblioteca (" + d.libraryId() + ")");
                 continue;

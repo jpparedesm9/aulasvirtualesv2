@@ -103,8 +103,8 @@ abstract class ForumFlowSupport extends AbstractIntegrationTest {
      */
     String visibleS3Video() {
         tenantSql(j -> j.update("""
-                INSERT INTO tenant_quota(tenant_id, bunny_enabled) VALUES (?, false)
-                ON CONFLICT (tenant_id) DO UPDATE SET bunny_enabled = false""", t.tenantId()));
+                INSERT INTO tenant_quota(tenant_id, video_provider) VALUES (?, NULL)
+                ON CONFLICT (tenant_id) DO UPDATE SET video_provider = NULL""", t.tenantId()));
         var s = api.post(teacher, "/api/tenant/courses/" + courseId + "/sections", "{\"title\":\"Semana\"}");
         assertThat(s).hasStatus(201);
         String sectionId = TenantApi.json(s, "$.id");

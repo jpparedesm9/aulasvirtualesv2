@@ -26,6 +26,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
             "site_home", "site_home_revision", "site_maintenance", "ai_chat_cache",
             "notification", "notification_preference",
             "forum_space", "forum_topic", "forum_post", "forum_reaction", "forum_read", "forum_report", "forum_attachment", "forum_activity", "forum_video", "forum_post_embedding",
+            "media_video_knowledge", "media_video_chunk", "media_video_chunk_embedding",
             "badge_award", "activity_mark", "item_progress",
             "assignment_activity", "assignment_submission", "assignment_submission_file",
             "event", "event_series", "event_attendance", "calendar_feed"));

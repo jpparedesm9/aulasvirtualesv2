@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.material.internal.domain;
 
+import cloud.aulasvirtuales.lms.media.MediaProvider;
 import jakarta.persistence.*;
 import java.time.Instant;
 import java.util.UUID;
@@ -13,7 +14,7 @@ public class TenantQuota {
     @Column(name = "file_bytes_limit") private Long fileBytesLimit;
     @Column(name = "max_video_bytes") private Long maxVideoBytes;
     @Column(name = "max_file_bytes") private Long maxFileBytes;
-    @Column(name = "bunny_enabled", nullable = false) private boolean bunnyEnabled;
+    @Enumerated(EnumType.STRING) @Column(name = "video_provider") private MediaProvider videoProvider;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt = Instant.now();
 
     protected TenantQuota() { }
@@ -26,11 +27,14 @@ public class TenantQuota {
     public Long getMaxVideoBytes() { return maxVideoBytes; }
     public Long getMaxFileBytes() { return maxFileBytes; }
 
-    /** Permiso de Bunny Stream para los vídeos nuevos (solo lo cambia el superadministrador; ADR-0028). */
-    public boolean isBunnyEnabled() { return bunnyEnabled; }
+    /**
+     * Destino de los vídeos nuevos elegido para la institución (S3, BUNNY o VIDEO_SERVICE); NULL = el de la plataforma. Solo lo cambia
+     * el superadministrador (ADR-0028). YOUTUBE no es un destino válido: lo valida el controlador.
+     */
+    public MediaProvider getVideoProvider() { return videoProvider; }
 
-    public void setBunnyEnabled(boolean bunnyEnabled) {
-        this.bunnyEnabled = bunnyEnabled;
+    public void setVideoProvider(MediaProvider videoProvider) {
+        this.videoProvider = videoProvider;
         this.updatedAt = Instant.now();
     }
 

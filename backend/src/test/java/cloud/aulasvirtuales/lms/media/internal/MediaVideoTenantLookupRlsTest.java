@@ -70,6 +70,15 @@ class MediaVideoTenantLookupRlsTest extends AbstractIntegrationTest {
         });
     }
 
+    void videoServiceVideo(UUID tenant, String externalId) {
+        JdbcTemplate o = new JdbcTemplate(owner);
+        new TransactionTemplate(new JdbcTransactionManager(owner)).executeWithoutResult(s -> {
+            o.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenant.toString());
+            o.update("INSERT INTO media_video(id, tenant_id, provider, external_id, title, status) VALUES (?, ?, 'VIDEO_SERVICE', ?, 'V', 'PROCESSING')",
+                    UUID.randomUUID(), tenant, externalId);
+        });
+    }
+
     Integer countAs(UUID tenant) {
         JdbcTemplate a = new JdbcTemplate(app);
         return new TransactionTemplate(new JdbcTransactionManager(app)).execute(s -> {
@@ -110,5 +119,18 @@ class MediaVideoTenantLookupRlsTest extends AbstractIntegrationTest {
         bunnyVideo(a, guid);
         new JdbcTemplate(owner).execute("DROP POLICY definer_lookup ON media_video");
         assertThat(new JdbcTemplate(app).queryForObject("SELECT media_video_tenant(?)", UUID.class, guid)).isNull();
+    }
+
+    @Test
+    void byProviderFindsVideoServiceRowWithoutTenantContext() {
+        UUID a = tenant("rls-d");
+        String vid = "vid_01HZX3K9M2Q4R5S6T7V8W9XYZ0";
+        videoServiceVideo(a, vid);
+
+        JdbcTemplate runtime = new JdbcTemplate(app);
+        assertThat(runtime.queryForObject("SELECT media_video_tenant_by_provider('VIDEO_SERVICE', ?)", UUID.class, vid)).isEqualTo(a);
+        assertThat(runtime.queryForObject("SELECT media_video_tenant_by_provider('BUNNY', ?)", UUID.class, vid)).isNull();
+        assertThat(runtime.queryForObject("SELECT media_video_tenant_by_provider('VIDEO_SERVICE', ?)", UUID.class, "vid_00000000000000000000000000")).isNull();
+        assertThat(countAs(null)).isZero();                 // la función no abre la tabla al rol de runtime
     }
 }
