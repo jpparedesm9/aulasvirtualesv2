@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.media.internal;
 
+import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoChunkIndexJobs;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoKnowledgeJobs;
@@ -27,13 +28,16 @@ class MediaScheduler {
     private final OriginsSync origins;
     private final VideoKnowledgeJobs knowledge;
     private final VideoChunkIndexJobs index;
+    private final Entitlements entitlements;
 
-    MediaScheduler(TenantLookup tenants, MediaJobs jobs, OriginsSync origins, VideoKnowledgeJobs knowledge, VideoChunkIndexJobs index) {
+    MediaScheduler(TenantLookup tenants, MediaJobs jobs, OriginsSync origins, VideoKnowledgeJobs knowledge, VideoChunkIndexJobs index,
+                   Entitlements entitlements) {
         this.tenants = tenants;
         this.jobs = jobs;
         this.origins = origins;
         this.knowledge = knowledge;
         this.index = index;
+        this.entitlements = entitlements;
     }
 
     @Scheduled(fixedDelayString = "${app.media.bunny.poll-delay:PT2M}", initialDelayString = "${app.media.bunny.poll-initial-delay:PT1M}")
@@ -98,7 +102,7 @@ class MediaScheduler {
 
     /**
      * Spec VIDEO_SERVICE §3.9: embeddings de los chunks del conocimiento, institución por institución y en serie (apagado con
-     * app.media.videoservice.index.enabled=false). Sin depender de la configuración del servicio: los chunks ya ingeridos se indexan igual.
+     * app.media.videoservice.index.enabled=false). Se omiten las instituciones cuyo plan no incluye IA (spec cobros A §8). Sin depender de la configuración del servicio: los chunks ya ingeridos se indexan igual.
      */
     @Scheduled(fixedDelayString = "${app.media.videoservice.index-delay:PT2M}", initialDelayString = "${app.media.videoservice.index-initial-delay:PT2M}")
     void indexChunks() {
@@ -112,6 +116,7 @@ class MediaScheduler {
         }
         for (UUID tenantId : active) {
             try {
+                if (!entitlements.current(tenantId).aiEnabled()) continue;   // sin plan de pago no se gasta IA (spec cobros A §8)
                 TenantContext.runAs(tenantId, () -> index.tick());
             } catch (RuntimeException e) {
                 log.warn("Embeddings de los vídeos fallidos para el tenant {}: {}", tenantId, e.getClass().getName());

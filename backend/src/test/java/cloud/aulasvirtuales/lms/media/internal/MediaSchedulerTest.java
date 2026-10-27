@@ -7,6 +7,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import cloud.aulasvirtuales.lms.billing.Entitlement;
+import cloud.aulasvirtuales.lms.billing.Entitlements;
+import cloud.aulasvirtuales.lms.billing.PlanKind;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoChunkIndexJobs;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoKnowledgeJobs;
@@ -22,7 +25,11 @@ class MediaSchedulerTest {
     final OriginsSync origins = mock(OriginsSync.class);
     final VideoKnowledgeJobs knowledge = mock(VideoKnowledgeJobs.class);
     final VideoChunkIndexJobs index = mock(VideoChunkIndexJobs.class);
-    final MediaScheduler scheduler = new MediaScheduler(tenants, jobs, origins, knowledge, index);
+    final Entitlements entitlements = mock(Entitlements.class);
+    final MediaScheduler scheduler = new MediaScheduler(tenants, jobs, origins, knowledge, index, entitlements);
+
+    static final Entitlement WITH_AI = new Entitlement("BASIC", PlanKind.COMMUNITY, 50, 1, true, false, null, null, false);
+    static final Entitlement WITHOUT_AI = new Entitlement("FREE", PlanKind.FREE, 5, 1, false, false, null, null, false);
 
     @Test
     void withoutBunnyThePollDoesNotEvenListTheInstitutions() {
@@ -97,6 +104,7 @@ class MediaSchedulerTest {
 
         when(index.enabled()).thenReturn(true);
         when(tenants.activeTenantIds()).thenReturn(List.of(UUID.randomUUID(), UUID.randomUUID()));
+        when(entitlements.current(org.mockito.ArgumentMatchers.any())).thenReturn(WITH_AI);
         org.mockito.Mockito.doThrow(new IllegalStateException("fallo")).doNothing().when(index).tick();
         assertThatCode(scheduler::indexChunks).doesNotThrowAnyException();
         verify(index, times(2)).tick();
@@ -107,5 +115,24 @@ class MediaSchedulerTest {
         when(index.enabled()).thenReturn(true);
         when(tenants.activeTenantIds()).thenThrow(new IllegalStateException("base de datos caída"));
         assertThatCode(scheduler::indexChunks).doesNotThrowAnyException();
+    }
+
+    @Test
+    void institutionsWithoutAiInTheirPlanAreNotIndexed() {
+        UUID free = UUID.randomUUID();
+        UUID paid = UUID.randomUUID();
+        java.util.List<UUID> ran = new java.util.ArrayList<>();
+        when(index.enabled()).thenReturn(true);
+        when(tenants.activeTenantIds()).thenReturn(List.of(free, paid));
+        when(entitlements.current(free)).thenReturn(WITHOUT_AI);
+        when(entitlements.current(paid)).thenReturn(WITH_AI);
+        org.mockito.Mockito.doAnswer(inv -> {
+            ran.add(cloud.aulasvirtuales.lms.shared.tenant.TenantContext.require());
+            return null;
+        }).when(index).tick();
+
+        scheduler.indexChunks();
+
+        org.assertj.core.api.Assertions.assertThat(ran).as("sin IA en el plan no se gasta embedding").containsExactly(paid);
     }
 }

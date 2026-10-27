@@ -27,7 +27,8 @@ public class VideoChunkEmbeddingStore {
 
     /**
      * Un acierto de la búsqueda: {@code chunkId} es el id del chunk en el servicio ({@code <videoId>:a<arev>:…}); {@code snippet}, los
-     * primeros {@value #SNIPPET} caracteres del texto; {@code score}, el parecido de coseno ({@code forum_dot} / normas).
+     * primeros {@value #SNIPPET} caracteres del texto; {@code score}, el parecido de coseno real en [-1, 1]:
+     * {@code forum_dot(vector, q) / (norma guardada × norma de la consulta)} (el spec §3.9 divide solo por la norma guardada; el orden es el mismo).
      */
     public record Hit(UUID videoId, String chunkId, String kind, Integer chapter, double startSec, double endSec, String snippet, double score) { }
 
@@ -38,7 +39,7 @@ public class VideoChunkEmbeddingStore {
     public static final int SNIPPET = 300;
 
     /**
-     * Chunks de la institución sin vector, con vector de otro modelo u otras dimensiones, o cuyo texto ya no tiene el hash guardado.
+     * Chunks de la institución (con texto no vacío: nunca se embebe un blanco) sin vector, con vector de otro modelo u otras dimensiones, o cuyo texto ya no tiene el hash guardado.
      * {@code tenant_id} explícito (no solo RLS). Se saltan los ya intentados en la pasada ({@code :exclude}) y los apartados por el job
      * mientras su texto conserve el hash anotado (pares {@code (id, hash)}): un cambio de texto los libera solo.
      */
@@ -46,7 +47,7 @@ public class VideoChunkEmbeddingStore {
             SELECT c.id, c.tenant_id, c.video_id, c.text, c.text_hash
               FROM media_video_chunk c
               LEFT JOIN media_video_chunk_embedding e ON e.chunk_id = c.id
-             WHERE c.tenant_id = :tenant
+             WHERE c.tenant_id = :tenant AND btrim(c.text, E' \\t\\n\\r\\f') <> ''
                AND (e.chunk_id IS NULL OR e.model_id <> :model OR e.dimensions <> :dims OR e.text_hash <> c.text_hash)
                AND NOT (c.id = ANY(CAST(:exclude AS uuid[])))
                AND NOT EXISTS (SELECT 1 FROM unnest(CAST(:sid AS uuid[]), CAST(:shash AS text[])) h(id, hex)
@@ -73,7 +74,7 @@ public class VideoChunkEmbeddingStore {
                 SELECT e.chunk_id, e.vector, e.norm
                   FROM media_video_chunk_embedding e
                   JOIN media_video_chunk c ON c.id = e.chunk_id AND c.text_hash = e.text_hash
-                 WHERE e.video_id = ANY(CAST(:videos AS uuid[])) AND e.model_id = :model AND e.dimensions = :dims
+                 WHERE e.tenant_id = :tenant AND e.video_id = ANY(CAST(:videos AS uuid[])) AND e.model_id = :model AND e.dimensions = :dims
                  ORDER BY e.video_id, c.start_sec, e.chunk_id
                  LIMIT :candidates
             )
@@ -124,7 +125,7 @@ public class VideoChunkEmbeddingStore {
         for (float x : query) sum += (double) x * x;
         double qnorm = Math.sqrt(sum);
         if (!(qnorm > 0) || !Double.isFinite(qnorm)) return List.of();
-        return jdbc.sql(SEARCH).param("videos", uuids(visibleVideoIds)).param("model", modelId).param("dims", query.length)
+        return jdbc.sql(SEARCH).param("tenant", TenantContext.require()).param("videos", uuids(visibleVideoIds)).param("model", modelId).param("dims", query.length)
                 .param("candidates", MAX_CANDIDATES).param("snippet", SNIPPET).param("q", literal(query)).param("qnorm", qnorm)
                 .param("limit", limit)
                 .query((rs, n) -> new Hit(rs.getObject("video_id", UUID.class), rs.getString("chunk_id"), rs.getString("kind"),
@@ -139,8 +140,9 @@ public class VideoChunkEmbeddingStore {
         if (videoIds.isEmpty()) return false;
         return jdbc.sql("""
                 SELECT EXISTS (SELECT 1 FROM media_video_chunk_embedding
-                                WHERE video_id = ANY(CAST(:videos AS uuid[])) AND model_id = :model AND dimensions = :dims)""")
-                .param("videos", uuids(videoIds)).param("model", modelId).param("dims", dims).query(Boolean.class).single();
+                                WHERE tenant_id = :tenant AND video_id = ANY(CAST(:videos AS uuid[]))
+                                  AND model_id = :model AND dimensions = :dims)""")
+                .param("tenant", TenantContext.require()).param("videos", uuids(videoIds)).param("model", modelId).param("dims", dims).query(Boolean.class).single();
     }
 
     private static String uuids(Collection<UUID> ids) { return ids.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}")); }

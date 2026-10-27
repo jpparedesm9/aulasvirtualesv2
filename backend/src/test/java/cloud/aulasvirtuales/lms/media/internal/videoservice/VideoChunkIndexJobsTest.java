@@ -316,6 +316,20 @@ class VideoChunkIndexJobsTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void blankChunkTextIsNeverEmbedded() {
+        UUID t = newTenant("vcw");
+        List<Chunk> cs = video(t, " \n\t ", "Fragmento con texto");
+
+        tick(t);
+
+        assertThat(embedded()).containsExactly("Fragmento con texto");
+        assertThat(row(t, cs.get(0))).isNull();
+        calls.clear();
+        tick(t);
+        assertThat(calls).as("el blanco no queda pendiente para siempre").isEmpty();
+    }
+
+    @Test
     void searchRanksByDotAndFiltersItems() {
         UUID t = newTenant("vcs");
         float[] a = unit(0);
