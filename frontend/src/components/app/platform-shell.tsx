@@ -1,5 +1,5 @@
 'use client';
-import { Banknote, Building2, Clapperboard, CreditCard, Gauge, HardDrive, Layers, Mail, Palette, Receipt, ScrollText, Server, Shapes, Sparkles, Ticket } from 'lucide-react';
+import { Banknote, Building2, Clapperboard, Film, CreditCard, Gauge, HardDrive, Layers, Mail, Palette, Receipt, ScrollText, Server, Shapes, Sparkles, Ticket } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { usePathname, useRouter } from 'next/navigation';
 import type { ReactNode } from 'react';
@@ -48,6 +48,7 @@ function PlatformShellContent({ me, initialLocale, children }: PlatformShellProp
       ...group('platform.services', t('groupServices'), Server, [
         { href: '/console/settings/storage', label: t('storage'), icon: HardDrive },
         { href: '/console/settings/bunny', label: t('bunny'), icon: Clapperboard },
+        { href: '/console/settings/video-service', label: t('videoService'), icon: Film },
         { href: '/console/settings/material', label: t('materialQuotas'), icon: Gauge },
         { href: '/console/settings/mail', label: t('mail'), icon: Mail },
         { href: '/console/settings/paypal', label: t('paypal'), icon: CreditCard },

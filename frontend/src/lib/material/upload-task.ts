@@ -252,6 +252,8 @@ class VideoUploadTask implements UploadTask {
         await this.#startS3(gen, ticket);
         return;
       }
+      // La rama VIDEO_SERVICE (PUT con cabeceras exactas + complete) llega con la tarea 12; hasta entonces el fallo es explícito.
+      if (ticket.provider === 'VIDEO_SERVICE') throw new Error('VIDEO_SERVICE upload not supported yet');
       this.#provider = 'BUNNY';
       this.#ticket = ticket;
       await this.#startTus(gen);
