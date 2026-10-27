@@ -5,8 +5,8 @@ import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
-import cloud.aulasvirtuales.lms.storage.internal.BucketCorsPreparer;
-import cloud.aulasvirtuales.lms.storage.internal.S3Clients;
+import cloud.aulasvirtuales.lms.storage.ExtraCorsOrigins;
+import cloud.aulasvirtuales.lms.storage.Storage;
 import cloud.aulasvirtuales.lms.storage.internal.StorageConfigProvider;
 import cloud.aulasvirtuales.lms.storage.internal.StorageConnectionTester;
 import cloud.aulasvirtuales.lms.storage.internal.StorageProperties;
@@ -18,7 +18,6 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,18 +38,16 @@ public class PlatformStorageController {
     private final PlatformSettings settings;
     private final StorageConfigProvider config;
     private final StorageConnectionTester tester;
-    private final BucketCorsPreparer cors;
-    private final S3Clients clients;
-    private final String baseDomain;
+    private final Storage storage;
+    private final ExtraCorsOrigins extraOrigins;
 
     public PlatformStorageController(PlatformSettings settings, StorageConfigProvider config, StorageConnectionTester tester,
-                                     BucketCorsPreparer cors, S3Clients clients, @Value("${app.tenancy.base-domain}") String baseDomain) {
+                                     Storage storage, ExtraCorsOrigins extraOrigins) {
         this.settings = settings;
         this.config = config;
         this.tester = tester;
-        this.cors = cors;
-        this.clients = clients;
-        this.baseDomain = baseDomain;
+        this.storage = storage;
+        this.extraOrigins = extraOrigins;
     }
 
     @GetMapping
@@ -73,11 +70,11 @@ public class PlatformStorageController {
         return r;
     }
 
+    /** La regla incluye los dominios propios verificados (spec §3.8): preparar el bucket ya no los borra. */
     @PostMapping("/prepare")
     public Map<String, String> prepare() {
-        S3Clients.Holder h = clients.requireConfigured();
         try {
-            String mode = cors.prepare(h.s3(), h.props().bucket(), baseDomain);
+            String mode = storage.prepareBucketCors(extraOrigins.origins());
             settings.recordAudit(actor(), "storage.prepare_bucket", null, "cors=" + mode);
             return Map.of("cors", mode);
         } catch (SdkException e) {

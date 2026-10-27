@@ -12,6 +12,11 @@ public interface TenantLookup {
     Optional<UUID> resolveHost(String normalizedHost);
     /** Ids de las instituciones activas (para tareas programadas que recorren todos los tenants). */
     List<UUID> activeTenantIds();
+    /**
+     * Hostnames de los dominios propios ({@code CUSTOM}) {@code VERIFIED} de las instituciones activas, de todas (lectura global: la tabla
+     * de dominios no tiene RLS), ordenados y sin duplicados. Los subdominios de la plataforma no entran: ya los cubre {@code *.<base>}.
+     */
+    List<String> verifiedCustomHostnames();
     /** Descarta la información cacheada del tenant (tras modificar sus ajustes por fuera de la administración habitual). */
     void evict(UUID tenantId);
     boolean isPlatformHost(String normalizedHost);

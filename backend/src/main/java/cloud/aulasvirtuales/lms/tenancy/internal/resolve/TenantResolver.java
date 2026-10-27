@@ -64,6 +64,12 @@ public class TenantResolver implements TenantLookup {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<String> verifiedCustomHostnames() {
+        return domains.verifiedCustomHostnames();
+    }
+
+    @Override
     public Optional<TenantInfo> current() {
         return TenantContext.current().filter(id -> !TenantContext.PLATFORM.equals(id)).flatMap(this::byId);
     }

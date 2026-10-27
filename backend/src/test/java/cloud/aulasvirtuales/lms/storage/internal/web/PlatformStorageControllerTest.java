@@ -1,11 +1,22 @@
 package cloud.aulasvirtuales.lms.storage.internal.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import cloud.aulasvirtuales.lms.storage.ExtraCorsOrigins;
+import cloud.aulasvirtuales.lms.storage.internal.BucketCorsPreparer;
+import cloud.aulasvirtuales.lms.storage.internal.S3Clients;
 import cloud.aulasvirtuales.lms.storage.internal.StorageConfigProvider;
+import cloud.aulasvirtuales.lms.storage.internal.StorageConnectionTester;
+import cloud.aulasvirtuales.lms.storage.internal.StorageProperties;
+import cloud.aulasvirtuales.lms.storage.internal.StorageService;
+import cloud.aulasvirtuales.lms.support.TenantDomainTestData;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import com.jayway.jsonpath.JsonPath;
 import java.net.URI;
@@ -17,7 +28,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.mockito.ArgumentCaptor;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.PutBucketCorsRequest;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 class PlatformStorageControllerTest extends AbstractIntegrationTest {
 
@@ -29,6 +46,8 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
     @Autowired StorageConfigProvider config;
     @Autowired DataSource dataSource;
     @Autowired TestFixtures fixtures;
+    @Autowired StorageConnectionTester tester;
+    @Autowired ExtraCorsOrigins extraOrigins;
 
     String root;
     UUID rootId;
@@ -121,6 +140,44 @@ class PlatformStorageControllerTest extends AbstractIntegrationTest {
                     .contentType(MediaType.APPLICATION_JSON).content(body)).hasStatus(422);
         }
         assertThat(settings.recentAudit(200).stream().filter(a -> "storage.test".equals(a.action())).count()).isEqualTo(before);
+    }
+
+    @Test
+    void prepareBucketFromStorageScreenKeepsCustomDomains() {
+        String custom = TenantDomainTestData.randomHost("prep");
+        String pending = TenantDomainTestData.randomHost("prep-pend");
+        TenantDomainTestData domains = new TenantDomainTestData(dataSource);
+        UUID t = fixtures.provision("stprep").tenantId();
+        domains.insert(t, custom, "CUSTOM", "VERIFIED");
+        domains.insert(t, pending, "CUSTOM", "PENDING");
+        S3Client s3 = mock(S3Client.class);
+        StorageProperties props = new StorageProperties("https://r2.example", "auto", "aulas-test", "AK", "SK", true, "", 1024, true);
+        StorageConfigProvider cfg = mock(StorageConfigProvider.class);
+        when(cfg.current()).thenReturn(props);
+        S3Clients clients = mock(S3Clients.class);
+        when(clients.requireConfigured()).thenReturn(new S3Clients.Holder(props, s3, mock(S3Presigner.class)));
+        PlatformStorageController controller = new PlatformStorageController(settings, cfg, tester,
+                new StorageService(cfg, clients, new BucketCorsPreparer(), HOST), extraOrigins);
+        SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken(
+                new AuthenticatedPrincipal(rootId, null, AuthenticatedPrincipal.Kind.PLATFORM, "es"), null));
+        try {
+            assertThat(controller.prepare()).containsEntry("cors", "specific");
+        } finally {
+            SecurityContextHolder.clearContext();
+            domains.deleteAll();
+        }
+
+        ArgumentCaptor<PutBucketCorsRequest> c = ArgumentCaptor.forClass(PutBucketCorsRequest.class);
+        verify(s3).putBucketCors(c.capture());
+        assertThat(c.getValue().corsConfiguration().corsRules().getFirst().allowedOrigins())
+                .startsWith("https://aulasvirtuales.cloud", "https://*.aulasvirtuales.cloud").contains("https://" + custom)
+                .doesNotContain("https://" + pending);
+        assertThat(settings.recentAudit(10)).anyMatch(a -> "storage.prepare_bucket".equals(a.action()) && "cors=specific".equals(a.detail()));
+    }
+
+    @Test
+    void prepareWithoutStorageConfiguredIsRejected() {
+        assertThat(mvc.post().uri(BASE + "/prepare").header("Host", HOST).header("Authorization", "Bearer " + root)).hasStatus(503);
     }
 
     @Test
