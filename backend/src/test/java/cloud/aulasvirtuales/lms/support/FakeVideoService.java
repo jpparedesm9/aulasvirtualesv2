@@ -11,7 +11,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -168,6 +167,17 @@ public final class FakeVideoService {
         v.bytes = bytes;
     }
 
+    /** Como si el navegador hubiera hecho el PUT al bucket con {@code bytes} bytes (sin pasar por HTTP). */
+    public synchronized void simulateUpload(String id, long bytes) {
+        Video v = videos.get(id);
+        if (v == null) return;
+        v.uploaded = true;
+        v.uploadedBytes = bytes;
+    }
+
+    /** PUT correcto: el tamaño declarado al crear. */
+    public void simulateUpload(String id) { video(id).ifPresent(v -> simulateUpload(id, v.sizeBytes)); }
+
     /** Código de {@code error} del vídeo (p. ej. UPLOAD_EXPIRED) que devolverá GET. */
     public void setError(String id, String code) { video(id).ifPresent(v -> v.errorCode = code); }
 
@@ -235,7 +245,8 @@ public final class FakeVideoService {
             String path = ex.getRequestURI().getPath();
             String auth = ex.getRequestHeaders().getFirst("Authorization");
             byte[] raw = ex.getRequestBody().readAllBytes();
-            String body = new String(raw, StandardCharsets.UTF_8);
+            // el cuerpo de un PUT al «bucket» es el vídeo: no se guarda, solo su tamaño
+            String body = path.startsWith("/bucket/") ? "(" + raw.length + " bytes)" : new String(raw, StandardCharsets.UTF_8);
             requests.add(new Request(method, path, ex.getRequestURI().getRawQuery(), auth, body));
             for (Map.Entry<String, Failure> f : failures.entrySet()) {
                 String[] mp = f.getKey().split(" ", 2);
@@ -401,6 +412,17 @@ public final class FakeVideoService {
     private void complete(HttpExchange ex, Video v) throws IOException {
         switch (v.status) {
             case "awaiting_upload" -> {
+                if (!v.uploaded) {
+                    error(ex, 409, "UPLOAD_NOT_FOUND", "el objeto aún no está en el bucket");
+                    return;
+                }
+                if (v.uploadedBytes != v.sizeBytes) {
+                    v.status = "failed";
+                    v.errorCode = "UPLOAD_SIZE_MISMATCH";
+                    v.uploaded = false;
+                    error(ex, 422, "UPLOAD_SIZE_MISMATCH", "el tamaño subido no coincide con el declarado");
+                    return;
+                }
                 v.status = "processing";
                 reply(ex, 202, "{\"id\":\"" + v.id + "\",\"status\":\"processing\",\"statusUrl\":\"/v1/videos/" + v.id + "\"}");
             }

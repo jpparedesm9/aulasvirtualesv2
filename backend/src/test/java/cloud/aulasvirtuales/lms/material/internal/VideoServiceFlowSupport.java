@@ -59,10 +59,16 @@ abstract class VideoServiceFlowSupport extends MaterialFlowSupport {
         return TenantApi.json(r, "$.itemId");
     }
 
-    /** {@code POST …/video-upload/complete} del docente. */
+    /** PUT al bucket del fake (tamaño declarado) y {@code POST …/video-upload/complete} del docente. */
     MvcTestResult completeServiceVideo(String itemId) { return completeServiceVideo(itemId, null); }
 
     MvcTestResult completeServiceVideo(String itemId, Integer durationSeconds) {
+        service.simulateUpload(serviceIdOf(itemId));
+        return completeServiceVideoWithoutUpload(itemId, durationSeconds);
+    }
+
+    /** {@code complete} sin PUT previo (el fake responde 409 UPLOAD_NOT_FOUND); con {@code service.simulateUpload(id, bytes)} se fija otro tamaño. */
+    MvcTestResult completeServiceVideoWithoutUpload(String itemId, Integer durationSeconds) {
         return api.post(teacher, "/api/tenant/items/" + itemId + "/video-upload/complete",
                 durationSeconds == null ? "{}" : "{\"durationSeconds\":" + durationSeconds + "}");
     }
@@ -82,13 +88,16 @@ abstract class VideoServiceFlowSupport extends MaterialFlowSupport {
         String body = service.webhookBody(videoId, event);
         if (bodyMutator != null) body = bodyMutator.apply(body);
         long ts = Instant.now().getEpochSecond();
-        return postWebhookRaw(body, Long.toString(ts), FakeVideoService.sign(FakeVideoService.WEBHOOK_SECRET, ts, body));
+        return postWebhookRaw(body, Long.toString(ts), FakeVideoService.sign(FakeVideoService.WEBHOOK_SECRET, ts, body), event);
     }
 
     /** POST al webhook con cabeceras a mano (null = cabecera ausente). */
-    MvcTestResult postWebhookRaw(String body, String timestamp, String signature) {
+    MvcTestResult postWebhookRaw(String body, String timestamp, String signature) { return postWebhookRaw(body, timestamp, signature, null); }
+
+    MvcTestResult postWebhookRaw(String body, String timestamp, String signature, String event) {
         var req = mvc.post().uri(URI.create(WEBHOOK_URI)).header("Host", API_HOST).contentType(MediaType.APPLICATION_JSON)
                 .content(body.getBytes(StandardCharsets.UTF_8));
+        if (event != null) req = req.header("X-Video-Event", event);
         if (timestamp != null) req = req.header("X-Video-Timestamp", timestamp);
         if (signature != null) req = req.header("X-Video-Signature", signature);
         return req.exchange();

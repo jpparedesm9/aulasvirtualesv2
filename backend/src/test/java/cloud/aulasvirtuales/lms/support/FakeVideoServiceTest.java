@@ -63,11 +63,11 @@ class FakeVideoServiceTest extends AbstractIntegrationTest {
     void createGetCompleteAndReadyThroughTheRealClient() throws Exception {
         String external = UUID.randomUUID().toString();
         String tenant = UUID.randomUUID().toString();
-        UploadGrantView grant = client.createUpload(config, new CreateUploadRequest(external, tenant, "Clase 1", "clase.mp4", 1234, "video/mp4",
+        UploadGrantView grant = client.createUpload(config, new CreateUploadRequest(external, tenant, "Clase 1", "clase.mp4", 1, "video/mp4",
                 null, 90.5, tenant, UUID.randomUUID().toString(), false, null));
         assertThat(grant.videoId()).matches("^vid_[0-9A-HJKMNP-TV-Z]{26}$");
         assertThat(grant.headers()).containsEntry("content-type", "video/mp4");
-        assertThat(grant.maxBytes()).isEqualTo(1234);
+        assertThat(grant.maxBytes()).isEqualTo(1);
         assertThat(fake.lastCreateBody().orElseThrow().path("durationSec").asDouble()).isEqualTo(90.5);
 
         var created = client.getVideo(config, grant.videoId()).orElseThrow();
@@ -77,9 +77,10 @@ class FakeVideoServiceTest extends AbstractIntegrationTest {
         HttpResponse<Void> put = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(grant.url()))
                 .header("Content-Type", "video/mp4").PUT(HttpRequest.BodyPublishers.ofString("x")).build(), HttpResponse.BodyHandlers.discarding());
         assertThat(put.statusCode()).isEqualTo(200);
+        assertThat(fake.requests().stream().filter(r -> r.path().startsWith("/bucket/")).allMatch(r -> r.body().equals("(1 bytes)"))).isTrue();
         assertThat(fake.video(grant.videoId()).orElseThrow().uploaded).isTrue();
 
-        assertThat(client.completeUpload(config, grant.videoId(), null).status()).isEqualTo("processing");
+        assertThat(client.completeUpload(config, grant.videoId(), null).status()).isEqualTo("processing");   // tras el PUT del tamaño declarado
         fake.setStatus(grant.videoId(), "ready", 90.5, 1234L);
         var ready = client.getVideo(config, grant.videoId()).orElseThrow();
         assertThat(ready.status()).isEqualTo("ready");
@@ -94,6 +95,28 @@ class FakeVideoServiceTest extends AbstractIntegrationTest {
         assertThat(fake.video(grant.videoId())).isEmpty();
         assertThat(fake.count("DELETE", "/v1/videos/" + grant.videoId())).isEqualTo(1);
         assertThat(fake.requests().stream().anyMatch(r -> "deleteFiles=true".equals(r.query()))).isTrue();
+    }
+
+    @Test
+    void completeNeedsTheObjectWithTheDeclaredSize() throws Exception {
+        String t = UUID.randomUUID().toString();
+        UploadGrantView g = client.createUpload(config, new CreateUploadRequest(UUID.randomUUID().toString(), t, "C", "c.mp4", 4, "video/mp4",
+                null, null, t, UUID.randomUUID().toString(), false, null));
+        var e = org.junit.jupiter.api.Assertions.assertThrows(cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceException.class,
+                () -> client.completeUpload(config, g.videoId(), null));
+        assertThat(e.status()).isEqualTo(409);
+        assertThat(e.code()).isEqualTo("UPLOAD_NOT_FOUND");
+        assertThat(fake.video(g.videoId()).orElseThrow().status).isEqualTo("awaiting_upload");   // sin cambios: se puede reintentar
+
+        HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(g.url())).header("Content-Type", "video/mp4")
+                .PUT(HttpRequest.BodyPublishers.ofString("xx")).build(), HttpResponse.BodyHandlers.discarding());   // 2 bytes ≠ 4
+        e = org.junit.jupiter.api.Assertions.assertThrows(cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceException.class,
+                () -> client.completeUpload(config, g.videoId(), null));
+        assertThat(e.status()).isEqualTo(422);
+        assertThat(e.code()).isEqualTo("UPLOAD_SIZE_MISMATCH");
+        var v = client.getVideo(config, g.videoId()).orElseThrow();
+        assertThat(v.status()).isEqualTo("failed");
+        assertThat(v.errorCode()).isEqualTo("UPLOAD_SIZE_MISMATCH");
     }
 
     @Test
