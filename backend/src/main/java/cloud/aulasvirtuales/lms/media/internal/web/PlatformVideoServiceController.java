@@ -18,7 +18,6 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import jakarta.validation.Valid;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -65,10 +64,9 @@ public class PlatformVideoServiceController {
     @GetMapping
     public VideoServiceView get() {
         VideoServiceConfig c = config.current();
-        // Task 10 rellena la lista deseada, el estado de la última sincronización y la regla CORS (spec §3.8, §10.1)
         return new VideoServiceView(settings.view(SettingKeys.VIDEO_SERVICE), c.isConfigured(),
                 !c.playbackSecret().isEmpty() && !c.deliveryBaseUrl().isEmpty(), c.canVerifyWebhooks(), props.webhookUrl(), c.deliveryOrigin(),
-                List.of(), new OriginsStatus(false, 0, 0, false), "");
+                originsSync.desired(), OriginsStatus.of(originsSync.lastSync()), originsSync.corsRuleJson());
     }
 
     /**
@@ -84,7 +82,18 @@ public class PlatformVideoServiceController {
             throw new DomainException(ErrorCode.VALIDATION).withMessageKey("error.media.project-in-use");
         }
         settings.update(actor(), values);
+        syncAfterSave();
         return get();
+    }
+
+    /** Spec §3.8 (c): un fallo solo se refleja en {@code origins.failed} de la respuesta; nunca deshace ni bloquea el guardado. */
+    private void syncAfterSave() {
+        if (!config.current().isConfigured()) return;
+        try {
+            originsSync.sync();
+        } catch (RuntimeException e) {
+            log.warn("Ajustes guardados, pero no se pudieron sincronizar los orígenes del servicio de vídeo: {}", e.getMessage());
+        }
     }
 
     @PostMapping("/test")

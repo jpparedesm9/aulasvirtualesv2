@@ -1,22 +1,35 @@
 package cloud.aulasvirtuales.lms.media.internal.web;
 
+import cloud.aulasvirtuales.lms.media.internal.videoservice.AllowedOrigins;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.LastSync;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfig;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.settings.SettingView;
 import jakarta.validation.constraints.Size;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 public final class VideoServiceSettingsDtos {
     private VideoServiceSettingsDtos() { }
 
-    /** Resultado de la última sincronización de orígenes (spec §3.8); {@code known=false} hasta que haya una. */
-    public record OriginsStatus(boolean known, int count, int max, boolean overflow) { }
+    /**
+     * Resultado de la última sincronización de orígenes en este proceso (spec §3.8): {@code known=false} (y {@code syncedAt} nulo) hasta que haya
+     * una; {@code failed} = el último intento falló (count/max/overflow son entonces los del último éxito). {@code overflow} → tarjeta en rojo.
+     */
+    public record OriginsStatus(boolean known, int count, int max, boolean overflow, boolean failed, Instant syncedAt) {
+
+        public static OriginsStatus of(Optional<LastSync> last) {
+            return last.map(l -> new OriginsStatus(true, l.count(), l.max(), l.overflow(), l.failed(), l.at()))
+                    .orElse(new OriginsStatus(false, 0, AllowedOrigins.DEFAULT_MAX, false, false, null));
+        }
+    }
 
     /**
      * playbackReady = hay secreto de reproducción y URL de entrega; webhookReady = hay secreto de webhooks. {@code desiredOrigins} y
-     * {@code corsRuleJson} son la lista calculada de §3.8 y la regla CORS del bucket (§10.1).
+     * {@code corsRuleJson} son la lista calculada de §3.8 (comodín primero, ≤ 50) y la regla CORS del bucket en JSON de S3/R2 (§10.1).
      */
     public record VideoServiceView(List<SettingView> fields, boolean configured, boolean playbackReady, boolean webhookReady, String webhookUrl,
                                    String deliveryOrigin, List<String> desiredOrigins, OriginsStatus origins, String corsRuleJson) { }

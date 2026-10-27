@@ -116,9 +116,16 @@ public class VideoServiceHttpClient {
     }
 
     public List<String> getAllowedOrigins(VideoServiceConfig c) {
+        return allowedOrigins(c).origins();
+    }
+
+    /** {@code GET /v1/allowed-origins} con el tope del proyecto ({@code max}; si falta o no es válido, {@value AllowedOrigins#DEFAULT_MAX}). */
+    public AllowedOrigins allowedOrigins(VideoServiceConfig c) {
+        JsonNode n = send(c, "GET", "/v1/allowed-origins", null);
         List<String> out = new ArrayList<>();
-        for (JsonNode o : send(c, "GET", "/v1/allowed-origins", null).path("origins")) out.add(o.asString(""));
-        return out;
+        for (JsonNode o : n.path("origins")) out.add(o.asString(""));
+        int max = n.path("max").isInt() && n.path("max").asInt() > 0 ? n.path("max").asInt() : AllowedOrigins.DEFAULT_MAX;
+        return new AllowedOrigins(out, max);
     }
 
     /** Sustituye TODA la lista de orígenes del proyecto. */

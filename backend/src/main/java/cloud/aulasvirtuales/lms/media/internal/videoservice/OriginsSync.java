@@ -1,7 +1,23 @@
 package cloud.aulasvirtuales.lms.media.internal.videoservice;
 
+import java.util.List;
+import java.util.Optional;
+
 /** Sincronización de los orígenes permitidos del proyecto del servicio de vídeo (spec §3.8). HTTP bloqueante: fuera de toda transacción. */
 public interface OriginsSync {
 
+    /**
+     * {@code GET /v1/allowed-origins} y, si la lista normalizada difiere de la deseada, {@code PUT}. Sin el servicio configurado →
+     * {@code MEDIA_NOT_CONFIGURED}; un fallo del servicio se propaga como {@link VideoServiceException} (y queda en {@link #lastSync()}).
+     */
     SyncResult sync();
+
+    /** Lista que AV registra: {@code https://*.<base>} primero, luego {@code https://<dominio propio verificado>} ordenados; como mucho 50. */
+    List<String> desired();
+
+    /** Resultado de la última sincronización en este proceso; vacío si aún no hubo ninguna. */
+    Optional<LastSync> lastSync();
+
+    /** Regla CORS del bucket (formato S3/R2) con los dominios propios verificados (spec §10.1). */
+    String corsRuleJson();
 }

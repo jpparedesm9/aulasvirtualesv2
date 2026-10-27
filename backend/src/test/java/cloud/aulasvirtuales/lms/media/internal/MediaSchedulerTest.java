@@ -7,6 +7,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.util.List;
 import java.util.UUID;
@@ -16,7 +17,8 @@ class MediaSchedulerTest {
 
     final TenantLookup tenants = mock(TenantLookup.class);
     final MediaJobs jobs = mock(MediaJobs.class);
-    final MediaScheduler scheduler = new MediaScheduler(tenants, jobs);
+    final OriginsSync origins = mock(OriginsSync.class);
+    final MediaScheduler scheduler = new MediaScheduler(tenants, jobs, origins);
 
     @Test
     void withoutBunnyThePollDoesNotEvenListTheInstitutions() {
@@ -49,5 +51,22 @@ class MediaSchedulerTest {
         when(jobs.pollPending()).thenThrow(new IllegalStateException("fallo")).thenReturn(0);
         assertThatCode(scheduler::poll).doesNotThrowAnyException();
         verify(jobs, times(2)).pollPending();
+    }
+
+    @Test
+    void originsAreSyncedOnlyWhenTheVideoServiceIsConfigured() {
+        when(jobs.videoServiceConfigured()).thenReturn(false);
+        scheduler.syncOrigins();
+        verify(origins, never()).sync();
+        when(jobs.videoServiceConfigured()).thenReturn(true);
+        scheduler.syncOrigins();
+        verify(origins, times(1)).sync();
+    }
+
+    @Test
+    void aFailingOriginsSyncNeverReachesTheScheduler() {
+        when(jobs.videoServiceConfigured()).thenReturn(true);
+        when(origins.sync()).thenThrow(new IllegalStateException("servicio caído"));
+        assertThatCode(scheduler::syncOrigins).doesNotThrowAnyException();
     }
 }

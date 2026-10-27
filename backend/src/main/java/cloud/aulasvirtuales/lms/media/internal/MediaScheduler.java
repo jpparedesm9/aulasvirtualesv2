@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.media.internal;
 
+import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.util.List;
@@ -10,7 +11,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Sondeo de respaldo del estado de los vídeos y cola de borrados remotos, Bunny y servicio de vídeo (apagado con app.scheduling.enabled=false). */
+/**
+ * Sondeo de respaldo del estado de los vídeos, cola de borrados remotos (Bunny y servicio de vídeo) y sincronización de los orígenes permitidos
+ * del servicio de vídeo (apagado con app.scheduling.enabled=false, es decir, en platform-app).
+ */
 @Component
 @ConditionalOnProperty(name = "app.scheduling.enabled", havingValue = "true", matchIfMissing = true)
 class MediaScheduler {
@@ -18,10 +22,12 @@ class MediaScheduler {
 
     private final TenantLookup tenants;
     private final MediaJobs jobs;
+    private final OriginsSync origins;
 
-    MediaScheduler(TenantLookup tenants, MediaJobs jobs) {
+    MediaScheduler(TenantLookup tenants, MediaJobs jobs, OriginsSync origins) {
         this.tenants = tenants;
         this.jobs = jobs;
+        this.origins = origins;
     }
 
     @Scheduled(fixedDelayString = "${app.media.bunny.poll-delay:PT2M}", initialDelayString = "${app.media.bunny.poll-initial-delay:PT1M}")
@@ -50,6 +56,17 @@ class MediaScheduler {
             jobs.processDeletions();
         } catch (RuntimeException e) {
             log.warn("Cola de borrados remotos fallida: {}", e.toString());
+        }
+    }
+
+    /** Un dominio propio recién verificado puede reproducir como mucho un ciclo después (spec §3.8). Dos instancias a la vez: el PUT idéntico es no-op. */
+    @Scheduled(fixedDelayString = "${app.media.videoservice.origins-sync-delay:PT10M}", initialDelayString = "PT2M")
+    void syncOrigins() {
+        try {
+            if (!jobs.videoServiceConfigured()) return;
+            origins.sync();
+        } catch (RuntimeException e) {
+            log.warn("Sincronización de orígenes del servicio de vídeo fallida: {}", e.toString());
         }
     }
 }

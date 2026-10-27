@@ -28,6 +28,7 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
 
     static final String BASE = "/api/platform/settings/video-service";
     static final String HOST = "aulasvirtuales.cloud";
+    static final String WILDCARD = "https://*.aulasvirtuales.cloud";
     static final String OTHER_PROJECT = "prj_01J9ZX4Y7Q8R2K5M3N6P0T1V2X";
 
     @Autowired MockMvcTester mvc;
@@ -234,11 +235,54 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
     @Test
     void syncOriginsReturnsTheServiceOriginsAndIsRateLimited() {
         VideoServiceTestSettings.configure(settings, rootId, fake.baseUrl());
-        fake.setOrigins(List.of("https://*.aulasvirtuales.cloud"));
+        // otras clases pueden dejar dominios propios verificados en la BD compartida: se compara con la lista deseada, no con una fija
         var r = send("POST", BASE + "/sync-origins", "", "203.0.113.20");
-        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.origins").isEqualTo(List.of("https://*.aulasvirtuales.cloud"));
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.origins[0]").isEqualTo(WILDCARD);
+        assertThat(r).bodyJson().extractingPath("$.origins").isEqualTo(fake.origins());
+        assertThat(r).bodyJson().extractingPath("$.changed").isEqualTo(true);
         assertThat(r).bodyJson().extractingPath("$.max").isEqualTo(50);
         assertThat(r).bodyJson().extractingPath("$.overflow").isEqualTo(false);
+        var again = send("POST", BASE + "/sync-origins", "", "203.0.113.20");
+        assertThat(again).hasStatusOk().bodyJson().extractingPath("$.changed").isEqualTo(false);
+        assertThat(fake.count("PUT", "/v1/allowed-origins")).isEqualTo(1);
+        assertThat(settings.recentAudit(10)).anyMatch(e -> "videoservice.origins.sync".equals(e.action()) && e.detail().contains("changed=false"));
+    }
+
+    @Test
+    void syncOriginsWithoutConfigurationIsRejected() {
+        assertThat(send("POST", BASE + "/sync-origins", "", "203.0.113.21")).hasStatus(409);
+        assertThat(fake.count("GET", "/v1/allowed-origins")).isZero();
+    }
+
+    @Test
+    void putAfterSettingsUpdate() {
+        var r = send("PUT", BASE, all());
+        assertThat(r).hasStatusOk();
+        assertThat(fake.count("PUT", "/v1/allowed-origins")).isEqualTo(1);
+        assertThat(r).bodyJson().extractingPath("$.desiredOrigins[0]").isEqualTo(WILDCARD);
+        assertThat(r).bodyJson().extractingPath("$.desiredOrigins").isEqualTo(fake.origins());
+        assertThat(r).bodyJson().extractingPath("$.origins.known").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.origins.failed").isEqualTo(false);
+        assertThat(r).bodyJson().extractingPath("$.origins.count").isEqualTo(fake.origins().size());
+        assertThat(r).bodyJson().extractingPath("$.origins.max").isEqualTo(50);
+        assertThat(r).bodyJson().extractingPath("$.origins.overflow").isEqualTo(false);
+        assertThat(r).bodyJson().extractingPath("$.origins.syncedAt").isNotNull();
+        assertThat(r).bodyJson().extractingPath("$.corsRuleJson").asString().contains("\"https://aulasvirtuales.cloud\"")
+                .contains("\"" + WILDCARD + "\"").contains("\"AllowedMethods\":[\"PUT\",\"GET\",\"HEAD\"]");
+        // un PUT que deja el servicio sin configurar no sincroniza
+        assertThat(send("PUT", BASE, "{\"projectId\":\"\"}")).hasStatusOk();
+        assertThat(fake.count("GET", "/v1/allowed-origins")).isEqualTo(1);
+    }
+
+    @Test
+    void aFailingSyncDoesNotFailTheSettingsSave() {
+        fake.failWith("PUT", "/v1/allowed-origins", 500, "INTERNAL");
+        var r = send("PUT", BASE, all());
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.origins.known").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.origins.failed").isEqualTo(true);
+        assertThat(get()).bodyJson().extractingPath("$.fields[?(@.key=='media.videoservice.project_id')].value")
+                .isEqualTo(List.of(FakeVideoService.PROJECT_ID));
     }
 
     @Test
