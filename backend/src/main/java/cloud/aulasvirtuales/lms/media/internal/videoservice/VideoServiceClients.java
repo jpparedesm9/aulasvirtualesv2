@@ -6,6 +6,7 @@ import jakarta.annotation.PreDestroy;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.util.function.Function;
 import org.springframework.stereotype.Component;
 
 /**
@@ -42,6 +43,39 @@ public class VideoServiceClients {
         } catch (IllegalArgumentException | IllegalStateException | NullPointerException e) {
             throw new VideoServiceException(0, "CONFIG_INVALID", "la URL o la clave API del servicio de vídeo no son válidas");
         }
+    }
+
+    /**
+     * {@code op} sobre el cliente del SDK de {@code c} con una sola excepción para quien llama: una respuesta 2xx que el SDK no sabe leer
+     * (JSON roto, tipos inesperados → {@code IllegalArgumentException} u otra no comprobada, o sin cuerpo) se convierte en
+     * {@link VideoServiceException} {@code 0 INVALID_RESPONSE} con mensaje fijo, como hacía el cliente propio. Definitivo para
+     * {@code isTransient}; nunca tumba un lote ni da un 500.
+     */
+    public <T> T call(VideoServiceConfig c, Function<VideoServiceClient, T> op) {
+        VideoServiceClient client = forConfig(c);
+        T result;
+        try {
+            result = op.apply(client);
+        } catch (VideoServiceException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw invalidResponse();
+        }
+        if (result == null) throw invalidResponse();
+        return result;
+    }
+
+    private static VideoServiceException invalidResponse() {
+        return new VideoServiceException(0, "INVALID_RESPONSE", "respuesta del servicio de vídeo no válida");
+    }
+
+    /**
+     * Texto apto para logs de un fallo que puede venir del SDK: su mensaje puede llevar el host (red) o el {@code error.message} del cuerpo,
+     * así que de una {@link VideoServiceException} solo salen estado y código; de cualquier otra, solo el nombre de la clase.
+     */
+    public static String safeDescription(Throwable e) {
+        if (e instanceof VideoServiceException v) return "VideoServiceException " + v.status() + " " + v.code();
+        return e == null ? "?" : e.getClass().getSimpleName();
     }
 
     @PreDestroy

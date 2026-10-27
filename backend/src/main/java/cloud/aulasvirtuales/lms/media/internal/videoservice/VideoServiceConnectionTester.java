@@ -28,16 +28,14 @@ public class VideoServiceConnectionTester {
     public TestResult test(VideoServiceConfig c) {
         long t0 = System.nanoTime();
         if (!c.isConfigured()) return new TestResult(false, "config", "Faltan la URL del gateway o de la entrega, el proyecto, la clave API o el secreto de reproducción", 0);
-        VideoServiceClient client;
         try {
-            client = clients.forConfig(c);
-            client.getAllowedOrigins();
+            clients.call(c, VideoServiceClient::getAllowedOrigins);
         } catch (VideoServiceException e) {
             return new TestResult(false, "auth", describe(e), ms(t0));
         }
         if (!c.profile().isEmpty()) {
             try {
-                List<String> names = client.listStorageProfiles().stream().map(StorageProfile::name).toList();
+                List<String> names = clients.call(c, VideoServiceClient::listStorageProfiles).stream().map(StorageProfile::name).toList();
                 if (!names.contains(c.profile())) {
                     return new TestResult(false, "profile", "El perfil de almacenamiento no existe en el proyecto", ms(t0));
                 }
@@ -66,6 +64,7 @@ public class VideoServiceConnectionTester {
                 case "TIMEOUT" -> "Tiempo de espera agotado con el servicio de vídeo";
                 case "INTERRUPTED" -> "Petición al servicio de vídeo interrumpida";
                 case "CONFIG_INVALID" -> "La URL o la clave API del servicio de vídeo no son válidas";
+                case "INVALID_RESPONSE" -> "El servicio de vídeo devolvió una respuesta no válida";
                 case "ARTIFACT_URL_INVALID", "ARTIFACT_URL_REJECTED" -> "La URL de entrega del servicio de vídeo no es válida";
                 default -> "Sin conexión con el servicio de vídeo";
             };

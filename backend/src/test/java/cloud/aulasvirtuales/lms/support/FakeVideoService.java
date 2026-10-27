@@ -82,8 +82,11 @@ public final class FakeVideoService {
         }
     }
 
-    public record Request(String method, String path, String query, String authorization, String body) { }
-    private record Failure(int status, String code) { }
+    public record Request(String method, String path, String query, String authorization, String body, String userAgent) { }
+    /** {@code rawBody} null → cuerpo de error del contrato con {@code code}; si no, ese cuerpo tal cual (p. ej. un 2xx con JSON roto). */
+    private record Failure(int status, String code, String rawBody) {
+        Failure(int status, String code) { this(status, code, null); }
+    }
 
     private static final Pattern VIDEOS = Pattern.compile("^/v1/videos$");
     private static final Pattern VIDEO = Pattern.compile("^/v1/videos/([^/]+)$");
@@ -227,6 +230,9 @@ public final class FakeVideoService {
     /** Responde {@code status} con {@code {"error":{"code"}}} a toda petición METHOD a esa ruta (exacta, o prefijo con «*»). */
     public void failWith(String method, String path, int status, String code) { failures.put(method + " " + path, new Failure(status, code)); }
 
+    /** Responde {@code status} con {@code rawBody} tal cual (sin mirar la clave) a METHOD en esa ruta: p. ej. un 200 con JSON roto. */
+    public void respondRaw(String method, String path, int status, String rawBody) { failures.put(method + " " + path, new Failure(status, "", rawBody)); }
+
     public void clearFailures() { failures.clear(); }
 
     /** {@code POST /v1/videos} con bloque {@code analysis} se rechaza con ese error y sin crear nada (p. ej. 403 ANALYSIS_NOT_ENABLED). */
@@ -271,11 +277,12 @@ public final class FakeVideoService {
             byte[] raw = ex.getRequestBody().readAllBytes();
             // el cuerpo de un PUT al «bucket» es el vídeo: no se guarda, solo su tamaño
             String body = path.startsWith("/bucket/") ? "(" + raw.length + " bytes)" : new String(raw, StandardCharsets.UTF_8);
-            requests.add(new Request(method, path, ex.getRequestURI().getRawQuery(), auth, body));
+            requests.add(new Request(method, path, ex.getRequestURI().getRawQuery(), auth, body, ex.getRequestHeaders().getFirst("User-Agent")));
             for (Map.Entry<String, Failure> f : failures.entrySet()) {
                 String[] mp = f.getKey().split(" ", 2);
                 if (mp[0].equals(method) && matches(mp[1], path)) {
-                    error(ex, f.getValue().status(), f.getValue().code(), "fallo simulado");
+                    if (f.getValue().rawBody() != null) reply(ex, f.getValue().status(), f.getValue().rawBody());
+                    else error(ex, f.getValue().status(), f.getValue().code(), "fallo simulado");
                     return;
                 }
             }

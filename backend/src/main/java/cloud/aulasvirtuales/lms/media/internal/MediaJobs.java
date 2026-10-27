@@ -170,7 +170,7 @@ public class MediaJobs {
      */
     private boolean deleteRemote(VideoServiceConfig c, String externalId) {
         try {
-            videoService.forConfig(c).deleteVideo(externalId, true);
+            videoService.call(c, client -> client.deleteVideo(externalId, true));
             return true;
         } catch (VideoServiceException e) {
             if (e.status() != 404) throw e;

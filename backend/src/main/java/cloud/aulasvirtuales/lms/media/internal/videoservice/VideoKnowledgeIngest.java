@@ -75,7 +75,7 @@ public class VideoKnowledgeIngest {
     public Optional<Fetched> fetch(VideoServiceConfig c, String externalId, int arev) {
         Analysis a;
         try {
-            a = clients.forConfig(c).getAnalysis(externalId, arev);
+            a = clients.call(c, client -> client.getAnalysis(externalId, arev));
         } catch (VideoServiceException e) {
             if (e.status() == 404 || (e.status() == 409 && "ANALYSIS_NOT_READY".equals(e.code()))) return Optional.empty();
             throw new IngestException("lectura del análisis fallida: " + e.status() + " " + e.code(), isTransient(e));

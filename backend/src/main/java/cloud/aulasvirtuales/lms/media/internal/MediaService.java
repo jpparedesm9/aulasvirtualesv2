@@ -301,15 +301,15 @@ public class MediaService implements Videos {
         boolean analysis = c.analysisRequested();
         CreateUploadResult g;
         try {
-            g = videoService.forConfig(c).createUpload(createRequest(c, videoId, tenantId, itemId, title, filename, sizeBytes, contentType,
-                    durationSeconds, analysis));
+            CreateUploadRequest req = createRequest(c, videoId, tenantId, itemId, title, filename, sizeBytes, contentType, durationSeconds, analysis);
+            g = videoService.call(c, client -> client.createUpload(req));
         } catch (VideoServiceException e) {
             if (!analysis || !analysisUnavailable(e)) throw providerError(e);
             auditAnalysisUnavailable(e);
             try {
                 // no se creó nada: se repite una vez sin análisis (el vídeo se sube y reproduce igual)
-                g = videoService.forConfig(c).createUpload(createRequest(c, videoId, tenantId, itemId, title, filename, sizeBytes, contentType,
-                        durationSeconds, false));
+                CreateUploadRequest req = createRequest(c, videoId, tenantId, itemId, title, filename, sizeBytes, contentType, durationSeconds, false);
+                g = videoService.call(c, client -> client.createUpload(req));
             } catch (VideoServiceException retry) {
                 throw providerError(retry);
             }
@@ -348,21 +348,24 @@ public class MediaService implements Videos {
     }
 
     /**
-     * Lo que AV usa de la vista {@code GET /v1/videos/:id} del SDK. {@code analysisStatus} vale "none" sin análisis; lo ausente llega como null.
+     * Lo que AV usa de la vista {@code GET /v1/videos/:id} del SDK, con el mapeo de siempre: estado ausente → "", {@code analysisStatus}
+     * "none" sin análisis o sin estado, y los códigos de error vacíos → null.
      */
-    private record RemoteView(String status, Double durationSec, Long bytes, String errorCode, String analysisStatus, Integer analysisArev,
-                              String analysisError) {
+    record RemoteView(String status, Double durationSec, Long bytes, String errorCode, String analysisStatus, Integer analysisArev,
+                      String analysisError) {
         static RemoteView of(Video v) {
             var a = v.analysis();
-            return new RemoteView(v.status(), v.durationSec(), v.bytes(), v.error() == null ? null : v.error().code(),
-                    a == null ? "none" : a.status(), a == null ? null : a.arev(),
-                    a == null || a.error() == null ? null : a.error().code());
+            return new RemoteView(v.status() == null ? "" : v.status(), v.durationSec(), v.bytes(), v.error() == null ? null : textOrNull(v.error().code()),
+                    a == null || a.status() == null ? "none" : a.status(), a == null ? null : a.arev(),
+                    a == null || a.error() == null ? null : textOrNull(a.error().code()));
         }
 
         /** {@code complete} con 202: solo el estado. */
         static RemoteView statusOnly(String status) {
-            return new RemoteView(status, null, null, null, "none", null, null);
+            return new RemoteView(status == null ? "" : status, null, null, null, "none", null, null);
         }
+
+        private static String textOrNull(String s) { return s == null || s.isEmpty() ? null : s; }
     }
 
     private static final String FALLBACK_SERVICE_TITLE = "Vídeo";
@@ -402,7 +405,7 @@ public class MediaService implements Videos {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void discardRemoteUpload(RemoteUpload remote) {
         try {
-            videoService.forConfig(videoServiceConfig.require()).deleteVideo(remote.externalId(), true);
+            videoService.call(videoServiceConfig.require(), client -> client.deleteVideo(remote.externalId(), true));
         } catch (RuntimeException e) {
             // de mejor esfuerzo: el vídeo remoto queda sin registro; su reserva caduca a las 24 h en el servicio
             log.warn("No se pudo borrar el vídeo remoto {} sin registro: {}", remote.externalId(), e.getClass().getSimpleName());
@@ -417,7 +420,8 @@ public class MediaService implements Videos {
         VideoServiceConfig c = videoServiceConfig.require();
         RemoteView remote;
         try {
-            var r = videoService.forConfig(c).completeUpload(row.getExternalId(), durationSeconds == null ? null : durationSeconds.doubleValue());
+            Double declared = durationSeconds == null ? null : durationSeconds.doubleValue();
+            var r = videoService.call(c, client -> client.completeUpload(row.getExternalId(), declared));
             remote = r.video() == null ? RemoteView.statusOnly(r.status()) : RemoteView.of(r.video());
         } catch (VideoServiceException e) {
             if (e.status() == 409 && "UPLOAD_NOT_FOUND".equals(e.code())) throw new DomainException(ErrorCode.VIDEO_UPLOAD_NOT_VISIBLE);
@@ -445,7 +449,7 @@ public class MediaService implements Videos {
         VideoServiceConfig c = videoServiceConfig.require();
         UploadTarget g;
         try {
-            g = videoService.forConfig(c).renewUpload(row.getExternalId());
+            g = videoService.call(c, client -> client.renewUpload(row.getExternalId()));
         } catch (VideoServiceException e) {
             if (e.status() == 410) {
                 markServiceFailed(videoId, row.getExternalId(), "UPLOAD_EXPIRED");
@@ -697,7 +701,7 @@ public class MediaService implements Videos {
     /** La vista del servicio; {@code 404} → vacío (el SDK lo lanza como excepción). */
     private Optional<RemoteView> readServiceVideo(VideoServiceConfig c, String externalId) {
         try {
-            return Optional.of(RemoteView.of(videoService.forConfig(c).getVideo(externalId)));
+            return Optional.of(RemoteView.of(videoService.call(c, client -> client.getVideo(externalId))));
         } catch (VideoServiceException e) {
             if (e.status() == 404) return Optional.empty();
             throw e;

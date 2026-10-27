@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoChunkIndexJobs;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoKnowledgeJobs;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceClients;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.util.List;
@@ -48,14 +49,14 @@ class MediaScheduler {
             if (!jobs.bunnyConfigured() && !jobs.videoServiceConfigured()) return;
             active = tenants.activeTenantIds();
         } catch (RuntimeException e) {
-            log.warn("Sondeo de vídeos fallido al listar las instituciones: {}", e.toString());
+            log.warn("Sondeo de vídeos fallido al listar las instituciones: {}", VideoServiceClients.safeDescription(e));
             return;
         }
         for (UUID tenantId : active) {
             try {
                 TenantContext.runAs(tenantId, () -> jobs.pollPending());
             } catch (RuntimeException e) {
-                log.warn("Sondeo de vídeos fallido para el tenant {}: {}", tenantId, e.toString());
+                log.warn("Sondeo de vídeos fallido para el tenant {}: {}", tenantId, VideoServiceClients.safeDescription(e));
             }
         }
     }
@@ -65,7 +66,7 @@ class MediaScheduler {
         try {
             jobs.processDeletions();
         } catch (RuntimeException e) {
-            log.warn("Cola de borrados remotos fallida: {}", e.toString());
+            log.warn("Cola de borrados remotos fallida: {}", VideoServiceClients.safeDescription(e));
         }
     }
 
@@ -76,7 +77,7 @@ class MediaScheduler {
             if (!jobs.videoServiceConfigured()) return;
             origins.sync();
         } catch (RuntimeException e) {
-            log.warn("Sincronización de orígenes del servicio de vídeo fallida: {}", e.toString());
+            log.warn("Sincronización de orígenes del servicio de vídeo fallida: {}", VideoServiceClients.safeDescription(e));
         }
     }
 
@@ -88,7 +89,7 @@ class MediaScheduler {
             if (!jobs.videoServiceConfigured()) return;
             active = tenants.activeTenantIds();
         } catch (RuntimeException e) {
-            log.warn("Ingesta del conocimiento de vídeos fallida al listar las instituciones: {}", e.toString());
+            log.warn("Ingesta del conocimiento de vídeos fallida al listar las instituciones: {}", VideoServiceClients.safeDescription(e));
             return;
         }
         for (UUID tenantId : active) {

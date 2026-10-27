@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.media.internal.web;
 import cloud.aulasvirtuales.lms.media.internal.MediaService;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.SyncResult;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceClients;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfig;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfigProvider;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConnectionTester;
@@ -95,7 +96,7 @@ public class PlatformVideoServiceController {
         try {
             originsSync.sync();
         } catch (RuntimeException e) {
-            log.warn("Ajustes guardados, pero no se pudieron sincronizar los orígenes del servicio de vídeo: {}", e.getMessage());
+            log.warn("Ajustes guardados, pero no se pudieron sincronizar los orígenes del servicio de vídeo: {}", VideoServiceClients.safeDescription(e));
         }
     }
 

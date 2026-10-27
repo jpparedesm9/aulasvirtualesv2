@@ -77,7 +77,12 @@ public class ProblemAdvice extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception ex) {
-        log.error("Unhandled exception", ex);
+        if (ex instanceof com.kiwikoders.video.VideoServiceException v) {
+            // el mensaje del SDK puede llevar el host (fallo de red) o el error.message del cuerpo: solo estado y código, sin traza
+            log.error("Unhandled video service exception: {} {}", v.status(), v.code());
+        } else {
+            log.error("Unhandled exception", ex);
+        }
         return problem(ErrorCode.INTERNAL_ERROR);
     }
 

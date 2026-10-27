@@ -108,6 +108,21 @@ class VideoServiceDeletionFlowTest extends VideoServiceFlowSupport {
         assertThat(deletes(vid)).isEqualTo(1);
     }
 
+    /** Un 200 con JSON roto falla esa fila (código fijo, sin cuerpo) y el resto del lote sigue. */
+    @Test
+    void aMalformedDeleteResponseFailsOnlyThatRow() {
+        String broken = "vid_01J9ZX4Y7Q8R2K5M3N6P0T1V2A";
+        String fine = "vid_01J9ZX4Y7Q8R2K5M3N6P0T1V2B";                      // el servicio no lo conoce: 404 = hecho
+        enqueue("VIDEO_SERVICE", FakeVideoService.PROJECT_ID, broken);
+        enqueue("VIDEO_SERVICE", FakeVideoService.PROJECT_ID, fine);
+        service.respondRaw("DELETE", "/v1/videos/" + broken, 200, "<html>no es json</html>");
+        assertThat(jobs.processDeletions()).isEqualTo(1);
+        assertThat(isQueued(fine)).isFalse();
+        assertThat(isQueued(broken)).isTrue();
+        assertThat((String) queued(broken).get("last_error")).isEqualTo("0 INVALID_RESPONSE");
+        assertThat(deletes(broken)).isEqualTo(1);
+    }
+
     @Test
     void courtesyRetryAfterFirstOk() {
         String vid = deletedItem();

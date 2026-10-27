@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceClients;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfig;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConnectionTester;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceProperties;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -39,6 +40,7 @@ class FakeVideoServiceTest extends AbstractIntegrationTest {
     @Autowired PlatformSettings settings;
     @Autowired DataSource dataSource;
     @Autowired Videos videos;
+    @Autowired VideoServiceConnectionTester tester;
 
     final FakeVideoService fake = FakeVideoService.get();
     VideoServiceClients clients;
@@ -195,6 +197,48 @@ class FakeVideoServiceTest extends AbstractIntegrationTest {
         var v = client.getVideo(g.id());
         assertThat(v.status()).isEqualTo("failed");
         assertThat(v.error().code()).isEqualTo("UPLOAD_SIZE_MISMATCH");
+    }
+
+    @Test
+    void invalidUrlOrKeyIsConfigInvalidWithAFixedMessage() {
+        String badKey = "vp_secreto_de_prueba_AAAAAAAAAAAA\r\nX-Inyectada: 1";
+        VideoServiceConfig withBadKey = new VideoServiceConfig(fake.baseUrl(), fake.baseUrl() + "/delivery", FakeVideoService.PROJECT_ID, badKey,
+                FakeVideoService.PLAYBACK_SECRET, "", "", "", "");
+        VideoServiceConfig withBadUrl = new VideoServiceConfig("http://host interno.example/api", fake.baseUrl() + "/delivery",
+                FakeVideoService.PROJECT_ID, FakeVideoService.API_KEY, FakeVideoService.PLAYBACK_SECRET, "", "", "", "");
+        for (VideoServiceConfig bad : List.of(withBadKey, withBadUrl)) {
+            var e = org.junit.jupiter.api.Assertions.assertThrows(VideoServiceException.class, () -> clients.forConfig(bad));
+            assertThat(e.status()).isZero();
+            assertThat(e.code()).isEqualTo("CONFIG_INVALID");
+            assertThat(e.getMessage()).doesNotContain("secreto").doesNotContain("interno").doesNotContain(FakeVideoService.API_KEY);
+            var r = tester.test(bad);
+            assertThat(r.ok()).isFalse();
+            assertThat(r.step()).isEqualTo("auth");
+            assertThat(r.message()).isEqualTo("La URL o la clave API del servicio de vídeo no son válidas");
+        }
+        assertThat(fake.requests()).isEmpty();
+    }
+
+    @Test
+    void noRetriesInTheSdkAndOurUserAgentReachesTheService() {
+        fake.failWith("GET", "/v1/allowed-origins", 503, "UNAVAILABLE");
+        var e = org.junit.jupiter.api.Assertions.assertThrows(VideoServiceException.class, () -> client.getAllowedOrigins());
+        assertThat(e.status()).isEqualTo(503);
+        assertThat(fake.count("GET", "/v1/allowed-origins")).isEqualTo(1);           // maxRetries(0): AV reintenta en sus colas
+        assertThat(fake.requests()).singleElement().satisfies(r -> assertThat(r.userAgent()).endsWith(" aulasvirtuales-backend")
+                .startsWith("kiwikoders-video-sdk-java/"));
+    }
+
+    @Test
+    void aMalformedSuccessfulResponseIsInvalidResponse() {
+        String id = fake.register(UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        fake.respondRaw("GET", "/v1/videos/" + id, 200, "{\"id\": roto");
+        var e = org.junit.jupiter.api.Assertions.assertThrows(VideoServiceException.class, () -> clients.call(config, c -> c.getVideo(id)));
+        assertThat(e.status()).isZero();
+        assertThat(e.code()).isEqualTo("INVALID_RESPONSE");
+        fake.respondRaw("GET", "/v1/videos/" + id, 200, "null");                  // 2xx sin vista: tampoco vale
+        assertThat(org.junit.jupiter.api.Assertions.assertThrows(VideoServiceException.class, () -> clients.call(config, c -> c.getVideo(id))).code())
+                .isEqualTo("INVALID_RESPONSE");
     }
 
     @Test

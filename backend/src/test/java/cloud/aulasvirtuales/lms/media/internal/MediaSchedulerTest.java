@@ -7,6 +7,11 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import cloud.aulasvirtuales.lms.billing.Entitlement;
 import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.billing.PlanKind;
@@ -17,6 +22,7 @@ import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
 class MediaSchedulerTest {
 
@@ -72,6 +78,44 @@ class MediaSchedulerTest {
         when(jobs.videoServiceConfigured()).thenReturn(true);
         scheduler.syncOrigins();
         verify(origins, times(1)).sync();
+    }
+
+    /** El mensaje del SDK en NETWORK_ERROR lleva el de la IOException (con el host): cada 10 min con el servicio caído, solo estado y código. */
+    @Test
+    void aFailingOriginsSyncLogsOnlyStatusAndCode() {
+        when(jobs.videoServiceConfigured()).thenReturn(true);
+        when(origins.sync()).thenThrow(new com.kiwikoders.video.VideoServiceException(0, "NETWORK_ERROR",
+                "No se pudo conectar con el servicio de vídeo: java.net.ConnectException: video-api.interno.example:8443"));
+        Logger logger = (Logger) LoggerFactory.getLogger(MediaScheduler.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThatCode(scheduler::syncOrigins).doesNotThrowAnyException();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        assertThat(appender.list).singleElement().satisfies(e -> {
+            assertThat(e.getFormattedMessage()).contains("0 NETWORK_ERROR").doesNotContain("interno").doesNotContain("ConnectException");
+            assertThat(e.getThrowableProxy()).isNull();
+        });
+    }
+
+    @Test
+    void otherFailuresLogOnlyTheirClassName() {
+        when(jobs.videoServiceConfigured()).thenReturn(true);
+        when(origins.sync()).thenThrow(new IllegalStateException("jdbc:postgresql://secreto/clave"));
+        Logger logger = (Logger) LoggerFactory.getLogger(MediaScheduler.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            scheduler.syncOrigins();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        assertThat(appender.list).singleElement().satisfies(e ->
+                assertThat(e.getFormattedMessage()).contains("IllegalStateException").doesNotContain("secreto"));
     }
 
     @Test

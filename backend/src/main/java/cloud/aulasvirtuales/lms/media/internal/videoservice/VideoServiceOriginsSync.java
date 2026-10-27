@@ -90,13 +90,12 @@ public class VideoServiceOriginsSync implements OriginsSync {
         try {
             List<String> custom = customOrigins();
             List<String> all = wanted(custom);
-            VideoServiceClient client = clients.forConfig(cfg);
-            AllowedOrigins current = AllowedOrigins.of(client.getAllowedOrigins());
+            AllowedOrigins current = AllowedOrigins.of(clients.call(cfg, VideoServiceClient::getAllowedOrigins));
             int max = current.max();
             List<String> send = List.copyOf(all.subList(0, Math.min(all.size(), max)));
             boolean overflow = all.size() > max;
             boolean changed = !ordered(current.origins()).equals(send);
-            if (changed) client.setAllowedOrigins(send);                  // PUT sustituye la lista completa
+            if (changed) clients.call(cfg, client -> client.setAllowedOrigins(send));                  // PUT sustituye la lista completa
             String cors = changed || !custom.equals(lastCorsCustom.get()) ? rewriteBucketCors(custom) : "skipped";
             List<String> now = changed ? send : current.origins();
             last.set(new LastSync(now.size(), max, overflow, false, Instant.now()));

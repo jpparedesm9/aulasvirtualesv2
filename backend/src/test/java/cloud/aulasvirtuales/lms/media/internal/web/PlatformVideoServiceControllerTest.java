@@ -2,6 +2,9 @@ package cloud.aulasvirtuales.lms.media.internal.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
@@ -17,6 +20,7 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -302,6 +306,26 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         assertThat(r).bodyJson().extractingPath("$.origins.failed").isEqualTo(true);
         assertThat(get()).bodyJson().extractingPath("$.fields[?(@.key=='media.videoservice.project_id')].value")
                 .isEqualTo(List.of(FakeVideoService.PROJECT_ID));
+    }
+
+    /** El error.message del cuerpo (o el de la IOException) puede llevar hosts internos: el log solo lleva estado y código. */
+    @Test
+    void aFailingSyncAfterSaveLogsOnlyStatusAndCode() {
+        fake.respondRaw("GET", "/v1/allowed-origins", 503,
+                "{\"error\":{\"code\":\"UNAVAILABLE\",\"message\":\"upstream video-api.interno.example:8443 caído\"}}");
+        Logger logger = (Logger) LoggerFactory.getLogger(PlatformVideoServiceController.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThat(send("PUT", BASE, all())).hasStatusOk().bodyJson().extractingPath("$.origins.failed").isEqualTo(true);
+        } finally {
+            logger.detachAppender(appender);
+        }
+        assertThat(appender.list).isNotEmpty().allSatisfy(e -> {
+            assertThat(e.getFormattedMessage()).contains("503 UNAVAILABLE").doesNotContain("interno").doesNotContain(fake.baseUrl());
+            assertThat(e.getThrowableProxy()).isNull();
+        });
     }
 
     @Test

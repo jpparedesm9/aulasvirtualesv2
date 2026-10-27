@@ -133,6 +133,25 @@ class MediaJobsVideoServiceTest extends VideoServiceFlowSupport {
         assertThat(queued(vid)).isFalse();
     }
 
+    /** Un 200 con JSON roto en un vídeo no tumba el sondeo: ese se queda como estaba y los demás se releen. */
+    @Test
+    void aMalformedReadOfOneVideoDoesNotStopThePoll() {
+        String s = section("Vídeos");
+        String broken = serviceVideoItem(s, "rota.mp4", 10);
+        String fine = serviceVideoItem(s, "buena.mp4", 10);
+        String vBroken = serviceIdOf(broken);
+        String vFine = serviceIdOf(fine);
+        service.setStatus(vBroken, "processing", null, null);
+        service.setStatus(vFine, "processing", null, null);
+        service.respondRaw("GET", "/v1/videos/" + vBroken, 200, "{\"id\": no es json");
+        quietFor(vBroken, "4 minutes");
+        quietFor(vFine, "4 minutes");
+        poll();
+        assertThat(service.count("GET", "/v1/videos/" + vBroken)).isEqualTo(1);
+        assertThat(videoStatusOf(broken)).isEqualTo("CREATED");
+        assertThat(videoStatusOf(fine)).isEqualTo("PROCESSING");
+    }
+
     /** El servicio responde 404 a ese vídeo (como si lo hubieran borrado fuera de AV). */
     private void failGone(String vid) { service.failWith("GET", "/v1/videos/" + vid, 404, "NOT_FOUND"); }
 }
