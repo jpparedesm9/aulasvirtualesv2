@@ -10,7 +10,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Sondeo de respaldo del estado de los vídeos y cola de borrados en Bunny (apagado con app.scheduling.enabled=false). */
+/** Sondeo de respaldo del estado de los vídeos y cola de borrados remotos, Bunny y servicio de vídeo (apagado con app.scheduling.enabled=false). */
 @Component
 @ConditionalOnProperty(name = "app.scheduling.enabled", havingValue = "true", matchIfMissing = true)
 class MediaScheduler {
@@ -28,7 +28,8 @@ class MediaScheduler {
     void poll() {
         List<UUID> active;
         try {
-            if (!jobs.bunnyConfigured()) return;                 // sin Bunny no hay nada que sondear en ninguna institución
+            // sin Bunny ni servicio de vídeo no hay nada que sondear en ninguna institución
+            if (!jobs.bunnyConfigured() && !jobs.videoServiceConfigured()) return;
             active = tenants.activeTenantIds();
         } catch (RuntimeException e) {
             log.warn("Sondeo de vídeos fallido al listar las instituciones: {}", e.toString());
@@ -48,7 +49,7 @@ class MediaScheduler {
         try {
             jobs.processDeletions();
         } catch (RuntimeException e) {
-            log.warn("Cola de borrados de Bunny fallida: {}", e.toString());
+            log.warn("Cola de borrados remotos fallida: {}", e.toString());
         }
     }
 }

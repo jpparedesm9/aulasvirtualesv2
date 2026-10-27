@@ -27,6 +27,15 @@ class MediaSchedulerTest {
     }
 
     @Test
+    void withOnlyTheVideoServiceThePollStillRuns() {
+        when(jobs.bunnyConfigured()).thenReturn(false);
+        when(jobs.videoServiceConfigured()).thenReturn(true);
+        when(tenants.activeTenantIds()).thenReturn(List.of(UUID.randomUUID()));
+        scheduler.poll();
+        verify(jobs, times(1)).pollPending();
+    }
+
+    @Test
     void aFailureListingTheInstitutionsNeverReachesTheScheduler() {
         when(jobs.bunnyConfigured()).thenReturn(true);
         when(tenants.activeTenantIds()).thenThrow(new IllegalStateException("base de datos caída"));

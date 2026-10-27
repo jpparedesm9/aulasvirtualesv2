@@ -101,12 +101,17 @@ public class VideoServiceHttpClient {
         return grantOf(requireId(id), send(c, "POST", "/v1/videos/" + id + "/upload/renew", null).path("upload"));
     }
 
-    /** Borrar algo que ya no existe cuenta como hecho (la cola de borrados reintenta sin miedo). */
-    public void deleteVideo(VideoServiceConfig c, String id) {
+    /**
+     * Borrar algo que ya no existe cuenta como hecho (la cola de borrados reintenta sin miedo): true si el servicio lo borró ahora
+     * ({@code 200}), false si ya no lo conocía ({@code 404}).
+     */
+    public boolean deleteVideo(VideoServiceConfig c, String id) {
         try {
             send(c, "DELETE", "/v1/videos/" + requireId(id) + "?deleteFiles=true", null);
+            return true;
         } catch (VideoServiceException e) {
             if (e.status() != 404) throw e;
+            return false;
         }
     }
 

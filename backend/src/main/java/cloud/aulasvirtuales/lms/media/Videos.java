@@ -18,7 +18,7 @@ public interface Videos {
     VideoView createYouTube(YouTubeLink link, String title, UUID createdBy);
     Optional<VideoView> find(UUID videoId);
     Map<UUID, VideoView> findAll(Collection<UUID> videoIds);
-    /** Borra el registro; si es de Bunny, encola el borrado remoto (no espera a Bunny). */
+    /** Borra el registro; si es de Bunny o del servicio de vídeo, encola el borrado remoto en la misma transacción (no espera al proveedor). */
     void delete(UUID videoId);
 
     /** ¿Hay biblioteca y clave API de Bunny? Sin ellas los docentes siguen con archivos, enlaces y YouTube. */
@@ -70,11 +70,12 @@ public interface Videos {
     VideoView markS3Ready(UUID videoId, long sizeBytes, Integer durationSeconds);
     /** Vídeos S3 aún CREATED creados antes de {@code before} (subidas nunca completadas). */
     List<UUID> staleS3Uploads(Instant before);
-    /** Vídeos de Bunny en CREATED/UPLOADING creados antes de {@code before} (subidas abandonadas, spec §5). */
+    /** Subidas abandonadas creadas antes de {@code before}, de los proveedores configurados: Bunny CREATED/UPLOADING; servicio de vídeo CREATED o FAILED por reserva caducada. */
     List<UUID> staleUploads(Instant before);
     /**
-     * Antes de limpiar subidas abandonadas: relee cada candidato en Bunny ({@link #refreshFromProvider}, sin transacción) y devuelve
-     * los que siguen en CREATED/UPLOADING o que Bunny ya no conoce (404). Si la API no responde, el candidato se omite.
+     * Antes de limpiar subidas abandonadas: relee cada candidato en su proveedor ({@link #refreshFromProvider}, sin transacción) y
+     * devuelve los que Bunny sigue viendo en CREATED/UPLOADING o ya no conoce (404), y los que el servicio de vídeo da por fallidos o
+     * borrados por la subida (o no conoce). Si la API no responde, el candidato se omite.
      */
     Set<UUID> confirmAbandoned(Collection<UUID> candidates);
     /** Con el curso ya bloqueado: bloquea la fila si sigue abandonada (CREATED/UPLOADING o FAILED por 404). False = se conserva. */
@@ -82,9 +83,10 @@ public interface Videos {
     /** DELETE condicional de un vídeo abandonado (tras quitar sus ítems) y borrado remoto encolado. False si ya no lo estaba. */
     boolean deleteAbandoned(UUID videoId);
     /**
-     * Relee el estado en la API de Bunny (sin transacción durante la llamada) y publica {@link VideoStatusChanged} si cambió.
-     * Solo cuenta el estado de la API; 404 → FAILED ({@code bunny-not-found}). Un vídeo READY nunca se degrada.
-     * Vacío si Bunny no está configurado, el vídeo no es de Bunny o la API no respondió.
+     * Relee el estado en la API de su proveedor, Bunny o servicio de vídeo (sin transacción durante la llamada), y publica
+     * {@link VideoStatusChanged} si cambió. Solo cuenta el estado de la API; 404 → FAILED ({@code bunny-not-found} /
+     * {@code remote-not-found}). Un vídeo READY nunca se degrada. Vacío si su proveedor no está configurado, el vídeo no es remoto o
+     * la API no respondió.
      */
     Optional<VideoView> refreshFromProvider(UUID videoId);
 

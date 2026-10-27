@@ -29,9 +29,11 @@ import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -169,6 +171,7 @@ public class MediaService implements Videos {
     public void delete(UUID videoId) {
         videos.findById(videoId).ifPresent(v -> {
             if (v.getProvider() == MediaProvider.BUNNY) enqueueRemoteDeletion(v.getExternalId());
+            if (v.getProvider() == MediaProvider.VIDEO_SERVICE) enqueueServiceDeletion(v.getExternalId());
             videos.delete(v);
             if (v.getProvider() == MediaProvider.S3) videos.flush();   // antes que el asset, que borra material (Assets#delete)
         });
@@ -194,6 +197,29 @@ public class MediaService implements Videos {
         } else {
             deletions.enqueue("BUNNY", library, guid);
         }
+    }
+
+    /**
+     * Spec VIDEO_SERVICE §3.6: borrado remoto encolado en la misma transacción que el borrado de la fila (proyecto vigente, idempotente).
+     * Un external_id sin la forma {@code vid_…} no lo creó esta plataforma y no se encola; sin proyecto configurado queda rastro en el log.
+     */
+    private void enqueueServiceDeletion(String externalId) {
+        if (!serviceId(externalId)) {
+            log.warn("external_id del servicio de vídeo no válido ({}): no se encola su borrado remoto", abbreviate(externalId));
+            return;
+        }
+        String project = videoServiceConfig.current().projectId();
+        if (project.isEmpty()) {
+            log.warn("Servicio de vídeo sin proyecto configurado: el vídeo remoto {} no se pudo encolar para borrado", externalId);
+        } else {
+            deletions.enqueue(MediaProvider.VIDEO_SERVICE.name(), project, externalId);
+        }
+    }
+
+    private static final Pattern SERVICE_VIDEO_ID = Pattern.compile("^vid_[0-9A-HJKMNP-TV-Z]{26}$");
+
+    private static boolean serviceId(String externalId) {
+        return externalId != null && SERVICE_VIDEO_ID.matcher(externalId).matches();
     }
 
     // ------------------------------------------------------------------ Bunny Stream (spec §5)
@@ -453,13 +479,37 @@ public class MediaService implements Videos {
         return videos.idsCreatedBefore(MediaProvider.S3, List.of(VideoStatus.CREATED), before);
     }
 
+    /**
+     * Errores de un vídeo VIDEO_SERVICE cuya subida se abandonó: la reserva caducó, o el servicio ya no lo tiene. El sondeo deja así
+     * (FAILED) las subidas sin completar mucho antes de las 48 h de la limpieza, por eso cuentan como candidatas además de CREATED.
+     */
+    private static final String[] SERVICE_ABANDONED_ERRORS = {"UPLOAD_EXPIRED", REMOTE_NOT_FOUND, "remote-deleted"};
+
+    /**
+     * Subidas abandonadas candidatas, de los proveedores configurados: Bunny en CREATED/UPLOADING; VIDEO_SERVICE en CREATED o ya FAILED
+     * por subida abandonada (spec VIDEO_SERVICE §3.4).
+     */
     @Override
     @Transactional(readOnly = true)
     public List<UUID> staleUploads(Instant before) {
-        return videos.idsCreatedBefore(MediaProvider.BUNNY, List.of(VideoStatus.CREATED, VideoStatus.UPLOADING), before);
+        List<UUID> ids = new ArrayList<>();
+        if (bunnyConfig.current().isConfigured()) {
+            ids.addAll(videos.idsCreatedBefore(MediaProvider.BUNNY, List.of(VideoStatus.CREATED, VideoStatus.UPLOADING), before));
+        }
+        if (videoServiceConfig.current().isConfigured()) {
+            ids.addAll(jdbc.queryForList("""
+                    SELECT id FROM media_video
+                     WHERE provider = 'VIDEO_SERVICE' AND created_at < ?
+                       AND (status = 'CREATED' OR (status = 'FAILED' AND error = ANY (?)))""",
+                    UUID.class, Timestamp.from(before), SERVICE_ABANDONED_ERRORS));
+        }
+        return ids;
     }
 
-    /** Un candidato cuenta como abandonado si Bunny lo sigue teniendo sin subir (CREATED/UPLOADING) o ya no lo conoce (404). */
+    /**
+     * Un candidato cuenta como abandonado si, releído en su proveedor: Bunny lo sigue teniendo sin subir (CREATED/UPLOADING) o ya no
+     * lo conoce (404); el servicio de vídeo dice {@code failed}/{@code deleted} por la subida o no lo conoce (404).
+     */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Set<UUID> confirmAbandoned(Collection<UUID> candidates) {
@@ -467,35 +517,48 @@ public class MediaService implements Videos {
         for (UUID id : candidates) {
             refresh(id).ifPresent(r -> {
                 VideoStatus st = r.view().status();
-                if (st == VideoStatus.CREATED || st == VideoStatus.UPLOADING || (r.notFound() && st == VideoStatus.FAILED)) confirmed.add(id);
+                boolean abandoned = r.view().provider() == MediaProvider.VIDEO_SERVICE
+                        ? st == VideoStatus.FAILED && serviceAbandonedError(id)
+                        : st == VideoStatus.CREATED || st == VideoStatus.UPLOADING || (r.notFound() && st == VideoStatus.FAILED);
+                if (abandoned) confirmed.add(id);
             });
         }
         return confirmed;
     }
 
+    private boolean serviceAbandonedError(UUID videoId) {
+        String error = tx.execute(s -> videos.findById(videoId).map(MediaVideo::getError).orElse(null));
+        return error != null && List.of(SERVICE_ABANDONED_ERRORS).contains(error);
+    }
+
     /**
-     * Bloquea la fila (FOR UPDATE) solo si sigue abandonada: CREATED/UPLOADING, o FAILED porque Bunny ya no la conoce. Quien limpia
-     * llama aquí con el curso ya bloqueado (orden curso → vídeo) y antes de quitar el ítem; false = se conserva.
+     * Predicado de «sigue abandonado» por proveedor: Bunny CREATED/UPLOADING, o FAILED porque Bunny ya no lo conoce; VIDEO_SERVICE
+     * FAILED por subida abandonada (lo que confirmó {@link #confirmAbandoned}).
+     */
+    private static final String ABANDONED = """
+            id = ? AND ((provider = 'BUNNY' AND (status IN ('CREATED','UPLOADING') OR (status = 'FAILED' AND error = ?)))
+                     OR (provider = 'VIDEO_SERVICE' AND status = 'FAILED' AND error = ANY (?)))""";
+
+    /**
+     * Bloquea la fila (FOR UPDATE) solo si sigue abandonada ({@link #ABANDONED}, según su proveedor). Quien limpia llama aquí con el
+     * curso ya bloqueado (orden curso → vídeo) y antes de quitar el ítem; false = se conserva.
      */
     @Override
     public boolean lockAbandoned(UUID videoId) {
-        return !jdbc.queryForList("""
-                SELECT id FROM media_video
-                 WHERE id = ? AND provider = 'BUNNY'
-                   AND (status IN ('CREATED','UPLOADING') OR (status = 'FAILED' AND error = ?))
-                   FOR UPDATE""", UUID.class, videoId, NOT_FOUND_ERROR).isEmpty();
+        return !jdbc.queryForList("SELECT id FROM media_video WHERE " + ABANDONED + " FOR UPDATE", UUID.class,
+                videoId, NOT_FOUND_ERROR, SERVICE_ABANDONED_ERRORS).isEmpty();
     }
 
-    /** DELETE condicional (mismo predicado que {@link #lockAbandoned}) y borrado remoto encolado; false si ya no estaba abandonado. */
+    /** DELETE condicional (mismo predicado que {@link #lockAbandoned}) y borrado remoto encolado en su proveedor; false si ya no estaba abandonado. */
     @Override
     public boolean deleteAbandoned(UUID videoId) {
-        List<String> guids = jdbc.queryForList("""
-                DELETE FROM media_video
-                 WHERE id = ? AND provider = 'BUNNY'
-                   AND (status IN ('CREATED','UPLOADING') OR (status = 'FAILED' AND error = ?))
-                RETURNING external_id""", String.class, videoId, NOT_FOUND_ERROR);
-        guids.forEach(this::enqueueRemoteDeletion);
-        return !guids.isEmpty();
+        List<Map.Entry<String, String>> removed = jdbc.query("DELETE FROM media_video WHERE " + ABANDONED + " RETURNING provider, external_id",
+                (rs, i) -> Map.entry(rs.getString(1), rs.getString(2)), videoId, NOT_FOUND_ERROR, SERVICE_ABANDONED_ERRORS);
+        for (Map.Entry<String, String> r : removed) {
+            if (MediaProvider.VIDEO_SERVICE.name().equals(r.getKey())) enqueueServiceDeletion(r.getValue());
+            else enqueueRemoteDeletion(r.getValue());
+        }
+        return !removed.isEmpty();
     }
 
     /**
@@ -513,12 +576,22 @@ public class MediaService implements Videos {
     /** Resultado de una relectura: la vista tras aplicarla y si Bunny respondió 404. */
     private record Refreshed(VideoView view, boolean notFound) { }
 
+    /** Proveedor e id remoto de una fila, leídos en una transacción corta. */
+    private record Target(MediaProvider provider, String externalId) { }
+
     private Optional<Refreshed> refresh(UUID videoId) {
+        Target target = tx.execute(s -> videos.findById(videoId).map(v -> new Target(v.getProvider(), v.getExternalId())).orElse(null));
+        if (target == null) return Optional.empty();
+        return switch (target.provider()) {
+            case BUNNY -> refreshBunny(videoId, target.externalId());
+            case VIDEO_SERVICE -> refreshVideoService(videoId, target.externalId());
+            default -> Optional.empty();
+        };
+    }
+
+    private Optional<Refreshed> refreshBunny(UUID videoId, String guid) {
         BunnyConfig c = bunnyConfig.current();
         if (!c.isConfigured()) return Optional.empty();
-        String guid = tx.execute(s -> videos.findById(videoId).filter(v -> v.getProvider() == MediaProvider.BUNNY)
-                .map(MediaVideo::getExternalId).orElse(null));
-        if (guid == null) return Optional.empty();
         Optional<BunnyVideo> remote;
         if (!canonicalGuid(guid)) {
             remote = Optional.empty();                              // no es un vídeo de Bunny: como un 404, sin preguntar
@@ -532,12 +605,79 @@ public class MediaService implements Videos {
         }
         return tx.execute(s -> videos.lockById(videoId).map(v -> {
             // el external_id cambió entre la lectura y el bloqueo (restauración): lo leído no es de esta fila
-            if (!guid.equals(v.getExternalId())) return new Refreshed(view(v), false);
+            if (v.getProvider() != MediaProvider.BUNNY || !guid.equals(v.getExternalId())) return new Refreshed(view(v), false);
             VideoStatus before = v.getStatus();
             boolean changed = remote.map(r -> applyRemote(v, r, c)).orElseGet(() -> v.markFailed(NOT_FOUND_ERROR));
             if (changed && v.getStatus() != before) events.publishEvent(new VideoStatusChanged(v.getId(), v.getStatus()));
             return new Refreshed(view(v), remote.isEmpty());
         }));
+    }
+
+    /**
+     * Spec VIDEO_SERVICE §3.4: {@code GET /v1/videos/<id>} fuera de toda transacción y, bajo {@code FOR UPDATE} de la fila, la vista de
+     * la API (estado y análisis; nunca lo que dijo un webhook). 404 (o un id sin la forma {@code vid_…}, sin preguntar) → FAILED con
+     * {@code remote-not-found}, salvo un READY. Si el servicio no responde no cambia nada y la relectura queda para el sondeo.
+     */
+    private Optional<Refreshed> refreshVideoService(UUID videoId, String externalId) {
+        VideoServiceConfig c = videoServiceConfig.current();
+        if (!c.isConfigured()) return Optional.empty();
+        Optional<VideoServiceVideoView> remote;
+        if (!serviceId(externalId)) {
+            remote = Optional.empty();
+        } else {
+            try {
+                remote = videoService.getVideo(c, externalId);                // fuera de toda transacción
+            } catch (VideoServiceException e) {
+                log.info("No se pudo leer el vídeo …{} en el servicio de vídeo: {} {}",
+                        externalId.substring(Math.max(0, externalId.length() - 8)), e.status(), e.code());
+                return Optional.empty();
+            }
+        }
+        return tx.execute(s -> videos.lockById(videoId).map(v -> {
+            // el external_id cambió entre la lectura y el bloqueo (restauración): lo leído no es de esta fila
+            if (v.getProvider() != MediaProvider.VIDEO_SERVICE || !externalId.equals(v.getExternalId())) return new Refreshed(view(v), false);
+            VideoStatus before = v.getStatus();
+            boolean changed = remote.map(r -> applyServiceRemote(v, r)).orElseGet(() -> v.markFailed(REMOTE_NOT_FOUND));
+            if (changed && v.getStatus() != before) events.publishEvent(new VideoStatusChanged(v.getId(), v.getStatus()));
+            return new Refreshed(view(v), remote.isEmpty());
+        }));
+    }
+
+    /** Estado (mapeado) y análisis de la vista completa del servicio; un estado desconocido no cambia nada. */
+    private static boolean applyServiceRemote(MediaVideo v, VideoServiceVideoView r) {
+        Optional<VideoStatus> next = VideoServiceStatus.fromApi(r.status());
+        if (next.isEmpty()) return false;
+        return v.applyRemoteVideoService(next.get(), r.durationSec(), r.bytes(), "deleted".equals(r.status()) ? "remote-deleted" : r.errorCode(),
+                r.analysisStatus(), r.analysisArev(), r.analysisError());
+    }
+
+    /** Valores de {@code analysis_status} que dan el análisis de un {@code arev} por terminado. */
+    static final String ANALYSIS_READY = "ready";
+    static final String ANALYSIS_FAILED = "failed";
+
+    /**
+     * Aviso del servicio de vídeo ya verificado (llega sin institución): localiza la institución con
+     * {@code media_video_tenant_by_provider} (SECURITY DEFINER + definer_lookup, V37) y relee el vídeo por API en su contexto. Un id
+     * desconocido no hace nada y no se distingue hacia fuera. Debounce (spec §3.4): los avisos del vídeo no releen un READY ni uno releído
+     * hace menos de {@link #WEBHOOK_DEBOUNCE} (salvo CREATED); los de análisis solo se saltan si ese {@code arev} ya está ready/failed.
+     * Lo que se salte lo recoge el sondeo.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void onVideoServiceWebhook(String videoId, String event, Integer arev) {
+        UUID tenant = jdbc.queryForObject("SELECT media_video_tenant_by_provider('VIDEO_SERVICE', ?)", UUID.class, videoId);
+        if (tenant == null) return;
+        boolean analysisEvent = event != null && event.startsWith("video.analysis_");
+        TenantContext.runAs(tenant, () -> {
+            Instant now = Instant.now();
+            UUID id = tx.execute(s -> videos.findByProviderAndExternalId(MediaProvider.VIDEO_SERVICE, videoId)
+                    .filter(v -> analysisEvent ? !analysisSettled(v, arev) : !recentlyRead(v, now)).map(MediaVideo::getId).orElse(null));
+            if (id != null) refreshFromProvider(id);
+        });
+    }
+
+    private static boolean analysisSettled(MediaVideo v, Integer arev) {
+        boolean settled = ANALYSIS_READY.equals(v.getAnalysisStatus()) || ANALYSIS_FAILED.equals(v.getAnalysisStatus());
+        return settled && arev != null && arev.equals(v.getAnalysisArev());
     }
 
     /** Solo para vídeos READY y con clave de token; la firma dura {@code playbackTtl} (15 min) y nunca sale la clave. */

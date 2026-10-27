@@ -641,15 +641,16 @@ public class MaterialService implements Materials {
         VideoView pending = editableVideoOf(itemId, Set.of(MediaProvider.S3, MediaProvider.VIDEO_SERVICE));
         if (pending.provider() == MediaProvider.VIDEO_SERVICE) {
             // spec §3.3.3: POST …/upload/complete sin transacción; media aplica el resultado bajo bloqueo de la fila (como una relectura)
-            videos.completeVideoServiceUpload(pending.id(), durationSeconds);
-            return checkedAfterUpload(itemId, null);
+            VideoView applied = videos.completeVideoServiceUpload(pending.id(), durationSeconds);
+            // Ruling R6 (spec §3.7): un vídeo que ya está READY nunca se corta ni se borra por exceso de cuota
+            return checkedAfterUpload(itemId, null, applied.status() != VideoStatus.READY);
         }
         if (pending.status() != VideoStatus.READY) assets.complete(pending.assetId());
         return checkedAfterUpload(itemId, () -> {
             AssetView a = assets.find(pending.assetId()).filter(x -> "READY".equals(x.status()))
                     .orElseThrow(() -> new DomainException(ErrorCode.CONFLICT));
             videos.markS3Ready(pending.id(), a.sizeBytes(), durationSeconds);
-        });
+        }, true);
     }
 
     /** Lectura corta: permiso de edición sobre el curso del ítem, ítem de vídeo y vídeo de uno de {@code providers} (si no, 404). */
@@ -665,15 +666,16 @@ public class MaterialService implements Materials {
 
     /**
      * Con el curso y la institución bloqueados (R-B): {@code beforeCheck} (S3: READY con el tamaño real) y cuota recomprobada. Si ya no
-     * cabe, se borran ítem, vídeo y objeto y se responde QUOTA_EXCEEDED (como createFile).
+     * cabe, se borran ítem, vídeo y objeto (VIDEO_SERVICE: con su borrado remoto encolado) y se responde QUOTA_EXCEEDED (como
+     * createFile). Sin {@code checkQuota} (un vídeo del servicio ya READY, spec §3.7) solo se devuelve el ítem.
      */
-    private ItemView checkedAfterUpload(UUID itemId, Runnable beforeCheck) {
+    private ItemView checkedAfterUpload(UUID itemId, Runnable beforeCheck, boolean checkQuota) {
         Attached result = tx.execute(st -> {
             CourseItem i = lockedEditableItem(itemId);
             quotas.lockInstitution();
             if (beforeCheck != null) beforeCheck.run();
             try {
-                quotas.checkVideoAfterUpload();
+                if (checkQuota) quotas.checkVideoAfterUpload();
             } catch (DomainException e) {
                 if (e.code() != ErrorCode.QUOTA_EXCEEDED) throw e;
                 UUID sectionId = i.getSectionId();
@@ -773,7 +775,9 @@ public class MaterialService implements Materials {
      *   <li>vídeos de Bunny que siguen en CREATED/UPLOADING {@code staleUploadAge} después de crearse, con su ítem (el borrado
      *       remoto va a la cola, que solo actúa tras el commit). Antes de borrar se relee cada candidato en Bunny SIN transacción
      *       ({@link Videos#confirmAbandoned}, I-2): un respaldo restaurado o una subida que terminó sin aviso no se pierden; solo se
-     *       borra lo que Bunny sigue viendo sin subir o ya no conoce (404). Sin Bunny configurado esta fase se salta (M-4);</li>
+     *       borra lo que Bunny sigue viendo sin subir o ya no conoce (404). Igual con el servicio de vídeo (spec VIDEO_SERVICE §3.4):
+     *       subidas CREATED o ya FAILED por reserva caducada que el servicio da por {@code failed}/{@code deleted} o no conoce. Sin
+     *       ningún proveedor configurado esta fase se salta (M-4);</li>
      *   <li>vídeos S3 que siguen CREATED {@code orphanAge} después de crearse (subida nunca completada), con su ítem, su asset y su
      *       objeto; el barrido de PENDING ya no toca COURSE_VIDEO;</li>
      *   <li>assets PENDING creados hace más de {@code orphanAge} (la firma del PUT dura 10 min);</li>
@@ -786,9 +790,9 @@ public class MaterialService implements Materials {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public CleanupResult cleanup(Instant now, Duration staleUploadAge, Duration orphanAge) {
         Set<UUID> abandoned = Set.of();
-        if (videos.bunnyConfigured()) {
+        if (videos.bunnyConfigured() || videos.videoServiceConfigured()) {
             List<UUID> stale = videos.staleUploads(now.minus(staleUploadAge));
-            if (!stale.isEmpty()) abandoned = videos.confirmAbandoned(stale);          // GET a Bunny, sin conexión retenida
+            if (!stale.isEmpty()) abandoned = videos.confirmAbandoned(stale);          // GET al proveedor, sin conexión retenida
         }
         Set<UUID> confirmed = abandoned;
         return tx.execute(st -> {
