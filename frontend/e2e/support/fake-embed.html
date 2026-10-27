@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Reproductor simulado</title>
+  <style>
+    body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #111; color: #fff; display: grid; place-items: center; min-height: 100vh; }
+    main { display: grid; gap: 12px; justify-items: center; }
+    button { font: inherit; padding: 8px 16px; border-radius: 6px; border: 0; background: #fff; color: #111; }
+  </style>
+</head>
+<body>
+  <!--
+    Reproductor del servicio de vídeo simulado para el e2e (protocolo §2.6): emite {source:'vp-player', name, detail} al padre y obedece
+    {source:'vp-host', name:'seek'|'play'|'pause'|'setSource'}. Arranca reproduciendo y avanza 1 s por segundo. El targetOrigin '*' solo es
+    aceptable en esta página de prueba: el reproductor real lo envía al origen del embedder.
+  -->
+  <main>
+    <p>Vídeo simulado · <span id="time" aria-live="off">0</span> s de <span id="duration">60</span> s</p>
+    <button id="toggle" type="button">Pausar</button>
+  </main>
+  <script>
+    (function () {
+      var params = new URLSearchParams(location.search);
+      var duration = 60;
+      var current = Math.max(0, Number(params.get('start')) || 0);
+      var playing = false;
+      var timer = null;
+      var timeEl = document.getElementById('time');
+      var toggle = document.getElementById('toggle');
+
+      function emit(name, detail) { window.parent.postMessage({ source: 'vp-player', name: name, detail: detail || {} }, '*'); }
+      function render() { timeEl.textContent = String(Math.floor(current)); toggle.textContent = playing ? 'Pausar' : 'Reproducir'; }
+      function tick() {
+        current = Math.min(duration, current + 1);
+        emit('timeupdate', { currentTime: current, duration: duration });
+        render();
+        if (current >= duration) { pause(); emit('ended', { currentTime: current }); }
+      }
+      function play() {
+        if (playing) return;
+        playing = true;
+        timer = setInterval(tick, 1000);
+        emit('play', { currentTime: current });
+        render();
+      }
+      function pause() {
+        if (!playing) return;
+        playing = false;
+        clearInterval(timer);
+        emit('pause', { currentTime: current });
+        render();
+      }
+
+      window.addEventListener('message', function (e) {
+        if (e.source !== window.parent) return;
+        var m = e.data;
+        if (!m || typeof m !== 'object' || m.source !== 'vp-host') return;
+        if (m.name === 'seek' && typeof m.time === 'number') { current = Math.max(0, Math.min(duration, m.time)); emit('timeupdate', { currentTime: current, duration: duration }); render(); }
+        else if (m.name === 'play') play();
+        else if (m.name === 'pause') pause();
+        else if (m.name === 'setSource' && typeof m.base === 'string') { current = Math.max(0, Number(m.startAt) || 0); render(); }
+      });
+      toggle.addEventListener('click', function () { if (playing) pause(); else play(); });
+
+      emit('ready', { duration: duration });
+      play();
+    })();
+  </script>
+</body>
+</html>

@@ -3,6 +3,15 @@ import { defineConfig, devices } from '@playwright/test';
 // URL del backend real (perfil dev). Configurable para máquinas con el 8080 ocupado.
 const apiBaseUrl = process.env.E2E_API_BASE_URL ?? 'http://localhost:8080';
 const storageOrigins = process.env.E2E_STORAGE_ORIGINS ?? 'http://localhost:9000';
+// Servicio de vídeo simulado (material-video-service.spec.ts): «bucket» del PUT en el fake (connect-src) y entrega https servida con
+// page.route (frame-src). Mismos valores por defecto que e2e/support/fake-video-service-api.ts.
+const videoServiceOrigins = process.env.E2E_VIDEO_SERVICE_ORIGINS
+  ?? `http://127.0.0.1:${process.env.E2E_VIDEO_SERVICE_PORT ?? 18091} ${process.env.E2E_VIDEO_SERVICE_DELIVERY_ORIGIN ?? 'https://vp-delivery.e2e.test'}`;
+const chromium = { ...devices['Desktop Chrome'], ...(process.env.E2E_CHROMIUM ? { launchOptions: { executablePath: process.env.E2E_CHROMIUM } } : {}) };
+// Con el servicio de vídeo configurado, es el destino por defecto de TODAS las instituciones: su spec va en un proyecto aparte, como
+// `teardown` de chromium, para que corra cuando el resto (que sube a S3/Bunny) ha terminado, aunque algo haya fallado, y nunca a la vez.
+// Lo deja «sin configurar» al acabar. Un filtro de fichero lo sigue incluyendo detrás (y sin E2E_PLATFORM_* se omite).
+const VIDEO_SERVICE_SPEC = /material-video-service\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './e2e',
@@ -23,8 +32,12 @@ export default defineConfig({
       CLIENT_IP_HEADER: 'x-forwarded-for',
       COOKIE_SECURE: 'false',
       STORAGE_ORIGINS: storageOrigins,
+      VIDEO_SERVICE_ORIGINS: videoServiceOrigins,
     },
   },
   // E2E_CHROMIUM: ruta a un Chromium ya instalado (entornos sin acceso a la descarga de Playwright).
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], ...(process.env.E2E_CHROMIUM ? { launchOptions: { executablePath: process.env.E2E_CHROMIUM } } : {}) } }],
+  projects: [
+    { name: 'chromium', use: chromium, testIgnore: VIDEO_SERVICE_SPEC, teardown: 'video-service' },
+    { name: 'video-service', use: chromium, testMatch: VIDEO_SERVICE_SPEC },
+  ],
 });
