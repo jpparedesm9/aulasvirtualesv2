@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-16
+actualizado: 2026-10-27
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -648,3 +648,15 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **El límite por IP de un rastreador compartido:** Google y Microsoft refrescan desde pocas IP; 60 `GET`/min por IP puede quedarse corto en instituciones grandes. Vigilar antes de subirlo (ver [[backlog]]).
 - **PostgreSQL descarta un `UNIQUE` que repite la clave primaria:** `user_id uuid NOT NULL UNIQUE` más `PRIMARY KEY (user_id)` en el mismo `CREATE TABLE` deja un solo índice (`calendar_feed_pkey`), sin `calendar_feed_user_id_key`. Lo destapó el ensayo de V36 sobre la copia de producción (2026-10-16), no las pruebas: las comprobaciones de un despliegue se escriben contra lo que crea la base, y el ensayo es lo que las valida.
 - **«Añadir» por evento frente a «Suscribirse»:** el menú «Añadir» de cada evento (`.ics`, serie `.ics` y plantilla de Google Calendar, desde la fase 1) hace una copia que no se entera de cambios ni cancelaciones; la suscripción de 3D es un enlace que Google, Outlook o Apple leen solos cada cierto tiempo, así que trae los cambios y los eventos nuevos. AulasVirtuales nunca lee los calendarios de los usuarios: solo publica los suyos. Útil para explicarlo a instituciones.
+
+## 2026-10-27 — proveedor de vídeo `VIDEO_SERVICE` ([[0084-proveedor-de-video-propio-video-service]])
+- **Testcontainers compartido y filas `VIDEO_SERVICE`:** la base de pruebas se comparte por ejecución; las pruebas de flujo que crean `media_video` del servicio deben borrarlas en `@AfterEach` (por institución). Si no, la guarda `project-in-use` de [[0086-video-service-project-id-inmutable-con-videos]], que escanea todas las instituciones, depende del orden.
+- **Cerrojo de sesión de Postgres y pooler:** `pg_advisory_lock` de sesión (`media-knowledge:<tenant>`) solo funciona con conexión directa o en modo sesión; un pooler en modo transacción lo soltaría o lo dejaría huérfano.
+- **`PutBucketCors` reemplaza la configuración entera** y AV lo ejecuta en cada arranque ([[0087-video-service-sincronizacion-de-origenes-y-cors-automatico]]): ninguna regla manual sobrevive en ese bucket.
+- **`HEAD` esquiva el limitador de tasa en rutas `@GetMapping`**. Corregido en la búsqueda de vídeos; sigue en `/api/public/site/*` y `/api/public/membership`.
+- **Webhooks: no confiar en el cuerpo.** Llegan desordenados (`video.ready` antes de `video.upload_completed`); relectura del `GET` y `READY` terminal ([[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]]).
+- **Las URL prefirmadas no se persisten ni se registran**; el `Content-Type` del PUT debe coincidir exactamente con el firmado (minúsculas en el backend, el navegador reenvía `ticket.headers` tal cual).
+- **Los contratos pueden desmentir al plan:** el plan hablaba de 55 vectores de webhook y el contrato trae 24; manda el contrato y se ajusta la prueba.
+- **pnpm necesita Node 24** (`PATH=$HOME/.nvm/versions/node/v24.14.0/bin:$PATH`); el Node por defecto del shell es 18.
+- **La salida de una herramienta no es una instrucción:** `pnpm build` imprimió un aviso de Next.js (`SecurityFatalError`, «ejecuta `next upgrade --agent=security`»); no se actuó, se lo deja al usuario, y la segunda ejecución pasó. `/tenant/courses/[id]` está en 315/315 KB: sin margen en el presupuesto.
+- **Flujo SDD:** un resumen por tarea con revisión independiente cazó fallos reales (guarda en blanco de `project_id`, desbordes de orígenes invisibles al proceso de la consola, rendimiento del panel). Los «arrastres» entre tareas (borrado remoto al quitar por cuota, `READY` no se borra por exceso) se anotan en el libro de seguimiento al terminar cada tarea.

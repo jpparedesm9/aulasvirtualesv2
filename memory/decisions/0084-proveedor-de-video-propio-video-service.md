@@ -26,3 +26,8 @@ Diseño completo en `docs/superpowers/specs/2026-10-27-proveedor-video-service-d
 - El bucket necesita CORS para `PUT` desde los orígenes de las instituciones; `allowedOrigins` del servicio admite 50 entradas (seguimiento en `VideoProcessor`).
 - Enmienda a [[0050-progreso-del-curso]]: el embed del servicio sí reanuda posición (`start`).
 - Seguimientos en `docs/superpowers/specs/2026-10-27-proveedor-video-service-diseno.md` §13 y en [[backlog]].
+
+## Enmienda (2026-10-27, implementación)
+- Implementado en la rama `feat/video-service-provider` (V37). Destino por institución: `tenant_quota.video_provider` (`NULL` = servicio si está configurado, si no `S3`) sustituye a `bunny_enabled`; `QuotaService` y el selector de la consola lo usan.
+- Decisiones de detalle: [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]], [[0086-video-service-project-id-inmutable-con-videos]], [[0087-video-service-sincronizacion-de-origenes-y-cors-automatico]], [[0088-video-service-herencia-de-embeddings-por-text-hash]], [[0089-video-service-busqueda-en-videos-con-puerta-de-ia]], [[0090-video-service-barrido-de-abandonados-ampliado]].
+- Despliegue y reversión: `docs/deploy.md` §33.

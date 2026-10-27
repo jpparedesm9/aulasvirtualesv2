@@ -869,7 +869,7 @@ Fase 3C fusionada y desplegada el 2026-10-16 (`docs/deploy.md` §31; humo con se
 - Comprobar en 1–2 días que `cf-placement` ya es `remote-…` con el *placement hint* `hostname: api.aulasvirtuales.cloud` ([[0083-rendimiento-fase-3-cascada-ssr-y-placement-hint]]); si sigue `local-MIA`, revisar la documentación de Cloudflare (el hint hace `HEAD` contra el host) o quitar el hint.
 - Fase 4 de [[rendimiento-frontend-diagnostico]] (región del backend) y cascadas de `useApiQuery` en el cliente: sin empezar.
 
-## Proveedor de vídeo propio `VIDEO_SERVICE` (2026-10-27, documentado, sin implementar)
+## Proveedor de vídeo propio `VIDEO_SERVICE` (2026-10-27, implementado en `feat/video-service-provider`, pendiente de despliegue)
 Spec `docs/superpowers/specs/2026-10-27-proveedor-video-service-diseno.md` §13 · [[0084-proveedor-de-video-propio-video-service]] · guion [[0008-despliegue-proveedor-video-service]].
 - Subir el tope de `allowedOrigins` del servicio (50) o `PUT` incremental (cambio en `VideoProcessor`); hasta entonces AV envía los 50 primeros y audita `videoservice.origins.overflow`.
 - Póster firmado en la lista de ítems (`poster.jpg` con token corto o endpoint de AV); hoy `thumbnail_url` nulo para `VIDEO_SERVICE`.
@@ -878,3 +878,19 @@ Spec `docs/superpowers/specs/2026-10-27-proveedor-video-service-diseno.md` §13 
 - Migración de vídeos S3/Bunny existentes al servicio (`source: {profile, key}` del mismo bucket, sin volver a subir).
 - Edición del conocimiento por el docente (ocultar capítulos, corregir títulos) y visibilidad por ítem; reanálisis desde la consola de la institución con control de coste.
 - Subida multiparte reanudable cuando el servicio la ofrezca.
+
+### Seguimientos tras implementar (2026-10-27)
+Ver [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] … [[0090-video-service-barrido-de-abandonados-ampliado]] y [[aprendizajes]].
+- Documentar en `docs/deploy.md` §33 que la ingesta del conocimiento toma el cerrojo de sesión `media-knowledge:<tenant>` (advisory lock): necesita un datasource directo o en modo sesión, no un pooler en modo transacción.
+- Ingesta: un `chunks.jsonl` con 0 líneas válidas guarda el conocimiento con 0 trozos y borra los anteriores (considerar fallo); el sufijo del id de trozo no se valida.
+- `VideoKnowledgeReady` se publica fuera de la transacción: un consumidor no debe usar `@TransactionalEventListener` sin `fallbackExecution`.
+- Barrido de abandonados: `UPLOAD_SIZE_MISMATCH` y `UPLOAD_INVALID` no entran en `SERVICE_ABANDONED_ERRORS`; `Videos.lockAbandoned` documentado solo para Bunny; `upload_expires_at` no se refresca desde el `GET`.
+- Orígenes: un reescrito de CORS fallido no se reintenta hasta el siguiente cambio o arranque; `cors=skipped` mezcla tres resultados; el estado de sincronización es en memoria por proceso; `corsRuleJson` con más de 100 orígenes muestra la lista concreta mientras el CORS real usa `*`.
+- `project_id`: el escaneo `hasVideoServiceVideos` es por institución y tiene una carrera mínima entre comprobar y guardar.
+- Webhook/fake: el fake no emite `video.upload_failed` ante un tamaño distinto; `postWebhookRaw` de 3 argumentos no envía `X-Video-Event`.
+- Pruebas que faltan: reproducción `VIDEO_SERVICE` con configuración ausente o barra final en `delivery`; `complete` con 410/409/404/429; renovación 404; `VideoStatusChanged` una sola vez; 404 de markdown en curso oculto; sin robo de foco en el panel de conocimiento; estado `origins.failed` en la tarjeta de la consola.
+- Frontend: guarda de renovación en curso para `tokenexpired` solapados; sin interfaz de reintento tras renovar mal; `playerOrigin` sin comprobación de deriva; `onError` sin uso en `VideoPlayer`; la fila de capítulos hace memo fallido con hijos fragmento (acotado por nº de capítulos); conceptos en la pestaña Resumen (el spec los quería aparte); el panel se activa por `hasKnowledge` y no solo por `READY`; texto genérico para `VIDEO_UPLOAD_EXPIRED/NOT_PENDING`; sondeo de `CREATED` ruidoso; cancelar durante la ventana de reintento del 409 sin prueba.
+- Spec §7: el texto dice «allow por defecto» para el iframe, el código lo mantiene; corregir el texto. `VIDEO_SERVICE_ORIGINS` va a `frame-src` y `connect-src` (R10) aunque el §7.7 solo pedía el bucket en `connect-src`.
+- e2e `video-service`: sobrescribe los ajustes reales del servicio en la base de desarrollo (usar una base desechable; falta la línea en el README). Specs antiguos de e2e con la pestaña «Comunidad»/«Aula» están obsoletos desde antes de la rama.
+- Pendiente del límite de tasa: `HEAD` esquiva el limitador en rutas `@GetMapping` (corregido en la búsqueda de vídeos; sigue en `/api/public/site/*` y `/api/public/membership`).
+- Del §13 del spec, ya anotados arriba: migrar vídeos S3/Bunny existentes, subtítulos en el embed, póster firmado, contexto del tutor de IA, editor del conocimiento, subida multiparte, tope de 50 orígenes.
