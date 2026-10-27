@@ -1,0 +1,218 @@
+{
+  "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+  "timestamp": "1790000000",
+  "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+  "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+  "nowSec": 1790000002,
+  "positive": [
+    {
+      "name": "accepted at exactly +300 s",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000300,
+      "expected": true
+    },
+    {
+      "name": "accepted at exactly -300 s",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1789999700,
+      "expected": true
+    }
+  ],
+  "negative": [
+    {
+      "name": "tampered body: one character changed",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/leccion-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseno y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "tampered body: appended space",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}} ",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "tampered body: status flipped",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"failed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "body reserialized (pretty-printed JSON)",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\n  \"id\": \"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\n  \"status\": \"completed\",\n  \"progress\": {\n    \"stage\": \"done\",\n    \"percent\": 100\n  },\n  \"attempt\": 1,\n  \"createdAt\": \"2026-10-22T13:00:00Z\",\n  \"startedAt\": \"2026-10-22T13:00:31Z\",\n  \"finishedAt\": \"2026-10-22T13:12:40Z\",\n  \"source\": {\n    \"durationSec\": 4812,\n    \"width\": 1920,\n    \"height\": 1080,\n    \"fps\": 30,\n    \"videoCodec\": \"h264\",\n    \"audioCodec\": \"aac\",\n    \"sizeBytes\": 1532000000\n  },\n  \"result\": {\n    \"outputs\": [\n      {\n        \"profile\": \"r2-prod\",\n        \"prefix\": \"cursos/42/lección-7/\",\n        \"masterPlaylistUrl\": \"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\n        \"posterUrl\": \"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\n        \"manifestUrl\": \"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"\n      }\n    ],\n    \"renditions\": [\n      {\n        \"name\": \"1080p\",\n        \"width\": 1920,\n        \"height\": 1080,\n        \"fps\": 30,\n        \"avgBitrateKbps\": 910,\n        \"bytes\": 547000000\n      }\n    ],\n    \"outputBytes\": 1210000000,\n    \"stats\": {\n      \"gpuType\": \"NVIDIA L4\",\n      \"gpuSeconds\": 712,\n      \"costUsdEstimate\": 0.137,\n      \"ffmpegVersion\": \"7.1\",\n      \"presetVersion\": \"abr-h264-v1\"\n    }\n  },\n  \"error\": null,\n  \"metadata\": {\n    \"título\": \"Diseño y programación: ¿qué es un ñandú? 🎬\",\n    \"lessonId\": 7\n  }\n}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "body with non-ASCII characters escaped as \\u sequences",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lecci\\u00f3n-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"t\\u00edtulo\":\"Dise\\u00f1o y programaci\\u00f3n: \\u00bfqu\\u00e9 es un \\u00f1and\\u00fa? \\ud83c\\udfac\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "wrong secret",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789x",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "stale timestamp: 301 s old",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000301,
+      "expected": false
+    },
+    {
+      "name": "future timestamp: 301 s ahead",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1789999699,
+      "expected": false
+    },
+    {
+      "name": "timestamp header changed, signature kept",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000001",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "timestamp header not an integer (fraction)",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000.5",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "timestamp header empty",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "timestamp header with a leading space",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": " 1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "timestamp header NaN",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "NaN",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "timestamp header with a leading zero",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "01790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "signature without the sha256= prefix",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "signature with another algorithm prefix",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha512=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "signature with uppercase hex",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4D9AAE167108C4CDF146E040C6F951C96E0EE294D62C223D811F9B00BCEDF128",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "signature too short: 63 hex characters",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf12",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "signature too long: 65 hex characters",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf1280",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "signature with a trailing newline",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "sha256=4d9aae167108c4cdf146e040c6f951c96e0ee294d62c223d811f9b00bcedf128\n",
+      "nowSec": 1790000002,
+      "expected": false
+    },
+    {
+      "name": "signature empty",
+      "secret": "whsec_TEST_ONLY_not_a_real_secret_ñ_0123456789",
+      "timestamp": "1790000000",
+      "body": "{\"id\":\"job_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"status\":\"completed\",\"progress\":{\"stage\":\"done\",\"percent\":100},\"attempt\":1,\"createdAt\":\"2026-10-22T13:00:00Z\",\"startedAt\":\"2026-10-22T13:00:31Z\",\"finishedAt\":\"2026-10-22T13:12:40Z\",\"source\":{\"durationSec\":4812,\"width\":1920,\"height\":1080,\"fps\":30,\"videoCodec\":\"h264\",\"audioCodec\":\"aac\",\"sizeBytes\":1532000000},\"result\":{\"outputs\":[{\"profile\":\"r2-prod\",\"prefix\":\"cursos/42/lección-7/\",\"masterPlaylistUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/master.m3u8\",\"posterUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/poster.jpg\",\"manifestUrl\":\"https://cdn.ejemplo.com/cursos/42/lecci%C3%B3n-7/manifest.json\"}],\"renditions\":[{\"name\":\"1080p\",\"width\":1920,\"height\":1080,\"fps\":30,\"avgBitrateKbps\":910,\"bytes\":547000000}],\"outputBytes\":1210000000,\"stats\":{\"gpuType\":\"NVIDIA L4\",\"gpuSeconds\":712,\"costUsdEstimate\":0.137,\"ffmpegVersion\":\"7.1\",\"presetVersion\":\"abr-h264-v1\"}},\"error\":null,\"metadata\":{\"título\":\"Diseño y programación: ¿qué es un ñandú? 🎬\",\"lessonId\":7}}",
+      "signature": "",
+      "nowSec": 1790000002,
+      "expected": false
+    }
+  ]
+}

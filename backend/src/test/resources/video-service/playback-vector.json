@@ -1,0 +1,29 @@
+{
+  "description": "Playback token v1: sig = hex(HMAC-SHA256(secret, \"v1\\n\" + videoId + \"\\n\" + exp)), exp in unix seconds. The secret is used as its UTF-8 bytes, NOT hex-decoded (even when it looks like hex), and the signature is lowercase hex. Test values only.",
+  "cases": [
+    {
+      "secret": "playback-test-secret-not-real",
+      "videoId": "vid_01J9ZX4Y7Q8R2K5M3N6P0T1V2W",
+      "exp": 1790000000,
+      "sig": "5d3555b1e6b45d5c476915b13928244474471daf1a07e8cb0374a054bc875802"
+    },
+    {
+      "secret": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "videoId": "vid_01JA00000000000000000000AB",
+      "exp": 4102444800,
+      "sig": "e51edc5180e5e7b13f40e81ae4284a71d5f29874227750a999df694e32b82cf6"
+    },
+    {
+      "secret": "secreto-ñ-🎬-sólo-pruebas",
+      "videoId": "vid_01JB1C2D3E4F5G6H7J8K9M0N1P",
+      "exp": 60,
+      "sig": "55cb556e74866087f332feda3daf1def89f185597ae00b65d145b38b7f188dfc"
+    },
+    {
+      "secret": "k",
+      "videoId": "vid_01JC9Z8Y7X6W5V4T3S2R1Q0PNM",
+      "exp": 1893456000,
+      "sig": "c797ecb9720c303ae9f0c7e329fa6d9ad7a9354e0777b8ff2c0d62bbccb803fb"
+    }
+  ]
+}
