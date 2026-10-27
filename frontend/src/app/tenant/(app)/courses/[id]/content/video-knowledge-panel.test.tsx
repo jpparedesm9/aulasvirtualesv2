@@ -181,9 +181,16 @@ describe('VideoKnowledgePanel', () => {
     expect(rows()).toHaveLength(TRANSCRIPT_PAGE);
     await userEvent.click(screen.getByRole('button', { name: `Mostrar más (${TRANSCRIPT_PAGE} de ${segments.length})` }));
     expect(rows()).toHaveLength(TRANSCRIPT_PAGE * 2);
+    // Cada página anuncia cuántos se ven y lleva el foco a la primera fila nueva.
+    expect(screen.getByRole('status')).toHaveTextContent(`Mostrando ${TRANSCRIPT_PAGE * 2} de ${segments.length} fragmentos`);
+    expect(document.activeElement).toHaveTextContent(`Segmento ${TRANSCRIPT_PAGE}`);
     await userEvent.click(screen.getByRole('button', { name: /Mostrar más/ }));
     expect(rows()).toHaveLength(segments.length);
     expect(screen.queryByRole('button', { name: /Mostrar más/ })).not.toBeInTheDocument();
+    // El botón desapareció en la última página: el foco no cae al <body>.
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toHaveTextContent(`Segmento ${TRANSCRIPT_PAGE * 2}`);
+    expect(screen.getByRole('status')).toHaveTextContent(`Mostrando ${segments.length} de ${segments.length} fragmentos`);
     // El filtro busca en toda la transcripción (también más allá de la primera página) y cuenta todas las coincidencias.
     await userEvent.type(screen.getByLabelText('Buscar en la transcripción'), 'único');
     expect(rows()).toHaveLength(1);
@@ -193,6 +200,22 @@ describe('VideoKnowledgePanel', () => {
     await userEvent.type(screen.getByLabelText('Buscar en la transcripción'), 'segmento');
     expect(rows()).toHaveLength(TRANSCRIPT_PAGE);
     expect(screen.getByRole('status')).toHaveTextContent(`${segments.length} fragmentos`);
+  });
+
+  it('transcriptFilterAndPageSurviveSwitchingTabs', async () => {
+    const segments = Array.from({ length: TRANSCRIPT_PAGE + 20 }, (_, i) => ({ start: i * 5, end: i * 5 + 5, text: `Segmento ${i}` }));
+    knowledge = doc({ transcript: { segments } });
+    renderPanel();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Transcripción' }));
+    await userEvent.click(screen.getByRole('button', { name: /Mostrar más/ }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Resumen' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Transcripción' }));
+    expect(within(screen.getByRole('list', { name: 'Transcripción' })).getAllByRole('listitem')).toHaveLength(segments.length);
+    await userEvent.type(screen.getByLabelText('Buscar en la transcripción'), 'Segmento 1');
+    await userEvent.click(screen.getByRole('tab', { name: 'Capítulos' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Transcripción' }));
+    expect(screen.getByLabelText('Buscar en la transcripción')).toHaveValue('Segmento 1');
+    expect(screen.queryByText('Segmento 2')).not.toBeInTheDocument();
   });
 });
 

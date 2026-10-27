@@ -1,7 +1,7 @@
 'use client';
 import { Download, Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { memo, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { Button, Input, Tabs, TabsContent, TabsList, TabsTrigger, useToast } from '@/components/ui';
 import type { NativeVideoControl } from '@/components/ui/native-video';
 import type { VideoKnowledgeChapter, VideoKnowledgeDto } from '@/lib/api/types';
@@ -76,27 +76,43 @@ function ChapterList({ chapters, control }: { chapters: VideoKnowledgeChapter[];
   );
 }
 
+interface TranscriptTabProps {
+  segments: VideoKnowledgeDto['transcript']['segments']; control: NativeVideoControl;
+  /** Filtro y tamaño de página viven en el panel: Radix desmonta la pestaña inactiva y no deben perderse al cambiar de pestaña. */
+  filter: string; setFilter: Dispatch<SetStateAction<string>>; limit: number; setLimit: Dispatch<SetStateAction<number>>;
+}
+
 /** Transcripción: el filtro busca en todos los segmentos; se pintan los primeros `TRANSCRIPT_PAGE` coincidentes y «Mostrar más» amplía. */
-function TranscriptTab({ segments, control }: { segments: VideoKnowledgeDto['transcript']['segments']; control: NativeVideoControl }) {
+function TranscriptTab({ segments, control, filter, setFilter, limit, setLimit }: TranscriptTabProps) {
   const t = useTranslations('videoKnowledge');
-  const [filter, setFilter] = useState('');
-  const [limit, setLimit] = useState(TRANSCRIPT_PAGE);
+  const list = useRef<HTMLUListElement>(null);
+  /** Índice de la primera fila añadida por «Mostrar más»: recibe el foco (el botón puede desaparecer en la última página). */
+  const focusRow = useRef<number | null>(null);
   const needle = fold(filter.trim());
   const matches = useMemo(() => (needle ? segments.filter((s) => fold(s.text).includes(needle)) : segments), [segments, needle]);
   const visible = matches.slice(0, limit);
+  useEffect(() => {
+    const i = focusRow.current;
+    if (i === null) return;
+    focusRow.current = null;
+    list.current?.querySelectorAll<HTMLElement>(':scope > li > button')[i]?.focus();
+  }, [limit]);
+  const more = () => { focusRow.current = visible.length; setLimit((n) => n + TRANSCRIPT_PAGE); };
+  // Lo que se anuncia: tras paginar, cuántos se ven de cuántos; con filtro, cuántos coinciden.
+  const status = limit > TRANSCRIPT_PAGE ? t('transcriptShowing', { shown: visible.length, total: matches.length }) : needle ? t('transcriptCount', { count: matches.length }) : '';
   return (
     <div className="grid gap-4">
       <Input type="search" aria-label={t('transcriptFilter')} placeholder={t('transcriptFilter')} value={filter}
         onChange={(e) => { setFilter(e.target.value); setLimit(TRANSCRIPT_PAGE); }} leadingIcon={<Search {...ICON} />} />
-      <p className="sr-only" role="status">{needle ? t('transcriptCount', { count: matches.length }) : ''}</p>
+      <p className="sr-only" role="status">{status}</p>
       {matches.length === 0 ? <p className="text-sm text-fg-muted">{t('transcriptEmpty', { query: filter.trim() })}</p> : (
-        <ul aria-label={t('transcript')} className="grid max-h-[28rem] gap-1 overflow-y-auto">
+        <ul ref={list} aria-label={t('transcript')} className="grid max-h-[28rem] gap-1 overflow-y-auto">
           {visible.map((s, i) => <li key={`${s.start}-${i}`}><SeekButton sec={s.start} control={control}>{s.text}</SeekButton></li>)}
         </ul>
       )}
       {matches.length > visible.length ? (
         <div>
-          <Button size="sm" variant="secondary" onClick={() => setLimit((n) => n + TRANSCRIPT_PAGE)}>
+          <Button size="sm" variant="secondary" onClick={more}>
             {t('transcriptMore', { shown: visible.length, total: matches.length })}
           </Button>
         </div>
@@ -111,6 +127,8 @@ function PanelBody({ itemId, title, control, canEdit, doc }: Required<VideoKnowl
   const headingId = useId();
   const [expanded, setExpanded] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [limit, setLimit] = useState(TRANSCRIPT_PAGE);
   const segments = useMemo(() => doc.transcript?.segments ?? [], [doc]);
   const { summary } = doc;
   const detailedId = `${headingId}-detailed`;
@@ -176,7 +194,7 @@ function PanelBody({ itemId, title, control, canEdit, doc }: Required<VideoKnowl
 
         {segments.length > 0 ? (
           <TabsContent value="transcript">
-            <TranscriptTab segments={segments} control={control} />
+            <TranscriptTab segments={segments} control={control} filter={filter} setFilter={setFilter} limit={limit} setLimit={setLimit} />
           </TabsContent>
         ) : null}
 

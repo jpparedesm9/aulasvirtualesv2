@@ -2952,6 +2952,7 @@
     "transcriptFilter": "Buscar en la transcripción",
     "transcriptEmpty": "Nada coincide con «{query}».",
     "transcriptMore": "Mostrar más ({shown} de {total})",
+    "transcriptShowing": "Mostrando {shown} de {total} fragmentos",
     "transcriptCount": "{count, plural, one {# fragmento} other {# fragmentos}}",
     "currentChapter": "(capítulo actual)",
     "goTo": "Ir a {time}",
