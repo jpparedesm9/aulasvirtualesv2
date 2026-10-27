@@ -38,6 +38,11 @@ public class VideoServiceOriginsSync implements OriginsSync {
     private final AtomicReference<LastSync> last = new AtomicReference<>();
     /** Total deseado de la última auditoría de desbordamiento: no se repite cada 10 min mientras nada cambie. */
     private final AtomicInteger lastOverflowTotal = new AtomicInteger(-1);
+    /**
+     * Dominios propios (sin tope) de la última regla CORS escrita en este proceso; {@code null} = ninguna aún. Con más de 50 dominios un dominio
+     * nuevo no cambia la lista del servicio (truncada) pero sí debe entrar en el bucket (hasta 100), así que se compara aparte.
+     */
+    private final AtomicReference<List<String>> lastCorsCustom = new AtomicReference<>();
 
     public VideoServiceOriginsSync(VideoServiceConfigProvider config, VideoServiceHttpClient client, TenantLookup tenants,
                                    TenancyProperties tenancy, Storage storage, PlatformSettings settings) {
@@ -53,6 +58,11 @@ public class VideoServiceOriginsSync implements OriginsSync {
     public List<String> desired() {
         List<String> all = wanted(customOrigins());
         return all.subList(0, Math.min(all.size(), AllowedOrigins.DEFAULT_MAX));
+    }
+
+    @Override
+    public int desiredTotal() {
+        return wanted(customOrigins()).size();
     }
 
     @Override
@@ -77,7 +87,7 @@ public class VideoServiceOriginsSync implements OriginsSync {
             boolean overflow = all.size() > max;
             boolean changed = !ordered(current.origins()).equals(send);
             if (changed) client.putAllowedOrigins(cfg, send);
-            String cors = changed ? rewriteBucketCors(custom) : "skipped";
+            String cors = changed || !custom.equals(lastCorsCustom.get()) ? rewriteBucketCors(custom) : "skipped";
             List<String> now = changed ? send : current.origins();
             last.set(new LastSync(now.size(), max, overflow, false, Instant.now()));
             audit(changed, overflow, now.size(), all.size(), max, cors);
@@ -116,23 +126,28 @@ public class VideoServiceOriginsSync implements OriginsSync {
         return out;
     }
 
-    /** {@code specific|wildcard} si se reescribió la regla; {@code skipped} sin S3 configurado o si el proveedor falló (no bloquea). */
+    /**
+     * Se llama si la lista del servicio cambió o si los dominios propios difieren de la última regla escrita en este proceso (también la primera
+     * vez tras arrancar). {@code specific|wildcard} si se reescribió; {@code skipped} sin S3 configurado o si el proveedor falló (no bloquea).
+     */
     private String rewriteBucketCors(List<String> custom) {
         try {
             if (!storage.isConfigured()) return "skipped";
-            return storage.prepareBucketCors(custom);
+            String mode = storage.prepareBucketCors(custom);
+            lastCorsCustom.set(custom);
+            return mode;
         } catch (RuntimeException e) {
             log.warn("No se pudo reescribir la regla CORS del bucket con los dominios propios ({})", e.getClass().getSimpleName());
             return "skipped";
         }
     }
 
-    /** Cada cambio y cada sincronización pedida por una persona; la periódica sin cambios no deja rastro (cada 10 min por instancia). */
+    /** Cada cambio (lista o bucket) y cada sincronización pedida por una persona; la periódica sin cambios no deja rastro (cada 10 min por instancia). */
     private void audit(boolean changed, boolean overflow, int count, int total, int max, String cors) {
         Optional<UUID> person = AuthenticatedPrincipal.find().map(AuthenticatedPrincipal::userId);
         UUID actor = person.orElse(TenantContext.PLATFORM);
         try {
-            if (changed || person.isPresent()) {
+            if (changed || person.isPresent() || !"skipped".equals(cors)) {
                 settings.recordAudit(actor, "videoservice.origins.sync", null, "changed=" + changed + " count=" + count + " cors=" + cors);
             }
             if (!overflow) {

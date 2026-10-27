@@ -182,6 +182,35 @@ class VideoServiceOriginsSyncTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void aNewCustomDomainBeyondTheFirst50StillReachesTheBucket() {
+        UUID t = fixtures.provision("vsc51").tenantId();
+        for (int i = 0; i < 51; i++) domains.insert(t, TenantDomainTestData.randomHost("b" + i), "CUSTOM", "VERIFIED");
+        S3Client s3 = mock(S3Client.class);
+        VideoServiceOriginsSync withS3 = new VideoServiceOriginsSync(config, client, tenants, tenancy, storageWith(s3), settings);
+        assertThat(withS3.sync().changed()).isTrue();
+        org.mockito.Mockito.clearInvocations(s3);
+
+        // ordena después de los 50 registrados: la lista del servicio no cambia, pero el bucket (hasta 100) debe incluirlo
+        String late = "zzz-" + UUID.randomUUID().toString().substring(0, 8) + ".campus-ejemplo.edu";
+        domains.insert(t, late, "CUSTOM", "VERIFIED");
+        SyncResult r = withS3.sync();
+
+        assertThat(r.changed()).isFalse();
+        assertThat(r.overflow()).isTrue();
+        ArgumentCaptor<PutBucketCorsRequest> c = ArgumentCaptor.forClass(PutBucketCorsRequest.class);
+        verify(s3).putBucketCors(c.capture());
+        assertThat(c.getValue().corsConfiguration().corsRules().getFirst().allowedOrigins()).contains("https://" + late);
+        assertThat(settings.recentAudit(20)).anyMatch(e -> "videoservice.origins.sync".equals(e.action())
+                && e.detail().contains("changed=false") && e.detail().contains("cors=specific"));
+        assertThat(withS3.desiredTotal()).isGreaterThan(50);
+
+        // y sin cambios en ninguna de las dos listas, nada
+        org.mockito.Mockito.clearInvocations(s3);
+        withS3.sync();
+        verify(s3, never()).putBucketCors(any(PutBucketCorsRequest.class));
+    }
+
+    @Test
     void corsRuleJsonListsThePlatformOriginsAndTheCustomDomains() {
         String custom = TenantDomainTestData.randomHost("json");
         domains.insert(fixtures.provision("vsjson").tenantId(), custom, "CUSTOM", "VERIFIED");

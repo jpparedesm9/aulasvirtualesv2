@@ -15,6 +15,12 @@ public interface OriginsSync {
     /** Lista que AV registra: {@code https://*.<base>} primero, luego {@code https://<dominio propio verificado>} ordenados; como mucho 50. */
     List<String> desired();
 
+    /**
+     * Tamaño de la lista deseada SIN tope, leído de la BD (no depende de que este proceso haya sincronizado): si supera el {@code max} del
+     * proyecto, la consola lo muestra en rojo aunque la sincronización periódica corra en otro proceso ({@code app}).
+     */
+    int desiredTotal();
+
     /** Resultado de la última sincronización en este proceso; vacío si aún no hubo ninguna. */
     Optional<LastSync> lastSync();
 

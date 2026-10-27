@@ -30,9 +30,12 @@ public final class VideoServiceSettingsDtos {
     /**
      * playbackReady = hay secreto de reproducción y URL de entrega; webhookReady = hay secreto de webhooks. {@code desiredOrigins} y
      * {@code corsRuleJson} son la lista calculada de §3.8 (comodín primero, ≤ 50) y la regla CORS del bucket en JSON de S3/R2 (§10.1).
+     * {@code desiredTotal} = tamaño de la lista deseada sin tope (de la BD) y {@code desiredOverflow} = {@code desiredTotal > max} (el
+     * {@code max} de la última sincronización, o 50): la tarjeta en rojo no depende de que este proceso haya sincronizado.
      */
     public record VideoServiceView(List<SettingView> fields, boolean configured, boolean playbackReady, boolean webhookReady, String webhookUrl,
-                                   String deliveryOrigin, List<String> desiredOrigins, OriginsStatus origins, String corsRuleJson) { }
+                                   String deliveryOrigin, List<String> desiredOrigins, int desiredTotal, boolean desiredOverflow,
+                                   OriginsStatus origins, String corsRuleJson) { }
 
     /** Ausente = sin cambio; en blanco = borrar (no secretos) o conservar (secretos), como el almacenamiento. */
     public record VideoServiceUpdate(@Size(max = 512) String apiBaseUrl, @Size(max = 512) String deliveryBaseUrl, @Size(max = 64) String projectId,

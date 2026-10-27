@@ -7,6 +7,7 @@ import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
 import cloud.aulasvirtuales.lms.support.TenantApi;
+import cloud.aulasvirtuales.lms.support.TenantDomainTestData;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import cloud.aulasvirtuales.lms.support.VideoServiceTestSettings;
 import com.jayway.jsonpath.JsonPath;
@@ -272,6 +273,24 @@ class PlatformVideoServiceControllerTest extends AbstractIntegrationTest {
         // un PUT que deja el servicio sin configurar no sincroniza
         assertThat(send("PUT", BASE, "{\"projectId\":\"\"}")).hasStatusOk();
         assertThat(fake.count("GET", "/v1/allowed-origins")).isEqualTo(1);
+    }
+
+    @Test
+    void getShowsOverflowFromTheDatabaseWithoutAnySync() {
+        TenantDomainTestData domains = new TenantDomainTestData(dataSource);
+        try {
+            UUID t = fixtures.provision("vsovg").tenantId();
+            for (int i = 0; i < 51; i++) domains.insert(t, TenantDomainTestData.randomHost("g" + i), "CUSTOM", "VERIFIED");
+            var r = get();   // sin configurar el servicio ni sincronizar: el desbordamiento sale de la BD
+            assertThat(r).hasStatusOk().bodyJson().extractingPath("$.desiredOverflow").isEqualTo(true);
+            assertThat(r).bodyJson().extractingPath("$.desiredTotal").asNumber().satisfies(n -> assertThat(n.intValue()).isGreaterThanOrEqualTo(52));
+            assertThat(r).bodyJson().extractingPath("$.desiredOrigins.length()").isEqualTo(50);
+            assertThat(fake.count("GET", "/v1/allowed-origins")).isZero();
+            assertThat(fake.count("PUT", "/v1/allowed-origins")).isZero();
+        } finally {
+            domains.deleteAll();
+        }
+        assertThat(get()).bodyJson().extractingPath("$.desiredOverflow").isEqualTo(false);
     }
 
     @Test

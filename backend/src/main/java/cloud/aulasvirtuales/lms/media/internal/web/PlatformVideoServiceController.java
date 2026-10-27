@@ -64,9 +64,11 @@ public class PlatformVideoServiceController {
     @GetMapping
     public VideoServiceView get() {
         VideoServiceConfig c = config.current();
+        OriginsStatus status = OriginsStatus.of(originsSync.lastSync());
+        int total = originsSync.desiredTotal();
         return new VideoServiceView(settings.view(SettingKeys.VIDEO_SERVICE), c.isConfigured(),
                 !c.playbackSecret().isEmpty() && !c.deliveryBaseUrl().isEmpty(), c.canVerifyWebhooks(), props.webhookUrl(), c.deliveryOrigin(),
-                originsSync.desired(), OriginsStatus.of(originsSync.lastSync()), originsSync.corsRuleJson());
+                originsSync.desired(), total, total > status.max(), status, originsSync.corsRuleJson());
     }
 
     /**
