@@ -255,7 +255,6 @@ app:
       request-timeout: 10s
       # Vigencia del token de reproducción; el servicio admite hasta 24 h (PT24H), más y el arranque falla.
       playback-ttl: ${MEDIA_VIDEOSERVICE_PLAYBACK_TTL:PT2H}
-      poll-delay: ${MEDIA_VIDEOSERVICE_POLL_DELAY:PT2M}
       origins-sync-delay: ${MEDIA_VIDEOSERVICE_ORIGINS_SYNC_DELAY:PT10M}
       knowledge:
         max-knowledge-bytes: 8388608

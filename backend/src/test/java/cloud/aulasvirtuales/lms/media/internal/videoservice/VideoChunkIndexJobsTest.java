@@ -224,7 +224,7 @@ class VideoChunkIndexJobsTest extends AbstractIntegrationTest {
 
         when(ai.status()).thenReturn(new AiStatus(false, false, true));
         VideoServiceProperties off = new VideoServiceProperties(props.webhookBaseUrl(), props.connectTimeout(), props.requestTimeout(),
-                props.playbackTtl(), props.pollDelay(), props.originsSyncDelay(), props.knowledge(), new VideoServiceProperties.Index(false, 3, 7));
+                props.playbackTtl(), props.knowledge(), new VideoServiceProperties.Index(false, 3, 7));
         VideoChunkIndexJobs disabled = new VideoChunkIndexJobs(store, ai, off, txManager);
         assertThat(disabled.enabled()).isFalse();
         TenantContext.runAs(t, () -> disabled.tick());

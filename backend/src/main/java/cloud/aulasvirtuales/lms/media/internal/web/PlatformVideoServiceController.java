@@ -65,10 +65,11 @@ public class PlatformVideoServiceController {
     public VideoServiceView get() {
         VideoServiceConfig c = config.current();
         OriginsStatus status = OriginsStatus.of(originsSync.lastSync());
-        int total = originsSync.desiredTotal();
+        OriginsSync.Preview preview = originsSync.preview();
+        int total = preview.desiredTotal();
         return new VideoServiceView(settings.view(SettingKeys.VIDEO_SERVICE), c.isConfigured(),
                 !c.playbackSecret().isEmpty() && !c.deliveryBaseUrl().isEmpty(), c.canVerifyWebhooks(), props.webhookUrl(), c.deliveryOrigin(),
-                originsSync.desired(), total, total > status.max(), status, originsSync.corsRuleJson());
+                preview.desired(), total, total > status.max(), status, preview.corsRuleJson());
     }
 
     /**

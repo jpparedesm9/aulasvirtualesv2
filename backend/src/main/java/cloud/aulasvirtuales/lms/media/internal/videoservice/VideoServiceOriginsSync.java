@@ -75,6 +75,14 @@ public class VideoServiceOriginsSync implements OriginsSync {
         return storage.bucketCorsRuleJson(customOrigins());
     }
 
+    /** Una sola consulta de los dominios propios para las tres cosas (la consola las pide juntas en cada GET). */
+    @Override
+    public Preview preview() {
+        List<String> custom = customOrigins();
+        List<String> all = wanted(custom);
+        return new Preview(all.subList(0, Math.min(all.size(), AllowedOrigins.DEFAULT_MAX)), all.size(), storage.bucketCorsRuleJson(custom));
+    }
+
     @Override
     public SyncResult sync() {
         VideoServiceConfig cfg = config.require();

@@ -115,14 +115,14 @@ class VideoServiceConfigProviderTest {
 
     @Test
     void propertiesDefaultsAndPlaybackTtlCap() {
-        VideoServiceProperties p = new VideoServiceProperties(null, null, null, null, null, null, null, null);
+        VideoServiceProperties p = new VideoServiceProperties(null, null, null, null, null, null);
         assertThat(p.playbackTtl()).isEqualTo(Duration.ofHours(2));
         assertThat(p.webhookUrl()).endsWith("/api/webhooks/video-service");
         assertThat(p.knowledge().maxKnowledgeBytes()).isEqualTo(8L * 1024 * 1024);
         assertThat(p.index().enabled()).isTrue();
-        assertThatThrownBy(() -> new VideoServiceProperties("https://api.x.test/", null, null, Duration.parse("PT25H"), null, null, null, null))
+        assertThatThrownBy(() -> new VideoServiceProperties("https://api.x.test/", null, null, Duration.parse("PT25H"), null, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThat(new VideoServiceProperties("https://api.x.test/", null, null, Duration.ofHours(24), null, null, null, null).webhookUrl())
+        assertThat(new VideoServiceProperties("https://api.x.test/", null, null, Duration.ofHours(24), null, null).webhookUrl())
                 .isEqualTo("https://api.x.test/api/webhooks/video-service");
     }
 }

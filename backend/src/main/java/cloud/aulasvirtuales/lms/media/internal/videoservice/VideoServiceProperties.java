@@ -10,8 +10,6 @@ public record VideoServiceProperties(@DefaultValue("https://api.aulasvirtuales.c
                                      @DefaultValue("5s") Duration connectTimeout,
                                      @DefaultValue("10s") Duration requestTimeout,
                                      @DefaultValue("PT2H") Duration playbackTtl,
-                                     @DefaultValue("PT2M") Duration pollDelay,
-                                     @DefaultValue("PT10M") Duration originsSyncDelay,
                                      @DefaultValue Knowledge knowledge,
                                      @DefaultValue Index index) {
 
@@ -23,8 +21,6 @@ public record VideoServiceProperties(@DefaultValue("https://api.aulasvirtuales.c
         if (connectTimeout == null) connectTimeout = Duration.ofSeconds(5);
         if (requestTimeout == null) requestTimeout = Duration.ofSeconds(10);
         if (playbackTtl == null) playbackTtl = Duration.ofHours(2);
-        if (pollDelay == null) pollDelay = Duration.ofMinutes(2);
-        if (originsSyncDelay == null) originsSyncDelay = Duration.ofMinutes(10);
         if (knowledge == null) knowledge = new Knowledge(0, 0, 0, null);
         if (index == null) index = new Index(true, 0, 0);
         if (playbackTtl.isNegative() || playbackTtl.isZero() || playbackTtl.compareTo(MAX_PLAYBACK_TTL) > 0) {

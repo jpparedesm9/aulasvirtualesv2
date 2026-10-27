@@ -26,4 +26,11 @@ public interface OriginsSync {
 
     /** Regla CORS del bucket (formato S3/R2) con los dominios propios verificados (spec §10.1). */
     String corsRuleJson();
+
+    /** Lista deseada (con tope), su tamaño sin tope y la regla CORS, de una sola lectura de los dominios propios (vista de la consola). */
+    record Preview(List<String> desired, int desiredTotal, String corsRuleJson) { }
+
+    default Preview preview() {
+        return new Preview(desired(), desiredTotal(), corsRuleJson());
+    }
 }

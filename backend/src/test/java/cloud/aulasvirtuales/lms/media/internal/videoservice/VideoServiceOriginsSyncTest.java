@@ -219,6 +219,23 @@ class VideoServiceOriginsSyncTest extends AbstractIntegrationTest {
                 .contains("\"AllowedHeaders\":[\"*\"]");
     }
 
+    @Test
+    void previewReadsTheCustomDomainsOnceAndMatchesTheSeparateViews() {
+        String custom = TenantDomainTestData.randomHost("prev");
+        domains.insert(fixtures.provision("vsprev").tenantId(), custom, "CUSTOM", "VERIFIED");
+        OriginsSync.Preview p = sync.preview();
+        assertThat(p.desired()).isEqualTo(sync.desired());
+        assertThat(p.desiredTotal()).isEqualTo(sync.desiredTotal());
+        assertThat(p.corsRuleJson()).isEqualTo(sync.corsRuleJson());
+
+        TenantLookup counted = mock(TenantLookup.class);
+        when(counted.verifiedCustomHostnames()).thenReturn(List.of(custom));
+        OriginsSync.Preview q = new VideoServiceOriginsSync(config, client, counted, tenancy, mock(cloud.aulasvirtuales.lms.storage.Storage.class), settings)
+                .preview();
+        assertThat(q.desired()).containsExactly(WILDCARD, "https://" + custom);
+        verify(counted, org.mockito.Mockito.times(1)).verifiedCustomHostnames();
+    }
+
     /** {@link StorageService} real (regla CORS de {@link BucketCorsPreparer}) sobre un S3 simulado y configurado. */
     static StorageService storageWith(S3Client s3) {
         StorageProperties props = new StorageProperties("https://r2.example", "auto", "aulas-test", "AK", "SK", true, "", 1024, true);
