@@ -90,6 +90,6 @@ public interface Videos {
      */
     Optional<VideoView> refreshFromProvider(UUID videoId);
 
-    /** URL de reproducción: Bunny firmada 15 min (409 VIDEO_NOT_READY / MEDIA_NOT_CONFIGURED) o YouTube sin cookies. Un vídeo S3 da 404: su URL la firma `material` con `Assets`. */
+    /** URL de reproducción: Bunny firmada 15 min (409 VIDEO_NOT_READY / MEDIA_NOT_CONFIGURED), YouTube sin cookies o el servicio de vídeo (PROCESSING|READY, token local, sin llamada HTTP). Un vídeo S3 da 404: su URL la firma `material` con `Assets`. */
     PlaybackUrl playbackUrl(UUID videoId);
 }

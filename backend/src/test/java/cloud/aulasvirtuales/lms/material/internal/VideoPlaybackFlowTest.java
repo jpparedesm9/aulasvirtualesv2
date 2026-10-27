@@ -46,6 +46,8 @@ class VideoPlaybackFlowTest extends VideoFlowSupport {
         assertThat(r).hasStatusOk();
         assertThat(r).bodyJson().extractingPath("$.type").isEqualTo("iframe");
         assertThat(r).bodyJson().extractingPath("$.url").isNull();
+        assertThat(r).bodyJson().extractingPath("$.protocol").isEqualTo("bunny");
+        assertThat(r).bodyJson().extractingPath("$.base").isNull();
         assertThat(r.getResponse().getHeader("Cache-Control")).contains("no-store");
         String url = TenantApi.json(r, "$.embedUrl");
         Matcher m = EMBED.matcher(url);
@@ -82,6 +84,7 @@ class VideoPlaybackFlowTest extends VideoFlowSupport {
         var r = api.get(teacher, playback(yt));
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.embedUrl").isEqualTo("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
         assertThat(r).bodyJson().extractingPath("$.type").isEqualTo("iframe");
+        assertThat(r).bodyJson().extractingPath("$.protocol").isEqualTo("youtube");
         assertThat(r).bodyJson().extractingPath("$.expiresAt").isNull();
         assertThat(api.get(teacher, playback(link(s, "Enlace", "https://example.org")))).hasStatus(404);
     }

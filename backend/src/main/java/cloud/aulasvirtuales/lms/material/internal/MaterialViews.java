@@ -68,12 +68,16 @@ public class MaterialViews {
     }
 
     /**
-     * Reproducción: {@code iframe} (Bunny firmado 15 min y YouTube, en {@code embedUrl}) o {@code file} (S3: GET prefirmado de 1 h en
-     * {@code url}, para un {@code <video>} nativo). {@code embedUrl} se conserva para los clientes anteriores.
+     * Reproducción: {@code iframe} (Bunny firmado 15 min, YouTube y el servicio de vídeo, en {@code embedUrl}) o {@code file} (S3: GET
+     * prefirmado de 1 h en {@code url}, para un {@code <video>} nativo). {@code embedUrl} se conserva para los clientes anteriores.
+     * {@code protocol} ({@code bunny|youtube|video-service}) lo fija el iframe; {@code base} y {@code playerOrigin} solo con
+     * {@code video-service}. Los campos nulos se omiten o llegan como null: los clientes anteriores los ignoran.
      */
-    public record PlaybackView(String type, String embedUrl, String url, Instant expiresAt) {
-        public static PlaybackView iframe(PlaybackUrl p) { return new PlaybackView("iframe", p.embedUrl(), null, p.expiresAt()); }
-        public static PlaybackView file(String url, Instant expiresAt) { return new PlaybackView("file", null, url, expiresAt); }
+    public record PlaybackView(String type, String protocol, String embedUrl, String base, String playerOrigin, String url, Instant expiresAt) {
+        public static PlaybackView iframe(PlaybackUrl p) {
+            return new PlaybackView("iframe", p.protocol(), p.embedUrl(), p.base(), p.playerOrigin(), null, p.expiresAt());
+        }
+        public static PlaybackView file(String url, Instant expiresAt) { return new PlaybackView("file", null, null, null, null, url, expiresAt); }
     }
 
     private final Assets assets;

@@ -18,6 +18,8 @@ import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfig;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfigProvider;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceException;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceHttpClient;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceProperties;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceSignatures;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceStatus;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceVideoView;
 import cloud.aulasvirtuales.lms.media.internal.domain.MediaCollection;
@@ -105,6 +107,7 @@ public class MediaService implements Videos {
     private final VideoServiceHttpClient videoService;
     private final PlatformSettings settings;
     private final BunnyProperties bunnyProps;
+    private final VideoServiceProperties videoServiceProps;
     private final RemoteDeletions deletions;
     private final JdbcTemplate jdbc;
     private final ApplicationEventPublisher events;
@@ -115,7 +118,7 @@ public class MediaService implements Videos {
 
     public MediaService(MediaVideoRepository videos, YouTubeTitles titles, MediaCollectionRepository collections, BunnyConfigProvider bunnyConfig,
                         VideoServiceConfigProvider videoServiceConfig, BunnyHttpClient bunny, VideoServiceHttpClient videoService,
-                        PlatformSettings settings, BunnyProperties bunnyProps, RemoteDeletions deletions,
+                        PlatformSettings settings, BunnyProperties bunnyProps, VideoServiceProperties videoServiceProps, RemoteDeletions deletions,
                         JdbcTemplate jdbc, ApplicationEventPublisher events, PlatformTransactionManager txManager,
                         ObjectProvider<VideoLimits> limits,
                         @Value("${app.material.orphan-asset-age:PT24H}") Duration s3PendingTtl) {
@@ -129,6 +132,7 @@ public class MediaService implements Videos {
         this.videoService = videoService;
         this.settings = settings;
         this.bunnyProps = bunnyProps;
+        this.videoServiceProps = videoServiceProps;
         this.deletions = deletions;
         this.jdbc = jdbc;
         this.events = events;
@@ -686,7 +690,8 @@ public class MediaService implements Videos {
     public PlaybackUrl playbackUrl(UUID videoId) {
         MediaVideo v = videos.findById(videoId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         if (v.getProvider() == MediaProvider.S3) throw new DomainException(ErrorCode.NOT_FOUND);   // la firma material (Assets)
-        if (v.getProvider() == MediaProvider.YOUTUBE) return new PlaybackUrl(new YouTubeLink(v.getExternalId()).embedUrl(), null);
+        if (v.getProvider() == MediaProvider.YOUTUBE) return new PlaybackUrl(new YouTubeLink(v.getExternalId()).embedUrl(), PlaybackUrl.YOUTUBE, null, null, null);
+        if (v.getProvider() == MediaProvider.VIDEO_SERVICE) return videoServicePlayback(v);
         // el token concatena clave, vídeo y caducidad sin separador: GUID ajeno + "1" valdría para ese GUID con otra caducidad
         if (!canonicalGuid(v.getExternalId())) throw new DomainException(ErrorCode.NOT_FOUND);
         if (v.getStatus() != VideoStatus.READY) throw new DomainException(ErrorCode.VIDEO_NOT_READY);
@@ -696,7 +701,24 @@ public class MediaService implements Videos {
         long expires = expiresAt.getEpochSecond();
         String token = BunnySignatures.playbackToken(c.tokenKey(), v.getExternalId(), expires);
         return new PlaybackUrl(bunnyProps.playerBaseUrl() + "/" + c.libraryId() + "/" + v.getExternalId()
-                + "?token=" + token + "&expires=" + expires, expiresAt);
+                + "?token=" + token + "&expires=" + expires, PlaybackUrl.BUNNY, null, null, expiresAt);
+    }
+
+    /**
+     * VIDEO_SERVICE (spec §3.5): el token se firma aquí con el secreto de reproducción y no se llama al servicio. Se reproduce
+     * mientras PROCESSING o READY (el servicio sirve la calidad que ya tenga); CREATED aún no tiene archivo.
+     */
+    private PlaybackUrl videoServicePlayback(MediaVideo v) {
+        if (v.getStatus() != VideoStatus.PROCESSING && v.getStatus() != VideoStatus.READY) throw new DomainException(ErrorCode.VIDEO_NOT_READY);
+        VideoServiceConfig c = videoServiceConfig.current();
+        if (!c.isConfigured()) throw new DomainException(ErrorCode.MEDIA_NOT_CONFIGURED);
+        Instant expiresAt = Instant.now().plus(videoServiceProps.playbackTtl()).truncatedTo(ChronoUnit.SECONDS);
+        long exp = expiresAt.getEpochSecond();
+        String vid = v.getExternalId();
+        String sig = VideoServiceSignatures.playbackToken(c.playbackSecret(), vid, exp);
+        String delivery = c.deliveryBaseUrl().replaceAll("/+$", "");
+        return new PlaybackUrl(delivery + "/embed/" + vid + "?t=" + c.projectId() + "." + exp + "." + sig + "&progress=5",
+                PlaybackUrl.VIDEO_SERVICE, delivery + "/p/" + c.projectId() + "/" + exp + "/" + sig + "/" + vid, c.deliveryOrigin(), expiresAt);
     }
 
     /**

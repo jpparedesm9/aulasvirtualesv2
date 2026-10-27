@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Espacio de comentarios de un vídeo (kind {@code VIDEO}). Se crea al primer acceso, solo para un ítem VIDEO del curso con
- * proveedor S3, estado READY y visible para quien pregunta; cualquier otro caso es el mismo 404 que «no existe» y NO crea filas.
+ * proveedor S3 o VIDEO_SERVICE, estado READY (no PROCESSING) y visible para quien pregunta; cualquier otro caso es el mismo 404 que «no existe» y NO crea filas.
  * El orden importa: primero la regla R-c del curso (quien no puede ver el foro no averigua nada del ítem), luego el ítem y solo
  * entonces el espacio ({@link SpaceStore#ensureVideo}); al final se autoriza el espacio como cualquier otro ({@link ForumAccess}).
  */
@@ -39,7 +39,7 @@ public class VideoSpaces {
         // sin course:view el control de material respondería 403: aquí es el mismo 404 que «no existe» (como ActivitySpaceVisibility)
         if (!materials.canView(course.id())) throw notFound();
         VideoItemView item = materials.videoItem(course.id(), itemId)
-                .filter(v -> v.provider() == MediaProvider.S3 && v.status() == VideoStatus.READY && v.visibleToCurrentUser())
+                .filter(v -> (v.provider() == MediaProvider.S3 || v.provider() == MediaProvider.VIDEO_SERVICE) && v.status() == VideoStatus.READY && v.visibleToCurrentUser())
                 .orElseThrow(VideoSpaces::notFound);
         UUID spaceId = spaces.ensureVideo(course.id(), item.itemId()).orElseThrow(VideoSpaces::notFound);
         ForumAccess.Ctx ctx = access.requireView(course.id(), spaceId);
