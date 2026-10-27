@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
@@ -84,7 +85,7 @@ class MaterialVideoQuotaTest extends MaterialFlowSupport {
         var r = api.get(teacher, quota());
         assertThat(r).bodyJson().extractingPath("$.maxVideoBytes").isEqualTo(1_073_741_824);
         assertThat(r).bodyJson().extractingPath("$.videoProvider").isEqualTo("S3");
-        setBunnyEnabled(true);                    // con permiso pero sin Bunny configurado sigue siendo S3
+        setVideoProvider(MediaProvider.BUNNY);                    // con permiso pero sin Bunny configurado sigue siendo S3
         assertThat(api.get(teacher, quota())).bodyJson().extractingPath("$.videoProvider").isEqualTo("S3");
     }
 }

@@ -1,0 +1,534 @@
+package cloud.aulasvirtuales.lms.support;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Servicio de vídeo propio (VIDEO_SERVICE) simulado en un HttpServer local (uno por JVM), calcado de {@link FakeBunny}.
+ * AbstractIntegrationTest no lo cablea: los tests lo apuntan con {@link VideoServiceTestSettings#configure}. Valida
+ * {@code Authorization: Bearer API_KEY}, el cuerpo estricto de {@code POST /v1/videos} (campo desconocido → 400) y el
+ * {@code contentType} en minúsculas. El estado es global a la JVM: los consumidores llaman a {@link #reset()} en su {@code @BeforeEach}.
+ * {@link #failWith} y {@link #rejectAnalysis} se evalúan ANTES de comprobar la clave. Las rutas de {@code failWith}/{@code count}
+ * son exactas salvo que acaben en {@code *} (prefijo); la consulta ({@code ?deleteFiles=true}) no forma parte de la ruta.
+ * Las URLs «prefirmadas» del fake ({@code /bucket/{id}}, {@code /artifacts/...}) no exigen Authorization, como las reales.
+ */
+public final class FakeVideoService {
+    public static final String API_KEY = "vp_test_key_fake_AAAAAAAAAAAAAAAAAAAAAAAA";
+    public static final String PROJECT_ID = "prj_01J9ZX4Y7Q8R2K5M3N6P0T1V2W";
+    public static final String PLAYBACK_SECRET = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    public static final String WEBHOOK_SECRET = "whsec_test_fake_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+    /** Vídeo del servicio. Campos mutables solo bajo el cerrojo del fake; los tests leen vía {@link #video}. */
+    public static final class Video {
+        public final String id;
+        public final String externalId;
+        public final String collection;
+        public final String title;
+        public final String filename;
+        public final long sizeBytes;
+        public final String contentType;
+        public final JsonNode createBody;
+        public volatile String status = "awaiting_upload";
+        public volatile Double durationSec;
+        public volatile Long bytes;
+        public volatile String errorCode;
+        public volatile boolean uploaded;
+        public volatile String uploadedContentType;
+        public volatile long uploadedBytes;
+        public volatile String analysisStatus;   // null = sin análisis
+        public volatile Integer analysisArev;
+        public volatile String analysisErrorCode;
+        public volatile String knowledge;
+        public volatile String chunks;
+        public volatile String markdown;
+
+        Video(String id, JsonNode body) {
+            JsonNode up = body.path("source").path("upload");
+            this.id = id;
+            this.externalId = body.path("externalId").asString("");
+            this.collection = body.path("collection").asString("");
+            this.title = body.path("title").asString("");
+            this.filename = up.path("filename").asString("");
+            this.sizeBytes = up.path("sizeBytes").asLong(0);
+            this.contentType = up.path("contentType").asString("");
+            this.createBody = body;
+            if (body.path("analysis").path("enabled").asBoolean(false)) {
+                this.analysisStatus = "queued";
+                this.analysisArev = 1;
+            }
+        }
+    }
+
+    public record Request(String method, String path, String query, String authorization, String body) { }
+    private record Failure(int status, String code) { }
+
+    private static final Pattern VIDEOS = Pattern.compile("^/v1/videos$");
+    private static final Pattern VIDEO = Pattern.compile("^/v1/videos/([^/]+)$");
+    private static final Pattern UPLOAD_ACTION = Pattern.compile("^/v1/videos/([^/]+)/upload/(complete|renew)$");
+    private static final Pattern ANALYSIS = Pattern.compile("^/v1/videos/([^/]+)/analysis$");
+    private static final Pattern BUCKET = Pattern.compile("^/bucket/([^/]+)$");
+    private static final Pattern ARTIFACT = Pattern.compile("^/artifacts/([^/]+)/(knowledge\\.json|chunks\\.jsonl|knowledge\\.md)$");
+    private static final Set<String> TOP_FIELDS = Set.of("externalId", "collection", "title", "source", "retainOriginal", "autoProcess",
+            "uploadTtlSec", "durationSec", "metadata", "analysis");
+    private static final Set<String> UPLOAD_FIELDS = Set.of("filename", "sizeBytes", "contentType", "profile");
+    private static final Pattern EXTERNAL_ID = Pattern.compile("^[A-Za-z0-9._:-]{1,128}$");
+    private static final Pattern CONTENT_TYPE = Pattern.compile("^video/[a-z0-9.+-]+$");
+    private static final String CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    private static final FakeVideoService INSTANCE = new FakeVideoService();
+
+    private final HttpServer server;
+    private final JsonMapper json = JsonMapper.builder().build();
+    private final SecureRandom random = new SecureRandom();
+    private final Map<String, Video> videos = new ConcurrentHashMap<>();
+    private final Map<String, Failure> failures = new ConcurrentHashMap<>();
+    private final List<Request> requests = new CopyOnWriteArrayList<>();
+    private volatile List<String> origins = List.of();
+    private volatile List<String> profiles = List.of("r2-test");
+    private volatile Failure analysisRejection;
+
+    private FakeVideoService() {
+        try {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/", this::handle);
+        server.start();
+    }
+
+    public static FakeVideoService get() { return INSTANCE; }
+
+    public String baseUrl() { return "http://127.0.0.1:" + server.getAddress().getPort(); }
+
+    public synchronized void reset() {
+        videos.clear();
+        failures.clear();
+        requests.clear();
+        origins = List.of();
+        profiles = List.of("r2-test");
+        analysisRejection = null;
+    }
+
+    public Optional<Video> video(String id) { return Optional.ofNullable(videos.get(id)); }
+
+    public int videoCount() { return videos.size(); }
+
+    /** Todos los vídeos vivos del fake, en cualquier orden. */
+    public List<Video> videos() { return new ArrayList<>(videos.values()); }
+
+    /** Cuerpo de la última creación (para asertar el cuerpo exacto enviado), si hubo alguna. */
+    public Optional<JsonNode> lastCreateBody() {
+        return requests.reversed().stream().filter(r -> r.method().equals("POST") && r.path().equals("/v1/videos")).findFirst().map(r -> json.readTree(r.body()));
+    }
+
+    public List<Request> requests() { return List.copyOf(requests); }
+
+    public List<String> origins() { return origins; }
+
+    public void setOrigins(List<String> o) { origins = List.copyOf(o); }
+
+    public void setProfiles(List<String> p) { profiles = List.copyOf(p); }
+
+    /** Peticiones METHOD a esa ruta (exacta, o prefijo si acaba en «*»). */
+    public long count(String method, String path) {
+        return requests.stream().filter(r -> r.method().equals(method) && matches(path, r.path())).count();
+    }
+
+    /** Estado del servicio (awaiting_upload|created|processing|ready|failed|deleted) que devolverá GET. */
+    public synchronized void setStatus(String id, String status, Double durationSec, Long bytes) {
+        Video v = videos.get(id);
+        if (v == null) return;
+        v.status = status;
+        v.durationSec = durationSec;
+        v.bytes = bytes;
+    }
+
+    /** Código de {@code error} del vídeo (p. ej. UPLOAD_EXPIRED) que devolverá GET. */
+    public void setError(String id, String code) { video(id).ifPresent(v -> v.errorCode = code); }
+
+    /** Estado del análisis (none|queued|running|ready|failed; null lo quita) y su {@code arev}. */
+    public synchronized void setAnalysis(String id, String status, Integer arev) {
+        Video v = videos.get(id);
+        if (v == null) return;
+        v.analysisStatus = status;
+        v.analysisArev = arev;
+    }
+
+    /** Deja el análisis {@code ready} con esos artefactos, servidos en {@code /artifacts/{id}/…} (sin Authorization). */
+    public synchronized void setKnowledge(String id, int arev, String knowledgeJson, String chunksJsonl, String markdown) {
+        Video v = videos.get(id);
+        if (v == null) return;
+        v.analysisStatus = "ready";
+        v.analysisArev = arev;
+        v.knowledge = knowledgeJson;
+        v.chunks = chunksJsonl;
+        v.markdown = markdown;
+    }
+
+    /** Responde {@code status} con {@code {"error":{"code"}}} a toda petición METHOD a esa ruta (exacta, o prefijo con «*»). */
+    public void failWith(String method, String path, int status, String code) { failures.put(method + " " + path, new Failure(status, code)); }
+
+    public void clearFailures() { failures.clear(); }
+
+    /** {@code POST /v1/videos} con bloque {@code analysis} se rechaza con ese error y sin crear nada (p. ej. 403 ANALYSIS_NOT_ENABLED). */
+    public void rejectAnalysis(int status, String code) { analysisRejection = new Failure(status, code); }
+
+    /** Cuerpo de webhook {@code {event, [rev,] video}} con la vista actual del vídeo (el test lo altera y lo firma con {@link #sign}). */
+    public String webhookBody(String id, String event) {
+        Video v = videos.get(id);
+        ObjectNode n = json.createObjectNode();
+        n.put("event", event);
+        if (event.equals("video.ready") || event.equals("video.failed") || event.equals("video.reprocess_failed")) n.put("rev", 1);
+        if (event.startsWith("video.analysis_")) {
+            n.put("arev", v == null || v.analysisArev == null ? 1 : v.analysisArev);
+            ObjectNode a = n.putObject("analysis");
+            a.put("id", "van_01J9ZX4Y7Q8R2K5M3N6P0T1V2W");
+            a.put("status", event.equals("video.analysis_ready") ? "ready" : "failed");
+        }
+        n.set("video", v == null ? json.createObjectNode().put("id", id) : view(v));
+        return json.writeValueAsString(n);
+    }
+
+    /** {@code X-Video-Signature}: {@code "sha256=" + hex(HMAC-SHA256(secret, ts + "." + body))}. Implementación propia del test. */
+    public static String sign(String secret, long ts, String body) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return "sha256=" + HexFormat.of().formatHex(mac.doFinal((ts + "." + body).getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static boolean matches(String pattern, String path) {
+        return pattern.endsWith("*") ? path.startsWith(pattern.substring(0, pattern.length() - 1)) : path.equals(pattern);
+    }
+
+    private void handle(HttpExchange ex) throws IOException {
+        try {
+            String method = ex.getRequestMethod();
+            String path = ex.getRequestURI().getPath();
+            String auth = ex.getRequestHeaders().getFirst("Authorization");
+            byte[] raw = ex.getRequestBody().readAllBytes();
+            String body = new String(raw, StandardCharsets.UTF_8);
+            requests.add(new Request(method, path, ex.getRequestURI().getRawQuery(), auth, body));
+            for (Map.Entry<String, Failure> f : failures.entrySet()) {
+                String[] mp = f.getKey().split(" ", 2);
+                if (mp[0].equals(method) && matches(mp[1], path)) {
+                    error(ex, f.getValue().status(), f.getValue().code(), "fallo simulado");
+                    return;
+                }
+            }
+            Matcher m = BUCKET.matcher(path);
+            if (m.matches() && method.equals("PUT")) {
+                bucketPut(ex, m.group(1), raw.length);
+                return;
+            }
+            m = ARTIFACT.matcher(path);
+            if (m.matches() && method.equals("GET")) {
+                artifact(ex, m.group(1), m.group(2));
+                return;
+            }
+            if (!("Bearer " + API_KEY).equals(auth)) {
+                error(ex, 401, "UNAUTHORIZED", "Unauthorized");
+                return;
+            }
+            route(ex, method, path, ex.getRequestURI().getRawQuery(), body);
+        } finally {
+            ex.close();
+        }
+    }
+
+    private synchronized void route(HttpExchange ex, String method, String path, String query, String body) throws IOException {
+        if (VIDEOS.matcher(path).matches() && method.equals("POST")) {
+            create(ex, body);
+            return;
+        }
+        Matcher m = UPLOAD_ACTION.matcher(path);
+        if (m.matches() && method.equals("POST")) {
+            Video v = videos.get(m.group(1));
+            if (v == null) error(ex, 404, "NOT_FOUND", "no existe");
+            else if (m.group(2).equals("complete")) complete(ex, v);
+            else renew(ex, v);
+            return;
+        }
+        m = ANALYSIS.matcher(path);
+        if (m.matches()) {
+            Video v = videos.get(m.group(1));
+            if (v == null) error(ex, 404, "NOT_FOUND", "no existe");
+            else if (method.equals("GET")) analysis(ex, v, query);
+            else if (method.equals("POST")) {
+                v.analysisStatus = "queued";
+                v.analysisArev = v.analysisArev == null ? 1 : v.analysisArev + 1;
+                reply(ex, 202, "{\"analysisId\":\"van_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"arev\":" + v.analysisArev + ",\"status\":\"queued\"}");
+            } else error(ex, 404, "NOT_FOUND", "ruta desconocida");
+            return;
+        }
+        m = VIDEO.matcher(path);
+        if (m.matches()) {
+            Video v = videos.get(m.group(1));
+            if (v == null) error(ex, 404, "NOT_FOUND", "no existe");
+            else if (method.equals("GET")) reply(ex, 200, json.writeValueAsString(view(v)));
+            else if (method.equals("DELETE")) {
+                videos.remove(v.id);
+                reply(ex, 200, "{\"deleted\":true,\"filesDeleted\":" + (query != null && query.contains("deleteFiles=true")) + "}");
+            } else error(ex, 404, "NOT_FOUND", "ruta desconocida");
+            return;
+        }
+        if (path.equals("/v1/allowed-origins")) {
+            if (method.equals("GET")) {
+                reply(ex, 200, json.writeValueAsString(Map.of("origins", origins, "max", 50)));
+                return;
+            }
+            if (method.equals("PUT")) {
+                JsonNode n = json.readTree(body);
+                List<String> list = new ArrayList<>();
+                for (JsonNode o : n.path("origins")) list.add(o.asString(""));
+                if (list.size() > 50 || n.size() != 1) {
+                    error(ex, 400, "VALIDATION_ERROR", "lista no válida");
+                    return;
+                }
+                origins = List.copyOf(list);
+                reply(ex, 200, json.writeValueAsString(Map.of("origins", origins, "max", 50)));
+                return;
+            }
+        }
+        if (path.equals("/v1/storage-profiles") && method.equals("GET")) {
+            List<Map<String, String>> list = profiles.stream().map(p -> Map.of("name", p)).toList();
+            reply(ex, 200, json.writeValueAsString(Map.of("profiles", list)));
+            return;
+        }
+        error(ex, 404, "NOT_FOUND", "ruta desconocida");
+    }
+
+    private void create(HttpExchange ex, String body) throws IOException {
+        JsonNode n;
+        try {
+            n = json.readTree(body);
+        } catch (RuntimeException e) {
+            error(ex, 400, "VALIDATION_ERROR", "JSON no válido");
+            return;
+        }
+        String problem = validate(n);
+        if (problem != null) {
+            error(ex, 400, "VALIDATION_ERROR", problem);
+            return;
+        }
+        if (n.has("analysis") && analysisRejection != null) {
+            error(ex, analysisRejection.status(), analysisRejection.code(), "análisis rechazado");
+            return;
+        }
+        for (Video old : videos.values()) {
+            if (!old.externalId.equals(n.path("externalId").asString())) continue;
+            if (old.createBody.path("source").equals(n.path("source")) && old.collection.equals(n.path("collection").asString())) {
+                reply(ex, 200, json.writeValueAsString(withUpload(view(old), old)));   // replay: misma vista y bloque upload nuevo
+            } else {
+                error(ex, 409, "EXTERNAL_ID_CONFLICT", "externalId ya usado con otra fuente");
+            }
+            return;
+        }
+        Video v = new Video("vid_" + ulid(), n);
+        videos.put(v.id, v);
+        ObjectNode out = json.createObjectNode();
+        out.put("id", v.id);
+        out.put("status", v.status);
+        out.put("statusUrl", "/v1/videos/" + v.id);
+        out.set("upload", uploadBlock(v));
+        reply(ex, 201, json.writeValueAsString(out));
+    }
+
+    private static String validate(JsonNode n) {
+        if (!n.isObject()) return "cuerpo no válido";
+        for (String f : n.propertyNames()) if (!TOP_FIELDS.contains(f)) return "campo desconocido: " + f;
+        if (!EXTERNAL_ID.matcher(n.path("externalId").asString("")).matches()) return "externalId no válido";
+        if (n.path("collection").asString("").isEmpty()) return "collection obligatoria";
+        String title = n.path("title").asString("");
+        if (title.isEmpty() || title.length() > 200) return "title no válido";
+        JsonNode up = n.path("source").path("upload");
+        if (!up.isObject() || n.path("source").size() != 1) return "source.upload obligatorio";
+        for (String f : up.propertyNames()) if (!UPLOAD_FIELDS.contains(f)) return "campo desconocido: source.upload." + f;
+        String filename = up.path("filename").asString("");
+        if (filename.isEmpty() || filename.length() > 255 || filename.matches(".*[/\\\\\\p{Cc}\\p{Cf}\\u2028\\u2029].*")) return "filename no válido";
+        if (!up.path("sizeBytes").isIntegralNumber() || up.path("sizeBytes").asLong() < 1) return "sizeBytes no válido";
+        if (!CONTENT_TYPE.matcher(up.path("contentType").asString("")).matches()) return "contentType no válido";
+        if (n.has("durationSec") && !(n.path("durationSec").isNumber() && n.path("durationSec").asDouble() > 0)) return "durationSec no válido";
+        return null;
+    }
+
+    private ObjectNode uploadBlock(Video v) {
+        ObjectNode u = json.createObjectNode();
+        u.put("protocol", "s3-put");
+        u.put("method", "PUT");
+        u.put("url", baseUrl() + "/bucket/" + v.id);
+        u.putObject("headers").put("content-type", v.contentType);
+        u.put("expiresAt", Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS).toString());
+        u.put("maxBytes", v.sizeBytes);
+        u.put("completeUrl", "/v1/videos/" + v.id + "/upload/complete");
+        u.put("renewUrl", "/v1/videos/" + v.id + "/upload/renew");
+        return u;
+    }
+
+    private ObjectNode withUpload(ObjectNode view, Video v) {
+        view.set("upload", uploadBlock(v));
+        return view;
+    }
+
+    private void complete(HttpExchange ex, Video v) throws IOException {
+        switch (v.status) {
+            case "awaiting_upload" -> {
+                v.status = "processing";
+                reply(ex, 202, "{\"id\":\"" + v.id + "\",\"status\":\"processing\",\"statusUrl\":\"/v1/videos/" + v.id + "\"}");
+            }
+            case "processing", "ready" -> reply(ex, 200, json.writeValueAsString(view(v)));
+            default -> error(ex, 409, "UPLOAD_NOT_PENDING", "el vídeo no tiene una subida pendiente");
+        }
+    }
+
+    private void renew(HttpExchange ex, Video v) throws IOException {
+        if (!v.status.equals("awaiting_upload")) {
+            error(ex, 409, "UPLOAD_NOT_PENDING", "el vídeo no tiene una subida pendiente");
+            return;
+        }
+        ObjectNode out = json.createObjectNode();
+        out.set("upload", uploadBlock(v));
+        reply(ex, 200, json.writeValueAsString(out));
+    }
+
+    private void analysis(HttpExchange ex, Video v, String query) throws IOException {
+        Integer wanted = null;
+        if (query != null && query.startsWith("arev=")) wanted = Integer.valueOf(query.substring(5));
+        if (v.analysisStatus == null || v.analysisArev == null || (wanted != null && !wanted.equals(v.analysisArev))) {
+            error(ex, 404, "NOT_FOUND", "sin análisis");
+            return;
+        }
+        if (!v.analysisStatus.equals("ready")) {
+            ObjectNode n = json.createObjectNode();
+            n.putObject("error").put("code", "ANALYSIS_NOT_READY").put("message", "el análisis no está listo");
+            n.set("analysis", analysisView(v));
+            reply(ex, 409, json.writeValueAsString(n));
+            return;
+        }
+        ObjectNode n = analysisView(v);
+        n.put("id", "van_01J9ZX4Y7Q8R2K5M3N6P0T1V2W");
+        n.put("language", "es");
+        n.put("outputLanguage", "es");
+        ObjectNode art = n.putObject("artifacts");
+        String base = baseUrl() + "/artifacts/" + v.id + "/";
+        if (v.knowledge != null) art.put("knowledge", base + "knowledge.json?X-Amz-Signature=FAKESIG");
+        if (v.chunks != null) art.put("chunks", base + "chunks.jsonl?X-Amz-Signature=FAKESIG");
+        if (v.markdown != null) art.put("markdown", base + "knowledge.md?X-Amz-Signature=FAKESIG");
+        reply(ex, 200, json.writeValueAsString(n));
+    }
+
+    private ObjectNode analysisView(Video v) {
+        ObjectNode a = json.createObjectNode();
+        a.put("status", v.analysisStatus);
+        a.put("stage", v.analysisStatus.equals("ready") ? "publish" : "transcribe");
+        a.put("arev", v.analysisArev == null ? 1 : v.analysisArev);
+        if (v.analysisStatus.equals("ready")) a.put("readyAt", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString());
+        else a.putNull("readyAt");
+        if (v.analysisErrorCode != null) a.putObject("error").put("code", v.analysisErrorCode);
+        else a.putNull("error");
+        return a;
+    }
+
+    private void bucketPut(HttpExchange ex, String id, int length) throws IOException {
+        Video v = videos.get(id);
+        if (v == null) {
+            error(ex, 404, "NOT_FOUND", "no existe");
+            return;
+        }
+        v.uploaded = true;
+        v.uploadedContentType = ex.getRequestHeaders().getFirst("Content-Type");
+        v.uploadedBytes = length;
+        ex.getResponseHeaders().add("ETag", "\"fake\"");
+        ex.sendResponseHeaders(200, -1);
+    }
+
+    private void artifact(HttpExchange ex, String id, String file) throws IOException {
+        Video v = videos.get(id);
+        String content = v == null ? null : switch (file) {
+            case "knowledge.json" -> v.knowledge;
+            case "chunks.jsonl" -> v.chunks;
+            default -> v.markdown;
+        };
+        if (content == null) error(ex, 404, "NOT_FOUND", "sin artefacto");
+        else reply(ex, 200, content);
+    }
+
+    private ObjectNode view(Video v) {
+        ObjectNode n = json.createObjectNode();
+        n.put("id", v.id);
+        n.put("status", v.status);
+        n.put("reprocessing", false);
+        n.put("externalId", v.externalId);
+        n.put("collection", v.collection);
+        n.put("title", v.title);
+        if (v.durationSec != null) n.put("durationSec", v.durationSec);
+        else n.putNull("durationSec");
+        if (v.bytes != null) n.put("bytes", v.bytes);
+        else n.putNull("bytes");
+        if (v.errorCode != null) n.putObject("error").put("code", v.errorCode).put("message", "error simulado");
+        else n.putNull("error");
+        JsonNode meta = v.createBody.path("metadata");
+        if (meta.isObject()) n.set("metadata", meta);
+        else n.putNull("metadata");
+        if (v.analysisStatus != null) n.set("analysis", analysisView(v));
+        else n.putNull("analysis");
+        if (v.status.equals("awaiting_upload")) {
+            ObjectNode up = n.putObject("upload");
+            up.put("expiresAt", Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS).toString());
+            up.put("sizeBytes", v.sizeBytes);
+            up.put("filename", v.filename);
+        } else {
+            n.putNull("upload");
+        }
+        return n;
+    }
+
+    private String ulid() {
+        StringBuilder sb = new StringBuilder(26);
+        for (int i = 0; i < 26; i++) sb.append(CROCKFORD.charAt(random.nextInt(32)));
+        return sb.toString();
+    }
+
+    private void error(HttpExchange ex, int status, String code, String message) throws IOException {
+        ObjectNode n = json.createObjectNode();
+        n.putObject("error").put("code", code).put("message", message);
+        reply(ex, status, json.writeValueAsString(n));
+    }
+
+    private static void reply(HttpExchange ex, int status, String body) throws IOException {
+        byte[] b = body.getBytes(StandardCharsets.UTF_8);
+        ex.getResponseHeaders().add("Content-Type", "application/json");
+        ex.sendResponseHeaders(status, b.length);
+        try (OutputStream out = ex.getResponseBody()) {
+            out.write(b);
+        }
+    }
+}

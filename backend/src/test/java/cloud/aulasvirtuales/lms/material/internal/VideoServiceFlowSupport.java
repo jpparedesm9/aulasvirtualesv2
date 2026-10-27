@@ -1,0 +1,96 @@
+package cloud.aulasvirtuales.lms.material.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.media.MediaProvider;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakeVideoService;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import cloud.aulasvirtuales.lms.support.VideoServiceTestSettings;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.UnaryOperator;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+/** MaterialFlowSupport + VIDEO_SERVICE configurado contra FakeVideoService. Cada subclase lleva @Import(MaterialFlowSupport.MemoryStorage.class). */
+abstract class VideoServiceFlowSupport extends MaterialFlowSupport {
+
+    static final String WEBHOOK_URI = "/api/webhooks/video-service";
+    static final String API_HOST = "api.aulasvirtuales.cloud";
+
+    @Autowired PlatformSettings settings;
+
+    final FakeVideoService service = FakeVideoService.get();
+    UUID rootId;
+
+    @BeforeEach
+    void configureVideoService() {
+        service.reset();
+        rootId = BunnyTestSettings.rootId(dataSource);
+        VideoServiceTestSettings.configure(settings, rootId, service.baseUrl());
+        setVideoProvider(MediaProvider.VIDEO_SERVICE);   // las pruebas de VIDEO_SERVICE dan por hecho que la institución lo tiene asignado
+    }
+
+    @AfterEach
+    void clearVideoService() { VideoServiceTestSettings.clear(settings, rootId); }
+
+    MvcTestResult requestServiceVideo(String token, String sectionId, String filename, long size) {
+        return requestServiceVideo(token, sectionId, filename, size, null);
+    }
+
+    MvcTestResult requestServiceVideo(String token, String sectionId, String filename, long size, Integer durationSeconds) {
+        String duration = durationSeconds == null ? "" : ",\"durationSeconds\":" + durationSeconds;
+        return api.post(token, "/api/tenant/courses/" + courseId + "/material/video-uploads",
+                "{\"sectionId\":\"%s\",\"filename\":\"%s\",\"sizeBytes\":%d,\"contentType\":\"video/mp4\"%s}".formatted(sectionId, filename, size, duration));
+    }
+
+    /** Pide la subida como lo hace el navegador y devuelve el id del ítem creado. */
+    String serviceVideoItem(String sectionId, String filename, long size) {
+        var r = requestServiceVideo(teacher, sectionId, filename, size);
+        assertThat(r).hasStatus(201);
+        return TenantApi.json(r, "$.itemId");
+    }
+
+    /** {@code POST …/video-upload/complete} del docente. */
+    MvcTestResult completeServiceVideo(String itemId) { return completeServiceVideo(itemId, null); }
+
+    MvcTestResult completeServiceVideo(String itemId, Integer durationSeconds) {
+        return api.post(teacher, "/api/tenant/items/" + itemId + "/video-upload/complete",
+                durationSeconds == null ? "{}" : "{\"durationSeconds\":" + durationSeconds + "}");
+    }
+
+    /** Id del vídeo en el servicio (vid_…) del ítem. */
+    String serviceIdOf(String itemId) { return videoField(itemId, "externalId"); }
+
+    String videoStatusOf(String itemId) { return videoField(itemId, "status"); }
+
+    private String videoField(String itemId, String field) {
+        List<Object> values = TenantApi.json(getMaterial(teacher, false), "$.sections[*].items[?(@.id=='" + itemId + "')].video." + field);
+        return values.get(0).toString();
+    }
+
+    /** POST firmado al webhook como lo haría el servicio; {@code bodyMutator} altera el cuerpo ANTES de firmarlo (null = tal cual). */
+    MvcTestResult postWebhook(String event, String videoId, UnaryOperator<String> bodyMutator) {
+        String body = service.webhookBody(videoId, event);
+        if (bodyMutator != null) body = bodyMutator.apply(body);
+        long ts = Instant.now().getEpochSecond();
+        return postWebhookRaw(body, Long.toString(ts), FakeVideoService.sign(FakeVideoService.WEBHOOK_SECRET, ts, body));
+    }
+
+    /** POST al webhook con cabeceras a mano (null = cabecera ausente). */
+    MvcTestResult postWebhookRaw(String body, String timestamp, String signature) {
+        var req = mvc.post().uri(URI.create(WEBHOOK_URI)).header("Host", API_HOST).contentType(MediaType.APPLICATION_JSON)
+                .content(body.getBytes(StandardCharsets.UTF_8));
+        if (timestamp != null) req = req.header("X-Video-Timestamp", timestamp);
+        if (signature != null) req = req.header("X-Video-Signature", signature);
+        return req.exchange();
+    }
+}

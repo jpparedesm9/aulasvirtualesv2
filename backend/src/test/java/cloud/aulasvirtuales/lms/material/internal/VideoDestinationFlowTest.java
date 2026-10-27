@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
@@ -21,7 +22,7 @@ class VideoDestinationFlowTest extends VideoFlowSupport {
 
     @Test
     void withoutPermissionVideosGoToS3EvenWithBunnyConfigured() {
-        setBunnyEnabled(false);
+        setVideoProvider(null);
         assertThat(requestVideoUpload(teacher, section("Vídeos"), "clase.mp4", 10)).hasStatus(201)
                 .bodyJson().extractingPath("$.provider").isEqualTo("S3");
         assertThat(bunny.count("POST", "/videos")).isZero();
@@ -42,7 +43,7 @@ class VideoDestinationFlowTest extends VideoFlowSupport {
         String s = section("Vídeos");
         assertThat(requestS3Video(teacher, s, "clase.mov", "video/quicktime", 10)).hasStatus(201)
                 .bodyJson().extractingPath("$.provider").isEqualTo("BUNNY");
-        setBunnyEnabled(false);
+        setVideoProvider(null);
         assertThat(requestS3Video(teacher, s, "clase.mov", "video/quicktime", 10)).hasStatus(422)
                 .bodyJson().extractingPath("$.code").isEqualTo("VIDEO_FORMAT_UNSUPPORTED");
     }
@@ -51,7 +52,7 @@ class VideoDestinationFlowTest extends VideoFlowSupport {
     void theMaxPerVideoCanBeRaisedForBunnyButIsCappedOnS3() {
         setVideoQuota(null, 5_368_709_120L);
         assertThat(quota("maxVideoBytes")).isEqualTo(5_368_709_120L);
-        setBunnyEnabled(false);
+        setVideoProvider(null);
         assertThat(quota("maxVideoBytes")).isEqualTo(1_073_741_824);
     }
 
@@ -59,7 +60,7 @@ class VideoDestinationFlowTest extends VideoFlowSupport {
     void turningThePermissionOffSendsNewVideosToS3AndKeepsTheBunnyOnes() {
         String s = section("Vídeos");
         String bunnyItem = videoItem(s, "bunny.mp4", 10);
-        setBunnyEnabled(false);
+        setVideoProvider(null);
         assertThat(requestVideoUpload(teacher, s, "s3.mp4", 10)).bodyJson().extractingPath("$.provider").isEqualTo("S3");
         assertThat(itemVideo(bunnyItem, "provider")).isEqualTo("BUNNY");
         assertThat(guidOf(bunnyItem)).isNotBlank();

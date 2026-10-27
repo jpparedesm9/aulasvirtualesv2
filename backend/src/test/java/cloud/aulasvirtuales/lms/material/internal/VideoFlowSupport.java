@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeBunny;
@@ -30,7 +31,7 @@ abstract class VideoFlowSupport extends MaterialFlowSupport {
         bunny.reset();
         rootId = BunnyTestSettings.rootId(dataSource);
         BunnyTestSettings.configure(settings, rootId);
-        setBunnyEnabled(true);   // las pruebas de Bunny dan por hecho que la institución tiene el permiso (ADR-0028)
+        setVideoProvider(MediaProvider.BUNNY);   // las pruebas de Bunny dan por hecho que la institución tiene el permiso (ADR-0028)
     }
 
     @AfterEach

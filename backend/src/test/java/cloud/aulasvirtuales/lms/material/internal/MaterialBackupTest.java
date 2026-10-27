@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -58,7 +59,7 @@ class MaterialBackupTest extends MaterialFlowSupport {
         String s = section("Vídeos");
         String item = s3VideoItem(s, "clase.mp4", new byte[]{1, 2, 3, 4, 5});
         String assetId = (String) itemVideo(item, "externalId");
-        setBunnyEnabled(true);                                                         // tenant_quota queda fuera del respaldo
+        setVideoProvider(MediaProvider.BUNNY);                                                         // tenant_quota queda fuera del respaldo
 
         var job = api.post(admin, "/api/tenant/backups", "{\"includeFiles\":true}");
         assertThat(job).hasStatus(202).bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
@@ -67,7 +68,7 @@ class MaterialBackupTest extends MaterialFlowSupport {
 
         assertThat(api.delete(teacher, "/api/tenant/sections/" + s)).hasStatus(204);
         assertThat(storage.exists(key(assetId))).isFalse();
-        setBunnyEnabled(false);
+        setVideoProvider(null);
 
         assertThat(api.post(admin, "/api/tenant/backups/" + backupId + "/restore", "{\"confirm\":\"%s\"}".formatted(t.slug()))).hasStatus(202);
         String teacherAgain = api.login("profe", "ClaveUser123");

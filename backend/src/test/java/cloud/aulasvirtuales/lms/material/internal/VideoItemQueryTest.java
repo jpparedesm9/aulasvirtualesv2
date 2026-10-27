@@ -48,7 +48,7 @@ class VideoItemQueryTest extends VideoFlowSupport {
 
     @Test
     void returnsS3VideoWithDurationAndStatus() {
-        setBunnyEnabled(false);   // sin Bunny el docente sube a S3
+        setVideoProvider(null);   // sin Bunny el docente sube a S3
         String s = section("Semana 1");
         String item = s3VideoItem(s, "clase.mp4", new byte[] {1, 2, 3});
         setDuration(item, 754);
@@ -63,7 +63,7 @@ class VideoItemQueryTest extends VideoFlowSupport {
 
     @Test
     void durationMayBeNull() {
-        setBunnyEnabled(false);
+        setVideoProvider(null);
         String item = s3VideoItem(section("Semana 1"), "clase.mp4", new byte[] {1});
         assertThat(view(teacherId, item).durationSeconds()).isNull();
     }

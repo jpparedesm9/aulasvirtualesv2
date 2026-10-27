@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
@@ -168,13 +169,13 @@ abstract class MaterialFlowSupport extends AbstractIntegrationTest {
         return values.isEmpty() ? null : values.get(0);
     }
 
-    /** Permiso de Bunny de la institución (en producción solo lo cambia el superadmin, Task 8). */
-    void setBunnyEnabled(boolean enabled) { setBunnyEnabled(t.tenantId(), enabled); }
+    /** Proveedor de vídeo asignado a la institución (null = sin asignar; en producción solo lo cambia el superadmin). */
+    void setVideoProvider(MediaProvider provider) { setVideoProvider(t.tenantId(), provider); }
 
-    void setBunnyEnabled(UUID tenantId, boolean enabled) {
+    void setVideoProvider(UUID tenantId, MediaProvider provider) {
         tenantSql(tenantId, jdbc -> jdbc.update("""
                 INSERT INTO tenant_quota(tenant_id, video_provider) VALUES (?, ?)
-                ON CONFLICT (tenant_id) DO UPDATE SET video_provider = EXCLUDED.video_provider""", tenantId, enabled ? "BUNNY" : null));
+                ON CONFLICT (tenant_id) DO UPDATE SET video_provider = EXCLUDED.video_provider""", tenantId, provider == null ? null : provider.name()));
     }
 
     void setVideoQuota(Long limit, Long max) {

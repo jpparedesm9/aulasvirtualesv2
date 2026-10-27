@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
@@ -119,7 +120,7 @@ class VideoPlaybackFlowTest extends VideoFlowSupport {
     void turningThePermissionOffKeepsBunnyVideosPlayable() {
         String s = section("Vídeos");
         String item = readyVideo(s);
-        setBunnyEnabled(false);
+        setVideoProvider(null);
         var r = api.get(teacher, playback(item));
         assertThat(r).hasStatusOk().bodyJson().extractingPath("$.type").isEqualTo("iframe");
         assertThat(EMBED.matcher(TenantApi.json(r, "$.embedUrl")).matches()).isTrue();
