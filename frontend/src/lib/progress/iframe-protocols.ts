@@ -52,3 +52,32 @@ export function parseBunnyMessage(raw: unknown): PlayerSignal | null {
   if (m.event === 'pause' || m.event === 'ended') return { type: 'stop' };
   return null;
 }
+
+/** Señales del reproductor del servicio de vídeo: las de progreso más la caducidad del token y los fallos. */
+export type VideoServiceSignal = PlayerSignal | { type: 'tokenexpired'; time: number } | { type: 'error'; code: string };
+
+/**
+ * Eventos del iframe del servicio de vídeo (`{source:'vp-player', name, detail}`, spec §2.6). Solo se aceptan si vienen del origen de
+ * entrega (`playerOrigin`) y con `source === 'vp-player'`; no hay mensaje de suscripción. `ready`, `play` y el resto se ignoran.
+ */
+export function parseVideoServiceMessage(raw: unknown, origin: string, playerOrigin: string | null | undefined): VideoServiceSignal | null {
+  if (!playerOrigin || origin !== playerOrigin) return null;
+  const m = json(raw);
+  if (!m || m.source !== 'vp-player') return null;
+  const detail = m.detail && typeof m.detail === 'object' ? (m.detail as Record<string, unknown>) : {};
+  switch (m.name) {
+    case 'timeupdate': {
+      const time = num(detail.currentTime);
+      return time === undefined ? null : { type: 'tick', time, duration: num(detail.duration) };
+    }
+    case 'pause':
+    case 'ended':
+      return { type: 'stop' };
+    case 'tokenexpired':
+      return { type: 'tokenexpired', time: num(detail.currentTime) ?? 0 };
+    case 'error':
+      return { type: 'error', code: typeof detail.code === 'string' ? detail.code : 'failed' };
+    default:
+      return null;
+  }
+}

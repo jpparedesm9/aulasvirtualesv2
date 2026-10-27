@@ -1,45 +1,61 @@
 'use client';
 import { useTranslations } from 'next-intl';
-import { useImperativeHandle, useMemo, useRef, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { Alert, NativeVideo, Skeleton, VideoFrame } from '@/components/ui';
 import { isHttpUrl, type NativeVideoControl } from '@/components/ui/native-video';
 import { isHttpsUrl } from '@/components/ui/video-frame';
-import type { VideoStatus } from '@/lib/api/types';
+import type { MediaProvider, VideoStatus } from '@/lib/api/types';
 import { isApiError } from '@/lib/api/problem';
 import { materialErrorMessage } from '@/lib/material/errors';
+import { createIframeVideoControl, type IframeVideoControl } from '@/lib/material/iframe-video-control';
 import { sendPlaybackReport, usePlayback } from '@/lib/material/playback';
 import { useCourseProgress, useProgressBeacon } from '@/lib/progress/hooks';
 import { useIframeProgress } from '@/lib/progress/use-iframe-progress';
 import { LazyVideoCommentsPanel } from './video-comments/lazy';
 
 /**
- * Reproductor de un vídeo alojado (Bunny: iframe firmado de 15 min; S3: <video> nativo con URL de 1 h): solo pide la URL firmada si el vídeo está listo. `usePlayback` fija la URL al montar (el paso del tiempo
+ * Reproductor de un vídeo alojado (Bunny: iframe firmado de 15 min; S3: <video> nativo con URL de 1 h; servicio de vídeo: iframe con
+ * token de 2 h que se renueva sin recargar): solo pide la URL firmada si el vídeo está listo (el servicio de vídeo, también mientras procesa). `usePlayback` fija la URL al montar (el paso del tiempo
  * no la sustituye), así que nunca se desmonta un reproductor en marcha ni se monta uno con una URL a punto de caducar.
  */
 export interface VideoPlayerProps {
   itemId: string; title: string; status: VideoStatus;
-  /** Solo con proveedor S3 (<video> nativo); con el iframe de Bunny no hay control y se ignora. */
+  /** Proveedor del vídeo: con `VIDEO_SERVICE` también se reproduce en `PROCESSING` (el embed sirve el original mientras procesa). */
+  provider?: MediaProvider;
+  /** Con S3 (<video> nativo) o el servicio de vídeo (iframe por postMessage); con el iframe de Bunny no hay control y se ignora. */
   controlRef?: Ref<NativeVideoControl>;
   initialTime?: number;
   /** Duración conocida (s), para no reanudar al final del vídeo. */
   durationSeconds?: number | null;
-  /** Con el curso, un vídeo S3 muestra bajo el reproductor el panel «Comentarios del vídeo» (si el servidor tiene espacio para él). Sin curso (p. ej. la vista previa del editor) no hay panel. */
+  /** Con el curso, un vídeo S3 o del servicio de vídeo (este solo en `READY`) muestra bajo el reproductor el panel «Comentarios del vídeo» (si el servidor tiene espacio para él). Sin curso (p. ej. la vista previa del editor) no hay panel. */
   courseId?: string;
 }
 
 const RESUME_END_MARGIN = 5;
 
-export function VideoPlayer({ itemId, title, status, controlRef, initialTime, durationSeconds, courseId }: VideoPlayerProps) {
+/** `&start=<s>` del embed del servicio de vídeo, solo si hay posición que reanudar. */
+function withStart(embedUrl: string, start: number | undefined): string {
+  return start && start > 0 ? `${embedUrl}${embedUrl.includes('?') ? '&' : '?'}start=${Math.floor(start)}` : embedUrl;
+}
+
+const sameOrigin = (url: string, origin: string | null | undefined) => {
+  try { return !!origin && new URL(url).origin === origin; } catch { return false; }
+};
+
+export function VideoPlayer({ itemId, title, status, provider, controlRef, initialTime, durationSeconds, courseId }: VideoPlayerProps) {
   const t = useTranslations('material');
   // El control del <video> llega por ref; el panel (y quien pase `controlRef`) reciben un objeto estable que lo delega, sin depender de cuándo se monta cada uno.
+  // Con el servicio de vídeo, el control es el del iframe (`service`), que se fija al conocer el origen de entrega.
   const inner = useRef<NativeVideoControl>(null);
+  const service = useRef<IframeVideoControl | null>(null);
   const control = useMemo<NativeVideoControl>(() => ({
-    currentTime: () => inner.current?.currentTime() ?? 0,
-    seek: (seconds, play) => inner.current?.seek(seconds, play),
-    pause: () => inner.current?.pause(),
+    currentTime: () => (service.current ?? inner.current)?.currentTime() ?? 0,
+    seek: (seconds, play) => (service.current ?? inner.current)?.seek(seconds, play),
+    pause: () => (service.current ?? inner.current)?.pause(),
   }), []);
   useImperativeHandle(controlRef, () => control, [control]);
-  const ready = status === 'READY';
+  const playableWhileProcessing = provider === 'VIDEO_SERVICE' && status === 'PROCESSING';
+  const ready = status === 'READY' || playableWhileProcessing;
   const { data, error, isError, reload } = usePlayback(itemId, ready);
   // Progreso del estudiante: solo se mide si el servidor lo indica (`tracked`); quien edita no genera ninguna petición extra.
   const progress = useCourseProgress(courseId, !!courseId);
@@ -53,7 +69,23 @@ export function VideoPlayer({ itemId, title, status, controlRef, initialTime, du
   // La posición inicial se aplica una sola vez (al primer `loadedmetadata`): con curso se espera a saber el progreso; un error no bloquea la reproducción.
   const waitingProgress = !!courseId && progress.isPending;
   const embedUrl = data && data.type !== 'file' ? data.embedUrl : undefined;
-  const frame = useIframeProgress('bunny', embedUrl ?? undefined, beacon, tracked);
+  const vs = data?.type === 'iframe' && data.protocol === 'video-service' ? data : undefined;
+  const playerOrigin = vs?.playerOrigin ?? null;
+  // Servicio de vídeo: los `timeupdate` alimentan siempre el control (comentarios) y el latido solo si se mide el progreso.
+  const vsBeacon = useMemo(() => ({
+    onTick: (time: number, duration?: number) => { service.current?.onTimeupdate(time); if (tracked) beacon.onTick(time, duration); },
+    onStop: (time?: number) => { if (tracked) beacon.onStop(time); },
+  }), [beacon, tracked]);
+  // Token caducado a mitad de clase: se pide otra reproducción y su `base` va al iframe con `setSource`, sin recargarlo ni perder el segundo.
+  const onTokenExpired = useCallback((currentTime: number) => {
+    void reload().then((next) => { if (next?.base) service.current?.setSource(next.base, currentTime); });
+  }, [reload]);
+  const frame = useIframeProgress(vs ? 'video-service' : 'bunny', embedUrl ?? undefined, vs ? vsBeacon : beacon, vs ? true : tracked, { playerOrigin, onTokenExpired });
+  const iframeControl = useMemo(() => (playerOrigin ? createIframeVideoControl(frame.iframeRef, playerOrigin) : null), [frame.iframeRef, playerOrigin]);
+  useEffect(() => { service.current = iframeControl; }, [iframeControl]);
+  // El `src` del iframe se fija una vez (con la posición de reanudación ya conocida): una renovación trae otro `embedUrl` y no debe recargarlo.
+  const [frameSrc, setFrameSrc] = useState<string>();
+  if (!frameSrc && vs?.embedUrl && !waitingProgress && isHttpsUrl(vs.embedUrl) && sameOrigin(vs.embedUrl, playerOrigin)) setFrameSrc(withStart(vs.embedUrl, start));
   if (status === 'FAILED') return <Alert tone="danger">{t('videoFailedBody')}</Alert>;
   if (!ready) return <Alert tone="info">{t('videoProcessing')}</Alert>;
   if (isError) {
@@ -76,6 +108,20 @@ export function VideoPlayer({ itemId, title, status, controlRef, initialTime, du
             else beacon.onStop(e.time);
           }} />
         {courseId ? <LazyVideoCommentsPanel courseId={courseId} itemId={itemId} control={control} /> : null}
+      </div>
+    );
+  }
+  if (vs) {
+    if (!vs.embedUrl || !isHttpsUrl(vs.embedUrl) || !sameOrigin(vs.embedUrl, playerOrigin)) return <Alert tone="danger">{t('videoPlaybackError')}</Alert>;
+    if (!frameSrc) return <Skeleton variant="rect" className="aspect-video w-full rounded-xl" />;
+    return (
+      <div className="grid gap-8">
+        <div className="grid gap-3">
+          {playableWhileProcessing ? <Alert tone="info">{t('videoProcessingPlayable')}</Alert> : null}
+          <VideoFrame src={frameSrc} title={t('videoTitle', { title })} allow="fullscreen; autoplay" iframeRef={frame.iframeRef} onLoad={frame.onLoad} />
+        </div>
+        {/* Comentarios solo en READY: mientras procesa la duración aún no es fiable para anclarlos. */}
+        {courseId && status === 'READY' ? <LazyVideoCommentsPanel courseId={courseId} itemId={itemId} control={control} /> : null}
       </div>
     );
   }

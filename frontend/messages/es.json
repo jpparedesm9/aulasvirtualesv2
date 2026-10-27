@@ -2119,6 +2119,7 @@
   "toastPublishWhenReady": "Se publicará en cuanto el vídeo esté listo",
   "toastPublishWhenReadyOff": "Ya no se publicará automáticamente",
   "videoProcessing": "El vídeo se está procesando. Estará disponible en unos minutos.",
+  "videoProcessingPlayable": "El vídeo aún se está procesando. Puedes verlo ya; la calidad mejorará en unos minutos.",
   "videoFailedBody": "No se pudo procesar el vídeo. Elimínalo y vuelve a subirlo.",
   "videoProcessingTimeout": "El vídeo sigue procesándose. Recarga la página más tarde para ver su estado.",
   "videoPlaybackError": "No se pudo cargar el reproductor. Vuelve a intentarlo.",

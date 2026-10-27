@@ -44,9 +44,12 @@ export function usePlayback(itemId: string, enabled = true) {
   const { data, isFetching, isError, refetch } = query;
   // Se fija una sola vez: la primera URL vigente que llega (de caché o de la red). Ajuste de estado durante el render.
   if (!pinned && data && !isFetching && !isError && isPlaybackFresh(data)) setPinned(data);
-  const reload = useCallback(async () => {
+  // Devuelve la reproducción nueva (o `undefined` si falló): la renovación del servicio de vídeo envía su `base` al iframe.
+  const reload = useCallback(async (): Promise<PlaybackDto | undefined> => {
     const r = await refetch();
-    setPinned(r.isError ? undefined : r.data);
+    const next = r.isError ? undefined : r.data;
+    setPinned(next);
+    return next;
   }, [refetch]);
   return { data: isError ? undefined : pinned, error: query.error, isError, isPending: !isError && !pinned, reload };
 }

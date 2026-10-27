@@ -136,3 +136,77 @@ describe('VideoPlayer — informe de reproducción', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
+
+describe('VideoPlayer — servicio de vídeo', () => {
+  const ORIGIN = 'https://video.test';
+  const EMBED1 = `${ORIGIN}/embed/vid_1?t=prj_1.100.aa&progress=5`;
+  const vsPlayback = (n: number) => ({ type: 'iframe', protocol: 'video-service', url: null, embedUrl: n === 1 ? EMBED1 : `${ORIGIN}/embed/vid_1?t=prj_1.${n}00.bb&progress=5`,
+    base: `${ORIGIN}/p/prj_1/${n}00/sig${n}/vid_1`, playerOrigin: ORIGIN, expiresAt: new Date(Date.now() + 7_200_000).toISOString() });
+  const frame = () => screen.findByTitle('Vídeo: Clase') as Promise<HTMLIFrameElement>;
+  const playbackCalls = () => calls.filter((u) => u.endsWith('/playback'));
+  beforeEach(() => { playback = vsPlayback(1); });
+
+  it('rendersIframeWithStartParam', async () => {
+    progressResponse = () => Response.json({ tracked: true, course: { done: 0, total: 1, percent: 0 }, sections: [], items: [{ itemId: 'i1', completed: false, position: 300 }] });
+    const a = render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" provider="VIDEO_SERVICE" durationSeconds={600} />);
+    const el = await frame();
+    expect(el.getAttribute('src')).toBe(`${EMBED1}&start=300`);
+    expect(el.getAttribute('allow')).toBe('fullscreen; autoplay');
+    a.unmount();
+    // Cerca del final no se reanuda: sin `start`.
+    progressResponse = () => Response.json({ tracked: true, course: { done: 0, total: 1, percent: 0 }, sections: [], items: [{ itemId: 'i1', completed: false, position: 597 }] });
+    const b = render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" provider="VIDEO_SERVICE" durationSeconds={600} />);
+    expect((await frame()).getAttribute('src')).toBe(EMBED1);
+    b.unmount();
+    // Un `?t=` explícito (initialTime) gana.
+    render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" provider="VIDEO_SERVICE" initialTime={42} />);
+    expect((await frame()).getAttribute('src')).toBe(`${EMBED1}&start=42`);
+  });
+
+  it('rendersIframeWhileProcessingForVideoServiceOnly', async () => {
+    const a = render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="PROCESSING" provider="VIDEO_SERVICE" />);
+    expect(await frame()).toBeInTheDocument();
+    expect(screen.getByText(/Puedes verlo ya/)).toBeInTheDocument();
+    a.unmount();
+    // S3 en PROCESSING: solo el aviso, sin pedir la reproducción.
+    calls = [];
+    playback = { type: 'file', url: 'https://s3.test/clase.mp4?sig', embedUrl: null, expiresAt: null };
+    render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="PROCESSING" provider="S3" />);
+    expect(await screen.findByText('El vídeo se está procesando. Estará disponible en unos minutos.')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTitle('Vídeo: Clase')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Vídeo: Clase')).not.toBeInTheDocument();
+    expect(playbackCalls()).toHaveLength(0);
+  });
+
+  it('onTokenExpiredReloadsAndPostsSetSource', async () => {
+    render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" provider="VIDEO_SERVICE" />);
+    const el = await frame();
+    const post = vi.spyOn(el.contentWindow!, 'postMessage').mockImplementation(() => {});
+    playback = vsPlayback(2);
+    window.dispatchEvent(new MessageEvent('message', { origin: ORIGIN, source: el.contentWindow, data: { source: 'vp-player', name: 'tokenexpired', detail: { currentTime: 61.5 } } }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith({ source: 'vp-host', name: 'setSource', base: `${ORIGIN}/p/prj_1/200/sig2/vid_1`, startAt: 61.5 }, ORIGIN));
+    expect(playbackCalls()).toHaveLength(2);
+    // El iframe no se recarga: mismo elemento y mismo `src`.
+    expect(await frame()).toBe(el);
+    expect(el.getAttribute('src')).toBe(EMBED1);
+    expect(post.mock.calls.every((c) => (c[1] as unknown) === ORIGIN)).toBe(true);
+  });
+
+  it('showsCommentsPanelForVideoServiceOnlyWhenReady', async () => {
+    const a = render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="PROCESSING" provider="VIDEO_SERVICE" />);
+    await frame();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(byItem()).toHaveLength(0);
+    a.unmount();
+    render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" provider="VIDEO_SERVICE" />);
+    expect(await screen.findByRole('heading', { name: 'Comentarios del vídeo' })).toBeInTheDocument();
+    const el = await frame();
+    // El control del panel habla con el iframe: comentar ancla en el último timeupdate y pausa por postMessage al origen de entrega.
+    const post = vi.spyOn(el.contentWindow!, 'postMessage').mockImplementation(() => {});
+    window.dispatchEvent(new MessageEvent('message', { origin: ORIGIN, source: el.contentWindow, data: { source: 'vp-player', name: 'timeupdate', detail: { currentTime: 125, duration: 600 } } }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Comentar en este momento' }));
+    expect(await screen.findByRole('heading', { name: 'Comentar en 2:05' })).toBeInTheDocument();
+    expect(post).toHaveBeenCalledWith({ source: 'vp-host', name: 'pause' }, ORIGIN);
+  });
+});

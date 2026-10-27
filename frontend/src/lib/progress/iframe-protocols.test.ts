@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bunnyListenMessages, parseBunnyMessage, parseYouTubeMessage, youtubeEmbedUrl, youtubeListenMessage } from './iframe-protocols';
+import { bunnyListenMessages, parseBunnyMessage, parseVideoServiceMessage, parseYouTubeMessage, youtubeEmbedUrl, youtubeListenMessage } from './iframe-protocols';
 
 describe('YouTube', () => {
   it('añade enablejsapi sin romper la URL', () => {
@@ -39,5 +39,31 @@ describe('Bunny (player.js)', () => {
     expect(parseBunnyMessage(JSON.stringify({ context: 'player.js', event: 'timeupdate', value: { seconds: 5, duration: 60 } }))).toEqual({ type: 'tick', time: 5, duration: 60 });
     expect(parseBunnyMessage(JSON.stringify({ context: 'player.js', event: 'pause' }))).toEqual({ type: 'stop' });
     expect(parseBunnyMessage(JSON.stringify({ context: 'otro', event: 'pause' }))).toBeNull();
+  });
+});
+
+describe('Servicio de vídeo (vp-player)', () => {
+  const O = 'https://video.test';
+  const msg = (name: string, detail?: unknown) => ({ source: 'vp-player', name, detail });
+  it('parsesVpPlayerTimeupdateAsTick', () => {
+    expect(parseVideoServiceMessage(msg('timeupdate', { currentTime: 42.3, duration: 720 }), O, O)).toEqual({ type: 'tick', time: 42.3, duration: 720 });
+    expect(parseVideoServiceMessage(msg('pause'), O, O)).toEqual({ type: 'stop' });
+    expect(parseVideoServiceMessage(msg('ended'), O, O)).toEqual({ type: 'stop' });
+    expect(parseVideoServiceMessage(msg('timeupdate', { duration: 720 }), O, O)).toBeNull();
+    expect(parseVideoServiceMessage(msg('ready', { hls: true }), O, O)).toBeNull();
+  });
+  it('ignoresOtherOrigin', () => {
+    expect(parseVideoServiceMessage(msg('timeupdate', { currentTime: 1, duration: 2 }), 'https://evil.test', O)).toBeNull();
+    expect(parseVideoServiceMessage(msg('pause'), O, null)).toBeNull();
+  });
+  it('ignoresWrongSource', () => {
+    expect(parseVideoServiceMessage({ source: 'vp-host', name: 'pause' }, O, O)).toBeNull();
+    expect(parseVideoServiceMessage({ name: 'timeupdate', detail: { currentTime: 1 } }, O, O)).toBeNull();
+    expect(parseVideoServiceMessage('no es json', O, O)).toBeNull();
+  });
+  it('tokenExpiredAndError', () => {
+    expect(parseVideoServiceMessage(msg('tokenexpired', { currentTime: 61.5 }), O, O)).toEqual({ type: 'tokenexpired', time: 61.5 });
+    expect(parseVideoServiceMessage(msg('tokenexpired'), O, O)).toEqual({ type: 'tokenexpired', time: 0 });
+    expect(parseVideoServiceMessage(msg('error', { code: 'network' }), O, O)).toEqual({ type: 'error', code: 'network' });
   });
 });
