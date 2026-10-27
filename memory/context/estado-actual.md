@@ -16,13 +16,17 @@ Las 20 tareas del plan están hechas en la rama `feat/video-service-provider` (d
 
 **Falta (ver [[0008-despliegue-proveedor-video-service]] y [[backlog]]):** revisión final de la rama y fusión; los pasos manuales del operador en el panel del servicio (proyecto, perfil R2, clave API, secretos, webhook, CORS); volcado previo y ensayo de V37; despliegue (backend ×2 + Workers) y humo. Los secretos se pegan solo en la consola, nunca en `.env`.
 
-## Migración al SDK del servicio de vídeo (2026-10-27) — en `feat/video-service-sdk`, sin fusionar
+## Migración al SDK del servicio de vídeo (2026-10-27) — fusionada en `main`; BACKEND DESPLEGADO, Workers y configuración pendientes
+
+**Despliegue (2026-10-27):** `main` empujado a `origin` (`c394a5c9`). Respaldo `/root/backups/pre-v37-20261027-1451.dump` (CT 103, 78 tablas con datos); V37 ensayada en la copia `aulas_v37test` (ya borrada: `VIDEO_SERVICE` admitido, `bunny_enabled` fuera, RLS forzada con `tenant_isolation` en las tres tablas nuevas, `aulas_app` sin superusuario ni `bypassrls`; `tenant_quota` estaba vacía). Flyway 36 → 37 aplicada por `app-1` (una sola instancia primero); `app` ×2 y `platform-app` sanos, 0 errores en los logs. **Aún no hecho:** Workers (`pnpm cf:build` + `cf:deploy:public`/`admin`; `VIDEO_SERVICE_ORIGINS` ya está en los dos `wrangler*.jsonc`) y la configuración del servicio en `/console/settings/video-service` (la hace el operador; al quedar configurado, el destino por defecto de toda institución sin asignación pasa a `VIDEO_SERVICE`, así que hay que asignar `S3` antes a las que deban seguir en S3). Mientras no esté configurado todo sigue yendo a S3/Bunny.
+
+**e2e comprobados contra la base `35854b82`:** `material-video`, `material-video-s3` y `material-flows` fallan igual antes y después de la migración (el rediseño `57094ee7` de la ficha del curso quitó la pestaña «Contenido»); `material-video-service` pasa en ambos. Los specs hay que actualizarlos.
 
 El backend usa el SDK oficial `com.kiwikoders.video:video-sdk:0.1.1` en lugar del cliente HTTP propio: [[0091-video-service-cliente-es-el-sdk-oficial]]. Commits `12d79679` (dependencia desde `backend/libs-repo`), `0de890a5` (firmas), `bfc0c373` (transporte propio para HEAD y descargas), `8314ccc2` (migración) y `6ebb13c0` (higiene de errores, `INVALID_RESPONSE`), más el de memoria.
 
-**Verificación:** backend 2733 pruebas en verde; frontend 3635 pruebas, typecheck, lint y build en verde (presupuesto 294/300 KB). e2e: `material-video-service` pasa 3/3; `material-video` (Bunny), `material-video-s3` y `material-flows` fallaron en el entorno de verificación en la página de secciones del curso («Todavía no hay temas aquí») y **no se comprobó si también fallan en `main`**; la rama no toca nada de eso fuera de vídeo, `pom.xml`, `Dockerfile` y `ProblemAdvice`.
+**Verificación:** backend 2733 pruebas en verde; frontend 3635 pruebas, typecheck, lint y build en verde (presupuesto 294/300 KB). e2e: `material-video-service` pasa 3/3; `material-video` (Bunny), `material-video-s3` y `material-flows` fallaron en la página de secciones del curso («Todavía no hay temas aquí»); luego se comprobó que ya fallaban en la base `35854b82` (ver arriba).
 
-**Pendiente:** publicar el SDK en GitHub Packages o Maven Central y quitar `backend/libs-repo`; revisar a qué se deben los fallos de e2e; fusionar la rama `feat/video-service-sdk` (su base `35854b82` es la punta de `main`; `feat/video-service-provider`, `ba7202c1`, ya está fusionada en `main`) y desplegar.
+**Pendiente:** desplegar los Workers y configurar el servicio (arriba); actualizar los specs e2e de Bunny/S3/`material-flows` a la ficha nueva del curso; publicar el SDK en GitHub Packages o Maven Central y quitar `backend/libs-repo`.
 
 ## Didáctica analítica y alcance para Freddy (2026-10-20)
 
