@@ -2951,6 +2951,7 @@
     "transcript": "Transcript",
     "transcriptFilter": "Search the transcript",
     "transcriptEmpty": "Nothing matches “{query}”.",
+    "transcriptMore": "Show more ({shown} of {total})",
     "transcriptCount": "{count, plural, one {# segment} other {# segments}}",
     "currentChapter": "(current chapter)",
     "goTo": "Go to {time}",

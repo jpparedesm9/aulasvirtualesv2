@@ -1,10 +1,10 @@
 'use client';
 import { Download, Search } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { memo, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { Button, Input, Tabs, TabsContent, TabsList, TabsTrigger, useToast } from '@/components/ui';
 import type { NativeVideoControl } from '@/components/ui/native-video';
-import type { VideoKnowledgeDto } from '@/lib/api/types';
+import type { VideoKnowledgeChapter, VideoKnowledgeDto } from '@/lib/api/types';
 import { downloadKnowledgeMarkdown, useVideoKnowledge } from '@/lib/material/knowledge';
 import { fold } from '@/lib/material/outline';
 import { formatSecond } from '@/lib/video-comments/time';
@@ -13,6 +13,8 @@ import { cn } from '@/lib/utils/cn';
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 /** Cada cuánto se mira la posición del reproductor para resaltar el capítulo actual. */
 const CURRENT_POLL_MS = 1_000;
+/** Filas de la transcripción que se pintan de golpe (una clase de 2 h pasa de mil segmentos); «Mostrar más» añade otras tantas. */
+export const TRANSCRIPT_PAGE = 200;
 
 export interface VideoKnowledgePanelProps {
   itemId: string; title: string;
@@ -32,8 +34,11 @@ export function VideoKnowledgePanel({ itemId, title, control, canEdit = false }:
   return <PanelBody itemId={itemId} title={title} control={control} canEdit={canEdit} doc={data} />;
 }
 
-/** Botón de salto: el minuto a la izquierda y el texto que se le pase; clic → `seek(sec, true)`. */
-function SeekButton({ sec, control, children, current = false, className }: { sec: number; control: NativeVideoControl; children: ReactNode; current?: boolean; className?: string }) {
+/**
+ * Botón de salto: el minuto a la izquierda y el texto que se le pase; clic → `seek(sec, true)`. `memo`: con `control` estable y un texto
+ * como hijo (transcripción, preguntas), una fila no se vuelve a pintar al filtrar o al paginar si sus props no cambian.
+ */
+const SeekButton = memo(function SeekButton({ sec, control, children, current = false, className }: { sec: number; control: NativeVideoControl; children: ReactNode; current?: boolean; className?: string }) {
   return (
     <button type="button" onClick={() => control.seek(sec, true)} aria-current={current ? 'true' : undefined}
       className={cn('grid w-full grid-cols-[4.5rem_minmax(0,1fr)] items-baseline gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors duration-150 hover:bg-fill-subtle focus-visible:focus-ring',
@@ -42,6 +47,62 @@ function SeekButton({ sec, control, children, current = false, className }: { se
       <span className="min-w-0 break-words text-fg-default">{children}</span>
     </button>
   );
+});
+
+/**
+ * Capítulos con el actual resaltado. La posición se consulta cada segundo (no hay evento común a <video> e iframe) y ese estado vive aquí:
+ * solo se monta con la pestaña Capítulos abierta (Radix desmonta las inactivas), así el resto del panel no se repinta con el tiempo.
+ */
+function ChapterList({ chapters, control }: { chapters: VideoKnowledgeChapter[]; control: NativeVideoControl }) {
+  const t = useTranslations('videoKnowledge');
+  const [now, setNow] = useState(() => control.currentTime());
+  useEffect(() => {
+    const id = setInterval(() => setNow(control.currentTime()), CURRENT_POLL_MS);
+    return () => clearInterval(id);
+  }, [control]);
+  const current = chapters.findIndex((c) => now >= c.startSec && now < c.endSec);
+  return (
+    <ol aria-label={t('chapters')} className="grid gap-1">
+      {chapters.map((c, i) => (
+        <li key={`${c.index}-${c.startSec}`}>
+          <SeekButton sec={c.startSec} control={control} current={i === current}>
+            <span className="font-medium text-fg-primary">{c.title}</span>
+            {i === current ? <span className="sr-only"> {t('currentChapter')}</span> : null}
+            {c.summary ? <span className="block text-fg-muted">{c.summary}</span> : null}
+          </SeekButton>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Transcripción: el filtro busca en todos los segmentos; se pintan los primeros `TRANSCRIPT_PAGE` coincidentes y «Mostrar más» amplía. */
+function TranscriptTab({ segments, control }: { segments: VideoKnowledgeDto['transcript']['segments']; control: NativeVideoControl }) {
+  const t = useTranslations('videoKnowledge');
+  const [filter, setFilter] = useState('');
+  const [limit, setLimit] = useState(TRANSCRIPT_PAGE);
+  const needle = fold(filter.trim());
+  const matches = useMemo(() => (needle ? segments.filter((s) => fold(s.text).includes(needle)) : segments), [segments, needle]);
+  const visible = matches.slice(0, limit);
+  return (
+    <div className="grid gap-4">
+      <Input type="search" aria-label={t('transcriptFilter')} placeholder={t('transcriptFilter')} value={filter}
+        onChange={(e) => { setFilter(e.target.value); setLimit(TRANSCRIPT_PAGE); }} leadingIcon={<Search {...ICON} />} />
+      <p className="sr-only" role="status">{needle ? t('transcriptCount', { count: matches.length }) : ''}</p>
+      {matches.length === 0 ? <p className="text-sm text-fg-muted">{t('transcriptEmpty', { query: filter.trim() })}</p> : (
+        <ul aria-label={t('transcript')} className="grid max-h-[28rem] gap-1 overflow-y-auto">
+          {visible.map((s, i) => <li key={`${s.start}-${i}`}><SeekButton sec={s.start} control={control}>{s.text}</SeekButton></li>)}
+        </ul>
+      )}
+      {matches.length > visible.length ? (
+        <div>
+          <Button size="sm" variant="secondary" onClick={() => setLimit((n) => n + TRANSCRIPT_PAGE)}>
+            {t('transcriptMore', { shown: visible.length, total: matches.length })}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function PanelBody({ itemId, title, control, canEdit, doc }: Required<VideoKnowledgePanelProps> & { doc: VideoKnowledgeDto }) {
@@ -49,19 +110,8 @@ function PanelBody({ itemId, title, control, canEdit, doc }: Required<VideoKnowl
   const { toast } = useToast();
   const headingId = useId();
   const [expanded, setExpanded] = useState(false);
-  const [filter, setFilter] = useState('');
   const [downloading, setDownloading] = useState(false);
-  const [now, setNow] = useState(() => control.currentTime());
-  // El capítulo actual se resalta con la posición del reproductor (no hay evento común a <video> e iframe: se consulta cada segundo).
-  useEffect(() => {
-    if (doc.chapters.length === 0) return;
-    const id = setInterval(() => setNow(control.currentTime()), CURRENT_POLL_MS);
-    return () => clearInterval(id);
-  }, [control, doc.chapters.length]);
-  const currentChapter = doc.chapters.findIndex((c) => now >= c.startSec && now < c.endSec);
   const segments = useMemo(() => doc.transcript?.segments ?? [], [doc]);
-  const needle = fold(filter.trim());
-  const shown = useMemo(() => (needle ? segments.filter((s) => fold(s.text).includes(needle)) : segments), [segments, needle]);
   const { summary } = doc;
   const detailedId = `${headingId}-detailed`;
 
@@ -120,30 +170,13 @@ function PanelBody({ itemId, title, control, canEdit, doc }: Required<VideoKnowl
 
         {doc.chapters.length > 0 ? (
           <TabsContent value="chapters">
-            <ol aria-label={t('chapters')} className="grid gap-1">
-              {doc.chapters.map((c, i) => (
-                <li key={`${c.index}-${c.startSec}`}>
-                  <SeekButton sec={c.startSec} control={control} current={i === currentChapter}>
-                    <span className="font-medium text-fg-primary">{c.title}</span>
-                    {i === currentChapter ? <span className="sr-only"> {t('currentChapter')}</span> : null}
-                    {c.summary ? <span className="block text-fg-muted">{c.summary}</span> : null}
-                  </SeekButton>
-                </li>
-              ))}
-            </ol>
+            <ChapterList chapters={doc.chapters} control={control} />
           </TabsContent>
         ) : null}
 
         {segments.length > 0 ? (
-          <TabsContent value="transcript" className="grid gap-4">
-            <Input type="search" aria-label={t('transcriptFilter')} placeholder={t('transcriptFilter')} value={filter} onChange={(e) => setFilter(e.target.value)}
-              leadingIcon={<Search {...ICON} />} />
-            <p className="sr-only" role="status">{needle ? t('transcriptCount', { count: shown.length }) : ''}</p>
-            {shown.length === 0 ? <p className="text-sm text-fg-muted">{t('transcriptEmpty', { query: filter.trim() })}</p> : (
-              <ul aria-label={t('transcript')} className="grid max-h-[28rem] gap-1 overflow-y-auto">
-                {shown.map((s, i) => <li key={`${s.start}-${i}`}><SeekButton sec={s.start} control={control}>{s.text}</SeekButton></li>)}
-              </ul>
-            )}
+          <TabsContent value="transcript">
+            <TranscriptTab segments={segments} control={control} />
           </TabsContent>
         ) : null}
 

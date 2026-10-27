@@ -1,10 +1,11 @@
 import type { NativeVideoControl } from '@/components/ui/native-video';
 import type { VideoKnowledgeDto } from '@/lib/api/types';
 import { expectNoA11yViolations } from '@/test/a11y';
-import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { Profiler } from 'react';
+import { act, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import es from '../../../../../../../messages/es.json';
 import en from '../../../../../../../messages/en.json';
-import { VideoKnowledgePanel } from './video-knowledge-panel';
+import { TRANSCRIPT_PAGE, VideoKnowledgePanel } from './video-knowledge-panel';
 
 let calls: string[];
 let knowledge: VideoKnowledgeDto | 'notfound';
@@ -135,4 +136,63 @@ describe('VideoKnowledgePanel', () => {
   it('messagesExistInBothLocales', () => {
     expect(Object.keys(en.videoKnowledge).sort()).toEqual(Object.keys(es.videoKnowledge).sort());
   });
+
+  describe('rendimiento', () => {
+    afterEach(() => { vi.useRealTimers(); });
+
+    /** Panel dentro de un Profiler: cuenta los commits del subárbol con un reproductor cuyo tiempo avanza 1 s por consulta. */
+    const renderProfiled = () => {
+      let t = 0;
+      const c = { currentTime: vi.fn(() => (t += 1)), seek: vi.fn(), pause: vi.fn() } satisfies NativeVideoControl;
+      const commits = { n: 0 };
+      render(<Profiler id="k" onRender={() => { commits.n += 1; }}><VideoKnowledgePanel itemId="i1" title="Clase" control={c} /></Profiler>);
+      return { c, commits };
+    };
+    const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+
+    it('timeAdvancingDoesNotRerenderTheTranscript', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { c, commits } = renderProfiled();
+      await user().click(await screen.findByRole('tab', { name: 'Transcripción' }));
+      const before = commits.n;
+      const polls = c.currentTime.mock.calls.length;
+      await act(async () => { vi.advanceTimersByTime(3_000); });
+      expect(commits.n).toBe(before);
+      expect(c.currentTime.mock.calls.length).toBe(polls);
+    });
+
+    it('chaptersTabPollsAndHighlightsTheCurrentChapter', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { commits } = renderProfiled();
+      await user().click(await screen.findByRole('tab', { name: 'Capítulos' }));
+      const before = commits.n;
+      await act(async () => { vi.advanceTimersByTime(70_000); });
+      expect(commits.n).toBeGreaterThan(before);
+      expect(screen.getByRole('button', { name: /Límites/ })).toHaveAttribute('aria-current', 'true');
+    });
+  });
+
+  it('transcriptShowsAPageAtATimeAndFiltersTheFullList', async () => {
+    const segments = Array.from({ length: TRANSCRIPT_PAGE * 2 + 50 }, (_, i) => ({ start: i * 5, end: i * 5 + 5, text: i === TRANSCRIPT_PAGE * 2 + 10 ? 'Segmento final único' : `Segmento ${i}` }));
+    knowledge = doc({ transcript: { segments } });
+    renderPanel();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Transcripción' }));
+    const rows = () => within(screen.getByRole('list', { name: 'Transcripción' })).getAllByRole('listitem');
+    expect(rows()).toHaveLength(TRANSCRIPT_PAGE);
+    await userEvent.click(screen.getByRole('button', { name: `Mostrar más (${TRANSCRIPT_PAGE} de ${segments.length})` }));
+    expect(rows()).toHaveLength(TRANSCRIPT_PAGE * 2);
+    await userEvent.click(screen.getByRole('button', { name: /Mostrar más/ }));
+    expect(rows()).toHaveLength(segments.length);
+    expect(screen.queryByRole('button', { name: /Mostrar más/ })).not.toBeInTheDocument();
+    // El filtro busca en toda la transcripción (también más allá de la primera página) y cuenta todas las coincidencias.
+    await userEvent.type(screen.getByLabelText('Buscar en la transcripción'), 'único');
+    expect(rows()).toHaveLength(1);
+    expect(screen.getByText('Segmento final único')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('1 fragmento');
+    await userEvent.clear(screen.getByLabelText('Buscar en la transcripción'));
+    await userEvent.type(screen.getByLabelText('Buscar en la transcripción'), 'segmento');
+    expect(rows()).toHaveLength(TRANSCRIPT_PAGE);
+    expect(screen.getByRole('status')).toHaveTextContent(`${segments.length} fragmentos`);
+  });
 });
+
