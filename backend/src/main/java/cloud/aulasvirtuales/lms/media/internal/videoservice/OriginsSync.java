@@ -8,7 +8,7 @@ public interface OriginsSync {
 
     /**
      * {@code GET /v1/allowed-origins} y, si la lista normalizada difiere de la deseada, {@code PUT}. Sin el servicio configurado →
-     * {@code MEDIA_NOT_CONFIGURED}; un fallo del servicio se propaga como {@link VideoServiceException} (y queda en {@link #lastSync()}).
+     * {@code MEDIA_NOT_CONFIGURED}; un fallo del servicio se propaga como {@link com.kiwikoders.video.VideoServiceException} (y queda en {@link #lastSync()}).
      */
     SyncResult sync();
 

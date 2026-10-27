@@ -388,7 +388,8 @@ public final class FakeVideoService {
         for (Video old : videos.values()) {
             if (!old.externalId.equals(n.path("externalId").asString())) continue;
             if (old.createBody.path("source").equals(n.path("source")) && old.collection.equals(n.path("collection").asString())) {
-                reply(ex, 200, json.writeValueAsString(withUpload(view(old), old)));   // replay: misma vista y bloque upload nuevo
+                // replay: misma vista y bloque upload nuevo; si la subida ya avanzó (17.6) no hay bloque upload
+                reply(ex, 200, json.writeValueAsString(old.status.equals("awaiting_upload") ? withUpload(view(old), old) : view(old)));
             } else {
                 error(ex, 409, "EXTERNAL_ID_CONFLICT", "externalId ya usado con otra fuente");
             }

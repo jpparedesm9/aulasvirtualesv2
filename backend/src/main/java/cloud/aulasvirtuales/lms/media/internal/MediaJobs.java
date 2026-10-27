@@ -1,9 +1,9 @@
 package cloud.aulasvirtuales.lms.media.internal;
 
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceClients;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfig;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfigProvider;
-import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceException;
-import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceHttpClient;
+import com.kiwikoders.video.VideoServiceException;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -37,14 +37,14 @@ public class MediaJobs {
     private final RemoteDeletions deletions;
     private final BunnyHttpClient bunny;
     private final BunnyConfigProvider config;
-    private final VideoServiceHttpClient videoService;
+    private final VideoServiceClients videoService;
     private final VideoServiceConfigProvider videoServiceConfig;
     private final BunnyProperties props;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
 
     MediaJobs(MediaService media, RemoteDeletions deletions, BunnyHttpClient bunny, BunnyConfigProvider config,
-              VideoServiceHttpClient videoService, VideoServiceConfigProvider videoServiceConfig, BunnyProperties props,
+              VideoServiceClients videoService, VideoServiceConfigProvider videoServiceConfig, BunnyProperties props,
               JdbcTemplate jdbc, PlatformTransactionManager txManager) {
         this.media = media;
         this.deletions = deletions;
@@ -150,7 +150,7 @@ public class MediaJobs {
             return false;
         }
         try {
-            boolean deletedNow = videoService.deleteVideo(c, d.externalId());
+            boolean deletedNow = deleteRemote(c, d.externalId());
             if (deletedNow && !d.courtesy()) {
                 deletions.courtesyRetry(d.id(), COURTESY_RETRY);
                 return false;
@@ -158,8 +158,22 @@ public class MediaJobs {
             deletions.done(d.id());
             return true;
         } catch (VideoServiceException e) {
-            deletions.failed(d.id(), e.status() + " " + e.code() + ": " + e.getMessage());
+            deletions.failed(d.id(), e.status() + " " + e.code());      // nunca el mensaje del SDK (puede llevar el host)
             if (d.attempts() >= 10) log.warn("El vídeo {} sigue sin poder borrarse en el servicio de vídeo tras {} intentos", d.externalId(), d.attempts());
+            return false;
+        }
+    }
+
+    /**
+     * Borrar algo que ya no existe cuenta como hecho (la cola reintenta sin miedo): true si el servicio lo borró ahora, false si ya no lo
+     * conocía ({@code 404}, que el SDK lanza como excepción).
+     */
+    private boolean deleteRemote(VideoServiceConfig c, String externalId) {
+        try {
+            videoService.forConfig(c).deleteVideo(externalId, true);
+            return true;
+        } catch (VideoServiceException e) {
+            if (e.status() != 404) throw e;
             return false;
         }
     }

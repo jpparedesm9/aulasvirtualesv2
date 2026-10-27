@@ -69,7 +69,7 @@ public class VideoServiceTransport {
     }
 
     /**
-     * {@code GET} sin credenciales de un artefacto del análisis (URL prefirmada de {@link AnalysisView}). Antes de cualquier petición la URL
+     * {@code GET} sin credenciales de un artefacto del análisis (URL prefirmada de {@code Analysis.artifacts()} del SDK). Antes de cualquier petición la URL
      * pasa {@link ArtifactUrlPolicy} (https a un host público, o el origen de la API/entrega configuradas); sin redirecciones, plazo total
      * {@code knowledge.downloadTimeout} (resolución + cabeceras + cuerpo) y tope de {@code maxBytes} sobre los bytes LEÍDOS (no se fía de
      * {@code Content-Length}). Ningún mensaje lleva la URL ni el cuerpo.

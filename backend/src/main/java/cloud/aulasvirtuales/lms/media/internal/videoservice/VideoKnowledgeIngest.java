@@ -1,5 +1,7 @@
 package cloud.aulasvirtuales.lms.media.internal.videoservice;
 
+import com.kiwikoders.video.VideoServiceException;
+import com.kiwikoders.video.model.Analysis;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -46,26 +48,21 @@ public class VideoKnowledgeIngest {
         public boolean transientFailure() { return transientFailure; }
     }
 
-    /** Red o plazo (status 0 sin código propio), 5xx o 429: pasajero. */
+    /** Red, plazo o interrupción (status 0), 5xx o 429: pasajero; {@code ARTIFACT_*}, {@code CONFIG_INVALID} y el resto de 4xx, definitivo. */
     static boolean isTransient(VideoServiceException e) {
-        return (e.status() == 0 && e.code().isEmpty()) || e.status() >= 500 || e.status() == 429;
-    }
-
-    /** Transporte (SDK): red, plazo o interrupción, 5xx o 429: pasajero; {@code ARTIFACT_*} y el resto de 4xx, definitivo. */
-    static boolean isTransient(com.kiwikoders.video.VideoServiceException e) {
         return (e.status() == 0 && Set.of("NETWORK_ERROR", "TIMEOUT", "INTERRUPTED").contains(e.code())) || e.status() >= 500 || e.status() == 429;
     }
 
     /** Artefactos validados de un {@code arev}: el conocimiento, el Markdown (o null) y los chunks válidos con el recuento de los descartados. */
     public record Fetched(KnowledgeDoc doc, String markdown, List<ChunkLine> chunks, int invalidLines) { }
 
-    private final VideoServiceHttpClient client;
+    private final VideoServiceClients clients;
     private final VideoServiceTransport transport;
     private final VideoServiceProperties props;
     private final ObjectMapper mapper;
 
-    public VideoKnowledgeIngest(VideoServiceHttpClient client, VideoServiceTransport transport, VideoServiceProperties props, ObjectMapper mapper) {
-        this.client = client;
+    public VideoKnowledgeIngest(VideoServiceClients clients, VideoServiceTransport transport, VideoServiceProperties props, ObjectMapper mapper) {
+        this.clients = clients;
         this.transport = transport;
         this.props = props;
         this.mapper = mapper;
@@ -76,25 +73,28 @@ public class VideoKnowledgeIngest {
      * existe ({@code 404}): se reintenta en el siguiente tick sin contar un fallo. Cualquier otro problema → {@link IngestException}.
      */
     public Optional<Fetched> fetch(VideoServiceConfig c, String externalId, int arev) {
-        Optional<AnalysisView> found;
+        Analysis a;
         try {
-            found = client.getAnalysis(c, externalId, arev);
+            a = clients.forConfig(c).getAnalysis(externalId, arev);
         } catch (VideoServiceException e) {
-            if (e.status() == 409 && "ANALYSIS_NOT_READY".equals(e.code())) return Optional.empty();
+            if (e.status() == 404 || (e.status() == 409 && "ANALYSIS_NOT_READY".equals(e.code()))) return Optional.empty();
             throw new IngestException("lectura del análisis fallida: " + e.status() + " " + e.code(), isTransient(e));
         }
-        if (found.isEmpty()) return Optional.empty();
-        AnalysisView a = found.get();
         if (!"ready".equals(a.status())) return Optional.empty();
-        if (a.arev() != null && a.arev() != arev) throw new IngestException("el análisis devuelto es de otro arev");
+        if (a.arev() != arev) throw new IngestException("el análisis devuelto es de otro arev");
         if (a.id() == null || a.id().isBlank() || a.id().length() > 128) throw new IngestException("el análisis no trae un id válido");
-        if (a.knowledgeUrl() == null || a.chunksUrl() == null) throw new IngestException("el análisis no trae knowledge.json o chunks.jsonl");
+        // las URLs prefirmadas no se registran: Analysis/Artifacts.toString() ya las ocultan
+        Analysis.Artifacts art = a.artifacts();
+        String knowledgeUrl = art == null ? null : blankToNull(art.knowledge());
+        String chunksUrl = art == null ? null : blankToNull(art.chunks());
+        String markdownUrl = art == null ? null : blankToNull(art.markdown());
+        if (knowledgeUrl == null || chunksUrl == null) throw new IngestException("el análisis no trae knowledge.json o chunks.jsonl");
 
         VideoServiceProperties.Knowledge caps = props.knowledge();
-        KnowledgeDoc doc = knowledge(download(c, a.knowledgeUrl(), caps.maxKnowledgeBytes(), "knowledge.json"), a.id(), externalId, arev);
-        byte[] chunkBytes = download(c, a.chunksUrl(), caps.maxChunksBytes(), "chunks.jsonl");
-        String markdown = a.markdownUrl() == null ? null
-                : new String(download(c, a.markdownUrl(), caps.maxMarkdownBytes(), "knowledge.md"), StandardCharsets.UTF_8).replace("\u0000", "");
+        KnowledgeDoc doc = knowledge(download(c, knowledgeUrl, caps.maxKnowledgeBytes(), "knowledge.json"), a.id(), externalId, arev);
+        byte[] chunkBytes = download(c, chunksUrl, caps.maxChunksBytes(), "chunks.jsonl");
+        String markdown = markdownUrl == null ? null
+                : new String(download(c, markdownUrl, caps.maxMarkdownBytes(), "knowledge.md"), StandardCharsets.UTF_8).replace("\u0000", "");
         List<ChunkLine> chunks = new ArrayList<>();
         int invalid = chunks(chunkBytes, externalId, arev, chunks);
         // un chunks.jsonl con contenido pero sin ninguna línea válida no sustituye a los chunks del arev anterior: cuenta como fallo
@@ -105,10 +105,12 @@ public class VideoKnowledgeIngest {
     private byte[] download(VideoServiceConfig c, String url, long max, String name) {
         try {
             return transport.downloadArtifact(c, url, max);
-        } catch (com.kiwikoders.video.VideoServiceException e) {
-            throw new IngestException(name + ": " + e.getMessage(), isTransient(e));
+        } catch (VideoServiceException e) {
+            throw new IngestException(name + ": " + e.status() + " " + e.code(), isTransient(e));    // nunca el mensaje: código y estado bastan
         }
     }
+
+    private static String blankToNull(String s) { return s == null || s.isEmpty() ? null : s; }
 
     /** {@code knowledge.json} → {@link KnowledgeDoc}, o {@link IngestException} si no es del vídeo, del {@code arev} o del esquema esperado. */
     KnowledgeDoc knowledge(byte[] bytes, String analysisId, String externalId, int arev) {

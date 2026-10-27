@@ -7,12 +7,12 @@ import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfig;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfigProvider;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConnectionTester;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConnectionTester.TestResult;
-import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceException;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceProperties;
 import cloud.aulasvirtuales.lms.media.internal.web.VideoServiceSettingsDtos.OriginsStatus;
 import cloud.aulasvirtuales.lms.media.internal.web.VideoServiceSettingsDtos.VideoServiceUpdate;
 import cloud.aulasvirtuales.lms.media.internal.web.VideoServiceSettingsDtos.VideoServiceView;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import com.kiwikoders.video.VideoServiceException;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
@@ -114,7 +114,7 @@ public class PlatformVideoServiceController {
         try {
             return originsSync.sync();
         } catch (VideoServiceException e) {
-            log.warn("No se pudieron sincronizar los orígenes del servicio de vídeo: {}", e.getMessage());
+            log.warn("No se pudieron sincronizar los orígenes del servicio de vídeo: {} {}", e.status(), e.code());
             throw new DomainException(ErrorCode.MEDIA_PROVIDER_ERROR, e.status());
         }
     }

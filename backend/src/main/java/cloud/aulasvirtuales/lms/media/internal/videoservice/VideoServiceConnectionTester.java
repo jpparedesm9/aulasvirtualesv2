@@ -1,5 +1,9 @@
 package cloud.aulasvirtuales.lms.media.internal.videoservice;
 
+import com.kiwikoders.video.VideoServiceClient;
+import com.kiwikoders.video.VideoServiceException;
+import com.kiwikoders.video.model.StorageProfile;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.springframework.stereotype.Component;
 
@@ -13,25 +17,28 @@ public class VideoServiceConnectionTester {
 
     public record TestResult(boolean ok, String step, String message, long elapsedMs) { }
 
-    private final VideoServiceHttpClient client;
+    private final VideoServiceClients clients;
     private final VideoServiceTransport transport;
 
-    public VideoServiceConnectionTester(VideoServiceHttpClient client, VideoServiceTransport transport) {
-        this.client = client;
+    public VideoServiceConnectionTester(VideoServiceClients clients, VideoServiceTransport transport) {
+        this.clients = clients;
         this.transport = transport;
     }
 
     public TestResult test(VideoServiceConfig c) {
         long t0 = System.nanoTime();
         if (!c.isConfigured()) return new TestResult(false, "config", "Faltan la URL del gateway o de la entrega, el proyecto, la clave API o el secreto de reproducción", 0);
+        VideoServiceClient client;
         try {
-            client.getAllowedOrigins(c);
+            client = clients.forConfig(c);
+            client.getAllowedOrigins();
         } catch (VideoServiceException e) {
             return new TestResult(false, "auth", describe(e), ms(t0));
         }
         if (!c.profile().isEmpty()) {
             try {
-                if (!client.listStorageProfiles(c).contains(c.profile())) {
+                List<String> names = client.listStorageProfiles().stream().map(StorageProfile::name).toList();
+                if (!names.contains(c.profile())) {
                     return new TestResult(false, "profile", "El perfil de almacenamiento no existe en el proyecto", ms(t0));
                 }
             } catch (VideoServiceException e) {
@@ -43,24 +50,27 @@ public class VideoServiceConnectionTester {
             if (status != 200) return new TestResult(false, "delivery", "La entrega respondió HTTP " + status + " al pedir el reproductor", ms(t0));
         } catch (VideoServiceException e) {
             return new TestResult(false, "delivery", describe(e), ms(t0));
-        } catch (com.kiwikoders.video.VideoServiceException e) {
-            return new TestResult(false, "delivery", describeTransport(e), ms(t0));
         }
         return new TestResult(true, "delivery", "Conexión correcta: API, perfil y entrega responden", ms(t0));
     }
 
+    /**
+     * Texto para la consola. Nunca {@code e.getMessage()}: con status 0 el SDK incluye el de la {@code IOException}, que puede llevar el host.
+     * Con status 0 un texto fijo por código; con respuesta, solo el código HTTP.
+     */
     static String describe(VideoServiceException e) {
         return switch (e.status()) {
             case 401, 403 -> "El servicio de vídeo rechazó la clave API (HTTP " + e.status() + ")";
             case 404 -> "El servicio de vídeo no encontró el recurso (HTTP 404)";
-            case 0 -> e.getMessage();
+            case 0 -> switch (e.code()) {
+                case "TIMEOUT" -> "Tiempo de espera agotado con el servicio de vídeo";
+                case "INTERRUPTED" -> "Petición al servicio de vídeo interrumpida";
+                case "CONFIG_INVALID" -> "La URL o la clave API del servicio de vídeo no son válidas";
+                case "ARTIFACT_URL_INVALID", "ARTIFACT_URL_REJECTED" -> "La URL de entrega del servicio de vídeo no es válida";
+                default -> "Sin conexión con el servicio de vídeo";
+            };
             default -> "El servicio de vídeo respondió HTTP " + e.status();
         };
-    }
-
-    /** Fallo del transporte (SDK): status 0 con mensaje fijo, o el HTTP no 2xx; nunca la URL. */
-    static String describeTransport(com.kiwikoders.video.VideoServiceException e) {
-        return e.status() == 0 ? e.getMessage() : "El servicio de vídeo respondió HTTP " + e.status();
     }
 
     private static long ms(long t0) { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0); }

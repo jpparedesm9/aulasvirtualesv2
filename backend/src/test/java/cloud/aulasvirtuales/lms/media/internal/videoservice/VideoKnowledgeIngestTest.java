@@ -160,6 +160,36 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
 
     String analysisPath(Seeded s) { return "/v1/videos/" + s.external() + "/analysis"; }
 
+    static com.kiwikoders.video.VideoServiceException sdk(int status, String code) {
+        return new com.kiwikoders.video.VideoServiceException(status, code, "mensaje del SDK");
+    }
+
+    @Test
+    void transientFailuresAreNetworkTimeoutInterruption5xxAnd429() {
+        assertThat(VideoKnowledgeIngest.isTransient(sdk(0, "NETWORK_ERROR"))).isTrue();
+        assertThat(VideoKnowledgeIngest.isTransient(sdk(0, "TIMEOUT"))).isTrue();
+        assertThat(VideoKnowledgeIngest.isTransient(sdk(0, "INTERRUPTED"))).isTrue();
+        assertThat(VideoKnowledgeIngest.isTransient(sdk(503, "HTTP_503"))).isTrue();
+        assertThat(VideoKnowledgeIngest.isTransient(sdk(500, "INTERNAL"))).isTrue();
+        assertThat(VideoKnowledgeIngest.isTransient(sdk(429, "RATE_LIMITED"))).isTrue();
+        assertThat(VideoKnowledgeIngest.isTransient(sdk(400, "HTTP_400"))).isFalse();
+        assertThat(VideoKnowledgeIngest.isTransient(sdk(404, "NOT_FOUND"))).isFalse();
+        assertThat(VideoKnowledgeIngest.isTransient(sdk(0, "ARTIFACT_TOO_LARGE"))).isFalse();
+        assertThat(VideoKnowledgeIngest.isTransient(sdk(0, "ARTIFACT_URL_REJECTED"))).isFalse();
+    }
+
+    /** El mensaje del SDK en NETWORK_ERROR incluye el de la IOException (puede llevar el host): «Probar conexión» nunca lo muestra. */
+    @Test
+    void connectionTestDescriptionNeverLeaksTheSdkMessage() {
+        var network = new com.kiwikoders.video.VideoServiceException(0, "NETWORK_ERROR",
+                "No se pudo conectar con el servicio de vídeo: java.net.ConnectException: video-api.interno.example:8443");
+        assertThat(VideoServiceConnectionTester.describe(network)).isEqualTo("Sin conexión con el servicio de vídeo").doesNotContain("interno");
+        assertThat(VideoServiceConnectionTester.describe(sdk(0, "TIMEOUT"))).isEqualTo("Tiempo de espera agotado con el servicio de vídeo");
+        assertThat(VideoServiceConnectionTester.describe(sdk(401, "UNAUTHORIZED"))).contains("clave API").doesNotContain("mensaje del SDK");
+        assertThat(VideoServiceConnectionTester.describe(sdk(502, "HTTP_502"))).isEqualTo("El servicio de vídeo respondió HTTP 502");
+        assertThat(VideoServiceConnectionTester.describe(sdk(0, "ARTIFACT_URL_INVALID"))).doesNotContain("mensaje del SDK");
+    }
+
     @Test
     void ingestsKnowledgeAndChunks() {
         Seeded s = seed(tenant, 1);
@@ -314,18 +344,16 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
                 props.playbackTtl(),
                 new VideoServiceProperties.Knowledge(100, props.knowledge().maxChunksBytes(), props.knowledge().maxMarkdownBytes(), Duration.ofSeconds(5)),
                 props.index());
-        VideoServiceHttpClient client = new VideoServiceHttpClient(small, mapper);
         VideoServiceClients clients = new VideoServiceClients(small);
         VideoServiceTransport transport = new VideoServiceTransport(small, clients);
         try {
-            VideoKnowledgeIngest smallIngest = new VideoKnowledgeIngest(client, transport, small, mapper);
+            VideoKnowledgeIngest smallIngest = new VideoKnowledgeIngest(clients, transport, small, mapper);
             assertThatThrownBy(() -> smallIngest.fetch(config.current(), s.external(), 1))
                     .isInstanceOf(VideoKnowledgeIngest.IngestException.class)
                     .hasMessageNotContaining("X-Amz").hasMessageNotContaining("/artifacts/");
             VideoKnowledgeJobs smallJobs = new VideoKnowledgeJobs(config, smallIngest, knowledge, chunkStore, repo, txManager, publisher, dataSource);
             tick(tenant, smallJobs);
         } finally {
-            client.close();
             transport.close();
             clients.close();
         }

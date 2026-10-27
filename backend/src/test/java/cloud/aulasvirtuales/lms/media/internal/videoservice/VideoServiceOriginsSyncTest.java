@@ -47,7 +47,7 @@ class VideoServiceOriginsSyncTest extends AbstractIntegrationTest {
 
     @Autowired VideoServiceOriginsSync sync;
     @Autowired VideoServiceConfigProvider config;
-    @Autowired VideoServiceHttpClient client;
+    @Autowired VideoServiceClients client;
     @Autowired TenantLookup tenants;
     @Autowired TenancyProperties tenancy;
     @Autowired PlatformSettings settings;
@@ -153,7 +153,7 @@ class VideoServiceOriginsSyncTest extends AbstractIntegrationTest {
     @Test
     void serviceFailureIsRecordedAndPropagated() {
         fake.failWith("GET", PUT_PATH, 503, "UNAVAILABLE");
-        assertThatThrownBy(sync::sync).isInstanceOf(VideoServiceException.class);
+        assertThatThrownBy(sync::sync).isInstanceOf(com.kiwikoders.video.VideoServiceException.class);
         assertThat(sync.lastSync()).hasValueSatisfying(s -> assertThat(s.failed()).isTrue());
     }
 

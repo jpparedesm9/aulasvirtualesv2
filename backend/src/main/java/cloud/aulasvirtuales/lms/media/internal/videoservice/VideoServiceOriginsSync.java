@@ -6,6 +6,7 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.storage.Storage;
 import cloud.aulasvirtuales.lms.tenancy.TenancyProperties;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
+import com.kiwikoders.video.VideoServiceClient;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,7 +31,7 @@ public class VideoServiceOriginsSync implements OriginsSync {
     private static final Logger log = LoggerFactory.getLogger(VideoServiceOriginsSync.class);
 
     private final VideoServiceConfigProvider config;
-    private final VideoServiceHttpClient client;
+    private final VideoServiceClients clients;
     private final TenantLookup tenants;
     private final TenancyProperties tenancy;
     private final Storage storage;
@@ -44,10 +45,10 @@ public class VideoServiceOriginsSync implements OriginsSync {
      */
     private final AtomicReference<List<String>> lastCorsCustom = new AtomicReference<>();
 
-    public VideoServiceOriginsSync(VideoServiceConfigProvider config, VideoServiceHttpClient client, TenantLookup tenants,
+    public VideoServiceOriginsSync(VideoServiceConfigProvider config, VideoServiceClients clients, TenantLookup tenants,
                                    TenancyProperties tenancy, Storage storage, PlatformSettings settings) {
         this.config = config;
-        this.client = client;
+        this.clients = clients;
         this.tenants = tenants;
         this.tenancy = tenancy;
         this.storage = storage;
@@ -89,12 +90,13 @@ public class VideoServiceOriginsSync implements OriginsSync {
         try {
             List<String> custom = customOrigins();
             List<String> all = wanted(custom);
-            AllowedOrigins current = client.allowedOrigins(cfg);
+            VideoServiceClient client = clients.forConfig(cfg);
+            AllowedOrigins current = AllowedOrigins.of(client.getAllowedOrigins());
             int max = current.max();
             List<String> send = List.copyOf(all.subList(0, Math.min(all.size(), max)));
             boolean overflow = all.size() > max;
             boolean changed = !ordered(current.origins()).equals(send);
-            if (changed) client.putAllowedOrigins(cfg, send);
+            if (changed) client.setAllowedOrigins(send);                  // PUT sustituye la lista completa
             String cors = changed || !custom.equals(lastCorsCustom.get()) ? rewriteBucketCors(custom) : "skipped";
             List<String> now = changed ? send : current.origins();
             last.set(new LastSync(now.size(), max, overflow, false, Instant.now()));
