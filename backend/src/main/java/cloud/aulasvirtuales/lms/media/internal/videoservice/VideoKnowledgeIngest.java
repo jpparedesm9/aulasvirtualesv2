@@ -51,15 +51,22 @@ public class VideoKnowledgeIngest {
         return (e.status() == 0 && e.code().isEmpty()) || e.status() >= 500 || e.status() == 429;
     }
 
+    /** Transporte (SDK): red, plazo o interrupción, 5xx o 429: pasajero; {@code ARTIFACT_*} y el resto de 4xx, definitivo. */
+    static boolean isTransient(com.kiwikoders.video.VideoServiceException e) {
+        return (e.status() == 0 && Set.of("NETWORK_ERROR", "TIMEOUT", "INTERRUPTED").contains(e.code())) || e.status() >= 500 || e.status() == 429;
+    }
+
     /** Artefactos validados de un {@code arev}: el conocimiento, el Markdown (o null) y los chunks válidos con el recuento de los descartados. */
     public record Fetched(KnowledgeDoc doc, String markdown, List<ChunkLine> chunks, int invalidLines) { }
 
     private final VideoServiceHttpClient client;
+    private final VideoServiceTransport transport;
     private final VideoServiceProperties props;
     private final ObjectMapper mapper;
 
-    public VideoKnowledgeIngest(VideoServiceHttpClient client, VideoServiceProperties props, ObjectMapper mapper) {
+    public VideoKnowledgeIngest(VideoServiceHttpClient client, VideoServiceTransport transport, VideoServiceProperties props, ObjectMapper mapper) {
         this.client = client;
+        this.transport = transport;
         this.props = props;
         this.mapper = mapper;
     }
@@ -97,8 +104,8 @@ public class VideoKnowledgeIngest {
 
     private byte[] download(VideoServiceConfig c, String url, long max, String name) {
         try {
-            return client.downloadArtifact(c, url, max);
-        } catch (VideoServiceException e) {
+            return transport.downloadArtifact(c, url, max);
+        } catch (com.kiwikoders.video.VideoServiceException e) {
             throw new IngestException(name + ": " + e.getMessage(), isTransient(e));
         }
     }

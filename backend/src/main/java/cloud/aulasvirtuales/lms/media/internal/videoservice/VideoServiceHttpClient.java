@@ -8,7 +8,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -45,8 +44,6 @@ public class VideoServiceHttpClient {
     private final ObjectMapper mapper;
     private final HttpClient http;
     private final ExecutorService reader = Executors.newVirtualThreadPerTaskExecutor();
-    /** Resolución DNS de los hosts de artefactos (costura para pruebas). */
-    private volatile ArtifactUrlPolicy.Resolver resolver = java.net.InetAddress::getAllByName;
 
     public VideoServiceHttpClient(VideoServiceProperties props, ObjectMapper mapper) {
         this.props = props;
@@ -157,90 +154,6 @@ public class VideoServiceHttpClient {
         }
     }
 
-    /**
-     * {@code HEAD} sin credenciales a una URL de la entrega (p. ej. el reproductor): solo devuelve el código HTTP. Sin redirecciones y con
-     * plazo total; el mensaje de error nunca lleva la URL.
-     */
-    public int headStatus(String url) {
-        HttpRequest req;
-        try {
-            req = HttpRequest.newBuilder(URI.create(url)).timeout(props.requestTimeout()).method("HEAD", HttpRequest.BodyPublishers.noBody()).build();
-        } catch (IllegalArgumentException e) {
-            throw new VideoServiceException(0, "", "la URL de entrega del servicio de vídeo contiene caracteres no válidos");
-        }
-        CompletableFuture<HttpResponse<Void>> pending = null;
-        try {
-            pending = http.sendAsync(req, HttpResponse.BodyHandlers.discarding());
-            return pending.get(props.requestTimeout().toNanos(), TimeUnit.NANOSECONDS).statusCode();
-        } catch (TimeoutException e) {
-            throw new VideoServiceException(0, "", "tiempo de espera agotado con el servicio de vídeo");
-        } catch (ExecutionException e) {
-            if (e.getCause() instanceof HttpTimeoutException) throw new VideoServiceException(0, "", "tiempo de espera agotado con el servicio de vídeo");
-            throw new VideoServiceException(0, "", "sin conexión con la entrega del servicio de vídeo (" + e.getCause().getClass().getSimpleName() + ")");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new VideoServiceException(0, "", "petición al servicio de vídeo interrumpida");
-        } finally {
-            if (pending != null) pending.cancel(true);
-        }
-    }
-
-    /**
-     * {@code GET} sin credenciales de un artefacto del análisis (URL prefirmada de {@link AnalysisView}). Antes de cualquier petición la URL
-     * pasa {@link ArtifactUrlPolicy} (https a un host público, o el origen de la API/entrega configuradas); sin redirecciones, plazo total
-     * {@code knowledge.downloadTimeout} (resolución + cabeceras + cuerpo) y tope de {@code maxBytes} sobre los bytes LEÍDOS (no se fía de
-     * {@code Content-Length}). Ningún mensaje lleva la URL ni el cuerpo. Códigos propios (status 0): {@code ARTIFACT_URL_INVALID},
-     * {@code ARTIFACT_URL_REJECTED}, {@code ARTIFACT_TOO_LARGE}; status 0 con código vacío = fallo de red o plazo agotado.
-     */
-    public byte[] downloadArtifact(VideoServiceConfig c, String url, long maxBytes) {
-        Duration timeout = props.knowledge().downloadTimeout();
-        long deadline = System.nanoTime() + timeout.toNanos();
-        HttpRequest req;
-        try {
-            ArtifactUrlPolicy.Resolver r = resolver;
-            URI uri = reader.submit(() -> ArtifactUrlPolicy.check(c, url, r)).get(remaining(deadline), TimeUnit.NANOSECONDS);
-            req = HttpRequest.newBuilder(uri).timeout(timeout).GET().build();
-        } catch (TimeoutException e) {
-            throw new VideoServiceException(0, "", "tiempo de espera agotado descargando un artefacto del análisis");
-        } catch (ExecutionException e) {
-            if (e.getCause() instanceof VideoServiceException v) throw v;
-            throw new VideoServiceException(0, "ARTIFACT_URL_INVALID", "la URL de un artefacto del análisis no es válida");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new VideoServiceException(0, "", "descarga de un artefacto del análisis interrumpida");
-        } catch (IllegalArgumentException e) {
-            throw new VideoServiceException(0, "ARTIFACT_URL_INVALID", "la URL de un artefacto del análisis no es válida");
-        }
-        int cap = (int) Math.min(Math.max(0, maxBytes), Integer.MAX_VALUE - 8);
-        CompletableFuture<HttpResponse<InputStream>> pending = null;
-        InputStream in = null;
-        try {
-            pending = http.sendAsync(req, HttpResponse.BodyHandlers.ofInputStream());
-            HttpResponse<InputStream> r = pending.get(remaining(deadline), TimeUnit.NANOSECONDS);
-            in = r.body();
-            int status = r.statusCode();
-            if (status < 200 || status >= 300) throw new VideoServiceException(status, "", "el almacén de artefactos respondió HTTP " + status);
-            InputStream stream = in;
-            byte[] bytes = reader.submit(() -> stream.readNBytes(cap + 1)).get(remaining(deadline), TimeUnit.NANOSECONDS);
-            if (bytes.length > cap) throw new VideoServiceException(0, "ARTIFACT_TOO_LARGE", "artefacto del análisis demasiado grande");
-            return bytes;
-        } catch (TimeoutException e) {
-            throw new VideoServiceException(0, "", "tiempo de espera agotado descargando un artefacto del análisis");
-        } catch (ExecutionException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof HttpTimeoutException) throw new VideoServiceException(0, "", "tiempo de espera agotado descargando un artefacto del análisis");
-            throw new VideoServiceException(0, "", "no se pudo descargar un artefacto del análisis (" + cause.getClass().getSimpleName() + ")");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new VideoServiceException(0, "", "descarga de un artefacto del análisis interrumpida");
-        } finally {
-            if (pending != null) pending.cancel(true);
-            if (in != null) {
-                try { in.close(); } catch (IOException ignored) { /* ya se descarta la conexión */ }
-            }
-        }
-    }
-
     private static UploadGrantView grantOf(String videoId, JsonNode u) {
         String url = u.path("url").asString("");
         if (url.isEmpty()) throw new VideoServiceException(0, "", "el servicio de vídeo no devolvió una URL de subida");
@@ -333,9 +246,6 @@ public class VideoServiceHttpClient {
     }
 
     private static long remaining(long deadline) { return Math.max(1, deadline - System.nanoTime()); }
-
-    /** Solo pruebas: sustituye la resolución DNS de {@link ArtifactUrlPolicy}. */
-    void resolver(ArtifactUrlPolicy.Resolver r) { this.resolver = r; }
 
     @PreDestroy
     void close() {

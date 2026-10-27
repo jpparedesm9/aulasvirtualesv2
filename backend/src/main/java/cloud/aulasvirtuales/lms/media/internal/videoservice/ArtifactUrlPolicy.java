@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.media.internal.videoservice;
 
+import com.kiwikoders.video.VideoServiceException;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
@@ -54,9 +55,9 @@ final class ArtifactUrlPolicy {
         try {
             all = resolver.resolve(h);
         } catch (UnknownHostException e) {
-            throw new VideoServiceException(0, "", "no se pudo resolver el host de un artefacto del análisis");
+            throw new VideoServiceException(0, "NETWORK_ERROR", "no se pudo resolver el host de un artefacto del análisis");
         }
-        if (all == null || all.length == 0) throw new VideoServiceException(0, "", "no se pudo resolver el host de un artefacto del análisis");
+        if (all == null || all.length == 0) throw new VideoServiceException(0, "NETWORK_ERROR", "no se pudo resolver el host de un artefacto del análisis");
         for (InetAddress a : all) if (!isPublic(a)) throw rejected();
         return u;
     }

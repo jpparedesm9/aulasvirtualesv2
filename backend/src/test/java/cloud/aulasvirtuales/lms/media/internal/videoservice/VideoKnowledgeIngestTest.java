@@ -315,8 +315,10 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
                 new VideoServiceProperties.Knowledge(100, props.knowledge().maxChunksBytes(), props.knowledge().maxMarkdownBytes(), Duration.ofSeconds(5)),
                 props.index());
         VideoServiceHttpClient client = new VideoServiceHttpClient(small, mapper);
+        VideoServiceClients clients = new VideoServiceClients(small);
+        VideoServiceTransport transport = new VideoServiceTransport(small, clients);
         try {
-            VideoKnowledgeIngest smallIngest = new VideoKnowledgeIngest(client, small, mapper);
+            VideoKnowledgeIngest smallIngest = new VideoKnowledgeIngest(client, transport, small, mapper);
             assertThatThrownBy(() -> smallIngest.fetch(config.current(), s.external(), 1))
                     .isInstanceOf(VideoKnowledgeIngest.IngestException.class)
                     .hasMessageNotContaining("X-Amz").hasMessageNotContaining("/artifacts/");
@@ -324,6 +326,8 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
             tick(tenant, smallJobs);
         } finally {
             client.close();
+            transport.close();
+            clients.close();
         }
         assertThat(TenantContext.runAs(tenant, () -> knowledge.hasKnowledge(s.id()))).isFalse();
         assertThat(chunks(tenant, s.id(), null)).isZero();

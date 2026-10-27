@@ -14,9 +14,11 @@ public class VideoServiceConnectionTester {
     public record TestResult(boolean ok, String step, String message, long elapsedMs) { }
 
     private final VideoServiceHttpClient client;
+    private final VideoServiceTransport transport;
 
-    public VideoServiceConnectionTester(VideoServiceHttpClient client) {
+    public VideoServiceConnectionTester(VideoServiceHttpClient client, VideoServiceTransport transport) {
         this.client = client;
+        this.transport = transport;
     }
 
     public TestResult test(VideoServiceConfig c) {
@@ -37,10 +39,12 @@ public class VideoServiceConnectionTester {
             }
         }
         try {
-            int status = client.headStatus(c.deliveryBaseUrl().replaceAll("/+$", "") + "/assets/player.js");
+            int status = transport.headStatus(c.deliveryBaseUrl().replaceAll("/+$", "") + "/assets/player.js");
             if (status != 200) return new TestResult(false, "delivery", "La entrega respondió HTTP " + status + " al pedir el reproductor", ms(t0));
         } catch (VideoServiceException e) {
             return new TestResult(false, "delivery", describe(e), ms(t0));
+        } catch (com.kiwikoders.video.VideoServiceException e) {
+            return new TestResult(false, "delivery", describeTransport(e), ms(t0));
         }
         return new TestResult(true, "delivery", "Conexión correcta: API, perfil y entrega responden", ms(t0));
     }
@@ -52,6 +56,11 @@ public class VideoServiceConnectionTester {
             case 0 -> e.getMessage();
             default -> "El servicio de vídeo respondió HTTP " + e.status();
         };
+    }
+
+    /** Fallo del transporte (SDK): status 0 con mensaje fijo, o el HTTP no 2xx; nunca la URL. */
+    static String describeTransport(com.kiwikoders.video.VideoServiceException e) {
+        return e.status() == 0 ? e.getMessage() : "El servicio de vídeo respondió HTTP " + e.status();
     }
 
     private static long ms(long t0) { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0); }
