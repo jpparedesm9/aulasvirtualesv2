@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoKnowledgeJobs;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.util.List;
 import java.util.UUID;
@@ -18,7 +19,8 @@ class MediaSchedulerTest {
     final TenantLookup tenants = mock(TenantLookup.class);
     final MediaJobs jobs = mock(MediaJobs.class);
     final OriginsSync origins = mock(OriginsSync.class);
-    final MediaScheduler scheduler = new MediaScheduler(tenants, jobs, origins);
+    final VideoKnowledgeJobs knowledge = mock(VideoKnowledgeJobs.class);
+    final MediaScheduler scheduler = new MediaScheduler(tenants, jobs, origins, knowledge);
 
     @Test
     void withoutBunnyThePollDoesNotEvenListTheInstitutions() {
@@ -68,5 +70,19 @@ class MediaSchedulerTest {
         when(jobs.videoServiceConfigured()).thenReturn(true);
         when(origins.sync()).thenThrow(new IllegalStateException("servicio caído"));
         assertThatCode(scheduler::syncOrigins).doesNotThrowAnyException();
+    }
+
+    @Test
+    void knowledgeIsIngestedPerInstitutionOnlyWithTheVideoService() {
+        when(jobs.videoServiceConfigured()).thenReturn(false);
+        scheduler.ingestKnowledge();
+        verify(tenants, never()).activeTenantIds();
+        verify(knowledge, never()).tick();
+
+        when(jobs.videoServiceConfigured()).thenReturn(true);
+        when(tenants.activeTenantIds()).thenReturn(List.of(UUID.randomUUID(), UUID.randomUUID()));
+        when(knowledge.tick()).thenThrow(new IllegalStateException("fallo")).thenReturn(1);
+        assertThatCode(scheduler::ingestKnowledge).doesNotThrowAnyException();
+        verify(knowledge, times(2)).tick();
     }
 }

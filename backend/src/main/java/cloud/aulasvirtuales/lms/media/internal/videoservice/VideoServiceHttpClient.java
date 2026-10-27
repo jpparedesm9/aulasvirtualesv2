@@ -8,6 +8,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -179,6 +180,52 @@ public class VideoServiceHttpClient {
             throw new VideoServiceException(0, "", "petición al servicio de vídeo interrumpida");
         } finally {
             if (pending != null) pending.cancel(true);
+        }
+    }
+
+    /**
+     * {@code GET} sin credenciales de un artefacto del análisis (URL prefirmada de {@link AnalysisView}): sin redirecciones, plazo total
+     * {@code knowledge.downloadTimeout} (cabeceras + cuerpo) y tope de {@code maxBytes} sobre los bytes LEÍDOS (no se fía de
+     * {@code Content-Length}). Ningún mensaje lleva la URL ni el cuerpo.
+     */
+    public byte[] downloadArtifact(String url, long maxBytes) {
+        Duration timeout = props.knowledge().downloadTimeout();
+        HttpRequest req;
+        try {
+            URI uri = URI.create(url);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) && !"http".equalsIgnoreCase(uri.getScheme())) throw new IllegalArgumentException();
+            req = HttpRequest.newBuilder(uri).timeout(timeout).GET().build();
+        } catch (IllegalArgumentException | NullPointerException e) {
+            throw new VideoServiceException(0, "", "la URL de un artefacto del análisis no es válida");
+        }
+        int cap = (int) Math.min(Math.max(0, maxBytes), Integer.MAX_VALUE - 8);
+        long deadline = System.nanoTime() + timeout.toNanos();
+        CompletableFuture<HttpResponse<InputStream>> pending = null;
+        InputStream in = null;
+        try {
+            pending = http.sendAsync(req, HttpResponse.BodyHandlers.ofInputStream());
+            HttpResponse<InputStream> r = pending.get(remaining(deadline), TimeUnit.NANOSECONDS);
+            in = r.body();
+            int status = r.statusCode();
+            if (status < 200 || status >= 300) throw new VideoServiceException(status, "", "el almacén de artefactos respondió HTTP " + status);
+            InputStream stream = in;
+            byte[] bytes = reader.submit(() -> stream.readNBytes(cap + 1)).get(remaining(deadline), TimeUnit.NANOSECONDS);
+            if (bytes.length > cap) throw new VideoServiceException(0, "", "artefacto del análisis demasiado grande");
+            return bytes;
+        } catch (TimeoutException e) {
+            throw new VideoServiceException(0, "", "tiempo de espera agotado descargando un artefacto del análisis");
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof HttpTimeoutException) throw new VideoServiceException(0, "", "tiempo de espera agotado descargando un artefacto del análisis");
+            throw new VideoServiceException(0, "", "no se pudo descargar un artefacto del análisis (" + cause.getClass().getSimpleName() + ")");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new VideoServiceException(0, "", "descarga de un artefacto del análisis interrumpida");
+        } finally {
+            if (pending != null) pending.cancel(true);
+            if (in != null) {
+                try { in.close(); } catch (IOException ignored) { /* ya se descarta la conexión */ }
+            }
         }
     }
 

@@ -180,6 +180,16 @@ public class MediaVideo {
         return ++analysisIngestFailures;
     }
 
+    /**
+     * La ingesta de este {@code arev} se da por imposible (spec §3.9: 10 fallos seguidos): {@code analysis_status='failed'} con
+     * {@link #INGEST_FAILED}. La relectura lo respeta mientras el servicio informe el mismo {@code arev} (ver {@link #applyRemoteVideoService}).
+     */
+    public void markIngestFailed() {
+        updatedAt = Instant.now();
+        analysisStatus = "failed";
+        analysisError = INGEST_FAILED;
+    }
+
     public void resetIngestFailures() {
         if (analysisIngestFailures == 0) return;
         updatedAt = Instant.now();

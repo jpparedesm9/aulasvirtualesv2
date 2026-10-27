@@ -296,4 +296,63 @@ class VideoServiceHttpClientTest {
         assertThatThrownBy(() -> client(Duration.ofSeconds(1)).getVideo(bad, VID))
                 .isInstanceOfSatisfying(VideoServiceException.class, e -> assertThat(e.getMessage()).doesNotContain("vp_bad"));
     }
+
+    VideoServiceHttpClient downloader(Duration downloadTimeout) {
+        return new VideoServiceHttpClient(new VideoServiceProperties("https://api.example.test", Duration.ofSeconds(2), Duration.ofSeconds(2),
+                Duration.ofHours(2), Duration.ofMinutes(2), Duration.ofMinutes(10),
+                new VideoServiceProperties.Knowledge(0, 0, 0, downloadTimeout), null), JsonMapper.builder().build());
+    }
+
+    @Test
+    void downloadArtifactSendsNoCredentialsAndReturnsTheBytes() {
+        server.createContext("/artifacts/a/knowledge.json", ex -> reply(ex, 200, "{\"ok\":true}"));
+        server.start();
+        byte[] got = downloader(Duration.ofSeconds(2)).downloadArtifact(base + "/artifacts/a/knowledge.json?X-Amz-Signature=SECRETSIG", 1024);
+        assertThat(new String(got, StandardCharsets.UTF_8)).isEqualTo("{\"ok\":true}");
+        assertThat(auth.get()).isNull();
+    }
+
+    @Test
+    void downloadArtifactCapsTheBytesReadEvenWithoutContentLength() {
+        // respuesta «chunked» (sin Content-Length): el tope se aplica a lo leído
+        server.createContext("/artifacts/a/chunks.jsonl", ex -> {
+            ex.sendResponseHeaders(200, 0);
+            try (var out = ex.getResponseBody()) {
+                out.write(new byte[4096]);
+            }
+        });
+        server.start();
+        assertThatThrownBy(() -> downloader(Duration.ofSeconds(2)).downloadArtifact(base + "/artifacts/a/chunks.jsonl?X-Amz-Signature=SECRETSIG", 1000))
+                .isInstanceOfSatisfying(VideoServiceException.class, e -> assertThat(e.getMessage())
+                        .isEqualTo("artefacto del análisis demasiado grande").doesNotContain("SECRETSIG"));
+        assertThat(downloader(Duration.ofSeconds(2)).downloadArtifact(base + "/artifacts/a/chunks.jsonl", 4096)).hasSize(4096);
+    }
+
+    @Test
+    void downloadArtifactNeverFollowsRedirectsNorLeaksTheUrl() {
+        server.createContext("/artifacts/a/knowledge.md", ex -> {
+            ex.getResponseHeaders().add("Location", "http://169.254.169.254/latest/meta-data");
+            ex.sendResponseHeaders(302, -1);
+            ex.close();
+        });
+        server.start();
+        assertThatThrownBy(() -> downloader(Duration.ofSeconds(2)).downloadArtifact(base + "/artifacts/a/knowledge.md?X-Amz-Signature=SECRETSIG", 1000))
+                .isInstanceOfSatisfying(VideoServiceException.class, e -> {
+                    assertThat(e.status()).isEqualTo(302);
+                    assertThat(e.getMessage()).doesNotContain("SECRETSIG").doesNotContain("127.0.0.1").doesNotContain("169.254");
+                });
+    }
+
+    @Test
+    void downloadArtifactEnforcesTheDeadline() {
+        server.createContext("/artifacts/a/knowledge.json", ex -> {
+            try { Thread.sleep(1500); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            reply(ex, 200, "{}");
+        });
+        server.start();
+        assertThatThrownBy(() -> downloader(Duration.ofMillis(300)).downloadArtifact(base + "/artifacts/a/knowledge.json?X-Amz-Signature=SECRETSIG", 1000))
+                .isInstanceOfSatisfying(VideoServiceException.class, e -> assertThat(e.getMessage())
+                        .isEqualTo("tiempo de espera agotado descargando un artefacto del análisis"));
+        assertThatThrownBy(() -> downloader(Duration.ofSeconds(1)).downloadArtifact("ftp://x/y", 1000)).isInstanceOf(VideoServiceException.class);
+    }
 }

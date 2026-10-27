@@ -1,0 +1,180 @@
+package cloud.aulasvirtuales.lms.media.internal.videoservice;
+
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Lectura y validación de los artefactos de un análisis (spec VIDEO_SERVICE §2.8 y §3.9, paso 2). Solo HTTP: llamarlo <b>fuera</b> de toda
+ * transacción. {@code GET /v1/videos/<id>/analysis?arev=<arev>} y descarga sin credenciales de {@code knowledge.json} (obligatorio),
+ * {@code chunks.jsonl} (obligatorio) y {@code knowledge.md} (opcional) con los topes de {@code app.media.videoservice.knowledge}. Un
+ * {@code knowledge.json} de otro vídeo, de otro {@code arev} o de otro {@code schemaVersion} se rechaza entero; las líneas inválidas de
+ * {@code chunks.jsonl} se descartan y se cuentan. Las URLs prefirmadas y los cuerpos nunca salen de aquí (ni en mensajes ni en logs).
+ */
+@Component
+public class VideoKnowledgeIngest {
+
+    /** Valores de {@code kind} de un chunk (spec §2.8; CHECK de {@code media_video_chunk.kind}). */
+    static final Set<String> KINDS = Set.of("transcript", "visual", "chapter", "summary", "concept");
+    /** {@code numeric(10,3)}: lo que no cabe se rechaza aquí y no en la escritura. */
+    static final double MAX_SEC = 9_999_999.999;
+    private static final int MAX_CHUNK_ID = 200;
+    private static final int MAX_LANG = 32;
+
+    /** Fallo de la ingesta (HTTP, descarga, tope o validación): cuenta para {@code analysis_ingest_failures}. Mensaje fijo, sin URLs. */
+    public static final class IngestException extends RuntimeException {
+        IngestException(String message) { super(message, null, false, false); }
+    }
+
+    /** Artefactos validados de un {@code arev}: el conocimiento, el Markdown (o null) y los chunks válidos con el recuento de los descartados. */
+    public record Fetched(KnowledgeDoc doc, String markdown, List<ChunkLine> chunks, int invalidLines) { }
+
+    private final VideoServiceHttpClient client;
+    private final VideoServiceProperties props;
+    private final ObjectMapper mapper;
+
+    public VideoKnowledgeIngest(VideoServiceHttpClient client, VideoServiceProperties props, ObjectMapper mapper) {
+        this.client = client;
+        this.props = props;
+        this.mapper = mapper;
+    }
+
+    /**
+     * Artefactos del análisis {@code arev} del vídeo {@code externalId}; vacío si aún no está listo ({@code 409 ANALYSIS_NOT_READY}) o no
+     * existe ({@code 404}): se reintenta en el siguiente tick sin contar un fallo. Cualquier otro problema → {@link IngestException}.
+     */
+    public Optional<Fetched> fetch(VideoServiceConfig c, String externalId, int arev) {
+        Optional<AnalysisView> found;
+        try {
+            found = client.getAnalysis(c, externalId, arev);
+        } catch (VideoServiceException e) {
+            if (e.status() == 409 && "ANALYSIS_NOT_READY".equals(e.code())) return Optional.empty();
+            throw new IngestException("lectura del análisis fallida: " + e.status() + " " + e.code());
+        }
+        if (found.isEmpty()) return Optional.empty();
+        AnalysisView a = found.get();
+        if (!"ready".equals(a.status())) return Optional.empty();
+        if (a.arev() != null && a.arev() != arev) throw new IngestException("el análisis devuelto es de otro arev");
+        if (a.id() == null || a.id().isBlank() || a.id().length() > 128) throw new IngestException("el análisis no trae un id válido");
+        if (a.knowledgeUrl() == null || a.chunksUrl() == null) throw new IngestException("el análisis no trae knowledge.json o chunks.jsonl");
+
+        VideoServiceProperties.Knowledge caps = props.knowledge();
+        KnowledgeDoc doc = knowledge(download(a.knowledgeUrl(), caps.maxKnowledgeBytes(), "knowledge.json"), a.id(), externalId, arev);
+        byte[] chunkBytes = download(a.chunksUrl(), caps.maxChunksBytes(), "chunks.jsonl");
+        String markdown = a.markdownUrl() == null ? null
+                : new String(download(a.markdownUrl(), caps.maxMarkdownBytes(), "knowledge.md"), StandardCharsets.UTF_8).replace("\u0000", "");
+        List<ChunkLine> chunks = new ArrayList<>();
+        int invalid = chunks(chunkBytes, externalId, arev, chunks);
+        return Optional.of(new Fetched(doc, markdown, List.copyOf(chunks), invalid));
+    }
+
+    private byte[] download(String url, long max, String name) {
+        try {
+            return client.downloadArtifact(url, max);
+        } catch (VideoServiceException e) {
+            throw new IngestException(name + ": " + e.getMessage());
+        }
+    }
+
+    /** {@code knowledge.json} → {@link KnowledgeDoc}, o {@link IngestException} si no es del vídeo, del {@code arev} o del esquema esperado. */
+    KnowledgeDoc knowledge(byte[] bytes, String analysisId, String externalId, int arev) {
+        JsonNode n;
+        try {
+            n = mapper.readTree(bytes);
+        } catch (JacksonException e) {
+            throw new IngestException("knowledge.json no es JSON válido");
+        }
+        if (n == null || !n.isObject()) throw new IngestException("knowledge.json no es un objeto");
+        if (!(n.path("schemaVersion").isIntegralNumber() && n.path("schemaVersion").asLong() == 1)) {
+            throw new IngestException("knowledge.json con schemaVersion no admitido");
+        }
+        if (!externalId.equals(n.path("videoId").asString(""))) throw new IngestException("knowledge.json de otro vídeo");
+        if (!(n.path("arev").isIntegralNumber() && n.path("arev").asLong() == arev)) throw new IngestException("knowledge.json de otro arev");
+        String outputLanguage = n.path("outputLanguage").asString("");
+        if (outputLanguage.isBlank() || outputLanguage.length() > MAX_LANG) throw new IngestException("knowledge.json sin outputLanguage válido");
+        String language = n.path("language").isString() ? n.path("language").asString() : null;
+        if (language != null && language.length() > MAX_LANG) throw new IngestException("knowledge.json con language no válido");
+        JsonNode duration = n.path("durationSec");
+        if (!duration.isNumber() || !(duration.asDouble() > 0) || duration.asDouble() > MAX_SEC) throw new IngestException("knowledge.json sin durationSec válido");
+        JsonNode summary = n.path("summary");
+        if (!summary.isObject()) throw new IngestException("knowledge.json sin summary");
+        JsonNode chapters = n.path("chapters");
+        if (!chapters.isArray() || chapters.isEmpty()) throw new IngestException("knowledge.json sin capítulos");
+        for (JsonNode ch : chapters) {
+            if (!ch.isObject() || !ch.path("index").isIntegralNumber() || ch.path("index").asLong() < 1 || !ch.path("title").isString()
+                    || !ch.path("startSec").isNumber() || !ch.path("endSec").isNumber()) {
+                throw new IngestException("knowledge.json con un capítulo no válido");
+            }
+        }
+        JsonNode transcript = n.path("transcript");
+        if (transcript.isMissingNode() || transcript.isNull()) transcript = mapper.createObjectNode().set("segments", mapper.createArrayNode());
+        if (!transcript.isObject() || !transcript.path("segments").isArray()) throw new IngestException("knowledge.json con transcript no válido");
+        JsonNode inputs = n.path("inputs");
+        return new KnowledgeDoc(analysisId, externalId, arev, language, outputLanguage, duration.asDouble(), summary, chapters,
+                array(n, "concepts"), array(n, "highlights"), array(n, "questions"), transcript, inputs.isObject() ? inputs : null);
+    }
+
+    /** Array opcional del conocimiento: ausente o null → vacío; otro tipo → rechazo. */
+    private JsonNode array(JsonNode n, String field) {
+        JsonNode a = n.path(field);
+        if (a.isMissingNode() || a.isNull()) return mapper.createArrayNode();
+        if (!a.isArray()) throw new IngestException("knowledge.json con " + field + " no válido");
+        return a;
+    }
+
+    /** Parte {@code chunks.jsonl} por líneas y añade a {@code out} las válidas (sin repetir {@code id}); devuelve cuántas se descartaron. */
+    int chunks(byte[] bytes, String externalId, int arev, List<ChunkLine> out) {
+        String prefix = externalId + ":a" + arev + ":";
+        Set<String> seen = new HashSet<>();
+        int invalid = 0;
+        for (String line : new String(bytes, StandardCharsets.UTF_8).split("\n")) {
+            if (line.isBlank()) continue;
+            ChunkLine c = chunk(line, prefix, externalId, arev);
+            if (c == null || !seen.add(c.chunkId())) invalid++;
+            else out.add(c);
+        }
+        return invalid;
+    }
+
+    private ChunkLine chunk(String line, String prefix, String externalId, int arev) {
+        JsonNode n;
+        try {
+            n = mapper.readTree(line);
+        } catch (JacksonException e) {
+            return null;
+        }
+        if (n == null || !n.isObject()) return null;
+        String id = n.path("id").asString("");
+        if (!id.startsWith(prefix) || id.length() == prefix.length() || id.length() > MAX_CHUNK_ID) return null;
+        if (n.has("videoId") && !externalId.equals(n.path("videoId").asString(""))) return null;
+        if (n.has("arev") && !(n.path("arev").isIntegralNumber() && n.path("arev").asLong() == arev)) return null;
+        String kind = n.path("kind").asString("");
+        if (!KINDS.contains(kind)) return null;
+        JsonNode chapter = n.path("chapter");
+        Integer chapterNo = null;
+        if (!chapter.isMissingNode() && !chapter.isNull()) {
+            if (!chapter.isIntegralNumber() || !chapter.canConvertToInt()) return null;
+            chapterNo = chapter.asInt();
+        }
+        JsonNode start = n.path("startSec");
+        JsonNode end = n.path("endSec");
+        if (!start.isNumber() || !end.isNumber()) return null;
+        double s = start.asDouble();
+        double e = end.asDouble();
+        // la columna guarda 3 decimales: el rango debe seguir siendo válido tras redondear (CHECK start_sec < end_sec)
+        if (!(s >= 0) || !(e <= MAX_SEC) || Math.round(s * 1000) >= Math.round(e * 1000)) return null;
+        if (!n.path("text").isString()) return null;
+        String text = n.path("text").asString();
+        if (text.isBlank() || text.indexOf('\u0000') >= 0) return null;
+        String lang = n.path("lang").isString() ? n.path("lang").asString() : null;
+        if (lang != null && lang.length() > MAX_LANG) return null;
+        return new ChunkLine(id, kind, chapterNo, s, e, text, lang);
+    }
+}

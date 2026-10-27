@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.media.internal;
 
 import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoKnowledgeJobs;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.util.List;
@@ -12,8 +13,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Sondeo de respaldo del estado de los vídeos, cola de borrados remotos (Bunny y servicio de vídeo) y sincronización de los orígenes permitidos
- * del servicio de vídeo (apagado con app.scheduling.enabled=false, es decir, en platform-app).
+ * Sondeo de respaldo del estado de los vídeos, cola de borrados remotos (Bunny y servicio de vídeo), sincronización de los orígenes permitidos
+ * del servicio de vídeo e ingesta del conocimiento de sus análisis (apagado con app.scheduling.enabled=false, es decir, en platform-app).
  */
 @Component
 @ConditionalOnProperty(name = "app.scheduling.enabled", havingValue = "true", matchIfMissing = true)
@@ -23,11 +24,13 @@ class MediaScheduler {
     private final TenantLookup tenants;
     private final MediaJobs jobs;
     private final OriginsSync origins;
+    private final VideoKnowledgeJobs knowledge;
 
-    MediaScheduler(TenantLookup tenants, MediaJobs jobs, OriginsSync origins) {
+    MediaScheduler(TenantLookup tenants, MediaJobs jobs, OriginsSync origins, VideoKnowledgeJobs knowledge) {
         this.tenants = tenants;
         this.jobs = jobs;
         this.origins = origins;
+        this.knowledge = knowledge;
     }
 
     @Scheduled(fixedDelayString = "${app.media.bunny.poll-delay:PT2M}", initialDelayString = "${app.media.bunny.poll-initial-delay:PT1M}")
@@ -67,6 +70,26 @@ class MediaScheduler {
             origins.sync();
         } catch (RuntimeException e) {
             log.warn("Sincronización de orígenes del servicio de vídeo fallida: {}", e.toString());
+        }
+    }
+
+    /** Spec VIDEO_SERVICE §3.9: conocimiento (resumen, capítulos, transcripción, chunks) de los análisis listos, institución por institución. */
+    @Scheduled(fixedDelayString = "${app.media.videoservice.knowledge-delay:PT1M}", initialDelayString = "${app.media.videoservice.knowledge-initial-delay:PT1M}")
+    void ingestKnowledge() {
+        List<UUID> active;
+        try {
+            if (!jobs.videoServiceConfigured()) return;
+            active = tenants.activeTenantIds();
+        } catch (RuntimeException e) {
+            log.warn("Ingesta del conocimiento de vídeos fallida al listar las instituciones: {}", e.toString());
+            return;
+        }
+        for (UUID tenantId : active) {
+            try {
+                TenantContext.runAs(tenantId, () -> knowledge.tick());
+            } catch (RuntimeException e) {
+                log.warn("Ingesta del conocimiento de vídeos fallida para el tenant {}: {}", tenantId, e.getClass().getName());
+            }
         }
     }
 }

@@ -145,6 +145,25 @@ public final class FakeVideoService {
     /** Todos los vídeos vivos del fake, en cualquier orden. */
     public List<Video> videos() { return new ArrayList<>(videos.values()); }
 
+    /**
+     * Da de alta un vídeo ya {@code ready} sin pasar por {@code POST /v1/videos} (pruebas que siembran la fila de {@code media_video} a mano);
+     * devuelve su id {@code vid_…}.
+     */
+    public synchronized String register(String externalId, String collection) {
+        ObjectNode body = json.createObjectNode();
+        body.put("externalId", externalId);
+        body.put("collection", collection);
+        body.put("title", "Vídeo");
+        body.putObject("source").putObject("upload").put("filename", "clase.mp4").put("sizeBytes", 1000).put("contentType", "video/mp4");
+        Video v = new Video("vid_" + ulid(), body);
+        v.status = "ready";
+        v.durationSec = 600.5;
+        v.bytes = 2000L;
+        v.uploaded = true;
+        videos.put(v.id, v);
+        return v.id;
+    }
+
     /** Cuerpo de la última creación (para asertar el cuerpo exacto enviado), si hubo alguna. */
     public Optional<JsonNode> lastCreateBody() {
         return requests.reversed().stream().filter(r -> r.method().equals("POST") && r.path().equals("/v1/videos")).findFirst().map(r -> json.readTree(r.body()));

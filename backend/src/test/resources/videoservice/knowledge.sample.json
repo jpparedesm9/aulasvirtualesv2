@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "videoId": "vid_01J9ZX4Y7Q8R2K5M3N6P0T1V2W",
+  "arev": 1,
+  "sourceRevision": 1,
+  "language": "es",
+  "outputLanguage": "es",
+  "durationSec": 600.5,
+  "summary": {
+    "oneLine": "Clase sintética sobre fracciones equivalentes.",
+    "paragraph": "La clase presenta qué es una fracción, cómo se obtienen fracciones equivalentes y cómo se simplifican.",
+    "detailed": "Primero se define fracción como parte de un todo. Después se multiplican numerador y denominador por el mismo número para obtener fracciones equivalentes. Por último se simplifica dividiendo por el máximo común divisor."
+  },
+  "chapters": [
+    { "index": 1, "title": "Qué es una fracción", "startSec": 0, "endSec": 200, "summary": "Definición de fracción.", "keyPoints": ["Numerador", "Denominador"], "frameRefs": [] },
+    { "index": 2, "title": "Fracciones equivalentes", "startSec": 200, "endSec": 400, "summary": "Multiplicar arriba y abajo.", "keyPoints": ["Multiplicar por el mismo número"], "frameRefs": [] },
+    { "index": 3, "title": "Simplificar", "startSec": 400, "endSec": 600.5, "summary": "Dividir por el máximo común divisor.", "keyPoints": ["MCD"], "frameRefs": [] }
+  ],
+  "concepts": [
+    { "term": "Fracción", "definition": "Parte de un todo dividido en partes iguales.", "firstSeenSec": 12, "chapter": 1 },
+    { "term": "Máximo común divisor", "definition": "El mayor número que divide a ambos.", "firstSeenSec": 420, "chapter": 3 }
+  ],
+  "highlights": [
+    { "sec": 230, "title": "Primer ejemplo", "why": "Muestra la regla con 1/2 = 2/4." }
+  ],
+  "questions": [
+    { "sec": 380, "text": "¿Es 3/6 equivalente a 1/2?" }
+  ],
+  "transcript": {
+    "segments": [
+      { "start": 0, "end": 5.2, "text": "Hola, hoy hablaremos de fracciones." },
+      { "start": 5.2, "end": 12, "text": "Una fracción es una parte de un todo." }
+    ]
+  },
+  "visual": [
+    { "t": 30, "kind": "whiteboard", "text": "1/2", "description": "Pizarra con una fracción." }
+  ],
+  "inputs": { "sourceRevision": 1, "assetsVersion": "1", "asrModel": "asr-sintetico", "visionModel": "vision-sintetico", "synthModel": "synth-sintetico", "promptVersion": "1.1" },
+  "stats": { "audioChunks": 2, "frames": 10, "chunks": 12 }
+}
