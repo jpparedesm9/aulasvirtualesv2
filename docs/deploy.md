@@ -550,6 +550,8 @@ por `infra/docker-compose.prod.yml` (`MEDIA_CDN_ORIGINS`, vacía por defecto; ta
 Las claves de plataforma son `media.bunny.library_id`, `media.bunny.api_key`, `media.bunny.token_key`, `media.bunny.readonly_key` y
 `media.bunny.cdn_host`. Ninguna variable de entorno las sustituye.
 
+> **Desde V37 (§33)** el permiso por institución ya no es `tenant_quota.bunny_enabled`: lo sustituye `tenant_quota.video_provider` (`S3`, `BUNNY`, `VIDEO_SERVICE` o `NULL` = el de la plataforma), con *backfill* `true` → `'BUNNY'`, `false` → `NULL`; la columna `bunny_enabled` ya no existe. Esta sección describe el estado de V12/V13.
+
 - **Cuotas de vídeo**: por defecto **50 GiB por institución y 5 GiB por vídeo** (desde V13 son 20 GiB y 1 GiB, ver §10); se cambian en `/console/settings/material` y en la ficha de cada
   institución (el guardado envía los cuatro valores: archivos y vídeo). El uso es el real de los vídeos `READY` más el tamaño declarado de los
   pendientes; los `FAILED` no cuentan.
@@ -618,7 +620,7 @@ activado por el superadmin (ficha de la institución → «Vídeo en Bunny Strea
 ### 10.1 Migración `V13__video_s3.sql`
 
 - `media_video`: proveedor `S3`, columna `asset_id` (FK a `asset`, `ON DELETE NO ACTION`, única), `CHECK` «`asset_id` si y solo si S3» e
-  índice de subidas abandonadas. `asset.purpose` admite `COURSE_VIDEO`. `tenant_quota.bunny_enabled boolean NOT NULL DEFAULT false`.
+  índice de subidas abandonadas. `asset.purpose` admite `COURSE_VIDEO`. `tenant_quota.bunny_enabled boolean NOT NULL DEFAULT false` *(sustituida por `tenant_quota.video_provider` en V37, §33: la columna ya no existe)*.
 - Sin tablas nuevas ni `GRANT`. **No hay migración inversa**: un backend anterior no sabe leer filas `provider = 'S3'` (enum desconocido) y
   fallaría al listar el material de esos cursos; deshacer = restaurar el `pg_dump` del paso 1 con el backend anterior.
 
@@ -2186,3 +2188,75 @@ COMMIT;
 ```
 
 Al borrar la tabla desaparecen también sus índices, restricciones y política de RLS. Alternativa más simple: restaurar el `pg_dump` de 32.1 con el backend anterior (pierde lo ocurrido desde el respaldo).
+
+## 33. Proveedor de vídeo propio (V37)
+
+Spec: `docs/superpowers/specs/2026-10-27-proveedor-video-service-diseno.md` (su §10 es el origen de esta sección). Contrato del servicio: `docs/integration/video-service/`. Implementada en la rama `feat/video-service-provider` (base `main` `b9dbbe94`); **sin fusionar ni desplegar** al escribir esta sección. Requiere V36 (§32) ya aplicada: Flyway 36 → 37.
+
+**Qué hace:** añade un tercer destino de vídeo, `VIDEO_SERVICE` (el servicio propio de Kiwikoders, `https://video-api.kiwikoders.com`), junto a S3 y Bunny (§9). El navegador sube directo al bucket con una URL prefirmada que entrega el servicio (con reanudación), el servicio codifica a HLS y avisa por webhook; la reproducción es un `<iframe>` del dominio de entrega (`https://video.kiwikoders.com`) con un token de reproducción firmado por AulasVirtuales. Opcionalmente el servicio analiza cada vídeo (transcripción, resumen, capítulos) y AulasVirtuales lo indexa. Los vídeos S3, Bunny y YouTube existentes no cambian.
+
+**Migración `V37__video_service.sql`:** amplía `media_video_provider_check` con `VIDEO_SERVICE`; añade a `media_video` las columnas de subida y análisis (`upload_expires_at`, `analysis_status`, `analysis_arev`, `analysis_error`, `analysis_ingest_failures`) y sus índices; crea la función `media_video_tenant_by_provider` (la usa el webhook para hallar la institución sin sesión); añade `media_remote_deletion.provider` (`BUNNY` por defecto) y crea tres tablas con **RLS forzada** y política `tenant_isolation`: `media_video_knowledge`, `media_video_chunk` y `media_video_chunk_embedding`. **Sustituye `tenant_quota.bunny_enabled` por `tenant_quota.video_provider`** (`S3`, `BUNNY`, `VIDEO_SERVICE` o `NULL` = el de la plataforma): *backfill* `bunny_enabled = true` → `'BUNNY'`, `false` → `NULL`, y la columna `bunny_enabled` **se elimina**. Es la única parte no aditiva (ver 33.4).
+
+**Claves de plataforma** (ajustes cifrados con `SETTINGS_MASTER_KEY`, se editan en `/console/settings/video-service`; ninguna variable de entorno las sustituye): `media.videoservice.api_base_url`, `delivery_base_url`, `project_id`, `api_key`, `playback_secret`, `webhook_secret`, `profile`, `analysis` y `analysis_language`. **Los secretos (clave API, secreto de reproducción y secreto de webhook) se pegan solo en la consola: nunca en `.env`, en el repositorio ni en un chat.** Los cambios se aplican en menos de un minuto, sin reiniciar.
+
+### 33.1 Pasos manuales en el panel del servicio de vídeo
+
+Los hace el operador del servicio, en `https://video-api.kiwikoders.com`, antes de configurar AulasVirtuales.
+
+1. **Proyecto:** crear (o reutilizar) el proyecto de AulasVirtuales y anotar su `prj_…`.
+2. **Perfil de almacenamiento:** el **mismo bucket R2 que ya usa AulasVirtuales** (endpoint, región `auto`, bucket, credenciales de escritura y, recomendado, credenciales de solo lectura), con `rootPrefix` p. ej. `video/`. Marcarlo como perfil por defecto del proyecto (`defaultOutputProfileId`) **o** anotar su nombre para el ajuste `media.videoservice.profile`. Pulsar «Probar» en el panel (comprueba conexión y CORS del bucket).
+3. **CORS del bucket:** no se escribe a mano. Lo escribe AulasVirtuales (`BucketCorsPreparer`, botón «Preparar bucket» de `/console/settings/storage`) y la sincronización de orígenes con los dominios propios. **Atención: `PutBucketCors` reemplaza TODA la configuración CORS del bucket**, y desde V37 se ejecuta **automáticamente** cuando cambia la lista de orígenes permitidos o el conjunto de dominios propios verificados; cualquier regla CORS añadida a mano en el bucket se sobrescribe. Tras el despliegue, comprobar que «Probar» del perfil en el panel del servicio informa CORS correcto para `https://*.aulasvirtuales.cloud`.
+4. **Clave API:** crear una con etiqueta `aulasvirtuales-prod`; se muestra **una sola vez**.
+5. **Secreto de reproducción:** «Rotar secreto de reproducción» y copiar los 64 hex (una sola vez).
+6. **Webhook:** fijar la URL **`https://api.aulasvirtuales.cloud/api/webhooks/video-service`** (es `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL` + `/api/webhooks/video-service`; la consola la muestra ya compuesta) y «Rotar secreto de webhook»; copiar el secreto (una sola vez). Las retransmisiones pendientes con el secreto antiguo dejan de valer en el acto. En la topología de servidor único vale `https://<dominio-base>/api/webhooks/video-service`.
+7. **Análisis:** dejar `analysisEnabled=true` y `analysisEnabledDefault=false` en el proyecto (AulasVirtuales pide el análisis vídeo a vídeo); fijar `analysisLanguage`/`analysisOutputLanguage` = `es` si procede, y `analysisMinutesLimit` y `monthlyBudgetUsd` según presupuesto. **El análisis cuesta ≈ 0,19 USD por hora de vídeo y lo paga el proyecto del servicio**, no AulasVirtuales. Se apaga globalmente con el ajuste `media.videoservice.analysis` (en la consola: «Análisis de vídeo» → «Desactivado»); **ausente = activado**.
+8. **Orígenes:** no hace falta tocarlos a mano; AulasVirtuales los sincroniza. Comprobar en el panel que aparecen `https://*.aulasvirtuales.cloud` y los dominios propios tras el primer «Sincronizar orígenes ahora». **Un dominio propio recién verificado tarda hasta 10 min en sincronizarse (`MEDIA_VIDEOSERVICE_ORIGINS_SYNC_DELAY`) y hasta 1 min más en la caché de entrega antes de poder reproducir**; hasta entonces el embed de esa institución no carga (la consola lo avisa en «Orígenes permitidos»). La lista deseada es el comodín `*.<dominio-base>` más los dominios propios verificados (el dominio base desnudo no se lista); si supera el tope del servicio, la consola muestra el aviso de exceso.
+
+### 33.2 Despliegue de AulasVirtuales
+
+**Variables nuevas.** Backend, todas opcionales (valor por defecto entre paréntesis; el compose productivo no las lista, igual que las de Bunny, y se leen del entorno del contenedor `app` si se definen): `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL` (`https://api.<APP_BASE_DOMAIN>`), `MEDIA_VIDEOSERVICE_PLAYBACK_TTL` (`PT2H`; el servicio admite hasta `PT24H` y con más el arranque falla), `MEDIA_VIDEOSERVICE_POLL_DELAY` (`PT2M`, sondeo de vídeos pendientes), `MEDIA_VIDEOSERVICE_ORIGINS_SYNC_DELAY` (`PT10M`) y `MEDIA_VIDEOSERVICE_INDEX_ENABLED` (`true`, indexación de embeddings del conocimiento del vídeo). Frontend: **`VIDEO_SERVICE_ORIGINS`**, lista separada por espacios de orígenes que entra en `frame-src` y `connect-src` de la CSP: `"https://video.kiwikoders.com https://<endpoint del bucket R2>"` (el endpoint S3 de la cuenta, `https://<account>.r2.cloudflarestorage.com`, o el dominio público del bucket si el perfil lo usa). Vive como `vars` en `frontend/wrangler.jsonc` y `frontend/wrangler.admin.jsonc` (hoy `""`: hay que rellenarla en los dos) y en `infra/docker-compose.prod.yml` (se lee de `infra/.env.example`/`.env`, vacía por defecto = sin servicio de vídeo). Los secretos del servicio **no** son variables.
+
+**Orden: backend primero, frontend inmediatamente después, configuración del servicio al final.**
+
+1. **Respaldo previo:** `pg_dump -Fc` en el CT 103 (`/root/backups/pre-v37-<fecha>.dump`) con `SELECT max(version::int) FROM flyway_schema_history WHERE success;` = 36. Anotar `SELECT count(*) FROM tenant_quota WHERE bunny_enabled;` (con el rol dueño).
+2. **Ensayar V37 sobre una copia** del respaldo (p. ej. `aulas_v37test`), con el rol dueño y `psql -v ON_ERROR_STOP=1 -f V37__video_service.sql`. Comprobar: `media_video_provider_check` admite `VIDEO_SERVICE`; existe la función `media_video_tenant_by_provider`; `SELECT count(*) FROM tenant_quota WHERE video_provider='BUNNY'` es igual al número anotado de `bunny_enabled = true`; `bunny_enabled` ya no existe; `media_video_knowledge`, `media_video_chunk` y `media_video_chunk_embedding` tienen `relrowsecurity` y `relforcerowsecurity` en `true` con la política `tenant_isolation` (consultas de §32.1); y `aulas_app` sigue sin superusuario ni `bypassrls` (§20.1). Borrar la copia al terminar.
+3. **Backend:** reconstruir y arrancar `app` ×2 y `platform-app` (Flyway 36 → 37; con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas.
+4. **Workers, sin esperar:** un frontend antiguo no entiende `provider: "VIDEO_SERVICE"` en los tickets de subida ni `protocol` en la reproducción, y necesita `VIDEO_SERVICE_ORIGINS` en la CSP. Con `VIDEO_SERVICE_ORIGINS` ya rellena en los dos `wrangler*.jsonc`, desde `frontend/` con Node 24 (`nvm use 24`): `pnpm build` debe terminar con «✔ Presupuesto OK»; luego `pnpm cf:build` y los dos despliegues con la cuenta indicada en cada comando (como en §28.1):
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 pnpm cf:deploy:public
+   ```
+
+   ```bash
+   CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 pnpm cf:deploy:admin
+   ```
+
+5. **Configurar el servicio** en `/console/settings/video-service`: URL de la API, URL de entrega, `prj_…`, clave API, secreto de reproducción, secreto de webhook y, si procede, perfil. Solo entonces se activa el destino.
+
+**Cambio de comportamiento al configurar (importante).** Hasta que el servicio esté configurado, todo sigue yendo a S3 (o Bunny), así que los pasos 1 a 4 son seguros. **Pero en cuanto el servicio queda configurado, el destino por defecto de toda institución sin asignación explícita pasa a ser `VIDEO_SERVICE`**: configurarlo en producción cambia el comportamiento de inmediato. Para que una institución siga en S3, **antes** de configurar el servicio asignarle `S3` en su ficha («Destino de los vídeos nuevos»; la opción «Por defecto de la plataforma» sigue al destino de la plataforma). Las instituciones con Bunny ya quedaron en `BUNNY` explícito por el *backfill* de V37 y no se mueven. Solo cambia el destino de los vídeos **nuevos**; los existentes no se tocan.
+
+**Guarda de la consola.** `project_id` **no se puede cambiar (ni vaciar) mientras existan vídeos `VIDEO_SERVICE`** en cualquier institución (error `project-in-use`): los vídeos pertenecen a ese proyecto del servicio y la fila `media_video` no guarda el proyecto. Para cambiarlo hay que borrar antes esos vídeos. Repetir el mismo valor no hace nada.
+
+**Ejecutar el e2e `frontend/e2e/material-video-service.spec.ts` solo contra una base de datos desechable o de desarrollo:** ese spec **sobrescribe los ajustes de plataforma `media.videoservice.*`** (apunta el servicio a un falso local); nunca contra producción ni contra un entorno cuyos ajustes reales se quieran conservar.
+
+### 33.3 Humo
+
+En una institución de prueba, con el servicio ya configurado.
+
+1. En `/console/settings/video-service`, «Probar conexión»: debe pasar los tres pasos `auth`, `profile` y `delivery` («Conexión correcta»). «Sincronizar orígenes ahora»: la tarjeta de estado queda en verde («Orígenes sincronizados») y los orígenes coinciden con el panel del servicio. Revisar la auditoría («Prueba del servicio de vídeo», «Orígenes del servicio de vídeo sincronizados»).
+2. En la ficha de la institución de prueba, «Destino de los vídeos nuevos» muestra «Servicio de vídeo» como efectivo (o asignarlo explícitamente).
+3. Subir un vídeo corto como docente: aparece la fila de subida, la barra avanza y pasa a `PROCESSING`; reproducir el original en el embed mientras procesa.
+4. El webhook lleva el vídeo a `READY` (o, si el aviso se pierde, el sondeo en ≤ 2 min); reproducir el HLS. Comprobar el progreso del curso (`timeupdate`) y un comentario anclado. Un token caducado a mitad de reproducción se renueva sin recargar ni perder la posición.
+5. Con el análisis activado, el panel de conocimiento aparece a los pocos minutos, y «Buscar en los vídeos» funciona tras el primer tick de embeddings.
+6. Borrar el ítem y comprobar en el panel del servicio que el vídeo pasa a `deleted`.
+7. Con un dominio propio recién verificado, comprobar que reproduce tras ≤ 11 min (sincronización + caché de entrega).
+
+**Vigilar tras desplegar:** `media_remote_deletion` con `provider = 'VIDEO_SERVICE'` y `attempts > 3`; los logs `videoservice` (solo clases y códigos, nunca claves ni URLs prefirmadas); los `429` del webhook (`POST /api/webhooks/video-service`, 300 por minuto e IP); y el coste del análisis en el panel del servicio (≈ 0,19 USD por hora de vídeo).
+
+### 33.4 Reversión
+
+**V37 no tiene migración inversa automática (solo hacia delante).** Elimina `tenant_quota.bunny_enabled` y un backend anterior no sabe leer filas `provider = 'VIDEO_SERVICE'` (enum desconocido): deshacer = restaurar el `pg_dump` del paso 1 de 33.2 con el backend anterior (se pierde lo ocurrido desde el respaldo), igual que V13 (§10).
+
+**Reversión suave, sin tocar el esquema** (la vía normal si solo hay que dejar de usar el servicio): vaciar las URLs `api_base_url` y `delivery_base_url` en `/console/settings/video-service`. El destino vuelve a **S3** para toda institución sin asignación explícita; no se revierte nada más. Los vídeos que ya estén en el servicio quedan en `PROCESSING`/`READY` y **siguen reproduciéndose mientras haya ajustes**; sin ellos, reproducirlos da `MEDIA_NOT_CONFIGURED`. Las instituciones asignadas explícitamente a `VIDEO_SERVICE` no vuelven solas a S3: reasignarlas en su ficha.
+
+**Idea de reversión manual del esquema** (no probada; solo si no hay filas `VIDEO_SERVICE` y no se puede restaurar el respaldo): con el rol dueño y `app`/`platform-app` parados, volver a crear `tenant_quota.bunny_enabled boolean NOT NULL DEFAULT false` y ponerla en `true` donde `video_provider = 'BUNNY'`, quitar las tablas y columnas nuevas de V37 y la fila `version = '37'` de `flyway_schema_history`. Se pierde la distinción de `S3` explícito (el modelo anterior no la tiene). Preferir restaurar el volcado.
