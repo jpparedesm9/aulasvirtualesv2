@@ -210,3 +210,47 @@ describe('VideoPlayer — servicio de vídeo', () => {
     expect(post).toHaveBeenCalledWith({ source: 'vp-host', name: 'pause' }, ORIGIN);
   });
 });
+
+describe('VideoPlayer — panel de conocimiento', () => {
+  const ORIGIN = 'https://video.test';
+  const knowledgeDoc = { videoId: 'm1', arev: 1, language: 'es', outputLanguage: 'es', durationSec: 600, summary: { oneLine: 'Una frase.', paragraph: 'Párrafo.', detailed: '' },
+    chapters: [{ index: 0, title: 'Arranque', startSec: 0, endSec: 90, summary: '', keyPoints: [], frameRefs: [] }, { index: 1, title: 'Cierre', startSec: 90, endSec: 600, summary: '', keyPoints: [], frameRefs: [] }],
+    concepts: [], highlights: [], questions: [], transcript: { segments: [] }, hasMarkdown: true };
+  const knowledgeCalls = () => calls.filter((u) => u.endsWith('/knowledge'));
+  beforeEach(() => {
+    const base = (globalThis.fetch as unknown as { getMockImplementation: () => (i: RequestInfo | URL) => Promise<Response> }).getMockImplementation();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input).endsWith('/tenant/items/i1/knowledge')) { calls.push(String(input)); return Response.json(knowledgeDoc); }
+      return base(input);
+    });
+  });
+
+  it('mountsUnderAVideoServicePlayerWithTheIframeControl', async () => {
+    playback = { type: 'iframe', protocol: 'video-service', url: null, embedUrl: `${ORIGIN}/embed/vid_1?t=a&progress=5`, base: `${ORIGIN}/p/x/vid_1`, playerOrigin: ORIGIN, expiresAt: new Date(Date.now() + 7_200_000).toISOString() };
+    render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" provider="VIDEO_SERVICE" hasKnowledge />);
+    expect(await screen.findByText('Una frase.')).toBeInTheDocument();
+    const el = await screen.findByTitle('Vídeo: Clase') as HTMLIFrameElement;
+    const post = vi.spyOn(el.contentWindow!, 'postMessage').mockImplementation(() => {});
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Capítulos' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Cierre/ }));
+    expect(post).toHaveBeenCalledWith(expect.objectContaining({ source: 'vp-host', name: 'seek', time: 90 }), ORIGIN);
+  });
+
+  it('mountsUnderAnS3PlayerOnlyWithKnowledge', async () => {
+    const a = render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" provider="S3" hasKnowledge={false} />);
+    expect(await screen.findByLabelText('Vídeo: Clase')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(knowledgeCalls()).toHaveLength(0);
+    a.unmount();
+    render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" provider="S3" hasKnowledge />);
+    expect(await screen.findByText('Una frase.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Descargar Markdown' })).not.toBeInTheDocument();
+  });
+
+  it('itemContentThreadsHasKnowledgeAndCanEdit', async () => {
+    const it1: MaterialItemDto = { ...item('S3'), video: { ...item('S3').video!, hasKnowledge: true } };
+    render(<ItemContent courseId="c1" item={it1} canEdit />);
+    expect(await screen.findByRole('button', { name: 'Descargar Markdown' })).toBeInTheDocument();
+  });
+});
+

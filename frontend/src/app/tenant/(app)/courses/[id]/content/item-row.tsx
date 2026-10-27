@@ -6,7 +6,7 @@ import { AlertDialog, AlertDialogContent, Badge, DropdownMenuItem, InlineEditabl
 import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
 import type { MaterialActions } from '@/lib/material/hooks';
 import { useItemUpload } from '@/lib/material/video-uploads';
-import { assignmentHref, forumHref, itemMeta } from './item-meta';
+import { assignmentHref, forumHref, itemMeta, TranscribedBadge } from './item-meta';
 import { ItemThumb } from './item-thumb';
 import { PublicationMenu } from './publication-menu';
 import { Reveal } from './reveal';
@@ -96,6 +96,7 @@ export function ItemRow({ courseId, item, sections, handle, moveButtons, actions
             {/* La duración de un vídeo alojado ya se ve en la miniatura (aria-hidden): aquí solo queda para lectores de pantalla. */}
             <span className={hosted ? 'sr-only' : 'truncate'}>{itemMeta(item)}</span>
             {!readOnly && interrupted ? <Badge tone="warning" size="sm">{t('videoInterrupted')}</Badge> : !readOnly && hosted && !upload ? <VideoStatusBadge status={hosted.status} /> : null}
+            <TranscribedBadge item={item} />
             {!readOnly && item.publishWhenReady && hosted?.status !== 'FAILED' ? <Badge tone="accent" size="sm">{t('publishWhenReadyBadge')}</Badge> : null}
             {!readOnly && hiddenBySection ? <Badge tone="warning" size="sm">{t('hiddenBySection')}</Badge> : null}
           </span>

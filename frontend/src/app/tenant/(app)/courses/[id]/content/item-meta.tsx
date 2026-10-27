@@ -1,5 +1,7 @@
 'use client';
 import { BookOpen, CirclePlay, ClipboardCheck, FileText, Link2, MessagesSquare } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { Badge } from '@/components/ui/badge';
 import type { MaterialItemDto } from '@/lib/api/types';
 import { extensionOf, hostOf } from '@/lib/material/files';
 import { formatBytes } from '@/lib/utils/datetime';
@@ -27,4 +29,10 @@ export function itemMeta(item: MaterialItemDto): string {
   if (item.link) return hostOf(item.link.url);
   if (item.video) return item.video.provider === 'YOUTUBE' ? 'YouTube' : item.video.durationSeconds ? formatDuration(item.video.durationSeconds) : '';
   return '';
+}
+
+/** Insignia «Transcrito»: el vídeo tiene transcripción y resumen (`video.hasKnowledge`, spec VIDEO_SERVICE §3.9). */
+export function TranscribedBadge({ item }: { item: MaterialItemDto }) {
+  const t = useTranslations('videoKnowledge');
+  return item.video?.hasKnowledge ? <Badge tone="info" size="sm">{t('transcribed')}</Badge> : null;
 }

@@ -102,4 +102,22 @@ describe('CourseHome', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Segundo/ }));
     expect(push).toHaveBeenCalledWith('/courses/c1/learn?item=b&preview=1');
   });
+
+  it('la búsqueda en los vídeos solo aparece si algún vídeo visible está transcrito', async () => {
+    const video = (id: string, hasKnowledge: boolean): MaterialItemDto => ({ ...base, id, kind: 'VIDEO', title: 'Vídeo ' + id, link: null,
+      video: { videoId: 'm' + id, provider: 'VIDEO_SERVICE', externalId: 'x', status: 'READY', durationSeconds: 60, thumbnailUrl: null, embedUrl: null, hasKnowledge } });
+    let current: CourseMaterialDto = { ...material, sections: [{ ...material.sections[0]!, items: [video('v1', false)] }] };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/material?view=student')) return Response.json(current);
+      return Response.json({ tracked: false, course: { done: 0, total: 1, percent: 0 }, sections: [], items: [] });
+    });
+    const first = render(<CourseHome courseId="c1" />);
+    await screen.findByRole('searchbox', { name: 'Buscar en el contenido' });
+    expect(screen.queryByRole('searchbox', { name: 'Buscar en los vídeos' })).toBeNull();
+    first.unmount();
+    current = { ...material, sections: [{ ...material.sections[0]!, items: [video('v1', false), video('v2', true)] }] };
+    render(<CourseHome courseId="c1" />);
+    expect(await screen.findByRole('searchbox', { name: 'Buscar en los vídeos' })).toBeInTheDocument();
+  });
 });

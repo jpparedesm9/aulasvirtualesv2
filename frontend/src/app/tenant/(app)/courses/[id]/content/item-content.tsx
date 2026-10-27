@@ -32,7 +32,7 @@ export const REFETCH_GUARD_MS = 30_000;
 
 export const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 
-export function ItemContent({ courseId, item, initialTime }: { courseId: string; item: MaterialItemDto; initialTime?: number }) {
+export function ItemContent({ courseId, item, initialTime, canEdit = false }: { courseId: string; item: MaterialItemDto; initialTime?: number; canEdit?: boolean }) {
   const t = useTranslations('material');
   // Progreso (hooks antes de cualquier return): con `tracked=false` (quien edita) no hacen nada y no hay más peticiones que el GET del progreso.
   const tracked = useCourseProgress(courseId).data?.tracked === true;
@@ -42,7 +42,8 @@ export function ItemContent({ courseId, item, initialTime }: { courseId: string;
   useCompleteOnOpen(courseId, item.id, tracked && (item.kind === 'FILE' || item.kind === 'LINK'));
   if (item.kind === 'ASSIGNMENT') return <LazyAssignmentPanel courseId={courseId} item={item} />;
   if (item.kind === 'FORUM') return <div><Link href={forumHref(courseId, item.id)} variant="button" buttonVariant="primary">{t('goToForum')}</Link></div>;
-  if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer courseId={courseId} itemId={item.id} title={item.title} status={item.video.status} provider={item.video.provider} initialTime={initialTime} durationSeconds={item.video.durationSeconds} />;
+  if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer courseId={courseId} itemId={item.id} title={item.title} status={item.video.status} provider={item.video.provider} initialTime={initialTime} durationSeconds={item.video.durationSeconds}
+    hasKnowledge={item.video.hasKnowledge === true} canEdit={canEdit} />;
   if (item.video) {
     // Solo se incrusta el origen de YouTube sin cookies; cualquier otra URL del DTO no se renderiza.
     if (!isYouTubeEmbed(item.video.embedUrl)) return <p className="text-sm text-fg-muted">{t('noPreview')}</p>;

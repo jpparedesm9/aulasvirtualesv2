@@ -15,7 +15,8 @@ export function flattenItems(sections: readonly MaterialSectionDto[]): FlatItem[
   return sections.flatMap((section) => section.items.map((item) => ({ item, section })));
 }
 
-const fold = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+/** Minúsculas y sin acentos, para buscar texto. */
+export const fold = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
 /** Sección cuyo título coincide: entera; si no, solo sus ítems que coinciden. Sin coincidencias: fuera. */
 export function filterByTitle(sections: readonly MaterialSectionDto[], query: string): MaterialSectionDto[] {

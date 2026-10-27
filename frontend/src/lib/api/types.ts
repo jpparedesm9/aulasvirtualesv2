@@ -101,13 +101,30 @@ export type PublicationStatus = 'DRAFT' | 'PUBLISHED' | 'SCHEDULED';
 export type MediaProvider = 'BUNNY' | 'YOUTUBE' | 'S3' | 'VIDEO_SERVICE';
 export type VideoStatus = 'CREATED' | 'UPLOADING' | 'PROCESSING' | 'READY' | 'FAILED';
 export interface MaterialFileInfo { assetId: string; filename: string; contentType: string; sizeBytes: number }
-export interface MaterialVideoInfo { videoId: string; provider: MediaProvider; externalId: string; status: VideoStatus; durationSeconds: number | null; thumbnailUrl: string | null; embedUrl: string | null }
+export interface MaterialVideoInfo { videoId: string; provider: MediaProvider; externalId: string; status: VideoStatus; durationSeconds: number | null; thumbnailUrl: string | null; embedUrl: string | null;
+  /** El vídeo tiene transcripción y resumen (insignia «Transcrito», panel de conocimiento; spec VIDEO_SERVICE §3.9). El backend siempre lo envía. */
+  hasKnowledge?: boolean }
 export interface MaterialItemDto {
   id: string; sectionId: string; kind: ItemKind; title: string; position: number; status: PublicationStatus; publishAt: string | null;
   visibleToStudents: boolean; file: MaterialFileInfo | null; link: { url: string } | null; video: MaterialVideoInfo | null;
   /** Solo VIDEO: se publicará solo cuando el vídeo esté listo (fase 2). */
   publishWhenReady?: boolean;
 }
+/** Conocimiento del vídeo (GET …/items/{itemId}/knowledge, spec VIDEO_SERVICE §3.9): texto escrito por un modelo, siempre se pinta como texto plano. */
+export interface VideoKnowledgeChapter { index: number; title: string; startSec: number; endSec: number; summary: string; keyPoints: string[]; frameRefs: unknown[] }
+export interface VideoKnowledgeDto {
+  videoId: string; arev: number; language: string | null; outputLanguage: string; durationSec: number;
+  summary: { oneLine: string; paragraph: string; detailed: string };
+  chapters: VideoKnowledgeChapter[];
+  concepts: { term: string; definition: string; firstSeenSec: number; chapter: number }[];
+  highlights: { sec: number; title: string; why: string }[];
+  questions: { sec: number; text: string }[];
+  transcript: { segments: { start: number; end: number; text: string }[] };
+  hasMarkdown: boolean;
+}
+export type VideoChunkKind = 'transcript' | 'visual' | 'chapter' | 'summary' | 'concept';
+/** Resultado de GET …/courses/{courseId}/videos/search. */
+export interface VideoSearchHit { itemId: string; itemTitle: string; chunkId: string; kind: VideoChunkKind; chapter: number | null; startSec: number; endSec: number; snippet: string; score: number }
 export interface MaterialSectionDto { id: string; title: string; summary: string; position: number; status: PublicationStatus; publishAt: string | null; visibleToStudents: boolean; items: MaterialItemDto[] }
 export interface CourseMaterialDto { courseId: string; canEdit: boolean; sections: MaterialSectionDto[] }
 export interface MaterialQuotaDto { fileBytesUsed: number; fileBytesLimit: number; maxFileBytes: number; videoBytesUsed: number; videoBytesLimit: number; maxVideoBytes: number;

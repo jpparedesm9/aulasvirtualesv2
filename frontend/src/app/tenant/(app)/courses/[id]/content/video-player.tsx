@@ -11,6 +11,7 @@ import { createIframeVideoControl, type IframeVideoControl } from '@/lib/materia
 import { sendPlaybackReport, usePlayback } from '@/lib/material/playback';
 import { useCourseProgress, useProgressBeacon } from '@/lib/progress/hooks';
 import { useIframeProgress } from '@/lib/progress/use-iframe-progress';
+import { LazyVideoKnowledgePanel } from './lazy-video-knowledge-panel';
 import { LazyVideoCommentsPanel } from './video-comments/lazy';
 
 /**
@@ -29,6 +30,10 @@ export interface VideoPlayerProps {
   durationSeconds?: number | null;
   /** Con el curso, un vídeo S3 o del servicio de vídeo (este solo en `READY`) muestra bajo el reproductor el panel «Comentarios del vídeo» (si el servidor tiene espacio para él). Sin curso (p. ej. la vista previa del editor) no hay panel. */
   courseId?: string;
+  /** El vídeo tiene transcripción y resumen (`video.hasKnowledge`): con curso y en `READY`, el panel de conocimiento va bajo el reproductor. */
+  hasKnowledge?: boolean;
+  /** Quien edita el curso: el panel ofrece «Descargar Markdown». */
+  canEdit?: boolean;
 }
 
 const RESUME_END_MARGIN = 5;
@@ -42,7 +47,7 @@ const sameOrigin = (url: string, origin: string | null | undefined) => {
   try { return !!origin && new URL(url).origin === origin; } catch { return false; }
 };
 
-export function VideoPlayer({ itemId, title, status, provider, controlRef, initialTime, durationSeconds, courseId }: VideoPlayerProps) {
+export function VideoPlayer({ itemId, title, status, provider, controlRef, initialTime, durationSeconds, courseId, hasKnowledge = false, canEdit = false }: VideoPlayerProps) {
   const t = useTranslations('material');
   // El control del <video> llega por ref; el panel (y quien pase `controlRef`) reciben un objeto estable que lo delega, sin depender de cuándo se monta cada uno.
   // Con el servicio de vídeo, el control es el del iframe (`service`), que se fija al conocer el origen de entrega.
@@ -86,6 +91,8 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
   // El `src` del iframe se fija una vez (con la posición de reanudación ya conocida): una renovación trae otro `embedUrl` y no debe recargarlo.
   const [frameSrc, setFrameSrc] = useState<string>();
   if (!frameSrc && vs?.embedUrl && !waitingProgress && isHttpsUrl(vs.embedUrl) && sameOrigin(vs.embedUrl, playerOrigin)) setFrameSrc(withStart(vs.embedUrl, start));
+  // Conocimiento (transcripción, capítulos…): solo si existe; el panel no pinta nada si el servidor responde 404.
+  const knowledge = courseId && hasKnowledge && status === 'READY' ? <LazyVideoKnowledgePanel itemId={itemId} title={title} control={control} canEdit={canEdit} /> : null;
   if (status === 'FAILED') return <Alert tone="danger">{t('videoFailedBody')}</Alert>;
   if (!ready) return <Alert tone="info">{t('videoProcessing')}</Alert>;
   if (isError) {
@@ -107,6 +114,7 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
             else if (e.type === 'tick') beacon.onTick(e.time, e.duration);
             else beacon.onStop(e.time);
           }} />
+        {knowledge}
         {courseId ? <LazyVideoCommentsPanel courseId={courseId} itemId={itemId} control={control} /> : null}
       </div>
     );
@@ -120,6 +128,7 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
           {playableWhileProcessing ? <Alert tone="info">{t('videoProcessingPlayable')}</Alert> : null}
           <VideoFrame src={frameSrc} title={t('videoTitle', { title })} allow="fullscreen; autoplay" iframeRef={frame.iframeRef} onLoad={frame.onLoad} />
         </div>
+        {knowledge}
         {/* Comentarios solo en READY: mientras procesa la duración aún no es fiable para anclarlos. */}
         {courseId && status === 'READY' ? <LazyVideoCommentsPanel courseId={courseId} itemId={itemId} control={control} /> : null}
       </div>

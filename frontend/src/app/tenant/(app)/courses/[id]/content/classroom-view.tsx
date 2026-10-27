@@ -11,7 +11,7 @@ import { flattenItems } from '@/lib/material/outline';
 import { useCourseProgress } from '@/lib/progress/hooks';
 import { parseSecond } from '@/lib/video-comments/time';
 import { ItemContent } from './item-content';
-import { itemMeta } from './item-meta';
+import { itemMeta, TranscribedBadge } from './item-meta';
 import { OutlinePanel } from './outline-panel';
 
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
@@ -90,9 +90,9 @@ export function ClassroomView({ courseId, courseTitle, brand }: { courseId: stri
               <header className="grid gap-1">
                 <p className="ds-overline">{entry.section.title}</p>
                 <h2 id="classroom-title" ref={heading} tabIndex={-1} className="text-xl font-semibold tracking-tight text-fg-primary focus:outline-none">{entry.item.title}</h2>
-                <p className="text-sm text-fg-muted">{itemMeta(entry.item)}</p>
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted"><span>{itemMeta(entry.item)}</span><TranscribedBadge item={entry.item} /></p>
               </header>
-              <ItemContent courseId={courseId} item={entry.item} initialTime={entry.item.id === linkedItem ? linkedTime : undefined} />
+              <ItemContent courseId={courseId} item={entry.item} canEdit={material.data.canEdit} initialTime={entry.item.id === linkedItem ? linkedTime : undefined} />
               {entry.section.summary ? (
                 <section aria-label={t('classroomSummary')} className="grid gap-1 border-t border-border-subtle pt-4">
                   <h3 className="text-sm font-semibold text-fg-primary">{entry.section.title}</h3>
