@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.media.internal;
 
 import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoChunkIndexJobs;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoKnowledgeJobs;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
@@ -25,12 +26,14 @@ class MediaScheduler {
     private final MediaJobs jobs;
     private final OriginsSync origins;
     private final VideoKnowledgeJobs knowledge;
+    private final VideoChunkIndexJobs index;
 
-    MediaScheduler(TenantLookup tenants, MediaJobs jobs, OriginsSync origins, VideoKnowledgeJobs knowledge) {
+    MediaScheduler(TenantLookup tenants, MediaJobs jobs, OriginsSync origins, VideoKnowledgeJobs knowledge, VideoChunkIndexJobs index) {
         this.tenants = tenants;
         this.jobs = jobs;
         this.origins = origins;
         this.knowledge = knowledge;
+        this.index = index;
     }
 
     @Scheduled(fixedDelayString = "${app.media.bunny.poll-delay:PT2M}", initialDelayString = "${app.media.bunny.poll-initial-delay:PT1M}")
@@ -89,6 +92,29 @@ class MediaScheduler {
                 TenantContext.runAs(tenantId, () -> knowledge.tick());
             } catch (RuntimeException e) {
                 log.warn("Ingesta del conocimiento de vídeos fallida para el tenant {}: {}", tenantId, e.getClass().getName());
+            }
+        }
+    }
+
+    /**
+     * Spec VIDEO_SERVICE §3.9: embeddings de los chunks del conocimiento, institución por institución y en serie (apagado con
+     * app.media.videoservice.index.enabled=false). Sin depender de la configuración del servicio: los chunks ya ingeridos se indexan igual.
+     */
+    @Scheduled(fixedDelayString = "${app.media.videoservice.index-delay:PT2M}", initialDelayString = "${app.media.videoservice.index-initial-delay:PT2M}")
+    void indexChunks() {
+        List<UUID> active;
+        try {
+            if (!index.enabled()) return;
+            active = tenants.activeTenantIds();
+        } catch (RuntimeException e) {
+            log.warn("Embeddings de los vídeos fallidos al listar las instituciones: {}", e.getClass().getName());
+            return;
+        }
+        for (UUID tenantId : active) {
+            try {
+                TenantContext.runAs(tenantId, () -> index.tick());
+            } catch (RuntimeException e) {
+                log.warn("Embeddings de los vídeos fallidos para el tenant {}: {}", tenantId, e.getClass().getName());
             }
         }
     }

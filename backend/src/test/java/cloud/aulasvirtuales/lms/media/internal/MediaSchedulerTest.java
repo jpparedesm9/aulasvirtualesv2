@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoChunkIndexJobs;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoKnowledgeJobs;
 import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.util.List;
@@ -20,7 +21,8 @@ class MediaSchedulerTest {
     final MediaJobs jobs = mock(MediaJobs.class);
     final OriginsSync origins = mock(OriginsSync.class);
     final VideoKnowledgeJobs knowledge = mock(VideoKnowledgeJobs.class);
-    final MediaScheduler scheduler = new MediaScheduler(tenants, jobs, origins, knowledge);
+    final VideoChunkIndexJobs index = mock(VideoChunkIndexJobs.class);
+    final MediaScheduler scheduler = new MediaScheduler(tenants, jobs, origins, knowledge, index);
 
     @Test
     void withoutBunnyThePollDoesNotEvenListTheInstitutions() {
@@ -84,5 +86,26 @@ class MediaSchedulerTest {
         when(knowledge.tick()).thenThrow(new IllegalStateException("fallo")).thenReturn(1);
         assertThatCode(scheduler::ingestKnowledge).doesNotThrowAnyException();
         verify(knowledge, times(2)).tick();
+    }
+
+    @Test
+    void chunksAreIndexedPerInstitutionOnlyWhenTheIndexIsEnabled() {
+        when(index.enabled()).thenReturn(false);
+        scheduler.indexChunks();
+        verify(tenants, never()).activeTenantIds();
+        verify(index, never()).tick();
+
+        when(index.enabled()).thenReturn(true);
+        when(tenants.activeTenantIds()).thenReturn(List.of(UUID.randomUUID(), UUID.randomUUID()));
+        org.mockito.Mockito.doThrow(new IllegalStateException("fallo")).doNothing().when(index).tick();
+        assertThatCode(scheduler::indexChunks).doesNotThrowAnyException();
+        verify(index, times(2)).tick();
+    }
+
+    @Test
+    void aFailureListingTheInstitutionsNeverReachesTheIndexScheduler() {
+        when(index.enabled()).thenReturn(true);
+        when(tenants.activeTenantIds()).thenThrow(new IllegalStateException("base de datos caída"));
+        assertThatCode(scheduler::indexChunks).doesNotThrowAnyException();
     }
 }
