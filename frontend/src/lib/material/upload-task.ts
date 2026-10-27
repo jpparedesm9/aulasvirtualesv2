@@ -1,6 +1,6 @@
 import { api } from '@/lib/api/client';
 import { isApiError } from '@/lib/api/problem';
-import type { CourseMaterialDto, S3VideoUploadTicket, VideoUploadResponse, VideoUploadTicket } from '@/lib/api/types';
+import type { CourseMaterialDto, MaterialItemDto, S3VideoUploadTicket, VideoServiceVideoUploadTicket, VideoUploadResponse, VideoUploadTicket } from '@/lib/api/types';
 import { extensionOf, titleFromFilename } from './files';
 import { putWithProgress } from './upload';
 
@@ -24,8 +24,10 @@ export type UploadState = 'queued' | 'uploading' | 'paused' | 'processing' | 'do
  *   el estado sigue en `processing`; la interfaz avisa con `uploadErrorText` y ofrece descartar de la bandeja.
  * - `error` es un código estable (`MEDIA_NOT_CONFIGURED`, `QUOTA_EXCEEDED`, `UPLOAD_TOO_LARGE`, `MEDIA_PROVIDER_ERROR`,
  *   `FORBIDDEN`, `UPLOAD_FAILED`, `PROCESSING_FAILED`, `PROCESSING_TIMEOUT`…), nunca el mensaje crudo.
- * - `resumable === false` (S3): un único PUT; no hay pausa ni reanudación y `retry()` crea un ítem nuevo (el viejo se borra al
- *   llegar el ticket).
+ * - `resumable === false` (S3 y VIDEO_SERVICE): un único PUT; no hay pausa ni reanudación y `retry()` crea un ítem nuevo (el viejo
+ *   se borra antes de pedir el ticket).
+ * - VIDEO_SERVICE: PUT al bucket del servicio con las cabeceras exactas del ticket (renovado antes si le quedan menos de 5 min),
+ *   «completar» (reintenta 409 VIDEO_UPLOAD_NOT_VISIBLE) y después `processing` + sondeo del material hasta READY/FAILED.
  * - La firma (ticket) solo vive en memoria mientras hace falta: se suelta al pasar a `processing` (y por tanto en
  *   `done`), al cancelar y cuando Bunny la rechaza; en `failed` se conserva solo si sigue sirviendo para `retry()`.
  */
@@ -46,12 +48,21 @@ const POLL_DELAYS_MS = [5000, 5000, 10000, 15000];
 const POLL_LIMIT_MS = 2 * 60 * 60 * 1000;
 /** Consultas seguidas fallidas tras las que se deja de seguir el procesamiento (con PROCESSING_TIMEOUT). */
 const POLL_MAX_FAILURES = 5;
+/** VIDEO_SERVICE: reintentos de «completar» mientras el objeto aún no se ve en el bucket (409 VIDEO_UPLOAD_NOT_VISIBLE), y su espera. */
+const COMPLETE_RETRIES = 5;
+const COMPLETE_RETRY_DELAY_MS = 3000;
+/** Errores tras los que repetir «completar» no sirve: hay que volver a subir el archivo en un ítem nuevo. */
+const REUPLOAD_ERRORS: ReadonlySet<string> = new Set(['ASSET_INVALID', 'NOT_FOUND', 'PROCESSING_FAILED', 'VIDEO_UPLOAD_EXPIRED', 'VIDEO_UPLOAD_NOT_PENDING']);
+
+/** Tickets de un único PUT prefirmado (S3 y servicio de vídeo). */
+type PutTicket = S3VideoUploadTicket | VideoServiceVideoUploadTicket;
 
 const VIDEO_TYPES: Record<string, string> = {
   mp4: 'video/mp4', m4v: 'video/x-m4v', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska', avi: 'video/x-msvideo', wmv: 'video/x-ms-wmv',
+  mpg: 'video/mpeg', mpeg: 'video/mpeg', ts: 'video/mp2t', '3gp': 'video/3gpp',
 };
 
-/** Tipo del vídeo para el backend y los metadatos TUS: el del navegador si es video/*; si no, el de la extensión. */
+/** Tipo del vídeo para el backend y los metadatos TUS: el del navegador (en minúsculas, sin parámetros) si es video/*; si no, el de la extensión. */
 export function videoContentType(file: Pick<File, 'name' | 'type'>): string {
   const t = (file.type || '').split(';')[0]!.trim().toLowerCase();
   if (t.startsWith('video/')) return t;
@@ -94,10 +105,10 @@ class VideoUploadTask implements UploadTask {
   #itemId: string | null = null;
   #ticket: VideoUploadTicket | null = null;
   #upload: TusUploadLike | null = null;
-  #provider: 'BUNNY' | 'S3' | null = null;
+  #provider: 'BUNNY' | 'S3' | 'VIDEO_SERVICE' | null = null;
   #s3: AbortController | null = null;
-  /** S3: ticket vigente y si el PUT ya terminó (entonces un fallo posterior de «completar» no obliga a subir el archivo otra vez). */
-  #s3Ticket: S3VideoUploadTicket | null = null;
+  /** S3/VIDEO_SERVICE: ticket vigente y si el PUT ya terminó (entonces un fallo posterior de «completar» no obliga a subir el archivo otra vez). */
+  #s3Ticket: PutTicket | null = null;
   #putDone = false;
   /** Bunny ya tiene todos los bytes: cancelar a partir de aquí no borra el ítem ni termina el upload TUS. */
   #uploaded = false;
@@ -106,7 +117,7 @@ class VideoUploadTask implements UploadTask {
   #gen = 0;
   #pollTimer: ReturnType<typeof setTimeout> | null = null;
   readonly #title: string;
-  /** Duración leída en el navegador al preparar el vídeo (S3); viaja en «completar». */
+  /** Duración leída en el navegador (preparación S3 o `readDuration`); viaja al crear la subida y en «completar». */
   readonly #durationSeconds: number | undefined;
   readonly #listeners = new Set<(task: UploadTask) => void>();
 
@@ -122,7 +133,7 @@ class VideoUploadTask implements UploadTask {
   get progress() { return this.#progress; }
   get error() { return this.#error; }
   get itemId() { return this.#itemId; }
-  get resumable() { return this.#provider !== 'S3'; }
+  get resumable() { return this.#provider !== 'S3' && this.#provider !== 'VIDEO_SERVICE'; }
 
   /** Solo lo que la interfaz necesita (sin ticket ni firma) por si alguien serializa la tarea. */
   toJSON() { return { id: this.id, itemId: this.#itemId, kind: this.kind, state: this.#state, progress: this.#progress, error: this.#error }; }
@@ -178,11 +189,11 @@ class VideoUploadTask implements UploadTask {
     const previous = this.#upload;
     this.#upload = null;
     if (!this.#itemId) { void this.#begin(gen); return; }
-    if (this.#provider === 'S3') {
+    if (this.#provider === 'S3' || this.#provider === 'VIDEO_SERVICE') {
       const ticket = this.#s3Ticket;
-      if (this.#putDone && ticket && this.#error !== 'ASSET_INVALID' && this.#error !== 'NOT_FOUND') {
-        this.#set({ state: 'uploading', error: undefined });     // el objeto ya está en S3: solo se repite «completar» (idempotente)
-        void this.#finishS3(gen, ticket);
+      if (this.#putDone && ticket && !REUPLOAD_ERRORS.has(this.#error ?? '')) {
+        this.#set({ state: 'uploading', error: undefined });     // el objeto ya está en el bucket: solo se repite «completar» (idempotente)
+        void (ticket.provider === 'S3' ? this.#finishS3(gen, ticket) : this.#finishService(gen, ticket, 0));
         return;
       }
       // Un PUT no se reanuda: ítem nuevo. El abandonado se borra ANTES de pedir el ticket, porque su tamaño sigue reservado en la
@@ -236,6 +247,7 @@ class VideoUploadTask implements UploadTask {
     try {
       const ticket = await api.post<VideoUploadResponse>(`tenant/courses/${enc(this.courseId)}/material/video-uploads`, {
         sectionId: this.sectionId, title: this.#title, filename: this.file.name, sizeBytes: this.file.size, contentType: videoContentType(this.file),
+        ...(this.#durationSeconds !== undefined ? { durationSeconds: this.#durationSeconds } : {}),
       });
       if (gen !== this.#gen) {                                   // cancelado mientras se creaba: no dejar el ítem huérfano
         if (this.#state === 'canceled') void api.delete<void>(`tenant/items/${enc(ticket.itemId)}`).catch(ignore);
@@ -246,14 +258,12 @@ class VideoUploadTask implements UploadTask {
       this.#uploaded = false;
       this.#itemId = ticket.itemId;
       if (old) void api.delete<void>(`tenant/items/${enc(old)}`).catch(ignore);
-      if (ticket.provider === 'S3') {
-        this.#provider = 'S3';
+      if (ticket.provider === 'S3' || ticket.provider === 'VIDEO_SERVICE') {
+        this.#provider = ticket.provider;
         this.#ticket = null;
-        await this.#startS3(gen, ticket);
+        await this.#startPut(gen, ticket);
         return;
       }
-      // La rama VIDEO_SERVICE (PUT con cabeceras exactas + complete) llega con la tarea 12; hasta entonces el fallo es explícito.
-      if (ticket.provider === 'VIDEO_SERVICE') throw new Error('VIDEO_SERVICE upload not supported yet');
       this.#provider = 'BUNNY';
       this.#ticket = ticket;
       await this.#startTus(gen);
@@ -261,17 +271,26 @@ class VideoUploadTask implements UploadTask {
   }
 
   /**
-   * S3 (ADR-0028): PUT directo con todas las cabeceras firmadas y progreso real, y después «completar» (el backend hace HEAD y deja el
-   * vídeo READY). Sin sondeo ni procesamiento. El PUT se aborta al cancelar; `#uploaded` nunca se activa aquí: cancelar o descartar
-   * un fallo borra el ítem (el objeto, si llegó, lo borra el backend con el ítem).
+   * PUT directo al bucket con exactamente las cabeceras firmadas del ticket y progreso real; después «completar».
+   * S3 (ADR-0028): el backend hace HEAD y deja el vídeo READY, sin sondeo. VIDEO_SERVICE: antes del PUT se renueva el ticket si le
+   * quedan menos de RENEW_MARGIN_S segundos; tras «completar» el servicio transcodifica (`processing` + sondeo). El PUT se aborta al
+   * cancelar; mientras no haya terminado «completar», cancelar o descartar un fallo borra el ítem (y el objeto o vídeo remoto con él).
    */
-  async #startS3(gen: number, ticket: S3VideoUploadTicket) {
+  async #startPut(gen: number, initial: PutTicket) {
     const controller = new AbortController();
     this.#s3 = controller;
-    this.#s3Ticket = ticket;
+    this.#s3Ticket = initial;
     this.#putDone = false;
     this.#set({ state: 'uploading', progress: 0, error: undefined });
+    let ticket = initial;
     try {
+      if (ticket.provider === 'VIDEO_SERVICE' && Date.parse(ticket.expiresAt) - Date.now() < RENEW_MARGIN_S * 1000) {
+        const renewed = await api.post<VideoUploadResponse>(`tenant/items/${enc(ticket.itemId)}/video-upload/renew`);
+        if (gen !== this.#gen) return;
+        if (renewed.provider !== 'VIDEO_SERVICE') throw new Error('UPLOAD_FAILED');
+        ticket = renewed;
+        this.#s3Ticket = renewed;
+      }
       await putWithProgress(ticket.uploadUrl, ticket.headers, this.file, (percent) => {
         if (gen === this.#gen && this.#state === 'uploading') this.#set({ progress: Math.min(0.99, percent / 100) });
       }, controller.signal);
@@ -283,7 +302,41 @@ class VideoUploadTask implements UploadTask {
     }
     if (gen !== this.#gen) return;
     this.#putDone = true;
-    await this.#finishS3(gen, ticket);
+    if (ticket.provider === 'S3') await this.#finishS3(gen, ticket);
+    else await this.#finishService(gen, ticket, 0);
+  }
+
+  /**
+   * «Completar» en el servicio de vídeo. 409 VIDEO_UPLOAD_NOT_VISIBLE (el objeto aún no se ve en el bucket) se reintenta hasta
+   * COMPLETE_RETRIES veces cada COMPLETE_RETRY_DELAY_MS; agotados, la tarea pasa igualmente a `processing` (el cron del servicio
+   * completa solo y llega el webhook). Los errores finales llegan como 200 con `video.status === 'FAILED'` → PROCESSING_FAILED.
+   */
+  async #finishService(gen: number, ticket: VideoServiceVideoUploadTicket, attempt: number) {
+    let view: MaterialItemDto | null = null;
+    try {
+      view = await api.post<MaterialItemDto>(`tenant/items/${enc(ticket.itemId)}/video-upload/complete`, this.#durationSeconds !== undefined ? { durationSeconds: this.#durationSeconds } : undefined);
+    } catch (e) {
+      if (gen !== this.#gen) return;
+      if (isApiError(e) && e.code === 'VIDEO_UPLOAD_NOT_VISIBLE') {
+        if (attempt < COMPLETE_RETRIES) {
+          this.#pollTimer = setTimeout(() => { this.#pollTimer = null; if (gen === this.#gen) void this.#finishService(gen, ticket, attempt + 1); }, COMPLETE_RETRY_DELAY_MS);
+          return;
+        }
+      } else {
+        this.#s3 = null;
+        this.#fail(e);
+        return;
+      }
+    }
+    if (gen !== this.#gen) return;
+    this.#s3 = null;
+    if (view?.video?.status === 'FAILED') { this.#fail(new Error('PROCESSING_FAILED')); return; }
+    this.#s3Ticket = null;                                       // la URL firmada ya no hace falta
+    this.#uploaded = true;                                       // el vídeo ya está en el servicio: cancelar solo deja de seguirlo
+    const pollGen = ++this.#gen;
+    if (view?.video?.status === 'READY') { this.#set({ state: 'done', progress: 1 }); return; }
+    this.#set({ state: 'processing', progress: 1 });
+    this.#poll(pollGen, 0, 0, Date.now());
   }
 
   /** «Completar»: el backend comprueba el objeto real y deja el vídeo READY. Se puede repetir sin volver a subir el archivo. */

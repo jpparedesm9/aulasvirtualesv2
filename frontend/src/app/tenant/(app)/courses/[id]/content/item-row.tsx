@@ -47,8 +47,9 @@ export function ItemRow({ courseId, item, sections, handle, moveButtons, actions
   const hiddenBySection = item.status === 'PUBLISHED' && !item.visibleToStudents;
   // Vídeos alojados por la plataforma (Bunny o S3): estado, «Ver vídeo» y «Publicar cuando esté listo». YouTube no.
   const hosted = item.video && item.video.provider !== 'YOUTUBE' ? item.video : null;
-  // Vídeo S3 que sigue CREATED sin ninguna subida en este navegador (se recargó o se cerró la pestaña a mitad del PUT): no va a terminar solo.
-  const interrupted = hosted?.provider === 'S3' && hosted.status === 'CREATED' && !upload;
+  // Vídeo S3 o del servicio de vídeo que sigue CREATED sin ninguna subida en este navegador (se recargó o se cerró la pestaña a mitad
+  // del PUT): no va a terminar solo.
+  const interrupted = (hosted?.provider === 'S3' || hosted?.provider === 'VIDEO_SERVICE') && hosted.status === 'CREATED' && !upload;
   // El backend solo acepta la marca en borradores (409 si no): vídeo aún en camino y ítem en DRAFT.
   const canAutoPublish = hosted !== null && !interrupted && hosted.status !== 'READY' && hosted.status !== 'FAILED' && item.status === 'DRAFT';
   // Quitar la marca se acepta siempre (p. ej. si el vídeo falló): con la marca puesta el menú ofrece desactivarla.

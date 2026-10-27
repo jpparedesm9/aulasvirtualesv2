@@ -1,4 +1,4 @@
-export { prepareVideoUpload, MAX_BITRATE_BPS, ALLOWED_VIDEO_CODECS, ALLOWED_AUDIO_CODECS } from './prepare';
+export { prepareVideoUpload, readDuration, MAX_BITRATE_BPS, ALLOWED_VIDEO_CODECS, ALLOWED_AUDIO_CODECS } from './prepare';
 export type { PreparedVideo, VideoWarning } from './prepare';
 export { inspectMp4 } from './inspect';
 export type { Mp4Info } from './inspect';

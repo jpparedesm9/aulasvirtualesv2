@@ -22,6 +22,18 @@ const isMp4 = (file: File) => /^video\/mp4\b/i.test(file.type) || /\.(mp4|m4v)$/
 const validDuration = (d: number | undefined) => (d !== undefined && Number.isFinite(d) && d >= 1 && d <= MAX_DURATION_SECONDS ? Math.round(d) : undefined);
 
 /**
+ * Duración que lee el navegador (`<video>` metadata, la misma sonda de la preparación S3), redondeada y dentro de 1..86 400 s.
+ * Mejor esfuerzo: sin `<video>`, sin metadatos o con un valor fuera de rango devuelve `undefined` (nunca lanza).
+ */
+export async function readDuration(file: Blob, probe: (file: Blob) => Promise<ProbeResult> = probeVideo): Promise<number | undefined> {
+  try {
+    return validDuration((await probe(file)).durationSeconds);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Prepara un vídeo del camino S3 antes de pedir el ticket (spec 2026-10-14 §2): inspección → códec (bloquea) → `moov` al principio →
  * duración (`mvhd`, si no la sonda) → sonda (solo «no soportado» bloquea) → bitrate (avisa). Cualquier fallo del analizador o del
  * reordenado deja el archivo original: la preparación solo mejora, nunca empeora.

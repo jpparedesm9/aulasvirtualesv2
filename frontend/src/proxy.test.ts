@@ -200,6 +200,19 @@ describe('proxy', () => {
     }
   });
 
+  it('adds VIDEO_SERVICE_ORIGINS (comma or space separated) to connect-src and frame-src, never to media-src', async () => {
+    try {
+      process.env.VIDEO_SERVICE_ORIGINS = 'https://video.example.test, https://acct.r2.example.test/ruta;basura';
+      const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
+      expect(csp).toContain("connect-src 'self' https://video.example.test https://acct.r2.example.test https://video.bunnycdn.com;");
+      expect(csp).toContain("frame-src 'self' https://video.example.test https://acct.r2.example.test https://www.youtube-nocookie.com");
+      expect(csp).not.toMatch(/media-src[^;]*video\.example\.test/);
+      expect(csp).not.toContain('basura');
+    } finally {
+      delete process.env.VIDEO_SERVICE_ORIGINS;
+    }
+  });
+
   it('keeps the platform root public', async () => {
     expect(new URL(rewrittenTo(await proxy(platformReq('/')))).pathname).toBe('/platform');
   });

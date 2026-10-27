@@ -350,6 +350,14 @@ describe('Vídeo directo a S3', () => {
     expect(screen.queryByRole('menuitem', { name: /Publicar cuando esté listo/ })).toBeNull();
   });
 
+  it('flags a video-service upload that never finished (page reloaded mid-PUT)', async () => {
+    const serviceItem: MaterialItemDto = { ...bunnyItem('v1', 'CREATED'), video: { ...bunnyItem('v1', 'CREATED').video!, provider: 'VIDEO_SERVICE', externalId: 'vid_1' } };
+    mockApi([], { items: () => [serviceItem], quota: { ...quota, videoProvider: 'VIDEO_SERVICE' } });
+    render(<ContentEditor courseId="c1" />);
+    expect(await screen.findByText('Subida interrumpida')).toBeInTheDocument();
+    expect(screen.queryByText('Esperando la subida')).toBeNull();
+  });
+
   it('keeps showing «waiting for the upload» for a Bunny video that is still being sent', async () => {
     mockApi([], { items: () => [bunnyItem('v1', 'CREATED')] });
     render(<ContentEditor courseId="c1" />);

@@ -13,7 +13,7 @@ import { formatBytes } from '@/lib/utils/datetime';
 
 export type AddFileMode = 'file' | 'video';
 
-/** La preparación del MP4 (moov, códec, sonda; solo camino S3) se descarga al elegir un vídeo, no con el diálogo: los demás archivos no la usan. */
+/** La preparación del MP4 (moov, códec, sonda; camino S3) y la lectura de la duración (servicio de vídeo) se descargan al elegir un vídeo, no con el diálogo. */
 const loadVideoPrep = () => import('@/lib/material/mp4');
 
 /** Lo que ofrece el selector en modo vídeo: por S3 solo los formatos directos (ADR-0028); con Bunny, cualquier vídeo. */
@@ -93,12 +93,13 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
     setError(f ? problem(f) : null);
     // No se pisa un título que la persona ya escribió.
     if (f && !titleTouched) setTitle(titleFromFilename(f.name));
-    if (f && isVideoFile(f) && quota?.videoProvider === 'S3') void loadVideoPrep().catch(() => undefined);   // adelanta la descarga
+    if (f && isVideoFile(f) && (quota?.videoProvider === 'S3' || quota?.videoProvider === 'VIDEO_SERVICE')) void loadVideoPrep().catch(() => undefined);   // adelanta la descarga
   };
 
   /**
    * El vídeo va directo a Bunny (TUS) o a S3 (PUT) y sigue subiendo con el diálogo cerrado; su progreso se ve en la fila del ítem.
    * En el camino S3 se prepara antes en el navegador (spec 2026-10-14 preparación): `moov` al principio, códec, bitrate y duración.
+   * Con el servicio de vídeo no hay preparación (transcodifica cualquier formato): solo se lee la duración, si el navegador la sabe.
    */
   const submitVideo = async (f: File) => {
     const controller = new AbortController();
@@ -107,6 +108,18 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
     let durationSeconds: number | undefined;
     let description: string | undefined;
     const s3 = quota?.videoProvider === 'S3';
+    const service = quota?.videoProvider === 'VIDEO_SERVICE';
+    if (service) {
+      setPreparing(true);
+      try {
+        durationSeconds = await (await loadVideoPrep()).readDuration(f);
+      } catch {
+        durationSeconds = undefined;                          // mejor esfuerzo: sin duración también se sube
+      } finally {
+        setPreparing(false);
+      }
+      if (controller.signal.aborted) return;
+    }
     if (s3) {
       setPreparing(true);
       let prepared: PreparedVideo;
@@ -126,7 +139,7 @@ function FileForm({ mode, sectionId, actions, quota, abortRef, onBusyChange, onV
       else if (prepared.remuxed) description = t('videoOptimized');
     }
     setStarting(true);
-    const task = await started(s3 ? actions.uploadVideo(sectionId, upload, title, { durationSeconds }) : actions.uploadVideo(sectionId, f, title));
+    const task = await started(s3 || service ? actions.uploadVideo(sectionId, upload, title, { durationSeconds }) : actions.uploadVideo(sectionId, f, title));
     setStarting(false);
     if (controller.signal.aborted) { task.cancel(); return; }
     if (task.state === 'failed') {

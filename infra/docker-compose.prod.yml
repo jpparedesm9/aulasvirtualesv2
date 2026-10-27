@@ -109,6 +109,8 @@ services:
       STORAGE_ORIGINS: ${STORAGE_ORIGINS:-https://s3.${APP_BASE_DOMAIN}}
       # CDN de Bunny (miniaturas de vídeo) en img-src; se copia del portal al configurar Bunny.
       MEDIA_CDN_ORIGINS: ${MEDIA_CDN_ORIGINS:-}
+      # Servicio de vídeo propio: origen de entrega (frame-src) y endpoint del bucket para el PUT (connect-src); nunca en media-src.
+      VIDEO_SERVICE_ORIGINS: ${VIDEO_SERVICE_ORIGINS:-}
     deploy:
       replicas: ${FRONTEND_REPLICAS:-2}
     depends_on: [app]

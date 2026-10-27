@@ -5,6 +5,8 @@ export interface CspOrigins {
   frameOrigins?: string[];
   /** Host del CDN de Bunny para las miniaturas (MEDIA_CDN_ORIGINS). */
   mediaImgOrigins?: string[];
+  /** Orígenes que solo se pueden incrustar en <iframe> (reproductor del servicio de vídeo, VIDEO_SERVICE_ORIGINS): nunca van a media-src. */
+  frameOnlyOrigins?: string[];
 }
 
 /** Reproductores admitidos (spec de material §9): YouTube sin cookies y el reproductor de Bunny Stream. */
@@ -19,7 +21,7 @@ export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boole
   const clean = (xs: string[]) => xs.filter((x) => x && x.trim().length > 0).map((x) => x.trim());
   const img = ["'self'", 'data:', ...clean(origins.imgOrigins), ...MEDIA_IMG_ORIGINS, ...clean(origins.mediaImgOrigins ?? [])].join(' ');
   const connect = ["'self'", ...clean(origins.connectOrigins), ...MEDIA_CONNECT_ORIGINS].join(' ');
-  const frame = ["'self'", ...clean(origins.frameOrigins ?? []), ...MEDIA_FRAME_ORIGINS].join(' ');
+  const frame = ["'self'", ...clean(origins.frameOrigins ?? []), ...clean(origins.frameOnlyOrigins ?? []), ...MEDIA_FRAME_ORIGINS].join(' ');
   const media = ["'self'", ...clean(origins.frameOrigins ?? [])].join(' ');
   return [
     "default-src 'self'",

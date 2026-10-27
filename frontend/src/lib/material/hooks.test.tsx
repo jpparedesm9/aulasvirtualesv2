@@ -158,11 +158,16 @@ describe('useMaterialActions', () => {
     await result.current.setPublishWhenReady('i1', true);
     expect(calls[0]).toEqual({ url: '/bff/tenant/items/i1/publish-when-ready', method: 'PUT', body: '{"enabled":true}' });
 
-    const withVideo = (status: string): CourseMaterialDto => ({ ...material, sections: [{ ...material.sections[0]!, items: [{ id: 'v', sectionId: 's1', kind: 'VIDEO',
+    const withVideo = (status: string, provider = 'BUNNY'): CourseMaterialDto => ({ ...material, sections: [{ ...material.sections[0]!, items: [{ id: 'v', sectionId: 's1', kind: 'VIDEO',
       title: 'V', position: 0, status: 'DRAFT', publishAt: null, visibleToStudents: false, file: null, link: null,
-      video: { videoId: 'm', provider: 'BUNNY', externalId: 'g', status: status as never, durationSeconds: null, thumbnailUrl: null, embedUrl: null } }] }] });
+      video: { videoId: 'm', provider: provider as never, externalId: 'g', status: status as never, durationSeconds: null, thumbnailUrl: null, embedUrl: null } }] }] });
     expect(hasPendingVideos(withVideo('PROCESSING'))).toBe(true);
     expect(hasPendingVideos(withVideo('READY'))).toBe(false);
     expect(hasPendingVideos(material)).toBe(false);
+    // Servicio de vídeo: también se refresca solo mientras se crea o procesa (el webhook/sondeo del backend lo deja READY).
+    expect(hasPendingVideos(withVideo('CREATED', 'VIDEO_SERVICE'))).toBe(true);
+    expect(hasPendingVideos(withVideo('PROCESSING', 'VIDEO_SERVICE'))).toBe(true);
+    expect(hasPendingVideos(withVideo('READY', 'VIDEO_SERVICE'))).toBe(false);
+    expect(hasPendingVideos(withVideo('PROCESSING', 'S3'))).toBe(false);
   });
 });

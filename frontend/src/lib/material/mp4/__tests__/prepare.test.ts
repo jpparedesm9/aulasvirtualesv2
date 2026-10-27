@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Mp4Info } from '../inspect';
-import { ALLOWED_AUDIO_CODECS, ALLOWED_VIDEO_CODECS, MAX_BITRATE_BPS, prepareVideoUpload } from '../prepare';
+import { ALLOWED_AUDIO_CODECS, ALLOWED_VIDEO_CODECS, MAX_BITRATE_BPS, prepareVideoUpload, readDuration } from '../prepare';
 
 const info = (patch: Partial<Mp4Info> = {}): Mp4Info => ({ durationSeconds: 60, videoCodecs: ['avc1'], audioCodecs: ['mp4a'], moovBeforeMdat: true, moov: { offset: 32, size: 500, compressed: false }, boxes: [], ...patch });
 const mb = (n: number) => new File([new Uint8Array(n * 1_000_000)], 'clase.mp4', { type: 'video/mp4' });
@@ -83,5 +83,18 @@ describe('prepareVideoUpload', () => {
     const r = await prepareVideoUpload(new File(['x'], 'clase.webm', { type: 'video/webm' }), d);
     expect(d.inspect).not.toHaveBeenCalled();
     expect(r).toMatchObject({ durationSeconds: 9, warnings: [], remuxed: false });
+  });
+});
+
+describe('readDuration', () => {
+  const f = new File(['x'], 'clase.mkv', { type: 'video/x-matroska' });
+  it('returns the rounded duration the browser reads', async () => {
+    expect(await readDuration(f, async () => ({ playability: 'ok', durationSeconds: 753.6 }))).toBe(754);
+  });
+  it('is undefined when the browser cannot tell or the value is out of range', async () => {
+    expect(await readDuration(f, async () => ({ playability: 'unknown' }))).toBeUndefined();
+    expect(await readDuration(f, async () => ({ playability: 'ok', durationSeconds: 0.4 }))).toBeUndefined();
+    expect(await readDuration(f, async () => ({ playability: 'ok', durationSeconds: 90_000 }))).toBeUndefined();
+    expect(await readDuration(f, async () => { throw new Error('sin <video>'); })).toBeUndefined();
   });
 });

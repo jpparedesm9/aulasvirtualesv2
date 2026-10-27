@@ -48,6 +48,14 @@ describe('buildCsp', () => {
     expect(buildCsp('n', { imgOrigins: [], connectOrigins: [] })).not.toContain('b-cdn.net');
     expect(c).not.toContain('https://iframe.mediadelivery.net');
   });
+  it('csp includes VIDEO_SERVICE_ORIGINS in frame-src and connect-src but not media-src', () => {
+    const vs = ['https://video.example.test', 'https://acct.r2.example.test'];
+    const c = buildCsp('n', { imgOrigins: [], connectOrigins: vs, frameOnlyOrigins: vs });
+    expect(c).toContain("frame-src 'self' https://video.example.test https://acct.r2.example.test https://www.youtube-nocookie.com https://player.mediadelivery.net;");
+    expect(c).toContain("connect-src 'self' https://video.example.test https://acct.r2.example.test https://video.bunnycdn.com;");
+    expect(c).toContain("media-src 'self';");
+    expect(c).not.toMatch(/img-src[^;]*video\.example\.test/);
+  });
   it("adds 'unsafe-eval' to script-src only in dev", () => {
     const origins = { imgOrigins: [], connectOrigins: [] };
     expect(buildCsp('n', origins, { dev: true })).toContain("script-src 'self' 'nonce-n' 'strict-dynamic' 'unsafe-eval';");
