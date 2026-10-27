@@ -436,6 +436,20 @@ public class MediaService implements Videos {
         return false;
     }
 
+    /**
+     * ¿Hay algún vídeo VIDEO_SERVICE en alguna institución? (portal, sin institución): impide cambiar de proyecto del servicio, cuyos ids van
+     * en los tokens de reproducción. Recorre las instituciones (media_video tiene RLS forzada) con una transacción corta en cada una.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public boolean hasVideoServiceVideos() {
+        for (UUID tenant : jdbc.queryForList("SELECT id FROM tenant ORDER BY id", UUID.class)) {
+            Boolean found = TenantContext.runAs(tenant, () -> tx.execute(s -> jdbc.queryForObject(
+                    "SELECT EXISTS (SELECT 1 FROM media_video WHERE tenant_id = ? AND provider = 'VIDEO_SERVICE')", Boolean.class, tenant)));
+            if (Boolean.TRUE.equals(found)) return true;
+        }
+        return false;
+    }
+
     /** Colección de la institución en la biblioteca vigente; se crea una sola vez, bajo bloqueo asesor por institución. */
     private String ensureCollection(BunnyConfig c) {
         UUID tenant = TenantContext.require();

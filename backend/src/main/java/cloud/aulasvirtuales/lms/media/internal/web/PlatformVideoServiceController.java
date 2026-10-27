@@ -1,0 +1,111 @@
+package cloud.aulasvirtuales.lms.media.internal.web;
+
+import cloud.aulasvirtuales.lms.media.internal.MediaService;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.OriginsSync;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.SyncResult;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfig;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfigProvider;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConnectionTester;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConnectionTester.TestResult;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceException;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceProperties;
+import cloud.aulasvirtuales.lms.media.internal.web.VideoServiceSettingsDtos.OriginsStatus;
+import cloud.aulasvirtuales.lms.media.internal.web.VideoServiceSettingsDtos.VideoServiceUpdate;
+import cloud.aulasvirtuales.lms.media.internal.web.VideoServiceSettingsDtos.VideoServiceView;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import jakarta.validation.Valid;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Pantalla «Vídeo (servicio propio)» del portal superadmin (spec §3.1), con el mismo patrón que /settings/bunny. Ojo con el en blanco: en
+ * PUT un campo no secreto en blanco lo borra; en POST /test significa «usar el vigente» (lo propuesto no vacío se superpone a lo guardado y
+ * nada se persiste). Un secreto en blanco siempre conserva el vigente.
+ */
+@RestController
+@RequestMapping("/api/platform/settings/video-service")
+@PreAuthorize("hasAuthority('PLATFORM_ADMIN')")
+@ConditionalOnProperty(name = "app.platform.admin-api-enabled", havingValue = "true", matchIfMissing = true)
+public class PlatformVideoServiceController {
+
+    private static final Logger log = LoggerFactory.getLogger(PlatformVideoServiceController.class);
+
+    private final PlatformSettings settings;
+    private final VideoServiceConfigProvider config;
+    private final VideoServiceConnectionTester tester;
+    private final VideoServiceProperties props;
+    private final MediaService media;
+    private final OriginsSync originsSync;
+
+    public PlatformVideoServiceController(PlatformSettings settings, VideoServiceConfigProvider config, VideoServiceConnectionTester tester,
+                                          VideoServiceProperties props, MediaService media, OriginsSync originsSync) {
+        this.settings = settings;
+        this.config = config;
+        this.tester = tester;
+        this.props = props;
+        this.media = media;
+        this.originsSync = originsSync;
+    }
+
+    @GetMapping
+    public VideoServiceView get() {
+        VideoServiceConfig c = config.current();
+        // Task 10 rellena la lista deseada, el estado de la última sincronización y la regla CORS (spec §3.8, §10.1)
+        return new VideoServiceView(settings.view(SettingKeys.VIDEO_SERVICE), c.isConfigured(),
+                !c.playbackSecret().isEmpty() && !c.deliveryBaseUrl().isEmpty(), c.canVerifyWebhooks(), props.webhookUrl(), c.deliveryOrigin(),
+                List.of(), new OriginsStatus(false, 0, 0, false), "");
+    }
+
+    /**
+     * Cambiar {@code project_id} con vídeos VIDEO_SERVICE ya creados se rechaza (422): los tokens de reproducción llevan el id y los vídeos
+     * pertenecen a ese proyecto. Dejarlo en blanco o volver al mismo sí se permite; la clave API nunca bloquea (solo autentica).
+     */
+    @PutMapping
+    public VideoServiceView update(@Valid @RequestBody VideoServiceUpdate body) {
+        Map<String, String> values = body.toValues();
+        values.forEach(settings::validate);
+        String project = body.projectId() == null ? "" : body.projectId().trim();
+        if (!project.isEmpty() && !project.equals(config.current().projectId()) && media.hasVideoServiceVideos()) {
+            throw new DomainException(ErrorCode.VALIDATION).withMessageKey("error.media.project-in-use");
+        }
+        settings.update(actor(), values);
+        return get();
+    }
+
+    @PostMapping("/test")
+    public TestResult test(@Valid @RequestBody(required = false) VideoServiceUpdate body) {
+        if (body != null) body.toValues().forEach(settings::validate);
+        VideoServiceConfig proposed = body == null ? config.current() : body.applyTo(config.current());
+        TestResult r = tester.test(proposed);
+        settings.recordAudit(actor(), "videoservice.test", null, "ok=" + r.ok() + " step=" + r.step() + " ms=" + r.elapsedMs());
+        return r;
+    }
+
+    /** «Sincronizar orígenes ahora» (spec §3.8). Un fallo del servicio se devuelve como 502 (solo el código HTTP, nunca el cuerpo). */
+    @PostMapping("/sync-origins")
+    public SyncResult syncOrigins() {
+        try {
+            return originsSync.sync();
+        } catch (VideoServiceException e) {
+            log.warn("No se pudieron sincronizar los orígenes del servicio de vídeo: {}", e.getMessage());
+            throw new DomainException(ErrorCode.MEDIA_PROVIDER_ERROR, e.status());
+        }
+    }
+
+    private static UUID actor() { return AuthenticatedPrincipal.current().userId(); }
+}

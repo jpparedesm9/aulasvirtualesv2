@@ -265,6 +265,13 @@ public final class FakeVideoService {
                 artifact(ex, m.group(1), m.group(2));
                 return;
             }
+            if (path.equals("/delivery/assets/player.js") && (method.equals("GET") || method.equals("HEAD"))) {
+                // la entrega es pública (sin Authorization): el reproductor que «Probar conexión» comprueba con HEAD
+                ex.getResponseHeaders().add("Content-Type", "text/javascript");
+                ex.sendResponseHeaders(200, method.equals("HEAD") ? -1 : 0);
+                if (method.equals("GET")) ex.getResponseBody().close();
+                return;
+            }
             if (!("Bearer " + API_KEY).equals(auth)) {
                 error(ex, 401, "UNAUTHORIZED", "Unauthorized");
                 return;

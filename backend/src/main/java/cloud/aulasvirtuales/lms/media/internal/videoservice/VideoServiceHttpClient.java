@@ -142,6 +142,34 @@ public class VideoServiceHttpClient {
         }
     }
 
+    /**
+     * {@code HEAD} sin credenciales a una URL de la entrega (p. ej. el reproductor): solo devuelve el código HTTP. Sin redirecciones y con
+     * plazo total; el mensaje de error nunca lleva la URL.
+     */
+    public int headStatus(String url) {
+        HttpRequest req;
+        try {
+            req = HttpRequest.newBuilder(URI.create(url)).timeout(props.requestTimeout()).method("HEAD", HttpRequest.BodyPublishers.noBody()).build();
+        } catch (IllegalArgumentException e) {
+            throw new VideoServiceException(0, "", "la URL de entrega del servicio de vídeo contiene caracteres no válidos");
+        }
+        CompletableFuture<HttpResponse<Void>> pending = null;
+        try {
+            pending = http.sendAsync(req, HttpResponse.BodyHandlers.discarding());
+            return pending.get(props.requestTimeout().toNanos(), TimeUnit.NANOSECONDS).statusCode();
+        } catch (TimeoutException e) {
+            throw new VideoServiceException(0, "", "tiempo de espera agotado con el servicio de vídeo");
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof HttpTimeoutException) throw new VideoServiceException(0, "", "tiempo de espera agotado con el servicio de vídeo");
+            throw new VideoServiceException(0, "", "sin conexión con la entrega del servicio de vídeo (" + e.getCause().getClass().getSimpleName() + ")");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new VideoServiceException(0, "", "petición al servicio de vídeo interrumpida");
+        } finally {
+            if (pending != null) pending.cancel(true);
+        }
+    }
+
     private static UploadGrantView grantOf(String videoId, JsonNode u) {
         String url = u.path("url").asString("");
         if (url.isEmpty()) throw new VideoServiceException(0, "", "el servicio de vídeo no devolvió una URL de subida");
