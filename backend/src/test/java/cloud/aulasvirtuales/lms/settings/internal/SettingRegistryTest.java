@@ -109,6 +109,61 @@ class SettingRegistryTest {
     }
 
     @Test
+    void videoServiceKeysAreRegisteredWithTheirSecrecy() {
+        assertThat(SettingKeys.VIDEO_SERVICE).containsExactly(SettingKeys.VIDEO_SERVICE_API_BASE_URL, SettingKeys.VIDEO_SERVICE_DELIVERY_BASE_URL,
+                SettingKeys.VIDEO_SERVICE_PROJECT_ID, SettingKeys.VIDEO_SERVICE_API_KEY, SettingKeys.VIDEO_SERVICE_PLAYBACK_SECRET,
+                SettingKeys.VIDEO_SERVICE_WEBHOOK_SECRET, SettingKeys.VIDEO_SERVICE_PROFILE, SettingKeys.VIDEO_SERVICE_ANALYSIS,
+                SettingKeys.VIDEO_SERVICE_ANALYSIS_LANGUAGE);
+        assertThat(SettingKeys.VIDEO_SERVICE_API_KEY).isEqualTo("media.videoservice.api_key");
+        for (String k : SettingKeys.VIDEO_SERVICE) {
+            boolean secret = k.endsWith(".api_key") || k.endsWith(".playback_secret") || k.endsWith(".webhook_secret");
+            assertThat(SettingRegistry.require(k).secret()).as(k).isEqualTo(secret);
+        }
+    }
+
+    @Test
+    void videoServiceValuesAreValidated() {
+        assertThat(err(SettingKeys.VIDEO_SERVICE_API_BASE_URL, "https://video-api.kiwikoders.com")).isNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_API_BASE_URL, "http://localhost:8787")).isNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_API_BASE_URL, "http://video-api.kiwikoders.com")).isNotNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_DELIVERY_BASE_URL, "https://video.kiwikoders.com")).isNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_DELIVERY_BASE_URL, "ftp://video.kiwikoders.com")).isNotNull();
+
+        assertThat(err(SettingKeys.VIDEO_SERVICE_PROJECT_ID, "prj_01ARZ3NDEKTSV4RRFFQ69G5FAV")).isNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_PROJECT_ID, "prj_01ARZ3NDEKTSV4RRFFQ69G5FA")).isNotNull();   // 25
+        assertThat(err(SettingKeys.VIDEO_SERVICE_PROJECT_ID, "prj_01ARZ3NDEKTSV4RRFFQ69G5FAVV")).isNotNull(); // 27
+        assertThat(err(SettingKeys.VIDEO_SERVICE_PROJECT_ID, "prj_01ARZ3NDEKTSV4RRFFQ69G5FAI")).isNotNull();  // I no es Crockford
+        assertThat(err(SettingKeys.VIDEO_SERVICE_PROJECT_ID, "vp_01ARZ3NDEKTSV4RRFFQ69G5FAV")).isNotNull();
+
+        assertThat(err(SettingKeys.VIDEO_SERVICE_API_KEY, "vp_" + "a".repeat(20))).isNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_API_KEY, "vp_corta")).isNotNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_API_KEY, "xx_" + "a".repeat(20))).isNotNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_API_KEY, "vp_" + "a".repeat(10) + " " + "a".repeat(10))).isNotNull();
+
+        assertThat(err(SettingKeys.VIDEO_SERVICE_PLAYBACK_SECRET, "0123456789abcdef".repeat(4))).isNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_PLAYBACK_SECRET, "0123456789ABCDEF".repeat(4))).isNotNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_PLAYBACK_SECRET, "0123456789abcdef".repeat(3))).isNotNull();
+
+        assertThat(err(SettingKeys.VIDEO_SERVICE_WEBHOOK_SECRET, "a".repeat(32))).isNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_WEBHOOK_SECRET, "a".repeat(31))).isNotNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_WEBHOOK_SECRET, "a".repeat(31) + "!")).isNotNull();
+
+        assertThat(err(SettingKeys.VIDEO_SERVICE_PROFILE, "perfil principal")).isNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_PROFILE, "a".repeat(101))).isNotNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_PROFILE, "con\nsalto")).isNotNull();
+
+        assertThat(err(SettingKeys.VIDEO_SERVICE_ANALYSIS, "on")).isNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_ANALYSIS, "off")).isNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_ANALYSIS, "ON")).isNotNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_ANALYSIS, "true")).isNotNull();
+
+        assertThat(err(SettingKeys.VIDEO_SERVICE_ANALYSIS_LANGUAGE, "es")).isNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_ANALYSIS_LANGUAGE, "pt-BR")).isNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_ANALYSIS_LANGUAGE, "PT")).isNotNull();
+        assertThat(err(SettingKeys.VIDEO_SERVICE_ANALYSIS_LANGUAGE, "p")).isNotNull();
+    }
+
+    @Test
     void videoQuotaDefaultsArePartOfTheMaterialDefaults() {
         assertThat(SettingKeys.MATERIAL_DEFAULTS).contains(SettingKeys.MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT, SettingKeys.MATERIAL_DEFAULT_MAX_VIDEO_BYTES);
         assertThat(err(SettingKeys.MATERIAL_DEFAULT_VIDEO_BYTES_LIMIT, "53687091200")).isNull();

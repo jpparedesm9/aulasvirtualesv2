@@ -22,6 +22,13 @@ final class SettingRegistry {
     /** Host DNS sin esquema, puerto ni ruta y con al menos un punto y que no sea una IPv4 literal (p. ej. vz-1234abcd-567.b-cdn.net). */
     private static final Pattern HOSTNAME = Pattern.compile("^(?=.{1,253}$)(?!\\d{1,3}(?:\\.\\d{1,3}){3}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$");
 
+    private static final Pattern VS_PROJECT_ID = Pattern.compile("^prj_[0-9A-HJKMNP-TV-Z]{26}$");
+    private static final Pattern VS_API_KEY = Pattern.compile("^vp_[A-Za-z0-9_-]{20,256}$");
+    private static final Pattern VS_PLAYBACK_SECRET = Pattern.compile("^[0-9a-f]{64}$");
+    private static final Pattern VS_WEBHOOK_SECRET = Pattern.compile("^[A-Za-z0-9_-]{32,256}$");
+    private static final Pattern VS_PROFILE = Pattern.compile("^[^\\p{Cc}]{1,100}$");
+    private static final Pattern VS_ANALYSIS_LANGUAGE = Pattern.compile("^[a-z]{2,3}(-[A-Za-z]{2,4})?$");
+
     private static final Pattern AWS_REGION = Pattern.compile("^[a-z]{2}-[a-z]+-\\d$");
     private static final Pattern AWS_KEY = Pattern.compile("^\\S{16,128}$");
     private static final Pattern API_KEY = Pattern.compile("^\\S{16,256}$");
@@ -55,6 +62,15 @@ final class SettingRegistry {
             def(SettingKeys.BUNNY_TOKEN_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "clave de token no válida"),
             def(SettingKeys.BUNNY_READONLY_KEY, true, v -> CREDENTIAL.matcher(v).matches() ? null : "clave de solo lectura no válida"),
             def(SettingKeys.BUNNY_CDN_HOST, false, v -> HOSTNAME.matcher(v).matches() ? null : "host del CDN no válido (sin https:// ni ruta)"),
+            def(SettingKeys.VIDEO_SERVICE_API_BASE_URL, false, SettingRegistry::apiBaseUrl),
+            def(SettingKeys.VIDEO_SERVICE_DELIVERY_BASE_URL, false, SettingRegistry::apiBaseUrl),
+            def(SettingKeys.VIDEO_SERVICE_PROJECT_ID, false, v -> VS_PROJECT_ID.matcher(v).matches() ? null : "id de proyecto no válido (prj_ y 26 caracteres)"),
+            def(SettingKeys.VIDEO_SERVICE_API_KEY, true, v -> VS_API_KEY.matcher(v).matches() ? null : "clave de proyecto no válida (vp_…)"),
+            def(SettingKeys.VIDEO_SERVICE_PLAYBACK_SECRET, true, v -> VS_PLAYBACK_SECRET.matcher(v).matches() ? null : "secreto de reproducción no válido (64 hexadecimales en minúscula)"),
+            def(SettingKeys.VIDEO_SERVICE_WEBHOOK_SECRET, true, v -> VS_WEBHOOK_SECRET.matcher(v).matches() ? null : "secreto de webhooks no válido"),
+            def(SettingKeys.VIDEO_SERVICE_PROFILE, false, v -> VS_PROFILE.matcher(v).matches() ? null : "nombre de perfil no válido (1 a 100 caracteres sin control)"),
+            def(SettingKeys.VIDEO_SERVICE_ANALYSIS, false, v -> v.equals("on") || v.equals("off") ? null : "valor no válido (on u off)"),
+            def(SettingKeys.VIDEO_SERVICE_ANALYSIS_LANGUAGE, false, v -> VS_ANALYSIS_LANGUAGE.matcher(v).matches() ? null : "idioma no válido (p. ej. es o pt-BR)"),
             def(SettingKeys.AI_BEDROCK_REGION, false, v -> AWS_REGION.matcher(v).matches() ? null : "región de AWS no válida (p. ej. us-east-1)"),
             def(SettingKeys.AI_BEDROCK_ACCESS_KEY, true, v -> AWS_KEY.matcher(v).matches() ? null : "access key no válida"),
             def(SettingKeys.AI_BEDROCK_SECRET_KEY, true, v -> AWS_KEY.matcher(v).matches() ? null : "secret key no válida"),

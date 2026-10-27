@@ -31,6 +31,21 @@ public final class SettingKeys {
 
     public static final List<String> BUNNY = List.of(BUNNY_LIBRARY_ID, BUNNY_API_KEY, BUNNY_TOKEN_KEY, BUNNY_READONLY_KEY, BUNNY_CDN_HOST);
 
+    // Proveedor de vídeo propio VIDEO_SERVICE (spec 2026-10-27 §3.1): un proyecto del servicio para toda la plataforma.
+    public static final String VIDEO_SERVICE_API_BASE_URL = "media.videoservice.api_base_url";           // gateway
+    public static final String VIDEO_SERVICE_DELIVERY_BASE_URL = "media.videoservice.delivery_base_url"; // entrega (reproductor y assets)
+    public static final String VIDEO_SERVICE_PROJECT_ID = "media.videoservice.project_id";               // prj_…, va en los tokens
+    public static final String VIDEO_SERVICE_API_KEY = "media.videoservice.api_key";                     // clave de proyecto vp_… (Bearer)
+    public static final String VIDEO_SERVICE_PLAYBACK_SECRET = "media.videoservice.playback_secret";     // firma de tokens de reproducción
+    public static final String VIDEO_SERVICE_WEBHOOK_SECRET = "media.videoservice.webhook_secret";       // HMAC de webhooks
+    public static final String VIDEO_SERVICE_PROFILE = "media.videoservice.profile";                     // perfil de almacenamiento (opcional)
+    public static final String VIDEO_SERVICE_ANALYSIS = "media.videoservice.analysis";                   // on|off; ausente = on
+    public static final String VIDEO_SERVICE_ANALYSIS_LANGUAGE = "media.videoservice.analysis_language"; // idioma del habla (opcional)
+
+    public static final List<String> VIDEO_SERVICE = List.of(VIDEO_SERVICE_API_BASE_URL, VIDEO_SERVICE_DELIVERY_BASE_URL, VIDEO_SERVICE_PROJECT_ID,
+            VIDEO_SERVICE_API_KEY, VIDEO_SERVICE_PLAYBACK_SECRET, VIDEO_SERVICE_WEBHOOK_SECRET, VIDEO_SERVICE_PROFILE, VIDEO_SERVICE_ANALYSIS,
+            VIDEO_SERVICE_ANALYSIS_LANGUAGE);
+
     // Módulo de IA (spec 2026-10-10 §4): credenciales por proveedor y parámetros de cola/caché.
     public static final String AI_BEDROCK_REGION = "ai.bedrock.region";
     public static final String AI_BEDROCK_ACCESS_KEY = "ai.bedrock.access_key";

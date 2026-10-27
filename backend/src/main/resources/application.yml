@@ -247,6 +247,25 @@ app:
       poll-min-age: 3m
       poll-delay: ${MEDIA_BUNNY_POLL_DELAY:PT2M}
       deletion-delay: ${MEDIA_BUNNY_DELETION_DELAY:PT1M}
+    videoservice:
+      # Servicio de vídeo propio (VIDEO_SERVICE). Las credenciales y URLs del servicio son ajustes del portal, no variables.
+      # Base pública de la API para la URL del webhook que se pega en el servicio (topología Cloudflare: api.<dominio>).
+      webhook-base-url: ${MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL:https://api.${APP_BASE_DOMAIN:aulasvirtuales.cloud}}
+      connect-timeout: 5s
+      request-timeout: 10s
+      # Vigencia del token de reproducción; el servicio admite hasta 24 h (PT24H), más y el arranque falla.
+      playback-ttl: ${MEDIA_VIDEOSERVICE_PLAYBACK_TTL:PT2H}
+      poll-delay: ${MEDIA_VIDEOSERVICE_POLL_DELAY:PT2M}
+      origins-sync-delay: ${MEDIA_VIDEOSERVICE_ORIGINS_SYNC_DELAY:PT10M}
+      knowledge:
+        max-knowledge-bytes: 8388608
+        max-chunks-bytes: 33554432
+        max-markdown-bytes: 1048576
+        download-timeout: 60s
+      index:
+        enabled: ${MEDIA_VIDEOSERVICE_INDEX_ENABLED:true}
+        batch-size: 64
+        max-per-tick: 256
   ai:
     # Solo tests: endpoint alternativo de Bedrock. Las credenciales y modelos son ajustes del portal, no variables.
     bedrock-endpoint: ${AI_BEDROCK_ENDPOINT:}
