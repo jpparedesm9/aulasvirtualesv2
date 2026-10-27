@@ -11,6 +11,7 @@ import cloud.aulasvirtuales.lms.support.VideoServiceTestSettings;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.UnaryOperator;
@@ -41,6 +42,25 @@ abstract class VideoServiceFlowSupport extends MaterialFlowSupport {
 
     @AfterEach
     void clearVideoService() { VideoServiceTestSettings.clear(settings, rootId); }
+
+    /** Instituciones cuyos vídeos VIDEO_SERVICE se borran al terminar (la de la prueba siempre; añadir las que cree cada test). */
+    final List<UUID> serviceTenants = new ArrayList<>();
+
+    /**
+     * Borra los ítems y vídeos VIDEO_SERVICE que dejó la prueba: la guarda «project-in-use» de la consola recorre todas las instituciones
+     * y, si quedaran, PlatformVideoServiceControllerTest dependería del orden de ejecución.
+     */
+    @AfterEach
+    void deleteServiceVideos() {
+        if (t != null) serviceTenants.add(t.tenantId());
+        for (UUID tenant : serviceTenants) {
+            tenantSql(tenant, jdbc -> {
+                jdbc.update("DELETE FROM course_item WHERE video_id IN (SELECT id FROM media_video WHERE provider = 'VIDEO_SERVICE')");
+                jdbc.update("DELETE FROM media_video WHERE provider = 'VIDEO_SERVICE'");
+            });
+        }
+        serviceTenants.clear();
+    }
 
     MvcTestResult requestServiceVideo(String token, String sectionId, String filename, long size) {
         return requestServiceVideo(token, sectionId, filename, size, null);

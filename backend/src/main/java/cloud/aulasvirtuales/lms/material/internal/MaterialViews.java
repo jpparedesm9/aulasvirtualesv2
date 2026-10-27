@@ -7,6 +7,7 @@ import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.PlaybackUrl;
 import cloud.aulasvirtuales.lms.media.TusUpload;
+import cloud.aulasvirtuales.lms.media.UploadGrant;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
@@ -39,7 +40,8 @@ public class MaterialViews {
     /**
      * Respuesta de POST …/video-uploads (contrato con el frontend), discriminada por {@code provider}. BUNNY: {@code videoId} es el GUID de
      * Bunny (cabecera TUS VideoId) y {@code expire} está en segundos. S3: PUT prefirmado ({@code uploadUrl} + {@code headers}) hasta
-     * {@code expiresAt}, y luego POST …/video-upload/complete. Los campos del otro proveedor van nulos.
+     * {@code expiresAt}, y luego POST …/video-upload/complete. VIDEO_SERVICE: igual que S3 (PUT prefirmado al bucket del servicio), con
+     * {@code videoId} = id remoto y sin {@code assetId}. Los campos del otro proveedor van nulos.
      */
     public record VideoUploadTicket(String provider, UUID itemId, String videoId, String libraryId, String endpoint, String signature, Long expire,
                                     String collectionId, UUID assetId, String uploadUrl, Map<String, String> headers, Instant expiresAt) {
@@ -50,6 +52,18 @@ public class MaterialViews {
 
         public static VideoUploadTicket s3(UUID itemId, UploadTicket u) {
             return new VideoUploadTicket("S3", itemId, null, null, null, null, null, null, u.assetId(), u.uploadUrl(), u.headers(), u.expiresAt());
+        }
+
+        /** VIDEO_SERVICE: {@code videoId} es el id remoto ({@code vid_…}); PUT a {@code uploadUrl} con {@code headers} exactas hasta {@code expiresAt}. */
+        public static VideoUploadTicket videoService(UUID itemId, String videoId, UploadGrant g) {
+            return new VideoUploadTicket("VIDEO_SERVICE", itemId, videoId, null, null, null, null, null, null, g.url(), g.headers(), g.expiresAt());
+        }
+
+        /** La URL prefirmada y la firma TUS nunca acaban en un log. */
+        @Override
+        public String toString() {
+            return "VideoUploadTicket[provider=" + provider + ", itemId=" + itemId + ", videoId=" + videoId + ", uploadUrl="
+                    + (uploadUrl == null ? null : "****") + ", signature=" + (signature == null ? null : "****") + ", expiresAt=" + expiresAt + "]";
         }
     }
 

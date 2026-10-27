@@ -42,10 +42,14 @@ public final class MaterialRequests {
     /** Informe de una reproducción S3 medido por el reproductor nativo (spec 2026-10-14 §3.3). */
     public record PlaybackReport(@Min(0) @Max(600_000) int startupMs, @Min(0) @Max(1000) int stalls, @Min(0) @Max(86_400) int playedSeconds) { }
 
-    /** Subida de vídeo a Bunny: solo metadatos; el archivo va directo del navegador a Bunny por TUS. */
+    /**
+     * Subida de vídeo: solo metadatos; el archivo va directo del navegador al proveedor (S3, Bunny por TUS o el servicio de vídeo).
+     * {@code durationSeconds} (opcional, si el navegador la conoce) solo la usa VIDEO_SERVICE al crear el vídeo remoto.
+     */
     public record CreateVideoUpload(@NotNull UUID sectionId,
                                     @Size(max = 255) String title,
                                     @NotBlank(message = "{validation.required}") @Size(max = 255) String filename,
                                     @Min(1) long sizeBytes,
-                                    @NotBlank(message = "{validation.required}") @Pattern(regexp = "^(?i:video)/[A-Za-z0-9.+-]{1,100}(\\s*;[^\\r\\n]{0,200})?$") String contentType) { }
+                                    @NotBlank(message = "{validation.required}") @Pattern(regexp = "^(?i:video)/[A-Za-z0-9.+-]{1,100}(\\s*;[^\\r\\n]{0,200})?$") String contentType,
+                                    @Min(1) @Max(86_400) Integer durationSeconds) { }
 }

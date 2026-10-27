@@ -2,21 +2,32 @@ package cloud.aulasvirtuales.lms.media.internal;
 
 import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.PlaybackUrl;
+import cloud.aulasvirtuales.lms.media.RemoteUpload;
 import cloud.aulasvirtuales.lms.media.RemoteVideo;
 import cloud.aulasvirtuales.lms.media.TusUpload;
+import cloud.aulasvirtuales.lms.media.UploadGrant;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.VideoLimits;
 import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
 import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
 import cloud.aulasvirtuales.lms.media.YouTubeLink;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.CreateUploadRequest;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.UploadGrantView;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfig;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfigProvider;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceException;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceHttpClient;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceStatus;
+import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceVideoView;
 import cloud.aulasvirtuales.lms.media.internal.domain.MediaCollection;
 import cloud.aulasvirtuales.lms.media.internal.domain.MediaVideo;
 import cloud.aulasvirtuales.lms.media.internal.repo.MediaCollectionRepository;
 import cloud.aulasvirtuales.lms.media.internal.repo.MediaVideoRepository;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,7 +39,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -87,6 +100,8 @@ public class MediaService implements Videos {
     private final BunnyConfigProvider bunnyConfig;
     private final VideoServiceConfigProvider videoServiceConfig;
     private final BunnyHttpClient bunny;
+    private final VideoServiceHttpClient videoService;
+    private final PlatformSettings settings;
     private final BunnyProperties bunnyProps;
     private final RemoteDeletions deletions;
     private final JdbcTemplate jdbc;
@@ -97,7 +112,8 @@ public class MediaService implements Videos {
     private final Duration s3PendingTtl;
 
     public MediaService(MediaVideoRepository videos, YouTubeTitles titles, MediaCollectionRepository collections, BunnyConfigProvider bunnyConfig,
-                        VideoServiceConfigProvider videoServiceConfig, BunnyHttpClient bunny, BunnyProperties bunnyProps, RemoteDeletions deletions,
+                        VideoServiceConfigProvider videoServiceConfig, BunnyHttpClient bunny, VideoServiceHttpClient videoService,
+                        PlatformSettings settings, BunnyProperties bunnyProps, RemoteDeletions deletions,
                         JdbcTemplate jdbc, ApplicationEventPublisher events, PlatformTransactionManager txManager,
                         ObjectProvider<VideoLimits> limits,
                         @Value("${app.material.orphan-asset-age:PT24H}") Duration s3PendingTtl) {
@@ -108,6 +124,8 @@ public class MediaService implements Videos {
         this.bunnyConfig = bunnyConfig;
         this.videoServiceConfig = videoServiceConfig;
         this.bunny = bunny;
+        this.videoService = videoService;
+        this.settings = settings;
         this.bunnyProps = bunnyProps;
         this.deletions = deletions;
         this.jdbc = jdbc;
@@ -230,6 +248,182 @@ public class MediaService implements Videos {
     @Override
     public void discardRemote(RemoteVideo remote) {
         deletions.enqueue("BUNNY", remote.libraryId(), remote.guid());
+    }
+
+    // ------------------------------------------------------------------ servicio de vídeo propio (spec VIDEO_SERVICE §3.3)
+
+    /** La reserva de subida del servicio ({@code uploadTtlSec} que envía el cliente HTTP); la URL caduca antes y se renueva. */
+    static final Duration VIDEO_SERVICE_RESERVATION = Duration.ofHours(24);
+    /** Título remoto: el servicio admite hasta 200 caracteres. */
+    private static final int VIDEO_SERVICE_MAX_TITLE = 200;
+    /** Lo que el servicio rechaza en {@code filename} (spec §2.2): separadores de ruta, controles y caracteres de formato. */
+    private static final Pattern UNSAFE_FILENAME = Pattern.compile("[/\\\\\\p{Cc}\\p{Cf}\\u2028\\u2029]");
+    static final Duration ANALYSIS_AUDIT_EVERY = Duration.ofHours(1);
+    static final String REMOTE_NOT_FOUND = "remote-not-found";
+    private final AtomicReference<Instant> lastAnalysisAudit = new AtomicReference<>(Instant.MIN);
+
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public RemoteUpload createRemoteUpload(UUID videoId, UUID tenantId, UUID itemId, String title, String filename, long sizeBytes,
+                                           String contentType, Integer durationSeconds) {
+        VideoServiceConfig c = videoServiceConfig.require();
+        boolean analysis = c.analysisRequested();
+        UploadGrantView g;
+        try {
+            g = videoService.createUpload(c, createRequest(c, videoId, tenantId, itemId, title, filename, sizeBytes, contentType, durationSeconds, analysis));
+        } catch (VideoServiceException e) {
+            if (!analysis || !analysisUnavailable(e)) throw providerError(e);
+            auditAnalysisUnavailable(e);
+            try {
+                // no se creó nada: se repite una vez sin análisis (el vídeo se sube y reproduce igual)
+                g = videoService.createUpload(c, createRequest(c, videoId, tenantId, itemId, title, filename, sizeBytes, contentType, durationSeconds, false));
+            } catch (VideoServiceException retry) {
+                throw providerError(retry);
+            }
+        }
+        return new RemoteUpload(g.videoId(), new UploadGrant(g.url(), g.headers(), g.expiresAt()), Instant.now().plus(VIDEO_SERVICE_RESERVATION));
+    }
+
+    private static CreateUploadRequest createRequest(VideoServiceConfig c, UUID videoId, UUID tenantId, UUID itemId, String title, String filename,
+                                                     long sizeBytes, String contentType, Integer durationSeconds, boolean analysis) {
+        String name = title == null || title.isBlank() ? FALLBACK_SERVICE_TITLE : title.strip();
+        if (name.codePointCount(0, name.length()) > VIDEO_SERVICE_MAX_TITLE) name = name.substring(0, name.offsetByCodePoints(0, VIDEO_SERVICE_MAX_TITLE));
+        return new CreateUploadRequest(videoId.toString(), tenantId.toString(), name, safeFilename(filename), sizeBytes, contentType, c.profile(),
+                durationSeconds == null ? null : durationSeconds.doubleValue(), tenantId.toString(), itemId.toString(), analysis, c.analysisLanguage());
+    }
+
+    private static final String FALLBACK_SERVICE_TITLE = "Vídeo";
+
+    /** El nombre solo da la extensión de la clave del objeto: lo que el servicio rechazaría se sustituye por «_». */
+    static String safeFilename(String filename) {
+        String f = filename == null ? "" : UNSAFE_FILENAME.matcher(filename.strip()).replaceAll("_");
+        if (f.isEmpty()) return "video";
+        return f.codePointCount(0, f.length()) > 255 ? f.substring(f.offsetByCodePoints(f.length(), -255)) : f;   // conserva la extensión
+    }
+
+    private static boolean analysisUnavailable(VideoServiceException e) {
+        return (e.status() == 403 && "ANALYSIS_NOT_ENABLED".equals(e.code())) || (e.status() == 501 && "ANALYSIS_DISABLED".equals(e.code()));
+    }
+
+    /** Como mucho una vez por hora (en memoria, por proceso): un proyecto sin análisis lo rechazaría en cada subida. */
+    private void auditAnalysisUnavailable(VideoServiceException e) {
+        Instant now = Instant.now();
+        Instant last = lastAnalysisAudit.get();
+        if (now.isBefore(last.plus(ANALYSIS_AUDIT_EVERY)) || !lastAnalysisAudit.compareAndSet(last, now)) return;
+        log.warn("El servicio de vídeo rechaza el análisis ({} {}): se sube sin él", e.status(), e.code());
+        try {
+            UUID actor = AuthenticatedPrincipal.find().map(AuthenticatedPrincipal::userId).orElseGet(TenantContext::require);
+            settings.recordAudit(actor, "videoservice.analysis.unavailable", null, "status=" + e.status() + " code=" + e.code());
+        } catch (RuntimeException ex) {
+            log.warn("No se pudo auditar videoservice.analysis.unavailable: {}", ex.getClass().getSimpleName());
+        }
+    }
+
+    @Override
+    public VideoView registerVideoService(UUID videoId, RemoteUpload remote, String title, long declaredBytes, UUID createdBy) {
+        return view(videos.save(MediaVideo.videoService(videoId, remote.externalId(), truncate(title), declaredBytes, createdBy,
+                remote.reservationExpiresAt())));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void discardRemoteUpload(RemoteUpload remote) {
+        try {
+            videoService.deleteVideo(videoServiceConfig.require(), remote.externalId());
+        } catch (RuntimeException e) {
+            // de mejor esfuerzo: el vídeo remoto queda sin registro; su reserva caduca a las 24 h en el servicio
+            log.warn("No se pudo borrar el vídeo remoto {} sin registro: {}", remote.externalId(), e.getClass().getSimpleName());
+        }
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public VideoView completeVideoServiceUpload(UUID videoId, Integer durationSeconds) {
+        MediaVideo row = serviceVideo(videoId);
+        if (row.getStatus() == VideoStatus.READY) return view(row);       // terminal: no se vuelve a preguntar
+        VideoServiceConfig c = videoServiceConfig.require();
+        VideoServiceVideoView remote;
+        try {
+            remote = videoService.completeUpload(c, row.getExternalId(), durationSeconds == null ? null : durationSeconds.doubleValue());
+        } catch (VideoServiceException e) {
+            if (e.status() == 409 && "UPLOAD_NOT_FOUND".equals(e.code())) throw new DomainException(ErrorCode.VIDEO_UPLOAD_NOT_VISIBLE);
+            String reason = finalCompleteError(e);
+            if (reason == null) throw providerError(e);                  // configuración o capacidad: la reserva sigue, se reintenta luego
+            return markServiceFailed(videoId, row.getExternalId(), reason);
+        }
+        return applyServiceView(videoId, row.getExternalId(), remote);
+    }
+
+    /** Fallos de {@code complete} que dejan el vídeo FAILED (spec §2.4): el código del servicio, o null si no es final. */
+    private static String finalCompleteError(VideoServiceException e) {
+        if (e.status() == 404) return REMOTE_NOT_FOUND;
+        boolean fin = (e.status() == 422 && ("UPLOAD_SIZE_MISMATCH".equals(e.code()) || "UPLOAD_INVALID".equals(e.code())))
+                || (e.status() == 410 && "UPLOAD_EXPIRED".equals(e.code()))
+                || (e.status() == 409 && "UPLOAD_NOT_PENDING".equals(e.code()));
+        return fin ? e.code() : null;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public UploadGrant renewVideoServiceUpload(UUID videoId) {
+        MediaVideo row = serviceVideo(videoId);
+        if (row.getStatus() != VideoStatus.CREATED) throw new DomainException(ErrorCode.VIDEO_UPLOAD_NOT_PENDING);
+        VideoServiceConfig c = videoServiceConfig.require();
+        UploadGrantView g;
+        try {
+            g = videoService.renewUpload(c, row.getExternalId());
+        } catch (VideoServiceException e) {
+            if (e.status() == 410) {
+                markServiceFailed(videoId, row.getExternalId(), "UPLOAD_EXPIRED");
+                throw new DomainException(ErrorCode.VIDEO_UPLOAD_EXPIRED);
+            }
+            if (e.status() == 404) {
+                markServiceFailed(videoId, row.getExternalId(), REMOTE_NOT_FOUND);
+                throw new DomainException(ErrorCode.VIDEO_UPLOAD_NOT_PENDING);
+            }
+            if (e.status() == 409 && "UPLOAD_NOT_PENDING".equals(e.code())) throw new DomainException(ErrorCode.VIDEO_UPLOAD_NOT_PENDING);
+            throw providerError(e);
+        }
+        return new UploadGrant(g.url(), g.headers(), g.expiresAt());
+    }
+
+    /** Fila VIDEO_SERVICE de la institución (lectura corta); 404 si es de otro proveedor o de otra institución. */
+    private MediaVideo serviceVideo(UUID videoId) {
+        return tx.execute(s -> videos.findById(videoId).filter(v -> v.getProvider() == MediaProvider.VIDEO_SERVICE))
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    /**
+     * Aplica lo que devolvió {@code complete} bajo FOR UPDATE de la fila. El análisis no se toca: un 202 no lo trae y sería «none»; lo
+     * actualizan la relectura y el webhook. {@link VideoStatusChanged} solo si cambia el estado.
+     */
+    private VideoView applyServiceView(UUID videoId, String externalId, VideoServiceVideoView r) {
+        Optional<VideoStatus> next = VideoServiceStatus.fromApi(r.status());
+        return lockedServiceRow(videoId, externalId, v -> next.isPresent() && v.applyRemoteVideoService(next.get(), r.durationSec(), r.bytes(),
+                "deleted".equals(r.status()) ? "remote-deleted" : r.errorCode(), v.getAnalysisStatus(), v.getAnalysisArev(), v.getAnalysisError()));
+    }
+
+    private VideoView markServiceFailed(UUID videoId, String externalId, String reason) {
+        return lockedServiceRow(videoId, externalId, v -> v.markFailed(reason));
+    }
+
+    private VideoView lockedServiceRow(UUID videoId, String externalId, Predicate<MediaVideo> change) {
+        return tx.execute(s -> {
+            MediaVideo v = videos.lockById(videoId).filter(x -> x.getProvider() == MediaProvider.VIDEO_SERVICE)
+                    .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+            if (!externalId.equals(v.getExternalId())) return view(v);       // la fila cambió entre la llamada y el bloqueo (restauración)
+            VideoStatus before = v.getStatus();
+            if (change.test(v)) {
+                videos.flush();                                              // el uso de cuota queda al día para quien llama
+                if (v.getStatus() != before) events.publishEvent(new VideoStatusChanged(v.getId(), v.getStatus()));
+            }
+            return view(v);
+        });
+    }
+
+    private static DomainException providerError(VideoServiceException e) {
+        log.warn("El servicio de vídeo falló: {} {}", e.status(), e.code());
+        return new DomainException(ErrorCode.MEDIA_PROVIDER_ERROR, e.status());
     }
 
     @Override

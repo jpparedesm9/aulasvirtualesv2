@@ -21,6 +21,7 @@ import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
 import cloud.aulasvirtuales.lms.media.MediaProvider;
+import cloud.aulasvirtuales.lms.media.RemoteUpload;
 import cloud.aulasvirtuales.lms.media.RemoteVideo;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
@@ -47,6 +48,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -77,6 +79,8 @@ public class MaterialService implements Materials {
     /** Una clase dura más de 10 min: la URL del vídeo S3 vale 1 h y el reproductor pide otra si caduca. */
     /** Tipos que se suben directos a S3 (ADR-0028): los navegadores los reproducen sin codificar. */
     static final Set<String> DIRECT_VIDEO_TYPES = Set.of("video/mp4", "video/webm");
+    /** Tipo que acepta (y firma en la URL) el servicio de vídeo: minúsculas y sin parámetros (spec VIDEO_SERVICE §2.2). */
+    static final Pattern SERVICE_VIDEO_TYPE = Pattern.compile("^video/[a-z0-9.+-]+$");
 
     final CourseSectionRepository sections;
     final CourseItemRepository items;
@@ -515,13 +519,14 @@ public class MaterialService implements Materials {
     }
 
     /**
-     * Permiso → Bunny configurado → cuota (rápido, sin red) → vídeo en Bunny (sin transacción) → registro con la cuota
-     * recomprobada bajo bloqueo (curso y después institución) → firma TUS de 24 h. El {@link RemoteVideo} sale solo de
-     * {@code createRemote} en esta misma petición (nunca del cliente). Si el registro falla, el vídeo remoto se encola para
-     * borrarse: nunca queda cuota reservada ni un vídeo huérfano en Bunny.
+     * Permiso → destino (S3, Bunny o el servicio de vídeo) → cuota (rápido, sin red) → vídeo remoto (sin transacción) → registro con la
+     * cuota recomprobada bajo bloqueo (curso y después institución) → firma TUS de 24 h (Bunny) o PUT prefirmado (servicio de vídeo). El
+     * vídeo remoto sale solo de esta misma petición (nunca del cliente). Si el registro falla, el vídeo remoto se borra (o se encola su
+     * borrado en Bunny): nunca queda cuota reservada ni un vídeo huérfano. {@code durationSeconds} solo viaja al servicio de vídeo.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public VideoUploadTicket createVideoUpload(UUID courseId, UUID sectionId, String title, String filename, long sizeBytes, String contentType) {
+    public VideoUploadTicket createVideoUpload(UUID courseId, UUID sectionId, String title, String filename, long sizeBytes, String contentType,
+                                               Integer durationSeconds) {
         String name = blank(title) ? titleFromFilename(filename) : truncate(title.strip());
         UUID me = userId();
         MediaProvider destination = tx.execute(st -> {
@@ -530,11 +535,16 @@ public class MaterialService implements Materials {
             access.requireEdit(sectionCourse);
             MediaProvider d = quotas.videoDestination();
             if (d == MediaProvider.S3) directVideoType(contentType);
+            if (d == MediaProvider.VIDEO_SERVICE) videoContentTypeForService(contentType);
             quotas.checkVideoUpload(sizeBytes);
             return d;
         });
         if (destination == MediaProvider.S3) {
             return createS3VideoUpload(courseId, sectionId, name, filename, directVideoType(contentType), sizeBytes, me);
+        }
+        if (destination == MediaProvider.VIDEO_SERVICE) {
+            return createServiceVideoUpload(courseId, sectionId, name, filename, videoContentTypeForService(contentType), sizeBytes,
+                    durationSeconds, me);
         }
         RemoteVideo remote = videos.createRemote(name);
         Registered created;
@@ -556,6 +566,44 @@ public class MaterialService implements Materials {
     }
 
     private record Registered(UUID itemId, UUID videoId) { }
+
+    /**
+     * Camino VIDEO_SERVICE (spec §3.3.1): los ids del vídeo ({@code media_video.id} = {@code externalId} remoto) y del ítem se fijan antes de
+     * crear el vídeo remoto (fuera de transacción); después, una transacción curso → institución → fila recomprueba la cuota y registra
+     * vídeo (CREATED, reserva lo declarado) e ítem en borrador. Si falla, DELETE remoto de mejor esfuerzo y se propaga el error.
+     */
+    private VideoUploadTicket createServiceVideoUpload(UUID courseId, UUID sectionId, String name, String filename, String contentType,
+                                                       long sizeBytes, Integer durationSeconds, UUID me) {
+        UUID videoId = UUID.randomUUID();
+        UUID itemId = UUID.randomUUID();
+        RemoteUpload remote = videos.createRemoteUpload(videoId, TenantContext.require(), itemId, name, filename, sizeBytes, contentType,
+                durationSeconds);
+        try {
+            tx.executeWithoutResult(st -> {
+                CourseSection s = lockedEditableSection(sectionId);
+                if (!s.getCourseId().equals(courseId)) throw new DomainException(ErrorCode.NOT_FOUND);
+                quotas.lockInstitution();
+                quotas.checkVideoUpload(sizeBytes);
+                VideoView v = videos.registerVideoService(videoId, remote, name, sizeBytes, me);
+                items.save(CourseItem.video(itemId, courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me));
+            });
+        } catch (RuntimeException e) {
+            videos.discardRemoteUpload(remote);        // fuera de la transacción ya revertida; nunca lanza
+            throw e;
+        }
+        return VideoUploadTicket.videoService(itemId, remote.externalId(), remote.grant());
+    }
+
+    /**
+     * Tipo para el servicio de vídeo: en minúsculas y sin parámetros («Video/MP4; codecs=…» → «video/mp4»), porque se firma en la URL del PUT
+     * y el navegador debe reenviarlo idéntico. Cualquier formato de vídeo vale (el servicio transcodifica); si no encaja, 422
+     * VIDEO_FORMAT_UNSUPPORTED.
+     */
+    static String videoContentTypeForService(String contentType) {
+        String t = contentType == null ? "" : contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        if (!SERVICE_VIDEO_TYPE.matcher(t).matches()) throw new DomainException(ErrorCode.VIDEO_FORMAT_UNSUPPORTED, t.isEmpty() ? "?" : t);
+        return t;
+    }
 
     /**
      * Camino S3 (ADR-0028), en una transacción con el orden curso → institución (R-B): asset PENDING (COURSE_VIDEO, privado, PUT de
@@ -590,20 +638,40 @@ public class MaterialService implements Materials {
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ItemView completeVideoUpload(UUID itemId, Integer durationSeconds) {
-        VideoView pending = tx.execute(st -> {
-            access.requireEdit(items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
-            CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
-                    .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-            return videos.find(i.getVideoId()).filter(v -> v.provider() == MediaProvider.S3)
-                    .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        });
+        VideoView pending = editableVideoOf(itemId, Set.of(MediaProvider.S3, MediaProvider.VIDEO_SERVICE));
+        if (pending.provider() == MediaProvider.VIDEO_SERVICE) {
+            // spec §3.3.3: POST …/upload/complete sin transacción; media aplica el resultado bajo bloqueo de la fila (como una relectura)
+            videos.completeVideoServiceUpload(pending.id(), durationSeconds);
+            return checkedAfterUpload(itemId, null);
+        }
         if (pending.status() != VideoStatus.READY) assets.complete(pending.assetId());
-        Attached result = tx.execute(st -> {
-            CourseItem i = lockedEditableItem(itemId);
-            quotas.lockInstitution();
+        return checkedAfterUpload(itemId, () -> {
             AssetView a = assets.find(pending.assetId()).filter(x -> "READY".equals(x.status()))
                     .orElseThrow(() -> new DomainException(ErrorCode.CONFLICT));
             videos.markS3Ready(pending.id(), a.sizeBytes(), durationSeconds);
+        });
+    }
+
+    /** Lectura corta: permiso de edición sobre el curso del ítem, ítem de vídeo y vídeo de uno de {@code providers} (si no, 404). */
+    private VideoView editableVideoOf(UUID itemId, Set<MediaProvider> providers) {
+        return tx.execute(st -> {
+            access.requireEdit(items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
+            CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
+                    .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+            return videos.find(i.getVideoId()).filter(v -> providers.contains(v.provider()))
+                    .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        });
+    }
+
+    /**
+     * Con el curso y la institución bloqueados (R-B): {@code beforeCheck} (S3: READY con el tamaño real) y cuota recomprobada. Si ya no
+     * cabe, se borran ítem, vídeo y objeto y se responde QUOTA_EXCEEDED (como createFile).
+     */
+    private ItemView checkedAfterUpload(UUID itemId, Runnable beforeCheck) {
+        Attached result = tx.execute(st -> {
+            CourseItem i = lockedEditableItem(itemId);
+            quotas.lockInstitution();
+            if (beforeCheck != null) beforeCheck.run();
             try {
                 quotas.checkVideoAfterUpload();
             } catch (DomainException e) {
@@ -785,13 +853,18 @@ public class MaterialService implements Materials {
         return removed;
     }
 
-    /** Firma nueva para reanudar una subida pendiente (la anterior caduca a las 24 h). 404 si el ítem no es un vídeo de Bunny. */
-    @Transactional(readOnly = true)
+    /**
+     * Firma nueva para reanudar una subida pendiente: Bunny (la anterior caduca a las 24 h) o URL de PUT nueva del servicio de vídeo (la
+     * llamada va sin transacción; 410 VIDEO_UPLOAD_EXPIRED / 409 VIDEO_UPLOAD_NOT_PENDING). 404 si el ítem no es un vídeo de Bunny ni del
+     * servicio de vídeo.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public VideoUploadTicket renewVideoUpload(UUID itemId) {
-        access.requireEdit(items.findCourseId(itemId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)));
-        CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO)
-                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
-        return VideoUploadTicket.of(i.getId(), videos.signUpload(i.getVideoId()));
+        VideoView v = editableVideoOf(itemId, Set.of(MediaProvider.BUNNY, MediaProvider.VIDEO_SERVICE, MediaProvider.S3));
+        if (v.provider() == MediaProvider.VIDEO_SERVICE) {
+            return VideoUploadTicket.videoService(itemId, v.externalId(), videos.renewVideoServiceUpload(v.id()));
+        }
+        return VideoUploadTicket.of(itemId, videos.signUpload(v.id()));   // S3: 404 (nunca se firma)
     }
 
     /** El catálogo avisa antes de borrar el curso: se borran los objetos de S3 y los vídeos (las filas caerían por cascada). */

@@ -108,6 +108,7 @@ public final class FakeVideoService {
     private volatile List<String> origins = List.of();
     private volatile List<String> profiles = List.of("r2-test");
     private volatile Failure analysisRejection;
+    private volatile Runnable afterCreate;
 
     private FakeVideoService() {
         try {
@@ -131,7 +132,11 @@ public final class FakeVideoService {
         origins = List.of();
         profiles = List.of("r2-test");
         analysisRejection = null;
+        afterCreate = null;
     }
+
+    /** Se ejecuta (una vez) tras crear un vídeo y antes de responder al {@code POST /v1/videos}: simula lo que pasa mientras AV espera. */
+    public void afterCreate(Runnable hook) { afterCreate = hook; }
 
     public Optional<Video> video(String id) { return Optional.ofNullable(videos.get(id)); }
 
@@ -372,6 +377,9 @@ public final class FakeVideoService {
         }
         Video v = new Video("vid_" + ulid(), n);
         videos.put(v.id, v);
+        Runnable hook = afterCreate;
+        afterCreate = null;
+        if (hook != null) hook.run();
         ObjectNode out = json.createObjectNode();
         out.put("id", v.id);
         out.put("status", v.status);

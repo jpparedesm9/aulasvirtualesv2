@@ -33,6 +33,31 @@ public interface Videos {
     TusUpload signUpload(UUID videoId);
     /** Encola el borrado en Bunny de un vídeo que no llegó a registrarse; nunca bloquea. */
     void discardRemote(RemoteVideo remote);
+    /**
+     * Crea el vídeo en el servicio de vídeo con subida directa ({@code POST /v1/videos}, spec VIDEO_SERVICE §2.2). Sin transacción.
+     * {@code externalId} = {@code videoId} (será {@code media_video.id}), {@code collection} = institución; pide análisis si está activado y,
+     * si el servicio lo rechaza (403/501), repite una vez sin él. {@code contentType} ya en minúsculas. 409 MEDIA_NOT_CONFIGURED,
+     * 502 MEDIA_PROVIDER_ERROR.
+     */
+    RemoteUpload createRemoteUpload(UUID videoId, UUID tenantId, UUID itemId, String title, String filename, long sizeBytes, String contentType,
+                                    Integer durationSeconds);
+    /** Registra (CREATED) un vídeo ya creado en el servicio, con el id que se le dio al crearlo, reservando {@code declaredBytes} de cuota. */
+    VideoView registerVideoService(UUID videoId, RemoteUpload remote, String title, long declaredBytes, UUID createdBy);
+    /** Borra en el servicio (con sus archivos) un vídeo que no llegó a registrarse. Sin transacción; de mejor esfuerzo: nunca lanza. */
+    void discardRemoteUpload(RemoteUpload remote);
+    /**
+     * Cierra la subida en el servicio (sin transacción durante la llamada) y aplica el resultado bajo bloqueo de la fila: 202/200 →
+     * PROCESSING/READY; fallos finales (tamaño, caducidad, sin reserva, 404) → FAILED con el código del servicio. 404 si no es un vídeo
+     * VIDEO_SERVICE de la institución; 409 VIDEO_UPLOAD_NOT_VISIBLE si el objeto aún no está en el bucket (sin cambios); 502
+     * MEDIA_PROVIDER_ERROR si falla la configuración o la capacidad del servicio (sin cambios). Avisa con VideoStatusChanged si cambia.
+     */
+    VideoView completeVideoServiceUpload(UUID videoId, Integer durationSeconds);
+    /**
+     * URL de subida nueva para el mismo objeto (la reserva no cambia). 404 si no es un vídeo VIDEO_SERVICE de la institución; 409
+     * VIDEO_UPLOAD_NOT_PENDING si ya no espera subida; 410 VIDEO_UPLOAD_EXPIRED (y FAILED) si la reserva caducó.
+     */
+    UploadGrant renewVideoServiceUpload(UUID videoId);
+
     /** Bytes de vídeo de la institución actual (S3 + Bunny): real de los READY + declarado de los pendientes (S3: solo las últimas 24 h). */
     long videoBytesInUse();
 
