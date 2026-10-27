@@ -28,7 +28,7 @@ public final class QuotaDtos {
                                  Long videoBytesLimit, Long maxVideoBytes, long effectiveVideoBytesLimit,
                                  long effectiveMaxVideoBytes, long videoBytesUsed) { }
 
-    /** Proveedor de vídeo asignado a la institución. Nulo = defecto de la plataforma; YOUTUBE se rechaza (422). */
+    /** Proveedor de vídeo asignado a la institución. Nulo = defecto de la plataforma; YOUTUBE se rechaza (422). Un cuerpo vacío {} equivale a nulo (defecto de la plataforma). */
     public record VideoProviderUpdate(MediaProvider videoProvider) { }
 
     /**

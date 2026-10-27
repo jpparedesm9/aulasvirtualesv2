@@ -8,6 +8,9 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
 import java.util.UUID;
 import javax.sql.DataSource;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,8 +24,23 @@ class MediaVideoRepositoryTest extends AbstractIntegrationTest {
     @Autowired TestFixtures fixtures;
 
     int seq;
+    final List<UUID> tenants = new ArrayList<>();
+
+    /** Las filas VIDEO_SERVICE de otras pruebas bloquean el cambio de proyecto del servicio (guarda global): no se dejan. */
+    @AfterEach
+    void clean() {
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        for (UUID id : tenants) {
+            new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
+                jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, id.toString());
+                jdbc.update("DELETE FROM media_video WHERE tenant_id = ? AND provider = 'VIDEO_SERVICE'", id);
+            });
+        }
+        tenants.clear();
+    }
 
     void insert(TestFixtures.ProvisionedTenant t, String status, Long declared, Long size) {
+        if (!tenants.contains(t.tenantId())) tenants.add(t.tenantId());
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         new TransactionTemplate(new JdbcTransactionManager(dataSource)).executeWithoutResult(s -> {
             jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, t.tenantId().toString());
