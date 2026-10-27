@@ -2,10 +2,13 @@ package cloud.aulasvirtuales.lms.material.internal.web;
 
 import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialService;
+import cloud.aulasvirtuales.lms.material.internal.MaterialService.KnowledgeMarkdown;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.PlaybackView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoKnowledgeDto;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoSearchHit;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoUploadTicket;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateSection;
@@ -23,9 +26,15 @@ import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.storage.UploadTicket;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -153,6 +162,29 @@ public class MaterialController {
     @GetMapping("/items/{itemId}/playback")
     public ResponseEntity<PlaybackView> playback(@PathVariable UUID itemId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(material.playback(itemId));
+    }
+
+    /** Conocimiento del vídeo (transcripción, resumen, capítulos…): misma visibilidad que la reproducción; 404 si no lo hay. */
+    @GetMapping("/items/{itemId}/knowledge")
+    public ResponseEntity<VideoKnowledgeDto> knowledge(@PathVariable UUID itemId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofMinutes(5)).cachePrivate()).body(material.knowledge(itemId));
+    }
+
+    /** Markdown del análisis, como descarga (nunca se renderiza): solo editores del curso. */
+    @GetMapping("/items/{itemId}/knowledge/markdown")
+    public ResponseEntity<String> knowledgeMarkdown(@PathVariable UUID itemId) {
+        KnowledgeMarkdown md = material.knowledgeMarkdown(itemId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .contentType(new MediaType("text", "markdown", StandardCharsets.UTF_8))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(md.title() + ".md", StandardCharsets.UTF_8).build().toString())
+                .body(md.markdown());
+    }
+
+    /** Búsqueda por significado en los vídeos del curso visibles para quien pregunta; 503 VIDEO_SEARCH_NOT_READY si aún no se puede. */
+    @GetMapping("/courses/{courseId}/videos/search")
+    public List<VideoSearchHit> searchVideos(@PathVariable UUID courseId, @RequestParam(required = false) String q,
+                                             @RequestParam(required = false) Integer limit) {
+        return material.searchVideos(courseId, q, limit);
     }
 
     /** Arranque y cortes de una reproducción S3: registro y contadores (sin base de datos). */

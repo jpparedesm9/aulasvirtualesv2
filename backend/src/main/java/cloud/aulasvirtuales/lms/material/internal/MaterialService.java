@@ -1,5 +1,9 @@
 package cloud.aulasvirtuales.lms.material.internal;
 
+import cloud.aulasvirtuales.lms.ai.AiGateway;
+import cloud.aulasvirtuales.lms.ai.EmbeddingRequest;
+import cloud.aulasvirtuales.lms.ai.EmbeddingResponse;
+import cloud.aulasvirtuales.lms.billing.Entitlements;
 import cloud.aulasvirtuales.lms.catalog.CourseDeleted;
 import cloud.aulasvirtuales.lms.catalog.CourseView;
 import cloud.aulasvirtuales.lms.material.ActivityItemView;
@@ -10,11 +14,15 @@ import cloud.aulasvirtuales.lms.material.ItemPublished;
 import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.material.PublicationStatus;
 import cloud.aulasvirtuales.lms.material.QuotaView;
+import cloud.aulasvirtuales.lms.material.VideoChunkMatch;
 import cloud.aulasvirtuales.lms.material.VideoItemView;
+import cloud.aulasvirtuales.lms.material.VideoKnowledgeSummary;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.CourseMaterialView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.ItemView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.PlaybackView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoKnowledgeDto;
+import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoSearchHit;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoUploadTicket;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
@@ -23,6 +31,7 @@ import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
 import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.RemoteUpload;
 import cloud.aulasvirtuales.lms.media.RemoteVideo;
+import cloud.aulasvirtuales.lms.media.VideoKnowledge;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.VideoStatusChanged;
 import cloud.aulasvirtuales.lms.media.VideoView;
@@ -43,8 +52,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -64,6 +76,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Secciones e ítems del material de un curso. Toda operación que cambia posiciones toma antes un bloqueo asesor por curso:
@@ -94,10 +107,15 @@ public class MaterialService implements Materials {
     final MeterRegistry meters;
     final TransactionTemplate tx;
     final TransactionTemplate newTx;
+    final TransactionTemplate readTx;
+    final VideoKnowledge knowledge;
+    final AiGateway ai;
+    final Entitlements entitlements;
 
     public MaterialService(CourseSectionRepository sections, CourseItemRepository items, MaterialAccess access, MaterialViews views,
                            Assets assets, Videos videos, QuotaService quotas, ApplicationEventPublisher events,
-                           JdbcTemplate jdbc, MeterRegistry meters, PlatformTransactionManager txManager) {
+                           JdbcTemplate jdbc, MeterRegistry meters, PlatformTransactionManager txManager, VideoKnowledge knowledge,
+                           AiGateway ai, Entitlements entitlements) {
         this.sections = sections;
         this.items = items;
         this.access = access;
@@ -111,6 +129,11 @@ public class MaterialService implements Materials {
         this.tx = new TransactionTemplate(txManager);
         this.newTx = new TransactionTemplate(txManager);
         this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.readTx = new TransactionTemplate(txManager);
+        this.readTx.setReadOnly(true);
+        this.knowledge = knowledge;
+        this.ai = ai;
+        this.entitlements = entitlements;
     }
 
     // ------------------------------------------------------------------ API del módulo
@@ -209,6 +232,36 @@ public class MaterialService implements Materials {
         lockCourse(courseId);
         items.findById(itemId).filter(i -> i.getKind() == kind && i.getCourseId().equals(courseId))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND)).setTitle(requireTitle(title));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<VideoKnowledgeSummary> videoKnowledge(UUID courseId) {
+        Map<UUID, CourseItem> byVideo = visibleVideoItems(access.requireView(courseId));
+        Set<UUID> withKnowledge = knowledge.withKnowledge(byVideo.keySet());
+        List<VideoKnowledgeSummary> out = new ArrayList<>();
+        for (Map.Entry<UUID, CourseItem> e : byVideo.entrySet()) {
+            if (!withKnowledge.contains(e.getKey())) continue;
+            CourseItem i = e.getValue();
+            knowledge.knowledge(e.getKey()).ifPresent(k -> {
+                List<VideoKnowledgeSummary.Chapter> chapters = new ArrayList<>();
+                if (k.chapters() != null) {
+                    for (JsonNode c : k.chapters()) chapters.add(new VideoKnowledgeSummary.Chapter(c.path("title").asString(""), c.path("startSec").asDouble(0)));
+                }
+                String oneLine = k.summary() == null || !k.summary().path("oneLine").isString() ? null : k.summary().path("oneLine").asString();
+                out.add(new VideoKnowledgeSummary(i.getId(), i.getTitle(), oneLine, chapters));
+            });
+        }
+        return out;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<VideoChunkMatch> searchVideoChunks(UUID courseId, String modelId, float[] query, int limit) {
+        Map<UUID, CourseItem> byVideo = visibleVideoItems(access.requireView(courseId));
+        return searchHits(byVideo, modelId, query, Math.clamp(limit, 1, MAX_SEARCH_LIMIT)).stream()
+                .map(h -> new VideoChunkMatch(h.itemId(), h.itemTitle(), h.chunkId(), h.kind(), h.chapter(), h.startSec(), h.endSec(), h.snippet(), h.score()))
+                .toList();
     }
 
     // ------------------------------------------------------------------ lectura
@@ -516,6 +569,135 @@ public class MaterialService implements Materials {
         meters.counter("video.playback.reports", "delivery", delivery).increment();
         meters.counter("video.playback.stalls", "delivery", delivery).increment(stalls);
         meters.summary("video.playback.startup.ms", "delivery", delivery).record(startupMs);
+    }
+
+    // ------------------------------------------------------------------ conocimiento del vídeo (servicio de vídeo, spec VIDEO_SERVICE §3.9)
+
+    /** Conocimiento del vídeo del ítem, con la misma visibilidad que {@link #playback}; 404 si el ítem no lo tiene. */
+    @Transactional(readOnly = true)
+    public VideoKnowledgeDto knowledge(UUID itemId) {
+        VisibleVideo vv = visibleVideoItem(itemId);
+        return knowledge.knowledge(vv.video().id()).map(VideoKnowledgeDto::of).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    /** Título del ítem y Markdown del análisis. */
+    public record KnowledgeMarkdown(String title, String markdown) { }
+
+    /** Markdown del análisis del vídeo del ítem, solo para editores del curso (403); 404 si no existe el ítem o no hay Markdown. */
+    @Transactional(readOnly = true)
+    public KnowledgeMarkdown knowledgeMarkdown(UUID itemId) {
+        CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO && x.getVideoId() != null)
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+        access.requireEdit(i.getCourseId());
+        return knowledge.markdown(i.getVideoId()).map(md -> new KnowledgeMarkdown(i.getTitle(), md))
+                .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    static final int MAX_SEARCH_QUERY = 200;
+    static final int DEFAULT_SEARCH_LIMIT = 10;
+    static final int MAX_SEARCH_LIMIT = 20;
+    /** Espera máxima por cupo del gateway: quien busca está esperando la respuesta. */
+    static final Duration SEARCH_WAIT = Duration.ofSeconds(3);
+
+    private record SearchScope(Map<UUID, CourseItem> byVideo, String q, int limit) { }
+
+    private record QueryVector(String modelId, float[] vector) { }
+
+    /**
+     * Búsqueda por significado en los vídeos del curso visibles para quien pregunta (spec VIDEO_SERVICE §3.9), calcada de la del foro:
+     * acceso al curso (404/403) y validación ({@code q} 1..200 caracteres sin caracteres de control, {@code limit} 1..20; 422) en una
+     * transacción corta de lectura; después, <b>fuera de toda transacción</b>, la puerta del plan, el estado de la IA y un único
+     * {@code embed} de la consulta; por último la consulta SQL en otra transacción de lectura. No es transaccional a propósito
+     * ({@link AiGateway#embed} lanza dentro de una). Sin vídeos con vectores, sin plan con IA, con la IA de embeddings apagada o si falla:
+     * 503 {@code VIDEO_SEARCH_NOT_READY}. Los registros nunca llevan la consulta ni vectores.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public List<VideoSearchHit> searchVideos(UUID courseId, String q, Integer limit) {
+        SearchScope scope = readTx.execute(st -> {
+            CourseView c = access.requireView(courseId);
+            String query = requireSearchQuery(q);
+            int n = limit == null ? DEFAULT_SEARCH_LIMIT : limit;
+            if (n < 1 || n > MAX_SEARCH_LIMIT) throw new DomainException(ErrorCode.VALIDATION);
+            Map<UUID, CourseItem> byVideo = visibleVideoItems(c);
+            // sin ningún vector en los vídeos visibles no se gasta embedding
+            if (byVideo.isEmpty() || !knowledge.hasAnyChunkVectors(byVideo.keySet())) throw new DomainException(ErrorCode.VIDEO_SEARCH_NOT_READY);
+            return new SearchScope(byVideo, query, n);
+        });
+        if (!entitlements.current().aiEnabled()) throw new DomainException(ErrorCode.VIDEO_SEARCH_NOT_READY);   // como NOT_IN_PLAN del foro
+        QueryVector query = embedQuery(scope.q());
+        if (query == null) throw new DomainException(ErrorCode.VIDEO_SEARCH_NOT_READY);
+        return readTx.execute(st -> {
+            List<VideoSearchHit> hits = searchHits(scope.byVideo(), query.modelId(), query.vector(), scope.limit());
+            if (hits.isEmpty() && !knowledge.hasChunkVectors(scope.byVideo().keySet(), query.modelId(), query.vector().length)) {
+                throw new DomainException(ErrorCode.VIDEO_SEARCH_NOT_READY);   // el indexado aún no pasó con el modelo actual
+            }
+            return hits;
+        });
+    }
+
+    static String requireSearchQuery(String raw) {
+        String q = raw == null ? "" : raw.strip();
+        if (q.isEmpty() || q.length() > MAX_SEARCH_QUERY) throw new DomainException(ErrorCode.VALIDATION);
+        for (int i = 0; i < q.length(); i++) {
+            if (Character.isISOControl(q.charAt(i))) throw new DomainException(ErrorCode.VALIDATION);
+        }
+        return q;
+    }
+
+    /**
+     * Vector de la consulta (una sola llamada a {@code embed}, fuera de transacción), o null si la IA de embeddings no está activa, falla o
+     * responde algo inservible (sin modelo, otro número de vectores, dimensiones o valores no válidos, norma cero).
+     */
+    private QueryVector embedQuery(String q) {
+        try {
+            if (!ai.status().embedding()) return null;
+            EmbeddingResponse r = ai.embed(new EmbeddingRequest(List.of(q), SEARCH_WAIT));
+            if (r == null || r.modelId() == null || r.modelId().isBlank() || r.vectors() == null || r.vectors().size() != 1 || r.dimensions() <= 0) {
+                log.info("Búsqueda en los vídeos: respuesta de embeddings inservible");
+                return null;
+            }
+            float[] v = r.vectors().getFirst();
+            if (v == null || v.length != r.dimensions()) return null;
+            double sum = 0;
+            for (float x : v) {
+                if (!Float.isFinite(x)) return null;
+                sum += (double) x * x;
+            }
+            return sum > 0 ? new QueryVector(r.modelId(), v) : null;
+        } catch (DomainException e) {
+            log.debug("Búsqueda en los vídeos no disponible: {}", e.code());
+            return null;
+        } catch (RuntimeException e) {
+            log.info("Búsqueda en los vídeos no disponible: {}", e.getClass().getName());
+            return null;
+        }
+    }
+
+    /** Aciertos de los vídeos dados, cada uno con su ítem; parecido redondeado a 3 decimales y acotado a [-1, 1]. */
+    private List<VideoSearchHit> searchHits(Map<UUID, CourseItem> byVideo, String modelId, float[] query, int limit) {
+        return knowledge.searchChunks(byVideo.keySet(), modelId, query, limit).stream().map(h -> {
+            CourseItem i = byVideo.get(h.videoId());
+            return new VideoSearchHit(i.getId(), i.getTitle(), h.chunkId(), h.kind(), h.chapter(), h.startSec(), h.endSec(), h.snippet(),
+                    Math.round(Math.clamp(h.score(), -1.0, 1.0) * 1000) / 1000.0);
+        }).toList();
+    }
+
+    /**
+     * Vídeo → ítem VIDEO del curso que quien pregunta ve (editores: todos; resto: sección e ítem vivos, como el material del
+     * estudiante), en el orden del material; si un vídeo está en varios ítems, el primero.
+     */
+    private Map<UUID, CourseItem> visibleVideoItems(CourseView c) {
+        boolean editor = access.canEdit(c);
+        Instant now = Instant.now();
+        Map<UUID, Boolean> sectionLive = new HashMap<>();
+        for (CourseSection s : sections.findByCourseIdOrderByPositionAsc(c.id())) sectionLive.put(s.getId(), s.liveAt(now));
+        Map<UUID, CourseItem> out = new LinkedHashMap<>();
+        for (CourseItem i : items.findByCourseIdOrderByPositionAsc(c.id())) {
+            if (i.getKind() != ItemKind.VIDEO || i.getVideoId() == null) continue;
+            if (!editor && !(sectionLive.getOrDefault(i.getSectionId(), false) && i.liveAt(now))) continue;
+            out.putIfAbsent(i.getVideoId(), i);
+        }
+        return out;
     }
 
     /**

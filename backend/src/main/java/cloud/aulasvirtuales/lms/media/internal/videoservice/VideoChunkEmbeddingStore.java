@@ -145,6 +145,16 @@ public class VideoChunkEmbeddingStore {
                 .param("tenant", TenantContext.require()).param("videos", uuids(videoIds)).param("model", modelId).param("dims", dims).query(Boolean.class).single();
     }
 
+    /** ¿Hay algún vector, del modelo que sea, en esos vídeos? (antes de embeber la consulta: sin ninguno no se gasta embedding). */
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public boolean hasAnyVectors(Collection<UUID> videoIds) {
+        if (videoIds.isEmpty()) return false;
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM media_video_chunk_embedding
+                                WHERE tenant_id = :tenant AND video_id = ANY(CAST(:videos AS uuid[])))""")
+                .param("tenant", TenantContext.require()).param("videos", uuids(videoIds)).query(Boolean.class).single();
+    }
+
     private static String uuids(Collection<UUID> ids) { return ids.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}")); }
 
     /** Literal de {@code real[]} ({@code {1.0,-2.5E-4,…}}), pasado siempre como parámetro. */

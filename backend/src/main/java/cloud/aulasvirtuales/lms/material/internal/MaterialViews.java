@@ -8,6 +8,8 @@ import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.PlaybackUrl;
 import cloud.aulasvirtuales.lms.media.TusUpload;
 import cloud.aulasvirtuales.lms.media.UploadGrant;
+import cloud.aulasvirtuales.lms.media.VideoKnowledge;
+import cloud.aulasvirtuales.lms.media.VideoKnowledgeView;
 import cloud.aulasvirtuales.lms.media.VideoStatus;
 import cloud.aulasvirtuales.lms.media.VideoView;
 import cloud.aulasvirtuales.lms.media.Videos;
@@ -20,8 +22,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
 /** Vistas JSON del material (la API las devuelve tal cual). Agrupa las consultas de archivos y vídeos para no hacer N+1. */
 @Component
@@ -29,8 +33,9 @@ public class MaterialViews {
 
     public record FileInfo(UUID assetId, String filename, String contentType, long sizeBytes) { }
     public record LinkInfo(String url) { }
+    /** {@code hasKnowledge}: el vídeo (del servicio de vídeo) tiene transcripción y resumen (insignia «Transcrito», spec VIDEO_SERVICE §3.9). */
     public record VideoInfo(UUID videoId, MediaProvider provider, String externalId, VideoStatus status, Integer durationSeconds,
-                            String thumbnailUrl, String embedUrl) { }
+                            String thumbnailUrl, String embedUrl, boolean hasKnowledge) { }
     public record ItemView(UUID id, UUID sectionId, ItemKind kind, String title, int position, PublicationStatus status, Instant publishAt,
                            boolean visibleToStudents, FileInfo file, LinkInfo link, VideoInfo video, boolean publishWhenReady) { }
     public record SectionView(UUID id, String title, String summary, int position, PublicationStatus status, Instant publishAt,
@@ -80,12 +85,34 @@ public class MaterialViews {
         public static PlaybackView file(String url, Instant expiresAt) { return new PlaybackView("file", null, null, null, null, url, expiresAt); }
     }
 
+    /**
+     * Conocimiento de un vídeo (GET …/items/{itemId}/knowledge, spec VIDEO_SERVICE §3.9). {@code videoId} es el id local del vídeo (el
+     * mismo que {@code VideoInfo.videoId}); los bloques salen tal cual de {@code knowledge.json} y se muestran como texto plano.
+     */
+    public record VideoKnowledgeDto(UUID videoId, int arev, String language, String outputLanguage, double durationSec, JsonNode summary,
+                                    JsonNode chapters, JsonNode concepts, JsonNode highlights, JsonNode questions, JsonNode transcript,
+                                    boolean hasMarkdown) {
+        public static VideoKnowledgeDto of(VideoKnowledgeView k) {
+            return new VideoKnowledgeDto(k.videoId(), k.arev(), k.language(), k.outputLanguage(), k.durationSec(), k.summary(), k.chapters(),
+                    k.concepts(), k.highlights(), k.questions(), k.transcript(), k.hasMarkdown());
+        }
+    }
+
+    /**
+     * Un acierto de GET …/courses/{courseId}/videos/search: el ítem visible que contiene el vídeo, el chunk ({@code chunkId} del servicio,
+     * {@code kind}, {@code chapter} o null), su tramo en segundos, {@code snippet} (≤ 300 caracteres) y {@code score} (coseno, 3 decimales).
+     */
+    public record VideoSearchHit(UUID itemId, String itemTitle, String chunkId, String kind, Integer chapter, double startSec, double endSec,
+                                 String snippet, double score) { }
+
     private final Assets assets;
     private final Videos videos;
+    private final VideoKnowledge knowledge;
 
-    public MaterialViews(Assets assets, Videos videos) {
+    public MaterialViews(Assets assets, Videos videos, VideoKnowledge knowledge) {
         this.assets = assets;
         this.videos = videos;
+        this.knowledge = knowledge;
     }
 
     /** Curso completo; con {@code studentView} solo queda lo que un estudiante ve en {@code now}. */
@@ -120,12 +147,15 @@ public class MaterialViews {
         return item(i, s.liveAt(now) && i.liveAt(now), refs(List.of(i)));
     }
 
-    private record Refs(Map<UUID, AssetView> assets, Map<UUID, VideoView> videos) { }
+    private record Refs(Map<UUID, AssetView> assets, Map<UUID, VideoView> videos, Set<UUID> withKnowledge) { }
 
+    /** Una consulta por tipo de referencia (archivos, vídeos y, solo si hay vídeos del servicio, su conocimiento): nunca N+1. */
     private Refs refs(List<CourseItem> items) {
         List<UUID> assetIds = items.stream().map(CourseItem::getAssetId).filter(Objects::nonNull).toList();
         List<UUID> videoIds = items.stream().map(CourseItem::getVideoId).filter(Objects::nonNull).toList();
-        return new Refs(assets.findAll(assetIds), videos.findAll(videoIds));
+        Map<UUID, VideoView> found = videos.findAll(videoIds);
+        List<UUID> serviceIds = found.values().stream().filter(v -> v.provider() == MediaProvider.VIDEO_SERVICE).map(VideoView::id).toList();
+        return new Refs(assets.findAll(assetIds), found, serviceIds.isEmpty() ? Set.of() : knowledge.withKnowledge(serviceIds));
     }
 
     private static ItemView item(CourseItem i, boolean visible, Refs refs) {
@@ -140,7 +170,8 @@ public class MaterialViews {
             case LINK -> link = new LinkInfo(i.getLinkUrl());
             case VIDEO -> {
                 VideoView v = refs.videos().get(i.getVideoId());
-                if (v != null) video = new VideoInfo(v.id(), v.provider(), v.externalId(), v.status(), v.durationSeconds(), v.thumbnailUrl(), v.embedUrl());
+                if (v != null) video = new VideoInfo(v.id(), v.provider(), v.externalId(), v.status(), v.durationSeconds(), v.thumbnailUrl(), v.embedUrl(),
+                        refs.withKnowledge().contains(v.id()));
             }
             case PAGE, FORUM, ASSIGNMENT -> { }
         }

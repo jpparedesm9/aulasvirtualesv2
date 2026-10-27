@@ -42,6 +42,7 @@ public enum ErrorCode {
     VIDEO_UPLOAD_NOT_VISIBLE(HttpStatus.CONFLICT, "error.video.upload-not-visible"),
     VIDEO_UPLOAD_EXPIRED(HttpStatus.GONE, "error.video.upload-expired"),
     VIDEO_UPLOAD_NOT_PENDING(HttpStatus.CONFLICT, "error.video.upload-not-pending"),
+    VIDEO_SEARCH_NOT_READY(HttpStatus.SERVICE_UNAVAILABLE, "error.video.search-not-ready"),
     VERSION_CONFLICT(HttpStatus.CONFLICT, "error.site.version-conflict"),
     MAINTENANCE(HttpStatus.SERVICE_UNAVAILABLE, "error.maintenance"),
     AI_NOT_CONFIGURED(HttpStatus.CONFLICT, "error.ai.not-configured"),

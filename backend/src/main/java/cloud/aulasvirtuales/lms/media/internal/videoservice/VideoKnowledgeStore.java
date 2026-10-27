@@ -1,9 +1,14 @@
 package cloud.aulasvirtuales.lms.media.internal.videoservice;
 
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.math.BigDecimal;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -67,6 +72,21 @@ public class VideoKnowledgeStore {
     @Transactional(readOnly = true)
     public boolean hasKnowledge(UUID videoId) {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM media_video_knowledge WHERE video_id = ?)", Boolean.class, videoId));
+    }
+
+    /** De esos vídeos, los que tienen conocimiento en la institución actual (una sola consulta; {@code tenant_id} explícito, no solo RLS). */
+    @Transactional(readOnly = true)
+    public Set<UUID> withKnowledge(Collection<UUID> videoIds) {
+        if (videoIds.isEmpty()) return Set.of();
+        return new HashSet<>(jdbc.queryForList("SELECT video_id FROM media_video_knowledge WHERE tenant_id = ? AND video_id = ANY(CAST(? AS uuid[]))",
+                UUID.class, TenantContext.require(), videoIds.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}"))));
+    }
+
+    /** ¿Guarda el conocimiento del vídeo su Markdown? (sin leerlo). */
+    @Transactional(readOnly = true)
+    public boolean hasMarkdown(UUID videoId) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM media_video_knowledge WHERE video_id = ? AND markdown IS NOT NULL)",
+                Boolean.class, videoId));
     }
 
     /** Markdown del análisis ({@code knowledge.md}), si lo hay. Se descarga, nunca se renderiza (spec §7.8). */

@@ -1,6 +1,7 @@
 package cloud.aulasvirtuales.lms.material;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -48,4 +49,15 @@ public interface Materials {
     void renameActivityItem(UUID courseId, UUID itemId, String title);
     /** Como {@link #renameActivityItem(UUID, UUID, String)} pero solo del tipo de actividad dado. */
     void renameActivityItem(UUID courseId, UUID itemId, String title, ItemKind kind);
+    /**
+     * Conocimiento de los ítems de vídeo del curso visibles para el usuario actual (editores: todos; resto: sección e ítem vivos), en el
+     * orden del material; solo los que tienen conocimiento. Exige poder ver el curso (404/403 como {@link #canView}).
+     */
+    List<VideoKnowledgeSummary> videoKnowledge(UUID courseId);
+    /**
+     * Búsqueda por significado en los chunks de los vídeos del curso visibles para el usuario actual (misma regla), con un vector ya
+     * calculado ({@code AiGateway.embed}, fuera de toda transacción) del modelo {@code modelId}. {@code limit} se acota a 1..20. Exige poder
+     * ver el curso. Lista vacía si no hay vídeos o vectores de ese modelo.
+     */
+    List<VideoChunkMatch> searchVideoChunks(UUID courseId, String modelId, float[] query, int limit);
 }
