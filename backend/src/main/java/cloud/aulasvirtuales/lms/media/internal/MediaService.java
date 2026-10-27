@@ -19,7 +19,7 @@ import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfigPr
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceException;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceHttpClient;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceProperties;
-import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceSignatures;
+import com.kiwikoders.video.PlaybackSigner;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceStatus;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceVideoView;
 import cloud.aulasvirtuales.lms.media.internal.domain.MediaCollection;
@@ -715,7 +715,7 @@ public class MediaService implements Videos {
         Instant expiresAt = Instant.now().plus(videoServiceProps.playbackTtl()).truncatedTo(ChronoUnit.SECONDS);
         long exp = expiresAt.getEpochSecond();
         String vid = v.getExternalId();
-        String sig = VideoServiceSignatures.playbackToken(c.playbackSecret(), vid, exp);
+        String sig = PlaybackSigner.sign(c.playbackSecret(), vid, exp);
         String delivery = c.deliveryBaseUrl().replaceAll("/+$", "");
         return new PlaybackUrl(delivery + "/embed/" + vid + "?t=" + c.projectId() + "." + exp + "." + sig + "&progress=5",
                 PlaybackUrl.VIDEO_SERVICE, delivery + "/p/" + c.projectId() + "/" + exp + "/" + sig + "/" + vid, c.deliveryOrigin(), expiresAt);

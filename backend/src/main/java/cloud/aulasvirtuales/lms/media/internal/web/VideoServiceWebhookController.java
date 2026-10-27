@@ -2,7 +2,7 @@ package cloud.aulasvirtuales.lms.media.internal.web;
 
 import cloud.aulasvirtuales.lms.media.internal.MediaService;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfigProvider;
-import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceSignatures;
+import com.kiwikoders.video.Webhooks;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.time.Instant;
@@ -49,8 +49,8 @@ public class VideoServiceWebhookController {
                                         @RequestHeader(value = SIGNATURE, required = false) String signature)
             throws IOException {
         byte[] body = readBounded(request);
-        if (body == null || !VideoServiceSignatures.verifyWebhook(config.current().webhookSecret(), timestamp, body, signature,
-                Instant.now().getEpochSecond(), VideoServiceSignatures.DEFAULT_TOLERANCE_SEC)) {
+        if (body == null || !Webhooks.verify(config.current().webhookSecret(), timestamp, body, signature,
+                Instant.now().getEpochSecond(), Webhooks.DEFAULT_TOLERANCE_SEC)) {
             return ResponseEntity.status(401).build();
         }
         JsonNode n;

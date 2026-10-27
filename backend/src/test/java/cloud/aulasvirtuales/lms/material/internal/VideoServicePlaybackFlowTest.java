@@ -2,7 +2,7 @@ package cloud.aulasvirtuales.lms.material.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceSignatures;
+import com.kiwikoders.video.PlaybackSigner;
 import cloud.aulasvirtuales.lms.support.FakeVideoService;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.time.Duration;
@@ -55,7 +55,7 @@ class VideoServicePlaybackFlowTest extends VideoServiceFlowSupport {
         assertThat(m.matches()).as(embed).isTrue();
         String origin = m.group(1);
         long exp = Long.parseLong(m.group(4));
-        String sig = VideoServiceSignatures.playbackToken(FakeVideoService.PLAYBACK_SECRET, vid, exp);
+        String sig = PlaybackSigner.sign(FakeVideoService.PLAYBACK_SECRET, vid, exp);
         assertThat(m.group(2)).isEqualTo(vid);
         assertThat(m.group(3)).isEqualTo(FakeVideoService.PROJECT_ID);
         assertThat(m.group(5)).isEqualTo(sig);

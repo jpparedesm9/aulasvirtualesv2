@@ -8,7 +8,7 @@ import cloud.aulasvirtuales.lms.media.internal.videoservice.UploadGrantView;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfig;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceHttpClient;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceProperties;
-import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceSignatures;
+import com.kiwikoders.video.Webhooks;
 import cloud.aulasvirtuales.lms.settings.PlatformSettings;
 import cloud.aulasvirtuales.lms.settings.SettingKeys;
 import java.net.URI;
@@ -132,7 +132,7 @@ class FakeVideoServiceTest extends AbstractIntegrationTest {
 
         String body = fake.webhookBody("vid_01J9ZX4Y7Q8R2K5M3N6P0T1V2W", "video.upload_completed");
         long ts = System.currentTimeMillis() / 1000;
-        assertThat(VideoServiceSignatures.verifyWebhook(FakeVideoService.WEBHOOK_SECRET, Long.toString(ts), body.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+        assertThat(Webhooks.verify(FakeVideoService.WEBHOOK_SECRET, Long.toString(ts), body.getBytes(java.nio.charset.StandardCharsets.UTF_8),
                 FakeVideoService.sign(FakeVideoService.WEBHOOK_SECRET, ts, body), ts, 300)).isTrue();
     }
 }
