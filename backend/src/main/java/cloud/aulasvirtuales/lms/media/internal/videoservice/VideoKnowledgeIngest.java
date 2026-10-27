@@ -28,9 +28,27 @@ public class VideoKnowledgeIngest {
     private static final int MAX_CHUNK_ID = 200;
     private static final int MAX_LANG = 32;
 
-    /** Fallo de la ingesta (HTTP, descarga, tope o validación): cuenta para {@code analysis_ingest_failures}. Mensaje fijo, sin URLs. */
+    /**
+     * Fallo de la ingesta. Mensaje fijo, sin URLs. {@link #transientFailure()} (ruling R14, desvío del literal de §3.9): red, plazo agotado,
+     * HTTP 5xx o 429 del servicio o del almacén de artefactos → NO cuenta para {@code analysis_ingest_failures} (una caída de unos minutos
+     * no debe dar por imposible la ingesta); validación, topes, URL rechazada y el resto de 4xx sí cuentan.
+     */
     public static final class IngestException extends RuntimeException {
-        IngestException(String message) { super(message, null, false, false); }
+        private final boolean transientFailure;
+
+        IngestException(String message) { this(message, false); }
+
+        IngestException(String message, boolean transientFailure) {
+            super(message, null, false, false);
+            this.transientFailure = transientFailure;
+        }
+
+        public boolean transientFailure() { return transientFailure; }
+    }
+
+    /** Red o plazo (status 0 sin código propio), 5xx o 429: pasajero. */
+    static boolean isTransient(VideoServiceException e) {
+        return (e.status() == 0 && e.code().isEmpty()) || e.status() >= 500 || e.status() == 429;
     }
 
     /** Artefactos validados de un {@code arev}: el conocimiento, el Markdown (o null) y los chunks válidos con el recuento de los descartados. */
@@ -56,7 +74,7 @@ public class VideoKnowledgeIngest {
             found = client.getAnalysis(c, externalId, arev);
         } catch (VideoServiceException e) {
             if (e.status() == 409 && "ANALYSIS_NOT_READY".equals(e.code())) return Optional.empty();
-            throw new IngestException("lectura del análisis fallida: " + e.status() + " " + e.code());
+            throw new IngestException("lectura del análisis fallida: " + e.status() + " " + e.code(), isTransient(e));
         }
         if (found.isEmpty()) return Optional.empty();
         AnalysisView a = found.get();
@@ -66,20 +84,22 @@ public class VideoKnowledgeIngest {
         if (a.knowledgeUrl() == null || a.chunksUrl() == null) throw new IngestException("el análisis no trae knowledge.json o chunks.jsonl");
 
         VideoServiceProperties.Knowledge caps = props.knowledge();
-        KnowledgeDoc doc = knowledge(download(a.knowledgeUrl(), caps.maxKnowledgeBytes(), "knowledge.json"), a.id(), externalId, arev);
-        byte[] chunkBytes = download(a.chunksUrl(), caps.maxChunksBytes(), "chunks.jsonl");
+        KnowledgeDoc doc = knowledge(download(c, a.knowledgeUrl(), caps.maxKnowledgeBytes(), "knowledge.json"), a.id(), externalId, arev);
+        byte[] chunkBytes = download(c, a.chunksUrl(), caps.maxChunksBytes(), "chunks.jsonl");
         String markdown = a.markdownUrl() == null ? null
-                : new String(download(a.markdownUrl(), caps.maxMarkdownBytes(), "knowledge.md"), StandardCharsets.UTF_8).replace("\u0000", "");
+                : new String(download(c, a.markdownUrl(), caps.maxMarkdownBytes(), "knowledge.md"), StandardCharsets.UTF_8).replace("\u0000", "");
         List<ChunkLine> chunks = new ArrayList<>();
         int invalid = chunks(chunkBytes, externalId, arev, chunks);
+        // un chunks.jsonl con contenido pero sin ninguna línea válida no sustituye a los chunks del arev anterior: cuenta como fallo
+        if (chunks.isEmpty() && invalid > 0) throw new IngestException("chunks.jsonl sin líneas válidas");
         return Optional.of(new Fetched(doc, markdown, List.copyOf(chunks), invalid));
     }
 
-    private byte[] download(String url, long max, String name) {
+    private byte[] download(VideoServiceConfig c, String url, long max, String name) {
         try {
-            return client.downloadArtifact(url, max);
+            return client.downloadArtifact(c, url, max);
         } catch (VideoServiceException e) {
-            throw new IngestException(name + ": " + e.getMessage());
+            throw new IngestException(name + ": " + e.getMessage(), isTransient(e));
         }
     }
 

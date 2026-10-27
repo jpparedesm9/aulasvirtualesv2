@@ -45,6 +45,8 @@ public class VideoServiceHttpClient {
     private final ObjectMapper mapper;
     private final HttpClient http;
     private final ExecutorService reader = Executors.newVirtualThreadPerTaskExecutor();
+    /** Resolución DNS de los hosts de artefactos (costura para pruebas). */
+    private volatile ArtifactUrlPolicy.Resolver resolver = java.net.InetAddress::getAllByName;
 
     public VideoServiceHttpClient(VideoServiceProperties props, ObjectMapper mapper) {
         this.props = props;
@@ -184,22 +186,32 @@ public class VideoServiceHttpClient {
     }
 
     /**
-     * {@code GET} sin credenciales de un artefacto del análisis (URL prefirmada de {@link AnalysisView}): sin redirecciones, plazo total
-     * {@code knowledge.downloadTimeout} (cabeceras + cuerpo) y tope de {@code maxBytes} sobre los bytes LEÍDOS (no se fía de
-     * {@code Content-Length}). Ningún mensaje lleva la URL ni el cuerpo.
+     * {@code GET} sin credenciales de un artefacto del análisis (URL prefirmada de {@link AnalysisView}). Antes de cualquier petición la URL
+     * pasa {@link ArtifactUrlPolicy} (https a un host público, o el origen de la API/entrega configuradas); sin redirecciones, plazo total
+     * {@code knowledge.downloadTimeout} (resolución + cabeceras + cuerpo) y tope de {@code maxBytes} sobre los bytes LEÍDOS (no se fía de
+     * {@code Content-Length}). Ningún mensaje lleva la URL ni el cuerpo. Códigos propios (status 0): {@code ARTIFACT_URL_INVALID},
+     * {@code ARTIFACT_URL_REJECTED}, {@code ARTIFACT_TOO_LARGE}; status 0 con código vacío = fallo de red o plazo agotado.
      */
-    public byte[] downloadArtifact(String url, long maxBytes) {
+    public byte[] downloadArtifact(VideoServiceConfig c, String url, long maxBytes) {
         Duration timeout = props.knowledge().downloadTimeout();
+        long deadline = System.nanoTime() + timeout.toNanos();
         HttpRequest req;
         try {
-            URI uri = URI.create(url);
-            if (!"https".equalsIgnoreCase(uri.getScheme()) && !"http".equalsIgnoreCase(uri.getScheme())) throw new IllegalArgumentException();
+            ArtifactUrlPolicy.Resolver r = resolver;
+            URI uri = reader.submit(() -> ArtifactUrlPolicy.check(c, url, r)).get(remaining(deadline), TimeUnit.NANOSECONDS);
             req = HttpRequest.newBuilder(uri).timeout(timeout).GET().build();
-        } catch (IllegalArgumentException | NullPointerException e) {
-            throw new VideoServiceException(0, "", "la URL de un artefacto del análisis no es válida");
+        } catch (TimeoutException e) {
+            throw new VideoServiceException(0, "", "tiempo de espera agotado descargando un artefacto del análisis");
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof VideoServiceException v) throw v;
+            throw new VideoServiceException(0, "ARTIFACT_URL_INVALID", "la URL de un artefacto del análisis no es válida");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new VideoServiceException(0, "", "descarga de un artefacto del análisis interrumpida");
+        } catch (IllegalArgumentException e) {
+            throw new VideoServiceException(0, "ARTIFACT_URL_INVALID", "la URL de un artefacto del análisis no es válida");
         }
         int cap = (int) Math.min(Math.max(0, maxBytes), Integer.MAX_VALUE - 8);
-        long deadline = System.nanoTime() + timeout.toNanos();
         CompletableFuture<HttpResponse<InputStream>> pending = null;
         InputStream in = null;
         try {
@@ -210,7 +222,7 @@ public class VideoServiceHttpClient {
             if (status < 200 || status >= 300) throw new VideoServiceException(status, "", "el almacén de artefactos respondió HTTP " + status);
             InputStream stream = in;
             byte[] bytes = reader.submit(() -> stream.readNBytes(cap + 1)).get(remaining(deadline), TimeUnit.NANOSECONDS);
-            if (bytes.length > cap) throw new VideoServiceException(0, "", "artefacto del análisis demasiado grande");
+            if (bytes.length > cap) throw new VideoServiceException(0, "ARTIFACT_TOO_LARGE", "artefacto del análisis demasiado grande");
             return bytes;
         } catch (TimeoutException e) {
             throw new VideoServiceException(0, "", "tiempo de espera agotado descargando un artefacto del análisis");
@@ -321,6 +333,9 @@ public class VideoServiceHttpClient {
     }
 
     private static long remaining(long deadline) { return Math.max(1, deadline - System.nanoTime()); }
+
+    /** Solo pruebas: sustituye la resolución DNS de {@link ArtifactUrlPolicy}. */
+    void resolver(ArtifactUrlPolicy.Resolver r) { this.resolver = r; }
 
     @PreDestroy
     void close() {

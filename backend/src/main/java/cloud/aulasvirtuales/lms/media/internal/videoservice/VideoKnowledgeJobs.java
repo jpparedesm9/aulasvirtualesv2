@@ -34,7 +34,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *       chunks (atómico: los de otro {@code arev} se borran solo tras escribir los nuevos) y contador de fallos a 0. Tras el commit,
  *       {@link VideoKnowledgeReady}.</li>
  * </ol>
- * Cada fallo (HTTP, descarga, tope, validación o escritura) suma uno a {@code analysis_ingest_failures} en una tx corta; al
+ * Cada fallo (4xx, tope, URL rechazada, validación o escritura) suma uno a {@code analysis_ingest_failures} en una tx corta (los pasajeros
+ * —red, plazo, 5xx, 429— solo aplazan el vídeo al final de la cola, ruling R14); al
  * {@value #MAX_FAILURES}.º el análisis queda {@code failed} con {@link MediaVideo#INGEST_FAILED} y sale de la selección hasta un {@code arev}
  * nuevo. Los avisos llevan el id local del vídeo y un motivo fijo: nunca URLs de artefactos ni cuerpos.
  */
@@ -111,6 +112,11 @@ public class VideoKnowledgeJobs {
         try {
             fetched = ingest.fetch(c, d.externalId(), d.arev());   // fuera de toda transacción
         } catch (VideoKnowledgeIngest.IngestException e) {
+            if (e.transientFailure()) {
+                log.debug("Ingesta del conocimiento del vídeo {} aplazada por un fallo pasajero ({})", d.id(), e.getClass().getSimpleName());
+                touch(d);   // R14: red, 5xx o 429 no gastan el presupuesto de fallos; al final de la cola
+                return false;
+            }
             failed(d, e.getMessage());
             return false;
         } catch (RuntimeException e) {
@@ -130,7 +136,12 @@ public class VideoKnowledgeJobs {
             return false;
         }
         if (!Boolean.TRUE.equals(saved)) return false;
-        if (f.invalidLines() > 0) log.info("Conocimiento del vídeo {} (arev {}): {} líneas de chunks descartadas", d.id(), d.arev(), f.invalidLines());
+        int lines = f.invalidLines() + f.chunks().size();
+        if (f.invalidLines() * 5 > lines) {
+            log.warn("Conocimiento del vídeo {} (arev {}): {} de {} líneas de chunks descartadas", d.id(), d.arev(), f.invalidLines(), lines);
+        } else if (f.invalidLines() > 0) {
+            log.info("Conocimiento del vídeo {} (arev {}): {} de {} líneas de chunks descartadas", d.id(), d.arev(), f.invalidLines(), lines);
+        }
         events.publishEvent(new VideoKnowledgeReady(d.id(), tenant, d.arev()));
         return true;
     }

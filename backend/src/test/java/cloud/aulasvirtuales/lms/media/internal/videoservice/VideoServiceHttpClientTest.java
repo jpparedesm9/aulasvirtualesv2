@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -37,7 +39,7 @@ class VideoServiceHttpClientTest {
 
     VideoServiceHttpClient client(Duration timeout) {
         return new VideoServiceHttpClient(new VideoServiceProperties("https://api.example.test", Duration.ofSeconds(2), timeout,
-                Duration.ofHours(2), Duration.ofMinutes(2), Duration.ofMinutes(10), null, null), JsonMapper.builder().build());
+                Duration.ofHours(2), null, null), JsonMapper.builder().build());
     }
 
     void reply(HttpExchange ex, int status, String body) throws IOException {
@@ -299,7 +301,7 @@ class VideoServiceHttpClientTest {
 
     VideoServiceHttpClient downloader(Duration downloadTimeout) {
         return new VideoServiceHttpClient(new VideoServiceProperties("https://api.example.test", Duration.ofSeconds(2), Duration.ofSeconds(2),
-                Duration.ofHours(2), Duration.ofMinutes(2), Duration.ofMinutes(10),
+                Duration.ofHours(2),
                 new VideoServiceProperties.Knowledge(0, 0, 0, downloadTimeout), null), JsonMapper.builder().build());
     }
 
@@ -307,7 +309,7 @@ class VideoServiceHttpClientTest {
     void downloadArtifactSendsNoCredentialsAndReturnsTheBytes() {
         server.createContext("/artifacts/a/knowledge.json", ex -> reply(ex, 200, "{\"ok\":true}"));
         server.start();
-        byte[] got = downloader(Duration.ofSeconds(2)).downloadArtifact(base + "/artifacts/a/knowledge.json?X-Amz-Signature=SECRETSIG", 1024);
+        byte[] got = downloader(Duration.ofSeconds(2)).downloadArtifact(config(), base + "/artifacts/a/knowledge.json?X-Amz-Signature=SECRETSIG", 1024);
         assertThat(new String(got, StandardCharsets.UTF_8)).isEqualTo("{\"ok\":true}");
         assertThat(auth.get()).isNull();
     }
@@ -322,10 +324,10 @@ class VideoServiceHttpClientTest {
             }
         });
         server.start();
-        assertThatThrownBy(() -> downloader(Duration.ofSeconds(2)).downloadArtifact(base + "/artifacts/a/chunks.jsonl?X-Amz-Signature=SECRETSIG", 1000))
+        assertThatThrownBy(() -> downloader(Duration.ofSeconds(2)).downloadArtifact(config(), base + "/artifacts/a/chunks.jsonl?X-Amz-Signature=SECRETSIG", 1000))
                 .isInstanceOfSatisfying(VideoServiceException.class, e -> assertThat(e.getMessage())
                         .isEqualTo("artefacto del análisis demasiado grande").doesNotContain("SECRETSIG"));
-        assertThat(downloader(Duration.ofSeconds(2)).downloadArtifact(base + "/artifacts/a/chunks.jsonl", 4096)).hasSize(4096);
+        assertThat(downloader(Duration.ofSeconds(2)).downloadArtifact(config(), base + "/artifacts/a/chunks.jsonl", 4096)).hasSize(4096);
     }
 
     @Test
@@ -336,7 +338,7 @@ class VideoServiceHttpClientTest {
             ex.close();
         });
         server.start();
-        assertThatThrownBy(() -> downloader(Duration.ofSeconds(2)).downloadArtifact(base + "/artifacts/a/knowledge.md?X-Amz-Signature=SECRETSIG", 1000))
+        assertThatThrownBy(() -> downloader(Duration.ofSeconds(2)).downloadArtifact(config(), base + "/artifacts/a/knowledge.md?X-Amz-Signature=SECRETSIG", 1000))
                 .isInstanceOfSatisfying(VideoServiceException.class, e -> {
                     assertThat(e.status()).isEqualTo(302);
                     assertThat(e.getMessage()).doesNotContain("SECRETSIG").doesNotContain("127.0.0.1").doesNotContain("169.254");
@@ -350,9 +352,67 @@ class VideoServiceHttpClientTest {
             reply(ex, 200, "{}");
         });
         server.start();
-        assertThatThrownBy(() -> downloader(Duration.ofMillis(300)).downloadArtifact(base + "/artifacts/a/knowledge.json?X-Amz-Signature=SECRETSIG", 1000))
+        assertThatThrownBy(() -> downloader(Duration.ofMillis(300)).downloadArtifact(config(), base + "/artifacts/a/knowledge.json?X-Amz-Signature=SECRETSIG", 1000))
                 .isInstanceOfSatisfying(VideoServiceException.class, e -> assertThat(e.getMessage())
                         .isEqualTo("tiempo de espera agotado descargando un artefacto del análisis"));
-        assertThatThrownBy(() -> downloader(Duration.ofSeconds(1)).downloadArtifact("ftp://x/y", 1000)).isInstanceOf(VideoServiceException.class);
+        assertThatThrownBy(() -> downloader(Duration.ofSeconds(1)).downloadArtifact(config(), "ftp://x/y", 1000)).isInstanceOf(VideoServiceException.class);
+    }
+
+    static InetAddress[] at(String host, int... ip) throws java.net.UnknownHostException {
+        byte[] b = new byte[ip.length];
+        for (int i = 0; i < ip.length; i++) b[i] = (byte) ip[i];
+        return new InetAddress[]{InetAddress.getByAddress(host, b)};
+    }
+
+    @Test
+    void artifactPolicyAcceptsHttpsToAPublicHost() {
+        URI u = ArtifactUrlPolicy.check(config(), "https://artifacts.example.test/vp/k.json?X-Amz-Signature=S", h -> at(h, 93, 184, 216, 34));
+        assertThat(u.getHost()).isEqualTo("artifacts.example.test");
+        // el origen de la entrega configurada también vale (aunque sea otro host que la API)
+        VideoServiceConfig c = new VideoServiceConfig("https://api.example.test", base, "prj_X", API_KEY, "ps", "ws", "", "", "");
+        assertThat(ArtifactUrlPolicy.check(c, base + "/artifacts/a/knowledge.json", h -> { throw new AssertionError("no debe resolver"); }))
+                .isNotNull();
+    }
+
+    @Test
+    void artifactPolicyRejectsPlainHttpLiteralIpsAndPrivateResolutionsWithoutCallingOut() {
+        server.createContext("/", ex -> reply(ex, 200, "{}"));
+        server.start();
+        VideoServiceHttpClient c = downloader(Duration.ofSeconds(2));
+        java.util.concurrent.atomic.AtomicReference<InetAddress[]> answer = new java.util.concurrent.atomic.AtomicReference<>();
+        c.resolver(h -> answer.get());
+        List<String> rejected = List.of("http://artifacts.example.test/k.json", "https://93.184.216.34/k.json", "https://[2606:4700::1]/k.json",
+                "https://127.0.0.1:" + server.getAddress().getPort() + "/k.json", "http://127.0.0.1:1/k.json");
+        for (String url : rejected) {
+            assertThatThrownBy(() -> c.downloadArtifact(config(), url + "?X-Amz-Signature=SECRETSIG", 1000))
+                    .isInstanceOfSatisfying(VideoServiceException.class, e -> {
+                        assertThat(e.code()).isEqualTo("ARTIFACT_URL_REJECTED");
+                        assertThat(e.getMessage()).doesNotContain("SECRETSIG").doesNotContain("example").doesNotContain("127.0.0.1");
+                    });
+        }
+        List<InetAddress[]> privates = new java.util.ArrayList<>();
+        try {
+            privates.add(at("h", 127, 0, 0, 1));
+            privates.add(at("h", 169, 254, 169, 254));
+            privates.add(at("h", 10, 1, 2, 3));
+            privates.add(at("h", 192, 168, 0, 1));
+            privates.add(at("h", 100, 64, 0, 1));
+            privates.add(at("h", 0, 0, 0, 0));
+            privates.add(new InetAddress[]{InetAddress.getByName("fd00::1")});
+            privates.add(new InetAddress[]{InetAddress.getByName("fe80::1")});
+            privates.add(new InetAddress[]{InetAddress.getByAddress("h", new byte[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (byte) 0xff, (byte) 0xff, 127, 0, 0, 1})});
+            privates.add(new InetAddress[]{at("h", 93, 184, 216, 34)[0], at("h", 10, 0, 0, 1)[0]});   // una pública y una privada: no
+        } catch (java.net.UnknownHostException e) {
+            throw new IllegalStateException(e);
+        }
+        for (InetAddress[] a : privates) {
+            answer.set(a);
+            assertThatThrownBy(() -> c.downloadArtifact(config(), "https://artifacts.example.test/k.json?X-Amz-Signature=SECRETSIG", 1000))
+                    .isInstanceOfSatisfying(VideoServiceException.class, e -> assertThat(e.code()).isEqualTo("ARTIFACT_URL_REJECTED"));
+        }
+        assertThatThrownBy(() -> c.downloadArtifact(config(), "https://user:pw@artifacts.example.test/k.json", 1000))
+                .isInstanceOfSatisfying(VideoServiceException.class, e -> assertThat(e.code()).isEqualTo("ARTIFACT_URL_INVALID"));
+        assertThat(auth.get()).isNull();   // el servidor local nunca recibió nada
+        assertThat(lastMethodPath.get()).isNull();
     }
 }

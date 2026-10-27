@@ -311,7 +311,7 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
         Seeded s = seed(tenant, 1);
         publish(s, 1);
         VideoServiceProperties small = new VideoServiceProperties(props.webhookBaseUrl(), props.connectTimeout(), props.requestTimeout(),
-                props.playbackTtl(), props.pollDelay(), props.originsSyncDelay(),
+                props.playbackTtl(),
                 new VideoServiceProperties.Knowledge(100, props.knowledge().maxChunksBytes(), props.knowledge().maxMarkdownBytes(), Duration.ofSeconds(5)),
                 props.index());
         VideoServiceHttpClient client = new VideoServiceHttpClient(small, mapper);
@@ -334,7 +334,7 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
     void tenFailuresMarkIngestFailedAndRefreshKeepsIt() {
         Seeded s = seed(tenant, 1);
         publish(s, 1);
-        fake.failWith("GET", analysisPath(s), 500, "INTERNAL");
+        fake.failWith("GET", analysisPath(s), 403, "FORBIDDEN");   // un 4xx sí cuenta (R14)
         for (int i = 1; i <= 10; i++) {
             tick(tenant);
             assertThat(row(tenant, s.id()).getAnalysisIngestFailures()).isEqualTo(i);
@@ -366,6 +366,63 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void transientFailuresNeverCountTowardsIngestFailed() {
+        Seeded s = seed(tenant, 1);
+        publish(s, 1);
+        String chunksPath = "/artifacts/" + s.external() + "/chunks.jsonl";
+        for (int i = 0; i < 12; i++) {
+            fake.clearFailures();
+            switch (i % 3) {
+                case 0 -> fake.failWith("GET", analysisPath(s), 503, "UNAVAILABLE");
+                case 1 -> fake.failWith("GET", analysisPath(s), 429, "RATE_LIMITED");
+                default -> fake.failWith("GET", chunksPath, 502, "BAD_GATEWAY");
+            }
+            tick(tenant);
+        }
+        MediaVideo v = row(tenant, s.id());
+        assertThat(v.getAnalysisIngestFailures()).isZero();
+        assertThat(v.getAnalysisStatus()).isEqualTo("ready");
+        assertThat(v.getAnalysisError()).isNull();
+        assertThat(fake.count("GET", analysisPath(s))).isEqualTo(12);   // se reintentó en cada pasada
+
+        fake.clearFailures();
+        tick(tenant);
+        assertThat(TenantContext.runAs(tenant, () -> knowledge.hasKnowledge(s.id()))).isTrue();
+    }
+
+    @Test
+    void validationFailuresDoCountTowardsIngestFailed() {
+        Seeded s = seed(tenant, 1);
+        fake.setKnowledge(s.external(), 1, "{no es json", chunksJsonl(s.external(), 1), MARKDOWN);
+        for (int i = 1; i <= 10; i++) tick(tenant);
+        MediaVideo v = row(tenant, s.id());
+        assertThat(v.getAnalysisIngestFailures()).isEqualTo(10);
+        assertThat(v.getAnalysisError()).isEqualTo(MediaVideo.INGEST_FAILED);
+    }
+
+    @Test
+    void allCorruptChunksFailAndKeepThePreviousArev() {
+        Seeded s = seed(tenant, 1);
+        publish(s, 1);
+        tick(tenant);
+        tenantRun(tenant, jdbc -> jdbc.update("""
+                INSERT INTO media_video_chunk_embedding (chunk_id, tenant_id, video_id, model_id, dimensions, vector, norm, text_hash)
+                SELECT id, tenant_id, video_id, 'modelo-test', 3, CAST('{0.6,0.8,0}' AS real[]), 1, text_hash
+                  FROM media_video_chunk WHERE video_id = ? AND chunk_id = ?""", s.id(), s.external() + ":a1:c0001"));
+
+        fake.setKnowledge(s.external(), 2, knowledgeJson(s.external(), 2), "{roto\n[1]\n{\"id\":\"x\"}\n", MARKDOWN);
+        TenantContext.runAs(tenant, () -> videos.refreshFromProvider(s.id()));
+        tick(tenant);
+
+        assertThat(row(tenant, s.id()).getAnalysisIngestFailures()).isEqualTo(1);
+        assertThat(chunks(tenant, s.id(), 1)).isEqualTo(12);
+        assertThat(chunks(tenant, s.id(), 2)).isZero();
+        assertThat(this.<Integer>tenantSql(tenant, jdbc -> jdbc.queryForObject("SELECT count(*) FROM media_video_chunk_embedding WHERE video_id = ?",
+                Integer.class, s.id()))).isEqualTo(1);
+        assertThat(TenantContext.runAs(tenant, () -> knowledge.find(s.id())).orElseThrow().arev()).isEqualTo(1);
+    }
+
+    @Test
     void notReadyOrUnknownAnalysisIsSkippedWithoutCountingAFailure() {
         Seeded s = seed(tenant, 1);
         fake.failWith("GET", analysisPath(s), 409, "ANALYSIS_NOT_READY");
@@ -382,7 +439,7 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
     void successResetsFailureCounter() {
         Seeded s = seed(tenant, 1);
         publish(s, 1);
-        fake.failWith("GET", "/artifacts/" + s.external() + "/chunks.jsonl", 503, "UNAVAILABLE");
+        fake.failWith("GET", "/artifacts/" + s.external() + "/chunks.jsonl", 404, "NOT_FOUND");
         tick(tenant);
         tick(tenant);
         assertThat(row(tenant, s.id()).getAnalysisIngestFailures()).isEqualTo(2);
