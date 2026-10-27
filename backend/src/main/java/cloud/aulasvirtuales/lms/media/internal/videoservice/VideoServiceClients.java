@@ -19,6 +19,8 @@ public class VideoServiceClients {
 
     static final String USER_AGENT = "aulasvirtuales-backend";
 
+    private static final java.util.regex.Pattern SAFE_CODE = java.util.regex.Pattern.compile("^[A-Za-z0-9_.-]{1,64}$");
+
     private final VideoServiceProperties props;
     private final HttpClient http;
 
@@ -57,12 +59,24 @@ public class VideoServiceClients {
         try {
             result = op.apply(client);
         } catch (VideoServiceException e) {
-            throw e;
+            throw sanitised(e);
         } catch (RuntimeException e) {
             throw invalidResponse();
         }
         if (result == null) throw invalidResponse();
         return result;
+    }
+
+    /**
+     * El {@code error.code} del cuerpo llega tal cual al SDK y de ahí a {@code last_error}, auditoría, mensajes y logs: solo pasa si encaja
+     * en {@code ^[A-Za-z0-9_.-]{1,64}$}. Si no (o vacío) → misma etiqueta de estado {@code HTTP_<status>}, con mensaje fijo, sin causa ni
+     * detalles. Con estado 0 solo se conservan los códigos propios del SDK; cualquier otro → {@code INVALID_RESPONSE}.
+     */
+    private static VideoServiceException sanitised(VideoServiceException e) {
+        String code = e.code();
+        if (code != null && SAFE_CODE.matcher(code).matches()) return e;
+        if (e.status() != 0) return new VideoServiceException(e.status(), "HTTP_" + e.status(), "error del servicio de vídeo");
+        return new VideoServiceException(0, "INVALID_RESPONSE", "respuesta del servicio de vídeo no válida");
     }
 
     private static VideoServiceException invalidResponse() {

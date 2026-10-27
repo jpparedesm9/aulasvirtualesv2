@@ -14,7 +14,7 @@ tags: [decision, video, media, video-service, sdk, errores, build]
 1. **Sin reintentos en el SDK** (`maxRetries(0)`): AV ya reintenta en sus colas y sondeos, y los hilos de petición tienen presupuesto `requestTimeout` (10 s).
 2. **`VideoServiceClients`** (`@Component`): un solo `HttpClient` compartido (`followRedirects(NEVER)`, `connectTimeout`, cerrado en `@PreDestroy`) y un cliente fino del SDK por llamada, porque la configuración cambia en caliente desde la consola. Todas las llamadas pasan por `VideoServiceClients.call(config, op)`.
 3. **Las descargas de artefactos no usan el SDK.** `VideoServiceTransport` conserva `headStatus` (HEAD de entrega) y `downloadArtifact` con la política anti-SSRF R15 ([[0084-proveedor-de-video-propio-video-service]]), el tope de bytes y el plazo total. Del SDK solo se usa `getAnalysis`, que trae las URLs.
-4. **Una sola excepción**, `com.kiwikoders.video.VideoServiceException`: `status()` (0 si no hubo respuesta) y `code()` nunca vacío (`HTTP_<status>` si el cuerpo no es un error del contrato; `NETWORK_ERROR`, `TIMEOUT` o `INTERRUPTED` con status 0). Pasajero = `status 0` con uno de esos tres códigos, o `>= 500`, o `429`.
+4. **Una sola excepción**, `com.kiwikoders.video.VideoServiceException`: `status()` (0 si no hubo respuesta) y `code()` normalizado por `VideoServiceClients.call` (el SDK acepta cualquier cadena del cuerpo): solo pasa si encaja en `^[A-Za-z0-9_.-]{1,64}$`; si no, o si viene vacío, se relanza `HTTP_<status>` con mensaje fijo, sin causa ni detalles (con status 0, `INVALID_RESPONSE`); los códigos propios del SDK son `NETWORK_ERROR`, `TIMEOUT` o `INTERRUPTED` con status 0. Pasajero = `status 0` con uno de esos tres códigos, o `>= 500`, o `429`.
 5. **El 404 es excepción en el SDK.** `MediaService.readServiceVideo` lo vuelve `Optional.empty()`; `MediaJobs.deleteRemote` lo vuelve `false`; `VideoKnowledgeIngest.fetch` devuelve vacío con 404 o `409 ANALYSIS_NOT_READY`.
 6. **Jackson:** AV usa Jackson 3 (`tools.jackson`, Spring Boot 4) y el SDK Jackson 2 con su propio mapper; conviven y no se le pasa el `ObjectMapper` de Spring.
 7. **Reproducción y webhook** firman con `PlaybackSigner` y `Webhooks.verify` del SDK, con los mismos bytes que antes ([[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]]). `VideoServiceSignatures` se borró.
@@ -27,7 +27,7 @@ Se borraron `VideoServiceHttpClient` (+ test), la excepción propia, `VideoServi
 
 ## Higiene de errores
 - **Nunca registrar ni persistir `getMessage()` ni `toString()` de una excepción del SDK**: con `NETWORK_ERROR` el mensaje incluye el de la `IOException`, que puede llevar el host.
-- `VideoServiceClients.safeDescription(Throwable)` da `VideoServiceException <status> <code>` para el SDK y solo el nombre de clase para el resto. Lo usan `MediaScheduler` (5 manejadores), `PlatformVideoServiceController` y `ProblemAdvice` (sin traza para el SDK).
+- `VideoServiceClients.safeDescription(Throwable)` da `VideoServiceException <status> <code>` para el SDK y solo el nombre de clase para el resto. Lo usan `MediaScheduler` (5 manejadores) y `PlatformVideoServiceController`; `ProblemAdvice` no lo usa: compone estado y código por su cuenta (sin traza para el SDK).
 - `MediaJobs` persiste `status + " " + code`; `VideoServiceConnectionTester.describe` usa textos fijos por código.
 - `Analysis`, `Artifacts` y `UploadTarget` ya ocultan las URLs en `toString()`: aun así no se registran.
 

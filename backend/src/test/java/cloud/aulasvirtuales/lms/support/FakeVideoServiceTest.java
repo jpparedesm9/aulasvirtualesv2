@@ -242,6 +242,23 @@ class FakeVideoServiceTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void errorCodesFromTheBodyAreSanitisedAndContractCodesPassThrough() {
+        String id = fake.register(UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        String path = "/v1/videos/" + id;
+        for (String bad : new String[] {"a b<script>", "x".repeat(65), ""}) {
+            fake.respondRaw("GET", path, 422, "{\"error\":{\"code\":\"" + bad + "\",\"message\":\"m\"}}");
+            var e = org.junit.jupiter.api.Assertions.assertThrows(VideoServiceException.class, () -> clients.call(config, c -> c.getVideo(id)));
+            assertThat(e.status()).isEqualTo(422);
+            assertThat(e.code()).isEqualTo("HTTP_422");
+            assertThat(e.getCause()).isNull();
+        }
+        fake.respondRaw("GET", path, 409, "{\"error\":{\"code\":\"UPLOAD_NOT_FOUND\",\"message\":\"m\"}}");
+        var ok = org.junit.jupiter.api.Assertions.assertThrows(VideoServiceException.class, () -> clients.call(config, c -> c.getVideo(id)));
+        assertThat(ok.status()).isEqualTo(409);
+        assertThat(ok.code()).isEqualTo("UPLOAD_NOT_FOUND");
+    }
+
+    @Test
     void failWithComesBeforeTheKeyAndWebhookSignaturesVerify() {
         fake.failWith("POST", "/v1/videos", 429, "RATE_LIMITED");
         VideoServiceConfig wrongKey = new VideoServiceConfig(fake.baseUrl(), fake.baseUrl(), FakeVideoService.PROJECT_ID, "vp_otra_clave_AAAAAAAAAAAAAAAAAAAAAAAA",

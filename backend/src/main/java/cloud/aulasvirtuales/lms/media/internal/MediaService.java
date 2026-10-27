@@ -462,7 +462,7 @@ public class MediaService implements Videos {
             if (e.status() == 409 && "UPLOAD_NOT_PENDING".equals(e.code())) throw new DomainException(ErrorCode.VIDEO_UPLOAD_NOT_PENDING);
             throw providerError(e);
         }
-        if (g == null || g.url() == null || g.url().isEmpty()) {
+        if (g.url() == null || g.url().isEmpty()) {
             throw providerError(new VideoServiceException(0, "UPLOAD_TARGET_MISSING", "respuesta sin URL de subida"));
         }
         return grant(g);

@@ -22,7 +22,7 @@ El backend usa el SDK oficial `com.kiwikoders.video:video-sdk:0.1.1` en lugar de
 
 **Verificación:** backend 2733 pruebas en verde; frontend 3635 pruebas, typecheck, lint y build en verde (presupuesto 294/300 KB). e2e: `material-video-service` pasa 3/3; `material-video` (Bunny), `material-video-s3` y `material-flows` fallaron en el entorno de verificación en la página de secciones del curso («Todavía no hay temas aquí») y **no se comprobó si también fallan en `main`**; la rama no toca nada de eso fuera de vídeo, `pom.xml`, `Dockerfile` y `ProblemAdvice`.
 
-**Pendiente:** publicar el SDK en GitHub Packages o Maven Central y quitar `backend/libs-repo`; revisar a qué se deben los fallos de e2e; fusionar la rama (sobre `feat/video-service-provider`, que sigue pendiente de fusión y despliegue).
+**Pendiente:** publicar el SDK en GitHub Packages o Maven Central y quitar `backend/libs-repo`; revisar a qué se deben los fallos de e2e; fusionar la rama `feat/video-service-sdk` (su base `35854b82` es la punta de `main`; `feat/video-service-provider`, `ba7202c1`, ya está fusionada en `main`) y desplegar.
 
 ## Didáctica analítica y alcance para Freddy (2026-10-20)
 
