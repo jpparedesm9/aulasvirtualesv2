@@ -1,9 +1,13 @@
 'use client';
-import { BookOpen, CirclePlay, ClipboardCheck, FileText, Link2, MessagesSquare } from 'lucide-react';
+import { BookOpen, CirclePlay, ClipboardCheck, FileText, Link2, MessagesSquare, RefreshCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { Badge } from '@/components/ui/badge';
+import { lazy, Suspense, useState } from 'react';
+import { Badge, Button, useToast } from '@/components/ui';
+import { isApiError } from '@/lib/api/problem';
 import type { MaterialItemDto } from '@/lib/api/types';
+import { materialErrorMessage } from '@/lib/material/errors';
 import { extensionOf, hostOf } from '@/lib/material/files';
+import { useRequestVideoTranscription } from '@/lib/material/knowledge';
 import { formatBytes } from '@/lib/utils/datetime';
 
 export const KIND_ICONS = { PAGE: BookOpen, FILE: FileText, LINK: Link2, VIDEO: CirclePlay, FORUM: MessagesSquare, ASSIGNMENT: ClipboardCheck } as const;
@@ -35,4 +39,59 @@ export function itemMeta(item: MaterialItemDto): string {
 export function TranscribedBadge({ item }: { item: MaterialItemDto }) {
   const t = useTranslations('videoKnowledge');
   return item.video?.hasKnowledge ? <Badge tone="info" size="sm">{t('transcribed')}</Badge> : null;
+}
+
+const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
+
+const LazyRetranscribeDialog = lazy(() => import('./retranscribe-dialog').then((m) => ({ default: m.RetranscribeDialog })));
+
+/**
+ * «Volver a transcribir»: botón que, tras confirmar en un diálogo (`reanalyze: true`, tiene costo), pide un análisis nuevo. Vive junto al
+ * botón de descarga del Markdown en el panel de conocimiento y, si el servicio dice que ya hay transcripción, en lugar de «Transcribir».
+ * El diálogo se carga al pulsarlo (`React.lazy`: no se monta al cargar la página).
+ */
+export function RetranscribeButton({ courseId, itemId, size = 'sm' }: { courseId: string; itemId: string; size?: 'sm' | 'md' }) {
+  const t = useTranslations('videoKnowledge');
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button size={size} variant="secondary" leading={<RefreshCw {...ICON} />} onClick={() => setOpen(true)}>{t('retranscribe')}</Button>
+      {open ? <Suspense fallback={null}><LazyRetranscribeDialog courseId={courseId} itemId={itemId} open={open} onOpenChange={setOpen} /></Suspense> : null}
+    </>
+  );
+}
+
+/**
+ * «Transcribir» para quien edita un vídeo `READY` del servicio de vídeo: sin análisis (`none`) o con el último fallido, el botón; en curso
+ * (`queued`/`running`, o `ready` con la ingesta aún pendiente), la insignia «Transcribiendo…»; con conocimiento no pinta nada (ahí está
+ * `TranscribedBadge` y «Volver a transcribir» en el panel). Quien llama decide si el usuario edita. Los errores del servicio salen como
+ * aviso con el texto del problema y no se reintenta nada; si ya había transcripción (`VIDEO_ANALYSIS_EXISTS`) se ofrece «Volver a transcribir».
+ */
+export function TranscribeButton({ courseId, item }: { courseId: string; item: MaterialItemDto }) {
+  const t = useTranslations('videoKnowledge');
+  const tm = useTranslations('material');
+  const te = useTranslations('errors');
+  const { toast } = useToast();
+  const request = useRequestVideoTranscription(courseId, item.id);
+  const [exists, setExists] = useState(false);
+  const video = item.video;
+  if (!video || video.provider !== 'VIDEO_SERVICE' || video.status !== 'READY' || video.hasKnowledge === true) return null;
+  const status = video.analysisStatus;
+  if (status === 'queued' || status === 'running' || status === 'ready') return <Badge tone="info" size="sm">{t('transcribing')}</Badge>;
+  if (request.isSuccess) return <Badge tone="info" size="sm">{t('transcribing')}</Badge>;
+  if (exists) return <RetranscribeButton courseId={courseId} itemId={item.id} />;
+  const failed = status === 'failed';
+  const run = () => request.mutate(undefined, {
+    onSuccess: () => toast({ title: t('transcribeRequested'), tone: 'success' }),
+    onError: (e) => {
+      if (isApiError(e) && e.code === 'VIDEO_ANALYSIS_EXISTS') setExists(true);
+      toast({ title: materialErrorMessage(e, tm, te('generic')), tone: 'danger' });
+    },
+  });
+  return (
+    <>
+      <Button size="sm" variant="secondary" loading={request.isPending} onClick={run} leading={<RefreshCw {...ICON} />} aria-describedby={failed ? `transcribe-failed-${item.id}` : undefined}>{t('transcribe')}</Button>
+      {failed ? <span id={`transcribe-failed-${item.id}`} className="sr-only">{t('transcribeFailedHint')}</span> : null}
+    </>
+  );
 }

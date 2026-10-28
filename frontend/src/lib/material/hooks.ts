@@ -20,9 +20,13 @@ const PENDING_VIDEO: ReadonlySet<VideoStatus> = new Set<VideoStatus>(['CREATED',
 /** Proveedores que codifican fuera (Bunny y el servicio de vídeo): el estado cambia sin que el navegador haga nada. S3 queda READY al completar. */
 const ASYNC_PROVIDERS: ReadonlySet<string> = new Set(['BUNNY', 'VIDEO_SERVICE']);
 
-/** ¿Algún vídeo de Bunny o del servicio de vídeo sigue subiéndose o procesándose? Mientras tanto la lista se refresca sola. */
+/**
+ * ¿Algún vídeo de Bunny o del servicio de vídeo sigue subiéndose o procesándose, o uno del servicio se está transcribiendo (`queued`/`running`,
+ * o `ready` con la ingesta del conocimiento aún pendiente: el tope de fallos de la ingesta lo cierra como `failed`)? Mientras tanto la lista se refresca sola.
+ */
 export function hasPendingVideos(m: CourseMaterialDto | undefined): boolean {
-  return Boolean(m?.sections.some((s) => s.items.some((i) => i.video != null && ASYNC_PROVIDERS.has(i.video.provider) && PENDING_VIDEO.has(i.video.status))));
+  return Boolean(m?.sections.some((s) => s.items.some((i) => i.video != null && ASYNC_PROVIDERS.has(i.video.provider)
+    && (PENDING_VIDEO.has(i.video.status) || (i.video.provider === 'VIDEO_SERVICE' && (i.video.analysisStatus === 'queued' || i.video.analysisStatus === 'running' || (i.video.analysisStatus === 'ready' && i.video.hasKnowledge !== true)))))));
 }
 
 export function useCourseMaterial(courseId: string, view: MaterialView, enabled = true) {

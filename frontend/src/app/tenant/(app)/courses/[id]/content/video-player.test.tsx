@@ -254,3 +254,25 @@ describe('VideoPlayer — panel de conocimiento', () => {
   });
 });
 
+describe('VideoPlayer — transcribir bajo demanda', () => {
+  const ORIGIN = 'https://video.test';
+  const vs = (analysisStatus: 'none' | 'running', hasKnowledge = false): MaterialItemDto => ({ ...item('S3'), video: { ...item('S3').video!, provider: 'VIDEO_SERVICE', hasKnowledge, analysisStatus } });
+  beforeEach(() => { playback = { type: 'iframe', protocol: 'video-service', url: null, embedUrl: `${ORIGIN}/embed/vid_1?t=a&progress=5`, base: `${ORIGIN}/p/x/vid_1`, playerOrigin: ORIGIN, expiresAt: new Date(Date.now() + 7_200_000).toISOString() }; });
+
+  it('offersTranscribeToEditorsWhenThereIsNoKnowledgePanel', async () => {
+    render(<ItemContent courseId="c1" item={vs('none')} canEdit />);
+    expect(await screen.findByRole('button', { name: 'Transcribir' })).toBeInTheDocument();
+  });
+
+  it('showsTranscribingBadgeWhileRunning', async () => {
+    render(<ItemContent courseId="c1" item={vs('running')} canEdit />);
+    expect(await screen.findByText('Transcribiendo…')).toBeInTheDocument();
+  });
+
+  it('neverShowsItToStudents', async () => {
+    render(<ItemContent courseId="c1" item={vs('none')} />);
+    await screen.findByTitle('Vídeo: Clase');
+    expect(screen.queryByRole('button', { name: 'Transcribir' })).not.toBeInTheDocument();
+  });
+});
+

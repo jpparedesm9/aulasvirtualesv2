@@ -188,3 +188,53 @@ test('a teacher uploads a video to the video service and a student plays it in t
   await expectAccessible(phone);
   await ctx.close();
 });
+
+test('an editor requests the transcription of a video uploaded without analysis and sees «Transcribiendo…» then «Transcrito»', async ({ page, tenant }) => {
+  // Con `analysis: 'off'` (beforeAll) la subida no pide análisis: el vídeo queda READY con `analysisStatus = none`.
+  test.setTimeout(8 * 60_000);
+  await login(page, tenant);
+  await page.goto(`http://${tenant.host}/courses`);
+  const webm = await recordWebm(page);
+  test.skip(!webm, 'MediaRecorder sin WebM en este navegador: no se puede generar el vídeo de prueba');
+  const course = await call<{ id: string }>(page, 'POST', 'tenant/courses', { shortName: 'VS102', fullName: 'Transcripción 102' });
+  await call(page, 'POST', `tenant/courses/${course.id}/sections`, { title: 'Unidad 1' });
+
+  await page.goto(`http://${tenant.host}/courses/${course.id}`);
+  await page.getByRole('tab', { name: 'Aula' }).click();
+  await page.getByRole('button', { name: 'Agregar a «Unidad 1»' }).click();
+  await page.getByRole('menuitem', { name: 'Archivo' }).click();
+  const dialog = page.getByRole('dialog');
+  const known = new Set(service.videos.keys());
+  await dialog.getByLabel(/^Archivo/).setInputFiles({ name: 'charla.webm', mimeType: 'video/webm', buffer: webm! });
+  await dialog.getByRole('button', { name: 'Subir' }).click();
+  await expect(dialog).toHaveCount(0);
+  const video = [...service.videos.values()].find((v) => !known.has(v.id))!;
+  expect(video).toBeDefined();
+  expect(video.analysis).toBeNull();
+  await expect.poll(() => service.videos.get(video.id)?.status, { timeout: 30_000 }).toBe('processing');
+  service.setStatus(video.id, 'ready', 60, webm!.length);
+  type Material = { sections: { items: { title: string; video?: { status: string; analysisStatus?: string | null; hasKnowledge?: boolean } | null }[] }[] };
+  const current = async () => (await call<Material>(page, 'GET', `tenant/courses/${course.id}/material`)).sections.flatMap((s) => s.items).find((i) => i.title === 'charla')?.video;
+  await expect(async () => {
+    expect((await postWebhook('video.ready', video.id)).status).toBe(200);
+    expect((await current())?.status).toBe('READY');
+  }).toPass({ intervals: [3_000], timeout: 40_000 });
+  expect((await current())?.analysisStatus).toBe('none');
+
+  // «Transcribir»: pide el análisis (sin `reanalyze`) y la fila pasa a «Transcribiendo…» sin recargar.
+  const row = page.locator('[data-item-id]').filter({ hasText: 'charla' });
+  await row.getByRole('button', { name: 'Transcribir' }).click();
+  await expect(row.getByText('Transcribiendo…')).toBeVisible();
+  await expect(row.getByRole('button', { name: 'Transcribir' })).toHaveCount(0);
+  expect(video.analysisRequests).toEqual([{ reanalyze: false }]);
+  expect(service.videos.get(video.id)?.analysis?.status).toBe('queued');
+
+  // El servicio termina y avisa; la ingesta periódica del backend publica el conocimiento y la insignia cambia sola (sondeo de 10 s).
+  service.finishAnalysis(video.id);
+  await expect(async () => {
+    expect((await postWebhook('video.analysis_ready', video.id)).status).toBe(200);
+    expect((await current())?.analysisStatus).toBe('ready');
+  }).toPass({ intervals: [3_000], timeout: 40_000 });
+  await expect(row.getByText('Transcrito', { exact: true })).toBeVisible({ timeout: 5 * 60_000 });
+  await expect(row.getByText('Transcribiendo…')).toHaveCount(0);
+});

@@ -4,13 +4,14 @@ import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState,
 import { Alert, NativeVideo, Skeleton, VideoFrame } from '@/components/ui';
 import { isHttpUrl, type NativeVideoControl } from '@/components/ui/native-video';
 import { isHttpsUrl } from '@/components/ui/video-frame';
-import type { MediaProvider, VideoStatus } from '@/lib/api/types';
+import type { MaterialItemDto, MediaProvider, VideoStatus } from '@/lib/api/types';
 import { isApiError } from '@/lib/api/problem';
 import { materialErrorMessage } from '@/lib/material/errors';
 import { createIframeVideoControl, type IframeVideoControl } from '@/lib/material/iframe-video-control';
 import { sendPlaybackReport, usePlayback } from '@/lib/material/playback';
 import { useCourseProgress, useProgressBeacon } from '@/lib/progress/hooks';
 import { useIframeProgress } from '@/lib/progress/use-iframe-progress';
+import { TranscribeButton } from './item-meta';
 import { LazyVideoKnowledgePanel } from './lazy-video-knowledge-panel';
 import { LazyVideoCommentsPanel } from './video-comments/lazy';
 
@@ -34,6 +35,8 @@ export interface VideoPlayerProps {
   hasKnowledge?: boolean;
   /** Quien edita el curso: el panel ofrece «Descargar Markdown». */
   canEdit?: boolean;
+  /** El ítem del curso: con `canEdit` y sin conocimiento, bajo el reproductor van «Transcribir» / «Transcribiendo…». */
+  item?: MaterialItemDto;
 }
 
 const RESUME_END_MARGIN = 5;
@@ -47,7 +50,7 @@ const sameOrigin = (url: string, origin: string | null | undefined) => {
   try { return !!origin && new URL(url).origin === origin; } catch { return false; }
 };
 
-export function VideoPlayer({ itemId, title, status, provider, controlRef, initialTime, durationSeconds, courseId, hasKnowledge = false, canEdit = false }: VideoPlayerProps) {
+export function VideoPlayer({ itemId, title, status, provider, controlRef, initialTime, durationSeconds, courseId, hasKnowledge = false, canEdit = false, item }: VideoPlayerProps) {
   const t = useTranslations('material');
   // El control del <video> llega por ref; el panel (y quien pase `controlRef`) reciben un objeto estable que lo delega, sin depender de cuándo se monta cada uno.
   // Con el servicio de vídeo, el control es el del iframe (`service`), que se fija al conocer el origen de entrega.
@@ -92,7 +95,8 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
   const [frameSrc, setFrameSrc] = useState<string>();
   if (!frameSrc && vs?.embedUrl && !waitingProgress && isHttpsUrl(vs.embedUrl) && sameOrigin(vs.embedUrl, playerOrigin)) setFrameSrc(withStart(vs.embedUrl, start));
   // Conocimiento (transcripción, capítulos…): solo si existe; el panel no pinta nada si el servidor responde 404.
-  const knowledge = courseId && hasKnowledge && status === 'READY' ? <LazyVideoKnowledgePanel itemId={itemId} title={title} control={control} canEdit={canEdit} /> : null;
+  const knowledge = courseId && hasKnowledge && status === 'READY' ? <LazyVideoKnowledgePanel itemId={itemId} title={title} control={control} canEdit={canEdit} courseId={courseId} /> : null;
+  const transcribe = courseId && canEdit && item && !hasKnowledge ? <div><TranscribeButton courseId={courseId} item={item} /></div> : null;
   if (status === 'FAILED') return <Alert tone="danger">{t('videoFailedBody')}</Alert>;
   if (!ready) return <Alert tone="info">{t('videoProcessing')}</Alert>;
   if (isError) {
@@ -128,7 +132,7 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
           {playableWhileProcessing ? <Alert tone="info">{t('videoProcessingPlayable')}</Alert> : null}
           <VideoFrame src={frameSrc} title={t('videoTitle', { title })} allow="fullscreen; autoplay" iframeRef={frame.iframeRef} onLoad={frame.onLoad} />
         </div>
-        {knowledge}
+        {knowledge ?? transcribe}
         {/* Comentarios solo en READY: mientras procesa la duración aún no es fiable para anclarlos. */}
         {courseId && status === 'READY' ? <LazyVideoCommentsPanel courseId={courseId} itemId={itemId} control={control} /> : null}
       </div>

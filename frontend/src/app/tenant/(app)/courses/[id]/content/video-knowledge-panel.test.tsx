@@ -31,9 +31,9 @@ const doc = (over: Partial<VideoKnowledgeDto> = {}): VideoKnowledgeDto => ({
 });
 
 const control = () => ({ currentTime: vi.fn(() => 80), seek: vi.fn(), pause: vi.fn() }) satisfies NativeVideoControl;
-const renderPanel = (props: { canEdit?: boolean } = {}) => {
+const renderPanel = (props: { canEdit?: boolean; courseId?: string } = {}) => {
   const c = control();
-  return { c, ...render(<VideoKnowledgePanel itemId="i1" title="Clase" control={c} canEdit={props.canEdit ?? false} />) };
+  return { c, ...render(<VideoKnowledgePanel itemId="i1" title="Clase" control={c} canEdit={props.canEdit ?? false} courseId={props.courseId} />) };
 };
 
 beforeEach(() => {
@@ -115,6 +115,15 @@ describe('VideoKnowledgePanel', () => {
     knowledge = doc();
     renderPanel({ canEdit: true });
     expect(await screen.findByRole('button', { name: 'Descargar Markdown' })).toBeInTheDocument();
+  });
+
+  it('retranscribeOnlyForEditorsOfTheCourse', async () => {
+    const student = renderPanel({ courseId: 'c1' });
+    await screen.findByText('Derivadas en una frase.');
+    expect(screen.queryByRole('button', { name: 'Volver a transcribir' })).not.toBeInTheDocument();
+    student.unmount();
+    renderPanel({ canEdit: true, courseId: 'c1' });
+    expect(await screen.findByRole('button', { name: 'Volver a transcribir' })).toBeInTheDocument();
   });
 
   it('rendersModelTextAsPlainText', async () => {

@@ -25,6 +25,11 @@ export interface FakeServiceVideo {
   status: 'awaiting_upload' | 'processing' | 'ready' | 'failed' | 'deleted';
   durationSec: number | null; bytes: number | null;
   uploaded: boolean; uploadedBytes: number; uploadedContentType: string | null;
+  /** Análisis (transcripción): `null` = sin análisis. Los artefactos se sirven en `/artifacts/{id}/…` cuando está `ready`. */
+  analysis: { status: 'queued' | 'running' | 'ready' | 'failed'; arev: number } | null;
+  artifacts: { knowledge: string; chunks: string; markdown: string } | null;
+  /** Cuántas veces se pidió el análisis por `POST /v1/videos/{id}/analysis` (para las aserciones del spec). */
+  analysisRequests: { reanalyze: boolean }[];
 }
 
 export interface FakeVideoServiceApi {
@@ -34,6 +39,8 @@ export interface FakeVideoServiceApi {
   origins: string[];
   /** Como el procesado del servicio: el GET devolverá ese estado (y duración/bytes al quedar `ready`). */
   setStatus(id: string, status: FakeServiceVideo['status'], durationSec?: number, bytes?: number): void;
+  /** El servicio termina el análisis: deja `ready` con los artefactos de ejemplo del backend (mismos que su test de flujo). La ingesta del backend los recoge. */
+  finishAnalysis(id: string): void;
   /** Cuerpo `{event, [rev,] video}` con la vista actual del vídeo, como lo envía el servicio. */
   webhookBody(id: string, event: string): string;
   /** HTML del reproductor simulado (lo sirve `/delivery/embed/{id}`). */
@@ -45,6 +52,10 @@ export interface FakeVideoServiceApi {
 export function signWebhook(secret: string, ts: number, body: string): string {
   return 'sha256=' + createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex');
 }
+
+const SAMPLE_ID = 'vid_01J9ZX4Y7Q8R2K5M3N6P0T1V2W';
+const FIXTURES = join(__dirname, '..', '..', '..', 'backend', 'src', 'test', 'resources', 'videoservice');
+const fixture = (name: string) => readFileSync(join(FIXTURES, name), 'utf8');
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const ulid = () => Array.from({ length: 26 }, () => CROCKFORD[randomInt(32)]).join('');
@@ -67,7 +78,9 @@ export async function startFakeVideoServiceApi(port = Number(process.env.E2E_VID
 
   const view = (v: FakeServiceVideo) => ({
     id: v.id, status: v.status, reprocessing: false, externalId: v.externalId, collection: 'e2e', title: v.title,
-    durationSec: v.durationSec, bytes: v.bytes, error: null, metadata: null, analysis: null,
+    durationSec: v.durationSec, bytes: v.bytes, error: null, metadata: null,
+    analysis: v.analysis ? { status: v.analysis.status, stage: v.analysis.status === 'ready' ? 'publish' : 'transcribe', arev: v.analysis.arev,
+      readyAt: v.analysis.status === 'ready' ? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') : null, error: null } : null,
     upload: v.status === 'awaiting_upload' ? { expiresAt: new Date(Date.now() + 3_600_000).toISOString(), sizeBytes: v.sizeBytes, filename: v.filename } : null,
   });
   const uploadBlock = (v: FakeServiceVideo) => ({
@@ -109,6 +122,15 @@ export async function startFakeVideoServiceApi(port = Number(process.env.E2E_VID
       res.end(embed);
       return;
     }
+    const artifact = /^\/artifacts\/([^/]+)\/(knowledge\.json|chunks\.jsonl|knowledge\.md)$/.exec(path);
+    if (artifact && method === 'GET') {   // «prefirmada»: sin Authorization, como las reales
+      const a = videos.get(artifact[1]!)?.artifacts;
+      const content = a && (artifact[2] === 'knowledge.json' ? a.knowledge : artifact[2] === 'chunks.jsonl' ? a.chunks : a.markdown);
+      if (content === undefined) return error(404, 'NOT_FOUND');
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end(content);
+      return;
+    }
     if (req.headers.authorization !== `Bearer ${VIDEO_SERVICE.apiKey}`) return error(401, 'UNAUTHORIZED');
 
     const body = raw.toString('utf8');
@@ -121,7 +143,7 @@ export async function startFakeVideoServiceApi(port = Number(process.env.E2E_VID
       if (typeof up.sizeBytes !== 'number' || up.sizeBytes < 1 || typeof up.filename !== 'string' || typeof n.title !== 'string') return error(400, 'VALIDATION_ERROR');
       const v: FakeServiceVideo = {
         id: `vid_${ulid()}`, externalId: String(n.externalId ?? ''), title: n.title, filename: up.filename, sizeBytes: up.sizeBytes,
-        contentType: up.contentType, status: 'awaiting_upload', durationSec: null, bytes: null, uploaded: false, uploadedBytes: 0, uploadedContentType: null,
+        contentType: up.contentType, status: 'awaiting_upload', durationSec: null, bytes: null, uploaded: false, uploadedBytes: 0, uploadedContentType: null, analysis: null, artifacts: null, analysisRequests: [],
       };
       videos.set(v.id, v);
       return send(201, { id: v.id, status: v.status, statusUrl: `/v1/videos/${v.id}`, upload: uploadBlock(v) });
@@ -137,6 +159,30 @@ export async function startFakeVideoServiceApi(port = Number(process.env.E2E_VID
       if (v.uploadedBytes !== v.sizeBytes) { v.status = 'failed'; return error(422, 'UPLOAD_SIZE_MISMATCH'); }
       v.status = 'processing';
       return send(202, { id: v.id, status: 'processing', statusUrl: `/v1/videos/${v.id}` });
+    }
+    const analysis = /^\/v1\/videos\/([^/]+)\/analysis$/.exec(path);
+    if (analysis) {
+      const v = videos.get(analysis[1]!);
+      if (!v) return error(404, 'NOT_FOUND');
+      if (method === 'POST') {
+        let n: { reanalyze?: boolean } = {};
+        try { n = body ? (JSON.parse(body) as { reanalyze?: boolean }) : {}; } catch { return error(400, 'VALIDATION_ERROR'); }
+        const reanalyze = n.reanalyze === true;
+        v.analysisRequests.push({ reanalyze });
+        if (v.analysis?.status === 'ready' && !reanalyze) return error(409, 'ANALYSIS_EXISTS');
+        const active = v.analysis?.status === 'queued' || v.analysis?.status === 'running';
+        v.analysis = { status: 'queued', arev: active && v.analysis ? v.analysis.arev : (v.analysis?.arev ?? 0) + 1 };
+        return send(202, { analysisId: 'van_01J9ZX4Y7Q8R2K5M3N6P0T1V2W', arev: v.analysis.arev, status: 'queued' });
+      }
+      if (method === 'GET') {
+        const wanted = /arev=(\d+)/.exec(query)?.[1];
+        if (!v.analysis || (wanted && Number(wanted) !== v.analysis.arev)) return error(404, 'NOT_FOUND');
+        if (v.analysis.status !== 'ready' || !v.artifacts) return send(409, { error: { code: 'ANALYSIS_NOT_READY', message: 'el análisis no está listo' }, analysis: view(v).analysis });
+        const base = `${url}/artifacts/${v.id}/`;
+        return send(200, { ...view(v).analysis, id: 'van_01J9ZX4Y7Q8R2K5M3N6P0T1V2W', language: 'es', outputLanguage: 'es',
+          artifacts: { knowledge: `${base}knowledge.json?X-Amz-Signature=FAKESIG`, chunks: `${base}chunks.jsonl?X-Amz-Signature=FAKESIG`, markdown: `${base}knowledge.md?X-Amz-Signature=FAKESIG` } });
+      }
+      return error(404, 'NOT_FOUND');
     }
     const one = /^\/v1\/videos\/([^/]+)$/.exec(path);
     if (one) {
@@ -178,10 +224,22 @@ export async function startFakeVideoServiceApi(port = Number(process.env.E2E_VID
       v.durationSec = durationSec ?? v.durationSec;
       v.bytes = bytes ?? v.bytes;
     },
+    finishAnalysis(id) {
+      const v = videos.get(id);
+      if (!v?.analysis) return;
+      const arev = v.analysis.arev;
+      v.analysis = { status: 'ready', arev };
+      v.artifacts = {
+        knowledge: fixture('knowledge.sample.json').replaceAll(SAMPLE_ID, v.id).replace('"arev": 1', `"arev": ${arev}`),
+        chunks: fixture('chunks.sample.jsonl').replaceAll(SAMPLE_ID, v.id).replaceAll(':a1:', `:a${arev}:`).replace('"arev": 1', `"arev": ${arev}`),
+        markdown: fixture('knowledge.sample.md'),
+      };
+    },
     webhookBody(id, event) {
       const v = videos.get(id);
       const rev = event === 'video.ready' || event === 'video.failed' ? { rev: 1 } : {};
-      return JSON.stringify({ event, ...rev, video: v ? view(v) : { id } });
+      const analysis = event.startsWith('video.analysis_') ? { arev: v?.analysis?.arev ?? 1, analysis: { id: 'van_01J9ZX4Y7Q8R2K5M3N6P0T1V2W', status: event === 'video.analysis_ready' ? 'ready' : 'failed' } } : {};
+      return JSON.stringify({ event, ...rev, ...analysis, video: v ? view(v) : { id } });
     },
     embedHtml: () => embed,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),

@@ -9,6 +9,7 @@ import { downloadKnowledgeMarkdown, useVideoKnowledge } from '@/lib/material/kno
 import { fold } from '@/lib/material/outline';
 import { formatSecond } from '@/lib/video-comments/time';
 import { cn } from '@/lib/utils/cn';
+import { RetranscribeButton } from './item-meta';
 
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;
 /** Cada cuánto se mira la posición del reproductor para resaltar el capítulo actual. */
@@ -22,16 +23,18 @@ export interface VideoKnowledgePanelProps {
   control: NativeVideoControl;
   /** Quien edita el curso puede descargar el Markdown (el backend responde 403 al resto). */
   canEdit?: boolean;
+  /** Curso del ítem: con `canEdit` el panel ofrece «Volver a transcribir» junto a la descarga. */
+  courseId?: string;
 }
 
 /**
  * Transcripción, resumen y capítulos del vídeo (spec VIDEO_SERVICE §3.9). Todo el texto lo escribe un modelo: se pinta siempre como
  * nodos de texto de React, nunca como HTML. Sin conocimiento (404) o mientras carga no se pinta nada: ni esqueleto ni error.
  */
-export function VideoKnowledgePanel({ itemId, title, control, canEdit = false }: VideoKnowledgePanelProps) {
+export function VideoKnowledgePanel({ itemId, title, control, canEdit = false, courseId }: VideoKnowledgePanelProps) {
   const { data } = useVideoKnowledge(itemId);
   if (!data) return null;
-  return <PanelBody itemId={itemId} title={title} control={control} canEdit={canEdit} doc={data} />;
+  return <PanelBody itemId={itemId} title={title} control={control} canEdit={canEdit} courseId={courseId} doc={data} />;
 }
 
 /**
@@ -121,7 +124,7 @@ function TranscriptTab({ segments, control, filter, setFilter, limit, setLimit }
   );
 }
 
-function PanelBody({ itemId, title, control, canEdit, doc }: Required<VideoKnowledgePanelProps> & { doc: VideoKnowledgeDto }) {
+function PanelBody({ itemId, title, control, canEdit, courseId, doc }: VideoKnowledgePanelProps & { doc: VideoKnowledgeDto }) {
   const t = useTranslations('videoKnowledge');
   const { toast } = useToast();
   const headingId = useId();
@@ -144,8 +147,11 @@ function PanelBody({ itemId, title, control, canEdit, doc }: Required<VideoKnowl
     <section aria-labelledby={headingId} className="grid gap-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h3 id={headingId} className="text-lg font-semibold text-fg-primary">{t('title')}</h3>
-        {canEdit && doc.hasMarkdown ? (
-          <Button size="sm" variant="secondary" onClick={download} loading={downloading} leading={<Download {...ICON} />}>{t('downloadMarkdown')}</Button>
+        {canEdit ? (
+          <div className="flex flex-wrap items-center gap-3">
+            {doc.hasMarkdown ? <Button size="sm" variant="secondary" onClick={download} loading={downloading} leading={<Download {...ICON} />}>{t('downloadMarkdown')}</Button> : null}
+            {courseId ? <RetranscribeButton courseId={courseId} itemId={itemId} /> : null}
+          </div>
         ) : null}
       </div>
       <Tabs defaultValue="summary">

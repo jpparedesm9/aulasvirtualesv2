@@ -103,7 +103,10 @@ export type VideoStatus = 'CREATED' | 'UPLOADING' | 'PROCESSING' | 'READY' | 'FA
 export interface MaterialFileInfo { assetId: string; filename: string; contentType: string; sizeBytes: number }
 export interface MaterialVideoInfo { videoId: string; provider: MediaProvider; externalId: string; status: VideoStatus; durationSeconds: number | null; thumbnailUrl: string | null; embedUrl: string | null;
   /** El vídeo tiene transcripción y resumen (insignia «Transcrito», panel de conocimiento; spec VIDEO_SERVICE §3.9). El backend siempre lo envía. */
-  hasKnowledge?: boolean }
+  hasKnowledge?: boolean;
+  /** Análisis del servicio de vídeo (solo `VIDEO_SERVICE`): `queued`/`running` = «Transcribiendo…»; `none`/`failed` = se puede pedir. `null`/ausente = no aplica. */
+  analysisStatus?: VideoAnalysisStatus | null }
+export type VideoAnalysisStatus = 'none' | 'queued' | 'running' | 'ready' | 'failed';
 export interface MaterialItemDto {
   id: string; sectionId: string; kind: ItemKind; title: string; position: number; status: PublicationStatus; publishAt: string | null;
   visibleToStudents: boolean; file: MaterialFileInfo | null; link: { url: string } | null; video: MaterialVideoInfo | null;

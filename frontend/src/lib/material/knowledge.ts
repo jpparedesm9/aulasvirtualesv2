@@ -1,9 +1,10 @@
 'use client';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/lib/api/client';
 import { parseProblem } from '@/lib/api/problem';
-import type { VideoKnowledgeDto, VideoSearchHit } from '@/lib/api/types';
+import type { CourseMaterialDto, VideoKnowledgeDto, VideoSearchHit } from '@/lib/api/types';
 import { refreshOnce } from '@/lib/auth/client';
+import { materialKey } from './hooks';
 
 const enc = encodeURIComponent;
 /** El servidor la marca `private, max-age=300`: se reutiliza 5 min y no se reintenta (un 404 = no hay conocimiento, no un fallo). */
@@ -45,4 +46,26 @@ export async function downloadKnowledgeMarkdown(itemId: string, filename: string
   } finally {
     setTimeout(() => URL.revokeObjectURL(href), 0);
   }
+}
+
+/** Pide la transcripción de un vídeo del servicio (solo editores). `reanalyze` solo sale de «Volver a transcribir»: «Transcribir» nunca lo envía. */
+export function requestVideoTranscription(itemId: string, reanalyze = false): Promise<{ arev: number; status: string }> {
+  return apiFetch<{ arev: number; status: string }>(`tenant/items/${enc(itemId)}/knowledge/request`, { method: 'POST', body: reanalyze ? { reanalyze: true } : undefined });
+}
+
+/**
+ * Mutación de «Transcribir» / «Volver a transcribir». Al aceptarse (202) el vídeo pasa a `queued` en la caché del material (editor y alumno:
+ * el aula de quien edita lee la vista de alumno) para que la insignia «Transcribiendo…» salga ya; después se relee todo y el sondeo
+ * del material sigue hasta que llegue «Transcrito».
+ */
+export function useRequestVideoTranscription(courseId: string, itemId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ arev: number; status: string }, Error, { reanalyze?: boolean } | void>({
+    mutationFn: (v) => requestVideoTranscription(itemId, v?.reanalyze === true),
+    onSuccess: async () => {
+      const queue = (m: CourseMaterialDto | undefined) => m && { ...m, sections: m.sections.map((s) => ({ ...s, items: s.items.map((i) => (i.id === itemId && i.video ? { ...i, video: { ...i.video, analysisStatus: 'queued' as const } } : i)) })) };
+      for (const view of ['editor', 'student'] as const) qc.setQueryData<CourseMaterialDto>(materialKey(courseId, view), queue);
+      await Promise.all([qc.invalidateQueries({ queryKey: ['material', courseId] }), qc.invalidateQueries({ queryKey: videoKnowledgeKey(itemId) })]);
+    },
+  });
 }

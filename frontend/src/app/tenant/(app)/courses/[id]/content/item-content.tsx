@@ -43,7 +43,7 @@ export function ItemContent({ courseId, item, initialTime, canEdit = false }: { 
   if (item.kind === 'ASSIGNMENT') return <LazyAssignmentPanel courseId={courseId} item={item} />;
   if (item.kind === 'FORUM') return <div><Link href={forumHref(courseId, item.id)} variant="button" buttonVariant="primary">{t('goToForum')}</Link></div>;
   if (item.video && item.video.provider !== 'YOUTUBE') return <VideoPlayer courseId={courseId} itemId={item.id} title={item.title} status={item.video.status} provider={item.video.provider} initialTime={initialTime} durationSeconds={item.video.durationSeconds}
-    hasKnowledge={item.video.hasKnowledge === true} canEdit={canEdit} />;
+    hasKnowledge={item.video.hasKnowledge === true} canEdit={canEdit} item={item} />;
   if (item.video) {
     // Solo se incrusta el origen de YouTube sin cookies; cualquier otra URL del DTO no se renderiza.
     if (!isYouTubeEmbed(item.video.embedUrl)) return <p className="text-sm text-fg-muted">{t('noPreview')}</p>;
