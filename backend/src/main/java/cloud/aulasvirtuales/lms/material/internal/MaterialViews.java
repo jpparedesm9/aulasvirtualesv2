@@ -33,7 +33,7 @@ public class MaterialViews {
 
     public record FileInfo(UUID assetId, String filename, String contentType, long sizeBytes) { }
     public record LinkInfo(String url) { }
-    /** {@code analysisStatus}: {@code none|queued|running|ready|failed} solo para VIDEO_SERVICE, {@code null} en los demás proveedores. {@code hasKnowledge}: el vídeo (del servicio de vídeo) tiene transcripción y resumen (insignia «Transcrito», spec VIDEO_SERVICE §3.9). */
+    /** {@code analysisStatus}: {@code none|queued|running|ready|failed} solo para VIDEO_SERVICE, {@code null} en los demás proveedores y para quien no puede editar. {@code hasKnowledge}: el vídeo (del servicio de vídeo) tiene transcripción y resumen (insignia «Transcrito», spec VIDEO_SERVICE §3.9). */
     public record VideoInfo(UUID videoId, MediaProvider provider, String externalId, VideoStatus status, Integer durationSeconds,
                             String thumbnailUrl, String embedUrl, boolean hasKnowledge, String analysisStatus,
                             List<String> subtitleLanguages, boolean storyboard) { }
@@ -130,7 +130,7 @@ public class MaterialViews {
             for (CourseItem i : bySection.getOrDefault(s.getId(), List.of())) {
                 boolean live = sectionLive && i.liveAt(now);
                 if (studentView && !live) continue;
-                views.add(item(i, live, refs));
+                views.add(item(i, live, refs, canEdit && !studentView));
             }
             out.add(new SectionView(s.getId(), s.getTitle(), s.getSummary(), s.getPosition(), s.getStatus(), s.getPublishAt(), sectionLive, views));
         }
@@ -159,7 +159,10 @@ public class MaterialViews {
         return new Refs(assets.findAll(assetIds), found, serviceIds.isEmpty() ? Set.of() : knowledge.withKnowledge(serviceIds));
     }
 
-    private static ItemView item(CourseItem i, boolean visible, Refs refs) {
+    private static ItemView item(CourseItem i, boolean visible, Refs refs) { return item(i, visible, refs, true); }
+
+    /** {@code showAnalysis}: el estado del análisis solo lo ven quienes pueden editar (null para el resto). */
+    private static ItemView item(CourseItem i, boolean visible, Refs refs, boolean showAnalysis) {
         FileInfo file = null;
         LinkInfo link = null;
         VideoInfo video = null;
@@ -172,7 +175,7 @@ public class MaterialViews {
             case VIDEO -> {
                 VideoView v = refs.videos().get(i.getVideoId());
                 if (v != null) video = new VideoInfo(v.id(), v.provider(), v.externalId(), v.status(), v.durationSeconds(), v.thumbnailUrl(), v.embedUrl(),
-                        refs.withKnowledge().contains(v.id()), v.analysisStatus(), v.subtitleLanguages(), v.storyboard());
+                        refs.withKnowledge().contains(v.id()), showAnalysis ? v.analysisStatus() : null, v.subtitleLanguages(), v.storyboard());
             }
             case PAGE, FORUM, ASSIGNMENT -> { }
         }

@@ -8,6 +8,7 @@ import cloud.aulasvirtuales.lms.support.TenantApi;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -129,5 +130,36 @@ class VideoTranscriptionRequestFlowTest extends VideoServiceFlowSupport {
         // ni la respuesta ni los registros llevan el id del análisis
         assertThat(r.getResponse().getContentAsString()).doesNotContain("van_");
         assertThat(output.getAll()).doesNotContain("van_01J9ZX4Y7Q8R2K5M3N6P0T1V2W");
+    }
+
+    @Test
+    void reanalyzeFalseIsRefusedOnAReadyVideoAndTrueAsksForANewRevision() {
+        String item = readyItemWithoutAnalysis(section("Vídeos"));
+        String vid = serviceIdOf(item);
+        assertThat(api.post(teacher, request(item), "")).hasStatus(202);
+        service.setKnowledge(vid, 1, resource("knowledge.sample.json").replace(SAMPLE_ID, vid), resource("chunks.sample.jsonl").replace(SAMPLE_ID, vid),
+                resource("knowledge.sample.md"));
+        assertThat(postWebhook("video.analysis_ready", vid, null)).hasStatusOk();
+        assertThat(itemVideo(item, "analysisStatus")).isEqualTo("ready");
+
+        assertThat(api.post(teacher, request(item), "{\"reanalyze\":false}")).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("VIDEO_ANALYSIS_EXISTS");
+        assertThat(api.post(teacher, request(item), "")).hasStatus(409);
+
+        var again = api.post(teacher, request(item), "{\"reanalyze\":true}");
+        assertThat(again).hasStatus(202);
+        assertThat(TenantApi.<Integer>json(again, "$.arev")).isEqualTo(2);
+        assertThat(itemVideo(item, "analysisStatus")).isEqualTo("queued");
+    }
+
+    @Test
+    void studentsDoNotSeeTheAnalysisStatus() {
+        String s = section("Vídeos");
+        String item = readyItemWithoutAnalysis(s);
+        publishSection(s);
+        publishItem(item);
+        assertThat(api.post(teacher, request(item), "")).hasStatus(202);
+        List<Object> seen = TenantApi.json(getMaterial(student, false), "$.sections[*].items[?(@.id=='" + item + "')].video.analysisStatus");
+        assertThat(seen).containsOnlyNulls().hasSize(1);
+        assertThat(itemVideo(item, "analysisStatus")).isEqualTo("queued");   // el docente sí
     }
 }

@@ -136,6 +136,21 @@ class MediaVideoTest {
     }
 
     @Test
+    void aStaleRemoteViewNeverMovesTheAnalysisArevBackwards() {
+        MediaVideo v = created();
+        v.applyRemoteVideoService(VideoStatus.READY, 10.0, 100L, null, "ready", 1, null);
+        v.analysisRequested(2, "queued");
+
+        assertThat(v.applyRemoteVideoService(VideoStatus.READY, 10.0, 100L, null, "ready", 1, null)).isFalse();   // lectura anterior a la petición
+
+        assertThat(v.getAnalysisStatus()).isEqualTo("queued");
+        assertThat(v.getAnalysisArev()).isEqualTo(2);
+        assertThat(v.applyRemoteVideoService(VideoStatus.READY, 10.0, 100L, null, "ready", 2, null)).isTrue();    // la vista al día sí avanza
+        assertThat(v.getAnalysisStatus()).isEqualTo("ready");
+        assertThat(v.getAnalysisArev()).isEqualTo(2);
+    }
+
+    @Test
     void analysisRequestedWithTheSameArevWhileQueuedOrRunningChangesNothing() {
         for (String active : new String[] {"queued", "running"}) {
             MediaVideo v = created();

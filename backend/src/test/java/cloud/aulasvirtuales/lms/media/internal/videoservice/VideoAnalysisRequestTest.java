@@ -1,7 +1,6 @@
 package cloud.aulasvirtuales.lms.media.internal.videoservice;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.media.AnalysisRequested;
@@ -117,6 +116,20 @@ class VideoAnalysisRequestTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void anUnknownAcceptedStatusIsStoredAsQueued() {
+        for (String odd : new String[] {"pending", "", null}) {
+            fake.reset();
+            Seeded s = seed("READY");
+            fake.acceptAnalysisWithStatus(odd);
+
+            AnalysisRequested r = request(s.id(), false);   // sin 500 por el CHECK de analysis_status
+
+            assertThat(r).isEqualTo(new AnalysisRequested(1, "queued"));
+            assertThat(row(s.id())).containsEntry("analysis_status", "queued").containsEntry("analysis_arev", 1);
+        }
+    }
+
+    @Test
     void repeatedRequestWhileQueuedKeepsTheSameArev() {
         Seeded s = seed("READY");
         assertThat(request(s.id(), false).arev()).isEqualTo(1);
@@ -155,15 +168,29 @@ class VideoAnalysisRequestTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void analysisSwitchedOffMapsToNotEnabledAndLeavesTheRowAlone() {
+    void analysisSwitchedOffMapsToNotEnabledLeavesTheRowAloneAndAudits() {
         for (int[] st : new int[][] {{403}, {501}}) {
             fake.reset();
             Seeded s = seed("READY");
             fake.rejectAnalysisRequest(st[0], st[0] == 403 ? "ANALYSIS_NOT_ENABLED" : "ANALYSIS_DISABLED");
+            resetUnavailableAuditThrottle();   // como mucho una vez por hora: aquí se levanta para probar que requestAnalysis audita
+            long before = audits("videoservice.analysis.unavailable");
+
             assertThat(errorOf(s.id(), false)).isEqualTo(ErrorCode.VIDEO_ANALYSIS_NOT_ENABLED);
+
             assertThat(row(s.id())).containsEntry("analysis_status", "none").containsEntry("analysis_arev", null);
+            assertThat(audits("videoservice.analysis.unavailable")).isEqualTo(before + 1);
+            String detail = new JdbcTemplate(dataSource).queryForObject(
+                    "SELECT detail FROM platform_audit WHERE action = 'videoservice.analysis.unavailable' ORDER BY at DESC LIMIT 1", String.class);
+            assertThat(detail).startsWith("status=" + st[0]);
         }
-        assertThat(audits("videoservice.analysis.unavailable")).isPositive();   // como mucho una vez por hora: basta con que exista
+    }
+
+    @SuppressWarnings("unchecked")
+    void resetUnavailableAuditThrottle() {
+        Object target = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(videos);
+        ((java.util.concurrent.atomic.AtomicReference<java.time.Instant>) org.springframework.test.util.ReflectionTestUtils.getField(target, "lastAnalysisAudit"))
+                .set(java.time.Instant.MIN);
     }
 
     @Test
@@ -228,6 +255,5 @@ class VideoAnalysisRequestTest extends AbstractIntegrationTest {
         VideoServiceTestSettings.clear(settings, rootId);
         assertThat(errorOf(s.id(), false)).isEqualTo(ErrorCode.MEDIA_NOT_CONFIGURED);
         assertThat(fake.requests()).isEmpty();
-        assertThatThrownBy(() -> request(s.id(), false)).isInstanceOf(DomainException.class);
     }
 }

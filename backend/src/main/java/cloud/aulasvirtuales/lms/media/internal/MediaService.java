@@ -405,7 +405,7 @@ public class MediaService implements Videos {
         Instant now = Instant.now();
         Instant last = lastAnalysisAudit.get();
         if (now.isBefore(last.plus(ANALYSIS_AUDIT_EVERY)) || !lastAnalysisAudit.compareAndSet(last, now)) return;
-        log.warn("El servicio de vídeo rechaza el análisis ({} {}): se sube sin él", e.status(), e.code());
+        log.warn("El servicio de vídeo rechaza el análisis ({} {})", e.status(), e.code());
         try {
             UUID actor = AuthenticatedPrincipal.find().map(AuthenticatedPrincipal::userId).orElseGet(TenantContext::require);
             settings.recordAudit(actor, "videoservice.analysis.unavailable", null, "status=" + e.status() + " code=" + e.code());
@@ -738,6 +738,7 @@ public class MediaService implements Videos {
 
     /** Valores de {@code analysis_status} que dan el análisis de un {@code arev} por terminado. */
     static final String ANALYSIS_QUEUED = "queued";
+    private static final Set<String> ACCEPTED_ANALYSIS_STATUSES = Set.of(ANALYSIS_QUEUED, "running", "ready", "failed");
     static final String ANALYSIS_READY = "ready";
     static final String ANALYSIS_FAILED = "failed";
 
@@ -793,7 +794,7 @@ public class MediaService implements Videos {
             throw providerError(e);
         }
         int arev = accepted.arev();
-        String status = accepted.status() == null || accepted.status().isBlank() ? ANALYSIS_QUEUED : accepted.status();
+        String status = accepted.status() != null && ACCEPTED_ANALYSIS_STATUSES.contains(accepted.status()) ? accepted.status() : ANALYSIS_QUEUED;   // el CHECK de analysis_status no admite otro valor
         tx.executeWithoutResult(s -> videos.lockById(videoId)
                 .filter(v -> external.equals(v.getExternalId()))          // la fila pudo cambiar (restauración) mientras se esperaba
                 .ifPresent(v -> v.analysisRequested(arev, status)));

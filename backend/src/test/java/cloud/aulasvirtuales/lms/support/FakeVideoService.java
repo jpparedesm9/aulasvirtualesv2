@@ -114,6 +114,7 @@ public final class FakeVideoService {
     private volatile List<String> profiles = List.of("r2-test");
     private volatile Failure analysisRejection;
     private volatile Failure analysisRequestRejection;
+    private volatile String acceptedStatus = "queued";
     private volatile Runnable afterCreate;
 
     private FakeVideoService() {
@@ -139,6 +140,7 @@ public final class FakeVideoService {
         profiles = List.of("r2-test");
         analysisRejection = null;
         analysisRequestRejection = null;
+        acceptedStatus = "queued";
         afterCreate = null;
     }
 
@@ -253,6 +255,9 @@ public final class FakeVideoService {
     /** {@code POST /v1/videos/:id/analysis} (pedir el análisis de un vídeo ya subido) se rechaza con ese error y sin tocar el análisis. */
     public void rejectAnalysisRequest(int status, String code) { analysisRequestRejection = new Failure(status, code); }
 
+    /** El {@code status} que devuelve el 202 de la petición de análisis (por defecto «queued»; un valor ajeno al contrato prueba la lista blanca). */
+    public void acceptAnalysisWithStatus(String status) { acceptedStatus = status; }
+
     /** Cuerpo de webhook {@code {event, [rev,] video}} con la vista actual del vídeo (el test lo altera y lo firma con {@link #sign}). */
     public String webhookBody(String id, String event) {
         Video v = videos.get(id);
@@ -361,7 +366,7 @@ public final class FakeVideoService {
                     v.analysisArev = v.analysisArev == null ? 1 : v.analysisArev + 1;
                 }
                 v.analysisStatus = "queued";
-                reply(ex, 202, "{\"analysisId\":\"van_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"arev\":" + v.analysisArev + ",\"status\":\"queued\"}");
+                reply(ex, 202, "{\"analysisId\":\"van_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"arev\":" + v.analysisArev + ",\"status\":" + (acceptedStatus == null ? "null" : "\"" + acceptedStatus + "\"") + "}");
             } else error(ex, 404, "NOT_FOUND", "ruta desconocida");
             return;
         }

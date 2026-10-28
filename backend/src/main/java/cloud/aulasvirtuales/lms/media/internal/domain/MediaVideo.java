@@ -140,7 +140,7 @@ public class MediaVideo {
      * (awaiting_upload/created → CREATED, processing → PROCESSING, ready → READY, failed/deleted → FAILED; para {@code deleted} el
      * llamador pasa {@code errorCode = "remote-deleted"}). READY es terminal: un estado posterior no lo degrada ni toca el vídeo, pero el
      * análisis sí sigue avanzando. CREATED no retrocede desde PROCESSING/UPLOADING. El análisis de un mismo {@code arev} que ya se dio
-     * por fallido en la ingesta ({@link #INGEST_FAILED}) se conserva; un {@code arev} distinto lo sobrescribe y reinicia el contador.
+     * por fallido en la ingesta ({@link #INGEST_FAILED}) se conserva; un {@code arev} mayor lo sobrescribe y reinicia el contador; uno menor (lectura vieja) se ignora.
      */
     public boolean applyRemoteVideoService(VideoStatus next, Double durationSec, Long bytes, String errorCode,
                                            String analysisStatus, Integer analysisArev, String analysisError) {
@@ -162,8 +162,10 @@ public class MediaVideo {
             error = err;
         }
         String nextAnalysis = analysisStatus == null ? "none" : analysisStatus;
+        // una lectura algo vieja (anterior a la petición de un análisis nuevo) no hace retroceder el arev
+        boolean stale = analysisArev != null && this.analysisArev != null && analysisArev < this.analysisArev;
         boolean sameFailedIngest = INGEST_FAILED.equals(this.analysisError) && Objects.equals(analysisArev, this.analysisArev);
-        if (!sameFailedIngest) {
+        if (!sameFailedIngest && !stale) {
             int failures = Objects.equals(analysisArev, this.analysisArev) ? analysisIngestFailures : 0;
             changed |= !nextAnalysis.equals(this.analysisStatus) || !Objects.equals(analysisArev, this.analysisArev)
                     || !Objects.equals(analysisError, this.analysisError) || failures != analysisIngestFailures;
