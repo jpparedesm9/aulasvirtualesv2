@@ -64,6 +64,11 @@ describe('hasPendingVideos with transcription', () => {
   it.each([['queued', true], ['running', true], ['ready', true], ['failed', false], ['none', false], [null, false]])('VIDEO_SERVICE analysis %s (no knowledge yet) → pending %s', (status, pending) => {
     expect(hasPendingVideos(withAnalysis('VIDEO_SERVICE', status))).toBe(pending);
   });
+  it('students do not poll while only the knowledge ingest is pending, but do while queued/running', () => {
+    expect(hasPendingVideos(withAnalysis('VIDEO_SERVICE', 'ready'), 'student')).toBe(false);
+    expect(hasPendingVideos(withAnalysis('VIDEO_SERVICE', 'queued'), 'student')).toBe(true);
+    expect(hasPendingVideos(withAnalysis('VIDEO_SERVICE', 'running'), 'student')).toBe(true);
+  });
   it('stops polling once the ingested knowledge is there', () => {
     const m = withAnalysis('VIDEO_SERVICE', 'ready');
     m.sections[0]!.items[0]!.video!.hasKnowledge = true;

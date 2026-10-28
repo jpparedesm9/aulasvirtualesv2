@@ -78,7 +78,6 @@ export function TranscribeButton({ courseId, item }: { courseId: string; item: M
   if (!video || video.provider !== 'VIDEO_SERVICE' || video.status !== 'READY' || video.hasKnowledge === true) return null;
   const status = video.analysisStatus;
   if (status === 'queued' || status === 'running' || status === 'ready') return <Badge tone="info" size="sm">{t('transcribing')}</Badge>;
-  if (request.isSuccess) return <Badge tone="info" size="sm">{t('transcribing')}</Badge>;
   if (exists) return <RetranscribeButton courseId={courseId} itemId={item.id} />;
   const failed = status === 'failed';
   const run = () => request.mutate(undefined, {

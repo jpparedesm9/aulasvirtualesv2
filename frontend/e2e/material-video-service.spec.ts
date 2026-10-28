@@ -191,7 +191,7 @@ test('a teacher uploads a video to the video service and a student plays it in t
 
 test('an editor requests the transcription of a video uploaded without analysis and sees «Transcribiendo…» then «Transcrito»', async ({ page, tenant }) => {
   // Con `analysis: 'off'` (beforeAll) la subida no pide análisis: el vídeo queda READY con `analysisStatus = none`.
-  test.setTimeout(8 * 60_000);
+  test.setTimeout(5 * 60_000);
   await login(page, tenant);
   await page.goto(`http://${tenant.host}/courses`);
   const webm = await recordWebm(page);
@@ -229,12 +229,12 @@ test('an editor requests the transcription of a video uploaded without analysis 
   expect(video.analysisRequests).toEqual([{ reanalyze: false }]);
   expect(service.videos.get(video.id)?.analysis?.status).toBe('queued');
 
-  // El servicio termina y avisa; la ingesta periódica del backend publica el conocimiento y la insignia cambia sola (sondeo de 10 s).
+  // El servicio termina y avisa; la ingesta periódica del backend (`app.media.videoservice.knowledge-delay`, 1 min por defecto) publica el conocimiento y la insignia cambia sola (sondeo de 10 s).
   service.finishAnalysis(video.id);
   await expect(async () => {
     expect((await postWebhook('video.analysis_ready', video.id)).status).toBe(200);
     expect((await current())?.analysisStatus).toBe('ready');
   }).toPass({ intervals: [3_000], timeout: 40_000 });
-  await expect(row.getByText('Transcrito', { exact: true })).toBeVisible({ timeout: 5 * 60_000 });
+  await expect(row.getByText('Transcrito', { exact: true })).toBeVisible({ timeout: 3.5 * 60_000 });
   await expect(row.getByText('Transcribiendo…')).toHaveCount(0);
 });

@@ -86,4 +86,16 @@ describe('TranscribeButton', () => {
     await waitFor(() => expect(posts()).toHaveLength(2));
     expect(JSON.parse(posts()[1]![1]!.body as string)).toEqual({ reanalyze: true });
   });
+
+  it('showsTranscribeAgainWhenTheCacheGoesFromQueuedToFailedAfterASuccessfulRequest', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<TranscribeButton courseId="c1" item={item(false, 'none')} />);
+    await user.click(screen.getByRole('button', { name: 'Transcribir' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    rerender(<TranscribeButton courseId="c1" item={item(false, 'queued')} />);
+    expect(await screen.findByText('Transcribiendo…')).toBeInTheDocument();
+    rerender(<TranscribeButton courseId="c1" item={item(false, 'failed')} />);
+    expect(await screen.findByRole('button', { name: 'Transcribir' })).toBeInTheDocument();
+    expect(screen.queryByText('Transcribiendo…')).toBeNull();
+  });
 });

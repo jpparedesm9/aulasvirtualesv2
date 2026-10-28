@@ -96,7 +96,7 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
   if (!frameSrc && vs?.embedUrl && !waitingProgress && isHttpsUrl(vs.embedUrl) && sameOrigin(vs.embedUrl, playerOrigin)) setFrameSrc(withStart(vs.embedUrl, start));
   // Conocimiento (transcripción, capítulos…): solo si existe; el panel no pinta nada si el servidor responde 404.
   const knowledge = courseId && hasKnowledge && status === 'READY' ? <LazyVideoKnowledgePanel itemId={itemId} title={title} control={control} canEdit={canEdit} courseId={courseId} /> : null;
-  const transcribe = courseId && canEdit && item && !hasKnowledge ? <div><TranscribeButton courseId={courseId} item={item} /></div> : null;
+  const transcribe = courseId && canEdit && item?.video?.provider === 'VIDEO_SERVICE' && item.video.status === 'READY' && !hasKnowledge ? <div><TranscribeButton courseId={courseId} item={item} /></div> : null;
   if (status === 'FAILED') return <Alert tone="danger">{t('videoFailedBody')}</Alert>;
   if (!ready) return <Alert tone="info">{t('videoProcessing')}</Alert>;
   if (isError) {
