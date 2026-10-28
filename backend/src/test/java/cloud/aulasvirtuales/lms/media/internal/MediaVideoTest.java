@@ -173,4 +173,19 @@ class MediaVideoTest {
     private static void pause() {
         try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
+
+    @Test
+    void applySubtitlesStoresAndLaterOverwrites() {
+        MediaVideo v = created();
+        assertThat(v.getSubtitleLanguages()).isEmpty();
+        assertThat(v.isStoryboard()).isFalse();
+        assertThat(v.applySubtitles("es,en", true)).isTrue();
+        assertThat(v.getSubtitleLanguages()).isEqualTo("es,en");
+        assertThat(v.isStoryboard()).isTrue();
+        assertThat(v.applySubtitles("es,en", true)).isFalse();
+        assertThat(v.applySubtitles("", false)).isTrue();
+        assertThat(v.getSubtitleLanguages()).isEmpty();
+        assertThat(v.isStoryboard()).isFalse();
+        assertThat(v.applySubtitles(null, false)).isFalse();
+    }
 }

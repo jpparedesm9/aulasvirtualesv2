@@ -35,6 +35,8 @@ public class MediaVideo {
     @Column(name = "analysis_arev") private Integer analysisArev;
     @Column(name = "analysis_error") private String analysisError;
     @Column(name = "analysis_ingest_failures", nullable = false) private int analysisIngestFailures;
+    @Column(name = "subtitle_languages", nullable = false) private String subtitleLanguages = "";
+    @Column(nullable = false) private boolean storyboard;
     @Column(name = "created_by") private UUID createdBy;
     @Column(name = "created_at", nullable = false, updatable = false) private Instant createdAt = Instant.now();
     @Column(name = "updated_at", nullable = false) private Instant updatedAt = Instant.now();
@@ -175,6 +177,19 @@ public class MediaVideo {
     }
 
     /**
+     * Idiomas de subtítulos (códigos separados por coma, ya saneados por el llamador) y storyboard tal como los informa el servicio.
+     * Sobrescribe siempre: si los subtítulos desaparecen quedan en {@code ""}. Devuelve true si algo cambió.
+     */
+    public boolean applySubtitles(String languagesCsv, boolean hasStoryboard) {
+        String next = languagesCsv == null ? "" : languagesCsv;
+        boolean changed = !next.equals(subtitleLanguages) || hasStoryboard != storyboard;
+        subtitleLanguages = next;
+        storyboard = hasStoryboard;
+        if (changed) updatedAt = Instant.now();
+        return changed;
+    }
+
+    /**
      * El servicio aceptó un análisis (202): queda en {@code status} (normalmente {@code queued}) con su {@code arev} y sin error ni
      * fallos de ingesta. No toca el estado del vídeo. Si el servicio devolvió el mismo {@code arev} que ya estaba en cola o en curso,
      * no cambia nada.
@@ -246,6 +261,8 @@ public class MediaVideo {
     public UUID getAssetId() { return assetId; }
     public String getError() { return error; }
     public Instant getUploadExpiresAt() { return uploadExpiresAt; }
+    public String getSubtitleLanguages() { return subtitleLanguages; }
+    public boolean isStoryboard() { return storyboard; }
     public String getAnalysisStatus() { return analysisStatus; }
     public Integer getAnalysisArev() { return analysisArev; }
     public String getAnalysisError() { return analysisError; }

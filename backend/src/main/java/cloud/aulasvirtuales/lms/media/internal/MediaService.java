@@ -23,6 +23,7 @@ import com.kiwikoders.video.model.AnalysisAccepted;
 import com.kiwikoders.video.model.CreateUploadRequest;
 import com.kiwikoders.video.model.CreateUploadResult;
 import com.kiwikoders.video.model.UploadTarget;
+import com.kiwikoders.video.model.SubtitleTrack;
 import com.kiwikoders.video.model.Video;
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceStatus;
 import cloud.aulasvirtuales.lms.media.internal.domain.MediaCollection;
@@ -354,17 +355,33 @@ public class MediaService implements Videos {
      * "none" sin análisis o sin estado, y los códigos de error vacíos → null.
      */
     record RemoteView(String status, Double durationSec, Long bytes, String errorCode, String analysisStatus, Integer analysisArev,
-                      String analysisError) {
+                      String analysisError, List<String> subtitleLanguages, boolean storyboard) {
+        private static final int MAX_LANGUAGES = 8;
+        private static final java.util.regex.Pattern LANGUAGE = java.util.regex.Pattern.compile("^[A-Za-z0-9-]{1,16}$");
+
         static RemoteView of(Video v) {
             var a = v.analysis();
             return new RemoteView(v.status() == null ? "" : v.status(), v.durationSec(), v.bytes(), v.error() == null ? null : textOrNull(v.error().code()),
                     a == null || a.status() == null ? "none" : a.status(), a == null ? null : a.arev(),
-                    a == null || a.error() == null ? null : textOrNull(a.error().code()));
+                    a == null || a.error() == null ? null : textOrNull(a.error().code()), languages(v.subtitles()), v.storyboard() != null);
+        }
+
+        /** Solo el código de idioma de cada pista (nunca su URL), saneado: sin espacios, vacíos ni formas raras, sin repetidos, máximo 8. */
+        private static List<String> languages(List<SubtitleTrack> tracks) {
+            if (tracks == null) return List.of();
+            var out = new java.util.LinkedHashSet<String>();
+            for (SubtitleTrack t : tracks) {
+                if (t == null || t.language() == null) continue;
+                String code = t.language().trim();
+                if (LANGUAGE.matcher(code).matches()) out.add(code);
+                if (out.size() == MAX_LANGUAGES) break;
+            }
+            return List.copyOf(out);
         }
 
         /** {@code complete} con 202: solo el estado. */
         static RemoteView statusOnly(String status) {
-            return new RemoteView(status == null ? "" : status, null, null, null, "none", null, null);
+            return new RemoteView(status == null ? "" : status, null, null, null, "none", null, null, List.of(), false);
         }
 
         private static String textOrNull(String s) { return s == null || s.isEmpty() ? null : s; }
@@ -715,7 +732,8 @@ public class MediaService implements Videos {
         Optional<VideoStatus> next = VideoServiceStatus.fromApi(r.status());
         if (next.isEmpty()) return false;
         return v.applyRemoteVideoService(next.get(), r.durationSec(), r.bytes(), "deleted".equals(r.status()) ? "remote-deleted" : r.errorCode(),
-                r.analysisStatus(), r.analysisArev(), r.analysisError());
+                r.analysisStatus(), r.analysisArev(), r.analysisError())
+                | v.applySubtitles(String.join(",", r.subtitleLanguages()), r.storyboard());
     }
 
     /** Valores de {@code analysis_status} que dan el análisis de un {@code arev} por terminado. */
@@ -946,7 +964,13 @@ public class MediaService implements Videos {
         String embed = v.getProvider() == MediaProvider.YOUTUBE ? new YouTubeLink(v.getExternalId()).embedUrl() : null;
         return new VideoView(v.getId(), v.getProvider(), v.getExternalId(), v.getTitle(), v.getStatus(), v.getDurationSeconds(),
                 v.getSizeBytes(), v.getThumbnailUrl(), embed, v.getAssetId(),
-                v.getProvider() == MediaProvider.VIDEO_SERVICE ? v.getAnalysisStatus() : null);
+                v.getProvider() == MediaProvider.VIDEO_SERVICE ? v.getAnalysisStatus() : null,
+                v.getProvider() == MediaProvider.VIDEO_SERVICE ? languagesOf(v.getSubtitleLanguages()) : List.of(),
+                v.getProvider() == MediaProvider.VIDEO_SERVICE && v.isStoryboard());
+    }
+
+    private static List<String> languagesOf(String csv) {
+        return csv == null || csv.isEmpty() ? List.of() : List.of(csv.split(","));
     }
 
     /** Recorta a 255 puntos de código (nunca parte un par sustituto). */

@@ -64,6 +64,8 @@ public final class FakeVideoService {
         public volatile String knowledge;
         public volatile String chunks;
         public volatile String markdown;
+        public volatile List<String> subtitleLanguages;   // null = el gateway no informa subtítulos
+        public volatile boolean storyboard;
 
         Video(String id, JsonNode body) {
             JsonNode up = body.path("source").path("upload");
@@ -216,6 +218,14 @@ public final class FakeVideoService {
         if (v == null) return;
         v.analysisStatus = status;
         v.analysisArev = arev;
+    }
+
+    /** Subtítulos (idiomas, como pistas {@code transcript} con URL de relleno) y storyboard que devolverá GET; {@code null} = gateway antiguo. */
+    public synchronized void setSubtitles(String id, List<String> languages, boolean storyboard) {
+        Video v = videos.get(id);
+        if (v == null) return;
+        v.subtitleLanguages = languages == null ? null : List.copyOf(languages);
+        v.storyboard = storyboard;
     }
 
     /** Deja el análisis {@code ready} con esos artefactos, servidos en {@code /artifacts/{id}/…} (sin Authorization). */
@@ -581,6 +591,14 @@ public final class FakeVideoService {
         else n.putNull("metadata");
         if (v.analysisStatus != null) n.set("analysis", analysisView(v));
         else n.putNull("analysis");
+        if (v.storyboard) {
+            n.putObject("storyboard").put("intervalSec", 5).put("width", 160).put("height", 90).put("columns", 5).put("rows", 5)
+                    .put("frames", 25).put("sheets", 1);
+        }
+        if (v.subtitleLanguages != null) {
+            var tracks = n.putArray("subtitles");
+            for (String l : v.subtitleLanguages) tracks.addObject().put("language", l).put("kind", "transcript");
+        }
         if (v.status.equals("awaiting_upload")) {
             ObjectNode up = n.putObject("upload");
             up.put("expiresAt", Instant.now().plus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.SECONDS).toString());
