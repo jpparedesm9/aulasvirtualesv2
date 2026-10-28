@@ -8,13 +8,14 @@ tags: [contexto, estado, subtitulos, transcripcion, proveedor-video, video-servi
 
 # Estado actual
 
-## Subtítulos y transcripción bajo demanda, SDK 0.2.0 (2026-10-28) — EN RAMA `feat/video-subtitulos-sdk-0.2.0`, NO fusionada ni desplegada
+## Subtítulos y transcripción bajo demanda, SDK 0.2.0 (2026-10-28) — FUSIONADO EN `main` (`2b674fbb`) Y DESPLEGADO EN PRODUCCIÓN
+
+**Desplegado el 2026-10-28:** `main` empujado a origin; respaldo previo `/root/backups/pre-v38-20261028.dump` (CT 103, 767 entradas); backend sincronizado por `tar` (borrado antes el `libs-repo/.../0.1.1` del servidor) y `docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d --build`: `app` ×2 y `platform-app` sanos, Flyway 37 → 38 (columnas `subtitle_languages` y `storyboard` comprobadas), 0 errores en los registros; Workers `aulasvirtuales-frontend` (`0d2b832e`) y `aulasvirtuales-admin` (`4209dd28`) con `VIDEO_SERVICE_ORIGINS`. Humo sin sesión: apex, `testing.`, `/login` y readiness del API en 200, `admin.` en 302 (Access). V38 no se ensayó sobre una copia (aditiva, `DEFAULT` constante). **No probado en producción con sesión:** botón «Transcribir», línea de subtítulos y reproducción con miniaturas/subtítulos. Nota: `docker-compose.prod.yml` no vale en este CT (faltan `ACME_EMAIL` y claves S3 en `.env`); se despliega con `docker-compose.api.yml`.
 
 Ocho tareas en la rama (commits `64a083d8` a `2cd21c5d`, más la de memoria): SDK `0.2.0`, endpoint `POST /items/{itemId}/knowledge/request`, botón «Transcribir» / «Volver a transcribir» para editores, y V38 con idiomas de subtítulos y storyboard mostrados en el frontend. Decisiones en [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]] (sigue a [[0091-video-service-cliente-es-el-sdk-oficial]]). Pasada final de correcciones (2026-10-28): `analysisStatus` solo para editores y sondeo solo del editor (con tope de 10 min para la ingesta), `status` del 202 con lista blanca, el `arev` local no retrocede ante una lectura vieja, pruebas de auditoría y `reanalyze` más estrictas.
 
-**Pendiente antes de desplegar:**
-- V38 la aplica la reconstrucción del backend (Flyway 37 a 38); aditiva.
-- Redesplegar los Workers del frontend.
+**Pendiente tras el despliegue:**
+- Probar con sesión en `testing.`: botón «Transcribir», línea de subtítulos y un vídeo nuevo con miniaturas y subtítulos.
 - El e2e de `material-video-service` no se ha ejecutado.
 - Presupuesto de bundle sin margen: `/tenant/courses/[id]` en 318/318 KB (la excepción se subió de 315 a 318).
 - Aviso de seguridad de Next 16.4.0 sin resolver.
