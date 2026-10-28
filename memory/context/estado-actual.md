@@ -10,7 +10,7 @@ tags: [contexto, estado, subtitulos, transcripcion, proveedor-video, video-servi
 
 ## Subtítulos y transcripción bajo demanda, SDK 0.2.0 (2026-10-28) — EN RAMA `feat/video-subtitulos-sdk-0.2.0`, NO fusionada ni desplegada
 
-Ocho tareas en la rama (commits `64a083d8` a `2cd21c5d`, más la de memoria): SDK `0.2.0`, endpoint `POST /items/{itemId}/knowledge/request`, botón «Transcribir» / «Volver a transcribir» para editores, y V38 con idiomas de subtítulos y storyboard mostrados en el frontend. Decisiones en [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]] (sigue a [[0091-video-service-cliente-es-el-sdk-oficial]]).
+Ocho tareas en la rama (commits `64a083d8` a `2cd21c5d`, más la de memoria): SDK `0.2.0`, endpoint `POST /items/{itemId}/knowledge/request`, botón «Transcribir» / «Volver a transcribir» para editores, y V38 con idiomas de subtítulos y storyboard mostrados en el frontend. Decisiones en [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]] (sigue a [[0091-video-service-cliente-es-el-sdk-oficial]]). Pasada final de correcciones (2026-10-28): `analysisStatus` solo para editores y sondeo solo del editor (con tope de 10 min para la ingesta), `status` del 202 con lista blanca, el `arev` local no retrocede ante una lectura vieja, pruebas de auditoría y `reanalyze` más estrictas.
 
 **Pendiente antes de desplegar:**
 - V38 la aplica la reconstrucción del backend (Flyway 37 a 38); aditiva.

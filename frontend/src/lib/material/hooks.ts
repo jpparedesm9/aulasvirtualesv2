@@ -1,6 +1,6 @@
 'use client';
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { api } from '@/lib/api/client';
 import { useApiQuery } from '@/lib/api/hooks';
 import type { CourseMaterialDto, MaterialItemDto, MaterialQuotaDto, MaterialSectionDto, PublicationStatus, VideoStatus } from '@/lib/api/types';
@@ -20,18 +20,37 @@ const PENDING_VIDEO: ReadonlySet<VideoStatus> = new Set<VideoStatus>(['CREATED',
 /** Proveedores que codifican fuera (Bunny y el servicio de vídeo): el estado cambia sin que el navegador haga nada. S3 queda READY al completar. */
 const ASYNC_PROVIDERS: ReadonlySet<string> = new Set(['BUNNY', 'VIDEO_SERVICE']);
 
+/** Cuánto se espera, como mucho, a que la ingesta del conocimiento termine tras un análisis `ready` antes de dejar de sondear (y de decir «Transcribiendo…»). */
+export const INGEST_WAIT_MS = 10 * 60_000;
+
+const isService = (i: MaterialItemDto) => i.video != null && i.video.provider === 'VIDEO_SERVICE';
+
+/** ¿Algún vídeo del servicio tiene el análisis `ready` pero la ingesta del conocimiento aún no ha llegado? */
+function waitingForIngest(m: CourseMaterialDto | undefined): boolean {
+  return Boolean(m?.sections.some((s) => s.items.some((i) => isService(i) && i.video!.analysisStatus === 'ready' && i.video!.hasKnowledge !== true)));
+}
+
 /**
- * ¿Algún vídeo de Bunny o del servicio de vídeo sigue subiéndose o procesándose, o uno del servicio se está transcribiendo (`queued`/`running`,
- * o `ready` con la ingesta del conocimiento aún pendiente, solo en la vista del editor: el tope de fallos de la ingesta lo cierra como `failed`)? Mientras tanto la lista se refresca sola.
+ * ¿Algún vídeo de Bunny o del servicio de vídeo sigue subiéndose o procesándose, o uno del servicio se está transcribiendo? La transcripción
+ * (`queued`/`running`, o `ready` con la ingesta del conocimiento aún pendiente hasta `ingestExpired`) solo se sondea en la vista del editor:
+ * el estado del análisis ni siquiera llega al alumno. Mientras tanto la lista se refresca sola.
  */
-export function hasPendingVideos(m: CourseMaterialDto | undefined, view: MaterialView = 'editor'): boolean {
+export function hasPendingVideos(m: CourseMaterialDto | undefined, view: MaterialView = 'editor', ingestExpired = false): boolean {
+  const editor = view === 'editor';
   return Boolean(m?.sections.some((s) => s.items.some((i) => i.video != null && ASYNC_PROVIDERS.has(i.video.provider)
-    && (PENDING_VIDEO.has(i.video.status) || (i.video.provider === 'VIDEO_SERVICE' && (i.video.analysisStatus === 'queued' || i.video.analysisStatus === 'running' || (view === 'editor' && i.video.analysisStatus === 'ready' && i.video.hasKnowledge !== true)))))));
+    && (PENDING_VIDEO.has(i.video.status) || (editor && isService(i) && (i.video.analysisStatus === 'queued' || i.video.analysisStatus === 'running'
+      || (!ingestExpired && i.video.analysisStatus === 'ready' && i.video.hasKnowledge !== true)))))));
 }
 
 export function useCourseMaterial(courseId: string, view: MaterialView, enabled = true) {
+  const ingestSince = useRef<number | null>(null);   // desde cuándo se espera una ingesta (acota el sondeo)
   return useApiQuery<CourseMaterialDto>(materialKey(courseId, view), `tenant/courses/${enc(courseId)}/material${view === 'student' ? '?view=student' : ''}`,
-    { enabled, refetchInterval: (m) => (hasPendingVideos(m, view) ? 10_000 : false) });
+    { enabled, refetchInterval: (m) => {
+      if (!waitingForIngest(m)) ingestSince.current = null;
+      else ingestSince.current ??= Date.now();
+      const expired = ingestSince.current != null && Date.now() - ingestSince.current >= INGEST_WAIT_MS;
+      return hasPendingVideos(m, view, expired) ? 10_000 : false;
+    } });
 }
 
 export function useMaterialQuota(courseId: string, enabled = true) {

@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-10-18
+actualizado: 2026-10-28
 tags: [tarea, backlog]
 ---
 
@@ -905,5 +905,7 @@ Ver [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] … [[00
 - Refrescar `analysis_status` local ante `409 ANALYSIS_EXISTS` en la petición de transcripción.
 - La vista de alumno (docente en vista de estudiante) no autoactualiza «Transcrito».
 - Presupuesto de bundle: `/tenant/courses/[id]` a 318/318 KB, sin margen; y aviso de Next 16.4.0 sin resolver.
-- Menores aparcados del libro de seguimiento: texto de registro «se sube sin él» en `requestAnalysis`, aserción de auditoría débil en `VideoAnalysisRequestTest`, prueba de `reanalyze` en el cuerpo del SDK, 404 de no miembro sin prueba.
+- Menores aparcados que siguen abiertos: 404 de no miembro sin prueba en `POST /items/{itemId}/knowledge/request`. (Resueltos en la pasada final: texto de registro, aserción de auditoría y prueba de `reanalyze`.)
+- «Volver a transcribir» no muestra progreso mientras `hasKnowledge` sigue en `true` (el vídeo conserva el conocimiento del `arev` anterior) y `videoKnowledgeKey` no se invalida tras la ingesta del segundo análisis (`a2`): el panel puede enseñar el texto viejo hasta que caduca la caché de 5 min.
+- `subtitleLanguages` y `storyboard` solo se refrescan cuando AV vuelve a leer el vídeo del servicio (no hay relleno de vídeos anteriores ni aviso del servicio): ver [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]].
 - Ver [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]].

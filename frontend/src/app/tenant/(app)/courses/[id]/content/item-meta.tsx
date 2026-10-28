@@ -1,11 +1,12 @@
 'use client';
 import { BookOpen, CirclePlay, ClipboardCheck, FileText, Link2, MessagesSquare, RefreshCw } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Badge, Button, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import type { MaterialItemDto } from '@/lib/api/types';
 import { materialErrorMessage } from '@/lib/material/errors';
+import { INGEST_WAIT_MS } from '@/lib/material/hooks';
 import { extensionOf, hostOf } from '@/lib/material/files';
 import { useRequestVideoTranscription } from '@/lib/material/knowledge';
 import { subtitleLanguageNames } from '@/lib/material/subtitles';
@@ -75,7 +76,7 @@ export function RetranscribeButton({ courseId, itemId, size = 'sm' }: { courseId
 
 /**
  * «Transcribir» para quien edita un vídeo `READY` del servicio de vídeo: sin análisis (`none`) o con el último fallido, el botón; en curso
- * (`queued`/`running`, o `ready` con la ingesta aún pendiente), la insignia «Transcribiendo…»; con conocimiento no pinta nada (ahí está
+ * (`queued`/`running`, o `ready` con la ingesta aún pendiente menos de `INGEST_WAIT_MS`), la insignia «Transcribiendo…»; pasado ese tope «Volver a transcribir»; con conocimiento no pinta nada (ahí está
  * `TranscribedBadge` y «Volver a transcribir» en el panel). Quien llama decide si el usuario edita. Los errores del servicio salen como
  * aviso con el texto del problema y no se reintenta nada; si ya había transcripción (`VIDEO_ANALYSIS_EXISTS`) se ofrece «Volver a transcribir».
  */
@@ -86,9 +87,18 @@ export function TranscribeButton({ courseId, item }: { courseId: string; item: M
   const { toast } = useToast();
   const request = useRequestVideoTranscription(courseId, item.id);
   const [exists, setExists] = useState(false);
+  const [gaveUp, setGaveUp] = useState(false);
   const video = item.video;
+  const ingesting = video?.analysisStatus === 'ready' && video.hasKnowledge !== true;
+  // El análisis está listo pero el conocimiento no llega (la ingesta se atascó): pasado el tope de espera, «Transcribiendo…» deja de afirmarse
+  useEffect(() => {
+    if (!ingesting) return;
+    const id = setTimeout(() => setGaveUp(true), INGEST_WAIT_MS);
+    return () => { clearTimeout(id); setGaveUp(false); };
+  }, [ingesting]);
   if (!video || video.provider !== 'VIDEO_SERVICE' || video.status !== 'READY' || video.hasKnowledge === true) return null;
   const status = video.analysisStatus;
+  if (gaveUp) return <RetranscribeButton courseId={courseId} itemId={item.id} />;
   if (status === 'queued' || status === 'running' || status === 'ready') return <Badge tone="info" size="sm">{t('transcribing')}</Badge>;
   if (exists) return <RetranscribeButton courseId={courseId} itemId={item.id} />;
   const failed = status === 'failed';

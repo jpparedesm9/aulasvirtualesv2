@@ -1,6 +1,6 @@
 import type { MockInstance } from 'vitest';
 import type { MaterialItemDto, VideoAnalysisStatus } from '@/lib/api/types';
-import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
+import { act, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { NextIntlClientProvider } from 'next-intl';
 import en from '../../../../../../../messages/en.json';
 import { TranscribedBadge, TranscribeButton, VideoSubtitles } from './item-meta';
@@ -42,6 +42,26 @@ describe('TranscribeButton', () => {
     render(<TranscribeButton courseId="c1" item={item(false, status)} />);
     expect(screen.getByText('Transcribiendo…')).toBeInTheDocument();
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('stopsSayingTranscribingForeverWhenTheIngestNeverLands', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<TranscribeButton courseId="c1" item={item(false, 'ready')} />);
+      expect(screen.getByText('Transcribiendo…')).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000 + 1_000); });
+      expect(screen.queryByText('Transcribiendo…')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Volver a transcribir' })).toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('keepsSayingTranscribingWhileQueuedOrRunningNoMatterHowLong', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<TranscribeButton courseId="c1" item={item(false, 'running')} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(30 * 60_000); });
+      expect(screen.getByText('Transcribiendo…')).toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
   });
 
   it('rendersNothingOncePublishedKnowledgeExistsOrTheVideoIsNotEligible', () => {

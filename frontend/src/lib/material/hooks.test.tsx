@@ -64,10 +64,12 @@ describe('hasPendingVideos with transcription', () => {
   it.each([['queued', true], ['running', true], ['ready', true], ['failed', false], ['none', false], [null, false]])('VIDEO_SERVICE analysis %s (no knowledge yet) → pending %s', (status, pending) => {
     expect(hasPendingVideos(withAnalysis('VIDEO_SERVICE', status))).toBe(pending);
   });
-  it('students do not poll while only the knowledge ingest is pending, but do while queued/running', () => {
-    expect(hasPendingVideos(withAnalysis('VIDEO_SERVICE', 'ready'), 'student')).toBe(false);
-    expect(hasPendingVideos(withAnalysis('VIDEO_SERVICE', 'queued'), 'student')).toBe(true);
-    expect(hasPendingVideos(withAnalysis('VIDEO_SERVICE', 'running'), 'student')).toBe(true);
+  it('students never poll for transcription: not queued/running, not the pending ingest', () => {
+    for (const status of ['queued', 'running', 'ready']) expect(hasPendingVideos(withAnalysis('VIDEO_SERVICE', status), 'student')).toBe(false);
+  });
+  it('editors give up on the pending ingest once the wait is over, but keep polling while queued/running', () => {
+    expect(hasPendingVideos(withAnalysis('VIDEO_SERVICE', 'ready'), 'editor', true)).toBe(false);
+    expect(hasPendingVideos(withAnalysis('VIDEO_SERVICE', 'running'), 'editor', true)).toBe(true);
   });
   it('stops polling once the ingested knowledge is there', () => {
     const m = withAnalysis('VIDEO_SERVICE', 'ready');
@@ -88,6 +90,27 @@ describe('hasPendingVideos with transcription', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
     expect(fetch.mock.calls.length).toBe(before + 1);
     vi.useRealTimers(); vi.restoreAllMocks();
+  });
+});
+
+describe('useCourseMaterial ingest wait', () => {
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+  it('stops polling a ready video without knowledge about 10 minutes after first seeing it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const m = pendingMaterial('READY');
+    m.sections[0]!.items[0]!.video = { ...m.sections[0]!.items[0]!.video!, provider: 'VIDEO_SERVICE', analysisStatus: 'ready' };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(m));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useCourseMaterial('c1', 'editor'), { wrapper });
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+    const mid = fetch.mock.calls.length;
+    expect(mid).toBeGreaterThan(5);   // sigue sondeando dentro de la espera
+    await act(async () => { await vi.advanceTimersByTimeAsync(6 * 60_000); });
+    const done = fetch.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(fetch.mock.calls.length).toBe(done);   // se rindió
   });
 });
 

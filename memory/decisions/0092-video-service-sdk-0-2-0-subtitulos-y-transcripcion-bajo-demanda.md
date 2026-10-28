@@ -16,6 +16,7 @@ Continúa [[0091-video-service-cliente-es-el-sdk-oficial]]. El servicio publica 
 3. **Transcripción bajo demanda:** `POST /items/{itemId}/knowledge/request`, con errores nuevos, límite de tasa propio (30/min/IP), solo editores. `reanalyze` solo se envía desde «Volver a transcribir»; «Transcribir» pide el análisis de un vídeo que nunca lo tuvo.
 4. **V38** persiste `subtitle_languages` y `storyboard` en `media_video`: migración aditiva, sin relleno de datos previos; la reversión no necesita volcado.
 5. **Nunca se persisten las URL prefirmadas** de `Analysis.subtitles()` (ni se registran): solo los idiomas.
+6. **El estado del análisis es del editor.** `analysisStatus` sale solo para quien puede editar (`null` para el alumno y en la vista de estudiante) y solo el editor sondea mientras se transcribe (`queued`/`running`; `ready` sin conocimiento, como mucho 10 min: después la fila ofrece «Volver a transcribir»). El `status` del 202 se guarda solo si es `queued|running|ready|failed` (si no, `queued`) y un `arev` menor que el local nunca lo sustituye.
 
 ## Consecuencias
 - Los vídeos **analizados antes del 2026-10-28** no tienen idiomas guardados: hace falta «Volver a transcribir».
