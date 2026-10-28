@@ -898,3 +898,12 @@ Ver [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] … [[00
 - Corrección: un reescrito de CORS fallido SÍ se reintenta en la siguiente sincronización (`lastCorsCustom` solo se fija si sale bien); la nota anterior era errónea.
 - Menores diferidos que siguen abiertos tras la revisión final: los de las líneas anteriores (barrido de abandonados, `cors=skipped`, estado en memoria, carrera de `project_id`, fake de webhooks, pruebas que faltan, frontend, texto del spec §7, e2e, `HEAD` en el limitador).
 - Del §13 del spec, ya anotados arriba: migrar vídeos S3/Bunny existentes, subtítulos en el embed, póster firmado, contexto del tutor de IA, editor del conocimiento, subida multiparte, tope de 50 orígenes.
+
+## Subtítulos y transcripción bajo demanda: pendientes (2026-10-28)
+- Ejecutar y actualizar el e2e de `material-video-service` (no se ha corrido en la rama `feat/video-subtitulos-sdk-0.2.0`).
+- Publicar el SDK 0.2.0 en GitHub Packages o Maven Central y quitar `backend/libs-repo` (ya anotado tras [[0091-video-service-cliente-es-el-sdk-oficial]]).
+- Refrescar `analysis_status` local ante `409 ANALYSIS_EXISTS` en la petición de transcripción.
+- La vista de alumno (docente en vista de estudiante) no autoactualiza «Transcrito».
+- Presupuesto de bundle: `/tenant/courses/[id]` a 318/318 KB, sin margen; y aviso de Next 16.4.0 sin resolver.
+- Menores aparcados del libro de seguimiento: texto de registro «se sube sin él» en `requestAnalysis`, aserción de auditoría débil en `VideoAnalysisRequestTest`, prueba de `reanalyze` en el cuerpo del SDK, 404 de no miembro sin prueba.
+- Ver [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]].

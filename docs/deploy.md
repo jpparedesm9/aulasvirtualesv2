@@ -2241,6 +2241,8 @@ Los hace el operador del servicio, en `https://video-api.kiwikoders.com`, antes 
 
 **Ejecutar el e2e `frontend/e2e/material-video-service.spec.ts` solo contra una base de datos desechable o de desarrollo:** ese spec **sobrescribe los ajustes de plataforma `media.videoservice.*`** (apunta el servicio a un falso local); nunca contra producción ni contra un entorno cuyos ajustes reales se quieran conservar.
 
+**Subtítulos y transcripción bajo demanda (V38, rama `feat/video-subtitulos-sdk-0.2.0`; no desplegada).** V38 (`media_video.subtitle_languages` y `storyboard`, aditiva) la aplica la reconstrucción del backend, igual que V37; no requiere volcado previo para revertirse. Para que el botón «Transcribir» funcione, el interruptor de análisis del proyecto debe estar **activado** en el panel del servicio de vídeo (§33.1 paso 7). «Transcribir» cubre los vídeos subidos antes (los analizados antes del 2026-10-28 usan «Volver a transcribir» para guardar sus idiomas); los procesados antes de la SDK 0.2.0 necesitan reproceso desde el panel del servicio (AV no ofrece botón por el coste de GPU). Ver [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]].
+
 ### 33.3 Humo
 
 En una institución de prueba, con el servicio ya configurado.

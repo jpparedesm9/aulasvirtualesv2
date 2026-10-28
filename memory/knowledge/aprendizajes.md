@@ -667,3 +667,11 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Un 2xx mal formado llega como `IllegalArgumentException`**, no como excepción del SDK: envolver toda llamada en un único ayudante (`VideoServiceClients.call`) que lo convierta en `INVALID_RESPONSE`.
 - **Spring Boot 4 (Jackson 3, `tools.jackson`) convive con el SDK (Jackson 2 y mapper propio)** sin conflicto; no pasar el `ObjectMapper` de Spring.
 - **El build de Docker no tiene credenciales de registro:** el jar del SDK debe estar versionado en `backend/libs-repo` (el `Dockerfile` lo copia) hasta que se publique.
+
+## 2026-10-28 — SDK 0.2.0, subtítulos y transcripción ([[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]])
+- **Campos nuevos del SDK son aditivos en JSON, pero cambian la forma de los `record`:** los constructores posicionales dejan de compilar; por eso es 0.2.0 y hay que revisar todas las construcciones (también en pruebas).
+- **`Intl.DisplayNames` devuelve los nombres de idioma en minúsculas en español** («inglés»): capitalizar en la interfaz si se muestran.
+- **Un `409 ANALYSIS_EXISTS` no refresca el `analysis_status` local:** el estado de AV puede quedar desfasado hasta el siguiente sondeo (pendiente en [[backlog]]).
+- **Las URL de `Analysis.subtitles()` son prefirmadas:** no persistir ni registrar; guardar solo los idiomas.
+- **Pruebas con temporización frágil:** `BillingReconcilerTest` y `MailDispatcherTest` fallan a veces en la ejecución completa y pasan aisladas; no son regresiones de la rama.
+- **El frontend necesita Node 24** (`nvm`); el Node por defecto del shell es 18.

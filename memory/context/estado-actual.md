@@ -2,11 +2,24 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-10-27
-tags: [contexto, estado, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
+actualizado: 2026-10-28
+tags: [contexto, estado, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
+
+## Subtítulos y transcripción bajo demanda, SDK 0.2.0 (2026-10-28) — EN RAMA `feat/video-subtitulos-sdk-0.2.0`, NO fusionada ni desplegada
+
+Ocho tareas en la rama (commits `64a083d8` a `2cd21c5d`, más la de memoria): SDK `0.2.0`, endpoint `POST /items/{itemId}/knowledge/request`, botón «Transcribir» / «Volver a transcribir» para editores, y V38 con idiomas de subtítulos y storyboard mostrados en el frontend. Decisiones en [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]] (sigue a [[0091-video-service-cliente-es-el-sdk-oficial]]).
+
+**Pendiente antes de desplegar:**
+- V38 la aplica la reconstrucción del backend (Flyway 37 a 38); aditiva.
+- Redesplegar los Workers del frontend.
+- El e2e de `material-video-service` no se ha ejecutado.
+- Presupuesto de bundle sin margen: `/tenant/courses/[id]` en 318/318 KB (la excepción se subió de 315 a 318).
+- Aviso de seguridad de Next 16.4.0 sin resolver.
+- Vídeos analizados antes del 2026-10-28: «Volver a transcribir»; procesados antes: reproceso en el panel del servicio.
+- Menores abiertos: ver [[backlog]].
 
 ## Proveedor de vídeo propio `VIDEO_SERVICE` (2026-10-27) — IMPLEMENTADO en `feat/video-service-provider`, pendiente de revisión final, fusión y despliegue
 
