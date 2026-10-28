@@ -36,6 +36,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
      */
     private static final Pattern VIDEO_UPLOADS = Pattern.compile("^/api/tenant/courses/[^/]+/material/video-uploads$");
     private static final String VIDEO_UPLOADS_KEY = "/api/tenant/courses/{courseId}/material/video-uploads";
+    /** Pedir la transcripción de un vídeo: cada una puede costar un análisis; mismo tope por minuto e IP que video-uploads, contador propio. */
+    private static final Pattern KNOWLEDGE_REQUEST = Pattern.compile("^/api/tenant/items/[^/]+/knowledge/request$");
+    private static final String KNOWLEDGE_REQUEST_KEY = "/api/tenant/items/{itemId}/knowledge/request";
     /** Búsqueda por significado en los vídeos del curso (GET y HEAD): cada una puede costar un embedding; 30 por minuto e IP en todos los cursos. */
     private static final Pattern VIDEO_SEARCH = Pattern.compile("^/api/tenant/courses/[^/]+/videos/search$");
     private static final String VIDEO_SEARCH_KEY = "GET /api/tenant/courses/{courseId}/videos/search";
@@ -110,6 +113,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
         if (!"POST".equals(method)) return null;
         if (limits.containsKey(path)) return path;
+        if (KNOWLEDGE_REQUEST.matcher(path).matches()) return KNOWLEDGE_REQUEST_KEY;
         return VIDEO_UPLOADS.matcher(path).matches() ? VIDEO_UPLOADS_KEY : null;
     }
 
@@ -117,6 +121,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (PUBLIC_SITE_KEY.equals(key) || PUBLIC_MEMBERSHIP_KEY.equals(key)) return publicSitePerMinute;
         if (CALENDAR_FEED_KEY.equals(key)) return calendarFeedPerMinute;
         if (VIDEO_SEARCH_KEY.equals(key)) return VIDEO_SEARCH_PER_MINUTE;
+        if (KNOWLEDGE_REQUEST_KEY.equals(key)) return videoUploadsPerMinute;
         return VIDEO_UPLOADS_KEY.equals(key) ? videoUploadsPerMinute : limits.get(key);
     }
 

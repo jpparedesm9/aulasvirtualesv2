@@ -28,6 +28,7 @@ import cloud.aulasvirtuales.lms.material.internal.domain.CourseItem;
 import cloud.aulasvirtuales.lms.material.internal.domain.CourseSection;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseItemRepository;
 import cloud.aulasvirtuales.lms.material.internal.repo.CourseSectionRepository;
+import cloud.aulasvirtuales.lms.media.AnalysisRequested;
 import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.RemoteUpload;
 import cloud.aulasvirtuales.lms.media.RemoteVideo;
@@ -591,6 +592,22 @@ public class MaterialService implements Materials {
         if (!access.canEdit(access.requireView(i.getCourseId()))) throw new DomainException(ErrorCode.FORBIDDEN);   // curso oculto → 404; visible sin edición → 403
         return knowledge.markdown(i.getVideoId()).map(md -> new KnowledgeMarkdown(i.getTitle(), md))
                 .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+    }
+
+    /**
+     * Pide (o repite, con {@code reanalyze}) la transcripción del vídeo del ítem al servicio de vídeo. Misma autorización que
+     * {@link #knowledgeMarkdown}: solo editores (curso oculto → 404, visible sin edición → 403). No es transaccional: la llamada HTTP va
+     * fuera de transacción y la escritura la hace {@code videos.requestAnalysis}. No hay nada que invalidar: el ítem ya está publicado.
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public AnalysisRequested requestVideoTranscription(UUID itemId, boolean reanalyze) {
+        UUID videoId = readTx.execute(st -> {
+            CourseItem i = items.findById(itemId).filter(x -> x.getKind() == ItemKind.VIDEO && x.getVideoId() != null)
+                    .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+            if (!access.canEdit(access.requireView(i.getCourseId()))) throw new DomainException(ErrorCode.FORBIDDEN);
+            return i.getVideoId();
+        });
+        return videos.requestAnalysis(videoId, reanalyze);
     }
 
     static final int MAX_SEARCH_QUERY = 200;

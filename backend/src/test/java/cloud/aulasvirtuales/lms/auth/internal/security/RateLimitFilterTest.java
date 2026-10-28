@@ -155,6 +155,18 @@ class RateLimitFilterTest {
     }
 
     @Test
+    void transcriptionRequestsAreLimitedToThirtyPerMinutePerIpAcrossItems() throws Exception {
+        String ip = "203.0.113.70";
+        for (int i = 0; i < 30; i++) {
+            assertThat(request("POST", "/api/tenant/items/" + java.util.UUID.randomUUID() + "/knowledge/request", ip)).isEqualTo(200);
+        }
+        assertThat(request("POST", "/api/tenant/items/" + java.util.UUID.randomUUID() + "/knowledge/request", ip)).isEqualTo(429);   // otro ítem, mismo contador
+        assertThat(request("POST", "/api/tenant/items/i1/knowledge/request", "203.0.113.71")).isEqualTo(200);                        // por IP
+        assertThat(request("GET", "/api/tenant/items/i1/knowledge", ip)).isEqualTo(200);                                              // lecturas, sin límite
+        assertThat(request("POST", "/api/tenant/courses/c1/material/video-uploads", ip)).isEqualTo(200);                              // contador propio
+    }
+
+    @Test
     void videoSearchIsLimitedToThirtyPerMinutePerIpAcrossCourses() throws Exception {
         String ip = "203.0.113.60";
         for (int i = 0; i < 29; i++) {

@@ -10,6 +10,7 @@ import cloud.aulasvirtuales.lms.material.internal.MaterialViews.SectionView;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoKnowledgeDto;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoSearchHit;
 import cloud.aulasvirtuales.lms.material.internal.MaterialViews.VideoUploadTicket;
+import cloud.aulasvirtuales.lms.media.AnalysisRequested;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CreateSection;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.CompleteVideoUpload;
@@ -19,6 +20,7 @@ import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.MoveSecti
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchItem;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PatchSection;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.PlaybackReport;
+import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.RequestKnowledge;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.RequestUpload;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublication;
 import cloud.aulasvirtuales.lms.material.internal.web.MaterialRequests.SetPublishWhenReady;
@@ -178,6 +180,13 @@ public class MaterialController {
                 .contentType(new MediaType("text", "markdown", StandardCharsets.UTF_8))
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(md.title() + ".md", StandardCharsets.UTF_8).build().toString())
                 .body(md.markdown());
+    }
+
+    /** Pide la transcripción del vídeo del ítem al servicio (solo editores). 202 con {arev, status}; nunca se cachea. */
+    @PostMapping("/items/{itemId}/knowledge/request")
+    public ResponseEntity<AnalysisRequested> requestKnowledge(@PathVariable UUID itemId, @RequestBody(required = false) @Valid RequestKnowledge b) {
+        boolean reanalyze = b != null && Boolean.TRUE.equals(b.reanalyze());
+        return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(material.requestVideoTranscription(itemId, reanalyze));
     }
 
     /** Búsqueda por significado en los vídeos del curso visibles para quien pregunta; 503 VIDEO_SEARCH_NOT_READY si aún no se puede. */

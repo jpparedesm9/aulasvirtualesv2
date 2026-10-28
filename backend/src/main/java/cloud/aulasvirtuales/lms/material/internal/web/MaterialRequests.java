@@ -39,6 +39,9 @@ public final class MaterialRequests {
     /** «Completar» una subida S3: duración leída en el navegador (`mvhd` o sonda), opcional; el objeto real se sigue comprobando con HEAD. */
     public record CompleteVideoUpload(@Min(1) @Max(86_400) Integer durationSeconds) { }
 
+    /** Pedir la transcripción: {@code reanalyze} solo sale de «Volver a transcribir»; ausente o nulo = false. El cuerpo entero es opcional. */
+    public record RequestKnowledge(Boolean reanalyze) { }
+
     /** Informe de una reproducción S3 medido por el reproductor nativo (spec 2026-10-14 §3.3). */
     public record PlaybackReport(@Min(0) @Max(600_000) int startupMs, @Min(0) @Max(1000) int stalls, @Min(0) @Max(86_400) int playedSeconds) { }
 

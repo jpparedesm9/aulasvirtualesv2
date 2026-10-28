@@ -33,9 +33,9 @@ public class MaterialViews {
 
     public record FileInfo(UUID assetId, String filename, String contentType, long sizeBytes) { }
     public record LinkInfo(String url) { }
-    /** {@code hasKnowledge}: el vídeo (del servicio de vídeo) tiene transcripción y resumen (insignia «Transcrito», spec VIDEO_SERVICE §3.9). */
+    /** {@code analysisStatus}: {@code none|queued|running|ready|failed} solo para VIDEO_SERVICE, {@code null} en los demás proveedores. {@code hasKnowledge}: el vídeo (del servicio de vídeo) tiene transcripción y resumen (insignia «Transcrito», spec VIDEO_SERVICE §3.9). */
     public record VideoInfo(UUID videoId, MediaProvider provider, String externalId, VideoStatus status, Integer durationSeconds,
-                            String thumbnailUrl, String embedUrl, boolean hasKnowledge) { }
+                            String thumbnailUrl, String embedUrl, boolean hasKnowledge, String analysisStatus) { }
     public record ItemView(UUID id, UUID sectionId, ItemKind kind, String title, int position, PublicationStatus status, Instant publishAt,
                            boolean visibleToStudents, FileInfo file, LinkInfo link, VideoInfo video, boolean publishWhenReady) { }
     public record SectionView(UUID id, String title, String summary, int position, PublicationStatus status, Instant publishAt,
@@ -171,7 +171,7 @@ public class MaterialViews {
             case VIDEO -> {
                 VideoView v = refs.videos().get(i.getVideoId());
                 if (v != null) video = new VideoInfo(v.id(), v.provider(), v.externalId(), v.status(), v.durationSeconds(), v.thumbnailUrl(), v.embedUrl(),
-                        refs.withKnowledge().contains(v.id()));
+                        refs.withKnowledge().contains(v.id()), v.analysisStatus());
             }
             case PAGE, FORUM, ASSIGNMENT -> { }
         }
