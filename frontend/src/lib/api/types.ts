@@ -105,7 +105,11 @@ export interface MaterialVideoInfo { videoId: string; provider: MediaProvider; e
   /** El vídeo tiene transcripción y resumen (insignia «Transcrito», panel de conocimiento; spec VIDEO_SERVICE §3.9). El backend siempre lo envía. */
   hasKnowledge?: boolean;
   /** Análisis del servicio de vídeo (solo `VIDEO_SERVICE`): `queued`/`running` = «Transcribiendo…»; `none`/`failed` = se puede pedir. `null`/ausente = no aplica. */
-  analysisStatus?: VideoAnalysisStatus | null }
+  analysisStatus?: VideoAnalysisStatus | null;
+  /** Idiomas de los subtítulos (códigos ya saneados; solo `VIDEO_SERVICE`). Puede venir vacío o ausente. */
+  subtitleLanguages?: string[];
+  /** El vídeo tiene storyboard (solo se transporta: la UI no lo muestra). */
+  storyboard?: boolean }
 export type VideoAnalysisStatus = 'none' | 'queued' | 'running' | 'ready' | 'failed';
 export interface MaterialItemDto {
   id: string; sectionId: string; kind: ItemKind; title: string; position: number; status: PublicationStatus; publishAt: string | null;

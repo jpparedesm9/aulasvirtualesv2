@@ -1,6 +1,6 @@
 'use client';
 import { BookOpen, CirclePlay, ClipboardCheck, FileText, Link2, MessagesSquare, RefreshCw } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { lazy, Suspense, useState } from 'react';
 import { Badge, Button, useToast } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
@@ -8,6 +8,7 @@ import type { MaterialItemDto } from '@/lib/api/types';
 import { materialErrorMessage } from '@/lib/material/errors';
 import { extensionOf, hostOf } from '@/lib/material/files';
 import { useRequestVideoTranscription } from '@/lib/material/knowledge';
+import { subtitleLanguageNames } from '@/lib/material/subtitles';
 import { formatBytes } from '@/lib/utils/datetime';
 
 export const KIND_ICONS = { PAGE: BookOpen, FILE: FileText, LINK: Link2, VIDEO: CirclePlay, FORUM: MessagesSquare, ASSIGNMENT: ClipboardCheck } as const;
@@ -39,6 +40,17 @@ export function itemMeta(item: MaterialItemDto): string {
 export function TranscribedBadge({ item }: { item: MaterialItemDto }) {
   const t = useTranslations('videoKnowledge');
   return item.video?.hasKnowledge ? <Badge tone="info" size="sm">{t('transcribed')}</Badge> : null;
+}
+
+/** «Subtítulos: Español, English» para quien edita un vídeo del servicio de vídeo; sin idiomas no pinta nada. Quien llama decide si el usuario edita. */
+export function VideoSubtitles({ item }: { item: MaterialItemDto }) {
+  const t = useTranslations('videoKnowledge');
+  const locale = useLocale();
+  const video = item.video;
+  if (!video || video.provider !== 'VIDEO_SERVICE') return null;
+  const names = subtitleLanguageNames(video.subtitleLanguages, locale);
+  if (names.length === 0) return null;
+  return <span className="truncate">{t('subtitles', { languages: names.join(', ') })}</span>;
 }
 
 const ICON = { 'aria-hidden': true, strokeWidth: 1.75 } as const;

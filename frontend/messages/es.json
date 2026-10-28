@@ -2964,6 +2964,7 @@
     "transcribing": "Transcribiendo…",
     "retranscribeConfirm": "Se generará una transcripción nueva y tiene costo. ¿Continuar?",
     "transcribeFailedHint": "La transcripción anterior falló",
+    "subtitles": "Subtítulos: {languages}",
     "transcribeRequested": "Transcripción pedida: estará lista en unos minutos",
     "searchLabel": "Buscar en los vídeos",
     "searchPlaceholder": "Buscar en lo que se dice en los vídeos",

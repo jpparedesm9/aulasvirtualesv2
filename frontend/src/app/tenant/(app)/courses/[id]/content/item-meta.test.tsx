@@ -1,7 +1,9 @@
 import type { MockInstance } from 'vitest';
 import type { MaterialItemDto, VideoAnalysisStatus } from '@/lib/api/types';
 import { renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
-import { TranscribedBadge, TranscribeButton } from './item-meta';
+import { NextIntlClientProvider } from 'next-intl';
+import en from '../../../../../../../messages/en.json';
+import { TranscribedBadge, TranscribeButton, VideoSubtitles } from './item-meta';
 
 const item = (hasKnowledge: boolean | undefined, analysisStatus?: VideoAnalysisStatus | null, over: Partial<NonNullable<MaterialItemDto['video']>> = {}): MaterialItemDto => ({ id: 'i1', sectionId: 's1', kind: 'VIDEO', title: 'Clase', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null,
   video: { videoId: 'm1', provider: 'VIDEO_SERVICE', externalId: 'x', status: 'READY', durationSeconds: 60, thumbnailUrl: null, embedUrl: null, hasKnowledge, analysisStatus, ...over } });
@@ -97,5 +99,27 @@ describe('TranscribeButton', () => {
     rerender(<TranscribeButton courseId="c1" item={item(false, 'failed')} />);
     expect(await screen.findByRole('button', { name: 'Transcribir' })).toBeInTheDocument();
     expect(screen.queryByText('Transcribiendo…')).toBeNull();
+  });
+});
+
+describe('VideoSubtitles', () => {
+  const withLangs = (subtitleLanguages?: string[], over: Partial<NonNullable<MaterialItemDto['video']>> = {}) => item(false, 'none', { subtitleLanguages, ...over });
+
+  it('showsTheLanguagesInTheActiveLocale', () => {
+    render(<VideoSubtitles item={withLangs(['es', 'en'])} />);
+    expect(screen.getByText('Subtítulos: español, inglés')).toBeInTheDocument();
+  });
+
+  it('showsEnglishCopyInTheEnglishLocale', () => {
+    render(<NextIntlClientProvider locale="en" messages={en}><VideoSubtitles item={withLangs(['es', 'en'])} /></NextIntlClientProvider>);
+    expect(screen.getByText('Subtitles: Spanish, English')).toBeInTheDocument();
+  });
+
+  it('rendersNothingWithoutLanguagesOrOutsideTheVideoService', () => {
+    for (const it of [withLangs([]), withLangs(undefined), withLangs(['es'], { provider: 'S3' }), withLangs(['es'], { provider: 'YOUTUBE' })]) {
+      const { container, unmount } = render(<VideoSubtitles item={it} />);
+      expect(container).toBeEmptyDOMElement();
+      unmount();
+    }
   });
 });
