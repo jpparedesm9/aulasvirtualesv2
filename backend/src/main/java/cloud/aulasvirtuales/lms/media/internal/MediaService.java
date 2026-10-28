@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.media.internal;
 
+import cloud.aulasvirtuales.lms.media.AnalysisRequested;
 import cloud.aulasvirtuales.lms.media.MediaProvider;
 import cloud.aulasvirtuales.lms.media.PlaybackUrl;
 import cloud.aulasvirtuales.lms.media.RemoteUpload;
@@ -745,6 +746,12 @@ public class MediaService implements Videos {
         return settled && arev != null && arev.equals(v.getAnalysisArev());
     }
 
+    /** TODO(Task 3): implementación real (llamada al servicio de vídeo + MediaVideo.analysisRequested); esto solo permite compilar el puerto. */
+    @Override
+    public AnalysisRequested requestAnalysis(UUID videoId, boolean reanalyze) {
+        throw new UnsupportedOperationException("requestAnalysis: pendiente (Task 3)");
+    }
+
     /** Solo para vídeos READY y con clave de token; la firma dura {@code playbackTtl} (15 min) y nunca sale la clave. */
     @Override
     @Transactional(readOnly = true)
@@ -902,7 +909,8 @@ public class MediaService implements Videos {
     static VideoView view(MediaVideo v) {
         String embed = v.getProvider() == MediaProvider.YOUTUBE ? new YouTubeLink(v.getExternalId()).embedUrl() : null;
         return new VideoView(v.getId(), v.getProvider(), v.getExternalId(), v.getTitle(), v.getStatus(), v.getDurationSeconds(),
-                v.getSizeBytes(), v.getThumbnailUrl(), embed, v.getAssetId());
+                v.getSizeBytes(), v.getThumbnailUrl(), embed, v.getAssetId(),
+                v.getProvider() == MediaProvider.VIDEO_SERVICE ? v.getAnalysisStatus() : null);
     }
 
     /** Recorta a 255 puntos de código (nunca parte un par sustituto). */

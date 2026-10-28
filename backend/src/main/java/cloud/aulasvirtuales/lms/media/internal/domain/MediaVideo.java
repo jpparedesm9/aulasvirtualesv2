@@ -174,6 +174,21 @@ public class MediaVideo {
         return changed;
     }
 
+    /**
+     * El servicio aceptó un análisis (202): queda en {@code status} (normalmente {@code queued}) con su {@code arev} y sin error ni
+     * fallos de ingesta. No toca el estado del vídeo. Si el servicio devolvió el mismo {@code arev} que ya estaba en cola o en curso,
+     * no cambia nada.
+     */
+    public void analysisRequested(int arev, String status) {
+        boolean active = "queued".equals(analysisStatus) || "running".equals(analysisStatus);
+        if (active && Objects.equals(analysisArev, arev)) return;
+        analysisStatus = status;
+        analysisArev = arev;
+        analysisError = null;
+        analysisIngestFailures = 0;
+        updatedAt = Instant.now();
+    }
+
     /** Un intento de ingesta del conocimiento falló: devuelve el total de fallos seguidos de este {@code arev}. */
     public int recordIngestFailure() {
         updatedAt = Instant.now();

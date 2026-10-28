@@ -117,4 +117,60 @@ class MediaVideoTest {
         assertThat(v.getAnalysisStatus()).isEqualTo("none");
         assertThat(v.getAnalysisArev()).isNull();
     }
+
+    @Test
+    void analysisRequestedQueuesAFreshAnalysisWithoutTouchingTheVideoState() {
+        MediaVideo v = created();
+        v.applyRemoteVideoService(VideoStatus.READY, 10.0, 100L, null, "none", null, null);
+        Instant before = v.getUpdatedAt();
+        pause();
+
+        v.analysisRequested(1, "queued");
+
+        assertThat(v.getAnalysisStatus()).isEqualTo("queued");
+        assertThat(v.getAnalysisArev()).isEqualTo(1);
+        assertThat(v.getAnalysisError()).isNull();
+        assertThat(v.getAnalysisIngestFailures()).isZero();
+        assertThat(v.getStatus()).isEqualTo(VideoStatus.READY);
+        assertThat(v.getUpdatedAt()).isAfter(before);
+    }
+
+    @Test
+    void analysisRequestedWithTheSameArevWhileQueuedOrRunningChangesNothing() {
+        for (String active : new String[] {"queued", "running"}) {
+            MediaVideo v = created();
+            v.applyRemoteVideoService(VideoStatus.READY, 10.0, 100L, null, active, 4, null);
+            v.recordIngestFailure();
+            Instant before = v.getUpdatedAt();
+            pause();
+
+            v.analysisRequested(4, "queued");
+
+            assertThat(v.getAnalysisStatus()).isEqualTo(active);
+            assertThat(v.getAnalysisArev()).isEqualTo(4);
+            assertThat(v.getAnalysisIngestFailures()).isEqualTo(1);
+            assertThat(v.getUpdatedAt()).isEqualTo(before);
+        }
+    }
+
+    @Test
+    void analysisRequestedWithANewArevOverwritesAFailedIngest() {
+        MediaVideo v = created();
+        v.applyRemoteVideoService(VideoStatus.READY, 10.0, 100L, null, "failed", 2, "INGEST_FAILED");
+        v.recordIngestFailure();
+        Instant before = v.getUpdatedAt();
+        pause();
+
+        v.analysisRequested(3, "queued");
+
+        assertThat(v.getAnalysisStatus()).isEqualTo("queued");
+        assertThat(v.getAnalysisArev()).isEqualTo(3);
+        assertThat(v.getAnalysisError()).isNull();
+        assertThat(v.getAnalysisIngestFailures()).isZero();
+        assertThat(v.getUpdatedAt()).isAfter(before);
+    }
+
+    private static void pause() {
+        try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
 }
