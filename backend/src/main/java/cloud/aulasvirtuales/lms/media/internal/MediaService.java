@@ -19,6 +19,7 @@ import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceConfigPr
 import cloud.aulasvirtuales.lms.media.internal.videoservice.VideoServiceProperties;
 import com.kiwikoders.video.PlaybackSigner;
 import com.kiwikoders.video.VideoServiceException;
+import com.kiwikoders.video.model.AnalysisAccepted;
 import com.kiwikoders.video.model.CreateUploadRequest;
 import com.kiwikoders.video.model.CreateUploadResult;
 import com.kiwikoders.video.model.UploadTarget;
@@ -718,6 +719,7 @@ public class MediaService implements Videos {
     }
 
     /** Valores de {@code analysis_status} que dan el análisis de un {@code arev} por terminado. */
+    static final String ANALYSIS_QUEUED = "queued";
     static final String ANALYSIS_READY = "ready";
     static final String ANALYSIS_FAILED = "failed";
 
@@ -746,10 +748,44 @@ public class MediaService implements Videos {
         return settled && arev != null && arev.equals(v.getAnalysisArev());
     }
 
-    /** TODO(Task 3): implementación real (llamada al servicio de vídeo + MediaVideo.analysisRequested); esto solo permite compilar el puerto. */
+    /**
+     * Pide (o repite, con {@code reanalyze}) el análisis de un vídeo ya subido (brief «transcripción bajo demanda»). La llamada HTTP va
+     * fuera de transacción y el resultado se guarda en una corta. {@code regenerateAssets} es siempre false. Nunca se registra el
+     * {@code analysisId} ni el texto de la excepción del SDK.
+     */
     @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public AnalysisRequested requestAnalysis(UUID videoId, boolean reanalyze) {
-        throw new UnsupportedOperationException("requestAnalysis: pendiente (Task 3)");
+        String external = tx.execute(s -> videos.findById(videoId)
+                .filter(v -> v.getProvider() == MediaProvider.VIDEO_SERVICE && v.getStatus() == VideoStatus.READY)
+                .map(MediaVideo::getExternalId).orElse(null));
+        if (external == null) throw new DomainException(ErrorCode.VIDEO_NOT_READY);
+        VideoServiceConfig c = videoServiceConfig.require();
+        AnalysisAccepted accepted;
+        try {
+            accepted = videoService.call(c, client -> reanalyze ? client.requestAnalysis(external, true, false) : client.requestAnalysis(external));
+        } catch (VideoServiceException e) {
+            if (analysisUnavailable(e)) {
+                auditAnalysisUnavailable(e);
+                throw new DomainException(ErrorCode.VIDEO_ANALYSIS_NOT_ENABLED);
+            }
+            if (e.status() == 409 && "ANALYSIS_EXISTS".equals(e.code())) throw new DomainException(ErrorCode.VIDEO_ANALYSIS_EXISTS);
+            if (e.status() == 409 && "VIDEO_NOT_READY".equals(e.code())) throw new DomainException(ErrorCode.VIDEO_NOT_READY);
+            if (e.status() == 429 && "BUDGET_EXCEEDED".equals(e.code())) throw new DomainException(ErrorCode.VIDEO_ANALYSIS_BUDGET_EXCEEDED);
+            throw providerError(e);
+        }
+        int arev = accepted.arev();
+        String status = accepted.status() == null || accepted.status().isBlank() ? ANALYSIS_QUEUED : accepted.status();
+        tx.executeWithoutResult(s -> videos.lockById(videoId)
+                .filter(v -> external.equals(v.getExternalId()))          // la fila pudo cambiar (restauración) mientras se esperaba
+                .ifPresent(v -> v.analysisRequested(arev, status)));
+        try {
+            UUID actor = AuthenticatedPrincipal.find().map(AuthenticatedPrincipal::userId).orElseGet(TenantContext::require);
+            settings.recordAudit(actor, "videoservice.analysis.requested", videoId.toString(), "arev=" + arev + (reanalyze ? " reanalyze" : ""));
+        } catch (RuntimeException ex) {
+            log.warn("No se pudo auditar videoservice.analysis.requested: {}", ex.getClass().getSimpleName());
+        }
+        return new AnalysisRequested(arev, status);
     }
 
     /** Solo para vídeos READY y con clave de token; la firma dura {@code playbackTtl} (15 min) y nunca sale la clave. */

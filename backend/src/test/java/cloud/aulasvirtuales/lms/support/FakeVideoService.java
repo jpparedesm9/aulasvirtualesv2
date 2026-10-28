@@ -111,6 +111,7 @@ public final class FakeVideoService {
     private volatile List<String> origins = List.of();
     private volatile List<String> profiles = List.of("r2-test");
     private volatile Failure analysisRejection;
+    private volatile Failure analysisRequestRejection;
     private volatile Runnable afterCreate;
 
     private FakeVideoService() {
@@ -135,6 +136,7 @@ public final class FakeVideoService {
         origins = List.of();
         profiles = List.of("r2-test");
         analysisRejection = null;
+        analysisRequestRejection = null;
         afterCreate = null;
     }
 
@@ -238,6 +240,9 @@ public final class FakeVideoService {
     /** {@code POST /v1/videos} con bloque {@code analysis} se rechaza con ese error y sin crear nada (p. ej. 403 ANALYSIS_NOT_ENABLED). */
     public void rejectAnalysis(int status, String code) { analysisRejection = new Failure(status, code); }
 
+    /** {@code POST /v1/videos/:id/analysis} (pedir el análisis de un vídeo ya subido) se rechaza con ese error y sin tocar el análisis. */
+    public void rejectAnalysisRequest(int status, String code) { analysisRequestRejection = new Failure(status, code); }
+
     /** Cuerpo de webhook {@code {event, [rev,] video}} con la vista actual del vídeo (el test lo altera y lo firma con {@link #sign}). */
     public String webhookBody(String id, String event) {
         Video v = videos.get(id);
@@ -332,8 +337,20 @@ public final class FakeVideoService {
             if (v == null) error(ex, 404, "NOT_FOUND", "no existe");
             else if (method.equals("GET")) analysis(ex, v, query);
             else if (method.equals("POST")) {
+                if (analysisRequestRejection != null) {
+                    error(ex, analysisRequestRejection.status(), analysisRequestRejection.code(), "petición de análisis rechazada");
+                    return;
+                }
+                boolean reanalyze = !body.isBlank() && json.readTree(body).path("reanalyze").asBoolean(false);
+                boolean active = "queued".equals(v.analysisStatus) || "running".equals(v.analysisStatus);
+                if ("ready".equals(v.analysisStatus) && !reanalyze) {
+                    error(ex, 409, "ANALYSIS_EXISTS", "ya hay un análisis");
+                    return;
+                }
+                if (!active || v.analysisArev == null) {           // un análisis en cola o en curso se devuelve tal cual (mismo arev)
+                    v.analysisArev = v.analysisArev == null ? 1 : v.analysisArev + 1;
+                }
                 v.analysisStatus = "queued";
-                v.analysisArev = v.analysisArev == null ? 1 : v.analysisArev + 1;
                 reply(ex, 202, "{\"analysisId\":\"van_01J9ZX4Y7Q8R2K5M3N6P0T1V2W\",\"arev\":" + v.analysisArev + ",\"status\":\"queued\"}");
             } else error(ex, 404, "NOT_FOUND", "ruta desconocida");
             return;
