@@ -106,6 +106,17 @@ class MediaPosterUrlsTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void expNeverExceedsTwentyFourHoursFromNow() {
+        UUID v = insert("VIDEO_SERVICE", "READY");
+        Instant now = Instant.parse("2026-10-29T10:59:59Z");
+        for (Instant at : List.of(now, Instant.parse("2026-10-29T10:00:00Z"))) {
+            Matcher m = POSTER.matcher(posters(at, v).get(v));
+            assertThat(m.matches()).isTrue();
+            assertThat(Long.parseLong(m.group(3))).isLessThanOrEqualTo(at.plus(Duration.ofHours(24)).getEpochSecond());
+        }
+    }
+
+    @Test
     void onlyVideoServiceVideosInReady() {
         UUID ready = insert("VIDEO_SERVICE", "READY");
         UUID processing = insert("VIDEO_SERVICE", "PROCESSING");

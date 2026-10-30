@@ -255,7 +255,7 @@ app:
       request-timeout: 10s
       # Vigencia del token de reproducción; el servicio admite hasta 24 h (PT24H), más y el arranque falla.
       playback-ttl: ${MEDIA_VIDEOSERVICE_PLAYBACK_TTL:PT2H}
-      # Vigencia mínima del póster firmado (la URL se redondea a la hora para que sea estable: vale entre este tiempo y 1 h más); máximo PT24H.
+      # Vigencia mínima del póster firmado (la URL se redondea a la hora para que sea estable: vale entre este tiempo y 1 h más); entre PT1H y PT23H, fuera de ese rango el arranque falla (el servicio rechaza más de 24 h).
       poster-validity: ${MEDIA_VIDEOSERVICE_POSTER_VALIDITY:PT3H}
       origins-sync-delay: ${MEDIA_VIDEOSERVICE_ORIGINS_SYNC_DELAY:PT10M}
       knowledge:

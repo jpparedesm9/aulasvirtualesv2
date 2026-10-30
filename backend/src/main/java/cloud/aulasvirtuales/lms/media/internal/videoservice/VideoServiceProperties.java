@@ -17,6 +17,10 @@ public record VideoServiceProperties(@DefaultValue("https://api.aulasvirtuales.c
     /** El servicio rechaza tokens de reproducción con más de 24 h de vigencia: mejor fallar al arrancar que en cada reproducción. */
     private static final Duration MAX_PLAYBACK_TTL = Duration.ofHours(24);
 
+    /** La URL del póster se redondea a la hora siguiente: caduca entre validity y validity + 1 h, y el servicio rechaza más de 24 h. */
+    private static final Duration MIN_POSTER_VALIDITY = Duration.ofHours(1);
+    private static final Duration MAX_POSTER_VALIDITY = Duration.ofHours(23);
+
     public VideoServiceProperties {
         if (webhookBaseUrl == null) webhookBaseUrl = "https://api.aulasvirtuales.cloud";
         if (connectTimeout == null) connectTimeout = Duration.ofSeconds(5);
@@ -25,8 +29,8 @@ public record VideoServiceProperties(@DefaultValue("https://api.aulasvirtuales.c
         if (knowledge == null) knowledge = new Knowledge(0, 0, 0, null);
         if (index == null) index = new Index(true, 0, 0);
         if (posterValidity == null) posterValidity = Duration.ofHours(3);
-        if (posterValidity.isNegative() || posterValidity.isZero() || posterValidity.compareTo(MAX_PLAYBACK_TTL) > 0) {
-            throw new IllegalArgumentException("app.media.videoservice.poster-validity debe estar entre 1 ms y PT24H");
+        if (posterValidity.compareTo(MIN_POSTER_VALIDITY) < 0 || posterValidity.compareTo(MAX_POSTER_VALIDITY) > 0) {
+            throw new IllegalArgumentException("app.media.videoservice.poster-validity debe estar entre PT1H y PT23H");
         }
         if (playbackTtl.isNegative() || playbackTtl.isZero() || playbackTtl.compareTo(MAX_PLAYBACK_TTL) > 0) {
             throw new IllegalArgumentException("app.media.videoservice.playback-ttl debe estar entre 1 ms y PT24H");

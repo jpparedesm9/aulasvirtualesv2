@@ -840,7 +840,8 @@ public class MediaService implements Videos {
         if (videoIds.isEmpty()) return Map.of();
         VideoServiceConfig c = videoServiceConfig.current();   // una lectura por llamada, no por vídeo
         if (!c.isConfigured()) return Map.of();
-        long exp = now.truncatedTo(ChronoUnit.HOURS).plus(Duration.ofHours(1)).plus(videoServiceProps.posterValidity()).getEpochSecond();
+        long exp = Math.min(now.truncatedTo(ChronoUnit.HOURS).plus(Duration.ofHours(1)).plus(videoServiceProps.posterValidity()).getEpochSecond(),
+                now.plus(Duration.ofHours(24)).getEpochSecond());   // el servicio rechaza más de 24 h: no depende solo de la configuración
         String delivery = c.deliveryBaseUrl().replaceAll("/+$", "") + "/p/" + c.projectId() + "/" + exp + "/";
         Map<UUID, String> out = new HashMap<>();
         for (MediaVideo v : videos.findAllById(videoIds)) {

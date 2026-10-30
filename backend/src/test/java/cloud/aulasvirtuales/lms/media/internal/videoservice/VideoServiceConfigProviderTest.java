@@ -123,11 +123,14 @@ class VideoServiceConfigProviderTest {
         assertThat(p.index().enabled()).isTrue();
         assertThatThrownBy(() -> new VideoServiceProperties("https://api.x.test/", null, null, Duration.parse("PT25H"), null, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new VideoServiceProperties(null, null, null, null, null, null, Duration.parse("PT25H")))
+        assertThatThrownBy(() -> new VideoServiceProperties(null, null, null, null, null, null, Duration.ofHours(24)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new VideoServiceProperties(null, null, null, null, null, null, Duration.ofMinutes(30)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new VideoServiceProperties(null, null, null, null, null, null, Duration.ZERO))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThat(new VideoServiceProperties(null, null, null, null, null, null, Duration.ofHours(24)).posterValidity()).isEqualTo(Duration.ofHours(24));
+        assertThat(new VideoServiceProperties(null, null, null, null, null, null, Duration.ofHours(23)).posterValidity()).isEqualTo(Duration.ofHours(23));
+        assertThat(new VideoServiceProperties(null, null, null, null, null, null, Duration.ofHours(1)).posterValidity()).isEqualTo(Duration.ofHours(1));
         assertThat(new VideoServiceProperties("https://api.x.test/", null, null, Duration.ofHours(24), null, null, null).webhookUrl())
                 .isEqualTo("https://api.x.test/api/webhooks/video-service");
     }

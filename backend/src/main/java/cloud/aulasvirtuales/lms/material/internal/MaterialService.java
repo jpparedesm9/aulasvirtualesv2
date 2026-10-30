@@ -272,10 +272,20 @@ public class MaterialService implements Materials {
      */
     @Transactional(readOnly = true)
     public Map<UUID, String> videoPosters(UUID courseId) {
-        Map<UUID, CourseItem> byVideo = visibleVideoItems(access.requireView(courseId));
-        if (byVideo.isEmpty()) return Map.of();
+        CourseView c = access.requireView(courseId);
+        boolean editor = access.canEdit(c);
+        Instant now = Instant.now();
+        Map<UUID, Boolean> sectionLive = new HashMap<>();
+        for (CourseSection s : sections.findByCourseIdOrderByPositionAsc(courseId)) sectionLive.put(s.getId(), s.liveAt(now));
+        Map<UUID, List<UUID>> itemsByVideo = new LinkedHashMap<>();   // un vídeo puede estar en varios ítems visibles: todos reciben su póster
+        for (CourseItem i : items.findByCourseIdOrderByPositionAsc(courseId)) {
+            if (i.getKind() != ItemKind.VIDEO || i.getVideoId() == null) continue;
+            if (!editor && !(sectionLive.getOrDefault(i.getSectionId(), false) && i.liveAt(now))) continue;
+            itemsByVideo.computeIfAbsent(i.getVideoId(), k -> new ArrayList<>()).add(i.getId());
+        }
+        if (itemsByVideo.isEmpty()) return Map.of();
         Map<UUID, String> out = new LinkedHashMap<>();
-        videos.posterUrls(byVideo.keySet()).forEach((videoId, url) -> out.put(byVideo.get(videoId).getId(), url));
+        videos.posterUrls(itemsByVideo.keySet()).forEach((videoId, url) -> itemsByVideo.get(videoId).forEach(itemId -> out.put(itemId, url)));
         return out;
     }
 

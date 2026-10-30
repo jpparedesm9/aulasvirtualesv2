@@ -119,4 +119,49 @@ class VideoPostersFlowTest extends VideoServiceFlowSupport {
         String sig = url.split("/")[url.split("/").length - 3];
         assertThat(output.getAll()).doesNotContain(sig).doesNotContain("poster.jpg");
     }
+
+    @Test
+    void everyVisibleItemSharingAVideoGetsTheSameUrlAndHiddenOnesNone() {
+        String s = section("Vídeos");
+        String a = readyItem(s);
+        String b = readyItem(s);
+        String hidden = readyItem(s);
+        tenantSql(jdbc -> {
+            jdbc.update("UPDATE course_item SET video_id = (SELECT video_id FROM course_item WHERE id = ?::uuid) WHERE id = ?::uuid", a, b);
+            jdbc.update("UPDATE course_item SET video_id = (SELECT video_id FROM course_item WHERE id = ?::uuid) WHERE id = ?::uuid", a, hidden);
+        });
+        publishSection(s);
+        publishItem(a);
+        publishItem(b);
+        Map<String, String> forStudent = postersOf(student);
+        assertThat(forStudent).containsOnlyKeys(a, b);
+        assertThat(forStudent.get(a)).isEqualTo(forStudent.get(b));
+        assertThat(postersOf(teacher)).containsOnlyKeys(a, b, hidden);
+    }
+
+    @Test
+    void scheduledItemAndSectionAreHiddenFromTheStudent() {
+        String live = section("Vídeos");
+        String liveItem = readyItem(live);
+        String scheduledItem = readyItem(live);
+        String later = section("Más tarde");
+        String inSection = readyItem(later);
+        publishSection(live);
+        publishItem(liveItem);
+        String inOneHour = java.time.Instant.now().plus(java.time.Duration.ofHours(1)).toString();
+        assertThat(api.put(teacher, "/api/tenant/items/" + scheduledItem + "/publication",
+                "{\"status\":\"SCHEDULED\",\"publishAt\":\"%s\"}".formatted(inOneHour))).hasStatusOk();
+        assertThat(api.put(teacher, "/api/tenant/sections/" + later + "/publication",
+                "{\"status\":\"SCHEDULED\",\"publishAt\":\"%s\"}".formatted(inOneHour))).hasStatusOk();
+        publishItem(inSection);
+        assertThat(postersOf(student)).containsOnlyKeys(liveItem);
+    }
+
+    @Test
+    void nonMemberGetsTheSameRefusalAsTheMaterial() {
+        readyItem(section("Vídeos"));
+        int expected = getMaterial(outsider, false).getResponse().getStatus();
+        assertThat(expected).isIn(403, 404);
+        assertThat(api.get(outsider, posters())).hasStatus(expected);
+    }
 }
