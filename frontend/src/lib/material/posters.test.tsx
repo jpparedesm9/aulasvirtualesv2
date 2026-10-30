@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, render, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { CourseMaterialDto } from '@/lib/api/types';
-import { hasReadyServiceVideo, useVideoPosters } from './posters';
+import { hasReadyServiceVideo, usePosters, useVideoPosters, VideoPostersProvider } from './posters';
 
 const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>;
 const mat = (provider: string, status: string): CourseMaterialDto => ({ sections: [{ id: 's', items: [{ id: 'v', video: { provider, status } }] }] }) as unknown as CourseMaterialDto;
@@ -30,5 +30,19 @@ describe('hasReadyServiceVideo', () => {
     expect(hasReadyServiceVideo(mat('VIDEO_SERVICE', 'PROCESSING'))).toBe(false);
     expect(hasReadyServiceVideo(mat('BUNNY', 'READY'))).toBe(false);
     expect(hasReadyServiceVideo(undefined)).toBe(false);
+  });
+});
+
+describe('refreshPosters', () => {
+  it('una ráfaga de fallos provoca una sola petición nueva', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ posters: {} }));
+    let refresh = () => {};
+    const Probe = () => { refresh = usePosters().refreshPosters; return null; };
+    render(<QueryClientProvider client={new QueryClient()}><VideoPostersProvider courseId="c1" material={mat('VIDEO_SERVICE', 'READY')}><Probe /></VideoPostersProvider></QueryClientProvider>);
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    act(() => { refresh(); refresh(); refresh(); });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

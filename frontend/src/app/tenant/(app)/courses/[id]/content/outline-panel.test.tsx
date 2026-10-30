@@ -117,6 +117,11 @@ describe('OutlinePanel', () => {
       expect((container.querySelector('[data-testid="watched-bar"]') as HTMLElement).style.width).toBe('100%');
     });
 
+    it('un vídeo completado muestra 100 % aunque su posición guardada sea 0', () => {
+      const { container } = render(<OutlinePanel sections={secs([vid('a', 100)])} progress={prog(true, [{ itemId: 'a', completed: true, position: 0 }])} currentId={null} onSelect={() => {}} />);
+      expect((container.querySelector('[data-testid="watched-bar"]') as HTMLElement).style.width).toBe('100%');
+    });
+
     it('«viendo» solo en la fila actual', () => {
       render(<OutlinePanel sections={secs([vid('a', 100), vid('b', 100)])} progress={prog(true, [])} currentId="b" onSelect={() => {}} />);
       expect(screen.getAllByText('viendo')).toHaveLength(1);

@@ -1,10 +1,11 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from 'react';
 import { apiFetch } from '@/lib/api/client';
 import type { CourseMaterialDto } from '@/lib/api/types';
 
 const POSTERS_TTL_MS = 30 * 60_000;
+const REFRESH_GAP_MS = 2000;
 const EMPTY: Record<string, string> = {};
 
 export const videoPostersKey = (courseId: string) => ['video-posters', courseId] as const;
@@ -34,6 +35,13 @@ export const usePosters = () => useContext(Ctx);
 export function VideoPostersProvider({ courseId, material, children }: { courseId: string; material: CourseMaterialDto | undefined; children: ReactNode }) {
   const posters = useVideoPosters(courseId, hasReadyServiceVideo(material));
   const qc = useQueryClient();
-  const value = useMemo<PostersContext>(() => ({ posters, refreshPosters: () => void qc.invalidateQueries({ queryKey: videoPostersKey(courseId) }) }), [posters, qc, courseId]);
+  // Varias miniaturas fallan a la vez (URL caducada): una ráfaga provoca una sola petición, no una por imagen.
+  const last = useRef(0);
+  const refreshPosters = useCallback(() => {
+    if (Date.now() - last.current < REFRESH_GAP_MS) return;
+    last.current = Date.now();
+    void qc.invalidateQueries({ queryKey: videoPostersKey(courseId) });
+  }, [qc, courseId]);
+  const value = useMemo<PostersContext>(() => ({ posters, refreshPosters }), [posters, refreshPosters]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

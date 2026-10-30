@@ -21,7 +21,9 @@ export interface OutlinePanelProps {
 /** Porcentaje visto de un vídeo con duración conocida; 0 (sin barra) si no hay seguimiento, duración o posición. */
 function watchedPercent(item: MaterialItemDto, progress: CourseProgress | undefined): number {
   const duration = item.video?.durationSeconds;
-  const position = progress?.tracked ? progress.items.find((x) => x.itemId === item.id)?.position : 0;
+  const mine = progress?.tracked ? progress.items.find((x) => x.itemId === item.id) : undefined;
+  if (duration && mine?.completed) return 100;
+  const position = mine?.position;
   return duration && position ? Math.min(100, Math.max(1, Math.round((position / duration) * 100))) : 0;
 }
 

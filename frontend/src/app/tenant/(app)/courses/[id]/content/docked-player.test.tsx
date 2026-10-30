@@ -72,4 +72,43 @@ describe('DockedPlayer', () => {
     render(ui(true)); emit(false, -200);
     expect(screen.getByTestId('frame').parentElement!.className).not.toMatch(/transition|animate-/);
   });
+
+  const slotOf = () => screen.getByTestId('frame').parentElement!.parentElement as HTMLElement;
+
+  it('undockedChildFlowsNaturallyAndHoleKeepsItsHeightWhenDocked', () => {
+    render(ui(true));
+    const box = screen.getByTestId('frame').parentElement!;
+    expect(box.className).not.toMatch(/aspect-video|overflow-hidden|size-full/);
+    expect(slotOf().className).not.toMatch(/aspect-video/);
+    slotOf().getBoundingClientRect = () => ({ height: 410 }) as DOMRect;
+    emit(false, -200);
+    expect(slotOf().style.minHeight).toBe('410px');
+    emit(true, 0);
+    expect(slotOf().style.minHeight).toBe('');
+  });
+
+  it('barDoesNotSwallowClicksOnlyButtonsDo', () => {
+    render(ui(true)); emit(false, -200);
+    const bar = screen.getByRole('button', { name: 'Volver al vídeo' }).parentElement!;
+    expect(bar.className).toContain('pointer-events-none');
+    expect(screen.getByRole('button', { name: 'Volver al vídeo' }).className).toContain('pointer-events-auto');
+    expect(screen.getByRole('button', { name: 'Cerrar vídeo flotante' }).className).toContain('pointer-events-auto');
+  });
+
+  it('closedClearsWhenScrollingFromAboveToBelow', () => {
+    render(ui(true)); emit(false, -200);
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar vídeo flotante' }));
+    emit(false, 900); // pasó de «arriba» a «abajo» sin intersectar
+    emit(false, -200);
+    expect(docked()).toBe(true);
+  });
+
+  it('movesFocusToTheSlotOnBackAndClose', () => {
+    render(ui(true)); emit(false, -200);
+    fireEvent.click(screen.getByRole('button', { name: 'Volver al vídeo' }));
+    expect(slotOf()).toHaveFocus();
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar vídeo flotante' }));
+    expect(slotOf()).toHaveFocus();
+  });
 });
