@@ -442,13 +442,54 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
         assertThat(f.chunks()).hasSize(12);
     }
 
-    /** Un artefacto vacío (200 sin cuerpo) llega como bytes vacíos a la validación propia, no como INVALID_RESPONSE. */
+    /** Un artefacto vacío (200 sin cuerpo) llega como bytes vacíos a la validación propia, no como INVALID_RESPONSE del transporte. */
     @Test
     void emptyKnowledgeArtifactFailsValidationNotTransport() {
         Seeded s = seed(tenant, 1);
         fake.setKnowledge(s.external(), 1, "", chunksJsonl(s.external(), 1), MARKDOWN);
         assertThatThrownBy(() -> ingest.fetch(config.current(), s.external(), 1))
-                .isInstanceOfSatisfying(VideoKnowledgeIngest.IngestException.class, e -> assertThat(e.getMessage()).startsWith("knowledge.json"));
+                .isInstanceOfSatisfying(VideoKnowledgeIngest.IngestException.class, e -> {
+                    assertThat(e.getMessage()).isEqualTo("knowledge.json no es un objeto").doesNotContain("INVALID_RESPONSE");
+                    assertThat(e.transientFailure()).isFalse();
+                });
+    }
+
+    /** Un artefacto más lento que {@code knowledge.download-timeout}: TIMEOUT transitorio, no cuenta como fallo de ingesta. */
+    @Test
+    void slowArtifactIsATransientTimeoutThatDoesNotCountAsFailure() {
+        Seeded s = seed(tenant, 1);
+        publish(s, 1);
+        VideoServiceProperties slow = new VideoServiceProperties(null, null, null, null,
+                new VideoServiceProperties.Knowledge(0, 0, 0, Duration.ofMillis(300)), null, null);
+        VideoServiceClients slowClients = new VideoServiceClients(slow);
+        try {
+            VideoKnowledgeIngest slowIngest = new VideoKnowledgeIngest(slowClients, slow, mapper);
+            fake.artifactDelay(1500);
+            assertThatThrownBy(() -> slowIngest.fetch(config.current(), s.external(), 1))
+                    .isInstanceOfSatisfying(VideoKnowledgeIngest.IngestException.class, e -> {
+                        assertThat(e.getMessage()).isEqualTo("knowledge.json: 0 TIMEOUT");
+                        assertThat(e.transientFailure()).isTrue();
+                    });
+        } finally {
+            slowClients.close();
+            fake.artifactDelay(0);
+        }
+        assertThat(row(tenant, s.id()).getAnalysisIngestFailures()).isZero();
+    }
+
+    /** Un 404 del almacén de artefactos es definitivo (ARTIFACT_HTTP_404) y sí cuenta como fallo de ingesta. */
+    @Test
+    void artifactHttp404IsDefinitiveAndCounts() {
+        Seeded s = seed(tenant, 1);
+        publish(s, 1);
+        fake.failWith("GET", "/artifacts/" + s.external() + "/knowledge.json", 404, "NOT_FOUND");
+        assertThatThrownBy(() -> ingest.fetch(config.current(), s.external(), 1))
+                .isInstanceOfSatisfying(VideoKnowledgeIngest.IngestException.class, e -> {
+                    assertThat(e.getMessage()).isEqualTo("knowledge.json: 404 ARTIFACT_HTTP_404");
+                    assertThat(e.transientFailure()).isFalse();
+                });
+        tick(tenant);
+        assertThat(row(tenant, s.id()).getAnalysisIngestFailures()).isEqualTo(1);
     }
 
     @Test

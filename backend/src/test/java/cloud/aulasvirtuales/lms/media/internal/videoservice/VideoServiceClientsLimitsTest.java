@@ -102,6 +102,22 @@ class VideoServiceClientsLimitsTest {
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("app.media.videoservice.request-timeout");
     }
 
+    @Test
+    void downloadTimeoutMustBePositiveAndNamesTheProperty() {
+        String key = "app.media.videoservice.knowledge.download-timeout";
+        for (String bad : new String[] {"0s", "-5s"}) {
+            assertThatThrownBy(() -> bind(Map.of(key, bad)))
+                    .isInstanceOf(BindException.class)
+                    .hasRootCauseInstanceOf(IllegalArgumentException.class)
+                    .rootCause().hasMessageContaining(key);
+        }
+        assertThat(bind(Map.of()).knowledge().downloadTimeout()).isEqualTo(Duration.ofSeconds(60));
+        assertThat(bind(Map.of(key, "7s")).knowledge().downloadTimeout()).isEqualTo(Duration.ofSeconds(7));
+        assertThat(new VideoServiceProperties.Knowledge(0, 0, 0, null).downloadTimeout()).isEqualTo(Duration.ofSeconds(60));
+        assertThatThrownBy(() -> new VideoServiceProperties.Knowledge(0, 0, 0, Duration.ZERO))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining(key);
+    }
+
     static VideoServiceProperties bind(Map<String, Object> src) {
         return new Binder(new MapConfigurationPropertySource(src)).bindOrCreate("app.media.videoservice", VideoServiceProperties.class);
     }

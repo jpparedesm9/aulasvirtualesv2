@@ -53,8 +53,8 @@ public class VideoServiceConnectionTester {
     }
 
     /**
-     * Texto para la consola. Nunca {@code e.getMessage()}: con status 0 el SDK incluye el de la {@code IOException}, que puede llevar el host.
-     * Con status 0 un texto fijo por código; con respuesta, solo el código HTTP.
+     * Texto para la consola. Con status 0 un texto fijo por código; con respuesta, solo el código HTTP. Se evita {@code e.getMessage()} por
+     * prudencia: aunque desde el SDK 0.3.0 los mensajes de error locales son constantes, el de una respuesta del servidor no es nuestro.
      */
     static String describe(VideoServiceException e) {
         return switch (e.status()) {
@@ -66,7 +66,7 @@ public class VideoServiceConnectionTester {
                 case "CONFIG_INVALID" -> "La URL o la clave API del servicio de vídeo no son válidas";
                 case "INVALID_RESPONSE" -> "El servicio de vídeo devolvió una respuesta no válida";
                 case "RESPONSE_TOO_LARGE" -> "El servicio de vídeo devolvió una respuesta demasiado grande";
-                case "ARTIFACT_URL_INVALID", "ARTIFACT_URL_REJECTED" -> "La URL de entrega del servicio de vídeo no es válida";
+                case "ARTIFACT_URL_INVALID" -> "La URL de entrega del servicio de vídeo no es válida";
                 default -> "Sin conexión con el servicio de vídeo";
             };
             default -> "El servicio de vídeo respondió HTTP " + e.status();

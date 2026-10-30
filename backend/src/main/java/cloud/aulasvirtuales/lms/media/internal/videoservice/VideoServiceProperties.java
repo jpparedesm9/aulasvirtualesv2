@@ -53,6 +53,9 @@ public record VideoServiceProperties(@DefaultValue("https://api.aulasvirtuales.c
             if (maxChunksBytes <= 0) maxChunksBytes = 32L * 1024 * 1024;
             if (maxMarkdownBytes <= 0) maxMarkdownBytes = 1024 * 1024;
             if (downloadTimeout == null) downloadTimeout = Duration.ofSeconds(60);
+            if (downloadTimeout.isNegative() || downloadTimeout.isZero()) {
+                throw new IllegalArgumentException("app.media.videoservice.knowledge.download-timeout debe ser positivo (plazo total de cada descarga de artefacto)");
+            }
         }
     }
 

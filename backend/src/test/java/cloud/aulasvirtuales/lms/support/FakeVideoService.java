@@ -116,6 +116,7 @@ public final class FakeVideoService {
     private volatile Failure analysisRequestRejection;
     private volatile String acceptedStatus = "queued";
     private volatile Runnable afterCreate;
+    private volatile long artifactDelayMs;
 
     private FakeVideoService() {
         try {
@@ -143,6 +144,7 @@ public final class FakeVideoService {
         analysisRequestRejection = null;
         acceptedStatus = "queued";
         afterCreate = null;
+        artifactDelayMs = 0;
     }
 
     /** Se ejecuta (una vez) tras crear un vídeo y antes de responder al {@code POST /v1/videos}: simula lo que pasa mientras AV espera. */
@@ -267,6 +269,9 @@ public final class FakeVideoService {
     }
 
     public void clearFailures() { failures.clear(); }
+
+    /** Retrasa {@code ms} la respuesta de cada artefacto ({@code /artifacts/...}); 0 = sin retraso. {@link #reset()} lo apaga. */
+    public void artifactDelay(long ms) { this.artifactDelayMs = ms; }
 
     /** {@code POST /v1/videos} con bloque {@code analysis} se rechaza con ese error y sin crear nada (p. ej. 403 ANALYSIS_NOT_ENABLED). */
     public void rejectAnalysis(int status, String code) { analysisRejection = new Failure(status, code); }
@@ -586,6 +591,10 @@ public final class FakeVideoService {
     }
 
     private void artifact(HttpExchange ex, String id, String file) throws IOException {
+        long delay = artifactDelayMs;
+        if (delay > 0) {
+            try { Thread.sleep(delay); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+        }
         Video v = videos.get(id);
         String content = v == null ? null : switch (file) {
             case "knowledge.json" -> v.knowledge;
