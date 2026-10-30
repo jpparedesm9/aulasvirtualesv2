@@ -1,5 +1,6 @@
 package cloud.aulasvirtuales.lms.media.internal.videoservice;
 
+import com.kiwikoders.video.ArtifactPolicy;
 import com.kiwikoders.video.VideoServiceClient;
 import com.kiwikoders.video.VideoServiceException;
 import jakarta.annotation.PreDestroy;
@@ -21,7 +22,7 @@ public class VideoServiceClients {
 
     private static final java.util.regex.Pattern SAFE_CODE = java.util.regex.Pattern.compile("^[A-Za-z0-9_.-]{1,64}$");
 
-    /** Tope del cuerpo de cada respuesta JSON de la API (las de artefactos se descargan aparte, con sus propios topes). */
+    /** Tope del cuerpo de cada respuesta JSON de la API (los artefactos los descarga el SDK con el tope de cada llamada). */
     static final long MAX_RESPONSE_BYTES = 256 * 1024;
 
     private final VideoServiceProperties props;
@@ -37,15 +38,18 @@ public class VideoServiceClients {
     /**
      * Cliente del SDK para {@code c} (objeto fino, sin estado propio): sin reintentos (AV ya reintenta en sus colas y sondeos), plazo TOTAL
      * {@code request-timeout} hasta el último byte de la respuesta (no solo hasta las cabeceras) y tope de {@value #MAX_RESPONSE_BYTES} bytes
-     * de cuerpo (superarlo → {@code 0 RESPONSE_TOO_LARGE}, definitivo, sin el cuerpo en el mensaje). Quien llama ya comprobó que la configuración está completa. Una URL base o una clave con caracteres no válidos
+     * de cuerpo (superarlo → {@code 0 RESPONSE_TOO_LARGE}, definitivo, sin el cuerpo en el mensaje). Descargas de artefactos: {@link ArtifactPolicy} con plazo total {@code knowledge.download-timeout} y el origen de la entrega configurada como de confianza (el de la API ya lo es). Quien llama ya comprobó que la configuración está completa. Una URL base o una clave con caracteres no válidos
      * → {@link VideoServiceException} {@code 0 CONFIG_INVALID} con mensaje fijo (nunca la clave ni la URL), en vez de un error del JDK.
      */
     public VideoServiceClient forConfig(VideoServiceConfig c) {
         try {
             String base = c.apiBaseUrl().replaceAll("/+$", "");
             HttpRequest.newBuilder(URI.create(base + "/v1/videos")).header("Authorization", "Bearer " + c.apiKey());   // misma validación que el SDK
+            ArtifactPolicy.Builder policy = ArtifactPolicy.builder().timeout(props.knowledge().downloadTimeout());
+            String delivery = c.deliveryOrigin();
+            if (!delivery.isEmpty()) policy.trustOrigin(delivery);   // el origen de la API ya lo acepta el SDK; la entrega puede ser http o privada (staging)
             return VideoServiceClient.builder().httpClient(http).apiKey(c.apiKey()).baseUrl(base).timeout(props.requestTimeout())
-                    .maxResponseBytes(MAX_RESPONSE_BYTES).maxRetries(0).userAgent(USER_AGENT).build();
+                    .maxResponseBytes(MAX_RESPONSE_BYTES).maxRetries(0).userAgent(USER_AGENT).artifactPolicy(policy.build()).build();
         } catch (IllegalArgumentException | IllegalStateException | NullPointerException e) {
             throw new VideoServiceException(0, "CONFIG_INVALID", "la URL o la clave API del servicio de vídeo no son válidas");
         }

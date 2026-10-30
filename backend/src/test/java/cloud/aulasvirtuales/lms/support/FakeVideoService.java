@@ -134,6 +134,7 @@ public final class FakeVideoService {
 
     public synchronized void reset() {
         videos.clear();
+        artifactOrigin = null;
         failures.clear();
         requests.clear();
         origins = List.of();
@@ -229,6 +230,11 @@ public final class FakeVideoService {
         v.subtitleLanguages = languages == null ? null : List.copyOf(languages);
         v.storyboard = storyboard;
     }
+
+    private volatile String artifactOrigin;
+
+    /** Origen (esquema://host[:puerto]) con el que el fake firma las URLs de artefactos; {@code null} = el de su propia API (el SDK lo da por bueno). */
+    public void artifactOrigin(String origin) { this.artifactOrigin = origin; }
 
     /** Deja el análisis {@code ready} con esos artefactos, servidos en {@code /artifacts/{id}/…} (sin Authorization). */
     public synchronized void setKnowledge(String id, int arev, String knowledgeJson, String chunksJsonl, String markdown) {
@@ -547,7 +553,7 @@ public final class FakeVideoService {
         n.put("language", "es");
         n.put("outputLanguage", "es");
         ObjectNode art = n.putObject("artifacts");
-        String base = baseUrl() + "/artifacts/" + v.id + "/";
+        String base = (artifactOrigin != null ? artifactOrigin : baseUrl()) + "/artifacts/" + v.id + "/";
         if (v.knowledge != null) art.put("knowledge", base + "knowledge.json?X-Amz-Signature=FAKESIG");
         if (v.chunks != null) art.put("chunks", base + "chunks.jsonl?X-Amz-Signature=FAKESIG");
         if (v.markdown != null) art.put("markdown", base + "knowledge.md?X-Amz-Signature=FAKESIG");

@@ -337,29 +337,94 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void tooLargeArtifactIsRejected() {
+    void tooLargeArtifactIsRejectedAsDefinitiveWithoutLeaks() {
         Seeded s = seed(tenant, 1);
         publish(s, 1);
-        VideoServiceProperties small = new VideoServiceProperties(props.webhookBaseUrl(), props.connectTimeout(), props.requestTimeout(),
-                props.playbackTtl(),
-                new VideoServiceProperties.Knowledge(100, props.knowledge().maxChunksBytes(), props.knowledge().maxMarkdownBytes(), Duration.ofSeconds(5)),
-                props.index(), props.posterValidity());
+        VideoServiceProperties small = withCaps(100, props.knowledge().maxChunksBytes(), props.knowledge().maxMarkdownBytes());
         VideoServiceClients clients = new VideoServiceClients(small);
-        VideoServiceTransport transport = new VideoServiceTransport(small, clients);
         try {
-            VideoKnowledgeIngest smallIngest = new VideoKnowledgeIngest(clients, transport, small, mapper);
+            VideoKnowledgeIngest smallIngest = new VideoKnowledgeIngest(clients, small, mapper);
             assertThatThrownBy(() -> smallIngest.fetch(config.current(), s.external(), 1))
-                    .isInstanceOf(VideoKnowledgeIngest.IngestException.class)
-                    .hasMessageNotContaining("X-Amz").hasMessageNotContaining("/artifacts/");
+                    .isInstanceOfSatisfying(VideoKnowledgeIngest.IngestException.class, e -> {
+                        assertThat(e.transientFailure()).isFalse();
+                        assertThat(e.getMessage()).isEqualTo("knowledge.json: 0 ARTIFACT_TOO_LARGE");
+                    });
             VideoKnowledgeJobs smallJobs = new VideoKnowledgeJobs(config, smallIngest, knowledge, chunkStore, repo, txManager, publisher, dataSource);
             tick(tenant, smallJobs);
         } finally {
-            transport.close();
             clients.close();
         }
         assertThat(TenantContext.runAs(tenant, () -> knowledge.hasKnowledge(s.id()))).isFalse();
         assertThat(chunks(tenant, s.id(), null)).isZero();
         assertThat(row(tenant, s.id()).getAnalysisIngestFailures()).isEqualTo(1);
+    }
+
+    VideoServiceProperties withCaps(long knowledgeMax, long chunksMax, long markdownMax) {
+        return new VideoServiceProperties(props.webhookBaseUrl(), props.connectTimeout(), props.requestTimeout(), props.playbackTtl(),
+                new VideoServiceProperties.Knowledge(knowledgeMax, chunksMax, markdownMax, Duration.ofSeconds(5)), props.index(), props.posterValidity());
+    }
+
+    /** Cada artefacto lleva su propio tope: el Markdown de más de su tope falla aunque el resto quepa. */
+    @Test
+    void eachArtifactUsesItsOwnCap() {
+        Seeded s = seed(tenant, 1);
+        publish(s, 1);
+        VideoServiceProperties small = withCaps(props.knowledge().maxKnowledgeBytes(), props.knowledge().maxChunksBytes(), 10);
+        VideoServiceClients clients = new VideoServiceClients(small);
+        try {
+            assertThatThrownBy(() -> new VideoKnowledgeIngest(clients, small, mapper).fetch(config.current(), s.external(), 1))
+                    .isInstanceOfSatisfying(VideoKnowledgeIngest.IngestException.class, e -> {
+                        assertThat(e.transientFailure()).isFalse();
+                        assertThat(e.getMessage()).isEqualTo("knowledge.md: 0 ARTIFACT_TOO_LARGE");
+                    });
+        } finally {
+            clients.close();
+        }
+    }
+
+    /** Artefactos en un origen que ni es el de la API ni el de la entrega (http o IP privada): el SDK los rechaza y es definitivo. */
+    @Test
+    void untrustedArtifactOriginIsRejectedAsDefinitive() {
+        Seeded s = seed(tenant, 1);
+        publish(s, 1);
+        for (String origin : List.of("http://localhost:" + java.net.URI.create(fake.baseUrl()).getPort(), "https://10.0.0.5", "http://203.0.113.9")) {
+            fake.artifactOrigin(origin);
+            assertThatThrownBy(() -> ingest.fetch(config.current(), s.external(), 1))
+                    .isInstanceOfSatisfying(VideoKnowledgeIngest.IngestException.class, e -> {
+                        assertThat(e.transientFailure()).isFalse();
+                        assertThat(e.getMessage()).isEqualTo("knowledge.json: 0 ARTIFACT_URL_REJECTED")
+                                .doesNotContain("localhost").doesNotContain("10.0.0.5").doesNotContain("X-Amz").doesNotContain("/artifacts/");
+                    });
+        }
+        tick(tenant);
+        assertThat(TenantContext.runAs(tenant, () -> knowledge.hasKnowledge(s.id()))).isFalse();
+        assertThat(row(tenant, s.id()).getAnalysisIngestFailures()).isEqualTo(1);
+    }
+
+    @Test
+    void analysisWithoutRequiredArtifactIsDefinitive() {
+        Seeded s = seed(tenant, 1);
+        fake.setKnowledge(s.external(), 1, knowledgeJson(s.external(), 1), null, null);   // sin chunks.jsonl
+        assertThatThrownBy(() -> ingest.fetch(config.current(), s.external(), 1))
+                .isInstanceOfSatisfying(VideoKnowledgeIngest.IngestException.class, e -> assertThat(e.transientFailure()).isFalse());
+    }
+
+    @Test
+    void markdownIsOptional() {
+        Seeded s = seed(tenant, 1);
+        fake.setKnowledge(s.external(), 1, knowledgeJson(s.external(), 1), chunksJsonl(s.external(), 1), null);
+        VideoKnowledgeIngest.Fetched f = ingest.fetch(config.current(), s.external(), 1).orElseThrow();
+        assertThat(f.markdown()).isNull();
+        assertThat(f.chunks()).hasSize(12);
+    }
+
+    /** Un artefacto vacío (200 sin cuerpo) llega como bytes vacíos a la validación propia, no como INVALID_RESPONSE. */
+    @Test
+    void emptyKnowledgeArtifactFailsValidationNotTransport() {
+        Seeded s = seed(tenant, 1);
+        fake.setKnowledge(s.external(), 1, "", chunksJsonl(s.external(), 1), MARKDOWN);
+        assertThatThrownBy(() -> ingest.fetch(config.current(), s.external(), 1))
+                .isInstanceOfSatisfying(VideoKnowledgeIngest.IngestException.class, e -> assertThat(e.getMessage()).startsWith("knowledge.json"));
     }
 
     @Test

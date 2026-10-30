@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.media.internal.videoservice;
 
 import com.kiwikoders.video.VideoServiceException;
 import com.kiwikoders.video.model.Analysis;
+import com.kiwikoders.video.model.ArtifactKind;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -15,7 +16,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Lectura y validación de los artefactos de un análisis (spec VIDEO_SERVICE §2.8 y §3.9, paso 2). Solo HTTP: llamarlo <b>fuera</b> de toda
- * transacción. {@code GET /v1/videos/<id>/analysis?arev=<arev>} y descarga sin credenciales de {@code knowledge.json} (obligatorio),
+ * transacción. {@code GET /v1/videos/<id>/analysis?arev=<arev>} y descarga (SDK, sin credenciales) de {@code knowledge.json} (obligatorio),
  * {@code chunks.jsonl} (obligatorio) y {@code knowledge.md} (opcional) con los topes de {@code app.media.videoservice.knowledge}. Un
  * {@code knowledge.json} de otro vídeo, de otro {@code arev} o de otro {@code schemaVersion} se rechaza entero; las líneas inválidas de
  * {@code chunks.jsonl} se descartan y se cuentan. Las URLs prefirmadas y los cuerpos nunca salen de aquí (ni en mensajes ni en logs).
@@ -57,13 +58,11 @@ public class VideoKnowledgeIngest {
     public record Fetched(KnowledgeDoc doc, String markdown, List<ChunkLine> chunks, int invalidLines) { }
 
     private final VideoServiceClients clients;
-    private final VideoServiceTransport transport;
     private final VideoServiceProperties props;
     private final ObjectMapper mapper;
 
-    public VideoKnowledgeIngest(VideoServiceClients clients, VideoServiceTransport transport, VideoServiceProperties props, ObjectMapper mapper) {
+    public VideoKnowledgeIngest(VideoServiceClients clients, VideoServiceProperties props, ObjectMapper mapper) {
         this.clients = clients;
-        this.transport = transport;
         this.props = props;
         this.mapper = mapper;
     }
@@ -83,18 +82,17 @@ public class VideoKnowledgeIngest {
         if (!"ready".equals(a.status())) return Optional.empty();
         if (a.arev() != arev) throw new IngestException("el análisis devuelto es de otro arev");
         if (a.id() == null || a.id().isBlank() || a.id().length() > 128) throw new IngestException("el análisis no trae un id válido");
-        // las URLs prefirmadas no se registran: Analysis/Artifacts.toString() ya las ocultan
+        // las URLs prefirmadas no se registran: Analysis/Artifacts.toString() ya las ocultan, y el SDK las descarga sin ponerlas en sus errores
         Analysis.Artifacts art = a.artifacts();
-        String knowledgeUrl = art == null ? null : blankToNull(art.knowledge());
-        String chunksUrl = art == null ? null : blankToNull(art.chunks());
-        String markdownUrl = art == null ? null : blankToNull(art.markdown());
-        if (knowledgeUrl == null || chunksUrl == null) throw new IngestException("el análisis no trae knowledge.json o chunks.jsonl");
+        if (art == null || blankToNull(art.knowledge()) == null || blankToNull(art.chunks()) == null) {
+            throw new IngestException("el análisis no trae knowledge.json o chunks.jsonl");
+        }
 
         VideoServiceProperties.Knowledge caps = props.knowledge();
-        KnowledgeDoc doc = knowledge(download(c, knowledgeUrl, caps.maxKnowledgeBytes(), "knowledge.json"), a.id(), externalId, arev);
-        byte[] chunkBytes = download(c, chunksUrl, caps.maxChunksBytes(), "chunks.jsonl");
-        String markdown = markdownUrl == null ? null
-                : new String(download(c, markdownUrl, caps.maxMarkdownBytes(), "knowledge.md"), StandardCharsets.UTF_8).replace("\u0000", "");
+        KnowledgeDoc doc = knowledge(download(c, a, ArtifactKind.KNOWLEDGE, caps.maxKnowledgeBytes(), "knowledge.json"), a.id(), externalId, arev);
+        byte[] chunkBytes = download(c, a, ArtifactKind.CHUNKS, caps.maxChunksBytes(), "chunks.jsonl");
+        String markdown = blankToNull(art.markdown()) == null ? null
+                : new String(download(c, a, ArtifactKind.MARKDOWN, caps.maxMarkdownBytes(), "knowledge.md"), StandardCharsets.UTF_8).replace("\u0000", "");
         List<ChunkLine> chunks = new ArrayList<>();
         int invalid = chunks(chunkBytes, externalId, arev, chunks);
         // un chunks.jsonl con contenido pero sin ninguna línea válida no sustituye a los chunks del arev anterior: cuenta como fallo
@@ -102,9 +100,13 @@ public class VideoKnowledgeIngest {
         return Optional.of(new Fetched(doc, markdown, List.copyOf(chunks), invalid));
     }
 
-    private byte[] download(VideoServiceConfig c, String url, long max, String name) {
+    /**
+     * Descarga cruda con el SDK (sin credenciales, política de destino y plazo total {@code knowledge.downloadTimeout} del cliente, tope {@code max}
+     * por llamada). {@code ARTIFACT_*} es definitivo; red, plazo e interrupción, transitorio.
+     */
+    private byte[] download(VideoServiceConfig c, Analysis analysis, ArtifactKind kind, long max, String name) {
         try {
-            return transport.downloadArtifact(c, url, max);
+            return clients.call(c, client -> client.downloadArtifact(analysis, kind, max));
         } catch (VideoServiceException e) {
             throw new IngestException(name + ": " + e.status() + " " + e.code(), isTransient(e));    // nunca el mensaje: código y estado bastan
         }
