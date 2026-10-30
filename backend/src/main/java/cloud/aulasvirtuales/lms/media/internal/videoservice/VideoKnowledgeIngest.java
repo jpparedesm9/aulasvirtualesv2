@@ -49,11 +49,6 @@ public class VideoKnowledgeIngest {
         public boolean transientFailure() { return transientFailure; }
     }
 
-    /** Red, plazo o interrupción (status 0), 5xx o 429: pasajero; {@code ARTIFACT_*}, {@code CONFIG_INVALID} y el resto de 4xx, definitivo. */
-    static boolean isTransient(VideoServiceException e) {
-        return (e.status() == 0 && Set.of("NETWORK_ERROR", "TIMEOUT", "INTERRUPTED").contains(e.code())) || e.status() >= 500 || e.status() == 429;
-    }
-
     /** Artefactos validados de un {@code arev}: el conocimiento, el Markdown (o null) y los chunks válidos con el recuento de los descartados. */
     public record Fetched(KnowledgeDoc doc, String markdown, List<ChunkLine> chunks, int invalidLines) { }
 
@@ -72,13 +67,14 @@ public class VideoKnowledgeIngest {
      * existe ({@code 404}): se reintenta en el siguiente tick sin contar un fallo. Cualquier otro problema → {@link IngestException}.
      */
     public Optional<Fetched> fetch(VideoServiceConfig c, String externalId, int arev) {
-        Analysis a;
+        Optional<Analysis> found;
         try {
-            a = clients.call(c, client -> client.getAnalysis(externalId, arev));
+            found = clients.call(c, client -> client.findAnalysis(externalId, arev));      // 404 y 409 ANALYSIS_NOT_READY → vacío
         } catch (VideoServiceException e) {
-            if (e.status() == 404 || (e.status() == 409 && "ANALYSIS_NOT_READY".equals(e.code()))) return Optional.empty();
-            throw new IngestException("lectura del análisis fallida: " + e.status() + " " + e.code(), isTransient(e));
+            throw new IngestException("lectura del análisis fallida: " + e.status() + " " + e.code(), e.isTransient());
         }
+        if (found.isEmpty()) return Optional.empty();
+        Analysis a = found.get();
         if (!"ready".equals(a.status())) return Optional.empty();
         if (a.arev() != arev) throw new IngestException("el análisis devuelto es de otro arev");
         if (a.id() == null || a.id().isBlank() || a.id().length() > 128) throw new IngestException("el análisis no trae un id válido");
@@ -108,7 +104,7 @@ public class VideoKnowledgeIngest {
         try {
             return clients.call(c, client -> client.downloadArtifact(analysis, kind, max));
         } catch (VideoServiceException e) {
-            throw new IngestException(name + ": " + e.status() + " " + e.code(), isTransient(e));    // nunca el mensaje: código y estado bastan
+            throw new IngestException(name + ": " + e.status() + " " + e.code(), e.isTransient());    // nunca el mensaje: código y estado bastan
         }
     }
 

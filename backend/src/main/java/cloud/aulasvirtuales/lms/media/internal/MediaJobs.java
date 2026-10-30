@@ -166,15 +166,9 @@ public class MediaJobs {
 
     /**
      * Borrar algo que ya no existe cuenta como hecho (la cola reintenta sin miedo): true si el servicio lo borró ahora, false si ya no lo
-     * conocía ({@code 404}, que el SDK lanza como excepción).
+     * conocía ({@code 404}: vacío en el SDK).
      */
     private boolean deleteRemote(VideoServiceConfig c, String externalId) {
-        try {
-            videoService.call(c, client -> client.deleteVideo(externalId, true));
-            return true;
-        } catch (VideoServiceException e) {
-            if (e.status() != 404) throw e;
-            return false;
-        }
+        return videoService.call(c, client -> client.deleteVideoIfPresent(externalId, true)).isPresent();
     }
 }

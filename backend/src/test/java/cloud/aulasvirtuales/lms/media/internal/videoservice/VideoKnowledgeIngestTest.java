@@ -166,16 +166,13 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
 
     @Test
     void transientFailuresAreNetworkTimeoutInterruption5xxAnd429() {
-        assertThat(VideoKnowledgeIngest.isTransient(sdk(0, "NETWORK_ERROR"))).isTrue();
-        assertThat(VideoKnowledgeIngest.isTransient(sdk(0, "TIMEOUT"))).isTrue();
-        assertThat(VideoKnowledgeIngest.isTransient(sdk(0, "INTERRUPTED"))).isTrue();
-        assertThat(VideoKnowledgeIngest.isTransient(sdk(503, "HTTP_503"))).isTrue();
-        assertThat(VideoKnowledgeIngest.isTransient(sdk(500, "INTERNAL"))).isTrue();
-        assertThat(VideoKnowledgeIngest.isTransient(sdk(429, "RATE_LIMITED"))).isTrue();
-        assertThat(VideoKnowledgeIngest.isTransient(sdk(400, "HTTP_400"))).isFalse();
-        assertThat(VideoKnowledgeIngest.isTransient(sdk(404, "NOT_FOUND"))).isFalse();
-        assertThat(VideoKnowledgeIngest.isTransient(sdk(0, "ARTIFACT_TOO_LARGE"))).isFalse();
-        assertThat(VideoKnowledgeIngest.isTransient(sdk(0, "ARTIFACT_URL_REJECTED"))).isFalse();
+        for (var t : new Object[][] {{0, "NETWORK_ERROR"}, {0, "TIMEOUT"}, {0, "INTERRUPTED"}, {500, "INTERNAL"}, {503, "HTTP_503"}, {429, "RATE_LIMITED"}}) {
+            assertThat(sdk((Integer) t[0], (String) t[1]).isTransient()).as("%s %s", t[0], t[1]).isTrue();
+        }
+        for (var t : new Object[][] {{0, "ARTIFACT_URL_INVALID"}, {0, "ARTIFACT_URL_REJECTED"}, {0, "ARTIFACT_TOO_LARGE"}, {0, "RESPONSE_TOO_LARGE"},
+                {0, "CONFIG_INVALID"}, {0, "INVALID_RESPONSE"}, {400, "HTTP_400"}, {404, "NOT_FOUND"}, {409, "CONFLICT"}}) {
+            assertThat(sdk((Integer) t[0], (String) t[1]).isTransient()).as("%s %s", t[0], t[1]).isFalse();
+        }
     }
 
     /** El mensaje del SDK en NETWORK_ERROR incluye el de la IOException (puede llevar el host): «Probar conexión» nunca lo muestra. */

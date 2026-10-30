@@ -71,7 +71,7 @@ class VideoServiceClientsLimitsTest {
     void tooLargeIsDefinitiveForIngestAndHasAFixedTextInTheConnectionTester() {
         VideoServiceException e = new VideoServiceException(0, "RESPONSE_TOO_LARGE", "mensaje del SDK con host");
 
-        assertThat(VideoKnowledgeIngest.isTransient(e)).isFalse();
+        assertThat(e.isTransient()).isFalse();
         assertThat(VideoServiceConnectionTester.describe(e)).isEqualTo("El servicio de vídeo devolvió una respuesta demasiado grande")
                 .doesNotContain("host");
     }

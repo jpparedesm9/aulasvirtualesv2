@@ -319,10 +319,11 @@ public class MediaService implements Videos {
             }
         }
         // sin bloque upload (repetición por externalId de un vídeo que ya avanzó) o sin id vid_…: no hay a dónde subir
-        if (g.upload() == null || g.upload().url() == null || g.upload().url().isEmpty() || !serviceId(g.id())) {
+        UploadTarget target = g.uploadTarget().filter(u -> u.url() != null && !u.url().isEmpty()).orElse(null);
+        if (target == null || !serviceId(g.id())) {
             throw providerError(new VideoServiceException(0, "UPLOAD_TARGET_MISSING", "respuesta sin URL de subida"));
         }
-        return new RemoteUpload(g.id(), grant(g.upload()), Instant.now().plus(VIDEO_SERVICE_RESERVATION));
+        return new RemoteUpload(g.id(), grant(target), Instant.now().plus(VIDEO_SERVICE_RESERVATION));
     }
 
     /** El cuerpo de siempre de {@code POST /v1/videos} (spec §2.2): perfil, duración e idioma solo si hay; {@code analysis} solo si se pide. */
@@ -442,7 +443,7 @@ public class MediaService implements Videos {
         try {
             Double declared = durationSeconds == null ? null : durationSeconds.doubleValue();
             var r = videoService.call(c, client -> client.completeUpload(row.getExternalId(), declared));
-            remote = r.video() == null ? RemoteView.statusOnly(r.status()) : RemoteView.of(r.video());
+            remote = r.videoView().map(RemoteView::of).orElseGet(() -> RemoteView.statusOnly(r.status()));
         } catch (VideoServiceException e) {
             if (e.status() == 409 && "UPLOAD_NOT_FOUND".equals(e.code())) throw new DomainException(ErrorCode.VIDEO_UPLOAD_NOT_VISIBLE);
             String reason = finalCompleteError(e);
@@ -718,14 +719,9 @@ public class MediaService implements Videos {
         }));
     }
 
-    /** La vista del servicio; {@code 404} → vacío (el SDK lo lanza como excepción). */
+    /** La vista del servicio; {@code 404} → vacío. */
     private Optional<RemoteView> readServiceVideo(VideoServiceConfig c, String externalId) {
-        try {
-            return Optional.of(RemoteView.of(videoService.call(c, client -> client.getVideo(externalId))));
-        } catch (VideoServiceException e) {
-            if (e.status() == 404) return Optional.empty();
-            throw e;
-        }
+        return videoService.call(c, client -> client.findVideo(externalId)).map(RemoteView::of);
     }
 
     /** Estado (mapeado) y análisis de la vista completa del servicio; un estado desconocido no cambia nada. */
