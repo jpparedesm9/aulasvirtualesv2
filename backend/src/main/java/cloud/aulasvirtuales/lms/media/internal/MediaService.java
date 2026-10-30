@@ -41,6 +41,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -825,6 +826,29 @@ public class MediaService implements Videos {
         String token = BunnySignatures.playbackToken(c.tokenKey(), v.getExternalId(), expires);
         return new PlaybackUrl(bunnyProps.playerBaseUrl() + "/" + c.libraryId() + "/" + v.getExternalId()
                 + "?token=" + token + "&expires=" + expires, PlaybackUrl.BUNNY, null, null, expiresAt);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<UUID, String> posterUrls(Collection<UUID> videoIds) { return posterUrls(videoIds, Instant.now()); }
+
+    /**
+     * La caducidad es el inicio de la hora siguiente (UTC) más {@code poster-validity}: dentro de una misma hora la URL es idéntica
+     * (el navegador reutiliza la imagen) y cada una vale entre {@code poster-validity} y una hora más. {@code now} es la costura de las pruebas.
+     */
+    Map<UUID, String> posterUrls(Collection<UUID> videoIds, Instant now) {
+        if (videoIds.isEmpty()) return Map.of();
+        VideoServiceConfig c = videoServiceConfig.current();   // una lectura por llamada, no por vídeo
+        if (!c.isConfigured()) return Map.of();
+        long exp = now.truncatedTo(ChronoUnit.HOURS).plus(Duration.ofHours(1)).plus(videoServiceProps.posterValidity()).getEpochSecond();
+        String delivery = c.deliveryBaseUrl().replaceAll("/+$", "") + "/p/" + c.projectId() + "/" + exp + "/";
+        Map<UUID, String> out = new HashMap<>();
+        for (MediaVideo v : videos.findAllById(videoIds)) {
+            if (v.getProvider() != MediaProvider.VIDEO_SERVICE || v.getStatus() != VideoStatus.READY) continue;
+            String vid = v.getExternalId();
+            out.put(v.getId(), delivery + PlaybackSigner.sign(c.playbackSecret(), vid, exp) + "/" + vid + "/poster.jpg");
+        }
+        return out;
     }
 
     /**

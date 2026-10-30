@@ -343,7 +343,7 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
         VideoServiceProperties small = new VideoServiceProperties(props.webhookBaseUrl(), props.connectTimeout(), props.requestTimeout(),
                 props.playbackTtl(),
                 new VideoServiceProperties.Knowledge(100, props.knowledge().maxChunksBytes(), props.knowledge().maxMarkdownBytes(), Duration.ofSeconds(5)),
-                props.index());
+                props.index(), props.posterValidity());
         VideoServiceClients clients = new VideoServiceClients(small);
         VideoServiceTransport transport = new VideoServiceTransport(small, clients);
         try {

@@ -189,6 +189,12 @@ public class MaterialController {
         return ResponseEntity.accepted().cacheControl(CacheControl.noStore()).body(material.requestVideoTranscription(itemId, reanalyze));
     }
 
+    /** Pósters firmados de los vídeos del servicio, por id de ítem: aparte del material porque el token autoriza todo el vídeo. Nunca se cachea. */
+    @GetMapping("/courses/{courseId}/material/video-posters")
+    public ResponseEntity<Map<String, Map<UUID, String>>> videoPosters(@PathVariable UUID courseId) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of("posters", material.videoPosters(courseId)));
+    }
+
     /** Búsqueda por significado en los vídeos del curso visibles para quien pregunta; 503 VIDEO_SEARCH_NOT_READY si aún no se puede. */
     @GetMapping("/courses/{courseId}/videos/search")
     public List<VideoSearchHit> searchVideos(@PathVariable UUID courseId, @RequestParam(required = false) String q,

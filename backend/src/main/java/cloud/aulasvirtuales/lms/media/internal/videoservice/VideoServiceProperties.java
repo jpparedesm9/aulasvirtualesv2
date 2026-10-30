@@ -4,14 +4,15 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
-/** Tiempos y topes del servicio de vídeo propio. Las credenciales y URLs NO están aquí: son ajustes de plataforma cifrados (VideoServiceConfigProvider). */
+/** Tiempos y topes (posterValidity: vigencia mínima del póster firmado; la real es de 1 h más, ver MediaService#posterUrls) del servicio de vídeo propio. Las credenciales y URLs NO están aquí: son ajustes de plataforma cifrados (VideoServiceConfigProvider). */
 @ConfigurationProperties("app.media.videoservice")
 public record VideoServiceProperties(@DefaultValue("https://api.aulasvirtuales.cloud") String webhookBaseUrl,
                                      @DefaultValue("5s") Duration connectTimeout,
                                      @DefaultValue("10s") Duration requestTimeout,
                                      @DefaultValue("PT2H") Duration playbackTtl,
                                      @DefaultValue Knowledge knowledge,
-                                     @DefaultValue Index index) {
+                                     @DefaultValue Index index,
+                                     @DefaultValue("PT3H") Duration posterValidity) {
 
     /** El servicio rechaza tokens de reproducción con más de 24 h de vigencia: mejor fallar al arrancar que en cada reproducción. */
     private static final Duration MAX_PLAYBACK_TTL = Duration.ofHours(24);
@@ -23,6 +24,10 @@ public record VideoServiceProperties(@DefaultValue("https://api.aulasvirtuales.c
         if (playbackTtl == null) playbackTtl = Duration.ofHours(2);
         if (knowledge == null) knowledge = new Knowledge(0, 0, 0, null);
         if (index == null) index = new Index(true, 0, 0);
+        if (posterValidity == null) posterValidity = Duration.ofHours(3);
+        if (posterValidity.isNegative() || posterValidity.isZero() || posterValidity.compareTo(MAX_PLAYBACK_TTL) > 0) {
+            throw new IllegalArgumentException("app.media.videoservice.poster-validity debe estar entre 1 ms y PT24H");
+        }
         if (playbackTtl.isNegative() || playbackTtl.isZero() || playbackTtl.compareTo(MAX_PLAYBACK_TTL) > 0) {
             throw new IllegalArgumentException("app.media.videoservice.playback-ttl debe estar entre 1 ms y PT24H");
         }

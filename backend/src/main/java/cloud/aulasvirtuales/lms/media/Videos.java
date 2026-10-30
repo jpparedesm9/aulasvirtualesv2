@@ -98,4 +98,12 @@ public interface Videos {
 
     /** URL de reproducción: Bunny firmada 15 min (409 VIDEO_NOT_READY / MEDIA_NOT_CONFIGURED), YouTube sin cookies o el servicio de vídeo (PROCESSING|READY, token local, sin llamada HTTP). Un vídeo S3 da 404: su URL la firma `material` con `Assets`. */
     PlaybackUrl playbackUrl(UUID videoId);
+
+    /**
+     * URL firmada del {@code poster.jpg} de cada vídeo del servicio en READY (el resto se omite: otros proveedores, otros estados, ids
+     * desconocidos). Firma local, sin llamada de red y con una sola lectura de la configuración; servicio sin configurar → vacío. La URL
+     * es estable dentro de una hora (caduca a la hora siguiente más {@code poster-validity}). El token autoriza todos los recursos del
+     * vídeo: quien llama decide a quién se lo entrega y no debe registrarlo.
+     */
+    Map<UUID, String> posterUrls(Collection<UUID> videoIds);
 }

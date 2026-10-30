@@ -55,7 +55,7 @@ class VideoServiceTransportTest {
 
     VideoServiceTransport transport(Duration downloadTimeout) {
         VideoServiceProperties props = new VideoServiceProperties("https://api.example.test", Duration.ofSeconds(2), Duration.ofSeconds(2),
-                Duration.ofHours(2), new VideoServiceProperties.Knowledge(0, 0, 0, downloadTimeout), null);
+                Duration.ofHours(2), new VideoServiceProperties.Knowledge(0, 0, 0, downloadTimeout), null, null);
         VideoServiceClients clients = new VideoServiceClients(props);
         VideoServiceTransport t = new VideoServiceTransport(props, clients);
         toClose.add(t::close);

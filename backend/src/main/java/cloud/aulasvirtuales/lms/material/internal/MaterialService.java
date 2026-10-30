@@ -265,6 +265,20 @@ public class MaterialService implements Materials {
                 .toList();
     }
 
+    /**
+     * Pósters firmados de los vídeos del servicio del curso, por id de ítem, solo de los ítems que quien pregunta ve (editores: todos;
+     * resto: sección e ítem vivos) y con el curso visible (oculto → 404). Va aparte del material a propósito: el token firmado autoriza
+     * todos los recursos del vídeo (también el original), no solo el póster. Nunca se registra.
+     */
+    @Transactional(readOnly = true)
+    public Map<UUID, String> videoPosters(UUID courseId) {
+        Map<UUID, CourseItem> byVideo = visibleVideoItems(access.requireView(courseId));
+        if (byVideo.isEmpty()) return Map.of();
+        Map<UUID, String> out = new LinkedHashMap<>();
+        videos.posterUrls(byVideo.keySet()).forEach((videoId, url) -> out.put(byVideo.get(videoId).getId(), url));
+        return out;
+    }
+
     // ------------------------------------------------------------------ lectura
 
     /** Editores: todo (salvo que pidan la vista de estudiante). Resto: solo secciones e ítems vivos. */

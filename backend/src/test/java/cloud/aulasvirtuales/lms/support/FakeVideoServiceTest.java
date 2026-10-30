@@ -53,7 +53,7 @@ class FakeVideoServiceTest extends AbstractIntegrationTest {
         fake.reset();
         rootId = BunnyTestSettings.rootId(dataSource);
         clients = new VideoServiceClients(new VideoServiceProperties("https://api.example.test", Duration.ofSeconds(2), Duration.ofSeconds(5),
-                Duration.ofHours(2), null, null));
+                Duration.ofHours(2), null, null, null));
         config = new VideoServiceConfig(fake.baseUrl(), fake.baseUrl() + "/delivery", FakeVideoService.PROJECT_ID, FakeVideoService.API_KEY,
                 FakeVideoService.PLAYBACK_SECRET, FakeVideoService.WEBHOOK_SECRET, "", "", "");
         client = clients.forConfig(config);
