@@ -182,11 +182,11 @@
 			<artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
 			<version>3.1.1</version> <!-- fijado 2026-10-06 -->
 		</dependency>
-		<!-- SDK del servicio de vídeo: jar de VideoProcessor, etiqueta sdk-java-0.2.0, commit 1b33439 -->
+		<!-- SDK del servicio de vídeo: jar de VideoProcessor, etiqueta sdk-java-0.3.0, commit 1bf529d -->
 		<dependency>
 			<groupId>com.kiwikoders.video</groupId>
 			<artifactId>video-sdk</artifactId>
-			<version>0.2.0</version>
+			<version>0.3.0</version>
 		</dependency>
 		<!-- Logs JSON -->
 		<dependency>
