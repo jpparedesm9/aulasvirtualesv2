@@ -8,6 +8,7 @@ import { Alert, Button, EmptyState, Link, ProgressBar, Sheet, SheetContent, Shee
 import { continueTarget, learnHref } from '@/lib/material/classroom';
 import { useCourseMaterial } from '@/lib/material/hooks';
 import { flattenItems } from '@/lib/material/outline';
+import { VideoPostersProvider } from '@/lib/material/posters';
 import { useCourseProgress } from '@/lib/progress/hooks';
 import { parseSecond } from '@/lib/video-comments/time';
 import { ItemContent } from './item-content';
@@ -70,6 +71,7 @@ export function ClassroomView({ courseId, courseTitle, brand }: { courseId: stri
 
   const outline = <OutlinePanel sections={material.data.sections} progress={progress} currentId={entry?.item.id ?? null} onSelect={select} />;
   return (
+    <VideoPostersProvider courseId={courseId} material={material.data}>
     <div className="flex min-h-dvh flex-col bg-bg-app">
       <header className="flex flex-wrap items-center gap-4 border-b border-border-subtle bg-bg-surface px-4 py-3 sm:px-6">
         {brand ? <><Brand name={brand.name} logoUrl={brand.logoUrl} size={24} href="/" title={tc('goHome')} compact /><span aria-hidden className="h-5 w-px bg-border-subtle" /></> : null}
@@ -123,5 +125,6 @@ export function ClassroomView({ courseId, courseTitle, brand }: { courseId: stri
         </div>
       )}
     </div>
+    </VideoPostersProvider>
   );
 }

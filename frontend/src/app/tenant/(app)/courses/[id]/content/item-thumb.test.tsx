@@ -1,5 +1,7 @@
 import type { MaterialItemDto } from '@/lib/api/types';
-import { fireEvent, renderWithProviders as render, screen } from '@/test/render';
+import { act, fireEvent, waitFor, renderWithProviders as render, screen } from '@/test/render';
+import { VideoPostersProvider } from '@/lib/material/posters';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ItemThumb } from './item-thumb';
 
 const base = { sectionId: 's1', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, file: null, link: null, video: null } as const;
@@ -39,5 +41,52 @@ describe('ItemThumb', () => {
     const { container } = render(<ItemThumb item={file} />);
     expect(container.querySelector('img')).toBeNull();
     expect(container.textContent).toBe('');
+  });
+
+  describe('póster del servicio de vídeo', () => {
+    const service = (): MaterialItemDto => ({ ...video(null, 60), video: { ...video(null, 60).video!, provider: 'VIDEO_SERVICE' } });
+    const withPosters = (ui: React.ReactElement, qc = new QueryClient()) => {
+      qc.setQueryData(['video-posters', 'c1'], { posters: { v1: 'https://cdn.example/p.jpg' } });
+      const mat = { sections: [{ id: 's1', items: [service()] }] } as never;
+      return render(<QueryClientProvider client={qc}><VideoPostersProvider courseId="c1" material={mat}>{ui}</VideoPostersProvider></QueryClientProvider>);
+    };
+
+    it('usa el póster del contexto si no hay thumbnailUrl', () => {
+      const { container } = withPosters(<ItemThumb item={service()} />);
+      expect(container.querySelector('img')).toHaveAttribute('src', 'https://cdn.example/p.jpg');
+    });
+
+    it('thumbnailUrl gana al póster', () => {
+      const item = { ...service(), video: { ...service().video!, thumbnailUrl: 'https://i.ytimg.com/vi/x/hq.jpg' } };
+      const { container } = withPosters(<ItemThumb item={item} />);
+      expect(container.querySelector('img')).toHaveAttribute('src', 'https://i.ytimg.com/vi/x/hq.jpg');
+    });
+
+    it('sin proveedor y sin póster queda el icono', () => {
+      const { container } = render(<ItemThumb item={service()} />);
+      expect(container.querySelector('img')).toBeNull();
+    });
+
+    it('un error invalida los pósters una sola vez y deja el icono', () => {
+      const qc = new QueryClient();
+      const invalidate = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue();
+      const { container } = withPosters(<ItemThumb item={service()} />, qc);
+      fireEvent.error(container.querySelector('img')!);
+      expect(container.querySelector('img')).toBeNull();
+      expect(invalidate).toHaveBeenCalledTimes(1);
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['video-posters', 'c1'] });
+    });
+
+    it('con un póster nuevo tras el error se reintenta, pero no se invalida otra vez', async () => {
+      const qc = new QueryClient();
+      const invalidate = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue();
+      const { container } = withPosters(<ItemThumb item={service()} />, qc);
+      fireEvent.error(container.querySelector('img')!);
+      act(() => { qc.setQueryData(['video-posters', 'c1'], { posters: { v1: 'https://cdn.example/p2.jpg' } }); });
+      await waitFor(() => expect(container.querySelector('img')).toHaveAttribute('src', 'https://cdn.example/p2.jpg'));
+      fireEvent.error(container.querySelector('img')!);
+      expect(container.querySelector('img')).toBeNull();
+      expect(invalidate).toHaveBeenCalledTimes(1);
+    });
   });
 });

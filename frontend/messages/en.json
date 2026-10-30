@@ -2000,6 +2000,8 @@
   },
 "material": {
   "stateDone": "Completed",
+  "nowWatching": "watching",
+  "watchedPercent": "{percent}% watched",
   "stateInProgress": "In progress",
   "statePending": "Not started",
   "sectionProgress": "{done}/{total}",

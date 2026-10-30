@@ -89,4 +89,39 @@ describe('OutlinePanel', () => {
     expect(screen.queryByText('1/2')).toBeNull();
     expect(screen.queryByText('Completado')).toBeNull();
   });
+
+  describe('avance y «viendo»', () => {
+    const vid = (id: string, durationSeconds: number | null): MaterialItemDto => ({ ...base, id, kind: 'VIDEO', title: `Vídeo ${id}`,
+      link: null, video: { videoId: 'm' + id, provider: 'VIDEO_SERVICE', externalId: 'x', status: 'READY', durationSeconds, thumbnailUrl: null, embedUrl: null } });
+    const secs = (items: MaterialItemDto[]): MaterialSectionDto[] => [{ id: 's1', title: 'U', summary: '', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items }];
+    const prog = (tracked: boolean, items: CourseProgress['items']): CourseProgress => ({ ...progress, tracked, items });
+
+    it('pinta la barra con el porcentaje y su texto para lector de pantalla', () => {
+      const { container } = render(<OutlinePanel sections={secs([vid('a', 200)])} progress={prog(true, [{ itemId: 'a', completed: false, position: 50 }])} currentId={null} onSelect={() => {}} />);
+      expect((container.querySelector('[data-testid="watched-bar"]') as HTMLElement).style.width).toBe('25%');
+      expect(screen.getByText('25% visto')).toHaveClass('sr-only');
+    });
+
+    it.each([
+      ['sin seguimiento', false, 200, 50],
+      ['sin duración', true, null, 50],
+      ['posición 0', true, 200, 0],
+    ])('no pinta barra %s', (_n, tracked, duration, position) => {
+      const { container } = render(<OutlinePanel sections={secs([vid('a', duration)])} progress={prog(tracked, [{ itemId: 'a', completed: false, position }])} currentId={null} onSelect={() => {}} />);
+      expect(container.querySelector('[data-testid="watched-bar"]')).toBeNull();
+      expect(screen.queryByText(/% visto/)).toBeNull();
+    });
+
+    it('la barra no pasa del 100 %', () => {
+      const { container } = render(<OutlinePanel sections={secs([vid('a', 100)])} progress={prog(true, [{ itemId: 'a', completed: true, position: 500 }])} currentId={null} onSelect={() => {}} />);
+      expect((container.querySelector('[data-testid="watched-bar"]') as HTMLElement).style.width).toBe('100%');
+    });
+
+    it('«viendo» solo en la fila actual', () => {
+      render(<OutlinePanel sections={secs([vid('a', 100), vid('b', 100)])} progress={prog(true, [])} currentId="b" onSelect={() => {}} />);
+      expect(screen.getAllByText('viendo')).toHaveLength(1);
+      expect(screen.getByRole('button', { name: /Vídeo b/ })).toHaveAttribute('aria-current', 'true');
+      expect(within(screen.getByRole('button', { name: /Vídeo b/ })).getByText('viendo')).toBeInTheDocument();
+    });
+  });
 });

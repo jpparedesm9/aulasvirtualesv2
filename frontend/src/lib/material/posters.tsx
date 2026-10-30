@@ -1,0 +1,39 @@
+'use client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { apiFetch } from '@/lib/api/client';
+import type { CourseMaterialDto } from '@/lib/api/types';
+
+const POSTERS_TTL_MS = 30 * 60_000;
+const EMPTY: Record<string, string> = {};
+
+export const videoPostersKey = (courseId: string) => ['video-posters', courseId] as const;
+
+/** ¿Hay algún vídeo del servicio ya listo? Solo entonces tiene sentido pedir pósters. */
+export const hasReadyServiceVideo = (m: CourseMaterialDto | undefined): boolean =>
+  Boolean(m?.sections.some((s) => s.items.some((i) => i.video?.provider === 'VIDEO_SERVICE' && i.video.status === 'READY')));
+
+/**
+ * Pósters firmados de los vídeos del servicio (`itemId → URL https`). Las URL caducan en 3-4 h y son sensibles: viven solo en la caché de
+ * react-query (en memoria), nunca en la caché del material, en localStorage ni en logs.
+ */
+export function useVideoPosters(courseId: string, enabled: boolean): Record<string, string> {
+  const { data } = useQuery({
+    queryKey: videoPostersKey(courseId),
+    queryFn: () => apiFetch<{ posters: Record<string, string> }>(`tenant/courses/${encodeURIComponent(courseId)}/material/video-posters`, { redirectOn401: false }),
+    enabled, staleTime: POSTERS_TTL_MS, retry: 1,
+  });
+  return data?.posters ?? EMPTY;
+}
+
+interface PostersContext { posters: Record<string, string>; refreshPosters: () => void }
+const Ctx = createContext<PostersContext>({ posters: EMPTY, refreshPosters: () => undefined });
+export const usePosters = () => useContext(Ctx);
+
+/** Reparte los pósters del curso a las miniaturas; no pide nada si el material no tiene vídeos del servicio listos. */
+export function VideoPostersProvider({ courseId, material, children }: { courseId: string; material: CourseMaterialDto | undefined; children: ReactNode }) {
+  const posters = useVideoPosters(courseId, hasReadyServiceVideo(material));
+  const qc = useQueryClient();
+  const value = useMemo<PostersContext>(() => ({ posters, refreshPosters: () => void qc.invalidateQueries({ queryKey: videoPostersKey(courseId) }) }), [posters, qc, courseId]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}

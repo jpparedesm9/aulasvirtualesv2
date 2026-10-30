@@ -7,6 +7,7 @@ import { Alert, Button, EmptyState, Input, ProgressBar, Skeleton } from '@/compo
 import { continueTarget, learnHref } from '@/lib/material/classroom';
 import { useCourseMaterial } from '@/lib/material/hooks';
 import { filterByTitle, flattenItems } from '@/lib/material/outline';
+import { VideoPostersProvider } from '@/lib/material/posters';
 import { useCourseProgress } from '@/lib/progress/hooks';
 import { LazyVideoSearch } from './lazy-video-knowledge-panel';
 import { OutlinePanel } from './outline-panel';
@@ -33,6 +34,7 @@ export function CourseHome({ courseId, preview = false }: { courseId: string; pr
   if (!data) return <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void refetch()}>{tc('retry')}</Button>}>{t('loadError')}</Alert>;
   if (data.sections.length === 0) return <EmptyState title={t('emptyStudentTitle')} description={t('emptyStudent')} />;
   return (
+    <VideoPostersProvider courseId={courseId} material={data}>
     <div className="grid gap-6">
       <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border-subtle bg-bg-surface p-4">
         {progress?.tracked ? <ProgressBar className="min-w-40 flex-1" value={progress.course.percent} label={t('classroomProgress')} showValue /> : <span className="flex-1" />}
@@ -45,5 +47,6 @@ export function CourseHome({ courseId, preview = false }: { courseId: string; pr
         ? <EmptyState illustration="search" title={t('searchEmpty', { query: query.trim() })} />
         : <OutlinePanel sections={sections} progress={progress} currentId={null} onSelect={open} forceOpen={query.trim() !== ''} />}
     </div>
+    </VideoPostersProvider>
   );
 }

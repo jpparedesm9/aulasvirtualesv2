@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
 import { Alert, Button, EmptyState, Skeleton, SortableList, useToast } from '@/components/ui';
 import { materialErrorMessage, scheduleErrorMessage } from '@/lib/material/errors';
+import { VideoPostersProvider } from '@/lib/material/posters';
 import { useCollapsedSections } from '@/lib/material/collapsed-sections';
 import { useCourseMaterial, useMaterialActions } from '@/lib/material/hooks';
 import { AddMenu } from './add-menu';
@@ -14,7 +15,13 @@ import { SectionPanel } from './section-panel';
 import { useSortLabels } from './sort-labels';
 
 /** Editor en el sitio (spec §6): sin «modo edición»; reordenar arrastrando, con el teclado desde el asa o con los botones Subir/Bajar. */
-export function ContentEditor({ courseId, trailing }: { courseId: string; trailing?: ReactNode }) {
+export function ContentEditor(props: { courseId: string; trailing?: ReactNode }) {
+  // El proveedor vive en una raíz estable (si envolviera solo el retorno final, el cambio de rama remontaría el interruptor de la barra).
+  const { data } = useCourseMaterial(props.courseId, 'editor');
+  return <VideoPostersProvider courseId={props.courseId} material={data}><EditorBody {...props} /></VideoPostersProvider>;
+}
+
+function EditorBody({ courseId, trailing }: { courseId: string; trailing?: ReactNode }) {
   const t = useTranslations('material');
   const tc = useTranslations('common');
   const te = useTranslations('errors');

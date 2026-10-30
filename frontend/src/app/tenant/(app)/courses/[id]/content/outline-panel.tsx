@@ -2,7 +2,7 @@
 import { Check, ChevronDown, CircleDot } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
-import type { MaterialSectionDto } from '@/lib/api/types';
+import type { MaterialItemDto, MaterialSectionDto } from '@/lib/api/types';
 import { itemState } from '@/lib/material/classroom';
 import type { CourseProgress } from '@/lib/progress/types';
 import { cn } from '@/lib/utils/cn';
@@ -16,6 +16,13 @@ export interface OutlinePanelProps {
   onSelect: (itemId: string) => void;
   /** Todas las secciones abiertas (p. ej. mientras se busca por título). */
   forceOpen?: boolean;
+}
+
+/** Porcentaje visto de un vídeo con duración conocida; 0 (sin barra) si no hay seguimiento, duración o posición. */
+function watchedPercent(item: MaterialItemDto, progress: CourseProgress | undefined): number {
+  const duration = item.video?.durationSeconds;
+  const position = progress?.tracked ? progress.items.find((x) => x.itemId === item.id)?.position : 0;
+  return duration && position ? Math.min(100, Math.max(1, Math.round((position / duration) * 100))) : 0;
 }
 
 /** Índice del curso: secciones plegables (la del ítem actual abierta), filas con miniatura, duración y estado en texto. */
@@ -57,6 +64,7 @@ export function OutlinePanel({ sections, progress, currentId, onSelect, forceOpe
               {s.items.map((item) => {
                 const state = itemState(item.id, progress);
                 const current = item.id === currentId;
+                const percent = watchedPercent(item, progress);
                 return (
                   <li key={item.id}>
                     <button type="button" aria-current={current ? 'true' : undefined} onClick={() => onSelect(item.id)}
@@ -64,7 +72,13 @@ export function OutlinePanel({ sections, progress, currentId, onSelect, forceOpe
                       <ItemThumb item={item} />
                       <span className="grid min-w-0 flex-1 gap-0.5">
                         <span className="truncate text-sm font-medium text-fg-primary">{item.title}<span className="sr-only">{`. ${t(`kind${item.kind}`)}`}</span></span>
-                        <span className="truncate text-xs text-fg-muted">{itemMeta(item)}</span>
+                        <span className="truncate text-xs text-fg-muted">{itemMeta(item)}{current ? <span className="ml-1.5 font-medium text-fg-link">{t('nowWatching')}</span> : null}</span>
+                        {percent > 0 ? (
+                          <>
+                            <span aria-hidden className="mt-0.5 block h-1 overflow-hidden rounded-full bg-fill-subtle"><span data-testid="watched-bar" className="block h-full bg-fg-link" style={{ width: `${percent}%` }} /></span>
+                            <span className="sr-only">{t('watchedPercent', { percent })}</span>
+                          </>
+                        ) : null}
                       </span>
                       {progress?.tracked ? (
                         <span className="inline-flex shrink-0 items-center gap-1 text-xs text-fg-muted">

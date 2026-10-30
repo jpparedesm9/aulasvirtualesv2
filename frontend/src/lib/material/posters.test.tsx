@@ -1,0 +1,34 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderHook, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import type { CourseMaterialDto } from '@/lib/api/types';
+import { hasReadyServiceVideo, useVideoPosters } from './posters';
+
+const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>;
+const mat = (provider: string, status: string): CourseMaterialDto => ({ sections: [{ id: 's', items: [{ id: 'v', video: { provider, status } }] }] }) as unknown as CourseMaterialDto;
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('useVideoPosters', () => {
+  it('no pide nada si está deshabilitado', () => {
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    const { result } = renderHook(() => useVideoPosters('c1', false), { wrapper });
+    expect(result.current).toEqual({});
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('devuelve el mapa itemId → URL', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ posters: { v: 'https://cdn.example/p.jpg' } }));
+    const { result } = renderHook(() => useVideoPosters('c1', true), { wrapper });
+    await waitFor(() => expect(result.current).toEqual({ v: 'https://cdn.example/p.jpg' }));
+    expect(String(fetch.mock.calls[0]![0])).toContain('tenant/courses/c1/material/video-posters');
+  });
+});
+
+describe('hasReadyServiceVideo', () => {
+  it('solo cuenta vídeos del servicio en READY', () => {
+    expect(hasReadyServiceVideo(mat('VIDEO_SERVICE', 'READY'))).toBe(true);
+    expect(hasReadyServiceVideo(mat('VIDEO_SERVICE', 'PROCESSING'))).toBe(false);
+    expect(hasReadyServiceVideo(mat('BUNNY', 'READY'))).toBe(false);
+    expect(hasReadyServiceVideo(undefined)).toBe(false);
+  });
+});
