@@ -832,6 +832,15 @@ public class MediaService implements Videos {
     @Transactional(readOnly = true)
     public Map<UUID, String> posterUrls(Collection<UUID> videoIds) { return posterUrls(videoIds, Instant.now()); }
 
+    /** El servicio rechaza más de 24 h; se deja un minuto de margen por si su reloj va unos segundos por detrás. */
+    static final Duration POSTER_MAX_AHEAD = Duration.ofHours(24).minusSeconds(60);
+
+    /** Inicio de la hora siguiente (UTC) más la validez, acotado a {@link #POSTER_MAX_AHEAD} desde {@code now}: no depende solo de la configuración. */
+    static long posterExp(Instant now, Duration validity) {
+        return Math.min(now.truncatedTo(ChronoUnit.HOURS).plus(Duration.ofHours(1)).plus(validity).getEpochSecond(),
+                now.plus(POSTER_MAX_AHEAD).getEpochSecond());
+    }
+
     /**
      * La caducidad es el inicio de la hora siguiente (UTC) más {@code poster-validity}: dentro de una misma hora la URL es idéntica
      * (el navegador reutiliza la imagen) y cada una vale entre {@code poster-validity} y una hora más. {@code now} es la costura de las pruebas.
@@ -840,8 +849,7 @@ public class MediaService implements Videos {
         if (videoIds.isEmpty()) return Map.of();
         VideoServiceConfig c = videoServiceConfig.current();   // una lectura por llamada, no por vídeo
         if (!c.isConfigured()) return Map.of();
-        long exp = Math.min(now.truncatedTo(ChronoUnit.HOURS).plus(Duration.ofHours(1)).plus(videoServiceProps.posterValidity()).getEpochSecond(),
-                now.plus(Duration.ofHours(24)).getEpochSecond());   // el servicio rechaza más de 24 h: no depende solo de la configuración
+        long exp = posterExp(now, videoServiceProps.posterValidity());
         String delivery = c.deliveryBaseUrl().replaceAll("/+$", "") + "/p/" + c.projectId() + "/" + exp + "/";
         Map<UUID, String> out = new HashMap<>();
         for (MediaVideo v : videos.findAllById(videoIds)) {

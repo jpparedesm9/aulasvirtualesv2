@@ -117,6 +117,18 @@ class MediaPosterUrlsTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void validityOfTwentyThreeHoursAtTheTopOfTheHourIsClampedBelowTwentyFourHoursWithAMargin() {
+        Instant top = Instant.parse("2026-10-29T10:00:00Z");   // sin clamp: exp = now + 1 h + 23 h = now + 24 h exacto
+        assertThat(MediaService.posterExp(top, Duration.ofHours(23))).isEqualTo(top.plus(Duration.ofHours(24)).minusSeconds(60).getEpochSecond());
+        assertThat(MediaService.posterExp(top, Duration.ofHours(23))).isLessThan(top.plus(Duration.ofHours(24)).getEpochSecond());
+        // validez corta: el clamp no actúa
+        assertThat(MediaService.posterExp(top, Duration.ofHours(3))).isEqualTo(top.plus(Duration.ofHours(4)).getEpochSecond());
+        // PT23H a mitad de hora ya queda por debajo del tope sin recorte
+        Instant mid = Instant.parse("2026-10-29T10:30:00Z");
+        assertThat(MediaService.posterExp(mid, Duration.ofHours(23))).isEqualTo(Instant.parse("2026-10-30T10:00:00Z").getEpochSecond());
+    }
+
+    @Test
     void onlyVideoServiceVideosInReady() {
         UUID ready = insert("VIDEO_SERVICE", "READY");
         UUID processing = insert("VIDEO_SERVICE", "PROCESSING");
