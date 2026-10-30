@@ -8,9 +8,11 @@ tags: [contexto, estado, aula, mini-reproductor, miniaturas, subtitulos, transcr
 
 # Estado actual
 
-## Aula cómoda: mini reproductor y miniaturas (2026-10-29) — EN LA RAMA `feat/aula-video-comodo`, SIN FUSIONAR NI DESPLEGAR
+## Aula cómoda: mini reproductor y miniaturas (2026-10-29) — FUSIONADA EN `main` (`0130e5c5`) Y DESPLEGADA EN PRODUCCIÓN
 
-Cinco tareas (commits `f4797dd3` a `bcd8ea29`, más la de memoria): CSP con orígenes del servicio de vídeo, mini reproductor flotante bajo el vídeo, endpoint `GET /courses/{courseId}/material/video-posters`, miniaturas con avance en el índice del aula y rondas de corrección. Decisiones en [[0093-aula-comoda-poster-en-endpoint-aparte-y-mini-reproductor-css]] (sigue a [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]]). Spec `docs/superpowers/specs/2026-10-29-aula-video-comodo-diseno.md`.
+**Desplegado (2026-10-29 21:xx hora de Ecuador):** `main` empujado a origin; backend sincronizado por `tar` y `docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d --build` (sin migración: Flyway sigue en 38; `app` ×2 y `platform-app` sanos, 0 errores en los registros); Workers `aulasvirtuales-frontend` (`eb9819df`) y `aulasvirtuales-admin` (`b9796412`). Humo sin sesión: apex, `testing.`, `/login` y readiness del API en 200, `admin.` en 302; la CSP de producción ya lleva `https://video.kiwikoders.com` en `img-src`. **Sigue sin probarse con sesión en producción:** que `poster.jpg` responda 200 en vídeos antiguos y nuevos, y el mini reproductor y las miniaturas en navegador real (escritorio y móvil). No se tomó respaldo nuevo (sin migración).
+
+Cinco tareas (commits `f4797dd3` a `bcd8ea29`, más correcciones y memoria): CSP con orígenes del servicio de vídeo, mini reproductor flotante bajo el vídeo, endpoint `GET /courses/{courseId}/material/video-posters`, miniaturas con avance en el índice del aula y rondas de corrección. Decisiones en [[0093-aula-comoda-poster-en-endpoint-aparte-y-mini-reproductor-css]] (sigue a [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]]). Spec `docs/superpowers/specs/2026-10-29-aula-video-comodo-diseno.md`.
 
 **Verificado:** suite backend completa (2805 tests, 0 fallos); suite frontend (312 archivos, 3706 tests), typecheck, lint y build en verde tras la ronda de corrección de las tareas 3 y 4 (en la tarea 3 falló una vez por tiempo el test de paginación de `video-knowledge-panel`, que pasa aislado: flaky bajo carga).
 
