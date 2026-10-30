@@ -2,11 +2,21 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-10-29
+actualizado: 2026-10-30
 tags: [contexto, estado, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
+
+## SDK 0.3.1: límites y descargas en el SDK (2026-10-30) — EN LA RAMA `feat/video-sdk-0.3.0`, SIN FUSIONAR NI DESPLEGAR
+
+Commits `9317cf69` a `2e72517c` (más la memoria). Decisiones en [[0094-video-sdk-0-3-limites-ayudas-y-descargas-en-el-sdk]] (sigue a [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]]). Plan `docs/superpowers/plans/2026-10-30-video-sdk-0.3.0.md`.
+
+**Verificado:** suite backend completa (2790 tests, 0 fallos según el último informe), `docker build` del backend sin credenciales y `VideoSdkVectorsTest`.
+
+**NO verificado:** ninguna ejecución contra el servicio de vídeo real: descargas de artefactos desde la entrega de producción `https://video.kiwikoders.com`, ni el tamaño real de un análisis frente al tope de 256 KB.
+
+**Para desplegar:** reconstruir solo el backend; sin cambio de frontend, sin migración, sin variable nueva. Ver `docs/deploy.md` §33.2. Pendientes en [[backlog]].
 
 ## Aula cómoda: mini reproductor y miniaturas (2026-10-29) — FUSIONADA EN `main` (`0130e5c5`) Y DESPLEGADA EN PRODUCCIÓN
 

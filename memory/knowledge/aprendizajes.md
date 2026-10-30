@@ -682,3 +682,8 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Mini reproductor:** se acopla con `IntersectionObserver` del hueco original, solo tras el primer tick y con el hueco por arriba; mantener la altura medida del hueco (`min-height`) mientras está acoplado para que la página no salte.
 - **Pruebas con temporización frágil:** `video-knowledge-panel.test` (paginación de transcripción) agota 5 s en la suite completa y pasa aislado.
 - **Envolver solo la raíz final de un componente con un proveedor remonta la barra** (rompió pruebas de la pestaña de contenido): envolver con una raíz estable.
+
+## 2026-10-30 — SDK 0.3.1 ([[0094-video-sdk-0-3-limites-ayudas-y-descargas-en-el-sdk]])
+- **Un brief puede suponer una API que no existe:** leer el código del SDK antes de construir; aquí la 0.3.0 no tenía descarga cruda y se pidió la 0.3.1.
+- **El timeout del SDK es ahora un plazo total** (hasta el último byte), no solo de conexión; y las respuestas tienen tope de 256 KB.
+- **`trustOrigin` y los fakes de prueba:** si API y entrega comparten origen, los artefactos son de confianza sin `trustOrigin`; para probar el camino positivo hace falta una entrega en otro origen.

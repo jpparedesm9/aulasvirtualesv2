@@ -911,3 +911,9 @@ Ver [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] … [[00
 - Ver [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]].
 - Aula cómoda ([[0093-aula-comoda-poster-en-endpoint-aparte-y-mini-reproductor-css]]): lectura lateral (opción B del diseño), tokens de alcance solo-póster (pedirlos al servicio de vídeo), resaltar el capítulo activo, y comprobar en navegador real el mini reproductor (escritorio y móvil) y las miniaturas.
 - Presupuesto de bundle: `/tenant/courses/[id]` en 319/319 KB, sin margen (la excepción subió de 318 a 319).
+
+## SDK 0.3.1: pendientes (2026-10-30)
+- Distinguir en «Transcribir» el techo de la plataforma del del proyecto con `budgetScope()`/`budgetWindow()` (hoy el `429 BUDGET_EXCEEDED` da un único mensaje; exige código y texto nuevos). Ver [[0094-video-sdk-0-3-limites-ayudas-y-descargas-en-el-sdk]].
+- Probar contra el servicio real las descargas de artefactos y el tamaño de un análisis frente al tope de 256 KB.
+- Publicar la SDK 0.3.1 (hoy solo en `backend/libs-repo`, tag `sdk-java-0.3.1`).
+- `VideoServiceTransport.headStatus` usa `request-timeout` directamente (no pasa por el SDK).

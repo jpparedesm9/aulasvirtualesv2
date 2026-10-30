@@ -2245,6 +2245,8 @@ Los hace el operador del servicio, en `https://video-api.kiwikoders.com`, antes 
 
 **Aula cómoda: mini reproductor y miniaturas (desplegada en producción el 2026-10-29, `main` en `0130e5c5`).** Sin migración V ni variable nueva (`VIDEO_SERVICE_ORIGINS` ya cubre la CSP; `MEDIA_VIDEOSERVICE_POSTER_VALIDITY` es opcional, entre `PT1H` y `PT23H`, `PT3H` por defecto). Reconstruir el backend y redesplegar los dos Workers (`aulasvirtuales-frontend` y `aulasvirtuales-admin`). Después, comprobar que `poster.jpg` responde 200 para un vídeo antiguo y uno nuevo, y que el mini reproductor y las miniaturas funcionan en un navegador real, en escritorio y en móvil. Ver [[0093-aula-comoda-poster-en-endpoint-aparte-y-mini-reproductor-css]].
 
+**SDK 0.3.1: límites y descargas en el SDK (rama `feat/video-sdk-0.3.0`, sin fusionar ni desplegar).** Sin migración V ni variable nueva: reconstruir solo el backend (`app` ×2 y `platform-app`); no hay cambio de frontend. `app.media.videoservice.request-timeout` debe ser positivo (si no, el arranque falla). Tras desplegar, comprobar que un análisis real se ingiere (conocimiento, fragmentos y Markdown) y que ninguna línea de registro lleva URLs. Ver [[0094-video-sdk-0-3-limites-ayudas-y-descargas-en-el-sdk]].
+
 ### 33.3 Humo
 
 En una institución de prueba, con el servicio ya configurado.
