@@ -909,3 +909,5 @@ Ver [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] … [[00
 - «Volver a transcribir» no muestra progreso mientras `hasKnowledge` sigue en `true` (el vídeo conserva el conocimiento del `arev` anterior) y `videoKnowledgeKey` no se invalida tras la ingesta del segundo análisis (`a2`): el panel puede enseñar el texto viejo hasta que caduca la caché de 5 min.
 - `subtitleLanguages` y `storyboard` solo se refrescan cuando AV vuelve a leer el vídeo del servicio (no hay relleno de vídeos anteriores ni aviso del servicio): ver [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]].
 - Ver [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]].
+- Aula cómoda ([[0093-aula-comoda-poster-en-endpoint-aparte-y-mini-reproductor-css]]): lectura lateral (opción B del diseño), tokens de alcance solo-póster (pedirlos al servicio de vídeo), resaltar el capítulo activo, y comprobar en navegador real el mini reproductor (escritorio y móvil) y las miniaturas.
+- Presupuesto de bundle: `/tenant/courses/[id]` en 319/319 KB, sin margen (la excepción subió de 318 a 319).

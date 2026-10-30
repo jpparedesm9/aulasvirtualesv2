@@ -675,3 +675,10 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Las URL de `Analysis.subtitles()` son prefirmadas:** no persistir ni registrar; guardar solo los idiomas.
 - **Pruebas con temporización frágil:** `BillingReconcilerTest` y `MailDispatcherTest` fallan a veces en la ejecución completa y pasan aisladas; no son regresiones de la rama.
 - **El frontend necesita Node 24** (`nvm`); el Node por defecto del shell es 18.
+
+## 2026-10-29 — Aula cómoda ([[0093-aula-comoda-poster-en-endpoint-aparte-y-mini-reproductor-css]])
+- **No mover ni remontar un iframe de vídeo:** reubicarlo en el DOM lo recarga y corta la reproducción. El mini reproductor es un dock con CSS (`fixed` solo por clases) sobre el mismo nodo.
+- **Un token de reproducción firmado es una capacidad completa** (autoriza todos los recursos del vídeo, incluido el original): no incrustarlo en listas ni cargas compartidas; servirlo en un endpoint aparte, sin caché compartida y con URL estable por hora.
+- **Mini reproductor:** se acopla con `IntersectionObserver` del hueco original, solo tras el primer tick y con el hueco por arriba; mantener la altura medida del hueco (`min-height`) mientras está acoplado para que la página no salte.
+- **Pruebas con temporización frágil:** `video-knowledge-panel.test` (paginación de transcripción) agota 5 s en la suite completa y pasa aislado.
+- **Envolver solo la raíz final de un componente con un proveedor remonta la barra** (rompió pruebas de la pestaña de contenido): envolver con una raíz estable.

@@ -2,11 +2,21 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-10-28
-tags: [contexto, estado, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
+actualizado: 2026-10-29
+tags: [contexto, estado, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
+
+## Aula cómoda: mini reproductor y miniaturas (2026-10-29) — EN LA RAMA `feat/aula-video-comodo`, SIN FUSIONAR NI DESPLEGAR
+
+Cinco tareas (commits `f4797dd3` a `bcd8ea29`, más la de memoria): CSP con orígenes del servicio de vídeo, mini reproductor flotante bajo el vídeo, endpoint `GET /courses/{courseId}/material/video-posters`, miniaturas con avance en el índice del aula y rondas de corrección. Decisiones en [[0093-aula-comoda-poster-en-endpoint-aparte-y-mini-reproductor-css]] (sigue a [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]]). Spec `docs/superpowers/specs/2026-10-29-aula-video-comodo-diseno.md`.
+
+**Verificado:** suite backend completa (2805 tests, 0 fallos); suite frontend (312 archivos, 3706 tests), typecheck, lint y build en verde tras la ronda de corrección de las tareas 3 y 4 (en la tarea 3 falló una vez por tiempo el test de paginación de `video-knowledge-panel`, que pasa aislado: flaky bajo carga).
+
+**NO verificado:** ninguna comprobación en navegador real del mini reproductor (acople, volver, cerrar, desfase en móvil) ni de las miniaturas; que `poster.jpg` responda 200 para vídeos antiguos; e2e sin ejecutar.
+
+**Para desplegar:** reconstruir el backend y redesplegar los dos Workers; sin variable nueva (`VIDEO_SERVICE_ORIGINS` ya vale; opcional `MEDIA_VIDEOSERVICE_POSTER_VALIDITY`); sin migración V. Pasos en `docs/deploy.md` §33.2. Bundle de `/tenant/courses/[id]` en 319/319 KB, sin margen. Pendientes en [[backlog]].
 
 ## Subtítulos y transcripción bajo demanda, SDK 0.2.0 (2026-10-28) — FUSIONADO EN `main` (`2b674fbb`) Y DESPLEGADO EN PRODUCCIÓN
 
