@@ -5,7 +5,7 @@
 
   <groupId>com.kiwikoders.video</groupId>
   <artifactId>video-sdk</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
   <packaging>jar</packaging>
 
   <name>Kiwikoders Video SDK</name>
