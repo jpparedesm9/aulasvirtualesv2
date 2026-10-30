@@ -74,7 +74,7 @@ export function OutlinePanel({ sections, progress, currentId, onSelect, forceOpe
                       <ItemThumb item={item} />
                       <span className="grid min-w-0 flex-1 gap-0.5">
                         <span className="truncate text-sm font-medium text-fg-primary">{item.title}<span className="sr-only">{`. ${t(`kind${item.kind}`)}`}</span></span>
-                        <span className="truncate text-xs text-fg-muted">{itemMeta(item)}{current ? <span className="ml-1.5 font-medium text-fg-link">{t('nowWatching')}</span> : null}</span>
+                        <span className="truncate text-xs text-fg-muted">{itemMeta(item)}{current && item.kind === 'VIDEO' ? <span className="ml-1.5 font-medium text-fg-link">{t('nowWatching')}</span> : null}</span>
                         {percent > 0 ? (
                           <>
                             <span aria-hidden className="mt-0.5 block h-1 overflow-hidden rounded-full bg-fill-subtle"><span data-testid="watched-bar" className="block h-full bg-fg-link" style={{ width: `${percent}%` }} /></span>

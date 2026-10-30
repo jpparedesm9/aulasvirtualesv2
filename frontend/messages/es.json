@@ -2001,7 +2001,7 @@
 "material": {
   "stateDone": "Completado",
   "nowWatching": "viendo",
-  "watchedPercent": "{percent}% visto",
+  "watchedPercent": "{percent} % visto",
   "stateInProgress": "En curso",
   "statePending": "Pendiente",
   "sectionProgress": "{done}/{total}",
@@ -2172,6 +2172,7 @@
   "noPreview": "Este archivo no se puede mostrar aquí. Descárgalo para abrirlo.",
   "dockBack": "Volver al vídeo",
   "dockClose": "Cerrar vídeo flotante",
+  "dockPlayer": "Reproductor de vídeo",
   "videoTitle": "Vídeo: {title}",
   "previewError": "No se pudo cargar la vista previa. Puedes descargar el archivo.",
   "pdfTitle": "Documento: {title}",

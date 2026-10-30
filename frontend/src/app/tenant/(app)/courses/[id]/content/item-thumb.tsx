@@ -21,7 +21,7 @@ export function ItemThumb({ item, className }: { item: MaterialItemDto; classNam
     setFailedUrl(url);
     if (refreshed.current) return;
     refreshed.current = true;
-    refreshPosters();
+    if (!item.video?.thumbnailUrl) refreshPosters(); // solo el póster firmado caduca; las miniaturas de YouTube/Bunny no
   };
   const Icon = KIND_ICONS[item.kind];
   const duration = item.video?.durationSeconds ? formatDuration(item.video.durationSeconds) : null;

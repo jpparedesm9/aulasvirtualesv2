@@ -33,6 +33,27 @@ describe('hasReadyServiceVideo', () => {
   });
 });
 
+describe('VideoPostersProvider: conjunto de vídeos listos', () => {
+  const two = (second: boolean) => ({ sections: [{ id: 's', items: [
+    { id: 'v', video: { provider: 'VIDEO_SERVICE', status: 'READY' } },
+    { id: 'w', video: { provider: 'VIDEO_SERVICE', status: second ? 'READY' : 'PROCESSING' } }] }] }) as unknown as CourseMaterialDto;
+  const tree = (material: CourseMaterialDto, qc: QueryClient) => <QueryClientProvider client={qc}><VideoPostersProvider courseId="c1" material={material}><span /></VideoPostersProvider></QueryClientProvider>;
+  it('si crece el conjunto de ids READY se refrescan los pósters una vez; si no cambia, nada', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ posters: {} }));
+    const qc = new QueryClient();
+    const { rerender } = render(tree(two(false), qc));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    rerender(tree({ ...two(false) }, qc));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    rerender(tree(two(true), qc));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    rerender(tree(two(true), qc));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('refreshPosters', () => {
   it('una ráfaga de fallos provoca una sola petición nueva', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ posters: {} }));

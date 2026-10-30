@@ -36,6 +36,14 @@ describe('ItemThumb', () => {
     expect(screen.getByText('1:30')).toBeInTheDocument();
   });
 
+  it('si falla la miniatura de YouTube/Bunny no se piden pósters nuevos', () => {
+    const qc = new QueryClient();
+    const invalidate = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue();
+    const { container } = render(<QueryClientProvider client={qc}><VideoPostersProvider courseId="c1" material={undefined}><ItemThumb item={video('https://i.ytimg.com/vi/x/hq.jpg', 90)} /></VideoPostersProvider></QueryClientProvider>);
+    fireEvent.error(container.querySelector('img')!);
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
   it('archivos y enlaces solo llevan icono, sin duración', () => {
     const file: MaterialItemDto = { ...base, id: 'f1', kind: 'FILE', title: 'Guía', file: { assetId: 'a', filename: 'g.pdf', contentType: 'application/pdf', sizeBytes: 10 } };
     const { container } = render(<ItemThumb item={file} />);

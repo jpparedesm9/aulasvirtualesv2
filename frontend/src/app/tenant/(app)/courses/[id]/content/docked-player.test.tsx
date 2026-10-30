@@ -87,6 +87,11 @@ describe('DockedPlayer', () => {
     expect(slotOf().style.minHeight).toBe('');
   });
 
+  it('slotHasAnAccessibleName', () => {
+    render(ui(true));
+    expect(screen.getByRole('group', { name: 'Reproductor de vídeo' })).toBe(slotOf());
+  });
+
   it('barDoesNotSwallowClicksOnlyButtonsDo', () => {
     render(ui(true)); emit(false, -200);
     const bar = screen.getByRole('button', { name: 'Volver al vídeo' }).parentElement!;

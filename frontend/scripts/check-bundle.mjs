@@ -35,7 +35,7 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // `React.lazy` (−6,9 KB) y la preparación del MP4 con `import()` al elegir un vídeo (−1,9 KB). 315; las demás rutas no cambian.
 // «Transcribir» bajo demanda (ADR transcripción-bajo-demanda): el botón y la insignia «Transcribiendo…» de cada fila del editor y bajo el
 // reproductor se montan al cargar (cuentan), con su mutación; el diálogo de «Volver a transcribir» va en `React.lazy` y no cuenta. Medido 318 KB, límite 318 KB, sin margen (antes 315).
-// Miniaturas con póster del servicio de vídeo y avance en el índice del aula (contexto de pósters, barra de avance y «viendo»; aula cómoda): ≈319,0 KB
+// Ruling: ADR-0093 (memory/decisions/0093-aula-comoda-poster-en-endpoint-aparte-y-mini-reproductor-css.md). Miniaturas con póster del servicio de vídeo y avance en el índice del aula (contexto de pósters, barra de avance y «viendo»; aula cómoda): ≈319,0 KB
 // medidos (255 inicial + 64 lazy), +0,6 KB sobre 318. Todo se monta al cargar el índice, así que cuenta; sin hueco para diferirlo. Límite 319, sin margen.
 const ROUTE_LIMITS_KB = { '/tenant/admin/site': 310, '/tenant/courses/[id]': 319, '/tenant/design': 305 };
 const limitFor = (route) => (process.env.BUNDLE_LIMIT_KB ? LIMIT_KB : ROUTE_LIMITS_KB[route] ?? LIMIT_KB);

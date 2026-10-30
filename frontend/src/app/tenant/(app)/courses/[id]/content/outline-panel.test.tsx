@@ -90,6 +90,12 @@ describe('OutlinePanel', () => {
     expect(screen.queryByText('Completado')).toBeNull();
   });
 
+  it('«viendo» solo si el ítem actual es un vídeo', () => {
+    const file: MaterialItemDto = { ...base, id: 'f', kind: 'FILE', title: 'Guía', link: null, file: { assetId: 'a', filename: 'g.pdf', contentType: 'application/pdf', sizeBytes: 10 } };
+    render(<OutlinePanel sections={[{ id: 's1', title: 'U', summary: '', position: 0, status: 'PUBLISHED', publishAt: null, visibleToStudents: true, items: [file] }]} progress={progress} currentId="f" onSelect={() => {}} />);
+    expect(screen.queryByText('viendo')).toBeNull();
+  });
+
   describe('avance y «viendo»', () => {
     const vid = (id: string, durationSeconds: number | null): MaterialItemDto => ({ ...base, id, kind: 'VIDEO', title: `Vídeo ${id}`,
       link: null, video: { videoId: 'm' + id, provider: 'VIDEO_SERVICE', externalId: 'x', status: 'READY', durationSeconds, thumbnailUrl: null, embedUrl: null } });
@@ -99,7 +105,7 @@ describe('OutlinePanel', () => {
     it('pinta la barra con el porcentaje y su texto para lector de pantalla', () => {
       const { container } = render(<OutlinePanel sections={secs([vid('a', 200)])} progress={prog(true, [{ itemId: 'a', completed: false, position: 50 }])} currentId={null} onSelect={() => {}} />);
       expect((container.querySelector('[data-testid="watched-bar"]') as HTMLElement).style.width).toBe('25%');
-      expect(screen.getByText('25% visto')).toHaveClass('sr-only');
+      expect(screen.getByText('25 % visto')).toHaveClass('sr-only');
     });
 
     it.each([
@@ -109,7 +115,7 @@ describe('OutlinePanel', () => {
     ])('no pinta barra %s', (_n, tracked, duration, position) => {
       const { container } = render(<OutlinePanel sections={secs([vid('a', duration)])} progress={prog(tracked, [{ itemId: 'a', completed: false, position }])} currentId={null} onSelect={() => {}} />);
       expect(container.querySelector('[data-testid="watched-bar"]')).toBeNull();
-      expect(screen.queryByText(/% visto/)).toBeNull();
+      expect(screen.queryByText(/ % visto/)).toBeNull();
     });
 
     it('la barra no pasa del 100 %', () => {

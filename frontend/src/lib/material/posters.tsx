@@ -1,6 +1,6 @@
 'use client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { apiFetch } from '@/lib/api/client';
 import type { CourseMaterialDto } from '@/lib/api/types';
 
@@ -13,6 +13,9 @@ export const videoPostersKey = (courseId: string) => ['video-posters', courseId]
 /** ¿Hay algún vídeo del servicio ya listo? Solo entonces tiene sentido pedir pósters. */
 export const hasReadyServiceVideo = (m: CourseMaterialDto | undefined): boolean =>
   Boolean(m?.sections.some((s) => s.items.some((i) => i.video?.provider === 'VIDEO_SERVICE' && i.video.status === 'READY')));
+
+const readyIds = (m: CourseMaterialDto | undefined): string[] =>
+  m?.sections.flatMap((s) => s.items.filter((i) => i.video?.provider === 'VIDEO_SERVICE' && i.video.status === 'READY').map((i) => i.id)) ?? [];
 
 /**
  * Pósters firmados de los vídeos del servicio (`itemId → URL https`). Las URL caducan en 3-4 h y son sensibles: viven solo en la caché de
@@ -35,6 +38,15 @@ export const usePosters = () => useContext(Ctx);
 export function VideoPostersProvider({ courseId, material, children }: { courseId: string; material: CourseMaterialDto | undefined; children: ReactNode }) {
   const posters = useVideoPosters(courseId, hasReadyServiceVideo(material));
   const qc = useQueryClient();
+  // Un vídeo del servicio nuevo en READY (subida lista, ítem publicado) no está en los pósters cacheados: se piden de nuevo cuando crece el conjunto.
+  const ids = readyIds(material).join(',');
+  const seen = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const prev = seen.current;
+    const cur = ids ? ids.split(',') : [];
+    seen.current = new Set(cur);
+    if (prev?.size && cur.some((i) => !prev.has(i))) void qc.invalidateQueries({ queryKey: videoPostersKey(courseId) });
+  }, [ids, qc, courseId]);
   // Varias miniaturas fallan a la vez (URL caducada): una ráfaga provoca una sola petición, no una por imagen.
   const last = useRef(0);
   const refreshPosters = useCallback(() => {
