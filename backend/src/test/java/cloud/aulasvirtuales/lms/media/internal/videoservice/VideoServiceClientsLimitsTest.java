@@ -67,6 +67,18 @@ class VideoServiceClientsLimitsTest {
         assertThat(origins.origins().get(0).length()).isGreaterThan(CAP - 200);
     }
 
+    /** Un origen de entrega que el SDK no admite como de confianza (no http/https) se ignora: no convierte cada llamada en CONFIG_INVALID. */
+    @Test
+    void anUnusableDeliveryOriginIsSkippedInsteadOfBreakingEveryCall() {
+        for (String delivery : new String[] {"ftp://cdn.example.test/delivery", "file:///delivery", "cdn.example.test"}) {
+            VideoServiceConfig c = new VideoServiceConfig(fake.baseUrl(), delivery, FakeVideoService.PROJECT_ID, FakeVideoService.API_KEY,
+                    FakeVideoService.PLAYBACK_SECRET, FakeVideoService.WEBHOOK_SECRET, "", "", "");
+
+            assertThat(clients.forConfig(c)).as(delivery).isNotNull();
+            assertThat(clients.call(c, VideoServiceClient::getAllowedOrigins)).as(delivery).isNotNull();
+        }
+    }
+
     @Test
     void tooLargeIsDefinitiveForIngestAndHasAFixedTextInTheConnectionTester() {
         VideoServiceException e = new VideoServiceException(0, "RESPONSE_TOO_LARGE", "mensaje del SDK con host");

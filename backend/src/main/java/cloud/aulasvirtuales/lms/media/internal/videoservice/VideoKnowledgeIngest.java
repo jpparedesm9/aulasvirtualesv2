@@ -98,7 +98,7 @@ public class VideoKnowledgeIngest {
 
     /**
      * Descarga cruda con el SDK (sin credenciales, política de destino y plazo total {@code knowledge.downloadTimeout} del cliente, tope {@code max}
-     * por llamada). {@code ARTIFACT_*} es definitivo; red, plazo e interrupción, transitorio.
+     * por llamada). {@code ARTIFACT_URL_*} y {@code ARTIFACT_TOO_LARGE} son definitivos; red, plazo, interrupción y {@code ARTIFACT_HTTP_<5xx|429>} (por el estado), transitorios.
      */
     private byte[] download(VideoServiceConfig c, Analysis analysis, ArtifactKind kind, long max, String name) {
         try {

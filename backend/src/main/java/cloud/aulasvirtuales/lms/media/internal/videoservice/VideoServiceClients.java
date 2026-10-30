@@ -36,10 +36,14 @@ public class VideoServiceClients {
     HttpClient http() { return http; }
 
     /**
-     * Cliente del SDK para {@code c} (objeto fino, sin estado propio): sin reintentos (AV ya reintenta en sus colas y sondeos), plazo TOTAL
-     * {@code request-timeout} hasta el último byte de la respuesta (no solo hasta las cabeceras) y tope de {@value #MAX_RESPONSE_BYTES} bytes
-     * de cuerpo (superarlo → {@code 0 RESPONSE_TOO_LARGE}, definitivo, sin el cuerpo en el mensaje). Descargas de artefactos: {@link ArtifactPolicy} con plazo total {@code knowledge.download-timeout} y el origen de la entrega configurada como de confianza (el de la API ya lo es). Quien llama ya comprobó que la configuración está completa. Una URL base o una clave con caracteres no válidos
-     * → {@link VideoServiceException} {@code 0 CONFIG_INVALID} con mensaje fijo (nunca la clave ni la URL), en vez de un error del JDK.
+     * Cliente del SDK para {@code c}: un objeto fino, sin estado propio.
+     * Sin reintentos (AV ya reintenta en sus colas y sondeos).
+     * Plazo TOTAL {@code request-timeout}, hasta el último byte de la respuesta y no solo hasta las cabeceras.
+     * Tope de {@value #MAX_RESPONSE_BYTES} bytes de cuerpo: superarlo da {@code 0 RESPONSE_TOO_LARGE}, definitivo y sin el cuerpo en el mensaje.
+     * Las descargas de artefactos usan {@link ArtifactPolicy} con plazo total {@code knowledge.download-timeout}.
+     * Se confía también en el origen de la entrega configurada; si no es un origen http(s) válido se ignora.
+     * Quien llama ya comprobó que la configuración está completa.
+     * Una URL base o una clave con caracteres no válidos da {@link VideoServiceException} {@code 0 CONFIG_INVALID} con mensaje fijo (nunca la clave ni la URL).
      */
     public VideoServiceClient forConfig(VideoServiceConfig c) {
         try {
@@ -47,7 +51,13 @@ public class VideoServiceClients {
             HttpRequest.newBuilder(URI.create(base + "/v1/videos")).header("Authorization", "Bearer " + c.apiKey());   // misma validación que el SDK
             ArtifactPolicy.Builder policy = ArtifactPolicy.builder().timeout(props.knowledge().downloadTimeout());
             String delivery = c.deliveryOrigin();
-            if (!delivery.isEmpty()) policy.trustOrigin(delivery);   // el origen de la API ya lo acepta el SDK; la entrega puede ser http o privada (staging)
+            if (!delivery.isEmpty()) {
+                try {
+                    policy.trustOrigin(delivery);   // el origen de la API ya lo acepta el SDK; la entrega puede ser http o privada (staging)
+                } catch (IllegalArgumentException ignored) {
+                    // no es un origen http(s): no se confía en él, pero no por eso falla toda llamada a la API
+                }
+            }
             return VideoServiceClient.builder().httpClient(http).apiKey(c.apiKey()).baseUrl(base).timeout(props.requestTimeout())
                     .maxResponseBytes(MAX_RESPONSE_BYTES).maxRetries(0).userAgent(USER_AGENT).artifactPolicy(policy.build()).build();
         } catch (IllegalArgumentException | IllegalStateException | NullPointerException e) {

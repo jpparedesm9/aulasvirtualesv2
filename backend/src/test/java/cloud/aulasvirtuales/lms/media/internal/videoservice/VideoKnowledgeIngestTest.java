@@ -166,11 +166,12 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
 
     @Test
     void transientFailuresAreNetworkTimeoutInterruption5xxAnd429() {
-        for (var t : new Object[][] {{0, "NETWORK_ERROR"}, {0, "TIMEOUT"}, {0, "INTERRUPTED"}, {500, "INTERNAL"}, {503, "HTTP_503"}, {429, "RATE_LIMITED"}}) {
+        for (var t : new Object[][] {{0, "NETWORK_ERROR"}, {0, "TIMEOUT"}, {0, "INTERRUPTED"}, {500, "INTERNAL"}, {503, "HTTP_503"}, {429, "RATE_LIMITED"},
+                {503, "ARTIFACT_HTTP_503"}, {429, "ARTIFACT_HTTP_429"}}) {
             assertThat(sdk((Integer) t[0], (String) t[1]).isTransient()).as("%s %s", t[0], t[1]).isTrue();
         }
         for (var t : new Object[][] {{0, "ARTIFACT_URL_INVALID"}, {0, "ARTIFACT_URL_REJECTED"}, {0, "ARTIFACT_TOO_LARGE"}, {0, "RESPONSE_TOO_LARGE"},
-                {0, "CONFIG_INVALID"}, {0, "INVALID_RESPONSE"}, {400, "HTTP_400"}, {404, "NOT_FOUND"}, {409, "CONFLICT"}}) {
+                {0, "CONFIG_INVALID"}, {0, "INVALID_RESPONSE"}, {400, "HTTP_400"}, {404, "NOT_FOUND"}, {409, "CONFLICT"}, {404, "ARTIFACT_HTTP_404"}}) {
             assertThat(sdk((Integer) t[0], (String) t[1]).isTransient()).as("%s %s", t[0], t[1]).isFalse();
         }
     }
@@ -398,6 +399,32 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
         assertThat(row(tenant, s.id()).getAnalysisIngestFailures()).isEqualTo(1);
     }
 
+    /** Entrega en otro origen que la API: sus artefactos solo se aceptan porque el origen de la entrega configurada es de confianza. */
+    @Test
+    void artifactsOnTheConfiguredDeliveryOriginAreTrustedAndOnlyThatOne() {
+        Seeded s = seed(tenant, 1);
+        publish(s, 1);
+        int port = java.net.URI.create(fake.baseUrl()).getPort();
+        fake.artifactOrigin("http://localhost:" + port);   // http y distinto del origen de la API (127.0.0.1)
+        VideoServiceConfig api = config.current();
+        VideoServiceConfig trusted = withDelivery(api, "http://localhost:" + port + "/delivery");
+        VideoServiceConfig other = withDelivery(api, "http://localhost:" + (port + 1) + "/delivery");
+
+        assertThat(ingest.fetch(trusted, s.external(), 1)).isPresent();
+        for (VideoServiceConfig c : List.of(api, other)) {
+            assertThatThrownBy(() -> ingest.fetch(c, s.external(), 1))
+                    .isInstanceOfSatisfying(VideoKnowledgeIngest.IngestException.class, e -> {
+                        assertThat(e.transientFailure()).isFalse();
+                        assertThat(e.getMessage()).isEqualTo("knowledge.json: 0 ARTIFACT_URL_REJECTED");
+                    });
+        }
+    }
+
+    static VideoServiceConfig withDelivery(VideoServiceConfig c, String delivery) {
+        return new VideoServiceConfig(c.apiBaseUrl(), delivery, c.projectId(), c.apiKey(), c.playbackSecret(), c.webhookSecret(), c.profile(),
+                c.analysis(), c.analysisLanguage());
+    }
+
     @Test
     void analysisWithoutRequiredArtifactIsDefinitive() {
         Seeded s = seed(tenant, 1);
@@ -466,10 +493,11 @@ class VideoKnowledgeIngestTest extends AbstractIntegrationTest {
         String chunksPath = "/artifacts/" + s.external() + "/chunks.jsonl";
         for (int i = 0; i < 12; i++) {
             fake.clearFailures();
-            switch (i % 3) {
+            switch (i % 4) {
                 case 0 -> fake.failWith("GET", analysisPath(s), 503, "UNAVAILABLE");
                 case 1 -> fake.failWith("GET", analysisPath(s), 429, "RATE_LIMITED");
-                default -> fake.failWith("GET", chunksPath, 502, "BAD_GATEWAY");
+                case 2 -> fake.failWith("GET", chunksPath, 502, "BAD_GATEWAY");
+                default -> fake.failWith("GET", "/artifacts/" + s.external() + "/knowledge.json", 503, "UNAVAILABLE");   // el almacén de artefactos, no la API
             }
             tick(tenant);
         }
