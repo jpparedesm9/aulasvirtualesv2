@@ -213,6 +213,26 @@ describe('proxy', () => {
     }
   });
 
+  it('adds VIDEO_SERVICE_ORIGINS to img-src (poster), dropping non-https origins, and keeps them out of media-src and script-src', async () => {
+    try {
+      process.env.VIDEO_SERVICE_ORIGINS = 'https://video.example.test http://inseguro.example https://a.example.test"y';
+      const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
+      const directive = (name: string) => csp.split('; ').find((d) => d.startsWith(`${name} `)) ?? '';
+      expect(directive('img-src')).toContain('https://video.example.test');
+      expect(directive('img-src')).not.toContain('inseguro');
+      expect(directive('media-src')).not.toContain('video.example.test');
+      expect(directive('script-src')).not.toContain('video.example.test');
+    } finally {
+      delete process.env.VIDEO_SERVICE_ORIGINS;
+    }
+  });
+
+  it('leaves img-src unchanged without VIDEO_SERVICE_ORIGINS', async () => {
+    delete process.env.VIDEO_SERVICE_ORIGINS;
+    const csp = (await proxy(platformReq('/register'))).headers.get('content-security-policy') ?? '';
+    expect(csp).toContain("img-src 'self' data: https://i.ytimg.com;");
+  });
+
   it('keeps the platform root public', async () => {
     expect(new URL(rewrittenTo(await proxy(platformReq('/')))).pathname).toBe('/platform');
   });

@@ -56,12 +56,15 @@ export function proxy(request: NextRequest) {
   const parseOrigins = (raw: string | undefined) => (raw ?? '').split(/[\s,]+/).map(originOf).filter((o) => o && o !== 'null');
   const origins = parseOrigins(process.env.STORAGE_ORIGINS);
   // CDN de Bunny (miniaturas): solo https con host de letras, dígitos, puntos y guiones (URL admite p. ej. comillas en el host).
-  const mediaCdn = parseOrigins(process.env.MEDIA_CDN_ORIGINS).filter((o) => /^https:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/i.test(o));
+  const strictHttps = (o: string) => /^https:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/i.test(o);
+  const mediaCdn = parseOrigins(process.env.MEDIA_CDN_ORIGINS).filter(strictHttps);
   // Servicio de vídeo propio: el PUT del navegador al bucket (connect-src) y el reproductor incrustado (solo frame-src, nunca media-src).
   const videoService = parseOrigins(process.env.VIDEO_SERVICE_ORIGINS);
+  // El póster del vídeo se sirve desde el mismo origen de entrega: solo img-src (nunca media-src ni script-src), y solo https estricto.
+  const videoServiceImg = videoService.filter(strictHttps);
   // La vista previa del editor de tema (/design?preview=1) la incrusta la propia app en un iframe del mismo origen; el resto sigue sin poder enmarcarse.
   const selfFraming = kind === 'tenant' && url.pathname === '/design' && requestHeaders.get('x-preview') === '1';
-  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService], frameOrigins: origins, mediaImgOrigins: mediaCdn, frameOnlyOrigins: videoService }, { dev: process.env.NODE_ENV === 'development', selfFraming });
+  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService], frameOrigins: origins, mediaImgOrigins: [...mediaCdn, ...videoServiceImg], frameOnlyOrigins: videoService }, { dev: process.env.NODE_ENV === 'development', selfFraming });
   // Next lee el nonce de la CSP de la *petición* para firmar sus scripts inline.
   requestHeaders.set('Content-Security-Policy', csp);
 
