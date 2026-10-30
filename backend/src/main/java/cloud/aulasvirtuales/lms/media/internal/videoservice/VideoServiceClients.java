@@ -21,6 +21,9 @@ public class VideoServiceClients {
 
     private static final java.util.regex.Pattern SAFE_CODE = java.util.regex.Pattern.compile("^[A-Za-z0-9_.-]{1,64}$");
 
+    /** Tope del cuerpo de cada respuesta JSON de la API (las de artefactos se descargan aparte, con sus propios topes). */
+    static final long MAX_RESPONSE_BYTES = 256 * 1024;
+
     private final VideoServiceProperties props;
     private final HttpClient http;
 
@@ -32,8 +35,9 @@ public class VideoServiceClients {
     HttpClient http() { return http; }
 
     /**
-     * Cliente del SDK para {@code c} (objeto fino, sin estado propio): sin reintentos (AV ya reintenta en sus colas y sondeos), plazo
-     * {@code request-timeout}. Quien llama ya comprobó que la configuración está completa. Una URL base o una clave con caracteres no válidos
+     * Cliente del SDK para {@code c} (objeto fino, sin estado propio): sin reintentos (AV ya reintenta en sus colas y sondeos), plazo TOTAL
+     * {@code request-timeout} hasta el último byte de la respuesta (no solo hasta las cabeceras) y tope de {@value #MAX_RESPONSE_BYTES} bytes
+     * de cuerpo (superarlo → {@code 0 RESPONSE_TOO_LARGE}, definitivo, sin el cuerpo en el mensaje). Quien llama ya comprobó que la configuración está completa. Una URL base o una clave con caracteres no válidos
      * → {@link VideoServiceException} {@code 0 CONFIG_INVALID} con mensaje fijo (nunca la clave ni la URL), en vez de un error del JDK.
      */
     public VideoServiceClient forConfig(VideoServiceConfig c) {
@@ -41,7 +45,7 @@ public class VideoServiceClients {
             String base = c.apiBaseUrl().replaceAll("/+$", "");
             HttpRequest.newBuilder(URI.create(base + "/v1/videos")).header("Authorization", "Bearer " + c.apiKey());   // misma validación que el SDK
             return VideoServiceClient.builder().httpClient(http).apiKey(c.apiKey()).baseUrl(base).timeout(props.requestTimeout())
-                    .maxRetries(0).userAgent(USER_AGENT).build();
+                    .maxResponseBytes(MAX_RESPONSE_BYTES).maxRetries(0).userAgent(USER_AGENT).build();
         } catch (IllegalArgumentException | IllegalStateException | NullPointerException e) {
             throw new VideoServiceException(0, "CONFIG_INVALID", "la URL o la clave API del servicio de vídeo no son válidas");
         }
@@ -70,7 +74,8 @@ public class VideoServiceClients {
     /**
      * El {@code error.code} del cuerpo llega tal cual al SDK y de ahí a {@code last_error}, auditoría, mensajes y logs: solo pasa si encaja
      * en {@code ^[A-Za-z0-9_.-]{1,64}$}. Si no (o vacío) → misma etiqueta de estado {@code HTTP_<status>}, con mensaje fijo, sin causa ni
-     * detalles. Con estado 0 solo se conservan los códigos propios del SDK; cualquier otro → {@code INVALID_RESPONSE}.
+     * detalles. Con estado 0 solo se conservan los códigos propios del SDK (TIMEOUT, RESPONSE_TOO_LARGE…, mensajes constantes); cualquier otro →
+     * {@code INVALID_RESPONSE}.
      */
     private static VideoServiceException sanitised(VideoServiceException e) {
         String code = e.code();

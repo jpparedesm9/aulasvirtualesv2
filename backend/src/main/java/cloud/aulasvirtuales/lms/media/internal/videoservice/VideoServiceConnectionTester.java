@@ -65,6 +65,7 @@ public class VideoServiceConnectionTester {
                 case "INTERRUPTED" -> "Petición al servicio de vídeo interrumpida";
                 case "CONFIG_INVALID" -> "La URL o la clave API del servicio de vídeo no son válidas";
                 case "INVALID_RESPONSE" -> "El servicio de vídeo devolvió una respuesta no válida";
+                case "RESPONSE_TOO_LARGE" -> "El servicio de vídeo devolvió una respuesta demasiado grande";
                 case "ARTIFACT_URL_INVALID", "ARTIFACT_URL_REJECTED" -> "La URL de entrega del servicio de vídeo no es válida";
                 default -> "Sin conexión con el servicio de vídeo";
             };

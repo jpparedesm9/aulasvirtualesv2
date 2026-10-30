@@ -247,6 +247,19 @@ public final class FakeVideoService {
     /** Responde {@code status} con {@code rawBody} tal cual (sin mirar la clave) a METHOD en esa ruta: p. ej. un 200 con JSON roto. */
     public void respondRaw(String method, String path, int status, String rawBody) { failures.put(method + " " + path, new Failure(status, "", rawBody)); }
 
+    /**
+     * Responde 200 con un JSON {@code {"origins":["xxxx…"],"max":50}} de EXACTAMENTE {@code totalBytes} bytes (ASCII) a METHOD en esa ruta:
+     * sirve para probar el tope de respuesta del SDK con {@code GET /v1/allowed-origins}. El relleno es {@code "SECRETBODY"} repetido, para que
+     * un test pueda comprobar que no se filtra a mensajes ni logs.
+     */
+    public void respondOversizedJson(String method, String path, int totalBytes) {
+        String head = "{\"origins\":[\"", tail = "\"],\"max\":50}";
+        StringBuilder sb = new StringBuilder(totalBytes).append(head);
+        int fill = totalBytes - head.length() - tail.length();
+        for (int i = 0; i < fill; i++) sb.append("SECRETBODY".charAt(i % 10));
+        respondRaw(method, path, 200, sb.append(tail).toString());
+    }
+
     public void clearFailures() { failures.clear(); }
 
     /** {@code POST /v1/videos} con bloque {@code analysis} se rechaza con ese error y sin crear nada (p. ej. 403 ANALYSIS_NOT_ENABLED). */

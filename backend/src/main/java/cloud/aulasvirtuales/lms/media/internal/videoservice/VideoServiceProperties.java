@@ -25,6 +25,9 @@ public record VideoServiceProperties(@DefaultValue("https://api.aulasvirtuales.c
         if (webhookBaseUrl == null) webhookBaseUrl = "https://api.aulasvirtuales.cloud";
         if (connectTimeout == null) connectTimeout = Duration.ofSeconds(5);
         if (requestTimeout == null) requestTimeout = Duration.ofSeconds(10);
+        if (requestTimeout.isNegative() || requestTimeout.isZero()) {
+            throw new IllegalArgumentException("app.media.videoservice.request-timeout debe ser positivo (plazo total de cada petición hasta el último byte)");
+        }
         if (playbackTtl == null) playbackTtl = Duration.ofHours(2);
         if (knowledge == null) knowledge = new Knowledge(0, 0, 0, null);
         if (index == null) index = new Index(true, 0, 0);
