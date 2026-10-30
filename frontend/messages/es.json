@@ -2168,6 +2168,8 @@
   "openLinkHint": "Se abre en una pestaña nueva.",
   "download": "Descargar",
   "noPreview": "Este archivo no se puede mostrar aquí. Descárgalo para abrirlo.",
+  "dockBack": "Volver al vídeo",
+  "dockClose": "Cerrar vídeo flotante",
   "videoTitle": "Vídeo: {title}",
   "previewError": "No se pudo cargar la vista previa. Puedes descargar el archivo.",
   "pdfTitle": "Documento: {title}",

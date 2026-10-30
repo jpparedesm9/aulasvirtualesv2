@@ -2168,6 +2168,8 @@
   "openLinkHint": "Opens in a new tab.",
   "download": "Download",
   "noPreview": "This file cannot be shown here. Download it to open it.",
+  "dockBack": "Back to video",
+  "dockClose": "Close floating video",
   "videoTitle": "Video: {title}",
   "previewError": "The preview could not be loaded. You can download the file.",
   "pdfTitle": "Document: {title}",

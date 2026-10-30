@@ -11,6 +11,7 @@ import { createIframeVideoControl, type IframeVideoControl } from '@/lib/materia
 import { sendPlaybackReport, usePlayback } from '@/lib/material/playback';
 import { useCourseProgress, useProgressBeacon } from '@/lib/progress/hooks';
 import { useIframeProgress } from '@/lib/progress/use-iframe-progress';
+import { DockedPlayer } from './docked-player';
 import { TranscribeButton } from './item-meta';
 import { LazyVideoKnowledgePanel } from './lazy-video-knowledge-panel';
 import { LazyVideoCommentsPanel } from './video-comments/lazy';
@@ -80,10 +81,13 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
   const vs = data?.type === 'iframe' && data.protocol === 'video-service' ? data : undefined;
   const playerOrigin = vs?.playerOrigin ?? null;
   // Servicio de vídeo: los `timeupdate` alimentan siempre el control (comentarios) y el latido solo si se mide el progreso.
+  // El vídeo «ha empezado» con el primer tick: solo entonces el mini reproductor puede acoplarse al leer bajo él.
+  const [startedItem, setStartedItem] = useState<string>();
+  const started = startedItem === itemId;
   const vsBeacon = useMemo(() => ({
-    onTick: (time: number, duration?: number) => { service.current?.onTimeupdate(time); if (tracked) beacon.onTick(time, duration); },
+    onTick: (time: number, duration?: number) => { setStartedItem(itemId); service.current?.onTimeupdate(time); if (tracked) beacon.onTick(time, duration); },
     onStop: (time?: number) => { if (tracked) beacon.onStop(time); },
-  }), [beacon, tracked]);
+  }), [beacon, tracked, itemId]);
   // Token caducado a mitad de clase: se pide otra reproducción y su `base` va al iframe con `setSource`, sin recargarlo ni perder el segundo.
   const onTokenExpired = useCallback((currentTime: number) => {
     void reload().then((next) => { if (next?.base) service.current?.setSource(next.base, currentTime); });
@@ -111,13 +115,15 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
     if (waitingProgress) return <Skeleton variant="rect" className="aspect-video w-full rounded-xl" />;
     return (
       <div className="grid gap-8">
+        <DockedPlayer started={started} control={control}>
         <NativeVideo key={itemId} src={data.url} title={t('videoTitle', { title })} unsupportedLabel={t('videoCannotPlay')} failedLabel={t('videoPlaybackError')} onExpired={() => { void reload(); }} controlRef={inner} initialTime={start}
           onPlayback={(e) => {
             // El informe no depende de `tracked`: también la vista previa del docente reproduce desde el borde y cuenta.
             if (e.type === 'report') void sendPlaybackReport(itemId, { startupMs: e.startupMs, stalls: e.stalls, playedSeconds: e.playedSeconds });
-            else if (e.type === 'tick') beacon.onTick(e.time, e.duration);
+            else if (e.type === 'tick') { setStartedItem(itemId); beacon.onTick(e.time, e.duration); }
             else beacon.onStop(e.time);
           }} />
+        </DockedPlayer>
         {knowledge}
         {courseId ? <LazyVideoCommentsPanel courseId={courseId} itemId={itemId} control={control} /> : null}
       </div>
@@ -130,7 +136,9 @@ export function VideoPlayer({ itemId, title, status, provider, controlRef, initi
       <div className="grid gap-8">
         <div className="grid gap-3">
           {playableWhileProcessing ? <Alert tone="info">{t('videoProcessingPlayable')}</Alert> : null}
-          <VideoFrame src={frameSrc} title={t('videoTitle', { title })} allow="fullscreen; autoplay" iframeRef={frame.iframeRef} onLoad={frame.onLoad} />
+          <DockedPlayer started={started} control={control}>
+            <VideoFrame src={frameSrc} title={t('videoTitle', { title })} allow="fullscreen; autoplay" iframeRef={frame.iframeRef} onLoad={frame.onLoad} />
+          </DockedPlayer>
         </div>
         {knowledge ?? transcribe}
         {/* Comentarios solo en READY: mientras procesa la duración aún no es fiable para anclarlos. */}

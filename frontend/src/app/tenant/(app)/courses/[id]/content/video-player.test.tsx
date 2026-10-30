@@ -1,5 +1,5 @@
 import type { MaterialItemDto } from '@/lib/api/types';
-import { fireEvent, renderWithProviders as render, screen, waitFor } from '@/test/render';
+import { act, fireEvent, renderWithProviders as render, screen, waitFor } from '@/test/render';
 import { ItemContent } from './item-content';
 import { VideoPlayer } from './video-player';
 
@@ -208,6 +208,26 @@ describe('VideoPlayer — servicio de vídeo', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Comentar en este momento' }));
     expect(await screen.findByRole('heading', { name: 'Comentar en 2:05' })).toBeInTheDocument();
     expect(post).toHaveBeenCalledWith({ source: 'vp-host', name: 'pause' }, ORIGIN);
+  });
+});
+
+describe('VideoPlayer — mini reproductor', () => {
+  const ORIGIN = 'https://video.test';
+  let ioCb: (e: unknown[]) => void;
+  beforeEach(() => {
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    globalThis.IntersectionObserver = class { constructor(c: typeof ioCb) { ioCb = c; } observe() {} disconnect() {} unobserve() {} } as never;
+    playback = { type: 'iframe', protocol: 'video-service', url: null, embedUrl: `${ORIGIN}/embed/vid_1?t=a`, base: `${ORIGIN}/p/x/vid_1`, playerOrigin: ORIGIN, expiresAt: new Date(Date.now() + 7_200_000).toISOString() };
+  });
+
+  it('aTickMarksTheVideoStartedSoItDocksWithoutRemountingTheFrame', async () => {
+    render(<VideoPlayer courseId="c1" itemId="i1" title="Clase" status="READY" provider="VIDEO_SERVICE" />);
+    const el = await screen.findByTitle('Vídeo: Clase');
+    act(() => ioCb([{ isIntersecting: false, boundingClientRect: { top: -300 } }]));
+    expect(screen.queryByRole('button', { name: 'Volver al vídeo' })).not.toBeInTheDocument();
+    act(() => { window.dispatchEvent(new MessageEvent('message', { origin: ORIGIN, source: (el as HTMLIFrameElement).contentWindow, data: { source: 'vp-player', name: 'timeupdate', detail: { currentTime: 3, duration: 600 } } })); });
+    expect(await screen.findByRole('button', { name: 'Volver al vídeo' })).toBeInTheDocument();
+    expect(screen.getByTitle('Vídeo: Clase')).toBe(el);
   });
 });
 
