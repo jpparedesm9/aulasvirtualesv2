@@ -25,6 +25,7 @@ public class InMemoryObjectStorage implements ObjectStorage {
     private final Map<String, String> otherTypes = new ConcurrentHashMap<>();
     private final Set<String> unreachableBuckets = ConcurrentHashMap.newKeySet();
     private volatile boolean copyUnsupported;
+    private volatile boolean copyFails;
     private volatile int streamPuts;
     private volatile int serverSideCopies;
 
@@ -49,6 +50,8 @@ public class InMemoryObjectStorage implements ObjectStorage {
     public String contentType(String key) { return types.get(key); }
     /** Simula un almacenamiento que no copia entre buckets (R2/MinIO viejos): {@code copyObject} lanza CopyUnsupportedException. */
     public void copyUnsupported(boolean unsupported) { this.copyUnsupported = unsupported; }
+    /** Simula un fallo de copia que NO es «no soportado» (p. ej. permisos): {@code copyObject} lanza IllegalStateException. */
+    public void copyFails(boolean fails) { this.copyFails = fails; }
     public void unreachable(String bucket) { unreachableBuckets.add(bucket); }
     public int streamPuts() { return streamPuts; }
     public int serverSideCopies() { return serverSideCopies; }
@@ -92,6 +95,7 @@ public class InMemoryObjectStorage implements ObjectStorage {
         return b == null ? Optional.empty() : Optional.of(new ObjectMeta(b.length, otherTypes.get(bucket + "/" + key), "etag"));
     }
     @Override public void copyObject(String srcBucket, String srcKey, String dstKey, String contentType) {
+        if (copyFails) throw new IllegalStateException("copy failed (simulado)");
         if (copyUnsupported) throw new CopyUnsupportedException(new IllegalStateException("NotImplemented (simulado)"));
         byte[] b = MAIN_BUCKET.equals(srcBucket) ? objects.get(srcKey) : others.get(srcBucket + "/" + srcKey);
         if (b == null) throw new IllegalStateException("no such key " + srcKey);

@@ -23,11 +23,14 @@ import java.net.URI;
 import java.time.Duration;
 import java.time.Year;
 import java.util.Random;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -57,16 +60,21 @@ class AssetImportTest extends AbstractIntegrationTest {
 
     TestFixtures.ProvisionedTenant t;
     HttpServer server;
+    volatile CountDownLatch stall = new CountDownLatch(1);
 
     @BeforeEach
     void seed() {
         t = fixtures.provision("aimp");
         storage.copyUnsupported(false);
+        storage.copyFails(false);
+        stall.countDown();
+        stall = new CountDownLatch(1);
         storage.failDeletes(false);
     }
 
     @AfterEach
     void stopServer() {
+        stall.countDown();   // suelta los manejadores que simulan un servidor mudo
         if (server != null) server.stop(0);
     }
 
@@ -203,8 +211,10 @@ class AssetImportTest extends AbstractIntegrationTest {
     // ---- importFromUrl ----
 
     /** El https obligatorio solo se relaja, en el importador de pruebas, hacia el propio equipo: la prueba usa un servidor local en http. */
-    AssetImporter importer(long cap) {
-        return new AssetImporter(repo, storage, new TransactionTemplate(txManager), cap, Duration.ofSeconds(5), Duration.ofSeconds(30), true);
+    AssetImporter importer(long cap) { return importer(cap, Duration.ofSeconds(30)); }
+
+    AssetImporter importer(long cap, Duration totalTimeout) {
+        return new AssetImporter(repo, storage, new TransactionTemplate(txManager), cap, Duration.ofSeconds(5), totalTimeout, true);
     }
 
     URI serve(String path, int status, byte[] body, boolean declareLength, String location) throws IOException {
@@ -269,11 +279,30 @@ class AssetImportTest extends AbstractIntegrationTest {
     void importFromUrlRejectsRedirects() throws Exception {
         int before = storage.count();
         long assetsBefore = assetCount();
-        URI url = serve("/rec.mp4", 302, null, true, "http://127.0.0.1:1/other.mp4");
+        AtomicInteger redirectHits = new AtomicInteger();
+        AtomicInteger targetHits = new AtomicInteger();
+        byte[] valid = bytes(2048);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/rec.mp4", ex -> {
+            redirectHits.incrementAndGet();
+            ex.getResponseHeaders().add("Location", "/real.mp4");   // relativo: el mismo servidor local
+            ex.sendResponseHeaders(302, -1);
+            ex.close();
+        });
+        server.createContext("/real.mp4", ex -> {   // si se siguiera la redirección, esto sería una descarga válida
+            targetHits.incrementAndGet();
+            ex.sendResponseHeaders(200, valid.length);
+            try (OutputStream out = ex.getResponseBody()) { out.write(valid); }
+            ex.close();
+        });
+        server.start();
+        URI url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/rec.mp4");
 
         assertThatThrownBy(() -> as(() -> importer(1L << 20).fromUrl(url, video())))
                 .satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.ASSET_INVALID));
 
+        assertThat(redirectHits.get()).isEqualTo(1);
+        assertThat(targetHits.get()).as("la redirección no se sigue").isZero();
         assertThat(storage.count()).isEqualTo(before);
         assertThat(assetCount()).isEqualTo(assetsBefore);
     }
@@ -307,5 +336,67 @@ class AssetImportTest extends AbstractIntegrationTest {
 
         assertThat(storage.count()).as("sin objeto parcial").isEqualTo(before);
         assertThat(assetCount()).isEqualTo(assetsBefore);
+    }
+
+    @Test
+    @Timeout(30)
+    void importFromUrlAbortsAStalledBodyAtTheTotalDeadline() throws Exception {
+        int before = storage.count();
+        long assetsBefore = assetCount();
+        byte[] first = bytes(100);
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/rec.mp4", ex -> {
+            ex.sendResponseHeaders(200, 1000);   // promete 1000 bytes, manda 100 y se queda mudo sin cerrar
+            OutputStream out = ex.getResponseBody();
+            out.write(first);
+            out.flush();
+            try { stall.await(); } catch (InterruptedException ignored) { /* fin de la prueba */ }
+            ex.close();
+        });
+        server.start();
+        URI url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/rec.mp4");
+
+        long start = System.nanoTime();
+        assertThatThrownBy(() -> as(() -> importer(1L << 20, Duration.ofSeconds(1)).fromUrl(url, video())))
+                .satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.ASSET_INVALID));
+        Duration took = Duration.ofNanos(System.nanoTime() - start);
+
+        assertThat(took).as("el plazo corta una lectura bloqueada").isLessThan(Duration.ofSeconds(8));
+        assertThat(storage.count()).isEqualTo(before);
+        assertThat(assetCount()).isEqualTo(assetsBefore);
+    }
+
+    @Test
+    @Timeout(30)
+    void importFromUrlAbortsAServerThatNeverSendsTheBodyAndHasNoContentLength() throws Exception {
+        int before = storage.count();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/rec.mp4", ex -> {
+            ex.sendResponseHeaders(200, 0);   // chunked, sin un solo byte de cuerpo; un fin de flujo por cierre NO puede pasar por copia completa
+            ex.getResponseBody().flush();
+            try { stall.await(); } catch (InterruptedException ignored) { /* fin de la prueba */ }
+            ex.close();
+        });
+        server.start();
+        URI url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/rec.mp4");
+
+        assertThatThrownBy(() -> as(() -> importer(1L << 20, Duration.ofSeconds(1)).fromUrl(url, video())))
+                .satisfies(e -> assertThat(code(e)).isEqualTo(ErrorCode.ASSET_INVALID));
+
+        assertThat(storage.count()).isEqualTo(before);
+    }
+
+    @Test
+    void importFromBucketDoesNotStreamWhenTheCopyFailsForAnotherReason() {
+        storage.putIn(INBOX, SOURCE_KEY, null, bytes(256));
+        storage.copyFails(true);
+        int streamed = storage.streamPuts();
+        int before = storage.count();
+
+        assertThatThrownBy(() -> as(() -> assets.importFromBucket(INBOX, SOURCE_KEY, video()))).isInstanceOf(IllegalStateException.class);
+
+        assertThat(storage.streamPuts()).isEqualTo(streamed);
+        assertThat(storage.count()).isEqualTo(before);
+        assertThat(storage.existsIn(INBOX, SOURCE_KEY)).isTrue();
     }
 }

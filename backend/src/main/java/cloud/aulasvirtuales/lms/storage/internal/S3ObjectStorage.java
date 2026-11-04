@@ -113,9 +113,14 @@ public class S3ObjectStorage implements ObjectStorage {
             HeadObjectResponse r = h.s3().headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
             return Optional.of(new ObjectMeta(r.contentLength(), r.contentType(), r.eTag()));
         } catch (S3Exception e) {
-            if (e.statusCode() == 404 || e.statusCode() == 403) return Optional.empty();
+            // Solo «no existe» es ausencia; un 403 u otro error (credenciales, bucket equivocado) debe verse, no pasar por «origen ausente».
+            if (e.statusCode() == 404 || isCode(e, "NoSuchKey") || isCode(e, "NotFound")) return Optional.empty();
             throw e;
         }
+    }
+
+    private static boolean isCode(S3Exception e, String code) {
+        return e.awsErrorDetails() != null && code.equals(e.awsErrorDetails().errorCode());
     }
 
     @Override
@@ -131,10 +136,9 @@ public class S3ObjectStorage implements ObjectStorage {
         }
     }
 
-    /** R2/S3-compatibles que no copian entre buckets responden NotImplemented/InvalidRequest (501/400); un 404 o 403 NO es eso. */
+    /** Los S3-compatibles que no copian entre buckets responden NotImplemented/InvalidRequest (501); cualquier otro error, incluido un 400 distinto, se propaga. */
     static boolean copyUnsupported(S3Exception e) {
-        String code = e.awsErrorDetails() == null ? null : e.awsErrorDetails().errorCode();
-        return e.statusCode() == 501 || e.statusCode() == 400 || "NotImplemented".equals(code) || "InvalidRequest".equals(code);
+        return e.statusCode() == 501 || isCode(e, "NotImplemented") || isCode(e, "InvalidRequest");
     }
 
     @Override

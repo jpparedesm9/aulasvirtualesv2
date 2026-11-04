@@ -19,6 +19,10 @@ import java.time.Duration;
 import java.time.Year;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -35,6 +39,12 @@ class AssetImporter {
     static final long MAX_URL_BYTES = 5L * 1024 * 1024 * 1024;
     static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(30);
     static final Duration TOTAL_TIMEOUT = Duration.ofMinutes(30);
+    /** Un solo hilo demonio compartido: solo cierra flujos al vencer el plazo, nunca hace trabajo propio. */
+    private static final ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread t = new Thread(runnable, "asset-import-watchdog");
+        t.setDaemon(true);
+        return t;
+    });
     private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "localhost", "[::1]");
 
     private final AssetRepository assets;
@@ -96,15 +106,28 @@ class AssetImporter {
         UUID id = UUID.randomUUID();
         String key = canonicalKey(id, r);
         long expected = -1;
+        long deadline = System.nanoTime() + totalTimeout.toNanos();
         try {
+            // El timeout de la petición solo acota la espera de las cabeceras; el cuerpo lo acota el vigilante de más abajo.
             HttpRequest request = HttpRequest.newBuilder(url).GET().timeout(totalTimeout).build();
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream body = response.body()) {
                 if (response.statusCode() != 200) throw new DomainException(ErrorCode.ASSET_INVALID, "download-status");
                 expected = response.headers().firstValueAsLong("Content-Length").orElse(-1);
                 if (expected > maxUrlBytes) throw new DomainException(ErrorCode.ASSET_INVALID, "size > " + maxUrlBytes);
-                storage.putStream(key, r.contentType(), new CappedInputStream(body, maxUrlBytes, System.nanoTime() + totalTimeout.toNanos()),
-                        expected);
+                CappedInputStream capped = new CappedInputStream(body, maxUrlBytes, deadline);
+                // Plazo total de pared: un servidor que manda las cabeceras y se queda mudo bloquearía read() para siempre.
+                // Al vencer, el vigilante cierra el cuerpo (despierta la lectura) y marca el flujo como caducado.
+                ScheduledFuture<?> watchdog = WATCHDOG.schedule(() -> {
+                    capped.expire();
+                    closeQuietly(body);
+                }, Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+                try {
+                    storage.putStream(key, r.contentType(), capped, expected);
+                } finally {
+                    watchdog.cancel(false);
+                }
+                if (capped.expired()) throw new CapExceeded("time cap");   // el cierre pudo verse como fin de flujo: no es una copia completa
             }
         } catch (DomainException e) {
             deleteDestinationQuietly(key);
@@ -116,7 +139,7 @@ class AssetImporter {
         } catch (IOException | RuntimeException e) {
             deleteDestinationQuietly(key);
             if (hasCause(e, CapExceeded.class)) throw new DomainException(ErrorCode.ASSET_INVALID, "import-limit");
-            log.warn("Falló la descarga de una importación: {}", e.getClass().getSimpleName());
+            log.warn("Falló la descarga de una importación (causas: {})", causeChain(e));
             throw new DomainException(ErrorCode.ASSET_INVALID, "download-failed");
         }
         return register(id, key, r, expected);
@@ -176,6 +199,25 @@ class AssetImporter {
 
     private static boolean isBlank(String s) { return s == null || s.isBlank(); }
 
+    /** Solo nombres de clase: los mensajes de las excepciones de red pueden llevar la URL. */
+    private static String causeChain(Throwable t) {
+        StringBuilder sb = new StringBuilder();
+        int depth = 0;
+        for (Throwable c = t; c != null && depth < 6; c = c.getCause(), depth++) {
+            if (depth > 0) sb.append(" <- ");
+            sb.append(c.getClass().getName());
+        }
+        return sb.toString();
+    }
+
+    private static void closeQuietly(InputStream in) {
+        try {
+            in.close();
+        } catch (IOException | RuntimeException ignored) {
+            // ya cerrado o roto: da igual, la lectura fallará o se marcó como caducada
+        }
+    }
+
     private static boolean hasCause(Throwable t, Class<? extends Throwable> type) {
         for (Throwable c = t; c != null; c = c.getCause()) if (type.isInstance(c)) return true;
         return false;
@@ -191,6 +233,7 @@ class AssetImporter {
         private final long max;
         private final long deadlineNanos;
         private long read;
+        private volatile boolean expired;
 
         CappedInputStream(InputStream in, long max, long deadlineNanos) {
             super(in);
@@ -198,14 +241,20 @@ class AssetImporter {
             this.deadlineNanos = deadlineNanos;
         }
 
+        /** El vigilante venció el plazo total: cualquier lectura posterior (o en curso) falla en vez de parecer un fin de flujo. */
+        void expire() { expired = true; }
+        boolean expired() { return expired; }
+
         @Override public int read() throws IOException {
             int b = super.read();
+            if (expired) throw new CapExceeded("time cap");
             if (b >= 0) count(1);
             return b;
         }
 
         @Override public int read(byte[] buf, int off, int len) throws IOException {
             int n = super.read(buf, off, len);
+            if (expired) throw new CapExceeded("time cap");
             if (n > 0) count(n);
             return n;
         }

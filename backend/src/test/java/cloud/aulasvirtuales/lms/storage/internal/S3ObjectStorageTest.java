@@ -81,6 +81,44 @@ class S3ObjectStorageTest {
     }
 
     @Test
+    void anotherBadRequestIsNotTreatedAsUnsupportedSoItNeverTriggersTheDownloadFallback() {
+        S3ObjectStorage storage = withMockedS3();
+        for (String code : new String[]{"InvalidArgument", "NoSuchKey", "AccessDenied"}) {
+            when(s3.copyObject(any(CopyObjectRequest.class))).thenThrow(s3Error(400, code));
+            assertThatThrownBy(() -> storage.copyObject("inbox", "a", "b", "video/mp4")).as(code).isInstanceOf(S3Exception.class)
+                    .isNotInstanceOf(ObjectStorage.CopyUnsupportedException.class);
+        }
+    }
+
+    @Test
+    void copyObjectReplacesMetadataWithTheAssetContentTypeIntoTheMainBucket() {
+        S3ObjectStorage storage = withMockedS3();
+        storage.copyObject("inbox", "src/key.mp4", "t/x/prv/2026/id", "video/mp4");
+        org.mockito.ArgumentCaptor<CopyObjectRequest> captor = org.mockito.ArgumentCaptor.forClass(CopyObjectRequest.class);
+        verify(s3).copyObject(captor.capture());
+        CopyObjectRequest r = captor.getValue();
+        assertThat(r.metadataDirective()).isEqualTo(software.amazon.awssdk.services.s3.model.MetadataDirective.REPLACE);
+        assertThat(r.contentType()).isEqualTo("video/mp4");
+        assertThat(r.sourceBucket()).isEqualTo("inbox");
+        assertThat(r.sourceKey()).isEqualTo("src/key.mp4");
+        assertThat(r.destinationBucket()).isEqualTo("main");
+        assertThat(r.destinationKey()).isEqualTo("t/x/prv/2026/id");
+    }
+
+    @Test
+    void headObjectTreatsOnlyNotFoundAsAbsentAndLetsOtherErrorsThrough() {
+        S3ObjectStorage storage = withMockedS3();
+        when(s3.headObject(any(software.amazon.awssdk.services.s3.model.HeadObjectRequest.class))).thenThrow(s3Error(404, "NotFound"));
+        assertThat(storage.headObject("inbox", "k")).isEmpty();
+
+        when(s3.headObject(any(software.amazon.awssdk.services.s3.model.HeadObjectRequest.class))).thenThrow(s3Error(403, "Forbidden"));
+        assertThatThrownBy(() -> storage.headObject("inbox", "k")).isInstanceOf(S3Exception.class);
+
+        when(s3.headObject(any(software.amazon.awssdk.services.s3.model.HeadObjectRequest.class))).thenThrow(s3Error(500, "InternalError"));
+        assertThatThrownBy(() -> storage.headObject("inbox", "k")).isInstanceOf(S3Exception.class);
+    }
+
+    @Test
     void putStreamOfKnownSmallSizeIsASinglePut() {
         S3ObjectStorage storage = withMockedS3();
         storage.putStream("k", "video/mp4", new ByteArrayInputStream(new byte[100]), 100);
