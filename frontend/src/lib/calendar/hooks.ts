@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { calendarApi } from './api';
 import { calendarKey } from './keys';
-import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView, FeedCreated, FeedStatus, MeetingJoin, RecordingPlayback, RecordingStatus, RecordingView } from './types';
+import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView, FeedCreated, FeedStatus, RecordingPlayback, RecordingStatus, RecordingView } from './types';
 
 /** Eventos y fechas límite del rango [from, to); con `courseId`, solo los de ese curso (y los de la institución). */
 export function useCalendarRange(from: string, to: string, courseId?: string) {
@@ -38,11 +38,6 @@ export function useUpdateEvent(id: string) {
     mutationFn: ({ partial, scope }) => calendarApi.update(id, partial, scope),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['calendar'] }),
   });
-}
-
-/** Entra a la reunión del evento: devuelve el token del kit de la reunión. */
-export function useJoinMeeting() {
-  return useMutation<MeetingJoin, Error, string>({ mutationFn: (id) => calendarApi.join(id) });
 }
 
 export function useDeleteEvent() {
@@ -121,10 +116,13 @@ export function useRecordingPlayback(eventId: string) {
 }
 
 /** Publica una grabación lista en una sección del curso; devuelve el ítem creado. */
-export function usePublishRecording(eventId: string) {
+export function usePublishRecording(eventId: string, courseId: string) {
   const qc = useQueryClient();
   return useMutation<{ itemId: string }, Error, { rid: string; sectionId: string; title: string }>({
     mutationFn: ({ rid, ...input }) => calendarApi.publishRecording(eventId, rid, input),
+    // el vídeo nuevo ya existe en el curso: la pestaña de contenido (docente y alumno) lo muestra sin esperar a su próximo refresco
+    // por prefijo (['material', courseId], la base de `materialKey` de lib/material): importar ese módulo aquí engordaría el bundle de /meet y el del curso
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['material', courseId] }),
     // también tras un error: un 409 (ya publicada, ya no lista) deja la lista en lo que de verdad hay en el servidor
     onSettled: () => qc.invalidateQueries({ queryKey: calendarKey('recordings', eventId) }),
   });

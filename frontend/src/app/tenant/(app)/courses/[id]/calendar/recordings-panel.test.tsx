@@ -105,6 +105,21 @@ describe('RecordingsPanel', () => {
     await waitFor(() => expect(count('GET', '/tenant/events/e1/recordings')).toBeGreaterThanOrEqual(2));
   });
 
+  it('publishing refreshes the course material so the new video shows up without waiting', async () => {
+    panel();
+    await userEvent.click(await screen.findByRole('button', { name: /^Publicar en el curso… grabación del 3 nov$/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Publicar en el curso' });
+    await userEvent.click(within(dialog).getByRole('combobox', { name: /^Sección/ }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Unidad 1' }));
+    const materialLoads = () => calls.filter((c) => c.method === 'GET' && c.url.includes('/material')).length;
+    const before = materialLoads();
+    expect(before).toBeGreaterThanOrEqual(1);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Publicar' }));
+    await within(dialog).findByRole('link', { name: 'Ver en el curso' });
+    // el material del curso (la pestaña de contenido) se pide de nuevo: la caché quedó invalidada
+    await waitFor(() => expect(materialLoads()).toBeGreaterThan(before));
+  });
+
   it('maps API error codes to messages', async () => {
     panel();
     await userEvent.click(await screen.findByRole('button', { name: /^Publicar en el curso…/ }));
@@ -175,6 +190,25 @@ describe('RecordingsPanel', () => {
     panel();
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar las grabaciones.');
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+  });
+
+  it('keeps showing the cached list when a background poll fails', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      recordings = [rec({ status: 'RECORDING', durationSeconds: null, sizeBytes: null })];
+      panel();
+      await screen.findByText('Grabando');
+      const real = (globalThis.fetch as ReturnType<typeof vi.fn>).getMockImplementation()! as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+      (globalThis.fetch as ReturnType<typeof vi.fn>).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).endsWith('/tenant/events/e1/recordings') ? Response.json({ status: 500, code: 'X', title: 'x' }, { status: 500 }) : real(input, init));
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      // un sondeo fallido no tira la lista que ya había: sigue la fila y, como mucho, un aviso con «Reintentar»
+      expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar las grabaciones.');
+      expect(screen.getByText('Grabando')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe('polling', () => {

@@ -37,11 +37,17 @@ export function RecordingsPanel({ eventId, courseId, eventTitle = '', timezone }
     setDeleting(null);
   };
 
+  const retryAlert = (
+    <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void refetch()}>{t('retry')}</Button>}>{t('loadError')}</Alert>
+  );
   if (isPending) return <Skeleton className="h-16" />;
-  if (isError || !data) return <Alert tone="danger" action={<Button variant="secondary" size="sm" onClick={() => void refetch()}>{t('retry')}</Button>}>{t('loadError')}</Alert>;
+  // el error sustituye a la lista solo si no hay nada que mostrar (`isError && !data`; tras `isPending` sin datos solo queda el error): un
+  // sondeo fallido con datos en caché los conserva, con un aviso y «Reintentar» encima
+  if (!data) return retryAlert;
   return (
     <section className="grid gap-4" aria-label={t('title')}>
       <h3 className="text-sm font-semibold text-fg-primary">{t('title')}</h3>
+      {isError ? retryAlert : null}
       {actionError ? <Alert tone="danger" onDismiss={() => setActionError(null)} dismissLabel={tc('close')}>{actionError}</Alert> : null}
       {courseId === null ? <p className="text-sm text-fg-muted">{t('institutionNote')}</p> : null}
       {/* `aria-live`: cuando el sondeo cambia el estado de una fila (de «Procesando» a «Lista») se anuncia sin quitar el foco. */}

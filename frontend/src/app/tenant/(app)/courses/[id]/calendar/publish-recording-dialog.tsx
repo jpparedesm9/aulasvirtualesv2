@@ -20,7 +20,7 @@ export function PublishRecordingDialog({ eventId, courseId, recording, eventTitl
   const tc = useTranslations('common');
   const locale = useLocale();
   const material = useCourseMaterial(courseId, 'editor');
-  const publish = usePublishRecording(eventId);
+  const publish = usePublishRecording(eventId, courseId);
   const [sectionId, setSectionId] = useState('');
   const [title, setTitle] = useState(() => (recording.startedAt ? t('defaultTitle', { title: eventTitle, date: mediumDate(recording.startedAt, locale, timezone) }) : eventTitle).slice(0, TITLE_MAX));
   const [itemId, setItemId] = useState<string | null>(null);

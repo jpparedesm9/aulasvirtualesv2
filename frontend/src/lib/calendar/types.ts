@@ -57,6 +57,7 @@ export interface CohortOption {
 export interface MeetingView {
   provider: 'REALTIMEKIT';
   live: boolean;
+  /** informativo: la UI recalcula con opensAt/closesAt/now */
   joinable: boolean;
   opensAt: string;
   closesAt: string;
