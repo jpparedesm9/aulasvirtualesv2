@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-10-28
+actualizado: 2026-11-03
 tags: [tarea, backlog]
 ---
 
@@ -918,3 +918,10 @@ Ver [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] … [[00
 - Publicar la SDK 0.3.1 (hoy solo en `backend/libs-repo`, tag `sdk-java-0.3.1`).
 - `VideoServiceTransport.headStatus` usa `request-timeout` directamente (no pasa por el SDK).
 - A mencionar a VideoProcessor: `RESOLVER_THREADS` del SDK es un pool de plataforma en caché (sin tope), así que una resolución DNS colgada puede acumular hilos del SO. Y `VideoServiceTransport.headStatus` sigue usando `request-timeout` a través del cliente del JDK.
+
+## Reuniones RealtimeKit: seguimientos (2026-11-03, [[0095-reuniones-realtimekit-grabadas-a-r2]])
+- [ ] **«Subtítulos y búsqueda» sobre una grabación publicada:** `createVideo` al servicio de vídeo con `source: {profile, key}` (el bucket principal ya es origen registrado) y pasar el `media_video` a `VIDEO_SERVICE` al estar listo. Siguiente proyecto tras el plan.
+- [ ] Cobro por minutos de reunión y grabación (RealtimeKit factura por participante-minuto y minuto grabado); hoy solo el interruptor `meetings_enabled`.
+- [ ] Retención automática de grabaciones no publicadas y su tamaño en la consola.
+- [ ] Idioma del kit de UI (si Cloudflare lo expone) y tema con los colores de la institución.
+- [ ] Invitados externos por enlace, sala de espera, grabación manual; asistencia automática desde `meeting.participantJoined`.

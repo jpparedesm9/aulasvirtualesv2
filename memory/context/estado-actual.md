@@ -2,11 +2,23 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-10-30
-tags: [contexto, estado, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
+actualizado: 2026-11-03
+tags: [contexto, estado, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
+
+## Reuniones RealtimeKit grabadas a R2 (2026-11-03) — DISEÑO Y PLAN APROBADOS, SIN IMPLEMENTAR
+
+Spec `docs/superpowers/specs/2026-11-03-reuniones-realtimekit-diseno.md` (aprobada por el usuario) · plan `docs/superpowers/plans/2026-11-03-reuniones-realtimekit.md` (16 tareas, 0 ejecutadas) · [[0095-reuniones-realtimekit-grabadas-a-r2]].
+
+**Qué es:** evento ONLINE del calendario con «Reunión en la plataforma» (Cloudflare RealtimeKit); entrada desde `/meet/<eventId>`; grabación automática MP4 720p directa a un bucket R2 bandeja; el backend la copia al bucket principal como `asset` y el docente la publica como vídeo S3 del curso (sin transcodificar). Interruptor por institución `meetings_enabled`; ajustes cifrados en `/console/settings/realtimekit`.
+
+**Hallazgos que condicionan el diseño:** RealtimeKit no graba HLS a bucket (MP4/WebM); VideoProcessor rechaza entrada HLS y siempre transcodifica; la transcripción de RealtimeKit no tiene español.
+
+**Antes de escribir código (tarea 0 del plan, manual en staging):** confirmar `storage_config.type: "cloudflare"` (la referencia OpenAPI no lo lista), si R2 copia entre buckets, nombres de presets y un payload real de `recording.statusUpdate`.
+
+**Pendiente:** ejecutar el plan (recomendado: subagent-driven), humo en `testing.`, completar el ADR con lo verificado. Seguimientos en [[backlog]]: botón «Subtítulos y búsqueda» (grabación → servicio de vídeo con `source: {profile,key}`), cobro por minutos, retención de grabaciones, idioma del kit.
 
 ## SDK 0.3.1: límites y descargas en el SDK (2026-10-30) — EN LA RAMA `feat/video-sdk-0.3.0`, SIN FUSIONAR NI DESPLEGAR
 
