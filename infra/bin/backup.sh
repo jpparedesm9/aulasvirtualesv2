@@ -5,6 +5,9 @@
 #   BACKUP_DIR      directorio local (defecto /var/backups/aulasvirtuales)
 #   BACKUP_REMOTE   destino de rclone, p. ej. r2:aulasvirtuales-backups (vacío = solo local)
 #   AGE_RECIPIENT   clave PÚBLICA age (obligatoria); la privada nunca está en el servidor
+#   AGE_RECIPIENT_CHECK  (opcional) segunda clave PÚBLICA age, solo para el DUMP: su mitad privada
+#                   vive en el servidor y la usa restore-check.sh desde cron. Los secretos
+#                   (SETTINGS_MASTER_KEY) NUNCA se cifran a esta clave.
 #   SECRETS_FILES   rutas absolutas separadas por espacios que van al secrets-<fecha>.tar.age
 #   KEEP_LOCAL      respaldos normales que se conservan en local (defecto 1)
 #   HC_BACKUP_URL   URL de Healthchecks.io (vacío = sin latido)
@@ -23,6 +26,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/aulasvirtuales}"
 BACKUP_REMOTE="${BACKUP_REMOTE:-}"
 AGE_RECIPIENT="${AGE_RECIPIENT:-}"
+AGE_RECIPIENT_CHECK="${AGE_RECIPIENT_CHECK:-}"
 SECRETS_FILES="${SECRETS_FILES:-}"
 KEEP_LOCAL="${KEEP_LOCAL:-1}"
 HC_BACKUP_URL="${HC_BACKUP_URL:-}"
@@ -79,7 +83,9 @@ if ! pg pg_restore --list < "$PLAIN_TMP" > /dev/null; then
 fi
 
 # 2. Cifrado: el texto plano sale de disco en cuanto el cifrado existe.
-age -r "$AGE_RECIPIENT" -o "$DUMP_TMP" "$PLAIN_TMP" || die "falló el cifrado con age"
+dump_recipients=(-r "$AGE_RECIPIENT")
+if [ -n "$AGE_RECIPIENT_CHECK" ]; then dump_recipients+=(-r "$AGE_RECIPIENT_CHECK"); fi
+age "${dump_recipients[@]}" -o "$DUMP_TMP" "$PLAIN_TMP" || die "falló el cifrado con age"
 rm -f "$PLAIN_TMP"
 mv "$DUMP_TMP" "$DUMP"
 FINISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

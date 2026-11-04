@@ -389,6 +389,133 @@ t "restore-check.sh sin identidad age (stdin vacío) sale != 0" [ "$rc" != 0 ]
 t "...por falta de identidad" bash -c 'env -u AGE_IDENTITY_FILE bash "$0" 2>&1 </dev/null | grep -q "ninguna identidad"' "$BIN/restore-check.sh"
 t "...y sin dejar aulas_restorecheck" no_db 'aulas\_restorecheck'
 
+# === 6. Segundo destinatario age para la verificación (Task 3) =============================
+# El dump se cifra a AGE_RECIPIENT (clave del usuario) y, si existe, a AGE_RECIPIENT_CHECK (clave
+# del servidor para restore-check.sh). Los secretos SOLO a AGE_RECIPIENT: llevan SETTINGS_MASTER_KEY.
+age-keygen -o "$TMP/check-key.txt" >/dev/null 2>&1
+AGE_RECIPIENT_CHECK="$(age-keygen -y "$TMP/check-key.txt")"
+if AGE_RECIPIENT_CHECK="$AGE_RECIPIENT_CHECK" BACKUP_DIR="$TMP/bk-two" BACKUP_REMOTE="" \
+     bash "$BIN/backup.sh" two >"$TMP/two.out" 2>"$TMP/two.err"; then rc=0; else rc=$?; fi
+TWO_DUMP="$(cat "$TMP/two.out")"
+TWO_SECRETS="$(find "$TMP/bk-two" -maxdepth 1 -name 'secrets-????????.tar.age' | head -n 1)"
+t "con AGE_RECIPIENT_CHECK backup.sh sale con 0" [ "$rc" = 0 ]
+t "el dump se descifra con la clave del usuario" age -d -i "$TMP/key.txt" -o "$TMP/two-user.dump" "$TWO_DUMP"
+t "el dump se descifra con la clave de verificación" age -d -i "$TMP/check-key.txt" -o "$TMP/two-check.dump" "$TWO_DUMP"
+t "...y ambos descifrados son idénticos y no vacíos" bash -c 'test -s "$0" && cmp "$0" "$1"' "$TMP/two-user.dump" "$TMP/two-check.dump"
+t "los secretos se descifran con la clave del usuario" bash -c 'age -d -i "$0" "$1" | tar -tf - | grep -q "\.env$"' "$TMP/key.txt" "$TWO_SECRETS"
+if age -d -i "$TMP/check-key.txt" "$TWO_SECRETS" >/dev/null 2>&1; then rc=0; else rc=$?; fi
+t "los secretos NO se descifran con la clave de verificación" [ "$rc" != 0 ]
+if age -d -i "$TMP/check-key.txt" "$DUMP" >/dev/null 2>&1; then rc=0; else rc=$?; fi
+t "sin AGE_RECIPIENT_CHECK el dump solo es para la clave del usuario (comportamiento intacto)" [ "$rc" != 0 ]
+t "restore-check.sh descifra con la clave de verificación (como en cron)" \
+  env AGE_IDENTITY_FILE="$TMP/check-key.txt" BACKUP_DIR="$TMP/bk-two" BACKUP_REMOTE="" HC_RESTORECHECK_URL="" \
+  TMPDIR="$TMP/rt-c" bash "$BIN/restore-check.sh" </dev/null
+t "...y no deja aulas_restorecheck" no_db 'aulas\_restorecheck'
+
+# === 7. status.sh (Task 3) ===================================================================
+export HC_STATUS_URL="http://127.0.0.1:$PORT/st"
+run_status() { # run_status <BACKUP_DIR> [VAR=valor...]
+  local bdir="$1"; shift
+  if env BACKUP_DIR="$bdir" "$@" bash "$BIN/status.sh" >"$TMP/status.out" 2>"$TMP/status.err" </dev/null; then SRC=0; else SRC=$?; fi
+}
+age_manifests() { # age_manifests <dir> <horas>: reescribe finished_at de cada manifest a «ahora - horas»
+  python3 -I - "$1" "$2" <<'PY'
+import datetime, glob, json, os, sys
+d, h = sys.argv[1], float(sys.argv[2])
+ts = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")
+for f in glob.glob(os.path.join(d, "*.manifest.json")):
+    m = json.load(open(f)); m["finished_at"] = ts
+    json.dump(m, open(f, "w"))
+PY
+}
+copy_backups() { rm -rf "$2"; cp -R "$1" "$2"; }
+st0="$(hits /st)"; sf0="$(hits /st/fail)"
+run_status "$BACKUP_DIR" DF_LIMIT_PCT=100
+t "status.sh con un respaldo reciente sale con 0" [ "$SRC" = 0 ]
+t "...envía el latido de éxito" [ "$(hits /st)" = "$((st0 + 1))" ]
+t "...y ningún latido de fallo" [ "$(hits /st/fail)" = "$sf0" ]
+t "...imprime APP_VERSION" grep -q 'APP_VERSION=1.2.3' "$TMP/status.out"
+t "...imprime la versión de Flyway" grep -q 'flyway_version=39' "$TMP/status.out"
+t "...imprime df /" grep -qi 'df /' "$TMP/status.out"
+t "...imprime la edad del último respaldo correcto" grep -q 'ultimo_respaldo_edad_h=' "$TMP/status.out"
+t "...imprime git describe" grep -q 'git_describe=' "$TMP/status.out"
+t "...imprime la versión de runc" grep -q 'runc' "$TMP/status.out"
+
+copy_backups "$BACKUP_DIR" "$TMP/bk-old"; age_manifests "$TMP/bk-old" 10
+st0="$(hits /st)"; sf0="$(hits /st/fail)"
+run_status "$TMP/bk-old" DF_LIMIT_PCT=100
+t "status.sh con el último respaldo de hace 10 h sale con 1" [ "$SRC" = 1 ]
+t "...avisa que el respaldo es antiguo" grep -q 'más de 8 h' "$TMP/status.err"
+t "...envía el latido de fallo" [ "$(hits /st/fail)" = "$((sf0 + 1))" ]
+t "...y no el de éxito" [ "$(hits /st)" = "$st0" ]
+
+copy_backups "$BACKUP_DIR" "$TMP/bk-7h"; age_manifests "$TMP/bk-7h" 7
+run_status "$TMP/bk-7h" DF_LIMIT_PCT=100
+t "status.sh con el último respaldo de hace 7 h (< 8 h) sale con 0" [ "$SRC" = 0 ]
+
+t "preparación: df / usa más del 0 %" bash -c '[ "$(df -P / | awk "NR==2 {gsub(\"%\", \"\", \$5); print \$5}")" -gt 0 ]'
+st0="$(hits /st)"; sf0="$(hits /st/fail)"
+run_status "$BACKUP_DIR" DF_LIMIT_PCT=0
+t "status.sh con df / por encima del límite sale con 1" [ "$SRC" = 1 ]
+t "...avisa del disco" grep -q 'df /' "$TMP/status.err"
+t "...envía el latido de fallo" [ "$(hits /st/fail)" = "$((sf0 + 1))" ]
+t "...y no el de éxito" [ "$(hits /st)" = "$st0" ]
+
+mkdir -p "$TMP/bk-vacio"
+run_status "$TMP/bk-vacio" DF_LIMIT_PCT=100
+t "status.sh sin ningún respaldo sale con 1" [ "$SRC" = 1 ]
+t "...lo dice" grep -q 'ningún respaldo correcto' "$TMP/status.err"
+copy_backups "$BACKUP_DIR" "$TMP/bk-sindump"; rm -f "$TMP"/bk-sindump/*.dump.age
+run_status "$TMP/bk-sindump" DF_LIMIT_PCT=100
+t "un manifest sin su dump no cuenta como respaldo correcto" [ "$SRC" = 1 ]
+
+# === 8. install-cron.sh (Task 3) =============================================================
+CRON_FILE="$TMP/cron.d/aulasvirtuales"
+: > "$TMP/env-default"
+inst() { CRON_FILE="$CRON_FILE" BACKUP_ENV_FILE="$TMP/env-default" bash "$BIN/install-cron.sh" >"$TMP/inst.out" 2>"$TMP/inst.err"; }
+t "install-cron.sh escribe el archivo de cron" inst
+t "el archivo existe" test -f "$CRON_FILE"
+cp "$CRON_FILE" "$TMP/cron.first"
+t "install-cron.sh es idempotente: la segunda ejecución deja el mismo archivo" bash -c 'bash "$0" >/dev/null 2>&1 && cmp "$1" "$2"' "$BIN/install-cron.sh" "$CRON_FILE" "$TMP/cron.first"
+cron_has() { grep -Eq -- "$1" "$CRON_FILE"; }
+t "respaldo cada 6 h en el minuto 17, como root" cron_has '^17 \*/6 \* \* \* root .*/backup\.sh scheduled'
+t "restore-check los domingos a las 03:30" cron_has '^30 3 \* \* 0 root .*/restore-check\.sh'
+t "restore-check usa la identidad de verificación del servidor" cron_has '^30 3 .*AGE_IDENTITY_FILE=/etc/aulasvirtuales/age-check\.key .*restore-check\.sh'
+t "status diario a las 07:00" cron_has '^0 7 \* \* \* root .*/status\.sh'
+t "limpieza semanal de imágenes conservando las tres últimas aulasvirtuales/backend" \
+  cron_has '^[0-9]+ [0-9]+ \* \* [0-6] root .*docker image prune.*aulasvirtuales/backend.*tail -n \+4'
+t "la limpieza redirige TODOS sus comandos al log (entre llaves)" cron_has '^[0-9]+ [0-9]+ .* root .*\{ docker image prune .*docker rmi \|\| true; \} >> '
+t "las cuatro tareas cargan /etc/default/aulasvirtuales-backup" bash -c '[ "$(grep -c "^[0-9].* root " "$0")" = 4 ]' "$CRON_FILE"
+sed "s#$TMP/env-default#/etc/default/aulasvirtuales-backup#g" "$CRON_FILE" > "$TMP/cron.default"
+t "...desde /etc/default/aulasvirtuales-backup por defecto" bash -c '[ "$(grep "^[0-9].* root " "$0" | grep -c "/etc/default/aulasvirtuales-backup")" = 4 ]' "$TMP/cron.default"
+t "el archivo de cron termina en salto de línea" bash -c '[ -z "$(tail -c 1 "$0")" ]' "$CRON_FILE"
+t "no contiene claves (AGE-SECRET-KEY)" bash -c '! grep -q "AGE-SECRET-KEY" "$0"' "$CRON_FILE"
+t "permisos 644" bash -c '[ "$(find "$0" -perm 644 | wc -l | tr -d " ")" = 1 ]' "$CRON_FILE"
+t "no quedan temporales junto al archivo de cron" [ "$(find "$TMP/cron.d" -type f | wc -l | tr -d ' ')" = 1 ]
+cron_cmd() { grep -E "$1" "$CRON_FILE" | head -n 1 | cut -d' ' -f7-; }
+for pat in 'backup\.sh scheduled' 'restore-check\.sh' 'status\.sh' 'docker image prune'; do
+  t "sintaxis bash válida del comando: $pat" bash -c 'cmd="$(grep -E "$1" "$2" | head -n 1 | cut -d" " -f7-)"; [ -n "$cmd" ] && bash -n -c "$cmd"' _ "$pat" "$CRON_FILE"
+done
+# La limpieza de verdad, con un docker de mentira: 5 imágenes (la más nueva primero) -> se borran las 2 más viejas.
+mkdir -p "$TMP/stub"
+cat > "$TMP/stub/docker" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB_LOG"
+case "$1" in
+  images) printf 'aulasvirtuales/backend:v5\naulasvirtuales/backend:v4\naulasvirtuales/backend:v3\n<none>:<none>\naulasvirtuales/backend:v2\naulasvirtuales/backend:v1\n' ;;
+esac
+STUB
+chmod +x "$TMP/stub/docker"
+: > "$TMP/stub.log"
+PRUNE_CMD="$(grep -E 'docker image prune' "$CRON_FILE" | head -n 1 | cut -d' ' -f7-)"
+PATH="$TMP/stub:$PATH" STUB_LOG="$TMP/stub.log" bash -c "$PRUNE_CMD" >/dev/null 2>&1 || true
+t "la limpieza hace docker image prune" grep -q '^image prune' "$TMP/stub.log"
+t "la limpieza borra las imágenes backend más viejas (v2 y v1)" bash -c 'grep -q "^rmi aulasvirtuales/backend:v2$" "$0" && grep -q "^rmi aulasvirtuales/backend:v1$" "$0"' "$TMP/stub.log"
+t "la limpieza conserva las tres últimas (v5, v4, v3) y no toca <none>" bash -c '! grep -E "^rmi .*(v5|v4|v3|none)" "$0"' "$TMP/stub.log"
+
+for f in status.sh install-cron.sh; do
+  t "bash -n $f" bash -n "$BIN/$f"
+done
 for f in restore.sh restore-check.sh lib/restore-lib.sh; do
   t "bash -n $f" bash -n "$BIN/$f"
 done
