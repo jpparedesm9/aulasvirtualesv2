@@ -60,4 +60,8 @@ public interface Materials {
      * ver el curso. Lista vacía si no hay vídeos o vectores de ese modelo.
      */
     List<VideoChunkMatch> searchVideoChunks(UUID courseId, String modelId, float[] query, int limit);
+    /** ¿Tiene la institución actual activadas las reuniones en vídeo? {@code false} si el superadmin nunca la ha tocado. */
+    boolean meetingsEnabled();
+    /** Activa o desactiva las reuniones de la institución actual (solo la API de plataforma). */
+    void setMeetingsEnabled(boolean enabled);
 }

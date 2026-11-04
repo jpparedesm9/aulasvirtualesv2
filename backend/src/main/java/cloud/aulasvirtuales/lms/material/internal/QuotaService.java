@@ -157,6 +157,20 @@ public class QuotaService implements VideoLimits {
         return quotas.save(q);
     }
 
+    /** ¿Reuniones activadas para la institución actual? Sin fila de cuota = no. */
+    public boolean meetingsEnabled() {
+        return override().map(TenantQuota::isMeetingsEnabled).orElse(false);
+    }
+
+    /** Solo la API de plataforma. Crea la fila de cuota con los defectos si la institución no la tenía. */
+    @Transactional
+    public TenantQuota setMeetingsEnabled(boolean enabled) {
+        UUID tenantId = TenantContext.require();
+        TenantQuota q = quotas.findById(tenantId).orElseGet(() -> new TenantQuota(tenantId));
+        q.setMeetingsEnabled(enabled);
+        return quotas.save(q);
+    }
+
     /** Fija (o borra con nulos) las cuatro cuotas de la institución actual. Lo usa solo la API de plataforma. */
     @Transactional
     public TenantQuota saveOverride(Long fileBytesLimit, Long maxFileBytes, Long videoBytesLimit, Long maxVideoBytes) {
