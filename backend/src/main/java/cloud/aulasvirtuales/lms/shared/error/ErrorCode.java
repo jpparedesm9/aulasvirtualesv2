@@ -83,6 +83,15 @@ public enum ErrorCode {
     EVENT_ATTENDANCE_CLOSED(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.attendance-closed"),
     EVENT_COHORT_INVALID(HttpStatus.UNPROCESSABLE_CONTENT, "error.event.cohort-invalid"),
     CALENDAR_RANGE_INVALID(HttpStatus.BAD_REQUEST, "error.calendar.range-invalid"),
+    MEETINGS_NOT_CONFIGURED(HttpStatus.CONFLICT, "error.meetings.not-configured"),
+    MEETINGS_NOT_ENABLED(HttpStatus.CONFLICT, "error.meetings.not-enabled"),
+    MEETING_NOT_AVAILABLE(HttpStatus.CONFLICT, "error.meeting.not-available"),
+    MEETING_CLOSED(HttpStatus.CONFLICT, "error.meeting.closed"),
+    MEETING_PROVIDER_ERROR(HttpStatus.BAD_GATEWAY, "error.meeting.provider-error"),
+    RECORDING_NOT_READY(HttpStatus.CONFLICT, "error.recording.not-ready"),
+    RECORDING_ALREADY_PUBLISHED(HttpStatus.CONFLICT, "error.recording.already-published"),
+    RECORDING_PUBLISHED(HttpStatus.CONFLICT, "error.recording.published"),
+    EVENT_WITHOUT_COURSE(HttpStatus.CONFLICT, "error.event.without-course"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "error.internal");
 
     private final HttpStatus status;

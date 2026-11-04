@@ -171,6 +171,35 @@ class SettingRegistryTest {
     }
 
     @Test
+    void registryMarksSecrets() {
+        assertThat(SettingKeys.REALTIMEKIT).hasSize(8).allMatch(k -> k.startsWith("meetings.realtimekit."));
+        assertThat(SettingRegistry.require(SettingKeys.REALTIMEKIT_API_TOKEN).secret()).isTrue();
+        assertThat(SettingRegistry.require(SettingKeys.REALTIMEKIT_INBOX_ACCESS_KEY).secret()).isTrue();
+        assertThat(SettingRegistry.require(SettingKeys.REALTIMEKIT_INBOX_SECRET_KEY).secret()).isTrue();
+        assertThat(SettingRegistry.require(SettingKeys.REALTIMEKIT_ACCOUNT_ID).secret()).isFalse();
+        assertThat(SettingRegistry.require(SettingKeys.REALTIMEKIT_APP_ID).secret()).isFalse();
+        assertThat(SettingRegistry.require(SettingKeys.REALTIMEKIT_INBOX_BUCKET).secret()).isFalse();
+        assertThat(SettingRegistry.require(SettingKeys.REALTIMEKIT_PRESET_HOST).secret()).isFalse();
+        assertThat(SettingRegistry.require(SettingKeys.REALTIMEKIT_PRESET_PARTICIPANT).secret()).isFalse();
+    }
+
+    @Test
+    void realtimeKitSettingsAreValidated() {
+        assertThat(err(SettingKeys.REALTIMEKIT_ACCOUNT_ID, "0123456789abcdef0123456789ABCDEF")).isNull();
+        assertThat(err(SettingKeys.REALTIMEKIT_ACCOUNT_ID, "0123456789abcdef")).isNotNull();
+        assertThat(err(SettingKeys.REALTIMEKIT_ACCOUNT_ID, "zzzz456789abcdef0123456789abcdef")).isNotNull();
+        assertThat(err(SettingKeys.REALTIMEKIT_APP_ID, "11111111-2222-3333-4444-555555555555")).isNull();
+        assertThat(err(SettingKeys.REALTIMEKIT_APP_ID, "no-es-un-uuid")).isNotNull();
+        assertThat(err(SettingKeys.REALTIMEKIT_INBOX_BUCKET, "bandeja-aulas")).isNull();
+        assertThat(err(SettingKeys.REALTIMEKIT_INBOX_BUCKET, "Bandeja_Aulas")).isNotNull();
+        assertThat(err(SettingKeys.REALTIMEKIT_INBOX_BUCKET, "-bandeja")).isNotNull();
+        assertThat(err(SettingKeys.REALTIMEKIT_API_TOKEN, "tok_abc123")).isNull();
+        assertThat(err(SettingKeys.REALTIMEKIT_API_TOKEN, "con espacio")).isNotNull();
+        assertThat(err(SettingKeys.REALTIMEKIT_PRESET_HOST, "group_call_host")).isNull();
+        assertThat(err(SettingKeys.REALTIMEKIT_PRESET_PARTICIPANT, "con espacio")).isNotNull();
+    }
+
+    @Test
     void unknownKeysAreRejected() {
         assertThatThrownBy(() -> SettingRegistry.require("nope.nothing")).isInstanceOf(DomainException.class);
     }

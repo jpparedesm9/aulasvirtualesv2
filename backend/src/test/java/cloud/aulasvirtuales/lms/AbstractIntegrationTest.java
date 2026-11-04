@@ -5,6 +5,7 @@ import cloud.aulasvirtuales.lms.support.FakeBrevo;
 import cloud.aulasvirtuales.lms.support.FakeCloudflare;
 import cloud.aulasvirtuales.lms.support.FakeBunny;
 import cloud.aulasvirtuales.lms.support.FakePayPal;
+import cloud.aulasvirtuales.lms.support.FakeRealtimeKit;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
@@ -51,6 +52,8 @@ public abstract class AbstractIntegrationTest {
         r.add("app.media.bunny.api-base-url", () -> FakeBunny.get().baseUrl());   // nunca la API real de Bunny
         r.add("app.mail.brevo.api-base-url", () -> FakeBrevo.get().baseUrl());   // nunca la API real de Brevo
         r.add("app.mail.cloudflare.api-base-url", () -> FakeCloudflare.get().baseUrl());   // nunca la API real de Cloudflare
+        r.add("app.calendar.realtimekit.api-base-url", () -> FakeRealtimeKit.get().baseUrl());   // nunca la API real de RealtimeKit
+        r.add("app.calendar.realtimekit.webhook-keys-url", () -> FakeRealtimeKit.get().webhookKeysUrl());
         r.add("app.billing.paypal.api-base-url", () -> FakePayPal.get().baseUrl());   // nunca PayPal real
         r.add("app.ai.bedrock-endpoint", () -> FakeBedrock.get().baseUrl());     // nunca AWS real
         if (EXTERNAL_DB != null) {
