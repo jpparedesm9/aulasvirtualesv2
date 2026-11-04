@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Ejecuta el arnés (run.sh) dentro de un contenedor alpine desechable, para no
-# instalar age/rclone en la máquina del programador. El repositorio va montado de
-# solo lectura en /w y el socket de Docker se comparte: los `docker run`/`docker exec`
+# Ejecuta el arnés (run.sh) y las pruebas migrations_test.sh y deploy_test.sh dentro de un
+# contenedor alpine desechable, para no instalar age/rclone en la máquina del programador.
+# El repositorio va montado de solo lectura en /w y el socket de Docker se comparte: los `docker run`/`docker exec`
 # del arnés hablan con el Docker del anfitrión.
 set -euo pipefail
 
@@ -16,7 +16,11 @@ exec docker run --rm \
   -v "$ROOT":/w:ro \
   -v "$SOCK":/var/run/docker.sock \
   "$IMAGE" sh -c '
-    out="$(apk add --no-cache -q bash coreutils age rclone docker-cli postgresql17-client python3 curl 2>&1)" ||
+    out="$(apk add --no-cache -q bash coreutils age rclone docker-cli postgresql17-client python3 curl git 2>&1)" ||
       { echo "$out" >&2; exit 1; }
-    exec bash /w/infra/bin/test/run.sh
+    rc=0
+    for t in run.sh migrations_test.sh deploy_test.sh; do
+      bash "/w/infra/bin/test/$t" || rc=1
+    done
+    exit "$rc"
   '
