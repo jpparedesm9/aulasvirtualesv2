@@ -37,6 +37,8 @@ public class SecurityConfig {
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/bunny-stream").permitAll();
                     // Webhook del servicio de vídeo: público; se autentica por HMAC de los bytes crudos (VideoServiceWebhookController).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/video-service").permitAll();
+                    // Webhook de RealtimeKit: público; se autentica por la firma RSA de los bytes crudos (RealtimeKitWebhookController).
+                    a.requestMatchers(HttpMethod.POST, "/api/webhooks/realtimekit").permitAll();
                     // Webhook de PayPal: público; se autentica verificando la firma con PayPal (PayPalWebhookService).
                     a.requestMatchers(HttpMethod.POST, "/api/webhooks/paypal").permitAll();
                     if (adminApi) a.requestMatchers("/api/platform/**").hasAuthority("PLATFORM_ADMIN");
@@ -67,6 +69,7 @@ public class SecurityConfig {
                 paths.matcher("/api/public/**"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/bunny-stream"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/video-service"),
+                paths.matcher(HttpMethod.POST, "/api/webhooks/realtimekit"),
                 paths.matcher(HttpMethod.POST, "/api/webhooks/paypal"),
                 paths.matcher("/.well-known/**"));
         return request -> ignored.matches(request) ? null : delegate.resolve(request);

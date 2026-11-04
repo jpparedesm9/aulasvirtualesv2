@@ -93,6 +93,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 Map.entry("/api/webhooks/bunny-stream", 300),
                 // Webhook del servicio de vídeo: mismo criterio que el de Bunny
                 Map.entry("/api/webhooks/video-service", 300),
+                // Webhook de RealtimeKit: mismo criterio (varios avisos por reunión y grabación)
+                Map.entry("/api/webhooks/realtimekit", 300),
                 // Webhook de PayPal: cada llamada cuesta una verificación contra PayPal; el tráfico legítimo es de unas pocas por minuto
                 Map.entry("/api/webhooks/paypal", 60));
     }

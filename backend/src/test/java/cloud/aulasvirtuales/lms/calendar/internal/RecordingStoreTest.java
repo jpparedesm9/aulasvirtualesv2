@@ -1,0 +1,152 @@
+package cloud.aulasvirtuales.lms.calendar.internal;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.calendar.internal.RecordingStore.Row;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
+
+class RecordingStoreTest extends AbstractIntegrationTest {
+    @Autowired RecordingStore store;
+    @Autowired EventStore events;
+    @Autowired TestFixtures fixtures;
+    @Autowired Environment env;
+    @Autowired TransactionTemplate tx;
+
+    private UUID event(TestFixtures.ProvisionedTenant t) {
+        return events.insert(new EventStore.Row(null, null, "Clase", "", Instant.parse("2026-11-03T15:00:00Z"), 60, "America/Guayaquil", "ONLINE",
+                "https://zoom.us/j/1", null, null, t.adminUserId(), null, null, 0, null, null, null, false, null, null, null, null));
+    }
+
+    private static Row row(UUID event, UUID rtk, UUID meeting, String status) {
+        return new Row(null, event, rtk, meeting, null, status, null, null, null, null, null, null, null, null, null, null);
+    }
+
+    private static Row patch(String inbox, Long size, Integer duration, Instant stopped) {
+        return new Row(null, null, null, null, null, null, null, null, inbox, size, duration, null, stopped, null, null, null);
+    }
+
+    private UUID readyAsset(UUID tenant) {
+        UUID id = UUID.randomUUID();
+        try (var ds = new SingleConnectionDataSource(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password"), true)) {
+            new JdbcTemplate(ds).update("INSERT INTO asset(id, tenant_id, storage_key, content_type, size_bytes, original_filename, visibility, status, purpose) "
+                    + "VALUES (?, ?, ?, 'video/mp4', 10, 'g.mp4', 'PRIVATE', 'READY', 'COURSE_VIDEO')", id, tenant, "store/" + id);
+        }
+        return id;
+    }
+
+    @Test
+    void insertFindAndByEvent() {
+        var t = fixtures.provision("recst");
+        TenantContext.runAs(t.tenantId(), () -> {
+            UUID e = event(t), rtk = UUID.randomUUID(), meeting = UUID.randomUUID();
+            UUID id = store.insert(row(e, rtk, meeting, "RECORDING"));
+            Row saved = store.find(id).orElseThrow();
+            assertThat(saved.eventId()).isEqualTo(e);
+            assertThat(saved.rtkMeetingId()).isEqualTo(meeting);
+            assertThat(saved.status()).isEqualTo("RECORDING");
+            assertThat(saved.sizeBytes()).isNull();
+            assertThat(saved.durationSeconds()).isNull();
+            assertThat(store.findByRtkId(rtk)).map(Row::id).contains(id);
+            assertThat(store.insert(row(e, rtk, meeting, "RECORDING"))).as("misma grabación de RealtimeKit: devuelve la existente").isEqualTo(id);
+            UUID other = store.insert(row(e, UUID.randomUUID(), meeting, "RECORDING"));
+            assertThat(store.byEvent(e)).extracting(Row::id).containsExactly(id, other);
+            assertThat(store.eventOfMeeting(meeting)).contains(e);
+            assertThat(store.eventOfMeeting(UUID.randomUUID())).isEmpty();
+            assertThat(store.delete(id)).isTrue();
+            assertThat(store.find(id)).isEmpty();
+        });
+    }
+
+    @Test
+    void advanceOnlyMovesForwardAndAppliesThePatch() {
+        var t = fixtures.provision("recadv");
+        TenantContext.runAs(t.tenantId(), () -> {
+            UUID id = store.insert(row(event(t), UUID.randomUUID(), UUID.randomUUID(), "RECORDING"));
+            Instant stop = Instant.parse("2026-11-03T16:00:00Z");
+            assertThat(store.advance(id, "UPLOADING", patch(null, null, null, null))).isTrue();
+            assertThat(store.advance(id, "UPLOADING", patch(null, null, null, null))).as("mismo estado: nada que avanzar").isFalse();
+            assertThat(store.advance(id, "RECORDING", patch(null, null, null, null))).isFalse();
+            assertThat(store.advance(id, "IMPORTING", patch("t/e/f.mp4", 10L, 30, stop))).isTrue();
+            Row r = store.find(id).orElseThrow();
+            assertThat(r.status()).isEqualTo("IMPORTING");
+            assertThat(r.inboxKey()).isEqualTo("t/e/f.mp4");
+            assertThat(r.sizeBytes()).isEqualTo(10L);
+            assertThat(r.durationSeconds()).isEqualTo(30);
+            assertThat(r.stoppedAt()).isEqualTo(stop);
+            assertThat(store.advance(id, "UPLOADING", patch("otra", 99L, 99, null))).isFalse();
+            assertThat(store.find(id).orElseThrow().inboxKey()).isEqualTo("t/e/f.mp4");
+        });
+    }
+
+    @Test
+    void failIsRefusedOnReadyAndAFailedRowDoesNotAdvance() {
+        var t = fixtures.provision("recfail");
+        UUID asset = readyAsset(t.tenantId());
+        TenantContext.runAs(t.tenantId(), () -> {
+            UUID e = event(t);
+            UUID failing = store.insert(row(e, UUID.randomUUID(), UUID.randomUUID(), "UPLOADING"));
+            assertThat(store.fail(failing, "rtk-errored")).isTrue();
+            Row f = store.find(failing).orElseThrow();
+            assertThat(f.status()).isEqualTo("FAILED");
+            assertThat(f.error()).isEqualTo("rtk-errored");
+            assertThat(store.advance(failing, "IMPORTING", patch("x", null, null, null))).isFalse();
+
+            UUID done = store.insert(row(e, UUID.randomUUID(), UUID.randomUUID(), "IMPORTING"));
+            assertThat(store.ready(done, asset)).isTrue();
+            assertThat(store.ready(done, asset)).isFalse();
+            assertThat(store.fail(done, "late")).isFalse();
+            assertThat(store.advance(done, "READY", patch(null, null, null, null))).isFalse();
+            Row r = store.find(done).orElseThrow();
+            assertThat(r.status()).isEqualTo("READY");
+            assertThat(r.assetId()).isEqualTo(asset);
+            assertThat(r.error()).isNull();
+        });
+    }
+
+    @Test
+    void staleLockImportingAndPublished() {
+        var t = fixtures.provision("recstale");
+        TenantContext.runAs(t.tenantId(), () -> {
+            UUID e = event(t);
+            UUID importing = store.insert(row(e, UUID.randomUUID(), UUID.randomUUID(), "IMPORTING"));
+            UUID uploading = store.insert(row(e, UUID.randomUUID(), UUID.randomUUID(), "UPLOADING"));
+            UUID recording = store.insert(row(e, UUID.randomUUID(), UUID.randomUUID(), "RECORDING"));
+            Instant later = Instant.now().plusSeconds(60);
+            assertThat(store.stale(Set.of("IMPORTING", "UPLOADING"), later, 10)).extracting(Row::id).containsExactlyInAnyOrder(importing, uploading);
+            assertThat(store.stale(Set.of("IMPORTING"), later, 10)).extracting(Row::id).containsExactly(importing);
+            assertThat(store.stale(Set.of("IMPORTING"), later, 0)).isEmpty();
+            assertThat(store.stale(Set.of("RECORDING"), Instant.now().minusSeconds(3600), 10)).isEmpty();
+            assertThat(store.stale(Set.of(), later, 10)).isEqualTo(List.of());
+            assertThat(store.lockImporting(importing)).isPresent();
+            assertThat(store.lockImporting(uploading)).isEmpty();
+            assertThat(store.lockImporting(recording)).isEmpty();
+            assertThat(store.setPublished(importing, null)).isTrue();
+        });
+    }
+
+    @Test
+    void anotherTenantDoesNotSeeTheRows() {
+        var a = fixtures.provision("recta");
+        var b = fixtures.provision("rectb");
+        UUID rtk = UUID.randomUUID();
+        UUID id = TenantContext.runAs(a.tenantId(), () -> store.insert(row(event(a), rtk, UUID.randomUUID(), "RECORDING")));
+        TenantContext.runAs(b.tenantId(), () -> {
+            assertThat(store.find(id)).isEmpty();
+            assertThat(store.findByRtkId(rtk)).isEmpty();
+            assertThat(store.fail(id, "x")).isFalse();
+        });
+    }
+}
