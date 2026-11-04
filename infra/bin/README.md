@@ -73,6 +73,11 @@ Aquí van los respaldos y la restauración. El despliegue por etiqueta (`deploy.
    HC_STATUS_URL=https://hc-ping.com/<uuid-status>
    ```
 
+   Cada ruta de `SECRETS_FILES` debe existir (`backup.sh` falla si falta una): el directorio
+   `/opt/aulasvirtuales-env`, el `.env` y la `deploy_key` se crean en `docs/deploy.md` §6.12,
+   pasos 1 y 2, **antes** de este paso. No pongas `COMPOSE_FILE` ni `ENV_FILE` aquí: los valores
+   por defecto son los definitivos y `deploy.sh` carga este mismo archivo.
+
    Define `AGE_RECIPIENT_CHECK` **antes del primer respaldo**: un dump hecho sin ella no lo puede
    descifrar `restore-check.sh`.
 

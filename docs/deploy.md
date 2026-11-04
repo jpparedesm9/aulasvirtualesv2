@@ -310,13 +310,15 @@ Esperado: `infra-app-1`, `infra-app-2`, `infra-platform-app-1`, `infra-postgres-
 
 #### 6.5.1 Construir fuera del servidor (`--image`)
 
-Si el servidor sufre al compilar, se construye en tu máquina y se copia la imagen (si la imagen cargada no se llama como la etiqueta, `deploy.sh` la renombra):
+Si el servidor sufre al compilar, se construye en tu máquina y se copia la imagen (si la imagen cargada no se llama como la etiqueta, `deploy.sh` la renombra). **La imagen debe ser `linux/amd64`**: el CT 103 es x86_64 (`uname -m`) y una Mac con Apple Silicon construye `arm64` por defecto. Una imagen de otra arquitectura falla con `exec format error` en el paso 7, **después** del punto de no retorno y con las réplicas anteriores ya reemplazadas: la API queda caída hasta hacer rollback. Por eso se fuerza la plataforma y se comprueba **antes de copiar**:
 
 ```bash
-docker build -t aulasvirtuales/backend:vX.Y.Z backend && docker save aulasvirtuales/backend:vX.Y.Z -o backend-vX.Y.Z.tar
-scp backend-vX.Y.Z.tar root@94.130.223.29:/root/ && ssh root@94.130.223.29 'pct push 103 /root/backend-vX.Y.Z.tar /root/backend-vX.Y.Z.tar'
-# dentro del CT, en tmux:
-/opt/aulasvirtuales/infra/bin/deploy.sh vX.Y.Z --image /root/backend-vX.Y.Z.tar
+docker build --platform linux/amd64 -t aulasvirtuales/backend:vX.Y.Z backend
+docker image inspect --format '{{.Architecture}}' aulasvirtuales/backend:vX.Y.Z      # debe imprimir: amd64
+docker save aulasvirtuales/backend:vX.Y.Z | gzip > backend-vX.Y.Z.tar.gz
+scp backend-vX.Y.Z.tar.gz root@94.130.223.29:/root/ && ssh root@94.130.223.29 'pct push 103 /root/backend-vX.Y.Z.tar.gz /root/backend-vX.Y.Z.tar.gz'
+# dentro del CT, en tmux (docker load lee el .tar.gz directamente):
+/opt/aulasvirtuales/infra/bin/deploy.sh vX.Y.Z --image /root/backend-vX.Y.Z.tar.gz
 ```
 
 #### 6.5.2 Si algo falla
@@ -459,18 +461,46 @@ Dos procesos Java más Postgres e imágenes en un disco de 20 GB: vigilar disco 
 
 ### 6.12 Primera puesta en marcha de los scripts (transición del servidor actual)
 
-Solo se hace **una vez**, la ejecuta el operador y no se ha probado contra el servidor real (nada de `infra/bin/` se ha ejecutado aún en el CT 103, ni contra R2 ni contra Healthchecks). Hoy `/opt/aulasvirtuales` es una copia subida por `tar` y el `.env` está en `/opt/aulasvirtuales/infra/.env`; la imagen en marcha es `aulasvirtuales/backend:latest`, construida en el CT.
+Solo se hace **una vez**, la ejecuta el operador y no se ha probado contra el servidor real (nada de `infra/bin/` se ha ejecutado aún en el CT 103, ni contra R2 ni contra Healthchecks). Hoy `/opt/aulasvirtuales` es una copia subida por `tar` que contiene `infra/docker-compose.api.yml` (el compose **anterior a la migración**, hoy renombrado `compose.prod.yml`; es el único sitio de este documento donde se nombra) y `infra/.env`; la imagen en marcha es `aulasvirtuales/backend:latest`, construida en el CT.
+
+El orden evita que un comando dependa de algo que se crea después: **primero** el directorio de entorno, la deploy key y el clon en su sitio definitivo; **después** los respaldos, que así se configuran una sola vez, sin rutas provisionales que haya que deshacer. Mover el directorio no para los contenedores.
 
 **Antes (acciones del usuario):** copiar `SETTINGS_MASTER_KEY` y la clave privada de `age` al gestor de contraseñas; ampliar el disco del CT (`pct resize 103 rootfs +40G`); añadir el CT 103 al `vzdump` semanal del host; crear el bucket R2 `aulasvirtuales-backups` (Bucket Lock de 35 días **por verificar** que la cuenta lo ofrece, ciclo de vida y token `Object Read & Write` limitado a ese bucket); alta en Healthchecks.io.
 
-1. **Respaldos primero** (valor inmediato, no cambia el despliegue): clonar el repositorio con la deploy key de solo lectura en una ruta temporal, `apt install age rclone`, configurar `/etc/default/aulasvirtuales-backup` y la clave de verificación (`infra/bin/README.md`, pasos 1 a 8), `backup.sh manual`, comprobar los tres objetos en el bucket y `restore-check.sh` en verde; `install-cron.sh`. Mientras el servidor no esté en el esquema nuevo, apunta `COMPOSE_FILE` y `ENV_FILE` de los scripts al compose y al `.env` viejos (el compose de la API que hay ahora en `/opt/aulasvirtuales/infra/` y su `.env`). Anotar tamaño de la base y duración del volcado.
-2. **Mover el `.env`:** `install -d -m 700 /opt/aulasvirtuales-env && cp -p /opt/aulasvirtuales/infra/.env /opt/aulasvirtuales-env/.env && chmod 600 /opt/aulasvirtuales-env/.env`.
-3. **Sustituir `/opt/aulasvirtuales` por el clon.** Los contenedores siguen corriendo mientras tanto. `mv /opt/aulasvirtuales /opt/aulasvirtuales.viejo` y `git clone` del repositorio en `/opt/aulasvirtuales` con la deploy key de solo lectura. Con el directorio viejo se va el compose antiguo que dejó el `tar` en `infra/` (el `docker-compose*.yml` de la API, anterior a `compose.prod.yml`; si en cambio conservas el directorio, **bórralo a mano**: comparte el nombre de proyecto `infra` y su `APP_VERSION` por defecto es `latest`). **No debe existir `infra/.env`** en el clon ni en el servidor: Compose lo leería por su cuenta. El primer `deploy.sh` recrea Caddy porque aún no hay `sha256` guardado de `Caddyfile.api` (el bind mount apunta al archivo nuevo).
-4. **Versión de partida en el `.env`:** la imagen actual es `latest` y `APP_VERSION=latest` (o ausente). `deploy.sh` guardará `latest` como `.previous`; `latest` **no es una etiqueta de git**, así que el primer rollback automático no existe: la vuelta atrás de este primer despliegue es manual (`docker compose ... up -d --scale app=2` con `APP_VERSION=latest` y el compose viejo que quedó en `/opt/aulasvirtuales.viejo/infra/`).
-5. **Flyway:** `deploy.sh` lee la versión con `SELECT max(version::int) FROM flyway_schema_history WHERE success`. Esa tabla existe en la base actual (V39 aplicada); solo si no existiera, exporta `FLYWAY_VERSION_OVERRIDE=0` en esa ejecución.
-6. **Primer despliegue con una etiqueta SIN migración nueva** (para probar solo la mecánica; corte de unos segundos por réplica: hazlo en horario de poco uso) y siempre con `--dry-run` primero: `deploy.sh vX.Y.Z --dry-run`, luego sin `--dry-run` dentro de `tmux` (§6.5). Después `infra/bin/status.sh` limpio y el humo de §6.7.
-7. **Restauración completa cronometrada** en un CT desechable o en local (`make up` y `restore.sh`), con el último dump bajado del bucket: anotar la duración (RTO real) y la fecha en `memory/knowledge/infra-produccion.md` y repetirla cada trimestre.
-8. **Comprobación externa** de `api.`, `testing.` y `admin.` en Healthchecks.io y prueba de alerta (parar un servicio 2 minutos).
+1. **Directorio de entorno y deploy key** (en el CT, como root). La clave vive **solo** en `/opt/aulasvirtuales-env/deploy_key` (modo 600, fuera del clon); `infra/bin/README.md` la incluye en `SECRETS_FILES` para respaldarla cifrada:
+
+   ```bash
+   install -d -m 700 /opt/aulasvirtuales-env
+   ssh-keygen -t ed25519 -N '' -C aulasvirtuales-deploy -f /opt/aulasvirtuales-env/deploy_key
+   cat /opt/aulasvirtuales-env/deploy_key.pub
+   ```
+
+   Añade esa clave pública en GitHub (repositorio → Settings → Deploy keys) **sin** «Allow write access».
+2. **Mover el `.env`** (copia; el original sigue en el directorio viejo) y asegurar `APP_VERSION`, que `compose.prod.yml` exige:
+
+   ```bash
+   cp -p /opt/aulasvirtuales/infra/.env /opt/aulasvirtuales-env/.env && chmod 600 /opt/aulasvirtuales-env/.env
+   grep -q '^APP_VERSION=' /opt/aulasvirtuales-env/.env || echo APP_VERSION=latest >> /opt/aulasvirtuales-env/.env
+   ```
+3. **Sustituir `/opt/aulasvirtuales` por el clon.** El `git` de root usa la deploy key por la opción `core.sshCommand` del propio clon (la que lee `deploy.sh` en su `git fetch --tags`); no hace falta tocar `~/.ssh/config`:
+
+   ```bash
+   mv /opt/aulasvirtuales /opt/aulasvirtuales.viejo
+   SSH='ssh -i /opt/aulasvirtuales-env/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new'
+   GIT_SSH_COMMAND="$SSH" git clone <url-ssh-del-repositorio> /opt/aulasvirtuales
+   git -C /opt/aulasvirtuales config core.sshCommand "$SSH"
+   git -C /opt/aulasvirtuales fetch --tags                      # debe terminar sin pedir nada
+   test ! -e /opt/aulasvirtuales/infra/.env && echo "sin infra/.env: bien"
+   docker compose -f /opt/aulasvirtuales/infra/compose.prod.yml --env-file /opt/aulasvirtuales-env/.env ps
+   ```
+
+   El último comando debe listar los contenedores `infra-*` que siguen corriendo (mismo nombre de proyecto, `infra`). Con el directorio viejo queda `/opt/aulasvirtuales.viejo/infra/docker-compose.api.yml`: **no lo borres hasta que el primer despliegue haya salido bien** (es la vuelta atrás manual del paso 5 y el contenedor de Caddy en marcha sigue viendo el `Caddyfile.api` de ese directorio). Si en cambio conservaras el directorio, borra ese archivo a mano: comparte el nombre de proyecto `infra` y su `APP_VERSION` por defecto es `latest`. **No debe existir `infra/.env`** (Compose lo leería por su cuenta). El primer `deploy.sh` recrea Caddy porque aún no hay `sha256` guardado de `Caddyfile.api`.
+4. **Respaldos** (valor inmediato, no cambia el despliegue): sigue `infra/bin/README.md`, pasos 1 a 8, ya con las rutas definitivas. En `/etc/default/aulasvirtuales-backup` pon `SECRETS_FILES="/opt/aulasvirtuales-env/.env /opt/aulasvirtuales-env/deploy_key"` (existen tras los pasos 1 y 2; `backup.sh` falla si falta una ruta) y **no definas `COMPOSE_FILE` ni `ENV_FILE`**: los valores por defecto ya apuntan a `/opt/aulasvirtuales/infra/compose.prod.yml` y `/opt/aulasvirtuales-env/.env`, y `deploy.sh` carga ese mismo archivo para su respaldo previo. Ejecuta `install-cron.sh` **desde `/opt/aulasvirtuales/infra/bin/`** (cron queda apuntando a la carpeta desde la que se ejecuta; si algún día mueves el clon, vuelve a ejecutarlo). Comprueba `backup.sh manual` (tres objetos en el bucket) y `restore-check.sh` en verde. Anota tamaño de la base y duración del volcado.
+5. **Versión de partida:** la imagen actual es `latest` y `APP_VERSION=latest`. `deploy.sh` guardará `latest` como `.previous`; `latest` **no es una etiqueta de git**, así que `rollback.sh` no sirve para este primer despliegue: la vuelta atrás es manual, mientras la imagen `aulasvirtuales/backend:latest` siga en el servidor: `docker compose -f /opt/aulasvirtuales.viejo/infra/docker-compose.api.yml --env-file /opt/aulasvirtuales.viejo/infra/.env up -d`.
+6. **Flyway:** `deploy.sh` lee la versión con `SELECT max(version::int) FROM flyway_schema_history WHERE success`. Esa tabla existe en la base actual (V39 aplicada); solo si no existiera, exporta `FLYWAY_VERSION_OVERRIDE=0` en esa ejecución.
+7. **Primer despliegue con una etiqueta SIN migración nueva** (para probar solo la mecánica; corte de unos segundos por réplica: hazlo en horario de poco uso) y siempre con `--dry-run` primero: `deploy.sh vX.Y.Z --dry-run`, luego sin `--dry-run` dentro de `tmux` (§6.5). Después `infra/bin/status.sh` limpio y el humo de §6.7.
+8. **Restauración completa cronometrada** en un CT desechable o en local (`make up` y `restore.sh`), con el último dump bajado del bucket: anotar la duración (RTO real) y la fecha en `memory/knowledge/infra-produccion.md` y repetirla cada trimestre.
+9. **Comprobación externa** de `api.`, `testing.` y `admin.` en Healthchecks.io y prueba de alerta (parar un servicio 2 minutos).
 
 ## 7. Matrícula y respaldos (V9)
 
