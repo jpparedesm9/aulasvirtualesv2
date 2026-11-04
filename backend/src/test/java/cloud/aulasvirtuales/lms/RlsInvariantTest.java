@@ -29,7 +29,7 @@ class RlsInvariantTest extends AbstractIntegrationTest {
             "media_video_knowledge", "media_video_chunk", "media_video_chunk_embedding",
             "badge_award", "activity_mark", "item_progress",
             "assignment_activity", "assignment_submission", "assignment_submission_file",
-            "event", "event_series", "event_attendance", "calendar_feed"));
+            "event", "event_series", "event_attendance", "calendar_feed", "event_recording"));
 
     @Autowired Environment env;
 
@@ -71,10 +71,14 @@ class RlsInvariantTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void onlyMediaVideoHasAPolicyBesidesTenantIsolation() {
-        // media_video_tenant (webhook de Bunny) necesita definer_lookup; cualquier otra política extra debe revisarse a mano
+    void onlyTheWebhookLookupTablesHaveAPolicyBesidesTenantIsolation() {
+        // los webhooks sin tenant en sesión (Bunny: media_video; RealtimeKit: event y event_recording, V39) necesitan definer_lookup;
+        // cualquier otra política extra debe revisarse a mano
         List<Map<String, Object>> others = ownerJdbc().queryForList(
                 "SELECT tablename, policyname FROM pg_policies WHERE schemaname = 'public' AND policyname <> 'tenant_isolation'");
-        assertThat(others).containsExactly(Map.of("tablename", "media_video", "policyname", "definer_lookup"));
+        assertThat(others).containsExactlyInAnyOrder(
+                Map.of("tablename", "media_video", "policyname", "definer_lookup"),
+                Map.of("tablename", "event", "policyname", "definer_lookup"),
+                Map.of("tablename", "event_recording", "policyname", "definer_lookup"));
     }
 }
