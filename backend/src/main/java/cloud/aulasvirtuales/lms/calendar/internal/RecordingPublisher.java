@@ -65,12 +65,13 @@ public class RecordingPublisher {
         if (r.publishedItemId() != null) throw new DomainException(ErrorCode.RECORDING_ALREADY_PUBLISHED);
         long size = r.sizeBytes() != null ? r.sizeBytes() : assets.find(assetId).map(AssetView::sizeBytes).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         UUID itemId = materials.publishRecording(e.courseId(), sectionId, assetId, title, size, r.durationSeconds(), access.currentUser());
-        recordings.setPublished(recordingId, itemId);
+        // publicar es idempotente en material (el mismo ítem); quien anota primero gana y la otra petición no se lleva el ítem
+        if (!recordings.setPublished(recordingId, itemId)) throw new DomainException(ErrorCode.RECORDING_ALREADY_PUBLISHED);
         return itemId;
     }
 
     /**
-     * Borra una grabación sin publicar: la fila y su asset (el objeto, tras el commit). Una publicada es el vídeo de un curso y se borra desde
+     * Borra una grabación sin publicar y terminada ({@code READY} o {@code FAILED}; otra, 409 {@code RECORDING_NOT_READY}): la fila y su asset (el objeto, tras el commit). Una publicada es el vídeo de un curso y se borra desde
      * allí ({@code RECORDING_PUBLISHED}); su fila cae sola con el asset.
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -78,6 +79,8 @@ public class RecordingPublisher {
         editableEvent(eventId);
         RecordingStore.Row r = recording(eventId, recordingId);
         if (r.publishedItemId() != null) throw new DomainException(ErrorCode.RECORDING_PUBLISHED);
+        // solo una terminada (READY) o fallida: borrar una fila viva competiría con quien la está importando
+        if (!RecordingStore.READY.equals(r.status()) && !RecordingStore.FAILED.equals(r.status())) throw new DomainException(ErrorCode.RECORDING_NOT_READY);
         try {
             tx.executeWithoutResult(s -> {
                 if (r.assetId() != null) assets.delete(r.assetId());   // la fila cae con el asset (ON DELETE CASCADE)

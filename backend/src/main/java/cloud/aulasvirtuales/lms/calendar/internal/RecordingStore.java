@@ -181,10 +181,13 @@ public class RecordingStore {
                 .param("secs", idle.toSeconds()).param("limit", limit).query(RecordingStore::map).list();
     }
 
-    /** Anota el ítem del curso en que se publicó la grabación; solo una {@code READY} (cualquier otra no tiene vídeo que publicar). */
+    /**
+     * Anota el ítem del curso en que se publicó la grabación; solo una {@code READY} y todavía sin publicar: es lo que decide, en la API, quién
+     * publicó (la que recibe {@code false} no gana). Cualquier otra no tiene vídeo que publicar.
+     */
     @Transactional
     public boolean setPublished(UUID id, UUID itemId) {
-        return jdbc.sql("UPDATE event_recording SET published_item_id = :item, updated_at = now() WHERE id = :id AND status = 'READY'")
+        return jdbc.sql("UPDATE event_recording SET published_item_id = :item, updated_at = now() WHERE id = :id AND published_item_id IS NULL AND status = 'READY'")
                 .param("id", id).param("item", itemId).update() == 1;
     }
 

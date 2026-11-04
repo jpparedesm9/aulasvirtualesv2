@@ -30,7 +30,12 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class EventService {
@@ -48,14 +53,16 @@ public class EventService {
     private final EventStore store; private final SeriesStore seriesStore; private final EventAccess access; private final Courses courses; private final UserAccounts users;
     private final Assets assets; private final CalendarClock clock; private final EventNotifier notifier; private final AttendanceStore attendance;
     private final EventCohorts eventCohorts; private final Cohorts cohorts; private final Materials materials; private final TenantLookup tenants;
-    private final RecordingStore recordings;
+    private final RecordingStore recordings; private final TransactionTemplate isolated;
 
     public EventService(EventStore store, SeriesStore seriesStore, EventAccess access, Courses courses, UserAccounts users, Assets assets, CalendarClock clock,
                         EventNotifier notifier, AttendanceStore attendance, EventCohorts eventCohorts, Cohorts cohorts, Materials materials,
-                        TenantLookup tenants, RecordingStore recordings) {
+                        TenantLookup tenants, RecordingStore recordings, PlatformTransactionManager txm) {
         this.store = store; this.seriesStore = seriesStore; this.access = access; this.courses = courses; this.users = users; this.assets = assets; this.clock = clock; this.notifier = notifier;
         this.attendance = attendance; this.eventCohorts = eventCohorts; this.cohorts = cohorts; this.materials = materials; this.tenants = tenants;
         this.recordings = recordings;
+        this.isolated = new TransactionTemplate(txm);
+        this.isolated.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Transactional
@@ -378,7 +385,7 @@ public class EventService {
         if (e.seriesId() == null) {
             List<UUID> orphans = recordings.unpublishedAssetIds(List.of(e.id()));
             deleteRow(e);
-            deleteAssets(orphans);
+            deleteAssetsAfterCommit(orphans);
             if (!e.startsAt().isBefore(now)) notifier.cancelled(e, null);
             return;
         }
@@ -389,7 +396,7 @@ public class EventService {
         if (scope == Scope.THIS) {
             List<UUID> orphans = recordings.unpublishedAssetIds(List.of(e.id()));
             deleteRow(e);
-            deleteAssets(orphans);
+            deleteAssetsAfterCommit(orphans);
             seriesStore.addExcluded(seriesId, e.seriesDate());
             if (store.countOfSeries(seriesId) == 0) seriesStore.delete(seriesId);
             if (!e.startsAt().isBefore(now)) notifier.cancelled(e, null);
@@ -398,7 +405,7 @@ public class EventService {
         List<EventStore.Row> future = store.futureOfSeries(seriesId, now);
         List<UUID> orphans = recordings.unpublishedAssetIds(future.stream().map(EventStore.Row::id).toList());
         store.deleteFutureOfSeries(seriesId, now, false, null);
-        deleteAssets(orphans);
+        deleteAssetsAfterCommit(orphans);
         if (store.countOfSeries(seriesId) == 0) seriesStore.delete(seriesId);
         else seriesStore.endAt(seriesId, store.lastOfSeries(seriesId).orElseThrow().seriesDate());
         // Un solo aviso, el de la primera futura; si caen más, {1} lo dice para que no parezca una sola clase.
@@ -410,18 +417,24 @@ public class EventService {
     }
 
     /**
-     * Los assets de las grabaciones sin publicar de eventos ya borrados (sus filas cayeron con el evento): sin esto quedarían huérfanos. Los de
-     * grabaciones publicadas son del vídeo del curso y no se tocan (quien llama solo pasa los otros). Un fallo con uno no impide borrar el
-     * evento ni los demás: solo se registra la clase del error y el id.
+     * Los assets de las grabaciones sin publicar de eventos ya borrados (sus filas cayeron con el evento): sin esto quedarían huérfanos. Se
+     * borran TRAS el commit del borrado del evento, cada uno en su propia transacción: si uno no se puede borrar (p. ej. ya es el vídeo de un
+     * curso, FK) o falla el almacenamiento, ese asset se queda como está y el evento sigue borrado. Solo se registra la clase del error y el id.
      */
-    private void deleteAssets(List<UUID> assetIds) {
-        for (UUID assetId : assetIds) {
-            try {
-                assets.delete(assetId);
-            } catch (RuntimeException ex) {
-                log.warn("No se pudo borrar el asset {} de una grabación del evento borrado ({})", assetId, ex.getClass().getSimpleName());
+    private void deleteAssetsAfterCommit(List<UUID> assetIds) {
+        if (assetIds.isEmpty()) return;
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                for (UUID assetId : assetIds) {
+                    try {
+                        isolated.executeWithoutResult(s -> assets.delete(assetId));
+                    } catch (RuntimeException ex) {
+                        log.warn("No se pudo borrar el asset {} de una grabación del evento borrado ({})", assetId, ex.getClass().getSimpleName());
+                    }
+                }
             }
-        }
+        });
     }
 
     /**

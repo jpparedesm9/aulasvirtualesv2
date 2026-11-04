@@ -17,6 +17,8 @@ public interface Videos {
     /** Registra un vídeo de YouTube (READY, sin cuota). Título en blanco = título por defecto. */
     VideoView createYouTube(YouTubeLink link, String title, UUID createdBy);
     Optional<VideoView> find(UUID videoId);
+    /** El vídeo S3 que usa ese asset (a lo sumo uno: índice único {@code media_video_asset_uq}); vacío si ninguno. */
+    Optional<VideoView> findByAsset(UUID assetId);
     Map<UUID, VideoView> findAll(Collection<UUID> videoIds);
     /** Borra el registro; si es de Bunny o del servicio de vídeo, encola el borrado remoto en la misma transacción (no espera al proveedor). */
     void delete(UUID videoId);

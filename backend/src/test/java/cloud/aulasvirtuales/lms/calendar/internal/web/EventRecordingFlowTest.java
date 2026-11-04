@@ -6,6 +6,8 @@ import static org.mockito.Mockito.when;
 import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
 import cloud.aulasvirtuales.lms.calendar.internal.CalendarClock;
 import cloud.aulasvirtuales.lms.calendar.internal.RecordingStore;
+import cloud.aulasvirtuales.lms.material.Materials;
+import cloud.aulasvirtuales.lms.shared.security.AuthenticatedPrincipal;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
 import cloud.aulasvirtuales.lms.support.TenantApi;
@@ -15,7 +17,7 @@ import java.time.Year;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -32,6 +34,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
@@ -47,11 +51,13 @@ class EventRecordingFlowTest extends AbstractIntegrationTest {
     @Autowired TestFixtures fixtures;
     @Autowired InMemoryObjectStorage storage;
     @Autowired RecordingStore recordings;
+    @Autowired Materials materials;
     @Autowired Environment env;
     @Autowired DataSource dataSource;
     @MockitoBean CalendarClock clock;
 
-    TestFixtures.ProvisionedTenant t; TenantApi api; String admin, teacher, student, outsider, courseId, otherCourseId, sectionId, otherSectionId, eventId;
+    TestFixtures.ProvisionedTenant t; TenantApi api; String admin, teacher, student, outsider, otherTeacher, courseId, otherCourseId, sectionId, otherSectionId, eventId;
+    UUID teacherId;
 
     static final String EVENT = """
             {"title":"Clase en vivo","description":"","startsAt":"2026-11-03T15:00:00Z","durationMinutes":60,
@@ -68,14 +74,17 @@ class EventRecordingFlowTest extends AbstractIntegrationTest {
         admin = api.login(t.adminEmail(), t.adminPassword());
         courseId = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"REC1\",\"fullName\":\"Grabaciones 1\"}"), "$.id");
         otherCourseId = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"REC2\",\"fullName\":\"Grabaciones 2\"}"), "$.id");
-        UUID teacherId = UUID.fromString(api.createUser(admin, "profe"));
+        teacherId = UUID.fromString(api.createUser(admin, "profe"));
         UUID studentId = UUID.fromString(api.createUser(admin, "alumna"));
         api.createUser(admin, "ajena");
+        UUID otherTeacherId = UUID.fromString(api.createUser(admin, "profe2"));
+        enrol(otherCourseId, otherTeacherId, "teacher");
         enrol(courseId, teacherId, "teacher");
         enrol(courseId, studentId, "student");
         teacher = api.login("profe", "ClaveUser123");
         student = api.login("alumna", "ClaveUser123");
         outsider = api.login("ajena", "ClaveUser123");
+        otherTeacher = api.login("profe2", "ClaveUser123");
         sectionId = TenantApi.json(api.post(teacher, "/api/tenant/courses/" + courseId + "/sections", "{\"title\":\"Semana 1\"}"), "$.id");
         otherSectionId = TenantApi.json(api.post(admin, "/api/tenant/courses/" + otherCourseId + "/sections", "{\"title\":\"Ajena\"}"), "$.id");
         eventId = TenantApi.json(api.post(teacher, "/api/tenant/courses/" + courseId + "/events", EVENT), "$.id");
@@ -115,6 +124,18 @@ class EventRecordingFlowTest extends AbstractIntegrationTest {
     private UUID pending(String event, String status) {
         return TenantContext.runAs(t.tenantId(), () -> recordings.insert(new RecordingStore.Row(null, UUID.fromString(event), UUID.randomUUID(),
                 UUID.randomUUID(), null, status, null, null, null, null, null, null, null, null, null, null)));
+    }
+
+    /** Lo que deja una caída entre publicar en el curso y anotarlo en la grabación: el ítem existe y la fila sigue sin publicar. */
+    private UUID publishWithoutLinking(Seed s) {
+        var principal = new AuthenticatedPrincipal(teacherId, t.tenantId(), AuthenticatedPrincipal.Kind.USER, "es");
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(principal, null, List.of()));
+        try {
+            return TenantContext.runAs(t.tenantId(), () -> materials.publishRecording(UUID.fromString(courseId), UUID.fromString(sectionId),
+                    s.asset(), "Clase 1", 5_000, 3600, teacherId));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     private String recs(String event) { return "/api/tenant/events/" + event + "/recordings"; }
@@ -250,16 +271,15 @@ class EventRecordingFlowTest extends AbstractIntegrationTest {
     void concurrentPublishCreatesExactlyOneItem() throws Exception {
         Seed s = ready(eventId, 5_000);
         ExecutorService pool = Executors.newFixedThreadPool(2);
-        CountDownLatch go = new CountDownLatch(1);
+        CyclicBarrier together = new CyclicBarrier(2);
         try {
             List<Future<MvcTestResult>> calls = new ArrayList<>();
             for (int i = 0; i < 2; i++) {
                 calls.add(pool.submit(() -> {
-                    go.await();
+                    together.await();   // las dos salen a la vez
                     return publish(teacher, eventId, s.recording(), sectionId);
                 }));
             }
-            go.countDown();
             List<Integer> statuses = new ArrayList<>();
             List<String> codes = new ArrayList<>();
             for (Future<MvcTestResult> f : calls) {
@@ -276,6 +296,23 @@ class EventRecordingFlowTest extends AbstractIntegrationTest {
         assertThat(count("SELECT count(*) FROM media_video WHERE asset_id = ?", s.asset())).isEqualTo(1);
         assertThat(publishedItemId(s.recording())).hasToString(sectionItems(sectionId).get(0).toString());
         assertThat(videoBytesUsed()).isEqualTo(5_000);
+    }
+
+    @Test
+    void publishHealsARecordingWhoseItemWasNeverLinked() {
+        Seed s = ready(eventId, 5_000);
+        UUID orphanItem = publishWithoutLinking(s);
+        assertThat(publishedItemId(s.recording())).isNull();
+
+        var r = publish(teacher, eventId, s.recording(), sectionId);
+
+        assertThat(r).hasStatus(201);
+        assertThat(TenantApi.<String>json(r, "$.itemId")).isEqualTo(orphanItem.toString());
+        assertThat(publishedItemId(s.recording())).isEqualTo(orphanItem);
+        assertThat(sectionItems(sectionId)).containsExactly(orphanItem.toString());
+        assertThat(videoBytesUsed()).isEqualTo(5_000);
+        assertThat(recordings.setPublished(s.recording(), UUID.randomUUID())).as("ya publicada: no se vuelve a anotar").isFalse();
+        assertThat(publishedItemId(s.recording())).isEqualTo(orphanItem);
     }
 
     @Test
@@ -341,7 +378,6 @@ class EventRecordingFlowTest extends AbstractIntegrationTest {
     @Test
     void deleteUnpublishedRemovesAssetToo() {
         Seed s = ready(eventId, 5_000);
-        UUID importing = pending(eventId, "IMPORTING");
 
         assertThat(api.delete(student, recs(eventId) + "/" + s.recording())).hasStatus(403);
         assertThat(api.delete(teacher, recs(eventId) + "/" + s.recording())).hasStatus(204);
@@ -349,9 +385,29 @@ class EventRecordingFlowTest extends AbstractIntegrationTest {
         assertThat(recordingExists(s.recording())).isFalse();
         assertThat(assetExists(s.asset())).isFalse();
         assertThat(storage.exists(s.key())).as("el objeto se borra tras el commit").isFalse();
-        assertThat(api.delete(teacher, recs(eventId) + "/" + importing)).as("sin asset: solo la fila").hasStatus(204);
-        assertThat(recordingExists(importing)).isFalse();
-        assertThat(api.delete(teacher, recs(eventId) + "/" + importing)).hasStatus(404);
+        assertThat(api.delete(teacher, recs(eventId) + "/" + s.recording())).hasStatus(404);
+    }
+
+    @Test
+    void deleteAFailedRecordingRemovesJustTheRow() {
+        UUID failed = pending(eventId, "FAILED");
+
+        assertThat(api.delete(teacher, recs(eventId) + "/" + failed)).hasStatus(204);
+
+        assertThat(recordingExists(failed)).isFalse();
+    }
+
+    @Test
+    void deleteIsRefusedWhileTheRecordingIsStillBeingProcessed() {
+        for (String status : List.of("RECORDING", "UPLOADING", "IMPORTING")) {
+            UUID id = pending(eventId, status);
+
+            var r = api.delete(teacher, recs(eventId) + "/" + id);
+
+            assertThat(r).as(status).hasStatus(409);
+            assertThat(TenantApi.<String>json(r, "$.code")).as(status).isEqualTo("RECORDING_NOT_READY");
+            assertThat(recordingExists(id)).as(status).isTrue();
+        }
     }
 
     @Test
@@ -406,21 +462,71 @@ class EventRecordingFlowTest extends AbstractIntegrationTest {
 
     @Test
     void deletingASeriesDeletesTheUnpublishedAssetsOfEveryOccurrence() {
-        String series = EVENT.replace("\"locationUrl\":\"https://zoom.us/j/123\"", "\"locationUrl\":\"https://zoom.us/j/123\",\"recurrence\":{\"freq\":\"DAILY\",\"interval\":1,\"count\":3}");
-        var created = api.post(teacher, "/api/tenant/courses/" + courseId + "/events", series);
-        assertThat(created).hasStatus(201);
-        String first = TenantApi.json(created, "$.id");
-        List<String> ids = TenantApi.json(api.get(teacher, "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&courseId=" + courseId),
-                "$.events[?(@.series != null)].id");
-        assertThat(ids).hasSize(3);
+        List<String> ids = createSeries();
         List<Seed> seeds = ids.stream().map(id -> ready(id, 1_000)).toList();
 
-        assertThat(api.delete(teacher, "/api/tenant/events/" + first + "?scope=ALL")).hasStatus(204);
+        assertThat(api.delete(teacher, "/api/tenant/events/" + ids.get(0) + "?scope=ALL")).hasStatus(204);
 
         for (Seed s : seeds) {
             assertThat(recordingExists(s.recording())).isFalse();
             assertThat(assetExists(s.asset())).isFalse();
             assertThat(storage.exists(s.key())).isFalse();
         }
+    }
+
+    @Test
+    void aTeacherOfAnotherCourseNeverGetsAnythingOfTheRecordings() {
+        Seed s = ready(eventId, 5_000);
+        String base = recs(eventId) + "/" + s.recording();
+
+        assertThat(api.get(otherTeacher, recs(eventId))).hasStatus(404);
+        assertThat(api.get(otherTeacher, base + "/playback")).hasStatus(404);
+        assertThat(publish(otherTeacher, eventId, s.recording(), otherSectionId)).hasStatus(404);
+        assertThat(api.delete(otherTeacher, base)).hasStatus(404);
+
+        assertThat(recordingExists(s.recording())).isTrue();
+        assertThat(publishedItemId(s.recording())).isNull();
+        assertThat(assetExists(s.asset())).isTrue();
+    }
+
+    @Test
+    void deletingTheEventWhoseAssetAlreadyBacksACourseVideoStillDeletesTheEvent() {
+        Seed s = ready(eventId, 5_000);
+        UUID itemId = publishWithoutLinking(s);
+        assertThat(publishedItemId(s.recording())).isNull();
+
+        assertThat(api.delete(teacher, "/api/tenant/events/" + eventId)).hasStatus(204);
+
+        assertThat(api.get(teacher, "/api/tenant/events/" + eventId)).hasStatus(404);
+        assertThat(recordingExists(s.recording())).isFalse();
+        assertThat(assetExists(s.asset())).as("es el vídeo de un curso: se queda").isTrue();
+        assertThat(storage.exists(s.key())).isTrue();
+        assertThat(sectionItems(sectionId)).containsExactly(itemId.toString());
+        assertThat(videoBytesUsed()).isEqualTo(5_000);
+    }
+
+    @Test
+    void deleteEventScopeThisDeletesOnlyThatOccurrencesUnpublishedAssets() {
+        List<String> ids = createSeries();
+        List<Seed> seeds = ids.stream().map(id -> ready(id, 1_000)).toList();
+
+        assertThat(api.delete(teacher, "/api/tenant/events/" + ids.get(1) + "?scope=THIS")).hasStatus(204);
+
+        assertThat(recordingExists(seeds.get(1).recording())).isFalse();
+        assertThat(assetExists(seeds.get(1).asset())).isFalse();
+        assertThat(storage.exists(seeds.get(1).key())).isFalse();
+        for (int i : new int[] {0, 2}) {
+            assertThat(recordingExists(seeds.get(i).recording())).isTrue();
+            assertThat(assetExists(seeds.get(i).asset())).isTrue();
+        }
+    }
+
+    private List<String> createSeries() {
+        String series = EVENT.replace("\"locationUrl\":\"https://zoom.us/j/123\"", "\"locationUrl\":\"https://zoom.us/j/123\",\"recurrence\":{\"freq\":\"DAILY\",\"interval\":1,\"count\":3}");
+        assertThat(api.post(teacher, "/api/tenant/courses/" + courseId + "/events", series)).hasStatus(201);
+        List<String> ids = TenantApi.json(api.get(teacher, "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-12-01T00:00:00Z&courseId=" + courseId),
+                "$.events[?(@.series != null)].id");
+        assertThat(ids).hasSize(3);
+        return ids;
     }
 }

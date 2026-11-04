@@ -24,6 +24,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 class PublishRecordingTest extends MaterialFlowSupport {
 
     @Autowired Materials materials;
+    String otherCourse;
 
     @AfterEach
     void clearSecurity() { SecurityContextHolder.clearContext(); }
@@ -69,37 +70,89 @@ class PublishRecordingTest extends MaterialFlowSupport {
     }
 
     @Test
-    void publishTwiceIsConflict() {
+    void publishTwiceReturnsTheSameItem() {
+        String s = section("Semana 1");
+        UUID asset = readyAsset(5_000);
+        UUID first = publish(s, asset, 5_000);
+
+        UUID second = publish(s, asset, 5_000);
+
+        assertThat(second).isEqualTo(first);
+        assertThat(itemTitles(teacher, s)).containsExactly("Clase 1");
+        assertThat(count("SELECT count(*) FROM media_video WHERE asset_id = ?", asset)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM course_item WHERE video_id IN (SELECT id FROM media_video WHERE asset_id = ?)", asset)).isEqualTo(1);
+        assertThat(((Number) quota("videoBytesUsed")).longValue()).as("la cuota se cuenta una sola vez").isEqualTo(5_000);
+    }
+
+    @Test
+    void publishTwiceIntoAnotherSectionOfTheSameCourseStillReturnsTheSameItem() {
+        String s1 = section("Semana 1"), s2 = section("Semana 2");
+        UUID asset = readyAsset(5_000);
+        UUID first = publish(s1, asset, 5_000);
+
+        assertThat(publish(s2, asset, 5_000)).isEqualTo(first);
+        assertThat(itemTitles(teacher, s2)).isEmpty();
+    }
+
+    @Test
+    void publishTheSameAssetInAnotherCourseIsConflict() {
         String s = section("Semana 1");
         UUID asset = readyAsset(5_000);
         publish(s, asset, 5_000);
+        String foreignSection = otherCourseSection();
 
-        assertCode(() -> publish(s, asset, 5_000), ErrorCode.RECORDING_ALREADY_PUBLISHED);
+        assertThatThrownBy(() -> asAdminPublish(otherCourse, foreignSection, asset)).isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.RECORDING_ALREADY_PUBLISHED);
+        assertThat(count("SELECT count(*) FROM media_video WHERE asset_id = ?", asset)).isEqualTo(1);
+    }
 
-        assertThat(itemTitles(teacher, s)).containsExactly("Clase 1");
-        assertThat(((Number) quota("videoBytesUsed")).longValue()).isEqualTo(5_000);
+    private String otherCourseSection() {
+        var other = api.post(admin, "/api/tenant/courses", "{\"shortName\":\"MAT2\",\"fullName\":\"Material 2\"}");
+        assertThat(other).hasStatus(201);
+        otherCourse = TenantApi.json(other, "$.id");
+        var sec = api.post(admin, "/api/tenant/courses/" + otherCourse + "/sections", "{\"title\":\"Ajena\"}");
+        assertThat(sec).hasStatus(201);
+        return TenantApi.json(sec, "$.id");
+    }
+
+    private long count(String sql, Object... args) {
+        long[] n = new long[1];
+        tenantSql(jdbc -> n[0] = jdbc.queryForObject(sql, Long.class, args));
+        return n[0];
+    }
+
+    @Test
+    void thePublishedItemIsAHiddenDraftUntilTheTeacherPublishesIt() {
+        String s = section("Semana 1");
+        publishSection(s);
+        UUID itemId = publish(s, readyAsset(5_000), 5_000);
+
+        assertThat(itemField(itemId, "status")).isEqualTo("DRAFT");
+        assertThat(itemTitles(student, s)).as("la sección está publicada y el ítem no").isEmpty();
+        List<Object> seen = TenantApi.json(getMaterial(student, true), "$.sections[?(@.id=='" + s + "')].items[*].id");
+        assertThat(seen).isEmpty();
+
+        publishItem(itemId.toString());
+
+        assertThat(TenantApi.<List<Object>>json(getMaterial(student, true), "$.sections[?(@.id=='" + s + "')].items[*].id"))
+                .containsExactly(itemId.toString());
     }
 
     @Test
     void publishIntoOtherCourseSectionIs404() {
-        var other = api.post(admin, "/api/tenant/courses", "{\"shortName\":\"MAT2\",\"fullName\":\"Material 2\"}");
-        assertThat(other).hasStatus(201);
-        String otherCourse = TenantApi.json(other, "$.id");
-        var sec = api.post(admin, "/api/tenant/courses/" + otherCourse + "/sections", "{\"title\":\"Ajena\"}");
-        assertThat(sec).hasStatus(201);
-        String foreignSection = TenantApi.json(sec, "$.id");
+        String foreignSection = otherCourseSection();
         UUID asset = readyAsset(5_000);
 
         // la sección es de otro curso del mismo tenant: con permiso de edición sobre ambos, aun así 404
-        assertThatThrownBy(() -> asAdminPublish(foreignSection, asset)).isInstanceOf(DomainException.class)
+        assertThatThrownBy(() -> asAdminPublish(courseId, foreignSection, asset)).isInstanceOf(DomainException.class)
                 .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.NOT_FOUND);
         assertThat(((Number) quota("videoBytesUsed")).longValue()).isZero();
     }
 
-    private UUID asAdminPublish(String sectionId, UUID asset) {
+    private UUID asAdminPublish(String course, String sectionId, UUID asset) {
         var principal = new AuthenticatedPrincipal(t.adminUserId(), t.tenantId(), AuthenticatedPrincipal.Kind.USER, "es");
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(principal, null, List.of()));
-        return TenantContext.runAs(t.tenantId(), () -> materials.publishRecording(UUID.fromString(courseId), UUID.fromString(sectionId), asset,
+        return TenantContext.runAs(t.tenantId(), () -> materials.publishRecording(UUID.fromString(course), UUID.fromString(sectionId), asset,
                 "Clase 1", 5_000, null, t.adminUserId()));
     }
 
@@ -134,6 +187,13 @@ class PublishRecordingTest extends MaterialFlowSupport {
                 VALUES (?, ?, ?, 'video/mp4', 10, 'x.mp4', 'PRIVATE', 'PENDING', 'COURSE_VIDEO')""",
                 pending, t.tenantId(), "t/" + t.tenantId() + "/prv/2026/" + pending));
 
+        UUID otherPurpose = UUID.randomUUID();
+        tenantSql(jdbc -> jdbc.update("""
+                INSERT INTO asset(id, tenant_id, storage_key, content_type, size_bytes, original_filename, visibility, status, purpose)
+                VALUES (?, ?, ?, 'image/png', 10, 'x.png', 'PRIVATE', 'READY', 'EVENT_COVER')""",
+                otherPurpose, t.tenantId(), "t/" + t.tenantId() + "/prv/2026/" + otherPurpose));
+
+        assertCode(() -> publish(s, otherPurpose, 10), ErrorCode.NOT_FOUND);
         assertCode(() -> publish(s, pending, 10), ErrorCode.NOT_FOUND);
         assertCode(() -> publish(s, UUID.randomUUID(), 10), ErrorCode.NOT_FOUND);
         assertThat(itemTitles(teacher, s)).isEmpty();

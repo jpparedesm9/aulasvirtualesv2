@@ -64,7 +64,7 @@ public interface Materials {
      * Convierte un asset {@code COURSE_VIDEO} ya {@code READY} (una grabación importada) en un ítem de vídeo S3 listo, en borrador, al final
      * de la sección del curso: la misma ruta de un vídeo S3 subido (cuota de vídeo, bloqueo curso → institución). Exige poder editar el
      * curso (403); 404 si la sección no es del curso o el asset no existe, no está listo o no es de vídeo de curso; 409
-     * {@code RECORDING_ALREADY_PUBLISHED} si el asset ya es el vídeo de un ítem; 409 {@code QUOTA_EXCEEDED} / 422 {@code UPLOAD_TOO_LARGE}
+     * {@code RECORDING_ALREADY_PUBLISHED} si el asset ya es el vídeo de un ítem de OTRO curso (si lo es de un ítem de este mismo curso, el reintento devuelve ese ítem: idempotente); 409 {@code QUOTA_EXCEEDED} / 422 {@code UPLOAD_TOO_LARGE}
      * si no cabe. Transaccional por sí misma: quien llama no necesita (ni debe tener) una transacción larga. Devuelve el id del ítem.
      */
     UUID publishRecording(UUID courseId, UUID sectionId, UUID assetId, String title, long sizeBytes, Integer durationSeconds, UUID createdBy);
