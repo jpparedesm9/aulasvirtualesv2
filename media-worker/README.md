@@ -25,7 +25,7 @@ pnpm test            # Vitest con dobles en memoria (sin Miniflare)
 pnpm typecheck       # tsc sobre src/ y test/ (tipos generados en worker-configuration.d.ts: `pnpm types` tras cambiar wrangler.jsonc)
 pnpm dry-run         # empaqueta en dist/ sin desplegar
 pnpm wrangler secret put MEDIA_SIGNING_KEY
-pnpm deploy          # crea el dominio personalizado y la ruta en el primer despliegue
+pnpm run deploy      # crea el dominio personalizado y la ruta en el primer despliegue
 ```
 
 ## Comprobación tras desplegar

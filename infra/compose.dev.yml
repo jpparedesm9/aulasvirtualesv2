@@ -37,7 +37,8 @@ services:
       DB_MIGRATION_USER: aulas
       DB_MIGRATION_PASSWORD: aulas
       PROXY_TOKEN: dev-proxy-token
-      # `backend` es el host con el que el frontend lo llama dentro de la red de compose.
+      # INERTE con el perfil `dev`: application-dev.yml fija `platform-hosts: localhost,127.0.0.1` y manda sobre esta variable.
+      # (El frontend llama al backend como `backend:8080` dentro de la red de compose con el proxy token, no como host de plataforma.)
       APP_PLATFORM_HOSTS: localhost,127.0.0.1,backend
       # Sin AUTH_JWT_PRIVATE_KEY_PEM el backend genera una clave efímera (las sesiones no sobreviven a un reinicio).
       # Sin S3_* las subidas responden STORAGE_NOT_CONFIGURED (decisión: no hay almacenamiento en desarrollo).
