@@ -70,6 +70,28 @@ export interface MeetingJoin {
   title: string;
 }
 
+/** Estado de una grabación de la reunión: las tres primeras son transitorias (el servidor sigue trabajando); `READY` y `FAILED` son terminales. */
+export type RecordingStatus = 'RECORDING' | 'UPLOADING' | 'IMPORTING' | 'READY' | 'FAILED';
+
+/** Grabación de la reunión de un evento (`GET tenant/events/{id}/recordings`, en orden cronológico). `error` es un código corto (`rtk-errored` = grabación vacía). */
+export interface RecordingView {
+  id: string;
+  status: RecordingStatus;
+  error: string | null;
+  startedAt: string | null;
+  stoppedAt: string | null;
+  durationSeconds: number | null;
+  sizeBytes: number | null;
+  /** Ítem del curso donde se publicó; nulo = aún no publicada. */
+  publishedItemId: string | null;
+}
+
+/** Enlace firmado y temporal para reproducir una grabación (nunca se registra ni se guarda en la caché de consultas). */
+export interface RecordingPlayback {
+  url: string;
+  expiresAt: string;
+}
+
 /** Evento del calendario tal como lo entrega el backend (`courseId`/`courseName` nulos = evento de la institución). */
 export interface EventView {
   id: string;

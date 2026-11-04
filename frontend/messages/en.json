@@ -2448,6 +2448,53 @@
       "nobody": "Nobody yet",
       "noResponse": "{count, plural, =0 {Everyone answered} one {# person has not answered} other {# people have not answered}}",
       "loadError": "The attendee list could not be loaded."
+    },
+    "recordings": {
+      "title": "Recordings",
+      "show": "Show recordings",
+      "hide": "Hide recordings",
+      "empty": "There are no recordings yet. They will appear here when the meeting ends.",
+      "institutionNote": "Recordings of institution events are not published to a course.",
+      "status": {
+        "RECORDING": "Recording",
+        "UPLOADING": "Uploading",
+        "IMPORTING": "Processing",
+        "READY": "Ready",
+        "FAILED": "Failed"
+      },
+      "emptyRecording": "Empty recording",
+      "failed": "The recording failed",
+      "duration": "Duration {value}",
+      "size": "Size {value}",
+      "ofDate": "recording of {date}",
+      "view": "View",
+      "viewTitle": "Recording of {date}",
+      "viewLoading": "Preparing the video…",
+      "publish": "Publish to the course…",
+      "publishTitle": "Publish to the course",
+      "publishSection": "Section",
+      "publishSectionPlaceholder": "Choose a section",
+      "publishNoSections": "This course has no sections yet: create one in the content tab.",
+      "publishName": "Title",
+      "publishSubmit": "Publish",
+      "defaultTitle": "{title} — {date}",
+      "published": "Published to the course",
+      "publishedLink": "View in the course",
+      "delete": "Delete",
+      "deleteConfirmTitle": "Delete this recording?",
+      "deleteConfirm": "The video is erased and cannot be recovered.",
+      "deletePublished": "It is published in the course: delete it from the course",
+      "loadError": "The recordings could not be loaded.",
+      "retry": "Retry",
+      "errors": {
+        "RECORDING_NOT_READY": "The recording is still being processed.",
+        "RECORDING_ALREADY_PUBLISHED": "This recording is already published to the course.",
+        "EVENT_WITHOUT_COURSE": "This event does not belong to a course: it cannot be published.",
+        "RECORDING_PUBLISHED": "The recording is published in the course: delete it from the course.",
+        "UPLOAD_TOO_LARGE": "The recording exceeds the video space left in the course.",
+        "QUOTA_EXCEEDED": "The recording exceeds the video space left in the course.",
+        "generic": "The action could not be completed. Try again."
+      }
     }
   },
   "community": {

@@ -2448,6 +2448,53 @@
       "nobody": "Nadie todavía",
       "noResponse": "{count, plural, =0 {Todos respondieron} one {# persona sin responder} other {# personas sin responder}}",
       "loadError": "No se pudo cargar la lista de asistentes."
+    },
+    "recordings": {
+      "title": "Grabaciones",
+      "show": "Ver grabaciones",
+      "hide": "Ocultar grabaciones",
+      "empty": "Aún no hay grabaciones. Aparecerán aquí cuando termine la reunión.",
+      "institutionNote": "Las grabaciones de los eventos de la institución no se publican en un curso.",
+      "status": {
+        "RECORDING": "Grabando",
+        "UPLOADING": "Subiendo",
+        "IMPORTING": "Procesando",
+        "READY": "Lista",
+        "FAILED": "Con error"
+      },
+      "emptyRecording": "Grabación vacía",
+      "failed": "La grabación falló",
+      "duration": "Duración {value}",
+      "size": "Tamaño {value}",
+      "ofDate": "grabación del {date}",
+      "view": "Ver",
+      "viewTitle": "Grabación del {date}",
+      "viewLoading": "Preparando el vídeo…",
+      "publish": "Publicar en el curso…",
+      "publishTitle": "Publicar en el curso",
+      "publishSection": "Sección",
+      "publishSectionPlaceholder": "Elige una sección",
+      "publishNoSections": "Este curso aún no tiene secciones: crea una en la pestaña de contenido.",
+      "publishName": "Título",
+      "publishSubmit": "Publicar",
+      "defaultTitle": "{title} — {date}",
+      "published": "Publicada en el curso",
+      "publishedLink": "Ver en el curso",
+      "delete": "Eliminar",
+      "deleteConfirmTitle": "¿Eliminar esta grabación?",
+      "deleteConfirm": "El vídeo se borra y no se puede recuperar.",
+      "deletePublished": "Está publicada en el curso: elimínala desde el curso",
+      "loadError": "No se pudieron cargar las grabaciones.",
+      "retry": "Reintentar",
+      "errors": {
+        "RECORDING_NOT_READY": "La grabación todavía se está procesando.",
+        "RECORDING_ALREADY_PUBLISHED": "Esta grabación ya está publicada en el curso.",
+        "EVENT_WITHOUT_COURSE": "Este evento no pertenece a un curso: no se puede publicar.",
+        "RECORDING_PUBLISHED": "La grabación está publicada en el curso: elimínala desde el curso.",
+        "UPLOAD_TOO_LARGE": "La grabación supera el espacio de vídeo que le queda al curso.",
+        "QUOTA_EXCEEDED": "La grabación supera el espacio de vídeo que le queda al curso.",
+        "generic": "No se pudo completar la acción. Inténtalo de nuevo."
+      }
     }
   },
   "community": {

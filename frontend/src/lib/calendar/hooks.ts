@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { calendarApi } from './api';
 import { calendarKey } from './keys';
-import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView, FeedCreated, FeedStatus, MeetingJoin } from './types';
+import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView, FeedCreated, FeedStatus, MeetingJoin, RecordingPlayback, RecordingStatus, RecordingView } from './types';
 
 /** Eventos y fechas límite del rango [from, to); con `courseId`, solo los de ese curso (y los de la institución). */
 export function useCalendarRange(from: string, to: string, courseId?: string) {
@@ -92,5 +92,48 @@ export function useRevokeFeed() {
   return useMutation<void, Error, void>({
     mutationFn: () => calendarApi.revokeFeed(),
     onSuccess: () => qc.invalidateQueries({ queryKey: calendarKey('feed') }),
+  });
+}
+
+const IN_PROGRESS: ReadonlySet<RecordingStatus> = new Set<RecordingStatus>(['RECORDING', 'UPLOADING', 'IMPORTING']);
+/** Cada cuánto se vuelve a pedir la lista mientras alguna grabación sigue en curso. */
+export const RECORDINGS_POLL_MS = 30_000;
+
+/**
+ * Grabaciones del evento. Mientras alguna fila no sea terminal (grabando, subiendo o importando) la lista se refresca sola cada 30 s;
+ * con todas terminales, o sin el panel montado (la consulta deja de tener observadores), no se pregunta más.
+ */
+export function useRecordings(id: string, enabled = true) {
+  return useQuery<RecordingView[]>({
+    queryKey: calendarKey('recordings', id),
+    queryFn: () => calendarApi.recordings(id),
+    enabled,
+    refetchInterval: (query) => (query.state.data?.some((r) => IN_PROGRESS.has(r.status)) ? RECORDINGS_POLL_MS : false),
+  });
+}
+
+/**
+ * Pide el enlace firmado de una grabación. Es una mutación y no una consulta a propósito: el enlace solo vive en el estado del diálogo que lo pidió
+ * (`gcTime: 0` lo saca de la caché de mutaciones al desmontarse y `reset()` al cerrar), nunca en la caché de consultas ni en un registro.
+ */
+export function useRecordingPlayback(eventId: string) {
+  return useMutation<RecordingPlayback, Error, string>({ mutationFn: (rid) => calendarApi.recordingPlayback(eventId, rid), gcTime: 0 });
+}
+
+/** Publica una grabación lista en una sección del curso; devuelve el ítem creado. */
+export function usePublishRecording(eventId: string) {
+  const qc = useQueryClient();
+  return useMutation<{ itemId: string }, Error, { rid: string; sectionId: string; title: string }>({
+    mutationFn: ({ rid, ...input }) => calendarApi.publishRecording(eventId, rid, input),
+    // también tras un error: un 409 (ya publicada, ya no lista) deja la lista en lo que de verdad hay en el servidor
+    onSettled: () => qc.invalidateQueries({ queryKey: calendarKey('recordings', eventId) }),
+  });
+}
+
+export function useDeleteRecording(eventId: string) {
+  const qc = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: (rid) => calendarApi.deleteRecording(eventId, rid),
+    onSettled: () => qc.invalidateQueries({ queryKey: calendarKey('recordings', eventId) }),
   });
 }
