@@ -21,12 +21,12 @@ El backend debe estar en marcha (`API_BASE_URL`, por defecto `http://localhost:8
 (`dev-proxy-token` en `.env.example`): sin él el backend ignora `X-Forwarded-Host` y no resuelve el tenant (el frontend responde 500).
 
 ```bash
-docker compose -f ../infra/docker-compose.dev.yml up -d
+docker compose -f ../infra/compose.dev.yml up -d
 cd ../backend && PROXY_TOKEN=dev-proxy-token ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
 Si en tu máquina 8080, 8081 o 5432 ya están ocupados: backend en otro puerto (`PORT=8082`), otra base (`DB_URL=jdbc:postgresql://localhost:55432/aulas`)
-y compose aislado con otro proyecto (`docker compose -p avdev -f ../infra/docker-compose.dev.yml -f ports.override.yml up -d`, donde el override redefine
+y compose aislado con otro proyecto (`docker compose -p avdev -f ../infra/compose.dev.yml -f ports.override.yml up -d`, donde el override redefine
 `ports` con `!override`); luego apunta `API_BASE_URL` al backend. El almacenamiento es siempre un S3 externo (R2): sin configurarlo, el backend responde
 `STORAGE_NOT_CONFIGURED` solo al subir o ver archivos. Para probar subidas arranca el backend con `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` y
 `S3_PUBLIC_BASE_URL` de un bucket de desarrollo, y pon en `STORAGE_ORIGINS` el endpoint y el dominio público de ese bucket.
@@ -154,7 +154,7 @@ Cookies: `av_at` (access, `Path=/`), `av_rt` (refresh, `Path=/bff/auth`), `av_ki
 
 ```bash
 pnpm exec playwright install chromium          # una vez
-docker compose -f ../infra/docker-compose.dev.yml up -d
+docker compose -f ../infra/compose.dev.yml up -d
 (cd ../backend && PLATFORM_ADMIN_EMAIL=root@aulasvirtuales.cloud PLATFORM_ADMIN_PASSWORD='RootPassw0rd!' MEDIA_YOUTUBE_OEMBED_ENABLED=false \
    MEDIA_BUNNY_API_BASE_URL=http://127.0.0.1:18090 SETTINGS_MASTER_KEY=$(openssl rand -base64 32) \
    ./mvnw -q spring-boot:run -Dspring-boot.run.profiles=dev) &

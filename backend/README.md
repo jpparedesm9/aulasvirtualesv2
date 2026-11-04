@@ -2,7 +2,7 @@
 
 Spring Boot 4 · Java 21 · PostgreSQL 17 · S3. Multi-tenant por fila con Row Level Security.
 
-    docker compose -f ../infra/docker-compose.dev.yml up -d
+    docker compose -f ../infra/compose.dev.yml up -d
     ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
     ./mvnw verify                     # tests (Testcontainers: necesita Docker)
 

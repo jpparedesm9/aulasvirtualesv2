@@ -51,7 +51,7 @@
 
 El compose de servidor único (`docker-compose.prod.yml`, con `frontend`, un S3 propio y un Caddy con TLS bajo demanda) **se retiró el 2026-11-04**: la
 plataforma usa siempre un S3 externo y ese compose nunca estuvo en producción. Producción es el backend en el CT 103 (§6) más los Workers de Cloudflare (§3) y R2; el desarrollo local usa
-`infra/docker-compose.dev.yml` (solo Postgres). Su texto sigue en el historial de git (`git log --follow -- infra/docker-compose.prod.yml`).
+`infra/compose.dev.yml` (Postgres; con `--profile full`, también backend y frontend). Su texto sigue en el historial de git (`git log --follow -- infra/docker-compose.prod.yml`).
 **Las referencias a ese compose que quedan más abajo en este documento son históricas** (p. ej. variables que «viajan por» ambos composes): vale lo
 dicho para `infra/docker-compose.api.yml`.
 
