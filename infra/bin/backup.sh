@@ -61,6 +61,12 @@ command -v age >/dev/null 2>&1 || die "falta age"
 if [ -n "$BACKUP_REMOTE" ]; then command -v rclone >/dev/null 2>&1 || die "falta rclone"; fi
 
 mkdir -p "$BACKUP_DIR"
+# Una ejecución anterior muerta sin pasar por on_exit (SIGKILL, OOM, corte de luz) deja su volcado
+# en claro (.<base>.dump.tmp) y otros temporales como dot-files que la rotación nunca ve: se borran
+# aquí. Solo los de más de una hora: backup.sh no tiene bloqueo y un respaldo concurrente (cron
+# mientras corre el pre-deploy) está usando los suyos, recién creados. Los respaldos reales no
+# empiezan por punto ni terminan en .tmp.
+find "$BACKUP_DIR" -maxdepth 1 -type f -name '.*.tmp' -mmin +60 -exec rm -f {} + 2>/dev/null || true
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BASE="$STAMP-$LABEL"
 DUMP="$BACKUP_DIR/$BASE.dump.age"

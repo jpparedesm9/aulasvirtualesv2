@@ -12,10 +12,16 @@
 # directorio) y BACKUP_ENV_FILE (defecto /etc/default/aulasvirtuales-backup: AGE_RECIPIENT,
 # BACKUP_REMOTE... que backup.sh necesita, igual que en cron).
 #
-# Orden (cada paso aborta con mensaje y no toca lo siguiente): fetch y etiqueta -> .previous ->
-# checkout -> respaldo pre-deploy-<etiqueta> -> migraciones breaking + confirmación -> build ->
-# APP_VERSION en el .env -> up app=1 y readiness -> up app=N y healthy -> humo -> Caddy si cambió.
+# Orden (cada paso aborta con mensaje y no toca lo siguiente): fetch y etiqueta -> checkout ->
+# respaldo pre-deploy-<etiqueta> -> migraciones breaking + confirmación -> build -> APP_VERSION en
+# el .env y .previous -> up app=1 y readiness -> up app=N y healthy -> humo -> Caddy si cambió.
+# .previous (destino de rollback.sh) solo se escribe al activar la versión, y solo si la que estaba
+# en marcha es una etiqueta git (en el primer despliegue APP_VERSION=latest no lo es).
 # Si algo falla DESPUÉS de cambiar APP_VERSION no se hace rollback solo: se imprime el comando.
+#
+# umask 077 protege el .env y los temporales, pero NO debe llegar a los archivos que crea git en el
+# clon (p. ej. infra/postgres/init-prod/01-app-role.sh debe seguir legible por el usuario postgres):
+# todo `git checkout` va en un subshell con umask 022.
 set -euo pipefail
 umask 077
 
@@ -46,8 +52,13 @@ on_exit() {
   local rc=$?
   trap - EXIT
   if [ "$rc" -ne 0 ] && [ "$CHECKED_OUT" = 1 ] && [ "$COMMITTED" = 0 ] && [ -n "$PREVIOUS" ]; then
-    log "deshaciendo el checkout: el árbol de trabajo vuelve a $PREVIOUS"
-    git -C "$APP_DIR" checkout -qf "$PREVIOUS" || log "aviso: no se pudo volver a $PREVIOUS; hazlo a mano: git -C $APP_DIR checkout -f $PREVIOUS"
+    if is_git_tag "$PREVIOUS"; then
+      log "deshaciendo el checkout: el árbol de trabajo vuelve a $PREVIOUS"
+      (umask 022; git -C "$APP_DIR" checkout -qf "$PREVIOUS") \
+        || log "aviso: no se pudo volver a $PREVIOUS; hazlo a mano: git -C $APP_DIR checkout -f $PREVIOUS"
+    else
+      log "aviso: $PREVIOUS no es una etiqueta git: el checkout no se deshace; el árbol de trabajo se queda en $TAG (el .env sigue en APP_VERSION=$PREVIOUS y lo desplegado no cambió)"
+    fi
   fi
   release_lock
   exit "$rc"
@@ -77,14 +88,16 @@ print_plan() {
   cat <<PLAN
 deploy.sh $TAG --dry-run: se muestran los pasos; no se ejecuta nada.
  1. git -C $APP_DIR fetch --tags; comprobar que la etiqueta $TAG existe; leer la versión de Flyway aplicada
- 2. guardar la versión en marcha en $ENV_DIR/.previous
+ 2. leer la versión en marcha (APP_VERSION del .env); .previous se escribirá en el paso 7
  3. git -C $APP_DIR checkout -f $TAG
  4. $BACKUP_SH pre-deploy-$TAG   (si falla, se detiene todo)
  5. listar las migraciones breaking o sin cabecera pendientes y pedir confirmación (--yes solo la omite si no hay ninguna)
  6. $build_step
- 7. escribir APP_VERSION=$TAG en $ENV_FILE
+ 7. escribir APP_VERSION=$TAG en $ENV_FILE y la versión anterior en $ENV_DIR/.previous (solo si es una etiqueta git)
  8. docker compose up -d --no-deps --scale app=1 app; esperar readiness (tope ${WAIT_TIMEOUT}s)
+    (la API no responde hasta que la JVM nueva esté lista: ~1-2 min; no interrumpir)
  9. docker compose up -d --scale app=$(app_replicas); esperar que todos estén healthy
+    (recrea también postgres y caddy si su definición cambió, p. ej. en el primer despliegue: reinicio breve de la base)
 10. humo de solo lectura: readiness de app y platform-app, jwks.json y, si hay APP_BASE_DOMAIN, readiness por Caddy
 11. si Caddyfile.api cambió (sha256 guardado en $ENV_DIR/.caddyfile.sha256): up -d --no-deps --force-recreate caddy
 12. resumen: versión anterior, nueva y Flyway antes/después
@@ -116,19 +129,14 @@ preflight() {
     || die "no se pudo leer la versión de Flyway de la base (¿postgres está arriba? En un primer despliegue usa FLYWAY_VERSION_OVERRIDE=0)"
   PREVIOUS="$(env_value APP_VERSION)"
   log "versión en marcha: ${PREVIOUS:-ninguna}; Flyway aplicado: V$FLYWAY_BEFORE; destino: $TAG"
-}
-
-save_previous() {
-  if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$TAG" ]; then
-    printf '%s\n' "$PREVIOUS" > "$ENV_DIR/.previous"
-  else
-    log ".previous se conserva: ${PREVIOUS:-no hay} no es una versión anterior a $TAG"
+  if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$TAG" ] && ! is_git_tag "$PREVIOUS"; then
+    log "aviso: $PREVIOUS no es una etiqueta git (primer despliegue): rollback.sh no podrá volver a ella; la vuelta atrás será manual (docs/deploy.md §6.12, paso 5)"
   fi
 }
 
 checkout_tag() {
   log "git checkout -f $TAG"
-  git -C "$APP_DIR" checkout -f "$TAG" || die "git checkout -f $TAG falló"
+  (umask 022; git -C "$APP_DIR" checkout -f "$TAG") || die "git checkout -f $TAG falló"
   CHECKED_OUT=1
 }
 
@@ -187,17 +195,32 @@ build_image() {
 }
 
 # Desde aquí el .env apunta a la versión nueva: si algo falla se informa, nunca se vuelve atrás solo.
+# Es el punto de no retorno: solo ahora se pisa .previous (un despliegue abortado antes no pierde el
+# destino de rollback) y solo si la versión que estaba en marcha es una etiqueta git que rollback.sh
+# pueda usar (en el primer despliegue es `latest`, y entonces .previous se deja como estaba).
 activate_version() {
   set_env_var APP_VERSION "$TAG"
   COMMITTED=1
   log "APP_VERSION=$TAG escrita en $ENV_FILE"
+  if [ -z "$PREVIOUS" ] || [ "$PREVIOUS" = "$TAG" ]; then
+    log ".previous se conserva: ${PREVIOUS:-no hay versión en marcha} no es una versión anterior a $TAG"
+  elif is_git_tag "$PREVIOUS"; then
+    printf '%s\n' "$PREVIOUS" > "$ENV_DIR/.previous" || log "aviso: no se pudo escribir $ENV_DIR/.previous; rollback.sh necesitará la etiqueta como argumento: $PREVIOUS"
+  else
+    log ".previous se conserva: $PREVIOUS no es una etiqueta git, rollback.sh no puede volver a ella"
+  fi
 }
 
 fail_after_switch() {
   log "ERROR: $*"
   log "NO se ha hecho rollback automático. Estado: APP_VERSION=$TAG, árbol en $TAG."
   if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "$TAG" ]; then
-    log "Para volver a $PREVIOUS: bash $BIN_DIR/rollback.sh $PREVIOUS   (se negará si $TAG aplicó migraciones breaking: ver su mensaje)"
+    if is_git_tag "$PREVIOUS"; then
+      log "Para volver a $PREVIOUS: bash $BIN_DIR/rollback.sh $PREVIOUS   (se negará si $TAG aplicó migraciones breaking: ver su mensaje)"
+    else
+      log "$PREVIOUS no es una etiqueta git: rollback.sh no puede volver a ella. Para volver a $PREVIOUS a mano (si $TAG aplicó migraciones breaking, antes restore.sh con el respaldo pre-deploy-$TAG):"
+      manual_way_back "$PREVIOUS"
+    fi
   else
     log "Para volver atrás: bash $BIN_DIR/rollback.sh <etiqueta>"
   fi
@@ -248,7 +271,14 @@ summary() {
   log "  versión anterior: ${PREVIOUS:-ninguna}"
   log "  versión nueva:    $TAG"
   log "  Flyway:           V$FLYWAY_BEFORE -> V$after"
-  [ -z "$PREVIOUS" ] || log "  para volver atrás: bash $BIN_DIR/rollback.sh"
+  if [ -z "$PREVIOUS" ]; then
+    :
+  elif is_git_tag "$PREVIOUS"; then
+    log "  para volver atrás: bash $BIN_DIR/rollback.sh"
+  else
+    log "  $PREVIOUS no es una etiqueta git (primer despliegue): rollback.sh no puede volver a ella. Para volver atrás a mano:"
+    manual_way_back "$PREVIOUS"
+  fi
 }
 
 main() {
@@ -256,7 +286,6 @@ main() {
   if [ "$DRY_RUN" = 1 ]; then print_plan; exit 0; fi
   take_lock
   preflight
-  save_previous
   checkout_tag
   take_backup
   confirm_migrations

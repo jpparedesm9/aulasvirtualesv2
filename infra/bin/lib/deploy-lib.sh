@@ -45,6 +45,19 @@ valid_tag() {
   return 0
 }
 
+# is_git_tag <nombre>: el clon local (APP_DIR) tiene una etiqueta git con ese nombre. Un APP_VERSION
+# que no lo es (p. ej. `latest`, la del .env de la transición) no sirve de destino de rollback.sh.
+is_git_tag() {
+  git -C "$APP_DIR" rev-parse -q --verify "refs/tags/$1^{commit}" >/dev/null 2>&1
+}
+
+# manual_way_back <versión>: cómo volver a mano a una versión que rollback.sh no puede usar (no es una
+# etiqueta git): la imagen local ya existe, así que basta recrear con ella y devolverla al .env.
+manual_way_back() {
+  log "  APP_VERSION=$1 docker compose -f $COMPOSE_FILE --env-file $ENV_FILE up -d --no-build --scale app=$(app_replicas)"
+  log "  y vuelve a escribir APP_VERSION=$1 en $ENV_FILE (docs/deploy.md §6.12, paso 5)"
+}
+
 check_wait_settings() {
   case "$WAIT_TIMEOUT$WAIT_INTERVAL" in ''|*[!0-9]*) die "WAIT_TIMEOUT y WAIT_INTERVAL deben ser enteros" ;; esac
   [ "$WAIT_INTERVAL" -ge 1 ] || die "WAIT_INTERVAL debe ser >= 1"

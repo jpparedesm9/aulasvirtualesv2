@@ -23,6 +23,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/deploy-lib.sh"
 
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/aulasvirtuales}"
 TARGET="${1:-}"
+TARGET_FROM_PREVIOUS=0
 CURRENT=""
 WORK_DIR=""
 REPLICAS=2
@@ -109,11 +110,19 @@ main() {
   if [ -z "$TARGET" ]; then
     [ -s "$ENV_DIR/.previous" ] || die "no hay etiqueta destino: pásala como argumento (no existe $ENV_DIR/.previous)"
     TARGET="$(head -n 1 "$ENV_DIR/.previous")"
+    TARGET_FROM_PREVIOUS=1
   fi
   valid_tag "$TARGET" || die "etiqueta no válida: $TARGET"
   [ "$TARGET" != "$CURRENT" ] || die "$TARGET ya es la versión en marcha"
-  git -C "$APP_DIR" rev-parse -q --verify "refs/tags/$TARGET^{commit}" >/dev/null \
-    || die "la etiqueta $TARGET no existe en el clon local (rollback.sh no usa la red; haz git fetch --tags si hace falta)"
+  if ! is_git_tag "$TARGET"; then
+    if [ "$TARGET_FROM_PREVIOUS" = 1 ]; then
+      # No es un problema de red: el .previous apunta a algo que nunca fue una etiqueta (p. ej. `latest`).
+      log "$TARGET (de $ENV_DIR/.previous) no es una etiqueta git: rollback.sh no puede volver a ella. Para volver a $TARGET a mano:"
+      manual_way_back "$TARGET"
+      die "no hay etiqueta destino utilizable; si fue un primer despliegue, sigue docs/deploy.md §6.12, paso 5"
+    fi
+    die "la etiqueta $TARGET no existe en el clon local (rollback.sh no usa la red; haz git fetch --tags si hace falta)"
+  fi
   REPLICAS="$(app_replicas)"
   WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/av-rollback.XXXXXX")" || die "no se pudo crear un directorio temporal"
 
@@ -124,7 +133,7 @@ main() {
 
   COMPOSE_APP_VERSION="$TARGET"
   log "git checkout -f $TARGET"
-  git -C "$APP_DIR" checkout -f "$TARGET" || die "git checkout -f $TARGET falló"
+  (umask 022; git -C "$APP_DIR" checkout -f "$TARGET") || die "git checkout -f $TARGET falló"
   set_env_var APP_VERSION "$TARGET"
   printf '%s\n' "$CURRENT" > "$ENV_DIR/.previous"
   log "APP_VERSION=$TARGET escrita en $ENV_FILE"

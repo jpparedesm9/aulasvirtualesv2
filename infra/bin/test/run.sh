@@ -233,7 +233,22 @@ t "el remoto conserva ambos dumps (el servidor no borra nada remoto)" [ "$(files
 t "el secrets remoto del día no se sobrescribe (Bucket Lock)" [ "$(sum_of "$SECRETS_REMOTE")" = "$SECRETS_SUM1" ]
 sleep 1; run_backup pre-deploy-v1
 PRE="$LAST_OUT"
+# Restos (de más de una hora) de una ejecución anterior muerta por SIGKILL/reinicio: el volcado en
+# claro (dot-file) no puede sobrevivir; los respaldos reales, los archivos que no son .tmp y los
+# temporales recientes (un respaldo concurrente) no se tocan.
+printf 'texto plano de una ejecucion muerta\n' > "$BACKUP_DIR/.20200101T000000Z-x.dump.tmp"
+printf 'cifrado a medias\n' > "$BACKUP_DIR/.20200101T000000Z-x.dump.age.tmp"
+printf 'ajeno\n' > "$BACKUP_DIR/.no-es-temporal"
+printf 'de un respaldo concurrente\n' > "$BACKUP_DIR/.99990101T000000Z-vivo.dump.tmp"   # recién creado: está en uso
+touch -t 202001010000 "$BACKUP_DIR/.20200101T000000Z-x.dump.tmp" "$BACKUP_DIR/.20200101T000000Z-x.dump.age.tmp"
+PRE_SUM="$(sum_of "$PRE")"
 sleep 1; run_backup test3
+t "un .x.dump.tmp huérfano (volcado en claro) se borra al empezar el siguiente respaldo" test ! -e "$BACKUP_DIR/.20200101T000000Z-x.dump.tmp"
+t "un .dump.age.tmp huérfano también se borra" test ! -e "$BACKUP_DIR/.20200101T000000Z-x.dump.age.tmp"
+t "un dot-file que no es .tmp no se toca" test -f "$BACKUP_DIR/.no-es-temporal"
+t "el dump pre-deploy real queda intacto tras la limpieza" [ "$(sum_of "$PRE")" = "$PRE_SUM" ]
+t "un temporal reciente (de un respaldo concurrente) no se borra" test -f "$BACKUP_DIR/.99990101T000000Z-vivo.dump.tmp"
+rm -f "$BACKUP_DIR/.no-es-temporal" "$BACKUP_DIR/.99990101T000000Z-vivo.dump.tmp"
 t "pre-deploy-* no se rota al hacer un respaldo normal" test -f "$PRE"
 t "tras pre-deploy y test3 quedan 2 dumps locales: pre-deploy y el último" [ "$(files_in "$BACKUP_DIR" '*.dump.age')" = 2 ]
 t "el último respaldo normal está en local" test -f "$LAST_OUT"

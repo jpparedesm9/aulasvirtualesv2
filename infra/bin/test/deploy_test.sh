@@ -64,7 +64,9 @@ for a in "$@"; do
 done
 cur_env="$(grep '^APP_VERSION=' "$ENV_DIR/.env" 2>/dev/null | cut -d= -f2 || true)"
 case "$sub" in
-  build|up) echo "#state $sub: env=$cur_env proc=${APP_VERSION:-}" >> "$CALLS_LOG" ;;
+  build|up)
+    echo "#state $sub: env=$cur_env proc=${APP_VERSION:-}" >> "$CALLS_LOG"
+    echo "#prev $sub: $(cat "$ENV_DIR/.previous" 2>/dev/null || echo none)" >> "$CALLS_LOG" ;;
 esac
 [ "$sub" != up ] || [ -z "${FAKE_UP_SLEEP:-}" ] || sleep "$FAKE_UP_SLEEP"
 case "$sub" in
@@ -100,6 +102,7 @@ cat > "$FAKE/backup.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "backup.sh $*" >> "$CALLS_LOG"
 echo "#state backup: env=$(grep '^APP_VERSION=' "$ENV_DIR/.env" | cut -d= -f2)" >> "$CALLS_LOG"
+echo "#prev backup: $(cat "$ENV_DIR/.previous" 2>/dev/null || echo none)" >> "$CALLS_LOG"
 [ -z "${FAKE_BACKUP_FAIL:-}" ] || { echo "backup de mentira roto" >&2; exit 1; }
 echo "/fake/backups/20260101T000000Z-$1.dump.age"
 STUB
@@ -172,7 +175,9 @@ run deploy.sh v0.0.2 --yes
 t "[ok] deploy.sh v0.0.2 --yes sale con 0 (V40 aditiva, sin confirmación)" rc_is 0
 t "[ok] git fetch --tags antes del checkout" before 'git .*fetch --tags' 'git .*checkout .*v0\.0\.2'
 t "[ok] .previous existe con la versión anterior" file_is "$S/env/.previous" v0.0.1
-t "[ok] .previous se escribió ANTES del checkout" has '^#state checkout: previous=v0\.0\.1$'
+t "[ok] .previous NO se escribe antes del checkout ni del respaldo (solo tras el punto de no retorno)" has '^#state checkout: previous=none$'
+t "[ok] .previous aún no existe al hacer el respaldo ni el build" has '^#prev backup: none$'
+t "[ok] .previous existe ya cuando arranca el primer up (se escribe al activar la versión)" has '^#prev up: v0\.0\.1$'
 t "[ok] el checkout deja HEAD en v0.0.2" head_is v0.0.2
 t "[ok] backup.sh recibe pre-deploy-v0.0.2" has '^backup\.sh pre-deploy-v0\.0\.2$'
 t "[ok] el checkout va antes del backup" before 'checkout .*v0\.0\.2' '^backup\.sh'
@@ -202,6 +207,7 @@ t "[ok] se guarda el sha256 del Caddyfile.api" test -s "$S/env/.caddyfile.sha256
 t "[ok] el .env se reemplaza por rename (mv -f temporal -> .env) desde un temporal del MISMO directorio" has "^mv -f $S/env/\\.env\\.[A-Za-z0-9]+ $S/env/\\.env$"
 t "[ok] el .env queda con modo 600" mode_is "$S/env/.env" 600
 t "[ok] no quedan temporales .env.* junto al .env" no_env_temps
+t "[ok] un archivo creado por el checkout conserva el modo 644 aunque el script corra con umask 077" mode_is "$S/app/$MIG/V40__aditiva.sql" 644
 
 # Caddyfile.api: sin cambios no se recrea; con cambios sí.
 scenario caddy-same
@@ -366,6 +372,79 @@ scenario redeploy-same "v0.0.2"
 printf 'v0.0.1\n' > "$S/env/.previous"
 run deploy.sh v0.0.2 --yes
 t "[misma versión] .previous no se pisa con la versión actual" file_is "$S/env/.previous" v0.0.1
+
+# Un despliegue abortado ANTES del punto de no retorno no pierde el destino de rollback (.previous).
+for ab in backup-fail build-fail brk-no env-fail; do
+  scenario "prev-$ab" v0.0.1
+  printf 'v0.0.0-vieja\n' > "$S/env/.previous"; cp -p "$S/env/.previous" "$S/previous.orig"
+  case "$ab" in
+    backup-fail) EXTRA_ENV=(FAKE_BACKUP_FAIL=1); run deploy.sh v0.0.2 --yes ;;
+    build-fail)  EXTRA_ENV=(FAKE_BUILD_FAIL=1); run deploy.sh v0.0.2 --yes ;;
+    brk-no)      FLYWAY=40; STDIN_TEXT=$'no\n'; run deploy.sh v0.0.3 ;;
+    env-fail)    EXTRA_ENV=(FAKE_MV_FAIL=1); run deploy.sh v0.0.2 --yes ;;
+  esac
+  t "[.previous intacto, aborta en $ab] el despliegue falla" rc_not0
+  t "[.previous intacto, aborta en $ab] .previous idéntico byte a byte" cmp "$S/previous.orig" "$S/env/.previous"
+  t "[.previous intacto, aborta en $ab] el .env sigue en v0.0.1" env_is v0.0.1
+done
+# Y al comprometer la versión, .previous pasa a ser la que estaba en marcha.
+scenario prev-commit v0.0.1
+printf 'v0.0.0-vieja\n' > "$S/env/.previous"
+run deploy.sh v0.0.2 --yes
+t "[.previous al comprometer] tras activar la versión vale la anterior en marcha" file_is "$S/env/.previous" v0.0.1
+
+# Permisos: el script corre con umask 077 pero el checkout (y su deshacer) deja los archivos como git los crea.
+scenario umask-undo v0.0.1
+EXTRA_ENV=(FAKE_BACKUP_FAIL=1)
+run deploy.sh v0.0.3 --yes
+t "[umask, deshacer] el respaldo falla y el árbol vuelve a v0.0.1" head_is v0.0.1
+t "[umask, deshacer] el Caddyfile.api restaurado por el deshacer queda 644" mode_is "$S/app/infra/caddy/Caddyfile.api" 644
+scenario umask-rb v0.0.3; with_tags
+FLYWAY=40
+run rollback.sh v0.0.2
+t "[umask, rollback] vuelve a v0.0.2" env_is v0.0.2
+t "[umask, rollback] el Caddyfile.api reescrito por el checkout queda 644" mode_is "$S/app/infra/caddy/Caddyfile.api" 644
+
+# Primer despliegue: APP_VERSION=latest (la del .env de la transición) no es una etiqueta git.
+first_scenario() { scenario "$1" v0.0.1; sed -i.bak 's/^APP_VERSION=.*/APP_VERSION=latest/' "$S/env/.env"; rm -f "$S/env/.env.bak"; }
+first_scenario first-ok
+run deploy.sh v0.0.2 --yes
+t "[primer despliegue] despliega con 0" rc_is 0
+t "[primer despliegue] APP_VERSION=v0.0.2" env_is v0.0.2
+t "[primer despliegue] NO se escribe .previous=latest" test ! -e "$S/env/.previous"
+t "[primer despliegue] avisa de que latest no es una etiqueta" out_has 'latest.*no es una etiqueta'
+t "[primer despliegue] el resumen NO manda a rollback.sh latest" out_hasnt 'rollback\.sh latest'
+t "[primer despliegue] el resumen da el comando manual con APP_VERSION=latest" out_has 'APP_VERSION=latest docker compose -f .* --env-file .* up -d --no-build --scale app=2'
+t "[primer despliegue] el resumen dice que hay que volver a escribir APP_VERSION=latest en el .env" out_has 'vuelve a escribir APP_VERSION=latest en .*/\.env'
+t "[primer despliegue] el resumen remite al paso 5 de la transición" out_has '6\.12'
+first_scenario first-canary
+EXTRA_ENV=(FAKE_READY_FAIL=1)
+run deploy.sh v0.0.2 --yes
+t "[primer despliegue, canario falla] sale distinto de 0" rc_not0
+t "[primer despliegue, canario falla] NO imprime rollback.sh latest" out_hasnt 'rollback\.sh latest'
+t "[primer despliegue, canario falla] imprime el comando manual de vuelta atrás" out_has 'APP_VERSION=latest docker compose -f .* --env-file .* up -d --no-build --scale app=2'
+t "[primer despliegue, canario falla] pide volver a escribir APP_VERSION=latest en el .env" out_has 'vuelve a escribir APP_VERSION=latest en .*/\.env'
+t "[primer despliegue, canario falla] no hay .previous" test ! -e "$S/env/.previous"
+t "[primer despliegue, canario falla] el .env se queda en v0.0.2 (sin rollback automático)" env_is v0.0.2
+first_scenario first-undo
+EXTRA_ENV=(FAKE_BACKUP_FAIL=1)
+run deploy.sh v0.0.2 --yes
+t "[primer despliegue, respaldo falla] sale distinto de 0" rc_not0
+t "[primer despliegue, respaldo falla] no intenta git checkout de latest" nolines 'checkout .*latest'
+t "[primer despliegue, respaldo falla] no sugiere git checkout -f latest" out_hasnt 'checkout -f latest'
+t "[primer despliegue, respaldo falla] explica que el árbol se queda en la etiqueta nueva" out_has 'latest.*no es una etiqueta'
+t "[primer despliegue, respaldo falla] el .env conserva latest" env_is latest
+
+# rollback.sh con un .previous que no es etiqueta (restos de una versión anterior de deploy.sh).
+scenario rb-prev-latest v0.0.2; with_tags
+printf 'latest\n' > "$S/env/.previous"; FLYWAY=40
+run rollback.sh
+t "[rollback, .previous=latest] se niega" rc_not0
+t "[rollback, .previous=latest] no manda a git fetch --tags (no es un problema de red)" out_hasnt 'git fetch'
+t "[rollback, .previous=latest] explica que no es una etiqueta" out_has 'latest.*no es una etiqueta'
+t "[rollback, .previous=latest] imprime el comando manual" out_has 'APP_VERSION=latest docker compose -f .* --env-file .* up -d --no-build --scale app=2'
+t "[rollback, .previous=latest] sin checkout ni docker" nolines 'checkout|^docker'
+t "[rollback, .previous=latest] el .env no cambia" env_is v0.0.2
 
 # Migraciones en subdirectorios: deploy.sh las rechaza antes de tocar nada.
 scenario nested
