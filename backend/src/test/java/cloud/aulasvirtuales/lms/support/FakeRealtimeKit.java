@@ -56,7 +56,7 @@ public final class FakeRealtimeKit {
     private final Map<UUID, RecordingStatus> recordings = new ConcurrentHashMap<>();
     private final AtomicInteger keyFetches = new AtomicInteger();
     private volatile KeyPair keys = newKeys();
-    private volatile int failNextStatus;
+    private final AtomicInteger failNextStatus = new AtomicInteger();
 
     private FakeRealtimeKit() {
         try {
@@ -84,7 +84,7 @@ public final class FakeRealtimeKit {
         participants.clear();
         recordings.clear();
         keyFetches.set(0);
-        failNextStatus = 0;
+        failNextStatus.set(0);
     }
 
     public List<Request> requests() { return List.copyOf(requests); }
@@ -104,7 +104,7 @@ public final class FakeRealtimeKit {
     public List<Participant> participants() { return List.copyOf(participants); }
 
     /** La siguiente petición a la API (no a las claves de webhook) responde {@code status} con un cuerpo que contiene «secret». */
-    public void failNextWith(int status) { failNextStatus = status; }
+    public void failNextWith(int status) { failNextStatus.set(status); }
 
     /** Deja la grabación disponible para {@code GET …/recordings/{id}}; sin esto responde 404. */
     public void setRecording(UUID id, RecordingStatus r) { recordings.put(id, r); }
@@ -156,9 +156,8 @@ public final class FakeRealtimeKit {
                 return;
             }
             requests.add(new Request(method, path, auth, body));
-            int fail = failNextStatus;
+            int fail = failNextStatus.getAndSet(0);
             if (fail != 0) {
-                failNextStatus = 0;
                 reply(ex, fail, "{\"secret\":\"x\"}");
                 return;
             }
