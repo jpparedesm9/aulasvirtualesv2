@@ -1,0 +1,65 @@
+# Atajos de desarrollo. Cada receta es un comando de `docker compose`/`pnpm`/`mvnw` que se puede copiar y ejecutar sin `make`.
+# Puertos (si los tuyos están ocupados): POSTGRES_PORT, BACKEND_PORT, FRONTEND_PORT (p. ej. `POSTGRES_PORT=55432 make up`).
+.DEFAULT_GOAL := help
+
+COMPOSE  := docker compose -f infra/compose.dev.yml
+SEED     := FRONTEND_URL=http://demo.localhost:$${FRONTEND_PORT:-3000} infra/dev/seed.sh http://localhost:$${BACKEND_PORT:-8080}
+CACHE    := aulasvirtuales-cache
+# Pide confirmación salvo YES=1: $(call CONFIRM,mensaje)
+CONFIRM   = @[ "$(YES)" = 1 ] || { printf '%s [s/N] ' "$(1)"; read r; case "$$r" in s|S|si|SI) ;; *) echo Cancelado; exit 1;; esac; }
+# Node 24 (.nvmrc): usa el actual si ya lo es y, si no, `nvm use 24` (nvm.sh en $NVM_DIR o ~/.nvm).
+NODE24    = { [ "$$(node -v 2>/dev/null | cut -d. -f1)" = v24 ] || { . "$${NVM_DIR:-$$HOME/.nvm}/nvm.sh" >/dev/null 2>&1 && nvm use 24 >/dev/null 2>&1; } || { echo 'Hace falta Node 24: instala nvm y ejecuta `nvm install 24`.' >&2; exit 1; }; }
+# Argumentos extra para acotar las pruebas (test y test-docker), p. ej. BACKEND_ARGS=-Dtest=S3ClientsTest FRONTEND_ARGS=src/lib/site
+BACKEND_ARGS  ?=
+FRONTEND_ARGS ?=
+ifeq ($(WORKERS),media)
+MEDIA_DEPLOY = && cd ../media-worker && pnpm install --frozen-lockfile && pnpm run deploy
+endif
+
+.PHONY: help up infra down reset logs ps seed test test-docker check deploy-workers
+
+help: ## Muestra esta ayuda
+	@echo 'Uso: make <objetivo> [YES=1] [WORKERS=media] [BACKEND_ARGS=...] [FRONTEND_ARGS=...]'; echo
+	@awk 'BEGIN { FS = ":.*## " } /^[a-z-]+:.*## / { printf "  %-15s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+
+up: ## Levanta la plataforma completa (Postgres, backend y frontend) y carga los datos de ejemplo
+	$(COMPOSE) --profile full up -d --build --wait
+	$(SEED)
+
+infra: ## Levanta sólo Postgres (modo híbrido: backend y frontend corren en tu máquina)
+	$(COMPOSE) up -d --wait postgres
+
+down: ## Detiene y elimina los contenedores (conserva la base de datos)
+	$(COMPOSE) --profile full down
+
+reset: ## Borra contenedores Y la base de datos de desarrollo y vuelve a levantar todo (pide confirmación; YES=1 la omite)
+	$(call CONFIRM,Se borrará la base de datos de desarrollo (volumen pgdata). ¿Continuar?)
+	$(COMPOSE) --profile full down -v
+	$(MAKE) up
+
+logs: ## Sigue los logs (SERVICE=backend para uno solo)
+	$(COMPOSE) --profile full logs -f --tail=100 $(SERVICE)
+
+ps: ## Estado de los contenedores
+	$(COMPOSE) --profile full ps
+
+seed: ## Carga (o verifica que existan) los datos de ejemplo en el backend en marcha
+	$(SEED)
+
+test: ## Pruebas en tu máquina: backend (mvnw verify) y frontend (pnpm test); BACKEND_ARGS/FRONTEND_ARGS las acotan
+	cd backend && ./mvnw -B verify $(BACKEND_ARGS)
+	cd frontend && pnpm test $(FRONTEND_ARGS)
+
+test-docker: ## Las mismas pruebas dentro de contenedores (sin JDK ni Node en tu máquina; requiere Docker)
+	docker run --rm -v "$(CURDIR)":/work -v $(CACHE)-m2:/root/.m2 -v $(CACHE)-backend-target:/work/backend/target -v /var/run/docker.sock:/var/run/docker.sock --add-host host.docker.internal:host-gateway -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal -w /work/backend eclipse-temurin:21-jdk ./mvnw -B verify $(BACKEND_ARGS)
+	docker run --rm -v "$(CURDIR)":/work -v $(CACHE):/cache -v $(CACHE)-frontend-modules:/work/frontend/node_modules -e CI=true -e COREPACK_HOME=/cache/corepack -e npm_config_store_dir=/cache/pnpm -w /work/frontend node:24 sh -c 'corepack enable && pnpm install --frozen-lockfile && pnpm test $(FRONTEND_ARGS)'
+
+check: test ## Todo lo que debe pasar antes de integrar: test + lint + typecheck + build
+	cd frontend && pnpm lint
+	cd frontend && pnpm typecheck
+	cd frontend && pnpm build
+
+deploy-workers: ## Despliega los Workers de Cloudflare (WORKERS=media añade el de vídeo); pide confirmación, YES=1 la omite
+	@echo 'backend primero, Workers después'
+	$(call CONFIRM,¿Desplegar los Workers a Cloudflare?)
+	$(NODE24) && cd frontend && export CLOUDFLARE_ACCOUNT_ID=9f2195939eccc3a8be1a44f6f3427f83 && pnpm install --frozen-lockfile && pnpm cf:build && pnpm cf:deploy:public && pnpm cf:deploy:admin $(MEDIA_DEPLOY)

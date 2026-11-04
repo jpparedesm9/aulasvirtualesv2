@@ -4,6 +4,9 @@
 #   Plataforma completa, sin JDK ni Node (http://localhost:3000):
 #     docker compose -f infra/compose.dev.yml --profile full up -d --build
 # Puertos configurables si los tuyos están ocupados: POSTGRES_PORT, BACKEND_PORT, FRONTEND_PORT.
+# Nombre fijo del proyecto: `make` y `docker compose -f infra/compose.dev.yml ...` comparten contenedores y volúmenes
+# (sin él, Compose lo deriva del directorio `infra/` y chocaría con otros proyectos cuyo compose también esté en un `infra/`).
+name: aulasvirtuales-dev
 services:
   postgres:
     image: postgres:17
