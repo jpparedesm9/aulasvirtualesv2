@@ -237,6 +237,127 @@ t "tras pre-deploy y test3 quedan 2 dumps locales: pre-deploy y el último" [ "$
 t "el último respaldo normal está en local" test -f "$LAST_OUT"
 t "no queda ningún .tmp en BACKUP_DIR" [ "$(files_in "$BACKUP_DIR" '*.tmp')" = 0 ]
 
+# === 5. restore.sh (Task 2) =================================================================
+# Cada ejecución usa su propio TMPDIR para comprobar que no quedan temporales (la identidad
+# de age leída de stdin vive en un 0600 y se borra al salir).
+KEY="$TMP/key.txt"
+RESTORE_LAST="$LAST_OUT"                       # último respaldo normal, aún en local
+FIRST_NAME="$(basename "$DUMP")"               # el primero: rotado en local, solo en el remoto
+PG_LOG="$TMP/pg-calls.log"; : > "$PG_LOG"
+cat > "$TMP/pg-log" <<WRAP
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$PG_LOG"
+exec docker exec -i $CT "\$@"
+WRAP
+chmod +x "$TMP/pg-log"
+
+RID="$KEY"   # AGE_IDENTITY_FILE de cada ejecución; vacío = la identidad llega por stdin
+run_restore() { # run_restore <tmpdir> <stdin-file> <args...>   (PG_EXEC heredado)
+  local tdir="$1" in="$2"; shift 2
+  mkdir -p "$tdir"
+  if AGE_IDENTITY_FILE="$RID" TMPDIR="$tdir" bash "$BIN/restore.sh" "$@" < "$in" >"$TMP/restore.out" 2>"$TMP/restore.err"; then RRC=0; else RRC=$?; fi
+}
+no_db() { ! db_exists "$1"; }
+db_exists() { [ "$(docker exec "$CT" psql -U aulas -d postgres -Atc "select count(*) from pg_database where datname like '$1'")" != 0 ]; }
+old_dbs() { docker exec "$CT" psql -U aulas -d postgres -Atc "select datname from pg_database where datname like 'aulas\_old\_%'"; }
+cnt() { DB="$2" psql_su "select count(*) from $1"; }
+
+# Marca en «producción» para distinguir lo restaurado de lo que había (el dump no la tiene).
+DB=aulas psql_su "insert into tenant values (99, 99)" >/dev/null
+
+# (a) confirmación incorrecta: sale != 0 y no cambia nada
+run_restore "$TMP/rt-a1" /dev/null "$RESTORE_LAST" --yes-database otra
+t "restore.sh con --yes-database incorrecto sale != 0" [ "$RRC" != 0 ]
+t "...por la confirmación, no por otra causa" grep -q 'confirmación incorrecta' "$TMP/restore.err"
+run_restore "$TMP/rt-a2" /dev/null "$RESTORE_LAST"
+t "restore.sh sin confirmación (sin tty ni stdin) sale != 0" [ "$RRC" != 0 ]
+echo prod > "$TMP/typed-prod"
+run_restore "$TMP/rt-a3" "$TMP/typed-prod" "$RESTORE_LAST"
+t "restore.sh con el nombre de base mal escrito sale != 0" [ "$RRC" != 0 ]
+t "...por la confirmación, no por otra causa" grep -q 'confirmación incorrecta' "$TMP/restore.err"
+t "tras confirmación incorrecta, aulas conserva su marca (4 tenants)" [ "$(cnt tenant aulas)" = 4 ]
+t "tras confirmación incorrecta no hay aulas_old_*" [ -z "$(old_dbs)" ]
+t "tras confirmación incorrecta no hay base temporal" no_db 'aulas\_restoring'
+
+# (a2) identidad equivocada: falla al descifrar, antes de tocar nada
+age-keygen -o "$TMP/otra-key.txt" >/dev/null 2>&1
+RID="$TMP/otra-key.txt" run_restore "$TMP/rt-a4" /dev/null "$RESTORE_LAST" --yes-database aulas
+t "restore.sh con otra identidad de age sale != 0" [ "$RRC" != 0 ]
+t "...y aulas sigue intacta (marca presente)" [ "$(cnt tenant aulas)" = 4 ]
+t "...sin aulas_old_*" [ -z "$(old_dbs)" ]
+t "...sin base temporal" no_db 'aulas\_restoring'
+t "...ni volcado temporal en el contenedor" [ -z "$(docker exec "$CT" sh -c 'ls /tmp/av-restore-* 2>/dev/null')" ]
+t "...ni temporales en TMPDIR" [ -z "$(find "$TMP/rt-a4" -mindepth 1)" ]
+
+# (b) restauración real desde un archivo local, identidad por stdin, con registro de las llamadas a pg
+RID="" PG_EXEC="$TMP/pg-log" run_restore "$TMP/rt-b" "$KEY" "$RESTORE_LAST" --yes-database aulas
+t "restore.sh <ruta> --yes-database aulas (identidad por stdin) sale con 0" [ "$RRC" = 0 ]
+t "queda una base aulas_old_<fecha>" [ "$(old_dbs | wc -l | tr -d ' ')" = 1 ]
+t "aulas_old_* conserva el estado previo (marca incluida)" [ "$(cnt tenant "$(old_dbs | head -n 1)")" = 4 ]
+t "aulas tiene los recuentos del fixture (3,3,3,3), sin la marca" [ "$(counts aulas)" = "3,3,3,3" ]
+t "aulas pertenece al rol aulas" [ "$(docker exec "$CT" psql -U aulas -d postgres -Atc "select pg_get_userbyid(datdba) from pg_database where datname='aulas'")" = aulas ]
+t "no queda la base temporal de restauración" no_db 'aulas\_restoring'
+t "pg_restore se lanzó con -j 4 y sobre un archivo (no por stdin)" grep -Eq 'pg_restore .*-j 4 .*/tmp/av-restore-[^ ]+\.dump$' "$PG_LOG"
+t "pg_restore usó --no-owner --role=aulas" grep -Eq 'pg_restore .*--no-owner --role=aulas' "$PG_LOG"
+t "el volcado temporal ya no existe dentro del contenedor" [ -z "$(docker exec "$CT" sh -c 'ls /tmp/av-restore-* 2>/dev/null')" ]
+t "no quedan temporales (ni la identidad) en TMPDIR" [ -z "$(find "$TMP/rt-b" -mindepth 1 2>/dev/null)" ]
+t "imprime app_version del manifest" grep -qx 'app_version=1.2.3' "$TMP/restore.out"
+t "imprime flyway_version del manifest" grep -qx 'flyway_version=39' "$TMP/restore.out"
+
+# (b2) por nombre remoto (el primer dump ya no está en local), confirmación escrita, segunda vez el mismo día
+echo aulas > "$TMP/typed-aulas"
+( cd "$TMP" && run_restore "$TMP/rt-b2" "$TMP/typed-aulas" "$FIRST_NAME" && echo "$RRC" > "$TMP/rrc" ) || true
+RRC="$(cat "$TMP/rrc")"
+t "restore.sh <nombre-remoto> con el nombre escrito a mano sale con 0" [ "$RRC" = 0 ]
+t "segunda restauración el mismo día: dos aulas_old_*, sin colisión" [ "$(old_dbs | wc -l | tr -d ' ')" = 2 ]
+t "tras la restauración remota, aulas vuelve a 3,3,3,3" [ "$(counts aulas)" = "3,3,3,3" ]
+run_restore "$TMP/rt-b3" /dev/null nada.dump.age --yes-database aulas
+t "un nombre remoto inexistente sale != 0" [ "$RRC" != 0 ]
+
+# (c) restore-check
+export AGE_IDENTITY_FILE="$KEY"
+export HC_RESTORECHECK_URL="http://127.0.0.1:$PORT/rc"
+rc_run() { # rc_run <args...>
+  if TMPDIR="$TMP/rt-c" bash "$BIN/restore-check.sh" "$@" >"$TMP/rc.out" 2>"$TMP/rc.err" </dev/null; then CRC=0; else CRC=$?; fi
+}
+mkdir -p "$TMP/rt-c"
+rc_run
+t "restore-check.sh (último dump de BACKUP_DIR) sale con 0" [ "$CRC" = 0 ]
+t "restore-check.sh no deja aulas_restorecheck" no_db 'aulas\_restorecheck'
+t "restore-check.sh no deja temporales" [ -z "$(find "$TMP/rt-c" -mindepth 1)" ]
+t "restore-check.sh envía el latido de éxito" [ "$(hits /rc)" = 1 ]
+t "restore-check.sh no envía latido de fallo" [ "$(hits /rc/fail)" = 0 ]
+t "restore-check.sh no tocó aulas" [ "$(counts aulas)" = "3,3,3,3" ]
+
+# (d) un dump sin filas de event mientras producción las tiene: debe fallar
+restore_into noevent_src "$TMP/plain.dump" || true
+DB=noevent_src psql_su "truncate event" >/dev/null
+mkdir -p "$TMP/bk-noevent"
+docker exec -i "$CT" pg_dump -U aulas -Fc noevent_src | age -r "$AGE_RECIPIENT" -o "$TMP/bk-noevent/20990101T000000Z-noevent.dump.age"
+BACKUP_DIR="$TMP/bk-noevent" BACKUP_REMOTE="" rc_run
+t "restore-check.sh con un dump sin filas de event sale != 0" [ "$CRC" != 0 ]
+t "...y dice qué tabla falló" grep -q 'event' "$TMP/rc.err"
+t "...y tampoco deja aulas_restorecheck" no_db 'aulas\_restorecheck'
+t "...y envía el latido de fallo" [ "$(hits /rc/fail)" = 1 ]
+
+# (e) versión restaurada mayor que la de producción: debe fallar
+DB=aulas psql_su "update flyway_schema_history set success = false where version = '39'" >/dev/null
+rc_run
+t "restore-check.sh con max(version) restaurado > producción sale != 0" [ "$CRC" != 0 ]
+t "...por la versión" grep -q 'es mayor que la de producción' "$TMP/rc.err"
+t "...y no deja aulas_restorecheck" no_db 'aulas\_restorecheck'
+DB=aulas psql_su "update flyway_schema_history set success = true where version = '39'" >/dev/null
+
+# (f) sin identidad: falla limpio
+if env -u AGE_IDENTITY_FILE bash "$BIN/restore-check.sh" >/dev/null 2>&1 </dev/null; then rc=0; else rc=$?; fi
+t "restore-check.sh sin identidad age (stdin vacío) sale != 0" [ "$rc" != 0 ]
+t "...por falta de identidad" bash -c 'env -u AGE_IDENTITY_FILE bash "$0" 2>&1 </dev/null | grep -q "ninguna identidad"' "$BIN/restore-check.sh"
+t "...y sin dejar aulas_restorecheck" no_db 'aulas\_restorecheck'
+
+for f in restore.sh restore-check.sh lib/restore-lib.sh; do
+  t "bash -n $f" bash -n "$BIN/$f"
+done
+
 echo
 echo "Resultado: $PASS PASS, $FAILS FAIL"
 [ "$FAILS" = 0 ]
