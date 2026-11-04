@@ -1,6 +1,6 @@
 # Docker para programadores, despliegue por `git` y respaldos de la base de datos — diseño
 
-Fecha: 2026-11-04 (revisado el mismo día tras dos decisiones del usuario: **no usar GitHub Actions por ahora** y **eliminar MinIO: el almacenamiento es siempre S3 externo**, también en desarrollo) · Estado: **decisiones aceptadas el 2026-11-04; plan en `docs/superpowers/plans/2026-11-04-docker-dev-despliegue-y-respaldos.md`; sin implementar** · ADR previsto: [[0096-despliegue-por-imagenes-y-respaldos-automaticos]] · Sustituye como procedimiento de despliegue a los pasos repartidos por `docs/deploy.md` §6.5, §33.2 y §34.4 (esas secciones siguen valiendo para lo específico de cada módulo).
+Fecha: 2026-11-04 (revisado el mismo día tras dos decisiones del usuario: **no usar GitHub Actions por ahora** y **eliminar MinIO: el almacenamiento es siempre S3 externo**, también en desarrollo) · Estado: **decisiones aceptadas el 2026-11-04; plan en `docs/superpowers/plans/2026-11-04-docker-dev-despliegue-y-respaldos.md`; implementado el 2026-11-04 en la rama `claude/docker-deployment-planning-65aa72` (Tareas 1-10), sin probar contra el servidor real; ver las enmiendas marcadas «Implementación» en §5.3 y §6** · ADR previsto: [[0096-despliegue-por-imagenes-y-respaldos-automaticos]] · Sustituye como procedimiento de despliegue a los pasos repartidos por `docs/deploy.md` §6.5, §33.2 y §34.4 (esas secciones siguen valiendo para lo específico de cada módulo).
 
 Base de código: `main` tras `03438ea6` (Flyway 39). Infraestructura descrita en `memory/knowledge/infra-produccion.md` y ADR [[0021-produccion-ct103-aulasvirtualescloud]].
 
@@ -177,9 +177,12 @@ Comprobación final del plan: `grep -rniw minio --exclude-dir=node_modules --exc
 4. `docker compose build` (o `docker load` con `--image`), etiqueta la imagen con la versión, escribe `APP_VERSION=<etiqueta>` en el `.env`.
 5. `up -d --no-deps --scale app=1 app` (una réplica aplica Flyway; preferencia para leer un solo log, no requisito: Flyway tiene su propio candado), espera `readiness`; después `up -d --scale app=${APP_REPLICAS}` completo (resto de réplicas y `platform-app`) y espera a que todo esté `healthy` con tope de tiempo.
 6. Humo sin sesión (`infra/smoke.sh` y las comprobaciones 200/302/400 que hoy se hacen a mano) y resumen: versión anterior, nueva, Flyway antes y después, estado de contenedores, fecha y hora.
+   > **Implementación:** el humo de `deploy.sh` es **de solo lectura** (readiness de `app` y `platform-app`, `jwks.json` y la readiness pública por Caddy); **no** ejecuta `infra/smoke.sh`, que registra una institución `smoke-<epoch>` y dejaría datos de prueba en producción. El humo por módulo lo lanza el operador.
 7. Si algo falla antes del paso 5, no toca nada. Si falla en 5 o 6, **se detiene y muestra el comando de vuelta atrás**; no revierte solo (una migración aplicada no se deshace sola).
 
 `rollback.sh [etiqueta]`: vuelve a `PREVIOUS_VERSION` (o la indicada) con la imagen local ya etiquetada (sin reconstruir) y `git checkout -f` de esa etiqueta para que `infra/` acompañe. **Se niega** si alguna migración aplicada desde esa versión es `breaking` y remite a `restore.sh`.
+
+> **Implementación:** `rollback.sh` no lee el manifest de un respaldo (el de `pre-deploy-<destino>` registra el esquema *antes* de aquel despliegue, no el que necesita el destino): decide con el **árbol de la etiqueta destino** (su migración más alta) frente a las migraciones de la versión actual por encima de ella que ya estén aplicadas y sean `breaking`, sin cabecera o de número no entero. Necesita ambas etiquetas en el clon local (`git fetch --tags`) y no usa la red. Las migraciones de número no entero (`V41_1__x.sql`) o en subcarpetas no están soportadas y cuentan siempre como `breaking`. Un solo despliegue a la vez (bloqueo `/var/lock/aulasvirtuales-deploy.lock`) y se ejecuta dentro de `tmux`.
 
 `status.sh`: versiones (`.env`, imágenes en ejecución, `git describe`, Flyway), salud de contenedores, disco (`df`, `docker system df`), último respaldo correcto y su edad, `runc --version`.
 
@@ -201,7 +204,7 @@ Desde la máquina del operador, `make deploy-workers` (receta que fija Node 24 v
 |---|---|---|---|---|
 | Base `aulas` completa | `pg_dump -Fc` desde un contenedor `db-backup` (imagen `postgres:17`, misma versión que la base, por la red de Compose, con el rol `aulas`, que en la imagen oficial es el **superusuario** `POSTGRES_USER`; contraseña `DB_MIGRATION_PASSWORD` del mismo `.env`) | **cada 6 h** (medir tamaño; hoy son MB) | 1) `/var/backups/aulasvirtuales/` en el CT (disco local); 2) **fuera del servidor** cifrado (§6.2) | local: 1 copia hasta ampliar el disco, luego 48 h; remoto 14 diarios + 8 semanales + 6 mensuales |
 | Respaldo previo a despliegue | el mismo `backup.sh` con nombre `pre-deploy-<etiqueta>` | en cada `deploy.sh` | los dos | hasta el siguiente despliegue correcto + 30 días |
-| Secretos: `.env`, `/root/.ssh/deploy_key`, `Caddyfile.api` | `secrets-<fecha>.tar` **cifrado con `age`** (clave pública en el servidor; la privada **solo** en el gestor de contraseñas del usuario) | cuando cambian y con cada respaldo diario | remoto | 6 meses |
+| Secretos: `.env`, `/root/.ssh/deploy_key`, `Caddyfile.api` | `secrets-<fecha>.tar` **cifrado con `age` solo a la clave del usuario** (clave pública en el servidor; la privada **solo** en el gestor de contraseñas del usuario) | cuando cambian y con cada respaldo diario | remoto | 6 meses |
 | Globales de Postgres (roles `aulas`, `aulas_app`) | `pg_dumpall --globals-only` | diario | junto al dump | igual que el dump |
 | CT 103 completo | `vzdump` modo `suspend` al Storage Box `u612059` (job existente del host; añadir el 103) | **semanal** (fin de semana, 02:00 Ecuador) | Storage Box Hetzner | `keep-last=4` |
 | Objetos R2 (`aulasvirtualescloud`) | `rclone sync` R2 → segundo destino, **solo si el usuario lo decide** (§9, D4) | diario, incremental | Storage Box o segundo bucket R2 en otra cuenta | sin borrado durante 30 días (`--backup-dir`) |
@@ -217,7 +220,10 @@ Desde la máquina del operador, `make deploy-workers` (receta que fija Node 24 v
 
 Por qué R2 y no solo el Storage Box: salida gratuita, `rclone` ya conocido; el Storage Box queda como **segundo destino** vía `vzdump` (proveedor distinto). Alternativa: todo al Storage Box por SFTP con `rclone` (un solo destino; el borrado lo controla el servidor salvo *snapshots* del Storage Box). **DECISIÓN DEL USUARIO** (§9, D3).
 
-Cifrado: `age` con la clave pública del usuario, **antes** de subir. La **clave privada de `age` no existe en el servidor**; vive en el gestor de contraseñas **junto con `SETTINGS_MASTER_KEY`**; `restore.sh` la pide por `stdin`.
+Cifrado: `age` con la clave pública del usuario, **antes** de subir. La **clave privada *del usuario* no existe en el servidor**; vive en el gestor de contraseñas **junto con `SETTINGS_MASTER_KEY`**; `restore.sh` la pide por `stdin`.
+
+> [!note] Implementación (2026-11-04): dos destinatarios `age`
+> `restore-check.sh` corre sin atender cada domingo y necesita descifrar el último dump, así que «la clave privada no vive en el servidor» no podía cumplirse para él. Resolución: el **dump** se cifra a `AGE_RECIPIENT` (clave del usuario) **y**, si `AGE_RECIPIENT_CHECK` está definido, a una **clave de verificación** cuya mitad privada vive en el servidor (`/etc/aulasvirtuales/age-check.key`, modo 600) y la usa **solo** `restore-check.sh`. El **tar de secretos** (con el `.env` y `SETTINGS_MASTER_KEY`) se cifra **solo** a la clave del usuario. Compromiso: un servidor comprometido puede descifrar los dumps de fuera, pero ya tiene acceso a la base y al token de R2; lo que nunca está en el servidor es la clave privada del usuario ni nada que abra los secretos.
 
 ### 6.3 Verificación
 
@@ -230,6 +236,7 @@ Cifrado: `age` con la clave pública del usuario, **antes** de subir. La **clave
 1. Descarga (o toma del disco) el dump, verifica la suma, descifra.
 2. Para `app` y `platform-app`; deja `postgres`.
 3. Renombra la base actual a `aulas_old_<fecha>`, crea `aulas` con dueño `aulas`, `pg_restore -j 4`.
+   > **Implementación (orden distinto, más seguro):** restaura primero en una base temporal `aulas_restoring` y, solo si sale bien, intercambia los nombres **dentro de una transacción** (`aulas` → `aulas_old_<fecha>`, `aulas_restoring` → `aulas`) con `ALLOW_CONNECTIONS false` durante el cambio; un fallo de descifrado o de `pg_restore` no toca producción. Con fallo en el cambio conserva `aulas_restoring` e imprime los comandos manuales; si lo matan a mitad se reabren las conexiones a mano (`ALTER DATABASE aulas WITH ALLOW_CONNECTIONS true;`). Se recomienda `STOP_SERVICES=1` en una restauración real.
 4. Arranca con **la etiqueta que corresponde al dump** (`manifest.json`) y ejecuta el humo.
 5. `aulas_old_*` se borra a mano días después.
 

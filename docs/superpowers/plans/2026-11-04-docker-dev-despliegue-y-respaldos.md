@@ -17,11 +17,20 @@
 3. **El proyecto de Compose se fija con `name: infra`** en `compose.prod.yml`: así el volumen `infra_pgdata` y los nombres `infra-app-1` no cambian al renombrar el archivo.
 4. **D7 (avisos):** destinatario inicial `jparedes@kiwikoders.com`; el segundo contacto queda abierto y no bloquea.
 
+## Desviaciones del plan (decididas al implementar, 2026-11-04)
+
+5. **Dos destinatarios `age`.** El dump se cifra a `AGE_RECIPIENT` (clave del usuario, privada solo en el gestor de contraseñas) y, si `AGE_RECIPIENT_CHECK` está definido, también a una clave de verificación cuya mitad privada vive en el servidor (`/etc/aulasvirtuales/age-check.key`, 600) y usa solo `restore-check.sh` (semanal, sin atender). El tar de secretos (con el `.env` y `SETTINGS_MASTER_KEY`) va solo a la clave del usuario. Corrige la restricción «la clave privada de `age` nunca vive en el servidor»: es la clave **del usuario** la que nunca vive ahí. Compromiso: un servidor comprometido puede descifrar los dumps de fuera, pero ya tiene la base y el token de R2.
+6. **`restore.sh` restaura en `aulas_restoring` y después intercambia nombres en una sola transacción** (`ALLOW_CONNECTIONS false` durante el cambio), en vez de renombrar primero; un fallo antes del cambio no toca producción.
+7. **El humo de `deploy.sh` es de solo lectura** (no ejecuta `infra/smoke.sh`, que registra una institución).
+8. **`rollback.sh` decide con el árbol de la etiqueta destino**, no con el manifest de `pre-deploy-<destino>`; necesita ambas etiquetas en el clon (`git fetch --tags`). Las migraciones de número no entero o anidadas no están soportadas y cuentan como `breaking`.
+9. **Arnés en contenedor:** `infra/bin/test/in-docker.sh` ejecuta `run.sh` en un alpine desechable (el anfitrión no tiene `age` ni `rclone`); los scripts y las pruebas son portables entre Linux y macOS.
+10. **`Makefile`:** el nombre del proyecto de dev se fija (`name: aulasvirtuales-dev`) para no chocar con otros `infra/`; las variables de acotado son `BACKEND_ARGS`/`FRONTEND_ARGS`; `deploy-workers` no ejecuta `pnpm build` (lo hace `cf:build`), el Worker de vídeo usa `pnpm run deploy` y se añade `pnpm install --frozen-lockfile`.
+
 ## Global Constraints
 
 - RPO objetivo 6 h (respaldo cada 6 h); RTO < 1 h con el servidor sano.
 - `pg_dump -Fc` como rol `aulas` (superusuario): con `FORCE ROW LEVEL SECURITY` un rol sin `BYPASSRLS` vuelca cero filas. Nunca `aulas_app`.
-- Cifrado con `age` **antes** de salir del servidor; la clave privada de `age` y `SETTINGS_MASTER_KEY` viven solo en el gestor de contraseñas del usuario, nunca en el servidor ni en el repositorio.
+- Cifrado con `age` **antes** de salir del servidor; la clave privada de `age` **del usuario** y una copia de `SETTINGS_MASTER_KEY` viven en el gestor de contraseñas del usuario; la clave privada del usuario nunca está en el servidor ni en el repositorio (`SETTINGS_MASTER_KEY` vive además en el `.env` del servidor). La clave de verificación (`age-check.key`) sí vive en el servidor y solo descifra dumps (ver «Desviaciones del plan», punto 5).
 - Bucket R2 `aulasvirtuales-backups` con Bucket Lock de 35 días y ciclo de vida; el servidor no borra nada remoto.
 - Retención local: 1 copia hasta ampliar el disco del CT 103 a 60 GB, luego 48 h. Remota: 14 diarios + 8 semanales + 6 mensuales. `pre-deploy-*`: hasta el siguiente despliegue correcto + 30 días. Secretos cifrados: 6 meses.
 - `manifest.json` por respaldo: `file`, `sha256`, `bytes`, `started_at`, `finished_at` (ISO-8601 UTC), `app_version`, `git_describe`, `flyway_version`.

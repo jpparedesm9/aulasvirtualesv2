@@ -2,12 +2,13 @@
 tipo: conocimiento
 estado: vigente
 fecha: 2026-10-07
-tags: [infraestructura, produccion, proxmox, cloudflare, dns, portal-superadmin]
+actualizado: 2026-11-04
+tags: [infraestructura, produccion, proxmox, cloudflare, dns, portal-superadmin, respaldos, despliegue, age, restauracion]
 ---
 
 # Infraestructura de producción
 
-Decisión: [[0021-produccion-ct103-aulasvirtualescloud]]. Despliegue general: `docs/deploy.md`.
+Decisión: [[0021-produccion-ct103-aulasvirtualescloud]]. Despliegue general: `docs/deploy.md`. Despliegue por etiqueta y respaldos: [[0096-despliegue-por-imagenes-y-respaldos-automaticos]] y la sección «Respaldos y despliegue por etiqueta» al final.
 
 ## Servidor
 - Host Proxmox Hetzner `94.130.223.29` (`ssh root@94.130.223.29`, solo llave). Acceso al panel por Cloudflare Tunnel en `proxmox.aulasvirtuales.cloud` (no tocar).
@@ -32,9 +33,9 @@ Decisión: [[0021-produccion-ct103-aulasvirtualescloud]]. Despliegue general: `d
 - Rutas **sin Worker** (excluidas del wildcard): `api`, `s3`, `proxmox`, `gesadei`, `www`, `assets`, `adminriobamba`, `istriobamba`. Cualquier subdominio proxied nuevo con otro origen debe añadirse aquí (ver [[aprendizajes]], incidente 2026-10-07). `admin-api` se añadió con el portal. `www` queda excluido hasta que la plataforma esté en marcha (su origen anterior devuelve 502).
 - El token OAuth de wrangler no tiene permiso de DNS: los registros se crean desde el dashboard.
 
-## Backend desplegado (2026-10-07)
-- Ruta en el CT: `/opt/aulasvirtuales` (`backend/` + `infra/`). Compose: `infra/docker-compose.api.yml` + `infra/caddy/Caddyfile.api` (topología Cloudflare: Caddy solo para `api.aulasvirtuales.cloud` con HTTP-01, 2 réplicas de `app` (más `platform-app` ×1 desde el portal, ver «Portal superadmin»), `postgres:17`; sin MinIO ni frontend). `.env` en `/opt/aulasvirtuales/infra/.env` (600, root; contiene `PROXY_TOKEN` = secreto `BFF_PROXY_TOKEN` del Worker, JWT RSA, contraseñas de BD y admin de plataforma `admin@aulasvirtuales.cloud`).
-- Comando: `cd /opt/aulasvirtuales && docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d --build`. Actualizar código: re-subir `backend/` e `infra/` por `tar | ssh root@94.130.223.29 'pct exec 103 -- tar xzf - -C /opt/aulasvirtuales'` y repetir el comando.
+## Backend desplegado (2026-10-07; el procedimiento cambió el 2026-11-04, ver «Respaldos y despliegue por etiqueta»)
+- Ruta en el CT: `/opt/aulasvirtuales` (`backend/` + `infra/`). Compose: `infra/compose.prod.yml` (antes `docker-compose.api.yml`; mismo nombre de proyecto `infra`) + `infra/caddy/Caddyfile.api` (topología Cloudflare: Caddy solo para `api.aulasvirtuales.cloud` con HTTP-01, 2 réplicas de `app` (más `platform-app` ×1 desde el portal, ver «Portal superadmin»), `postgres:17`; sin MinIO ni frontend). `.env` en `/opt/aulasvirtuales/infra/.env` hasta la transición y en `/opt/aulasvirtuales-env/.env` después (600, root; contiene `PROXY_TOKEN` = secreto `BFF_PROXY_TOKEN` del Worker, JWT RSA, contraseñas de BD y admin de plataforma `admin@aulasvirtuales.cloud`).
+- Comando (retirado el 2026-11-04): `up -d --build` con el compose de la API y el código subido por `tar | ssh`. Hoy: `infra/bin/deploy.sh <etiqueta>` sobre un clon de solo lectura (`docs/deploy.md` §6.5). **Hasta que el operador haga la transición (`docs/deploy.md` §6.12), el servidor sigue con el procedimiento antiguo.**
 - Docker: paquete `docker.io` de Ubuntu con **runc 1.1.15** fijado a mano (`apt-mark hold runc`; original en `/sbin/runc.orig-1.3.4`). Con runc 1.3.x los contenedores no arrancan en este kernel (`ip_unprivileged_port_start permission denied`).
 - Seguridad del CT: `ufw` (22, 80, 443), fail2ban (jail sshd), SSH con los valores por defecto de Ubuntu.
 - Verificado: `https://api.aulasvirtuales.cloud/actuator/health/readiness` 200; `/internal/*` y `/` dan 404.
@@ -44,7 +45,7 @@ Decisión: [[0021-produccion-ct103-aulasvirtualescloud]]. Despliegue general: `d
 Decisión: [[0022-portal-superadmin-separado]]. Procedimiento completo: `docs/deploy.md` §6.
 
 - **Hosts:** `admin.aulasvirtuales.cloud` (Worker `aulasvirtuales-admin`, `APP_MODE=admin`; dominio personalizado + ruta específica `admin.aulasvirtuales.cloud/*`) y `admin-api.aulasvirtuales.cloud` (origen `platform-app`, Caddy HTTP-01).
-- **Servicios del compose** (`infra/docker-compose.api.yml`): `app` ×2, `platform-app` ×1 (perfil `prod,platform`), `postgres:17`, `caddy:2`. Disco del CT 103 sigue en 20 GB con dos JVM + Postgres: vigilar ([[backlog]]).
+- **Servicios del compose** (`infra/compose.prod.yml`): `app` ×2, `platform-app` ×1 (perfil `prod,platform`), `postgres:17`, `caddy:2`. Disco del CT 103 sigue en 20 GB con dos JVM + Postgres: vigilar ([[backlog]]).
 - **`.env` del servidor:** `ADMIN_PROXY_TOKEN` (= secreto `BFF_PROXY_TOKEN` del Worker admin), `SETTINGS_MASTER_KEY`, `PLATFORM_ADMIN_API_ENABLED_APP=false` (cerrado el 2026-10-07).
 - **`SETTINGS_MASTER_KEY`:** vive solo en el `.env` del servidor (600, root). **Se debe guardar una copia FUERA del servidor** (gestor de contraseñas): sin ella los secretos de `platform_setting` son irrecuperables. Acción del usuario, PENDIENTE.
 - **Cloudflare Access (team `kiwikoders`), 3 apps:** «Portal superadmin» (`admin.`, Allow por correo), «API portal superadmin» (`admin-api.`, política **Service Auth** con el service token `aulasvirtuales-admin-worker` + Allow por correo) y «ACME admin-api» (`admin-api.` ruta `/.well-known/acme-challenge/*`, Bypass Everyone).
@@ -54,4 +55,41 @@ Decisión: [[0022-portal-superadmin-separado]]. Procedimiento completo: `docs/de
 - **Operar:** alta/cambio de ajustes en el portal (Almacenamiento: probar, guardar, preparar bucket) y recarga en `app` en ≤ 30 s. **Rotar la clave maestra:** cambiar `SETTINGS_MASTER_KEY`, recrear `app` y `platform-app` y re-introducir `access_key` y `secret_key` en el portal; mientras tanto se usa el entorno y los tenants no caen.
 - **Verificado:** `infra/smoke-admin.sh` con `EXPECT_PLATFORM_CLOSED=1` OK; `/console/tenants` y `/login` del apex dan 404; `gesadei`, `istriobamba`, `www`, `proxmox` sin cambios.
 
-Volver a [[00-index]] · [[estado-actual]]
+## Respaldos y despliegue por etiqueta (2026-11-04)
+Decisión: [[0096-despliegue-por-imagenes-y-respaldos-automaticos]]. Operación: `docs/deploy.md` §6.5 y §6.12, `infra/README.md`, `infra/bin/README.md`. **Escrito y probado con un arnés (Postgres, age y rclone desechables); NADA se ha ejecutado aún en el CT 103, contra el R2 real ni contra Healthchecks:** los campos «última prueba» y «RTO medido» de abajo se rellenan al hacer la puesta en marcha (plan, Tarea 11).
+
+### Qué se respalda, dónde y cuándo
+| Qué | Cuándo | Destino | Retención |
+|---|---|---|---|
+| Base `aulas` (`pg_dump -Fc` como `aulas`, cifrado con `age`) | cada 6 h (minuto 17) y antes de cada despliegue (`pre-deploy-<etiqueta>`) | `/var/backups/aulasvirtuales` (CT) y bucket R2 `aulasvirtuales-backups` (Bucket Lock 35 días, **por verificar** que la cuenta lo ofrece) | local: 1 copia (`KEEP_LOCAL`; 48 h cuando el disco pase a 60 GB); los `pre-deploy-*` no rotan; remoto: objetivo 14 diarios + 8 semanales + 6 mensuales por ciclo de vida del bucket (lo crea el usuario) |
+| Secretos (`.env` con `SETTINGS_MASTER_KEY`, deploy key) en `secrets-<fecha>.tar.age` | con cada respaldo, uno por día | R2 (cifrado solo a la clave del usuario) | 6 meses |
+| CT 103 completo | semanal (`vzdump` en modo `suspend`) | Storage Box `u612059` | `keep-last=4` — **pendiente: añadir el CT 103 al job (usuario)** |
+| Objetos de R2 | — | — | sin copia por ahora (D4, riesgo documentado) |
+
+- **Objetivos:** RPO 6 h; RTO < 1 h con el servidor sano (medio día si hay que recrear el CT). Alertas: `status.sh` diario 07:00 (disco > 75 %, > 5 GB recuperables, último respaldo > 8 h) y latidos a Healthchecks.io (`jparedes@kiwikoders.com`; segundo contacto abierto).
+- **Tareas programadas** (`/etc/cron.d/aulasvirtuales`, `infra/bin/install-cron.sh`): `backup.sh scheduled` cada 6 h; `restore-check.sh` domingos 03:30; `status.sh` diario 07:00; limpieza de imágenes los domingos 04:15 (conserva las 3 últimas `aulasvirtuales/backend`).
+- **`restore.sh`:** restaura en `aulas_restoring` y solo si sale bien cambia los nombres en **una transacción** (`aulas` → `aulas_old_<fecha>`), con `ALLOW_CONNECTIONS false` durante el cambio; con fallo conserva `aulas_restoring` e imprime los comandos manuales; usar `STOP_SERVICES=1` en una restauración real; si lo matan en pleno cambio: `ALTER DATABASE aulas WITH ALLOW_CONNECTIONS true;`.
+
+### `deploy.sh <etiqueta>` en una línea por paso
+`git fetch --tags` y etiqueta existe → guarda `.previous` → `git checkout -f` → respaldo `pre-deploy-<etiqueta>` (si falla, nada más) → migraciones `breaking`/sin cabecera/no enteras pendientes y confirmación → construye `aulasvirtuales/backend:<etiqueta>` (o `--image`) → `APP_VERSION` en el `.env` (atómico, **punto de no retorno**: sin rollback automático) → una réplica de `app` migra y pasa `readiness` → escala a `APP_REPLICAS` → humo **de solo lectura** (no `infra/smoke.sh`, que registra una institución) → Caddy solo si `Caddyfile.api` cambió. Bloqueo `/var/lock/aulasvirtuales-deploy.lock`; ejecutarlo en `tmux`. `rollback.sh` decide con el árbol de la etiqueta **destino** y necesita ambas etiquetas en el clon (`git fetch --tags`) y la imagen local.
+
+### Custodia de claves
+| Clave | Dónde vive | Qué descifra / protege | Notas |
+|---|---|---|---|
+| **Clave `age` del usuario** (privada) | **solo** en el gestor de contraseñas; nunca en el servidor | todo: dumps y secretos; la usa `restore.sh` (por stdin) | la pública es `AGE_RECIPIENT` en `/etc/default/aulasvirtuales-backup`. Sin ella no hay restauración real |
+| **Clave `age` de verificación** (privada) | servidor, `/etc/aulasvirtuales/age-check.key` (600) | **solo los dumps** (no los secretos); la usa **únicamente** `restore-check.sh` (domingos, sin atender) | la pública es `AGE_RECIPIENT_CHECK`; hay que definirla **antes del primer respaldo**: un dump anterior no lo descifra la verificación |
+| **`SETTINGS_MASTER_KEY`** | `.env` del servidor y gestor de contraseñas (copia **pendiente, acción del usuario**) | cifra `platform_setting` y los destinos de retiros dentro de la base; el dump los lleva cifrados | va también en `secrets-<fecha>.tar.age` (solo clave del usuario). Sin ella los ajustes cifrados no se recuperan |
+
+**Compromiso aceptado:** un servidor comprometido puede descifrar los dumps que hay fuera (tiene la clave de verificación), pero ya tiene acceso a la base y al token de R2; la clave privada del *usuario* es la que nunca vive en el servidor, y los secretos solo se cifran a ella.
+
+### Registro (se rellena en la puesta en marcha, plan Tarea 11)
+| Dato | Valor |
+|---|---|
+| Primer `backup.sh manual` correcto y comprobado en el bucket | _por rellenar_ |
+| Tamaño de `aulas` y duración del volcado (confirmar o ajustar las 6 h) | _por rellenar_ |
+| Última prueba de restauración (fecha, quién, desde qué dump) | _por rellenar_ |
+| RTO medido (restauración completa cronometrada; repetir cada trimestre) | _por rellenar_ |
+| Primer despliegue con `deploy.sh` (etiqueta, fecha, resultado) | _por rellenar_ |
+| Bucket Lock disponible en la cuenta de Cloudflare (sí/no; si no, segundo bucket en otra cuenta) | _por rellenar_ |
+
+Volver a [[00-index]] · [[estado-actual]] · [[backlog]]
