@@ -158,10 +158,6 @@ public class MaterialService implements Materials {
     public boolean meetingsEnabled() { return quotas.meetingsEnabled(); }
 
     @Override
-    @Transactional
-    public void setMeetingsEnabled(boolean enabled) { quotas.setMeetingsEnabled(enabled); }
-
-    @Override
     @Transactional(readOnly = true)
     public void checkFileUpload(long sizeBytes) { quotas.checkFileUpload(sizeBytes); }
 

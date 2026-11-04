@@ -77,7 +77,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
 
     @Autowired RecordingService service;
     @Autowired RecordingImportQueue queue;
-    @Autowired RecordingStore recordings;
+    @MockitoSpyBean RecordingStore recordings;
     @Autowired EventStore events;
     @Autowired Assets assets;
     @Autowired InMemoryObjectStorage storage;
@@ -488,6 +488,114 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         Row r = row(id);
         assertThat(r.status()).as("el aviso es de cortesía: READY se confirma igualmente").isEqualTo("READY");
         assertThat(r.assetId()).isNotNull();
+        assertThat(assetCount()).isEqualTo(1);
+    }
+
+    // ---- el asset de esta ejecución no queda huérfano si la fila ya no es nuestra ----
+
+    /** Sirve el vídeo descargado {@code key} como asset; con {@code afterImport} se simula lo que ocurre justo antes de guardarlo en la fila. */
+    private void stubDownloadOf(String key, Runnable afterImport) {
+        storage.putIn(DOWNLOADS, key, "video/mp4", new byte[] {9, 8, 7});
+        when(fallback.fetch(any(), any())).thenAnswer(inv -> {
+            AssetView view = assets.importFromBucket(DOWNLOADS, key, inv.getArgument(1));
+            afterImport.run();
+            return view;
+        });
+    }
+
+    private UUID importingFromApi() {
+        UUID id = importing(false);
+        rtk.setRecording(recordingIds.get(id), uploadedWithUrl(recordingIds.get(id), Instant.now().plus(Duration.ofHours(1))));
+        return id;
+    }
+
+    @Test
+    void eventDeletedWhileImportingDoesNotLeaveAnOrphanAsset() {
+        UUID id = importingFromApi();
+        int objectsBefore = storage.count();
+        // el evento (y con él la fila de la grabación, por cascada) desaparece justo antes de que el asset se guarde en ella
+        stubDownloadOf("evento-borrado.mp4", () -> superuser(j -> j.update("DELETE FROM event WHERE id = ?", eventId)));
+
+        job.run(t.tenantId(), id);
+
+        assertThat(as(() -> recordings.find(id))).as("la fila cayó con el evento").isEmpty();
+        assertThat(assetCount()).as("el asset recién importado no queda en la base").isZero();
+        assertThat(storage.count()).as("ni el objeto en el almacenamiento").isEqualTo(objectsBefore);
+        assertThat(readyNotices()).isEmpty();
+    }
+
+    @Test
+    void supersededImporterDeletesItsOwnAsset() throws Exception {
+        UUID id = importingFromApi();
+        int objectsBefore = storage.count();
+        storage.putIn(DOWNLOADS, "primero.mp4", "video/mp4", new byte[] {1, 1, 1});
+        storage.putIn(DOWNLOADS, "segundo.mp4", "video/mp4", new byte[] {2, 2, 2});
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        when(fallback.fetch(any(), any())).thenAnswer(inv -> {
+            if (calls.incrementAndGet() == 1) {   // la primera ejecución se queda dentro hasta que la otra termine
+                entered.countDown();
+                assertThat(release.await(30, TimeUnit.SECONDS)).isTrue();
+                return assets.importFromBucket(DOWNLOADS, "primero.mp4", inv.getArgument(1));
+            }
+            return assets.importFromBucket(DOWNLOADS, "segundo.mp4", inv.getArgument(1));
+        });
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            CompletableFuture<Void> first = CompletableFuture.runAsync(() -> job.run(t.tenantId(), id), pool);
+            assertThat(entered.await(30, TimeUnit.SECONDS)).isTrue();
+            touch(id, "-1 minute");   // el arrendamiento de la primera venció (cayó, o tardó más que él): otra ejecución toma la fila
+
+            job.run(t.tenantId(), id);
+            Row winner = row(id);
+            assertThat(winner.status()).isEqualTo("READY");
+            assertThat(assetCount()).isEqualTo(1);
+
+            release.countDown();
+            first.get(30, TimeUnit.SECONDS);
+            assertThat(row(id).assetId()).as("la ganadora conserva el suyo").isEqualTo(winner.assetId());
+        } finally {
+            release.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(assetCount()).as("el de la perdedora se borró").isEqualTo(1);
+        assertThat(storage.count()).isEqualTo(objectsBefore + 1);
+        assertThat(as(() -> assets.find(row(id).assetId()))).isPresent();
+        assertThat(readyNotices()).hasSize(1);
+    }
+
+    @Test
+    void assetOfARowGoneBetweenAttachAndReadyIsDeleted() {
+        UUID id = importing(true);
+        int objectsBefore = storage.count();
+        // el espía corre dentro de la transacción de cada llamada: se actúa justo ANTES de `ready`, cuando aún no ha bloqueado nada
+        doAnswer(inv -> {
+            superuser(j -> j.update("DELETE FROM event_recording WHERE id = ?", id));
+            return inv.callRealMethod();
+        }).when(recordings).ready(any(), any());
+
+        job.run(t.tenantId(), id);
+
+        assertThat(assetCount()).isZero();
+        assertThat(storage.count()).isEqualTo(objectsBefore);
+        assertThat(readyNotices()).isEmpty();
+    }
+
+    @Test
+    void assetTheRowAlreadyReferencesIsNeverDeletedWhenReadyReturnsFalse() {
+        UUID id = importing(true);
+        // otra ejecución tomó la fila tras guardar nuestro asset y la dejó READY con ese mismo asset
+        doAnswer(inv -> {
+            superuser(j -> j.update("UPDATE event_recording SET status = 'READY' WHERE id = ?", id));
+            return inv.callRealMethod();
+        }).when(recordings).ready(any(), any());
+
+        job.run(t.tenantId(), id);
+
+        Row r = row(id);
+        assertThat(r.status()).isEqualTo("READY");
+        assertThat(r.assetId()).isNotNull();
+        assertThat(as(() -> assets.find(r.assetId()))).as("el asset respalda la fila: no se toca").isPresent();
         assertThat(assetCount()).isEqualTo(1);
     }
 

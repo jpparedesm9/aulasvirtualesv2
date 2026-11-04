@@ -258,5 +258,15 @@ class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
         assertThat(api.post(admin, BASE + "/test", all())).hasStatus(403);
     }
 
+    @Test
+    void updateBodyToStringNeverPrintsTheSecrets() {
+        var update = new PlatformRealtimeKitDtos.RealtimeKitUpdate("acct", "app-id", "TOKEN-SECRET-123", "bucket", "ACCESS-SECRET-456",
+                "SECRET-SECRET-789", "host", "participant");
+
+        String text = update.toString();
+
+        assertThat(text).doesNotContain("TOKEN-SECRET-123", "ACCESS-SECRET-456", "SECRET-SECRET-789").contains("acct", "bucket");
+    }
+
     private void sendSetup() { assertThat(send("PUT", BASE, all())).hasStatusOk(); }
 }

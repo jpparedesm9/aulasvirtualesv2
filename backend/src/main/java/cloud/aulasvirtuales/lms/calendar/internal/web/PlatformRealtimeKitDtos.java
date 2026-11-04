@@ -23,6 +23,13 @@ public final class PlatformRealtimeKitDtos {
                                     @Size(max = 600) String inboxSecretKey, @Size(max = 100) String presetHost,
                                     @Size(max = 100) String presetParticipant) {
 
+        /** Spring MVC puede loguear el cuerpo (DEBUG/TRACE): ni el token ni las claves de la bandeja salen de aquí. */
+        @Override
+        public String toString() {
+            return "RealtimeKitUpdate[accountId=" + accountId + ", appId=" + appId + ", apiToken=****, inboxBucket=" + inboxBucket
+                    + ", inboxAccessKey=****, inboxSecretKey=****, presetHost=" + presetHost + ", presetParticipant=" + presetParticipant + "]";
+        }
+
         public Map<String, String> toValues() {
             Map<String, String> m = new LinkedHashMap<>();
             if (accountId != null) m.put(SettingKeys.REALTIMEKIT_ACCOUNT_ID, accountId);

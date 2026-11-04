@@ -26,7 +26,7 @@ class CalendarScheduler {
         Instant now = clock.now();
         for (UUID tenantId : tenants.activeTenantIds()) {
             try { TenantContext.runAs(tenantId, () -> jobs.tick(now)); }
-            catch (RuntimeException e) { log.warn("Recordatorios de eventos fallidos para el tenant {}: {}", tenantId, e.getClass().getName()); }
+            catch (RuntimeException e) { log.warn("Tarea periódica del calendario fallida para el tenant {}: {}", tenantId, e.getClass().getName()); }
         }
     }
 }

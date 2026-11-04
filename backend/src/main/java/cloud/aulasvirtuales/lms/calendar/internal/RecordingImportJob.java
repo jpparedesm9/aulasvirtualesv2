@@ -23,6 +23,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -34,12 +35,15 @@ import org.springframework.transaction.support.TransactionTemplate;
  * transacción corta bloquea la fila ({@code FOR UPDATE SKIP LOCKED}), la <i>arrienda</i> dejando {@code updated_at} 45 min en el futuro
  * y se cierra; el trabajo corre fuera de toda transacción. Una fila con {@code updated_at <= now()} está libre (recién creada por el
  * webhook, o liberada por un intento fallido); una arrendada la salta cualquier otro {@code run}. Si el proceso cae, la fila es elegible
- * para el sondeo ~50 min después de arrendarla (45 de arrendamiento + 5 de reposo) y, con el tick de 15 min, hasta ~65 min.
+ * para el sondeo ~50 min después de arrendarla (45 de arrendamiento + 5 de reposo) y, con el tick de 15 min, hasta ~65 min: eso vale solo
+ * para una caída del importador. Un intento fallido registrado libera el arrendamiento y se reintenta en ≈5–20 min (reposo de 5 min + tick).
  *
  * <p><b>Idempotencia.</b> En cuanto el asset existe se guarda su id en la fila ({@link RecordingStore#attachAsset}) y solo luego pasa a
  * {@code READY}: si cae entre medias, el reintento ve el asset y salta la importación. La ventana entre crear el asset y guardar su id
  * (dos escrituras en sistemas distintos) no se puede cerrar: un fallo justo ahí deja un asset huérfano y el reintento importa otro;
- * se acepta, pues el origen ya se borró y el caso es rarísimo.
+ * se acepta, pues el origen ya se borró y el caso es rarísimo. Si al guardar el id o al pasar a {@code READY} la fila ya no es de esta
+ * ejecución (el evento se borró durante la importación, o un segundo importador terminó antes tras vencer el arrendamiento), el asset que
+ * ella creó se borra ({@link #discard}); el que la fila ya referencia nunca.
  *
  * <p><b>Errores.</b> El motivo se guarda como {@code <código>#<n>} con n = intentos fallidos; al décimo la fila queda {@code FAILED} con el
  * código solo. Toda salida inesperada tras el arrendamiento (una excepción cualquiera) cuenta como {@code import-failed}; un evento que ya no
@@ -59,12 +63,14 @@ class RecordingImportJob {
 
     private final RecordingStore recordings; private final EventStore events; private final Assets assets; private final RealtimeKitClient client;
     private final RealtimeKitConfigProvider config; private final RecordingSourceFallback fallback; private final EventNotifier notifier;
-    private final CalendarClock clock; private final TransactionTemplate tx;
+    private final CalendarClock clock; private final TransactionTemplate tx, isolated;
 
     RecordingImportJob(RecordingStore recordings, EventStore events, Assets assets, RealtimeKitClient client, RealtimeKitConfigProvider config,
                        RecordingSourceFallback fallback, EventNotifier notifier, CalendarClock clock, PlatformTransactionManager txm) {
         this.recordings = recordings; this.events = events; this.assets = assets; this.client = client; this.config = config;
         this.fallback = fallback; this.notifier = notifier; this.clock = clock; this.tx = new TransactionTemplate(txm);
+        this.isolated = new TransactionTemplate(txm);
+        this.isolated.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     void run(UUID tenantId, UUID recordingId) {
@@ -98,10 +104,14 @@ class RecordingImportJob {
             tx.executeWithoutResult(s -> recordings.fail(row.id(), "event-missing"));
             return;
         }
-        UUID assetId = row.assetId() != null ? row.assetId() : importAsset(cfg, row, event);
-        if (assetId == null) return;   // el fallo ya quedó anotado
+        boolean created = row.assetId() == null;   // ¿lo crea ESTA ejecución? solo ese asset es nuestro para borrarlo
+        UUID assetId = created ? importAsset(cfg, row, event) : row.assetId();
+        if (assetId == null) return;   // el fallo ya quedó anotado, o la fila ya no es nuestra y el asset se descartó
         Boolean ready = tx.execute(s -> recordings.ready(row.id(), assetId));
-        if (!Boolean.TRUE.equals(ready)) return;
+        if (!Boolean.TRUE.equals(ready)) {
+            if (created) discard(row.id(), assetId, "la fila ya no estaba pendiente de importar");
+            return;
+        }
         // el aviso es de cortesía y va aparte: si falla, la grabación ya está READY y no se revierte
         try {
             tx.executeWithoutResult(s -> notifier.recordingReady(event));
@@ -139,9 +149,28 @@ class RecordingImportJob {
         }
         UUID assetId = view.id();
         if (!Boolean.TRUE.equals(tx.execute(s -> recordings.attachAsset(row.id(), assetId)))) {
-            log.warn("La grabación {} cambió mientras se importaba; el asset {} queda sin asociar", row.id(), assetId);
+            // la fila desapareció (evento borrado durante la importación) o la superó otro importador: el asset recién creado no lo referencia nadie
+            discard(row.id(), assetId, "la fila cambió mientras se importaba");
+            return null;
         }
         return assetId;
+    }
+
+    /**
+     * Borra el asset que esta ejecución acaba de crear y que la fila no ha adoptado: sin esto quedaría huérfano para siempre (en {@code asset} y en
+     * R2; ningún barrido cubre un {@code COURSE_VIDEO} listo). Va en su propia transacción y nunca lanza: si algún día el asset ya respalda un
+     * vídeo publicado, el borrado fallará por la FK y solo se registra. Si la fila existe y ya referencia ese asset (otro importador lo adoptó
+     * entre medias) no se toca. Se registra solo la clase de la excepción y los ids, jamás una URL.
+     */
+    private void discard(UUID recordingId, UUID assetId, String reason) {
+        try {
+            Row current = recordings.find(recordingId).orElse(null);
+            if (current != null && assetId.equals(current.assetId())) return;
+            isolated.executeWithoutResult(s -> assets.delete(assetId));
+            log.warn("Grabación {}: {}; se borró el asset {} recién importado", recordingId, reason, assetId);
+        } catch (RuntimeException e) {
+            log.warn("Grabación {}: {}; no se pudo borrar el asset {} recién importado ({})", recordingId, reason, assetId, e.getClass().getSimpleName());
+        }
     }
 
     /** La URL de descarga sale SOLO de la API autenticada, nunca del aviso del webhook, y no se escribe en ningún log. */
