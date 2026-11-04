@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expectAccessible } from './a11y';
-import { expect, login } from './fixtures';
+import { expect, hasStorage, login, NO_STORAGE_REASON } from './fixtures';
 import { applyTemplate, call, editAndSave, hydrated, openEditor, publishHome, selectBlock, setHeroTitle, revalidate, siteTest as test, TINY_PNG, unique, visitor } from './support/site-helpers';
 
 /** La portada pública se cachea en el BFF: tras publicar se recarga hasta ver el cambio (publicar llama a /bff/revalidate). */
@@ -31,6 +31,7 @@ test('the admin edits the home with a template and a visitor sees the published 
 });
 
 test('an image uploaded through the editor is stored, saved and published', async ({ page, browser, tenant }) => {
+  test.skip(!hasStorage, NO_STORAGE_REASON);
   await openEditor(page, tenant);
   await applyTemplate(page, 'Mínima');
   await page.getByRole('button', { name: /^Imagen Una imagen/ }).click();

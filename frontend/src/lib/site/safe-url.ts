@@ -85,7 +85,7 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**
  * URL de un activo (imagen) para mostrar: lo que admite `isSafeUrl` y, además, `http://` SOLO hacia el propio equipo (localhost, 127.0.0.1,
- * [::1] y `*.localhost`, con o sin puerto, sin credenciales). Es el almacenamiento de desarrollo (MinIO/moto); cualquier otro http se rechaza.
+ * [::1] y `*.localhost`, con o sin puerto, sin credenciales). Es el almacenamiento local de desarrollo o de pruebas (S3 simulado); cualquier otro http se rechaza.
  * Comparte con `isSafeUrl` la lectura de la autoridad, el puerto y los caracteres prohibidos.
  */
 export function safeAssetUrl(url: string | null | undefined): string | null {

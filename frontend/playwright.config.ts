@@ -2,7 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 // URL del backend real (perfil dev). Configurable para máquinas con el 8080 ocupado.
 const apiBaseUrl = process.env.E2E_API_BASE_URL ?? 'http://localhost:8080';
-const storageOrigins = process.env.E2E_STORAGE_ORIGINS ?? 'http://localhost:9000';
+// Sin S3 externo no hay valor por defecto: las pruebas que suben archivos se omiten (ver `hasStorage` en e2e/fixtures.ts).
+const storageOrigins = process.env.E2E_STORAGE_ORIGINS ?? '';
 // Servicio de vídeo simulado (material-video-service.spec.ts): «bucket» del PUT en el fake (connect-src) y entrega https servida con
 // page.route (frame-src). Mismos valores por defecto que e2e/support/fake-video-service-api.ts.
 const videoServiceOrigins = process.env.E2E_VIDEO_SERVICE_ORIGINS

@@ -44,7 +44,7 @@ class S3ObjectStorageTest {
     @Test
     void presignedDownloadCarriesTheContentDisposition() {
         StorageConfigProvider config = mock(StorageConfigProvider.class);
-        when(config.current()).thenReturn(new StorageProperties("http://localhost:9000", "us-east-1", "b", "k", "secret-12345", true, "", 1L, true));
+        when(config.current()).thenReturn(new StorageProperties("https://s3.example.invalid", "us-east-1", "b", "k", "secret-12345", true, "", 1L, true));
         S3ObjectStorage storage = new S3ObjectStorage(new S3Clients(config), config);
 
         String url = storage.presignGet("t/x/prv/2026/a", Duration.ofMinutes(5), "attachment; filename=\"a.svg\"");

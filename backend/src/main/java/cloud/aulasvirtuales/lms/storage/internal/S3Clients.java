@@ -95,7 +95,7 @@ public class S3Clients implements DisposableBean {
         Region region = Region.of(p.region() == null || p.region().isBlank() ? "us-east-1" : p.region());
         URI endpoint = p.endpoint() == null || p.endpoint().isBlank() ? null : URI.create(p.endpoint());
         var s3 = S3Client.builder().region(region).credentialsProvider(creds).serviceConfiguration(cfg)
-                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED);   // interoperabilidad MinIO/R2/GCS
+                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED);   // interoperabilidad R2/S3/GCS
         var presigner = S3Presigner.builder().region(region).credentialsProvider(creds).serviceConfiguration(cfg);
         if (endpoint != null) {
             s3.endpointOverride(endpoint);

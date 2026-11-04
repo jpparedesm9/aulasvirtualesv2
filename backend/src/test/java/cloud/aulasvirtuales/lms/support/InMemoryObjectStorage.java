@@ -15,7 +15,7 @@ import java.util.Set;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** S3 en memoria para tests que no necesitan MinIO (los respaldos solo usan subir/descargar/head/borrar). */
+/** S3 en memoria para tests que no necesitan un S3 externo (los respaldos solo usan subir/descargar/head/borrar). */
 public class InMemoryObjectStorage implements ObjectStorage {
     private final Map<String, byte[]> objects = new ConcurrentHashMap<>();
     private final Map<String, String> types = new ConcurrentHashMap<>();
@@ -48,7 +48,7 @@ public class InMemoryObjectStorage implements ObjectStorage {
     }
     public boolean existsIn(String bucket, String key) { return MAIN_BUCKET.equals(bucket) ? exists(key) : others.containsKey(bucket + "/" + key); }
     public String contentType(String key) { return types.get(key); }
-    /** Simula un almacenamiento que no copia entre buckets (R2/MinIO viejos): {@code copyObject} lanza CopyUnsupportedException. */
+    /** Simula un almacenamiento que no copia entre buckets (algunos S3 compatibles): {@code copyObject} lanza CopyUnsupportedException. */
     public void copyUnsupported(boolean unsupported) { this.copyUnsupported = unsupported; }
     /** Simula un fallo de copia que NO es «no soportado» (p. ej. permisos): {@code copyObject} lanza IllegalStateException. */
     public void copyFails(boolean fails) { this.copyFails = fails; }

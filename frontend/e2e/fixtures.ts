@@ -1,6 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { test as base, expect, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
 
+/** Las pruebas que suben archivos necesitan un S3 externo (R2) de desarrollo: backend con S3_* y E2E_STORAGE_ORIGINS con sus orígenes. */
+export const hasStorage = Boolean(process.env.E2E_STORAGE_ORIGINS);
+export const NO_STORAGE_REASON = 'Necesita un S3 externo de desarrollo: define E2E_STORAGE_ORIGINS y arranca el backend con S3_*';
+
 export interface Tenant { slug: string; host: string; adminEmail: string; adminPassword: string; name: string }
 
 // Backend real (perfil dev). El Host debe ser uno de `app.tenancy.platform-hosts` (localhost).

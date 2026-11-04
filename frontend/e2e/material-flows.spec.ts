@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expectAccessible } from './a11y';
-import { expect, login, test, type Tenant } from './fixtures';
+import { expect, hasStorage, login, NO_STORAGE_REASON, test, type Tenant } from './fixtures';
 
 const PASSWORD = 'ClaveUser123!';
 
@@ -58,6 +58,7 @@ async function addFromMenu(page: Page, section: string, option: string) {
 }
 
 test('the teacher builds the content and the student only sees what is published', async ({ page, browser, tenant }) => {
+  test.skip(!hasStorage, NO_STORAGE_REASON);
   await stubYouTube(page);
   await login(page, tenant);
   await page.goto(`http://${tenant.host}/courses`);

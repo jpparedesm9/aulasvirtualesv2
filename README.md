@@ -14,7 +14,7 @@ Plataforma de educación virtual multi-tenant. Monorepo:
 Requisitos: Docker, JDK 21 y Node 24 (`nvm use` en `frontend/`; pnpm vía `corepack enable`).
 
 ```bash
-# 1. Postgres y MinIO
+# 1. Postgres (el almacenamiento de archivos es siempre un S3 externo; sin configurarlo, solo fallan las subidas)
 docker compose -f infra/docker-compose.dev.yml up -d
 
 # 2. Backend (terminal 1). PROXY_TOKEN debe coincidir con BFF_PROXY_TOKEN del frontend.
@@ -35,5 +35,5 @@ La aplicación se niega a arrancar si su rol es superuser o BYPASSRLS (`APP_RLS_
 ## Más información
 
 - Backend: `backend/README.md` · Frontend: `frontend/README.md`
-- Despliegue (servidor único con Caddy, Cloud Run, Cloudflare Workers): `docs/deploy.md`
-- Producción en un servidor: `docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d --build` (ver `infra/.env.example`)
+- Despliegue (backend en un CT con Caddy, Cloud Run, Cloudflare Workers + R2): `docs/deploy.md`
+- Producción (backend): `docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d --build` (ver `infra/.env.example`)

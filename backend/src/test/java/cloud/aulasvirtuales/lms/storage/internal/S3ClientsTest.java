@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 class S3ClientsTest {
 
     static StorageProperties props(String bucket) {
-        return new StorageProperties("http://localhost:9000", "us-east-1", bucket, "minio", "minio12345", true, "", 1L, true);
+        return new StorageProperties("https://s3.example.invalid", "us-east-1", bucket, "test-key", "test-secret", true, "", 1L, true);
     }
 
     @Test
@@ -50,7 +50,7 @@ class S3ClientsTest {
     @Test
     void halfConfiguredCredentialsMapToStorageNotConfigured() {
         StorageConfigProvider config = mock(StorageConfigProvider.class);
-        when(config.current()).thenReturn(new StorageProperties("http://localhost:9000", "us-east-1", "b", "minio", "", true, "", 1L, true));
+        when(config.current()).thenReturn(new StorageProperties("https://s3.example.invalid", "us-east-1", "b", "test-key", "", true, "", 1L, true));
         S3Clients clients = new S3Clients(config, mock(ScheduledExecutorService.class), Duration.ofSeconds(60));
 
         assertThatThrownBy(clients::holder).isInstanceOf(DomainException.class)

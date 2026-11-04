@@ -1,10 +1,10 @@
 import type { Page } from '@playwright/test';
 import { expectAccessible } from './a11y';
-import { expect, login, test, type Tenant } from './fixtures';
+import { expect, hasStorage, login, NO_STORAGE_REASON, test, type Tenant } from './fixtures';
 import { recordWebm } from './support/record-webm';
 
 const PASSWORD = 'ClaveUser123!';
-const STORAGE = process.env.E2E_STORAGE_ORIGINS ?? 'http://localhost:9000';
+const STORAGE = process.env.E2E_STORAGE_ORIGINS?.split(/\s+/)[0] ?? '';
 
 async function call<T = unknown>(page: Page, method: string, path: string, body?: unknown): Promise<T> {
   return page.evaluate(async ({ method, path, body }) => {
@@ -39,6 +39,7 @@ async function loginAs(page: Page, t: Tenant, username: string) {
 }
 
 test('a teacher uploads a video straight to storage and a student plays it natively', async ({ page, browser, tenant }) => {
+  test.skip(!hasStorage, NO_STORAGE_REASON);
   await login(page, tenant);
   await page.goto(`http://${tenant.host}/courses`);
   const webm = await recordWebm(page);

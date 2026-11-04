@@ -8,7 +8,7 @@ import { Alert } from './alert';
 const NATIVE_VIDEO_RETRY_GUARD_MS = 30_000;
 const NATIVE_VIDEO_MAX_RETRIES = 3;
 
-/** Solo http(s): un `javascript:` o `data:` nunca llega a un <video> (en desarrollo, MinIO sirve por http). */
+/** Solo http(s): un `javascript:` o `data:` nunca llega a un <video> (en desarrollo, un S3 local o simulado puede servir por http). */
 export function isHttpUrl(src: string): boolean {
   try { return /^https?:$/.test(new URL(src).protocol); } catch { return false; }
 }

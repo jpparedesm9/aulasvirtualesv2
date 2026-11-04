@@ -10,7 +10,7 @@
      **nunca en producción** (el compose productivo ni siquiera lo expone).
 2. **`INTERNAL_TOKEN` es OBLIGATORIO.** `GET /internal/tls/allow` queda abierto si el token está en blanco y
    `application-prod.yml` no puede forzarlo. El compose falla al interpolar si falta. Además `/internal/*` **no se publica**:
-   la plantilla `routes` del `Caddyfile` responde 404 y solo Caddy llama al endpoint (ver §1, "Dominios propios").
+   la plantilla `routes` del `Caddyfile` (retirado con el compose de servidor único, §1) respondía 404 y solo Caddy llamaba al endpoint.
 3. **Correo: por defecto solo registro en el log; el envío real se configura en el portal.** El proveedor por defecto es `log`
    (`mail.provider` vacío): el perfil `prod` arranca, pero **no envía correo**; solo registra `to` y `subject` en el log y emite un WARN al
    iniciar ("No hay proveedor de correo real configurado..."). En `prod` el cuerpo (que incluye los enlaces de restablecimiento de
@@ -23,70 +23,37 @@
    y únicamente con `PROXY_TOKEN` válido (BFF) o según `PROXY_TRUSTED_HOPS` (Caddy/Load Balancer). Caddy conserva el `Host` original
    en `reverse_proxy`, así que `getServerName()` es correcto en la ruta directa `/api/*`. Aun así, la app debe ser alcanzable
    únicamente a través del proxy (Caddy, Cloud Run/Load Balancer). El compose productivo no declara `ports` en `app` (ni en
-   `postgres` ni `minio`); no los añadas. En Cloud Run restringe el ingreso (`--ingress internal-and-cloud-load-balancing`) si hay
+   `postgres`); no los añadas. En Cloud Run restringe el ingreso (`--ingress internal-and-cloud-load-balancing`) si hay
    Load Balancer delante.
    - **`PROXY_TRUSTED_HOPS`** (`app.proxy.trusted-hops`, por defecto `0`) indica cuántos proxies de confianza hay delante. El límite de
      tasa y la IP guardada en `refresh_token` usan la entrada `size - hops` de `X-Forwarded-For` (o la IP del socket con `0` o si la
      cadena es más corta). Cada proxy **añade** a la derecha, así que las entradas de la izquierda las controla el cliente y se ignoran.
-     - Docker Compose con Caddy: `PROXY_TRUSTED_HOPS=1` (ya fijado en `infra/docker-compose.prod.yml`).
+     - Docker Compose con Caddy: `PROXY_TRUSTED_HOPS=1` (ya fijado en `infra/docker-compose.api.yml`).
      - Cloud Run detrás del Global External HTTPS Load Balancer de Google: `PROXY_TRUSTED_HOPS=2` (cliente, LB). El LB añade
        `<IP del cliente>, <IP del LB>` al final de la cabecera; con `0` todos los clientes compartirían la IP del frontend de Google y
        con un valor menor el atacante podría falsificar su IP. Si pones Cloudflare delante del LB, suma un salto más.
      - Sin proxy (ejecución directa): `0`.
    - **`PROXY_TOKEN`**: el frontend (BFF) se identifica con `X-Proxy-Token`; con token válido el backend toma la IP del cliente de `X-Forwarded-For` y el tenant de `X-Forwarded-Host` tal como los envía el BFF. Sin token válido se aplica `PROXY_TRUSTED_HOPS`.
-5. **S3 accesible desde los navegadores.** Las URLs prefirmadas incrustan `S3_ENDPOINT`; el navegador sube/baja directamente.
-   - En el compose, MinIO se expone solo a través de Caddy en `s3.<dominio-base>` (`reverse_proxy minio:9000`) y
-     `S3_ENDPOINT=https://s3.<dominio-base>` (nunca `http://minio:9000`). `S3_PUBLIC_BASE_URL=https://s3.<dominio-base>/<bucket>`.
+5. **S3 externo accesible desde los navegadores.** El almacenamiento es **siempre un S3 externo** (Cloudflare R2 en producción); la plataforma no
+   instala ni levanta ningún S3 propio. Las URLs prefirmadas incrustan `S3_ENDPOINT`; el navegador sube/baja directamente.
+   - El almacenamiento se configura desde el portal superadmin (`/console/settings/storage`, §6.8); `S3_ENDPOINT` y `S3_ACCESS_KEY` vacíos en el
+     entorno significan «sin almacenamiento configurado» (`STORAGE_NOT_CONFIGURED`). `S3_PUBLIC_BASE_URL` apunta al dominio público del bucket.
    - `S3_PUBLIC_BASE_URL` debe ser un **origen distinto** al de la app: los assets públicos (incluido SVG) no deben
      compartir origen con la aplicación. El slug `s3` está reservado para que ninguna institución colisione con ese host.
-   - Subidas desde el navegador son cross-origin hacia `s3.<dominio-base>`: MinIO permite CORS por defecto; si lo restringes
-     (`MINIO_API_CORS_ALLOW_ORIGIN`), incluye los orígenes de los tenants.
-   - El servicio `minio-init` del compose crea el bucket y aplica una política anónima **solo de lectura** sobre `t/*/pub/*`
-     (JSON con `arn:aws:s3:::<bucket>/t/*/pub/*`, `mc anonymous set-json`) en cuanto MinIO está arriba, sin pasar por Caddy. Además, la
-     aplicación hace lo mismo al arrancar y, si falla (p. ej. Caddy aún obtiene certificados y `https://s3.<dominio>` no responde),
-     reintenta en segundo plano (10 s, 30 s, 60 s y luego cada 5 min, hasta 24 reintentos). Los objetos `prv` solo se sirven con URL prefirmada.
-   - **Buckets antiguos:** los buckets de dev/test creados antes de la separación de prefijos `pub/prv` pueden tener una política anónima
-     más amplia (p.ej. `mc anonymous set download` sobre todo el bucket). La app no pisa una política existente: elimínala a mano
-     (`mc anonymous set none local/aulas`, o `mc anonymous links`/`mc anonymous list` para inspeccionar) y reinicia la app para que
-     aplique la acotada.
+   - Las subidas desde el navegador son cross-origin hacia el bucket: necesita regla CORS (botón «Preparar bucket» del portal, que incluye los
+     orígenes de los tenants y de los dominios propios verificados).
+   - Solo `t/*/pub/*` debe ser legible sin firma; los objetos `prv` solo con URL prefirmada. Con R2 se garantiza con la regla WAF de §2 y §6.8.
+     La app intenta aplicar una política de bucket al arrancar y, si el proveedor no la admite (R2 responde 501), lo registra y continúa.
 6. **Documentación de la API:** `/v3/api-docs` y `/swagger-ui.html` están desactivadas en `prod`
    (`SPRINGDOC_ENABLED=false` por defecto). Actívalas solo temporalmente con `SPRINGDOC_ENABLED=true`.
 
-## 1. Servidor único (Docker Compose)
+## 1. Servidor único (retirado)
 
-Servicios: `caddy` (único con puertos publicados: 80/443), `frontend` (Next.js/BFF, N réplicas; ver §3), `app` (N réplicas), `postgres`, `minio` y `minio-init` (job de un solo uso que prepara el bucket).
-Caddy envía `/api/*`, `/.well-known/*` y `/actuator/health/*` a `app` y todo lo demás a `frontend`.
-
-1. DNS: `A aulasvirtuales.cloud → IP`, `A *.aulasvirtuales.cloud → IP` (cubre `s3.`). Token de API de Cloudflare con permiso
-   `Zone:DNS:Edit` para el wildcard.
-2. `cp infra/.env.example infra/.env` y rellena todo lo marcado: `DB_PASSWORD`, `DB_MIGRATION_PASSWORD`,
-   `AUTH_JWT_PRIVATE_KEY_PEM`, `INTERNAL_TOKEN` y `PROXY_TOKEN` (**obligatorios**, p.ej. `openssl rand -hex 32`), `PLATFORM_ADMIN_*`, `S3_*`,
-   `STORAGE_ORIGINS`, `ACME_EMAIL`, `CLOUDFLARE_API_TOKEN`. La clave JWT es obligatoria en `prod` (fuera de los perfiles `dev`/`test` la app no arranca sin ella).
-   Clave JWT en una línea: `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 | awk 'NF {sub(/\r/, ""); printf "%s\\n",$0;}'`.
-3. `docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d --build`.
-   - `postgres` crea el rol dueño `aulas` (`POSTGRES_USER`) y, con `infra/postgres/init-prod/01-app-role.sh`, el rol de runtime
-     `aulas_app` (`NOSUPERUSER NOBYPASSRLS`, contraseña `DB_PASSWORD`) con `USAGE` sobre `public` y privilegios por defecto sobre
-     las tablas/secuencias que cree `aulas`. Ese script **solo corre al crear el volumen**; con un volumen previo crea el rol a mano
-     (§2, "Roles").
-   - La app corre las migraciones con `aulas` y atiende con `aulas_app`.
-   - `V6__hardening.sql` revoca `INSERT/UPDATE/DELETE` sobre `flyway_schema_history` a `PUBLIC` y a `aulas_app`. Si tu rol de runtime
-     no se llama `aulas_app`, ejecuta además `REVOKE INSERT, UPDATE, DELETE ON flyway_schema_history FROM <rol>;` tras la primera migración.
-4. `./infra/smoke.sh https://aulasvirtuales.cloud` (registra una institución `smoke-<epoch>`, bórrala desde el panel de plataforma; y comprueba que `GET /` responde 200 desde el frontend).
-5. Escalar: `APP_REPLICAS=4 FRONTEND_REPLICAS=3 docker compose -f infra/docker-compose.prod.yml --env-file infra/.env up -d --scale app=4 --scale frontend=3`.
-   Caddy balancea (`dynamic a`, refresco 5 s) entre todas las réplicas de los servicios `app` y `frontend`.
-
-La app llama a S3 con `S3_ENDPOINT` (público); dentro de la red compose, el alias `s3.<dominio-base>` de Caddy hace que ese nombre
-resuelva a Caddy sin salir a Internet.
-
-### Dominios propios
-
-La institución apunta `CNAME <dominio> → <slug>.aulasvirtuales.cloud` (o `A → IP`) y publica el `TXT _aulasvirtuales-verify.<dominio>`
-que le entrega la API; tras `POST /api/tenant/domains/{id}/verify`, Caddy emite el certificado en la primera visita.
-
-`on_demand_tls { ask ... }` no admite cabeceras personalizadas, por lo que Caddy no puede enviar `X-Internal-Token` directamente.
-Solución aplicada: el `ask` apunta a un listener interno de Caddy (`http://127.0.0.1:8081`, solo loopback, no publicado) que expone
-únicamente `/internal/tls/allow`, añade `X-Internal-Token: $INTERNAL_TOKEN` y reenvía al backend. En los sitios públicos `/internal/*`
-devuelve 404. Resultado: el endpoint está protegido por token **y** no es alcanzable desde Internet.
+El compose de servidor único (`docker-compose.prod.yml`, con `frontend`, un S3 propio y un Caddy con TLS bajo demanda) **se retiró el 2026-11-04**: la
+plataforma usa siempre un S3 externo y ese compose nunca estuvo en producción. Producción es el backend en el CT 103 (§6) más los Workers de Cloudflare (§3) y R2; el desarrollo local usa
+`infra/docker-compose.dev.yml` (solo Postgres). Su texto sigue en el historial de git (`git log --follow -- infra/docker-compose.prod.yml`).
+**Las referencias a ese compose que quedan más abajo en este documento son históricas** (p. ej. variables que «viajan por» ambos composes): vale lo
+dicho para `infra/docker-compose.api.yml`.
 
 ## 2. Google Cloud Run
 
@@ -119,7 +86,7 @@ devuelve 404. Resultado: el endpoint está protegido por token **y** no es alcan
 - Almacenamiento: el esquema `pub`/`prv` exige que **solo** `t/*/pub/*` sea legible anónimamente (los `prv` solo con URL prefirmada). La app lo
   consigue con una política de bucket S3 al arrancar (`putBucketPolicy`, con reintentos en segundo plano); si el proveedor no la soporta, ese paso falla, se registra un WARN y el
   arranque continúa **sin** lectura pública. Opciones soportadas:
-  (a) **AWS S3 o MinIO** (APIs con política de bucket): funciona tal cual (`S3_ENDPOINT` público, `S3_PUBLIC_BASE_URL=https://<host>/<bucket>`).
+  (a) **AWS S3** (API con política de bucket): funciona tal cual (`S3_ENDPOINT` público, `S3_PUBLIC_BASE_URL=https://<host>/<bucket>`).
   (b) **GCS con interoperabilidad S3** (claves HMAC; `S3_ENDPOINT=https://storage.googleapis.com`, `S3_PATH_STYLE=true`): no hay API de política S3 y dar
   `allUsers: objectViewer` al bucket expondría también `prv`. Deja el bucket privado y publica solo `pub` por delante con Cloud CDN: *backend bucket* + URL map con
   regla de ruta `/t/*/pub/*` (el resto responde 404) y fija `S3_PUBLIC_BASE_URL` al host del CDN. Configura también el CORS del bucket para las subidas prefirmadas.
@@ -406,7 +373,7 @@ Dos procesos Java más Postgres e imágenes en un disco de 20 GB: vigilar disco 
 - La migración `V9` añade catálogo, matrícula, cohortes y respaldos, y **da a las instituciones existentes** los roles `teacher`, `assistant` y
   `student` y las capabilities nuevas (el rol `admin` recibe todas). Corre con el rol dueño; las políticas RLS se respetan fijando el tenant por vuelta.
 - **Archivos solo en S3.** El backend no guarda nada en disco: los respaldos son objetos `t/<tenant>/prv/backups/<id>.zip` del mismo bucket
-  (R2/MinIO). Para armar un paquete usa un **directorio temporal efímero** que se borra al terminar (`BACKUP_TEMP_DIR`, por defecto el temporal del
+  (R2). Para armar un paquete usa un **directorio temporal efímero** que se borra al terminar (`BACKUP_TEMP_DIR`, por defecto el temporal del
   sistema). En Cloud Run ese disco es memoria: dimensiona la instancia según el tamaño de las instituciones que respaldes.
 - **Tareas periódicas** (reconciliación de matrículas cada minuto, respaldos programados cada 5 min): `APP_SCHEDULING_ENABLED=false` las apaga en
   una instancia concreta. Son seguras con varias instancias (bloqueo asesor / reclamo atómico en SQL).

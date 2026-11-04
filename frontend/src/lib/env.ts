@@ -5,7 +5,7 @@ const shape = z.object({
   BFF_PROXY_TOKEN: z.string().default(''),
   APP_BASE_DOMAIN: z.string().min(1).default('localhost'),
   CLIENT_IP_HEADER: z.enum(['x-forwarded-for', 'cf-connecting-ip', 'x-real-ip']).default('x-forwarded-for'),
-  /** Orígenes S3/MinIO (separados por espacios) permitidos en img-src/connect-src de la CSP. */
+  /** Orígenes del S3 externo (separados por espacios) permitidos en img-src/connect-src de la CSP. */
   STORAGE_ORIGINS: z.string().default(''),
   /** Origen del CDN de Bunny (miniaturas de vídeo) en img-src, separados por espacios; lo muestra el portal en «Vídeo (Bunny Stream)». */
   MEDIA_CDN_ORIGINS: z.string().default(''),
