@@ -24,7 +24,9 @@ fi
 # --- limpieza garantizada --------------------------------------------------------
 TMP="$(mktemp -d)"
 HC_PID=""
+POOL_PID=""
 cleanup() {
+  [ -z "$POOL_PID" ] || kill "$POOL_PID" 2>/dev/null || true
   [ -z "$HC_PID" ] || kill "$HC_PID" 2>/dev/null || true
   docker rm -f "$CT" >/dev/null 2>&1 || true
   rm -rf "$TMP"
@@ -271,6 +273,7 @@ t "restore.sh con --yes-database incorrecto sale != 0" [ "$RRC" != 0 ]
 t "...por la confirmación, no por otra causa" grep -q 'confirmación incorrecta' "$TMP/restore.err"
 run_restore "$TMP/rt-a2" /dev/null "$RESTORE_LAST"
 t "restore.sh sin confirmación (sin tty ni stdin) sale != 0" [ "$RRC" != 0 ]
+t "...por la confirmación, no por otra causa" grep -q 'confirmación incorrecta' "$TMP/restore.err"
 echo prod > "$TMP/typed-prod"
 run_restore "$TMP/rt-a3" "$TMP/typed-prod" "$RESTORE_LAST"
 t "restore.sh con el nombre de base mal escrito sale != 0" [ "$RRC" != 0 ]
@@ -283,14 +286,44 @@ t "tras confirmación incorrecta no hay base temporal" no_db 'aulas\_restoring'
 age-keygen -o "$TMP/otra-key.txt" >/dev/null 2>&1
 RID="$TMP/otra-key.txt" run_restore "$TMP/rt-a4" /dev/null "$RESTORE_LAST" --yes-database aulas
 t "restore.sh con otra identidad de age sale != 0" [ "$RRC" != 0 ]
+t "...por no poder descifrar" grep -q 'no se pudo descifrar' "$TMP/restore.err"
 t "...y aulas sigue intacta (marca presente)" [ "$(cnt tenant aulas)" = 4 ]
 t "...sin aulas_old_*" [ -z "$(old_dbs)" ]
 t "...sin base temporal" no_db 'aulas\_restoring'
 t "...ni volcado temporal en el contenedor" [ -z "$(docker exec "$CT" sh -c 'ls /tmp/av-restore-* 2>/dev/null')" ]
 t "...ni temporales en TMPDIR" [ -z "$(find "$TMP/rt-a4" -mindepth 1)" ]
 
+# (a3) el segundo renombrado falla: nunca se queda sin `aulas`, y la copia restaurada se conserva
+cat > "$TMP/pg-falla-swap" <<WRAP
+#!/usr/bin/env bash
+# El SQL de cambio de nombres va por stdin a psql: se sabotea el segundo ALTER (renombra a
+# una base que ya existe). El resto de invocaciones pasan tal cual (pg_restore lee un archivo).
+if [ "\$1" = psql ]; then
+  sed 's/RENAME TO aulas;/RENAME TO postgres;/' | docker exec -i $CT "\$@"
+  exit "\${PIPESTATUS[1]}"
+fi
+exec docker exec -i $CT "\$@"
+WRAP
+chmod +x "$TMP/pg-falla-swap"
+PG_EXEC="$TMP/pg-falla-swap" run_restore "$TMP/rt-a5" /dev/null "$RESTORE_LAST" --yes-database aulas
+t "restore.sh con el segundo renombrado roto sale != 0" [ "$RRC" != 0 ]
+t "...aulas existe y conserva sus datos originales (marca)" [ "$(cnt tenant aulas)" = 4 ]
+t "...no queda aulas_old_*" [ -z "$(old_dbs)" ]
+t "...se conserva la copia restaurada aulas_restoring" db_exists 'aulas\_restoring'
+t "...aulas admite conexiones otra vez" [ "$(docker exec "$CT" psql -U aulas -d postgres -Atc "select count(*) from pg_database where datname like 'aulas%' and not datallowconn")" = 0 ]
+t "...falló realmente en el cambio de nombres" grep -q 'el cambio de nombres no terminó' "$TMP/restore.err"
+t "...imprime cómo terminar a mano" grep -q 'ALTER DATABASE aulas_restoring RENAME TO aulas' "$TMP/restore.err"
+
 # (b) restauración real desde un archivo local, identidad por stdin, con registro de las llamadas a pg
+# Una sesión abierta a `aulas` y un «pool» que reconecta sin parar mientras se restaura (STOP_SERVICES=0).
+docker exec -d "$CT" psql -U aulas -d aulas -c 'select pg_sleep(300)'
+( while :; do docker exec "$CT" psql -U aulas -d aulas -qAtc 'select pg_sleep(0.2)' >/dev/null 2>&1 || sleep 0.1; done ) &
+POOL_PID=$!
+sleep 1
 RID="" PG_EXEC="$TMP/pg-log" run_restore "$TMP/rt-b" "$KEY" "$RESTORE_LAST" --yes-database aulas
+kill "$POOL_PID" 2>/dev/null || true; wait "$POOL_PID" 2>/dev/null || true; POOL_PID=""
+t "con sesión abierta y pool reconectando, la restauración sale con 0" [ "$RRC" = 0 ]
+t "ninguna base aulas* quedó con las conexiones cerradas" [ "$(docker exec "$CT" psql -U aulas -d postgres -Atc "select count(*) from pg_database where datname like 'aulas%' and not datallowconn")" = 0 ]
 t "restore.sh <ruta> --yes-database aulas (identidad por stdin) sale con 0" [ "$RRC" = 0 ]
 t "queda una base aulas_old_<fecha>" [ "$(old_dbs | wc -l | tr -d ' ')" = 1 ]
 t "aulas_old_* conserva el estado previo (marca incluida)" [ "$(cnt tenant "$(old_dbs | head -n 1)")" = 4 ]
@@ -313,6 +346,7 @@ t "segunda restauración el mismo día: dos aulas_old_*, sin colisión" [ "$(old
 t "tras la restauración remota, aulas vuelve a 3,3,3,3" [ "$(counts aulas)" = "3,3,3,3" ]
 run_restore "$TMP/rt-b3" /dev/null nada.dump.age --yes-database aulas
 t "un nombre remoto inexistente sale != 0" [ "$RRC" != 0 ]
+t "...por no poder descargarlo" grep -q 'no se pudo descargar' "$TMP/restore.err"
 
 # (c) restore-check
 export AGE_IDENTITY_FILE="$KEY"
@@ -330,13 +364,14 @@ t "restore-check.sh no envía latido de fallo" [ "$(hits /rc/fail)" = 0 ]
 t "restore-check.sh no tocó aulas" [ "$(counts aulas)" = "3,3,3,3" ]
 
 # (d) un dump sin filas de event mientras producción las tiene: debe fallar
-restore_into noevent_src "$TMP/plain.dump" || true
+t "preparación: noevent_src se restaura desde el dump" restore_into noevent_src "$TMP/plain.dump"
 DB=noevent_src psql_su "truncate event" >/dev/null
+t "preparación: noevent_src tiene event vacía y tenant con filas" [ "$(counts noevent_src)" = "3,3,3,0" ]
 mkdir -p "$TMP/bk-noevent"
 docker exec -i "$CT" pg_dump -U aulas -Fc noevent_src | age -r "$AGE_RECIPIENT" -o "$TMP/bk-noevent/20990101T000000Z-noevent.dump.age"
 BACKUP_DIR="$TMP/bk-noevent" BACKUP_REMOTE="" rc_run
 t "restore-check.sh con un dump sin filas de event sale != 0" [ "$CRC" != 0 ]
-t "...y dice qué tabla falló" grep -q 'event' "$TMP/rc.err"
+t "...y dice qué tabla falló" grep -q 'la tabla event tiene' "$TMP/rc.err"
 t "...y tampoco deja aulas_restorecheck" no_db 'aulas\_restorecheck'
 t "...y envía el latido de fallo" [ "$(hits /rc/fail)" = 1 ]
 
