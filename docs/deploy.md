@@ -28,7 +28,7 @@
    - **`PROXY_TRUSTED_HOPS`** (`app.proxy.trusted-hops`, por defecto `0`) indica cuántos proxies de confianza hay delante. El límite de
      tasa y la IP guardada en `refresh_token` usan la entrada `size - hops` de `X-Forwarded-For` (o la IP del socket con `0` o si la
      cadena es más corta). Cada proxy **añade** a la derecha, así que las entradas de la izquierda las controla el cliente y se ignoran.
-     - Docker Compose con Caddy: `PROXY_TRUSTED_HOPS=1` (ya fijado en `infra/docker-compose.api.yml`).
+     - Docker Compose con Caddy: `PROXY_TRUSTED_HOPS=1` (ya fijado en `infra/compose.prod.yml`).
      - Cloud Run detrás del Global External HTTPS Load Balancer de Google: `PROXY_TRUSTED_HOPS=2` (cliente, LB). El LB añade
        `<IP del cliente>, <IP del LB>` al final de la cabecera; con `0` todos los clientes compartirían la IP del frontend de Google y
        con un valor menor el atacante podría falsificar su IP. Si pones Cloudflare delante del LB, suma un salto más.
@@ -53,7 +53,7 @@ El compose de servidor único (`docker-compose.prod.yml`, con `frontend`, un S3 
 plataforma usa siempre un S3 externo y ese compose nunca estuvo en producción. Producción es el backend en el CT 103 (§6) más los Workers de Cloudflare (§3) y R2; el desarrollo local usa
 `infra/compose.dev.yml` (Postgres; con `--profile full`, también backend y frontend). Su texto sigue en el historial de git (`git log --follow -- infra/docker-compose.prod.yml`).
 **Las referencias a ese compose que quedan más abajo en este documento son históricas** (p. ej. variables que «viajan por» ambos composes): vale lo
-dicho para `infra/docker-compose.api.yml`.
+dicho para `infra/compose.prod.yml` (el compose de producción actual, renombrado desde su nombre anterior; no confundir con el retirado `docker-compose.prod.yml`).
 
 ## 2. Google Cloud Run
 
@@ -196,7 +196,7 @@ Decisión: ADR 0022 (`memory/decisions/0022-portal-superadmin-separado.md`). Spe
 
 ### 6.1 Estado final (desplegado el 2026-10-07)
 
-- **Backend (CT 103, `/opt/aulasvirtuales`):** `infra/docker-compose.api.yml` levanta `app` ×2 (`api.aulasvirtuales.cloud`, público), `platform-app` ×1 (mismo jar, perfil `prod,platform`, `admin-api.aulasvirtuales.cloud`), `postgres:17` y `caddy:2` (HTTP-01). `app` tiene `/api/platform/**` y el login de plataforma desactivados con `PLATFORM_ADMIN_API_ENABLED_APP=false`.
+- **Backend (CT 103, `/opt/aulasvirtuales`):** `infra/compose.prod.yml` levanta `app` ×2 (`api.aulasvirtuales.cloud`, público), `platform-app` ×1 (mismo jar, perfil `prod,platform`, `admin-api.aulasvirtuales.cloud`), `postgres:17` y `caddy:2` (HTTP-01). `app` tiene `/api/platform/**` y el login de plataforma desactivados con `PLATFORM_ADMIN_API_ENABLED_APP=false`.
 - **Frontend:** un único bundle OpenNext (`pnpm cf:build`) con dos Workers que se distinguen por la variable de runtime `APP_MODE`: `aulasvirtuales-frontend` (`APP_MODE=public`, `ADMIN_URL=https://admin.aulasvirtuales.cloud`) y `aulasvirtuales-admin` (`APP_MODE=admin`, dominio personalizado `admin.aulasvirtuales.cloud` más la ruta específica `admin.aulasvirtuales.cloud/*`). Despliegue: `pnpm cf:deploy:public` y `pnpm cf:deploy:admin`.
 - **Secretos del Worker admin** (`wrangler secret put ... -c wrangler.admin.jsonc`): `API_BASE_URL=https://admin-api.aulasvirtuales.cloud`, `BFF_PROXY_TOKEN` (= `ADMIN_PROXY_TOKEN` del servidor), `CF_ACCESS_CLIENT_ID` y `CF_ACCESS_CLIENT_SECRET` (service token `aulasvirtuales-admin-worker`).
 - **`.env` del servidor** (`/opt/aulasvirtuales/infra/.env`, modo 600, root): además de las variables de §4 contiene `ADMIN_PROXY_TOKEN`, `SETTINGS_MASTER_KEY` y `PLATFORM_ADMIN_API_ENABLED_APP`.
@@ -252,13 +252,13 @@ Ningún comando imprime los valores. Guardar una copia de `SETTINGS_MASTER_KEY` 
 Subir el código (`COPYFILE_DISABLE=1` evita los archivos `._*` de macOS):
 
 ```bash
-COPYFILE_DISABLE=1 tar czf - --exclude=target --exclude=.idea --exclude='*.iml' backend infra/docker-compose.api.yml infra/caddy/Caddyfile.api infra/postgres infra/smoke-admin.sh | ssh root@94.130.223.29 'pct exec 103 -- tar xzf - -C /opt/aulasvirtuales'
+COPYFILE_DISABLE=1 tar czf - --exclude=target --exclude=.idea --exclude='*.iml' backend infra/compose.prod.yml infra/caddy/Caddyfile.api infra/postgres infra/smoke-admin.sh | ssh root@94.130.223.29 'pct exec 103 -- tar xzf - -C /opt/aulasvirtuales'
 ```
 
 Construir y levantar (la compilación tarda minutos; se lanza con `nohup` y se espera):
 
 ```bash
-ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales && export DOCKER_BUILDKIT=1 && docker compose -f infra/docker-compose.api.yml --env-file infra/.env config -q && (nohup docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d --build > /root/deploy.log 2>&1 &)"'
+ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales && export DOCKER_BUILDKIT=1 && docker compose -f infra/compose.prod.yml --env-file infra/.env config -q && (nohup docker compose -f infra/compose.prod.yml --env-file infra/.env up -d --build > /root/deploy.log 2>&1 &)"'
 ```
 
 ```bash
@@ -275,7 +275,7 @@ Esperado: `infra-app-1`, `infra-app-2`, `infra-platform-app-1`, `infra-postgres-
 **Bind mount de un archivo:** reemplazar `Caddyfile.api` con `tar` cambia el inodo y el contenedor sigue viendo el archivo viejo; tras tocar el Caddyfile hay que recrear el servicio:
 
 ```bash
-ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales && docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d --force-recreate caddy"'
+ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales && docker compose -f infra/compose.prod.yml --env-file infra/.env up -d --force-recreate caddy"'
 ```
 
 **Caddy y `X-Forwarded-*`:** `Caddyfile.api` declara `servers { trusted_proxies static 0.0.0.0/0 ::/0 }`. Sin ello Caddy sobrescribe `X-Forwarded-Host/For/Proto` con los datos de la petición y el backend nunca ve el host real del tenant (síntoma: `There is no institution for host <host-de-la-api>`). Es seguro porque el backend solo acepta esas cabeceras con el `X-Proxy-Token` correcto (`TrustedProxyResolver`). Para probar el origen: `curl --resolve <host>:443:188.40.169.110` con el token.
@@ -347,7 +347,7 @@ Orden (solo con el portal verificado):
 4. Cerrar la app pública:
 
 ```bash
-ssh root@94.130.223.29 "pct exec 103 -- bash -c \"cd /opt/aulasvirtuales/infra && sed -i 's/^PLATFORM_ADMIN_API_ENABLED_APP=.*/PLATFORM_ADMIN_API_ENABLED_APP=false/' .env && cd .. && docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d app\""
+ssh root@94.130.223.29 "pct exec 103 -- bash -c \"cd /opt/aulasvirtuales/infra && sed -i 's/^PLATFORM_ADMIN_API_ENABLED_APP=.*/PLATFORM_ADMIN_API_ENABLED_APP=false/' .env && cd .. && docker compose -f infra/compose.prod.yml --env-file infra/.env up -d app\""
 ```
 
 5. Redesplegar el Worker público (`pnpm cf:build && pnpm cf:deploy:public`) y ejecutar el smoke con `EXPECT_PLATFORM_CLOSED=1`.
@@ -355,7 +355,7 @@ ssh root@94.130.223.29 "pct exec 103 -- bash -c \"cd /opt/aulasvirtuales/infra &
 Rollback: poner `PLATFORM_ADMIN_API_ENABLED_APP=true` en el `.env` y recrear `app`:
 
 ```bash
-ssh root@94.130.223.29 "pct exec 103 -- bash -c \"cd /opt/aulasvirtuales/infra && sed -i 's/^PLATFORM_ADMIN_API_ENABLED_APP=.*/PLATFORM_ADMIN_API_ENABLED_APP=true/' .env && cd .. && docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d app\""
+ssh root@94.130.223.29 "pct exec 103 -- bash -c \"cd /opt/aulasvirtuales/infra && sed -i 's/^PLATFORM_ADMIN_API_ENABLED_APP=.*/PLATFORM_ADMIN_API_ENABLED_APP=true/' .env && cd .. && docker compose -f infra/compose.prod.yml --env-file infra/.env up -d app\""
 ```
 
 Después redesplegar el Worker público con `APP_MODE` quitado de `vars` (modo `all`).
@@ -1201,11 +1201,11 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md
 
 ### 20.2 Variables
 
-Todas viajan por `infra/docker-compose.api.yml` y `infra/docker-compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`). `APP_BILLING_ENFORCE_PLAN` llega a `app` y `platform-app`; las demás, solo a `app` (único con el repaso y el checkout activos).
+Todas viajan por `infra/compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`). `APP_BILLING_ENFORCE_PLAN` llega a `app` y `platform-app`; las demás, solo a `app` (único con el repaso y el checkout activos).
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
-| `PUBLIC_API_BASE_URL` | `https://api.${APP_BASE_DOMAIN}` | Base pública de la API: de ella sale la URL del webhook de PayPal (`<base>/api/webhooks/paypal`). Declarada en `app` y `platform-app` (`infra/docker-compose.api.yml`), en `app` de `infra/docker-compose.prod.yml` y en `infra/.env.example`. Debe ser el host por el que PayPal alcanza la API pública. |
+| `PUBLIC_API_BASE_URL` | `https://api.${APP_BASE_DOMAIN}` | Base pública de la API: de ella sale la URL del webhook de PayPal (`<base>/api/webhooks/paypal`). Declarada en `app` y `platform-app` (`infra/compose.prod.yml`), en `app` de `infra/docker-compose.prod.yml` y en `infra/.env.example`. Debe ser el host por el que PayPal alcanza la API pública. |
 | `BILLING_PAYPAL_API_BASE_URL` | vacío | Solo pruebas: base de la API de PayPal (vacío = la del modo `sandbox`/`live`). En producción, vacío. |
 | `SETTINGS_MASTER_KEY` | (obligatoria) | Cifra las credenciales de PayPal guardadas en el portal (como las de Bunny y correo). |
 | `APP_BILLING_ENFORCE_PLAN` | `true` | Propiedad `app.billing.enforce-plan` (Spring la lee como variable de entorno por enlace relajado). `false` desactiva **todos** los límites del plan (tope de usuarios, IA, venta de cursos): el plan y el estado siguen siendo los reales pero no limitan. **No fijarla nunca en producción**; existe para pruebas y transiciones. |
@@ -1318,7 +1318,7 @@ rollback es quitar dos variables.
 1. En `/opt/aulasvirtuales/infra/.env`: `MEDIA_EDGE_BASE_URL=https://media.aulasvirtuales.cloud` y `MEDIA_EDGE_SIGNING_KEY=<la clave>`
    (`MEDIA_EDGE_TTL`, opcional, `PT1H` por omisión: vigencia de la URL de reproducción, tanto del token del borde como del GET prefirmado
    cuando el borde está apagado; `expiresAt` de la respuesta de `playback` es el mismo instante que lleva el token).
-2. Recrear `app` ×2 (`docker compose -f infra/docker-compose.api.yml up -d --force-recreate app`); `platform-app` también la lee pero no la usa.
+2. Recrear `app` ×2 (`docker compose -f infra/compose.prod.yml up -d --force-recreate app`); `platform-app` también la lee pero no la usa.
 3. En el log de `app`: «Entrega de vídeo por el borde activa en https://media.aulasvirtuales.cloud».
 
 ### 22.4 Workers del frontend (CSP)
@@ -1411,7 +1411,7 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-b-membresias-de-institucion-dise
 
 ### 24.2 Variables
 
-Viajan por `infra/docker-compose.api.yml` y `infra/docker-compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`). Solo llegan a `app` (el alta pública se sirve ahí).
+Viajan por `infra/compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`). Solo llegan a `app` (el alta pública se sirve ahí).
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
@@ -1576,7 +1576,7 @@ Producción está en **V27** (A desplegado; B y C no llegaron a producción). B 
 
 ### 25.3 Variables
 
-Viajan por `infra/docker-compose.api.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`).
+Viajan por `infra/compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`).
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
@@ -1585,7 +1585,7 @@ Viajan por `infra/docker-compose.api.yml` (con el valor por defecto de la tabla)
 
 > **No hay rotación de `SETTINGS_MASTER_KEY`.** Cambiarla deja **ilegibles** los destinos guardados de los retiros (`destination_enc`): el portal no podrá mostrarlos ni pagarlos. No hay re-cifrado automático ni interfaz de rotación (como en §6). Guardar una copia de la clave fuera del servidor; si hubiera que cambiarla, hacerlo sin ningún retiro abierto (`REQUESTED`/`APPROVED`: rechazarlos o pagarlos antes) y pedir a las instituciones que los soliciten de nuevo.
 >
-> `infra/docker-compose.prod.yml` (despliegue de un solo host) pasa `SETTINGS_MASTER_KEY` a `app` en su forma opcional (`${SETTINGS_MASTER_KEY:-}`): sin la variable en el `.env` el compose arranca, pero los retiros responden 503 `WITHDRAWAL_UNAVAILABLE`. El despliegue de producción de Aulas Virtuales usa `docker-compose.api.yml` (§6), donde es obligatoria.
+> El compose retirado `infra/docker-compose.prod.yml` (despliegue de un solo host) pasa `SETTINGS_MASTER_KEY` a `app` en su forma opcional (`${SETTINGS_MASTER_KEY:-}`): sin la variable en el `.env` el compose arranca, pero los retiros responden 503 `WITHDRAWAL_UNAVAILABLE`. El despliegue de producción de Aulas Virtuales usa `infra/compose.prod.yml` (§6), donde es obligatoria.
 
 **El portal nunca debe servirse en la app pública:** `GET /api/platform/withdrawals/{id}` devuelve el destino **descifrado**. `PLATFORM_ADMIN_API_ENABLED_APP` **debe ser `false` en `app`** (§6) y el humo de 25.7 lo comprueba también con un token de plataforma válido. Con `true` (solo antes del corte de §6) cualquier token de plataforma podría leer cuentas bancarias desde el host público. Las rutas del portal limitan el tamaño de página a 100 (el frontend nunca debe pedir más).
 
@@ -1704,7 +1704,7 @@ Sin cambio de comportamiento hasta que alguien cree un evento, salvo el formato 
 
 ### 26.2 Variables
 
-**Sin cambios en `docker-compose.api.yml` ni en `.env` para los valores por defecto.** Son propiedades de Spring con valor por defecto (`app.calendar.*` en `application.yml`): sin definirlas el comportamiento es el de la tabla. Para cambiarlas hay que pasarlas al contenedor `app` (`docker-compose.api.yml` aún no las lista: añadirlas a su bloque `environment` y a `/opt/aulasvirtuales/infra/.env`) y recrear los contenedores (`docker compose up -d`).
+**Sin cambios en `compose.prod.yml` ni en `.env` para los valores por defecto.** Son propiedades de Spring con valor por defecto (`app.calendar.*` en `application.yml`): sin definirlas el comportamiento es el de la tabla. Para cambiarlas hay que pasarlas al contenedor `app` (`compose.prod.yml` aún no las lista: añadirlas a su bloque `environment` y a `/opt/aulasvirtuales/infra/.env`) y recrear los contenedores (`docker compose up -d`).
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
@@ -1793,7 +1793,7 @@ Spec: `docs/superpowers/specs/2026-10-15-calendario-fase-2-recurrencia-diseno.md
 
 ### 27.2 Despliegue
 
-**Sin variables nuevas**: ni `docker-compose.api.yml` ni `.env` cambian (siguen valiendo las `CALENDAR_*` opcionales de §26.2).
+**Sin variables nuevas**: ni `compose.prod.yml` ni `.env` cambian (siguen valiendo las `CALENDAR_*` opcionales de §26.2).
 
 1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V33 (32 → 33; con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers.
 2. **Workers después:** reconstruir y redesplegar `aulasvirtuales-frontend` y `aulasvirtuales-admin` (`pnpm build` + `pnpm cf:build`, §3; Node 24). El frontend nuevo manda `recurrence` y `scope`, que el backend anterior ignoraría (crearía un evento suelto en vez de una serie) o rechazaría.
@@ -1842,7 +1842,7 @@ Revisar las que pasen de 100 ocurrencias: una serie nueva tiene como mucho 100, 
 
 ## 28. Calendario fase 3A: vista de mes y recorte de portada (solo frontend)
 
-Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3A). ADR: `memory/decisions/0075-calendario-fase-3a-vista-de-mes-y-recorte.md`. Primer subproyecto de la fase 3 del calendario (§26 y §27): **solo frontend, sin migración ni variables** (Flyway sigue en 33; `docker-compose.api.yml` y `.env` no cambian). Implementada en la rama `feat/calendario-fase-3`, **fusionada a `main` (`d1aa9eb1`) y desplegada el 2026-10-16** (Workers: frontend `e1036eee`, admin `c7834dea`; backend sin cambios). Humo sin sesión hecho; el humo autenticado de §28.3 queda pendiente de un usuario de prueba.
+Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3A). ADR: `memory/decisions/0075-calendario-fase-3a-vista-de-mes-y-recorte.md`. Primer subproyecto de la fase 3 del calendario (§26 y §27): **solo frontend, sin migración ni variables** (Flyway sigue en 33; `compose.prod.yml` y `.env` no cambian). Implementada en la rama `feat/calendario-fase-3`, **fusionada a `main` (`d1aa9eb1`) y desplegada el 2026-10-16** (Workers: frontend `e1036eee`, admin `c7834dea`; backend sin cambios). Humo sin sesión hecho; el humo autenticado de §28.3 queda pendiente de un usuario de prueba.
 
 **Qué hace:** la pestaña Calendario del curso y `/calendar` ganan un conmutador «Agenda / Mes» (`?vista=mes` en la URL, Agenda por defecto) con una cuadrícula de mes en la zona del usuario (lunes primero, «+N más», lista del día, teclado); y el diálogo del evento recorta la portada a 3:1 en el navegador antes de subirla. Usa el mismo `GET /api/tenant/calendar` de siempre (una consulta por mes, ≤ 42 días). Además baja la ruta `/tenant/courses/[id]` de 323 a 312 KB y su excepción de bundle de 325 a 315 KB (queda en 313 KB con la vista de mes y el recortador, que son diferidos).
 
@@ -1911,7 +1911,7 @@ Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3B). AD
 
 ### 29.2 Despliegue
 
-**Sin variables nuevas**: ni `docker-compose.api.yml` ni `.env` cambian.
+**Sin variables nuevas**: ni `compose.prod.yml` ni `.env` cambian.
 
 1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V34 (33 → 34; con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers: el frontend nuevo llama a `/attendance` y espera `attendance` en cada evento, que el backend anterior no tiene.
 2. **Workers después:** desde `frontend/`, con Node 24 (`nvm use 24`), `pnpm build` debe terminar con «✔ Presupuesto OK»; luego construir el bundle de OpenNext y desplegar los dos Workers con la cuenta indicada en cada comando (como en §28.1):
@@ -2013,7 +2013,7 @@ Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3C). AD
 
 ### 31.2 Despliegue
 
-**Sin variables nuevas**: ni `docker-compose.api.yml` ni `.env` cambian.
+**Sin variables nuevas**: ni `compose.prod.yml` ni `.env` cambian.
 
 1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V35 (34 → 35; con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers: el frontend nuevo llama a `/api/tenant/calendar/cohorts`, manda `audience` al crear y espera `cohort` en cada evento, que el backend anterior no tiene.
 2. **Workers después:** desde `frontend/`, con Node 24 (`nvm use 24`), `pnpm build` debe terminar con «✔ Presupuesto OK»; luego construir el bundle de OpenNext y desplegar los dos Workers con la cuenta indicada en cada comando (como en §28.1):
@@ -2103,7 +2103,7 @@ Spec: `docs/superpowers/specs/2026-10-16-calendario-fase-3-diseno.md` (§3D). AD
 
 ### 32.2 Despliegue
 
-**Sin variables nuevas**: ni `docker-compose.api.yml` ni `.env` cambian.
+**Sin variables nuevas**: ni `compose.prod.yml` ni `.env` cambian.
 
 1. **Backend primero:** reconstruir y arrancar `app` ×2 y `platform-app`; Flyway aplica V36 (35 → 36; con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers: la ruta de Next del feed y el diálogo «Suscribirse» llaman a `/api/public/calendar/feed/…` y a `/api/tenant/calendar/feed`, que el backend anterior no tiene.
 2. **Workers después:** desde `frontend/`, con Node 24 (`nvm use 24`), `pnpm build` debe terminar con «✔ Presupuesto OK»; luego construir el bundle de OpenNext y desplegar los dos Workers con la cuenta indicada en cada comando (como en §28.1):
@@ -2279,7 +2279,7 @@ En el panel de RealtimeKit (webhooks del app) registrar **un** webhook:
 
 ### 34.3 Configuración de AulasVirtuales
 
-**Variables de entorno.** Backend, opcional: `CALENDAR_REALTIMEKIT_WEBHOOK_BASE_URL` (por defecto `https://api.${APP_BASE_DOMAIN}`; solo la lee la consola para componer la URL del webhook de 34.2). **Ni `docker-compose.api.yml` ni el compose productivo la pasan** (igual que `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL`): solo hace falta definirla en el entorno del contenedor `app` si la URL pública del API no es `api.<dominio>`. Frontend, **`REALTIMEKIT_ORIGINS`**: lista (espacios o comas) de orígenes de red de RealtimeKit que la CSP de **`/meet/*`** añade a `connect-src` (cada `https://` y su gemela `wss://`; **la gemela `wss://` ya va escrita explícitamente en el valor provisional, no hace falta repetirla**: la lista se deduplica), `media-src` (`blob:`) y `worker-src` (`'self' blob:`); en el resto de rutas la CSP **no cambia** (tampoco `img-src`, `font-src` ni `style-src`). Vive como `vars` en `frontend/wrangler.jsonc` (el Worker público; `wrangler.admin.jsonc` no la necesita) y, para el despliegue con Docker, en `infra/docker-compose.prod.yml` (servicio `frontend`) leyéndola de `infra/.env` (plantilla en `infra/.env.example`; vacía = la sala no conecta). El proxy (`frontend/src/proxy.ts`) además relaja `Permissions-Policy` en `/meet/*` (`camera=(self), microphone=(self), display-capture=(self), geolocation=()`); en el resto sigue `camera=(), microphone=(), geolocation=()`.
+**Variables de entorno.** Backend, opcional: `CALENDAR_REALTIMEKIT_WEBHOOK_BASE_URL` (por defecto `https://api.${APP_BASE_DOMAIN}`; solo la lee la consola para componer la URL del webhook de 34.2). **Ni `compose.prod.yml` ni el compose productivo la pasan** (igual que `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL`): solo hace falta definirla en el entorno del contenedor `app` si la URL pública del API no es `api.<dominio>`. Frontend, **`REALTIMEKIT_ORIGINS`**: lista (espacios o comas) de orígenes de red de RealtimeKit que la CSP de **`/meet/*`** añade a `connect-src` (cada `https://` y su gemela `wss://`; **la gemela `wss://` ya va escrita explícitamente en el valor provisional, no hace falta repetirla**: la lista se deduplica), `media-src` (`blob:`) y `worker-src` (`'self' blob:`); en el resto de rutas la CSP **no cambia** (tampoco `img-src`, `font-src` ni `style-src`). Vive como `vars` en `frontend/wrangler.jsonc` (el Worker público; `wrangler.admin.jsonc` no la necesita) y, para el despliegue con Docker, en `infra/docker-compose.prod.yml` (servicio `frontend`) leyéndola de `infra/.env` (plantilla en `infra/.env.example`; vacía = la sala no conecta). El proxy (`frontend/src/proxy.ts`) además relaja `Permissions-Policy` en `/meet/*` (`camera=(self), microphone=(self), display-capture=(self), geolocation=()`); en el resto sigue `camera=(), microphone=(), geolocation=()`.
 
 > **El valor actual es PROVISIONAL:** `https://*.realtime.cloudflare.com wss://*.realtime.cloudflare.com`. La documentación de Cloudflare no lista los orígenes que usa el kit. **Cómo confirmarlo en staging:** abrir `/meet/<id>` con la consola del navegador abierta (pestañas Consola y Red), entrar a la sala y anotar todo origen bloqueado por la CSP («Refused to connect…», «Refused to load the worker…»); añadir cada uno a `REALTIMEKIT_ORIGINS` en `wrangler.jsonc` (y `infra/.env`), redesplegar el Worker público y repetir hasta que la sala conecte sin infracciones. **Vigilar también `style-src`** (solo `nonce`): si el kit (componentes web) inyecta `<style>` sin nonce, la sala se vería rota y haría falta ampliar `style-src` en `/meet/*` (cambio de código en `frontend/src/lib/security/csp.ts`, hoy no previsto). Dejar la lista final anotada aquí y en el ADR.
 
@@ -2365,7 +2365,7 @@ Con 34.1 a 34.4 hechos y la institución `testing` con el interruptor activado. 
 **Qué mirar** (sin tokens ni URLs prefirmadas en ningún registro; si alguna línea los lleva, es un fallo):
 
 ```bash
-docker compose -f infra/docker-compose.api.yml --env-file infra/.env logs --since 30m app | grep -i recording
+docker compose -f infra/compose.prod.yml --env-file infra/.env logs --since 30m app | grep -i recording
 ```
 
 ```sql

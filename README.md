@@ -39,4 +39,4 @@ La aplicación se niega a arrancar si su rol es superuser o BYPASSRLS (`APP_RLS_
 
 - Backend: `backend/README.md` · Frontend: `frontend/README.md`
 - Despliegue (backend en un CT con Caddy, Cloud Run, Cloudflare Workers + R2): `docs/deploy.md`
-- Producción (backend): `docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d --build` (ver `infra/.env.example`)
+- Producción (backend): `APP_VERSION=<etiqueta> docker compose -f infra/compose.prod.yml --env-file infra/.env up -d --build --scale app=2` (`APP_VERSION` es obligatoria; ver `infra/.env.example`)
