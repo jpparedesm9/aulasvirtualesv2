@@ -310,13 +310,35 @@ Esperado: `infra-app-1`, `infra-app-2`, `infra-platform-app-1`, `infra-postgres-
 
 #### 6.5.1 Construir fuera del servidor (`--image`)
 
-Si el servidor sufre al compilar, se construye en tu máquina y se copia la imagen (si la imagen cargada no se llama como la etiqueta, `deploy.sh` la renombra). **La imagen debe ser `linux/amd64`**: el CT 103 es x86_64 (`uname -m`) y una Mac con Apple Silicon construye `arm64` por defecto. Una imagen de otra arquitectura falla con `exec format error` en el paso 7, **después** del punto de no retorno y con las réplicas anteriores ya reemplazadas: la API queda caída hasta hacer rollback. Por eso se fuerza la plataforma y se comprueba **antes de copiar**:
+Si el servidor sufre al compilar, se construye en tu máquina y se copia la imagen (si la imagen cargada no se llama como la etiqueta, `deploy.sh` la renombra). Dos reglas, porque `--image` se salta el build del servidor y nada comprueba lo que lleva la imagen:
+
+- **Se construye desde una copia limpia de la etiqueta, nunca desde tu árbol de trabajo.** `deploy.sh` hace `git checkout -f <etiqueta>` en el servidor y analiza las migraciones (`breaking`, confirmación) sobre el árbol de esa etiqueta: la imagen debe contener exactamente ese árbol, y tu directorio de trabajo puede tener cambios sin confirmar, otra rama o archivos sin seguimiento. Una imagen etiquetada `vX.Y.Z` con código o migraciones distintos de los analizados no la detecta nadie.
+- **La imagen debe ser `linux/amd64`**: el CT 103 es x86_64 (`uname -m`) y una Mac con Apple Silicon construye `arm64` por defecto. Una imagen de otra arquitectura falla con `exec format error` en el paso 7, **después** del punto de no retorno y con las réplicas anteriores ya reemplazadas: la API queda caída hasta hacer rollback. Por eso se fuerza la plataforma y se comprueba **antes de copiar**.
 
 ```bash
-docker build --platform linux/amd64 -t aulasvirtuales/backend:vX.Y.Z backend
-docker image inspect --format '{{.Architecture}}' aulasvirtuales/backend:vX.Y.Z      # debe imprimir: amd64
-docker save aulasvirtuales/backend:vX.Y.Z | gzip > backend-vX.Y.Z.tar.gz
-scp backend-vX.Y.Z.tar.gz root@94.130.223.29:/root/ && ssh root@94.130.223.29 'pct push 103 /root/backend-vX.Y.Z.tar.gz /root/backend-vX.Y.Z.tar.gz'
+(
+set -euo pipefail
+TAG=vX.Y.Z
+W="${TMPDIR:-/tmp}/av-build-$TAG"
+trap 'git worktree remove --force "$W" 2>/dev/null || true' EXIT
+
+# (a) la etiqueta existe en tu clon y ya está en origin con el MISMO commit (es lo que verá el servidor con `git fetch --tags`)
+git fetch --tags origin
+LOCAL_SHA=$(git rev-parse --verify "$TAG^{commit}")
+REMOTE_SHA=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}" | awk 'NR==1{c=$1} /\^\{\}$/{c=$1} END{print c}')
+echo "local:  $LOCAL_SHA"; echo "origin: $REMOTE_SHA"
+[ "$LOCAL_SHA" = "$REMOTE_SHA" ] || { echo "la etiqueta no está en origin con el mismo commit: no sigas"; exit 1; }
+
+# (b) copia limpia y desechable de exactamente esa etiqueta; se construye desde ella (y se borra al salir)
+git worktree add --detach "$W" "$TAG"
+docker build --platform linux/amd64 -t "aulasvirtuales/backend:$TAG" "$W/backend"
+
+# (c) arquitectura (debe ser amd64), empaquetado y copia
+[ "$(docker image inspect --format '{{.Architecture}}' "aulasvirtuales/backend:$TAG")" = amd64 ] || { echo "la imagen no es amd64"; exit 1; }
+docker save "aulasvirtuales/backend:$TAG" | gzip > "backend-$TAG.tar.gz"
+scp "backend-$TAG.tar.gz" root@94.130.223.29:/root/
+ssh root@94.130.223.29 "pct push 103 /root/backend-$TAG.tar.gz /root/backend-$TAG.tar.gz"
+)
 # dentro del CT, en tmux (docker load lee el .tar.gz directamente):
 /opt/aulasvirtuales/infra/bin/deploy.sh vX.Y.Z --image /root/backend-vX.Y.Z.tar.gz
 ```
