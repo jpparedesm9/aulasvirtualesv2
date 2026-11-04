@@ -27,11 +27,14 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class EventService {
+    private static final Logger log = LoggerFactory.getLogger(EventService.class);
     /**
      * {@code cohort}: nulo = sin cambio (al crear, sin cohorte). {@code meetingProvider}: nulo = sin reunión en la plataforma (al editar, sin
      * cambio); vacío = quitarla; {@code REALTIMEKIT}.
@@ -45,12 +48,14 @@ public class EventService {
     private final EventStore store; private final SeriesStore seriesStore; private final EventAccess access; private final Courses courses; private final UserAccounts users;
     private final Assets assets; private final CalendarClock clock; private final EventNotifier notifier; private final AttendanceStore attendance;
     private final EventCohorts eventCohorts; private final Cohorts cohorts; private final Materials materials; private final TenantLookup tenants;
+    private final RecordingStore recordings;
 
     public EventService(EventStore store, SeriesStore seriesStore, EventAccess access, Courses courses, UserAccounts users, Assets assets, CalendarClock clock,
                         EventNotifier notifier, AttendanceStore attendance, EventCohorts eventCohorts, Cohorts cohorts, Materials materials,
-                        TenantLookup tenants) {
+                        TenantLookup tenants, RecordingStore recordings) {
         this.store = store; this.seriesStore = seriesStore; this.access = access; this.courses = courses; this.users = users; this.assets = assets; this.clock = clock; this.notifier = notifier;
         this.attendance = attendance; this.eventCohorts = eventCohorts; this.cohorts = cohorts; this.materials = materials; this.tenants = tenants;
+        this.recordings = recordings;
     }
 
     @Transactional
@@ -371,7 +376,9 @@ public class EventService {
         if (!access.canEdit(e)) throw new DomainException(ErrorCode.FORBIDDEN);
         Instant now = clock.now();
         if (e.seriesId() == null) {
+            List<UUID> orphans = recordings.unpublishedAssetIds(List.of(e.id()));
             deleteRow(e);
+            deleteAssets(orphans);
             if (!e.startsAt().isBefore(now)) notifier.cancelled(e, null);
             return;
         }
@@ -380,14 +387,18 @@ public class EventService {
         seriesStore.lockForUpdate(seriesId).orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
         e = require(id);
         if (scope == Scope.THIS) {
+            List<UUID> orphans = recordings.unpublishedAssetIds(List.of(e.id()));
             deleteRow(e);
+            deleteAssets(orphans);
             seriesStore.addExcluded(seriesId, e.seriesDate());
             if (store.countOfSeries(seriesId) == 0) seriesStore.delete(seriesId);
             if (!e.startsAt().isBefore(now)) notifier.cancelled(e, null);
             return;
         }
         List<EventStore.Row> future = store.futureOfSeries(seriesId, now);
+        List<UUID> orphans = recordings.unpublishedAssetIds(future.stream().map(EventStore.Row::id).toList());
         store.deleteFutureOfSeries(seriesId, now, false, null);
+        deleteAssets(orphans);
         if (store.countOfSeries(seriesId) == 0) seriesStore.delete(seriesId);
         else seriesStore.endAt(seriesId, store.lastOfSeries(seriesId).orElseThrow().seriesDate());
         // Un solo aviso, el de la primera futura; si caen más, {1} lo dice para que no parezca una sola clase.
@@ -396,6 +407,21 @@ public class EventService {
 
     private void deleteRow(EventStore.Row e) {
         if (!store.delete(e.id())) throw new DomainException(ErrorCode.NOT_FOUND);
+    }
+
+    /**
+     * Los assets de las grabaciones sin publicar de eventos ya borrados (sus filas cayeron con el evento): sin esto quedarían huérfanos. Los de
+     * grabaciones publicadas son del vídeo del curso y no se tocan (quien llama solo pasa los otros). Un fallo con uno no impide borrar el
+     * evento ni los demás: solo se registra la clase del error y el id.
+     */
+    private void deleteAssets(List<UUID> assetIds) {
+        for (UUID assetId : assetIds) {
+            try {
+                assets.delete(assetId);
+            } catch (RuntimeException ex) {
+                log.warn("No se pudo borrar el asset {} de una grabación del evento borrado ({})", assetId, ex.getClass().getSimpleName());
+            }
+        }
     }
 
     /**

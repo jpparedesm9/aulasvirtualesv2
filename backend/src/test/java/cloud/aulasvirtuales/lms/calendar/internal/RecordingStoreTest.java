@@ -136,7 +136,26 @@ class RecordingStoreTest extends AbstractIntegrationTest {
             assertThat(store.lockImporting(importing)).isPresent();
             assertThat(store.lockImporting(uploading)).isEmpty();
             assertThat(store.lockImporting(recording)).isEmpty();
-            assertThat(store.setPublished(importing, null)).isTrue();
+        });
+    }
+
+    @Test
+    void setPublishedIgnoresNonReadyRows() {
+        var t = fixtures.provision("recpub");
+        UUID asset = readyAsset(t.tenantId());
+        TenantContext.runAs(t.tenantId(), () -> {
+            UUID e = event(t);
+            UUID importing = store.insert(row(e, UUID.randomUUID(), UUID.randomUUID(), "IMPORTING"));
+            UUID failed = store.insert(row(e, UUID.randomUUID(), UUID.randomUUID(), "FAILED"));
+            UUID ready = store.insert(row(e, UUID.randomUUID(), UUID.randomUUID(), "IMPORTING"));
+            assertThat(store.attachAsset(ready, asset)).isTrue();
+            assertThat(store.ready(ready, asset)).isTrue();
+            Instant untouched = store.find(importing).orElseThrow().updatedAt();
+            assertThat(store.setPublished(importing, null)).as("solo una READY se marca publicada").isFalse();
+            assertThat(store.setPublished(failed, null)).isFalse();
+            assertThat(store.find(importing).orElseThrow().updatedAt()).isEqualTo(untouched);
+            assertThat(store.setPublished(ready, null)).isTrue();
+            assertThat(store.setPublished(UUID.randomUUID(), null)).isFalse();
         });
     }
 

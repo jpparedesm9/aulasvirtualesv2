@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -180,9 +181,22 @@ public class RecordingStore {
                 .param("secs", idle.toSeconds()).param("limit", limit).query(RecordingStore::map).list();
     }
 
+    /** Anota el ítem del curso en que se publicó la grabación; solo una {@code READY} (cualquier otra no tiene vídeo que publicar). */
     @Transactional
     public boolean setPublished(UUID id, UUID itemId) {
-        return jdbc.sql("UPDATE event_recording SET published_item_id = :item, updated_at = now() WHERE id = :id").param("id", id).param("item", itemId).update() == 1;
+        return jdbc.sql("UPDATE event_recording SET published_item_id = :item, updated_at = now() WHERE id = :id AND status = 'READY'")
+                .param("id", id).param("item", itemId).update() == 1;
+    }
+
+    /**
+     * Assets de las grabaciones de esos eventos que no se han publicado (los publicados son ya el vídeo de un curso). Se leen antes de borrar
+     * el evento: sus filas caen con él.
+     */
+    @Transactional(readOnly = true)
+    public List<UUID> unpublishedAssetIds(Collection<UUID> eventIds) {
+        if (eventIds.isEmpty()) return List.of();
+        return jdbc.sql("SELECT asset_id FROM event_recording WHERE event_id IN (:events) AND asset_id IS NOT NULL AND published_item_id IS NULL ORDER BY created_at, id")
+                .param("events", List.copyOf(eventIds)).query(UUID.class).list();
     }
 
     @Transactional
