@@ -108,6 +108,17 @@ public class EventStore {
     }
 
     /**
+     * Quita el «en curso» a los eventos cuya reunión empezó hace más que su duración más 2 h (el aviso de que terminó nunca llegó). Devuelve
+     * cuántos.
+     */
+    @Transactional
+    public int clearStaleLive(Instant now) {
+        return jdbc.sql("UPDATE event SET meeting_live_since = NULL WHERE meeting_live_since IS NOT NULL"
+                + " AND meeting_live_since < CAST(:now AS timestamptz) - (duration_minutes * interval '1 minute' + interval '2 hours')")
+                .param("now", odt(now)).update();
+    }
+
+    /**
      * Intenta bloquear la fila hasta el fin de la transacción: serializa la creación perezosa de la reunión. {@code SKIP LOCKED}: si otra
      * transacción ya la tiene bloqueada (o el evento ya no existe) devuelve vacío al instante, sin esperar dentro de la base de datos.
      */

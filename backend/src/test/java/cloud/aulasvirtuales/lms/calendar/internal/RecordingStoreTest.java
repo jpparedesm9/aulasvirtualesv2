@@ -171,4 +171,33 @@ class RecordingStoreTest extends AbstractIntegrationTest {
             assertThat(store.fail(id, "x")).isFalse();
         });
     }
+    @Test
+    void leaseAttachRecordAttemptAndImportable() {
+        var t = fixtures.provision("reclease");
+        TenantContext.runAs(t.tenantId(), () -> {
+            UUID id = store.insert(row(event(t), UUID.randomUUID(), UUID.randomUUID(), "IMPORTING"));
+            assertThat(store.lease(id, java.time.Duration.ofMinutes(45))).as("recién creada: libre").isTrue();
+            assertThat(store.lease(id, java.time.Duration.ofMinutes(45))).as("arrendada: ocupada").isFalse();
+            assertThat(store.find(id).orElseThrow().updatedAt()).isAfter(Instant.now().plusSeconds(40 * 60));
+            assertThat(store.importable(java.time.Duration.ZERO, 10)).as("arrendada: no se retoma").isEmpty();
+
+            UUID asset = readyAsset(t.tenantId());
+            Instant leasedUntil = store.find(id).orElseThrow().updatedAt();
+            assertThat(store.attachAsset(id, asset)).isTrue();
+            Row attached = store.find(id).orElseThrow();
+            assertThat(attached.assetId()).isEqualTo(asset);
+            assertThat(attached.status()).isEqualTo("IMPORTING");
+            assertThat(attached.updatedAt()).as("attachAsset no toca el arrendamiento").isEqualTo(leasedUntil);
+
+            assertThat(store.recordAttempt(id, "inbox-error#1")).isTrue();
+            Row released = store.find(id).orElseThrow();
+            assertThat(released.error()).isEqualTo("inbox-error#1");
+            assertThat(released.updatedAt()).as("liberada").isBeforeOrEqualTo(Instant.now().plusSeconds(1));
+            assertThat(store.importable(java.time.Duration.ofMinutes(5), 10)).as("recién liberada: espera").isEmpty();
+            assertThat(store.importable(java.time.Duration.ZERO, 10)).extracting(Row::id).containsExactly(id);
+            assertThat(store.lease(id, java.time.Duration.ofMinutes(45))).as("liberada: otro puede tomarla").isTrue();
+            assertThat(store.ready(id, asset)).isTrue();
+            assertThat(store.recordAttempt(id, "x#2")).as("solo en IMPORTING").isFalse();
+        });
+    }
 }

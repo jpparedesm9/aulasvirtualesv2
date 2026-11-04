@@ -4,6 +4,7 @@ import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -129,6 +130,51 @@ public class RecordingStore {
     public Optional<Row> lockImporting(UUID id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM event_recording WHERE id = :id AND status = 'IMPORTING' FOR UPDATE SKIP LOCKED")
                 .param("id", id).query(RecordingStore::map).optional();
+    }
+
+    /**
+     * Arrienda la fila {@code IMPORTING} a quien importa: la deja «tocada» en el FUTURO ({@code updated_at = now() + lease}). Solo se puede
+     * arrendar una fila con {@code updated_at <= now()}, así que una acabada de crear por el webhook o liberada tras un intento fallido está
+     * libre y una arrendada no. Es la hora de la base de datos en las dos comparaciones (un solo reloj). Quien llama la bloquea antes con
+     * {@link #lockImporting}.
+     */
+    @Transactional
+    public boolean lease(UUID id, Duration lease) {
+        return jdbc.sql("UPDATE event_recording SET updated_at = now() + :secs * interval '1 second' WHERE id = :id AND status = 'IMPORTING' AND updated_at <= now()")
+                .param("id", id).param("secs", lease.toSeconds()).update() == 1;
+    }
+
+    /**
+     * Guarda el asset ya importado SIN cambiar el estado: si el proceso cae antes de pasar a {@code READY}, el reintento lo encuentra y no
+     * importa otra vez. No toca {@code updated_at} (el arrendamiento sigue). Solo en {@code IMPORTING} o {@code FAILED}.
+     */
+    @Transactional
+    public boolean attachAsset(UUID id, UUID assetId) {
+        return jdbc.sql("UPDATE event_recording SET asset_id = :asset WHERE id = :id AND status IN ('IMPORTING', 'FAILED')")
+                .param("id", id).param("asset", assetId).update() == 1;
+    }
+
+    /** Intento fallido de importación que aún admite otro: guarda el motivo y libera el arrendamiento ({@code updated_at = now()}). */
+    @Transactional
+    public boolean recordAttempt(UUID id, String error) {
+        return jdbc.sql("UPDATE event_recording SET error = :error, updated_at = now() WHERE id = :id AND status = 'IMPORTING'")
+                .param("id", id).param("error", shorten(error)).update() == 1;
+    }
+
+    /** Marca la fila como revisada ahora (el sondeo rota así las filas que no cambian, en vez de repetir siempre las mismas). */
+    @Transactional
+    public boolean touch(UUID id) {
+        return jdbc.sql("UPDATE event_recording SET updated_at = now() WHERE id = :id").param("id", id).update() == 1;
+    }
+
+    /**
+     * Filas {@code IMPORTING} que nadie tiene y llevan quietas más de {@code idle}: las más antiguas primero. Las arrendadas
+     * ({@code updated_at} en el futuro) no salen, y las recién creadas o falladas esperan a que su oyente o su reintento tenga ocasión.
+     */
+    @Transactional(readOnly = true)
+    public List<Row> importable(Duration idle, int limit) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM event_recording WHERE status = 'IMPORTING' AND updated_at < now() - :secs * interval '1 second' ORDER BY updated_at, id LIMIT :limit")
+                .param("secs", idle.toSeconds()).param("limit", limit).query(RecordingStore::map).list();
     }
 
     @Transactional

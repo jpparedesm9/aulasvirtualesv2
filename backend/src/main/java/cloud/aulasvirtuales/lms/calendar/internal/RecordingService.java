@@ -1,8 +1,14 @@
 package cloud.aulasvirtuales.lms.calendar.internal;
 
+import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitClient;
+import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitClient.RecordingStatus;
+import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitConfig;
+import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitConfigProvider;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -32,13 +38,24 @@ public class RecordingService {
     public record StatusPayload(UUID recordingId, String status, UUID sessionId, String outputFileName, Long fileSize, Integer durationSeconds,
                                 Instant startedTime, Instant stoppedTime) { }
 
+    /** Una grabación que sigue grabando o subiendo tanto tiempo sin avisos se consulta a la API. */
+    static final Duration STALE = Duration.ofMinutes(30);
+    /** Una fila {@code IMPORTING} que nadie ha tomado en este tiempo se retoma (la importación suele empezar al instante, por el aviso). */
+    static final Duration IMPORT_IDLE = Duration.ofMinutes(5);
+    /** Una grabación que la API no conoce y es más vieja que esto no va a aparecer. */
+    static final Duration MISSING_AFTER = Duration.ofDays(7);
+    /** Filas por consulta y por pasada: el sondeo de un tick queda acotado. */
+    static final int SWEEP_LIMIT = 50;
+
     private final JdbcTemplate jdbc; private final RecordingStore recordings; private final EventStore events; private final CalendarClock clock;
     private final TransactionTemplate tx; private final ApplicationEventPublisher publisher;
+    private final RealtimeKitConfigProvider config; private final RealtimeKitClient client; private final RecordingImportQueue imports;
 
     RecordingService(JdbcTemplate jdbc, RecordingStore recordings, EventStore events, CalendarClock clock, PlatformTransactionManager txm,
-                     ApplicationEventPublisher publisher) {
+                     ApplicationEventPublisher publisher, RealtimeKitConfigProvider config, RealtimeKitClient client, RecordingImportQueue imports) {
         this.jdbc = jdbc; this.recordings = recordings; this.events = events; this.clock = clock;
         this.tx = new TransactionTemplate(txm); this.publisher = publisher;
+        this.config = config; this.client = client; this.imports = imports;
     }
 
     /**
@@ -61,6 +78,63 @@ public class RecordingService {
     /** La reunión terminó: el evento deja de estar «en curso». */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void onMeetingEnded(UUID meetingId) { setLive(meetingId, null); }
+
+    /**
+     * Red de seguridad de los avisos perdidos, en el tenant actual (lo llama {@code CalendarJobs.tick} dentro de {@code runAs}). Cada fila y
+     * cada paso van aislados: un fallo se registra y no detiene al resto.
+     * <ol>
+     *   <li>{@code RECORDING}/{@code UPLOADING} sin cambios desde hace 30 min: se consulta la API y se aplica como si hubiera llegado el
+     *       webhook; si la API no la conoce y tiene más de 7 días, {@code FAILED rtk-missing}.</li>
+     *   <li>{@code IMPORTING} que nadie tiene (arrendamiento vencido): se encola su importación. Sin RealtimeKit configurado no se hace
+     *       ni (1) ni (2).</li>
+     *   <li>Eventos «en curso» desde hace más que su duración más 2 h: el aviso de fin no llegó, se limpia.</li>
+     * </ol>
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public void sweep(Instant now) {
+        RealtimeKitConfig cfg = config.current();
+        if (cfg.isConfigured()) {
+            guarded("sondeo de grabaciones", () -> pollStale(cfg, now));
+            guarded("importaciones pendientes", this::resumeImports);
+        }
+        guarded("eventos en curso", () -> {
+            int cleared = events.clearStaleLive(now);
+            if (cleared > 0) log.info("{} eventos en curso sin aviso de fin: limpiados", cleared);
+        });
+    }
+
+    private void pollStale(RealtimeKitConfig cfg, Instant now) {
+        for (RecordingStore.Row r : recordings.stale(Set.of(RecordingStore.RECORDING, RecordingStore.UPLOADING), now.minus(STALE), SWEEP_LIMIT)) {
+            guarded("grabación " + r.id(), () -> poll(cfg, r, now));
+        }
+    }
+
+    private void poll(RealtimeKitConfig cfg, RecordingStore.Row r, Instant now) {
+        recordings.touch(r.id());   // antes de consultar: aunque la API falle o no cambie nada, la fila cede el turno a las demás
+        Optional<RecordingStatus> found = client.recording(cfg, r.rtkRecordingId());
+        if (found.isEmpty()) {
+            if (r.createdAt().isBefore(now.minus(MISSING_AFTER))) recordings.fail(r.id(), "rtk-missing");
+            return;
+        }
+        RecordingStatus s = found.get();
+        onStatusUpdate(r.rtkMeetingId(), new StatusPayload(r.rtkRecordingId(), s.status(), r.rtkSessionId(), s.outputFileName(), s.fileSize(),
+                s.durationSeconds(), s.startedTime(), s.stoppedTime()));
+    }
+
+    private void resumeImports() {
+        UUID tenant = TenantContext.require();
+        for (RecordingStore.Row r : recordings.importable(IMPORT_IDLE, SWEEP_LIMIT)) {
+            if (!imports.submit(tenant, r.id())) return;
+        }
+    }
+
+    private static void guarded(String what, Runnable step) {
+        try {
+            step.run();
+        } catch (RuntimeException e) {
+            log.warn("Fallo en {} ({})", what, e.getClass().getSimpleName());
+        }
+    }
 
     private static boolean handles(String status) {
         return RecordingStore.RECORDING.equals(status) || RecordingStore.UPLOADING.equals(status) || "UPLOADED".equals(status) || "ERRORED".equals(status);

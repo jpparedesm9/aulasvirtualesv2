@@ -1,0 +1,184 @@
+package cloud.aulasvirtuales.lms.calendar.internal;
+
+import cloud.aulasvirtuales.lms.calendar.internal.RecordingStore.Row;
+import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitClient;
+import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitClient.RecordingStatus;
+import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitConfig;
+import cloud.aulasvirtuales.lms.calendar.internal.realtimekit.RealtimeKitConfigProvider;
+import cloud.aulasvirtuales.lms.shared.error.DomainException;
+import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.storage.AssetPurpose;
+import cloud.aulasvirtuales.lms.storage.AssetView;
+import cloud.aulasvirtuales.lms.storage.Assets;
+import cloud.aulasvirtuales.lms.storage.ImportRequest;
+import cloud.aulasvirtuales.lms.storage.UploadRequest;
+import java.net.URI;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.Optional;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Importa la grabación de una reunión a la biblioteca (spec 2026-11-03 §5.3): mueve el archivo de la bandeja de RealtimeKit a un asset
+ * {@code COURSE_VIDEO} privado del docente que creó el evento y le avisa. Lo ejecuta el hilo {@code calendar-import-*} (oyente de
+ * {@link RecordingImportRequested}) o el sondeo; nunca lanza.
+ *
+ * <p><b>Un solo importador por fila.</b> No se retiene ningún bloqueo durante el trabajo (una descarga puede durar 30 min): una
+ * transacción corta bloquea la fila ({@code FOR UPDATE SKIP LOCKED}), la <i>arrienda</i> dejando {@code updated_at} 45 min en el futuro
+ * y se cierra; el trabajo corre fuera de toda transacción. Una fila con {@code updated_at <= now()} está libre (recién creada por el
+ * webhook, o liberada por un intento fallido); una arrendada la salta cualquier otro {@code run}, y si el proceso cae el sondeo la retoma
+ * cuando el arrendamiento ya venció.
+ *
+ * <p><b>Idempotencia.</b> En cuanto el asset existe se guarda su id en la fila ({@link RecordingStore#attachAsset}) y solo luego pasa a
+ * {@code READY}: si cae entre medias, el reintento ve el asset y salta la importación. La ventana entre crear el asset y guardar su id
+ * (dos escrituras en sistemas distintos) no se puede cerrar: un fallo justo ahí deja un asset huérfano y el reintento importa otro;
+ * se acepta, pues el origen ya se borró y el caso es rarísimo.
+ *
+ * <p><b>Errores.</b> El motivo se guarda como {@code <código>#<n>} con n = intentos fallidos; al décimo la fila queda {@code FAILED} con el
+ * código solo. Códigos: {@code inbox-error} (fallo de almacenamiento que no es «el objeto no existe»: no se baja por URL, un 403 o una
+ * red caída hay que verlos), {@code import-failed}, {@code download-failed}, y {@code download-expired} (sin URL vigente: {@code FAILED}
+ * ya, no se reintenta). Solo se registra la clase de la excepción y el id de la grabación, jamás una URL.
+ */
+@Component
+class RecordingImportJob {
+    private static final Logger log = LoggerFactory.getLogger(RecordingImportJob.class);
+    static final int MAX_ATTEMPTS = 10;
+    /** Más que el plazo de la descarga por URL (30 min) y la copia: un arrendamiento no puede vencer con el trabajo en marcha. */
+    static final Duration LEASE = Duration.ofMinutes(45);
+    private static final int MAX_TITLE = 100;
+
+    private final RecordingStore recordings; private final EventStore events; private final Assets assets; private final RealtimeKitClient client;
+    private final RealtimeKitConfigProvider config; private final RecordingSourceFallback fallback; private final EventNotifier notifier;
+    private final CalendarClock clock; private final TransactionTemplate tx;
+
+    RecordingImportJob(RecordingStore recordings, EventStore events, Assets assets, RealtimeKitClient client, RealtimeKitConfigProvider config,
+                       RecordingSourceFallback fallback, EventNotifier notifier, CalendarClock clock, PlatformTransactionManager txm) {
+        this.recordings = recordings; this.events = events; this.assets = assets; this.client = client; this.config = config;
+        this.fallback = fallback; this.notifier = notifier; this.clock = clock; this.tx = new TransactionTemplate(txm);
+    }
+
+    void run(UUID tenantId, UUID recordingId) {
+        try {
+            TenantContext.runAs(tenantId, () -> work(recordingId));
+        } catch (RuntimeException e) {
+            log.warn("Importación de la grabación {} interrumpida ({})", recordingId, e.getClass().getSimpleName());
+        }
+    }
+
+    private void work(UUID id) {
+        RealtimeKitConfig cfg = config.current();
+        if (!cfg.isConfigured()) {
+            log.info("RealtimeKit sin configurar: la grabación {} espera", id);
+            return;
+        }
+        Row row = tx.execute(s -> claim(id));
+        if (row == null) return;
+        EventStore.Row event = events.find(row.eventId()).orElse(null);
+        if (event == null) {
+            log.warn("La grabación {} ya no tiene evento", id);
+            return;
+        }
+        UUID assetId = row.assetId() != null ? row.assetId() : importAsset(cfg, row, event);
+        if (assetId == null) return;   // el fallo ya quedó anotado
+        tx.executeWithoutResult(s -> {
+            if (recordings.ready(id, assetId)) notifier.recordingReady(event);
+        });
+    }
+
+    private Row claim(UUID id) {
+        Optional<Row> locked = recordings.lockImporting(id);
+        return locked.isPresent() && recordings.lease(id, LEASE) ? locked.get() : null;
+    }
+
+    /** El id del asset ya guardado en la fila, o {@code null} si falló (anotado). */
+    private UUID importAsset(RealtimeKitConfig cfg, Row row, EventStore.Row event) {
+        if (row.inboxKey() == null) {
+            attempt(row, "import-failed", null);
+            return null;
+        }
+        ImportRequest request = new ImportRequest(fileName(event), "video/mp4", AssetPurpose.COURSE_VIDEO, UploadRequest.Visibility.PRIVATE,
+                event.createdBy());
+        AssetView view;
+        try {
+            view = assets.importFromBucket(cfg.inboxBucket(), row.inboxKey(), request);
+        } catch (DomainException e) {
+            if (e.code() != ErrorCode.NOT_FOUND) {
+                attempt(row, "import-failed", e);
+                return null;
+            }
+            view = download(cfg, row, request);   // el objeto no está en la bandeja: la API autenticada da una URL firmada
+            if (view == null) return null;
+        } catch (RuntimeException e) {
+            attempt(row, "inbox-error", e);
+            return null;
+        }
+        UUID assetId = view.id();
+        if (!Boolean.TRUE.equals(tx.execute(s -> recordings.attachAsset(row.id(), assetId)))) {
+            log.warn("La grabación {} cambió mientras se importaba; el asset {} queda sin asociar", row.id(), assetId);
+        }
+        return assetId;
+    }
+
+    /** La URL de descarga sale SOLO de la API autenticada, nunca del aviso del webhook, y no se escribe en ningún log. */
+    private AssetView download(RealtimeKitConfig cfg, Row row, ImportRequest request) {
+        Optional<RecordingStatus> status;
+        try {
+            status = client.recording(cfg, row.rtkRecordingId());
+        } catch (RuntimeException e) {
+            attempt(row, "download-failed", e);
+            return null;
+        }
+        if (status.isEmpty()) {
+            attempt(row, "download-failed", null);
+            return null;
+        }
+        String url = status.get().downloadUrl();
+        Instant expiry = status.get().downloadUrlExpiry();
+        if (url == null || url.isBlank() || (expiry != null && !expiry.isAfter(clock.now()))) {
+            log.warn("La grabación {} no tiene una URL de descarga vigente", row.id());
+            tx.executeWithoutResult(s -> recordings.fail(row.id(), "download-expired"));
+            return null;
+        }
+        try {
+            return fallback.fetch(URI.create(url), request);
+        } catch (RuntimeException e) {
+            attempt(row, "download-failed", e);
+            return null;
+        }
+    }
+
+    private void attempt(Row row, String code, Throwable cause) {
+        int n = attempts(row.error()) + 1;
+        log.warn("Importación de la grabación {} fallida: {} #{}{}", row.id(), code, n, cause == null ? "" : " (" + cause.getClass().getSimpleName() + ")");
+        tx.executeWithoutResult(s -> {
+            if (n >= MAX_ATTEMPTS) recordings.fail(row.id(), code);
+            else recordings.recordAttempt(row.id(), code + "#" + n);
+        });
+    }
+
+    static int attempts(String error) {
+        if (error == null) return 0;
+        int i = error.lastIndexOf('#');
+        if (i < 0) return 0;
+        try {
+            return Math.max(0, Integer.parseInt(error.substring(i + 1)));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** {@code <título>-<yyyy-MM-dd>.mp4}, con la fecha en la zona del evento. Assets termina de limpiar el nombre. */
+    static String fileName(EventStore.Row e) {
+        String title = e.title().replaceAll("[\\p{Cntrl}/\\\\]", " ").replaceAll("\\s+", " ").trim();
+        if (title.length() > MAX_TITLE) title = title.substring(0, MAX_TITLE).trim();
+        if (title.isEmpty()) title = "Grabación";
+        return title + "-" + e.startsAt().atZone(ZoneId.of(e.timezone())).toLocalDate() + ".mp4";
+    }
+}
