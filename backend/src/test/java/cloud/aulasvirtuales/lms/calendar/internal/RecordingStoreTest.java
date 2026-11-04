@@ -200,4 +200,21 @@ class RecordingStoreTest extends AbstractIntegrationTest {
             assertThat(store.recordAttempt(id, "x#2")).as("solo en IMPORTING").isFalse();
         });
     }
+    @Test
+    void touchNeverReleasesALeasedImportingRow() {
+        var t = fixtures.provision("rectouch");
+        TenantContext.runAs(t.tenantId(), () -> {
+            UUID e = event(t);
+            UUID leased = store.insert(row(e, UUID.randomUUID(), UUID.randomUUID(), "IMPORTING"));
+            assertThat(store.lease(leased, java.time.Duration.ofMinutes(45))).isTrue();
+            Instant until = store.find(leased).orElseThrow().updatedAt();
+            assertThat(store.touch(leased)).as("una fila IMPORTING no se toca").isFalse();
+            assertThat(store.find(leased).orElseThrow().updatedAt()).isEqualTo(until);
+
+            UUID uploading = store.insert(row(e, UUID.randomUUID(), UUID.randomUUID(), "UPLOADING"));
+            Instant before = store.find(uploading).orElseThrow().updatedAt();
+            assertThat(store.touch(uploading)).isTrue();
+            assertThat(store.find(uploading).orElseThrow().updatedAt()).isAfter(before);
+        });
+    }
 }

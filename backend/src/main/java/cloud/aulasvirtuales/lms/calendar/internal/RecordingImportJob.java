@@ -33,8 +33,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p><b>Un solo importador por fila.</b> No se retiene ningún bloqueo durante el trabajo (una descarga puede durar 30 min): una
  * transacción corta bloquea la fila ({@code FOR UPDATE SKIP LOCKED}), la <i>arrienda</i> dejando {@code updated_at} 45 min en el futuro
  * y se cierra; el trabajo corre fuera de toda transacción. Una fila con {@code updated_at <= now()} está libre (recién creada por el
- * webhook, o liberada por un intento fallido); una arrendada la salta cualquier otro {@code run}, y si el proceso cae el sondeo la retoma
- * cuando el arrendamiento ya venció.
+ * webhook, o liberada por un intento fallido); una arrendada la salta cualquier otro {@code run}. Si el proceso cae, la fila es elegible
+ * para el sondeo ~50 min después de arrendarla (45 de arrendamiento + 5 de reposo) y, con el tick de 15 min, hasta ~65 min.
  *
  * <p><b>Idempotencia.</b> En cuanto el asset existe se guarda su id en la fila ({@link RecordingStore#attachAsset}) y solo luego pasa a
  * {@code READY}: si cae entre medias, el reintento ve el asset y salta la importación. La ventana entre crear el asset y guardar su id
@@ -42,9 +42,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * se acepta, pues el origen ya se borró y el caso es rarísimo.
  *
  * <p><b>Errores.</b> El motivo se guarda como {@code <código>#<n>} con n = intentos fallidos; al décimo la fila queda {@code FAILED} con el
- * código solo. Códigos: {@code inbox-error} (fallo de almacenamiento que no es «el objeto no existe»: no se baja por URL, un 403 o una
- * red caída hay que verlos), {@code import-failed}, {@code download-failed}, y {@code download-expired} (sin URL vigente: {@code FAILED}
- * ya, no se reintenta). Solo se registra la clase de la excepción y el id de la grabación, jamás una URL.
+ * código solo. Toda salida inesperada tras el arrendamiento (una excepción cualquiera) cuenta como {@code import-failed}; un evento que ya no
+ * existe deja {@code FAILED event-missing} al instante. El aviso al docente es de cortesía: si falla, la grabación queda {@code READY}
+ * igualmente. Códigos: {@code inbox-error} (fallo de almacenamiento que no es «el objeto no existe»: no se baja por URL, un 403 o una red
+ * caída hay que verlos), {@code import-failed}, {@code download-failed}, y {@code download-expired} (sin URL vigente: {@code FAILED} ya,
+ * no se reintenta). Una fila sin clave de bandeja va directa a la API. Solo se registra la clase de la excepción y el id de la grabación,
+ * jamás una URL.
  */
 @Component
 class RecordingImportJob {
@@ -80,16 +83,31 @@ class RecordingImportJob {
         }
         Row row = tx.execute(s -> claim(id));
         if (row == null) return;
+        try {
+            process(cfg, row);
+        } catch (RuntimeException e) {
+            // cualquier salida inesperada tras el arrendamiento cuenta como intento: libera la fila y, al décimo, la deja FAILED
+            attempt(row, "import-failed", e);
+        }
+    }
+
+    private void process(RealtimeKitConfig cfg, Row row) {
         EventStore.Row event = events.find(row.eventId()).orElse(null);
         if (event == null) {
-            log.warn("La grabación {} ya no tiene evento", id);
+            log.warn("La grabación {} ya no tiene evento", row.id());
+            tx.executeWithoutResult(s -> recordings.fail(row.id(), "event-missing"));
             return;
         }
         UUID assetId = row.assetId() != null ? row.assetId() : importAsset(cfg, row, event);
         if (assetId == null) return;   // el fallo ya quedó anotado
-        tx.executeWithoutResult(s -> {
-            if (recordings.ready(id, assetId)) notifier.recordingReady(event);
-        });
+        Boolean ready = tx.execute(s -> recordings.ready(row.id(), assetId));
+        if (!Boolean.TRUE.equals(ready)) return;
+        // el aviso es de cortesía y va aparte: si falla, la grabación ya está READY y no se revierte
+        try {
+            tx.executeWithoutResult(s -> notifier.recordingReady(event));
+        } catch (RuntimeException e) {
+            log.warn("Aviso de grabación lista no publicado para {} ({})", row.id(), e.getClass().getSimpleName());
+        }
     }
 
     private Row claim(UUID id) {
@@ -99,25 +117,25 @@ class RecordingImportJob {
 
     /** El id del asset ya guardado en la fila, o {@code null} si falló (anotado). */
     private UUID importAsset(RealtimeKitConfig cfg, Row row, EventStore.Row event) {
-        if (row.inboxKey() == null) {
-            attempt(row, "import-failed", null);
-            return null;
-        }
         ImportRequest request = new ImportRequest(fileName(event), "video/mp4", AssetPurpose.COURSE_VIDEO, UploadRequest.Visibility.PRIVATE,
                 event.createdBy());
-        AssetView view;
-        try {
-            view = assets.importFromBucket(cfg.inboxBucket(), row.inboxKey(), request);
-        } catch (DomainException e) {
-            if (e.code() != ErrorCode.NOT_FOUND) {
-                attempt(row, "import-failed", e);
+        AssetView view = null;
+        if (row.inboxKey() != null && !row.inboxKey().isBlank()) {   // sin clave de bandeja no hay nada que mirar allí: directo a la API
+            try {
+                view = assets.importFromBucket(cfg.inboxBucket(), row.inboxKey(), request);
+            } catch (DomainException e) {
+                if (e.code() != ErrorCode.NOT_FOUND) {
+                    attempt(row, "import-failed", e);
+                    return null;
+                }
+            } catch (RuntimeException e) {
+                attempt(row, "inbox-error", e);
                 return null;
             }
+        }
+        if (view == null) {
             view = download(cfg, row, request);   // el objeto no está en la bandeja: la API autenticada da una URL firmada
             if (view == null) return null;
-        } catch (RuntimeException e) {
-            attempt(row, "inbox-error", e);
-            return null;
         }
         UUID assetId = view.id();
         if (!Boolean.TRUE.equals(tx.execute(s -> recordings.attachAsset(row.id(), assetId)))) {

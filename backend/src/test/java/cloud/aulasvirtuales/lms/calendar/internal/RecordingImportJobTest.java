@@ -3,6 +3,7 @@ package cloud.aulasvirtuales.lms.calendar.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -75,6 +76,7 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
     static final String CLIP = "clip.mp4";
 
     @Autowired RecordingService service;
+    @Autowired RecordingImportQueue queue;
     @Autowired RecordingStore recordings;
     @Autowired EventStore events;
     @Autowired Assets assets;
@@ -460,15 +462,65 @@ class RecordingImportJobTest extends AbstractIntegrationTest {
         touch(leased, "30 minutes");        // arrendada por otra ejecución
         touch(justArrived, "-1 minute");    // el aviso acaba de llegar: su oyente la importará
         touch(expired, "-6 minutes");       // nadie la tomó en más de 5 min
+        Instant leasedBefore = row(leased).updatedAt(), arrivedBefore = row(justArrived).updatedAt();
 
         as(() -> { service.sweep(Instant.now()); return null; });
 
         awaitTrue(() -> "READY".equals(row(expired).status()), "la de arrendamiento vencido se importa");
+        awaitTrue(() -> queue.inFlight() == 0, "el ejecutor queda ocioso: nada encolado de más sigue en vuelo");
         assertThat(row(leased).status()).isEqualTo("IMPORTING");
         assertThat(row(justArrived).status()).isEqualTo("IMPORTING");
+        assertThat(row(leased).updatedAt()).as("la arrendada no se reclamó").isEqualTo(leasedBefore);
+        assertThat(row(justArrived).updatedAt()).as("la recién llegada no se reclamó").isEqualTo(arrivedBefore);
+        assertThat(assetCount()).as("solo la de arrendamiento vencido se importó").isEqualTo(1);
         job.run(t.tenantId(), leased);
         assertThat(row(leased).status()).as("tampoco un run directo toma una fila arrendada").isEqualTo("IMPORTING");
         assertThat(assetCount()).isEqualTo(1);
+    }
+
+    @Test
+    void notificationFailureKeepsTheRecordingReady() {
+        UUID id = importing(true);
+        doThrow(new IllegalStateException("campana caída")).when(notifications).publish(any());
+
+        job.run(t.tenantId(), id);
+
+        Row r = row(id);
+        assertThat(r.status()).as("el aviso es de cortesía: READY se confirma igualmente").isEqualTo("READY");
+        assertThat(r.assetId()).isNotNull();
+        assertThat(assetCount()).isEqualTo(1);
+    }
+
+    @Test
+    void unexpectedFailureCountsAnAttemptAndEndsFailed() {
+        UUID id = importing(true);
+        superuser(j -> j.update("UPDATE event SET timezone = 'No/Existe' WHERE id = ?", eventId));   // el nombre del archivo no se puede componer
+
+        job.run(t.tenantId(), id);
+        Row first = row(id);
+        assertThat(first.status()).isEqualTo("IMPORTING");
+        assertThat(first.error()).isEqualTo("import-failed#1");
+        assertThat(first.updatedAt()).as("el arrendamiento se libera").isBeforeOrEqualTo(Instant.now().plusSeconds(1));
+
+        for (int n = 2; n <= 10; n++) job.run(t.tenantId(), id);
+
+        assertThat(row(id).status()).isEqualTo("FAILED");
+        assertThat(row(id).error()).isEqualTo("import-failed");
+    }
+
+    @Test
+    void missingInboxKeyGoesStraightToTheApi() {
+        UUID rtkId = UUID.randomUUID();
+        UUID id = as(() -> recordings.insert(new Row(null, eventId, rtkId, UUID.randomUUID(), null, "IMPORTING", null, null, null, null, null, null,
+                null, null, null, null)));
+        rtk.setRecording(rtkId, uploadedWithUrl(rtkId, Instant.now().plus(Duration.ofHours(1))));
+        stubDownload();
+
+        job.run(t.tenantId(), id);
+
+        assertThat(row(id).status()).isEqualTo("READY");
+        assertThat(row(id).error()).isNull();
+        verify(fallback).fetch(any(), any());
     }
 
     @Test

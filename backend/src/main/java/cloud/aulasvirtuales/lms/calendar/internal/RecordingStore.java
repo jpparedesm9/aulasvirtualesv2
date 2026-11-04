@@ -3,8 +3,8 @@ package cloud.aulasvirtuales.lms.calendar.internal;
 import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.Instant;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -161,10 +161,13 @@ public class RecordingStore {
                 .param("id", id).param("error", shorten(error)).update() == 1;
     }
 
-    /** Marca la fila como revisada ahora (el sondeo rota así las filas que no cambian, en vez de repetir siempre las mismas). */
+    /**
+     * Marca como revisada ahora una fila {@code RECORDING}/{@code UPLOADING} (el sondeo rota así las que no cambian, en vez de repetir siempre
+     * las mismas). Con ese guardia nunca toca una fila que mientras tanto pasó a {@code IMPORTING} y fue arrendada: soltaría el arrendamiento.
+     */
     @Transactional
     public boolean touch(UUID id) {
-        return jdbc.sql("UPDATE event_recording SET updated_at = now() WHERE id = :id").param("id", id).update() == 1;
+        return jdbc.sql("UPDATE event_recording SET updated_at = now() WHERE id = :id AND status IN ('RECORDING', 'UPLOADING')").param("id", id).update() == 1;
     }
 
     /**

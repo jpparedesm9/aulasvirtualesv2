@@ -2,6 +2,7 @@ package cloud.aulasvirtuales.lms.calendar.internal;
 
 import jakarta.annotation.PreDestroy;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -25,6 +26,7 @@ class RecordingImportQueue {
     private static final int THREADS = 2, QUEUE = 50;
 
     private final RecordingImportJob job; private final ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+    private final AtomicInteger inFlight = new AtomicInteger();
 
     RecordingImportQueue(RecordingImportJob job) {
         this.job = job;
@@ -41,14 +43,25 @@ class RecordingImportQueue {
 
     /** {@code false} si la cola está llena (la fila se queda para el sondeo). */
     boolean submit(UUID tenantId, UUID recordingId) {
+        inFlight.incrementAndGet();
         try {
-            executor.execute(() -> job.run(tenantId, recordingId));
+            executor.execute(() -> {
+                try {
+                    job.run(tenantId, recordingId);
+                } finally {
+                    inFlight.decrementAndGet();
+                }
+            });
             return true;
         } catch (TaskRejectedException e) {
+            inFlight.decrementAndGet();
             log.warn("Cola de importaciones llena: la grabación {} espera al sondeo", recordingId);
             return false;
         }
     }
+
+    /** Importaciones encoladas o en marcha (para que las pruebas esperen a que el ejecutor quede ocioso). */
+    int inFlight() { return inFlight.get(); }
 
     @PreDestroy
     void close() { executor.shutdown(); }

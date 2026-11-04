@@ -25,6 +25,20 @@ class CalendarJobs {
     }
 
     void tick(Instant now) {
+        // dos mitades independientes: que falle una (la consulta de recordatorios o el sondeo) no priva a la otra de su pasada
+        try {
+            remind(now);
+        } catch (RuntimeException ex) {
+            log.warn("Recordatorios de eventos fallidos: {}", ex.getClass().getName());
+        }
+        try {
+            recordings.sweep(now);
+        } catch (RuntimeException ex) {
+            log.warn("Sondeo de grabaciones fallido: {}", ex.getClass().getName());
+        }
+    }
+
+    private void remind(Instant now) {
         List<EventStore.Row> due = tx.execute(st -> store.reminderCandidates(now, props.reminderLead()));
         for (EventStore.Row e : due) {
             try {
@@ -32,11 +46,6 @@ class CalendarJobs {
             } catch (RuntimeException ex) {
                 log.warn("Recordatorio de evento fallido ({}): {}", e.id(), ex.getClass().getName());
             }
-        }
-        try {
-            recordings.sweep(now);
-        } catch (RuntimeException ex) {
-            log.warn("Sondeo de grabaciones fallido: {}", ex.getClass().getName());
         }
     }
 }
