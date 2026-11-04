@@ -925,7 +925,8 @@ Ver [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] … [[00
 - [ ] Retención automática de grabaciones no publicadas y su tamaño en la consola.
 - [ ] Idioma del kit de UI (si Cloudflare lo expone) y tema con los colores de la institución.
 - [ ] Invitados externos por enlace, sala de espera, grabación manual; asistencia automática desde `meeting.participantJoined`.
-- [ ] **Next.js 16.4.0 con aviso de vulnerabilidad conocida:** `pnpm build` aborta la primera vez y sugiere `next upgrade --agent=security`; no se ejecutó (salida de herramienta). Decidir el *upgrade* de forma explícita.
+- [x] **Next.js 16.4.0 con avisos de seguridad (2026-11-04):** decidido por el usuario; actualizado a 16.4.5 (rama `chore/nextjs-16.4.5-seguridad`). Cubría GHSA-2464-fhr4-w9xw y GHSA-673q-mjm6-r5xr (RCE, críticas) y GHSA-p3m5-59mp-jv5r (DoS, alta). Falta desplegar los dos Workers.
+- [ ] **Auditoría de dependencias del frontend (`pnpm audit`, 2026-11-04, tras Next 16.4.5):** 15 moderadas y 11 altas, casi todas en herramientas de build (`@opennextjs/cloudflare` → `wrangler`/`miniflare` → `undici`, `express`/`body-parser`, `sharp`, `glob`, `minimatch`, `qs`). En tiempo de ejecución: `zod` <4.6.6 (vía `@hookform/resolvers`) y `uuid` <11.1.1 (vía `@cloudflare/realtimekit`). Valorar subir `@opennextjs/cloudflare`/`wrangler` y `zod`.
 - [ ] **Verificar la sala en staging** (tarea 0 del plan, `docs/deploy.md` §34.5): tipo de `storage_config`, JSON real del webhook, `realtimekit_bucket_config`, `CopyObject` entre buckets, orígenes del kit y `style-src`, clave pública del webhook, idioma, presets, nombres de campo de `createMeeting`/`addParticipant` y rutas `data.id`/`data.token`, la sonda `GET …/presets` y el evento `roomLeft`/`LeaveRoomState` del kit (10 puntos en §34.5).
 
 ## Reuniones RealtimeKit: menores diferidos de la revisión (2026-11-04)
