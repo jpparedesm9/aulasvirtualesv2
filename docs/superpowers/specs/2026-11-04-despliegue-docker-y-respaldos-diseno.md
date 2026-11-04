@@ -1,6 +1,6 @@
 # Docker para programadores, despliegue por `git` y respaldos de la base de datos — diseño
 
-Fecha: 2026-11-04 (revisado el mismo día tras dos decisiones del usuario: **no usar GitHub Actions por ahora** y **eliminar MinIO: el almacenamiento es siempre S3 externo**, también en desarrollo) · Estado: **borrador para decisión del usuario (sin implementar)** · ADR previsto: [[0096-despliegue-por-imagenes-y-respaldos-automaticos]] · Sustituye como procedimiento de despliegue a los pasos repartidos por `docs/deploy.md` §6.5, §33.2 y §34.4 (esas secciones siguen valiendo para lo específico de cada módulo).
+Fecha: 2026-11-04 (revisado el mismo día tras dos decisiones del usuario: **no usar GitHub Actions por ahora** y **eliminar MinIO: el almacenamiento es siempre S3 externo**, también en desarrollo) · Estado: **decisiones aceptadas el 2026-11-04; plan en `docs/superpowers/plans/2026-11-04-docker-dev-despliegue-y-respaldos.md`; sin implementar** · ADR previsto: [[0096-despliegue-por-imagenes-y-respaldos-automaticos]] · Sustituye como procedimiento de despliegue a los pasos repartidos por `docs/deploy.md` §6.5, §33.2 y §34.4 (esas secciones siguen valiendo para lo específico de cada módulo).
 
 Base de código: `main` tras `03438ea6` (Flyway 39). Infraestructura descrita en `memory/knowledge/infra-produccion.md` y ADR [[0021-produccion-ct103-aulasvirtualescloud]].
 
@@ -256,16 +256,11 @@ Objetivos a aceptar (§9, D3): **RPO** hasta 6 h; **RTO** menos de 1 h con el se
 7. `make deploy-workers` (§5.4), documentación (§4.4, §7 de `docs/deploy.md`) y **restauración completa con cronómetro** (§6.3).
 8. Seguimientos (§10).
 
-## 9. Decisiones del usuario (antes del plan)
+## 9. Decisiones del usuario
 
-Resueltas el 2026-11-04: **D1** el despliegue lo dispara una persona por SSH; **D2** los Workers se despliegan desde la máquina del operador con `make deploy-workers`; **no hay CI** por ahora; **D5** `docker-compose.prod.yml` (servidor único con MinIO) se retira, porque **MinIO desaparece de todos los entornos** (§4.5).
+**Todas resueltas el 2026-11-04.** D1 el despliegue lo dispara una persona por SSH. D2 los Workers se despliegan desde la máquina del operador con `make deploy-workers`. Sin CI por ahora. D3 (a): dumps cifrados con `age` a un bucket R2 `aulasvirtuales-backups` con Bucket Lock y ciclo de vida, `vzdump` semanal al Storage Box como segunda copia, RPO 6 h, RTO < 1 h. D4 (a): sin copia de los objetos de R2 por ahora (riesgo documentado; revisar con las primeras instituciones de pago). D5: `docker-compose.prod.yml` retirado (MinIO desaparece de todos los entornos, §4.5). D6 (a): sin staging por ahora. D7: destinatario inicial `jparedes@kiwikoders.com`; segundo contacto abierto, no bloquea. D8 (a): `make seed` crea la institución `demo` por API. D9 (a): un bucket R2 compartido `aulasvirtuales-dev` con token limitado y ciclo de vida de 30 días.
 
-- **D3 — Destino de los dumps y objetivos de recuperación.** (a) **Recomendado:** bucket R2 `aulasvirtuales-backups` con Bucket Lock y ciclo de vida, cifrado con `age`; `vzdump` semanal al Storage Box como segunda copia; RPO 6 h, RTO < 1 h. (b) Solo Storage Box por SFTP. (c) Como (a) más archivo continuo de WAL desde el principio.
-- **D4 — Copia de los objetos de R2** (archivos y vídeos). (a) **Recomendado por ahora:** no; documentar el riesgo y revisarlo cuando haya instituciones de pago. (b) Sí, `rclone sync` diario al Storage Box.
-- **D6 — Entorno de staging.** (a) **Recomendado:** no por ahora; `testing` en producción y ensayo de migraciones sobre copia (automatizado para las `additive`). (b) Un segundo CT pequeño con el mismo compose (`staging.aulasvirtuales.cloud`), útil también para las verificaciones de RealtimeKit (§34.5).
-- **D7 — Destinatarios de los avisos.** Correo o canal (Slack/WhatsApp) para alertas de respaldo, disco y caída, y un **segundo** destinatario.
-- **D8 — Datos de ejemplo (`make seed`).** (a) **Recomendado:** sí, institución `demo` con docente, estudiantes, un curso y un evento, creada por API. (b) No; cada programador registra la suya.
-- **D9 — Bucket S3 de desarrollo (sin MinIO).** (a) **Recomendado:** un bucket R2 compartido `aulasvirtuales-dev` en la cuenta del proyecto, un token R2 limitado a ese bucket que se reparte por el gestor de contraseñas del equipo, prefijo por programador no necesario (las claves ya llevan `t/<tenant>/…` y cada uno registra sus instituciones), ciclo de vida de 30 días. (b) Un bucket y un token por programador (más aislamiento, más buckets que administrar). (c) Ninguno: desarrollo sin archivos salvo quien se traiga su propio S3.
+El plan introduce cuatro desviaciones menores de esta spec (sin contenedor `db-backup`; cabecera `compat:` solo desde V40; `name: infra` fijado en el compose; D7 inicial): ver la cabecera del plan.
 
 ### 9.1 Revisión independiente («builder check», 2026-11-04)
 

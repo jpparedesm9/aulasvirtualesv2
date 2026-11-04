@@ -8,9 +8,11 @@ tags: [contexto, estado, despliegue, docker, respaldos, reuniones, realtimekit, 
 
 # Estado actual
 
-## Docker para programadores, despliegue por `git` y respaldos de la BD (2026-11-04) — PLANIFICADO; MINIO YA ELIMINADO EN LA RAMA (sin commitear); EL RESTO PENDIENTE DE DECISIONES
+## Docker para programadores, despliegue por `git` y respaldos de la BD (2026-11-04) — DECISIONES ACEPTADAS Y PLAN ESCRITO (2026-11-04); MINIO YA ELIMINADO Y EN `main`; EL RESTO SIN IMPLEMENTAR
 
-Spec: `docs/superpowers/specs/2026-11-04-despliegue-docker-y-respaldos-diseno.md` · ADR [[0096-despliegue-por-imagenes-y-respaldos-automaticos]] (propuesta).
+Spec: `docs/superpowers/specs/2026-11-04-despliegue-docker-y-respaldos-diseno.md` · plan `docs/superpowers/plans/2026-11-04-docker-dev-despliegue-y-respaldos.md` (11 tareas en 4 fases) · ADR [[0096-despliegue-por-imagenes-y-respaldos-automaticos]] (aceptada).
+
+**Plan (2026-11-04):** Fase A respaldos (`backup.sh`, `restore.sh`, `restore-check.sh`, `status.sh`, cron; arnés con Postgres desechable) · Fase B entorno de programadores (`compose.dev.yml` con perfil `full`, `seed.sh`, `Makefile`, `MigrationHeaderTest`) · Fase C servidor como puller (`compose.prod.yml` por etiqueta con `name: infra`, `deploy.sh`, `rollback.sh`) · Fase D documentación y puesta en marcha por el operador. Siguiente: elegir método de ejecución (subagentes o nativo) y empezar por la Fase A.
 
 **Decisiones del usuario ese día:** (1) **sin GitHub Actions por ahora**: el eje es que cualquier programador clone, levante todo con Docker y pruebe, suba cambios y otros hagan `pull`; (2) **fuera MinIO**: el almacenamiento es siempre S3 externo, también en desarrollo; no se instala en ningún entorno y se eliminan sus referencias del código.
 
@@ -20,7 +22,7 @@ Spec: `docs/superpowers/specs/2026-11-04-despliegue-docker-y-respaldos-diseno.md
 
 **Hecho (2026-11-04, rama `claude/docker-deployment-planning-65aa72`, sin commitear):** MinIO eliminado de todos los entornos (spec §4.5): compose dev solo Postgres; retirados `docker-compose.prod.yml`, `infra/caddy/Caddyfile` e `infra/caddy/Dockerfile`; perfil `dev` sin credenciales fijas (manda `application.yml`, `S3_*` vacías = sin almacenamiento); `.env.example`, E2E (`hasStorage`), READMEs, comentarios y literales de tests limpiados; `docs/deploy.md` §0.5 y §1 reescritos. Verificado: `grep -rniw minio` en cero fuera de `memory/` y specs/planes históricos; pruebas tocadas del backend y 951 de Vitest en verde; `tsc` solo falla por `@cloudflare/realtimekit-react*` sin instalar en este árbol (ajeno al cambio). **No verificado:** E2E reales, `pnpm build`, arranque del backend con `dev` sin S3. Pendiente de limpiar: variables del frontend ya muertas en `infra/.env.example` y `docs/deploy.md` §3 «servidor único».
 
-**Pendiente del usuario (spec §9):** D3 destino de los dumps y RPO/RTO · D4 copia de los objetos de R2 · D6 staging · D7 destinatarios de los avisos · D8 datos de ejemplo · D9 bucket S3 de desarrollo (compartido, por programador o ninguno) · y **si la eliminación de MinIO se ejecuta ya** o dentro del plan. Tras decidir: `superpowers:writing-plans` sobre la spec. Acciones del usuario previas: copia de `SETTINGS_MASTER_KEY` en el gestor de contraseñas, ampliar el disco del CT 103, añadirlo al `vzdump`, crear el bucket de desarrollo.
+**Decisiones resueltas (spec §9):** todas con la opción recomendada (D3 R2 + vzdump, RPO 6 h; D4 sin copia de objetos; D6 sin staging; D8 seed `demo`; D9 bucket R2 compartido `aulasvirtuales-dev`); D7 con `jparedes@kiwikoders.com` y segundo contacto abierto. **Acciones del usuario previas a la Fase A/D (plan Task 11):** copia de `SETTINGS_MASTER_KEY` y de la clave privada de `age` en el gestor de contraseñas, ampliar el disco del CT 103, añadirlo al `vzdump`, crear los buckets `aulasvirtuales-backups` (con Bucket Lock, por verificar) y `aulasvirtuales-dev`, alta en Healthchecks.io.
 
 ## Reuniones RealtimeKit grabadas a R2 (2026-11-04) — FUSIONADO EN `main` (`03438ea6`) Y DESPLEGADO EN PRODUCCIÓN, INTERRUPTOR APAGADO EN TODAS LAS INSTITUCIONES
 
