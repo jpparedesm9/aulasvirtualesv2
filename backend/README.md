@@ -2,14 +2,19 @@
 
 Spring Boot 4 · Java 21 · PostgreSQL 17 · S3. Multi-tenant por fila con Row Level Security.
 
-    docker compose -f ../infra/docker-compose.dev.yml up -d
+    docker compose -f ../infra/compose.dev.yml up -d      # solo Postgres (o `make infra` desde la raíz)
     ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
     ./mvnw verify                     # tests (Testcontainers: necesita Docker)
+
+Sin JDK, `make up` (raíz del repositorio) levanta Postgres, backend y frontend en Docker (perfil `full`) con datos de ejemplo; ese perfil **compite por 8080 y 3000**
+con el backend y el frontend que corras tú. Con puertos ocupados usa `POSTGRES_PORT`, `BACKEND_PORT` y `FRONTEND_PORT` (con `POSTGRES_PORT=55432`, arranca
+el backend con `DB_URL=jdbc:postgresql://localhost:55432/aulas` y, si 8080 está ocupado, `PORT=8082`). `FRONTEND_PORT` mueve los hosts de las instituciones a
+`<slug>.localhost:<puerto>`. El backend del perfil `full` usa una clave JWT efímera: sus sesiones no sobreviven a un reinicio. Ver `../infra/README.md`.
 
 - Plataforma: `http://localhost:8080` · Tenant: `http://<slug>.localhost:8080`
 - OpenAPI: `http://localhost:8080/swagger-ui.html` (desactivada en `prod` salvo `SPRINGDOC_ENABLED=true`)
 - Diseño: `../docs/superpowers/specs/2026-10-06-base-plataforma-multitenant-diseno.md`
-- Despliegue: `../docs/deploy.md` (roles de BD, Caddy, S3, Cloud Run)
+- Despliegue: `../docs/deploy.md` (roles de BD, Caddy, S3, Cloud Run) · migraciones desde V40: primera línea `-- compat: additive|breaking` (`../CONTRIBUTING.md`; la exige `MigrationHeaderTest`)
 - Módulos (Spring Modulith): `shared`, `tenancy`, `identity`, `access`, `auth`, `theming`, `storage`, `platform`, `catalog`, `enrollment`, `backup`.
 - Catálogo, matrícula y respaldos nativos: `../docs/superpowers/specs/2026-10-07-matricula-y-respaldos-diseno.md`. Un módulo con tablas por tenant debe registrar un `BackupContributor` (`shared.backup`); un test lo exige.
 - Sin Docker: `./mvnw test -Dtest.external-db=jdbc:postgresql://localhost:5433/aulas` contra un Postgres propio con el rol `aulas_app` (`src/test/resources/db-test-app-role.sql`). El almacenamiento es externo (R2/S3): los tests no levantan ningún S3.

@@ -21,13 +21,17 @@ El backend debe estar en marcha (`API_BASE_URL`, por defecto `http://localhost:8
 (`dev-proxy-token` en `.env.example`): sin él el backend ignora `X-Forwarded-Host` y no resuelve el tenant (el frontend responde 500).
 
 ```bash
-docker compose -f ../infra/docker-compose.dev.yml up -d
+docker compose -f ../infra/compose.dev.yml up -d      # o `make infra` desde la raíz: solo Postgres
 cd ../backend && PROXY_TOKEN=dev-proxy-token ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
 ```
 
-Si en tu máquina 8080, 8081 o 5432 ya están ocupados: backend en otro puerto (`PORT=8082`), otra base (`DB_URL=jdbc:postgresql://localhost:55432/aulas`)
-y compose aislado con otro proyecto (`docker compose -p avdev -f ../infra/docker-compose.dev.yml -f ports.override.yml up -d`, donde el override redefine
-`ports` con `!override`); luego apunta `API_BASE_URL` al backend. El almacenamiento es siempre un S3 externo (R2): sin configurarlo, el backend responde
+Sin JDK ni Node, `make up` (desde la raíz) levanta todo en Docker, frontend incluido (perfil `full`, `http://localhost:3000`); ese perfil
+**compite por 8080 y 3000** con un backend o frontend que corras tú. Si los puertos de tu máquina están ocupados, cambia los que publica Docker con
+`POSTGRES_PORT`, `BACKEND_PORT` y `FRONTEND_PORT` (p. ej. `POSTGRES_PORT=55432 make infra`; el backend local usará entonces
+`DB_URL=jdbc:postgresql://localhost:55432/aulas`) y arranca el backend local en otro puerto con `PORT=8082`; luego apunta `API_BASE_URL` a él.
+`FRONTEND_PORT` también mueve los hosts de las instituciones (`<slug>.localhost:<puerto>`). Detalle en `../infra/README.md`.
+
+El almacenamiento es siempre un S3 externo (R2): sin configurarlo, el backend responde
 `STORAGE_NOT_CONFIGURED` solo al subir o ver archivos. Para probar subidas arranca el backend con `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` y
 `S3_PUBLIC_BASE_URL` de un bucket de desarrollo, y pon en `STORAGE_ORIGINS` el endpoint y el dominio público de ese bucket.
 
@@ -154,7 +158,7 @@ Cookies: `av_at` (access, `Path=/`), `av_rt` (refresh, `Path=/bff/auth`), `av_ki
 
 ```bash
 pnpm exec playwright install chromium          # una vez
-docker compose -f ../infra/docker-compose.dev.yml up -d
+docker compose -f ../infra/compose.dev.yml up -d
 (cd ../backend && PLATFORM_ADMIN_EMAIL=root@aulasvirtuales.cloud PLATFORM_ADMIN_PASSWORD='RootPassw0rd!' MEDIA_YOUTUBE_OEMBED_ENABLED=false \
    MEDIA_BUNNY_API_BASE_URL=http://127.0.0.1:18090 SETTINGS_MASTER_KEY=$(openssl rand -base64 32) \
    ./mvnw -q spring-boot:run -Dspring-boot.run.profiles=dev) &
@@ -164,7 +168,7 @@ E2E_PLATFORM_EMAIL=root@aulasvirtuales.cloud E2E_PLATFORM_PASSWORD='RootPassw0rd
 - El perfil `dev` fija `app.proxy.token` (`dev-proxy-token`, el mismo que `BFF_PROXY_TOKEN`), `base-domain: localhost` (los tenants viven en `<slug>.localhost:3000`) y límites de login/registro holgados para que se pueda repetir la suite.
 - `e2e/global-setup.ts` calienta el servidor de desarrollo antes de los tests (registra una institución desechable y visita las pantallas principales); es de mejor esfuerzo. `E2E_CHROMIUM` apunta a un Chromium ya instalado si el de Playwright no está disponible.
 - Variables: `E2E_API_BASE_URL` (por defecto `http://localhost:8080`; puerto del backend), `E2E_STORAGE_ORIGINS` (orígenes del S3 externo de desarrollo que emite el backend, sin valor por defecto; va a `STORAGE_ORIGINS` del servidor de pruebas; sin ella se omiten las pruebas que suben archivos: `material-flows`, `material-video-s3` y la subida de imagen de `site-home`), `E2E_PLATFORM_EMAIL` / `E2E_PLATFORM_PASSWORD` (administrador de plataforma de `PLATFORM_ADMIN_*` del backend; sin ellas se omite `platform-console.spec.ts`).
-- Con los puertos 8080/5432 ocupados: levanta compose con otro proyecto y puertos (`-p avtask5` y un override `ports: !override`), arranca el backend con `PORT=8082 DB_URL=jdbc:postgresql://localhost:55432/aulas` (más `S3_*` si vas a probar subidas) y ejecuta `E2E_API_BASE_URL=http://localhost:8082 pnpm e2e`.
+- Con los puertos 8080/5432 ocupados: `POSTGRES_PORT=55432 make infra` (o `docker compose -f ../infra/compose.dev.yml up -d` con esa variable), arranca el backend con `PORT=8082 DB_URL=jdbc:postgresql://localhost:55432/aulas` (más `S3_*` si vas a probar subidas) y ejecuta `E2E_API_BASE_URL=http://localhost:8082 pnpm e2e`.
 - `MEDIA_YOUTUBE_OEMBED_ENABLED=false` evita las llamadas a YouTube (oEmbed) del backend. El material de curso (`material-flows.spec.ts`) sube archivos al S3 externo de desarrollo (necesita `S3_*` en el backend y `E2E_STORAGE_ORIGINS`); el reproductor de YouTube se simula con `page.route`.
 - `material-video.spec.ts` levanta en :18090 (`E2E_BUNNY_PORT`) una API de Bunny simulada (`e2e/support/fake-bunny-api.ts`), configura Bunny con claves de prueba por la API de plataforma (necesita `E2E_PLATFORM_*` y un `SETTINGS_MASTER_KEY` en el backend para cifrarlas; cualquier clave aleatoria de 32 bytes en base64 sirve) y lo deja «sin configurar» al terminar; la subida TUS, el reproductor y el CDN se simulan con `page.route` y el webhook se firma con la clave de solo lectura de prueba. Nunca usa la biblioteca real ni sale a internet. Si cambias `E2E_BUNNY_PORT`, cambia también `MEDIA_BUNNY_API_BASE_URL` del backend.
 - `material-video-s3.spec.ts` sube al S3 externo de desarrollo un WebM grabado en el propio navegador (Chromium de Playwright no trae H.264) y lo reproduce como estudiante; no necesita credenciales de plataforma. `material-video.spec.ts` activa antes el permiso de Bunny de su institución (`PUT /api/platform/tenants/{id}/video-provider`).
@@ -176,4 +180,4 @@ E2E_PLATFORM_EMAIL=root@aulasvirtuales.cloud E2E_PLATFORM_PASSWORD='RootPassw0rd
 
 ## Despliegue
 
-Docker (`Dockerfile`, imagen `standalone` con healthcheck en `/api/health`), compose + Caddy, Cloud Run y Cloudflare Workers: ver `../docs/deploy.md` §Frontend.
+Docker (`Dockerfile`, imagen `standalone` con healthcheck en `/api/health`; la usa el perfil `full` del compose de desarrollo), Cloud Run y Cloudflare Workers (producción): ver `../docs/deploy.md` §3. Workers: `make deploy-workers` desde la raíz.

@@ -1,0 +1,73 @@
+# Desarrollo local.
+#   Modo híbrido (solo Postgres; backend y frontend corren en tu máquina):
+#     docker compose -f infra/compose.dev.yml up -d
+#   Plataforma completa, sin JDK ni Node (http://localhost:3000):
+#     docker compose -f infra/compose.dev.yml --profile full up -d --build
+# Puertos configurables si los tuyos están ocupados: POSTGRES_PORT, BACKEND_PORT, FRONTEND_PORT.
+# Nombre fijo del proyecto: `make` y `docker compose -f infra/compose.dev.yml ...` comparten contenedores y volúmenes
+# (sin él, Compose lo deriva del directorio `infra/` y chocaría con otros proyectos cuyo compose también esté en un `infra/`).
+name: aulasvirtuales-dev
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: aulas
+      POSTGRES_USER: aulas
+      POSTGRES_PASSWORD: aulas
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    # El init script sólo corre al crear el volumen por primera vez (docker compose down -v para repetirlo).
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aulas -d aulas"]
+      interval: 5s
+      retries: 10
+
+  backend:
+    profiles: ["full"]
+    build: ../backend
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      # La app corre con el rol sin privilegios (RLS); Flyway migra con el dueño `aulas`.
+      DB_URL: jdbc:postgresql://postgres:5432/aulas
+      DB_USER: aulas_app
+      DB_PASSWORD: aulas_app
+      DB_MIGRATION_URL: jdbc:postgresql://postgres:5432/aulas
+      DB_MIGRATION_USER: aulas
+      DB_MIGRATION_PASSWORD: aulas
+      PROXY_TOKEN: dev-proxy-token
+      # INERTE con el perfil `dev`: application-dev.yml fija `platform-hosts: localhost,127.0.0.1` y manda sobre esta variable.
+      # (El frontend llama al backend como `backend:8080` dentro de la red de compose con el proxy token, no como host de plataforma.)
+      APP_PLATFORM_HOSTS: localhost,127.0.0.1,backend
+      # Sin AUTH_JWT_PRIVATE_KEY_PEM el backend genera una clave efímera (las sesiones no sobreviven a un reinicio).
+      # Sin S3_* las subidas responden STORAGE_NOT_CONFIGURED (decisión: no hay almacenamiento en desarrollo).
+    ports: ["${BACKEND_PORT:-8080}:8080"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8080/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  frontend:
+    profiles: ["full"]
+    build: ../frontend
+    environment:
+      API_BASE_URL: http://backend:8080
+      BFF_PROXY_TOKEN: dev-proxy-token
+      APP_BASE_DOMAIN: localhost
+      CLIENT_IP_HEADER: x-forwarded-for
+      COOKIE_SECURE: "false"
+      STORAGE_ORIGINS: ${STORAGE_ORIGINS:-}
+    ports: ["${FRONTEND_PORT:-3000}:3000"]
+    # La imagen ya trae su HEALTHCHECK (/api/health).
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pgdata:

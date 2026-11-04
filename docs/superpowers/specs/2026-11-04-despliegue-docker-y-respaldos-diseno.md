@@ -1,6 +1,6 @@
 # Docker para programadores, despliegue por `git` y respaldos de la base de datos — diseño
 
-Fecha: 2026-11-04 (revisado el mismo día tras dos decisiones del usuario: **no usar GitHub Actions por ahora** y **eliminar MinIO: el almacenamiento es siempre S3 externo**, también en desarrollo) · Estado: **borrador para decisión del usuario (sin implementar)** · ADR previsto: [[0096-despliegue-por-imagenes-y-respaldos-automaticos]] · Sustituye como procedimiento de despliegue a los pasos repartidos por `docs/deploy.md` §6.5, §33.2 y §34.4 (esas secciones siguen valiendo para lo específico de cada módulo).
+Fecha: 2026-11-04 (revisado el mismo día tras dos decisiones del usuario: **no usar GitHub Actions por ahora** y **eliminar MinIO: el almacenamiento es siempre S3 externo**, también en desarrollo) · Estado: **decisiones aceptadas el 2026-11-04; plan en `docs/superpowers/plans/2026-11-04-docker-dev-despliegue-y-respaldos.md`; implementado el 2026-11-04 en la rama `claude/docker-deployment-planning-65aa72` (Tareas 1-10), sin probar contra el servidor real; ver las enmiendas marcadas «Implementación» en §5.3 y §6** · ADR previsto: [[0096-despliegue-por-imagenes-y-respaldos-automaticos]] · Sustituye como procedimiento de despliegue a los pasos repartidos por `docs/deploy.md` §6.5, §33.2 y §34.4 (esas secciones siguen valiendo para lo específico de cada módulo).
 
 Base de código: `main` tras `03438ea6` (Flyway 39). Infraestructura descrita en `memory/knowledge/infra-produccion.md` y ADR [[0021-produccion-ct103-aulasvirtualescloud]].
 
@@ -177,9 +177,12 @@ Comprobación final del plan: `grep -rniw minio --exclude-dir=node_modules --exc
 4. `docker compose build` (o `docker load` con `--image`), etiqueta la imagen con la versión, escribe `APP_VERSION=<etiqueta>` en el `.env`.
 5. `up -d --no-deps --scale app=1 app` (una réplica aplica Flyway; preferencia para leer un solo log, no requisito: Flyway tiene su propio candado), espera `readiness`; después `up -d --scale app=${APP_REPLICAS}` completo (resto de réplicas y `platform-app`) y espera a que todo esté `healthy` con tope de tiempo.
 6. Humo sin sesión (`infra/smoke.sh` y las comprobaciones 200/302/400 que hoy se hacen a mano) y resumen: versión anterior, nueva, Flyway antes y después, estado de contenedores, fecha y hora.
+   > **Implementación:** el humo de `deploy.sh` es **de solo lectura** (readiness de `app` y `platform-app`, `jwks.json` y la readiness pública por Caddy); **no** ejecuta `infra/smoke.sh`, que registra una institución `smoke-<epoch>` y dejaría datos de prueba en producción. El humo por módulo lo lanza el operador.
 7. Si algo falla antes del paso 5, no toca nada. Si falla en 5 o 6, **se detiene y muestra el comando de vuelta atrás**; no revierte solo (una migración aplicada no se deshace sola).
 
 `rollback.sh [etiqueta]`: vuelve a `PREVIOUS_VERSION` (o la indicada) con la imagen local ya etiquetada (sin reconstruir) y `git checkout -f` de esa etiqueta para que `infra/` acompañe. **Se niega** si alguna migración aplicada desde esa versión es `breaking` y remite a `restore.sh`.
+
+> **Implementación:** `rollback.sh` no lee el manifest de un respaldo (el de `pre-deploy-<destino>` registra el esquema *antes* de aquel despliegue, no el que necesita el destino): decide con el **árbol de la etiqueta destino** (su migración más alta) frente a las migraciones de la versión actual por encima de ella que ya estén aplicadas y sean `breaking`, sin cabecera o de número no entero. Necesita ambas etiquetas en el clon local (`git fetch --tags`) y no usa la red. Las migraciones de número no entero (`V41_1__x.sql`) o en subcarpetas no están soportadas y cuentan siempre como `breaking`. Un solo despliegue a la vez (bloqueo `/var/lock/aulasvirtuales-deploy.lock`) y se ejecuta dentro de `tmux`.
 
 `status.sh`: versiones (`.env`, imágenes en ejecución, `git describe`, Flyway), salud de contenedores, disco (`df`, `docker system df`), último respaldo correcto y su edad, `runc --version`.
 
@@ -188,6 +191,9 @@ Comprobación final del plan: `grep -rniw minio --exclude-dir=node_modules --exc
 **Desde la máquina del operador**, un solo comando: `ssh root@94.130.223.29 'pct exec 103 -- /opt/aulasvirtuales/infra/bin/deploy.sh v1.4.0'`. El despliegue lo **dispara una persona**; nada externo tiene acceso al host Proxmox (decisión del usuario, 2026-11-04, al descartar la CI por ahora).
 
 **Transición:** la imagen actual es `aulasvirtuales/backend:latest` construida en el CT. El primer `deploy.sh` reemplaza el directorio `/opt/aulasvirtuales` (hoy copia por `tar`) por el clon, mueve el `.env` fuera y recrea `app` y `platform-app` uno a uno: **corte de unos segundos por réplica**, aceptable en horario de poco uso. Se hace con una etiqueta **sin migración** para probar solo la mecánica. **mi criterio.**
+
+> [!note] Implementación (corrige lo anterior)
+> El corte real es mayor: (1) `--scale app=1` retira la segunda réplica al instante, así que la **API está caída durante todo el canario** (≈ 1 a 2 minutos de arranque de la JVM), no unos segundos; (2) `compose.prod.yml` añade `logging:` a todos los servicios, de modo que el **primer despliegue recrea también `postgres` y `caddy`** (reinicio breve de la base; los datos y certificados persisten en sus volúmenes) y Caddy una segunda vez al no haber `sha256` guardado. Debe hacerse fuera de horario y sin interrumpir el script. Además, `APP_VERSION=latest` no es una etiqueta git: `deploy.sh` no la guarda en `.previous` y la vuelta atrás del primer despliegue es manual (`docs/deploy.md` §6.12, paso 5).
 
 ### 5.4 Workers de Cloudflare
 
@@ -199,12 +205,16 @@ Desde la máquina del operador, `make deploy-workers` (receta que fija Node 24 v
 
 | Qué | Cómo | Frecuencia | Destino | Retención |
 |---|---|---|---|---|
-| Base `aulas` completa | `pg_dump -Fc` desde un contenedor `db-backup` (imagen `postgres:17`, misma versión que la base, por la red de Compose, con el rol `aulas`, que en la imagen oficial es el **superusuario** `POSTGRES_USER`; contraseña `DB_MIGRATION_PASSWORD` del mismo `.env`) | **cada 6 h** (medir tamaño; hoy son MB) | 1) `/var/backups/aulasvirtuales/` en el CT (disco local); 2) **fuera del servidor** cifrado (§6.2) | local: 1 copia hasta ampliar el disco, luego 48 h; remoto 14 diarios + 8 semanales + 6 mensuales |
+| Base `aulas` completa | `pg_dump -Fc` desde un contenedor `db-backup` (imagen `postgres:17`, misma versión que la base, por la red de Compose, con el rol `aulas`, que en la imagen oficial es el **superusuario** `POSTGRES_USER`; contraseña `DB_MIGRATION_PASSWORD` del mismo `.env`) | **cada 6 h** (medir tamaño; hoy son MB) | 1) `/var/backups/aulasvirtuales/` en el CT (disco local); 2) **fuera del servidor** cifrado (§6.2) | local: 1 copia hasta ampliar el disco, luego 48 h; remoto 14 diarios + 8 semanales + 6 mensuales (**objetivo; ver la nota «Implementación» bajo la tabla**) |
 | Respaldo previo a despliegue | el mismo `backup.sh` con nombre `pre-deploy-<etiqueta>` | en cada `deploy.sh` | los dos | hasta el siguiente despliegue correcto + 30 días |
-| Secretos: `.env`, `/root/.ssh/deploy_key`, `Caddyfile.api` | `secrets-<fecha>.tar` **cifrado con `age`** (clave pública en el servidor; la privada **solo** en el gestor de contraseñas del usuario) | cuando cambian y con cada respaldo diario | remoto | 6 meses |
-| Globales de Postgres (roles `aulas`, `aulas_app`) | `pg_dumpall --globals-only` | diario | junto al dump | igual que el dump |
+| Secretos: `.env` y la deploy key (`/opt/aulasvirtuales-env/deploy_key`; `Caddyfile.api` va en el repositorio) | `secrets-<fecha>.tar` **cifrado con `age` solo a la clave del usuario** (clave pública en el servidor; la privada **solo** en el gestor de contraseñas del usuario) | cuando cambian y con cada respaldo diario | remoto | 6 meses |
+| Globales de Postgres (roles `aulas`, `aulas_app`) | `pg_dumpall --globals-only` (**no implementado**; ver la nota «Implementación») | diario | junto al dump | igual que el dump |
 | CT 103 completo | `vzdump` modo `suspend` al Storage Box `u612059` (job existente del host; añadir el 103) | **semanal** (fin de semana, 02:00 Ecuador) | Storage Box Hetzner | `keep-last=4` |
 | Objetos R2 (`aulasvirtualescloud`) | `rclone sync` R2 → segundo destino, **solo si el usuario lo decide** (§9, D4) | diario, incremental | Storage Box o segundo bucket R2 en otra cuenta | sin borrado durante 30 días (`--backup-dir`) |
+
+> [!note] Implementación (desviaciones respecto de la tabla)
+> - **Retención remota por antigüedad, no GFS.** El servidor no borra nada remoto; la retención es la regla de ciclo de vida que crea el operador. Las reglas de R2 son por antigüedad y, como mucho, por prefijo, y los objetos se llaman `<fecha>-<etiqueta>.dump.age`, `<fecha>-<etiqueta>.manifest.json` y `secrets-<fecha>.tar.age`: «14 diarios + 8 semanales + 6 mensuales» es un **objetivo no implementado**, y `pre-deploy-*` no puede tener regla propia (la etiqueta no es prefijo). Lo implementado: borrar a los N días con **N ≥ 35 (el Bucket Lock)** los objetos con prefijo `20` (dumps, manifests, `pre-deploy-*`) y a los 180 días los de prefijo `secrets-` (`infra/bin/README.md`, paso 8). Una retención por tipo exige prefijos por directorio (`scheduled/`, `pre-deploy/`, `secrets/`): pendiente.
+> - **`pg_dumpall --globals-only` no se implementó.** Los roles se recrean con `infra/postgres/init-prod/01-app-role.sh` a partir del `.env`, y el dump se restaura con `--no-owner --role=aulas`.
 
 > [!warning] El volcado debe hacerlo un rol con `SUPERUSER` o `BYPASSRLS`
 > Casi todas las tablas tienen `FORCE ROW LEVEL SECURITY`: `pg_dump` arranca con `row_security = off` y **falla** si el rol no puede saltarse la RLS; con `--enable-row-security` no fallaría pero volcaría **solo las filas visibles** (ninguna, sin tenant en sesión). Por eso el respaldo usa `aulas` (superusuario del contenedor) y **nunca** `aulas_app`. No se crea un rol de solo lectura para respaldos: tendría que llevar `BYPASSRLS`, que es justo el privilegio que se quiere acotar; `db-backup` vive en la misma red interna que la base y es el único cliente adicional de ese secreto.
@@ -217,7 +227,10 @@ Desde la máquina del operador, `make deploy-workers` (receta que fija Node 24 v
 
 Por qué R2 y no solo el Storage Box: salida gratuita, `rclone` ya conocido; el Storage Box queda como **segundo destino** vía `vzdump` (proveedor distinto). Alternativa: todo al Storage Box por SFTP con `rclone` (un solo destino; el borrado lo controla el servidor salvo *snapshots* del Storage Box). **DECISIÓN DEL USUARIO** (§9, D3).
 
-Cifrado: `age` con la clave pública del usuario, **antes** de subir. La **clave privada de `age` no existe en el servidor**; vive en el gestor de contraseñas **junto con `SETTINGS_MASTER_KEY`**; `restore.sh` la pide por `stdin`.
+Cifrado: `age` con la clave pública del usuario, **antes** de subir. La **clave privada *del usuario* no existe en el servidor**; vive en el gestor de contraseñas **junto con `SETTINGS_MASTER_KEY`**; `restore.sh` la pide por `stdin`.
+
+> [!note] Implementación (2026-11-04): dos destinatarios `age`
+> `restore-check.sh` corre sin atender cada domingo y necesita descifrar el último dump, así que «la clave privada no vive en el servidor» no podía cumplirse para él. Resolución: el **dump** se cifra a `AGE_RECIPIENT` (clave del usuario) **y**, si `AGE_RECIPIENT_CHECK` está definido, a una **clave de verificación** cuya mitad privada vive en el servidor (`/etc/aulasvirtuales/age-check.key`, modo 600) y la usa **solo** `restore-check.sh`. El **tar de secretos** (con el `.env` y `SETTINGS_MASTER_KEY`) se cifra **solo** a la clave del usuario. Compromiso: un servidor comprometido puede descifrar los dumps de fuera, pero ya tiene acceso a la base y al token de R2; lo que nunca está en el servidor es la clave privada del usuario ni nada que abra los secretos.
 
 ### 6.3 Verificación
 
@@ -230,6 +243,7 @@ Cifrado: `age` con la clave pública del usuario, **antes** de subir. La **clave
 1. Descarga (o toma del disco) el dump, verifica la suma, descifra.
 2. Para `app` y `platform-app`; deja `postgres`.
 3. Renombra la base actual a `aulas_old_<fecha>`, crea `aulas` con dueño `aulas`, `pg_restore -j 4`.
+   > **Implementación (orden distinto, más seguro):** restaura primero en una base temporal `aulas_restoring` y, solo si sale bien, intercambia los nombres **dentro de una transacción** (`aulas` → `aulas_old_<fecha>`, `aulas_restoring` → `aulas`) con `ALLOW_CONNECTIONS false` durante el cambio; un fallo de descifrado o de `pg_restore` no toca producción. Con fallo en el cambio conserva `aulas_restoring` e imprime los comandos manuales; si lo matan a mitad se reabren las conexiones a mano (`ALTER DATABASE aulas WITH ALLOW_CONNECTIONS true;`). Se recomienda `STOP_SERVICES=1` en una restauración real.
 4. Arranca con **la etiqueta que corresponde al dump** (`manifest.json`) y ejecuta el humo.
 5. `aulas_old_*` se borra a mano días después.
 
@@ -256,16 +270,11 @@ Objetivos a aceptar (§9, D3): **RPO** hasta 6 h; **RTO** menos de 1 h con el se
 7. `make deploy-workers` (§5.4), documentación (§4.4, §7 de `docs/deploy.md`) y **restauración completa con cronómetro** (§6.3).
 8. Seguimientos (§10).
 
-## 9. Decisiones del usuario (antes del plan)
+## 9. Decisiones del usuario
 
-Resueltas el 2026-11-04: **D1** el despliegue lo dispara una persona por SSH; **D2** los Workers se despliegan desde la máquina del operador con `make deploy-workers`; **no hay CI** por ahora; **D5** `docker-compose.prod.yml` (servidor único con MinIO) se retira, porque **MinIO desaparece de todos los entornos** (§4.5).
+**Todas resueltas el 2026-11-04.** D1 el despliegue lo dispara una persona por SSH. D2 los Workers se despliegan desde la máquina del operador con `make deploy-workers`. Sin CI por ahora. D3 (a): dumps cifrados con `age` a un bucket R2 `aulasvirtuales-backups` con Bucket Lock y ciclo de vida, `vzdump` semanal al Storage Box como segunda copia, RPO 6 h, RTO < 1 h. D4 (a): sin copia de los objetos de R2 por ahora (riesgo documentado; revisar con las primeras instituciones de pago). D5: `docker-compose.prod.yml` retirado (MinIO desaparece de todos los entornos, §4.5). D6 (a): sin staging por ahora. D7: destinatario inicial `jparedes@kiwikoders.com`; segundo contacto abierto, no bloquea. D8 (a): `make seed` crea la institución `demo` por API. D9 (a): un bucket R2 compartido `aulasvirtuales-dev` con token limitado y ciclo de vida de 30 días.
 
-- **D3 — Destino de los dumps y objetivos de recuperación.** (a) **Recomendado:** bucket R2 `aulasvirtuales-backups` con Bucket Lock y ciclo de vida, cifrado con `age`; `vzdump` semanal al Storage Box como segunda copia; RPO 6 h, RTO < 1 h. (b) Solo Storage Box por SFTP. (c) Como (a) más archivo continuo de WAL desde el principio.
-- **D4 — Copia de los objetos de R2** (archivos y vídeos). (a) **Recomendado por ahora:** no; documentar el riesgo y revisarlo cuando haya instituciones de pago. (b) Sí, `rclone sync` diario al Storage Box.
-- **D6 — Entorno de staging.** (a) **Recomendado:** no por ahora; `testing` en producción y ensayo de migraciones sobre copia (automatizado para las `additive`). (b) Un segundo CT pequeño con el mismo compose (`staging.aulasvirtuales.cloud`), útil también para las verificaciones de RealtimeKit (§34.5).
-- **D7 — Destinatarios de los avisos.** Correo o canal (Slack/WhatsApp) para alertas de respaldo, disco y caída, y un **segundo** destinatario.
-- **D8 — Datos de ejemplo (`make seed`).** (a) **Recomendado:** sí, institución `demo` con docente, estudiantes, un curso y un evento, creada por API. (b) No; cada programador registra la suya.
-- **D9 — Bucket S3 de desarrollo (sin MinIO).** (a) **Recomendado:** un bucket R2 compartido `aulasvirtuales-dev` en la cuenta del proyecto, un token R2 limitado a ese bucket que se reparte por el gestor de contraseñas del equipo, prefijo por programador no necesario (las claves ya llevan `t/<tenant>/…` y cada uno registra sus instituciones), ciclo de vida de 30 días. (b) Un bucket y un token por programador (más aislamiento, más buckets que administrar). (c) Ninguno: desarrollo sin archivos salvo quien se traiga su propio S3.
+El plan introduce cuatro desviaciones menores de esta spec (sin contenedor `db-backup`; cabecera `compat:` solo desde V40; `name: infra` fijado en el compose; D7 inicial): ver la cabecera del plan.
 
 ### 9.1 Revisión independiente («builder check», 2026-11-04)
 

@@ -1,12 +1,27 @@
+# Compose de producción del backend, desplegado POR ETIQUETA DE IMAGEN (aulasvirtuales/backend:<APP_VERSION>).
 # Topología Cloudflare: Caddy (solo api.<dominio-base>) -> app (N réplicas) -> postgres.
 # El frontend corre en Cloudflare Workers y el almacenamiento es Cloudflare R2 (S3_* se configuran después).
 # Dos procesos del mismo jar: `app` (API pública, N réplicas) y `platform-app` (portal superadmin, perfil `platform`, admin-api.<dominio-base>).
-# Uso: docker compose -f infra/docker-compose.api.yml --env-file infra/.env up -d --build
+# Uso: infra/bin/deploy.sh <etiqueta>  (construye la imagen en el servidor, la etiqueta y ejecuta
+#      docker compose -f infra/compose.prod.yml --env-file infra/.env up -d --scale app=${APP_REPLICAS:-2}).
+# ATENCIÓN: `docker compose up -d` a secas levanta UNA sola réplica de `app` (no hay `deploy.replicas`: mezclarlo con
+#      --scale deja estados inconsistentes). Usa siempre infra/bin/deploy.sh o pasa `--scale app=N` (N por defecto: APP_REPLICAS, 2).
+# APP_VERSION es obligatoria (sin ella Compose se niega a arrancar).
 # Solo Caddy publica puertos. Ver docs/deploy.md §6.
+
+# Mismo nombre de proyecto que antes de renombrar el fichero (el directorio es /opt/aulasvirtuales/infra): así el
+# volumen de producción (infra_pgdata) y los contenedores (infra-app-1...) no cambian.
+name: infra
+
 services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
       APP_BASE_DOMAIN: ${APP_BASE_DOMAIN:?APP_BASE_DOMAIN es obligatoria}
@@ -19,9 +34,14 @@ services:
     depends_on: [app, platform-app]
 
   app:
-    image: aulasvirtuales/backend:${APP_VERSION:-latest}
+    image: aulasvirtuales/backend:${APP_VERSION:?APP_VERSION es obligatoria}
     build: ../backend
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     environment:
       SPRING_PROFILES_ACTIVE: prod
       PORT: 8080
@@ -72,8 +92,6 @@ services:
       MEDIA_EDGE_SIGNING_KEY: ${MEDIA_EDGE_SIGNING_KEY:-}
       SPRINGDOC_ENABLED: ${SPRINGDOC_ENABLED:-false}
       MAIL_LOG_BODY: ${MAIL_LOG_BODY:-false}
-    deploy:
-      replicas: ${APP_REPLICAS:-2}
     depends_on:
       postgres:
         condition: service_healthy
@@ -86,8 +104,13 @@ services:
 
   # Segundo proceso del mismo jar: portal superadmin (perfil `platform`), solo accesible por admin-api.<dominio-base> tras Cloudflare Access.
   platform-app:
-    image: aulasvirtuales/backend:${APP_VERSION:-latest}
+    image: aulasvirtuales/backend:${APP_VERSION:?APP_VERSION es obligatoria}
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     environment:
       SPRING_PROFILES_ACTIVE: prod,platform
       PORT: 8080
@@ -135,6 +158,11 @@ services:
   postgres:
     image: postgres:17
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
     environment:
       POSTGRES_DB: aulas
       POSTGRES_USER: ${DB_MIGRATION_USER:-aulas}
