@@ -4,14 +4,15 @@
 # Imprime APP_VERSION, git describe, imágenes en ejecución, versión de Flyway, estado de
 # salud de los servicios, df /, docker system df, la edad del último respaldo correcto y
 # runc --version. Sale con 1 (y avisa con `ping_hc "$HC_STATUS_URL" fail`) si el disco `/`
-# supera DF_LIMIT_PCT (defecto 75) % o el último respaldo correcto tiene más de
-# MAX_BACKUP_AGE_H (defecto 8) horas; si todo está bien, sale con 0 y envía el latido.
+# supera DF_LIMIT_PCT (defecto 75) %, `docker system df` suma más de RECLAIM_LIMIT_GB
+# (defecto 5) GB recuperables (unidades decimales, como docker) o el último respaldo
+# correcto tiene más de MAX_BACKUP_AGE_H (defecto 8) horas; si todo está bien, sale con 0 y envía el latido.
 #
 # «Último respaldo correcto» = el manifest con `finished_at` más reciente cuyo .dump.age
 # existe junto a él (el manifest se escribe después del cifrado). La edad sale de
 # `finished_at` (ISO-8601 UTC), no de la fecha de modificación de los archivos.
 #
-# Variables de entorno: BACKUP_DIR, HC_STATUS_URL, DF_LIMIT_PCT, MAX_BACKUP_AGE_H,
+# Variables de entorno: BACKUP_DIR, HC_STATUS_URL, DF_LIMIT_PCT, RECLAIM_LIMIT_GB, MAX_BACKUP_AGE_H,
 # ENV_FILE / APP_DIR / COMPOSE_FILE / PG_EXEC (ver backup.sh y lib/common.sh) y
 # COMPOSE_CMD (defecto: docker compose -f $COMPOSE_FILE --env-file $ENV_FILE).
 set -euo pipefail
@@ -24,6 +25,7 @@ BACKUP_DIR="${BACKUP_DIR:-/var/backups/aulasvirtuales}"
 HC_STATUS_URL="${HC_STATUS_URL:-}"
 DF_LIMIT_PCT="${DF_LIMIT_PCT:-75}"
 MAX_BACKUP_AGE_H="${MAX_BACKUP_AGE_H:-8}"
+RECLAIM_LIMIT_GB="${RECLAIM_LIMIT_GB:-5}"
 APP_DIR="${APP_DIR:-/opt/aulasvirtuales}"
 COMPOSE_CMD="${COMPOSE_CMD:-docker compose -f ${COMPOSE_FILE} --env-file ${ENV_FILE}}"
 
@@ -38,7 +40,7 @@ trap on_exit EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 
-case "$DF_LIMIT_PCT$MAX_BACKUP_AGE_H" in ''|*[!0-9]*) die "DF_LIMIT_PCT y MAX_BACKUP_AGE_H deben ser enteros" ;; esac
+case "$DF_LIMIT_PCT$MAX_BACKUP_AGE_H$RECLAIM_LIMIT_GB" in ''|*[!0-9]*) die "DF_LIMIT_PCT, MAX_BACKUP_AGE_H y RECLAIM_LIMIT_GB deben ser enteros" ;; esac
 command -v python3 >/dev/null 2>&1 || die "falta python3"
 
 PROBLEMS=0
@@ -74,6 +76,32 @@ case "$DF_USED" in
 esac
 echo "docker system df:"
 docker system df 2>/dev/null || echo "docker system df no disponible"
+# Suma de «Reclaimable» de cada fila (p. ej. «1.2GB (30%)»); docker usa unidades decimales.
+# Si docker no responde o la salida no se entiende, solo se avisa: nunca una falsa alarma.
+RECLAIM_OUT="$(docker system df --format '{{.Reclaimable}}' 2>/dev/null </dev/null || true)"
+RECLAIM_BYTES="$(printf '%s\n' "$RECLAIM_OUT" | python3 -I -c '
+import re, sys
+mult = {"B": 1, "kB": 10**3, "KB": 10**3, "MB": 10**6, "GB": 10**9, "TB": 10**12}
+total, rows = 0, 0
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    m = re.match(r"^([0-9]+(?:\.[0-9]+)?)\s*(B|kB|KB|MB|GB|TB)(?:\s+\(.*\))?$", line)
+    if not m:
+        print("ERR"); sys.exit(0)
+    total += float(m.group(1)) * mult[m.group(2)]; rows += 1
+print(int(total) if rows else "ERR")
+' || true)"
+case "$RECLAIM_BYTES" in
+  ''|*[!0-9]*) log "aviso: no se pudo leer el espacio recuperable de docker system df; no se comprueba el límite de ${RECLAIM_LIMIT_GB} GB" ;;
+  *)
+    echo "docker_recuperable_bytes=$RECLAIM_BYTES"
+    if [ "$RECLAIM_BYTES" -gt "$((RECLAIM_LIMIT_GB * 1000000000))" ]; then
+      problem "docker system df: $((RECLAIM_BYTES / 1000000)) MB recuperables (límite ${RECLAIM_LIMIT_GB} GB)"
+    fi
+    ;;
+esac
 
 section "Último respaldo"
 # Imprime «<segundos> <manifest>» del manifest más reciente que tiene su dump, o nada.

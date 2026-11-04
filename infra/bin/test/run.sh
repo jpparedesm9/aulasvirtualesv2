@@ -416,7 +416,8 @@ t "...y no deja aulas_restorecheck" no_db 'aulas\_restorecheck'
 export HC_STATUS_URL="http://127.0.0.1:$PORT/st"
 run_status() { # run_status <BACKUP_DIR> [VAR=valor...]
   local bdir="$1"; shift
-  if env BACKUP_DIR="$bdir" "$@" bash "$BIN/status.sh" >"$TMP/status.out" 2>"$TMP/status.err" </dev/null; then SRC=0; else SRC=$?; fi
+  # RECLAIM_LIMIT_GB enorme por defecto: lo recuperable del Docker real del anfitrión no debe influir.
+  if env BACKUP_DIR="$bdir" RECLAIM_LIMIT_GB=1000000 "$@" bash "$BIN/status.sh" >"$TMP/status.out" 2>"$TMP/status.err" </dev/null; then SRC=0; else SRC=$?; fi
 }
 age_manifests() { # age_manifests <dir> <horas>: reescribe finished_at de cada manifest a «ahora - horas»
   python3 -I - "$1" "$2" <<'PY'
@@ -460,6 +461,48 @@ t "status.sh con df / por encima del límite sale con 1" [ "$SRC" = 1 ]
 t "...avisa del disco" grep -q 'df /' "$TMP/status.err"
 t "...envía el latido de fallo" [ "$(hits /st/fail)" = "$((sf0 + 1))" ]
 t "...y no el de éxito" [ "$(hits /st)" = "$st0" ]
+
+# --- espacio recuperable de docker system df (docker de mentira solo para esa consulta) ---
+mkdir -p "$TMP/stub-df"
+REAL_DOCKER="$(command -v docker)"
+cat > "$TMP/stub-df/docker" <<STUB
+#!/usr/bin/env bash
+if [ "\$1 \$2 \$3" = "system df --format" ]; then
+  [ -z "\${STUB_DF_FAIL:-}" ] || exit 1
+  printf '%b' "\${STUB_DF:-}"
+  exit 0
+fi
+exec "$REAL_DOCKER" "\$@"
+STUB
+chmod +x "$TMP/stub-df/docker"
+run_reclaim() { # run_reclaim <STUB_DF> [VAR=valor...]
+  local out="$1"; shift
+  run_status "$BACKUP_DIR" DF_LIMIT_PCT=100 PATH="$TMP/stub-df:$PATH" STUB_DF="$out" RECLAIM_LIMIT_GB=5 "$@"
+}
+st0="$(hits /st)"; sf0="$(hits /st/fail)"
+run_reclaim '6.2GB (31%)\n1GB (10%)\n0B\n'
+t "docker: 7.2 GB recuperables (> 5 GB) -> status.sh sale con 1" [ "$SRC" = 1 ]
+t "...avisa de los GB recuperables" grep -q 'recuperables' "$TMP/status.err"
+t "...envía el latido de fallo" [ "$(hits /st/fail)" = "$((sf0 + 1))" ]
+t "...y no el de éxito" [ "$(hits /st)" = "$st0" ]
+run_reclaim '4.5GB (10%)\n600MB (5%)\n'
+t "docker: 4.5 GB + 600 MB suman 5.1 GB (> 5 GB) -> sale con 1" [ "$SRC" = 1 ]
+run_reclaim '2TB (50%)\n'
+t "docker: 2 TB recuperables -> sale con 1" [ "$SRC" = 1 ]
+run_reclaim '1.2GB (30%)\n800MB (10%)\n900kB\n12B\n'
+t "docker: 2 GB recuperables (< 5 GB) -> status.sh sale con 0" [ "$SRC" = 0 ]
+t "...y no avisa de recuperables" bash -c '! grep -q recuperables "$0"' "$TMP/status.err"
+run_reclaim '2GB (50%)\n' RECLAIM_LIMIT_GB=1
+t "RECLAIM_LIMIT_GB=1 con 2 GB recuperables sale con 1" [ "$SRC" = 1 ]
+run_reclaim '2GB (50%)\n' RECLAIM_LIMIT_GB=2
+t "el límite es estricto: exactamente 2 GB con RECLAIM_LIMIT_GB=2 sale con 0" [ "$SRC" = 0 ]
+run_reclaim 'esto no es un tamaño\n'
+t "docker: salida ininteligible no tumba status.sh (sale con 0)" [ "$SRC" = 0 ]
+t "...ni da falsa alarma, pero deja un aviso" grep -q 'aviso: no se pudo leer el espacio recuperable' "$TMP/status.err"
+run_reclaim ''
+t "docker: salida vacía sale con 0 y avisa" bash -c '[ "$1" = 0 ] && grep -q "aviso: no se pudo leer el espacio recuperable" "$2"' _ "$SRC" "$TMP/status.err"
+run_reclaim '' STUB_DF_FAIL=1
+t "docker system df falla: sale con 0 y avisa" bash -c '[ "$1" = 0 ] && grep -q "aviso: no se pudo leer el espacio recuperable" "$2"' _ "$SRC" "$TMP/status.err"
 
 mkdir -p "$TMP/bk-vacio"
 run_status "$TMP/bk-vacio" DF_LIMIT_PCT=100
