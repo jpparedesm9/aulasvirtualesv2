@@ -58,6 +58,7 @@ public final class FakeRealtimeKit {
     private volatile KeyPair keys = newKeys();
     private final AtomicInteger failNextStatus = new AtomicInteger();
     private volatile long createMeetingDelayMillis;
+    private volatile boolean failKeyFetch;
 
     private FakeRealtimeKit() {
         try {
@@ -87,6 +88,7 @@ public final class FakeRealtimeKit {
         keyFetches.set(0);
         failNextStatus.set(0);
         createMeetingDelayMillis = 0;
+        failKeyFetch = false;
     }
 
     public List<Request> requests() { return List.copyOf(requests); }
@@ -113,6 +115,9 @@ public final class FakeRealtimeKit {
 
     /** Deja la grabación disponible para {@code GET …/recordings/{id}}; sin esto responde 404. */
     public void setRecording(UUID id, RecordingStatus r) { recordings.put(id, r); }
+
+    /** Mientras esté activo, la clave pública de webhooks responde 500 (la petición cuenta en {@link #keyFetches()}); {@link #reset()} lo quita. */
+    public void failKeyFetch(boolean fail) { failKeyFetch = fail; }
 
     /** Cuántas veces se pidió la clave pública de webhooks. */
     public int keyFetches() { return keyFetches.get(); }
@@ -155,6 +160,10 @@ public final class FakeRealtimeKit {
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             if (path.equals(KEYS_PATH) && method.equals("GET")) {
                 keyFetches.incrementAndGet();
+                if (failKeyFetch) {
+                    reply(ex, 500, "{\"success\":false}");
+                    return;
+                }
                 ObjectNode n = json.createObjectNode();
                 n.putObject("data").put("publicKey", publicKeyPem());
                 reply(ex, 200, json.writeValueAsString(n));

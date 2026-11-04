@@ -58,7 +58,7 @@ public class RealtimeKitWebhookController {
             case RecordingPayloadParser.RECORDING_STATUS_UPDATE -> {
                 Parsed.Recording r = p.recording();
                 recordings.onStatusUpdate(p.meetingId(), new StatusPayload(r.id(), r.status(), r.sessionId(), r.outputFileName(), r.fileSize(),
-                        r.durationSeconds(), r.startedTime(), r.stoppedTime(), r.downloadUrl(), r.downloadUrlExpiry()));
+                        r.durationSeconds(), r.startedTime(), r.stoppedTime()));
             }
             default -> { /* el analizador solo deja pasar los tres anteriores */ }
         }

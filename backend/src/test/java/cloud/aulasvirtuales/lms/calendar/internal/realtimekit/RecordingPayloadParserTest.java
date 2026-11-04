@@ -23,13 +23,11 @@ class RecordingPayloadParserTest {
         String camel = """
                 {"event":"recording.statusUpdate","meeting":{"id":"%s"},
                  "recording":{"id":"%s","status":"UPLOADED","sessionId":"%s","outputFileName":"a_b.mp4","fileSize":12345,"duration":61,
-                   "startedTime":"2026-11-03T15:00:00Z","stoppedTime":"2026-11-03T16:00:00Z",
-                   "downloadUrl":"https://r2.test/a_b.mp4?sig=1","downloadUrlExpiry":"2026-11-10T16:00:00Z"}}""".formatted(meeting, recording, session);
+                   "startedTime":"2026-11-03T15:00:00Z","stoppedTime":"2026-11-03T16:00:00Z"}}""".formatted(meeting, recording, session);
         String snake = """
                 {"event":"recording.statusUpdate","meeting":{"id":"%s"},
                  "recording":{"id":"%s","status":"UPLOADED","session_id":"%s","output_file_name":"a_b.mp4","file_size":12345,"recording_duration":61,
-                   "started_time":"2026-11-03T15:00:00Z","stopped_time":"2026-11-03T16:00:00Z",
-                   "download_url":"https://r2.test/a_b.mp4?sig=1","download_url_expiry":"2026-11-10T16:00:00Z"}}""".formatted(meeting, recording, session);
+                   "started_time":"2026-11-03T15:00:00Z","stopped_time":"2026-11-03T16:00:00Z"}}""".formatted(meeting, recording, session);
         for (String json : new String[] {camel, snake}) {
             Parsed p = parse(json).orElseThrow();
             assertThat(p.event()).isEqualTo("recording.statusUpdate");
@@ -43,8 +41,6 @@ class RecordingPayloadParserTest {
             assertThat(r.durationSeconds()).isEqualTo(61);
             assertThat(r.startedTime()).isEqualTo(Instant.parse("2026-11-03T15:00:00Z"));
             assertThat(r.stoppedTime()).isEqualTo(Instant.parse("2026-11-03T16:00:00Z"));
-            assertThat(r.downloadUrl()).isEqualTo("https://r2.test/a_b.mp4?sig=1");
-            assertThat(r.downloadUrlExpiry()).isEqualTo(Instant.parse("2026-11-10T16:00:00Z"));
         }
     }
 
@@ -88,7 +84,17 @@ class RecordingPayloadParserTest {
         assertThat(p.recording().fileSize()).isNull();
         assertThat(p.recording().durationSeconds()).isNull();
         assertThat(p.recording().startedTime()).isNull();
-        assertThat(p.recording().downloadUrlExpiry()).isNull();
+    }
+
+    @Test
+    void theDownloadUrlOfThePayloadIsNeverRead() {
+        Parsed p = parse("""
+                {"event":"recording.statusUpdate","meeting":{"id":"%s"},
+                 "recording":{"id":"%s","status":"UPLOADED","outputFileName":"a.mp4","downloadUrl":"https://evil.test/x","download_url":"https://evil.test/y"}}"""
+                .formatted(meeting, recording)).orElseThrow();
+        assertThat(p.recording().toString()).doesNotContain("evil.test");
+        assertThat(Parsed.Recording.class.getRecordComponents()).extracting(java.lang.reflect.RecordComponent::getName)
+                .noneMatch(n -> n.toLowerCase().contains("download"));
     }
 
     @Test

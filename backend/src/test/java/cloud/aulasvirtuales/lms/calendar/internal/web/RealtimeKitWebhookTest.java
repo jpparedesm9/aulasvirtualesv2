@@ -147,7 +147,7 @@ class RealtimeKitWebhookTest extends AbstractIntegrationTest {
     private static final String UPLOADED_EXTRA = """
             ,"outputFileName":"clase_abc.mp4","fileSize":987654,"duration":3599,"startedTime":"2026-11-03T15:00:05Z",
              "stoppedTime":"2026-11-03T16:00:04Z","downloadUrl":"https://r2.test/clase_abc.mp4?X-Amz-Signature=secretsig",
-             "downloadUrlExpiry":"2026-11-10T16:00:04Z","sessionId":"%s\"""".formatted(UUID.randomUUID());
+             "sessionId":"%s\"""".formatted(UUID.randomUUID());
 
     @Test
     void invalidSignatureIs400() {
@@ -244,6 +244,7 @@ class RealtimeKitWebhookTest extends AbstractIntegrationTest {
         assertThat(signed(recordingEvent(meetingId, rec, "ERRORED", ""))).hasStatusOk();
         assertThat(signed(recordingEvent(meetingId, rec, "UPLOADED", UPLOADED_EXTRA))).hasStatusOk();
         assertThat(row(rec).get("status")).isEqualTo("READY");
+        assertThat(events.stream(RecordingImportRequested.class).count()).as("solo la primera UPLOADED encoló la importación").isEqualTo(1);
     }
 
     @Test
@@ -305,10 +306,11 @@ class RealtimeKitWebhookTest extends AbstractIntegrationTest {
         RecordingImportRequested e = published.getFirst();
         assertThat(e.tenantId()).isEqualTo(t.tenantId());
         assertThat(e.recordingId()).isEqualTo(UUID.fromString(row(rec).get("id").toString()));
-        assertThat(e.downloadUrl()).isEqualTo("https://r2.test/clase_abc.mp4?X-Amz-Signature=secretsig");
-        assertThat(e.downloadUrlExpiry()).isEqualTo(Instant.parse("2026-11-10T16:00:04Z"));
+        // el evento lleva solo ids: la URL del aviso (no fiable) ni se lee ni viaja; la importación la pide a la API autenticada
+        assertThat(RecordingImportRequested.class.getRecordComponents()).extracting(java.lang.reflect.RecordComponent::getName)
+                .containsExactly("tenantId", "recordingId");
         assertThat(SeenAtPublish.STATUS_SEEN).as("desde otra conexión la fila ya era IMPORTING: se publicó tras el commit").containsExactly("IMPORTING");
-        // la URL (un secreto de acceso que caduca) no se guarda en ninguna columna
+        // y la URL del aviso tampoco queda en ninguna columna
         superuser(j -> assertThat(j.queryForObject(
                 "SELECT count(*) FROM event_recording WHERE row_to_json(event_recording)::text LIKE '%secretsig%' OR row_to_json(event_recording)::text LIKE '%r2.test%'",
                 Integer.class)).isZero());

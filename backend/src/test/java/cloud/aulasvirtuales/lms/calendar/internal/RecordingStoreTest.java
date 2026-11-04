@@ -105,6 +105,9 @@ class RecordingStoreTest extends AbstractIntegrationTest {
             assertThat(store.advance(failing, "IMPORTING", patch("x", null, null, null))).isFalse();
 
             UUID done = store.insert(row(e, UUID.randomUUID(), UUID.randomUUID(), "IMPORTING"));
+            UUID early = store.insert(row(e, UUID.randomUUID(), UUID.randomUUID(), "UPLOADING"));
+            assertThat(store.ready(early, asset)).as("READY solo desde IMPORTING o FAILED").isFalse();
+            assertThat(store.ready(failing, asset)).as("un FAILED puede recuperarse").isTrue();
             assertThat(store.ready(done, asset)).isTrue();
             assertThat(store.ready(done, asset)).isFalse();
             assertThat(store.fail(done, "late")).isFalse();
@@ -134,6 +137,25 @@ class RecordingStoreTest extends AbstractIntegrationTest {
             assertThat(store.lockImporting(uploading)).isEmpty();
             assertThat(store.lockImporting(recording)).isEmpty();
             assertThat(store.setPublished(importing, null)).isTrue();
+        });
+    }
+
+    @Test
+    void insertWithAnRtkRecordingIdOwnedByAnotherTenantNeitherWritesNorMovesIt() {
+        var a = fixtures.provision("recxa");
+        var b = fixtures.provision("recxb");
+        UUID rtk = UUID.randomUUID(), meeting = UUID.randomUUID();
+        UUID eventA = TenantContext.runAs(a.tenantId(), () -> event(a));
+        UUID id = TenantContext.runAs(a.tenantId(), () -> store.insert(row(eventA, rtk, meeting, "UPLOADING")));
+        UUID eventB = TenantContext.runAs(b.tenantId(), () -> event(b));
+        UUID stolen = TenantContext.runAs(b.tenantId(), () -> store.insert(row(eventB, rtk, UUID.randomUUID(), "RECORDING")));
+        assertThat(stolen).isNull();
+        TenantContext.runAs(b.tenantId(), () -> assertThat(store.byEvent(eventB)).isEmpty());
+        TenantContext.runAs(a.tenantId(), () -> {
+            Row r = store.find(id).orElseThrow();
+            assertThat(r.eventId()).isEqualTo(eventA);
+            assertThat(r.rtkMeetingId()).isEqualTo(meeting);
+            assertThat(r.status()).isEqualTo("UPLOADING");
         });
     }
 

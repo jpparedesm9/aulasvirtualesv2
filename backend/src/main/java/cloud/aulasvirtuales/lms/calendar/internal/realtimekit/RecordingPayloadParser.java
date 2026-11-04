@@ -22,13 +22,14 @@ import tools.jackson.databind.ObjectMapper;
  *                  "sessionId"|"session_id", "meetingId"|"meeting_id" (solo si falta meeting.id),
  *                  "outputFileName"|"output_file_name", "fileSize"|"file_size" (bytes),
  *                  "duration"|"recordingDuration"|"recording_duration" (segundos),
- *                  "startedTime"|"started_time", "stoppedTime"|"stopped_time" (ISO-8601),
- *                  "downloadUrl"|"download_url", "downloadUrlExpiry"|"download_url_expiry" (ISO-8601) } }
+ *                  "startedTime"|"started_time", "stoppedTime"|"stopped_time" (ISO-8601) } }
  * </pre>
  *
  * Un evento de otro tipo, sin {@code meeting.id} válido o (en {@code recording.statusUpdate}) sin grabación con id y estado válidos
- * da {@link Optional#empty()}: se ignora. Los campos opcionales inválidos quedan en {@code null}. Un cuerpo que no es JSON lanza
- * {@link tools.jackson.core.JacksonException}. Nunca se registra el cuerpo ni la URL de descarga.
+ * da {@link Optional#empty()}: se ignora. La URL de descarga que pueda traer el aviso NO se lee: la firma del webhook es la clave de
+ * Cloudflare (sirve para cualquier app de cualquiera), así que el aviso no es de fiar para decir de dónde bajar nada; la importación la
+ * pide siempre a la API autenticada. Los campos opcionales inválidos quedan en {@code null}. Un cuerpo que no es JSON lanza
+ * {@link tools.jackson.core.JacksonException}. Nunca se registra el cuerpo.
  */
 @Component
 public class RecordingPayloadParser {
@@ -43,7 +44,7 @@ public class RecordingPayloadParser {
     /** {@code recording} es nulo salvo en {@code recording.statusUpdate}. */
     public record Parsed(String event, UUID meetingId, Recording recording) {
         public record Recording(UUID id, String status, UUID sessionId, String outputFileName, Long fileSize, Integer durationSeconds,
-                                Instant startedTime, Instant stoppedTime, String downloadUrl, Instant downloadUrlExpiry) { }
+                                Instant startedTime, Instant stoppedTime) { }
     }
 
     private final ObjectMapper mapper;
@@ -66,8 +67,7 @@ public class RecordingPayloadParser {
         return Optional.of(new Parsed(event, meetingId, new Parsed.Recording(id, status, uuid(first(r, "sessionId", "session_id")),
                 text(first(r, "outputFileName", "output_file_name")), nonNegativeLong(first(r, "fileSize", "file_size")),
                 seconds(first(r, "duration", "recordingDuration", "recording_duration")),
-                instant(first(r, "startedTime", "started_time")), instant(first(r, "stoppedTime", "stopped_time")),
-                text(first(r, "downloadUrl", "download_url")), instant(first(r, "downloadUrlExpiry", "download_url_expiry")))));
+                instant(first(r, "startedTime", "started_time")), instant(first(r, "stoppedTime", "stopped_time")))));
     }
 
     private static JsonNode first(JsonNode parent, String... names) {

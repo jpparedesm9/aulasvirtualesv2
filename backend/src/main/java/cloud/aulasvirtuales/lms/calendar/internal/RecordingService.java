@@ -20,7 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Efecto de los avisos de RealtimeKit ya verificados (spec 2026-11-03 §5.1). Llegan sin institución: se resuelve con
  * {@code event_tenant_by_meeting} (SECURITY DEFINER + {@code definer_lookup}, V39) y el trabajo corre en su contexto, como
- * {@code MediaService.onVideoServiceWebhook}. Una reunión desconocida no hace nada. Nunca se registra la URL de descarga.
+ * {@code MediaService.onVideoServiceWebhook}. Una reunión desconocida no hace nada. Nunca se registra el cuerpo del aviso.
  */
 @Service
 public class RecordingService {
@@ -30,7 +30,7 @@ public class RecordingService {
 
     /** Lo que importa de un {@code recording.statusUpdate}; todo salvo {@code recordingId} y {@code status} puede faltar. */
     public record StatusPayload(UUID recordingId, String status, UUID sessionId, String outputFileName, Long fileSize, Integer durationSeconds,
-                                Instant startedTime, Instant stoppedTime, String downloadUrl, Instant downloadUrlExpiry) { }
+                                Instant startedTime, Instant stoppedTime) { }
 
     private final JdbcTemplate jdbc; private final RecordingStore recordings; private final EventStore events; private final CalendarClock clock;
     private final TransactionTemplate tx; private final ApplicationEventPublisher publisher;
@@ -102,7 +102,7 @@ public class RecordingService {
             return;
         }
         if (recordings.advance(id, RecordingStore.IMPORTING, patch(p, tenant + "/" + eventId + "/" + file))) {
-            publishAfterCommit(new RecordingImportRequested(tenant, id, p.downloadUrl(), p.downloadUrlExpiry()));
+            publishAfterCommit(new RecordingImportRequested(tenant, id));
         }
     }
 
@@ -112,14 +112,21 @@ public class RecordingService {
     }
 
     /** Tras el commit de la transacción en curso (sin transacción, al momento): quien importe debe ver ya la fila en {@code IMPORTING}. */
-    private void publishAfterCommit(Object event) {
+    private void publishAfterCommit(RecordingImportRequested event) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             publisher.publishEvent(event);
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
-            public void afterCommit() { publisher.publishEvent(event); }
+            public void afterCommit() {
+                try {
+                    publisher.publishEvent(event);
+                } catch (RuntimeException e) {
+                    // un oyente que falla no puede convertir en 500 un aviso ya confirmado; el sondeo recoge la fila IMPORTING
+                    log.warn("Falló un oyente de la importación de la grabación {} ({})", event.recordingId(), e.getClass().getSimpleName());
+                }
+            }
         });
     }
 }

@@ -109,10 +109,10 @@ public class RecordingStore {
                 .param("id", id).param("error", shorten(error)).update() == 1;
     }
 
-    /** {@code READY} con su asset; {@code false} si ya lo estaba o no existe. */
+    /** {@code READY} con su asset, solo desde {@code IMPORTING} o {@code FAILED} (recuperación); {@code false} en cualquier otro caso. */
     @Transactional
     public boolean ready(UUID id, UUID assetId) {
-        return jdbc.sql("UPDATE event_recording SET status = 'READY', asset_id = :asset, error = NULL, updated_at = now() WHERE id = :id AND status <> 'READY'")
+        return jdbc.sql("UPDATE event_recording SET status = 'READY', asset_id = :asset, error = NULL, updated_at = now() WHERE id = :id AND status IN ('IMPORTING', 'FAILED')")
                 .param("id", id).param("asset", assetId).update() == 1;
     }
 
