@@ -114,7 +114,28 @@ Aquí van los respaldos y la restauración. El despliegue por etiqueta (`deploy.
    rutas. La salida de las tareas va a `/var/log/aulasvirtuales-backup.log` (rota ese archivo con
    logrotate si crece).
 
-8. Crea en Healthchecks.io un chequeo por URL con periodo coherente: respaldo (6 h + margen),
+8. Crea en el panel de R2 las **reglas de ciclo de vida** del bucket `aulasvirtuales-backups`
+   (Settings → Object lifecycle rules). El servidor **no borra nada remoto**: estas reglas son
+   *toda* la retención remota. Las reglas de R2 solo saben de **antigüedad** y, opcionalmente, de
+   **prefijo** del nombre; los objetos se llaman `<fecha>-<etiqueta>.dump.age`,
+   `<fecha>-<etiqueta>.manifest.json` y `secrets-<fecha>.tar.age`, así que bastan dos reglas:
+
+   | Prefijo | Qué cubre | Borrar a los |
+   | --- | --- | --- |
+   | `20` | dumps, manifests y `pre-deploy-*` (todos empiezan por la fecha `20AAMMDD…`) | **N días, con N ≥ 35** (p. ej. 60) |
+   | `secrets-` | `secrets-<fecha>.tar.age` | 180 días |
+
+   - **N no puede ser menor que el Bucket Lock (35 días):** una regla más corta no borra nada
+     (el objeto sigue bloqueado) y el bucket crece sin que nadie lo note.
+   - **No crees una regla sin prefijo** que borre «todo a los N días»: alcanzaría también a los
+     secretos (que deben durar más que los dumps).
+   - **Los 14 diarios + 8 semanales + 6 mensuales del diseño son un objetivo, no algo
+     implementado:** una regla por antigüedad no puede conservar «uno por semana» y los
+     `pre-deploy-*` no se pueden tratar aparte (la etiqueta va tras la fecha, no es prefijo). Una
+     retención por tipo exigiría prefijos por directorio (`scheduled/`, `pre-deploy/`,
+     `secrets/`): queda como mejora pendiente; hoy `restore.sh` rechaza nombres remotos con `/`.
+
+9. Crea en Healthchecks.io un chequeo por URL con periodo coherente: respaldo (6 h + margen),
    restore-check (7 días + margen) y status (1 día + margen).
 
 ## Restaurar
