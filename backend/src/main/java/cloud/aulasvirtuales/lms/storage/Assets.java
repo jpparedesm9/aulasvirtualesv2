@@ -42,6 +42,21 @@ public interface Assets {
     List<UUID> readyIdsCompletedBefore(AssetPurpose purpose, Instant before);
     /** Tope técnico de un PUT para el propósito dado (el máximo efectivo de un archivo nunca lo supera). */
     long maxUploadBytes(AssetPurpose purpose);
+    /**
+     * Convierte un objeto de OTRO bucket de la misma cuenta (la bandeja de RealtimeKit) en un asset {@code READY} del bucket principal, con la
+     * clave canónica {@code t/<tenant>/<pub|prv>/<año>/<assetId>}: copia servidor-a-servidor (o por streaming si el almacenamiento no
+     * copia entre buckets), comprueba el destino y solo entonces inserta la fila; por último borra el origen (un fallo allí solo se registra).
+     * 404 si el origen no existe, sin crear nada. No aplica cuotas ni tope de tamaño: eso es de quien publica el asset.
+     */
+    AssetView importFromBucket(String sourceBucket, String sourceKey, ImportRequest request);
+    /**
+     * Descarga {@code url} por streaming (sin cargarla en memoria) al bucket principal y crea el asset {@code READY}. Solo https (http solo
+     * hacia el propio equipo en desarrollo), sin redirecciones, respuesta 200, máximo 5 GiB y 30 min; sin lista blanca de servidores: el
+     * llamante solo pasa URLs que su proveedor autenticó. Un fallo no deja objeto ni fila.
+     */
+    AssetView importFromUrl(java.net.URI url, ImportRequest request);
+    /** ¿Existe el bucket y hay acceso a él? Falso ante cualquier error (probador de conexión). */
+    boolean bucketReachable(String bucket);
     /** Orígenes de storage que el frontend necesita para su CSP. */
     StorageEndpoints endpoints();
 }

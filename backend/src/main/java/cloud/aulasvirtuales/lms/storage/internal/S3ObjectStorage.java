@@ -1,13 +1,25 @@
 package cloud.aulasvirtuales.lms.storage.internal;
 
 import cloud.aulasvirtuales.lms.storage.ObjectStorage;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.core.sync.ResponseTransformer;
+import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CompletedMultipartUpload;
+import software.amazon.awssdk.services.s3.model.CompletedPart;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
+import software.amazon.awssdk.services.s3.model.MetadataDirective;
+import software.amazon.awssdk.services.s3.model.UploadPartRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
@@ -18,6 +30,10 @@ import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignReques
 
 @Component
 public class S3ObjectStorage implements ObjectStorage {
+
+    /** Hasta este tamaño un PUT único; por encima (o sin longitud conocida) multiparte con partes de {@link #PART_BYTES}. */
+    static final long SINGLE_PUT_MAX_BYTES = 64L * 1024 * 1024;
+    static final int PART_BYTES = 16 * 1024 * 1024;
 
     private final S3Clients clients;
     private final StorageConfigProvider config;
@@ -88,6 +104,103 @@ public class S3ObjectStorage implements ObjectStorage {
     public void download(String key, Path target) {
         S3Clients.Holder h = clients.requireConfigured();
         h.s3().getObject(GetObjectRequest.builder().bucket(h.props().bucket()).key(key).build(), ResponseTransformer.toFile(target));
+    }
+
+    @Override
+    public Optional<ObjectMeta> headObject(String bucket, String key) {
+        S3Clients.Holder h = clients.requireConfigured();
+        try {
+            HeadObjectResponse r = h.s3().headObject(HeadObjectRequest.builder().bucket(bucket).key(key).build());
+            return Optional.of(new ObjectMeta(r.contentLength(), r.contentType(), r.eTag()));
+        } catch (S3Exception e) {
+            if (e.statusCode() == 404 || e.statusCode() == 403) return Optional.empty();
+            throw e;
+        }
+    }
+
+    @Override
+    public void copyObject(String srcBucket, String srcKey, String dstKey, String contentType) {
+        S3Clients.Holder h = clients.requireConfigured();
+        try {
+            h.s3().copyObject(CopyObjectRequest.builder().sourceBucket(srcBucket).sourceKey(srcKey)
+                    .destinationBucket(h.props().bucket()).destinationKey(dstKey)
+                    .metadataDirective(MetadataDirective.REPLACE).contentType(contentType).build());
+        } catch (S3Exception e) {
+            if (copyUnsupported(e)) throw new CopyUnsupportedException(e);
+            throw e;
+        }
+    }
+
+    /** R2/S3-compatibles que no copian entre buckets responden NotImplemented/InvalidRequest (501/400); un 404 o 403 NO es eso. */
+    static boolean copyUnsupported(S3Exception e) {
+        String code = e.awsErrorDetails() == null ? null : e.awsErrorDetails().errorCode();
+        return e.statusCode() == 501 || e.statusCode() == 400 || "NotImplemented".equals(code) || "InvalidRequest".equals(code);
+    }
+
+    @Override
+    public InputStream getObject(String bucket, String key) {
+        S3Clients.Holder h = clients.requireConfigured();
+        return h.s3().getObject(GetObjectRequest.builder().bucket(bucket).key(key).build());
+    }
+
+    @Override
+    public void putStream(String key, String contentType, InputStream in, long sizeBytes) {
+        S3Clients.Holder h = clients.requireConfigured();
+        var s3 = h.s3();
+        String bucket = h.props().bucket();
+        try {
+            if (sizeBytes >= 0 && sizeBytes <= SINGLE_PUT_MAX_BYTES) {
+                s3.putObject(PutObjectRequest.builder().bucket(bucket).key(key).contentType(contentType).contentLength(sizeBytes).build(),
+                        RequestBody.fromInputStream(in, sizeBytes));
+                return;
+            }
+            byte[] first = in.readNBytes(PART_BYTES);
+            if (first.length < PART_BYTES) {   // longitud desconocida pero cabe en una parte
+                s3.putObject(PutObjectRequest.builder().bucket(bucket).key(key).contentType(contentType).build(), RequestBody.fromBytes(first));
+                return;
+            }
+            multipart(s3, bucket, key, contentType, in, first);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static void multipart(software.amazon.awssdk.services.s3.S3Client s3, String bucket, String key, String contentType,
+                                  InputStream in, byte[] first) throws IOException {
+        String uploadId = s3.createMultipartUpload(CreateMultipartUploadRequest.builder().bucket(bucket).key(key).contentType(contentType).build())
+                .uploadId();
+        try {
+            java.util.List<CompletedPart> parts = new java.util.ArrayList<>();
+            byte[] buf = first;
+            for (int n = 1; buf.length > 0; n++) {
+                String etag = s3.uploadPart(UploadPartRequest.builder().bucket(bucket).key(key).uploadId(uploadId).partNumber(n)
+                        .contentLength((long) buf.length).build(), RequestBody.fromBytes(buf)).eTag();
+                parts.add(CompletedPart.builder().partNumber(n).eTag(etag).build());
+                buf = buf.length < PART_BYTES ? new byte[0] : in.readNBytes(PART_BYTES);
+            }
+            s3.completeMultipartUpload(CompleteMultipartUploadRequest.builder().bucket(bucket).key(key).uploadId(uploadId)
+                    .multipartUpload(CompletedMultipartUpload.builder().parts(parts).build()).build());
+        } catch (IOException | RuntimeException e) {
+            try {
+                s3.abortMultipartUpload(AbortMultipartUploadRequest.builder().bucket(bucket).key(key).uploadId(uploadId).build());
+            } catch (RuntimeException abortFailure) {
+                e.addSuppressed(abortFailure);
+            }
+            throw e;
+        }
+    }
+
+    @Override
+    public void deleteObject(String bucket, String key) {
+        S3Clients.Holder h = clients.requireConfigured();
+        h.s3().deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(key).build());
+    }
+
+    @Override
+    public boolean headBucket(String bucket) {
+        S3Clients.Holder h = clients.requireConfigured();
+        h.s3().headBucket(HeadBucketRequest.builder().bucket(bucket).build());
+        return true;
     }
 
     @Override

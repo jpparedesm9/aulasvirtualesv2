@@ -43,6 +43,7 @@ public class AssetService implements Assets {
     private final AssignmentUploadProperties assignment;
     private final EdgeDeliveryProperties edge;
     private final TransactionTemplate tx;
+    private final AssetImporter importer;
 
     public AssetService(AssetRepository assets, ObjectStorage storage, StorageConfigProvider config, MaterialUploadProperties material,
                         ForumUploadProperties forum, AssignmentUploadProperties assignment, EdgeDeliveryProperties edge,
@@ -55,6 +56,7 @@ public class AssetService implements Assets {
         this.assignment = assignment;
         this.edge = edge;
         this.tx = new TransactionTemplate(txManager);
+        this.importer = new AssetImporter(assets, storage, tx);
     }
 
     @Override
@@ -113,6 +115,28 @@ public class AssetService implements Assets {
             if (fresh.getStatus() != Asset.Status.READY) fresh.markReady(meta.sizeBytes(), meta.etag());
             return view(fresh);
         });
+    }
+
+    /** Todo el trabajo con el almacenamiento va fuera de transacción; el insert final abre la suya (ver {@link AssetImporter}). */
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public AssetView importFromBucket(String sourceBucket, String sourceKey, ImportRequest request) {
+        return view(importer.fromBucket(sourceBucket, sourceKey, request));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public AssetView importFromUrl(java.net.URI url, ImportRequest request) {
+        return view(importer.fromUrl(url, request));
+    }
+
+    @Override
+    public boolean bucketReachable(String bucket) {
+        try {
+            return storage.headBucket(bucket);
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     @Override
