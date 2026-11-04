@@ -1,0 +1,262 @@
+package cloud.aulasvirtuales.lms.calendar.internal.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.settings.PlatformSettings;
+import cloud.aulasvirtuales.lms.settings.SettingKeys;
+import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
+import cloud.aulasvirtuales.lms.support.FakeRealtimeKit;
+import cloud.aulasvirtuales.lms.support.InMemoryObjectStorage;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import cloud.aulasvirtuales.lms.support.TestFixtures;
+import com.jayway.jsonpath.JsonPath;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+
+/** Consola de plataforma «Reuniones (RealtimeKit)»: ajustes, máscara de secretos, auditoría y «Probar conexión» (spec 2026-11-03 §6). */
+@Import(PlatformRealtimeKitSettingsTest.MemoryStorage.class)
+class PlatformRealtimeKitSettingsTest extends AbstractIntegrationTest {
+
+    @TestConfiguration
+    static class MemoryStorage {
+        @Bean @Primary InMemoryObjectStorage memoryObjectStorage() { return new InMemoryObjectStorage(); }
+    }
+
+    static final String BASE = "/api/platform/settings/realtimekit";
+    static final String HOST = "aulasvirtuales.cloud";
+    static final String ACCOUNT = "0123456789abcdef0123456789abcdef";
+    static final String APP = "11111111-2222-3333-4444-555555555555";
+    static final String TOKEN = "rtk_api_token_Secret9876";
+    static final String ACCESS_KEY = "inbox_access_Key4321";
+    static final String SECRET_KEY = "inbox_secret_Key5555";
+    static final String BUCKET = "bandeja-test";
+
+    static int ipSeq;
+
+    @Autowired MockMvcTester mvc;
+    @Autowired PlatformSettings settings;
+    @Autowired DataSource dataSource;
+    @Autowired TestFixtures fixtures;
+    @Autowired InMemoryObjectStorage storage;
+
+    final FakeRealtimeKit fake = FakeRealtimeKit.get();
+    String root;
+    String ip;
+    UUID rootId;
+
+    @BeforeEach
+    void login() throws Exception {
+        fake.reset();
+        // un contador de límite de ritmo por test: los tests comparten JVM y minuto
+        ip = "198.51.101." + (++ipSeq % 250 + 1);
+        root = JsonPath.read(mvc.post().uri("/api/auth/login").header("Host", HOST).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"login\":\"root@aulasvirtuales.cloud\",\"password\":\"RootPassw0rd!\"}").exchange().getResponse().getContentAsString(),
+                "$.accessToken");
+        rootId = BunnyTestSettings.rootId(dataSource);
+    }
+
+    @AfterEach
+    void clear() {
+        for (String k : SettingKeys.REALTIMEKIT) settings.clear(rootId, k);
+    }
+
+    MvcTestResult get() { return mvc.get().uri(BASE).header("Host", HOST).header("Authorization", "Bearer " + root).exchange(); }
+
+    MvcTestResult send(String method, String uri, String json) {
+        var req = method.equals("PUT") ? mvc.put().uri(uri) : mvc.post().uri(uri);
+        return req.header("Host", HOST).header("Authorization", "Bearer " + root).header("X-Forwarded-For", ip)
+                .contentType(MediaType.APPLICATION_JSON).content(json).exchange();
+    }
+
+    /** Todos los campos obligatorios (presets aparte), apuntando al bucket {@code bucket}. */
+    String all(String bucket) {
+        return ("{\"accountId\":\"%s\",\"appId\":\"%s\",\"apiToken\":\"%s\",\"inboxBucket\":\"%s\",\"inboxAccessKey\":\"%s\","
+                + "\"inboxSecretKey\":\"%s\"}").formatted(ACCOUNT, APP, TOKEN, bucket, ACCESS_KEY, SECRET_KEY);
+    }
+
+    String all() { return all(BUCKET); }
+
+    String field(String key, String attr) { return "$.fields[?(@.key=='" + key + "')]." + attr; }
+
+    @Test
+    void getMasksSecrets() throws Exception {
+        assertThat(send("PUT", BASE, all().replace("}", ",\"presetHost\":\"mi_host\"}"))).hasStatusOk();
+        var g = get();
+        assertThat(g).hasStatusOk().bodyJson().extractingPath("$.fields.length()").isEqualTo(8);
+        for (String k : List.of(SettingKeys.REALTIMEKIT_API_TOKEN, SettingKeys.REALTIMEKIT_INBOX_ACCESS_KEY, SettingKeys.REALTIMEKIT_INBOX_SECRET_KEY)) {
+            assertThat(g).bodyJson().extractingPath(field(k, "secret")).isEqualTo(List.of(true));
+            assertThat(g).bodyJson().extractingPath(field(k, "value")).isEqualTo(Arrays.asList((Object) null));
+        }
+        assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_API_TOKEN, "last4")).isEqualTo(List.of("9876"));
+        assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_ACCESS_KEY, "last4")).isEqualTo(List.of("4321"));
+        assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_SECRET_KEY, "last4")).isEqualTo(List.of("5555"));
+        // los no secretos se devuelven tal cual
+        assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_ACCOUNT_ID, "value")).isEqualTo(List.of(ACCOUNT));
+        assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_APP_ID, "value")).isEqualTo(List.of(APP));
+        assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_BUCKET, "value")).isEqualTo(List.of(BUCKET));
+        assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_PRESET_HOST, "value")).isEqualTo(List.of("mi_host"));
+        String body = g.getResponse().getContentAsString();
+        assertThat(body).doesNotContain(TOKEN).doesNotContain(ACCESS_KEY).doesNotContain(SECRET_KEY);
+    }
+
+    @Test
+    void putValidatesAccountId() {
+        var bad = send("PUT", BASE, "{\"accountId\":\"no-es-hexadecimal\"}");
+        assertThat(bad).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("VALIDATION");
+        assertThat(bad).bodyJson().extractingPath("$.field").isEqualTo(SettingKeys.REALTIMEKIT_ACCOUNT_ID);
+        // nada se guardó: el rechazo es previo a escribir
+        assertThat(get()).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_ACCOUNT_ID, "set")).isEqualTo(List.of(false));
+        // y un valor inválido junto a uno válido no deja guardado el válido
+        assertThat(send("PUT", BASE, "{\"inboxBucket\":\"" + BUCKET + "\",\"appId\":\"no-uuid\"}")).hasStatus(422)
+                .bodyJson().extractingPath("$.field").isEqualTo(SettingKeys.REALTIMEKIT_APP_ID);
+        assertThat(get()).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_BUCKET, "set")).isEqualTo(List.of(false));
+    }
+
+    @Test
+    void putWithBlankSecretKeepsTheSavedOne() {
+        assertThat(send("PUT", BASE, all())).hasStatusOk();
+        var kept = send("PUT", BASE, "{\"apiToken\":\"\",\"inboxSecretKey\":\"   \"}");
+        assertThat(kept).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
+        assertThat(kept).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_API_TOKEN, "last4")).isEqualTo(List.of("9876"));
+        assertThat(kept).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_SECRET_KEY, "last4")).isEqualTo(List.of("5555"));
+        // un secreto no enviado tampoco cambia; uno nuevo sí
+        assertThat(send("PUT", BASE, "{\"appId\":\"" + APP + "\"}")).hasStatusOk()
+                .bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_ACCESS_KEY, "last4")).isEqualTo(List.of("4321"));
+        assertThat(send("PUT", BASE, "{\"apiToken\":\"rtk_api_token_Nuevo0001\"}")).hasStatusOk()
+                .bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_API_TOKEN, "last4")).isEqualTo(List.of("0001"));
+    }
+
+    @Test
+    void putIsAudited() {
+        assertThat(send("PUT", BASE, all())).hasStatusOk();
+        var entry = settings.recentAudit(50).stream().filter(e -> "calendar.realtimekit.update".equals(e.action())).findFirst().orElseThrow();
+        assertThat(entry.actor()).isEqualTo(rootId);
+        assertThat(entry.detail()).contains(SettingKeys.REALTIMEKIT_ACCOUNT_ID).contains(SettingKeys.REALTIMEKIT_API_TOKEN);
+        for (var e : settings.recentAudit(50)) {
+            String text = e.action() + " " + e.key() + " " + e.detail();
+            assertThat(text).doesNotContain(TOKEN).doesNotContain(ACCESS_KEY).doesNotContain(SECRET_KEY);
+        }
+        // un PUT con solo secretos en blanco no cambia nada: la entrada solo nombra lo que de verdad se envió
+        assertThat(send("PUT", BASE, "{\"apiToken\":\"\"}")).hasStatusOk();
+        assertThat(settings.recentAudit(50).stream().filter(e -> "calendar.realtimekit.update".equals(e.action())).findFirst().orElseThrow().id())
+                .isEqualTo(entry.id());
+    }
+
+    @Test
+    void configuredFlagTracksRequiredSettings() {
+        assertThat(get()).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
+        assertThat(send("PUT", BASE, "{\"accountId\":\"" + ACCOUNT + "\",\"appId\":\"" + APP + "\",\"apiToken\":\"" + TOKEN + "\"}"))
+                .hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
+        assertThat(send("PUT", BASE, "{\"inboxBucket\":\"" + BUCKET + "\",\"inboxAccessKey\":\"" + ACCESS_KEY + "\"}"))
+                .hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
+        // los presets son opcionales: con el último secreto ya está configurado
+        assertThat(send("PUT", BASE, "{\"inboxSecretKey\":\"" + SECRET_KEY + "\"}"))
+                .hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(true);
+        assertThat(send("PUT", BASE, "{\"inboxBucket\":\"\"}")).hasStatusOk().bodyJson().extractingPath("$.configured").isEqualTo(false);
+    }
+
+    @Test
+    void testReportsApiAndInbox() throws Exception {
+        sendSetup();
+        var r = send("POST", BASE + "/test", "");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.apiOk").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.inboxOk").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.error").isNull();
+        assertThat(fake.requests()).anyMatch(q -> q.method().equals("GET") && q.path().endsWith("/presets")
+                && ("Bearer " + TOKEN).equals(q.authorization()));
+        assertThat(r.getResponse().getContentAsString()).doesNotContain(TOKEN).doesNotContain(fake.baseUrl());
+    }
+
+    @Test
+    void testReportsApiUnreachableWithAFixedCode() throws Exception {
+        sendSetup();
+        fake.failNextWith(401);
+        var r = send("POST", BASE + "/test", "");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.apiOk").isEqualTo(false);
+        assertThat(r).bodyJson().extractingPath("$.inboxOk").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.error").isEqualTo("api-unreachable");
+        assertThat(r.getResponse().getContentAsString()).doesNotContain("secret");
+    }
+
+    @Test
+    void testReportsInboxUnreachableWithAFixedCode() {
+        storage.unreachable("bandeja-rota");
+        assertThat(send("PUT", BASE, all("bandeja-rota"))).hasStatusOk();
+        var r = send("POST", BASE + "/test", "");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.apiOk").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.inboxOk").isEqualTo(false);
+        assertThat(r).bodyJson().extractingPath("$.error").isEqualTo("inbox-unreachable");
+    }
+
+    @Test
+    void testReportsNotConfiguredWhenEmpty() {
+        var r = send("POST", BASE + "/test", "");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.apiOk").isEqualTo(false);
+        assertThat(r).bodyJson().extractingPath("$.inboxOk").isEqualTo(false);
+        assertThat(r).bodyJson().extractingPath("$.error").isEqualTo("not-configured");
+        assertThat(fake.requests()).isEmpty();
+        // un cuerpo parcial tampoco basta
+        assertThat(send("POST", BASE + "/test", "{\"accountId\":\"" + ACCOUNT + "\"}")).hasStatusOk()
+                .bodyJson().extractingPath("$.error").isEqualTo("not-configured");
+    }
+
+    @Test
+    void testWithBodyDoesNotPersist() {
+        var r = send("POST", BASE + "/test", all());
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.apiOk").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.inboxOk").isEqualTo(true);
+        assertThat(fake.requests()).anyMatch(q -> ("Bearer " + TOKEN).equals(q.authorization()));
+        var g = get();
+        assertThat(g).bodyJson().extractingPath("$.configured").isEqualTo(false);
+        assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_API_TOKEN, "set")).isEqualTo(List.of(false));
+        assertThat(g).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_ACCOUNT_ID, "set")).isEqualTo(List.of(false));
+    }
+
+    @Test
+    void testWithBodyOverridesSavedAndBlankFallsBackToSaved() {
+        sendSetup();
+        // el secreto en blanco usa el guardado; el bucket propuesto (inaccesible) se prueba sin tocar el guardado
+        storage.unreachable("bandeja-rota");
+        var r = send("POST", BASE + "/test", "{\"apiToken\":\"\",\"inboxBucket\":\"bandeja-rota\"}");
+        assertThat(r).hasStatusOk().bodyJson().extractingPath("$.apiOk").isEqualTo(true);
+        assertThat(r).bodyJson().extractingPath("$.error").isEqualTo("inbox-unreachable");
+        assertThat(fake.requests()).anyMatch(q -> ("Bearer " + TOKEN).equals(q.authorization()));
+        assertThat(get()).bodyJson().extractingPath(field(SettingKeys.REALTIMEKIT_INBOX_BUCKET, "value")).isEqualTo(List.of(BUCKET));
+        // un valor inválido en el cuerpo se rechaza igual que en el PUT
+        assertThat(send("POST", BASE + "/test", "{\"accountId\":\"zzz\"}")).hasStatus(422)
+                .bodyJson().extractingPath("$.field").isEqualTo(SettingKeys.REALTIMEKIT_ACCOUNT_ID);
+    }
+
+    @Test
+    void webhookUrlEndsWithPath() {
+        assertThat(get()).hasStatusOk().bodyJson().extractingPath("$.webhookUrl").isEqualTo("https://api.aulasvirtuales.cloud/api/webhooks/realtimekit");
+        assertThat(send("PUT", BASE, all())).hasStatusOk().bodyJson().extractingPath("$.webhookUrl").asString().endsWith("/api/webhooks/realtimekit");
+    }
+
+    @Test
+    void nonPlatformUserGets403() {
+        assertThat(mvc.get().uri(BASE).header("Host", HOST)).hasStatus(401);
+        TestFixtures.ProvisionedTenant t = fixtures.provision("rtkset");
+        TenantApi api = new TenantApi(mvc, t.host());
+        String admin = api.login(t.adminEmail(), t.adminPassword());
+        assertThat(api.get(admin, BASE)).hasStatus(403);
+        assertThat(api.put(admin, BASE, all())).hasStatus(403);
+        assertThat(api.post(admin, BASE + "/test", all())).hasStatus(403);
+    }
+
+    private void sendSetup() { assertThat(send("PUT", BASE, all())).hasStatusOk(); }
+}

@@ -101,6 +101,8 @@ app:
     # Reuniones en línea (Cloudflare RealtimeKit). Las credenciales NO están aquí: son ajustes de plataforma cifrados (meetings.realtimekit.*).
     realtimekit:
       api-base-url: https://api.cloudflare.com/client/v4
+      # Base pública de la API para la URL del webhook que se pega en Cloudflare (topología Cloudflare: api.<dominio>).
+      webhook-base-url: ${CALENDAR_REALTIMEKIT_WEBHOOK_BASE_URL:https://api.${APP_BASE_DOMAIN:aulasvirtuales.cloud}}
       webhook-keys-url: https://api.realtime.cloudflare.com/.well-known/webhooks.json
       connect-timeout: PT5S
       request-timeout: PT15S
