@@ -71,3 +71,6 @@ Cada una con su coste si resultó errada.
 10. Nombre del evento `roomLeft` y valores de `LeaveRoomState` del kit (desviación 15; `rtk-meeting.tsx`).
 
 Además, confirmar los nombres reales de los presets y que el de participante no pueda iniciar/parar la grabación ni expulsar. Al cerrar cada punto, completar esta sección con el resultado (tipo de `storage_config` que funcionó, copia entre buckets sí/no, presets, orígenes).
+
+## Despliegue (2026-11-04)
+Fusionada en `main` (`03438ea6`) y desplegada en producción con el interruptor apagado en todas las instituciones: respaldo previo, V39 ensayada en una copia y aplicada (Flyway 38 → 39), backend ×2 + `platform-app` sanos y los dos Workers redesplegados. Sigue sin verificarse nada contra RealtimeKit real (los 10 puntos de `docs/deploy.md` §34.5). Al desplegar el backend también salió el SDK 0.3.1 ([[0094-video-sdk-0-3-limites-ayudas-y-descargas-en-el-sdk]]).

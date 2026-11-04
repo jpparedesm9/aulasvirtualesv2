@@ -2245,7 +2245,7 @@ Los hace el operador del servicio, en `https://video-api.kiwikoders.com`, antes 
 
 **Aula cómoda: mini reproductor y miniaturas (desplegada en producción el 2026-10-29, `main` en `0130e5c5`).** Sin migración V ni variable nueva (`VIDEO_SERVICE_ORIGINS` ya cubre la CSP; `MEDIA_VIDEOSERVICE_POSTER_VALIDITY` es opcional, entre `PT1H` y `PT23H`, `PT3H` por defecto). Reconstruir el backend y redesplegar los dos Workers (`aulasvirtuales-frontend` y `aulasvirtuales-admin`). Después, comprobar que `poster.jpg` responde 200 para un vídeo antiguo y uno nuevo, y que el mini reproductor y las miniaturas funcionan en un navegador real, en escritorio y en móvil. Ver [[0093-aula-comoda-poster-en-endpoint-aparte-y-mini-reproductor-css]].
 
-**SDK 0.3.1: límites y descargas en el SDK (rama `feat/video-sdk-0.3.0`, sin fusionar ni desplegar).** Sin migración V ni variable nueva: reconstruir solo el backend (`app` ×2 y `platform-app`); no hay cambio de frontend. `app.media.videoservice.request-timeout` debe ser positivo (si no, el arranque falla). Tras desplegar, comprobar que un análisis real se ingiere (conocimiento, fragmentos y Markdown) y que ninguna línea de registro lleva URLs. Ver [[0094-video-sdk-0-3-limites-ayudas-y-descargas-en-el-sdk]].
+**SDK 0.3.1: límites y descargas en el SDK (fusionada en `main` y desplegada en producción el 2026-11-04 junto con §34).** Sin migración V ni variable nueva: reconstruir solo el backend (`app` ×2 y `platform-app`); no hay cambio de frontend. `app.media.videoservice.request-timeout` debe ser positivo (si no, el arranque falla). Tras desplegar, comprobar que un análisis real se ingiere (conocimiento, fragmentos y Markdown) y que ninguna línea de registro lleva URLs. Ver [[0094-video-sdk-0-3-limites-ayudas-y-descargas-en-el-sdk]].
 
 ### 33.3 Humo
 
@@ -2271,7 +2271,7 @@ En una institución de prueba, con el servicio ya configurado.
 
 ## 34. Reuniones en la plataforma con RealtimeKit (V39)
 
-Spec: `docs/superpowers/specs/2026-11-03-reuniones-realtimekit-diseno.md` (sus §6, §8, §10 y §11 son el origen de esta sección) · plan: `docs/superpowers/plans/2026-11-03-reuniones-realtimekit.md` · decisiones y desviaciones: ADR 0095, `memory/decisions/0095-reuniones-realtimekit-grabadas-a-r2.md`. Implementada en la rama `feat/reuniones-realtimekit` (base `main` `5595573d`); **sin fusionar ni desplegar** al escribir esta sección. Requiere V38 ya aplicada: Flyway 38 → 39.
+Spec: `docs/superpowers/specs/2026-11-03-reuniones-realtimekit-diseno.md` (sus §6, §8, §10 y §11 son el origen de esta sección) · plan: `docs/superpowers/plans/2026-11-03-reuniones-realtimekit.md` · decisiones y desviaciones: ADR 0095, `memory/decisions/0095-reuniones-realtimekit-grabadas-a-r2.md`. Fusionada en `main` (`03438ea6`) y **desplegada en producción el 2026-11-04** (pasos 1 a 4 de 34.4: respaldo `pre-v39-20261104.dump`, V39 ensayada y aplicada, backend y los dos Workers); el interruptor sigue **apagado** en todas las instituciones y los pasos 5 a 7 (consola, webhook, activar en `testing`) y 34.5 siguen pendientes. Requiere V38 ya aplicada: Flyway 38 → 39.
 
 > **Antes de usarlo con usuarios reales hay que cerrar las «Verificaciones pendientes» de 34.5.** Nada de esto se ha probado contra RealtimeKit real ni en un navegador: el código se escribió contra la documentación pública de Cloudflare (2026-11-03) y contra un servidor falso en las pruebas. Todo lo marcado **POR VERIFICAR** es una suposición que solo se confirma en staging.
 

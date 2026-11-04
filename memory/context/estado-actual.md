@@ -8,7 +8,11 @@ tags: [contexto, estado, reuniones, realtimekit, grabaciones, aula, mini-reprodu
 
 # Estado actual
 
-## Reuniones RealtimeKit grabadas a R2 (2026-11-04) — IMPLEMENTADO EN LA RAMA `feat/reuniones-realtimekit`, SIN FUSIONAR NI DESPLEGAR
+## Reuniones RealtimeKit grabadas a R2 (2026-11-04) — FUSIONADO EN `main` (`03438ea6`) Y DESPLEGADO EN PRODUCCIÓN, INTERRUPTOR APAGADO EN TODAS LAS INSTITUCIONES
+
+**Desplegado el 2026-11-04 (fusión local `--no-ff`, push a origin):** respaldo previo `/root/backups/pre-v39-20261104.dump` (CT 103, 767 entradas, 2 eventos); V39 ensayada sobre una copia `aulas_v39test` (columnas, RLS forzada, políticas `definer_lookup`, función `SECURITY DEFINER`, recuentos intactos, `aulas_app` sin superusuario ni `bypassrls`) y la copia borrada; backend sincronizado por `tar` (borrado antes el `ArtifactUrlPolicy.java` obsoleto que dejó el SDK 0.3.1) y `docker-compose.api.yml up -d --build`: `app` ×2 y `platform-app` sanos, Flyway 38 → 39 («Successfully applied 1 migration»), 0 errores en los registros; Workers `aulasvirtuales-frontend` (`42b3259d`) y `aulasvirtuales-admin` (`071b2fc3`) con `REALTIMEKIT_ORIGINS` provisional. Humo sin sesión: apex, `testing.`, `/login` y readiness del API en 200, `admin.` en 302, webhook sin firma en 400. **Esto despliega también el SDK 0.3.1** (rama `feat/video-sdk-0.3.0`, ya en `main`, que seguía sin desplegar). **Pendiente del usuario:** la tarea 0 en staging (§34.5), configurar `/console/settings/realtimekit`, registrar el webhook (§34.2) y activar el interruptor en `testing` (§34.4 pasos 5–7). Hasta entonces nadie puede crear ni entrar a reuniones (`MEETINGS_NOT_ENABLED`).
+
+(Texto previo, escrito antes de fusionar:)
 
 Spec `docs/superpowers/specs/2026-11-03-reuniones-realtimekit-diseno.md` · plan `docs/superpowers/plans/2026-11-03-reuniones-realtimekit.md` (tareas 1–15 hechas; la 0, manual, pendiente) · decisiones, desviaciones y pendientes en [[0095-reuniones-realtimekit-grabadas-a-r2]] · runbook en `docs/deploy.md` §34. Base `main` `5595573d`; commits `5595573d..1fe69a5f` más memoria/despliegue (`5e2db4d9`) y la oleada de arreglos finales de la revisión de rama (backend, frontend y docs): importador que borra su asset huérfano, panel de grabaciones que conserva la lista ante un sondeo fallido, invalidación del material del curso al publicar, test de costura HTTP, correcciones de `docs/deploy.md` §34.
 
@@ -20,7 +24,7 @@ Spec `docs/superpowers/specs/2026-11-03-reuniones-realtimekit-diseno.md` · plan
 
 **Siguientes pasos:** verificaciones de la tarea 0 en staging (`docs/deploy.md` §34.5) → revisión final de la rama y fusión → desplegar siguiendo §34 (respaldo previo, V39, backend, Workers, configuración, webhook, activar en `testing`, humo 34.6). Seguimientos y menores diferidos de la revisión en [[backlog]]: botón «Subtítulos y búsqueda» (grabación → servicio de vídeo con `source: {profile,key}`), cobro por minutos, retención de grabaciones, idioma del kit, decidir el *upgrade* de Next.js 16.4.0 (aviso de vulnerabilidad conocida).
 
-## SDK 0.3.1: límites y descargas en el SDK (2026-10-30) — EN LA RAMA `feat/video-sdk-0.3.0`, SIN FUSIONAR NI DESPLEGAR
+## SDK 0.3.1: límites y descargas en el SDK (2026-10-30) — EN `main` Y DESPLEGADO EN PRODUCCIÓN EL 2026-11-04 (junto con las reuniones; no probado en producción con un análisis real)
 
 Commits `9317cf69` a `2e72517c` (más la memoria). Decisiones en [[0094-video-sdk-0-3-limites-ayudas-y-descargas-en-el-sdk]] (sigue a [[0092-video-service-sdk-0-2-0-subtitulos-y-transcripcion-bajo-demanda]]). Plan `docs/superpowers/plans/2026-10-30-video-sdk-0.3.0.md`.
 
