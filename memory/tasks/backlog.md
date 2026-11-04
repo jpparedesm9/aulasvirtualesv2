@@ -1,6 +1,6 @@
 ---
 tipo: backlog
-actualizado: 2026-11-03
+actualizado: 2026-11-04
 tags: [tarea, backlog]
 ---
 
@@ -925,3 +925,22 @@ Ver [[0085-video-service-webhook-como-disparador-y-sondeo-como-verdad]] … [[00
 - [ ] Retención automática de grabaciones no publicadas y su tamaño en la consola.
 - [ ] Idioma del kit de UI (si Cloudflare lo expone) y tema con los colores de la institución.
 - [ ] Invitados externos por enlace, sala de espera, grabación manual; asistencia automática desde `meeting.participantJoined`.
+- [ ] **Next.js 16.4.0 con aviso de vulnerabilidad conocida:** `pnpm build` aborta la primera vez y sugiere `next upgrade --agent=security`; no se ejecutó (salida de herramienta). Decidir el *upgrade* de forma explícita.
+- [ ] **Verificar la sala en staging** (tarea 0 del plan, `docs/deploy.md` §34.5): tipo de `storage_config`, JSON real del webhook, `realtimekit_bucket_config`, `CopyObject` entre buckets, orígenes del kit y `style-src`, clave pública del webhook, idioma, presets.
+
+## Reuniones RealtimeKit: menores diferidos de la revisión (2026-11-04)
+Salidos de la revisión por tareas ([[0095-reuniones-realtimekit-grabadas-a-r2]]); se omiten los puramente cosméticos.
+- **T1:** `event_recording` fuera de los respaldos: un `BackupContributor` si se quiere restaurarlas.
+- **T2:** el cliente no recorta `maxSeconds` (lo hace el servicio de reuniones); `FakeRealtimeKit` no valida ids de reunión; sin tests de ruta/`persist_chat`/picture; `close()` del cliente HTTP espera las peticiones en vuelo.
+- **T3:** el `PUT …/tenants/{id}/meetings` acepta `{}` sin `@Valid/@NotNull` (falla cerrado: apaga); carrera de primera creación de `tenant_quota`; sin test de coexistencia con `video_provider`.
+- **T4:** `clearMeeting` corre en cada ocurrencia que cambia aunque no haya proveedor; sin tests de `scope=ALL` moviendo hora, `regenerate`/`convertToSeries` con proveedor ni de `THIS` que separa una ocurrencia con proveedor; `copyEdited` con `""` en un evento sin proveedor podría copiar kind/URL/address a las ocurrencias; `Materials.meetingsEnabled()` añade una lectura de cuota por página de calendario.
+- **T5:** ante una caída de RealtimeKit cada primera entrada concurrente hace su propia llamada fallida (acotado; un circuit breaker queda para el futuro); sin prueba de mutación de `meetingIsCreatedOnce` quitando `FOR UPDATE`; sin test del NOT_FOUND por borrado entre lectura y bloqueo.
+- **T6:** `meeting.started` tardío tras `meeting.ended` deja el evento «en curso» hasta el barrido (aceptado); sin test de entrega duplicada concurrente ni de cuerpo chunked; sin cota máxima de la clave obsoleta del verificador durante una caída persistente del endpoint de claves.
+- **T7:** el `ScheduledThreadPoolExecutor` del vigilante sin `setRemoveOnCancelPolicy(true)` (tarea cancelada en cola hasta 30 min); `fromBucket` propaga `S3Exception` cruda ante 403 en el HEAD del origen; sin filtrado SSRF de hosts (solo recibe URLs de la API autenticada); R2 real (`CopyObject` entre buckets, multipart) solo con mocks.
+- **T8:** duplicados de encolado sin set de en-vuelo; notificación de «grabación lista» en transacción aparte (at-most-once ante caída entre `READY` y el aviso); sin tests de `error` malformado, cola llena ni aislamiento por fila.
+- **T9:** `regenerate` (editar la serie) borra ocurrencias futuras que pueden estar ya grabadas sin limpiar sus assets, y las cascadas por borrado de curso/tenant tampoco; `publishRecording` confía en el `size` del llamador (no lo compara con el asset); `delete` de una grabación comprueba el estado sobre la fila leída antes (carrera teórica con un reintento de `FAILED`); sin test de docente de OTRO curso, de borrado `THIS`, ni de asset de propósito/tenant erróneo; Javadoc de `RecordingPublisher.publish` desactualizado.
+- **T10:** `webhookUrl` lee un `@Value` propio en vez de `RealtimeKitProperties`; `webhookUrlEndsWithPath` con dominio fijo (frágil si `APP_BASE_DOMAIN` está en el entorno); sin test de que `/test` audita `calendar.realtimekit.test` ni de la auditoría al borrar un campo.
+- **T11:** faltan tests de borrador obsoleto (PLATFORM→IN_PERSON en el mismo diálogo), de IN_PERSON→PLATFORM, de serie `scope=ALL`, de doble clic en confirmar y del borde inclusivo de `closesAt`; `meetingsEnabled` con defecto `false` en EventCard/MonthView/EventDetailDialog/OwnerActions (un llamador que lo olvide oculta la opción en silencio) y `?? false` mientras carga un rango nuevo; revisar visualmente el campo URL a ancho completo.
+- **T12:** `realtimeSource` acepta `https://*.com` (comodín de TLD; solo env del operador): exigir ≥ 2 etiquetas tras `*.`; el test «no pide el token dos veces» no usa `<StrictMode>`; `HTTPS://` en mayúsculas pasa la regex pero no genera gemelo `wss`; la pantalla de carga de la sala sin `<h1>`/`<title>`; `backHref` sin `encodeURIComponent` del `courseId`; la sala no se ha abierto en un navegador.
+- **T13:** `if (isError || !data)` en `recordings-panel` muestra el error aunque haya datos cacheados válidos tras un fallo de sondeo (usar `isError && !data`); `usePublishRecording` no invalida la caché del material del curso (el vídeo tarda ≤ 30 s o un remonte en aparecer en la pestaña de contenido); `expiresAt` del playback ignorado (tras 1 h el seek falla hasta reabrir); dos grabaciones del mismo día con el mismo nombre accesible; sin tests de doble clic en Publicar, parada del sondeo al colapsar ni 403 en la lista.
+- **T14:** «Probar» envía `getValues()` sin pasar por zod/trim; carrera: el resultado de un test antiguo tras editar; el titular `testOk` «Todo en orden» sobrestima (las claves de la bandeja tecleadas no se ejercitan); el `detail` 422 del servidor va en español en la UI inglesa; sin test de las dos ramas `.catch(()=>null)` de `page.tsx` ni de los 8 mapeos de `field`.
