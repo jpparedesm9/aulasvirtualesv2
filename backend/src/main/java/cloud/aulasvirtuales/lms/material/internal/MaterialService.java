@@ -67,6 +67,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Service;
@@ -150,6 +152,10 @@ public class MaterialService implements Materials {
     @Override
     @Transactional(readOnly = true)
     public QuotaView quota() { return quotas.current(); }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean meetingsEnabled() { return quotas.meetingsEnabled(); }
 
     @Override
     @Transactional(readOnly = true)
@@ -845,6 +851,38 @@ public class MaterialService implements Materials {
             CourseItem i = items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), me));
             return VideoUploadTicket.s3(i.getId(), upload);
         });
+    }
+
+    /** Spec reuniones §3.2: como {@link #createS3VideoUpload} pero el asset ya está READY, así que el vídeo nace listo (sin ticket ni PUT). */
+    @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public UUID publishRecording(UUID courseId, UUID sectionId, UUID assetId, String title, long sizeBytes, Integer durationSeconds, UUID createdBy) {
+        String name = requireTitle(title);
+        try {
+            return tx.execute(st -> {
+                // antes de pedir permisos: una sección de otro curso es 404 para quien no puede editar aquel curso, sin delatar que existe
+                if (!courseId.equals(sections.findCourseId(sectionId).orElse(null))) throw new DomainException(ErrorCode.NOT_FOUND);
+                CourseSection s = lockedEditableSection(sectionId);
+                Optional<VideoView> existing = videos.findByAsset(assetId);
+                if (existing.isPresent()) return publishedItemOf(existing.get().id(), courseId);   // reintento tras una caída: el mismo ítem
+                assets.find(assetId).filter(a -> "READY".equals(a.status()) && AssetPurpose.COURSE_VIDEO.name().equals(a.purpose()))
+                        .orElseThrow(() -> new DomainException(ErrorCode.NOT_FOUND));
+                quotas.lockInstitution();
+                quotas.checkVideoUpload(sizeBytes);
+                VideoView v = videos.registerS3(assetId, name, sizeBytes, createdBy);
+                videos.markS3Ready(v.id(), sizeBytes, durationSeconds);   // el flush de su consulta lleva el índice único media_video_asset_uq
+                return items.save(CourseItem.video(UUID.randomUUID(), courseId, s.getId(), name, nextItemPosition(s.getId()), v.id(), createdBy)).getId();
+            });
+        } catch (DataIntegrityViolationException e) {
+            if (!String.valueOf(NestedExceptionUtils.getMostSpecificCause(e).getMessage()).contains("media_video_asset_uq")) throw e;
+            throw new DomainException(ErrorCode.RECORDING_ALREADY_PUBLISHED);
+        }
+    }
+
+    /** El ítem del curso cuyo vídeo es {@code videoId}; si el vídeo es de otro curso (o de ninguno), RECORDING_ALREADY_PUBLISHED. */
+    private UUID publishedItemOf(UUID videoId, UUID courseId) {
+        return items.findByVideoId(videoId).stream().filter(i -> i.getCourseId().equals(courseId)).findFirst().map(CourseItem::getId)
+                .orElseThrow(() -> new DomainException(ErrorCode.RECORDING_ALREADY_PUBLISHED));
     }
 
     /** MP4 o WebM (en minúsculas, sin parámetros); cualquier otro tipo, 422 VIDEO_FORMAT_UNSUPPORTED con el tipo en el mensaje. */

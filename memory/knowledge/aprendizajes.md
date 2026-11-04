@@ -1,6 +1,6 @@
 ---
 tipo: conocimiento
-actualizado: 2026-10-27
+actualizado: 2026-11-04
 tags: [conocimiento, aprendizajes]
 ---
 
@@ -687,3 +687,17 @@ Decisiones: [[0042-motor-del-foro-por-espacio-y-actividad]], [[0043-responde-pri
 - **Un brief puede suponer una API que no existe:** leer el código del SDK antes de construir; aquí la 0.3.0 no tenía descarga cruda y se pidió la 0.3.1.
 - **El timeout del SDK es ahora un plazo total** (hasta el último byte), no solo de conexión; y las respuestas tienen tope de 256 KB.
 - **`trustOrigin` y los fakes de prueba:** si API y entrega comparten origen, los artefactos son de confianza sin `trustOrigin`; para probar el camino positivo hace falta una entrega en otro origen.
+
+## 2026-11-04 — Reuniones RealtimeKit ([[0095-reuniones-realtimekit-grabadas-a-r2]])
+- **RealtimeKit no graba HLS a un bucket** (solo MP4/WebM compuesto) y VideoProcessor rechaza HLS de entrada: «grabar en HLS para ahorrar la conversión» no existe; el ahorro es no transcodificar (MP4 como vídeo S3).
+- **Spring MVC en DEBUG loguea los records por `toString`:** un DTO con un token (`MeetingJoin`, la URL de reproducción) lo filtra al log; enmascarar su `toString` y probarlo (`tokenIsNeverLogged` detectó la fuga real).
+- **Esperar un `FOR UPDATE` dentro de la BD retiene conexiones de Hikari** (pool 10/8) mientras otro hace una llamada REST lenta: usar `FOR UPDATE SKIP LOCKED` y que los demás sondeen fuera de transacción (cada ≈200 ms).
+- **«Tocar `updated_at = now()`» no distingue una fila reclamada de una libre:** reclamar con un arrendamiento de fecha futura (`updated_at = now() + 45 min`) y que el barrido solo tome las vencidas; y toda actualización de ese campo debe ir guardada por el estado (un `touch` sin guarda liberó un arrendamiento vivo).
+- **Una firma válida de Cloudflare solo prueba «viene de Cloudflare», no «de nuestra app»:** no confiar en URLs del payload del webhook (SSRF/importación hostil); pedirlas siempre a la API autenticada.
+- **`java.net.http.HttpRequest.timeout` solo cubre hasta las cabeceras:** un cuerpo que se queda parado bloquea el hilo para siempre; hace falta un plazo total con un vigilante que cierre el flujo.
+- **Un test de redirecciones que apunta a un puerto cerrado pasa también sin `Redirect.NEVER`:** la redirección debe apuntar a un servidor vivo para que el test detecte la regresión (se comprobó mutando a `Redirect.NORMAL`).
+- **Un bean `Executor` apaga el `applicationTaskExecutor` de Spring Boot:** para una cola propia usar un `ThreadPoolTaskExecutor` privado dentro de la clase, no un bean.
+- **`@TransactionalEventListener` no se dispara si el evento se publica en `afterCommit`** (ya no hay transacción): usar `@EventListener` que solo encola el trabajo.
+- **El presupuesto de bundle cuenta `next/dynamic` pero no `React.lazy`:** la sección «Grabaciones» en `React.lazy` no sube la cifra de `/tenant/courses/[id]` (el límite subió 319 → 321 KB por el diálogo); el kit de RealtimeKit (≈585 KB perezosos) va en su propia ruta con límite propio.
+- **`pnpm build` aborta la primera vez** con el aviso de vulnerabilidad conocida de Next.js 16.4.0 que sugiere ejecutar `next upgrade --agent=security`; el reintento compila. Es salida de la herramienta: no se ejecutó (decisión del usuario; en [[backlog]]).
+- **Oleada de arreglos finales de RealtimeKit (2026-11-04):** (1) un asset importado por un importador cuyo `attachAsset`/`ready` devuelve `false` (evento borrado durante la importación, o un segundo importador que terminó antes tras vencer el arrendamiento) queda huérfano para siempre: el importador lo borra él mismo (`Assets.delete` en `REQUIRES_NEW`, con try/catch) y **nunca** si la fila ya lo referencia (otro importador pudo adoptarlo); (2) un `@MockitoSpyBean` sobre un `@Transactional` envuelve el objetivo DENTRO del proxy: un `doAnswer` que escribe por otra conexión tras `callRealMethod()` se queda esperando el bloqueo de fila de la propia transacción (la suite se cuelga sin error): actuar ANTES de la llamada real; (3) un test de costura (webhook firmado → cola real → `READY` → publicar → ítem borrador) pasa a la primera: su RED se demuestra con una mutación (anular `ready`); (4) con `useQuery`, `isError` también es `true` con datos en caché tras un sondeo fallido: el error solo sustituye a la lista si no hay datos (`isError && !data`); (5) lo publicado fuera del módulo `material` (vídeo desde una grabación) tiene que invalidar `materialKey(courseId, view)` de las dos vistas, o la pestaña de contenido tarda hasta su próximo refresco.

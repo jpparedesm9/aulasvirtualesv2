@@ -3,7 +3,7 @@ import { expectNoA11yViolations } from '@/test/a11y';
 import { mockCoverCrop } from '@/test/cover-crop';
 import { act, fireEvent, renderWithProviders as render, screen, userEvent, waitFor, within } from '@/test/render';
 import { EventDialog } from './event-dialog';
-import { event, weeklyOccurrence } from './fixtures';
+import { event, platformMeeting, weeklyOccurrence } from './fixtures';
 
 // Cada prueba tipea en varios campos y abre Selects de Radix: 2,7–3,6 s en solitario, y bajo la
 // carga de la suite completa en paralelo superan los 5 s por defecto. Se amplía solo en este fichero.
@@ -63,7 +63,7 @@ const fillOnline = async () => {
 
 describe('EventDialog', () => {
   it('creates an online event converting the wall-clock time in the chosen zone', async () => {
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     expect(screen.getByRole('dialog', { name: 'Nuevo evento' })).toBeInTheDocument();
     await fillOnline();
     await pick(/^Duración/, '1 h 30 min');
@@ -77,7 +77,7 @@ describe('EventDialog', () => {
   });
 
   it('converts with another zone picked in the time zone select', async () => {
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await fillOnline();
     await pick(/^Zona horaria/, 'Europe/Madrid');
     await save();
@@ -85,7 +85,7 @@ describe('EventDialog', () => {
   });
 
   it('offers the user zone first in the time zone select', async () => {
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await userEvent.click(screen.getByRole('combobox', { name: /^Zona horaria/ }));
     const options = await screen.findAllByRole('option');
     expect(options[0]).toHaveTextContent('America/Guayaquil');
@@ -93,14 +93,14 @@ describe('EventDialog', () => {
   });
 
   it('posts institution events to /events when courseId is null', async () => {
-    render(<EventDialog courseId={null} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId={null} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await fillOnline();
     await save();
     await waitFor(() => expect(postedUrls).toEqual(['/bff/tenant/events']));
   });
 
   it('switching to in-person asks for an address and drops the url', async () => {
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await fillOnline();
     await pick(/^Modalidad/, 'Presencial');
     expect(screen.queryByLabelText(/^Enlace de la reunión/)).toBeNull();
@@ -115,7 +115,7 @@ describe('EventDialog', () => {
   });
 
   it('rejects a non-https url before sending', async () => {
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await userEvent.type(title(), 'Clase');
     fireEvent.change(when(), { target: { value: '2026-11-03T10:00' } });
     await userEvent.type(screen.getByLabelText(/^Enlace de la reunión/), 'http://zoom.us/j/1');
@@ -126,7 +126,7 @@ describe('EventDialog', () => {
   });
 
   it('requires a date, a title and the meeting link', async () => {
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await save();
     expect(await screen.findByText('Escribe un título.')).toBeInTheDocument();
     expect(screen.getByText('Indica la fecha y la hora.')).toBeInTheDocument();
@@ -137,7 +137,7 @@ describe('EventDialog', () => {
   });
 
   it('edits an existing event prefilled in its zone and sends only the changed fields', async () => {
-    render(<EventDialog courseId="c1" event={event({ timezone: 'America/Guayaquil' })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" event={event({ timezone: 'America/Guayaquil' })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
     expect(screen.getByRole('dialog', { name: 'Editar evento' })).toBeInTheDocument();
     expect(when()).toHaveValue('2026-11-03T10:00');
     expect(screen.getByRole('combobox', { name: /^Zona horaria/ })).toHaveTextContent('America/Guayaquil');
@@ -151,7 +151,7 @@ describe('EventDialog', () => {
   });
 
   it('compares the start by instant: the same instant in another zone only changes the zone', async () => {
-    render(<EventDialog courseId="c1" event={event({ timezone: 'America/Guayaquil' })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" event={event({ timezone: 'America/Guayaquil' })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
     await pick(/^Zona horaria/, 'UTC');
     fireEvent.change(when(), { target: { value: '2026-11-03T15:00' } });
     await save();
@@ -159,7 +159,7 @@ describe('EventDialog', () => {
   });
 
   it('sends the new start and duration when they change', async () => {
-    render(<EventDialog courseId="c1" event={event()} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" event={event()} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
     fireEvent.change(when(), { target: { value: '2026-11-10T10:00' } });
     await pick(/^Duración/, '2 h');
     await save();
@@ -168,7 +168,7 @@ describe('EventDialog', () => {
 
   it('shows the translated server error and keeps the draft', async () => {
     failWith = { status: 422, code: 'EVENT_INVALID_WINDOW' };
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await fillOnline();
     await save();
     expect(await screen.findByRole('alert')).toHaveTextContent('La fecha debe estar entre hace un año y dentro de dos');
@@ -180,14 +180,14 @@ describe('EventDialog', () => {
 
   it('falls back to a generic message for unknown server errors', async () => {
     failWith = { status: 500, code: 'INTERNAL_ERROR' };
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await fillOnline();
     await save();
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo guardar el evento. Inténtalo de nuevo.');
   });
 
   it('saves only once on a double click', async () => {
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await fillOnline();
     await userEvent.dblClick(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
@@ -195,7 +195,7 @@ describe('EventDialog', () => {
   });
 
   it('uploads a cover and sends its assetId', async () => {
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await fillOnline();
     const file = new File(['png'], 'portada.png', { type: 'image/png' });
     await userEvent.upload(screen.getByLabelText(/^Portada/), file);
@@ -214,7 +214,7 @@ describe('EventDialog', () => {
   });
 
   it('removes a picked cover with Quitar and rejects one over 5 MB', async () => {
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await userEvent.upload(screen.getByLabelText(/^Portada/), new File([new Uint8Array(5 * 1024 * 1024 + 1)], 'grande.png', { type: 'image/png' }));
     expect(await screen.findByText('La portada supera los 5 MB.')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Vista previa de la portada' })).toBeNull();
@@ -233,7 +233,7 @@ describe('EventDialog', () => {
 
   it('uploads the cover again after the server rejects it as invalid', async () => {
     failWith = { status: 422, code: 'EVENT_COVER_INVALID' };
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await fillOnline();
     await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['png'], 'portada.png', { type: 'image/png' }));
     await applyCrop();
@@ -254,7 +254,7 @@ describe('EventDialog', () => {
     };
 
     it('Guardar does not submit: it asks to apply or cancel the crop, and saves once that is done', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await fillOnline();
       await startCrop();
       await save();
@@ -270,7 +270,7 @@ describe('EventDialog', () => {
 
     it('Escape cancels the crop and keeps the dialog open; a second Escape closes it', async () => {
       const onClose = vi.fn();
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={onClose} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={onClose} onSaved={onSaved} />);
       await startCrop();
       await userEvent.keyboard('{Escape}');
       expect(screen.queryByRole('group', { name: 'Encuadra la portada' })).toBeNull();
@@ -298,7 +298,7 @@ describe('EventDialog', () => {
     afterEach(() => vi.unstubAllGlobals());
 
     it('ignores a file that finishes reading after a newer pick', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['a'], 'a.png', { type: 'image/png' }));
       await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['b'], 'b.png', { type: 'image/png' }));
       load(1);
@@ -310,7 +310,7 @@ describe('EventDialog', () => {
     });
 
     it('Quitar discards a file still being read', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['a'], 'a.png', { type: 'image/png' }));
       load(0);
       fireEvent.load(screen.getByRole('img', { name: 'Imagen que se recorta' }));
@@ -327,7 +327,7 @@ describe('EventDialog', () => {
     });
 
     it('aborts the read on unmount', async () => {
-      const { unmount } = render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      const { unmount } = render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.upload(screen.getByLabelText(/^Portada/), new File(['a'], 'a.png', { type: 'image/png' }));
       unmount();
       expect(readers[0]!.aborted).toBe(true);
@@ -335,13 +335,13 @@ describe('EventDialog', () => {
   });
 
   it('shows the current cover of an edited event', () => {
-    render(<EventDialog courseId="c1" event={event({ coverUrl: 'https://cdn.example/c.png' })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" event={event({ coverUrl: 'https://cdn.example/c.png' })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
     expect(screen.getByRole('img', { name: 'Vista previa de la portada' })).toHaveAttribute('src', 'https://cdn.example/c.png');
   });
 
   it('Cancelar closes without saving', async () => {
     const onClose = vi.fn();
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={onClose} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={onClose} onSaved={onSaved} />);
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
     expect(onClose).toHaveBeenCalled();
     expect(calls).toHaveLength(0);
@@ -351,7 +351,7 @@ describe('EventDialog', () => {
     const body = (i = 0) => patched[i] as Record<string, unknown>;
 
     it('creates a weekly series with the start day and a count', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await fillOnline();
       await pick(/Repetir/, 'Cada semana');
       await userEvent.click(screen.getByRole('button', { name: /jueves/i }));
@@ -362,13 +362,13 @@ describe('EventDialog', () => {
     });
 
     it('shows the block disabled until the date is picked', () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       expect(screen.getByRole('combobox', { name: /Repetir/ })).toBeDisabled();
       expect(screen.getByText('Elige primero la fecha')).toBeInTheDocument();
     });
 
     it('does not send recurrence when the event does not repeat', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await fillOnline();
       await save();
       await waitFor(() => expect(posted).toHaveLength(1));
@@ -376,7 +376,7 @@ describe('EventDialog', () => {
     });
 
     it('the start weekday chip is pressed and disabled', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await fillOnline();
       await pick(/Repetir/, 'Cada semana');
       const tuesday = screen.getByRole('button', { name: /martes/i });
@@ -386,7 +386,7 @@ describe('EventDialog', () => {
     });
 
     it('ends on a date when the until radio is chosen', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await fillOnline();
       await pick(/Repetir/, 'Cada día');
       await userEvent.click(screen.getByRole('radio', { name: 'El' }));
@@ -397,7 +397,7 @@ describe('EventDialog', () => {
     });
 
     it('shows the count error and does not submit', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await fillOnline();
       await pick(/Repetir/, 'Cada día');
       await userEvent.clear(screen.getByLabelText(/veces/));
@@ -408,7 +408,7 @@ describe('EventDialog', () => {
     });
 
     it('editing an occurrence asks for the scope and sends THIS by default without recurrence', async () => {
-      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       expect(screen.getByRole('radio', { name: 'Solo este evento' })).toBeChecked();
       expect(screen.getByRole('combobox', { name: /Repetir/ })).toBeDisabled();
       await userEvent.clear(title());
@@ -420,7 +420,7 @@ describe('EventDialog', () => {
     });
 
     it('with "all events" a changed rule is sent with scope ALL', async () => {
-      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
       expect(screen.getByText(/a partir de este evento/)).toBeInTheDocument();
       expect(screen.getByRole('combobox', { name: /Repetir/ })).toBeEnabled();
@@ -432,7 +432,7 @@ describe('EventDialog', () => {
     });
 
     it('with "all events" and an unchanged rule it sends no recurrence', async () => {
-      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
       await userEvent.clear(title());
       await userEvent.type(title(), 'Nuevo nombre');
@@ -443,7 +443,7 @@ describe('EventDialog', () => {
     });
 
     it('warns that future events are recreated when the rule, the day or the zone changes, but not for a title change', async () => {
-      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       const warning = /La nueva repetición se aplica desde este evento; los anteriores no cambian/;
       expect(screen.queryByText(warning)).toBeNull();
       await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
@@ -463,13 +463,13 @@ describe('EventDialog', () => {
     });
 
     it('does not warn with the "this event" scope even if the day changes', async () => {
-      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       fireEvent.change(when(), { target: { value: '2026-11-04T10:00' } });
       expect(screen.queryByText(/La nueva repetición se aplica desde este evento/)).toBeNull();
     });
 
     it('turns an event without series into a series with scope ALL', async () => {
-      render(<EventDialog courseId="c1" event={event()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={event()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       expect(screen.queryByRole('radio', { name: 'Solo este evento' })).toBeNull();
       await pick(/Repetir/, 'Cada día');
       await save();
@@ -480,7 +480,7 @@ describe('EventDialog', () => {
 
     it('shows the translated server error for an invalid recurrence', async () => {
       failWith = { status: 422, code: 'EVENT_RECURRENCE_INVALID' };
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await fillOnline();
       await pick(/Repetir/, 'Cada día');
       await save();
@@ -489,7 +489,7 @@ describe('EventDialog', () => {
 
     it('with "all events" from an occurrence detached to another day, a title change sends no recurrence', async () => {
       const friday = weeklyOccurrence({ detached: true, startsAt: '2026-11-06T15:00:00Z', endsAt: '2026-11-06T16:00:00Z' });
-      render(<EventDialog courseId="c1" event={friday} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={friday} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
       expect(screen.queryByText(/La nueva repetición se aplica/)).toBeNull();
       await userEvent.clear(title());
@@ -502,7 +502,7 @@ describe('EventDialog', () => {
 
     it('with "all events" the count starts with the occurrences left from this one', async () => {
       const tenth = weeklyOccurrence({ startsAt: '2026-11-10T15:00:00Z', endsAt: '2026-11-10T16:00:00Z' });
-      render(<EventDialog courseId="c1" event={tenth} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={tenth} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       // «Solo este evento» muestra la serie tal cual (6 veces); «Todos», las que quedan desde el 10 (10, 12, 17 y 19).
       expect(screen.getByLabelText(/veces/)).toHaveValue(6);
       await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
@@ -516,7 +516,7 @@ describe('EventDialog', () => {
     });
 
     it('creating a weekly series and then changing the date replaces the start weekday and moves an until that falls before it', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await fillOnline();
       await pick(/Repetir/, 'Cada semana');
       await userEvent.click(screen.getByRole('button', { name: /jueves/i }));
@@ -531,7 +531,7 @@ describe('EventDialog', () => {
     });
 
     it('with "all events" changing the date replaces the start weekday of the rule', async () => {
-      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
       fireEvent.change(when(), { target: { value: '2026-11-04T10:00' } });   // miércoles
       expect(screen.getByRole('button', { name: /martes/i })).toHaveAttribute('aria-pressed', 'false');
@@ -542,7 +542,7 @@ describe('EventDialog', () => {
 
     it('explains a day already taken by another occurrence of the series', async () => {
       failWith = { status: 409, code: 'CONFLICT' };
-      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
       fireEvent.change(when(), { target: { value: '2026-11-05T10:00' } });
       await save();
@@ -550,7 +550,7 @@ describe('EventDialog', () => {
     });
 
     it('has no axe violations with the weekly block open', async () => {
-      render(<EventDialog courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={weeklyOccurrence()} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
       await userEvent.click(screen.getByRole('button', { name: /lunes/i }));
       await expectNoA11yViolations(document.body);
@@ -563,7 +563,7 @@ describe('EventDialog', () => {
     const nightShift = { id: 'k1', name: 'Turno noche' };
 
     it('creates an event limited to a cohort and sends its id', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await fillOnline();
       expect(await screen.findByRole('radio', { name: 'Todo el curso' })).toBeChecked();
       expect(screen.queryByRole('combobox', { name: /^Cohorte/ })).toBeNull();
@@ -577,7 +577,7 @@ describe('EventDialog', () => {
     });
 
     it('sends a null cohort for the whole course', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await fillOnline();
       await screen.findByRole('radio', { name: 'Todo el curso' });
       await save();
@@ -586,7 +586,7 @@ describe('EventDialog', () => {
     });
 
     it('asks for a cohort when "Una cohorte" has none chosen and sends nothing', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await fillOnline();
       await userEvent.click(await cohortRadio());
       await save();
@@ -598,21 +598,21 @@ describe('EventDialog', () => {
 
     it('does not show "Para" when there are no eligible cohorts', async () => {
       cohorts = [];
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await waitFor(() => expect(cohortsUrls).toHaveLength(1));
       expect(screen.queryByText('Para')).toBeNull();
       expect(screen.queryByRole('radio', { name: 'Todo el curso' })).toBeNull();
     });
 
     it('names the first option after the institution for an institution event', async () => {
-      render(<EventDialog courseId={null} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId={null} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       expect(await screen.findByRole('radio', { name: 'Toda la institución' })).toBeChecked();
       expect(screen.queryByRole('radio', { name: 'Todo el curso' })).toBeNull();
       expect(cohortsUrls).toEqual(['/bff/tenant/calendar/cohorts']);
     });
 
     it('editing without touching the cohort does not send the audience; changing it does', async () => {
-      const { unmount } = render(<EventDialog courseId="c1" event={event({ cohort: nightShift })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      const { unmount } = render(<EventDialog meetingsEnabled={false} courseId="c1" event={event({ cohort: nightShift })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
       expect(await cohortRadio()).toBeChecked();
       expect(cohortSelect()).toHaveTextContent('Turno noche');
       await userEvent.clear(title());
@@ -621,7 +621,7 @@ describe('EventDialog', () => {
       await waitFor(() => expect(patched).toHaveLength(1));
       expect(patched[0]).toEqual({ title: 'Otro' });
       unmount();
-      render(<EventDialog courseId="c1" event={event({ cohort: nightShift })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={event({ cohort: nightShift })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.click(await screen.findByRole('radio', { name: 'Todo el curso' }));
       await save();
       await waitFor(() => expect(patched).toHaveLength(2));
@@ -629,7 +629,7 @@ describe('EventDialog', () => {
     });
 
     it('limits a whole-course event to a cohort when editing', async () => {
-      render(<EventDialog courseId="c1" event={event()} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={event()} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.click(await cohortRadio());
       await pick(/^Cohorte/, 'Turno noche');
       await save();
@@ -638,7 +638,7 @@ describe('EventDialog', () => {
     });
 
     it('shows the cohort of the event as selected even if it is no longer eligible', async () => {
-      render(<EventDialog courseId="c1" event={event({ cohort: { id: 'k9', name: 'Turno mañana' } })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={event({ cohort: { id: 'k9', name: 'Turno mañana' } })} defaultTimezone="UTC" onClose={() => {}} onSaved={onSaved} />);
       expect(await cohortRadio()).toBeChecked();
       expect(cohortSelect()).toHaveTextContent('Turno mañana');
       await userEvent.click(cohortSelect());
@@ -647,7 +647,7 @@ describe('EventDialog', () => {
     });
 
     it('in a series occurrence the audience is disabled with "Solo este evento" and enabled with "Todos"', async () => {
-      render(<EventDialog courseId="c1" event={weeklyOccurrence({ cohort: nightShift })} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={weeklyOccurrence({ cohort: nightShift })} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       expect(await cohortRadio()).toBeDisabled();
       expect(screen.getByRole('radio', { name: 'Todo el curso' })).toBeDisabled();
       expect(cohortSelect()).toBeDisabled();
@@ -662,7 +662,7 @@ describe('EventDialog', () => {
     });
 
     it('never sends the audience with "Solo este evento", even if it was changed under "Todos"', async () => {
-      render(<EventDialog courseId="c1" event={weeklyOccurrence({ cohort: nightShift })} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" event={weeklyOccurrence({ cohort: nightShift })} defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.click(screen.getByRole('radio', { name: 'Todos los eventos de la serie' }));
       await userEvent.click(await screen.findByRole('radio', { name: 'Todo el curso' }));
       await userEvent.click(screen.getByRole('radio', { name: 'Solo este evento' }));
@@ -677,7 +677,7 @@ describe('EventDialog', () => {
 
     it('shows the translated server error for an invalid cohort', async () => {
       failWith = { status: 422, code: 'EVENT_COHORT_INVALID' };
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await fillOnline();
       await userEvent.click(await cohortRadio());
       await pick(/^Cohorte/, 'Turno noche');
@@ -686,7 +686,7 @@ describe('EventDialog', () => {
     });
 
     it('has no axe violations with the cohort selector open', async () => {
-      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+      render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
       await userEvent.click(await cohortRadio());
       await save();
       await screen.findByText('Elige una cohorte');
@@ -695,9 +695,138 @@ describe('EventDialog', () => {
   });
 
   it('has no axe violations', async () => {
-    render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
+    render(<EventDialog meetingsEnabled={false} courseId="c1" defaultTimezone="America/Guayaquil" onClose={() => {}} onSaved={onSaved} />);
     await save();
     await screen.findByText('Escribe un título.');
     await expectNoA11yViolations(document.body);
+  });
+
+  describe('meeting on the platform', () => {
+    const dialog = (props: Partial<Parameters<typeof EventDialog>[0]> = {}) =>
+      render(<EventDialog courseId="c1" defaultTimezone="America/Guayaquil" meetingsEnabled onClose={() => {}} onSaved={onSaved} {...props} />);
+    const platformEvent = () => event({ meeting: platformMeeting(), locationUrl: 'https://aulas.test/meet/e1' });
+    const platformRadio = () => screen.getByRole('radio', { name: /Reunión en la plataforma/ });
+    const externalRadio = () => screen.getByRole('radio', { name: /Enlace externo/ });
+    const confirmSwitch = async () => {
+      const alert = await screen.findByRole('alertdialog');
+      expect(within(alert).getByText('Las grabaciones existentes se conservan.')).toBeInTheDocument();
+      await userEvent.click(within(alert).getByRole('button', { name: 'Guardar' }));
+    };
+
+    it('creates a platform meeting without a url', async () => {
+      dialog();
+      expect(externalRadio()).toBeChecked();
+      await userEvent.type(title(), 'Clase en vivo');
+      fireEvent.change(when(), { target: { value: '2026-11-03T10:00' } });
+      await userEvent.click(platformRadio());
+      expect(screen.queryByLabelText(/^Enlace de la reunión/)).toBeNull();
+      expect(screen.getByText('La reunión se abre 15 min antes y se graba automáticamente')).toBeInTheDocument();
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]).toEqual({ title: 'Clase en vivo', description: '', startsAt: '2026-11-03T15:00:00.000Z', durationMinutes: 60, timezone: 'America/Guayaquil',
+        locationKind: 'ONLINE', meetingProvider: 'REALTIMEKIT', audience: { cohortId: null } });
+      expect(posted[0]).not.toHaveProperty('locationUrl');
+    });
+
+    it('hides the platform option when meetings are disabled', async () => {
+      dialog({ meetingsEnabled: false });
+      expect(screen.getByLabelText(/^Enlace de la reunión/)).toBeInTheDocument();
+      expect(screen.queryByRole('radio', { name: /Reunión en la plataforma/ })).toBeNull();
+      await fillOnline();
+      await save();
+      await waitFor(() => expect(posted).toHaveLength(1));
+      expect(posted[0]).not.toHaveProperty('meetingProvider');
+    });
+
+    it('does not strand an existing platform meeting when meetings are disabled', () => {
+      dialog({ meetingsEnabled: false, event: platformEvent() });
+      expect(platformRadio()).toBeChecked();
+    });
+
+    it('does not offer the choice for an in-person event', async () => {
+      dialog();
+      await pick(/^Modalidad/, 'Presencial');
+      expect(screen.queryByRole('radio', { name: /Reunión en la plataforma/ })).toBeNull();
+    });
+
+    it('switching back to external requires a url and sends an empty provider', async () => {
+      dialog({ event: platformEvent() });
+      expect(platformRadio()).toBeChecked();
+      expect(screen.queryByLabelText(/^Enlace de la reunión/)).toBeNull();
+      await userEvent.click(externalRadio());
+      expect(screen.getByLabelText(/^Enlace de la reunión/)).toHaveValue('');
+      await save();
+      expect(await screen.findByText('Pega el enlace de la reunión.')).toBeInTheDocument();
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(patched).toHaveLength(0);
+      await userEvent.type(screen.getByLabelText(/^Enlace de la reunión/), 'https://zoom.us/j/9');
+      await save();
+      await confirmSwitch();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ locationUrl: 'https://zoom.us/j/9', meetingProvider: '' });
+    });
+
+    it('cancelling the switch confirmation sends nothing', async () => {
+      dialog({ event: platformEvent() });
+      await userEvent.click(externalRadio());
+      await userEvent.type(screen.getByLabelText(/^Enlace de la reunión/), 'https://zoom.us/j/9');
+      await save();
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancelar' }));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(patched).toHaveLength(0);
+    });
+
+    it('does not send an empty provider for an event that never had one', async () => {
+      dialog({ event: event() });
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Otro');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ title: 'Otro' });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('does not send an empty provider when an event that never had one goes in person', async () => {
+      dialog({ event: event() });
+      await pick(/^Modalidad/, 'Presencial');
+      await userEvent.type(screen.getByLabelText(/^Dirección/), 'Aula 204');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ locationKind: 'IN_PERSON', locationAddress: 'Aula 204' });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('turns an external event into a platform meeting without sending a url', async () => {
+      dialog({ event: event() });
+      await userEvent.click(platformRadio());
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ meetingProvider: 'REALTIMEKIT' });
+    });
+
+    it('editing a platform meeting without changing the choice sends no provider and no url', async () => {
+      dialog({ event: platformEvent() });
+      await userEvent.clear(title());
+      await userEvent.type(title(), 'Otro');
+      await save();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ title: 'Otro' });
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('platform to in-person sends an empty provider', async () => {
+      dialog({ event: platformEvent() });
+      await pick(/^Modalidad/, 'Presencial');
+      await userEvent.type(screen.getByLabelText(/^Dirección/), 'Aula 204');
+      await save();
+      await confirmSwitch();
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0]).toEqual({ locationKind: 'IN_PERSON', locationAddress: 'Aula 204', meetingProvider: '' });
+    });
+
+    it('has no axe violations with the choice shown', async () => {
+      dialog();
+      await expectNoA11yViolations(document.body);
+    });
   });
 });

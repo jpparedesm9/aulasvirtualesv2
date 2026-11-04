@@ -1,5 +1,5 @@
 import { api } from '@/lib/api/client';
-import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView, FeedCreated, FeedStatus } from './types';
+import type { AttendanceStatus, Attendees, CalendarPage, CohortOption, EditScope, EventInput, EventView, FeedCreated, FeedStatus, MeetingJoin, RecordingPlayback, RecordingView } from './types';
 
 const enc = encodeURIComponent;
 
@@ -22,6 +22,16 @@ export const calendarApi = {
     api.put<EventView>(`tenant/events/${enc(id)}/attendance?scope=${scope}`, { status }),
   withdraw: (id: string, scope: EditScope = 'THIS') => api.delete<void>(`tenant/events/${enc(id)}/attendance?scope=${scope}`),
   attendees: (id: string) => api.get<Attendees>(`tenant/events/${enc(id)}/attendees`),
+  /** Pide la credencial para entrar a la reunión del evento (409 si está cerrada o aún no abre). */
+  join: (id: string) => api.post<MeetingJoin>(`tenant/events/${enc(id)}/meeting/join`),
+  /** Grabaciones de la reunión del evento (solo quien puede editarlo). */
+  recordings: (id: string) => api.get<RecordingView[]>(`tenant/events/${enc(id)}/recordings`),
+  /** Enlace firmado y temporal para reproducir una grabación lista (409 `RECORDING_NOT_READY` si aún no lo está). */
+  recordingPlayback: (id: string, rid: string) => api.get<RecordingPlayback>(`tenant/events/${enc(id)}/recordings/${enc(rid)}/playback`),
+  /** Publica la grabación como vídeo de una sección del curso. */
+  publishRecording: (id: string, rid: string, input: { sectionId: string; title: string }) =>
+    api.post<{ itemId: string }>(`tenant/events/${enc(id)}/recordings/${enc(rid)}/publish`, input),
+  deleteRecording: (id: string, rid: string) => api.delete<void>(`tenant/events/${enc(id)}/recordings/${enc(rid)}`),
   /** Si hay un enlace de suscripción activo y cuándo se usó por última vez (nunca el enlace). */
   feedStatus: () => api.get<FeedStatus>('tenant/calendar/feed'),
   /** Crea el enlace de suscripción o, si ya había uno, lo rota (el anterior deja de funcionar). Es la única respuesta que lleva el enlace. */

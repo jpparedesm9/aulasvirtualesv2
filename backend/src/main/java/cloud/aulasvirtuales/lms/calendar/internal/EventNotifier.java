@@ -42,6 +42,12 @@ class EventNotifier {
     /** Recordatorio: a toda la audiencia, en la transacción del job (que ya marcó el evento como recordado). */
     void reminder(EventStore.Row e) { publish(CalendarNotificationTypes.REMINDER, e, audience.recipients(e, null), null); }
 
+    /** La grabación de la reunión ya está en la biblioteca: solo a quien creó el evento, en la transacción de quien llama (la que la dejó {@code READY}). */
+    void recordingReady(EventStore.Row e) {
+        if (e.createdBy() == null) return;
+        publish(CalendarNotificationTypes.RECORDING_READY, e, List.of(e.createdBy()), null);
+    }
+
     /**
      * Cancelación: recibe la fila previa al borrado; los destinatarios se calculan ya y el aviso sale tras el commit. {@code suffix} (o nulo)
      * va tras la fecha en {1}: al borrar toda la serie, cuántas siguientes caen con ella.

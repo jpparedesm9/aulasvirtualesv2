@@ -111,6 +111,8 @@ services:
       MEDIA_CDN_ORIGINS: ${MEDIA_CDN_ORIGINS:-}
       # Servicio de vídeo propio: origen de entrega (frame-src) y endpoint del bucket para el PUT (connect-src); nunca en media-src.
       VIDEO_SERVICE_ORIGINS: ${VIDEO_SERVICE_ORIGINS:-}
+      # Reuniones en la plataforma (RealtimeKit): orígenes de red del kit, solo para la CSP de /meet/*. PROVISIONAL: confirmar en staging (docs/deploy.md §34).
+      REALTIMEKIT_ORIGINS: ${REALTIMEKIT_ORIGINS:-}
     deploy:
       replicas: ${FRONTEND_REPLICAS:-2}
     depends_on: [app]

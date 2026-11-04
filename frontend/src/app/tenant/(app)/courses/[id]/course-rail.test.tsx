@@ -14,8 +14,9 @@ const material: CourseMaterialDto = { courseId: 'c1', canEdit: false, sections: 
 const upcoming: CalendarPage = {
   events: [event(), event({ id: 'e2', title: 'Taller', startsAt: '2026-11-07T15:00:00Z', endsAt: '2026-11-07T16:00:00Z' })],
   deadlines: [deadline({ title: 'Práctica 3', at: '2026-11-06T04:59:00Z' })],
+  meetingsEnabled: false,
 };
-const nothing: CalendarPage = { events: [], deadlines: [] };
+const nothing: CalendarPage = { events: [], deadlines: [], meetingsEnabled: false };
 
 function mockApi(progress: unknown = { tracked: true, course: { done: 1, total: 2, percent: 50 }, sections: [], items: [{ itemId: 'a', completed: true, position: 0 }] }, calendar: CalendarPage = upcoming) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

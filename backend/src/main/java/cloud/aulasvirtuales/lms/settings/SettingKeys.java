@@ -97,5 +97,19 @@ public final class SettingKeys {
     public static final List<String> BILLING = List.of(BILLING_ANNUAL_DISCOUNT_PCT, BILLING_GRACE_DAYS, BILLING_SALES_CONTACT_URL,
             BILLING_WITHDRAWAL_COMMISSION_PCT, BILLING_WITHDRAWAL_MIN_CENTS, BILLING_CONTACT_EMAIL, BILLING_HOLD_DAYS);
 
+    // Reuniones en línea con Cloudflare RealtimeKit (spec 2026-11-03 §6): una cuenta/app para toda la plataforma.
+    public static final String REALTIMEKIT_ACCOUNT_ID = "meetings.realtimekit.account_id";               // cuenta de Cloudflare (32 hex)
+    public static final String REALTIMEKIT_APP_ID = "meetings.realtimekit.app_id";                       // app de RealtimeKit (uuid)
+    public static final String REALTIMEKIT_API_TOKEN = "meetings.realtimekit.api_token";                 // Bearer de la API (Realtime Admin)
+    public static final String REALTIMEKIT_INBOX_BUCKET = "meetings.realtimekit.inbox_bucket";           // bandeja R2 donde se suben las grabaciones
+    public static final String REALTIMEKIT_INBOX_ACCESS_KEY = "meetings.realtimekit.inbox_access_key";   // credenciales R2 de la bandeja (se envían a RealtimeKit)
+    public static final String REALTIMEKIT_INBOX_SECRET_KEY = "meetings.realtimekit.inbox_secret_key";
+    public static final String REALTIMEKIT_PRESET_HOST = "meetings.realtimekit.preset_host";             // vacío = group_call_host
+    public static final String REALTIMEKIT_PRESET_PARTICIPANT = "meetings.realtimekit.preset_participant"; // vacío = group_call_participant
+
+    public static final List<String> REALTIMEKIT = List.of(REALTIMEKIT_ACCOUNT_ID, REALTIMEKIT_APP_ID, REALTIMEKIT_API_TOKEN,
+            REALTIMEKIT_INBOX_BUCKET, REALTIMEKIT_INBOX_ACCESS_KEY, REALTIMEKIT_INBOX_SECRET_KEY, REALTIMEKIT_PRESET_HOST,
+            REALTIMEKIT_PRESET_PARTICIPANT);
+
     private SettingKeys() { }
 }

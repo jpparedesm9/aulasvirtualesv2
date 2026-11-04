@@ -2,23 +2,23 @@
 tipo: estado
 proyecto: "Aulas Virtuales v2"
 estado: en-construccion
-actualizado: 2026-11-03
+actualizado: 2026-11-04
 tags: [contexto, estado, reuniones, realtimekit, grabaciones, aula, mini-reproductor, miniaturas, subtitulos, transcripcion, proveedor-video, video-service, didactica-analitica, portada, landing, tareas, cloudflare-email, portal-superadmin, matricula, respaldos, material, correo, notificaciones, foro, comunidad, foro-academico, gamificacion, video, progreso, cobros, paypal, calendario, recurrencia, vista-de-mes, asistencia, bundle, cohortes, suscripcion, ics]
 ---
 
 # Estado actual
 
-## Reuniones RealtimeKit grabadas a R2 (2026-11-03) — DISEÑO Y PLAN APROBADOS, SIN IMPLEMENTAR
+## Reuniones RealtimeKit grabadas a R2 (2026-11-04) — IMPLEMENTADO EN LA RAMA `feat/reuniones-realtimekit`, SIN FUSIONAR NI DESPLEGAR
 
-Spec `docs/superpowers/specs/2026-11-03-reuniones-realtimekit-diseno.md` (aprobada por el usuario) · plan `docs/superpowers/plans/2026-11-03-reuniones-realtimekit.md` (16 tareas, 0 ejecutadas) · [[0095-reuniones-realtimekit-grabadas-a-r2]].
+Spec `docs/superpowers/specs/2026-11-03-reuniones-realtimekit-diseno.md` · plan `docs/superpowers/plans/2026-11-03-reuniones-realtimekit.md` (tareas 1–15 hechas; la 0, manual, pendiente) · decisiones, desviaciones y pendientes en [[0095-reuniones-realtimekit-grabadas-a-r2]] · runbook en `docs/deploy.md` §34. Base `main` `5595573d`; commits `5595573d..1fe69a5f` más memoria/despliegue (`5e2db4d9`) y la oleada de arreglos finales de la revisión de rama (backend, frontend y docs): importador que borra su asset huérfano, panel de grabaciones que conserva la lista ante un sondeo fallido, invalidación del material del curso al publicar, test de costura HTTP, correcciones de `docs/deploy.md` §34.
 
-**Qué es:** evento ONLINE del calendario con «Reunión en la plataforma» (Cloudflare RealtimeKit); entrada desde `/meet/<eventId>`; grabación automática MP4 720p directa a un bucket R2 bandeja; el backend la copia al bucket principal como `asset` y el docente la publica como vídeo S3 del curso (sin transcodificar). Interruptor por institución `meetings_enabled`; ajustes cifrados en `/console/settings/realtimekit`.
+**Qué existe:** evento ONLINE con «Reunión en la plataforma» (Cloudflare RealtimeKit, `meeting_provider` en `event`); entrada `POST /api/tenant/events/{id}/meeting/join` con token por entrada (ventana 15 min antes → fin + 2 h) y sala `/meet/<eventId>`; grabación automática MP4 720p directa a un bucket R2 «bandeja»; webhook firmado `POST /api/webhooks/realtimekit` + sondeo; importación asíncrona de la bandeja al bucket principal como `asset` (copia entre buckets, respaldo por URL de RealtimeKit); sección «Grabaciones» del evento (ver, publicar en el curso como vídeo S3, borrar); interruptor por institución `tenant_quota.meetings_enabled` y ajustes cifrados en `/console/settings/realtimekit` (V39). `REALTIMEKIT_ORIGINS` también en `infra/docker-compose.prod.yml` e `infra/.env.example`. Hallazgos que condicionaron el diseño: RealtimeKit no graba HLS a bucket y VideoProcessor rechaza HLS de entrada.
 
-**Hallazgos que condicionan el diseño:** RealtimeKit no graba HLS a bucket (MP4/WebM); VideoProcessor rechaza entrada HLS y siempre transcodifica; la transcripción de RealtimeKit no tiene español.
+**Verificado (2026-11-04, tras la oleada de arreglos finales):** suite backend 2975 tests, 0 fallos (incluye `ModularityTest`); `docker build -f backend/Dockerfile backend` sin credenciales OK (pasada anterior a la oleada); frontend `typecheck` y `lint` limpios, 318 archivos / 3804 tests en verde, `pnpm build` y presupuesto OK (`/tenant/courses/[id]` 320 KB con límite 321; `/tenant/meet/[eventId]` 764 KB con límite 840; el build abortó la primera vez con el aviso de Next.js 16.4.0 y el reintento compiló).
 
-**Antes de escribir código (tarea 0 del plan, manual en staging):** confirmar `storage_config.type: "cloudflare"` (la referencia OpenAPI no lo lista), si R2 copia entre buckets, nombres de presets y un payload real de `recording.statusUpdate`.
+**NO verificado:** nada contra RealtimeKit real ni en un navegador (kit mockeado; `FakeRealtimeKit` en backend). **Pendientes de verificar en staging (tarea 0):** (1) `storage_config.type: "cloudflare"` para R2 (alternativa `aws` + host R2); (2) forma real del JSON de `recording.statusUpdate` y de `GET recordings/{id}`; (3) sitio de `realtimekit_bucket_config` en `recording_config`; (4) `CopyObject` entre buckets en R2; (5) orígenes de red del kit (`REALTIMEKIT_ORIGINS` provisional) y `style-src`; (6) clave pública del webhook en X.509 PEM; (7) idioma del kit; (8) nombres de campo de `createMeeting`/`addParticipant` y rutas `data.id`/`data.token`; (9) sonda `GET …/presets`; (10) evento `roomLeft` y `LeaveRoomState` del kit; y nombres reales de los presets (el de participante no debe poder grabar ni expulsar).
 
-**Pendiente:** ejecutar el plan (recomendado: subagent-driven), humo en `testing.`, completar el ADR con lo verificado. Seguimientos en [[backlog]]: botón «Subtítulos y búsqueda» (grabación → servicio de vídeo con `source: {profile,key}`), cobro por minutos, retención de grabaciones, idioma del kit.
+**Siguientes pasos:** verificaciones de la tarea 0 en staging (`docs/deploy.md` §34.5) → revisión final de la rama y fusión → desplegar siguiendo §34 (respaldo previo, V39, backend, Workers, configuración, webhook, activar en `testing`, humo 34.6). Seguimientos y menores diferidos de la revisión en [[backlog]]: botón «Subtítulos y búsqueda» (grabación → servicio de vídeo con `source: {profile,key}`), cobro por minutos, retención de grabaciones, idioma del kit, decidir el *upgrade* de Next.js 16.4.0 (aviso de vulnerabilidad conocida).
 
 ## SDK 0.3.1: límites y descargas en el SDK (2026-10-30) — EN LA RAMA `feat/video-sdk-0.3.0`, SIN FUSIONAR NI DESPLEGAR
 

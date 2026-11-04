@@ -28,6 +28,16 @@ export function LazyAttendeesPanel(props: ComponentProps<typeof AttendeesPanel>)
 }
 
 /**
+ * Las grabaciones del evento (lista, reproductor y diálogo de publicar, con su selector de secciones) se descargan al pulsar «Ver grabaciones» en el
+ * detalle de una reunión en la plataforma (solo editores). Van con `React.lazy`: no se montan al cargar la ficha, así que quedan fuera del presupuesto
+ * de la ruta según la REGLA de `scripts/check-bundle.mjs`.
+ */
+const RecordingsPanel = lazy(() => import('./recordings-panel').then((m) => ({ default: m.RecordingsPanel })));
+export function LazyRecordingsPanel(props: ComponentProps<typeof RecordingsPanel>) {
+  return <Suspense fallback={<Skeleton className="h-16" />}><RecordingsPanel {...props} /></Suspense>;
+}
+
+/**
  * La vista de mes se monta al elegir «Mes» (la agenda es la vista por defecto) o al abrir un enlace directo con `?vista=mes`. Va con `React.lazy`
  * y no cuenta en el presupuesto de la ruta: lo que mide es la carga por defecto, y el enlace directo es la excepción que fija la spec de la
  * fase 3 (§3A «Presupuesto»; ver la EXCEPCIÓN en `scripts/check-bundle.mjs`). Con `next/dynamic` el script contaría su chunk en `/tenant/courses/[id]`.

@@ -2268,3 +2268,153 @@ En una institución de prueba, con el servicio ya configurado.
 **Reversión suave, sin tocar el esquema** (la vía normal si solo hay que dejar de usar el servicio): vaciar las URLs `api_base_url` y `delivery_base_url` en `/console/settings/video-service`. Con eso el servicio deja de estar «configurado» y toda institución que iba a `VIDEO_SERVICE` (asignada explícitamente o por defecto) pasa a **S3** hasta que se vuelva a configurar; las asignadas a `BUNNY` o `S3` no cambian. No hace falta reasignar nada (y reasignar perdería la elección explícita). No se revierte nada más. Los vídeos que ya estén en el servicio quedan en `PROCESSING`/`READY` pero **dejan de reproducirse en el acto** (`MEDIA_NOT_CONFIGURED`: la reproducción exige que el servicio esté configurado con los cinco ajustes) hasta que se reconfigure el servicio; el contenido en S3 y Bunny no se ve afectado.
 
 **Idea de reversión manual del esquema** (no probada; solo si no hay filas `VIDEO_SERVICE` y no se puede restaurar el respaldo): con el rol dueño y `app`/`platform-app` parados, volver a crear `tenant_quota.bunny_enabled boolean NOT NULL DEFAULT false` y ponerla en `true` donde `video_provider = 'BUNNY'`, quitar las tablas y columnas nuevas de V37 y la fila `version = '37'` de `flyway_schema_history`. Se pierde la distinción de `S3` explícito (el modelo anterior no la tiene). Preferir restaurar el volcado.
+
+## 34. Reuniones en la plataforma con RealtimeKit (V39)
+
+Spec: `docs/superpowers/specs/2026-11-03-reuniones-realtimekit-diseno.md` (sus §6, §8, §10 y §11 son el origen de esta sección) · plan: `docs/superpowers/plans/2026-11-03-reuniones-realtimekit.md` · decisiones y desviaciones: ADR 0095, `memory/decisions/0095-reuniones-realtimekit-grabadas-a-r2.md`. Implementada en la rama `feat/reuniones-realtimekit` (base `main` `5595573d`); **sin fusionar ni desplegar** al escribir esta sección. Requiere V38 ya aplicada: Flyway 38 → 39.
+
+> **Antes de usarlo con usuarios reales hay que cerrar las «Verificaciones pendientes» de 34.5.** Nada de esto se ha probado contra RealtimeKit real ni en un navegador: el código se escribió contra la documentación pública de Cloudflare (2026-11-03) y contra un servidor falso en las pruebas. Todo lo marcado **POR VERIFICAR** es una suposición que solo se confirma en staging.
+
+**Qué hace:** un evento ONLINE del calendario puede ser «Reunión en la plataforma» (Cloudflare RealtimeKit). Docente y alumnos entran desde `https://<institución>/meet/<eventId>`; la reunión se crea en la primera entrada y **toda sesión se graba sola** como MP4 (H.264 + AAC, 720p, ≈300 MB/h) directamente en un bucket R2 «bandeja»; al terminar, el backend mueve el objeto al bucket principal como `asset` (copia entre buckets, sin descargar ni transcodificar) y el docente lo ve en la sección «Grabaciones» del evento y puede **publicarlo en el curso**, donde se reproduce como cualquier vídeo S3 (§22). Hay un **interruptor por institución** (`tenant_quota.meetings_enabled`, apagado por defecto) porque RealtimeKit factura por minuto. Los eventos con enlace externo (Meet, Zoom…) no cambian.
+
+**Migración `V39__event_meeting.sql` (aditiva):**
+
+- `event` gana `meeting_provider` (`NULL` o `REALTIMEKIT`), `meeting_id` (uuid de la reunión en RealtimeKit; `NULL` hasta la primera entrada; índice único parcial `event_meeting_id_uq`) y `meeting_live_since`.
+- Tabla nueva `event_recording` (una fila por grabación; `status` `RECORDING`/`UPLOADING`/`IMPORTING`/`READY`/`FAILED`; `asset_id` con `ON DELETE CASCADE`; `published_item_id`) con **RLS forzada**, política `tenant_isolation` y política `definer_lookup` (esta también sobre `event`).
+- Función `event_tenant_by_meeting(uuid)` (`SECURITY DEFINER`): la usa el webhook para hallar la institución sin sesión.
+- `tenant_quota.meetings_enabled boolean NOT NULL DEFAULT false`.
+- **`event_recording` queda FUERA de los respaldos por institución** (son datos derivados de un `asset` y de RealtimeKit; ver el ADR). `event.meeting_*` sí se respalda. Tras restaurar una institución, un evento puede conservar `meeting_id` sin filas de grabación (inofensivo) y las grabaciones no restauradas hay que reimportarlas a mano.
+
+**Claves de plataforma** (ajustes cifrados con `SETTINGS_MASTER_KEY`, se editan en `/console/settings/realtimekit`; ninguna variable de entorno las sustituye): `meetings.realtimekit.account_id`, `app_id`, `api_token`, `inbox_bucket`, `inbox_access_key`, `inbox_secret_key`, `preset_host` y `preset_participant`. **Los tres secretos (`api_token`, `inbox_access_key`, `inbox_secret_key`) se pegan solo en la consola: nunca en `.env`, en el repositorio ni en un chat.** Los cambios se aplican en menos de un minuto, sin reiniciar.
+
+### 34.1 Prerrequisitos en Cloudflare (a mano, una vez por entorno)
+
+Hazlo primero en **staging** y repite en producción solo cuando 34.5 esté cerrado. Staging y producción usan apps, buckets y tokens **separados**.
+
+1. **App de RealtimeKit:** en el panel de Cloudflare (Realtime → RealtimeKit) crear un app por entorno. Anotar el **ID de la cuenta** (32 hex) y el **ID del app** (uuid).
+2. **Presets:** el app necesita dos presets (rol del participante: permisos e interfaz). AulasVirtuales los referencia por **nombre** (ajustes `preset_host` y `preset_participant`; vacíos = `group_call_host` y `group_call_participant`).
+   - **POR VERIFICAR:** que esos dos nombres existan con ese texto exacto en el app (si el panel crea otros, se escriben los reales en la consola).
+   - **POR VERIFICAR (seguridad):** que el preset de **participante NO pueda iniciar ni parar la grabación, ni expulsar a otros**. Si lo permite, editarlo en el panel antes de abrirlo a alumnos. El de anfitrión (docente) sí puede moderar.
+3. **Token de API de Cloudflare** con el permiso **Realtime Admin** (acotado a esa cuenta). Es el `api_token`.
+4. **Bucket R2 «bandeja»** `aulasvirtuales-rtk-inbox` (si staging y producción comparten cuenta de Cloudflare, usar un bucket por entorno con otro nombre, p. ej. un sufijo, y escribir el real en la consola). Aquí aterriza la grabación; el Worker de media **no** lo sirve nunca.
+5. **Token R2 de la bandeja (para RealtimeKit):** Cloudflare → R2 → Manage API tokens → crear un token con permiso **Object Read & Write limitado SOLO al bucket de la bandeja** (los tokens R2 se limitan por bucket, no por prefijo). Su *Access Key ID* y *Secret Access Key* son `inbox_access_key` e `inbox_secret_key`; **se muestran una sola vez**. Con esta credencial RealtimeKit nunca puede tocar `aulasvirtualescloud`.
+6. **Ampliar el token S3 del backend a los DOS buckets** (`aulasvirtualescloud` **y** la bandeja; Object Read & Write en ambos): editar el token R2 que ya usa el backend (el de `/console/settings/storage`, §22) o crear uno nuevo con los dos buckets y pegarlo ahí. **La bandeja se alcanza con las MISMAS credenciales de almacenamiento del backend** (no hay un segundo juego de credenciales para el backend): sin este paso, la copia bandeja → principal y la comprobación `inboxOk` de «Probar conexión» fallan. Si se crea un token nuevo, pegarlo en `/console/settings/storage` y comprobar que «Probar» sigue en verde.
+7. **No hace falta tocar el CORS de la bandeja**: el navegador no la usa.
+8. **Regla de ciclo de vida en la bandeja:** en R2 → bucket `aulasvirtuales-rtk-inbox` → Settings → Object lifecycle rules, añadir una regla que **borre los objetos a los 30 días**. El backend mueve (y borra de la bandeja) cada grabación al importarla; lo que quede allí pasado ese plazo pertenece a grabaciones descartadas o fallidas (`FAILED`, sesiones de una reunión que se descartó) y solo ocupa espacio. 30 días sobra: RealtimeKit conserva su propia copia 7 días y el sondeo da por perdida una grabación a los 7 (`rtk-missing`).
+
+### 34.2 Webhook de RealtimeKit (a mano, una vez por entorno)
+
+En el panel de RealtimeKit (webhooks del app) registrar **un** webhook:
+
+- **URL:** `https://api.<dominio>/api/webhooks/realtimekit`, p. ej. `https://api.aulasvirtuales.cloud/api/webhooks/realtimekit` en producción. **La consola la muestra ya compuesta** (`webhookUrl` en `/console/settings/realtimekit`); copiarla de ahí. Sale de `CALENDAR_REALTIMEKIT_WEBHOOK_BASE_URL` + `/api/webhooks/realtimekit` (ver 34.3).
+- **Eventos:** `recording.statusUpdate`, `meeting.started` y `meeting.ended`. Los dos últimos solo pintan el punto «En curso» del evento; la grabación depende solo del primero.
+- **Firma:** cada entrega lleva la cabecera `rtk-signature` (RSA-SHA256 en Base64 sobre el cuerpo crudo). El backend verifica con la clave pública que publica Cloudflare en `https://api.realtime.cloudflare.com/.well-known/webhooks.json` (`data.publicKey`), la cachea 1 h y la refresca si una firma falla (como mucho una vez cada 30 s; si el refresco falla sigue con la última clave buena). **No hay secreto de webhook que pegar.** Responde `400` solo a firma inválida o cuerpo ilegible y `200` a todo lo demás (RealtimeKit reintenta con `5xx`). Límite de tasa: 300 por minuto e IP (como el webhook del servicio de vídeo, §33). **POR VERIFICAR** que esa clave sea X.509 PEM (`-----BEGIN PUBLIC KEY-----`, que es lo que el verificador espera; ver 34.5, punto 6).
+
+### 34.3 Configuración de AulasVirtuales
+
+**Variables de entorno.** Backend, opcional: `CALENDAR_REALTIMEKIT_WEBHOOK_BASE_URL` (por defecto `https://api.${APP_BASE_DOMAIN}`; solo la lee la consola para componer la URL del webhook de 34.2). **Ni `docker-compose.api.yml` ni el compose productivo la pasan** (igual que `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL`): solo hace falta definirla en el entorno del contenedor `app` si la URL pública del API no es `api.<dominio>`. Frontend, **`REALTIMEKIT_ORIGINS`**: lista (espacios o comas) de orígenes de red de RealtimeKit que la CSP de **`/meet/*`** añade a `connect-src` (cada `https://` y su gemela `wss://`; **la gemela `wss://` ya va escrita explícitamente en el valor provisional, no hace falta repetirla**: la lista se deduplica), `media-src` (`blob:`) y `worker-src` (`'self' blob:`); en el resto de rutas la CSP **no cambia** (tampoco `img-src`, `font-src` ni `style-src`). Vive como `vars` en `frontend/wrangler.jsonc` (el Worker público; `wrangler.admin.jsonc` no la necesita) y, para el despliegue con Docker, en `infra/docker-compose.prod.yml` (servicio `frontend`) leyéndola de `infra/.env` (plantilla en `infra/.env.example`; vacía = la sala no conecta). El proxy (`frontend/src/proxy.ts`) además relaja `Permissions-Policy` en `/meet/*` (`camera=(self), microphone=(self), display-capture=(self), geolocation=()`); en el resto sigue `camera=(), microphone=(), geolocation=()`.
+
+> **El valor actual es PROVISIONAL:** `https://*.realtime.cloudflare.com wss://*.realtime.cloudflare.com`. La documentación de Cloudflare no lista los orígenes que usa el kit. **Cómo confirmarlo en staging:** abrir `/meet/<id>` con la consola del navegador abierta (pestañas Consola y Red), entrar a la sala y anotar todo origen bloqueado por la CSP («Refused to connect…», «Refused to load the worker…»); añadir cada uno a `REALTIMEKIT_ORIGINS` en `wrangler.jsonc` (y `infra/.env`), redesplegar el Worker público y repetir hasta que la sala conecte sin infracciones. **Vigilar también `style-src`** (solo `nonce`): si el kit (componentes web) inyecta `<style>` sin nonce, la sala se vería rota y haría falta ampliar `style-src` en `/meet/*` (cambio de código en `frontend/src/lib/security/csp.ts`, hoy no previsto). Dejar la lista final anotada aquí y en el ADR.
+
+**Consola de plataforma** (`https://admin.<dominio>/console/settings/realtimekit`, «Ajustes → Reuniones (RealtimeKit)»):
+
+1. Rellenar `account_id`, `app_id`, `api_token`, bucket de la bandeja, `inbox_access_key`, `inbox_secret_key` y, si los nombres reales de los presets difieren de los por defecto, `preset_host` y `preset_participant`. Los secretos se guardan cifrados con `SETTINGS_MASTER_KEY` y no se vuelven a mostrar; dejar un secreto en blanco al guardar lo conserva.
+2. Guardar y pulsar **«Probar conexión»** (también acepta valores sin guardar). Devuelve dos comprobaciones:
+   - **`apiOk`**: la cuenta, el app y el token de API existen y están autorizados (llamada de solo lectura a la API de RealtimeKit).
+   - **`inboxOk`**: **el backend alcanza la bandeja** (con las credenciales de almacenamiento del backend, 34.1 punto 6). **No prueba** que `inbox_access_key`/`inbox_secret_key` (las que usa RealtimeKit) sean válidas ni que tengan escritura: eso solo se comprueba con una grabación real (34.6).
+   - Códigos de error: `not-configured`, `api-unreachable`, `inbox-unreachable`.
+3. Mientras la plataforma no esté configurada (faltan cuenta, app, token o bandeja con sus credenciales) **solo la tarjeta de la consola** impide *activar* el interruptor de una institución (apagarlo siempre se puede). **La API no lo comprueba:** `PUT /api/platform/tenants/{id}/meetings` acepta el cambio aunque RealtimeKit no esté configurado. Tampoco afecta al diálogo del evento: `meetingsEnabled` en la página del calendario depende solo de la cuota de la institución, así que la opción «Reunión en la plataforma» **sí aparece** con el interruptor activo aunque falte configurar. La comprobación llega al entrar: `join` responde 409 `MEETINGS_NOT_CONFIGURED`.
+
+**Por institución:** en la ficha de la institución (consola de plataforma), tarjeta «Reuniones en la plataforma», activar el interruptor (auditoría `calendar.meetings.update`). **Empezar por la institución `testing`.** Hasta que se active, nada cambia para nadie. Solo hace falta para *crear o asignar* el proveedor (409 `MEETINGS_NOT_ENABLED`); la entrada a una reunión también lo vuelve a comprobar, así que apagarlo corta las entradas (los eventos siguen existiendo con su URL).
+
+### 34.4 Despliegue
+
+**Orden: respaldo y ensayo → backend → Workers → configuración → webhook → activar en `testing`.** Hasta activar el interruptor de una institución, los pasos 1 a 4 son seguros.
+
+1. **Respaldo previo:** `pg_dump -Fc` en el CT 103 (`/root/backups/pre-v39-<fecha>.dump`) con `SELECT max(version::int) FROM flyway_schema_history WHERE success;` = 38 (mismo procedimiento que 33.2). Anotar `SELECT count(*) FROM event;` (con el rol dueño).
+2. **Ensayar V39 sobre una copia** del respaldo (p. ej. `aulas_v39test`), con el rol dueño y `psql -v ON_ERROR_STOP=1 -f V39__event_meeting.sql`. Comprobar:
+
+   ```sql
+   -- columnas nuevas de event y de tenant_quota
+   SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns
+     WHERE (table_name='event' AND column_name IN ('meeting_provider','meeting_id','meeting_live_since'))
+        OR (table_name='tenant_quota' AND column_name='meetings_enabled') ORDER BY 1, 2;
+   -- event_recording con RLS forzada (relrowsecurity y relforcerowsecurity en true)
+   SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'event_recording';
+   -- políticas: tenant_isolation en event_recording; definer_lookup en event y event_recording
+   SELECT tablename, policyname FROM pg_policies WHERE tablename IN ('event','event_recording') ORDER BY 1, 2;
+   -- la función de búsqueda por reunión (SECURITY DEFINER) y los índices
+   SELECT proname, prosecdef FROM pg_proc WHERE proname = 'event_tenant_by_meeting';
+   SELECT indexname FROM pg_indexes WHERE tablename IN ('event','event_recording') ORDER BY 1;
+   -- nada cambia en los datos existentes
+   SELECT count(*) FROM event;                                  -- igual al anotado
+   SELECT count(*) FROM event_recording;                        -- 0
+   SELECT count(*) FROM tenant_quota WHERE meetings_enabled;    -- 0
+   ```
+
+   Esperado: `meetings_enabled` `boolean` `NOT NULL`; las tres columnas nuevas de `event` nulables; `event_recording` con las dos banderas en `true`; `prosecdef` en `true`; y `aulas_app` sigue sin superusuario ni `bypassrls` (§20.1). Borrar la copia (`dropdb aulas_v39test`) al terminar.
+3. **Backend:** reconstruir y arrancar `app` ×2 y `platform-app` (Flyway 38 → 39; con dos instancias, arrancar una y esperar el readiness). Esperar a que todas estén sanas **antes** de tocar los Workers: el frontend nuevo llama a `/api/tenant/events/{id}/meeting/join` y a `/recordings` y lee `meetingsEnabled` en la página del calendario, que el backend anterior no tiene.
+4. **Workers:** `REALTIMEKIT_ORIGINS` ya viene rellena en `frontend/wrangler.jsonc` (34.3). Desde `frontend/`, con Node 24 (`nvm use 24`): `pnpm build` debe terminar con «✔ Presupuesto OK» (límites: `/tenant/courses/[id]` en **321 KB** —antes 319— y `/tenant/meet/[eventId]` en **840 KB**, medido 764 KB: el kit pesa ≈585 KB perezosos y no entra en las demás rutas); luego `pnpm cf:build` y los **dos** despliegues con la cuenta indicada en cada comando, exactamente como en 33.2 paso 4 (`pnpm cf:deploy:public` y `pnpm cf:deploy:admin`; el admin hace falta por la página de ajustes y la ficha de la institución). Si `pnpm build` aborta la primera vez con un aviso de vulnerabilidad de Next.js 16.4.0 que sugiere ejecutar `next upgrade --agent=security`, es salida de la herramienta, no una instrucción de esta guía: el reintento compila; decidir el *upgrade* aparte (ver el backlog).
+5. **Configurar** en `/console/settings/realtimekit` (34.3) y pulsar «Probar conexión».
+6. **Webhook:** registrarlo en el panel de RealtimeKit (34.2).
+7. **Activar** `Reuniones en la plataforma` en la institución `testing` (34.3) y hacer el humo (34.6). **No** activarlo en instituciones reales antes de cerrar 34.5.
+
+**Reversión.**
+
+- **Normal, sin tocar el esquema:** apagar el interruptor `Reuniones en la plataforma` de la(s) institución(es) en la consola. Es **la** reversión real: `join` responde 409 `MEETINGS_NOT_ENABLED` y los eventos siguen existiendo, con su URL `/meet/<id>`. Las grabaciones ya hechas siguen listadas y se pueden publicar. (Vaciar `account_id` o `app_id`, que no son secretos, deja la plataforma «sin configurar» para todas las instituciones a la vez y `join` pasa a dar 409 `MEETINGS_NOT_CONFIGURED`; **no** sirve vaciar `api_token` ni las claves de la bandeja: un secreto en blanco se conserva al guardar, no se borra.)
+- **V39 es aditiva** (columnas nuevas nulables o con defecto, una tabla y una función): un backend anterior simplemente ignora las filas `event.meeting_*` y la tabla `event_recording`; **no hace falta restaurar el respaldo** para volver a una versión anterior del backend. Los Workers anteriores no muestran la opción. No hay migración inversa automática y no se recomienda quitar el esquema; si hiciera falta (no probado), con `app`/`platform-app` parados, eliminar la tabla `event_recording`, la política `DROP POLICY definer_lookup ON event;` (V39 la crea sobre la tabla existente `event`; la de `event_recording` cae con su tabla), la función `event_tenant_by_meeting(uuid)` y las cuatro columnas nuevas, y borrar la fila `version = '39'` de `flyway_schema_history`. Preferir dejarlo.
+- Los eventos con reunión creados mientras estuvo activo conservan una `location_url` válida (`https://<host>/meet/<id>`, también en el `.ics`), aunque la sala ya no abra.
+
+### 34.5 Verificaciones pendientes (la «tarea 0» del plan)
+
+**Todas POR VERIFICAR, en staging y antes de usarlo con usuarios reales.** Cada una apunta al único sitio del código que hay que tocar si la suposición era falsa.
+
+1. **POR VERIFICAR — tipo de `storage_config` para R2.** El código envía `storage_config.type: "cloudflare"` (la guía «Upload Recording to Your Cloud» lo dice; la referencia OpenAPI solo lista `aws|azure|digitalocean|gcs|sftp`). Prueba: una reunión de 1 min crea el objeto en la bandeja. Si RealtimeKit lo rechaza, alternativa: `type: "aws"` con `host` = `<account_id>.r2.cloudflarestorage.com` y `region: "auto"`. La constante está en `RealtimeKitClient.STORAGE_TYPE` (host y región requerirían tocar además el cuerpo que arma `createMeeting`). Si ninguna funciona, la ruta de respaldo (bucket de RealtimeKit, 7 días, descarga por el backend) pasa a ser la principal.
+2. **POR VERIFICAR — forma real del JSON** del webhook `recording.statusUpdate` y de `GET …/recordings/{id}`: camelCase o snake_case, nombres de campo, unidades de `duration` y `fileSize` (el código supone segundos y bytes). El parseo del webhook vive en `RecordingPayloadParser` (tolera camelCase y snake_case) y el de la API en `RealtimeKitClient` (lee `recording_duration`, `file_size`, `output_file_name`).
+3. **POR VERIFICAR — ubicación de `realtimekit_bucket_config`.** El código lo envía **dentro de `recording_config`** (`{"enabled": true}`, la red de seguridad de 7 días). Confirmar que ese es su sitio en el cuerpo de `POST …/meetings`.
+4. **POR VERIFICAR — `CopyObject` entre buckets en R2** (bandeja → principal, con la clave canónica `t/<tenant>/prv/<año>/<assetId>`). El backend ya cae a streaming GET→PUT si R2 no lo admite o lo rechaza, pero ese comportamiento solo está probado con mocks; comprobar en el registro cuál de las dos rutas se usó.
+5. **POR VERIFICAR — orígenes de red del kit** (34.3: valor provisional de `REALTIMEKIT_ORIGINS`, y `style-src`).
+6. **POR VERIFICAR — formato de la clave pública del webhook:** que `data.publicKey` sea X.509 PEM (`BEGIN PUBLIC KEY`). Si las entregas legítimas dan `400` en el registro, empezar por aquí (`RealtimeKitWebhookVerifier`).
+7. **POR VERIFICAR — idioma del kit:** probablemente inglés (la documentación no expone textos). Se acepta; está en el backlog.
+8. **POR VERIFICAR — nombres de campo de las peticiones y rutas de las respuestas.** `POST …/meetings` (`createMeeting`) envía `title`, `record_on_start`, `persist_chat` y `recording_config` (`file_name_prefix`, `max_seconds`, `video_config`, `audio_config`, `storage_config`, `realtimekit_bucket_config`) y lee el id en `data.id`; `POST …/meetings/{id}/participants` (`addParticipant`) envía `custom_participant_id`, `preset_name`, `name`, `picture` y `token.expires_on`, y lee el token en `data.token`. Todo vive en `RealtimeKitClient` (`createMeeting`, `addParticipant`); si la API rechaza un campo o el token llega en otra ruta, es el único sitio a tocar (los tests usan un servidor falso con esos mismos nombres, no prueban nada contra la API real).
+9. **POR VERIFICAR — sonda `GET …/presets`.** «Probar conexión» (`apiOk`) da por buena la cuenta, el app y el token si `GET …/presets` responde 200 (`RealtimeKitClient.probe`). Confirmar que esa ruta existe con ese método y que un token válido sin permiso de lectura de presets no da un falso negativo.
+10. **POR VERIFICAR — evento de salida del kit y estados de `LeaveRoomState`.** La sala se escucha con `meeting.self.on('roomLeft', …)` y vuelve al calendario/curso solo en `left`, `ended`, `kicked` o `rejected` (ADR 0095, desviación 15; `frontend/src/app/tenant/meet/[eventId]/rtk-meeting.tsx`). Comprobar en staging que el nombre del evento y los valores del estado son los reales de la versión fijada del kit (`@cloudflare/realtimekit-react` 2.0.4, `-react-ui` 2.0.3): si no, la persona queda en la sala sin poder volver al terminar.
+
+Al cerrar cada punto, anotar el resultado aquí y en el ADR (con el nombre real de los presets).
+
+### 34.6 Humo manual en `testing.`
+
+Con 34.1 a 34.4 hechos y la institución `testing` con el interruptor activado. Dos navegadores (o un perfil normal y uno privado): docente (o `event:manage`) y un alumno matriculado en el curso.
+
+1. Como docente, crear un evento del curso (ONLINE, que empiece en menos de 15 min), elegir **«Reunión en la plataforma»** (sin campo de URL; el texto dice «La reunión se abre 15 min antes y se graba automáticamente») y guardar. La tarjeta muestra el botón **«Entrar a la reunión»** (habilitado desde 15 min antes).
+2. Docente y alumno pulsan «Entrar a la reunión» → `/meet/<eventId>`: pantalla completa, aviso fijo «Esta reunión se graba», el kit pide cámara/micrófono (si el navegador los bloquea, revisar `Permissions-Policy` de `/meet/*`). Comprobar que se ven y se oyen, y mirar la consola del navegador por infracciones de CSP (34.3).
+3. Permanecer **≥ 1 minuto juntos**; compartir pantalla una vez. Comprobar que el alumno **no** puede parar la grabación ni expulsar al docente (34.1 punto 2).
+4. Salir los dos (el kit devuelve al calendario/curso). El punto «En curso» del evento se apaga.
+5. En el evento (diálogo del evento, botón «Ver grabaciones», sección **«Grabaciones»**, solo docente) esperar el estado **`READY`** («Lista»): pasa por «Grabando» → «Subiendo» → «Procesando»; normalmente unos minutos (el sondeo cierra lo que el webhook no cerró a los 30–45 min: umbral de 30 min más el tick de 15). Pulsar **«Ver»**: reproduce el MP4 con una URL firmada.
+6. **«Publicar en el curso…»**: elegir sección y título (prellenado «<título> — <fecha>») y confirmar. Aparece el ítem de vídeo en el curso **como borrador** (oculto a los alumnos aunque la sección esté publicada). El botón «Publicar en el curso…» desaparece y la fila pasa a mostrar «Publicada en el curso»; el 409 `RECORDING_ALREADY_PUBLISHED` solo se comprueba por API o con dos pestañas abiertas.
+7. Comprobar que el alumno **NO** ve el ítem. Como docente, publicar el ítem en la pestaña de contenido (y la sección si no lo estaba); entonces el alumno abre el curso y reproduce el vídeo (progreso y comentarios funcionan como con cualquier vídeo S3).
+8. Descargar el `.ics` del evento (`GET /api/tenant/events/{id}.ics`) y comprobar que lleva `https://<host>/meet/<eventId>`.
+
+**Qué mirar** (sin tokens ni URLs prefirmadas en ningún registro; si alguna línea los lleva, es un fallo):
+
+```bash
+docker compose -f infra/docker-compose.api.yml --env-file infra/.env logs --since 30m app | grep -i recording
+```
+
+```sql
+-- con el rol dueño (la RLS oculta event_recording a aulas_app sin tenant)
+SELECT status, error, size_bytes, duration_seconds, inbox_key, asset_id IS NOT NULL AS tiene_asset, published_item_id IS NOT NULL AS publicada
+  FROM event_recording ORDER BY created_at DESC LIMIT 10;
+```
+
+`status = READY` con `asset_id`, `size_bytes` y `duration_seconds` coherentes y `error` nulo. Errores cortos posibles (columna `error`): `inbox-error` (fallo de almacenamiento al leer la bandeja que no es «el objeto no existe»: un 403, la red…; no se baja por URL), `import-failed` (fallo inesperado, p. ej. copia entre buckets que falla), `download-failed` (la ruta de respaldo, descarga de la URL de RealtimeKit, falló; también si el archivo supera el tope de 5 GiB o el plazo de 30 min), `download-expired` (sin URL vigente, pasaron los 7 días; `FAILED` al instante), `rtk-errored` (RealtimeKit falló; las grabaciones de menos de 5 s pueden llegar así), `rtk-missing` (RealtimeKit no tiene la grabación y pasaron 7 días) y `event-missing` (el evento ya no existe). Mientras quedan reintentos la columna guarda `<código>#<n>`, con n = intentos fallidos (p. ej. `import-failed#3`); al décimo la fila queda `FAILED` con el código solo. `import-limit` **no** se guarda nunca en la columna: solo es el detalle de la excepción interna de la descarga por URL (tope de 5 GiB o plazo de 30 min), que queda registrada como `download-failed`. Un intento fallido registrado se reintenta en ≈5–20 min (reposo de 5 min más el tick de 15); solo una fila que se queda en `IMPORTING` por una **caída del importador** tarda ≈50–65 min (arrendamiento de 45 min más sondeo). Hasta 10 intentos y luego `FAILED`. Comprobar también en el panel de R2 que la bandeja queda **vacía** tras importar (el backend borra el objeto de origen) y que el bucket principal tiene el objeto bajo `t/<tenant>/prv/…`.
+
+### 34.7 Observaciones operativas
+
+- **Ventana de la sala:** abre **15 min antes** del inicio y cierra a **fin + 2 h**; fuera de ella, `join` responde 409 `MEETING_CLOSED` con `opensAt`/`closesAt`. El token de cada entrada caduca al cerrar la ventana y no se guarda ni se registra.
+- **Grabación:** empieza con el primer participante y se detiene sola a los **60 s sin nadie**; una sesión nueva en la misma reunión crea **otra** grabación (un evento puede tener varias). Una reunión graba como máximo hasta el cierre de la ventana (`max_seconds` entre 60 y 86 400, es decir, hasta 24 h).
+- **Cambiar la hora o la duración** de un evento con reunión ya creada la descarta (`meeting_id = NULL`); la próxima entrada crea una nueva. Una grabación de la reunión anterior de la que aún no llegó ningún webhook se pierde del evento (queda 7 días en RealtimeKit). Aceptado.
+- **Retención en RealtimeKit:** la «bandeja de RealtimeKit» (`realtimekit_bucket_config`) está activada como red de seguridad: si falla nuestra bandeja o la importación, RealtimeKit conserva el MP4 **7 días**; pasado ese plazo la grabación es irrecuperable (`download-expired`).
+- **Borrado:** una grabación solo se elimina desde el evento si está `READY` o `FAILED` y **no publicada**; una publicada se elimina desde el curso (su fila cae con el asset). Borrar el evento borra sus grabaciones no publicadas (los assets, tras confirmar el borrado del evento). Las grabaciones no publicadas no cuentan en la cuota de vídeo; al publicar sí.
+- **Coste:** RealtimeKit factura 0,002 USD por minuto de participante con vídeo y 0,010 USD por minuto grabado, tras una cuota gratis mensual (10 000 min de participante y 100 min de grabación); una clase de 1 h con 20 alumnos ≈ 3,1 USD (spec §2.7). Más el almacenamiento R2 (≈300 MB/h). Por eso el **interruptor por institución** (apagado por defecto): hoy evita pagar minutos de quien no lo ha pedido y es donde se engancha el cobro futuro (backlog).
+- **Vigilar:** filas `event_recording` en `FAILED` o `IMPORTING` con `updated_at` antiguo; los `429` del webhook (`POST /api/webhooks/realtimekit`, 300 por minuto e IP); entregas legítimas con `400` (clave pública, 34.5 punto 6); y el consumo en el panel de RealtimeKit.

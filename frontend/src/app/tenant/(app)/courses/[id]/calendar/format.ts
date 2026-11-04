@@ -26,6 +26,11 @@ export function addDays(day: string, n: number): string {
 /** Instante de las 00:00 de ese día en la zona dada. */
 export const startOfDay = (day: string, zone: string) => zonedLocalToIso(`${day}T00:00`, zone) ?? `${day}T00:00:00.000Z`;
 
+/** «Entrar a la reunión» (plataforma) solo dentro de la ventana que fija el servidor: de `opensAt` a `closesAt`, ambos incluidos. */
+export function canEnterMeeting(e: EventView, now: number): boolean {
+  return !!e.meeting && now >= Date.parse(e.meeting.opensAt) && now <= Date.parse(e.meeting.closesAt);
+}
+
 /** «Unirse» es un enlace solo para una sesión en línea con enlace https, entre 15 min antes del inicio y el final (defensa en profundidad: nunca otro esquema). */
 export function canJoin(e: EventView, now: number): boolean {
   return e.locationKind === 'ONLINE' && !!e.locationUrl?.startsWith('https://') && now >= Date.parse(e.startsAt) - JOIN_LEAD_MS && now <= Date.parse(e.endsAt);

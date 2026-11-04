@@ -24,7 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class CalendarQueryService {
-    public record Page(List<EventView> events, List<Deadline> deadlines) { }
+    /** {@code meetingsEnabled}: la institución puede crear reuniones en la plataforma (la UI ofrece o no el proveedor). */
+    public record Page(List<EventView> events, List<Deadline> deadlines, boolean meetingsEnabled) { }
     static final Duration MAX_RANGE = Duration.ofDays(92);
     /** Ventana y tope del feed de suscripción. */
     static final Duration FEED_BEHIND = Duration.ofDays(30), FEED_AHEAD = Duration.ofDays(180);
@@ -47,7 +48,7 @@ public class CalendarQueryService {
     public Page range(Instant from, Instant to, UUID courseId) {
         EventAudience.Viewer viewer = access.viewer();
         Rows r = rows(from, to, courseId, viewer);
-        return new Page(events.views(r.events(), viewer), r.deadlines());
+        return new Page(events.views(r.events(), viewer), r.deadlines(), materials.meetingsEnabled());
     }
 
     /** Lo próximo del curso desde ahora (92 días), cada lista recortada a {@code limit}; solo se construye la vista de lo que se devuelve. */
@@ -56,7 +57,7 @@ public class CalendarQueryService {
         Instant now = clock.now();
         EventAudience.Viewer viewer = access.viewer();
         Rows r = rows(now, now.plus(MAX_RANGE), courseId, viewer);
-        return new Page(events.views(r.events().stream().limit(limit).toList(), viewer), r.deadlines().stream().limit(limit).toList());
+        return new Page(events.views(r.events().stream().limit(limit).toList(), viewer), r.deadlines().stream().limit(limit).toList(), materials.meetingsEnabled());
     }
 
     /**

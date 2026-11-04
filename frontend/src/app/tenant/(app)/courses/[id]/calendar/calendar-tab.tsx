@@ -103,6 +103,7 @@ export function CalendarTab({ courseId, canEdit, timezone, showCourseName = fals
   // En el mes, el mismo filtro que en la agenda: «Entregas» deja solo las entregas.
   const monthEvents = useMemo(() => (filter === 'DEADLINES' ? [] : range.data?.events ?? []), [range.data, filter]);
   const monthDeadlines = range.data?.deadlines ?? [];
+  const meetingsEnabled = range.data?.meetingsEnabled ?? false;
 
   const days = useMemo(() => {
     const data = range.data;
@@ -137,7 +138,7 @@ export function CalendarTab({ courseId, canEdit, timezone, showCourseName = fals
       {isMonth && !(range.isError && !range.data) ? (
         // Siempre montada (con su propio esqueleto al cargar) para que cambiar de mes no pierda el foco ni el día elegido.
         <LazyMonthView month={month} onMonthChange={setMonth} today={today} timezone={timezone} events={monthEvents} deadlines={monthDeadlines}
-          loading={range.isPending} now={now} showCourseName={showCourseName} onOpenEvent={detail.open} />
+          loading={range.isPending} now={now} showCourseName={showCourseName} meetingsEnabled={meetingsEnabled} onOpenEvent={detail.open} />
       ) : range.isPending ? (
         <div className="grid gap-5" aria-hidden><Skeleton className="h-24" /><Skeleton className="h-24" /><Skeleton className="h-24" /></div>
       ) : range.isError && !range.data ? (
@@ -152,7 +153,7 @@ export function CalendarTab({ courseId, canEdit, timezone, showCourseName = fals
               {day.list.map((entry) => (
                 <li key={entry.kind === 'EVENT' ? `e-${entry.e.id}` : `d-${entry.d.kind}-${entry.d.itemId}`}>
                   {entry.kind === 'EVENT'
-                    ? <EventCard event={entry.e} now={now} timezone={timezone} showCourseName={showCourseName} onOpen={detail.open} />
+                    ? <EventCard event={entry.e} now={now} timezone={timezone} showCourseName={showCourseName} meetingsEnabled={meetingsEnabled} onOpen={detail.open} />
                     : <DeadlineCard deadline={entry.d} timezone={timezone} />}
                 </li>
               ))}
@@ -160,9 +161,9 @@ export function CalendarTab({ courseId, canEdit, timezone, showCourseName = fals
           </section>
         ))
       )}
-      {creating ? <LazyEventDialog courseId={courseId ?? null} defaultTimezone={timezone} onClose={() => setCreating(false)}
+      {creating ? <LazyEventDialog courseId={courseId ?? null} defaultTimezone={timezone} meetingsEnabled={meetingsEnabled} onClose={() => setCreating(false)}
         onSaved={(saved) => { setCreating(false); detail.open(saved.id); }} /> : null}
-      {detail.openId ? <EventDetailDialog id={detail.openId} timezone={timezone} now={now} showCourseName={showCourseName} onClose={detail.close} /> : null}
+      {detail.openId ? <EventDetailDialog id={detail.openId} timezone={timezone} now={now} showCourseName={showCourseName} meetingsEnabled={meetingsEnabled} onClose={detail.close} /> : null}
     </div>
   );
 }

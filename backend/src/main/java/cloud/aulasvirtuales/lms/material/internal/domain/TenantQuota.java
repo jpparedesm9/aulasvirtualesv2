@@ -15,6 +15,7 @@ public class TenantQuota {
     @Column(name = "max_video_bytes") private Long maxVideoBytes;
     @Column(name = "max_file_bytes") private Long maxFileBytes;
     @Enumerated(EnumType.STRING) @Column(name = "video_provider") private MediaProvider videoProvider;
+    @Column(name = "meetings_enabled", nullable = false) private boolean meetingsEnabled;
     @Column(name = "updated_at", nullable = false) private Instant updatedAt = Instant.now();
 
     protected TenantQuota() { }
@@ -35,6 +36,14 @@ public class TenantQuota {
 
     public void setVideoProvider(MediaProvider videoProvider) {
         this.videoProvider = videoProvider;
+        this.updatedAt = Instant.now();
+    }
+
+    /** Reuniones en vídeo del calendario activadas para la institución; solo las cambia el superadministrador. */
+    public boolean isMeetingsEnabled() { return meetingsEnabled; }
+
+    public void setMeetingsEnabled(boolean meetingsEnabled) {
+        this.meetingsEnabled = meetingsEnabled;
         this.updatedAt = Instant.now();
     }
 

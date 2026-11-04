@@ -16,6 +16,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface MediaVideoRepository extends JpaRepository<MediaVideo, UUID> {
 
+    Optional<MediaVideo> findByAssetId(UUID assetId);
     Optional<MediaVideo> findByProviderAndExternalId(MediaProvider provider, String externalId);
 
     /** SELECT … FOR UPDATE: serializa webhook y sondeo sobre el mismo vídeo. Filtra por tenant (@TenantId) y busca por PK. */

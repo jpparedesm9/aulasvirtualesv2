@@ -1,11 +1,32 @@
 package cloud.aulasvirtuales.lms.storage.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.Duration;
+import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.AbortMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CompleteMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
+import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.model.UploadPartRequest;
+import software.amazon.awssdk.services.s3.model.UploadPartResponse;
+import cloud.aulasvirtuales.lms.storage.ObjectStorage;
 import org.junit.jupiter.api.Test;
 
 class S3ObjectStorageTest {
@@ -30,5 +51,113 @@ class S3ObjectStorageTest {
 
         assertThat(url).contains("response-content-disposition=attachment");
         assertThat(url).contains("a.svg");
+    }
+
+    private S3Client s3;
+
+    private S3ObjectStorage withMockedS3() {
+        s3 = mock(S3Client.class);
+        StorageProperties props = new StorageProperties("http://x", "us-east-1", "main", "k", "s", true, "", 1L, false);
+        S3Clients clients = mock(S3Clients.class);
+        when(clients.requireConfigured()).thenReturn(new S3Clients.Holder(props, s3, null));
+        return new S3ObjectStorage(clients, mock(StorageConfigProvider.class));
+    }
+
+    private static S3Exception s3Error(int status, String code) {
+        return (S3Exception) S3Exception.builder().statusCode(status).awsErrorDetails(AwsErrorDetails.builder().errorCode(code).build()).build();
+    }
+
+    @Test
+    void crossBucketCopyRefusalsBecomeCopyUnsupportedButMissingKeysDoNot() {
+        S3ObjectStorage storage = withMockedS3();
+        when(s3.copyObject(any(CopyObjectRequest.class))).thenThrow(s3Error(501, "NotImplemented"));
+        assertThatThrownBy(() -> storage.copyObject("inbox", "a", "b", "video/mp4")).isInstanceOf(ObjectStorage.CopyUnsupportedException.class);
+
+        when(s3.copyObject(any(CopyObjectRequest.class))).thenThrow(s3Error(400, "InvalidRequest"));
+        assertThatThrownBy(() -> storage.copyObject("inbox", "a", "b", "video/mp4")).isInstanceOf(ObjectStorage.CopyUnsupportedException.class);
+
+        when(s3.copyObject(any(CopyObjectRequest.class))).thenThrow(s3Error(404, "NoSuchKey"));
+        assertThatThrownBy(() -> storage.copyObject("inbox", "a", "b", "video/mp4")).isInstanceOf(S3Exception.class);
+    }
+
+    @Test
+    void anotherBadRequestIsNotTreatedAsUnsupportedSoItNeverTriggersTheDownloadFallback() {
+        S3ObjectStorage storage = withMockedS3();
+        for (String code : new String[]{"InvalidArgument", "NoSuchKey", "AccessDenied"}) {
+            when(s3.copyObject(any(CopyObjectRequest.class))).thenThrow(s3Error(400, code));
+            assertThatThrownBy(() -> storage.copyObject("inbox", "a", "b", "video/mp4")).as(code).isInstanceOf(S3Exception.class)
+                    .isNotInstanceOf(ObjectStorage.CopyUnsupportedException.class);
+        }
+    }
+
+    @Test
+    void copyObjectReplacesMetadataWithTheAssetContentTypeIntoTheMainBucket() {
+        S3ObjectStorage storage = withMockedS3();
+        storage.copyObject("inbox", "src/key.mp4", "t/x/prv/2026/id", "video/mp4");
+        org.mockito.ArgumentCaptor<CopyObjectRequest> captor = org.mockito.ArgumentCaptor.forClass(CopyObjectRequest.class);
+        verify(s3).copyObject(captor.capture());
+        CopyObjectRequest r = captor.getValue();
+        assertThat(r.metadataDirective()).isEqualTo(software.amazon.awssdk.services.s3.model.MetadataDirective.REPLACE);
+        assertThat(r.contentType()).isEqualTo("video/mp4");
+        assertThat(r.sourceBucket()).isEqualTo("inbox");
+        assertThat(r.sourceKey()).isEqualTo("src/key.mp4");
+        assertThat(r.destinationBucket()).isEqualTo("main");
+        assertThat(r.destinationKey()).isEqualTo("t/x/prv/2026/id");
+    }
+
+    @Test
+    void headObjectTreatsOnlyNotFoundAsAbsentAndLetsOtherErrorsThrough() {
+        S3ObjectStorage storage = withMockedS3();
+        when(s3.headObject(any(software.amazon.awssdk.services.s3.model.HeadObjectRequest.class))).thenThrow(s3Error(404, "NotFound"));
+        assertThat(storage.headObject("inbox", "k")).isEmpty();
+
+        when(s3.headObject(any(software.amazon.awssdk.services.s3.model.HeadObjectRequest.class))).thenThrow(s3Error(403, "Forbidden"));
+        assertThatThrownBy(() -> storage.headObject("inbox", "k")).isInstanceOf(S3Exception.class);
+
+        when(s3.headObject(any(software.amazon.awssdk.services.s3.model.HeadObjectRequest.class))).thenThrow(s3Error(500, "InternalError"));
+        assertThatThrownBy(() -> storage.headObject("inbox", "k")).isInstanceOf(S3Exception.class);
+    }
+
+    @Test
+    void putStreamOfKnownSmallSizeIsASinglePut() {
+        S3ObjectStorage storage = withMockedS3();
+        storage.putStream("k", "video/mp4", new ByteArrayInputStream(new byte[100]), 100);
+        verify(s3).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+        verify(s3, never()).createMultipartUpload(any(CreateMultipartUploadRequest.class));
+    }
+
+    @Test
+    void putStreamOfUnknownSizeUsesMultipartAndCompletesIt() {
+        S3ObjectStorage storage = withMockedS3();
+        when(s3.createMultipartUpload(any(CreateMultipartUploadRequest.class))).thenReturn(CreateMultipartUploadResponse.builder().uploadId("u1").build());
+        when(s3.uploadPart(any(UploadPartRequest.class), any(RequestBody.class))).thenReturn(UploadPartResponse.builder().eTag("e").build());
+        int size = S3ObjectStorage.PART_BYTES * 2 + 10;
+
+        storage.putStream("k", "video/mp4", new ByteArrayInputStream(new byte[size]), -1);
+
+        verify(s3, times(3)).uploadPart(any(UploadPartRequest.class), any(RequestBody.class));
+        verify(s3).completeMultipartUpload(any(CompleteMultipartUploadRequest.class));
+        verify(s3, never()).abortMultipartUpload(any(AbortMultipartUploadRequest.class));
+    }
+
+    @Test
+    void putStreamAbortsTheMultipartUploadWhenTheStreamFailsMidWay() {
+        S3ObjectStorage storage = withMockedS3();
+        when(s3.createMultipartUpload(any(CreateMultipartUploadRequest.class))).thenReturn(CreateMultipartUploadResponse.builder().uploadId("u1").build());
+        when(s3.uploadPart(any(UploadPartRequest.class), any(RequestBody.class))).thenReturn(UploadPartResponse.builder().eTag("e").build());
+        InputStream failing = new InputStream() {
+            int served;
+            @Override public int read() throws IOException { return read(new byte[1], 0, 1); }
+            @Override public int read(byte[] b, int off, int len) throws IOException {
+                if (served >= S3ObjectStorage.PART_BYTES + 5) throw new IOException("cap");
+                int n = Math.min(len, S3ObjectStorage.PART_BYTES + 5 - served);
+                served += n;
+                return n;
+            }
+        };
+
+        assertThatThrownBy(() -> storage.putStream("k", "video/mp4", failing, -1)).isInstanceOf(java.io.UncheckedIOException.class);
+        verify(s3).abortMultipartUpload(any(AbortMultipartUploadRequest.class));
+        verify(s3, never()).completeMultipartUpload(any(CompleteMultipartUploadRequest.class));
     }
 }

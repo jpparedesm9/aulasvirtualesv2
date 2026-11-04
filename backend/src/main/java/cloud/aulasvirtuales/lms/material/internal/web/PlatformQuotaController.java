@@ -3,6 +3,8 @@ package cloud.aulasvirtuales.lms.material.internal.web;
 import cloud.aulasvirtuales.lms.material.QuotaView;
 import cloud.aulasvirtuales.lms.material.internal.QuotaService;
 import cloud.aulasvirtuales.lms.material.internal.domain.TenantQuota;
+import cloud.aulasvirtuales.lms.material.internal.web.QuotaDtos.MeetingsDto;
+import cloud.aulasvirtuales.lms.material.internal.web.QuotaDtos.MeetingsUpdate;
 import cloud.aulasvirtuales.lms.material.internal.web.QuotaDtos.QuotaDefaultsDto;
 import cloud.aulasvirtuales.lms.material.internal.web.QuotaDtos.TenantQuotaDto;
 import cloud.aulasvirtuales.lms.material.internal.web.QuotaDtos.TenantQuotaUpdate;
@@ -90,6 +92,24 @@ public class PlatformQuotaController {
             return videoProviderView(tenantId);
         });
         settings.recordAudit(actor(), "material.video_provider.update", null, "tenant=" + tenantId + " provider=" + (body.videoProvider() == null ? "default" : body.videoProvider()));
+        return out;
+    }
+
+    @GetMapping("/tenants/{tenantId}/meetings")
+    public MeetingsDto meetings(@PathVariable UUID tenantId) {
+        requireTenant(tenantId);
+        return TenantContext.runAs(tenantId, () -> new MeetingsDto(tenantId, quotas.meetingsEnabled()));
+    }
+
+    /** Interruptor de reuniones por institución; auditado. No comprueba que RealtimeKit esté configurado: eso lo hace el calendario al entrar. */
+    @PutMapping("/tenants/{tenantId}/meetings")
+    public MeetingsDto updateMeetings(@PathVariable UUID tenantId, @RequestBody MeetingsUpdate body) {
+        requireTenant(tenantId);
+        MeetingsDto out = TenantContext.runAs(tenantId, () -> {
+            quotas.setMeetingsEnabled(body.enabled());
+            return new MeetingsDto(tenantId, quotas.meetingsEnabled());
+        });
+        settings.recordAudit(actor(), "calendar.meetings.update", null, "tenant=" + tenantId + " enabled=" + body.enabled());
         return out;
     }
 

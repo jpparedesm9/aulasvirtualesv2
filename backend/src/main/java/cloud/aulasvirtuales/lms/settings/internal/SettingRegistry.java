@@ -36,6 +36,12 @@ final class SettingRegistry {
     private static final Pattern CLOUDFLARE_ACCOUNT = Pattern.compile("^[0-9a-fA-F]{32}$");
 
     /** Dirección simple (local@dominio.tld): sin nombre, ángulos, espacios ni saltos de línea, para evitar inyección de cabeceras. */
+    private static final Pattern UUID_FORM = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+    /** Bucket R2 de la bandeja de grabaciones: minúsculas, dígitos y guiones (sin puntos, que complican el TLS virtual-host). */
+    private static final Pattern RTK_BUCKET = Pattern.compile("^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$");
+    /** Token o clave que viaja en una cabecera o en JSON: no vacío y sin espacios ni control. */
+    private static final Pattern RTK_SECRET = Pattern.compile("^\\S{1,512}$");
+    private static final Pattern RTK_PRESET = Pattern.compile("^[A-Za-z0-9_.-]{1,64}$");
     private static final Pattern EMAIL = Pattern.compile("^(?=.{1,254}$)[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.[A-Za-z]{2,}$");
     private static final Set<String> MAIL_PROVIDERS = Set.of("log", "brevo", "cloudflare");
     private static final int MAX_DISPLAY_NAME = 100;
@@ -87,6 +93,14 @@ final class SettingRegistry {
             def(SettingKeys.MAIL_PROVIDER, false, v -> MAIL_PROVIDERS.contains(v) ? null : "proveedor no válido (cloudflare, brevo o log)"),
             def(SettingKeys.MAIL_FROM_ADDRESS, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
             def(SettingKeys.MAIL_FROM_NAME, false, SettingRegistry::displayName),
+            def(SettingKeys.REALTIMEKIT_ACCOUNT_ID, false, v -> CLOUDFLARE_ACCOUNT.matcher(v).matches() ? null : "id de cuenta de Cloudflare no válido (32 caracteres hexadecimales)"),
+            def(SettingKeys.REALTIMEKIT_APP_ID, false, v -> UUID_FORM.matcher(v).matches() ? null : "id de app de RealtimeKit no válido (uuid)"),
+            def(SettingKeys.REALTIMEKIT_API_TOKEN, true, v -> RTK_SECRET.matcher(v).matches() ? null : "token API no válido"),
+            def(SettingKeys.REALTIMEKIT_INBOX_BUCKET, false, v -> RTK_BUCKET.matcher(v).matches() ? null : "nombre de bucket no válido (minúsculas, dígitos y guiones, 3 a 63 caracteres)"),
+            def(SettingKeys.REALTIMEKIT_INBOX_ACCESS_KEY, true, v -> RTK_SECRET.matcher(v).matches() ? null : "access key no válida"),
+            def(SettingKeys.REALTIMEKIT_INBOX_SECRET_KEY, true, v -> RTK_SECRET.matcher(v).matches() ? null : "secret key no válida"),
+            def(SettingKeys.REALTIMEKIT_PRESET_HOST, false, v -> RTK_PRESET.matcher(v).matches() ? null : "nombre de preset no válido"),
+            def(SettingKeys.REALTIMEKIT_PRESET_PARTICIPANT, false, v -> RTK_PRESET.matcher(v).matches() ? null : "nombre de preset no válido"),
             def(SettingKeys.MAIL_REPLY_TO, false, v -> EMAIL.matcher(v).matches() ? null : "dirección de correo no válida (sin nombre ni separadores)"),
             def(SettingKeys.MAIL_BREVO_API_KEY, true, v -> API_KEY.matcher(v).matches() ? null : "clave API no válida"),
             def(SettingKeys.MAIL_CLOUDFLARE_ACCOUNT_ID, false, v -> CLOUDFLARE_ACCOUNT.matcher(v).matches() ? null : "id de cuenta de Cloudflare no válido (32 caracteres hexadecimales)"),

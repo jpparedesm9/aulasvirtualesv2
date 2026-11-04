@@ -550,6 +550,7 @@ class BackupFlowTest extends AbstractIntegrationTest {
                 "membership_offer", "member_subscription", "ledger_entry", // cobros B: dinero global, nunca se restaura (spec cobros B §3)
                 "withdrawal", "withdrawal_event",          // retiros: registros de dinero globales, nunca se restauran (spec cobros C §4)
                 "calendar_feed",                           // secreto de suscripción: nunca se respalda (spec calendario 3D)
+                "event_recording",                         // grabaciones de reuniones: dato de actividad ligado a assets y a la reunión externa; fuera del respaldo en esta fase (V39)
                 "notification", "notification_preference"); // efímeras / ajustes de usuario: no se respaldan
         List<String> tablesWithTenantId = jdbc.queryForList("""
                 SELECT c.table_name FROM information_schema.columns c JOIN information_schema.tables t

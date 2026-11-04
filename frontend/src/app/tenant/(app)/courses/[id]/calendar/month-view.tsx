@@ -30,6 +30,8 @@ export interface MonthViewProps {
   loading: boolean;
   now: number;
   showCourseName: boolean;
+  /** La institución ofrece reuniones en la plataforma (se pasa al diálogo de edición de cada evento). */
+  meetingsEnabled?: boolean;
   onOpenEvent: (id: string) => void;
 }
 
@@ -56,7 +58,7 @@ function GridSkeleton({ rows }: { rows: number }) {
  * elegido. Los días se calculan en la zona del usuario. Es una rejilla accesible (`grid`) con foco itinerante: una sola celda en el orden de
  * tabulación y las flechas, Inicio/Fin y RePág/AvPág para moverse entre días. No pide datos: los recibe por props.
  */
-export function MonthView({ month, onMonthChange, today, timezone, events, deadlines, loading, now, showCourseName, onOpenEvent }: MonthViewProps) {
+export function MonthView({ month, onMonthChange, today, timezone, events, deadlines, loading, now, showCourseName, meetingsEnabled, onOpenEvent }: MonthViewProps) {
   const t = useTranslations('calendar.month');
   const locale = useLocale();
   const [selected, setSelected] = useState<string | null>(null);
@@ -217,7 +219,7 @@ export function MonthView({ month, onMonthChange, today, timezone, events, deadl
               {selectedEntries.map((entry) => (
                 <li key={entryKey(entry)}>
                   {entry.kind === 'EVENT'
-                    ? <EventCard event={entry.e} now={now} timezone={timezone} showCourseName={showCourseName} onOpen={onOpenEvent} />
+                    ? <EventCard event={entry.e} now={now} timezone={timezone} showCourseName={showCourseName} meetingsEnabled={meetingsEnabled} onOpen={onOpenEvent} />
                     : <DeadlineCard deadline={entry.d} timezone={timezone} />}
                 </li>
               ))}

@@ -165,6 +165,12 @@ public class MediaService implements Videos {
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<VideoView> findByAsset(UUID assetId) {
+        return videos.findByAssetId(assetId).map(MediaService::view);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<VideoView> find(UUID videoId) {
         return videos.findById(videoId).map(MediaService::view);
     }

@@ -24,6 +24,17 @@ class EventRulesTest {
                 .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.EVENT_TIMEZONE_INVALID);
     }
 
+    @Test
+    void meetingProviderIsOptionalAndOnlineOnly() {
+        assertThat(EventRules.requireMeetingProvider(null, "IN_PERSON")).isNull();
+        assertThat(EventRules.requireMeetingProvider("", "IN_PERSON")).isNull();
+        assertThat(EventRules.requireMeetingProvider("REALTIMEKIT", "ONLINE")).isEqualTo("REALTIMEKIT");
+        assertThatThrownBy(() -> EventRules.requireMeetingProvider("REALTIMEKIT", "IN_PERSON")).isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.EVENT_LOCATION_INVALID);
+        assertThatThrownBy(() -> EventRules.requireMeetingProvider("ZOOM", "ONLINE")).isInstanceOf(DomainException.class)
+                .extracting(e -> ((DomainException) e).code()).isEqualTo(ErrorCode.EVENT_LOCATION_INVALID);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = { "Clase\nen vivo", "Clase\ren vivo", "Clase\r\nen vivo" })
     void titleRejectsLineBreaks(String title) {

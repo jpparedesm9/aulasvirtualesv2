@@ -164,6 +164,13 @@ export interface VideoServiceSettings {
   desiredOrigins: string[]; desiredTotal: number; desiredOverflow: boolean; origins: OriginsStatus; corsRuleJson: string }
 /** `step`: config | auth | profile | delivery. */
 export type VideoServiceTestResult = StorageTestResult
+/** Ajustes de RealtimeKit (GET/PUT /api/platform/settings/realtimekit). `webhookUrl` es null si el backend no conoce su URL pública. */
+export interface RealtimeKitSettings { fields: SettingView[]; configured: boolean; webhookUrl: string | null }
+/** `apiOk`: la API de RealtimeKit responde. `inboxOk`: el BACKEND alcanza la bandeja con sus propias credenciales de almacenamiento (las claves de bandeja escritas no se ejercitan). */
+export type RealtimeKitTestError = 'not-configured' | 'api-unreachable' | 'inbox-unreachable'
+export interface RealtimeKitTestResult { apiOk: boolean; inboxOk: boolean; error: RealtimeKitTestError | null }
+/** Interruptor de reuniones en la plataforma de una institución (GET/PUT /api/platform/tenants/{id}/meetings). */
+export interface MeetingsDto { tenantId: string; enabled: boolean }
 export interface OriginsSyncResult { origins: string[]; max: number; changed: boolean; overflow: boolean }
 
 // ---- correo saliente (backend: mail)

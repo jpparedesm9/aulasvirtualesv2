@@ -19,7 +19,7 @@ import { hasRetryMark, stripMarks } from '@/lib/auth/retry-mark';
  * No hace I/O: nunca llama al backend.
  */
 const PASSTHROUGH = [/^\/bff\//, /^\/api\//, /^\/_next\//, /^\/brand\//, /^\/landing\//, /^\/favicon\.ico$/, /^\/theme\.css$/];
-const PROTECTED_TENANT = [/^\/admin(\/|$)/, /^\/profile(\/|$)/, /^\/design(\/|$)/];
+const PROTECTED_TENANT = [/^\/admin(\/|$)/, /^\/profile(\/|$)/, /^\/design(\/|$)/, /^\/meet(\/|$)/];
 const PROTECTED_PLATFORM = [/^\/console(\/|$)/];
 
 type AppMode = 'all' | 'public' | 'admin';
@@ -62,9 +62,13 @@ export function proxy(request: NextRequest) {
   const videoService = parseOrigins(process.env.VIDEO_SERVICE_ORIGINS);
   // El póster del vídeo se sirve desde el mismo origen de entrega: solo img-src (nunca media-src ni script-src), y solo https estricto.
   const videoServiceImg = videoService.filter(strictHttps);
+  // Solo la sala de reunión (`/meet/*`, nunca otro host ni otra ruta) recibe los orígenes de RealtimeKit y el permiso de cámara/micrófono. Son expresiones de fuente de CSP, no URL (admiten `*.` al inicio del host), así que no pasan por originOf: solo https/wss con host estricto.
+  const inMeeting = kind === 'tenant' && url.pathname.startsWith('/meet/');
+  const realtimeSource = (s: string) => /^(https|wss):\/\/(\*\.)?[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$/i.test(s);
+  const realtimeOrigins = inMeeting ? (process.env.REALTIMEKIT_ORIGINS ?? '').split(/[\s,]+/).filter(realtimeSource) : [];
   // La vista previa del editor de tema (/design?preview=1) la incrusta la propia app en un iframe del mismo origen; el resto sigue sin poder enmarcarse.
   const selfFraming = kind === 'tenant' && url.pathname === '/design' && requestHeaders.get('x-preview') === '1';
-  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService], frameOrigins: origins, mediaImgOrigins: [...mediaCdn, ...videoServiceImg], frameOnlyOrigins: videoService }, { dev: process.env.NODE_ENV === 'development', selfFraming });
+  const csp = buildCsp(nonce, { imgOrigins: origins, connectOrigins: [...origins, ...videoService], frameOrigins: origins, mediaImgOrigins: [...mediaCdn, ...videoServiceImg], frameOnlyOrigins: videoService, ...(realtimeOrigins.length > 0 ? { realtimeOrigins } : {}) }, { dev: process.env.NODE_ENV === 'development', selfFraming });
   // Next lee el nonce de la CSP de la *petición* para firmar sus scripts inline.
   requestHeaders.set('Content-Security-Policy', csp);
 
@@ -119,7 +123,8 @@ export function proxy(request: NextRequest) {
   response.headers.set('Content-Security-Policy', csp);
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // La sala necesita cámara, micrófono y compartir pantalla del propio origen; en el resto de rutas siguen desactivados.
+  response.headers.set('Permissions-Policy', inMeeting ? 'camera=(self), microphone=(self), display-capture=(self), geolocation=()' : 'camera=(), microphone=(), geolocation=()');
   return response;
 }
 

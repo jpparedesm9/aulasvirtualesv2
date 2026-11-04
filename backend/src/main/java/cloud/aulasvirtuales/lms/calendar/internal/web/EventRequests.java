@@ -18,18 +18,20 @@ public final class EventRequests {
     public record Create(@NotBlank(message = "{validation.required}") @Size(max = 200) String title, @Size(max = 5000) String description,
                          @NotNull Instant startsAt, @NotNull Integer durationMinutes, @NotBlank @Size(max = 64) String timezone,
                          @NotBlank String locationKind, @Size(max = 512) String locationUrl, @Size(max = 300) String locationAddress, UUID coverAssetId,
-                         RecurrenceBody recurrence, AudienceBody audience) {
+                         RecurrenceBody recurrence, AudienceBody audience, @Size(max = 32) String meetingProvider) {
         public EventService.Spec toSpec(UUID courseId) {
             return new EventService.Spec(courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId,
-                    recurrence == null ? null : recurrence.toRecurrence(), audience == null ? null : audience.toChange());
+                    recurrence == null ? null : recurrence.toRecurrence(), audience == null ? null : audience.toChange(), meetingProvider);
         }
     }
+    /** {@code meetingProvider}: nulo = sin cambio; vacío = quitar la reunión de la plataforma; {@code REALTIMEKIT}. */
     public record Update(@Size(max = 200) String title, @Size(max = 5000) String description, Instant startsAt, Integer durationMinutes,
                          @Size(max = 64) String timezone, String locationKind, @Size(max = 512) String locationUrl, @Size(max = 300) String locationAddress, UUID coverAssetId,
-                         RecurrenceBody recurrence, AudienceBody audience) {
+                         RecurrenceBody recurrence, AudienceBody audience,
+                         @Size(max = 32) String meetingProvider) {
         public EventService.Spec toSpec() {
             return new EventService.Spec(null, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId,
-                    recurrence == null ? null : recurrence.toRecurrence(), audience == null ? null : audience.toChange());
+                    recurrence == null ? null : recurrence.toRecurrence(), audience == null ? null : audience.toChange(), meetingProvider);
         }
     }
     /**
