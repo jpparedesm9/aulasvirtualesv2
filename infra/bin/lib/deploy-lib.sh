@@ -76,21 +76,23 @@ env_value() {
   grep -E "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- | tr -d "\"'" || true
 }
 
-# set_env_var <NOMBRE> <valor>: fija NOMBRE=valor en el .env (una sola línea). Se reescribe el
-# contenido del archivo existente para conservar su propietario y modo.
+# set_env_var <NOMBRE> <valor>: fija NOMBRE=valor en el .env (una sola línea). Es atómico: el nuevo
+# contenido se escribe completo en un temporal 0600 DEL MISMO DIRECTORIO y se reemplaza el .env con
+# `mv -f` (rename). Si algo falla antes del rename el .env original queda intacto; el temporal (copia
+# de los secretos) se borra. El modo resultante es siempre 0600, el documentado para este archivo.
 set_env_var() {
   local name="$1" value="$2" tmp
-  tmp="$(mktemp "$ENV_DIR/.env.XXXXXX")" || die "no se pudo crear un temporal en $ENV_DIR"
+  tmp="$(mktemp "$(dirname "$ENV_FILE")/.env.XXXXXX")" || die "no se pudo crear un temporal junto a $ENV_FILE"
+  chmod 600 "$tmp" || { rm -f "$tmp"; die "no se pudo fijar el modo 600 del temporal $tmp"; }
   if [ -f "$ENV_FILE" ]; then
     awk -v n="$name" -v v="$value" '
       index($0, n "=") == 1 { if (!done) { print n "=" v; done = 1 }; next }
       { print }
-      END { if (!done) print n "=" v }' "$ENV_FILE" > "$tmp" || { rm -f "$tmp"; die "no se pudo preparar el nuevo .env"; }
+      END { if (!done) print n "=" v }' "$ENV_FILE" > "$tmp" || { rm -f "$tmp"; die "no se pudo preparar el nuevo .env ($ENV_FILE queda intacto)"; }
   else
-    printf '%s=%s\n' "$name" "$value" > "$tmp"
+    printf '%s=%s\n' "$name" "$value" > "$tmp" || { rm -f "$tmp"; die "no se pudo preparar el nuevo .env"; }
   fi
-  cat "$tmp" > "$ENV_FILE" || { rm -f "$tmp"; die "no se pudo escribir $ENV_FILE"; }
-  rm -f "$tmp"
+  mv -f "$tmp" "$ENV_FILE" || { rm -f "$tmp"; die "no se pudo reemplazar $ENV_FILE ($ENV_FILE queda intacto)"; }
 }
 
 # app_replicas: APP_REPLICAS del entorno, si no del .env, si no 2.

@@ -71,8 +71,8 @@ check_schema() {
   local cur_dir="$WORK_DIR/current" tgt_dir="$WORK_DIR/target" tmax cmax applied="" pending="" kept="" name
   migrations_export "$APP_DIR" "$CURRENT" "$cur_dir" || die "no se pudieron leer las migraciones de la etiqueta actual $CURRENT"
   migrations_export "$APP_DIR" "$TARGET" "$tgt_dir" || die "no se pudieron leer las migraciones de $TARGET"
-  tmax="$(migrations_max_version "$tgt_dir")"
-  cmax="$(migrations_max_version "$cur_dir")"
+  tmax="$(migrations_max_version "$tgt_dir")" || die "no se puede decidir: migraciones no enteras en $TARGET"
+  cmax="$(migrations_max_version "$cur_dir")" || die "no se puede decidir: migraciones no enteras en $CURRENT"
   [ "$tmax" -gt 0 ] || die "la etiqueta $TARGET no contiene migraciones en $MIGRATIONS_PATH: no se puede decidir"
   if applied="$(flyway_applied_version)"; then
     if [ "$applied" -gt "$cmax" ] && [ "$applied" -gt "$tmax" ]; then
@@ -86,7 +86,10 @@ check_schema() {
   if [ -n "$applied" ]; then
     # Solo cuentan las ya aplicadas: una breaking que nunca llegó a la base no impide volver atrás.
     for name in $pending; do
-      if [ "$(migration_version_of "$name")" -le "$applied" ]; then kept="$kept $name"; fi
+      # una versión no entera (V41_1__x.sql) no se compara con applied: se conserva (falla cerrado)
+      if ! migration_is_integer_version "$name" || [ "$(migration_version_of "$name")" -le "$applied" ]; then
+        kept="$kept $name"
+      fi
     done
     pending="$kept"
   fi

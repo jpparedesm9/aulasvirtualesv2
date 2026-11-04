@@ -75,6 +75,26 @@ t "applied vacío -> error" bash -c 'source "$1/lib/migrations.sh"; ! breaking_p
 mkdir -p "$TMP/vacio"
 t "directorio vacío -> salida vacía y éxito" bash -c 'source "$1/lib/migrations.sh"; [ -z "$(breaking_pending "$2" 39)" ]' _ "$BIN" "$TMP/vacio"
 
+
+# --- versiones no enteras y subdirectorios: fallan cerrado ------------------------------------------------
+mkdir -p "$TMP/n1" "$TMP/n2" "$TMP/n3" "$TMP/n4"
+mk "$TMP/n1" V41_1__sin_cabecera.sql 'ALTER TABLE a DROP COLUMN x;\n'
+t "V41_1 sin cabecera se lista (applied=100: se lista siempre)" is "V41_1__sin_cabecera.sql" "$TMP/n1" 100
+mk "$TMP/n2" V41_1__aditiva.sql '-- compat: additive\nSELECT 1;\n'
+t "V41_1 con cabecera aditiva se lista igualmente (decisión: falla cerrado, sin soporte de versiones no enteras)" is "V41_1__aditiva.sql" "$TMP/n2" 41
+mk "$TMP/n3" V41.1__punto.sql '-- compat: additive\nSELECT 1;\n'
+mk "$TMP/n3" V42__aditiva.sql '-- compat: additive\nSELECT 1;\n'
+mk "$TMP/n3" V40__rompe.sql '-- compat: breaking\nSELECT 1;\n'
+t "V41.1 (con punto) se lista y respeta el orden numérico entre V40 y V42" is "V40__rompe.sql V41.1__punto.sql" "$TMP/n3" 39
+mk "$TMP/n4" V41_1__x.sql 'SELECT 1;\n'
+t "migrations_max_version falla con una versión no entera" bash -c 'source "$1/lib/migrations.sh"; ! migrations_max_version "$2"' _ "$BIN" "$TMP/n4"
+t "migration_is_integer_version: V41__x sí, V41_1__x no, V41.1__x no" bash -c 'source "$1/lib/migrations.sh"; migration_is_integer_version V41__a__b.sql && ! migration_is_integer_version V41_1__x.sql && ! migration_is_integer_version V41.1__x.sql' _ "$BIN"
+mkdir -p "$TMP/nest/sub"
+mk "$TMP/nest" V40__plana.sql '-- compat: additive\nSELECT 1;\n'
+t "migrations_nested: directorio plano -> vacío" bash -c 'source "$1/lib/migrations.sh"; [ -z "$(migrations_nested "$2")" ]' _ "$BIN" "$TMP/nest"
+mk "$TMP/nest/sub" V50__anidada.sql '-- compat: additive\nSELECT 1;\n'
+t "migrations_nested: lista sub/V50__anidada.sql" bash -c 'source "$1/lib/migrations.sh"; migrations_nested "$2" | grep -q "sub/V50__anidada.sql"' _ "$BIN" "$TMP/nest"
+
 # --- migrations_max_version -----------------------------------------------------------------------
 mv_() { bash -c 'source "$1/lib/migrations.sh"; migrations_max_version "$2"' _ "$BIN" "$1"; }
 t "migrations_max_version: máximo numérico (100, no 9)" [ "$(mv_ "$D")" = 100 ]
@@ -91,6 +111,13 @@ if command -v git >/dev/null 2>&1; then
   git -C "$R" -c user.name=t -c user.email=t@t commit -q -m uno
   git -C "$R" tag v1
   t "migrations_export copia las migraciones de la etiqueta" bash -c 'source "$1/lib/migrations.sh"; migrations_export "$2" v1 "$3/out" && [ "$(ls "$3/out" | tr "\n" " ")" = "V40__a.sql V41__a.sql " ]' _ "$BIN" "$R" "$TMP"
+  mkdir -p "$R/backend/src/main/resources/db/migration/sub"
+  cp "$TMP/c1/V40__a.sql" "$R/backend/src/main/resources/db/migration/sub/V50__x.sql"
+  git -C "$R" add -A
+  git -C "$R" -c user.name=t -c user.email=t@t commit -q -m dos
+  git -C "$R" tag v2
+  t "migrations_nested_in_tag: v1 plana -> vacío, v2 lista sub/V50__x.sql" bash -c 'source "$1/lib/migrations.sh"; [ -z "$(migrations_nested_in_tag "$2" v1)" ] && migrations_nested_in_tag "$2" v2 | grep -q "sub/V50__x.sql"' _ "$BIN" "$R"
+  t "migrations_export se niega con migraciones en subdirectorios" bash -c 'source "$1/lib/migrations.sh"; ! migrations_export "$2" v2 "$3/out3"' _ "$BIN" "$R" "$TMP"
   t "migrations_export falla con una etiqueta que no existe" bash -c 'source "$1/lib/migrations.sh"; ! migrations_export "$2" nada "$3/out2"' _ "$BIN" "$R" "$TMP"
 fi
 

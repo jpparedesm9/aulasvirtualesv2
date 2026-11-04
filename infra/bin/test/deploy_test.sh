@@ -47,6 +47,9 @@ printf ':80 { respond "v3" }\n' > "$ORIGIN/infra/caddy/Caddyfile.api"
 g add -A; g commit -q -m v3; g tag v0.0.3
 printf 'ALTER TABLE a ADD COLUMN z int;\n' > "$ORIGIN/$MIG/V42__sin_cabecera.sql"
 g add -A; g commit -q -m v4; g tag v0.0.4
+mkdir -p "$ORIGIN/$MIG/sub"
+printf -- '-- compat: additive\nSELECT 1;\n' > "$ORIGIN/$MIG/sub/V50__anidada.sql"
+g add -A; g commit -q -m v5; g tag v0.0.5   # migración en un subdirectorio: no soportada
 
 # --- los falsos ------------------------------------------------------------------------------
 FAKE="$TMP/fake"; mkdir -p "$FAKE"
@@ -100,6 +103,13 @@ echo "#state backup: env=$(grep '^APP_VERSION=' "$ENV_DIR/.env" | cut -d= -f2)" 
 [ -z "${FAKE_BACKUP_FAIL:-}" ] || { echo "backup de mentira roto" >&2; exit 1; }
 echo "/fake/backups/20260101T000000Z-$1.dump.age"
 STUB
+REAL_MV="$(command -v mv)"
+cat > "$FAKE/mv" <<STUB
+#!/usr/bin/env bash
+echo "mv \$*" >> "\$CALLS_LOG"
+[ -z "\${FAKE_MV_FAIL:-}" ] || { echo "mv: simulado: no queda espacio en el dispositivo" >&2; exit 1; }
+exec "$REAL_MV" "\$@"
+STUB
 chmod +x "$FAKE"/*
 
 # --- escenarios ----------------------------------------------------------------------------------
@@ -149,6 +159,8 @@ env_is() { [ "$(env_version)" = "$1" ]; }
 env_lines_is() { [ "$(grep -c '^APP_VERSION=' "$S/env/.env")" = "$1" ]; }
 file_is() { [ "$(cat "$1")" = "$2" ]; }
 head_is() { [ "$("$REAL_GIT" -C "$S/app" rev-parse HEAD)" = "$("$REAL_GIT" -C "$ORIGIN" rev-parse "$1")" ]; }
+mode_is() { [ "$( (stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1") )" = "$2" ]; }
+no_env_temps() { [ -z "$(find "$S/env" -maxdepth 1 -name '.env.*' | head -n 1)" ]; }
 sha_of_str() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
 caddy_sha() { "$REAL_GIT" -C "$ORIGIN" show "$1:infra/caddy/Caddyfile.api" | sha_of_str; }
 
@@ -187,6 +199,9 @@ t "[ok] resumen: Flyway antes y después" out_has 'Flyway.*39.*39'
 t "[ok] el bloqueo se libera al terminar" test ! -e "$S/lock"
 t "[ok] primera vez sin sha guardado: se recrea Caddy" has 'up -d --no-deps --force-recreate caddy$'
 t "[ok] se guarda el sha256 del Caddyfile.api" test -s "$S/env/.caddyfile.sha256"
+t "[ok] el .env se reemplaza por rename (mv -f temporal -> .env) desde un temporal del MISMO directorio" has "^mv -f $S/env/\\.env\\.[A-Za-z0-9]+ $S/env/\\.env$"
+t "[ok] el .env queda con modo 600" mode_is "$S/env/.env" 600
+t "[ok] no quedan temporales .env.* junto al .env" no_env_temps
 
 # Caddyfile.api: sin cambios no se recrea; con cambios sí.
 scenario caddy-same
@@ -213,6 +228,19 @@ t "[backup-falla] el .env conserva APP_VERSION=v0.0.1" env_is v0.0.1
 t "[backup-falla] el árbol de trabajo vuelve a v0.0.1" head_is v0.0.1
 t "[backup-falla] el mensaje habla del respaldo" out_has -i 'respaldo'
 t "[backup-falla] el bloqueo se libera" test ! -e "$S/lock"
+
+# El reemplazo del .env falla (disco lleno, I/O...): el original queda byte a byte igual y con su modo.
+scenario env-write-fail
+chmod 600 "$S/env/.env"; cp -p "$S/env/.env" "$S/env.orig"
+EXTRA_ENV=(FAKE_MV_FAIL=1)
+run deploy.sh v0.0.2 --yes
+t "[.env atómico] si falla el reemplazo, deploy.sh sale distinto de 0" rc_not0
+t "[.env atómico] el .env original es idéntico byte a byte" cmp "$S/env.orig" "$S/env/.env"
+t "[.env atómico] conserva el modo 600" mode_is "$S/env/.env" 600
+t "[.env atómico] no deja temporales con secretos" no_env_temps
+t "[.env atómico] el mensaje dice que el .env queda intacto" out_has 'intacto'
+t "[.env atómico] no se arranca nada" nolines 'docker compose .* up '
+t "[.env atómico] el árbol de trabajo vuelve a v0.0.1 (COMMITTED=0)" head_is v0.0.1
 
 # === 3. --dry-run no ejecuta nada ===============================================================================
 scenario dry
@@ -339,6 +367,30 @@ printf 'v0.0.1\n' > "$S/env/.previous"
 run deploy.sh v0.0.2 --yes
 t "[misma versión] .previous no se pisa con la versión actual" file_is "$S/env/.previous" v0.0.1
 
+# Migraciones en subdirectorios: deploy.sh las rechaza antes de tocar nada.
+scenario nested
+run deploy.sh v0.0.5 --yes
+t "[subdirectorio] deploy.sh v0.0.5 se niega" rc_not0
+t "[subdirectorio] el mensaje nombra sub/V50__anidada.sql" out_has 'sub/V50__anidada\.sql'
+t "[subdirectorio] sin checkout, backup, build ni up" nolines 'checkout|^backup|^docker'
+t "[subdirectorio] el .env no cambia" env_is v0.0.1
+t "[subdirectorio] HEAD sigue en v0.0.1" head_is v0.0.1
+
+# Versión no entera sin cabecera: deploy.sh --yes NO la deja pasar sin confirmación.
+scenario nonint-deploy
+printf 'ALTER TABLE a DROP COLUMN z;\n' > "$S/nonint.sql"
+"$REAL_GIT" -C "$S/app" fetch -q "$ORIGIN" refs/tags/v0.0.2:refs/tags/v0.0.2
+FLYWAY=40; STDIN_TEXT=""
+# Se crea localmente una etiqueta v0.0.2-nonint con V41_1 sin cabecera sobre v0.0.2.
+( cd "$S/app" && "$REAL_GIT" checkout -q --detach v0.0.2 \
+  && cp "$S/nonint.sql" "$MIG/V41_1__x.sql" \
+  && "$REAL_GIT" add -A && "$REAL_GIT" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m nonint \
+  && "$REAL_GIT" tag v0.0.2-nonint && "$REAL_GIT" checkout -q --detach v0.0.1 )
+run deploy.sh v0.0.2-nonint --yes
+t "[V41_1 sin cabecera] --yes no lo deja pasar: aborta pidiendo confirmación" rc_not0
+t "[V41_1 sin cabecera] lo lista" out_has 'V41_1__x\.sql'
+t "[V41_1 sin cabecera] no hay build" nolines 'docker compose .* build'
+
 # === 7. el bloqueo ================================================================================================================
 scenario lock
 mkdir "$S/lock"
@@ -434,6 +486,12 @@ FLYWAY=40
 run rollback.sh v9.9.9
 t "[rollback etiqueta inexistente] falla" rc_not0
 t "[rollback etiqueta inexistente] sin checkout" nolines 'checkout'
+scenario rb-nested "v0.0.5"; with_tags
+FLYWAY=50
+run rollback.sh v0.0.4
+t "[rollback, migración anidada en la versión actual] se niega" rc_not0
+t "[rollback, migración anidada en la versión actual] explica los subdirectorios" out_has 'subdirectorios'
+t "[rollback, migración anidada en la versión actual] sin checkout ni up" nolines 'checkout|docker compose .* up '
 scenario rb-same "v0.0.2"; with_tags
 FLYWAY=40
 run rollback.sh v0.0.2

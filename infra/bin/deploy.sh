@@ -95,6 +95,7 @@ PLAN
 
 # Hasta aquí no se ha tocado nada: cualquier problema se detecta antes del primer cambio.
 preflight() {
+  local nested
   command -v git >/dev/null 2>&1 || die "falta git"
   command -v docker >/dev/null 2>&1 || die "falta docker"
   [ -d "$APP_DIR/.git" ] || [ -f "$APP_DIR/.git" ] || die "$APP_DIR no es un clon de git"
@@ -107,6 +108,10 @@ preflight() {
   git -C "$APP_DIR" fetch --tags --quiet || die "git fetch --tags falló"
   git -C "$APP_DIR" rev-parse -q --verify "refs/tags/$TAG^{commit}" >/dev/null \
     || die "la etiqueta $TAG no existe en el repositorio"
+  nested="$(migrations_nested_in_tag "$APP_DIR" "$TAG")" || die "no se pudo leer el árbol de $TAG"
+  if [ -n "$nested" ]; then
+    die "$TAG tiene migraciones en subdirectorios de $MIGRATIONS_PATH (no soportado: deben estar planas, o este script no las analiza):"$'\n'"$nested"
+  fi
   FLYWAY_BEFORE="$(flyway_applied_version)" \
     || die "no se pudo leer la versión de Flyway de la base (¿postgres está arriba? En un primer despliegue usa FLYWAY_VERSION_OVERRIDE=0)"
   PREVIOUS="$(env_value APP_VERSION)"
@@ -141,7 +146,9 @@ take_backup() {
 }
 
 confirm_migrations() {
-  local pending answer=""
+  local pending nested answer=""
+  nested="$(migrations_nested "$APP_DIR/$MIGRATIONS_PATH")"
+  [ -z "$nested" ] || die "hay migraciones en subdirectorios (no soportado; deben estar planas):"$'\n'"$nested"
   pending="$(breaking_pending "$APP_DIR/$MIGRATIONS_PATH" "$FLYWAY_BEFORE")" \
     || die "no se pudieron analizar las migraciones de $TAG"
   if [ -n "$pending" ]; then
