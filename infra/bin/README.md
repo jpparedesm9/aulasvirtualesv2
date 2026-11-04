@@ -3,6 +3,8 @@
 Scripts de operación del servidor de producción (Proxmox CT con Docker). Todo es bash
 portable; las pruebas se ejecutan sin instalar nada con `bash infra/bin/test/in-docker.sh`.
 
+Aquí van los respaldos y la restauración. El despliegue por etiqueta (`deploy.sh`, `rollback.sh`) está en `infra/README.md` y en `docs/deploy.md` §6.5.
+
 | Script | Para qué |
 | --- | --- |
 | `backup.sh <etiqueta>` | Volcado de la base `aulas`, cifrado con age, manifest y secretos; sube a R2 y rota lo local. |
@@ -20,7 +22,11 @@ portable; las pruebas se ejecutan sin instalar nada con `bash infra/bin/test/in-
   `/etc/aulasvirtuales/age-check.key` (modo 600), y solo la usa `restore-check.sh`. El **dump**
   se cifra a las dos claves; los **secretos** (`secrets-<fecha>.tar.age`, que contienen el `.env`
   con `SETTINGS_MASTER_KEY`) se cifran **solo a la clave del usuario**. Un atacante que robe el
-  servidor puede leer los dumps, no los secretos.
+  servidor puede leer los dumps, no los secretos. Es un compromiso asumido: quien controle el
+  servidor ya tiene acceso a la base y al token de R2, así que la confidencialidad frente a un
+  servidor comprometido nunca la dio el cifrado. Lo que sí garantiza la clave del usuario es que
+  las copias de los secretos que hay en el bucket no se puedan descifrar con nada que esté en el
+  servidor, y que la restauración real no dependa de él.
 - `SETTINGS_MASTER_KEY` y la clave privada del usuario existen **solo en el gestor de
   contraseñas** (más el `.env` del servidor, en el caso de la primera). Sin ellas un respaldo de
   la base no sirve para recuperar los ajustes cifrados: guárdalas allí antes de depender de esto.
@@ -109,7 +115,8 @@ portable; las pruebas se ejecutan sin instalar nada con `bash infra/bin/test/in-
 ## Restaurar
 
 ```bash
-# Desde un archivo local o por nombre en el remoto; la identidad (clave privada) llega por stdin:
+# Desde un archivo local (ruta completa) o por nombre en el remoto (con BACKUP_REMOTE cargada:
+#   set -a; . /etc/default/aulasvirtuales-backup; set +a); la identidad (clave privada) llega por stdin:
 STOP_SERVICES=1 /opt/aulasvirtuales/infra/bin/restore.sh <fecha>-manual.dump.age --yes-database aulas
 # Se pega la clave privada del usuario (o AGE_IDENTITY_FILE=ruta) y se termina con Ctrl-D.
 ```

@@ -1,5 +1,14 @@
 # Despliegue
 
+> [!note] Cómo leer este documento
+> El **procedimiento genérico** de desplegar el backend (respaldo previo, construir la imagen, arrancar una réplica para migrar, escalar, humo, volver atrás) es
+> **`infra/bin/deploy.sh <etiqueta>`** y `infra/bin/rollback.sh`, descritos en §6.5; los respaldos y la restauración, en §6.5.4 y `infra/bin/README.md`.
+> Los **runbooks por módulo** (§7 en adelante) conservan solo lo que es propio de cada versión: la migración y su ensayo, la configuración, las variables y el humo.
+> Donde uno diga «respaldo previo», «reconstruir y arrancar `app` ×2 y `platform-app`» o «recrear Caddy», hoy es `deploy.sh` (el respaldo `pre-deploy-<etiqueta>` es automático).
+> Los Workers de Cloudflare se despliegan aparte, desde tu máquina, con `make deploy-workers` (§6.6), siempre **después** del backend.
+> Las rutas del servidor son `/opt/aulasvirtuales` (clon de solo lectura) y `/opt/aulasvirtuales-env/.env` (entorno, fuera del clon); donde un runbook antiguo diga
+> `/opt/aulasvirtuales/infra/.env` o `infra/.env` léase `/opt/aulasvirtuales-env/.env`.
+
 ## 0. Requisitos de producción (léelos antes de desplegar)
 
 1. **Dos roles de base de datos.** La aplicación DEBE conectarse con un rol `NOSUPERUSER NOBYPASSRLS` (los
@@ -46,14 +55,20 @@
      La app intenta aplicar una política de bucket al arrancar y, si el proveedor no la admite (R2 responde 501), lo registra y continúa.
 6. **Documentación de la API:** `/v3/api-docs` y `/swagger-ui.html` están desactivadas en `prod`
    (`SPRINGDOC_ENABLED=false` por defecto). Actívalas solo temporalmente con `SPRINGDOC_ENABLED=true`.
+7. **Respaldos y custodia de claves.** La base se respalda sola, cifrada y fuera del servidor (§6.5.4; puesta en marcha en `infra/bin/README.md`). Las **dos** claves que
+   ningún respaldo de la base puede reemplazar viven en el gestor de contraseñas del usuario: la clave **privada de `age`** (sin ella no se descifra nada) y
+   `SETTINGS_MASTER_KEY` (sin ella los secretos guardados en el portal son irrecuperables). La clave de **verificación** de `age` sí vive en el servidor
+   (`/etc/aulasvirtuales/age-check.key`, modo 600) y solo la usa la prueba semanal de restauración; con ella un servidor comprometido puede leer los **dumps** subidos al bucket,
+   pero ya tendría acceso a la base y al token de R2; los **secretos** (`.env`) se cifran solo a la clave del usuario.
 
 ## 1. Servidor único (retirado)
 
 El compose de servidor único (`docker-compose.prod.yml`, con `frontend`, un S3 propio y un Caddy con TLS bajo demanda) **se retiró el 2026-11-04**: la
 plataforma usa siempre un S3 externo y ese compose nunca estuvo en producción. Producción es el backend en el CT 103 (§6) más los Workers de Cloudflare (§3) y R2; el desarrollo local usa
-`infra/compose.dev.yml` (Postgres; con `--profile full`, también backend y frontend). Su texto sigue en el historial de git (`git log --follow -- infra/docker-compose.prod.yml`).
-**Las referencias a ese compose que quedan más abajo en este documento son históricas** (p. ej. variables que «viajan por» ambos composes): vale lo
-dicho para `infra/compose.prod.yml` (el compose de producción actual, renombrado desde su nombre anterior; no confundir con el retirado `docker-compose.prod.yml`).
+`infra/compose.dev.yml` (Postgres; con `--profile full`, también backend y frontend; `make up`). Su texto sigue en el historial de git (`git log --follow -- infra/docker-compose.prod.yml`).
+**Las referencias a ese compose que quedan más abajo en este documento son históricas** (describen cómo se comportaba aquella topología): vale lo
+dicho para `infra/compose.prod.yml` (el compose de producción actual; no confundir con el retirado `docker-compose.prod.yml`). Tampoco existe ya el
+nombre anterior de `compose.prod.yml` (el compose de la API, renombrado el 2026-11-04).
 
 ## 2. Google Cloud Run
 
@@ -123,18 +138,17 @@ Requisitos comunes a los tres destinos:
 
 - **`BFF_PROXY_TOKEN` (frontend) = `PROXY_TOKEN` (backend).** Es lo que hace que el backend confíe en la IP y el host reenviados (§0.4). Sin él el backend ignora
   `X-Forwarded-Host` y no resuelve el tenant: el frontend devolvería 500.
-- **`STORAGE_ORIGINS` = origen S3 que emite el backend** (`https://s3.<dominio-base>` con este compose; el origen de `S3_PUBLIC_BASE_URL`/`S3_ENDPOINT`). La CSP del
+- **`STORAGE_ORIGINS` = origen S3 que emite el backend** (en producción el endpoint de R2 y `https://s3.<dominio-base>`; el origen de `S3_PUBLIC_BASE_URL`/`S3_ENDPOINT`). La CSP del
   frontend lo añade a `img-src` y `connect-src`; si no coincide, la subida de logo/favicon y las imágenes de marca quedan bloqueadas por el navegador.
 - La CSP (nonce por petición) la genera el propio frontend; el CSS del tema se sirve como hoja del mismo origen (`/theme.css?v=<versión>`). No hay que configurar nada en el proxy.
 - El backend sigue siendo la fuente de verdad del tenant: el frontend consulta `GET /api/public/tenant` y `GET /api/public/theme` con el host recibido.
 
-### Docker Compose (servidor único)
+### Docker Compose (servidor único) — retirado
 
-El servicio `frontend` del compose retirado `infra/docker-compose.prod.yml` (ver §1) construye `frontend/Dockerfile` (`node:24-alpine`, salida `standalone`, usuario sin privilegios, healthcheck
-`GET /api/health`). No publica puertos: solo Caddy lo alcanza, con `reverse_proxy` balanceado entre réplicas (`frontend_upstream` en el `Caddyfile`, health check activo a
-`/api/health` de cada réplica). Recibe `API_BASE_URL=http://app:8080`, `BFF_PROXY_TOKEN=${PROXY_TOKEN}`, `CLIENT_IP_HEADER=x-forwarded-for` (Caddy añade la IP real al final),
-`COOKIE_SECURE=true` y `STORAGE_ORIGINS` (por defecto `https://s3.<dominio-base>`). `FRONTEND_REPLICAS` (por defecto 2) fija las réplicas.
-Ojo: `/api/*` del dominio público va al backend, así que el `/api/health` del frontend solo existe dentro de la red (healthchecks), no desde Internet.
+Ya no existe un servicio `frontend` en ningún compose de producción: el frontend de producción corre en Cloudflare Workers (más abajo) y el compose retirado (§1) no se
+reactiva. Para ver el frontend en contenedor sin Node, el compose de desarrollo lo construye con `frontend/Dockerfile` (`node:24-alpine`, salida `standalone`, usuario sin
+privilegios, healthcheck `GET /api/health`) en el perfil `full`: `make up` (`infra/README.md`). El `/api/health` del frontend solo existe dentro de esa red; desde Internet,
+`/api/*` del dominio público va al backend.
 
 ### Google Cloud Run
 
@@ -178,17 +192,18 @@ wrangler deploy                            # o: pnpm cf:deploy (build + deploy)
 
 ## 4. Variables de entorno
 
-Ver `infra/.env.example`. Obligatorias en producción: `DB_URL`, `DB_USER`, `DB_PASSWORD`, `DB_MIGRATION_URL`, `DB_MIGRATION_USER`, `DB_MIGRATION_PASSWORD`,
+Ver `infra/.env.example` (plantilla del `.env` de producción, que en el servidor es `/opt/aulasvirtuales-env/.env`; `deploy.sh` escribe `APP_VERSION` ahí). Obligatorias en producción: `DB_URL`, `DB_USER`, `DB_PASSWORD`, `DB_MIGRATION_URL`, `DB_MIGRATION_USER`, `DB_MIGRATION_PASSWORD`,
 `APP_BASE_DOMAIN`, `APP_PLATFORM_HOSTS`, `AUTH_ISSUER`, `AUTH_JWT_PRIVATE_KEY_PEM`, **`INTERNAL_TOKEN`**, `S3_ENDPOINT` (URL pública), `S3_BUCKET`, `S3_ACCESS_KEY`,
 `S3_SECRET_KEY`, `S3_PUBLIC_BASE_URL`, `PLATFORM_ADMIN_EMAIL`, `PLATFORM_ADMIN_PASSWORD` (solo primer arranque; después se cambia con `POST /api/auth/password/change`), `PROXY_TRUSTED_HOPS` (compose: 1; Cloud Run tras LB de Google: 2), `PROXY_TOKEN` (obligatoria en el compose; mismo valor que `BFF_PROXY_TOKEN` del frontend).
 Portal superadmin (§6): `SETTINGS_MASTER_KEY` (clave maestra AES-GCM de los ajustes cifrados; guardar una copia fuera del servidor), `ADMIN_PROXY_TOKEN` (token del proceso `platform-app`; = `BFF_PROXY_TOKEN` del Worker del portal) y `PLATFORM_ADMIN_API_ENABLED_APP` (`false` cierra `/api/platform/**` en la app pública).
 Frontend (§3): `BFF_PROXY_TOKEN` (= `PROXY_TOKEN`), `API_BASE_URL`, `APP_BASE_DOMAIN`, `STORAGE_ORIGINS` (= origen S3 que emite el backend).
-Opcionales: `APP_SCHEDULING_ENABLED` (true; el perfil `platform` lo apaga), `BACKUP_TEMP_DIR` (espacio efímero de los respaldos, §7), `DB_POOL_SIZE` (8), `SPRINGDOC_ENABLED` (false), `MAIL_LOG_BODY` (false en prod), `APP_REPLICAS`, `FRONTEND_REPLICAS`, `APP_VERSION`. Nunca en producción: `APP_RLS_GUARD=false`.
+Opcionales: `APP_SCHEDULING_ENABLED` (true; el perfil `platform` lo apaga), `BACKUP_TEMP_DIR` (espacio efímero de los respaldos, §7), `DB_POOL_SIZE` (8), `SPRINGDOC_ENABLED` (false), `MAIL_LOG_BODY` (false en prod), `APP_REPLICAS` (2; réplicas de `app`, la aplica `deploy.sh` con `--scale`), `APP_VERSION` (la fija `deploy.sh`; obligatoria para Compose). Nunca en producción: `APP_RLS_GUARD=false`.
+Los respaldos **no** leen este `.env` sino `/etc/default/aulasvirtuales-backup` (`AGE_RECIPIENT`, `AGE_RECIPIENT_CHECK`, `BACKUP_REMOTE`, `SECRETS_FILES`, `HC_*`; `infra/bin/README.md`).
 
 ## 5. Logs y observabilidad
 
 En `prod` los logs salen en JSON por stdout (`logstash-logback-encoder`) con los campos `app` y `tenant` (MDC). Probes: `/actuator/health/liveness`
-y `/actuator/health/readiness`; solo `health` e `info` están expuestos por actuator (`prometheus` no se expone aún: requeriría JWT y Caddy no lo publica).
+y `/actuator/health/readiness`; solo `health` e `info` están expuestos por actuator (`prometheus` no se expone aún: requeriría JWT y Caddy no lo publica). Los logs de los contenedores rotan solos (`json-file`, 50 MB × 5 por servicio). Estado del servidor, disco y edad del último respaldo: `infra/bin/status.sh` (§6.5.4); logs a mano en §6.5.4.
 
 ## 6. Portal superadmin separado
 
@@ -199,7 +214,7 @@ Decisión: ADR 0022 (`memory/decisions/0022-portal-superadmin-separado.md`). Spe
 - **Backend (CT 103, `/opt/aulasvirtuales`):** `infra/compose.prod.yml` levanta `app` ×2 (`api.aulasvirtuales.cloud`, público), `platform-app` ×1 (mismo jar, perfil `prod,platform`, `admin-api.aulasvirtuales.cloud`), `postgres:17` y `caddy:2` (HTTP-01). `app` tiene `/api/platform/**` y el login de plataforma desactivados con `PLATFORM_ADMIN_API_ENABLED_APP=false`.
 - **Frontend:** un único bundle OpenNext (`pnpm cf:build`) con dos Workers que se distinguen por la variable de runtime `APP_MODE`: `aulasvirtuales-frontend` (`APP_MODE=public`, `ADMIN_URL=https://admin.aulasvirtuales.cloud`) y `aulasvirtuales-admin` (`APP_MODE=admin`, dominio personalizado `admin.aulasvirtuales.cloud` más la ruta específica `admin.aulasvirtuales.cloud/*`). Despliegue: `pnpm cf:deploy:public` y `pnpm cf:deploy:admin`.
 - **Secretos del Worker admin** (`wrangler secret put ... -c wrangler.admin.jsonc`): `API_BASE_URL=https://admin-api.aulasvirtuales.cloud`, `BFF_PROXY_TOKEN` (= `ADMIN_PROXY_TOKEN` del servidor), `CF_ACCESS_CLIENT_ID` y `CF_ACCESS_CLIENT_SECRET` (service token `aulasvirtuales-admin-worker`).
-- **`.env` del servidor** (`/opt/aulasvirtuales/infra/.env`, modo 600, root): además de las variables de §4 contiene `ADMIN_PROXY_TOKEN`, `SETTINGS_MASTER_KEY` y `PLATFORM_ADMIN_API_ENABLED_APP`.
+- **`.env` del servidor** (`/opt/aulasvirtuales-env/.env`, fuera del clon, modo 600, root; antes `/opt/aulasvirtuales/infra/.env`): además de las variables de §4 contiene `ADMIN_PROXY_TOKEN`, `SETTINGS_MASTER_KEY` y `PLATFORM_ADMIN_API_ENABLED_APP`.
 - `STORAGE_ORIGINS` (ambos Workers) = `https://9f2195939eccc3a8be1a44f6f3427f83.r2.cloudflarestorage.com https://s3.aulasvirtuales.cloud`.
 
 ### 6.2 DNS y rutas
@@ -233,54 +248,128 @@ curl -s -o /dev/null -w '%{http_code}\n' https://admin-api.aulasvirtuales.cloud/
 
 Con respuesta 200, activar la nube naranja (después de crear la app Bypass de ACME y la ruta sin Worker).
 
-### 6.5 Desplegar o actualizar el backend
+### 6.5 Desplegar o actualizar el backend (`deploy.sh <etiqueta>`)
 
-Los secretos nuevos se generan una sola vez en el servidor (no se muestran; `grep -q` evita pisar los existentes):
+El backend se despliega **por etiqueta** con `infra/bin/deploy.sh vX.Y.Z`. El servidor es un «puller»: `/opt/aulasvirtuales` es un **clon de solo lectura** del
+repositorio (deploy key de GitHub sin permiso de escritura) y el `.env` vive **fuera** del clon, en `/opt/aulasvirtuales-env/.env` (modo 600, root). Un
+`git checkout -f <etiqueta>` deja `compose.prod.yml`, `Caddyfile.api`, `infra/postgres/init-prod`, `infra/bin/*` y los `smoke-*.sh` exactamente como en esa etiqueta
+y **retira** los archivos que ya no existen. Los procedimientos anteriores (`tar | ssh` más un bucle con `pgrep`) se retiraron: dejaban en el servidor archivos
+viejos (dos incidentes, 2026-10-12 y 2026-11-04) y el `pgrep` se encontraba a sí mismo dentro de `bash -c`. Esta sección es el procedimiento genérico; los
+runbooks de módulo (§7 en adelante) conservan solo lo específico de cada versión.
+
+**1. Secretos nuevos (una vez por secreto).** Se generan en el servidor y no se muestran (`grep -q` evita pisar los existentes):
 
 ```bash
-ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales/infra && umask 077 && grep -q ^ADMIN_PROXY_TOKEN= .env || printf \"ADMIN_PROXY_TOKEN=%s\n\" \"\$(openssl rand -hex 32)\" >> .env"'
+ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales-env && umask 077 && grep -q ^ADMIN_PROXY_TOKEN= .env || printf \"ADMIN_PROXY_TOKEN=%s\n\" \"\$(openssl rand -hex 32)\" >> .env"'
 ```
 
 Lo mismo para `SETTINGS_MASTER_KEY` (generador `openssl rand -base64 32`; sustituir en el comando anterior el nombre y el generador). La bandera es un literal, no un secreto:
 
 ```bash
-ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales/infra && grep -q ^PLATFORM_ADMIN_API_ENABLED_APP= .env || echo PLATFORM_ADMIN_API_ENABLED_APP=true >> .env"'
+ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales-env && grep -q ^PLATFORM_ADMIN_API_ENABLED_APP= .env || echo PLATFORM_ADMIN_API_ENABLED_APP=true >> .env"'
 ```
 
-Ningún comando imprime los valores. Guardar una copia de `SETTINGS_MASTER_KEY` **fuera del servidor**: sin ella los secretos guardados no se pueden descifrar.
+Ningún comando imprime los valores. Guardar una copia de `SETTINGS_MASTER_KEY` **fuera del servidor** (gestor de contraseñas): sin ella los secretos guardados no se pueden descifrar y ningún respaldo de la base la recupera.
 
-Subir el código (`COPYFILE_DISABLE=1` evita los archivos `._*` de macOS):
+**2. Etiquetar** (en tu máquina, sobre el commit de `main` que se despliega; reglas de versión y de migraciones en `CONTRIBUTING.md`):
 
 ```bash
-COPYFILE_DISABLE=1 tar czf - --exclude=target --exclude=.idea --exclude='*.iml' backend infra/compose.prod.yml infra/caddy/Caddyfile.api infra/postgres infra/smoke-admin.sh | ssh root@94.130.223.29 'pct exec 103 -- tar xzf - -C /opt/aulasvirtuales'
+git tag -a vX.Y.Z -m "vX.Y.Z: resumen" && git push origin vX.Y.Z
 ```
 
-Construir y levantar (la compilación tarda minutos; se lanza con `nohup` y se espera):
+**3. Entrar al servidor dentro de `tmux`** (`apt install tmux` si falta). Una caída del SSH envía `SIGHUP` al script: antes del cambio de versión deshace lo que puede, pero **después del punto de no retorno nada se revierte solo y no se imprime ninguna ayuda**.
 
 ```bash
-ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales && export DOCKER_BUILDKIT=1 && docker compose -f infra/compose.prod.yml --env-file infra/.env config -q && (nohup docker compose -f infra/compose.prod.yml --env-file infra/.env up -d --build > /root/deploy.log 2>&1 &)"'
+ssh -t root@94.130.223.29 pct enter 103
+tmux new -A -s deploy
 ```
+
+**4. Leer el plan (`--dry-run`: no ejecuta nada, ni red, ni Docker, ni bloqueo) y desplegar:**
 
 ```bash
-ssh root@94.130.223.29 'pct exec 103 -- bash -c "until ! pgrep -f \"[c]ompose.*up -d\" >/dev/null; do sleep 5; done; tail -n 15 /root/deploy.log; docker ps --format \"{{.Names}} {{.Status}}\""'
+/opt/aulasvirtuales/infra/bin/deploy.sh vX.Y.Z --dry-run
+/opt/aulasvirtuales/infra/bin/deploy.sh vX.Y.Z
 ```
 
-(El patrón `[c]ompose` evita que `pgrep` se encuentre a sí mismo: dentro de `bash -c` la propia línea de comandos contiene el texto buscado y el bucle no terminaría nunca.)
+`deploy.sh <etiqueta> [--image ARCHIVO.tar] [--yes] [--dry-run]` ejecuta, en este orden, y **cada paso aborta con un mensaje sin tocar el siguiente**:
+
+1. `git fetch --tags`, comprueba que la etiqueta existe y que sus migraciones están planas, y lee la versión de Flyway aplicada (si aún no hay tabla de Flyway, §6.12).
+2. Guarda la versión en marcha en `/opt/aulasvirtuales-env/.previous` y hace `git checkout -f <etiqueta>`.
+3. **Respaldo `pre-deploy-<etiqueta>`** con `backup.sh` (cifrado y subido a R2). Si falla, **no se despliega nada**.
+4. Lista las migraciones pendientes que sean `-- compat: breaking`, no traigan cabecera o tengan un número no entero, y **pide confirmación** (`si`/`no`). `--yes` solo omite la pregunta si **no** hay ninguna de esas.
+5. Construye la imagen `aulasvirtuales/backend:<etiqueta>` en el servidor (`docker compose build app`) o, con `--image`, la carga con `docker load -i` (§6.5.1).
+6. Escribe `APP_VERSION=<etiqueta>` en el `.env` (de forma atómica, modo 600): **punto de no retorno**.
+7. Arranca **una** réplica de `app` (aplica Flyway) y espera `readiness`; después escala a `APP_REPLICAS` (por defecto 2) con `platform-app` y espera que todo esté `healthy` (tope `WAIT_TIMEOUT`, 300 s).
+8. **Humo de solo lectura:** readiness de `app` y `platform-app`, `jwks.json` y la readiness pública por Caddy (`https://api.<dominio>/actuator/health/readiness`). **No** ejecuta `infra/smoke.sh` (registra una institución `smoke-<epoch>` y dejaría datos de prueba en producción): el humo de cada módulo se lanza a mano (§6.7 y el runbook del módulo).
+9. Recrea Caddy solo si `Caddyfile.api` cambió (compara su `sha256` con `/opt/aulasvirtuales-env/.caddyfile.sha256`; sustituye al viejo «recrear Caddy tras tocar el bind mount»).
+10. Resumen: versión anterior y nueva, Flyway antes y después y el comando para volver atrás.
+
+Hay un solo despliegue o rollback a la vez (bloqueo `/var/lock/aulasvirtuales-deploy.lock`). Tras un `kill -9` el bloqueo queda y el mensaje de error dice cómo borrarlo a mano, una vez que sepas que no corre ninguno.
+
+Esperado: `infra-app-1`, `infra-app-2`, `infra-platform-app-1`, `infra-postgres-1`, `infra-caddy-1` sanos (`infra/bin/status.sh`). Si `platform-app` queda `unhealthy`: `docker logs infra-platform-app-1 | tail -50`. Los **Workers** no pasan por `deploy.sh`: después del backend, `make deploy-workers` desde tu máquina (§6.6).
+
+#### 6.5.1 Construir fuera del servidor (`--image`)
+
+Si el servidor sufre al compilar, se construye en tu máquina y se copia la imagen (si la imagen cargada no se llama como la etiqueta, `deploy.sh` la renombra):
 
 ```bash
+docker build -t aulasvirtuales/backend:vX.Y.Z backend && docker save aulasvirtuales/backend:vX.Y.Z -o backend-vX.Y.Z.tar
+scp backend-vX.Y.Z.tar root@94.130.223.29:/root/ && ssh root@94.130.223.29 'pct push 103 /root/backend-vX.Y.Z.tar /root/backend-vX.Y.Z.tar'
+# dentro del CT, en tmux:
+/opt/aulasvirtuales/infra/bin/deploy.sh vX.Y.Z --image /root/backend-vX.Y.Z.tar
 ```
 
-Esperado: `infra-app-1`, `infra-app-2`, `infra-platform-app-1`, `infra-postgres-1`, `infra-caddy-1` sanos. Flyway (`V8`) lo aplica `app`. Si `platform-app` queda `unhealthy`: `docker logs infra-platform-app-1 | tail -50`.
+#### 6.5.2 Si algo falla
 
-**Bind mount de un archivo:** reemplazar `Caddyfile.api` con `tar` cambia el inodo y el contenedor sigue viendo el archivo viejo; tras tocar el Caddyfile hay que recrear el servicio:
+- **Antes del paso 6:** el script se detiene con el motivo, devuelve el árbol de trabajo a la versión en marcha y no ha arrancado nada nuevo.
+- **Después del paso 6:** **no hay rollback automático** (una migración aplicada no se deshace sola). El script imprime el comando de vuelta atrás; si lo mataron (SSH caído sin `tmux`) no imprime nada: mira `infra/bin/status.sh` y los logs (§6.5.4) y decide entre `rollback.sh` y `restore.sh`.
+
+#### 6.5.3 Rollback (`rollback.sh [etiqueta]`)
 
 ```bash
-ssh root@94.130.223.29 'pct exec 103 -- bash -c "cd /opt/aulasvirtuales && docker compose -f infra/compose.prod.yml --env-file infra/.env up -d --force-recreate caddy"'
+/opt/aulasvirtuales/infra/bin/rollback.sh            # a la versión de /opt/aulasvirtuales-env/.previous
+/opt/aulasvirtuales/infra/bin/rollback.sh vX.Y.Z     # a una etiqueta concreta
 ```
+
+Vuelve **sin reconstruir**, con la imagen local `aulasvirtuales/backend:<etiqueta>` (la limpieza semanal conserva las tres últimas; si falta, `deploy.sh <etiqueta>`).
+Necesita **las dos etiquetas en el clon local** (`rollback.sh` no usa la red: haz `git -C /opt/aulasvirtuales fetch --tags` antes). Decide con el árbol de la **etiqueta destino**:
+toma su migración más alta y examina las migraciones de la versión actual por encima de ella que **ya estén aplicadas**; si alguna es `breaking`, no trae cabecera o tiene
+un número no entero, **se niega** e imprime el `restore.sh` con el respaldo `pre-deploy-<versión actual>` (restaurar descarta las escrituras posteriores a ese respaldo). Si Flyway no se puede
+leer (postgres caído) decide con todas las migraciones de la versión actual por encima de la destino, que es lo más prudente.
+
+#### 6.5.4 Estado, restauración y respaldos
+
+- `infra/bin/status.sh`: versiones (`.env`, imágenes, `git describe`, Flyway), salud, disco, edad del último respaldo y `runc`. Sale con 1 y avisa a Healthchecks si `df /` supera el 75 %, hay más de 5 GB recuperables en `docker system df` o el último respaldo tiene más de 8 h. Corre solo cada día a las 07:00.
+- **Respaldos** (automáticos, cifrados con `age` y fuera del servidor): `pg_dump -Fc` como `aulas` cada 6 h (minuto 17) a `/var/backups/aulasvirtuales` (1 copia local) y al bucket R2 `aulasvirtuales-backups` (Bucket Lock de 35 días y ciclo de vida que crea el operador en el panel; retención remota objetivo: 14 diarios + 8 semanales + 6 mensuales), más un `pre-deploy-<etiqueta>` por despliegue y `secrets-<fecha>.tar.age` (`.env`, deploy key). No sustituyen a los respaldos nativos por institución de §7 ni al revés. **RPO 6 h, RTO objetivo < 1 h.** Cada domingo 03:30 `restore-check.sh` restaura el último dump en una base desechable y la compara con producción; si falla, Healthchecks avisa. Puesta en marcha, claves y custodia: `infra/bin/README.md`.
+- **Restaurar** (la base `aulas` se **reemplaza**; la anterior queda como `aulas_old_<fecha>`, nada se borra):
+
+  ```bash
+  STOP_SERVICES=1 /opt/aulasvirtuales/infra/bin/restore.sh /var/backups/aulasvirtuales/<fecha>-pre-deploy-vX.Y.Z.dump.age --yes-database aulas
+  # pega la clave privada del USUARIO (gestor de contraseñas) y termina con Ctrl-D, o usa AGE_IDENTITY_FILE=ruta
+  # un dump que ya no esté en local se pasa por su nombre en el bucket, con BACKUP_REMOTE cargada:
+  #   set -a; . /etc/default/aulasvirtuales-backup; set +a
+  ```
+
+  El script restaura primero en `aulas_restoring` y solo si sale bien cambia los nombres dentro de **una transacción** (`aulas` → `aulas_old_<fecha>`, con `ALLOW_CONNECTIONS false` durante el cambio). `STOP_SERVICES=1` para `app` y `platform-app` antes: úsalo siempre en una restauración real. Si falla, conserva `aulas_restoring` e imprime los comandos para terminar a mano; si lo matan en pleno cambio, reabre las conexiones con `ALTER DATABASE aulas WITH ALLOW_CONNECTIONS true;` (casos completos en `infra/bin/README.md`). Al terminar imprime `app_version` y `flyway_version` del dump: levanta esa etiqueta con `infra/bin/deploy.sh <app_version>`.
+- **Comandos de Compose a mano** (diagnóstico, logs). Todo comando de `docker compose -f infra/compose.prod.yml` necesita `APP_VERSION`: `--env-file` la aporta desde el `.env` (sin ella Compose se niega a arrancar). Recrear `app` a mano exige `--scale app=2` (el valor de `APP_REPLICAS`): sin él queda **una** réplica.
+
+  ```bash
+  cd /opt/aulasvirtuales
+  docker compose -f infra/compose.prod.yml --env-file /opt/aulasvirtuales-env/.env ps
+  docker compose -f infra/compose.prod.yml --env-file /opt/aulasvirtuales-env/.env logs --since 30m app
+  # recrear app tras cambiar una variable del .env (sin cambiar de versión):
+  docker compose -f infra/compose.prod.yml --env-file /opt/aulasvirtuales-env/.env up -d --no-deps --force-recreate --scale app=2 app
+  # y, si la variable también la lee platform-app:
+  docker compose -f infra/compose.prod.yml --env-file /opt/aulasvirtuales-env/.env up -d --no-deps --force-recreate platform-app
+  ```
+
+  Compose lee por su cuenta `infra/.env` si existe y no se le pasa `--env-file`; en el servidor no debe quedar ninguno (§6.12).
 
 **Caddy y `X-Forwarded-*`:** `Caddyfile.api` declara `servers { trusted_proxies static 0.0.0.0/0 ::/0 }`. Sin ello Caddy sobrescribe `X-Forwarded-Host/For/Proto` con los datos de la petición y el backend nunca ve el host real del tenant (síntoma: `There is no institution for host <host-de-la-api>`). Es seguro porque el backend solo acepta esas cabeceras con el `X-Proxy-Token` correcto (`TrustedProxyResolver`). Para probar el origen: `curl --resolve <host>:443:188.40.169.110` con el token.
 
 ### 6.6 Desplegar los Workers
+
+Desde tu máquina, **después** del backend, `make deploy-workers` (con `WORKERS=media` añade el Worker de vídeo; pide confirmación, `YES=1` la omite): fija Node 24, `CLOUDFLARE_ACCOUNT_ID`, `pnpm cf:build` y los dos `cf:deploy`. Los secretos de los Workers ya viven en Cloudflare y no se tocan. Los pasos manuales de la primera vez:
 
 ```bash
 cd frontend && pnpm cf:build
@@ -290,7 +379,7 @@ printf 'https://admin-api.aulasvirtuales.cloud' | npx wrangler secret put API_BA
 `BFF_PROXY_TOKEN` se toma del `.env` del servidor (`ADMIN_PROXY_TOKEN`) por tubería, sin mostrarlo (desde `frontend/`, con Node 24 y `CLOUDFLARE_ACCOUNT_ID` exportado):
 
 ```bash
-ssh root@94.130.223.29 "pct exec 103 -- grep '^ADMIN_PROXY_TOKEN=' /opt/aulasvirtuales/infra/.env" | cut -d= -f2- | tr -d '\r\n' | npx wrangler secret put BFF_PROXY_TOKEN -c wrangler.admin.jsonc
+ssh root@94.130.223.29 "pct exec 103 -- grep '^ADMIN_PROXY_TOKEN=' /opt/aulasvirtuales-env/.env" | cut -d= -f2- | tr -d '\r\n' | npx wrangler secret put BFF_PROXY_TOKEN -c wrangler.admin.jsonc
 ```
 
 `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` los introduce el operador en su terminal:
@@ -347,26 +436,41 @@ Orden (solo con el portal verificado):
 4. Cerrar la app pública:
 
 ```bash
-ssh root@94.130.223.29 "pct exec 103 -- bash -c \"cd /opt/aulasvirtuales/infra && sed -i 's/^PLATFORM_ADMIN_API_ENABLED_APP=.*/PLATFORM_ADMIN_API_ENABLED_APP=false/' .env && cd .. && docker compose -f infra/compose.prod.yml --env-file infra/.env up -d app\""
+ssh root@94.130.223.29 "pct exec 103 -- bash -c \"sed -i 's/^PLATFORM_ADMIN_API_ENABLED_APP=.*/PLATFORM_ADMIN_API_ENABLED_APP=false/' /opt/aulasvirtuales-env/.env && cd /opt/aulasvirtuales && docker compose -f infra/compose.prod.yml --env-file /opt/aulasvirtuales-env/.env up -d --no-deps --scale app=2 app\""
 ```
 
 5. Redesplegar el Worker público (`pnpm cf:build && pnpm cf:deploy:public`) y ejecutar el smoke con `EXPECT_PLATFORM_CLOSED=1`.
 
-Rollback: poner `PLATFORM_ADMIN_API_ENABLED_APP=true` en el `.env` y recrear `app`:
+Rollback de este corte (no de una versión: para eso `rollback.sh`, §6.5.3): poner `PLATFORM_ADMIN_API_ENABLED_APP=true` en el `.env` y recrear `app` (con `--scale app=2`: sin él quedaría una sola réplica):
 
 ```bash
-ssh root@94.130.223.29 "pct exec 103 -- bash -c \"cd /opt/aulasvirtuales/infra && sed -i 's/^PLATFORM_ADMIN_API_ENABLED_APP=.*/PLATFORM_ADMIN_API_ENABLED_APP=true/' .env && cd .. && docker compose -f infra/compose.prod.yml --env-file infra/.env up -d app\""
+ssh root@94.130.223.29 "pct exec 103 -- bash -c \"sed -i 's/^PLATFORM_ADMIN_API_ENABLED_APP=.*/PLATFORM_ADMIN_API_ENABLED_APP=true/' /opt/aulasvirtuales-env/.env && cd /opt/aulasvirtuales && docker compose -f infra/compose.prod.yml --env-file /opt/aulasvirtuales-env/.env up -d --no-deps --scale app=2 app\""
 ```
 
 Después redesplegar el Worker público con `APP_MODE` quitado de `vars` (modo `all`).
 
 ### 6.10 Rotación de la clave maestra
 
-Cambiar `SETTINGS_MASTER_KEY` en el `.env`, recrear `app` y `platform-app` y **re-introducir `access_key` y `secret_key` en el portal** (Almacenamiento). Mientras no se reintroduzcan, los secretos indescifrables se omiten (se usa el entorno) y las páginas de los tenants no se caen. No hay re-cifrado automático ni UI de rotación todavía.
+Cambiar `SETTINGS_MASTER_KEY` en el `.env` (y actualizar su copia en el gestor de contraseñas), recrear `app` (`--scale app=2`, §6.5.4) y `platform-app` y **re-introducir `access_key` y `secret_key` en el portal** (Almacenamiento). Mientras no se reintroduzcan, los secretos indescifrables se omiten (se usa el entorno) y las páginas de los tenants no se caen. No hay re-cifrado automático ni UI de rotación todavía.
 
 ### 6.11 Recursos del CT 103
 
-Dos procesos Java más Postgres e imágenes en un disco de 20 GB: vigilar disco y memoria (`docker system df`). Ampliar el disco y añadir el CT 103 a los respaldos `vzdump` está pendiente en el backlog del proyecto.
+Dos procesos Java más Postgres e imágenes en un disco de 20 GB: vigilar disco y memoria (`docker system df`). Ampliar el disco (a 60 GB, `pct resize 103 rootfs +40G`) y añadir el CT 103 a los respaldos `vzdump` semanales están pendientes (acciones del usuario, §6.12). `infra/bin/status.sh` avisa con `df /` por encima del 75 % o más de 5 GB recuperables en `docker system df`; la tarea de los domingos conserva las tres últimas imágenes `aulasvirtuales/backend` (son el rollback sin reconstruir).
+
+### 6.12 Primera puesta en marcha de los scripts (transición del servidor actual)
+
+Solo se hace **una vez**, la ejecuta el operador y no se ha probado contra el servidor real (nada de `infra/bin/` se ha ejecutado aún en el CT 103, ni contra R2 ni contra Healthchecks). Hoy `/opt/aulasvirtuales` es una copia subida por `tar` y el `.env` está en `/opt/aulasvirtuales/infra/.env`; la imagen en marcha es `aulasvirtuales/backend:latest`, construida en el CT.
+
+**Antes (acciones del usuario):** copiar `SETTINGS_MASTER_KEY` y la clave privada de `age` al gestor de contraseñas; ampliar el disco del CT (`pct resize 103 rootfs +40G`); añadir el CT 103 al `vzdump` semanal del host; crear el bucket R2 `aulasvirtuales-backups` (Bucket Lock de 35 días **por verificar** que la cuenta lo ofrece, ciclo de vida y token `Object Read & Write` limitado a ese bucket); alta en Healthchecks.io.
+
+1. **Respaldos primero** (valor inmediato, no cambia el despliegue): clonar el repositorio con la deploy key de solo lectura en una ruta temporal, `apt install age rclone`, configurar `/etc/default/aulasvirtuales-backup` y la clave de verificación (`infra/bin/README.md`, pasos 1 a 8), `backup.sh manual`, comprobar los tres objetos en el bucket y `restore-check.sh` en verde; `install-cron.sh`. Mientras el servidor no esté en el esquema nuevo, apunta `COMPOSE_FILE` y `ENV_FILE` de los scripts al compose y al `.env` viejos (el compose de la API que hay ahora en `/opt/aulasvirtuales/infra/` y su `.env`). Anotar tamaño de la base y duración del volcado.
+2. **Mover el `.env`:** `install -d -m 700 /opt/aulasvirtuales-env && cp -p /opt/aulasvirtuales/infra/.env /opt/aulasvirtuales-env/.env && chmod 600 /opt/aulasvirtuales-env/.env`.
+3. **Sustituir `/opt/aulasvirtuales` por el clon.** Los contenedores siguen corriendo mientras tanto. `mv /opt/aulasvirtuales /opt/aulasvirtuales.viejo` y `git clone` del repositorio en `/opt/aulasvirtuales` con la deploy key de solo lectura. Con el directorio viejo se va el compose antiguo que dejó el `tar` en `infra/` (el `docker-compose*.yml` de la API, anterior a `compose.prod.yml`; si en cambio conservas el directorio, **bórralo a mano**: comparte el nombre de proyecto `infra` y su `APP_VERSION` por defecto es `latest`). **No debe existir `infra/.env`** en el clon ni en el servidor: Compose lo leería por su cuenta. El primer `deploy.sh` recrea Caddy porque aún no hay `sha256` guardado de `Caddyfile.api` (el bind mount apunta al archivo nuevo).
+4. **Versión de partida en el `.env`:** la imagen actual es `latest` y `APP_VERSION=latest` (o ausente). `deploy.sh` guardará `latest` como `.previous`; `latest` **no es una etiqueta de git**, así que el primer rollback automático no existe: la vuelta atrás de este primer despliegue es manual (`docker compose ... up -d --scale app=2` con `APP_VERSION=latest` y el compose viejo que quedó en `/opt/aulasvirtuales.viejo/infra/`).
+5. **Flyway:** `deploy.sh` lee la versión con `SELECT max(version::int) FROM flyway_schema_history WHERE success`. Esa tabla existe en la base actual (V39 aplicada); solo si no existiera, exporta `FLYWAY_VERSION_OVERRIDE=0` en esa ejecución.
+6. **Primer despliegue con una etiqueta SIN migración nueva** (para probar solo la mecánica; corte de unos segundos por réplica: hazlo en horario de poco uso) y siempre con `--dry-run` primero: `deploy.sh vX.Y.Z --dry-run`, luego sin `--dry-run` dentro de `tmux` (§6.5). Después `infra/bin/status.sh` limpio y el humo de §6.7.
+7. **Restauración completa cronometrada** en un CT desechable o en local (`make up` y `restore.sh`), con el último dump bajado del bucket: anotar la duración (RTO real) y la fecha en `memory/knowledge/infra-produccion.md` y repetirla cada trimestre.
+8. **Comprobación externa** de `api.`, `testing.` y `admin.` en Healthchecks.io y prueba de alerta (parar un servicio 2 minutos).
 
 ## 7. Matrícula y respaldos (V9)
 
@@ -427,7 +531,7 @@ Decisión: `memory/decisions/0027-video-bunny-subida-directa-reproduccion-firmad
   `media_video` y función `media_video_tenant(text)` `SECURITY DEFINER`, con las que el webhook (que llega sin host) encuentra la institución de
   un vídeo. La política solo la cumple el **dueño de `media_video`** (`pg_get_userbyid(relowner)`); el rol de runtime (`aulas_app`) nunca la
   cumple.
-- **Quién es el dueño en producción.** En la topología de servidor único (compose retirado `infra/docker-compose.prod.yml`, ver §1) el dueño es `aulas`, el
+- **Quién es el dueño en producción.** En aquella topología de servidor único (compose retirado `infra/docker-compose.prod.yml`, ver §1; en producción hoy es igual con `infra/compose.prod.yml`) el dueño es `aulas`, el
   `POSTGRES_USER` de la imagen oficial de PostgreSQL, que **es SUPERUSER**: allí `media_video_tenant` funciona por privilegio (un superusuario
   se salta la RLS) y `definer_lookup` no interviene. La política existe para un dueño **no** superusuario (p. ej. Cloud SQL, §2.2), donde un
   `SECURITY DEFINER` sujeto a `FORCE ROW LEVEL SECURITY` no vería ninguna fila; ese camino está probado en `MediaVideoTenantLookupRlsTest`
@@ -500,7 +604,7 @@ Asigna `MEDIA_CDN_ORIGINS` (`vars` de `frontend/wrangler.jsonc` y `frontend/wran
 valor exacto en «Configuración del Worker público». Redespliega **ambos** Workers (`aulasvirtuales-frontend` y `aulasvirtuales-admin`; con
 `CLOUDFLARE_ACCOUNT_ID` exportada, wrangler tiene dos cuentas). Solo sirve para las miniaturas; el reproductor
 (`player.mediadelivery.net`) y la subida TUS (`video.bunnycdn.com`) ya están fijos en la CSP. En la topología de servidor único la variable viajaba
-por el compose retirado `infra/docker-compose.prod.yml` (`MEDIA_CDN_ORIGINS`, vacía por defecto; también figura en `infra/.env.example`).
+por el compose retirado `infra/docker-compose.prod.yml` (`MEDIA_CDN_ORIGINS`, vacía por defecto); hoy es solo un `var` de los Workers y ya no figura en `infra/.env.example`.
 
 ### 9.5 Variables y tareas periódicas
 
@@ -1201,7 +1305,7 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-a-planes-de-plataforma-diseno.md
 
 ### 20.2 Variables
 
-Todas viajan por `infra/compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`). `APP_BILLING_ENFORCE_PLAN` llega a `app` y `platform-app`; las demás, solo a `app` (único con el repaso y el checkout activos).
+Todas viajan por `infra/compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales-env/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear `app` (y `platform-app` si la variable también le llega; comandos con `--env-file` y `--scale app=2` en §6.5.4). `APP_BILLING_ENFORCE_PLAN` llega a `app` y `platform-app`; las demás, solo a `app` (único con el repaso y el checkout activos).
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
@@ -1315,10 +1419,10 @@ rollback es quitar dos variables.
    El primer despliegue crea `media.aulasvirtuales.cloud` (certificado incluido) y la ruta. Hasta cargar el secreto el Worker responde 503.
 
 ### 22.3 Backend
-1. En `/opt/aulasvirtuales/infra/.env`: `MEDIA_EDGE_BASE_URL=https://media.aulasvirtuales.cloud` y `MEDIA_EDGE_SIGNING_KEY=<la clave>`
+1. En `/opt/aulasvirtuales-env/.env`: `MEDIA_EDGE_BASE_URL=https://media.aulasvirtuales.cloud` y `MEDIA_EDGE_SIGNING_KEY=<la clave>`
    (`MEDIA_EDGE_TTL`, opcional, `PT1H` por omisión: vigencia de la URL de reproducción, tanto del token del borde como del GET prefirmado
    cuando el borde está apagado; `expiresAt` de la respuesta de `playback` es el mismo instante que lleva el token).
-2. Recrear `app` ×2 (`docker compose -f infra/compose.prod.yml up -d --force-recreate app`); `platform-app` también la lee pero no la usa.
+2. Recrear `app` ×2 (comando de §6.5.4: `docker compose -f infra/compose.prod.yml --env-file /opt/aulasvirtuales-env/.env up -d --no-deps --force-recreate --scale app=2 app`); `platform-app` también la lee pero no la usa.
 3. En el log de `app`: «Entrega de vídeo por el borde activa en https://media.aulasvirtuales.cloud».
 
 ### 22.4 Workers del frontend (CSP)
@@ -1411,7 +1515,7 @@ Spec: `docs/superpowers/specs/2026-10-14-cobros-b-membresias-de-institucion-dise
 
 ### 24.2 Variables
 
-Viajan por `infra/compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`). Solo llegan a `app` (el alta pública se sirve ahí).
+Viajan por `infra/compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales-env/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear `app` (y `platform-app` si la variable también le llega; comandos con `--env-file` y `--scale app=2` en §6.5.4). Solo llegan a `app` (el alta pública se sirve ahí).
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
@@ -1576,7 +1680,7 @@ Producción está en **V27** (A desplegado; B y C no llegaron a producción). B 
 
 ### 25.3 Variables
 
-Viajan por `infra/compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales/infra/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear los contenedores (`docker compose up -d`).
+Viajan por `infra/compose.prod.yml` (con el valor por defecto de la tabla) y se fijan en `/opt/aulasvirtuales-env/.env`; están listadas en `infra/.env.example`. Tras cambiarlas hay que recrear `app` (y `platform-app` si la variable también le llega; comandos con `--env-file` y `--scale app=2` en §6.5.4).
 
 | Variable | Valor por defecto | Uso |
 |---|---|---|
@@ -1585,7 +1689,7 @@ Viajan por `infra/compose.prod.yml` (con el valor por defecto de la tabla) y se 
 
 > **No hay rotación de `SETTINGS_MASTER_KEY`.** Cambiarla deja **ilegibles** los destinos guardados de los retiros (`destination_enc`): el portal no podrá mostrarlos ni pagarlos. No hay re-cifrado automático ni interfaz de rotación (como en §6). Guardar una copia de la clave fuera del servidor; si hubiera que cambiarla, hacerlo sin ningún retiro abierto (`REQUESTED`/`APPROVED`: rechazarlos o pagarlos antes) y pedir a las instituciones que los soliciten de nuevo.
 >
-> El compose retirado `infra/docker-compose.prod.yml` (despliegue de un solo host) pasa `SETTINGS_MASTER_KEY` a `app` en su forma opcional (`${SETTINGS_MASTER_KEY:-}`): sin la variable en el `.env` el compose arranca, pero los retiros responden 503 `WITHDRAWAL_UNAVAILABLE`. El despliegue de producción de Aulas Virtuales usa `infra/compose.prod.yml` (§6), donde es obligatoria.
+> El compose retirado `infra/docker-compose.prod.yml` (despliegue de un solo host; ya no existe) pasaba `SETTINGS_MASTER_KEY` a `app` en su forma opcional (`${SETTINGS_MASTER_KEY:-}`): sin la variable en el `.env` el compose arrancaba, pero los retiros responden 503 `WITHDRAWAL_UNAVAILABLE`. El despliegue de producción de Aulas Virtuales usa `infra/compose.prod.yml` (§6), donde es obligatoria.
 
 **El portal nunca debe servirse en la app pública:** `GET /api/platform/withdrawals/{id}` devuelve el destino **descifrado**. `PLATFORM_ADMIN_API_ENABLED_APP` **debe ser `false` en `app`** (§6) y el humo de 25.7 lo comprueba también con un token de plataforma válido. Con `true` (solo antes del corte de §6) cualquier token de plataforma podría leer cuentas bancarias desde el host público. Las rutas del portal limitan el tamaño de página a 100 (el frontend nunca debe pedir más).
 
@@ -2181,7 +2285,7 @@ Los hace el operador del servicio, en `https://video-api.kiwikoders.com`, antes 
 
 ### 33.2 Despliegue de AulasVirtuales
 
-**Variables nuevas.** Backend, todas opcionales (valor por defecto entre paréntesis; el compose productivo no las lista, igual que las de Bunny, y se leen del entorno del contenedor `app` si se definen): `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL` (`https://api.<APP_BASE_DOMAIN>`), `MEDIA_VIDEOSERVICE_PLAYBACK_TTL` (`PT2H`; el servicio admite hasta `PT24H` y con más el arranque falla), `MEDIA_VIDEOSERVICE_ORIGINS_SYNC_DELAY` (`PT10M`) y `MEDIA_VIDEOSERVICE_INDEX_ENABLED` (`true`, indexación de embeddings del conocimiento del vídeo). Frontend: **`VIDEO_SERVICE_ORIGINS`**, lista separada por espacios de orígenes que entra en `frame-src` y `connect-src` de la CSP: `"https://video.kiwikoders.com https://<endpoint del bucket R2>"` (el endpoint S3 de la cuenta, `https://<account>.r2.cloudflarestorage.com`, o el dominio público del bucket si el perfil lo usa). Vive como `vars` en `frontend/wrangler.jsonc` y `frontend/wrangler.admin.jsonc` (hoy `""`: hay que rellenarla en los dos) y en el compose retirado `infra/docker-compose.prod.yml` (se leía de `infra/.env.example`/`.env`, vacía por defecto = sin servicio de vídeo). Los secretos del servicio **no** son variables.
+**Variables nuevas.** Backend, todas opcionales (valor por defecto entre paréntesis; `infra/compose.prod.yml` no las pasa, igual que las de Bunny: solo llegan al contenedor `app` si se añaden a su bloque `environment`): `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL` (`https://api.<APP_BASE_DOMAIN>`), `MEDIA_VIDEOSERVICE_PLAYBACK_TTL` (`PT2H`; el servicio admite hasta `PT24H` y con más el arranque falla), `MEDIA_VIDEOSERVICE_ORIGINS_SYNC_DELAY` (`PT10M`) y `MEDIA_VIDEOSERVICE_INDEX_ENABLED` (`true`, indexación de embeddings del conocimiento del vídeo). Frontend: **`VIDEO_SERVICE_ORIGINS`**, lista separada por espacios de orígenes que entra en `frame-src` y `connect-src` de la CSP: `"https://video.kiwikoders.com https://<endpoint del bucket R2>"` (el endpoint S3 de la cuenta, `https://<account>.r2.cloudflarestorage.com`, o el dominio público del bucket si el perfil lo usa). Vive como `vars` en `frontend/wrangler.jsonc` y `frontend/wrangler.admin.jsonc` (hoy `""`: hay que rellenarla en los dos); el compose retirado `infra/docker-compose.prod.yml` la leía de `infra/.env` y hoy no la lee ningún compose. Los secretos del servicio **no** son variables.
 
 **Orden: backend primero, frontend inmediatamente después, configuración del servicio al final.**
 
@@ -2279,9 +2383,9 @@ En el panel de RealtimeKit (webhooks del app) registrar **un** webhook:
 
 ### 34.3 Configuración de AulasVirtuales
 
-**Variables de entorno.** Backend, opcional: `CALENDAR_REALTIMEKIT_WEBHOOK_BASE_URL` (por defecto `https://api.${APP_BASE_DOMAIN}`; solo la lee la consola para componer la URL del webhook de 34.2). **`infra/compose.prod.yml` no la pasa** (igual que `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL`): solo hace falta definirla en el entorno del contenedor `app` si la URL pública del API no es `api.<dominio>`. Frontend, **`REALTIMEKIT_ORIGINS`**: lista (espacios o comas) de orígenes de red de RealtimeKit que la CSP de **`/meet/*`** añade a `connect-src` (cada `https://` y su gemela `wss://`; **la gemela `wss://` ya va escrita explícitamente en el valor provisional, no hace falta repetirla**: la lista se deduplica), `media-src` (`blob:`) y `worker-src` (`'self' blob:`); en el resto de rutas la CSP **no cambia** (tampoco `img-src`, `font-src` ni `style-src`). Vive como `vars` en `frontend/wrangler.jsonc` (el Worker público; `wrangler.admin.jsonc` no la necesita) y, en el despliegue de servidor único (compose retirado `infra/docker-compose.prod.yml`, servicio `frontend`; ver §1), leyéndola de `infra/.env` (plantilla en `infra/.env.example`; vacía = la sala no conecta). El proxy (`frontend/src/proxy.ts`) además relaja `Permissions-Policy` en `/meet/*` (`camera=(self), microphone=(self), display-capture=(self), geolocation=()`); en el resto sigue `camera=(), microphone=(), geolocation=()`.
+**Variables de entorno.** Backend, opcional: `CALENDAR_REALTIMEKIT_WEBHOOK_BASE_URL` (por defecto `https://api.${APP_BASE_DOMAIN}`; solo la lee la consola para componer la URL del webhook de 34.2). **`infra/compose.prod.yml` no la pasa** (igual que `MEDIA_VIDEOSERVICE_WEBHOOK_BASE_URL`): solo hace falta definirla en el entorno del contenedor `app` si la URL pública del API no es `api.<dominio>`. Frontend, **`REALTIMEKIT_ORIGINS`**: lista (espacios o comas) de orígenes de red de RealtimeKit que la CSP de **`/meet/*`** añade a `connect-src` (cada `https://` y su gemela `wss://`; **la gemela `wss://` ya va escrita explícitamente en el valor provisional, no hace falta repetirla**: la lista se deduplica), `media-src` (`blob:`) y `worker-src` (`'self' blob:`); en el resto de rutas la CSP **no cambia** (tampoco `img-src`, `font-src` ni `style-src`). Vive como `vars` en `frontend/wrangler.jsonc` (el Worker público; `wrangler.admin.jsonc` no la necesita) (en el despliegue de servidor único retirado, §1, la leía el servicio `frontend` de `infra/.env`; hoy ningún compose la lee y ya no está en `infra/.env.example`; vacía = la sala no conecta). El proxy (`frontend/src/proxy.ts`) además relaja `Permissions-Policy` en `/meet/*` (`camera=(self), microphone=(self), display-capture=(self), geolocation=()`); en el resto sigue `camera=(), microphone=(), geolocation=()`.
 
-> **El valor actual es PROVISIONAL:** `https://*.realtime.cloudflare.com wss://*.realtime.cloudflare.com`. La documentación de Cloudflare no lista los orígenes que usa el kit. **Cómo confirmarlo en staging:** abrir `/meet/<id>` con la consola del navegador abierta (pestañas Consola y Red), entrar a la sala y anotar todo origen bloqueado por la CSP («Refused to connect…», «Refused to load the worker…»); añadir cada uno a `REALTIMEKIT_ORIGINS` en `wrangler.jsonc` (y `infra/.env`), redesplegar el Worker público y repetir hasta que la sala conecte sin infracciones. **Vigilar también `style-src`** (solo `nonce`): si el kit (componentes web) inyecta `<style>` sin nonce, la sala se vería rota y haría falta ampliar `style-src` en `/meet/*` (cambio de código en `frontend/src/lib/security/csp.ts`, hoy no previsto). Dejar la lista final anotada aquí y en el ADR.
+> **El valor actual es PROVISIONAL:** `https://*.realtime.cloudflare.com wss://*.realtime.cloudflare.com`. La documentación de Cloudflare no lista los orígenes que usa el kit. **Cómo confirmarlo en staging:** abrir `/meet/<id>` con la consola del navegador abierta (pestañas Consola y Red), entrar a la sala y anotar todo origen bloqueado por la CSP («Refused to connect…», «Refused to load the worker…»); añadir cada uno a `REALTIMEKIT_ORIGINS` en `wrangler.jsonc`, redesplegar el Worker público y repetir hasta que la sala conecte sin infracciones. **Vigilar también `style-src`** (solo `nonce`): si el kit (componentes web) inyecta `<style>` sin nonce, la sala se vería rota y haría falta ampliar `style-src` en `/meet/*` (cambio de código en `frontend/src/lib/security/csp.ts`, hoy no previsto). Dejar la lista final anotada aquí y en el ADR.
 
 **Consola de plataforma** (`https://admin.<dominio>/console/settings/realtimekit`, «Ajustes → Reuniones (RealtimeKit)»):
 
@@ -2365,7 +2469,7 @@ Con 34.1 a 34.4 hechos y la institución `testing` con el interruptor activado. 
 **Qué mirar** (sin tokens ni URLs prefirmadas en ningún registro; si alguna línea los lleva, es un fallo):
 
 ```bash
-docker compose -f infra/compose.prod.yml --env-file infra/.env logs --since 30m app | grep -i recording
+cd /opt/aulasvirtuales && docker compose -f infra/compose.prod.yml --env-file /opt/aulasvirtuales-env/.env logs --since 30m app | grep -i recording
 ```
 
 ```sql
