@@ -8,10 +8,12 @@ import cloud.aulasvirtuales.lms.catalog.Courses;
 import cloud.aulasvirtuales.lms.enrollment.Cohorts;
 import cloud.aulasvirtuales.lms.identity.UserAccount;
 import cloud.aulasvirtuales.lms.identity.UserAccounts;
+import cloud.aulasvirtuales.lms.material.Materials;
 import cloud.aulasvirtuales.lms.shared.error.DomainException;
 import cloud.aulasvirtuales.lms.shared.error.ErrorCode;
 import cloud.aulasvirtuales.lms.storage.AssetPurpose;
 import cloud.aulasvirtuales.lms.storage.Assets;
+import cloud.aulasvirtuales.lms.tenancy.TenantLookup;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -30,20 +32,25 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class EventService {
-    /** {@code cohort}: nulo = sin cambio (al crear, sin cohorte). */
+    /**
+     * {@code cohort}: nulo = sin cambio (al crear, sin cohorte). {@code meetingProvider}: nulo = sin reunión en la plataforma (al editar, sin
+     * cambio); vacío = quitarla; {@code REALTIMEKIT}.
+     */
     public record Spec(UUID courseId, String title, String description, Instant startsAt, Integer durationMinutes, String timezone,
-                       String locationKind, String locationUrl, String locationAddress, UUID coverAssetId, Recurrence recurrence, CohortChange cohort) { }
+                       String locationKind, String locationUrl, String locationAddress, UUID coverAssetId, Recurrence recurrence, CohortChange cohort,
+                       String meetingProvider) { }
     /** La cohorte pedida: {@code cohortId} nulo = sin cohorte (todo el curso o toda la institución). */
     public record CohortChange(UUID cohortId) { }
 
     private final EventStore store; private final SeriesStore seriesStore; private final EventAccess access; private final Courses courses; private final UserAccounts users;
     private final Assets assets; private final CalendarClock clock; private final EventNotifier notifier; private final AttendanceStore attendance;
-    private final EventCohorts eventCohorts; private final Cohorts cohorts;
+    private final EventCohorts eventCohorts; private final Cohorts cohorts; private final Materials materials; private final TenantLookup tenants;
 
     public EventService(EventStore store, SeriesStore seriesStore, EventAccess access, Courses courses, UserAccounts users, Assets assets, CalendarClock clock,
-                        EventNotifier notifier, AttendanceStore attendance, EventCohorts eventCohorts, Cohorts cohorts) {
+                        EventNotifier notifier, AttendanceStore attendance, EventCohorts eventCohorts, Cohorts cohorts, Materials materials,
+                        TenantLookup tenants) {
         this.store = store; this.seriesStore = seriesStore; this.access = access; this.courses = courses; this.users = users; this.assets = assets; this.clock = clock; this.notifier = notifier;
-        this.attendance = attendance; this.eventCohorts = eventCohorts; this.cohorts = cohorts;
+        this.attendance = attendance; this.eventCohorts = eventCohorts; this.cohorts = cohorts; this.materials = materials; this.tenants = tenants;
     }
 
     @Transactional
@@ -53,14 +60,19 @@ public class EventService {
         Instant now = clock.now();
         EventRules.requireWindow(s.startsAt(), now);
         EventRules.requireDuration(s.durationMinutes() == null ? -1 : s.durationMinutes());
-        String[] loc = EventRules.requireLocation(s.locationKind(), s.locationUrl(), s.locationAddress());
+        String provider = EventRules.requireMeetingProvider(s.meetingProvider(), s.locationKind());
+        if (provider != null) requireMeetingsEnabled();
+        UUID id = UUID.randomUUID();
+        // Con reunión en la plataforma la URL la fija el servidor (con el id del evento); la que llegue se ignora.
+        String[] loc = provider != null ? new String[] { meetingUrl(id), null }
+                : EventRules.requireLocation(s.locationKind(), s.locationUrl(), s.locationAddress());
         requireCover(s.coverAssetId());
         UUID cohort = s.cohort() == null ? null : eventCohorts.requireValid(s.courseId(), s.cohort().cohortId());
-        var row = new EventStore.Row(null, s.courseId(), EventRules.requireTitle(s.title()), EventRules.description(s.description()), s.startsAt(),
+        var row = new EventStore.Row(id, s.courseId(), EventRules.requireTitle(s.title()), EventRules.description(s.description()), s.startsAt(),
                 s.durationMinutes(), EventRules.requireZone(s.timezone()), s.locationKind(), loc[0], loc[1], s.coverAssetId(), access.currentUser(),
-                null, null, 0, null, null, null, false, cohort);
+                null, null, 0, null, null, null, false, cohort, provider, null, null);
         if (s.recurrence() == null) {
-            UUID id = store.insert(row);
+            store.insert(row);
             EventStore.Row saved = store.find(id).orElseThrow();
             notifier.created(saved, null);
             return view(saved);
@@ -178,7 +190,7 @@ public class EventService {
     /** {@code p} sin cohorte: la de una serie la resuelve {@link #updateSeries} frente a la serie, no frente a la fila editada. */
     private static Spec withoutCohort(Spec p) {
         return p.cohort() == null ? p : new Spec(p.courseId(), p.title(), p.description(), p.startsAt(), p.durationMinutes(), p.timezone(),
-                p.locationKind(), p.locationUrl(), p.locationAddress(), p.coverAssetId(), p.recurrence(), null);
+                p.locationKind(), p.locationUrl(), p.locationAddress(), p.coverAssetId(), p.recurrence(), null, p.meetingProvider());
     }
 
     /**
@@ -249,10 +261,14 @@ public class EventService {
         return out;
     }
 
+    /** Cada ocurrencia nace con su propio id y, si lleva reunión en la plataforma, con su propia URL (una reunión perezosa por ocurrencia). */
     private UUID insertOccurrence(EventStore.Row content, UUID seriesId, LocalDate day, LocalTime time, ZoneId zone) {
-        return store.insert(new EventStore.Row(null, content.courseId(), content.title(), content.description(), OccurrenceGenerator.at(day, time, zone),
-                content.durationMinutes(), content.timezone(), content.locationKind(), content.locationUrl(), content.locationAddress(), content.coverAssetId(),
-                content.createdBy(), null, null, 0, null, seriesId, day, false, content.cohortId()));
+        UUID id = UUID.randomUUID();
+        boolean platform = content.meetingProvider() != null;
+        return store.insert(new EventStore.Row(id, content.courseId(), content.title(), content.description(), OccurrenceGenerator.at(day, time, zone),
+                content.durationMinutes(), content.timezone(), content.locationKind(), platform ? meetingUrl(id) : content.locationUrl(),
+                platform ? null : content.locationAddress(), content.coverAssetId(), content.createdBy(), null, null, 0, null, seriesId, day, false,
+                content.cohortId(), content.meetingProvider(), null, null));
     }
 
     /**
@@ -264,11 +280,18 @@ public class EventService {
         int duration = p.durationMinutes() != null ? p.durationMinutes() : e.durationMinutes();
         String kind = p.locationKind() != null ? p.locationKind() : e.locationKind();
         boolean sameKind = kind.equals(e.locationKind());
-        String url = p.locationUrl() != null ? p.locationUrl() : (sameKind ? e.locationUrl() : null);
+        // Proveedor: nulo = el que tenía; vacío = quitarlo. Activarlo en un evento que no lo tenía exige el interruptor de la institución
+        // (uno ya activado sigue editable aunque se apague después).
+        String requested = p.meetingProvider();
+        String provider = EventRules.requireMeetingProvider(requested == null ? e.meetingProvider() : requested, kind);
+        if (provider != null && e.meetingProvider() == null) requireMeetingsEnabled();
+        // Al quitar la reunión, la URL de la plataforma no se conserva: hace falta la que mande el cuerpo.
+        boolean dropping = provider == null && e.meetingProvider() != null;
+        String url = p.locationUrl() != null ? p.locationUrl() : (sameKind && !dropping ? e.locationUrl() : null);
         String address = p.locationAddress() != null ? p.locationAddress() : (sameKind ? e.locationAddress() : null);
         EventRules.requireWindow(startsAt, now);
         EventRules.requireDuration(duration);
-        String[] loc = EventRules.requireLocation(kind, url, address);
+        String[] loc = provider != null ? new String[] { meetingUrl(e.id()), null } : EventRules.requireLocation(kind, url, address);
         if (p.coverAssetId() != null && !p.coverAssetId().equals(e.coverAssetId())) requireCover(p.coverAssetId());
         UUID cohort = p.cohort() == null || Objects.equals(p.cohort().cohortId(), e.cohortId()) ? e.cohortId()
                 : eventCohorts.requireValid(e.courseId(), p.cohort().cohortId());
@@ -276,19 +299,33 @@ public class EventService {
                 p.description() != null ? EventRules.description(p.description()) : e.description(), startsAt, duration,
                 p.timezone() != null ? EventRules.requireZone(p.timezone()) : e.timezone(), kind, loc[0], loc[1],
                 p.coverAssetId() != null ? p.coverAssetId() : e.coverAssetId(), e.createdBy(), e.createdAt(), e.updatedAt(),
-                e.sequence(), e.reminderSentAt(), e.seriesId(), e.seriesDate(), e.detached(), cohort);
+                e.sequence(), e.reminderSentAt(), e.seriesId(), e.seriesDate(), e.detached(), cohort, provider, e.meetingId(), e.meetingLiveSince());
         return visibleChange(e, next) ? next.withSequence(e.sequence() + 1) : next;
     }
 
     /** {@code o} con los campos que vinieron en {@code p}, tal como quedaron validados en {@code next}, y el inicio {@code startsAt}. */
-    private static EventStore.Row copyEdited(EventStore.Row o, EventStore.Row next, Spec p, Instant startsAt) {
-        boolean location = p.locationKind() != null || p.locationUrl() != null || p.locationAddress() != null;
+    private EventStore.Row copyEdited(EventStore.Row o, EventStore.Row next, Spec p, Instant startsAt) {
+        boolean providerChanged = p.meetingProvider() != null;
+        boolean location = providerChanged || p.locationKind() != null || p.locationUrl() != null || p.locationAddress() != null;
+        String provider = providerChanged ? next.meetingProvider() : o.meetingProvider();
+        // Cada ocurrencia con reunión en la plataforma conserva su propia URL (con su id), no la de la editada.
+        String url = provider != null ? meetingUrl(o.id()) : location ? next.locationUrl() : o.locationUrl();
+        String address = provider != null ? null : location ? next.locationAddress() : o.locationAddress();
         return new EventStore.Row(o.id(), o.courseId(), p.title() != null ? next.title() : o.title(), p.description() != null ? next.description() : o.description(),
                 startsAt, p.durationMinutes() != null ? next.durationMinutes() : o.durationMinutes(), p.timezone() != null ? next.timezone() : o.timezone(),
-                location ? next.locationKind() : o.locationKind(), location ? next.locationUrl() : o.locationUrl(),
-                location ? next.locationAddress() : o.locationAddress(), p.coverAssetId() != null ? next.coverAssetId() : o.coverAssetId(),
+                location ? next.locationKind() : o.locationKind(), url, address, p.coverAssetId() != null ? next.coverAssetId() : o.coverAssetId(),
                 o.createdBy(), o.createdAt(), o.updatedAt(), o.sequence(), o.reminderSentAt(), o.seriesId(), o.seriesDate(), o.detached(),
-                p.cohort() != null ? next.cohortId() : o.cohortId());
+                p.cohort() != null ? next.cohortId() : o.cohortId(), provider, o.meetingId(), o.meetingLiveSince());
+    }
+
+    /** Reunión en la plataforma ⇒ 409 {@code MEETINGS_NOT_ENABLED} si la institución no la tiene activada. */
+    private void requireMeetingsEnabled() {
+        if (!materials.meetingsEnabled()) throw new DomainException(ErrorCode.MEETINGS_NOT_ENABLED);
+    }
+
+    /** La URL de entrada a la reunión de un evento: la página de la plataforma, con el host principal de la institución. */
+    private String meetingUrl(UUID eventId) {
+        return "https://" + tenants.require().primaryHostname() + "/meet/" + eventId;
     }
 
     /** Cambio que el calendario personal debe ver (hora, duración o lugar): sube {@code sequence} del {@code .ics}. */
@@ -310,6 +347,10 @@ public class EventService {
      */
     private void write(EventStore.Row before, EventStore.Row next, Instant now) {
         if (!store.update(next)) throw new DomainException(ErrorCode.NOT_FOUND);
+        // La reunión de RealtimeKit lleva la duración y la ventana del evento: si cambian, o se quita el proveedor, la próxima entrada crea otra.
+        // Se anula sin mirar el meetingId leído antes, que una entrada concurrente pudo haber fijado ya.
+        if (!next.startsAt().equals(before.startsAt()) || next.durationMinutes() != before.durationMinutes()
+                || (next.meetingProvider() == null && before.meetingProvider() != null)) store.clearMeeting(next.id());
         if (!next.startsAt().equals(before.startsAt()) && before.reminderSentAt() != null && next.startsAt().isAfter(now)) store.clearReminder(next.id());
     }
 
@@ -416,11 +457,11 @@ public class EventService {
             boolean member = audience.computeIfAbsent(new EventAccess.AudienceKey(r.courseId(), r.cohortId()), k -> access.isAudience(r, viewer));
             String cohortName = r.cohortId() == null ? null : cohortNames.get(r.cohortId());
             EventViews.CohortView cohort = cohortName == null ? null : new EventViews.CohortView(r.cohortId(), cohortName);
-            return view(r, seriesById, new EventViews.Attendance(s.going(), s.notGoing(), s.mine(), member && now.isBefore(r.endsAt())), cohort);
+            return view(r, seriesById, new EventViews.Attendance(s.going(), s.notGoing(), s.mine(), member && now.isBefore(r.endsAt())), cohort, now);
         }).toList();
     }
 
-    private EventView view(EventStore.Row e, Map<UUID, SeriesView> seriesById, EventViews.Attendance attendance, EventViews.CohortView cohort) {
+    private EventView view(EventStore.Row e, Map<UUID, SeriesView> seriesById, EventViews.Attendance attendance, EventViews.CohortView cohort, Instant now) {
         String courseName = e.courseId() == null ? null : courses.find(e.courseId()).map(CourseView::fullName).orElse(null);
         String author = users.findById(e.createdBy()).map(UserAccount::displayName).orElse("");
         String cover = e.coverAssetId() == null ? null : assets.publicUrl(e.coverAssetId()).orElse(null);
@@ -430,6 +471,12 @@ public class EventService {
                 .orElse(null));
         return new EventView(e.id(), e.courseId(), courseName, e.title(), e.description(), e.startsAt(), e.endsAt(), e.durationMinutes(), e.timezone(),
                 e.locationKind(), e.locationUrl(), e.locationAddress(), cover, new Author(e.createdBy(), author), access.canEdit(e), e.sequence(),
-                series, e.detached(), attendance, cohort);
+                series, e.detached(), attendance, cohort, meetingView(e, now));
+    }
+
+    private static EventViews.MeetingView meetingView(EventStore.Row e, Instant now) {
+        if (e.meetingProvider() == null) return null;
+        Instant opens = e.meetingOpensAt(), closes = e.meetingClosesAt();
+        return new EventViews.MeetingView(e.meetingProvider(), e.meetingLiveSince() != null, !now.isBefore(opens) && !now.isAfter(closes), opens, closes);
     }
 }

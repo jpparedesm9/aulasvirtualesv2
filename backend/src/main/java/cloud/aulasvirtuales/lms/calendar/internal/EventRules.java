@@ -42,6 +42,13 @@ final class EventRules {
         }
         throw new DomainException(ErrorCode.EVENT_LOCATION_INVALID);
     }
+    static final String REALTIMEKIT = "REALTIMEKIT";
+    /** Proveedor de reunión: nulo o vacío ⇒ ninguno; {@code REALTIMEKIT} exige un evento ONLINE; cualquier otro valor ⇒ 422. */
+    static String requireMeetingProvider(String provider, String locationKind) {
+        if (provider == null || provider.isEmpty()) return null;
+        if (!REALTIMEKIT.equals(provider) || !"ONLINE".equals(locationKind)) throw new DomainException(ErrorCode.EVENT_LOCATION_INVALID);
+        return provider;
+    }
     static String requireTitle(String t) {
         if (t == null || t.isBlank() || t.trim().length() > TITLE_MAX || t.contains("\n") || t.contains("\r")) throw new DomainException(ErrorCode.VALIDATION);
         return t.trim();

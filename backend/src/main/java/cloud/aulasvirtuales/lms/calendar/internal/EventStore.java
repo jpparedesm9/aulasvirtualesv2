@@ -20,42 +20,52 @@ import org.springframework.transaction.annotation.Transactional;
 /** Filas de `event`. La RLS acota al tenant actual; `between` recibe los cursos visibles para el usuario (lo decide el servicio). */
 @Component
 public class EventStore {
+    static final Duration MEETING_OPENS_BEFORE = Duration.ofMinutes(15), MEETING_CLOSES_AFTER = Duration.ofHours(2);
+
     public record Row(UUID id, UUID courseId, String title, String description, Instant startsAt, int durationMinutes, String timezone,
                       String locationKind, String locationUrl, String locationAddress, UUID coverAssetId, UUID createdBy,
                       Instant createdAt, Instant updatedAt, int sequence, Instant reminderSentAt,
-                      UUID seriesId, LocalDate seriesDate, boolean detached, UUID cohortId) {
+                      UUID seriesId, LocalDate seriesDate, boolean detached, UUID cohortId,
+                      String meetingProvider, UUID meetingId, Instant meetingLiveSince) {
         public Instant endsAt() { return startsAt.plus(Duration.ofMinutes(durationMinutes)); }
-        public Row withTitle(String v) { return new Row(id, courseId, v, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached, cohortId); }
-        public Row withStartsAt(Instant v) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached, cohortId); }
-        public Row withSequence(int v) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, v, reminderSentAt, seriesId, seriesDate, detached, cohortId); }
-        public Row withSeries(UUID sid, LocalDate date, boolean det) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, sid, date, det, cohortId); }
-        public Row withCohort(UUID v) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached, v); }
-        public Row withSchedule(Instant v, int seq) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, seq, reminderSentAt, seriesId, seriesDate, detached, cohortId); }
+        /** Desde cuándo se puede entrar a la reunión de la plataforma: 15 min antes del inicio. */
+        public Instant meetingOpensAt() { return startsAt.minus(MEETING_OPENS_BEFORE); }
+        /** Hasta cuándo se puede entrar: 2 h después del fin previsto. */
+        public Instant meetingClosesAt() { return endsAt().plus(MEETING_CLOSES_AFTER); }
+        public Row withTitle(String v) { return new Row(id, courseId, v, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached, cohortId, meetingProvider, meetingId, meetingLiveSince); }
+        public Row withStartsAt(Instant v) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached, cohortId, meetingProvider, meetingId, meetingLiveSince); }
+        public Row withSequence(int v) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, v, reminderSentAt, seriesId, seriesDate, detached, cohortId, meetingProvider, meetingId, meetingLiveSince); }
+        public Row withSeries(UUID sid, LocalDate date, boolean det) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, sid, date, det, cohortId, meetingProvider, meetingId, meetingLiveSince); }
+        public Row withCohort(UUID v) { return new Row(id, courseId, title, description, startsAt, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, sequence, reminderSentAt, seriesId, seriesDate, detached, v, meetingProvider, meetingId, meetingLiveSince); }
+        public Row withSchedule(Instant v, int seq) { return new Row(id, courseId, title, description, v, durationMinutes, timezone, locationKind, locationUrl, locationAddress, coverAssetId, createdBy, createdAt, updatedAt, seq, reminderSentAt, seriesId, seriesDate, detached, cohortId, meetingProvider, meetingId, meetingLiveSince); }
     }
 
     private static final String SELECT = """
             SELECT id, course_id, title, description, starts_at, duration_minutes, timezone, location_kind, location_url,
                    location_address, cover_asset_id, created_by, created_at, updated_at, sequence, reminder_sent_at,
-                   series_id, series_date, detached, cohort_id
+                   series_id, series_date, detached, cohort_id, meeting_provider, meeting_id, meeting_live_since
               FROM event""";
 
     private final JdbcClient jdbc;
     public EventStore(JdbcTemplate template) { this.jdbc = JdbcClient.create(template); }
 
+    /** Escribe la fila con {@code r.id()} (el servicio lo genera para componer la URL de la reunión); si viene nulo, uno nuevo. */
     @Transactional
     public UUID insert(Row r) {
-        return jdbc.sql("""
-                INSERT INTO event (tenant_id, course_id, title, description, starts_at, duration_minutes, timezone, location_kind,
-                                   location_url, location_address, cover_asset_id, created_by, series_id, series_date, detached, cohort_id)
-                VALUES (:tenant, :course, :title, :description, :starts, :duration, :tz, :kind, :url, :address, :cover, :by,
-                        :series, :sdate, :detached, :cohort)
-                RETURNING id""")
-                .param("tenant", TenantContext.require()).param("course", r.courseId()).param("title", r.title())
+        UUID id = r.id() != null ? r.id() : UUID.randomUUID();
+        jdbc.sql("""
+                INSERT INTO event (id, tenant_id, course_id, title, description, starts_at, duration_minutes, timezone, location_kind,
+                                   location_url, location_address, cover_asset_id, created_by, series_id, series_date, detached, cohort_id,
+                                   meeting_provider)
+                VALUES (:id, :tenant, :course, :title, :description, :starts, :duration, :tz, :kind, :url, :address, :cover, :by,
+                        :series, :sdate, :detached, :cohort, :provider)""")
+                .param("id", id).param("tenant", TenantContext.require()).param("course", r.courseId()).param("title", r.title())
                 .param("description", r.description()).param("starts", odt(r.startsAt())).param("duration", r.durationMinutes())
                 .param("tz", r.timezone()).param("kind", r.locationKind()).param("url", r.locationUrl())
                 .param("address", r.locationAddress()).param("cover", r.coverAssetId()).param("by", r.createdBy())
                 .param("series", r.seriesId()).param("sdate", r.seriesDate()).param("detached", r.detached())
-                .param("cohort", r.cohortId()).query(UUID.class).single();
+                .param("cohort", r.cohortId()).param("provider", r.meetingProvider()).update();
+        return id;
     }
 
     @Transactional(readOnly = true)
@@ -69,12 +79,38 @@ public class EventStore {
                 UPDATE event SET title = :title, description = :description, starts_at = :starts, duration_minutes = :duration,
                        timezone = :tz, location_kind = :kind, location_url = :url, location_address = :address,
                        cover_asset_id = :cover, sequence = :sequence, detached = :detached, series_date = :sdate,
-                       cohort_id = :cohort, updated_at = now()
+                       cohort_id = :cohort, meeting_provider = :provider, updated_at = now()
                  WHERE id = :id""")
                 .param("id", r.id()).param("title", r.title()).param("description", r.description()).param("starts", odt(r.startsAt()))
                 .param("duration", r.durationMinutes()).param("tz", r.timezone()).param("kind", r.locationKind()).param("url", r.locationUrl())
                 .param("address", r.locationAddress()).param("cover", r.coverAssetId()).param("sequence", r.sequence())
-                .param("detached", r.detached()).param("sdate", r.seriesDate()).param("cohort", r.cohortId()).update() == 1;
+                .param("detached", r.detached()).param("sdate", r.seriesDate()).param("cohort", r.cohortId())
+                .param("provider", r.meetingProvider()).update() == 1;
+    }
+
+    /** Guarda la reunión creada en RealtimeKit; solo si el evento aún no tiene una (otra entrada concurrente ganó si devuelve false). */
+    @Transactional
+    public boolean setMeeting(UUID id, UUID meetingId) {
+        return jdbc.sql("UPDATE event SET meeting_id = :m WHERE id = :id AND meeting_id IS NULL").param("id", id).param("m", meetingId).update() == 1;
+    }
+
+    /** Olvida la reunión del evento (y su «en curso»): la próxima entrada crea otra. {@code false} si no tenía. */
+    @Transactional
+    public boolean clearMeeting(UUID id) {
+        return jdbc.sql("UPDATE event SET meeting_id = NULL, meeting_live_since = NULL WHERE id = :id AND meeting_id IS NOT NULL")
+                .param("id", id).update() == 1;
+    }
+
+    /** {@code since} = la reunión empezó; nulo = terminó. Por id de reunión de RealtimeKit; {@code false} si ningún evento la tiene. */
+    @Transactional
+    public boolean setLive(UUID meetingId, Instant since) {
+        return jdbc.sql("UPDATE event SET meeting_live_since = :since WHERE meeting_id = :m").param("m", meetingId).param("since", odt(since)).update() == 1;
+    }
+
+    /** La fila bloqueada hasta el fin de la transacción: serializa la creación perezosa de la reunión. */
+    @Transactional
+    public Optional<Row> lockForMeeting(UUID id) {
+        return jdbc.sql(SELECT + " WHERE id = :id FOR UPDATE").param("id", id).query(EventStore::map).optional();
     }
 
     /** Une un evento suelto a una serie; 0 filas si ya tenía una (otra conversión concurrente ganó) o ya no existe. */
@@ -173,6 +209,7 @@ public class EventStore {
                 rs.getString("location_url"), rs.getString("location_address"), rs.getObject("cover_asset_id", UUID.class),
                 rs.getObject("created_by", UUID.class), instant(rs, "created_at"), instant(rs, "updated_at"), rs.getInt("sequence"),
                 instant(rs, "reminder_sent_at"), rs.getObject("series_id", UUID.class), rs.getObject("series_date", LocalDate.class),
-                rs.getBoolean("detached"), rs.getObject("cohort_id", UUID.class));
+                rs.getBoolean("detached"), rs.getObject("cohort_id", UUID.class), rs.getString("meeting_provider"),
+                rs.getObject("meeting_id", UUID.class), instant(rs, "meeting_live_since"));
     }
 }

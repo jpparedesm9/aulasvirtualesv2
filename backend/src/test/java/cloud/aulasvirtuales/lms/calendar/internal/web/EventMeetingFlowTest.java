@@ -1,0 +1,250 @@
+package cloud.aulasvirtuales.lms.calendar.internal.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+
+import cloud.aulasvirtuales.lms.AbstractIntegrationTest;
+import cloud.aulasvirtuales.lms.calendar.internal.CalendarClock;
+import cloud.aulasvirtuales.lms.calendar.internal.EventStore;
+import cloud.aulasvirtuales.lms.shared.tenant.TenantContext;
+import cloud.aulasvirtuales.lms.support.TenantApi;
+import cloud.aulasvirtuales.lms.support.TestFixtures;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** Eventos con reunión en la plataforma (proveedor REALTIMEKIT): reglas de alta y edición, URL fijada por el servidor y ventana de entrada. */
+class EventMeetingFlowTest extends AbstractIntegrationTest {
+    @Autowired MockMvcTester mvc;
+    @Autowired TestFixtures fixtures;
+    @Autowired Environment env;
+    @Autowired EventStore eventStore;
+    @Autowired TransactionTemplate tx;
+    // Reloj fijo, un día antes de la clase del 3 de noviembre.
+    @MockitoBean CalendarClock clock;
+    TestFixtures.ProvisionedTenant t; TenantApi api; String teacher, student, courseId;
+
+    static final String MEETING = """
+            {"title":"Clase en vivo","description":"","startsAt":"2026-11-03T15:00:00Z","durationMinutes":60,
+             "timezone":"America/Guayaquil","locationKind":"ONLINE","meetingProvider":"REALTIMEKIT"}""";
+
+    @BeforeEach
+    void seed() {
+        when(clock.now()).thenReturn(Instant.parse("2026-11-02T15:00:00Z"));
+        t = fixtures.provision("meet");
+        api = new TenantApi(mvc, t.host());
+        String admin = api.login(t.adminEmail(), t.adminPassword());
+        courseId = TenantApi.json(api.post(admin, "/api/tenant/courses", "{\"shortName\":\"MEET1\",\"fullName\":\"Reuniones 1\"}"), "$.id");
+        UUID teacherId = UUID.fromString(api.createUser(admin, "profe"));
+        UUID studentId = UUID.fromString(api.createUser(admin, "alumna"));
+        enrol(teacherId, "teacher");
+        enrol(studentId, "student");
+        teacher = api.login("profe", "ClaveUser123");
+        student = api.login("alumna", "ClaveUser123");
+        superuser(j -> j.update("INSERT INTO tenant_quota(tenant_id, meetings_enabled) VALUES (?, true) "
+                + "ON CONFLICT (tenant_id) DO UPDATE SET meetings_enabled = true", t.tenantId()));
+    }
+
+    @AfterEach
+    void cleanUp() {
+        if (t == null) return;
+        superuser(j -> j.update("DELETE FROM tenant WHERE id = ?", t.tenantId()));
+    }
+
+    private void enrol(UUID userId, String role) {
+        String admin = api.login(t.adminEmail(), t.adminPassword());
+        assertThat(api.post(admin, "/api/tenant/courses/" + courseId + "/enrollments",
+                "{\"userIds\":[\"%s\"],\"roleCode\":\"%s\"}".formatted(userId, role))).hasStatus(201);
+    }
+
+    private void superuser(Consumer<JdbcTemplate> work) {
+        var ds = new SingleConnectionDataSource(env.getRequiredProperty("spring.flyway.url"), env.getRequiredProperty("spring.flyway.user"),
+                env.getRequiredProperty("spring.flyway.password"), true);
+        try {
+            work.accept(new JdbcTemplate(ds));
+        } finally {
+            ds.destroy();
+        }
+    }
+
+    private String events() { return "/api/tenant/courses/" + courseId + "/events"; }
+
+    private UUID meetingIdOf(String eventId) {
+        UUID[] out = new UUID[1];
+        superuser(j -> out[0] = j.queryForObject("SELECT meeting_id FROM event WHERE id = ?", UUID.class, UUID.fromString(eventId)));
+        return out[0];
+    }
+
+    @Test
+    void createPlatformMeetingSetsLocationUrl() {
+        var r = api.post(teacher, events(), MEETING);
+        assertThat(r).hasStatus(201);
+        String id = TenantApi.json(r, "$.id");
+        assertThat(TenantApi.<String>json(r, "$.locationUrl")).isEqualTo("https://" + t.host() + "/meet/" + id);
+        assertThat(TenantApi.<String>json(r, "$.locationKind")).isEqualTo("ONLINE");
+        assertThat(TenantApi.<String>json(r, "$.meeting.provider")).isEqualTo("REALTIMEKIT");
+        assertThat(TenantApi.<Boolean>json(r, "$.meeting.joinable")).isFalse();
+        assertThat(TenantApi.<Boolean>json(r, "$.meeting.live")).isFalse();
+        assertThat(TenantApi.<String>json(r, "$.meeting.opensAt")).isEqualTo("2026-11-03T14:45:00Z");
+        assertThat(TenantApi.<String>json(r, "$.meeting.closesAt")).isEqualTo("2026-11-03T18:00:00Z");
+        assertThat(TenantApi.body(r)).doesNotContain("meetingId", "meetingLiveSince");
+        // una URL enviada se ignora
+        var ignored = api.post(teacher, events(), MEETING.replace("\"meetingProvider\"", "\"locationUrl\":\"https://zoom.us/j/1\",\"meetingProvider\""));
+        assertThat(ignored).hasStatus(201);
+        assertThat(TenantApi.<String>json(ignored, "$.locationUrl")).isEqualTo("https://" + t.host() + "/meet/" + TenantApi.<String>json(ignored, "$.id"));
+    }
+
+    @Test
+    void theMeetingIsJoinableOnlyInsideItsWindow() {
+        String id = TenantApi.json(api.post(teacher, events(), MEETING), "$.id");
+        when(clock.now()).thenReturn(Instant.parse("2026-11-03T14:44:59Z"));
+        assertThat(TenantApi.<Boolean>json(api.get(student, "/api/tenant/events/" + id), "$.meeting.joinable")).isFalse();
+        when(clock.now()).thenReturn(Instant.parse("2026-11-03T14:45:00Z"));
+        assertThat(TenantApi.<Boolean>json(api.get(student, "/api/tenant/events/" + id), "$.meeting.joinable")).isTrue();
+        when(clock.now()).thenReturn(Instant.parse("2026-11-03T18:00:00Z"));
+        assertThat(TenantApi.<Boolean>json(api.get(student, "/api/tenant/events/" + id), "$.meeting.joinable")).isTrue();
+        when(clock.now()).thenReturn(Instant.parse("2026-11-03T18:00:01Z"));
+        assertThat(TenantApi.<Boolean>json(api.get(student, "/api/tenant/events/" + id), "$.meeting.joinable")).isFalse();
+    }
+
+    @Test
+    void platformMeetingRequiresOnline() {
+        var r = api.post(teacher, events(), MEETING.replace("\"locationKind\":\"ONLINE\"", "\"locationKind\":\"IN_PERSON\",\"locationAddress\":\"Aula 1\""));
+        assertThat(r).hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("EVENT_LOCATION_INVALID");
+        assertThat(api.post(teacher, events(), MEETING.replace("REALTIMEKIT", "ZOOM")))
+                .hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("EVENT_LOCATION_INVALID");
+    }
+
+    @Test
+    void platformMeetingRequiresTenantSwitch() {
+        superuser(j -> j.update("UPDATE tenant_quota SET meetings_enabled = false WHERE tenant_id = ?", t.tenantId()));
+        assertThat(api.post(teacher, events(), MEETING)).hasStatus(409).bodyJson().extractingPath("$.code").isEqualTo("MEETINGS_NOT_ENABLED");
+    }
+
+    @Test
+    void seriesCopiesProviderToEveryOccurrence() {
+        var r = api.post(teacher, events(), MEETING.replace("}", ",\"recurrence\":{\"freq\":\"DAILY\",\"interval\":1,\"count\":3}}"));
+        assertThat(r).hasStatus(201);
+        var page = api.get(student, "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-11-30T00:00:00Z");
+        assertThat(TenantApi.<List<String>>json(page, "$.events[*].meeting.provider")).containsExactly("REALTIMEKIT", "REALTIMEKIT", "REALTIMEKIT");
+        List<String> ids = TenantApi.json(page, "$.events[*].id");
+        List<String> urls = TenantApi.json(page, "$.events[*].locationUrl");
+        assertThat(ids).hasSize(3).doesNotHaveDuplicates();
+        for (int i = 0; i < 3; i++) assertThat(urls.get(i)).isEqualTo("https://" + t.host() + "/meet/" + ids.get(i));
+    }
+
+    @Test
+    void editingTheWholeSeriesGivesEachOccurrenceItsOwnUrl() {
+        String plain = MEETING.replace(",\"meetingProvider\":\"REALTIMEKIT\"", ",\"locationUrl\":\"https://zoom.us/j/1\"")
+                .replace("}", ",\"recurrence\":{\"freq\":\"DAILY\",\"interval\":1,\"count\":3}}");
+        String first = TenantApi.json(api.post(teacher, events(), plain), "$.id");
+        assertThat(api.patch(teacher, "/api/tenant/events/" + first + "?scope=ALL", "{\"meetingProvider\":\"REALTIMEKIT\"}")).hasStatusOk();
+        var page = api.get(student, "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-11-30T00:00:00Z");
+        List<String> ids = TenantApi.json(page, "$.events[*].id");
+        List<String> urls = TenantApi.json(page, "$.events[*].locationUrl");
+        assertThat(TenantApi.<List<String>>json(page, "$.events[*].meeting.provider")).containsExactly("REALTIMEKIT", "REALTIMEKIT", "REALTIMEKIT");
+        for (int i = 0; i < 3; i++) assertThat(urls.get(i)).isEqualTo("https://" + t.host() + "/meet/" + ids.get(i));
+        // y quitarlo de toda la serie exige una URL que se aplica a todas
+        assertThat(api.patch(teacher, "/api/tenant/events/" + first + "?scope=ALL", "{\"meetingProvider\":\"\"}")).hasStatus(422);
+        assertThat(api.patch(teacher, "/api/tenant/events/" + first + "?scope=ALL", "{\"meetingProvider\":\"\",\"locationUrl\":\"https://zoom.us/j/2\"}")).hasStatusOk();
+        page = api.get(student, "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-11-30T00:00:00Z");
+        assertThat(TenantApi.<List<String>>json(page, "$.events[*].locationUrl")).containsOnly("https://zoom.us/j/2");
+        assertThat(TenantApi.<List<Object>>json(page, "$.events[?(@.meeting != null)]")).isEmpty();
+    }
+
+    @Test
+    void movingTheEventDropsTheMeeting() {
+        String id = TenantApi.json(api.post(teacher, events(), MEETING), "$.id");
+        UUID meeting = UUID.randomUUID();
+        superuser(j -> j.update("UPDATE event SET meeting_id = ? WHERE id = ?", meeting, UUID.fromString(id)));
+        assertThat(api.patch(teacher, "/api/tenant/events/" + id, "{\"title\":\"Otro título\"}")).hasStatusOk();
+        assertThat(meetingIdOf(id)).isEqualTo(meeting);
+        var moved = api.patch(teacher, "/api/tenant/events/" + id, "{\"startsAt\":\"2026-11-03T16:00:00Z\"}");
+        assertThat(moved).hasStatusOk();
+        assertThat(meetingIdOf(id)).isNull();
+        // la URL de la plataforma no cambia al mover el evento
+        assertThat(TenantApi.<String>json(moved, "$.locationUrl")).isEqualTo("https://" + t.host() + "/meet/" + id);
+        // cambiar la duración también la descarta
+        superuser(j -> j.update("UPDATE event SET meeting_id = ? WHERE id = ?", meeting, UUID.fromString(id)));
+        assertThat(api.patch(teacher, "/api/tenant/events/" + id, "{\"durationMinutes\":90}")).hasStatusOk();
+        assertThat(meetingIdOf(id)).isNull();
+    }
+
+    @Test
+    void removingTheProviderRequiresAUrl() {
+        String id = TenantApi.json(api.post(teacher, events(), MEETING), "$.id");
+        UUID meeting = UUID.randomUUID();
+        superuser(j -> j.update("UPDATE event SET meeting_id = ? WHERE id = ?", meeting, UUID.fromString(id)));
+        assertThat(api.patch(teacher, "/api/tenant/events/" + id, "{\"meetingProvider\":\"\"}"))
+                .hasStatus(422).bodyJson().extractingPath("$.code").isEqualTo("EVENT_LOCATION_REQUIRED");
+        assertThat(meetingIdOf(id)).isEqualTo(meeting);
+        var r = api.patch(teacher, "/api/tenant/events/" + id, "{\"meetingProvider\":\"\",\"locationUrl\":\"https://zoom.us/j/9\"}");
+        assertThat(r).hasStatusOk();
+        assertThat(TenantApi.<String>json(r, "$.locationUrl")).isEqualTo("https://zoom.us/j/9");
+        assertThat(TenantApi.<Object>json(r, "$.meeting")).isNull();
+        assertThat(meetingIdOf(id)).isNull();
+    }
+
+    @Test
+    void eventWithoutProviderHasNoMeeting() {
+        var r = api.post(teacher, events(), MEETING.replace(",\"meetingProvider\":\"REALTIMEKIT\"", ",\"locationUrl\":\"https://zoom.us/j/1\""));
+        assertThat(r).hasStatus(201);
+        assertThat(TenantApi.<Object>json(r, "$.meeting")).isNull();
+        // ni «null» ni ausente cambian el proveedor al editar; añadirlo a un evento existente fija la URL de la plataforma
+        String id = TenantApi.json(r, "$.id");
+        var added = api.patch(teacher, "/api/tenant/events/" + id, "{\"meetingProvider\":\"REALTIMEKIT\"}");
+        assertThat(added).hasStatusOk();
+        assertThat(TenantApi.<String>json(added, "$.locationUrl")).isEqualTo("https://" + t.host() + "/meet/" + id);
+        assertThat(api.patch(teacher, "/api/tenant/events/" + id, "{\"title\":\"X\"}")).hasStatusOk();
+        assertThat(TenantApi.<String>json(api.get(student, "/api/tenant/events/" + id), "$.meeting.provider")).isEqualTo("REALTIMEKIT");
+    }
+
+    @Test
+    void storeMeetingMethodsAreConditional() {
+        String id = TenantApi.json(api.post(teacher, events(), MEETING), "$.id");
+        UUID event = UUID.fromString(id), first = UUID.randomUUID(), second = UUID.randomUUID();
+        TenantContext.runAs(t.tenantId(), () -> {
+            tx.executeWithoutResult(s -> {
+                assertThat(eventStore.lockForMeeting(event)).isPresent();
+                assertThat(eventStore.setMeeting(event, first)).isTrue();
+                assertThat(eventStore.setMeeting(event, second)).isFalse();      // solo si no tenía
+                assertThat(eventStore.find(event).orElseThrow().meetingId()).isEqualTo(first);
+                assertThat(eventStore.setLive(first, Instant.parse("2026-11-03T15:01:00Z"))).isTrue();
+                assertThat(eventStore.find(event).orElseThrow().meetingLiveSince()).isEqualTo(Instant.parse("2026-11-03T15:01:00Z"));
+                assertThat(eventStore.setLive(second, Instant.now())).isFalse(); // reunión desconocida
+                assertThat(eventStore.setLive(first, null)).isTrue();
+                assertThat(eventStore.find(event).orElseThrow().meetingLiveSince()).isNull();
+                assertThat(eventStore.clearMeeting(event)).isTrue();
+                assertThat(eventStore.clearMeeting(event)).isFalse();
+                assertThat(eventStore.find(event).orElseThrow().meetingId()).isNull();
+            });
+        });
+    }
+
+    @Test
+    void liveFlagComesFromMeetingLiveSince() {
+        String id = TenantApi.json(api.post(teacher, events(), MEETING), "$.id");
+        superuser(j -> j.update("UPDATE event SET meeting_live_since = now() WHERE id = ?", UUID.fromString(id)));
+        assertThat(TenantApi.<Boolean>json(api.get(student, "/api/tenant/events/" + id), "$.meeting.live")).isTrue();
+    }
+
+    @Test
+    void calendarPageExposesMeetingsEnabled() {
+        String range = "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-11-30T00:00:00Z";
+        assertThat(TenantApi.<Boolean>json(api.get(student, range), "$.meetingsEnabled")).isTrue();
+        assertThat(TenantApi.<Boolean>json(api.get(student, "/api/tenant/courses/" + courseId + "/calendar/upcoming"), "$.meetingsEnabled")).isTrue();
+        superuser(j -> j.update("UPDATE tenant_quota SET meetings_enabled = false WHERE tenant_id = ?", t.tenantId()));
+        assertThat(TenantApi.<Boolean>json(api.get(student, range), "$.meetingsEnabled")).isFalse();
+    }
+}

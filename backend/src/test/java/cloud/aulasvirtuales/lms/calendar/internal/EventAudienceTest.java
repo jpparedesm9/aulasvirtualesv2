@@ -29,7 +29,7 @@ class EventAudienceTest {
 
     static EventStore.Row row(UUID courseId, UUID cohortId) {
         return new EventStore.Row(UUID.randomUUID(), courseId, "t", null, null, 0, null, null, null, null, null, null,
-                null, null, 0, null, null, null, false, cohortId);
+                null, null, 0, null, null, null, false, cohortId, null, null, null);
     }
 
     @Test
