@@ -47,6 +47,8 @@ export interface Problem {
   detail?: string;
   code?: string;
   errors?: { field: string; message: string }[];
+  /** Clave del ajuste que falló la validación (422 de /platform/settings/*), p. ej. `meetings.realtimekit.app_id`. */
+  field?: string;
   /** Propiedades de dominio de la cuota/subida de material (QUOTA_EXCEEDED, UPLOAD_TOO_LARGE). */
   availableBytes?: number;
   limitBytes?: number;
