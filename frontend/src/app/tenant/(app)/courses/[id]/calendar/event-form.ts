@@ -27,6 +27,8 @@ export interface EventDraft {
   audience: 'ALL' | 'COHORT';
   /** La cohorte elegida con `audience: 'COHORT'`; `''` = sin elegir. */
   cohortId: string;
+  /** Con `locationKind: 'ONLINE'`: enlace externo (`locationUrl`) o reunión en la plataforma (sin enlace). */
+  meeting: 'EXTERNAL' | 'PLATFORM';
 }
 
 /** Error por campo: clave relativa a `calendar` («form.titleRequired», «errors.EVENT_TIMEZONE_INVALID»). */
@@ -43,15 +45,16 @@ const schema = z.object({
   description: z.string().max(DESCRIPTION_MAX, 'form.descriptionTooLong'),
   audience: z.enum(['ALL', 'COHORT']),
   cohortId: z.string(),
+  meeting: z.enum(['EXTERNAL', 'PLATFORM']),
 });
 
 /** Borrador inicial: el del evento (hora de pared en SU zona) o uno vacío en la zona del usuario. */
 export function draftFrom(event: EventView | undefined, defaultTimezone: string): EventDraft {
-  if (!event) return { title: '', local: '', durationMinutes: 60, timezone: defaultTimezone, locationKind: 'ONLINE', locationUrl: '', locationAddress: '', description: '', audience: 'ALL', cohortId: '' };
+  if (!event) return { title: '', local: '', durationMinutes: 60, timezone: defaultTimezone, locationKind: 'ONLINE', locationUrl: '', locationAddress: '', description: '', audience: 'ALL', cohortId: '', meeting: 'EXTERNAL' };
   return {
     title: event.title, local: isoToZonedLocal(event.startsAt, event.timezone), durationMinutes: event.durationMinutes, timezone: event.timezone,
-    locationKind: event.locationKind, locationUrl: event.locationUrl ?? '', locationAddress: event.locationAddress ?? '', description: event.description,
-    audience: event.cohort ? 'COHORT' : 'ALL', cohortId: event.cohort?.id ?? '',
+    locationKind: event.locationKind, locationUrl: event.meeting ? '' : event.locationUrl ?? '', locationAddress: event.locationAddress ?? '', description: event.description,
+    audience: event.cohort ? 'COHORT' : 'ALL', cohortId: event.cohort?.id ?? '', meeting: event.meeting ? 'PLATFORM' : 'EXTERNAL',
   };
 }
 
@@ -72,9 +75,11 @@ export function validateDraft(d: EventDraft, durations: readonly number[] = DURA
   if (d.audience === 'COHORT' && !d.cohortId) errors.cohortId = 'form.cohortRequired';
   const url = d.locationUrl.trim();
   const address = d.locationAddress.trim();
+  const platform = d.locationKind === 'ONLINE' && d.meeting === 'PLATFORM';
   if (d.locationKind === 'ONLINE') {
-    if (!url) errors.locationUrl = 'form.locationUrlRequired';
-    else if (url.length > URL_MAX || !HTTPS_URL.test(url)) errors.locationUrl = 'form.locationUrlInvalid';
+    // La reunión en la plataforma no lleva enlace (el servidor pone el suyo): el enlace solo se exige con «Enlace externo».
+    if (!platform && !url) errors.locationUrl = 'form.locationUrlRequired';
+    else if (!platform && (url.length > URL_MAX || !HTTPS_URL.test(url))) errors.locationUrl = 'form.locationUrlInvalid';
   } else if (!address) errors.locationAddress = 'form.locationAddressRequired';
   else if (address.length > ADDRESS_MAX) errors.locationAddress = 'form.locationAddressTooLong';
   const startsAt = errors.local || errors.timezone ? null : zonedLocalToIso(d.local, d.timezone);
@@ -85,7 +90,7 @@ export function validateDraft(d: EventDraft, durations: readonly number[] = DURA
     input: {
       title: d.title.trim(), description: d.description.trim(), startsAt, durationMinutes: d.durationMinutes, timezone: d.timezone, locationKind: d.locationKind,
       audience: { cohortId: d.audience === 'COHORT' ? d.cohortId : null },
-      ...(d.locationKind === 'ONLINE' ? { locationUrl: url } : { locationAddress: address }),
+      ...(platform ? { meetingProvider: 'REALTIMEKIT' as const } : d.locationKind === 'ONLINE' ? { locationUrl: url } : { locationAddress: address }),
     },
   };
 }
@@ -100,8 +105,14 @@ export function changedFields(event: EventView, input: EventInput): Partial<Even
   if (input.timezone !== event.timezone) out.timezone = input.timezone;
   const kindChanged = input.locationKind !== event.locationKind;
   if (kindChanged) out.locationKind = input.locationKind;
-  if (input.locationKind === 'ONLINE' && (kindChanged || input.locationUrl !== event.locationUrl)) out.locationUrl = input.locationUrl;
-  if (input.locationKind === 'IN_PERSON' && (kindChanged || input.locationAddress !== event.locationAddress)) out.locationAddress = input.locationAddress;
+  // El proveedor viaja solo si cambia: `''` únicamente al quitárselo a un evento que lo tenía (en uno que nunca lo tuvo, el servidor lo
+  // tomaría por un cambio de lugar). Al quitarlo, el enlace o la dirección normales viajan siempre (el servidor los exige).
+  const platform = input.meetingProvider === 'REALTIMEKIT';
+  const dropsProvider = !!event.meeting && !platform;
+  if (platform && !event.meeting) out.meetingProvider = 'REALTIMEKIT';
+  else if (dropsProvider) out.meetingProvider = '';
+  if (input.locationKind === 'ONLINE' && !platform && (kindChanged || dropsProvider || input.locationUrl !== event.locationUrl)) out.locationUrl = input.locationUrl;
+  if (input.locationKind === 'IN_PERSON' && (kindChanged || dropsProvider || input.locationAddress !== event.locationAddress)) out.locationAddress = input.locationAddress;
   // La audiencia solo viaja si cambió (ausente = sin cambio; `cohortId: null` quita la cohorte).
   const cohortId = input.audience?.cohortId ?? null;
   if (cohortId !== (event.cohort?.id ?? null)) out.audience = { cohortId };

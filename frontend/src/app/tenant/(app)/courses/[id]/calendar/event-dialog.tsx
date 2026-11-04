@@ -1,7 +1,7 @@
 'use client';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Dialog, DialogContent, Field, Input, RadioGroup, Select } from '@/components/ui';
+import { Alert, AlertDialog, AlertDialogContent, Button, Dialog, DialogContent, Field, Input, RadioGroup, Select } from '@/components/ui';
 import { isApiError } from '@/lib/api/problem';
 import { uploadEventCover } from '@/lib/calendar/cover';
 import { useCreateEvent, useEligibleCohorts, useUpdateEvent } from '@/lib/calendar/hooks';
@@ -20,20 +20,22 @@ export interface EventDialogProps {
   event?: EventView;
   /** Zona con la que arranca el formulario (la del usuario). */
   defaultTimezone: string;
+  /** La institución tiene activas las reuniones en la plataforma (si no, solo se ofrece el enlace externo; el evento que ya la tiene la conserva). */
+  meetingsEnabled: boolean;
   onClose(): void;
   onSaved(e: EventView): void;
 }
 
 /** Códigos del backend con mensaje propio en `calendar.errors`; el resto, el genérico. */
 const KNOWN_ERRORS = new Set(['EVENT_INVALID_WINDOW', 'EVENT_LOCATION_INVALID', 'EVENT_LOCATION_REQUIRED', 'EVENT_TIMEZONE_INVALID', 'EVENT_COVER_INVALID',
-  'EVENT_RECURRENCE_INVALID', 'EVENT_SCOPE_INVALID', 'EVENT_COHORT_INVALID', 'CONFLICT', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND']);
+  'EVENT_RECURRENCE_INVALID', 'EVENT_SCOPE_INVALID', 'EVENT_COHORT_INVALID', 'MEETINGS_NOT_ENABLED', 'CONFLICT', 'QUOTA_EXCEEDED', 'FORBIDDEN', 'NOT_FOUND']);
 const MAX: Partial<Record<keyof EventDraft, number>> = { title: TITLE_MAX, locationAddress: ADDRESS_MAX, description: DESCRIPTION_MAX };
 
 /**
- * Crear o editar un evento: título, fecha y hora de pared en la zona elegida (se envía en UTC), duración, zona, lugar (enlace https o
+ * Crear o editar un evento: título, fecha y hora de pared en la zona elegida (se envía en UTC), duración, zona, lugar (enlace https, reunión en la plataforma o
  * dirección), descripción y portada. Al editar solo se envían los campos cambiados. Si la API rechaza, el borrador se conserva.
  */
-export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved }: EventDialogProps) {
+export function EventDialog({ courseId, event, defaultTimezone, meetingsEnabled, onClose, onSaved }: EventDialogProps) {
   const t = useTranslations('calendar');
   const tc = useTranslations('common');
   const create = useCreateEvent(courseId);
@@ -56,6 +58,8 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
   const [coverError, setCoverError] = useState<string | undefined>();
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Quitarle la reunión de la plataforma a un evento que la tiene pide confirmación antes de guardar.
+  const [confirmingSwitch, setConfirmingSwitch] = useState(false);
   // `busy` se lee de la clausura (un segundo clic en el mismo render lo vería falso): el cerrojo síncrono evita guardar dos veces.
   const locked = useRef(false);
   const controller = useRef<AbortController | null>(null);
@@ -83,8 +87,8 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
   const audienceLocked = busy || (!!series && scope === 'THIS');
   const durationLabel = (m: number) => (m < 60 ? t('minutes', { count: m }) : m % 60 ? t('form.hoursMinutes', { hours: Math.floor(m / 60), minutes: m % 60 }) : t('form.hours', { count: m / 60 }));
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async (e: React.FormEvent | null, switchConfirmed = false) => {
+    e?.preventDefault();
     if (locked.current) return;
     if (cropping.current) { setCoverError(t('form.cropPending')); return; }
     const { errors: next, input } = validateDraft(draft, durations);
@@ -93,6 +97,7 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
     setFormError(null);
     setCoverError(undefined);
     if (!input || recCheck.error) return;
+    if (event?.meeting && !input.meetingProvider && !switchConfirmed) { setConfirmingSwitch(true); return; }
     locked.current = true;
     const ac = new AbortController();
     controller.current = ac;
@@ -162,6 +167,13 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
     if (next === 'THIS') setDraft((d) => ({ ...d, audience: event?.cohort ? 'COHORT' : 'ALL', cohortId: event?.cohort?.id ?? '' }));
   };
   const online = draft.locationKind === 'ONLINE';
+  // La elección solo existe en línea y con reuniones activas; un evento que ya la tiene la sigue mostrando aunque se hayan desactivado.
+  const showMeetingChoice = online && (meetingsEnabled || !!event?.meeting);
+  const urlField = (
+    <Field htmlFor="event-url" label={t('form.locationUrl')} help={t('form.locationUrlHelp')} error={fieldError('locationUrl')} required>
+      <Input id="event-url" type="url" inputMode="url" value={draft.locationUrl} placeholder="https://" onChange={(e) => set('locationUrl', e.target.value)} disabled={busy} />
+    </Field>
+  );
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent title={event ? t('editEvent') : t('newEvent')} size="lg" closeLabel={tc('close')} onInteractOutside={(e) => e.preventDefault()}
@@ -205,16 +217,20 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
               <Select id="event-kind" value={draft.locationKind} onValueChange={(v) => set('locationKind', v as LocationKind)} disabled={busy}
                 options={[{ value: 'ONLINE', label: t('online') }, { value: 'IN_PERSON', label: t('inPerson') }]} />
             </Field>
-            {online ? (
-              <Field htmlFor="event-url" label={t('form.locationUrl')} help={t('form.locationUrlHelp')} error={fieldError('locationUrl')} required>
-                <Input id="event-url" type="url" inputMode="url" value={draft.locationUrl} placeholder="https://" onChange={(e) => set('locationUrl', e.target.value)} disabled={busy} />
-              </Field>
-            ) : (
+            {showMeetingChoice ? (
+              <div className="grid gap-4">
+                <span id="event-meeting-label" className="text-sm font-medium text-fg-default">{t('form.meeting')}</span>
+                <RadioGroup aria-labelledby="event-meeting-label" value={draft.meeting} onValueChange={(v) => set('meeting', v as EventDraft['meeting'])}
+                  options={[{ value: 'EXTERNAL', label: t('form.meetingExternal'), disabled: busy },
+                    { value: 'PLATFORM', label: t('form.meetingPlatform'), description: t('form.meetingPlatformHelp'), disabled: busy }]} />
+              </div>
+            ) : online ? urlField : (
               <Field htmlFor="event-address" label={t('form.locationAddress')} error={fieldError('locationAddress')} required>
                 <Input id="event-address" value={draft.locationAddress} maxLength={ADDRESS_MAX} onChange={(e) => set('locationAddress', e.target.value)} disabled={busy} />
               </Field>
             )}
           </div>
+          {showMeetingChoice && draft.meeting === 'EXTERNAL' ? urlField : null}
           <div className="grid gap-3">
             <label htmlFor="event-description" className="text-sm font-medium text-fg-default">{t('form.description')}</label>
             <Composer id="event-description" label={t('form.description')} value={draft.description} onChange={(v) => set('description', v)} maxLength={DESCRIPTION_MAX}
@@ -238,6 +254,10 @@ export function EventDialog({ courseId, event, defaultTimezone, onClose, onSaved
             <Button type="submit" loading={busy}>{busy ? t('form.saving') : t('form.save')}</Button>
           </div>
         </form>
+        <AlertDialog open={confirmingSwitch} onOpenChange={setConfirmingSwitch}>
+          {confirmingSwitch ? <AlertDialogContent title={t('form.meetingSwitchTitle')} description={t('form.meetingSwitchConfirm')} confirmLabel={t('form.save')} cancelLabel={tc('cancel')}
+            onConfirm={async () => { setConfirmingSwitch(false); await submit(null, true); }} /> : null}
+        </AlertDialog>
       </DialogContent>
     </Dialog>
   );

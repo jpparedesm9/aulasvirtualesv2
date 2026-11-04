@@ -16,6 +16,7 @@ beforeEach(() => {
   page = {
     events: [event({ courseName: 'Eventos 1' }), event({ id: 'e3', title: 'Feriado', courseId: null, courseName: null, startsAt: '2026-11-04T15:00:00Z', endsAt: '2026-11-04T16:00:00Z' })],
     deadlines: [deadline()],
+    meetingsEnabled: false,
   };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input); urls.push(url);

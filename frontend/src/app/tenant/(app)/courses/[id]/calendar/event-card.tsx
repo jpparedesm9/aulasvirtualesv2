@@ -49,7 +49,7 @@ export function EventOrigin({ event, showCourseName }: { event: EventView; showC
  * Tarjeta de un evento en la lista del calendario: caja con la hora (en la zona del usuario) y la duración, título que abre el detalle,
  * lugar, autor, curso y acciones («Unirse» dentro de su ventana, «Añadir», y «Editar»/«Borrar» para quien puede editarlo).
  */
-export function EventCard({ event, now, timezone, showCourseName, onOpen }: { event: EventView; now: number; timezone: string; showCourseName: boolean; onOpen: (id: string) => void }) {
+export function EventCard({ event, now, timezone, showCourseName, meetingsEnabled = false, onOpen }: { event: EventView; now: number; timezone: string; showCourseName: boolean; meetingsEnabled?: boolean; onOpen: (id: string) => void }) {
   const t = useTranslations('calendar');
   const locale = useLocale();
   return (
@@ -70,9 +70,9 @@ export function EventCard({ event, now, timezone, showCourseName, onOpen }: { ev
         <p className="text-xs text-fg-muted">{t('by', { name: event.createdBy.name })}</p>
         <AttendanceButtons event={event} />
         <div className="flex flex-wrap items-center gap-3">
-          <JoinLink event={event} now={now} />
+          <JoinLink event={event} now={now} timezone={timezone} />
           <AddMenu event={event} />
-          <OwnerActions event={event} timezone={timezone} />
+          <OwnerActions event={event} timezone={timezone} meetingsEnabled={meetingsEnabled} />
         </div>
       </div>
       {/* Decorativa: el título ya dice de qué va. */}

@@ -1,7 +1,7 @@
 import { renderWithProviders as render, screen, userEvent } from '@/test/render';
 import { DeadlineCard } from './deadline-card';
 import { EventCard } from './event-card';
-import { deadline, event, weeklyOccurrence } from './fixtures';
+import { deadline, event, platformMeeting, weeklyOccurrence } from './fixtures';
 
 const at = (iso: string) => Date.parse(iso);
 const card = (over: Parameters<typeof event>[0] = {}, now = at('2026-10-20T12:00:00Z'), more: { showCourseName?: boolean; onOpen?: (id: string) => void } = {}) =>
@@ -107,6 +107,45 @@ describe('EventCard repeat', () => {
   it('a one-off event shows no repeat summary', () => {
     card();
     expect(screen.queryByText(/Se repite/)).toBeNull();
+  });
+});
+
+describe('EventCard platform meeting', () => {
+  const meet = (over: Parameters<typeof platformMeeting>[0] = {}) => ({ locationUrl: 'https://aulas.test/meet/e1', meeting: platformMeeting(over) });
+
+  it('join button points to /meet and is disabled before opensAt', () => {
+    const { unmount } = card(meet(), at('2026-11-03T14:30:00Z'));
+    expect(screen.getByRole('button', { name: 'Se abre a las 09:45' })).toBeDisabled();
+    expect(screen.queryByRole('link', { name: 'Entrar a la reunión' })).toBeNull();
+    unmount();
+    card(meet(), at('2026-11-03T14:45:00Z'));
+    const link = screen.getByRole('link', { name: 'Entrar a la reunión' });
+    expect(link).toHaveAttribute('href', '/meet/e1');
+    expect(link).not.toHaveAttribute('target');
+    expect(link).not.toHaveAttribute('rel');
+    expect(screen.queryByRole('button', { name: /Se abre a las/ })).toBeNull();
+  });
+
+  it('join button shows closed text after closesAt', () => {
+    card(meet(), at('2026-11-03T16:16:00Z'));
+    expect(screen.getByText('La reunión ya terminó')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Entrar a la reunión' })).toBeNull();
+  });
+
+  it('shows the live dot', () => {
+    const { unmount } = card(meet({ live: true }), at('2026-11-03T15:10:00Z'));
+    expect(screen.getByText('En curso')).toBeInTheDocument();
+    unmount();
+    card(meet(), at('2026-11-03T15:10:00Z'));
+    expect(screen.queryByText('En curso')).toBeNull();
+  });
+
+  it('external events keep the old join link', () => {
+    card({}, at('2026-11-03T15:10:00Z'));
+    const link = screen.getByRole('link', { name: 'Unirse' });
+    expect(link).toHaveAttribute('href', 'https://zoom.us/j/1');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(screen.queryByText('En curso')).toBeNull();
   });
 });
 

@@ -27,7 +27,7 @@ beforeEach(() => {
   calls = [];
   failRange = false;
   one = event();
-  page = { events: [event(), taller()], deadlines: [deadline()] };
+  page = { events: [event(), taller()], deadlines: [deadline()], meetingsEnabled: false };
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input); const method = init?.method ?? 'GET';
     calls.push({ url, method });
@@ -105,7 +105,7 @@ describe('CalendarTab', () => {
   });
 
   it('never renders a join href that is not https', async () => {
-    page = { events: [event({ locationUrl: 'javascript:x' })], deadlines: [] };
+    page = { events: [event({ locationUrl: 'javascript:x' })], deadlines: [], meetingsEnabled: false };
     render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={Date.parse('2026-11-03T15:10:00Z')} />);
     expect(await screen.findByText('Clase en vivo')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Unirse' })).toBeNull();
@@ -222,8 +222,21 @@ describe('CalendarTab', () => {
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.url)).toEqual(['/bff/tenant/courses/c1/events']);
   });
 
+  it('offers the platform meeting in the new event form only when the page says meetings are enabled', async () => {
+    page = { events: [], deadlines: [], meetingsEnabled: true };
+    const { unmount } = render(<CalendarTab courseId="c1" canEdit timezone="America/Guayaquil" now={OCT_20} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Nuevo evento' }));
+    expect(await screen.findByRole('radio', { name: /Reunión en la plataforma/ })).toBeInTheDocument();
+    unmount();
+    page = { events: [], deadlines: [], meetingsEnabled: false };
+    render(<CalendarTab courseId="c1" canEdit timezone="America/Guayaquil" now={OCT_20} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Nuevo evento' }));
+    await screen.findByRole('dialog', { name: 'Nuevo evento' });
+    expect(screen.queryByRole('radio', { name: /Reunión en la plataforma/ })).toBeNull();
+  });
+
   it('Editar opens the event dialog for an editable event', async () => {
-    page = { events: [event({ canEdit: true })], deadlines: [] };
+    page = { events: [event({ canEdit: true })], deadlines: [], meetingsEnabled: false };
     render(<CalendarTab courseId="c1" canEdit timezone="UTC" now={OCT_20} />);
     const card = (await screen.findByRole('button', { name: 'Clase en vivo' })).closest('article') as HTMLElement;
     await userEvent.click(within(card).getByRole('button', { name: 'Editar' }));
@@ -231,7 +244,7 @@ describe('CalendarTab', () => {
   });
 
   it('deletes an event after confirming', async () => {
-    page = { events: [event({ canEdit: true })], deadlines: [] };
+    page = { events: [event({ canEdit: true })], deadlines: [], meetingsEnabled: false };
     render(<CalendarTab courseId="c1" canEdit timezone="UTC" now={OCT_20} />);
     const card = (await screen.findByRole('button', { name: 'Clase en vivo' })).closest('article') as HTMLElement;
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
@@ -250,7 +263,7 @@ describe('CalendarTab', () => {
   });
 
   it('labels institution events and, with showCourseName, the course of each event', async () => {
-    page = { events: [event(), event({ id: 'e3', title: 'Feriado', courseId: null, courseName: null })], deadlines: [] };
+    page = { events: [event(), event({ id: 'e3', title: 'Feriado', courseId: null, courseName: null })], deadlines: [], meetingsEnabled: false };
     const { unmount } = render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={OCT_20} />);
     expect(await screen.findByText('Institución')).toBeInTheDocument();
     expect(screen.queryByText('Matemática')).toBeNull();
@@ -262,7 +275,7 @@ describe('CalendarTab', () => {
   });
 
   it('shows an empty state when there is nothing scheduled', async () => {
-    page = { events: [], deadlines: [] };
+    page = { events: [], deadlines: [], meetingsEnabled: false };
     render(<CalendarTab courseId="c1" canEdit={false} timezone="UTC" now={OCT_20} />);
     expect(await screen.findByRole('heading', { name: 'No hay eventos próximos' })).toBeInTheDocument();
   });
@@ -319,7 +332,7 @@ describe('CalendarTab', () => {
     });
 
     it('opening an event from a month cell shows the detail and keeps the month view', async () => {
-      page = { events: [event({ startsAt: '2026-10-22T15:00:00Z', endsAt: '2026-10-22T16:00:00Z' })], deadlines: [] };
+      page = { events: [event({ startsAt: '2026-10-22T15:00:00Z', endsAt: '2026-10-22T16:00:00Z' })], deadlines: [], meetingsEnabled: false };
       render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
       await userEvent.click(await screen.findByRole('button', { name: 'Mes' }));
       const cellEvent = await within(await screen.findByRole('gridcell', { name: /^jueves, 22 de octubre/ })).findByRole('button', { name: /Clase en vivo/ });
@@ -341,7 +354,7 @@ describe('CalendarTab', () => {
     });
 
     it('the Entregas chip also filters the month view', async () => {
-      page = { events: [taller()], deadlines: [deadline({ at: '2026-10-28T20:00:00Z' })] };
+      page = { events: [taller()], deadlines: [deadline({ at: '2026-10-28T20:00:00Z' })], meetingsEnabled: false };
       window.history.replaceState(null, '', '/courses/c1?tab=calendar&vista=mes');
       render(<CalendarTab courseId="c1" canEdit={false} timezone="America/Guayaquil" now={OCT_20} />);
       const grid = await screen.findByRole('grid', { name: 'octubre de 2026' });
@@ -368,7 +381,7 @@ describe('CalendarTab', () => {
   });
 
   it('has no axe violations', async () => {
-    page = { events: [event({ canEdit: true, coverUrl: 'https://cdn.example/c.png' }), taller()], deadlines: [deadline(), deadline({ kind: 'ACTIVITY', itemId: 'i8', title: 'Debate', href: '/courses/c1/community/activities/i8' })] };
+    page = { events: [event({ canEdit: true, coverUrl: 'https://cdn.example/c.png' }), taller()], deadlines: [deadline(), deadline({ kind: 'ACTIVITY', itemId: 'i8', title: 'Debate', href: '/courses/c1/community/activities/i8' })], meetingsEnabled: false };
     const { container } = render(<CalendarTab courseId="c1" canEdit timezone="UTC" now={Date.parse('2026-11-03T15:10:00Z')} />);
     await screen.findByText('Taller');
     await expectNoA11yViolations(container);

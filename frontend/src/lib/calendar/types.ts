@@ -53,6 +53,23 @@ export interface CohortOption {
   name: string;
 }
 
+/** Reunión en la plataforma de un evento: la ventana de entrada ([opensAt, closesAt]) y si hay alguien dentro ahora. */
+export interface MeetingView {
+  provider: 'REALTIMEKIT';
+  live: boolean;
+  joinable: boolean;
+  opensAt: string;
+  closesAt: string;
+}
+
+/** Credencial para entrar a la reunión (`POST tenant/events/{id}/meeting/join`). */
+export interface MeetingJoin {
+  token: string;
+  role: 'HOST' | 'PARTICIPANT';
+  expiresAt: string;
+  title: string;
+}
+
 /** Evento del calendario tal como lo entrega el backend (`courseId`/`courseName` nulos = evento de la institución). */
 export interface EventView {
   id: string;
@@ -77,6 +94,8 @@ export interface EventView {
   attendance: AttendanceSummary;
   /** Cohorte a la que se limita el evento; nula = todo el curso (o toda la institución). */
   cohort: CohortOption | null;
+  /** Reunión en la plataforma (el enlace del evento es entonces `/meet/<id>`); nula = enlace externo o presencial. */
+  meeting: MeetingView | null;
 }
 
 /** Fecha límite de una tarea o actividad, de solo lectura en el calendario. */
@@ -106,6 +125,8 @@ export interface FeedCreated {
 export interface CalendarPage {
   events: EventView[];
   deadlines: Deadline[];
+  /** La institución tiene activas las reuniones en la plataforma (se ofrecen al crear o editar un evento en línea). */
+  meetingsEnabled: boolean;
 }
 
 export interface EventInput {
@@ -117,6 +138,8 @@ export interface EventInput {
   locationKind: LocationKind;
   locationUrl?: string;
   locationAddress?: string;
+  /** `'REALTIMEKIT'` = reunión en la plataforma (sin `locationUrl`). En un PATCH, `''` la quita (y exige un enlace o dirección normales). */
+  meetingProvider?: 'REALTIMEKIT' | '';
   coverAssetId?: string;
   recurrence?: RecurrenceInput;
   /** Ausente en un PATCH = sin cambio; `cohortId: null` quita la cohorte. */

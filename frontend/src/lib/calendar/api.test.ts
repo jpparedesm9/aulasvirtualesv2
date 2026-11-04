@@ -66,6 +66,12 @@ describe('calendarApi', () => {
     expect(calls[1]).toMatchObject({ method: 'DELETE', url: '/bff/tenant/events/e1?scope=ALL' });
   });
 
+  it('asks to join the meeting of an event with POST', async () => {
+    const calls = stub({ token: 't', role: 'HOST', expiresAt: '2026-11-03T16:15:00Z', title: 'Clase' });
+    await expect(calendarApi.join('e 1')).resolves.toMatchObject({ token: 't', role: 'HOST' });
+    expect(calls[0]).toMatchObject({ method: 'POST', url: '/bff/tenant/events/e%201/meeting/join' });
+  });
+
   it('builds the .ics href', () => {
     expect(calendarApi.icsHref('e 1')).toBe('/bff/tenant/events/e%201.ics');
     expect(calendarApi.icsHref('e1', 'ALL')).toBe('/bff/tenant/events/e1.ics?scope=ALL');

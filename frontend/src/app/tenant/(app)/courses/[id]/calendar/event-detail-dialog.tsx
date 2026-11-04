@@ -15,7 +15,7 @@ import { LazyAttendeesPanel } from './lazy';
  * Detalle de un evento sobre la lista (`?evento=ID`): fecha completa en la zona del usuario y, si allí la hora es otra, la del evento en su
  * zona; descripción con el Markdown restringido del foro, lugar, «Unirse», «Añadir» y, para quien puede editarlo, «Editar»/«Borrar».
  */
-export function EventDetailDialog({ id, timezone, now, showCourseName, onClose }: { id: string; timezone: string; now: number; showCourseName: boolean; onClose: () => void }) {
+export function EventDetailDialog({ id, timezone, now, showCourseName, meetingsEnabled = false, onClose }: { id: string; timezone: string; now: number; showCourseName: boolean; meetingsEnabled?: boolean; onClose: () => void }) {
   const t = useTranslations('calendar');
   const tc = useTranslations('common');
   const locale = useLocale();
@@ -61,9 +61,9 @@ export function EventDetailDialog({ id, timezone, now, showCourseName, onClose }
               </div>
             ) : null}
             <div className="flex flex-wrap items-center gap-3">
-              <JoinLink event={event} now={now} />
+              <JoinLink event={event} now={now} timezone={timezone} />
               <AddMenu event={event} />
-              <OwnerActions event={event} timezone={timezone} onDeleted={onClose} />
+              <OwnerActions event={event} timezone={timezone} meetingsEnabled={meetingsEnabled} onDeleted={onClose} />
             </div>
           </div>
         )}
