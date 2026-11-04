@@ -16,6 +16,7 @@ import cloud.aulasvirtuales.lms.support.BunnyTestSettings;
 import cloud.aulasvirtuales.lms.support.FakeRealtimeKit;
 import cloud.aulasvirtuales.lms.support.TenantApi;
 import cloud.aulasvirtuales.lms.support.TestFixtures;
+import com.zaxxer.hikari.HikariDataSource;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -165,26 +166,88 @@ class MeetingJoinFlowTest extends AbstractIntegrationTest {
 
     @Test
     void meetingIsCreatedOnce() throws Exception {
+        rtk.setCreateMeetingDelayMillis(300);   // la creación dura lo bastante como para que las demás entradas coincidan con ella
         int callers = 4;
+        List<MvcTestResult> results = joinConcurrently(callers, null);
+        for (MvcTestResult r : results) assertThat(r).hasStatusOk();
+        assertThat(rtk.meetingsCreated()).isEqualTo(1);
+        assertThat(rtk.participants()).hasSize(callers);
+        assertThat(rtk.participants()).extracting(FakeRealtimeKit.Participant::meetingId).containsOnly(meetingId());
+    }
+
+    /**
+     * Regresión de inanición del pool: con más entradas simultáneas que conexiones, quien espera a que otro cree la reunión no retiene
+     * ninguna, así que una petición ajena sigue atendiéndose al instante mientras la reunión se crea.
+     */
+    @Test
+    void waitersDoNotHoldPooledConnections() throws Exception {
+        int poolSize = dataSource.unwrap(HikariDataSource.class).getMaximumPoolSize();
+        int callers = poolSize + 2;
+        String range = "/api/tenant/calendar?from=2026-11-01T00:00:00Z&to=2026-11-30T00:00:00Z";
+        assertThat(api.get(student, range)).hasStatusOk();   // calienta: la primera petición paga inicializaciones
+        rtk.setCreateMeetingDelayMillis(2000);
+        long[] elapsed = new long[1];
+        List<MvcTestResult> results = joinConcurrently(callers, () -> {
+            sleepQuietly(600);   // el creador ya está dentro de la llamada REST y los demás esperando
+            long start = System.nanoTime();
+            assertThat(api.get(student, range)).hasStatusOk();
+            elapsed[0] = (System.nanoTime() - start) / 1_000_000;
+        });
+        for (MvcTestResult r : results) assertThat(r).hasStatusOk();
+        assertThat(elapsed[0]).as("petición ajena durante la creación (ms), pool de %d", poolSize).isLessThan(800);
+        assertThat(rtk.meetingsCreated()).isEqualTo(1);
+        assertThat(rtk.participants()).hasSize(callers);
+        assertThat(rtk.participants()).extracting(FakeRealtimeKit.Participant::meetingId).containsOnly(meetingId());
+    }
+
+    /** Lanza {@code callers} entradas a la vez (docente y alumna alternados) y, si hay {@code during}, lo ejecuta mientras corren. */
+    private List<MvcTestResult> joinConcurrently(int callers, ThrowingRunnable during) throws Exception {
         CountDownLatch go = new CountDownLatch(1);
         ExecutorService pool = Executors.newFixedThreadPool(callers);
         try {
-            List<Future<MvcTestResult>> results = new ArrayList<>();
+            List<Future<MvcTestResult>> futures = new ArrayList<>();
             for (int i = 0; i < callers; i++) {
                 String who = i % 2 == 0 ? teacher : student;
-                results.add(pool.submit(() -> {
+                futures.add(pool.submit(() -> {
                     go.await();
                     return join(who);
                 }));
             }
             go.countDown();
-            for (Future<MvcTestResult> f : results) assertThat(f.get()).hasStatusOk();
+            if (during != null) during.run();
+            List<MvcTestResult> results = new ArrayList<>();
+            for (Future<MvcTestResult> f : futures) results.add(f.get());
+            return results;
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingRunnable { void run() throws Exception; }
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
+    void studentJoinsInstitutionWideEventAsParticipant() {
+        String admin = api.login(t.adminEmail(), t.adminPassword());
+        var created = api.post(admin, "/api/tenant/events", MEETING);
+        assertThat(created).hasStatus(201);
+        String wide = TenantApi.json(created, "$.id");
+        var guest = api.post(student, "/api/tenant/events/" + wide + "/meeting/join", "");
+        assertThat(guest).hasStatusOk();
+        assertThat(TenantApi.<String>json(guest, "$.role")).isEqualTo("PARTICIPANT");
+        assertThat(api.post(outsider, "/api/tenant/events/" + wide + "/meeting/join", "")).hasStatusOk();
+        var host = api.post(admin, "/api/tenant/events/" + wide + "/meeting/join", "");
+        assertThat(host).hasStatusOk();
+        assertThat(TenantApi.<String>json(host, "$.role")).isEqualTo("HOST");
         assertThat(rtk.meetingsCreated()).isEqualTo(1);
-        assertThat(rtk.participants()).hasSize(callers);
-        assertThat(rtk.participants()).extracting(FakeRealtimeKit.Participant::meetingId).containsOnly(meetingId());
     }
 
     @Test

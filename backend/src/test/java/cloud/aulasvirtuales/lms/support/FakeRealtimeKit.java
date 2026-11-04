@@ -57,6 +57,7 @@ public final class FakeRealtimeKit {
     private final AtomicInteger keyFetches = new AtomicInteger();
     private volatile KeyPair keys = newKeys();
     private final AtomicInteger failNextStatus = new AtomicInteger();
+    private volatile long createMeetingDelayMillis;
 
     private FakeRealtimeKit() {
         try {
@@ -85,6 +86,7 @@ public final class FakeRealtimeKit {
         recordings.clear();
         keyFetches.set(0);
         failNextStatus.set(0);
+        createMeetingDelayMillis = 0;
     }
 
     public List<Request> requests() { return List.copyOf(requests); }
@@ -105,6 +107,9 @@ public final class FakeRealtimeKit {
 
     /** La siguiente petición a la API (no a las claves de webhook) responde {@code status} con un cuerpo que contiene «secret». */
     public void failNextWith(int status) { failNextStatus.set(status); }
+
+    /** Retardo artificial de cada {@code POST …/meetings} (para solapar peticiones concurrentes); {@link #reset()} lo quita. */
+    public void setCreateMeetingDelayMillis(long millis) { createMeetingDelayMillis = millis; }
 
     /** Deja la grabación disponible para {@code GET …/recordings/{id}}; sin esto responde 404. */
     public void setRecording(UUID id, RecordingStatus r) { recordings.put(id, r); }
@@ -175,6 +180,7 @@ public final class FakeRealtimeKit {
         Matcher m = MEETINGS.matcher(path);
         if (m.matches() && method.equals("POST")) {
             JsonNode req = json.readTree(body);
+            sleep(createMeetingDelayMillis);
             meetings.add(req);
             ObjectNode n = json.createObjectNode().put("success", true);
             n.putObject("data").put("id", UUID.randomUUID().toString()).put("title", req.path("title").asString("")).put("status", "ACTIVE");
@@ -224,6 +230,15 @@ public final class FakeRealtimeKit {
             return;
         }
         reply(ex, 404, "{\"success\":false}");
+    }
+
+    private static void sleep(long millis) {
+        if (millis <= 0) return;
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void reply(HttpExchange ex, int status, String body) throws IOException {

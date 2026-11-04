@@ -216,7 +216,7 @@ class EventMeetingFlowTest extends AbstractIntegrationTest {
         UUID event = UUID.fromString(id), first = UUID.randomUUID(), second = UUID.randomUUID();
         TenantContext.runAs(t.tenantId(), () -> {
             tx.executeWithoutResult(s -> {
-                assertThat(eventStore.lockForMeeting(event)).isPresent();
+                assertThat(eventStore.tryLockForMeeting(event)).isPresent();
                 assertThat(eventStore.setMeeting(event, first)).isTrue();
                 assertThat(eventStore.setMeeting(event, second)).isFalse();      // solo si no tenía
                 assertThat(eventStore.find(event).orElseThrow().meetingId()).isEqualTo(first);

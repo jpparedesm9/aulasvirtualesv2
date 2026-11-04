@@ -107,10 +107,13 @@ public class EventStore {
         return jdbc.sql("UPDATE event SET meeting_live_since = :since WHERE meeting_id = :m").param("m", meetingId).param("since", odt(since)).update() == 1;
     }
 
-    /** La fila bloqueada hasta el fin de la transacción: serializa la creación perezosa de la reunión. */
+    /**
+     * Intenta bloquear la fila hasta el fin de la transacción: serializa la creación perezosa de la reunión. {@code SKIP LOCKED}: si otra
+     * transacción ya la tiene bloqueada (o el evento ya no existe) devuelve vacío al instante, sin esperar dentro de la base de datos.
+     */
     @Transactional
-    public Optional<Row> lockForMeeting(UUID id) {
-        return jdbc.sql(SELECT + " WHERE id = :id FOR UPDATE").param("id", id).query(EventStore::map).optional();
+    public Optional<Row> tryLockForMeeting(UUID id) {
+        return jdbc.sql(SELECT + " WHERE id = :id FOR UPDATE SKIP LOCKED").param("id", id).query(EventStore::map).optional();
     }
 
     /** Une un evento suelto a una serie; 0 filas si ya tenía una (otra conversión concurrente ganó) o ya no existe. */
