@@ -3398,5 +3398,19 @@
     "ledgerNoMore": "There are no more entries.",
     "ledgerLoadError": "The ledger could not be loaded.",
     "ledgerNegative": "The institution's balance is negative ({amount}) because of refunds issued after its withdrawals."
+  },
+  "meet": {
+    "title": "Meeting",
+    "recordingNotice": "This meeting is being recorded",
+    "closed": "The meeting is not open yet",
+    "opensAt": "The meeting opens at {time}",
+    "ended": "The meeting has ended",
+    "back": "Back",
+    "retry": "Try again",
+    "loading": "Joining the meeting…",
+    "notAvailable": "This meeting is not available",
+    "providerError": "We could not reach the meeting service. Please try again.",
+    "forbidden": "You do not have permission to join this meeting",
+    "notFound": "We could not find this meeting"
   }
 }

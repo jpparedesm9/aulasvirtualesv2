@@ -62,4 +62,19 @@ describe('buildCsp', () => {
     expect(buildCsp('n', origins)).not.toContain('unsafe-eval');
     expect(buildCsp('n', origins, { dev: false })).not.toContain('unsafe-eval');
   });
+  it('adds realtime origins to connect, media and worker', () => {
+    const c = buildCsp('n', { imgOrigins: [], connectOrigins: ['https://s3.example'], realtimeOrigins: ['https://*.realtime.example', 'wss://*.realtime.example', 'https://sfu.example'] });
+    expect(c).toContain("connect-src 'self' https://s3.example https://video.bunnycdn.com https://*.realtime.example wss://*.realtime.example https://sfu.example wss://sfu.example;");
+    expect(c).toContain("media-src 'self' blob:;");
+    expect(c).toContain("worker-src 'self' blob:;");
+  });
+  it('other routes keep the policy without worker-src, blob media or realtime hosts', () => {
+    const c = buildCsp('n', { imgOrigins: [], connectOrigins: ['https://s3.example'] });
+    expect(c).not.toContain('worker-src');
+    expect(c).toContain("media-src 'self';");
+    expect(c).not.toContain('blob:');
+    expect(c).not.toContain('wss:');
+    // una lista vacía equivale a no pasarla
+    expect(buildCsp('n', { imgOrigins: [], connectOrigins: [], realtimeOrigins: [] })).not.toContain('worker-src');
+  });
 });

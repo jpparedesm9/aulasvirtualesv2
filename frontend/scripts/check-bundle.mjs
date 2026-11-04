@@ -37,7 +37,9 @@ const LIMIT_KB = Number(process.env.BUNDLE_LIMIT_KB ?? 300);
 // reproductor se montan al cargar (cuentan), con su mutación; el diálogo de «Volver a transcribir» va en `React.lazy` y no cuenta. Medido 318 KB, límite 318 KB, sin margen (antes 315).
 // Ruling: ADR-0093 (memory/decisions/0093-aula-comoda-poster-en-endpoint-aparte-y-mini-reproductor-css.md). Miniaturas con póster del servicio de vídeo y avance en el índice del aula (contexto de pósters, barra de avance y «viendo»; aula cómoda): ≈319,0 KB
 // medidos (255 inicial + 64 lazy), +0,6 KB sobre 318. Todo se monta al cargar el índice, así que cuenta; sin hueco para diferirlo. Límite 319, sin margen.
-const ROUTE_LIMITS_KB = { '/tenant/admin/site': 310, '/tenant/courses/[id]': 319, '/tenant/design': 305 };
+// Sala de la reunión (RealtimeKit, spec reuniones §7.5): el kit son componentes web (≈585 KB gzip lazy, `next/dynamic` con `ssr: false` desde `meet-room.tsx`) y
+// no se puede recortar; la ruta es pantalla completa y se abre aparte. Medido 764 KB (179 inicial + 585 lazy), límite +10 %.
+const ROUTE_LIMITS_KB = { '/tenant/meet/[eventId]': 840, '/tenant/admin/site': 310, '/tenant/courses/[id]': 319, '/tenant/design': 305 };
 const limitFor = (route) => (process.env.BUNDLE_LIMIT_KB ? LIMIT_KB : ROUTE_LIMITS_KB[route] ?? LIMIT_KB);
 const root = join(process.cwd(), '.next');
 const readJson = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));

@@ -404,4 +404,70 @@ describe('proxy app modes', () => {
       expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/bff/auth/logout?next=%2Fadmin');
     });
   });
+
+  describe('meetings (/meet/*)', () => {
+    const cookie = () => `av_at=${jwt(future())}; av_kind=USER`;
+    const REALTIME = 'https://*.realtime.example wss://*.realtime.example';
+    const withRealtime = async <T,>(fn: () => Promise<T>) => {
+      process.env.REALTIMEKIT_ORIGINS = REALTIME;
+      try { return await fn(); } finally { delete process.env.REALTIMEKIT_ORIGINS; }
+    };
+
+    it('relaxes camera and microphone only under /meet', async () => {
+      const meet = await proxy(tenantReq('/meet/e1', cookie()));
+      expect(meet.headers.get('permissions-policy')).toBe('camera=(self), microphone=(self), display-capture=(self), geolocation=()');
+      for (const p of ['/', '/profile', '/courses/c1', '/meeting/e1', '/meet']) {
+        expect((await proxy(tenantReq(p, cookie()))).headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=()');
+      }
+      expect((await proxy(platformReq('/register'))).headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=()');
+    });
+
+    it('redirects anonymous /meet to login', async () => {
+      const res = await proxy(tenantReq('/meet/e1'));
+      expect(redirectedTo(res)).toBe('https://inst.aulasvirtuales.cloud/login?next=%2Fmeet%2Fe1');
+      expect(redirectedTo(await proxy(tenantReq('/meet/e1', `av_at=${jwt(1)}; av_kind=USER`)))).toBe('https://inst.aulasvirtuales.cloud/bff/auth/refresh?next=%2Fmeet%2Fe1');
+    });
+
+    it('lets a signed-in user through to the page', async () => {
+      expect(rewrittenTo(await proxy(tenantReq('/meet/e1', cookie())))).toContain('/tenant/meet/e1');
+    });
+
+    it('adds REALTIMEKIT_ORIGINS (and worker-src, blob media) to the CSP only under /meet', async () => {
+      await withRealtime(async () => {
+        const csp = (await proxy(tenantReq('/meet/e1', cookie()))).headers.get('content-security-policy') ?? '';
+        expect(csp).toContain('https://*.realtime.example wss://*.realtime.example');
+        expect(csp).toContain("worker-src 'self' blob:;");
+        expect(csp).toContain("media-src 'self' blob:;");
+        const other = (await proxy(tenantReq('/profile', cookie()))).headers.get('content-security-policy') ?? '';
+        expect(other).not.toContain('realtime.example');
+        expect(other).not.toContain('worker-src');
+        expect(other).not.toContain('blob:');
+      });
+    });
+
+    it('other routes keep camera and microphone disabled and have no worker-src', async () => {
+      await withRealtime(async () => {
+        const res = await proxy(tenantReq('/courses/c1', cookie()));
+        expect(res.headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=()');
+        expect(res.headers.get('content-security-policy')).not.toContain('worker-src');
+      });
+    });
+
+    it('drops malformed REALTIMEKIT_ORIGINS entries', async () => {
+      process.env.REALTIMEKIT_ORIGINS = "https://ok.example;script-src http://plain.example https://a.example'x https://*.good.example wss://ws.example";
+      try {
+        const csp = (await proxy(tenantReq('/meet/e1', cookie()))).headers.get('content-security-policy') ?? '';
+        expect(csp).toContain('https://*.good.example wss://*.good.example wss://ws.example');
+        expect(csp).not.toContain('plain.example');
+        expect(csp).not.toContain('a.example');
+        expect(csp).not.toContain('ok.example');
+        expect(csp.match(/script-src/g)).toHaveLength(1);
+      } finally { delete process.env.REALTIMEKIT_ORIGINS; }
+    });
+
+    it('does not open the meeting policy on platform hosts', async () => {
+      const res = await proxy(platformReq('/meet/e1'));
+      expect(res.headers.get('permissions-policy')).toBe('camera=(), microphone=(), geolocation=()');
+    });
+  });
 });

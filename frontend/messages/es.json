@@ -3398,5 +3398,19 @@
     "ledgerNoMore": "No hay más asientos.",
     "ledgerLoadError": "No se pudo cargar el libro mayor.",
     "ledgerNegative": "El saldo de la institución es negativo ({amount}) por reembolsos posteriores a sus retiros."
+  },
+  "meet": {
+    "title": "Reunión",
+    "recordingNotice": "Esta reunión se graba",
+    "closed": "La reunión todavía no está abierta",
+    "opensAt": "La reunión se abre a las {time}",
+    "ended": "La reunión ya terminó",
+    "back": "Volver",
+    "retry": "Reintentar",
+    "loading": "Entrando a la reunión…",
+    "notAvailable": "Esta reunión no está disponible",
+    "providerError": "No pudimos conectar con el servicio de reuniones. Inténtalo de nuevo.",
+    "forbidden": "No tienes permiso para entrar a esta reunión",
+    "notFound": "No encontramos esta reunión"
   }
 }

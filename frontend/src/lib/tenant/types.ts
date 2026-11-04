@@ -58,4 +58,7 @@ export interface Problem {
   maxUsers?: number;
   used?: number;
   planCode?: string;
+  /** Propiedades de dominio de MEETING_CLOSED (ventana de la reunión, ISO UTC). */
+  opensAt?: string;
+  closesAt?: string;
 }

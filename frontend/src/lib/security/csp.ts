@@ -7,6 +7,8 @@ export interface CspOrigins {
   mediaImgOrigins?: string[];
   /** Orígenes que solo se pueden incrustar en <iframe> (reproductor del servicio de vídeo, VIDEO_SERVICE_ORIGINS): nunca van a media-src. */
   frameOnlyOrigins?: string[];
+  /** Fuentes de red de RealtimeKit (REALTIMEKIT_ORIGINS, p. ej. `https://*.host`): solo la página de la reunión (`/meet/*`) las pasa. Con ellas la política añade `connect-src` (cada una y su gemela `wss://`), `blob:` en `media-src` y `worker-src 'self' blob:`; sin ellas, nada de eso existe. */
+  realtimeOrigins?: string[];
 }
 
 /** Reproductores admitidos (spec de material §9): YouTube sin cookies y el reproductor de Bunny Stream. */
@@ -20,9 +22,13 @@ export const MEDIA_CONNECT_ORIGINS = ['https://video.bunnycdn.com'] as const;
 export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boolean; selfFraming?: boolean } = {}): string {
   const clean = (xs: string[]) => xs.filter((x) => x && x.trim().length > 0).map((x) => x.trim());
   const img = ["'self'", 'data:', ...clean(origins.imgOrigins), ...MEDIA_IMG_ORIGINS, ...clean(origins.mediaImgOrigins ?? [])].join(' ');
-  const connect = ["'self'", ...clean(origins.connectOrigins), ...MEDIA_CONNECT_ORIGINS].join(' ');
   const frame = ["'self'", ...clean(origins.frameOrigins ?? []), ...clean(origins.frameOnlyOrigins ?? []), ...MEDIA_FRAME_ORIGINS].join(' ');
-  const media = ["'self'", ...clean(origins.frameOrigins ?? [])].join(' ');
+  const realtime = clean(origins.realtimeOrigins ?? []);
+  const withRealtime = realtime.length > 0;
+  // Cada https tiene su gemela wss (el kit abre WebSockets al mismo host); sin duplicados si la lista ya trae ambas.
+  const realtimeConnect = [...new Set(realtime.flatMap((o) => (o.startsWith('https://') ? [o, `wss://${o.slice('https://'.length)}`] : [o])))];
+  const connect = ["'self'", ...clean(origins.connectOrigins), ...MEDIA_CONNECT_ORIGINS, ...realtimeConnect].join(' ');
+  const media = ["'self'", ...clean(origins.frameOrigins ?? []), ...(withRealtime ? ['blob:'] : [])].join(' ');
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${opts.dev ? " 'unsafe-eval'" : ''}`,
@@ -34,6 +40,7 @@ export function buildCsp(nonce: string, origins: CspOrigins, opts: { dev?: boole
     `connect-src ${connect}`,
     `frame-src ${frame}`,
     `media-src ${media}`,
+    ...(withRealtime ? ["worker-src 'self' blob:"] : []),
     `frame-ancestors ${opts.selfFraming ? "'self'" : "'none'"}`,
     "base-uri 'self'",
     "form-action 'self'",
