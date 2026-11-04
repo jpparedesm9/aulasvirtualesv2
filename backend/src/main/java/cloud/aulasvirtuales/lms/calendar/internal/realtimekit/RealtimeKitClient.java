@@ -11,6 +11,7 @@ import java.net.http.HttpTimeoutException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -28,19 +29,24 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Cliente mínimo de la API REST de Cloudflare RealtimeKit (spec 2026-11-03 §2): Bearer con el token de API, sin redirecciones,
- * límites de tiempo y de tamaño de respuesta. Los errores se reducen a {@link RealtimeKitException} sin cuerpo ni secretos; este
+ * límites de tiempo y de tamaño de respuesta. Los errores se reducen a {@link RealtimeKitException} sin cuerpo ni secretos (solo {@code campo:código} de validación); este
  * cliente no escribe logs (el token y las credenciales de la bandeja viajan en cada petición).
  */
 @Component
 public class RealtimeKitClient {
 
     /**
-     * Valor de {@code recording_config.storage_config.type} para R2. Sin verificar contra la API real (la guía dice {@code cloudflare}, la
-     * referencia OpenAPI no lo lista): se confirma en staging y, si hace falta, se cambia solo aquí.
+     * {@code recording_config.storage_config.type} para R2. La API real (verificada el 2026-11-04 con el script de diagnóstico) solo admite
+     * {@code aws|azure|digitalocean|gcs|sftp}: {@code cloudflare} da 400 y {@code account_id} no existe en ese objeto. R2 habla S3, así que se
+     * usa {@code aws} con {@code region=auto} y {@code host} = endpoint de R2 de la cuenta. POR VERIFICAR con una grabación real que
+     * {@code host} se use como endpoint; si no, la grabación sigue en el bucket de RealtimeKit 7 días y el importador la baja por URL.
      */
-    public static final String STORAGE_TYPE = "cloudflare";
+    public static final String STORAGE_TYPE = "aws";
+    public static final String STORAGE_REGION = "auto";
 
     private static final int MAX_BODY = 256 * 1024;
+    private static final int ERROR_BODY_MAX = 8 * 1024;
+    private static final Pattern DETAIL_TOKEN = Pattern.compile("^[A-Za-z0-9_.\\[\\]-]{1,80}$");
     private static final Pattern ACCOUNT = Pattern.compile("^[0-9a-fA-F]{32}$");
     private static final Pattern UUID_FORM = Pattern.compile("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
 
@@ -76,7 +82,8 @@ public class RealtimeKitClient {
         rec.putObject("video_config").put("codec", "H264");
         rec.putObject("audio_config").put("codec", "AAC").put("channel", "stereo");
         rec.putObject("storage_config").put("type", STORAGE_TYPE).put("access_key", c.inboxAccessKey()).put("secret", c.inboxSecretKey())
-                .put("bucket", c.inboxBucket()).put("path", m.storagePath()).put("account_id", c.accountId());
+                .put("bucket", c.inboxBucket()).put("path", m.storagePath()).put("region", STORAGE_REGION)
+                .put("host", c.accountId().toLowerCase(Locale.ROOT) + ".r2.cloudflarestorage.com");
         rec.putObject("realtimekit_bucket_config").put("enabled", true);
         return uuidOf(send(c, "POST", "/meetings", body).path("data").path("id"));
     }
@@ -143,7 +150,7 @@ public class RealtimeKitClient {
             // HttpRequest.timeout solo cubre hasta las cabeceras: el plazo total (cabeceras + cuerpo) se impone aquí
             HttpResponse<InputStream> r = pending.get(remaining(deadline), TimeUnit.NANOSECONDS);
             in = r.body();
-            if (r.statusCode() < 200 || r.statusCode() >= 300) throw new RealtimeKitException(r.statusCode(), "http");
+            if (r.statusCode() < 200 || r.statusCode() >= 300) throw new RealtimeKitException(r.statusCode(), "http", errorDetail(in, deadline));
             InputStream stream = in;
             byte[] bytes = reader.submit(() -> stream.readNBytes(MAX_BODY + 1)).get(remaining(deadline), TimeUnit.NANOSECONDS);
             if (bytes.length > MAX_BODY) throw new RealtimeKitException(0, "response-too-large");
@@ -166,6 +173,31 @@ public class RealtimeKitClient {
             if (in != null) {
                 try { in.close(); } catch (IOException ignored) { /* ya se descarta la conexión */ }
             }
+        }
+    }
+
+    /**
+     * De un error de la API (p. ej. 400 de validación) solo conserva {@code campo:código} de cada detalle, con un alfabeto y una longitud
+     * acotados: sin mensajes ni valores, que podrían repetir lo enviado (claves de la bandeja). Cualquier fallo leyendo = vacío.
+     */
+    private String errorDetail(InputStream in, long deadline) {
+        try {
+            byte[] bytes = reader.submit(() -> in.readNBytes(ERROR_BODY_MAX)).get(remaining(deadline), TimeUnit.NANOSECONDS);
+            JsonNode details = mapper.readTree(bytes).path("error").path("details");
+            if (!details.isArray()) return "";
+            StringBuilder sb = new StringBuilder();
+            int n = 0;
+            for (JsonNode d : details) {
+                String field = d.path("field").asString(""), code = d.path("code").asString("");
+                if (!DETAIL_TOKEN.matcher(field).matches() || !DETAIL_TOKEN.matcher(code).matches()) continue;
+                if (n++ > 0) sb.append(", ");
+                sb.append(field).append(':').append(code);
+                if (n == 5) break;
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            return "";
         }
     }
 

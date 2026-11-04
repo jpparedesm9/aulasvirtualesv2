@@ -68,7 +68,11 @@ class RealtimeKitClientTest {
         assertThat(storage.path("path").asString()).isEqualTo("tenant/evento");
         assertThat(storage.path("access_key").asString()).isEqualTo("inbox-access-key");
         assertThat(storage.path("secret").asString()).isEqualTo("inbox-secret-key");
-        assertThat(storage.path("account_id").asString()).isEqualTo(ACCOUNT);
+        assertThat(storage.path("region").asString()).isEqualTo("auto");
+        assertThat(storage.path("host").asString()).isEqualTo(ACCOUNT + ".r2.cloudflarestorage.com");
+        // la API real rechaza claves desconocidas en storage_config (400 «unrecognized_keys»)
+        assertThat(storage.has("account_id")).isFalse();
+        assertThat(storage.has("accountId")).isFalse();
         assertThat(rec.path("realtimekit_bucket_config").path("enabled").asBoolean()).isTrue();
     }
 
@@ -119,6 +123,30 @@ class RealtimeKitClientTest {
                     assertThat(e.status()).isEqualTo(500);
                     assertThat(e.getMessage()).doesNotContain("secret");
                 });
+    }
+
+    @Test
+    void validationErrorKeepsOnlyFieldAndCodeNeverMessagesOrValues() {
+        fake.failNextWith(400, "{\"success\":false,\"error\":{\"code\":400,\"message\":\"Request validation failed\",\"details\":["
+                + "{\"field\":\"recording_config.storage_config.type\",\"code\":\"invalid_enum_value\",\"message\":\"received 'inbox-secret-key'\"},"
+                + "{\"field\":\"bad field with spaces\",\"code\":\"custom\",\"message\":\"x\"},"
+                + "{\"field\":\"recording_config.storage_config\",\"code\":\"unrecognized_keys\",\"message\":\"Unrecognized key(s): 'accountId'\"}]}}");
+
+        assertThatThrownBy(() -> client.createMeeting(config, new CreateMeeting("Clase", 3600, "p_", "t/e")))
+                .isInstanceOfSatisfying(RealtimeKitException.class, e -> {
+                    assertThat(e.status()).isEqualTo(400);
+                    assertThat(e.getMessage()).isEqualTo("RealtimeKit: http (HTTP 400) [recording_config.storage_config.type:invalid_enum_value, "
+                            + "recording_config.storage_config:unrecognized_keys]");
+                    assertThat(e.getMessage()).doesNotContain("inbox-secret-key").doesNotContain("accountId");
+                });
+    }
+
+    @Test
+    void errorWithoutParsableBodyHasNoDetail() {
+        fake.failNextWith(400, "no es json");
+
+        assertThatThrownBy(() -> client.createMeeting(config, new CreateMeeting("Clase", 3600, "p_", "t/e")))
+                .isInstanceOfSatisfying(RealtimeKitException.class, e -> assertThat(e.getMessage()).isEqualTo("RealtimeKit: http (HTTP 400)"));
     }
 
     @Test

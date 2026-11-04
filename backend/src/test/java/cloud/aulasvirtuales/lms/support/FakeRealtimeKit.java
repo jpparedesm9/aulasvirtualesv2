@@ -57,6 +57,7 @@ public final class FakeRealtimeKit {
     private final AtomicInteger keyFetches = new AtomicInteger();
     private volatile KeyPair keys = newKeys();
     private final AtomicInteger failNextStatus = new AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicReference<String> failNextBody = new java.util.concurrent.atomic.AtomicReference<>();
     private volatile long createMeetingDelayMillis;
     private volatile boolean failKeyFetch;
 
@@ -87,6 +88,7 @@ public final class FakeRealtimeKit {
         recordings.clear();
         keyFetches.set(0);
         failNextStatus.set(0);
+        failNextBody.set(null);
         createMeetingDelayMillis = 0;
         failKeyFetch = false;
     }
@@ -109,6 +111,12 @@ public final class FakeRealtimeKit {
 
     /** La siguiente petición a la API (no a las claves de webhook) responde {@code status} con un cuerpo que contiene «secret». */
     public void failNextWith(int status) { failNextStatus.set(status); }
+
+    /** Como {@link #failNextWith(int)} pero con el cuerpo dado (p. ej. el 400 de validación de Cloudflare). */
+    public void failNextWith(int status, String body) {
+        failNextBody.set(body);
+        failNextStatus.set(status);
+    }
 
     /** Retardo artificial de cada {@code POST …/meetings} (para solapar peticiones concurrentes); {@link #reset()} lo quita. */
     public void setCreateMeetingDelayMillis(long millis) { createMeetingDelayMillis = millis; }
@@ -172,7 +180,8 @@ public final class FakeRealtimeKit {
             requests.add(new Request(method, path, auth, body));
             int fail = failNextStatus.getAndSet(0);
             if (fail != 0) {
-                reply(ex, fail, "{\"secret\":\"x\"}");
+                String custom = failNextBody.getAndSet(null);
+                reply(ex, fail, custom != null ? custom : "{\"secret\":\"x\"}");
                 return;
             }
             if (auth == null || !auth.startsWith("Bearer ") || auth.length() <= 7) {
